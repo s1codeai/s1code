@@ -1916,6 +1916,18 @@ settings.workspace.removeTitle:
   en: "Remove this workspace?"
   zh-CN: "移除这个工作区？"
 
+settings.workspace.sparsePatterns:
+  en: "Sparse checkout pattern file"
+  zh-CN: "稀疏检出模式文件"
+
+settings.workspace.sparsePatternsHint:
+  en: "Repository-relative path to a Git sparse-checkout pattern file in the starting commit. Leave empty to check out all files."
+  zh-CN: "填写起始提交中 Git 稀疏检出模式文件的仓库相对路径。留空时检出所有文件。"
+
+settings.workspace.sparsePatternsPlaceholder:
+  en: ".s1/sparse"
+  zh-CN: ".s1/sparse"
+
 settings.workspace.rename:
   en: "Rename"
   zh-CN: "重命名"
@@ -3548,6 +3560,21 @@ rewind.failure.stranded:
 settings.worktree.location:
   en: "Worktree location"
   zh-CN: "Worktree 存放位置"
+settings.worktree.submodules:
+  en: "Submodules"
+  zh-CN: "子模块"
+settings.worktree.submodulesHint:
+  en: "How new worktrees populate Git submodules."
+  zh-CN: "选择新建 Worktree 时如何初始化 Git 子模块。"
+settings.worktree.submodulesRecursive:
+  en: "Recursive"
+  zh-CN: "递归初始化"
+settings.worktree.submodulesTopLevel:
+  en: "Top level only"
+  zh-CN: "仅顶层"
+settings.worktree.submodulesSkip:
+  en: "Skip"
+  zh-CN: "跳过"
 settings.worktree.locationHint:
   en: "Folder where new worktrees are created, such as ~/worktrees. Existing worktrees stay where they are. Leave empty to use the s1code data folder."
   zh-CN: "新建 Worktree 存放的文件夹，例如 ~/worktrees。现有 Worktree 保持原位置。留空时使用 s1code 数据目录。"
@@ -3566,6 +3593,9 @@ settings.worktree.invalidLocation:
 system.branchNotRenamed:
   en: "Branch not renamed"
   zh-CN: "分支未重命名"
+system.worktreeSubmodulesFailed:
+  en: "Some Git submodules could not be checked out."
+  zh-CN: "部分 Git 子模块无法检出。"
 new.worktree.current:
   en: "Current checkout"
   zh-CN: "当前检出"
@@ -4096,6 +4126,9 @@ worktree.protection.external:
 worktree.protection.nestedRepository:
   en: "Contains a nested Git repository"
   zh-CN: "包含嵌套的 Git 仓库"
+worktree.protection.submodules:
+  en: "Contains initialized Git submodules"
+  zh-CN: "包含已初始化的 Git 子模块"
 worktree.protection.notLinked:
   en: "Not a linked worktree"
   zh-CN: "不是关联的 Worktree"
@@ -4255,12 +4288,18 @@ worktree.setup.fetching:
 worktree.setup.naming:
   en: "Naming branch…"
   zh-CN: "正在命名分支…"
+worktree.setup.submodules:
+  en: "Initializing submodules…"
+  zh-CN: "正在初始化子模块…"
 worktree.setup.cancelling:
   en: "Canceling worktree setup…"
   zh-CN: "正在取消创建 Worktree…"
 worktree.setup.cancelled:
   en: "Worktree setup canceled."
   zh-CN: "已取消创建 Worktree。"
+worktree.setup.sparsePatternsUnavailable:
+  en: "The sparse checkout pattern file could not be read from the starting commit."
+  zh-CN: "无法从起始提交读取稀疏检出模式文件。"
 worktree.setup.failed:
   en: "Worktree setup failed."
   zh-CN: "Worktree 创建失败。"

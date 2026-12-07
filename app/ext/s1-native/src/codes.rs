@@ -118,6 +118,7 @@ mirror!(
         WorktreeUnavailable,
         WorktreeFetchFailed,
         WorktreeCreateFailed,
+        WorktreeSparsePatternsUnavailable,
         WorktreeNoCommits,
         AlreadyResolved,
         PermissionExpired,
@@ -399,6 +400,7 @@ mirror!(
         AgentAuthRequired,
         SideChatContext,
         BranchNotRenamed,
+        WorktreeSubmodulesFailed,
     }
 );
 
@@ -606,13 +608,22 @@ mirror!(
     }
 );
 mirror!(
+    WorktreeSubmodules = settings::WorktreeSubmodules {
+        Recursive,
+        TopLevel,
+        None,
+    }
+);
+mirror!(
     WorktreeSetup = worktree::WorktreeSetup {
         FetchingBase,
         Creating,
+        Submodules,
         Naming,
         Cancelling,
         Cancelled,
-        Failed
+        Failed,
+        SparsePatternsUnavailable,
     }
 );
 mirror!(
@@ -631,6 +642,7 @@ mirror!(
         NotLinked,
         External,
         NestedRepository,
+        Submodules,
         Dirty,
         IgnoredFiles,
         Running,

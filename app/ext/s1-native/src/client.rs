@@ -607,6 +607,20 @@ impl Client {
         actions::perform::<ProjectRemove>(&env_id, &project_ref(project_id)).await
     }
 
+    pub async fn set_project_sparse_patterns(
+        env_id: String,
+        project_id: String,
+        path: Option<String>,
+    ) -> ActionResult {
+        let params = ProjectUpdateParams {
+            project_id: ProjectId::from_raw(project_id),
+            name: None,
+            default_agent_id: None,
+            worktree_sparse_patterns_path: Some(path),
+        };
+        actions::perform::<ProjectUpdate>(&env_id, &params).await
+    }
+
     pub async fn load_older(env_id: String, thread_id: String) -> ActionResult {
         if !local(&env_id) {
             return ActionResult::failed(FailureCode::UnknownEnvironment);

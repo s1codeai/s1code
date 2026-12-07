@@ -10,17 +10,19 @@ import { scopedTestId, ThreadScopeContext } from "./scope";
 const stageTexts: Record<SetupStage, () => string> = {
   fetchingBase: () => t("worktree.setup.fetching"),
   creating: () => t("new.worktree.creating"),
+  submodules: () => t("worktree.setup.submodules"),
   naming: () => t("worktree.setup.naming"),
   cancelling: () => t("worktree.setup.cancelling"),
   cancelled: () => t("worktree.setup.cancelled"),
   failed: () => t("worktree.setup.failed"),
+  sparsePatternsUnavailable: () => t("worktree.setup.sparsePatternsUnavailable"),
 };
 
 export function WorktreeSetup() {
   const scope = ThreadScopeContext();
   const setup = () => scope.thread()?.worktreeSetup;
   const id = (name: string) => scopedTestId(scope, name);
-  const stopped = () => setup() === "cancelled" || setup() === "failed";
+  const stopped = () => setup() === "cancelled" || setup() === "failed" || setup() === "sparsePatternsUnavailable";
   const act = (action: (thread: ThreadView) => Promise<ActionResult>) => () => {
     const thread = scope.thread();
     if (thread) reportAsync(action(thread));

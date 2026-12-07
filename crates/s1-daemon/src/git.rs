@@ -146,15 +146,23 @@ impl Git {
     }
 
     async fn listing(&self, args: &[&str], separator: u8) -> Result<Vec<u8>, RpcError> {
-        let command = self
-            .command(args)
+        self.run_listing(args, separator, self.command(args)).await
+    }
+
+    async fn run_listing(
+        &self,
+        args: &[&str],
+        separator: u8,
+        command: GitCommand,
+    ) -> Result<Vec<u8>, RpcError> {
+        let command = command
             .max_output_bytes(LISTING_MAX_OUTPUT_BYTES)
             .timeout(LISTING_TIMEOUT);
         Ok(whole_records(self.run(args, command).await?, separator))
     }
 
-    async fn patch(&self, args: &[&str]) -> Result<(String, bool), RpcError> {
-        let command = self.command(args).max_output_bytes(PATCH_MAX_OUTPUT_BYTES);
+    async fn patch(&self, args: &[&str], command: GitCommand) -> Result<(String, bool), RpcError> {
+        let command = command.max_output_bytes(PATCH_MAX_OUTPUT_BYTES);
         let output = self.run(args, command).await?;
         let mut text = lossy(&output.stdout);
         if output.stdout_truncated {
@@ -476,13 +484,17 @@ impl Git {
             .map(|u| u.file)
             .collect();
         let head = self.head_or_empty().await?;
-        let (tracked, ..) = self.tracked(&[head], false, Patches::Skip, None).await?;
+        let (tracked, ..) = self
+            .tracked(&[head], false, Patches::Skip, None, None)
+            .await?;
         let uncommitted = stat(tracked.iter().chain(&untracked));
         let base_ref = self.default_base().await;
         let against_base = match &base_ref {
             Some(base) => {
                 let from = self.merge_base(base).await?;
-                let (tracked, ..) = self.tracked(&[from], false, Patches::Skip, None).await?;
+                let (tracked, ..) = self
+                    .tracked(&[from], false, Patches::Skip, None, None)
+                    .await?;
                 stat(tracked.iter().chain(&untracked))
             }
             None => DiffStat::default(),

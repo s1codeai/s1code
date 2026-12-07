@@ -35,6 +35,8 @@ pub(crate) enum WorkspaceError {
     ExistingWorktree,
     #[error("invalid workspace field: {0}")]
     InvalidField(&'static str),
+    #[error("sparse checkout pattern file is unavailable at the starting ref: {0}")]
+    SparsePatternsUnavailable(String),
     #[error(transparent)]
     Create(GitError),
     #[error(transparent)]
@@ -71,6 +73,9 @@ impl From<WorkspaceError> for RpcError {
             }
             WorkspaceError::InvalidField(field) => {
                 Self::new(ErrorCode::InvalidParams).with("field", field)
+            }
+            WorkspaceError::SparsePatternsUnavailable(path) => {
+                Self::new(ErrorCode::WorktreeSparsePatternsUnavailable).with("path", path)
             }
             WorkspaceError::Directory(error) => error.into(),
             WorkspaceError::Store(error) => error.into(),
@@ -381,6 +386,13 @@ impl Engine {
         branch: Option<&str>,
         setup: Option<&ThreadId>,
     ) -> Result<(Worktree, BranchName), WorkspaceError> {
+        let project = self.store().project(project)?;
+        let patterns = super::sparse::read_patterns(
+            root,
+            &base.oid,
+            project.worktree_sparse_patterns_path.as_deref(),
+        )
+        .await?;
         let _repo = self.checkout_lock(&base.common).lock_owned().await;
         let existing = repo::local_branches(root).await;
         let unnamed = branch.is_none();
@@ -405,7 +417,7 @@ impl Engine {
             }
             None => {
                 let settings = self.settings();
-                let naming = settings.git.branch_naming(project);
+                let naming = settings.git.branch_naming(&project.project_id);
                 branch_name::temporary_for(naming.mode, naming.prefix, &existing)
                     .ok_or(WorkspaceError::BranchExists)?
             }
@@ -430,17 +442,29 @@ impl Engine {
             registration::create_claimed_branch(root, &tree, &base.oid)
                 .await
                 .map_err(WorkspaceError::Create)?;
-            registration::checkout_branch(root, &tree, base.tracking.as_deref())
-                .await
-                .map_err(WorkspaceError::Create)?;
-            return Ok((tree, naming));
-        }
-        if let Err(error) =
-            registration::add(root, &tree, &base.oid, base.tracking.as_deref()).await
+            registration::checkout_branch(
+                root,
+                &tree,
+                base.tracking.as_deref(),
+                patterns.as_deref(),
+            )
+            .await
+            .map_err(WorkspaceError::Create)?;
+        } else if let Err(error) = registration::add(
+            root,
+            &tree,
+            &base.oid,
+            base.tracking.as_deref(),
+            patterns.as_deref(),
+        )
+        .await
         {
             self.rollback_worktree_claim(root, &tree).await;
             return Err(WorkspaceError::Create(error));
         }
+        drop(_repo);
+        self.prepare_submodules(&tree.path, &base.common, setup)
+            .await?;
         Ok((tree, naming))
     }
 }
