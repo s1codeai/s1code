@@ -113,7 +113,7 @@ routes! {
         ProjectRemove => |e, p| async move { done(e.remove_project(p).await) },
         ProjectEnsureScratch => |e, _| e.ensure_scratch_project(),
         ProjectWorktreeRefsGet => |e, p| e.project_worktree_refs(p),
-        ThreadUpdate => |e, p| async move { e.update_thread(&p).await },
+        ThreadUpdate => |e, p| async move { e.update_thread_and_remember(&p).await },
         ThreadContextGet => |e, p| ready(e.thread_context(&p.thread_id)),
         RunCancel => |e, p| ready(done(e.cancel_run(&p.thread_id))),
         QuestionAnswer => |e, p| async move { done(e.answer_client_question(p).await) },

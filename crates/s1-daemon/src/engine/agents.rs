@@ -34,8 +34,6 @@ impl Engine {
                 .map(|t| t.agent_id.as_str());
             if agent.is_some_and(|a| change.relaunch.iter().any(|r| r == a)) {
                 handle.send(Command::Reload);
-            } else {
-                handle.send(Command::Configure);
             }
         }
         for id in &change.relaunch {
@@ -152,6 +150,25 @@ impl Engine {
         mut params: SettingsUpdateParams,
     ) -> Result<Settings, RpcError> {
         self.attach_registry_launch(&mut params).await?;
+        if let Some(update) = &mut params.remember_model {
+            let agent = self
+                .agents()
+                .into_iter()
+                .find(|agent| agent.agent_id == update.selection.agent_id)
+                .ok_or_else(|| RpcError::new(ErrorCode::AgentNotFound))?;
+            update.selection.options = update.selection.options.clone().normalized(
+                agent
+                    .models
+                    .iter()
+                    .find(|model| model.model_id == update.selection.model_id),
+            );
+        }
+        let memory_only = params.remember_model.is_some()
+            && params
+                == SettingsUpdateParams {
+                    remember_model: params.remember_model.clone(),
+                    ..Default::default()
+                };
         let _update = self.settings_updates.locked();
         let change = self
             .shared
@@ -159,7 +176,13 @@ impl Engine {
             .settings()
             .update(params, |id| self.launcher().registry().get(id).is_some())?;
         let settings = change.settings.clone();
-        self.apply_settings_change(change);
+        if memory_only {
+            self.hub().publish_env(&EnvEvent::SettingsChanged {
+                settings: settings.clone(),
+            });
+        } else {
+            self.apply_settings_change(change);
+        }
         Ok(settings)
     }
 

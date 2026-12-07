@@ -75,6 +75,7 @@ async fn new_thread(h: &Harness) -> ThreadSummary {
             permission_mode: Some(PermissionMode::ApprovalRequired),
             model_id: None,
             effort: None,
+            service_tier: None,
             interaction_mode: None,
         })
         .await
@@ -399,6 +400,7 @@ async fn messages_require_hello_and_unknown_ops_fail() {
             permission_mode: None,
             model_id: None,
             effort: None,
+            service_tier: None,
             interaction_mode: None,
         })
         .await

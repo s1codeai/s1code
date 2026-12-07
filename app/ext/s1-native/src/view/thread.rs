@@ -72,6 +72,7 @@ pub struct ThreadOptions {
     pub interaction_mode: InteractionMode,
     pub model: String,
     pub effort: String,
+    pub service_tier: Option<String>,
     pub title: String,
 }
 
@@ -106,6 +107,7 @@ pub struct ThreadView {
     pub agent_id: String,
     pub model_id: Option<String>,
     pub effort: Option<String>,
+    pub service_tier: Option<String>,
     pub permission_mode: PermissionMode,
     pub interaction_mode: InteractionMode,
     pub status: ThreadStatus,
@@ -192,6 +194,7 @@ pub fn thread(
         agent_id: t.agent_id.clone(),
         model_id: t.model_id.clone(),
         effort: t.effort.clone(),
+        service_tier: t.service_tier.clone(),
         permission_mode: t.permission_mode.into(),
         interaction_mode: t.interaction_mode.into(),
         status: status.into(),

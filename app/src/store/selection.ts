@@ -1,13 +1,16 @@
 import { batch, signal } from "nsh";
 import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
-import { allThreads, connect, LOCAL, onThreadsArrived } from "./session";
-import type { ThreadView, WorkspaceRequest } from "./types";
+import { threadModel } from "./models";
+import { agents, allThreads, connect, LOCAL, onThreadsArrived, settings } from "./session";
+import type { ModelSelectionView, ThreadView, WorkspaceRequest } from "./types";
 
 const composingNew = signal(false);
 const preferredProjectSignal = signal<string | null>(null);
 const workspaceSeed = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
 const draftAgent = signal<string | null>(null);
+const draftRevision = signal(0);
+const carriedModel = signal<ModelSelectionView | undefined>(undefined);
 
 export const currentThread = mainFeed.thread;
 export const currentThreadId = mainFeed.threadId;
@@ -22,7 +25,14 @@ export const setPreferredProject = (projectId: string | null) => preferredProjec
 export const draftWorkspaceSeed = () => workspaceSeed();
 export const clearDraftWorkspaceSeed = () => workspaceSeed.set(null);
 export const draftAgentId = () => draftAgent();
+export const newDraftRevision = () => draftRevision();
 export const clearDraftAgent = () => draftAgent.set(null);
+
+export function newThreadSelection(projectAgent?: string): ModelSelectionView | undefined {
+  agents();
+  settings();
+  return Client.newThreadSelection(projectAgent, draftAgent() ?? undefined, carriedModel()) ?? undefined;
+}
 
 export function openThread(threadId: string, envId: string = LOCAL) {
   composingNew.set(false);
@@ -30,7 +40,10 @@ export function openThread(threadId: string, envId: string = LOCAL) {
 }
 
 export function startNewThread(projectId?: string, providerId?: string) {
+  const thread = currentThread();
+  carriedModel.set(thread ? threadModel(thread) : undefined);
   draftAgent.set(providerId ?? null);
+  draftRevision.update((revision) => revision + 1);
   workspaceSeed.set(null);
   if (projectId) preferredProjectSignal.set(projectId);
   mainFeed.close();

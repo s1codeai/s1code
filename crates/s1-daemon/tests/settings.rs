@@ -76,6 +76,7 @@ fn create(h: &Harness) -> ThreadCreateParams {
         permission_mode: None,
         model_id: None,
         effort: None,
+        service_tier: None,
         interaction_mode: None,
     }
 }
@@ -266,6 +267,7 @@ async fn settings_round_trip_and_shape_new_threads() {
             permission_mode: Some(PermissionMode::FullAccess),
             model_id: Some("m-small".into()),
             effort: Some("low".into()),
+            service_tier: None,
             ..create(&h)
         })
         .await
@@ -1726,6 +1728,7 @@ async fn an_idle_lineage_can_remove_a_checkout_behind_the_default() {
                 agent_id: owned.agent_id.clone(),
                 model_id: None,
                 effort: None,
+                service_tier: None,
                 permission_mode: owned.permission_mode,
                 interaction_mode: Default::default(),
                 created_by: Default::default(),

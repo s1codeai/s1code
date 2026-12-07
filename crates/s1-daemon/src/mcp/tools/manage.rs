@@ -13,7 +13,8 @@ use time::format_description::well_known::Rfc3339;
 
 use super::status::Status;
 use super::target::{
-    ModelSelection, ModelSelectionArg, effort_of, inherited_selection, validate_selection,
+    ModelSelection, ModelSelectionArg, effort_of, inherited_selection, service_tier_of,
+    validate_selection,
 };
 use super::text::first_line_title;
 use super::{Context, active_run, effective_model, last_finished_run, pending_permissions_for};
@@ -651,6 +652,7 @@ pub async fn configure(cx: &Context<'_>, args: ConfigureArgs) -> ToolResult<Conf
         .update_thread(&ThreadUpdateParams {
             model_id: (!unchanged_model || switching).then(|| selection.model.clone()),
             effort: Some(effort_of(&selection.options).unwrap_or_default()),
+            service_tier: Some(service_tier_of(&selection.options).unwrap_or_default()),
             agent_id: switching.then(|| selection.instance_id.clone()),
             ..ThreadUpdateParams::new(id.clone())
         })

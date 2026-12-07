@@ -1,7 +1,9 @@
 import { computed, keymap, Scroll, signal, type Signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { agentSettings, saveAgentSettings } from "../../store/settings";
-import type { AgentView, ModelView, PermissionMode } from "../../store/types";
+import { modelName, modelOf, pickerSelection, visibleModels } from "../../store/models";
+import type { AgentView, ModelSelectionView, ModelView, PermissionMode } from "../../store/types";
+import { IconButton } from "../../ui/IconButton";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
@@ -13,25 +15,24 @@ import { Segmented } from "../../ui/Segmented";
 import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { configuredModel, defaultEffortOf, effortsFor, modelName, modelOf, visibleModels } from "../../store/models";
 import { effortLabel, tierLabel } from "../../shared/models";
 import { persist } from "../../shared/feedback";
-import { familyName, modelChoices, type ModelChoice } from "./modelChoices";
-import { permissionHint, permissionLabel, permissionModes } from "./permission";
+import { favoriteIcon } from "../settings/favoriteIcon";
+import { defaultVariant, familyName, modelChoices, modelMatchRank, type ModelChoice } from "./modelChoices";
+import { permissionHint, permissionLabel, permissionModes, supportedMode } from "./permission";
 
 export type ModelPickerProps = {
   open?: Signal<boolean>;
   catalog: AgentView[];
-  agentId: string | undefined;
-  model: string;
-  effort: string;
+  selection?: ModelSelectionView;
   permission: PermissionMode;
   permissionCeiling?: PermissionMode;
   agentLockReason?: string;
   switchingContext?: boolean;
   testID: string;
   agentTestID: string;
-  onChoose: (agentId: string, model: string, effort: string) => void;
+  resolveSelection?: typeof pickerSelection;
+  onChoose: (selection: ModelSelectionView) => void;
   onPermission: (mode: PermissionMode) => void;
 };
 
@@ -42,20 +43,12 @@ function pickerName(agent: AgentView | undefined, agentId: string | undefined, m
   return familyName(agent?.models ?? [], model) ?? modelName(agent, model);
 }
 
-function effectiveModel(agent: AgentView | undefined, explicit: string): string {
-  if (explicit || !agent) return explicit;
-  return configuredModel(agent, agentSettings(agent.agentId).defaultModel);
-}
-
-function effectiveEffort(agent: AgentView | undefined, model: string, explicit: string): string {
+function effectiveEffort(agent: AgentView | undefined, selection: ModelSelectionView | undefined): string {
+  if (!selection) return "";
   const variant = modelChoices(agent?.models ?? [])
     .flatMap((choice) => choice.variants)
-    .find((entry) => entry.modelId === model);
-  if (variant) return variant.level;
-  const supported = effortsFor(agent, model);
-  if (!supported.length) return "";
-  if (explicit && supported.includes(explicit)) return explicit;
-  return defaultEffortOf(agent, model);
+    .find((entry) => entry.modelId === selection.modelId);
+  return variant?.level ?? selection.effort;
 }
 
 function reasoningLabel(level: string, model: ModelView | undefined): string {
@@ -66,28 +59,38 @@ function reasoningLabel(level: string, model: ModelView | undefined): string {
   return effortLabel(level);
 }
 
-function fastTier(agent: AgentView | undefined, model: string): boolean {
-  if (!agent) return false;
-  const tier = agentSettings(agent.agentId).serviceTier;
-  return !!tier && !!modelOf(agent, model)?.serviceTiers.some((entry) => entry.id === tier);
-}
+const favoritesTab = ":favorites";
 
 function Rail(props: { catalog: AgentView[]; prefix: string; focus: string | undefined; lockReason?: string; switchingContext?: boolean; current: string | undefined; onFocus: (id: string) => void }) {
-  const available = () => props.catalog.filter((agent) => agent.enabled);
-  const showNames = () => !isNarrow() && new Set(available().map((agent) => agent.kind)).size < available().length;
+  const showNames = () => !isNarrow() && new Set(props.catalog.map((agent) => agent.kind)).size < props.catalog.length;
   return (
     <Scroll class="shrink-0 border-r border-line-1" classList={{ "w-12": !showNames(), "w-[152px]": showNames() }} contentClass="gap-1 py-2">
-      <Each of={available()} key={(agent) => agent.agentId}>
+      <RailTile
+        testID={`${props.prefix}-favorites`}
+        label={t("picker.favorites")}
+        showName={showNames()}
+        selected={props.focus === favoritesTab}
+        tooltip={<Tip label={t("picker.favorites")} placement="right" />}
+        onPress={() => props.onFocus(favoritesTab)}
+      >
+        <Icon name={favoriteIcon(true)} size={18} />
+      </RailTile>
+      <Each of={props.catalog} key={(agent) => agent.agentId}>
         {(agent) => {
-          const pinned = () => !!props.lockReason && agent().agentId !== props.current;
+          const other = () => agent().agentId !== props.current;
+          const detail = () => {
+            if (!agent().available) return t("picker.agentUnavailable");
+            if (!other()) return undefined;
+            return props.lockReason ?? (props.switchingContext ? t("agent.switchNote") : undefined);
+          };
           return (
             <RailTile
               testID={`${props.prefix}-${agent().agentId}`}
               label={agent().name}
               showName={showNames()}
               selected={props.focus === agent().agentId}
-              disabled={!agent().available || pinned()}
-              tooltip={<Tip label={agent().name} detail={agent().agentId !== props.current && props.switchingContext ? props.lockReason ?? t("agent.switchNote") : undefined} placement="right" />}
+              disabled={!agent().available || (other() && !!props.lockReason)}
+              tooltip={<Tip label={agent().name} detail={detail()} placement="right" />}
               onPress={() => props.onFocus(agent().agentId)}
             >
               <AgentLogo kind={agent().kind} size={18} />
@@ -142,36 +145,37 @@ function EffortList(props: EffortListProps) {
   );
 }
 
-function SpeedToggle(props: { agent: AgentView; model: ModelView | undefined }) {
+function SpeedToggle(props: { model: ModelView | undefined; tier: string; onChoose: (tier: string) => void }) {
   const tiers = () => props.model?.serviceTiers ?? [];
-  const current = () => agentSettings(props.agent.agentId).serviceTier;
-  const scope = () => t("picker.speedScope", { agent: props.agent.name });
   const options = () => [
-    { value: "", label: t("picker.standard"), testID: "picker-speed-standard" },
-    ...tiers().map((tier) => ({
+    { value: "default", label: t("picker.standard"), testID: "picker-speed-standard" },
+    ...(tiers().length ? tiers().filter((tier) => tier.id !== "default") : [{ id: "fast", name: "" }]).map((tier) => ({
       value: tier.id,
       label: tierLabel(tier.id, tier.name),
-      icon: tier.id === "fast" ? ("zap" as const) : undefined,
+      icon: /^(fast|priority|ultrafast)$/.test(tier.id) ? ("zap" as const) : undefined,
       testID: `picker-speed-${tier.id}`,
     })),
   ];
   return (
-    <If when={tiers().length > 0}>
-      <Segmented
-        testID="picker-speed"
-        label={scope()}
-        tooltip={<Tip label={t("picker.speed")} detail={scope()} placement="top" />}
-        value={current()}
-        options={options()}
-        onChange={(value) => persist(saveAgentSettings(props.agent.agentId, { serviceTier: value }))}
-      />
-    </If>
+    <Segmented
+      testID="picker-speed"
+      label={t("picker.speed")}
+      tooltip={<Tip label={t("picker.speed")} detail={tiers().length ? undefined : t("picker.noFast")} placement="top" />}
+      disabled={!tiers().length}
+      value={props.tier || "default"}
+      options={options()}
+      onChange={props.onChoose}
+    />
   );
 }
 
-function PermissionMenu(props: { modes: PermissionMode[]; mode: PermissionMode; ceiling?: PermissionMode; onChoose: (mode: PermissionMode) => void }) {
+function PermissionMenu(props: { modes: PermissionMode[]; currentModes: PermissionMode[]; mode: PermissionMode; ceiling?: PermissionMode; onChoose: (mode: PermissionMode) => void }) {
   const limit = () => (props.ceiling ? permissionModes.indexOf(props.ceiling) : permissionModes.length - 1);
-  const blocked = (mode: PermissionMode) => permissionModes.indexOf(mode) > limit();
+  const disabledReason = (mode: PermissionMode) => {
+    if (permissionModes.indexOf(mode) > limit()) return t("permission.childLimit");
+    if (!props.currentModes.includes(mode)) return t("picker.permissionUnavailable");
+    return undefined;
+  };
   return (
     <Menu label={t("composer.permission")} align="end" placement="top" width="wide" trigger={<MenuTrigger variant="control" icon="shield" label={permissionLabel(props.mode)} testID="permission-menu" />}>
       <Each of={props.modes}>
@@ -180,9 +184,9 @@ function PermissionMenu(props: { modes: PermissionMode[]; mode: PermissionMode; 
             testID={`permission-${option()}`}
             checkable
             checked={props.mode === option()}
-            disabled={blocked(option())}
+            disabled={disabledReason(option()) !== undefined}
             label={permissionLabel(option())}
-            description={blocked(option()) ? t("permission.childLimit") : permissionHint(option())}
+            description={disabledReason(option()) ?? permissionHint(option())}
             onSelect={() => props.onChoose(option())}
           />
         )}
@@ -193,93 +197,135 @@ function PermissionMenu(props: { modes: PermissionMode[]; mode: PermissionMode; 
   );
 }
 
+type ModelRow = { agent: AgentView; choice: ModelChoice; favoriteId: string; favorite: boolean; exact?: boolean };
+
+function rowKey(row: ModelRow): string {
+  return `${row.agent.agentId}/${row.choice.modelId}`;
+}
+
+function agentRows(agent: AgentView): ModelRow[] {
+  const models = visibleModels(agent);
+  const favorites = agentSettings(agent.agentId).favoriteModels;
+  return modelChoices(models).map((choice) => {
+    const favoriteId = [choice.modelId, ...choice.variants.map((variant) => variant.modelId)].find((id) => favorites.includes(id));
+    return { agent, choice, favoriteId: favoriteId ?? defaultVariant(choice, models), favorite: favoriteId !== undefined };
+  }).sort((left, right) => Number(right.favorite) - Number(left.favorite));
+}
+
 function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
-  const focus = signal<string | undefined>(props.agentId);
+  const resolve = props.resolveSelection ?? pickerSelection;
+  const catalog = computed(() => props.catalog.filter((agent) => agent.enabled));
+  const currentId = () => props.selection?.agentId;
+  const current = computed(() => props.selection
+    ? resolve(props.selection.agentId, undefined, props.selection)
+    : undefined);
+  const selectable = (agent: AgentView) => agent.available && (!props.agentLockReason || agent.agentId === currentId());
+  const favorites = computed(() => catalog().filter((agent) => agent.available).flatMap((agent) => {
+    const ids = agentSettings(agent.agentId).favoriteModels;
+    return visibleModels(agent).filter((model) => ids.includes(model.modelId)).map((model): ModelRow => ({
+      agent, favoriteId: model.modelId, favorite: true, exact: true,
+      choice: { modelId: model.modelId, name: model.name, variants: [] },
+    }));
+  }));
+  const focus = signal<string | undefined>(favorites().some((entry) => selectable(entry.agent)) ? favoritesTab : currentId());
   const query = signal("");
   const moreOpen = signal(false);
-  const agent = () => props.catalog.find((entry) => entry.agentId === focus());
-  const sameAgent = () => focus() === props.agentId;
-  const model = () => effectiveModel(agent(), sameAgent() ? props.model : agentSettings(focus() ?? "").defaultModel);
-  const all = computed(() => modelChoices(visibleModels(agent())));
-  const main = computed(() => modelChoices(visibleModels(agent(), false)));
-  const more = computed(() => modelChoices(visibleModels(agent()).filter((model) => model.more)));
   const needle = () => query().trim().toLowerCase();
-  const choices = () => needle() ? all() : [...main(), ...more()];
-  const chosen = () => choices().find((choice) => choice.modelId === model() || choice.variants.some((variant) => variant.modelId === model()));
-  const chosenModel = () => modelOf(agent(), model());
-  const effort = () => effectiveEffort(agent(), model(), sameAgent() ? props.effort : agentSettings(focus() ?? "").defaultEffort);
-  const fold = () => !needle() && more().length > 0;
-  const direct = () => {
-    if (!needle() && agent()?.kind === "fake" && !more().length) {
-      return main().filter((entry) => featuredScenarios.has(entry.modelId));
-    }
-    if (!needle()) return main();
-    return all().filter((entry) =>
-      entry.name.toLowerCase().includes(needle()) ||
-      entry.modelId.toLowerCase().includes(needle()) ||
-      entry.variants.some((variant) => variant.modelId.toLowerCase().includes(needle()))
-    );
+  const agent = () => {
+    const current = catalog().find((entry) => entry.agentId === currentId());
+    if (needle() || focus() === favoritesTab) return current;
+    return catalog().find((entry) => entry.agentId === focus() && selectable(entry)) ?? current;
   };
+  const shown = computed(() => {
+    const id = agent()?.agentId;
+    return id ? resolve(id, undefined, props.selection) : undefined;
+  });
+  const chosenModel = () => modelOf(agent(), shown()?.modelId ?? "");
+  const chosenFamily = () => modelChoices(agent()?.models ?? []).find((choice) =>
+    choice.modelId === shown()?.modelId || choice.variants.some((variant) => variant.modelId === shown()?.modelId));
+  const levels = () => {
+    const variants = chosenFamily()?.variants;
+    return variants?.length ? variants.map((variant) => variant.level) : chosenModel()?.efforts ?? [];
+  };
+  const rows = computed(() => {
+    const current = agent();
+    return current ? agentRows(current) : [];
+  });
+  const more = computed(() => rows().filter((row) =>
+    !row.favorite && modelOf(row.agent, row.choice.modelId)?.more));
+  const fold = () => !needle() && focus() !== favoritesTab && more().length > 0;
+  const direct = computed(() => {
+    const term = needle();
+    if (term) {
+      return catalog().filter((agent) => agent.available).flatMap(agentRows)
+        .map((row) => ({ row, rank: modelMatchRank(row.choice, term) }))
+        .filter(({ rank }) => rank > 0)
+        .sort((a, b) => b.rank - a.rank || Number(b.row.favorite) - Number(a.row.favorite))
+        .map(({ row }) => row);
+    }
+    if (focus() === favoritesTab) return favorites();
+    const main = rows().filter((row) => !more().includes(row));
+    if (agent()?.kind === "fake" && !more().length) {
+      return main.filter((row) => row.favorite || featuredScenarios.has(row.choice.modelId));
+    }
+    return main;
+  });
   const list = () => fold() && moreOpen() ? [...direct(), ...more()] : direct();
-  const kind = () => agent()?.kind ?? "";
-  const showKeys = () => !isNarrow();
   const focusAgent = (id: string) => {
     if (id !== focus()) moreOpen.set(false);
     focus.set(id);
     query.set("");
   };
-  const commit = (model: string, effort: string) => {
-    const id = focus();
-    if (!id || (!sameAgent() && props.agentLockReason)) return false;
-    props.onChoose(id, model, effort);
-    return true;
-  };
-  const commitAndClose = (model: string, effort: string) => {
-    if (commit(model, effort)) props.onPicked();
-  };
-  const pick = (choice: ModelChoice) => {
-    const current = effort();
-    const variant = choice.variants.find((entry) => entry.level === current) ?? choice.variants[0];
-    if (variant) {
-      commitAndClose(variant.modelId, "");
-      return;
-    }
-    const supported = effortsFor(agent(), choice.modelId);
-    const fallback = defaultEffortOf(agent(), choice.modelId);
-    const kept = current === "" || supported.includes(current) ? current : fallback;
-    commitAndClose(choice.modelId, supported.length ? kept : "");
-  };
-  const levels = () => {
-    const choice = chosen();
-    if (!choice) return [];
-    return choice.variants.length ? choice.variants.map((variant) => variant.level) : effortsFor(agent(), choice.modelId);
+  const pick = (row: ModelRow) => {
+    if (!selectable(row.agent)) return;
+    const previous = resolve(row.agent.agentId, undefined, props.selection);
+    const variant = row.choice.variants.find((entry) => entry.modelId === previous.modelId);
+    const id = variant?.modelId ?? defaultVariant(row.choice, row.agent.models);
+    props.onChoose(resolve(row.agent.agentId, id, props.selection));
+    props.onPicked();
   };
   const chooseEffort = (level: string) => {
-    const choice = chosen();
+    const choice = shown();
     if (!choice) return;
-    const variant = choice.variants.find((variant) => variant.level === level);
-    commit(variant?.modelId ?? choice.modelId, variant ? "" : level);
+    const variant = chosenFamily()?.variants.find((entry) => entry.level === level);
+    if (variant) props.onChoose(resolve(choice.agentId, variant.modelId, props.selection));
+    else props.onChoose({ ...choice, effort: level });
   };
-  const effortList = () => (
-    <EffortList
-      modelLabel={chosen()?.name}
-      efforts={levels()}
-      effort={effort()}
-      defaultEffort={chosenModel()?.defaultEffort ?? ""}
-      model={chosenModel()}
-      onChoose={chooseEffort}
-    />
-  );
-  const row = (entry: () => ModelChoice) => {
-    const shortcut = () => list().findIndex((choice) => choice.modelId === entry().modelId) + 1;
+  const chooseTier = (serviceTier: string) => {
+    const choice = shown();
+    if (choice) props.onChoose({ ...choice, serviceTier });
+  };
+  const row = (entry: () => ModelRow) => {
+    const checked = () => currentId() === entry().agent.agentId && (
+      current()?.modelId === entry().choice.modelId ||
+      (!entry().exact && entry().choice.variants.some((variant) => variant.modelId === current()?.modelId))
+    );
+    const shortcut = () => list().findIndex((row) => rowKey(row) === rowKey(entry())) + 1;
+    const favoriteLabel = () => entry().favorite ? t("settings.provider.unfavorite") : t("settings.provider.favorite");
     return (
       <PickerRow
-        testID={`model-${entry().modelId}`}
-        label={entry().name}
-        leading={<AgentLogo kind={kind()} />}
-        checked={chosen()?.modelId === entry().modelId}
-        shortcutColumn={showKeys()}
+        testID={`model-${entry().choice.modelId}`}
+        label={entry().choice.name}
+        leading={<AgentLogo kind={entry().agent.kind} />}
+        checked={checked()}
+        inlineCheck
+        disabled={!selectable(entry().agent)}
+        shortcutColumn={!isNarrow()}
         shortcut={shortcut() <= 9 ? `mod+${shortcut()}` : undefined}
+        tooltip={!selectable(entry().agent) && props.agentLockReason ? <Tip label={props.agentLockReason} placement="top" /> : undefined}
+        accessoryShown={entry().favorite || isNarrow()}
+        accessory={
+          <IconButton
+            testID={`favorite-${entry().favoriteId}`}
+            icon={favoriteIcon(entry().favorite)}
+            iconSize={14}
+            size={24}
+            label={favoriteLabel()}
+            onPress={() => persist(saveAgentSettings(entry().agent.agentId, {
+              modelFavorite: { modelId: entry().favoriteId, favorite: !entry().favorite },
+            }))}
+          />
+        }
         onPress={() => pick(entry())}
       />
     );
@@ -288,12 +334,24 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
     keymap.bind(`mod+${index}`, () => {
       const entry = list()[index - 1];
       if (entry) pick(entry);
-    });
+    }, { when: "always" });
   }
+  const cycle = (step: number) => {
+    const tabs = [favoritesTab, ...catalog().filter(selectable).map((entry) => entry.agentId)];
+    const index = Math.max(0, tabs.indexOf(focus() ?? ""));
+    const next = tabs[(index + step + tabs.length) % tabs.length];
+    if (next) focusAgent(next);
+  };
+  keymap.bind("mod+shift+arrowup", () => cycle(-1), { when: "always" });
+  keymap.bind("mod+shift+arrowdown", () => cycle(1), { when: "always" });
+  const modes = () => agent()?.capabilities.permissionModes ?? [];
+  const currentModes = () => catalog().find((entry) => entry.agentId === currentId())?.capabilities.permissionModes ?? [];
+  const permission = () => supportedMode(modes().filter((mode) => !props.permissionCeiling
+    || permissionModes.indexOf(mode) <= permissionModes.indexOf(props.permissionCeiling)), props.permission);
   return (
     <View class="flex-col" classList={{ "w-[616px] h-[372px]": !isNarrow(), "w-[340px] h-[440px]": isNarrow() }}>
       <View class="min-h-0 flex-1 flex-row">
-        <Rail catalog={props.catalog} prefix={props.agentTestID} focus={focus()} current={props.agentId} lockReason={props.agentLockReason} switchingContext={props.switchingContext} onFocus={focusAgent} />
+        <Rail catalog={catalog()} prefix={props.agentTestID} focus={focus()} current={currentId()} lockReason={props.agentLockReason} switchingContext={props.switchingContext} onFocus={focusAgent} />
         <View class="min-w-0 flex-1 flex-col pt-2">
           <View class="mx-3">
             <SearchField
@@ -310,10 +368,19 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
             />
           </View>
           <Scroll class="min-h-0 flex-1" contentClass="gap-0.5 px-1.5 py-1.5">
-            <If when={agent()?.available && choices().length === 0 && !query()}>
-              <PickerRow label={t("picker.useAgent", { agent: agent()?.name ?? "" })} checked={sameAgent()} onPress={() => commitAndClose("", "")} />
+            <If when={agent()?.available && !rows().length && !needle() && focus() !== favoritesTab}>
+              <PickerRow label={t("picker.useAgent", { agent: agent()?.name ?? "" })} checked={currentId() === agent()?.agentId}
+                onPress={() => {
+                  const choice = shown();
+                  if (!choice) return;
+                  props.onChoose(choice);
+                  props.onPicked();
+                }} />
             </If>
-            <Each of={direct()} key={(entry) => entry.modelId}>{row}</Each>
+            <Each of={direct()} key={rowKey}>{row}</Each>
+            <If when={!needle() && focus() === favoritesTab && !favorites().length}>
+              <PickerNote text={t("picker.noFavorites")} />
+            </If>
             <If when={fold()}>
               <View class="mt-1 border-t border-line-1 pt-1">
                 <Pressable testID="picker-more-models" label={t("picker.moreModels")} shape="option"
@@ -324,7 +391,7 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
                 </Pressable>
               </View>
               <If when={moreOpen()}>
-                <Each of={more()} key={(entry) => entry.modelId}>{row}</Each>
+                <Each of={more()} key={rowKey}>{row}</Each>
               </If>
             </If>
             <If when={list().length === 0 && query().length > 0}>
@@ -332,17 +399,22 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
             </If>
           </Scroll>
         </View>
-        <If when={agent()?.kind !== "fake"}>
-          <Scroll class="shrink-0 border-l border-line-1 pt-2" classList={{ "w-[212px]": !isNarrow(), "w-[116px]": isNarrow() }}>
-            {effortList()}
-          </Scroll>
-        </If>
+        <Scroll class="shrink-0 border-l border-line-1 pt-2" classList={{ "w-[212px]": !isNarrow(), "w-[116px]": isNarrow() }}>
+          <EffortList modelLabel={chosenFamily()?.name} efforts={levels()} effort={effectiveEffort(agent(), shown())}
+            defaultEffort={chosenModel()?.defaultEffort ?? ""} model={chosenModel()} onChoose={chooseEffort} />
+        </Scroll>
       </View>
       <View class="h-11 shrink-0 flex-row items-center gap-2 border-t border-line-1 px-2">
-        <If when={agent()}>{(current) => <SpeedToggle agent={current()} model={chosenModel()} />}</If>
+        <SpeedToggle model={chosenModel()} tier={shown()?.serviceTier ?? ""} onChoose={chooseTier} />
         <View class="flex-1" />
-        <If when={sameAgent()}>
-          <PermissionMenu modes={agent()?.capabilities.permissionModes ?? []} mode={props.permission} ceiling={props.permissionCeiling} onChoose={props.onPermission} />
+        <If when={modes().length > 0} else={
+          <Pressable shape="chip" label={t("composer.permission")} disabled testID="permission-menu"
+            tooltip={<Tip label={t("picker.noPermission")} placement="top" />} onPress={() => {}}>
+            <Icon name="shield" size={14} tone="3" />
+            <Txt size="small" tone="3">{t("composer.permission")}</Txt>
+          </Pressable>
+        }>
+          <PermissionMenu modes={modes()} currentModes={currentModes()} mode={permission()} ceiling={props.permissionCeiling} onChoose={props.onPermission} />
         </If>
       </View>
     </View>
@@ -351,9 +423,11 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
 
 export function ModelPicker(props: ModelPickerProps) {
   const open = props.open ?? signal(false);
-  const agent = () => props.catalog.find((entry) => entry.agentId === props.agentId);
-  const model = () => effectiveModel(agent(), props.model);
-  const effort = () => effectiveEffort(agent(), model(), props.effort);
+  const agent = () => props.catalog.find((entry) => entry.agentId === props.selection?.agentId);
+  const resolve = props.resolveSelection ?? pickerSelection;
+  const current = computed(() => props.selection ? resolve(props.selection.agentId, undefined, props.selection) : undefined);
+  const model = () => current()?.modelId ?? "";
+  const effort = () => effectiveEffort(agent(), current());
   const selected = () => modelOf(agent(), model());
   return (
     <Popover
@@ -366,14 +440,14 @@ export function ModelPicker(props: ModelPickerProps) {
           variant="picker"
           testID={props.testID}
           leading={<If when={agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
-          label={pickerName(agent(), props.agentId, model())}
+          label={pickerName(agent(), props.selection?.agentId, model())}
           detail={effort() ? reasoningLabel(effort(), selected()) : undefined}
           detailTestID={`${props.testID}-effort`}
-          detailIcon={fastTier(agent(), model()) ? "zap" : undefined}
+          detailIcon={current()?.serviceTier && current()?.serviceTier !== "default" ? "zap" : undefined}
         />
       }
     >
-      <PickerBody {...props} onPicked={() => open.set(false)} />
+      <If when={open()}><PickerBody {...props} onPicked={() => open.set(false)} /></If>
     </Popover>
   );
 }

@@ -11,8 +11,8 @@ use super::attachments::{AttachmentList, claim_pending};
 use super::status::Status;
 use super::target::{
     Inheritable, ModelSelection, ModelSelectionArg, Target, effort_of, inherited_selection,
-    resolve_child, resolve_interaction_mode, resolve_runtime_mode, supported_modes,
-    validate_selection,
+    resolve_child, resolve_interaction_mode, resolve_runtime_mode, service_tier_of,
+    supported_modes, validate_selection,
 };
 use super::text::output_request_problem;
 use super::text::{first_line_title, truncate_utf16};
@@ -241,6 +241,7 @@ pub async fn launch(cx: &Context<'_>, mut args: LaunchArgs) -> ToolResult<Launch
         agent_id: selection.instance_id.clone(),
         model_id: Some(selection.model.clone()).filter(|model| !model.is_empty()),
         effort: effort_of(&selection.options),
+        service_tier: service_tier_of(&selection.options),
         permission_mode: runtime_mode,
         interaction_mode,
         created_by: Actor::Agent,
@@ -654,6 +655,38 @@ mod tests {
             worktree_hint(&WorkspaceError::BaseRef, true),
             "Pass a branch, tag, or commit that exists there; no remote of the project has it either."
         );
+    }
+
+    #[test]
+    fn launch_selection_accepts_advertised_thread_service_tiers() {
+        use serde_json::json;
+
+        let agent: AgentInfo = serde_json::from_value(json!({
+            "agent_id": "codex", "name": "Codex", "available": true,
+            "status": "ready", "kind": "codex",
+            "models": [{ "model_id": "gpt", "name": "GPT", "service_tiers": [{ "id": "priority", "name": "Fast" }] }]
+        })).unwrap();
+        for tier in ["priority", "default", "unsupported"] {
+            let args: LaunchArgs = serde_json::from_value(json!({
+                "title": "Test launch",
+                "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt",
+                    "options": [{"id": "serviceTier", "value": tier}]
+                }
+            }))
+            .unwrap();
+            let result =
+                validate_selection(std::slice::from_ref(&agent), args.model_selection.unwrap());
+            if tier == "unsupported" {
+                assert!(result.is_err());
+            } else {
+                assert_eq!(
+                    service_tier_of(&result.unwrap().options).as_deref(),
+                    Some(tier)
+                );
+            }
+        }
     }
 
     #[test]

@@ -92,7 +92,7 @@ export function SetupCheck(props: { instance: Created; done: () => void }) {
         </If>
       </SettingCard>
       <If when={ready() ? agent() : undefined}>
-        {(current) => <ProviderDefaults agent={current()} basic />}
+        {(current) => <ProviderDefaults agent={current()} />}
       </If>
       <View class="mt-5 flex-row flex-wrap items-center gap-2">
         <Txt grow size="small" tone="3">{t("settings.provider.instanceAdded", { name: props.instance.name })}</Txt>

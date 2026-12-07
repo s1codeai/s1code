@@ -110,7 +110,12 @@ pub async fn create_thread(
         title: optional(options.title),
         permission_mode: Some(options.permission_mode.into()),
         model_id: optional(options.model),
-        effort: optional(options.effort),
+        effort: if options.service_tier.is_some() {
+            Some(options.effort)
+        } else {
+            optional(options.effort)
+        },
+        service_tier: options.service_tier.and_then(optional),
         interaction_mode: Some(options.interaction_mode.into()),
     };
     let thread = if matches!(

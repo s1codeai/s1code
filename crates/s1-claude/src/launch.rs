@@ -148,7 +148,7 @@ pub struct LaunchSpec {
     pub interaction_mode: InteractionMode,
     pub model: Option<String>,
     pub effort: Option<String>,
-    pub fast: bool,
+    pub fast: Option<bool>,
     pub auto_disabled: bool,
     pub mcp_server: Option<String>,
     pub extra: Vec<String>,
@@ -212,10 +212,9 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
     args.push("--thinking-display".into());
     args.push("summarized".into());
     args.push("--settings".into());
-    args.push(if spec.fast {
-        "{\"showThinkingSummaries\":true,\"fastMode\":true}".into()
-    } else {
-        "{\"showThinkingSummaries\":true}".into()
+    args.push(match spec.fast {
+        Some(fast) => format!("{{\"showThinkingSummaries\":true,\"fastMode\":{fast}}}"),
+        None => "{\"showThinkingSummaries\":true}".into(),
     });
     args.extend(spec.extra.iter().cloned());
     args
@@ -305,7 +304,7 @@ mod tests {
             interaction_mode: InteractionMode::Default,
             model: Some("claude-opus-5-5".into()),
             effort: None,
-            fast: false,
+            fast: None,
             auto_disabled: false,
             mcp_server: None,
             extra: Vec::new(),
@@ -419,7 +418,7 @@ mod tests {
     #[test]
     fn fast_mode_and_extra_args_come_last() {
         let mut s = spec(false, PermissionMode::ApprovalRequired);
-        s.fast = true;
+        s.fast = Some(true);
         s.extra = vec!["--fallback-model".into(), "sonnet".into()];
         let args = session_args(&s);
         let n = args.len();

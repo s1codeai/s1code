@@ -22,7 +22,9 @@ use crate::codes::{
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::state::local;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
-use crate::view::env::{AgentView, DaemonInfoView, EnvironmentView, ProjectView, SettingsView};
+use crate::view::env::{
+    AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectView, SettingsView,
+};
 use crate::view::item::{AnswerView, ItemUpdate, ItemView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
@@ -95,6 +97,79 @@ impl Client {
 
     pub fn on_settings(env_id: String, #[args(settings)] listener: Callback<SettingsView>) -> Stop {
         topics::listen(|s| &mut s.settings, env_id, listener)
+    }
+
+    pub fn picker_selection(
+        agent_id: String,
+        model_id: Option<String>,
+        current: Option<ModelSelectionView>,
+    ) -> ModelSelectionView {
+        let current = current.map(s1_protocol::model_selection::ModelSelection::from);
+        crate::state::with_store(|store| {
+            let env = store.env();
+            let agent = env
+                .agents()
+                .iter()
+                .find(|agent| agent.agent_id == agent_id)?;
+            Some(
+                s1_client_core::model_picker::picker_selection(
+                    env.settings(),
+                    agent,
+                    model_id.as_deref(),
+                    current.as_ref(),
+                )
+                .into(),
+            )
+        })
+        .flatten()
+        .or_else(|| {
+            current
+                .filter(|choice| {
+                    choice.agent_id == agent_id
+                        && model_id.as_ref().is_none_or(|id| *id == choice.model_id)
+                })
+                .map(Into::into)
+        })
+        .unwrap_or_else(|| ModelSelectionView {
+            agent_id,
+            model_id: model_id.unwrap_or_default(),
+            ..ModelSelectionView::default()
+        })
+    }
+
+    pub fn new_thread_selection(
+        project_agent: Option<String>,
+        forced_agent: Option<String>,
+        carried: Option<ModelSelectionView>,
+    ) -> Option<ModelSelectionView> {
+        let carried = carried.map(Into::into);
+        crate::state::with_store(|store| {
+            let env = store.env();
+            s1_client_core::model_picker::new_thread_selection(
+                env.settings(),
+                env.agents(),
+                project_agent.as_deref(),
+                forced_agent.as_deref(),
+                carried.as_ref(),
+            )
+            .map(Into::into)
+        })
+        .flatten()
+    }
+
+    pub async fn remember_model(
+        env_id: String,
+        selection: ModelSelectionView,
+        options_only: bool,
+    ) -> ActionResult {
+        let params = SettingsUpdateParams {
+            remember_model: Some(s1_protocol::model_selection::ModelMemoryUpdate {
+                selection: selection.into(),
+                options_only,
+            }),
+            ..SettingsUpdateParams::default()
+        };
+        actions::perform::<SettingsUpdate>(&env_id, &params).await
     }
 
     pub fn app_version() -> String {
@@ -379,18 +454,17 @@ impl Client {
     pub async fn switch_agent(
         env_id: String,
         thread_id: String,
-        agent_id: String,
         permission_mode: PermissionMode,
         mode: InteractionMode,
-        model: String,
-        effort: String,
+        selection: ModelSelectionView,
     ) -> ActionResult {
         let params = ThreadUpdateParams {
-            agent_id: Some(agent_id),
+            agent_id: Some(selection.agent_id),
             permission_mode: Some(permission_mode.into()),
             interaction_mode: Some(mode.into()),
-            model_id: Some(model),
-            effort: Some(effort),
+            model_id: Some(selection.model_id),
+            effort: Some(selection.effort),
+            service_tier: Some(selection.service_tier),
             ..thread_patch(thread_id)
         };
         actions::perform::<ThreadUpdate>(&env_id, &params).await
@@ -399,12 +473,12 @@ impl Client {
     pub async fn update_thread_model(
         env_id: String,
         thread_id: String,
-        model: String,
-        effort: String,
+        selection: ModelSelectionView,
     ) -> ActionResult {
         let params = ThreadUpdateParams {
-            model_id: Some(model),
-            effort: Some(effort),
+            model_id: Some(selection.model_id),
+            effort: Some(selection.effort),
+            service_tier: Some(selection.service_tier),
             ..thread_patch(thread_id)
         };
         actions::perform::<ThreadUpdate>(&env_id, &params).await

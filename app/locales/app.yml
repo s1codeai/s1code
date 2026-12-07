@@ -1470,10 +1470,6 @@ settings.model.emptyHint:
   en: "Models appear after the provider is checked. Type a model ID above to add one."
   zh-CN: "检查提供方后会列出模型，也可以在上方输入模型 ID 添加。"
 
-settings.model.fast:
-  en: "Fast mode"
-  zh-CN: "快速模式"
-
 settings.model.refresh:
   en: "Refresh models"
   zh-CN: "刷新模型"
@@ -1485,14 +1481,6 @@ settings.model.remove:
 settings.model.search:
   en: "Filter or add a model ID"
   zh-CN: "筛选或添加模型 ID"
-
-settings.model.speed:
-  en: "Speed"
-  zh-CN: "速度"
-
-settings.model.standard:
-  en: "Standard"
-  zh-CN: "标准"
 
 settings.model.visible:
   en: "Show %{model} in the model picker"
@@ -2166,9 +2154,29 @@ picker.default:
   en: "Default"
   zh-CN: "默认"
 
-picker.speedScope:
-  en: "Default for %{agent}"
-  zh-CN: "%{agent} 的默认值"
+picker.noFast:
+  en: "This model has no fast mode."
+  zh-CN: "这个模型不支持快速模式。"
+
+picker.noPermission:
+  en: "This agent has no permission options."
+  zh-CN: "这个智能体没有可选的权限档位。"
+
+picker.permissionUnavailable:
+  en: "Select a model from this agent to use this permission mode."
+  zh-CN: "选择这个智能体的模型后可使用此权限档位。"
+
+picker.agentUnavailable:
+  en: "This agent is unavailable."
+  zh-CN: "这个智能体当前不可用。"
+
+picker.favorites:
+  en: "Favorites"
+  zh-CN: "收藏"
+
+picker.noFavorites:
+  en: "No favorites yet"
+  zh-CN: "还没有收藏"
 
 picker.standard:
   en: "Standard"
@@ -4371,12 +4379,12 @@ settings.provider.piAuth:
   zh-CN: "在终端输入 /login，选择登录方式。"
 
 settings.provider.favorite:
-  en: "Pin model"
-  zh-CN: "置顶模型"
+  en: "Favorite model"
+  zh-CN: "收藏模型"
 
 settings.provider.unfavorite:
-  en: "Unpin model"
-  zh-CN: "取消置顶模型"
+  en: "Remove from favorites"
+  zh-CN: "取消收藏"
 
 settings.provider.modelName:
   en: "Model display name"
@@ -4400,10 +4408,6 @@ settings.provider.disabled:
 settings.effect.runtime:
   en: "Changes apply from the next turn; running chats reconnect after the current turn"
   zh-CN: "更改从下一轮起生效，运行中的对话在本轮结束后重连"
-
-settings.effect.nextTurn:
-  en: "Applies next turn"
-  zh-CN: "下一轮生效"
 
 settings.effect.nextMessage:
   en: "Applies to the next message sent during a turn"

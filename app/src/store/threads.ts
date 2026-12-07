@@ -2,7 +2,7 @@ import { Client } from "s1-native";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setPreferredProject, startNewThread } from "./selection";
 import { EFFORT_LEVELS, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE } from "./session";
-import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, PermissionMode, ProjectView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export const composerDrafts = {
   restore: (json: string) => Client.draftsRestore(json),
@@ -28,8 +28,8 @@ export const renameThread = (thread: ThreadView, title: string) => Client.rename
 export const setThreadPlan = (thread: ThreadView, plan: boolean) =>
   Client.setInteractionMode(thread.envId, thread.threadId, plan ? "plan" : "default");
 
-export const updateModel = (envId: string, threadId: string, model: string, effort: string) =>
-  Client.updateThreadModel(envId, threadId, model, effort);
+export const updateModel = (envId: string, threadId: string, choice: ModelSelectionView) =>
+  Client.updateThreadModel(envId, threadId, choice);
 export const updatePermission = (envId: string, threadId: string, mode: PermissionMode) => Client.updateThread(envId, threadId, mode);
 export const cancelRun = (envId: string, threadId: string) => Client.cancelRun(envId, threadId);
 export const answerQuestion = (envId: string, threadId: string, requestId: string, answers: AnswerView[]) =>
@@ -52,9 +52,9 @@ export function sendMessage(
   return Client.sendMessage(envId, threadId, text, freshContext, context);
 }
 
-export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode, model: string, effort: string) {
+export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode, choice: ModelSelectionView) {
   const interaction = agent.capabilities.plan ? thread.interactionMode : "default";
-  return Client.switchAgent(thread.envId, thread.threadId, agent.agentId, mode, interaction, model, effort);
+  return Client.switchAgent(thread.envId, thread.threadId, mode, interaction, choice);
 }
 
 export async function implementPlan(thread: ThreadView, text: string): Promise<ActionResult> {
@@ -118,6 +118,7 @@ type ThreadChoice = {
   mode: PermissionMode;
   model: string;
   effort: string;
+  serviceTier: string;
   plan: boolean;
   workspace?: WorkspaceRequest;
 };
@@ -129,6 +130,7 @@ export async function createThreadFromDraft(choice: ThreadChoice, text: string):
     interactionMode: choice.plan ? "plan" : "default",
     model: choice.model,
     effort: choice.effort,
+    serviceTier: choice.serviceTier,
     title: titleFrom(text),
     initialMessage: text,
     workspace: choice.workspace,

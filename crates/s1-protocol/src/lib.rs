@@ -8,6 +8,7 @@ pub mod ids;
 pub mod item;
 mod macros;
 pub mod model;
+pub mod model_selection;
 pub mod ops;
 pub mod permission;
 pub mod rpc;

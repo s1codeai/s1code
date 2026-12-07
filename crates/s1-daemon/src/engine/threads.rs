@@ -7,6 +7,7 @@ use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::item::ItemBody;
 use s1_protocol::model::{Actor, CreationSource, ProjectSummary, ThreadSummary, now_ms};
+use s1_protocol::model_selection::{ModelMemoryUpdate, ModelSelection};
 use s1_protocol::ops::{
     ThreadCreateParams, ThreadProvisionParams, ThreadUpdateParams, WorkspaceStrategy,
 };
@@ -17,6 +18,7 @@ use s1_protocol::{ErrorCode, RpcError};
 use super::Engine;
 use crate::runtime::Command;
 use crate::store::{ContextTransfer, NewThread};
+use crate::sync::LockExt;
 
 struct ThreadPlan {
     project: ProjectSummary,
@@ -147,6 +149,89 @@ impl Engine {
         Ok(thread)
     }
 
+    fn valid_service_tier(
+        &self,
+        agent_id: &str,
+        model_id: Option<&str>,
+        tier: Option<String>,
+    ) -> Option<String> {
+        let tier = tier.filter(|tier| !tier.is_empty())?;
+        let agent = self
+            .agents()
+            .into_iter()
+            .find(|agent| agent.agent_id == agent_id)?;
+        let model = match model_id.filter(|id| !id.is_empty()) {
+            Some(id) => agent.models.iter().find(|model| model.model_id == id),
+            None => {
+                let configured = self.settings().agent_or_default(agent_id).default_model;
+                agent
+                    .models
+                    .iter()
+                    .find(|model| Some(&model.model_id) == configured.as_ref())
+                    .or_else(|| {
+                        agent
+                            .models
+                            .iter()
+                            .find(|model| model.is_default && !model.hidden)
+                    })
+                    .or_else(|| agent.models.iter().find(|model| !model.hidden))
+            }
+        };
+        model
+            .filter(|model| model.supports_tier(&tier))
+            .map(|_| tier)
+    }
+
+    fn remember_thread_selection(&self, thread: &ThreadSummary, options_only: bool) {
+        let Some(agent) = self
+            .agents()
+            .into_iter()
+            .find(|agent| agent.agent_id == thread.agent_id)
+        else {
+            return;
+        };
+        let _update = self.settings_updates.locked();
+        let params = s1_protocol::settings::SettingsUpdateParams {
+            remember_model: Some(ModelMemoryUpdate {
+                selection: ModelSelection::from(thread).normalized(&agent),
+                options_only,
+            }),
+            ..Default::default()
+        };
+        match self
+            .launcher()
+            .settings()
+            .update(params, |id| id == agent.agent_id)
+        {
+            Ok(change) => {
+                self.hub().publish_env(&EnvEvent::SettingsChanged {
+                    settings: change.settings,
+                });
+            }
+            Err(error) => tracing::warn!(?error, "could not remember thread model selection"),
+        };
+    }
+
+    pub(crate) async fn update_thread_and_remember(
+        &self,
+        params: &ThreadUpdateParams,
+    ) -> Result<ThreadSummary, RpcError> {
+        let remembers = params.model_id.is_some()
+            || params.effort.is_some()
+            || params.service_tier.is_some()
+            || params.agent_id.is_some();
+        let before = remembers
+            .then(|| self.store().thread(&params.thread_id))
+            .transpose()?;
+        let thread = self.update_thread(params).await?;
+        if let Some(before) = before {
+            let options_only =
+                before.agent_id == thread.agent_id && before.model_id == thread.model_id;
+            self.remember_thread_selection(&thread, options_only);
+        }
+        Ok(thread)
+    }
+
     pub async fn update_thread(
         &self,
         params: &ThreadUpdateParams,
@@ -183,6 +268,14 @@ impl Engine {
                 }
             }
         }
+        let mut patch = params.clone();
+        if patch.service_tier.is_some() {
+            let model = patch.model_id.as_deref().or(before.model_id.as_deref());
+            patch.service_tier = Some(
+                self.valid_service_tier(agent_id, model, patch.service_tier)
+                    .unwrap_or_default(),
+            );
+        }
         let thread = if agent_id != before.agent_id {
             if before.parent_thread_id.is_some() {
                 return Err(RpcError::new(ErrorCode::InvalidParams));
@@ -190,11 +283,9 @@ impl Engine {
             if !self.launcher().is_enabled(agent_id) {
                 return Err(RpcError::new(ErrorCode::AgentDisabled));
             }
-            self.runtime(&params.thread_id)
-                .switch_agent(params.clone())
-                .await?
+            self.runtime(&params.thread_id).switch_agent(patch).await?
         } else {
-            self.store().update_thread(params, now_ms())?
+            self.store().update_thread(&patch, now_ms())?
         };
         if let Some(mode) = params
             .permission_mode
@@ -207,7 +298,10 @@ impl Engine {
             self.runtime(&params.thread_id)
                 .send(Command::InteractionModeChanged(thread.interaction_mode));
         }
-        if thread.model_id != before.model_id || thread.effort != before.effort {
+        if thread.model_id != before.model_id
+            || thread.effort != before.effort
+            || thread.service_tier != before.service_tier
+        {
             self.runtime(&params.thread_id).send(Command::Configure);
         }
         if thread.archived {
@@ -322,13 +416,18 @@ impl Engine {
         let strategy = params
             .workspace_strategy
             .unwrap_or(WorkspaceStrategy::Root { branch: None });
+        let model_id = blank(params.model_id).or(agent.default_model);
+        let effort = blank(params.effort.or(agent.default_effort));
+        let service_tier =
+            self.valid_service_tier(&params.agent_id, model_id.as_deref(), params.service_tier);
         let new = NewThread {
             project_id: params.project_id,
             parent_thread_id: None,
             title: params.title.unwrap_or_default(),
             agent_id: params.agent_id,
-            model_id: blank(params.model_id).or(agent.default_model.clone()),
-            effort: blank(params.effort).or(agent.default_effort.clone()),
+            model_id,
+            effort,
+            service_tier,
             permission_mode,
             interaction_mode: params.interaction_mode.unwrap_or_default(),
             created_by: Actor::default(),

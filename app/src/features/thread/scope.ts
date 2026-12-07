@@ -1,7 +1,7 @@
 import { context } from "nsh";
 import { mainFeed, sideFeed, type ThreadFeed } from "../../store/feed";
 import { answerQuestion, cancelRun, implementPlan, sendMessage, updateModel, updatePermission } from "../../store/threads";
-import type { ActionResult, AnswerView, ItemView, PermissionMode, ThreadRef, ThreadView, TurnView } from "../../store/types";
+import type { ActionResult, AnswerView, ItemView, ModelSelectionView, PermissionMode, ThreadRef, ThreadView, TurnView } from "../../store/types";
 
 export type ThreadScope = {
   role: "main" | "side";
@@ -14,7 +14,7 @@ export type ThreadScope = {
   itemForRowLayout: (id: string) => ItemView | undefined;
   sendMessage: (text: string, freshContext?: boolean) => Promise<ActionResult>;
   cancelRun: () => Promise<ActionResult>;
-  updateModel: (model: string, effort: string) => Promise<ActionResult>;
+  updateModel: (choice: ModelSelectionView) => Promise<ActionResult>;
   updatePermission: (mode: PermissionMode) => Promise<ActionResult>;
   implementPlan: (text: string) => Promise<ActionResult>;
   answerQuestion: (requestId: string, answers: AnswerView[]) => Promise<ActionResult>;
@@ -39,7 +39,7 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     itemForRowLayout: feed.itemForRowLayout,
     sendMessage: withThread(({ envId, threadId }, text: string, freshContext?: boolean) => sendMessage(envId, threadId, text, freshContext)),
     cancelRun: withThread(({ envId, threadId }) => cancelRun(envId, threadId)),
-    updateModel: withThread(({ envId, threadId }, model: string, effort: string) => updateModel(envId, threadId, model, effort)),
+    updateModel: withThread(({ envId, threadId }, choice: ModelSelectionView) => updateModel(envId, threadId, choice)),
     updatePermission: withThread(({ envId, threadId }, mode: PermissionMode) => updatePermission(envId, threadId, mode)),
     implementPlan(text) {
       const thread = feed.thread();

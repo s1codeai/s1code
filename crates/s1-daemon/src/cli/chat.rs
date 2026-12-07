@@ -134,6 +134,7 @@ async fn start_thread(
             permission_mode: Some(request.mode),
             model_id: request.model.clone(),
             effort: None,
+            service_tier: None,
             interaction_mode: None,
         })
         .await

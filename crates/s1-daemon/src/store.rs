@@ -98,6 +98,7 @@ pub struct NewThread {
     pub agent_id: String,
     pub model_id: Option<String>,
     pub effort: Option<String>,
+    pub service_tier: Option<String>,
     pub permission_mode: PermissionMode,
     pub interaction_mode: InteractionMode,
     pub created_by: Actor,
@@ -117,6 +118,7 @@ impl NewThread {
             agent_id: parent.agent_id.clone(),
             model_id: parent.model_id.clone(),
             effort: parent.effort.clone(),
+            service_tier: parent.service_tier.clone(),
             permission_mode: parent.permission_mode,
             interaction_mode: parent.interaction_mode,
             created_by,
@@ -197,7 +199,7 @@ const THREAD_SELECT: &str =
                 'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
-         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup
+         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup, service_tier
     FROM threads";
 
 const PROJECT_SELECT: &str =
@@ -241,6 +243,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         created_at: r.get(13)?,
         updated_at: r.get(14)?,
         effort: r.get(15)?,
+        service_tier: r.get(34)?,
         created_by: r.parsed(16, Actor::parse)?,
         creation_source: r.parsed(17, CreationSource::parse)?,
         organization: Organization {
@@ -378,6 +381,7 @@ pub(crate) mod fixtures {
             agent_id: "fake".into(),
             model_id: None,
             effort: None,
+            service_tier: None,
             permission_mode: PermissionMode::ApprovalRequired,
             interaction_mode: InteractionMode::default(),
             created_by: Actor::default(),
@@ -447,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn model_and_effort_update_and_clear() {
+    fn model_options_update_and_clear() {
         let (store, thread) = setup();
         assert_eq!(
             store.thread(&thread.thread_id).unwrap().effort.as_deref(),
@@ -456,9 +460,11 @@ mod tests {
         let mut set = patch(&thread);
         set.model_id = Some("opus".into());
         set.effort = Some("max".into());
+        set.service_tier = Some("fast".into());
         let updated = store.update_thread(&set, 2).unwrap();
         assert_eq!(updated.model_id.as_deref(), Some("opus"));
         assert_eq!(updated.effort.as_deref(), Some("max"));
+        assert_eq!(updated.service_tier.as_deref(), Some("fast"));
         let untouched = store.update_thread(&patch(&thread), 3).unwrap();
         assert_eq!(untouched.model_id.as_deref(), Some("opus"));
         let mut clear = patch(&thread);
@@ -467,6 +473,7 @@ mod tests {
         let cleared = store.update_thread(&clear, 4).unwrap();
         assert_eq!(cleared.model_id, None);
         assert_eq!(cleared.effort, None);
+        assert_eq!(cleared.service_tier, None);
     }
 
     #[test]

@@ -282,9 +282,7 @@ impl<'a> Session<'a> {
         if options.model.is_some() {
             self.model = options.model;
         }
-        if options.effort.is_some() {
-            self.effort = options.effort;
-        }
+        self.effort = options.effort;
         if let Some(model_ref) = self
             .model
             .as_deref()

@@ -181,6 +181,8 @@ pub struct ThreadSummary {
     pub model_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<String>,
     pub permission_mode: PermissionMode,
     #[serde(default)]
     pub interaction_mode: InteractionMode,
@@ -236,6 +238,8 @@ pub struct ModelInfo {
     pub default_effort: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub service_tiers: Vec<ServiceTier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_service_tier: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_default: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -249,6 +253,30 @@ pub struct ModelInfo {
 }
 
 impl ModelInfo {
+    pub fn service_tier_ids(&self) -> impl Iterator<Item = &str> {
+        use crate::model_selection::STANDARD_TIER;
+        (!self.service_tiers.is_empty())
+            .then_some(STANDARD_TIER)
+            .into_iter()
+            .chain(
+                self.service_tiers
+                    .iter()
+                    .map(|tier| tier.id.as_str())
+                    .filter(|id| *id != STANDARD_TIER),
+            )
+    }
+
+    pub fn default_tier(&self) -> Option<&str> {
+        self.default_service_tier
+            .as_deref()
+            .filter(|tier| self.supports_tier(tier))
+            .or_else(|| self.service_tier_ids().next())
+    }
+
+    pub fn supports_tier(&self, tier: &str) -> bool {
+        self.service_tier_ids().any(|id| id == tier)
+    }
+
     pub fn new(model_id: &str, name: &str) -> Self {
         Self {
             model_id: model_id.to_owned(),

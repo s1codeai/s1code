@@ -174,6 +174,7 @@ fn fork(
             agent_id: source.agent_id.clone(),
             model_id: source.model_id.clone(),
             effort: source.effort.clone(),
+            service_tier: source.service_tier.clone(),
             permission_mode: source.permission_mode,
             interaction_mode: source.interaction_mode,
             created_by: Actor::Agent,

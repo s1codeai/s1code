@@ -49,6 +49,7 @@ impl Runtime {
                 title,
                 model_id: model.or(parent.model_id.clone()),
                 effort: None,
+                service_tier: None,
                 ..NewThread::child_of(&parent, Actor::Agent, CreationSource::Provider)
             },
             now_ms(),

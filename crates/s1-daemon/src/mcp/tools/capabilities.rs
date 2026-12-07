@@ -5,7 +5,7 @@ use s1_protocol::task::{InteractionMode, ProviderOption};
 use serde::{Deserialize, Serialize};
 
 use super::launch::MAX_BATCH_THREADS;
-use super::target::{effort_options, model_options};
+use super::target::{model_options, thread_options};
 use super::{Context, DriverKind, agent_ready, driver_kind, effective_model, unavailable_reason};
 use crate::mcp::args::Text;
 use crate::mcp::error::{ToolResult, ensure_local};
@@ -108,7 +108,7 @@ pub fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
         parent_thread_id: Some(thread.thread_id.clone()),
         inherited_provider_instance_id: Some(thread.agent_id.clone()),
         inherited_model: effective_model(cx.engine, &thread).filter(|model| !model.is_empty()),
-        inherited_options: effort_options(inherited_kind.effort_option(), thread.effort.as_deref()),
+        inherited_options: thread_options(&thread, inherited_kind.effort_option()),
         runtime_mode: thread.permission_mode,
         interaction_mode: thread.interaction_mode,
         providers,
@@ -182,7 +182,7 @@ fn model_entry(model: &ModelInfo, kind: DriverKind) -> Model {
             default: if id == effort_id {
                 model.default_effort.clone()
             } else {
-                None
+                model.default_tier().map(str::to_owned)
             },
         })
         .collect();

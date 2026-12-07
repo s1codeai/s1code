@@ -139,6 +139,7 @@ async fn harness() -> Harness {
             permission_mode: Some(PermissionMode::AutoAcceptEdits),
             model_id: Some("model-x".into()),
             effort: Some("high".into()),
+            service_tier: None,
             interaction_mode: None,
         })
         .await

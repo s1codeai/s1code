@@ -583,3 +583,40 @@ async fn a_resume_point_pins_the_session_head_like_t3() {
     assert!(resume.is_some());
     assert_eq!(at, resume.map(|index| index + 1));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn service_tier_is_applied_on_launch_and_cleared_on_resume() {
+    let harness = Harness::new();
+    let mut config = harness.config(None);
+    config.service_tier = Some("fast".into());
+    let mut handle = ClaudeProvider::new().start(config).await.unwrap();
+
+    let DriverEvent::Ready { native_id } = next(&mut handle).await else {
+        panic!("first event is Ready");
+    };
+    handle.send(DriverCommand::prompt("hello"));
+    until(&mut handle, turn_ended).await;
+    handle.send(DriverCommand::Configure(s1_provider::TurnOptions {
+        service_tier: Some("default".into()),
+        ..Default::default()
+    }));
+    handle.send(DriverCommand::prompt("hello"));
+    until(&mut handle, turn_ended).await;
+
+    let spawns = harness.log("spawns.jsonl");
+    assert_eq!(spawns.len(), 2);
+    let settings = |index: usize| {
+        let args: Vec<String> = serde_json::from_value(spawns[index]["argv"].clone()).unwrap();
+        let value = &args[args.iter().position(|arg| arg == "--settings").unwrap() + 1];
+        serde_json::from_str::<Value>(value).unwrap()
+    };
+    assert_eq!(settings(0)["fastMode"], true);
+    assert_eq!(settings(1)["fastMode"], false);
+    assert!(
+        spawns[1]["argv"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!(format!("--resume={native_id}")))
+    );
+    shutdown(handle).await;
+}

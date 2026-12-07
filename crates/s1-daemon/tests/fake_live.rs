@@ -56,6 +56,7 @@ impl Harness {
                     agent_id: "fake".into(),
                     model_id: None,
                     effort: None,
+                    service_tier: None,
                     permission_mode: PermissionMode::ApprovalRequired,
                     interaction_mode: Default::default(),
                     created_by: Default::default(),
@@ -484,6 +485,7 @@ async fn rolling_back_rewinds_the_conversation_and_restores_an_isolated_worktree
                 agent_id: "fake".into(),
                 model_id: None,
                 effort: None,
+                service_tier: None,
                 permission_mode: PermissionMode::ApprovalRequired,
                 interaction_mode: Default::default(),
                 created_by: Default::default(),
@@ -1100,6 +1102,7 @@ fn archive_params(thread: &ThreadId) -> s1_protocol::ops::ThreadUpdateParams {
         permission_mode: None,
         model_id: None,
         effort: None,
+        service_tier: None,
         agent_id: None,
         interaction_mode: None,
         pinned: None,
@@ -1682,6 +1685,7 @@ async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
             permission_mode: None,
             model_id: Some("edit".into()),
             effort: None,
+            service_tier: None,
             interaction_mode: None,
         };
         let engine = h.engine.clone();
@@ -2235,6 +2239,7 @@ async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_e
                 agent_id: "fake".into(),
                 model_id: None,
                 effort: None,
+                service_tier: None,
                 permission_mode: PermissionMode::ApprovalRequired,
                 interaction_mode: InteractionMode::Default,
                 created_by: Default::default(),
@@ -2383,6 +2388,7 @@ async fn worktrees_at_current_and_previous_roots_keep_edits_isolated() {
                 title: Some(variant.into()),
                 permission_mode: None,
                 effort: None,
+                service_tier: None,
                 interaction_mode: None,
                 workspace_strategy: Some(WorkspaceStrategy::Worktree {
                     base_ref: "main".into(),

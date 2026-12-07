@@ -207,6 +207,7 @@ impl Child<'_> {
             agent_id: self.agent.agent_id.clone(),
             model_id: self.model.clone(),
             effort: effort_of(&self.options),
+            service_tier: service_tier_of(&self.options),
             permission_mode: self.runtime_mode,
             interaction_mode: self.interaction_mode,
             ..NewThread::child_of(parent, Actor::Agent, CreationSource::Mcp)
@@ -224,7 +225,7 @@ pub(super) fn resolve_child<'a>(
 ) -> ToolResult<Child<'a>> {
     let agent = resolve_agent(agents, parent, target)?;
     let model = resolve_model(engine, agent, parent, target.model_name())?;
-    let options = resolve_options(agent, parent, target);
+    let options = resolve_options(agent, parent, target, model.as_deref());
     let runtime_mode = resolve_runtime_mode(parent.permission_mode, runtime)?;
     let interaction_mode = resolve_interaction_mode(parent.interaction_mode, interaction)?;
     let runtime_mode =
@@ -242,24 +243,51 @@ pub(super) fn resolve_options(
     agent: &AgentInfo,
     parent: &ThreadSummary,
     target: &Target,
+    model_id: Option<&str>,
 ) -> Vec<ProviderOption> {
-    match &target.options {
+    let mut options = match &target.options {
         Some(Options(options)) => options.clone(),
         None if agent.agent_id == parent.agent_id => {
-            effort_options(driver_kind(agent).effort_option(), parent.effort.as_deref())
+            thread_options(parent, driver_kind(agent).effort_option())
         }
         None => Vec::new(),
-    }
+    };
+    let model = agent
+        .models
+        .iter()
+        .find(|model| Some(model.model_id.as_str()) == model_id);
+    options.retain(|option| {
+        option.id != "serviceTier"
+            || ((target.options.is_some() || model_id == parent.model_id.as_deref())
+                && option
+                    .value
+                    .as_str()
+                    .is_some_and(|tier| model.is_some_and(|model| model.supports_tier(tier))))
+    });
+    options
 }
 
-pub(super) fn effort_options(option_id: &str, effort: Option<&str>) -> Vec<ProviderOption> {
-    effort
-        .map(|effort| ProviderOption {
-            id: option_id.to_owned(),
-            value: effort.into(),
+pub(super) fn thread_options(thread: &ThreadSummary, effort_id: &str) -> Vec<ProviderOption> {
+    [
+        (effort_id, &thread.effort),
+        ("serviceTier", &thread.service_tier),
+    ]
+    .into_iter()
+    .filter_map(|(id, value)| {
+        Some(ProviderOption {
+            id: id.to_owned(),
+            value: value.as_deref()?.into(),
         })
-        .into_iter()
-        .collect()
+    })
+    .collect()
+}
+
+pub(super) fn service_tier_of(options: &[ProviderOption]) -> Option<String> {
+    options
+        .iter()
+        .find(|option| option.id == "serviceTier")
+        .and_then(|option| option.value.as_str())
+        .map(str::to_owned)
 }
 
 pub(super) fn model_options(
@@ -273,11 +301,7 @@ pub(super) fn model_options(
     if !model.service_tiers.is_empty() {
         options.push((
             "serviceTier",
-            model
-                .service_tiers
-                .iter()
-                .map(|tier| tier.id.clone())
-                .collect(),
+            model.service_tier_ids().map(str::to_owned).collect(),
         ));
     }
     options
@@ -445,7 +469,7 @@ pub(super) fn inherited_selection(cx: &Context<'_>, caller: &ThreadSummary) -> M
     ModelSelection {
         instance_id: caller.agent_id.clone(),
         model: effective_model(cx.engine, caller).unwrap_or_default(),
-        options: effort_options(effort_id, caller.effort.as_deref()),
+        options: thread_options(caller, effort_id),
     }
 }
 

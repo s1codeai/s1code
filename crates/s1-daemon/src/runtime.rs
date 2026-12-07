@@ -520,11 +520,10 @@ impl Runtime {
 
     fn turn_options(&self) -> Option<TurnOptions> {
         let thread = self.store().thread(&self.thread_id).ok()?;
-        let settings = self.shared.launcher.settings().get();
         Some(TurnOptions {
             model: thread.model_id,
             effort: thread.effort,
-            service_tier: settings.agent_or_default(&thread.agent_id).service_tier,
+            service_tier: thread.service_tier,
         })
     }
 

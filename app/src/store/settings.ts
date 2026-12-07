@@ -1,13 +1,13 @@
 import { Client } from "s1-native";
 import { LOCAL, settings } from "./session";
-import type { ActionResult, AgentKind, AgentSettingsView, FollowUp, PermissionMode, RegistryAgentView } from "./types";
+import type { ActionResult, AgentKind, AgentSettingsView, FollowUp, ModelSelectionView, PermissionMode, RegistryAgentView } from "./types";
 
 export type ModelTier = "main" | "more" | "off";
 
 type AgentModelChange = Partial<Pick<AgentSettingsView,
-  "customModels" | "hiddenModels" | "moreModels" | "favoriteModels" | "modelOrder" | "customModelNames" |
-  "defaultModel" | "defaultEffort" | "serviceTier" | "autoCompact"
->> & { modelTiers?: Record<string, ModelTier> };
+  "customModels" | "hiddenModels" | "moreModels" | "modelOrder" | "customModelNames" |
+  "defaultModel" | "defaultEffort" | "autoCompact"
+>> & { modelTiers?: Record<string, ModelTier>; modelFavorite?: { modelId: string; favorite: boolean } };
 
 type ProviderChange = Partial<Pick<AgentSettingsView,
   "displayName" | "enabled" | "env" | "binaryPath" | "homeDir" | "launchArgs" | "shadowHomePath"
@@ -33,11 +33,12 @@ export function agentSettings(agentId: string): AgentSettingsView {
       customModelNames: [],
       defaultModel: "",
       defaultEffort: "",
-      serviceTier: "",
       autoCompact: true,
     }
   );
 }
+
+export const rememberModel = (selection: ModelSelectionView, optionsOnly: boolean) => Client.rememberModel(LOCAL, selection, optionsOnly);
 
 export const updateSettings = (patch: Record<string, unknown>) => Client.updateSettings(LOCAL, JSON.stringify(patch));
 
@@ -49,12 +50,11 @@ export function saveAgentSettings(agentId: string, change: AgentModelChange): Pr
       hidden_models: change.hiddenModels,
       more_models: change.moreModels,
       model_tiers: change.modelTiers,
-      favorite_models: change.favoriteModels,
       model_order: change.modelOrder,
       custom_model_names: change.customModelNames && Object.fromEntries(change.customModelNames.map(({ modelId, name }) => [modelId, name])),
       default_model: change.defaultModel,
       default_effort: change.defaultEffort,
-      service_tier: change.serviceTier,
+      model_favorite: change.modelFavorite && { model_id: change.modelFavorite.modelId, favorite: change.modelFavorite.favorite },
       auto_compact: change.autoCompact,
     },
   });

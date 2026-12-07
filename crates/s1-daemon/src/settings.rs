@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
 use s1_protocol::model::AgentKind;
+use s1_protocol::model_selection::ModelOptions;
 use s1_protocol::settings::{
     AgentModelPatch, AgentSettings, ProviderInstance, ProviderInstanceMutation, Settings,
     SettingsUpdateParams, UsagePrice, valid_provider_instance_id,
@@ -44,7 +45,7 @@ impl SettingsStore {
     }
 
     pub fn load(path: &Path) -> Self {
-        let (settings, read_only) = match std::fs::read_to_string(path) {
+        let (mut settings, read_only) = match std::fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str::<Settings>(&text) {
                 Ok(settings) => (settings, false),
                 Err(err) => {
@@ -66,11 +67,36 @@ impl SettingsStore {
                 (Settings::default(), true)
             }
         };
-        Self {
+        let mut migrated = false;
+        for agent in &mut settings.agents {
+            let Some(tier) = agent.legacy_service_tier.take() else {
+                continue;
+            };
+            migrated = true;
+            if tier.trim().is_empty() {
+                continue;
+            }
+            let model = agent.default_model.clone().unwrap_or_default();
+            settings
+                .model_memory
+                .options_by_model_by_agent
+                .entry(agent.agent_id.clone())
+                .or_default()
+                .entry(model)
+                .or_insert_with(|| ModelOptions {
+                    effort: agent.default_effort.clone(),
+                    service_tier: Some(tier),
+                });
+        }
+        let store = Self {
             path: Some(path.to_owned()),
             read_only,
             current: RwLock::new(settings),
+        };
+        if migrated && let Err(error) = store.persist(&store.get()) {
+            tracing::warn!(?error, "could not persist model memory migration");
         }
+        store
     }
 
     pub fn migrate_providers(
@@ -190,6 +216,14 @@ fn apply(
     apply_agents(next, params.agents, known_agent)?;
     if let Some(patch) = params.agent_model_patch {
         apply_model_patch(next, patch, known_agent)?;
+    }
+    if let Some(update) = params.remember_model {
+        let selection = update.selection;
+        require_agent(next, known_agent, &selection.agent_id)?;
+        if selection.model_id.len() > 512 || selection.model_id.chars().any(char::is_control) {
+            return Err(invalid("model_id"));
+        }
+        next.model_memory.remember(selection, update.options_only);
     }
     if let Some(maintenance) = params.maintenance {
         next.maintenance = maintenance;
@@ -407,6 +441,7 @@ fn mutate_provider(
             }
             if !known_default(&instance_id) {
                 settings.agents.retain(|a| a.agent_id != instance_id);
+                settings.model_memory.forget_agent(&instance_id);
                 if settings.defaults.agent_id.as_ref() == Some(&instance_id) {
                     settings.defaults.agent_id = None;
                 }
@@ -491,7 +526,6 @@ fn validate_agent(agent: &AgentSettings) -> Result<(), RpcError> {
         ("home_dir", agent.home_dir.as_deref()),
         ("default_model", agent.default_model.as_deref()),
         ("default_effort", agent.default_effort.as_deref()),
-        ("service_tier", agent.service_tier.as_deref()),
     ] {
         if value.is_some_and(has_control) {
             return Err(invalid(field));
@@ -551,7 +585,6 @@ fn normalize(mut agent: AgentSettings) -> AgentSettings {
     agent.launch_args = blank_to_none(agent.launch_args);
     agent.default_model = blank_to_none(agent.default_model);
     agent.default_effort = blank_to_none(agent.default_effort);
-    agent.service_tier = blank_to_none(agent.service_tier);
     let mut custom = Vec::new();
     for model in agent.custom_models.drain(..) {
         let model = model.trim().to_owned();

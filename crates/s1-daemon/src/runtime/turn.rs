@@ -245,7 +245,7 @@ impl Runtime {
             resume_at: self.store().resume_at(&self.thread_id).ok().flatten(),
             model: thread.model_id.clone(),
             effort: thread.effort.clone(),
-            service_tier: None,
+            service_tier: thread.service_tier.clone(),
             title: Some(thread.title.clone()).filter(|t| !t.is_empty()),
             client_name: CLIENT_NAME.into(),
             client_version: env!("CARGO_PKG_VERSION").into(),

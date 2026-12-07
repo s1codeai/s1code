@@ -63,6 +63,7 @@ impl Harness {
                 permission_mode: None,
                 model_id: None,
                 effort: None,
+                service_tier: None,
                 interaction_mode: None,
             })
             .await

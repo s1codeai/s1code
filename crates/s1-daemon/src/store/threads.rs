@@ -36,6 +36,7 @@ impl Store {
             agent_id: new.agent_id,
             model_id: new.model_id,
             effort: new.effort,
+            service_tier: new.service_tier,
             permission_mode: new.permission_mode,
             interaction_mode: new.interaction_mode,
             created_by: new.created_by,
@@ -60,8 +61,8 @@ impl Store {
         tx.execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
                 permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -81,6 +82,7 @@ impl Store {
                 branch_name == BranchName::Temporary,
                 thread.worktree_setup.map(|stage| stage.as_str()),
                 strategy.map(serde_json::to_string).transpose()?,
+                thread.service_tier,
             ],
         )?;
         if let Some(text) = initial.flatten().filter(|text| !text.trim().is_empty()) {
@@ -228,6 +230,7 @@ impl Store {
             && patch.permission_mode.is_none()
             && patch.model_id.is_none()
             && patch.effort.is_none()
+            && patch.service_tier.is_none()
             && patch.agent_id.is_none()
             && patch.archived.is_none()
             && patch.interaction_mode.is_none();
@@ -242,6 +245,9 @@ impl Store {
                 archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
                 updated_at = CASE WHEN ?10 THEN updated_at ELSE ?7 END,
                 effort = NULLIF(COALESCE(?8, effort), ''),
+                service_tier = CASE WHEN ?12 IS NOT NULL THEN NULLIF(?12, '')
+                    WHEN (?4 IS NOT NULL AND NULLIF(?4, '') IS NOT model_id)
+                      OR (?5 IS NOT NULL AND ?5 != agent_id) THEN NULL ELSE service_tier END,
                 interaction_mode = COALESCE(?11, interaction_mode),
                 pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at WHEN ?9 THEN COALESCE(pinned_at, ?7) ELSE NULL END
              WHERE thread_id = ?1",
@@ -256,7 +262,8 @@ impl Store {
                 patch.effort,
                 patch.pinned,
                 pin_only,
-                patch.interaction_mode.map(InteractionMode::as_str)
+                patch.interaction_mode.map(InteractionMode::as_str),
+                patch.service_tier,
             ],
         )?;
         if changed == 0 {

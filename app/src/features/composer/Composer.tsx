@@ -1,6 +1,7 @@
 import { Button } from "../../ui/Button";
 import { restoreWorktree } from "../../store/worktrees";
-import type { WorktreeRecovery } from "../../store/types";
+import { threadModel } from "../../store/models";
+import type { ModelSelectionView, WorktreeRecovery } from "../../store/types";
 import { Txt } from "../../ui/Txt";
 import { View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
@@ -57,6 +58,17 @@ function ThreadPicker(props: { open: Signal<boolean> }) {
     const id = thread()?.parentThreadId;
     return id ? threads().find((candidate) => candidate.threadId === id) : undefined;
   };
+  const selection = () => {
+    const current = thread();
+    return current ? threadModel(current) : undefined;
+  };
+  const choose = (choice: ModelSelectionView) => {
+    const current = thread();
+    const next = agentOf(choice.agentId);
+    if (!current || !next) return;
+    if (current.agentId === choice.agentId) reportAsync(scope.updateModel(choice));
+    else reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), choice));
+  };
   const lockReason = () => {
     if (thread()?.parentThreadId) return t("agent.childLocked");
     return thread()?.busy ? t("agent.busyLocked") : undefined;
@@ -67,20 +79,12 @@ function ThreadPicker(props: { open: Signal<boolean> }) {
       catalog={agents()}
       testID={scopedTestId(scope, "agent-menu")}
       agentTestID={scopedTestId(scope, "agent")}
-      agentId={thread()?.agentId}
-      model={thread()?.modelId ?? ""}
-      effort={thread()?.effort ?? ""}
+      selection={selection()}
       permission={thread()?.permissionMode ?? "approvalRequired"}
       permissionCeiling={parent()?.permissionMode}
       agentLockReason={lockReason()}
       switchingContext
-      onChoose={(id, model, effort) => {
-        const current = thread();
-        const next = agentOf(id);
-        if (!current || !next) return;
-        if (current.agentId === id) reportAsync(scope.updateModel(model, effort));
-        else reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), model, effort));
-      }}
+      onChoose={choose}
       onPermission={(mode) => {
         if (mode !== thread()?.permissionMode) reportAsync(scope.updatePermission(mode));
       }}

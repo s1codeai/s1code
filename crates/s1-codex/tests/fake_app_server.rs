@@ -908,6 +908,30 @@ async fn probe_reads_version_and_account() {
 }
 
 #[tokio::test]
+async fn service_tier_updates_each_turn_on_a_shared_app_server() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut config = fake.config(PermissionMode::ApprovalRequired, None);
+    config.service_tier = Some("priority".into());
+    let mut handle = provider.start(config).await.unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("hello"));
+    until(&mut handle, turn_ended).await;
+
+    handle.send(DriverCommand::Configure(s1_provider::TurnOptions {
+        service_tier: Some("default".into()),
+        ..Default::default()
+    }));
+    handle.send(DriverCommand::prompt("hello"));
+    until(&mut handle, turn_ended).await;
+
+    let starts = fake.received("turn/start");
+    assert_eq!(starts[0]["params"]["serviceTier"], "priority");
+    assert_eq!(starts[1]["params"]["serviceTier"], "default");
+    provider.shutdown().await;
+}
+
+#[tokio::test]
 async fn idle_release_unsubscribes_kills_and_reattaches_on_next_prompt() {
     let fake = fake();
     let provider = CodexProvider::with_idle_timeout(Duration::from_millis(300));
