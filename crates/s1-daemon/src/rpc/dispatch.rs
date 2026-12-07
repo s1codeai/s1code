@@ -118,7 +118,6 @@ routes! {
         DaemonRestart => |e, _| ready(done(e.request_restart())),
         AgentWorkspaceCatalog => |e, p| e.workspace_catalog(p),
         SettingsUpdate => |e, p| e.update_settings(p),
-        SourceControlDiscover => |_, _| ready(reserved::<SourceControlDiscover>()),
         SourceControlSignInStart => |_, _| ready(reserved::<SourceControlSignInStart>()),
         SourceControlSignInWait => |_, _| ready(reserved::<SourceControlSignInWait>()),
         SourceControlSignInCancel => |_, _| ready(reserved::<SourceControlSignInCancel>()),
@@ -174,6 +173,7 @@ routes! {
         ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
     }
     detached {
+        SourceControlDiscover => |e, _| async move { Ok(e.forge().discover().await) },
         AcpRegistryList => |e, _| e.acp_registry_list(),
         AcpRegistryPrepare => |e, p| e.acp_registry_prepare(p),
         AgentRefresh => |e, _| e.refresh_all_agents(),

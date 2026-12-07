@@ -1,0 +1,306 @@
+use std::fs;
+use std::io::{self, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use s1_protocol::ops::{Empty, SettingsUpdate, SourceControlDiscover};
+use s1_protocol::permission::PermissionMode;
+use s1_protocol::rpc::Request;
+use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
+use s1_provider::AgentRegistry;
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::{Child, Command};
+
+use super::*;
+use crate::agent::launcher::Launcher;
+use crate::engine::{DaemonPaths, Engine};
+use crate::settings::SettingsStore;
+use crate::store::Store;
+use crate::sync::LockExt;
+
+const TOKEN: &str = "s1-test-github-token";
+
+fn scripts() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts")
+}
+
+async fn fixture(base: &Path) -> (Child, std::net::SocketAddr, PathBuf) {
+    let state = base.join("github.json");
+    fs::copy(scripts().join("fixtures/fake-github/state.json"), &state).unwrap();
+    let mut server = Command::new("python3")
+        .arg(scripts().join("fake-github.py"))
+        .arg(&state)
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(server.stdout.take().unwrap()).lines();
+    let origin = tokio::time::timeout(Duration::from_secs(5), stdout.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let address = origin.strip_prefix("http://").unwrap().parse().unwrap();
+    (server, address, state)
+}
+
+fn override_viewer(state: &Path, route: Option<Value>) {
+    let mut document: Value = serde_json::from_slice(&fs::read(state).unwrap()).unwrap();
+    let routes = document["routes"].as_object_mut().unwrap();
+    if let Some(route) = route {
+        routes.insert("GET /user".into(), route);
+    } else {
+        routes.remove("GET /user");
+    }
+    fs::write(state, serde_json::to_vec(&document).unwrap()).unwrap();
+}
+
+fn fake_path(base: &Path) -> Env {
+    let bin = base.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let gh = bin.join("gh");
+    let fixture = scripts()
+        .join("fixtures/fake-github/bin/gh")
+        .canonicalize()
+        .unwrap();
+    let wrapper = r#"#!/bin/sh
+if [ "$1 $2" = "auth token" ]; then
+    [ -z "${GH_DEBUG:-}${GH_TOKEN:-}${GITHUB_TOKEN:-}${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-}" ] || exit 2
+    printf '%s\n' call >> "$GH_CONFIG_DIR/calls"
+fi
+exec "FIXTURE" "$@"
+"#.replace("FIXTURE", fixture.to_str().unwrap());
+    fs::write(&gh, wrapper).unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    [
+        ("HOME".into(), base.display().to_string()),
+        ("PATH".into(), format!("{}:/usr/bin:/bin", bin.display())),
+        ("GH_CONFIG_DIR".into(), base.display().to_string()),
+        ("GH_DEBUG".into(), "api".into()),
+    ]
+    .into()
+}
+
+struct LogWriter(Arc<Mutex<fs::File>>);
+
+impl Write for LogWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.locked().write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.locked().flush()
+    }
+}
+
+fn assert_clean(path: &Path) {
+    for entry in fs::read_dir(path).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_dir() {
+            assert_clean(&entry.path());
+        } else {
+            assert_no_token(&fs::read(entry.path()).unwrap());
+        }
+    }
+}
+
+fn assert_no_token(bytes: &[u8]) {
+    assert!(
+        !bytes
+            .windows(TOKEN.len())
+            .any(|window| window == TOKEN.as_bytes())
+    );
+}
+
+#[test]
+fn only_bare_dns_hosts_and_github_cloud_environment_tokens() {
+    for bad in [
+        "https://github.com",
+        "github.com:443",
+        "x@github.com",
+        "github.com/path",
+        "github.com?x=1",
+        "127.0.0.1",
+        "[::1]",
+        ".github.com",
+        "github.com.",
+        "a.-b",
+    ] {
+        assert_eq!(GitHubHost::parse(bad), Err(Error::Invalid), "{bad}");
+    }
+    let env = [
+        ("GH_TOKEN".into(), " first ".into()),
+        ("GITHUB_TOKEN".into(), "second".into()),
+    ]
+    .into();
+    for host in [" GitHub.com ", "example.ghe.com"] {
+        let host = GitHubHost::parse(host).unwrap();
+        assert_eq!(
+            credentials::environment_token(&host, &env),
+            Some(("GH_TOKEN", "first"))
+        );
+    }
+    let host = GitHubHost::parse("github.example.com").unwrap();
+    assert!(credentials::environment_token(&host, &env).is_none());
+    assert_eq!(
+        host.url(Resource::Rest).unwrap().as_str(),
+        "https://github.example.com/api/v3"
+    );
+    assert_eq!(
+        host.url(Resource::GraphQl).unwrap().as_str(),
+        "https://github.example.com/api/graphql"
+    );
+}
+
+#[test]
+fn primary_quota_and_secondary_backoff_preserve_newer_observations() {
+    let key = (GitHubHost::parse("github.com").unwrap(), [0; 32]);
+    let limits = Limits::default();
+    let mut headers = header::HeaderMap::new();
+    headers.insert(
+        "x-ratelimit-remaining",
+        header::HeaderValue::from_static("3"),
+    );
+    headers.insert("x-ratelimit-limit", header::HeaderValue::from_static("100"));
+    headers.insert("x-ratelimit-reset", header::HeaderValue::from_static("10"));
+    limits.observe(&key, Resource::Rest, &headers, 1_000);
+    let admit = |resource, priority, now| limits.admit(&key, resource, priority, now);
+    assert_eq!(
+        admit(Resource::Rest, Priority::Background, 1_000),
+        Err(Error::RateLimited { retry_at: 10_000 })
+    );
+    assert_eq!(admit(Resource::Rest, Priority::Interactive, 1_000), Ok(0));
+    assert_eq!(admit(Resource::GraphQl, Priority::Background, 1_000), Ok(0));
+    assert_eq!(limits.pause(&key, 0, None, 1_000), 31_000);
+    limits.success(&key, 0, 2_000);
+    assert_eq!(
+        admit(Resource::GraphQl, Priority::Background, 2_000),
+        Err(Error::RateLimited { retry_at: 31_000 })
+    );
+    assert_eq!(
+        admit(Resource::GraphQl, Priority::Background, 31_000),
+        Ok(1)
+    );
+    assert_eq!(limits.pause(&key, 1, None, 31_000), 91_000);
+}
+
+#[tokio::test]
+async fn daemon_forge_flow_keeps_credentials_out_of_data_logs_and_events() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("daemon");
+    fs::create_dir(&data).unwrap();
+    let log = data.join("daemon.log");
+    let log_file = Arc::new(Mutex::new(fs::File::create(&log).unwrap()));
+    let _subscriber = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(move || LogWriter(log_file.clone()))
+            .finish(),
+    );
+    let (mut server, address, state) = fixture(temp.path()).await;
+    assert!(address.ip().is_loopback());
+    let env = fake_path(temp.path());
+    let launcher = Arc::new(
+        Launcher::new(AgentRegistry::empty(), env)
+            .with_settings(Arc::new(SettingsStore::load(&data.join("settings.json")))),
+    );
+    let database = data.join("daemon.db");
+    let engine = Engine::new(
+        Arc::new(Store::open(&database).unwrap()),
+        launcher,
+        "forge-test",
+    );
+    engine.set_paths(DaemonPaths {
+        home: data.clone(),
+        database,
+        log: Some(log),
+        ..Default::default()
+    });
+    let forge = engine.forge();
+    assert!(
+        forge
+            .test_transport
+            .set((address, crate::http::loopback().build().unwrap()))
+            .is_ok()
+    );
+    let mut events = engine.hub().subscribe_env();
+    let change = Request::new::<SettingsUpdate>(
+        "settings",
+        &SettingsUpdateParams {
+            defaults: Some(ChatDefaults {
+                permission_mode: Some(PermissionMode::AutoAcceptEdits),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let updated = engine.handle(&change).await.unwrap();
+    let discovery = Request::new::<SourceControlDiscover>("discovery", &Empty {}).unwrap();
+    let discovered = engine.handle(&discovery).await.unwrap();
+    assert_eq!(
+        discovered["source_control_providers"][0]["auth"]["account"],
+        "s1-test"
+    );
+    let calls = temp.path().join("calls");
+    assert!(
+        !calls.exists(),
+        "CLI discovery must not request a credential"
+    );
+
+    let host = GitHubHost::parse("github.com").unwrap();
+    let viewer = || forge.rest(&host, RestRequest::get(&["user"]));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&viewer().await.unwrap()).unwrap()["login"],
+        "s1-test"
+    );
+    let graph: Value = forge
+        .graphql(
+            &host,
+            Priority::Interactive,
+            &GraphQlRequest {
+                query: "query RoutingIdentityViewer { viewer { login databaseId } }",
+                operation_name: "RoutingIdentityViewer",
+                variables: json!({}),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(graph["viewer"]["login"], "s1-test");
+    assert_eq!(fs::read_to_string(&calls).unwrap().lines().count(), 1);
+
+    override_viewer(
+        &state,
+        Some(json!({"status":401, "body":{"message":TOKEN}})),
+    );
+    assert_eq!(viewer().await, Err(Error::Authentication));
+    override_viewer(&state, None);
+    assert!(viewer().await.is_ok());
+    assert_eq!(fs::read_to_string(&calls).unwrap().lines().count(), 2);
+
+    override_viewer(
+        &state,
+        Some(json!({"status":302, "headers":{"Location":"/graphql"}, "body":TOKEN})),
+    );
+    assert_eq!(viewer().await, Err(Error::Invalid));
+    override_viewer(&state, Some(json!({"status":200, "body":{"login":TOKEN}})));
+    assert_eq!(viewer().await, Err(Error::Invalid));
+    let frame = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    for payload in [
+        updated,
+        discovered,
+        graph,
+        serde_json::to_value(frame).unwrap(),
+    ] {
+        assert_no_token(&serde_json::to_vec(&payload).unwrap());
+    }
+    assert_clean(&data);
+    server.kill().await.unwrap();
+}

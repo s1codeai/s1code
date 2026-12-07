@@ -50,6 +50,7 @@ pub struct Engine {
     closing: tokio::sync::watch::Sender<bool>,
     health_interval_changed: tokio::sync::Notify,
     settings_updates: Mutex<()>,
+    forge: crate::forge::Forge,
     acp_registry: crate::agent::acp_registry::Registry,
     usage_scanner: Arc<Mutex<crate::usage::logs::Scanner>>,
     usage_pricing: crate::usage::pricing::Pricing,
@@ -80,6 +81,7 @@ impl Engine {
         let worktree_sizes = Arc::new(crate::worktree::cleanup::WorktreeSizes::default());
         let registry_home = launcher.settings().path().and_then(Path::parent);
         let acp_registry = crate::agent::acp_registry::Registry::new(registry_home);
+        let forge = crate::forge::Forge::new(launcher.env().clone(), clock);
         #[cfg(feature = "fake-agent")]
         let acp_registry = match std::env::var_os("S1_TEST_ACP_REGISTRY_EXECUTABLE") {
             Some(path) => acp_registry.with_fixture(PathBuf::from(path)),
@@ -108,6 +110,7 @@ impl Engine {
             closing: tokio::sync::watch::Sender::new(false),
             health_interval_changed: tokio::sync::Notify::new(),
             settings_updates: Mutex::default(),
+            forge,
             acp_registry,
             usage_scanner: Arc::default(),
             usage_pricing: crate::usage::pricing::Pricing::default(),
@@ -142,6 +145,10 @@ impl Engine {
 
     pub fn clock(&self) -> Clock {
         self.clock
+    }
+
+    pub fn forge(&self) -> &crate::forge::Forge {
+        &self.forge
     }
 
     pub fn set_paths(&self, paths: DaemonPaths) {
