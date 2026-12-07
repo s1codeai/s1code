@@ -54,7 +54,7 @@ export function Topbar() {
         {(thread) => (
           <>
             <ThreadTitle thread={thread()} />
-            <EnvIndicator testID="thread-env" envId={thread().envId} />
+            <EnvIndicator testID="thread-env" envId={thread().envId} labeled={!isNarrow()} />
           </>
         )}
       </If>

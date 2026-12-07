@@ -1,17 +1,19 @@
 import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
-import { environmentOf, isOnline, projectOf, rootOf } from "../../store/session";
+import { environmentOf, isOnline, LOCAL, projectOf, rootOf } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
-import { editorChoices, editorLabel, loadEditors, openInEditor, preferredEditor } from "./editors";
+import { editorChoices, editorLabel, loadEditors, openInEditor, opensLocally, preferredEditor } from "./editors";
 import { Icon } from "../../ui/Icon";
 import { ContextMenu, Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { DiffCounts } from "../thread/FileList";
-import { connectionDetail } from "../../shared/connection";
+import { activeRoute, connectionDetail, networkNames } from "../../shared/connection";
+import { openSettings } from "../../shared/dialogs";
+import { retry } from "../environments/actions";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { copyText, reveal } from "../../shared/feedback";
-import { shortPath, workspaceName } from "../../shared/names";
+import { environmentName, shortPath, workspaceName } from "../../shared/names";
 import { detailsRowVisible, resetDetailsRows, setDetailsRowVisible, type DetailsRow } from "../../shared/layout";
 import { openWorkbench } from "../../shared/panes";
 import { summaryOf } from "./git";
@@ -24,31 +26,47 @@ import { canMoveToWorktree, moveThreadToWorktree } from "../sidebar/worktree";
 
 function EnvironmentRow(props: { thread: ThreadView }) {
   const env = () => environmentOf(props.thread.envId);
-  const label = () => (env()?.kind === "local" ? t("details.thisMac") : props.thread.envId);
+  const local = () => props.thread.envId === LOCAL;
+  const label = () => (local() ? t("details.thisMac") : environmentName(env(), props.thread.envId));
   const online = () => isOnline(props.thread.envId);
+  const route = () => {
+    const current = env();
+    return current ? activeRoute(current) : undefined;
+  };
+  const status = () => {
+    if (!online()) return connectionDetail(env());
+    const current = route();
+    return current ? networkNames[current.network]() : undefined;
+  };
+  const retryable = () => {
+    const connection = env()?.connection;
+    return !local() && connection !== undefined && connection !== "online" && connection !== "connecting";
+  };
   const trigger = (
     <MenuRow testID="details-location">
       <EnvIndicator envId={props.thread.envId} />
       <Txt tone="2" hoverTone="1" lines={1} grow>
         {label()}
       </Txt>
-      <If when={!online()}>
-        <Txt testID="connection-detail" size="small" tone="warning" lines={1}>
-          {connectionDetail(env())}
-        </Txt>
+      <If when={status()}>
+        {(text) => (
+          <Txt testID="connection-detail" size="small" tone={online() ? "3" : "warning"} lines={1}>
+            {text()}
+          </Txt>
+        )}
       </If>
     </MenuRow>
   );
   return (
     <Menu label={t("envbar.runOn")} align="end" testID="details-location-menu" trigger={trigger}>
-      <MenuNote text={t("envbar.runOn")} />
-      <MenuItem
-        checkable
-        checked
-        leading={<EnvIndicator envId={props.thread.envId} />}
-        label={label()}
-        description={online() ? undefined : connectionDetail(env())}
-      />
+      <MenuNote text={t("details.runsOn", { name: label() })} />
+      <If when={route()}>
+        {(current) => <MenuNote text={current().origin} />}
+      </If>
+      <If when={retryable() ? env() : undefined}>
+        {(current) => <MenuItem icon="refresh" label={t("remote.retry")} testID="details-location-retry" onSelect={() => retry(current())} />}
+      </If>
+      <MenuItem icon="settings" label={t("details.environmentSettings")} testID="details-location-settings" onSelect={() => openSettings("environment")} />
     </Menu>
   );
 }
@@ -138,7 +156,9 @@ function CheckoutRow(props: { thread: ThreadView }) {
             />
             <MenuSeparator />
           </If>
-          <MenuItem icon="external" label={t("settings.workspace.reveal")} testID="details-location-reveal" onSelect={() => reveal(path())} />
+          <If when={opensLocally(props.thread)}>
+            <MenuItem icon="external" label={t("settings.workspace.reveal")} testID="details-location-reveal" onSelect={() => reveal(path())} />
+          </If>
           <MenuItem icon="copy" label={t("workspace.copyPath")} testID="details-location-copy" onSelect={() => copyText(path())} />
           <If when={checkedOut()}>
             {(name) => <MenuItem icon="branch" label={t("details.copyBranch")} testID="details-copy-branch" onSelect={() => copyText(name())} />}
@@ -225,7 +245,7 @@ export function DetailsCard(props: { maxHeight: number }) {
                 <If when={detailsRowVisible("location")}>
                   <EnvironmentRow thread={thread()} />
                 </If>
-                <If when={detailsRowVisible("editor")}>
+                <If when={detailsRowVisible("editor") && opensLocally(thread())}>
                   <EditorRow thread={thread()} />
                 </If>
                 <If when={detailsRowVisible("branch") || detailsRowVisible("changes")}>

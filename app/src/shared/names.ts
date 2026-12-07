@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { agentOf, isScratch } from "../store/session";
+import { agentOf, isScratch, LOCAL } from "../store/session";
 import type { EnvironmentKind, EnvironmentView, ProjectView, ThreadView } from "../store/types";
 
 export function agentName(agentId: string): string {
@@ -15,7 +15,8 @@ const environmentNames: Record<EnvironmentKind, (env: EnvironmentView | undefine
   remote: (env) => env?.label || env?.envId || t("env.remote"),
 };
 
-export function environmentName(env: EnvironmentView | undefined): string {
+export function environmentName(env: EnvironmentView | undefined, envId?: string): string {
+  if (!env && envId !== undefined && envId !== LOCAL) return t("env.remote");
   return environmentNames[env?.kind ?? "local"](env);
 }
 

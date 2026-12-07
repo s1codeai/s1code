@@ -53,7 +53,7 @@ export function launcherBlocked(kind: LauncherKind): string | null {
 async function newTerminal() {
   const thread = currentThread();
   if (!thread || launcherBlocked("terminal")) return;
-  const summary = await openTerminal(thread.threadId);
+  const summary = await openTerminal(thread.threadId, thread.envId);
   if (summary.error || !summary.terminalId) {
     report({ ok: false, code: summary.error ?? "internal" });
     return;
@@ -114,7 +114,7 @@ export function paneThread(pane: Extract<WorkbenchPane, { kind: "chat" }>) {
 export async function closePane(pane: WorkbenchPane) {
   if (pane.kind === "terminal") {
     const thread = currentThread();
-    const summary = thread ? (await terminalList(thread.threadId)).terminals.find((entry) => entry.terminalId === pane.terminalId) : undefined;
+    const summary = thread ? (await terminalList(thread.threadId, thread.envId)).terminals.find((entry) => entry.terminalId === pane.terminalId) : undefined;
     if (summary?.process && summary.exited == null) {
       const ok = await askConfirm({
         title: t("terminal.closeTitle"),
@@ -126,7 +126,7 @@ export async function closePane(pane: WorkbenchPane) {
       if (!ok) return;
     }
     closeWorkbenchPane(pane.id);
-    void terminalClose(pane.terminalId);
+    void terminalClose(pane.terminalId, thread?.envId);
     return;
   }
   if (pane.kind === "chat") {

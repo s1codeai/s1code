@@ -5,6 +5,7 @@ import { task } from "../../lib/reactive";
 import type { ThreadView, EditorKind, EditorView } from "../../store/types";
 import { editorList, editorOpen } from "../../store/workbench";
 import { report } from "../../shared/feedback";
+import { LOCAL } from "../../store/session";
 
 const editorLabels: Record<EditorKind, () => string> = {
   cursor: () => t("editor.cursor"),
@@ -47,6 +48,8 @@ export function preferredEditor(): EditorView | undefined {
   const choices = editorChoices();
   return choices.find((editor) => editor.kind === preferred()) ?? choices.find((editor) => editor.kind !== "finder") ?? choices[0];
 }
+
+export const opensLocally = (thread: Pick<ThreadView, "envId"> | undefined) => thread?.envId === LOCAL;
 
 export function openInEditor(thread: ThreadView, kind?: EditorKind, path?: string, remember = false) {
   void loadEditors();

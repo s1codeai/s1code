@@ -6,7 +6,7 @@ import { focusWorktreeSettings, openUsageSettings, searchOpen, setSearchOpen, se
 import { toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, startNewThread } from "../../store/selection";
-import { LOCAL, agents, isLive, projectOf, source, threads, workspaces } from "../../store/session";
+import { LOCAL, agents, environmentOf, isLive, projectKey, projectOf, source, threads, workspaces } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
@@ -17,7 +17,7 @@ import { pickProject } from "../newthread/actions";
 import { openPairDialog } from "../environments/actions";
 import { openProviderSettings } from "../settings/SettingsView";
 import { reportAsync } from "../../shared/feedback";
-import { agentName, threadTitle, workspaceName } from "../../shared/names";
+import { agentName, environmentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
 import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
@@ -51,13 +51,15 @@ function chatCommands(): PaletteCommand[] {
 
 function workspaceCommands(): PaletteCommand[] {
   return workspaces().map((project) => ({
-    id: `workspace:${project.projectId}`,
-    label: t("sidebar.newChatIn", { name: project.name }),
+    id: `workspace:${projectKey(project)}`,
+    label: project.envId === LOCAL
+      ? t("sidebar.newChatIn", { name: project.name })
+      : t("sidebar.newChatInOn", { name: project.name, env: environmentName(environmentOf(project.envId)) }),
     keywords: [project.name, project.workspaceRoot],
     group: t("search.workspaces"),
     disabled: source() === "pending",
     icon: "folder",
-    run: () => startNewThread(project.projectId),
+    run: () => startNewThread(project.projectId, undefined, project.envId),
   }));
 }
 

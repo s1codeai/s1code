@@ -48,6 +48,10 @@ sidebar.newChatIn:
   en: "New chat in %{name}"
   zh-CN: "在 %{name} 中新建对话"
 
+sidebar.newChatInOn:
+  en: "New chat in %{name} on %{env}"
+  zh-CN: "在 %{env} 的 %{name} 中新建对话"
+
 sidebar.threadSource:
   en: "%{agent} · %{env}"
   zh-CN: "%{agent} · %{env}"
@@ -4909,3 +4913,19 @@ remote.pair.appDevice:
 remote.pair.connected:
   en: "Connected to %{name}"
   zh-CN: "已连接到 %{name}"
+
+settings.workspace.onEnvironment:
+  en: "%{env} · %{path}"
+  zh-CN: "%{env} · %{path}"
+
+env.notice:
+  en: "%{name}: %{state}. Your draft stays here."
+  zh-CN: "%{name}：%{state}。草稿会保留在这里。"
+
+details.runsOn:
+  en: "Runs on %{name}"
+  zh-CN: "运行在 %{name}"
+
+details.environmentSettings:
+  en: "Environment settings"
+  zh-CN: "环境设置"
