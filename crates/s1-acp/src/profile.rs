@@ -13,6 +13,12 @@ pub enum ProbeHistory {
     Redirected,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientPolicy {
+    AllModes,
+    FullAccessOnly,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AcpProfile {
     pub subcommand: Vec<String>,
@@ -20,7 +26,7 @@ pub struct AcpProfile {
     pub mode_map: Vec<(PermissionMode, String)>,
     pub probe: ProbeStrategy,
     pub subagent_mirror: bool,
-    pub enforce_client_policy: bool,
+    pub client_policy: ClientPolicy,
     pub mode_env: Option<ModeEnv>,
 }
 
@@ -40,7 +46,7 @@ impl AcpProfile {
                 history: ProbeHistory::AgentManaged,
             },
             subagent_mirror: false,
-            enforce_client_policy: true,
+            client_policy: ClientPolicy::AllModes,
             mode_env: None,
         }
     }
@@ -53,12 +59,13 @@ impl AcpProfile {
                 (PermissionMode::ApprovalRequired, "default".into()),
                 (PermissionMode::AutoAcceptEdits, "accept-edits".into()),
                 (PermissionMode::Auto, "auto".into()),
+                (PermissionMode::FullAccess, "default".into()),
             ],
             probe: ProbeStrategy::ModelsCommand {
                 args: vec!["models".into()],
             },
             subagent_mirror: true,
-            enforce_client_policy: false,
+            client_policy: ClientPolicy::FullAccessOnly,
             mode_env: None,
         }
     }
@@ -72,7 +79,7 @@ impl AcpProfile {
                 history: ProbeHistory::Redirected,
             },
             subagent_mirror: false,
-            enforce_client_policy: true,
+            client_policy: ClientPolicy::AllModes,
             mode_env: Some(ModeEnv {
                 variable: "DSH_PERMISSION_MODE",
                 values: vec![
