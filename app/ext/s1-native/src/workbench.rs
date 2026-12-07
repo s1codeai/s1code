@@ -1,5 +1,5 @@
 use nsh_core::prelude::*;
-use s1_client_core::git_actions;
+use s1_client_core::{GitActionProgressState, git_actions};
 use s1_protocol::checkpoint::{CheckpointRollbackParams, RollbackFailure};
 use s1_protocol::context::{ContextFile, ContextReport, ContextSlice, ContextTool};
 use s1_protocol::ids::{ProjectId, ThreadId, TurnId};
@@ -21,8 +21,8 @@ use s1_protocol::workbench::{
 use crate::actions;
 use crate::bridge::{ActionResult, Bridge, view_from};
 use crate::codes::{
-    ContextKind, DiffScope, EditorKind, EntryKind, FailureCode, GitFileStatus, GitQuickAction,
-    RollbackReason, SkillScope,
+    ContextKind, DiffScope, EditorKind, EntryKind, FailureCode, GitActionProgressLabel,
+    GitFileStatus, GitQuickAction, RollbackReason, SkillScope,
 };
 use crate::drafts;
 use crate::rpc::{self, Failure, Fallible, fallible, thread_ref};
@@ -381,6 +381,7 @@ pub struct GitActionInfoView {
 
 #[derive(Debug, Clone, JsObject)]
 pub struct GitCommitOptions {
+    pub action_id: Option<String>,
     pub message: String,
     pub file_paths: Vec<String>,
     pub expected_branch: Option<String>,
@@ -388,8 +389,45 @@ pub struct GitCommitOptions {
     pub feature_branch: bool,
 }
 
+#[derive(Debug, Clone, JsObject)]
+pub struct GitHookProgressView {
+    pub name: String,
+    pub running: bool,
+    pub exit_code: Option<i32>,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitActionProgressView {
+    pub action_id: String,
+    pub label: Option<GitActionProgressLabel>,
+    pub lines: Vec<String>,
+    pub hooks: Vec<GitHookProgressView>,
+    pub running: bool,
+}
+
+impl From<&GitActionProgressState> for GitActionProgressView {
+    fn from(value: &GitActionProgressState) -> Self {
+        Self {
+            action_id: value.action_id.clone(),
+            label: value.label.map(Into::into),
+            lines: value.lines.iter().cloned().collect(),
+            hooks: value
+                .hooks
+                .iter()
+                .map(|hook| GitHookProgressView {
+                    name: hook.name.clone(),
+                    running: hook.running,
+                    exit_code: hook.exit_code,
+                })
+                .collect(),
+            running: value.running,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, JsObject)]
 pub struct GitActionView {
+    pub hook_name: Option<String>,
     pub remote_ref: Option<String>,
     pub upstream_branch: Option<String>,
     pub ok: bool,
@@ -408,6 +446,7 @@ impl Fallible for GitActionView {
         Self {
             code: Some(failure.code),
             reason: text("reason"),
+            hook_name: text("hook_name"),
             remote_ref: text("remote_ref"),
             branch: text("branch"),
             commit_sha: text("commit_sha"),
@@ -723,7 +762,7 @@ pub async fn git_commit(
 ) -> GitActionView {
     let params = GitCommitParams {
         thread_id: ThreadId::from_raw(thread_id),
-        action_id: None,
+        action_id: options.action_id,
         message: options.message,
         file_paths: options.file_paths,
         expected_branch: options.expected_branch,
@@ -772,10 +811,11 @@ pub async fn git_push(
     expected_branch: Option<String>,
     confirm_default: bool,
     confirm_destination: Option<String>,
+    action_id: Option<String>,
 ) -> GitActionView {
     let params = GitPushParams {
         thread_id: ThreadId::from_raw(thread_id),
-        action_id: None,
+        action_id,
         expected_branch,
         confirm_default,
         confirm_destination,

@@ -1,5 +1,10 @@
 use super::*;
 
+use s1_protocol::git_action::{GitActionProgressEvent, GitActionProgressKind};
+
+const GIT_OUTPUT_EVENT_LIMIT: u32 = 192;
+const GIT_LIFECYCLE_EVENT_LIMIT: u32 = 64;
+
 fn projected_items<P: rusqlite::Params>(
     conn: &Connection,
     sql: &str,
@@ -12,6 +17,63 @@ fn projected_items<P: rusqlite::Params>(
 }
 
 impl Store {
+    pub(crate) fn append_git_progress(
+        &self,
+        thread: &ThreadId,
+        event: &ThreadEvent,
+        at: Timestamp,
+    ) -> StoreResult<u64> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let seq = next_seq(&tx, thread)?;
+        insert_event(&tx, thread, seq, event, at)?;
+        tx.execute(
+            "UPDATE threads SET last_seq = ?2 WHERE thread_id = ?1",
+            params![thread.as_str(), row::to_db(seq)],
+        )?;
+        let output = matches!(
+            event,
+            ThreadEvent::GitActionProgress { progress }
+                if matches!(progress.progress, GitActionProgressKind::HookOutput { .. })
+        );
+        let limit = if output {
+            GIT_OUTPUT_EVENT_LIMIT
+        } else {
+            GIT_LIFECYCLE_EVENT_LIMIT
+        };
+        tx.execute(
+            "DELETE FROM thread_events WHERE thread_id = ?1 AND event_type = 'git_action_progress'
+             AND (json_extract(payload_json, '$.progress.kind') = 'hook_output') = ?2
+             AND seq <= (SELECT seq FROM thread_events
+                         WHERE thread_id = ?1 AND event_type = 'git_action_progress'
+                         AND (json_extract(payload_json, '$.progress.kind') = 'hook_output') = ?2
+                         ORDER BY seq DESC LIMIT 1 OFFSET ?3)",
+            params![thread.as_str(), output, limit],
+        )?;
+        tx.commit()?;
+        Ok(seq)
+    }
+
+    pub(crate) fn git_progress_through(
+        &self,
+        thread: &ThreadId,
+        seq: u64,
+    ) -> StoreResult<Vec<GitActionProgressEvent>> {
+        row::json_filter_map(
+            &self.conn.locked(),
+            "SELECT payload_json FROM thread_events
+             WHERE thread_id = ?1 AND event_type = 'git_action_progress' AND seq <= ?2 ORDER BY seq",
+            params![thread.as_str(), row::to_db(seq)],
+            |event: ThreadEvent| match event {
+                ThreadEvent::GitActionProgress { progress } => Some(*progress),
+                other => {
+                    tracing::error!(thread = %thread, event = other.event_type(), "invalid Git progress row");
+                    None
+                }
+            },
+        )
+    }
+
     pub fn append(
         &self,
         thread: &ThreadId,

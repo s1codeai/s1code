@@ -5,7 +5,7 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
-import { CommandOutput, CommitDialog } from "./CommitDialog";
+import { CommandOutput, CommitDialog, GitProgress } from "./CommitDialog";
 import { SplitRow } from "./DetailsParts";
 import { createGitActions, quickActions, type GitActionsState } from "./gitFlow";
 
@@ -61,6 +61,9 @@ export function GitActions(props: { thread: ThreadView }) {
             <MenuItem testID="git-push-output" label={t("git.action.output")} onSelect={() => pushOutputOpen.set(true)} />
           </If>
         </SplitRow>
+        <If when={git.busy() && !git.target()}>
+          <GitProgress actions={git.progress()} />
+        </If>
       </View>
       <CommitDialog git={git} thread={props.thread} />
       <PushOutputDialog git={git} open={pushOutputOpen()} onOpenChange={(next) => pushOutputOpen.set(next)} />

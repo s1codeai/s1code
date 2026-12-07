@@ -11,7 +11,7 @@ import { DiffCounts } from "../thread/FileList";
 import { connectionDetail } from "../../shared/connection";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { copyText, reveal } from "../../shared/feedback";
-import { shortPath, workspaceName } from "../../shared/names";
+import { shortPath, shortRef, workspaceName } from "../../shared/names";
 import { detailsRowVisible, resetDetailsRows, setDetailsRowVisible, type DetailsRow } from "../../shared/layout";
 import { openWorkbench } from "../../shared/panes";
 import { summaryOf } from "./git";
@@ -151,33 +151,35 @@ function CheckoutRow(props: { thread: ThreadView }) {
 
 function ChangesRow(props: { thread: ThreadView }) {
   const summary = () => summaryOf(props.thread);
+  const changes = () => props.thread.gitStatus?.branchChanges;
+  const baseRef = () => changes()?.baseRef ?? summary()?.baseRef;
+  const inserted = () => changes()?.lines.insertions ?? summary()?.againstBase.additions ?? 0;
+  const deleted = () => changes()?.lines.deletions ?? summary()?.againstBase.deletions ?? 0;
   return (
-    <If when={summary()?.repo ? summary() : null}>
-      {(value) => (
-        <DetailRow
-          icon="diff"
-          label={t("details.changes")}
-          testID="details-changes"
-          detail={
-            <View class="shrink-0 flex-row items-center gap-2">
-              <If when={value().baseRef}>
-                {(base) => (
-                  <Txt size="small" tone="4" lines={1}>
-                    {t("details.against", { base: base() })}
-                  </Txt>
-                )}
-              </If>
-              <If when={value().againstBase.additions + value().againstBase.deletions > 0}>
-                <DiffCounts added={value().againstBase.additions} removed={value().againstBase.deletions} />
-              </If>
-            </View>
-          }
-          onPress={() => {
-            requestDiffScope("base");
-            openWorkbench("changes");
-          }}
-        />
-      )}
+    <If when={summary()?.repo || props.thread.gitStatus}>
+      <DetailRow
+        icon="diff"
+        label={t("details.changes")}
+        testID="details-changes"
+        detail={
+          <View class="shrink-0 flex-row items-center gap-2">
+            <If when={baseRef()}>
+              {(base) => (
+                <Txt size="small" tone="4" lines={1}>
+                  {t("details.against", { base: shortRef(base()) })}
+                </Txt>
+              )}
+            </If>
+            <If when={inserted() + deleted() > 0}>
+              <DiffCounts added={inserted()} removed={deleted()} />
+            </If>
+          </View>
+        }
+        onPress={() => {
+          requestDiffScope(baseRef() ? "base" : "uncommitted");
+          openWorkbench("changes");
+        }}
+      />
     </If>
   );
 }

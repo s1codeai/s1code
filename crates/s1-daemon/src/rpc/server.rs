@@ -276,16 +276,17 @@ impl Client {
                     let turns = store
                         .turns_for(&thread.thread_id, &items)
                         .unwrap_or_default();
-                    (
-                        Ok(ThreadSubscription::Snapshot {
+                    let result = store
+                        .git_progress_through(&thread.thread_id, snapshot_seq)
+                        .map(|git_action_progress| ThreadSubscription::Snapshot {
                             snapshot_seq,
                             items,
                             turns,
                             has_more,
-                        }),
-                        snapshot_seq,
-                        false,
-                    )
+                            git_action_progress,
+                        })
+                        .map_err(RpcError::from);
+                    (result, snapshot_seq, false)
                 }
                 Err(err) => (Err(RpcError::from(err)), 0, false),
             },
@@ -327,6 +328,11 @@ async fn forward_thread(
     }
     loop {
         match live.recv().await {
+            Ok(frame) if frame.seq > cursor.saturating_add(1) => {
+                if !send_stored(&store, &thread, &mut cursor, &out) {
+                    return;
+                }
+            }
             Ok(frame) if frame.seq > cursor => {
                 cursor = frame.seq;
                 if out.send(ServerMessage::Event(frame)).is_err() {

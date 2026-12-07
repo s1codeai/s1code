@@ -8,6 +8,11 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 use tokio::sync::Semaphore;
 
+mod progress;
+
+pub(super) use progress::Reporter;
+use progress::{HookProgress, trace_pipe};
+
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_OUTPUT_BYTES: usize = 1_000_000;
 const TRUNCATED_MARKER: &[u8] = b"\n\n[truncated]";
@@ -74,6 +79,13 @@ pub struct GitOutput {
     pub stderr: Vec<u8>,
     pub stdout_truncated: bool,
     pub stderr_truncated: bool,
+    pub(crate) commit_hook_failure: Option<CommitHookFailure>,
+}
+
+#[derive(Debug)]
+pub(crate) struct CommitHookFailure {
+    pub(crate) name: String,
+    pub(crate) exit_code: i32,
 }
 
 impl GitOutput {
@@ -87,6 +99,14 @@ impl GitOutput {
 
     pub fn stderr_text(&self) -> String {
         String::from_utf8_lossy(&self.stderr).into_owned()
+    }
+
+    pub(super) fn public_stdout(&self) -> String {
+        progress::public_output(&self.stdout, self.stdout_truncated)
+    }
+
+    pub(super) fn public_stderr(&self) -> String {
+        progress::public_output(&self.stderr, self.stderr_truncated)
     }
 
     pub fn into_exit_error(self) -> GitProcessError {
@@ -230,6 +250,13 @@ impl GitCommand {
     }
 
     pub async fn run(self) -> Result<GitOutput, GitProcessError> {
+        self.run_with_progress(None).await
+    }
+
+    pub(super) async fn run_with_progress(
+        self,
+        reporter: Option<Reporter<'_>>,
+    ) -> Result<GitOutput, GitProcessError> {
         let _permit = PERMITS.acquire().await;
         let mut cancellation = SETUP_CANCEL.try_with(Clone::clone).ok();
         if cancellation.as_ref().is_some_and(|token| *token.borrow()) {
@@ -243,9 +270,14 @@ impl GitCommand {
         if grouped {
             command.process_group(0);
         }
+        let trace = reporter
+            .map(|_| trace_pipe(&mut command))
+            .transpose()
+            .map_err(GitProcessError::Spawn)?;
         let mut child = command.spawn().map_err(|err| spawn_error(err, &self.cwd))?;
+        drop(command);
         let result = {
-            let output = exchange(
+            let output = Box::pin(exchange(
                 &mut child,
                 self.stdin,
                 Limits {
@@ -253,7 +285,8 @@ impl GitCommand {
                     marker: self.truncation_marker,
                     keep: self.keep_record,
                 },
-            );
+                trace.zip(reporter),
+            ));
             let timed = async {
                 match self.timeout {
                     Some(timeout) => tokio::time::timeout(timeout, output)
@@ -284,7 +317,12 @@ impl GitCommand {
                 terminate(&mut child).await;
             }
         }
-        let (status, stdout, stderr) = result?;
+        let Exchange {
+            status,
+            stdout,
+            stderr,
+            commit_hook_failure,
+        } = result?;
         let code = status.code().ok_or(GitProcessError::MissingExitCode)?;
         if code != 0 && !self.allow_non_zero_exit {
             return Err(exit_error(code, &stderr.bytes));
@@ -295,6 +333,7 @@ impl GitCommand {
             stderr: stderr.bytes,
             stdout_truncated: stdout.truncated,
             stderr_truncated: stderr.truncated,
+            commit_hook_failure,
         })
     }
 }
@@ -355,11 +394,50 @@ struct Limits {
     keep: Option<fn(&[u8]) -> bool>,
 }
 
+struct Exchange {
+    status: ExitStatus,
+    stdout: Captured,
+    stderr: Captured,
+    commit_hook_failure: Option<CommitHookFailure>,
+}
+
 async fn exchange(
     child: &mut Child,
     input: Option<Vec<u8>>,
     limits: Limits,
-) -> Result<(ExitStatus, Captured, Captured), GitProcessError> {
+    trace: Option<(tokio::net::unix::pipe::Receiver, Reporter<'_>)>,
+) -> Result<Exchange, GitProcessError> {
+    let Some((trace, reporter)) = trace else {
+        return exchange_output(child, input, limits, None).await;
+    };
+    let progress = HookProgress::new(reporter);
+    let output = exchange_output(child, input, limits, Some(&progress));
+    tokio::pin!(output);
+    let result = tokio::select! {
+        biased;
+        result = progress.read_trace(trace) => {
+            if let Err(error) = result {
+                tracing::debug!(%error, "Git hook trace unavailable");
+            }
+            output.await
+        }
+        result = &mut output => result,
+    };
+    progress.finish_open_hooks();
+    result.map(|mut output| {
+        output.commit_hook_failure = progress.take_commit_hook_failure();
+        output
+    })
+}
+
+async fn exchange_output(
+    child: &mut Child,
+    input: Option<Vec<u8>>,
+    limits: Limits,
+    progress: Option<&HookProgress<'_>>,
+) -> Result<Exchange, GitProcessError> {
+    use s1_protocol::git_action::GitActionProgressStream::{Stderr, Stdout};
+
     let stdin = child.stdin.take();
     let write = async move {
         if let (Some(mut pipe), Some(bytes)) = (stdin, input) {
@@ -370,20 +448,26 @@ async fn exchange(
     };
     let (written, stdout, stderr) = tokio::join!(
         write,
-        capture(child.stdout.take(), limits),
+        capture(child.stdout.take(), limits, progress.map(|p| (p, Stdout))),
         capture(
             child.stderr.take(),
             Limits {
                 keep: None,
                 ..limits
-            }
+            },
+            progress.map(|p| (p, Stderr)),
         ),
     );
     written.map_err(GitProcessError::Stdin)?;
     let stdout = stdout.map_err(GitProcessError::Read)?;
     let stderr = stderr.map_err(GitProcessError::Read)?;
     let status = child.wait().await.map_err(GitProcessError::Read)?;
-    Ok((status, stdout, stderr))
+    Ok(Exchange {
+        status,
+        stdout,
+        stderr,
+        commit_hook_failure: None,
+    })
 }
 
 impl Captured {
@@ -397,17 +481,28 @@ impl Captured {
     }
 }
 
-async fn capture(stream: Option<impl AsyncRead + Unpin>, limits: Limits) -> io::Result<Captured> {
+async fn capture(
+    stream: Option<impl AsyncRead + Unpin>,
+    limits: Limits,
+    progress: Option<(
+        &HookProgress<'_>,
+        s1_protocol::git_action::GitActionProgressStream,
+    )>,
+) -> io::Result<Captured> {
     let Some(mut stream) = stream else {
         return Ok(Captured::default());
     };
     let mut captured = Captured::default();
     let mut record = Vec::new();
+    let mut lines = progress::Lines::default();
     let mut chunk = vec![0; READ_CHUNK_BYTES];
     loop {
         let read = stream.read(&mut chunk).await?;
         if read == 0 {
             break;
+        }
+        if let Some((progress, stream)) = progress {
+            lines.write(&chunk[..read], |line| progress.output(stream, line));
         }
         let Some(keep) = limits.keep else {
             captured.push(&chunk[..read], limits.bytes);
@@ -422,6 +517,9 @@ async fn capture(stream: Option<impl AsyncRead + Unpin>, limits: Limits) -> io::
                 record.clear();
             }
         }
+    }
+    if let Some((progress, stream)) = progress {
+        lines.finish(|line| progress.output(stream, line));
     }
     if let Some(keep) = limits.keep
         && !record.is_empty()
@@ -618,7 +716,7 @@ mod tests {
             marker: false,
             keep: Some(|record: &[u8]| record.first() == Some(&b'k')),
         };
-        let captured = capture(Some(input.as_slice()), limits).await.unwrap();
+        let captured = capture(Some(input.as_slice()), limits, None).await.unwrap();
         assert!(!captured.truncated);
         let kept: Vec<&[u8]> = captured
             .bytes

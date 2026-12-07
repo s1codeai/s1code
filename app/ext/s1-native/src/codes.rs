@@ -1,7 +1,8 @@
 use nsh_core::prelude::*;
 use s1_client_core::git_actions;
 use s1_protocol::{
-    acp_registry, checkpoint, context, item, model, permission, settings, task, workbench, worktree,
+    acp_registry, checkpoint, context, git_action, item, model, permission, settings, task,
+    workbench, worktree,
 };
 
 use crate::bridge::Bridge;
@@ -52,6 +53,7 @@ mirror!(
         AlreadyExists,
         ThreadBusy,
         CheckoutBusy,
+        GitCommitHookFailed,
         WorktreeUnavailable,
         WorktreeFetchFailed,
         WorktreeCreateFailed,
@@ -459,6 +461,15 @@ mirror!(
         NoRemote,
         NoCommitsToPush,
         UpToDate,
+    }
+);
+
+mirror!(
+    GitActionProgressLabel = git_action::GitActionProgressLabel {
+        PreparingFeatureBranch,
+        GeneratingCommitMessage,
+        Committing,
+        Pushing,
     }
 );
 
