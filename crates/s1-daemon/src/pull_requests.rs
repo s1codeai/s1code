@@ -186,6 +186,14 @@ impl Engine {
         result
     }
 
+    pub(crate) fn invalidate_branch_pull_request(&self, repo: &Repository, branch: &str) {
+        self.pull_requests.0.locked().remove(&(
+            repo.host.as_str().to_owned(),
+            repo.name_with_owner(),
+            branch.to_owned(),
+        ));
+    }
+
     pub(crate) fn link_pull_requests(
         self: &Arc<Self>,
         thread: &ThreadId,

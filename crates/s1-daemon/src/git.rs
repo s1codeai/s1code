@@ -3,18 +3,24 @@ pub(crate) mod actions;
 mod auto_pull;
 pub(crate) mod background_fetch;
 pub(crate) mod branch_name;
+mod change_request;
 pub(crate) mod clone;
 mod commit_writing;
 mod diff;
 pub(crate) mod head_watch;
 mod init;
 pub(crate) mod porcelain;
+mod pr_template;
 pub mod process;
+mod push_guard;
 pub(crate) mod refs;
 pub(crate) mod repo;
 mod stacked;
 pub(crate) mod text_generation;
 pub(crate) mod thread_status;
+
+pub(crate) use change_request::OpenedChangeRequest;
+pub(crate) use push_guard::PushHooks;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;

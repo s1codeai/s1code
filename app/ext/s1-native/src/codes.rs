@@ -556,6 +556,8 @@ mirror!(
         Detached,
         Commit,
         CommitPush,
+        CommitPushPr,
+        CreatePr,
         Push,
         Pull,
         Diverged,
@@ -578,6 +580,8 @@ mirror!(
         GeneratingCommitMessage,
         Committing,
         Pushing,
+        GeneratingPrContent,
+        CreatingPr,
     }
 );
 

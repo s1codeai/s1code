@@ -3740,6 +3740,12 @@ git.progress.committing:
 git.progress.pushing:
   en: "Pushing..."
   zh-CN: "正在推送…"
+git.progress.generatingPr:
+  en: "Writing pull request..."
+  zh-CN: "正在撰写拉取请求…"
+git.progress.creatingPr:
+  en: "Creating pull request..."
+  zh-CN: "正在创建拉取请求…"
 git.progress.runningHook:
   en: "Running %{name} hook..."
   zh-CN: "正在运行 %{name} 钩子…"
@@ -3752,6 +3758,9 @@ git.progress.hookExitCode:
 git.action.commitPush:
   en: "Commit & push"
   zh-CN: "提交并推送"
+git.action.commitPushPr:
+  en: "Commit, push & create PR"
+  zh-CN: "提交、推送并创建 PR"
 git.action.commitPushTo:
   en: "Commit & push to %{branch}"
   zh-CN: "提交并推送到 %{branch}"
@@ -3788,6 +3797,33 @@ git.action.commitSucceeded:
 git.action.createPr:
   en: "Create PR"
   zh-CN: "创建 PR"
+git.action.prCreated:
+  en: "Pull request created"
+  zh-CN: "已创建拉取请求"
+git.action.prExisting:
+  en: "Opened existing pull request"
+  zh-CN: "已打开现有拉取请求"
+git.action.retryPr:
+  en: "Retry creating PR"
+  zh-CN: "重试创建 PR"
+git.action.commitSucceededPr:
+  en: "The commit was created. Retry to open its pull request."
+  zh-CN: "提交已创建，可重试打开对应的拉取请求。"
+git.action.error.prGeneration:
+  en: "Could not write the pull request title and description."
+  zh-CN: "无法生成拉取请求的标题和描述。"
+settings.commit.followPrTemplates:
+  en: "Follow pull request templates"
+  zh-CN: "遵循拉取请求模板"
+settings.commit.followPrTemplatesHint:
+  en: "Use the repository's pull request template when it has one."
+  zh-CN: "仓库有拉取请求模板时使用该模板。"
+git.action.error.prBaseBranch:
+  en: "Choose a branch other than the pull request base."
+  zh-CN: "请选择与拉取请求目标分支不同的分支。"
+git.action.error.prDestination:
+  en: "Could not verify the branch's push destination. Check the upstream and try again."
+  zh-CN: "无法验证分支的推送目标。请检查上游后重试。"
 
 git.menu.cleanTree:
   en: "Worktree is clean. Make changes before committing."
@@ -3802,8 +3838,8 @@ git.menu.behind:
   zh-CN: "分支落后于上游。推送前请先拉取或变基。"
 
 git.menu.prUnavailable:
-  en: "Pull requests need a GitHub connection, which isn't available yet."
-  zh-CN: "创建 PR 需要连接 GitHub，目前还不支持。"
+  en: "Creating a PR needs a GitHub remote and a branch with commits to propose."
+  zh-CN: "创建 PR 需要 GitHub 远端和有待合并提交的分支。"
 
 git.action.initialize:
   en: "Initialize Git"

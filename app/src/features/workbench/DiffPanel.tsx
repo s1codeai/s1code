@@ -45,6 +45,7 @@ import {
   turnId,
 } from "./diff";
 import { refreshGitState } from "./git";
+import { GitActions } from "./GitActions";
 import { SelectionMenu } from "./SelectionMenu";
 import { diffRecord } from "./selection";
 import { trackSelection } from "./selectionState";
@@ -268,6 +269,11 @@ export function DiffPanel(props: { width: number }) {
             />
           </PanelBar>
         )}
+      </If>
+      <If when={currentThread()}>
+        {(thread) => <View class="shrink-0 items-end border-b border-line-1 px-2 py-1">
+          <View class="w-[240px] max-w-full"><GitActions thread={thread()} changes /></View>
+        </View>}
       </If>
       <If
         when={!loading() || loaded() !== null}

@@ -18,7 +18,10 @@ use serde_json::json;
 use super::{Error, Forge, GitHubHost, GraphQlRequest, Priority, RestRequest};
 
 mod actions;
+mod mutations;
 mod panel;
+
+pub(crate) use mutations::{NewPullRequest, OpenPullRequest};
 
 const BRANCH_QUERY: &str =
     "query PullRequestsByHead($owner: String!, $name: String!, $head: String!) {

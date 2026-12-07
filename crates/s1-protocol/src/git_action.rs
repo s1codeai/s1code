@@ -42,6 +42,39 @@ pub struct GitRunStackedActionResult {
     pub branch: GitBranchStep,
     pub commit: GitCommitStep,
     pub push: GitPushStep,
+    #[serde(default, skip_serializing_if = "GitPrStep::skipped")]
+    pub pr: GitPrStep,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum GitPrStep {
+    Created {
+        url: String,
+        number: std::num::NonZeroU32,
+        base_branch: String,
+        head_branch: String,
+        title: String,
+    },
+    OpenedExisting {
+        url: String,
+        number: std::num::NonZeroU32,
+        base_branch: String,
+        head_branch: String,
+        title: String,
+    },
+    #[default]
+    SkippedNotRequested,
+}
+
+impl GitPrStep {
+    pub fn skipped(&self) -> bool {
+        matches!(self, Self::SkippedNotRequested)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +140,8 @@ pub enum GitActionProgressLabel {
     GeneratingCommitMessage,
     Committing,
     Pushing,
+    GeneratingPrContent,
+    CreatingPr,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -303,6 +303,9 @@ fn apply_writing_settings(
         if let Some(instructions) = style.custom_instructions {
             current.custom_instructions = instructions.trim().to_owned();
         }
+        if let Some(follow) = style.follow_change_request_templates {
+            current.follow_change_request_templates = follow;
+        }
     }
     Ok(())
 }

@@ -153,6 +153,8 @@ flowchart LR
 
 `pull_request_merge.state` 可为 `null`，表示操作已完成但未读回状态。PR 工具按 `SourceControlFailureReason` 区分 Forge 诊断码。T3 的 `alreadyDelivered` 属于工作流信号响应，表示相同信号已投递。
 
+`pull_request_create` 会关联创建或找到的开放 PR。低于 Full access 时，推送前通过支持表单的 MCP 客户端确认仓库推送钩子。拒绝或取消确认会阻止推送。客户端无法询问时，Daemon 跳过推送钩子，并在工具结果中说明。
+
 ---
 
 ## 5. 状态

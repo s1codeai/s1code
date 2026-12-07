@@ -130,6 +130,16 @@ impl Provider for FakeProvider {
                 Ok(serde_json::json!({ "message": "Update selected files" }))
             });
         }
+        if request.schema["properties"]["body"].is_object() {
+            let body = if request.prompt.contains("## Parser review") {
+                "## Parser review\n\nUpdate how the parser handles delimiters."
+            } else {
+                "Update how the parser handles delimiters."
+            };
+            return Box::pin(async move {
+                Ok(serde_json::json!({ "title": "Update parser handling", "body": body }))
+            });
+        }
         let title = if request.prompt.contains("The previous title was") {
             "Regenerated Title"
         } else {

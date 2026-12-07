@@ -186,7 +186,7 @@ export function openWorkbench(kind: "changes" | "files", file?: string) {
   openWorkbenchPane(kind === "changes" ? { id: "changes", kind: "changes" } : { id: "files", kind: "files" });
 }
 
-export function openPullRequest(thread: ThreadRef, pr: PullRequestView) {
+export function openPullRequest(thread: ThreadRef, pr: Pick<PullRequestView, "url" | "number">) {
   openWorkbenchPane({ id: `pr:${pr.url}`, kind: "pr", url: pr.url, number: pr.number }, thread.threadId);
 }
 

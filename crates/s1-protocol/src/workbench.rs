@@ -518,6 +518,8 @@ pub struct GitActionInfo {
     pub is_default_branch: bool,
     pub ahead_of_default: u32,
     pub can_generate: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_create_pr: bool,
     pub merging: bool,
     #[serde(default)]
     pub unresolved_conflicts: bool,

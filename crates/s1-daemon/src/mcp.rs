@@ -8,6 +8,7 @@ pub mod handler;
 pub mod instructions;
 pub mod notices;
 pub mod prompt;
+mod push_approval;
 pub mod registry;
 pub mod roster;
 pub mod server;

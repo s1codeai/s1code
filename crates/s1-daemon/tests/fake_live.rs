@@ -213,6 +213,146 @@ fn exit_code(items: &[Item]) -> Option<i32> {
     })
 }
 
+#[cfg(feature = "fake-agent")]
+#[tokio::test]
+async fn mcp_pull_request_push_asks_before_running_hooks_and_reports_skips() {
+    use s1_protocol::event::TurnTrigger;
+    use s1_protocol::ids::TurnId;
+    use serde_json::{Value, json};
+    use std::os::unix::fs::PermissionsExt;
+
+    let (temp, repo) = sandbox();
+    let (_server, state, origin) = github_fixture(temp.path()).await;
+    git(&repo, &["remote", "set-head", "origin", "main"]);
+    let original = git(&repo, &["remote", "get-url", "origin"]);
+    let github = "https://github.com/s1-test/demo.git";
+    git(&repo, &["remote", "set-url", "origin", github]);
+    git(
+        &repo,
+        &[
+            "config",
+            &format!("url.{}.pushInsteadOf", original.trim()),
+            github,
+        ],
+    );
+    git(&repo, &["switch", "-c", "pr-test"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Update the parser",
+        ],
+    );
+    git(&repo, &["config", "core.hooksPath", ".git/hooks"]);
+    let hook = repo.join(".git/hooks/pre-push");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nprintf 'ran\\n' >> .git/push-hook-ran\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let ran = repo.join(".git/push-hook-ran");
+    let launcher = common::fake_launcher_with_env(
+        Duration::ZERO,
+        [("S1_FAKE_GITHUB_URL".into(), origin)].into(),
+    );
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    h.engine
+        .store()
+        .start_turn(&h.thread, &TurnId::new(), TurnTrigger::User, now_ms())
+        .unwrap();
+    let token = h
+        .engine
+        .mcp()
+        .registry
+        .issue(&h.thread, "fake", false, BTreeSet::new())
+        .1;
+    let endpoint = h.engine.mcp().endpoint().unwrap();
+    let client = reqwest::Client::new();
+    let modern = "2026-07-28";
+    let rpc = |version: &'static str, method: &'static str, mut params: Value| {
+        if version == modern {
+            params["_meta"] = json!({
+                "io.modelcontextprotocol/protocolVersion": modern,
+                "io.modelcontextprotocol/clientCapabilities": {"elicitation":{"form":{}}},
+            });
+        }
+        let req = client
+            .post(endpoint)
+            .bearer_auth(&token)
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", version)
+            .header("Mcp-Method", method)
+            .header("Mcp-Name", params["name"].as_str().unwrap())
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}));
+        async move {
+            let response = req.send().await.unwrap();
+            let status = response.status();
+            let body = response.text().await.unwrap();
+            assert!(status.is_success(), "{status} {body}");
+            let value: Value = serde_json::from_str(&body).unwrap_or_else(|_| panic!("{body}"));
+            assert!(value.get("error").is_none(), "{value}");
+            value["result"].clone()
+        }
+    };
+    let create = json!({"name":"pull_request_create","arguments":{"title":"Update the parser","body":"Details"}});
+    let question = rpc(modern, "tools/call", create.clone()).await;
+    assert_eq!(question["resultType"], "input_required", "{question}");
+    assert_eq!(
+        question["inputRequests"]["push-hooks"]["method"],
+        "elicitation/create"
+    );
+    assert!(!ran.exists());
+    let answer = |question: &Value, action: &str| {
+        let mut request = create.clone();
+        request["requestState"] = question["requestState"].clone();
+        request["inputResponses"] =
+            json!({"push-hooks":{"action": action, "content": {"approved": true}}});
+        request
+    };
+    let denied = rpc(modern, "tools/call", answer(&question, "decline")).await;
+    assert_eq!(denied["isError"], true);
+    assert!(!ran.exists());
+    let question = rpc(modern, "tools/call", create.clone()).await;
+    let created = rpc(modern, "tools/call", answer(&question, "accept")).await;
+    assert_eq!(created["structuredContent"]["created"], true, "{created}");
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "ran\n");
+    let updated = rpc(
+        modern,
+        "tools/call",
+        json!({"name":"pull_request_update","arguments":{"number":1,"title":"Refine the parser"}}),
+    )
+    .await;
+    assert_eq!(updated["structuredContent"]["number"], 1, "{updated}");
+    let forge: Value = serde_json::from_str(&std::fs::read_to_string(state).unwrap()).unwrap();
+    assert_eq!(forge["values"]["pull"]["title"], "Refine the parser");
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Follow up",
+        ],
+    );
+    let reused = rpc("2025-06-18", "tools/call", create).await;
+    assert_eq!(reused["structuredContent"]["created"], false, "{reused}");
+    assert!(
+        reused["structuredContent"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("push hooks were not run")
+    );
+    assert_eq!(std::fs::read_to_string(ran).unwrap(), "ran\n");
+}
+
 #[tokio::test]
 async fn sandbox_github_commands_and_models_drive_the_same_fixture() {
     let (temp, repo) = sandbox();

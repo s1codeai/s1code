@@ -72,6 +72,9 @@ class Repository:
     def create(self, payload):
         head, base = payload.get("head"), payload.get("base")
         title = payload.get("title")
+        owner = LOGIN
+        if isinstance(head, str) and ":" in head:
+            owner, head = head.split(":", 1)
         if not all(isinstance(v, str) and v.strip() for v in (head, base, title)) or head == base:
             raise FixtureError(422, "A pull request needs a title and different head and base refs")
         if self.pull is not None:
@@ -84,7 +87,7 @@ class Repository:
             "state": "open", "draft": payload.get("draft", False), "merged": False,
             "created_at": at, "updated_at": at, "closed_at": None, "merged_at": None,
             "merge_commit_sha": None, "user": {"id": 123, "login": LOGIN},
-            "head": {"ref": head, "sha": sha, "repo": {"full_name": REPO}, "user": {"login": LOGIN}},
+            "head": {"ref": head, "sha": sha, "repo": {"full_name": f"{owner}/demo"}, "user": {"login": owner}},
             "base": {"ref": base, "sha": SHA, "repo": {"full_name": REPO}},
         })
         return self.pull
@@ -285,12 +288,19 @@ class Repository:
                 head = query.get("head", [None])[0]
                 state = query.get("state", ["open"])[0]
                 if pull and state in ("all", pull["state"]) and (
-                    head is None or head == f"{LOGIN}:{pull['head']['ref']}"
+                    head is None or head == f"{pull['head']['user']['login']}:{pull['head']['ref']}"
                 ):
                     return 200, [pull]
                 return 200, []
         if method == "GET" and path == f"{API}/pulls/1":
             return 200, self.require_pull()
+        if method == "PATCH" and path == f"{API}/pulls/1":
+            pull = self.require_pull()
+            for key in ("title", "body", "state"):
+                if key in body:
+                    pull[key] = body[key]
+            pull["updated_at"] = now()
+            return 200, pull
         if method == "PUT" and path == f"{API}/pulls/1/merge":
             return 200, self.merge(body.get("sha"))
         if method == "POST" and path == f"{API}/pulls/1/reviews":

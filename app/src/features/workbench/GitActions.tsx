@@ -32,38 +32,41 @@ function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenCh
   );
 }
 
-export function GitActions(props: { thread: ThreadView }) {
+export function GitActions(props: { thread: ThreadView; changes?: boolean }) {
   const git = createGitActions(() => props.thread);
   const pushOutputOpen = signal(false);
   const quick = () => quickActions[git.choice()];
+  const id = (name: string) => props.changes ? `changes-git-${name}` : `git-${name}`;
   const hint = () => quick().hint?.();
   const initTarget = () => git.choice() === "initialize" ? threadGitInitTarget(props.thread) : undefined;
   const repositoryActions = (
     <If when={git.info()?.repo}>
-      <View class="w-full" testID="details-git-actions">
+      <View class="w-full" testID={props.changes ? "changes-git-actions" : "details-git-actions"}>
         <SplitRow
           icon={quick().icon}
           label={quick().label()}
           accessibilityLabel={hint() ?? quick().label()}
           tooltip={hint()}
-          disabled={git.busy() || (!git.canCommit() && git.choice() !== "pull" && git.choice() !== "push")}
-          testID="git-action-primary"
+          disabled={git.busy() || (!git.canCommit() && git.choice() !== "pull" && git.choice() !== "push" && git.choice() !== "createPr")}
+          testID={id("action-primary")}
           menuLabel={t("git.action.label")}
-          triggerTestID="git-action-menu"
+          triggerTestID={id("action-menu")}
           busy={git.busy()}
           onPress={() => void git.primary()}
         >
           <MenuItem icon="commit" label={t("git.action.commit")} disabled={git.busy() || !git.info()?.canCommit}
             hint={git.info()?.canCommit ? undefined : t("git.menu.cleanTree")}
             onSelect={() => void git.commitOnly()} />
-          <MenuItem testID="git-action-push-only" icon="push" label={t("git.action.push")} disabled={git.busy() || !git.info()?.canPush}
+          <MenuItem testID={id("action-push-only")} icon="push" label={t("git.action.push")} disabled={git.busy() || !git.info()?.canPush}
             hint={git.info()?.canPush ? undefined : quick().pushHint()}
             onSelect={() => void git.pushOnly()} />
-          <MenuItem testID="git-action-create-pr" icon="pull-request" label={t("git.action.createPr")} disabled
-            hint={t("git.menu.prUnavailable")} />
+          <MenuItem testID={id("action-create-pr")} icon="pull-request" label={t("git.action.createPr")}
+            disabled={git.busy() || !git.info()?.canCreatePr}
+            hint={git.info()?.canCreatePr ? undefined : t("git.menu.prUnavailable")}
+            onSelect={() => void git.createPr()} />
           <If when={git.output()}>
             <MenuSeparator />
-            <MenuItem testID="git-push-output" label={t("git.action.output")} onSelect={() => pushOutputOpen.set(true)} />
+            <MenuItem testID={id("push-output")} label={t("git.action.output")} onSelect={() => pushOutputOpen.set(true)} />
           </If>
         </SplitRow>
         <If when={git.busy() && !git.target()}>
@@ -77,7 +80,7 @@ export function GitActions(props: { thread: ThreadView }) {
   return (
     <>
       <If when={initTarget()}>
-        {(target) => <DetailRow icon={quick().icon} testID="git-action-initialize"
+        {(target) => <DetailRow icon={quick().icon} testID={id("action-initialize")}
           label={initializeGit.busy() ? t("git.action.initializing") : quick().label()}
           onPress={initializeGit.busy() ? undefined : () => void initializeGit(target())} />}
       </If>

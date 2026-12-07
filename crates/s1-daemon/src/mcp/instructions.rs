@@ -22,7 +22,7 @@ pub const CLAUDE_BACKGROUND_WAIT: &str = r#"### Background work you wait on
 To wait for a background command or Monitor you started (tests, a build), call `s1_background_wait` with its task ID before you end your turn. Do not mark work you leave running, or PRs. s1code MCP tools are deferred: load one with ToolSearch before you call it."#;
 
 pub const PULL_REQUEST_LINKING: &str = r#"<pull_request_linking>
-Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. For PRs, prefer pull_request_* tools over forge CLIs; if the user asks for a CLI, use it.
+Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. For PRs, prefer pull_request_* tools over forge CLIs; if the user asks for a CLI, use it. pull_request_create links for you.
 </pull_request_linking>"#;
 
 pub fn for_agent(kind: AgentKind) -> Vec<Instruction> {
