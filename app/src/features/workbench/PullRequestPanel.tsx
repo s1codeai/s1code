@@ -6,8 +6,8 @@ import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
 import { copyText } from "../../shared/feedback";
 import { openPullRequest } from "../../shared/panes";
 import { isOnline } from "../../store/session";
-import { loadPullRequestPanel, markPullRequestReady, mergePullRequest } from "../../store/threads";
-import type { PullRequestCheckStatus, PullRequestMergeMethod, PullRequestPanelTab, PullRequestPanelView, PullRequestView, ThreadView } from "../../store/types";
+import { loadPullRequestPanel, loadPullRequestStack, markPullRequestReady, mergePullRequest } from "../../store/threads";
+import type { PullRequestCheckStatus, PullRequestMergeMethod, PullRequestPanelTab, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -17,6 +17,7 @@ import { PatchView } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestTone, showPullRequests } from "../thread/PullRequests";
+import { PullRequestStack, stackPin, usePullRequestStack } from "./PullRequestStack";
 
 const tabs: PullRequestPanelTab[] = ["description", "changes", "commits", "checks", "reviews"];
 const tabLabel: Record<PullRequestPanelTab, () => string> = {
@@ -43,7 +44,7 @@ const checkLabel: Record<PullRequestCheckStatus, () => string> = {
 };
 
 type Target = { thread: ThreadView; pr: PullRequestView };
-type MergeTarget = { method: PullRequestMergeMethod; head: string };
+type MergeTarget = { method: PullRequestMergeMethod; head: string; pin?: StackPinView };
 
 function preferredMergeMethod(methods: PullRequestMergeMethod[]) {
   return methods.find((value) => value === "squash") ?? methods[0];
@@ -81,7 +82,7 @@ function usePullRequestAction(props: Target, refresh: () => void) {
     try {
       const result = action === "ready"
         ? await markPullRequestReady(props.thread, props.pr)
-        : await mergePullRequest(props.thread, props.pr, action.method, action.head);
+        : await mergePullRequest(props.thread, props.pr, action.method, action.head, action.pin);
       error.set(!result.ok);
     } catch {
       error.set(true);
@@ -96,31 +97,37 @@ function MergeButton(props: {
   panel: PullRequestPanelView;
   busy: boolean;
   enabled: boolean;
+  pin?: StackPinView;
   onMerge: (target: MergeTarget) => void;
 }) {
   const method = signal<PullRequestMergeMethod | null>(null);
   const confirm = signal<MergeTarget | null>(null);
-  const selection = () => props.panel.mergeMethods.find((value) => value === method())
-    ?? preferredMergeMethod(props.panel.mergeMethods);
-  const armed = () => confirm()?.head === props.panel.headSha && confirm()?.method === selection();
+  const methods = () => props.pin ? props.panel.mergeMethods.filter((value) => value !== "fastForward") : props.panel.mergeMethods;
+  const selection = () => methods().find((value) => value === method()) ?? preferredMergeMethod(methods());
+  const armed = () => confirm()?.head === props.panel.headSha && confirm()?.method === selection()
+    && JSON.stringify(confirm()?.pin) === JSON.stringify(props.pin);
+  const label = () => {
+    if (armed()) return t("pr.confirmMerge");
+    return props.pin ? t("pr.mergeStack") : t("pr.merge");
+  };
   const merge = () => {
     const head = props.panel.headSha;
     const chosen = selection();
     if (!head || !chosen || !props.enabled || props.busy) return;
     if (armed()) {
       confirm.set(null);
-      props.onMerge({ method: chosen, head });
+      props.onMerge({ method: chosen, head, pin: props.pin });
     } else {
-      confirm.set({ method: chosen, head });
+      confirm.set({ method: chosen, head, pin: props.pin });
     }
   };
   return (
     <View class="flex-row items-center gap-1">
-      <Button variant="solid" label={armed() ? t("pr.confirmMerge") : t("pr.merge")}
-        testID="pr-merge" busy={props.busy} disabled={!props.enabled || props.busy} onPress={merge} />
+      <Button variant="solid" label={label()}
+        testID="pr-merge" busy={props.busy} disabled={!props.enabled || props.busy || !selection()} onPress={merge} />
       <Menu label={t("pr.mergeMethod")} align="end" placement="top" width="narrow"
         trigger={<MenuIconTrigger icon="chevron-down" size={26} testID="pr-merge-method" />}>
-        <Each of={props.panel.mergeMethods}>
+        <Each of={methods()}>
           {(entry) => (
             <MenuItem label={mergeLabel[entry()]()} checked={selection() === entry()} checkable
               onSelect={() => { method.set(entry()); confirm.set(null); }} />
@@ -222,8 +229,19 @@ export function PullRequestPanel(props: Target) {
   const pages = signal<(string | null)[]>([null]);
   const cursor = () => pages().at(-1) ?? null;
   const data = loadPanel(props, tab, cursor);
+  const stackData = usePullRequestStack(props.thread, props.pr);
+  const stack = () => stackData()?.stack;
   const loaded = () => data()?.panel;
-  const action = usePullRequestAction(props, () => data.refetch());
+  const refreshing = () => data.loading() || stackData.loading();
+  function refresh() {
+    data.refetch();
+    stackData.refetch();
+  }
+  const action = usePullRequestAction(props, refresh);
+  const rebasing = signal(false);
+  const mergePin = () => stackPin(stack(), props.pr.number, "merge");
+  const canSubmitMerge = () => !refreshing() && stackData() != null && !stackData()?.error && stack()?.fresh !== false
+    && (stack()?.kind !== "native" || mergePin()?.heads.at(-1)?.headSha === loaded()?.headSha);
   const timer = pending();
   watch(() => tab() === "checks" && lifecycle() !== "background" && isOnline(props.thread.envId), (visible) => {
     if (!visible) return;
@@ -255,7 +273,7 @@ export function PullRequestPanel(props: Target) {
             disabled={props.thread.archived} onPress={() => addToComposer(props.thread, props.pr.url)} />
           <IconButton icon="copy" label={t("pr.copyLink")} testID="pr-copy-link" tip onPress={() => copyText(props.pr.url)} />
           <IconButton icon="refresh" label={t("pr.refresh")} testID="pr-refresh" tip
-            disabled={data.loading() || !isOnline(props.thread.envId)} onPress={() => data.refetch()} />
+            disabled={refreshing() || !isOnline(props.thread.envId)} onPress={refresh} />
           <Menu label={t("pr.options")} align="end" width="narrow"
             trigger={<MenuIconTrigger icon="more" size={26} testID="pr-panel-options" />}>
             <MenuItem label={t("pr.openOnGitHub")} icon="external" onSelect={() => openWeb(props.pr.url)} />
@@ -274,6 +292,11 @@ export function PullRequestPanel(props: Target) {
             testID={`pr-tab-${entry()}`} />}
         </Each>
       </Scroll>
+      <If when={stack()}>
+        {(value) => <PullRequestStack thread={props.thread} pr={props.pr} stack={value()}
+          writable={action.writable() && !refreshing() && !action.run.busy()}
+          refresh={refresh} onBusy={(busy) => rebasing.set(busy)} />}
+      </If>
       <If when={loaded()} else={
         <View class="min-h-0 flex-1 px-4 py-3">
           <PanelEmpty text={unavailableText()} />
@@ -296,11 +319,11 @@ export function PullRequestPanel(props: Target) {
             </Txt>
             <If when={panel().canMarkReady}>
               <Button label={t("pr.markReady")} variant="solid" testID="pr-mark-ready"
-                busy={action.run.busy()} disabled={!action.writable() || action.run.busy()}
+                busy={action.run.busy()} disabled={!action.writable() || action.run.busy() || rebasing()}
                 onPress={() => void action.run("ready")} />
             </If>
-            <If when={canMerge(panel())}>
-              <MergeButton panel={panel()} enabled={action.writable()} busy={action.run.busy()}
+            <If when={canMerge(panel()) && (stack()?.kind !== "native" || mergePin())}>
+              <MergeButton panel={panel()} pin={mergePin()} enabled={action.writable() && canSubmitMerge() && !rebasing()} busy={action.run.busy()}
                 onMerge={(target) => void action.run(target)} />
             </If>
           </View>
@@ -336,16 +359,24 @@ export function PullRequestDetailsRow(props: Target) {
     merge: () => armed() ? t("pr.confirmMerge") : t("pr.merge"),
   };
   const open = () => openPullRequest(props.thread, props.pr);
+  const prepareMerge = task(async (target: MergeTarget) => {
+    const result = await loadPullRequestStack(props.thread, props.pr);
+    if (result.error || result.stack?.kind === "native" || result.stack?.fresh === false) {
+      open();
+    } else {
+      confirmed.set(target);
+    }
+  });
   function act(kind: NonNullable<ReturnType<typeof chip>>) {
     switch (kind) {
       case "merge": {
         const target = mergeTarget();
-        if (!target || action.run.busy()) break;
+        if (!target || action.run.busy() || prepareMerge.busy()) break;
         if (armed()) {
           confirmed.set(null);
           void action.run(target);
         } else {
-          confirmed.set(target);
+          void prepareMerge(target);
         }
         break;
       }
@@ -370,8 +401,8 @@ export function PullRequestDetailsRow(props: Target) {
         </Pressable>
       </View>
       <If when={pill()}>
-        {(current) => <Button label={current().label} testID="details-pr-action" busy={action.run.busy()}
-          disabled={action.run.busy()} onPress={current().press} />}
+        {(current) => <Button label={current().label} testID="details-pr-action" busy={action.run.busy() || prepareMerge.busy()}
+          disabled={action.run.busy() || prepareMerge.busy()} onPress={current().press} />}
       </If>
     </View>
   );

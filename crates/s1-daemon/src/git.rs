@@ -13,6 +13,7 @@ pub mod process;
 mod pull_request_thread;
 pub(crate) mod refs;
 pub(crate) mod repo;
+mod stack_rebase;
 mod stacked;
 pub(crate) mod text_generation;
 pub(crate) mod thread_status;

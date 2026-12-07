@@ -28,7 +28,10 @@ use crate::codes::{
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
-use crate::pr_panel::{self, PullRequestPanelKey, PullRequestPanelLoad};
+use crate::pr_panel::{
+    self, PullRequestPanelKey, PullRequestPanelLoad, PullRequestStackLoad, StackPinView,
+    StackRebaseResult,
+};
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{self, SourceControlDiscoveryView};
 use crate::state::local;
@@ -717,17 +720,43 @@ impl Client {
         key: PullRequestPanelKey,
         method: PullRequestMergeMethod,
         expected_head_sha: String,
+        pin: Option<StackPinView>,
     ) -> ActionResult {
-        pr_panel::act(
-            &env_id,
-            thread_id,
-            key,
-            s1_protocol::pull_request::panel::PullRequestPanelAction::Merge {
+        use s1_protocol::pull_request::panel::PullRequestPanelAction;
+        let action = if let Some(pin) = pin {
+            let Some((stack_number, expected_stack_heads)) = pin.into_pin() else {
+                return ActionResult::failed(FailureCode::InvalidParams);
+            };
+            PullRequestPanelAction::MergeStack {
                 method: method.into(),
                 expected_head_sha,
-            },
-        )
-        .await
+                stack_number,
+                expected_stack_heads,
+            }
+        } else {
+            PullRequestPanelAction::Merge {
+                method: method.into(),
+                expected_head_sha,
+            }
+        };
+        pr_panel::act(&env_id, thread_id, key, action).await
+    }
+
+    pub async fn pull_request_stack(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+    ) -> PullRequestStackLoad {
+        pr_panel::load_stack(&env_id, thread_id, key).await
+    }
+
+    pub async fn rebase_pull_request_stack(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+        pin: StackPinView,
+    ) -> StackRebaseResult {
+        pr_panel::rebase_stack(&env_id, thread_id, key, pin).await
     }
 
     pub async fn mark_pull_request_ready(

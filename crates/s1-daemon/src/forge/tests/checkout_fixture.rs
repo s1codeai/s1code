@@ -10,7 +10,7 @@ use crate::store::NewThread;
 
 const PR_URL: &str = "https://github.com/s1-test/demo/pull/1";
 
-async fn git(root: &Path, args: &[&str]) -> String {
+pub(super) async fn git(root: &Path, args: &[&str]) -> String {
     GitCommand::new(root)
         .args(args)
         .run()
@@ -59,7 +59,7 @@ async fn update_pr_ref(root: &Path) {
     git(root, &["push", "origin", "HEAD:refs/pull/1/head"]).await;
 }
 
-fn new_thread(project: &s1_protocol::model::ProjectSummary, title: &str) -> NewThread {
+pub(super) fn new_thread(project: &s1_protocol::model::ProjectSummary, title: &str) -> NewThread {
     NewThread {
         project_id: project.project_id.clone(),
         parent_thread_id: None,

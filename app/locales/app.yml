@@ -5288,6 +5288,54 @@ pr.confirmMerge:
   en: "Confirm merge"
   zh-CN: "确认合并"
 
+pr.nativeStack:
+  en: "Pull request stack · %{base}"
+  zh-CN: "拉取请求栈 · %{base}"
+
+pr.derivedStack:
+  en: "Branch dependencies · %{base}"
+  zh-CN: "分支依赖 · %{base}"
+
+pr.stackLayer:
+  en: "#%{number} %{title}"
+  zh-CN: "#%{number} %{title}"
+
+pr.mergeStack:
+  en: "Merge through this PR"
+  zh-CN: "合并至此拉取请求"
+
+pr.rebaseStack:
+  en: "Rebase stack"
+  zh-CN: "变基拉取请求栈"
+
+pr.confirmStackRebase:
+  en: "Confirm rebase"
+  zh-CN: "确认变基"
+
+pr.stackStale:
+  en: "Refresh to update this stack."
+  zh-CN: "刷新后即可更新此栈。"
+
+pr.stackChanged:
+  en: "The stack changed. Review its layers and try again."
+  zh-CN: "拉取请求栈已变化，请检查各层后重试。"
+
+pr.stackPermission:
+  en: "Rebasing requires write access to all stack branches and a matching Git remote."
+  zh-CN: "变基需要所有栈分支的写权限和匹配的 Git 远端。"
+
+pr.stackConflict:
+  en: "Rebase conflicted at #%{number}. Layers updated: %{count}."
+  zh-CN: "变基在 #%{number} 遇到冲突，已更新 %{count} 层。"
+
+pr.stackGitError:
+  en: "Rebase stopped at #%{number}. Layers updated: %{count}."
+  zh-CN: "变基在 #%{number} 停止，已更新 %{count} 层。"
+
+pr.stackRebased:
+  en: "Stack rebased. Layers updated: %{count}."
+  zh-CN: "栈已变基，已更新 %{count} 层。"
+
 pr.mergeMethod:
   en: "Merge method"
   zh-CN: "合并方式"

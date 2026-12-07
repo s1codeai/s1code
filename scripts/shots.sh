@@ -17,7 +17,7 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
-if [ "$file" = "app/visual/pr-links.test.tsx" ] || [ "$file" = "app/visual/pr-panel.test.tsx" ] || [ "$file" = "app/visual/pr-thread.test.tsx" ]; then
+if [[ "$file" =~ ^app/visual/pr-(links|panel|thread|stack)\.test\.tsx$ ]]; then
   cp "$root/scripts/fixtures/fake-github/state.json" "$work/github.json"
   python3 - "$root/scripts/fake-github.py" "$work/github.json" "$file" <<'PYTHON'
 import json
@@ -30,16 +30,27 @@ state = json.loads(path.read_text())
 repository = runpy.run_path(sys.argv[1])["Repository"](state["values"])
 panel = sys.argv[3].endswith("/pr-panel.test.tsx")
 checkout = sys.argv[3].endswith("/pr-thread.test.tsx")
-repository.create({
+stack = sys.argv[3].endswith("/pr-stack.test.tsx")
+pull = repository.create({
     "head": "review/parser" if checkout else "main",
     "base": "main" if checkout else "alternate",
     "title": "Repair parser",
     "body": "Trim whitespace on both sides of the delimiter.",
     "draft": panel,
 })
-if panel:
+if panel or stack:
     repository.set_check("success")
     repository.review("The parser handles empty keys.")
+if stack:
+    pull["base"]["ref"] = "review/tokens"
+    state["values"]["stacks"] = [{
+        "id": 4, "number": 4, "url": "https://api.github.com/repos/s1-test/demo/stacks/4",
+        "base": "alternate",
+        "pull_requests": [{
+            "number": 2, "title": "Normalize parser input", "state": "open", "draft": False,
+            "head": {"ref": "review/tokens", "sha": "b" * 40},
+        }, pull],
+    }]
 path.write_text(json.dumps(state))
 PYTHON
   mkfifo "$work/github-ready"
@@ -137,7 +148,7 @@ PYTHON
     git -C "$work/sandbox" switch -q main
     git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git
     git -C "$work/sandbox" config "url.file://$work/pr-origin.git.insteadOf" https://github.com/s1-test/demo.git ;;
-  app/visual/pr-links.test.tsx|app/visual/pr-panel.test.tsx)
+  app/visual/pr-links.test.tsx|app/visual/pr-panel.test.tsx|app/visual/pr-stack.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
     git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git ;;
   app/visual/project-clone.test.tsx)

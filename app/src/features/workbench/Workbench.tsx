@@ -54,8 +54,18 @@ function prPane(pane: WorkbenchPane) {
   return pane.kind === "pr" ? pane : null;
 }
 
-function PullRequestPane(props: { url: string }) {
-  const pr = () => currentThread()?.pullRequests.find((candidate) => candidate.url === props.url);
+function PullRequestPane(props: { pane: Extract<WorkbenchPane, { kind: "pr" }> }) {
+  const pr = () => {
+    const links = currentThread()?.pullRequests;
+    const linked = links?.find((candidate) => candidate.url === props.pane.url);
+    if (linked) return linked;
+    const anchor = links?.find((candidate) => candidate.url === props.pane.stackAnchor);
+    if (!anchor) return null;
+    return {
+      host: anchor.host, repository: anchor.repository, number: props.pane.number, url: props.pane.url,
+      isDraft: false,
+    };
+  };
   return (
     <If when={currentThread()}>
       {(thread) => (
@@ -292,7 +302,7 @@ export function Workbench() {
               <FilesPanel path={filePane(pane())?.path ?? null} />
             </If>
             <If when={prPane(pane())}>
-              {(pr) => <PullRequestPane url={pr().url} />}
+              {(pr) => <PullRequestPane pane={pr()} />}
             </If>
             <Each of={workbenchPanes().filter(isTerminalPane)} key={(candidate) => candidate.id}>
               {(terminal) => (

@@ -22,7 +22,9 @@ use super::{Error, Forge, GitHubHost, GraphQlRequest, Priority, RestRequest};
 mod actions;
 mod ci;
 mod panel;
+mod stack;
 mod watch;
+pub(crate) use stack::{PinnedStack, StackError, StackScope};
 pub(crate) use watch::{WatchObservation, WatchRemark};
 
 const BRANCH_QUERY: &str =
