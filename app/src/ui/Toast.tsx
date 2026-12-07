@@ -1,10 +1,11 @@
 import { signal, View } from "nsh";
+import { pending } from "../lib/timers";
 import { Toast as BaseToast, ToastManager, ToastStack, type ToastEntry } from "nsh/base";
 import { Txt } from "./Txt";
 
 const manager = new ToastManager();
 const entries = signal<ToastEntry[]>([]);
-let timer: number | undefined;
+const ticker = pending();
 let counter = 0;
 let paused = false;
 const texts = new Map<string, () => string>();
@@ -17,10 +18,7 @@ function tick() {
   const step = manager.advance(paused);
   for (const removed of step.removed) texts.delete(removed.id);
   if (step.changed) refresh();
-  if (manager.isEmpty() && timer !== undefined) {
-    clearInterval(timer);
-    timer = undefined;
-  }
+  if (manager.isEmpty()) ticker.cancel();
 }
 
 export function showToast(text: () => string) {
@@ -29,15 +27,16 @@ export function showToast(text: () => string) {
   texts.set(id, text);
   manager.push(id, id, { timeout: 2600 });
   refresh();
-  if (timer === undefined) timer = setInterval(tick, 100);
+  if (!ticker.waiting()) ticker.every(100, tick);
 }
 
 export function ToastHost() {
   return (
     <If when={entries().length > 0}>
-      <View class="absolute inset-x-4 bottom-[22px] items-center">
+      <View class="absolute inset-x-4 bottom-[22px] items-center" style={{ pointerEvents: "box-none" }}>
         <ToastStack
           class="w-full items-center"
+          style={{ pointerEvents: "box-none" }}
           placement="bottomCenter"
           onExpandedChange={(event) => (paused = event.expanded)}
           onCancel={() => {

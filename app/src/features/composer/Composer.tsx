@@ -1,23 +1,17 @@
 import { Button } from "../../ui/Button";
-import { restoreWorktree, type WorktreeRecovery } from "../../store/worktrees";
+import { restoreWorktree } from "../../store/worktrees";
+import { threadModel } from "../../store/models";
+import type { ModelSelectionView, WorktreeRecovery } from "../../store/types";
 import { Txt } from "../../ui/Txt";
-import { signal, View, type Signal } from "nsh";
+import { View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
-import {
-  agents,
-  approvalsFor,
-  projectOf,
-  setThreadPlan,
-  settings,
-  threads,
-  switchAgent,
-  threadModel,
-  type ModelSelectionView,
-} from "../../store/client";
+import { task } from "../../lib/reactive";
+import { agents, approvalsFor, projectOf, settings, threads, agentOf } from "../../store/session";
+import { setThreadPlan, switchAgent } from "../../store/threads";
 import { pendingQuestion } from "./questions";
 import { QuestionDock } from "./QuestionDock";
-import { report, reportAsync } from "../shell/feedback";
-import { draftOf, setDraft } from "../shell/state";
+import { report, reportAsync } from "../../shared/feedback";
+import { draftOf, setDraft } from "../../shared/drafts";
 import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { launcherBlocked, newSideChat, sideQuestion } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
@@ -44,7 +38,14 @@ function Dock() {
   const question = () => pendingQuestionOf(scope);
   const fresh = () => freshArm(scope.threadId()) !== undefined;
   return (
-    <If when={pending()[0]} else={<If when={question()} else={<If when={fresh()}><FreshSessionBanner /></If>}>{(value) => <QuestionDock question={value()} />}</If>}>
+    <If
+      when={pending()[0]}
+      else={
+        <If when={question()} else={<If when={fresh()}><FreshSessionBanner /></If>}>
+          {(value) => <QuestionDock question={value()} />}
+        </If>
+      }
+    >
       {(approval) => <ApprovalDock approval={approval()} />}
     </If>
   );
@@ -57,65 +58,65 @@ function ThreadPicker(props: { open: Signal<boolean> }) {
     const id = thread()?.parentThreadId;
     return id ? threads().find((candidate) => candidate.threadId === id) : undefined;
   };
+  const selection = () => {
+    const current = thread();
+    return current ? threadModel(current) : undefined;
+  };
   const choose = (choice: ModelSelectionView) => {
     const current = thread();
-    const next = agents().find((candidate) => candidate.agentId === choice.agentId);
+    const next = agentOf(choice.agentId);
     if (!current || !next) return;
     if (current.agentId === choice.agentId) reportAsync(scope.updateModel(choice));
     else reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), choice));
+  };
+  const lockReason = () => {
+    if (thread()?.parentThreadId) return t("agent.childLocked");
+    return thread()?.busy ? t("agent.busyLocked") : undefined;
   };
   return (
     <ModelPicker
       open={props.open}
       catalog={agents()}
       testID={scopedTestId(scope, "agent-menu")}
-      selection={thread() ? threadModel(thread()!) : undefined}
+      agentTestID={scopedTestId(scope, "agent")}
+      selection={selection()}
       permission={thread()?.permissionMode ?? "approvalRequired"}
       permissionCeiling={parent()?.permissionMode}
-      agentLockReason={thread()?.parentThreadId ? t("agent.childLocked") : thread()?.busy ? t("agent.busyLocked") : undefined}
+      agentLockReason={lockReason()}
       switchingContext
       onChoose={choose}
-      onPermission={(mode) => { if (mode !== thread()?.permissionMode) reportAsync(scope.updatePermission(mode)); }}
+      onPermission={(mode) => {
+        if (mode !== thread()?.permissionMode) reportAsync(scope.updatePermission(mode));
+      }}
     />
   );
 }
 
-function worktreeMessage(status: WorktreeRecovery): string {
-  switch (status) {
-    case "missing": return t("thread.worktreeUnavailable");
-    case "restoring": return t("thread.worktreeRestoring");
-    case "restorable": return t("thread.worktreeRestorable");
-    case "branchInUse": return t("thread.worktreeBranchInUse");
-    case "failed": return t("thread.worktreeRestoreFailed");
-  }
-}
+const worktreeMessages: Record<WorktreeRecovery, () => string> = {
+  missing: () => t("thread.worktreeUnavailable"),
+  restoring: () => t("thread.worktreeRestoring"),
+  restorable: () => t("thread.worktreeRestorable"),
+  branchInUse: () => t("thread.worktreeBranchInUse"),
+  failed: () => t("thread.worktreeRestoreFailed"),
+};
 
 export function Composer() {
   const scope = ThreadScopeContext();
-  const agent = () => agents().find((a) => a.agentId === scope.thread()?.agentId);
-  const sending = signal(false);
-  const restoring = signal(false);
+  const agent = () => agentOf(scope.thread()?.agentId);
   const recovery = () => scope.thread()?.worktreeRecovery;
   const blocked = () => Boolean(recovery() && recovery() !== "restorable");
   const setup = () => scope.thread()?.worktreeSetup;
-  const restore = async () => {
+  const restore = task(async () => {
     const thread = scope.thread();
-    if (!thread || restoring()) return;
-    restoring.set(true);
-    try {
-      const outcome = await restoreWorktree(thread);
-      if (!outcome.ok && outcome.code !== "worktreeUnavailable") report(outcome);
-    } finally {
-      restoring.set(false);
-    }
-  };
+    if (!thread) return;
+    const outcome = await restoreWorktree(thread);
+    if (!outcome.ok && outcome.code !== "worktreeUnavailable") report(outcome);
+  });
   const busy = () => scope.thread()?.busy ?? false;
   const draft = () => draftOf(scope.threadId());
-  const send = async (text: string) => {
-    if (sending() || setup() || blocked() || !text.trim()) return;
+  const deliver = task(async (text: string) => {
     const threadId = scope.threadId();
     const side = scope === mainScope ? sideQuestion(text) : null;
-    sending.set(true);
     try {
       if (side !== null) {
         if (await newSideChat(side) && draftOf(threadId) === text) setDraft(threadId, "");
@@ -136,26 +137,29 @@ export function Composer() {
       } else report(result);
     } catch {
       report({ ok: false });
-    } finally {
-      sending.set(false);
     }
+  });
+  const send = (text: string) => {
+    if (!setup() && !blocked() && text.trim()) void deliver(text);
   };
-  const placeholder = () =>
-    busy() ? (settings().followUp === "steer" && agent()?.capabilities.steer ? t("composer.steer") : t("composer.queue")) : t("composer.followUp");
+  const placeholder = () => {
+    if (!busy()) return t("composer.followUp");
+    return settings().followUp === "steer" && agent()?.capabilities.steer ? t("composer.steer") : t("composer.queue");
+  };
   const id = (name: string) => scopedTestId(scope, name);
   return (
     <View testID={id("composer")} class="w-full self-center gap-2">
       <Dock />
       <If when={setup() ? undefined : recovery()}>
         {(status) => <View class="flex-row flex-wrap items-center gap-2">
-          <Txt testID={id("worktree-removed")} tone="warning" shrink>{worktreeMessage(status())}</Txt>
+          <Txt testID={id("worktree-removed")} tone="warning" shrink>{worktreeMessages[status()]()}</Txt>
           <If when={status() === "failed" || status() === "branchInUse"}>
             <Button
               testID={id("worktree-restore")}
               label={t("thread.restoreWorktree")}
               variant="outline"
-              busy={restoring()}
-              disabled={restoring() || busy()}
+              busy={restore.busy()}
+              disabled={restore.busy() || busy()}
               onPress={() => void restore()}
             />
           </If>
@@ -189,8 +193,8 @@ export function Composer() {
           onChange={(value) => setDraft(scope.threadId(), value)}
           placeholder={placeholder()}
           busy={busy()}
-          disabled={!draft().trim() || sending() || !!setup() || blocked()}
-          onSend={(text) => void send(text)}
+          disabled={!draft().trim() || deliver.busy() || !!setup() || blocked()}
+          onSend={send}
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(open) => <ThreadPicker open={open} />}
           accessory={<ContextRing />}

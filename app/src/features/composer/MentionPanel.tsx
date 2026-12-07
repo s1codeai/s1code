@@ -1,20 +1,21 @@
 import { reviewContextLabel, terminalContextLabel } from "./contextLabel";
 import { effect, List, type ListRef, View, windowSize } from "nsh";
 import { t } from "nsh/i18n";
-import { agents } from "../../store/client";
+import { agentOf } from "../../store/session";
 import { AgentLogo } from "../../ui/AgentLogo";
-import { Mention } from "../../ui/Mention";
+import type { IconName } from "../../ui/icons";
+import { Mention, type MentionKind } from "../../ui/Mention";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { Txt } from "../../ui/Txt";
 import type { Suggestion } from "./mentions";
 
-const headings = {
-  model: () => t("composer.mentionModels"),
-  thread: () => t("composer.mentionThreads"),
-  file: () => t("composer.mentionFiles"),
-  command: () => t("composer.commands"),
-  skill: () => t("composer.skills"),
+const kinds: Record<Suggestion["kind"], { heading: () => string; icon?: IconName }> = {
+  model: { heading: () => t("composer.mentionModels") },
+  thread: { heading: () => t("composer.mentionThreads"), icon: "chat" },
+  file: { heading: () => t("composer.mentionFiles"), icon: "file" },
+  command: { heading: () => t("composer.commands"), icon: "terminal" },
+  skill: { heading: () => t("composer.skills"), icon: "zap" },
 };
 
 function modelKind(entry: Suggestion) {
@@ -35,13 +36,13 @@ export function MentionList(props: { width: number; suggestions: Suggestion[]; h
         {(entry) => (
           <View>
             <If when={props.suggestions.find((item) => item.kind === entry().kind)?.key === entry().key}>
-              <View class="h-6 justify-center px-2"><Txt tone="3" size="small">{headings[entry().kind]()}</Txt></View>
+              <View class="h-6 justify-center px-2"><Txt tone="3" size="small">{kinds[entry().kind].heading()}</Txt></View>
             </If>
             <ListItem
               testID={`mention-${entry().key}`}
               label={entry().label}
               selected={props.suggestions[props.highlighted]?.key === entry().key}
-              icon={entry().kind === "thread" ? "chat" : entry().kind === "command" ? "terminal" : entry().kind === "skill" ? "zap" : entry().kind === "model" ? undefined : "file"}
+              icon={kinds[entry().kind].icon}
               leading={<If when={modelKind(entry())}>{(kind) => <AgentLogo kind={kind()} />}</If>}
               trailing={
                 <View style={{ maxWidth: Math.min(props.width, 480) * 0.45 }}>
@@ -64,14 +65,23 @@ export function MentionChip(props: { id: string; label: string }) {
   const model = () => /^model:([^\s/]+)\/(\S+)$/.exec(props.id);
   const agent = () => {
     const match = model();
-    return match ? agents().find((candidate) => candidate.agentId === match[1]) : undefined;
+    return match ? agentOf(match[1]) : undefined;
+  };
+  const kind = (): MentionKind => {
+    if (model()) return "model";
+    if (terminal()) return "terminal";
+    return file() ? "file" : "thread";
+  };
+  const label = () => {
+    if (terminal()) return terminalContextLabel(props.label);
+    return review() ? reviewContextLabel(props.label) : props.label;
   };
   return (
     <Mention
       testID={`mention-chip-${props.id}`}
-      kind={model() ? "model" : terminal() ? "terminal" : file() ? "file" : "thread"}
+      kind={kind()}
       agentKind={agent()?.kind}
-      label={terminal() ? terminalContextLabel(props.label) : review() ? reviewContextLabel(props.label) : props.label}
+      label={label()}
       place="composer"
     />
   );

@@ -2,8 +2,8 @@ import { expect, open, test } from "nsh/test";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`an incomplete removal offers a retry in ${locale}`, async () => {
-    const app = await open("../App.tsx", { width: 1280, height: 920, storage: { locale } });
-    await app.waitFor("id:git-status", { timeout: 20000 });
+    const app = await open("../App.tsx", { width: 1280, height: 920, storage: { locale, "details-card": "1" } });
+    await app.waitFor("id:thread-title", { timeout: 20000 });
     await app.rightClick("id:thread-title");
     if (app.shows("id:thread-menu-move-worktree")) {
       await app.press("id:thread-menu-move-worktree");

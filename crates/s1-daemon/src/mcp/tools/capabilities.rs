@@ -4,13 +4,13 @@ use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{InteractionMode, ProviderOption};
 use serde::{Deserialize, Serialize};
 
-use super::tasks::thread_options;
+use super::launch::MAX_BATCH_THREADS;
+use super::target::{model_options, thread_options};
 use super::{Context, DriverKind, agent_ready, driver_kind, effective_model, unavailable_reason};
 use crate::mcp::args::Text;
 use crate::mcp::error::{ToolResult, ensure_local};
 
 const LISTED_MODEL_LIMIT: usize = 8;
-const MAX_BATCH_THREADS: usize = 20;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -173,21 +173,19 @@ fn provider(agent: &AgentInfo, terms: &[String]) -> Provider {
 }
 
 fn model_entry(model: &ModelInfo, kind: DriverKind) -> Model {
-    let mut options = Vec::new();
-    if !model.efforts.is_empty() {
-        options.push(ModelOption {
-            id: kind.effort_option(),
-            values: model.efforts.clone(),
-            default: model.default_effort.clone(),
-        });
-    }
-    if !model.service_tiers.is_empty() {
-        options.push(ModelOption {
-            id: "serviceTier",
-            values: model.service_tier_ids().map(str::to_owned).collect(),
-            default: model.default_tier().map(str::to_owned),
-        });
-    }
+    let effort_id = kind.effort_option();
+    let options = model_options(model, kind)
+        .into_iter()
+        .map(|(id, values)| ModelOption {
+            id,
+            values,
+            default: if id == effort_id {
+                model.default_effort.clone()
+            } else {
+                model.default_tier().map(str::to_owned)
+            },
+        })
+        .collect();
     Model {
         id: model.model_id.clone(),
         label: (!model.name.is_empty() && model.name != model.model_id).then(|| model.name.clone()),

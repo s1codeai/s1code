@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use oxc_span::SourceType;
 
 use crate::source::{files, relative};
-use locale::{REQUIRED, Text, placeholders};
+use locale::{Entry, REQUIRED, Text, placeholders};
 
 const LOCALES: &str = "app/locales/app.yml";
 
@@ -41,8 +41,35 @@ struct Usage {
 }
 
 pub fn check(root: &Path) -> Result<Vec<Problem>> {
-    let app = root.join("app");
     let mut problems = Vec::new();
+    let usages = scan_app(root, &mut problems)?;
+
+    let locales_path = root.join(LOCALES);
+    let Ok(text) = fs::read_to_string(&locales_path) else {
+        problems.push(Problem {
+            path: LOCALES.to_owned(),
+            line: 1,
+            col: 1,
+            message: "translation file is missing".to_owned(),
+        });
+        problems.sort();
+        return Ok(problems);
+    };
+    let catalog = locale::parse(&text);
+    for (line, col, message) in catalog.problems {
+        problems.push(catalog_problem(line, col, message));
+    }
+    check_missing_keys(&usages, &catalog.entries, &mut problems);
+    for (key, entry) in &catalog.entries {
+        check_entry(key, entry, &usages, &mut problems);
+    }
+
+    problems.sort();
+    Ok(problems)
+}
+
+fn scan_app(root: &Path, problems: &mut Vec<Problem>) -> Result<BTreeMap<String, Vec<Usage>>> {
+    let app = root.join("app");
     let mut usages: BTreeMap<String, Vec<Usage>> = BTreeMap::new();
     let helpers = app.join("src").join("i18n");
     for path in files(&app, &[app.join("ext")]) {
@@ -75,31 +102,25 @@ pub fn check(root: &Path) -> Result<Vec<Problem>> {
             });
         }
     }
+    Ok(usages)
+}
 
-    let locales_path = root.join(LOCALES);
-    let Ok(text) = fs::read_to_string(&locales_path) else {
-        problems.push(Problem {
-            path: LOCALES.to_owned(),
-            line: 1,
-            col: 1,
-            message: "translation file is missing".to_owned(),
-        });
-        problems.sort();
-        return Ok(problems);
-    };
-    let catalog = locale::parse(&text);
-    let at = |line: usize, col: usize, message: String| Problem {
+fn catalog_problem(line: usize, col: usize, message: String) -> Problem {
+    Problem {
         path: LOCALES.to_owned(),
         line,
         col,
         message,
-    };
-    for (line, col, message) in catalog.problems {
-        problems.push(at(line, col, message));
     }
+}
 
-    for (key, uses) in &usages {
-        if !catalog.entries.contains_key(key) {
+fn check_missing_keys(
+    usages: &BTreeMap<String, Vec<Usage>>,
+    entries: &BTreeMap<String, Entry>,
+    problems: &mut Vec<Problem>,
+) {
+    for (key, uses) in usages {
+        if !entries.contains_key(key) {
             for usage in uses {
                 problems.push(Problem {
                     path: usage.path.clone(),
@@ -110,58 +131,60 @@ pub fn check(root: &Path) -> Result<Vec<Problem>> {
             }
         }
     }
+}
 
-    for (key, entry) in &catalog.entries {
-        let mut texts = Vec::new();
-        for locale in REQUIRED {
-            match entry.values.get(locale) {
-                None => problems.push(at(
-                    entry.line,
-                    entry.col,
-                    format!("key \"{key}\" has no {locale} text"),
-                )),
-                Some(Text::Blank) => problems.push(at(
-                    entry.line,
-                    entry.col,
-                    format!("key \"{key}\" has an empty {locale} text"),
-                )),
-                Some(Text::NotString) => problems.push(at(
-                    entry.line,
-                    entry.col,
-                    format!("key \"{key}\" has a {locale} value that is not a string"),
-                )),
-                Some(Text::Value(_)) => {}
-            }
-        }
-        for (locale, value) in &entry.values {
-            if let Text::Value(text) = value {
-                texts.push((locale.as_str(), placeholders(text)));
-            }
-        }
-        if let Some((first_locale, first)) = texts.first()
-            && let Some((locale, other)) = texts.iter().find(|(_, set)| set != first)
-        {
-            problems.push(at(
+fn check_entry(
+    key: &str,
+    entry: &Entry,
+    usages: &BTreeMap<String, Vec<Usage>>,
+    problems: &mut Vec<Problem>,
+) {
+    let mut texts = Vec::new();
+    for locale in REQUIRED {
+        match entry.values.get(locale) {
+            None => problems.push(catalog_problem(
                 entry.line,
                 entry.col,
-                format!(
-                    "key \"{key}\" has different placeholders: {first_locale} {} vs {locale} {}",
-                    show(first),
-                    show(other)
-                ),
-            ));
-        }
-        if !usages.contains_key(key) {
-            problems.push(at(
+                format!("key \"{key}\" has no {locale} text"),
+            )),
+            Some(Text::Blank) => problems.push(catalog_problem(
                 entry.line,
                 entry.col,
-                format!("key \"{key}\" is not used by any t() or tn() call"),
-            ));
+                format!("key \"{key}\" has an empty {locale} text"),
+            )),
+            Some(Text::NotString) => problems.push(catalog_problem(
+                entry.line,
+                entry.col,
+                format!("key \"{key}\" has a {locale} value that is not a string"),
+            )),
+            Some(Text::Value(_)) => {}
         }
     }
-
-    problems.sort();
-    Ok(problems)
+    for (locale, value) in &entry.values {
+        if let Text::Value(text) = value {
+            texts.push((locale.as_str(), placeholders(text)));
+        }
+    }
+    if let Some((first_locale, first)) = texts.first()
+        && let Some((locale, other)) = texts.iter().find(|(_, set)| set != first)
+    {
+        problems.push(catalog_problem(
+            entry.line,
+            entry.col,
+            format!(
+                "key \"{key}\" has different placeholders: {first_locale} {} vs {locale} {}",
+                show(first),
+                show(other)
+            ),
+        ));
+    }
+    if !usages.contains_key(key) {
+        problems.push(catalog_problem(
+            entry.line,
+            entry.col,
+            format!("key \"{key}\" is not used by any t() or tn() call"),
+        ));
+    }
 }
 
 fn show(set: &BTreeSet<&str>) -> String {

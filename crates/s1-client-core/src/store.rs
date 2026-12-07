@@ -7,7 +7,7 @@ use s1_protocol::model::{ThreadStatus, ThreadSummary};
 use s1_protocol::ops::{EnvSnapshot, ThreadSubscription, TurnSummary};
 use s1_protocol::rpc::EventFrame;
 
-use crate::change::{FrameChange, ItemDelta};
+use crate::change::{FrameChange, ItemDelta, push_unique};
 use crate::env::{EnvChange, EnvState};
 use crate::thread::{ThreadChange, ThreadState};
 
@@ -18,13 +18,6 @@ pub struct ClientStore {
 }
 
 impl ClientStore {
-    pub fn new(snapshot: EnvSnapshot) -> Self {
-        Self {
-            env: EnvState::from_snapshot(snapshot),
-            threads: BTreeMap::new(),
-        }
-    }
-
     pub fn env(&self) -> &EnvState {
         &self.env
     }
@@ -58,22 +51,20 @@ impl ClientStore {
     }
 
     fn note_status(&self, change: &mut FrameChange, id: &ThreadId, before: Option<ThreadStatus>) {
-        if self.status_of(id) != before && !change.env.threads.contains(id) {
-            change.env.threads.push(id.clone());
+        if self.status_of(id) != before {
+            push_unique(&mut change.env.threads, id.clone());
         }
+    }
+
+    fn state_mut(&mut self, id: &ThreadId) -> &mut ThreadState {
+        self.threads
+            .entry(id.clone())
+            .or_insert_with(|| ThreadState::new(id.clone()))
     }
 
     fn forget_thread(&mut self, thread_id: ThreadId) -> Option<(ThreadId, ThreadChange)> {
         let state = self.threads.remove(&thread_id)?;
-        Some((
-            thread_id,
-            ThreadChange {
-                list_changed: true,
-                items: state.item_ids().to_vec(),
-                turns_changed: true,
-                permissions_changed: false,
-            },
-        ))
+        Some((thread_id, ThreadChange::all(state.item_ids().to_vec())))
     }
 
     pub fn reset_env(&mut self, snapshot: EnvSnapshot) -> FrameChange {
@@ -90,26 +81,13 @@ impl ClientStore {
             .collect();
         FrameChange {
             threads,
-            frames: 1,
-            env: EnvChange {
-                projects: true,
-                threads: self.env.threads().map(|t| t.thread_id.clone()).collect(),
-                thread_list: true,
-                permissions: true,
-                agents: true,
-                settings: true,
-                worktrees: true,
-                disk_pressure: true,
-            },
+            env: EnvChange::all(self.env.threads().map(|t| t.thread_id.clone()).collect()),
             ..FrameChange::default()
         }
     }
 
     pub fn apply_frame(&mut self, frame: &EventFrame) -> FrameChange {
-        let mut change = FrameChange {
-            frames: 1,
-            ..FrameChange::default()
-        };
+        let mut change = FrameChange::default();
         if let Some(env_event) = frame.env_event() {
             let removed: Vec<ThreadId> = match &env_event {
                 EnvEvent::ThreadRemoved { thread_id } => vec![thread_id.clone()],
@@ -133,10 +111,7 @@ impl ClientStore {
             }
         } else if let Some((thread_id, thread_event)) = frame.thread_event() {
             let before = self.status_of(&thread_id);
-            let state = self
-                .threads
-                .entry(thread_id.clone())
-                .or_insert_with(|| ThreadState::new(thread_id.clone()));
+            let state = self.state_mut(&thread_id);
             if let ThreadEvent::AgentDelta { item_id, text, .. } = &thread_event
                 && frame.seq > state.last_seq
                 && state.item(item_id).is_some()
@@ -159,15 +134,8 @@ impl ClientStore {
         subscription: ThreadSubscription,
     ) -> FrameChange {
         let before = self.status_of(&thread_id);
-        let state = self
-            .threads
-            .entry(thread_id.clone())
-            .or_insert_with(|| ThreadState::new(thread_id.clone()));
-        let thread_change = state.apply_subscription(subscription);
-        let mut change = FrameChange {
-            frames: 1,
-            ..FrameChange::default()
-        };
+        let thread_change = self.state_mut(&thread_id).apply_subscription(subscription);
+        let mut change = FrameChange::default();
         self.note_status(&mut change, &thread_id, before);
         change.threads.push((thread_id, thread_change));
         change
@@ -183,12 +151,10 @@ impl ClientStore {
         let Some(state) = self.threads.get_mut(thread_id) else {
             return FrameChange::default();
         };
-        let thread_change = state.prepend_history(items, turns, has_more);
-        FrameChange {
-            frames: 1,
-            threads: vec![(thread_id.clone(), thread_change)],
-            ..FrameChange::default()
-        }
+        FrameChange::of_thread(
+            thread_id.clone(),
+            state.prepend_history(items, turns, has_more),
+        )
     }
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import type { TurnView, UsageBucketView } from "../../store/client";
+import type { TurnView, UsageBucketView } from "../../store/types";
 import { axisCost, cacheHitRate, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitRows, percent, resetsIn, shareOf, speedOf, summarize, totalTokens, trendStarts, trendTotals } from "./usage";
 
 const turn = (outputTokens: number | null, streamMs: number | null): TurnView =>

@@ -158,15 +158,8 @@ test("an idle root can switch to an installed provider and return to Fake", asyn
   await codex.click();
   await expect(picker).toHaveText(before ?? "");
   const model = page.getByTestId(/^model-/).first();
-  if (await model.count()) {
-    await model.click();
-    const effort = page.getByTestId(/^effort-/).first();
-    if (await effort.isVisible()) await effort.click();
-  } else {
-    await page.getByRole("button", { name: "Use Codex", exact: true }).click();
-  }
-  await expect(page.getByTestId("picker-search")).toBeVisible();
-  await page.keyboard.press("Escape");
+  if (await model.count()) await model.click();
+  else await page.getByRole("button", { name: "Use Codex", exact: true }).click();
   await expect(page.getByTestId("picker-search")).toHaveCount(0);
   await expect(picker).not.toHaveText(before ?? "");
   await expect(boundaries).toHaveCount(initialCount);
@@ -422,7 +415,9 @@ test("picker favorites share state with the agent list and follow visible shortc
   await expect(row).toBeVisible();
   await page.keyboard.press("ControlOrMeta+1");
   await expect(trigger).toContainText("profile");
+  await expect(search).toBeHidden();
 
+  await trigger.click();
   await page.getByTestId("agent-favorites").click();
   await favorite.click();
   await expect(page.getByText("No favorites yet")).toBeVisible();

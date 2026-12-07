@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::item::ActionCode;
-use crate::macros::string_enum;
 use crate::shell::{DELETE_PROGRAMS, effective_words, is_compound, program};
+use crate::string_enum;
 
 string_enum! {
     #[derive(PartialOrd, Ord)]

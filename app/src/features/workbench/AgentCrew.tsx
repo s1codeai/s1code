@@ -1,81 +1,42 @@
 import { computed, reduceMotion, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, formatDuration, joinParts, tn } from "../../i18n/format";
-import { agents, allThreads, approvals, type ThreadView } from "../../store/client";
+import { agentOf, allThreads, approvals, hasApproval } from "../../store/session";
+import type { ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
-import { Icon, type Tone } from "../../ui/Icon";
+import type { Tone } from "../../ui/styles";
 import { HoverCard } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { breath, Txt } from "../../ui/Txt";
-import { modelName } from "../settings/common";
-import { agentName } from "../shell/names";
-import { crewExpanded, openSideChat, toggleCrewExpanded } from "../shell/state";
+import { modelName } from "../../store/models";
+import { agentName } from "../../shared/names";
+import { crewExpanded, toggleCrewExpanded } from "../../shared/layout";
+import { openSideChat } from "../../shared/panes";
+import { isSideChat } from "./actions";
+import { DetailRow, Divider, MoreNote, SectionHeader } from "./DetailsParts";
 import { resultPreview } from "../thread/preview";
-import { crewCounts, crewDuration, crewRows, crewState, type CrewRow, type CrewState } from "./crew";
+import { crewCounts, crewDuration, crewLooks, crewRows, crewState, type CrewRow, type CrewState } from "./crew";
 
 const MAX_ROWS = 8;
 
 type Member = CrewRow & { state: CrewState; branches: boolean };
 
 function dotClass(state: CrewState): Record<string, boolean> {
-  return {
-    "bg-focus": state === "running",
-    "bg-warning": state === "waiting",
-    "bg-destructive": state === "failed",
-    "bg-success": state === "done",
-    "bg-fg-4": state === "stopped",
-    "bg-dot": state === "idle",
-  };
+  return Object.fromEntries(Object.entries(crewLooks).map(([key, look]) => [look.dot, key === state]));
 }
 
-function stateTone(state: CrewState): Tone {
-  if (state === "waiting") return "warning";
-  if (state === "failed") return "destructive";
-  if (state === "running") return "2";
-  return "4";
+function strongTone(state: CrewState): Tone {
+  const tone = crewLooks[state].tone;
+  return tone === "4" ? "3" : tone;
 }
 
-function stateLabel(state: CrewState): string {
-  switch (state) {
-    case "running":
-      return t("crew.state.running");
-    case "waiting":
-      return t("crew.state.waiting");
-    case "failed":
-      return t("crew.state.failed");
-    case "done":
-      return t("crew.state.done");
-    case "stopped":
-      return t("crew.state.stopped");
-    default:
-      return t("crew.state.idle");
-  }
-}
-
-function countLabel(state: CrewState, count: number): string {
-  switch (state) {
-    case "running":
-      return t("crew.count.running", { count });
-    case "waiting":
-      return t("crew.count.waiting", { count });
-    case "failed":
-      return t("crew.count.failed", { count });
-    case "done":
-      return t("crew.count.done", { count });
-    case "stopped":
-      return t("crew.count.stopped", { count });
-    default:
-      return t("crew.count.idle", { count });
-  }
-}
-
-function kindOf(agentId: string): string {
-  return agents().find((agent) => agent.agentId === agentId)?.kind ?? agentId;
+function agentKind(agentId: string): string {
+  return agentOf(agentId)?.kind ?? agentId;
 }
 
 function sourceOf(thread: ThreadView): string {
-  const agent = agents().find((entry) => entry.agentId === thread.agentId);
+  const agent = agentOf(thread.agentId);
   const name = agentName(thread.agentId);
   const withModel = thread.modelId ? t("sidebar.agentModel", { agent: name, model: modelName(agent, thread.modelId) }) : name;
   return thread.effort ? t("sidebar.agentModel", { agent: withModel, model: thread.effort }) : withModel;
@@ -101,7 +62,7 @@ function Face(props: { agentId: string; state: CrewState; size: "small" | "large
       class="relative shrink-0 items-center justify-center rounded-full border border-line-2 bg-raised"
       classList={{ "size-5": props.size === "small", "size-6": props.size === "large" }}
     >
-      <AgentLogo kind={kindOf(props.agentId)} size={props.size === "small" ? 12 : 14} pulse={props.state === "running"} />
+      <AgentLogo kind={agentKind(props.agentId)} size={props.size === "small" ? 12 : 14} pulse={props.state === "running"} />
       <View class="absolute -bottom-0.5 -right-0.5 size-2 rounded-full border border-raised" classList={dotClass(props.state)} />
     </View>
   );
@@ -152,15 +113,15 @@ function MemberCard(props: { member: Member; waitingCount: number }) {
         {titleOf(thread())}
       </Txt>
       <View class="flex-row items-center gap-1.5">
-        <AgentLogo kind={kindOf(thread().agentId)} size={12} />
+        <AgentLogo kind={agentKind(thread().agentId)} size={12} />
         <Txt size="small" tone="2" lines={1} shrink>
           {sourceOf(thread())}
         </Txt>
       </View>
       <View class="flex-row items-center gap-1.5">
         <View class="size-1.5 shrink-0 rounded-full" classList={dotClass(props.member.state)} />
-        <Txt size="small" tone={stateTone(props.member.state) === "4" ? "3" : stateTone(props.member.state)}>
-          {props.member.state === "waiting" && props.waitingCount > 0 ? tn("crew.approvals", props.waitingCount) : stateLabel(props.member.state)}
+        <Txt size="small" tone={strongTone(props.member.state)}>
+          {props.member.state === "waiting" && props.waitingCount > 0 ? tn("crew.approvals", props.waitingCount) : crewLooks[props.member.state].label()}
         </Txt>
         <Txt size="small" tone="4" tabular>
           {timingOf(thread(), true)}
@@ -188,7 +149,7 @@ function MemberRow(props: { member: Member }) {
   const row = (
     <Pressable
       shape="row"
-      label={joinParts([titleOf(thread()), stateLabel(props.member.state)])}
+      label={joinParts([titleOf(thread()), crewLooks[props.member.state].label()])}
       testID={`details-session-${thread().threadId}`}
       onPress={() => {
         open.set(false);
@@ -213,8 +174,8 @@ function MemberRow(props: { member: Member }) {
           </Txt>
         </View>
         <View class="shrink-0 items-end justify-center pl-2">
-          <Txt size="small" tone={stateTone(props.member.state)} pulse={props.member.state === "running"}>
-            {stateLabel(props.member.state)}
+          <Txt size="small" tone={crewLooks[props.member.state].tone} pulse={props.member.state === "running"}>
+            {crewLooks[props.member.state].label()}
           </Txt>
           <Txt size="small" tone="4" tabular>
             {timingOf(thread(), false)}
@@ -250,62 +211,49 @@ function LeadRow(props: { thread: ThreadView; state: CrewState }) {
 }
 
 export function Crew(props: { thread: ThreadView }) {
-  const waiting = (thread: ThreadView) => approvals().some((approval) => approval.threadId === thread.threadId && approval.envId === thread.envId);
   const members = computed<Member[]>(() => {
     const rows = crewRows(props.thread, allThreads());
     return rows.map((row, index) => ({
       ...row,
-      state: crewState(row.thread, waiting(row.thread)),
+      state: crewState(row.thread, hasApproval(row.thread)),
       branches: (rows[index + 1]?.depth ?? -1) > row.depth,
     }));
   });
   const counts = () => crewCounts(members().map((member) => member.state));
-  const summary = () => joinParts(counts().map((entry) => countLabel(entry.state, entry.count)));
+  const summary = () => joinParts(counts().map((entry) => crewLooks[entry.state].count(entry.count)));
   const headline = () => counts()[0];
   const open = () => crewExpanded();
   return (
     <If when={members().length > 0}>
-      <View class="mx-1 my-1 h-px bg-line-1" />
+      <Divider />
       <View class="w-full" testID="details-subagents">
-        <Pressable
-          shape="row"
-          label={joinParts([t("details.subagents"), summary()])}
+        <SectionHeader
+          icon="subagents"
+          label={t("details.subagents")}
+          accessibilityLabel={joinParts([t("details.subagents"), summary()])}
           testID="details-crew-toggle"
-          expanded={open()}
+          open={open()}
+          chevron
           tooltip={<Tip label={summary()} placement="left" />}
-          onPress={toggleCrewExpanded}
+          onToggle={toggleCrewExpanded}
         >
-          <View class="h-8 w-full flex-row items-center gap-1.5 px-2.5">
-            <View class="mr-1 shrink-0">
-              <Icon name="subagents" size={14} tone="3" hoverTone="1" />
-            </View>
-            <Txt tone="2" hoverTone="1">
-              {t("details.subagents")}
-            </Txt>
-            <Icon name={open() ? "chevron-down" : "chevron-right"} size={12} tone="4" />
-            <View class="flex-1" />
-            <If when={headline()}>
-              {(entry) => (
-                <Txt size="small" tone={stateTone(entry().state) === "4" ? "3" : stateTone(entry().state)} lines={1} shrink testID="crew-headline">
-                  {countLabel(entry().state, entry().count)}
-                </Txt>
-              )}
-            </If>
-            <CrewBar members={members()} />
-          </View>
-        </Pressable>
+          <If when={headline()}>
+            {(entry) => (
+              <Txt size="small" tone={strongTone(entry().state)} lines={1} shrink testID="crew-headline">
+                {crewLooks[entry().state].count(entry().count)}
+              </Txt>
+            )}
+          </If>
+          <CrewBar members={members()} />
+        </SectionHeader>
         <If when={open()}>
           <View class="w-full pb-0.5" testID="crew-tree">
-            <LeadRow thread={props.thread} state={crewState(props.thread, waiting(props.thread))} />
+            <LeadRow thread={props.thread} state={crewState(props.thread, hasApproval(props.thread))} />
             <Each of={members().slice(0, MAX_ROWS)} key={(member) => member.thread.threadId}>
               {(member) => <MemberRow member={member()} />}
             </Each>
             <If when={members().length > MAX_ROWS}>
-              <View class="px-2.5 py-1">
-                <Txt size="small" tone="4">
-                  {tn("details.moreSessions", members().length - MAX_ROWS)}
-                </Txt>
-              </View>
+              <MoreNote count={members().length - MAX_ROWS} />
             </If>
           </View>
         </If>
@@ -313,3 +261,38 @@ export function Crew(props: { thread: ThreadView }) {
     </If>
   );
 }
+
+export function SideChats(props: { thread: ThreadView }) {
+  const chats = () =>
+    allThreads().filter((candidate) => candidate.parentThreadId === props.thread.threadId && candidate.envId === props.thread.envId && !candidate.archived && isSideChat(candidate));
+  return (
+    <If when={chats().length > 0}>
+      <Divider />
+      <View class="px-2.5 pb-0.5 pt-1" testID="details-side-chats">
+        <Txt size="small" tone="4">
+          {t("details.sideChats")}
+        </Txt>
+      </View>
+      <Each of={chats().slice(0, 6)} key={(child) => child.threadId}>
+        {(child) => (
+          <DetailRow
+            icon="chat"
+            label={child().title || t("sideChat.untitled")}
+            testID={`details-session-${child().threadId}`}
+            tooltip={t("details.openSideChat")}
+            detail={
+              <If when={hasApproval(child()) || child().busy}>
+                <View class="size-1.5 shrink-0 rounded-full" classList={{ "bg-focus": hasApproval(child()), "bg-fg-3": !hasApproval(child()) }} />
+              </If>
+            }
+            onPress={() => openSideChat(child().threadId, child().envId)}
+          />
+        )}
+      </Each>
+      <If when={chats().length > 6}>
+        <MoreNote count={chats().length - 6} />
+      </If>
+    </If>
+  );
+}
+

@@ -1,0 +1,47 @@
+import { isCompact } from "./layout";
+
+export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "warning" | "success" | "destructive";
+
+export const focusRing = "focus-visible:ring-2 focus-visible:ring-focus";
+export const raised = "border border-line-1 bg-raised";
+
+export const textTone: Record<Tone, string> = {
+  "1": "text-fg-1",
+  "2": "text-fg-2",
+  "3": "text-fg-3",
+  "4": "text-fg-4",
+  "on-ink": "text-on-ink",
+  warning: "text-warning",
+  success: "text-success",
+  destructive: "text-destructive",
+};
+
+export const tintTone: Record<Tone, string> = {
+  "1": "tint-fg-1",
+  "2": "tint-fg-2",
+  "3": "tint-fg-3",
+  "4": "tint-fg-4",
+  "on-ink": "tint-on-ink",
+  warning: "tint-warning",
+  success: "tint-success",
+  destructive: "tint-destructive",
+};
+
+export const iconSize: Record<12 | 14 | 16 | 18, string> = {
+  12: "size-3",
+  14: "size-3.5",
+  16: "size-4",
+  18: "size-[18px]",
+};
+
+export const boxSize: Record<24 | 26 | 28, string> = {
+  24: "size-6",
+  26: "size-[26px]",
+  28: "size-7",
+};
+
+export const bodyText = () => (isCompact() ? "text-[14px] leading-[22px]" : "text-[15px] leading-6");
+
+export function classes(...parts: (string | false | undefined)[]): string {
+  return parts.filter(Boolean).join(" ");
+}

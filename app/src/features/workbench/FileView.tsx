@@ -1,77 +1,21 @@
-import { effect, Scroll, signal, untracked, View } from "nsh";
+import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentThread, rootOf, workspaceFileRead, type FileTextView } from "../../store/client";
+import { currentThread } from "../../store/selection";
+import { absolutePath } from "../../store/session";
 import { CodeView } from "../../ui/CodeView";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
-import { Tip } from "../../ui/Tip";
+import { PanelNote } from "../../ui/PanelBar";
 import { Txt } from "../../ui/Txt";
-import { copyText } from "../shell/feedback";
-import { fileLineTarget } from "../shell/state";
-import { SelectionMenu } from "./SelectionMenu";
-import { fileRecord, mentionRecord, type SelectionRecord } from "./selection";
-import { trackSelection } from "./selectionState";
+import { copyText } from "../../shared/feedback";
+import { fileLineTarget } from "../../shared/panes";
 import { openInEditor } from "./editors";
+import { fileWrap, isMarkdown, markdownRendered, type FileDoc } from "./files";
 import { formatBytes } from "./fileTree";
-
-const wrap = signal(false);
-const rendered = signal(true);
-
-export type FileDoc = {
-  view: () => FileTextView | null;
-  loading: () => boolean;
-  selectedRange: () => { start: number; end: number } | null;
-  selection: () => SelectionRecord | null;
-  select: (start: number, end: number) => void;
-  clearSelection: () => void;
-};
-
-export function loadFile(path: () => string | null): FileDoc {
-  const view = signal<FileTextView | null>(null);
-  const loading = signal(true);
-  const range = signal<{ start: number; end: number } | null>(null);
-  const selection = () => {
-    const selected = range();
-    const value = view();
-    const target = path();
-    return selected && value && target && !(isMarkdown(target) && rendered())
-      ? fileRecord(target, value.text, selected.start, selected.end)
-      : null;
-  };
-  trackSelection(() => `file:${path() ?? ""}`, selection);
-  let serial = 0;
-  effect(() => {
-    const thread = currentThread();
-    const target = path();
-    if (!thread || target === null) return;
-    untracked(() => {
-      const token = ++serial;
-      loading.set(true);
-      range.set(null);
-      workspaceFileRead(thread.threadId, target, thread.envId)
-        .then((result) => {
-          if (token !== serial) return;
-          view.set(result);
-          loading.set(false);
-        })
-        .catch(() => {
-          if (token === serial) loading.set(false);
-        });
-    });
-  });
-  return {
-    view: () => view(),
-    loading: () => loading(),
-    selectedRange: () => range(),
-    selection,
-    select: (start, end) => range.set({ start, end }),
-    clearSelection: () => range.set(null),
-  };
-}
-
-const isMarkdown = (path: string) => /\.(md|markdown|mdx)$/i.test(path);
+import { SelectionMenu } from "./SelectionMenu";
+import { mentionRecord } from "./selection";
 
 export function FileCrumbs(props: { path: string }) {
   const crumbs = () => props.path.split("/");
@@ -98,7 +42,6 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
     const value = props.doc.view();
     return value && !value.binary && !value.error ? value : null;
   };
-  const root = () => rootOf(currentThread()) ?? "";
   const selectionDescription = () => {
     const range = props.doc.selectedRange();
     if (!range) return undefined;
@@ -110,12 +53,11 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
     <>
       <If when={isMarkdown(props.path)}>
         <IconButton
-          icon={rendered() ? "code" : "file"}
-          size={28}
+          icon={markdownRendered() ? "code" : "file"}
           iconSize={14}
-          label={rendered() ? t("files.showSource") : t("files.showPreview")}
-          tooltip={<Tip label={rendered() ? t("files.showSource") : t("files.showPreview")} placement="bottom" />}
-          onPress={() => { props.doc.clearSelection(); rendered.set(!rendered()); }}
+          label={markdownRendered() ? t("files.showSource") : t("files.showPreview")}
+          tip
+          onPress={() => { props.doc.clearSelection(); markdownRendered.set(!markdownRendered()); }}
           testID="file-markdown-toggle"
         />
       </If>
@@ -128,10 +70,10 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
         <If when={readable()}>
           {(value) => <MenuItem label={formatBytes(value().sizeBytes)} disabled />}
         </If>
-        <MenuItem label={t("files.wrap")} checkable checked={wrap()} testID="file-wrap" onSelect={() => wrap.set(!wrap())} />
+        <MenuItem label={t("files.wrap")} checkable checked={fileWrap()} testID="file-wrap" onSelect={() => fileWrap.set(!fileWrap())} />
         <MenuSeparator />
         <MenuItem label={t("files.copyContents")} disabled={!readable()} testID="file-copy" onSelect={() => copyText(props.doc.view()?.text ?? "")} />
-        <MenuItem label={t("files.copyPath")} onSelect={() => copyText(root() ? `${root()}/${props.path}` : props.path)} />
+        <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(currentThread(), props.path))} />
         <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path)} />
         <MenuSeparator />
         <SelectionMenu record={() => props.doc.selection() ?? mentionRecord(props.path)} testID="file" />
@@ -160,43 +102,25 @@ export function FileBody(props: { path: string; doc: FileDoc }) {
     <View testID="file-viewer" class="min-h-0 flex-1 flex-col">
       <If
         when={props.doc.loading() ? null : props.doc.view()}
-        else={
-          <View class="p-3">
-            <Txt size="small" tone="3">
-              {t("files.loading")}
-            </Txt>
-          </View>
-        }
+        else={<PanelNote text={t("files.loading")} />}
       >
         {(value) => (
           <If
             when={!value().error}
-            else={
-              <View class="p-3">
-                <Txt size="small" tone="3" testID="file-read-error">
-                  {t("files.readFailed")}
-                </Txt>
-              </View>
-            }
+            else={<PanelNote text={t("files.readFailed")} testID="file-read-error" />}
           >
             <If
               when={!value().binary}
-              else={
-                <View class="p-3">
-                  <Txt size="small" tone="3" testID="file-binary">
-                    {t("files.binaryBody")}
-                  </Txt>
-                </View>
-              }
+              else={<PanelNote text={t("files.binaryBody")} testID="file-binary" />}
             >
               <If
-                when={isMarkdown(props.path) && rendered()}
+                when={isMarkdown(props.path) && markdownRendered()}
                 else={
                   <CodeView
                     testID="file-text"
                     text={value().text}
                     path={props.path}
-                    wrap={wrap()}
+                    wrap={fileWrap()}
                     line={fileLineTarget(props.path)}
                     onLinePress={(line) => props.doc.select(line, line)}
                     onSelectionChange={(selection) => {

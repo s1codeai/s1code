@@ -6,8 +6,10 @@ publish = false
 
 [features]
 fake-agent = []
+testing = []
 
 [dependencies]
+command-fds.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client"] }

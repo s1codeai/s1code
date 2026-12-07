@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fmt;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-use crate::git_gate;
 use crate::source::relative;
 
 const MANIFESTS: [&str; 2] = ["Cargo.toml", "app/ext/s1-native/Cargo.toml"];
@@ -21,20 +21,43 @@ const ALLOWED: &[(&str, &[(&str, Kind)])] = &[
     ("s1-provider", &[("s1-protocol", Normal)]),
     (
         "s1-acp",
-        &[("s1-protocol", Normal), ("s1-provider", Normal)],
+        &[
+            ("s1-protocol", Normal),
+            ("s1-provider", Normal),
+            ("s1-provider", Kind::Dev),
+        ],
     ),
     (
         "s1-claude",
-        &[("s1-protocol", Normal), ("s1-provider", Normal)],
+        &[
+            ("s1-protocol", Normal),
+            ("s1-provider", Normal),
+            ("s1-provider", Kind::Dev),
+        ],
     ),
     (
         "s1-codex",
-        &[("s1-protocol", Normal), ("s1-provider", Normal)],
+        &[
+            ("s1-protocol", Normal),
+            ("s1-provider", Normal),
+            ("s1-provider", Kind::Dev),
+        ],
     ),
-    ("s1-pi", &[("s1-protocol", Normal), ("s1-provider", Normal)]),
+    (
+        "s1-pi",
+        &[
+            ("s1-protocol", Normal),
+            ("s1-provider", Normal),
+            ("s1-provider", Kind::Dev),
+        ],
+    ),
     (
         "s1-opencode",
-        &[("s1-protocol", Normal), ("s1-provider", Normal)],
+        &[
+            ("s1-protocol", Normal),
+            ("s1-provider", Normal),
+            ("s1-provider", Kind::Dev),
+        ],
     ),
     (
         "s1-client-core",
@@ -241,19 +264,45 @@ fn metadata(root: &Path, manifest: &str) -> Result<Metadata> {
         .with_context(|| format!("parsing `cargo metadata` output for {manifest}"))
 }
 
+fn lint_table(root: &Path, manifest: &str, path: &[&str]) -> Result<toml::Value> {
+    let text =
+        fs::read_to_string(root.join(manifest)).with_context(|| format!("reading {manifest}"))?;
+    let mut value: toml::Value =
+        toml::from_str(&text).with_context(|| format!("parsing {manifest}"))?;
+    for key in path {
+        value = value
+            .get(*key)
+            .cloned()
+            .with_context(|| format!("{manifest} has no [{}] table", path.join(".")))?;
+    }
+    Ok(value)
+}
+
+fn lint_tables(root: &Path) -> Result<Vec<String>> {
+    let [workspace, native] = MANIFESTS;
+    let shared = lint_table(root, workspace, &["workspace", "lints"])?;
+    let copied = lint_table(root, native, &["lints"])?;
+    if shared == copied {
+        return Ok(Vec::new());
+    }
+    Ok(vec![format!(
+        "{native}: [lints] differs from [workspace.lints] in {workspace}. The native crate builds outside the workspace, so copy the table verbatim."
+    )])
+}
+
 pub fn run(root: &Path) -> Result<bool> {
     let mut graph = Graph::default();
     for manifest in MANIFESTS {
         graph.add(root, metadata(root, manifest)?);
     }
     let mut problems = problems(&graph, ALLOWED);
-    problems.extend(git_gate::check(root)?);
+    problems.extend(lint_tables(root)?);
     for problem in &problems {
         eprintln!("{problem}");
     }
     if problems.is_empty() {
         println!(
-            "check-deps: {} crate(s) and {} internal edge(s) match {TABLE}; daemon git runs only through the gate",
+            "check-deps: {} crate(s) and {} internal edge(s) match {TABLE}; both manifests share one lint table",
             graph.crates.len(),
             graph.edges.len()
         );

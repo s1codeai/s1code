@@ -15,12 +15,12 @@ pub fn report(response: &Value) -> Option<ContextReport> {
         response
             .get(key)
             .and_then(Value::as_array)
-            .cloned()
+            .map(Vec::as_slice)
             .unwrap_or_default()
     };
     let mut slices: Vec<ContextSlice> = Vec::new();
     for category in list("categories") {
-        let count = tokens(&category);
+        let count = tokens(category);
         if count == 0 {
             continue;
         }

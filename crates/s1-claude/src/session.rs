@@ -1,42 +1,40 @@
 use std::collections::HashMap;
 use std::io::PipeWriter;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use nix::sys::signal::Signal;
 use s1_protocol::event::{StopReason, Usage};
-use s1_protocol::item::{ActionCode, ItemStatus, SystemCode};
-use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::item::SystemCode;
+use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
+use s1_provider::json::str_of;
 use s1_provider::{
-    ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SavedAttachment, SessionConfig,
+    DriverCommand, DriverEvent, DriverHandle, EventSink, SavedAttachment, SessionConfig,
     StartError, TurnOptions, expand_home,
 };
 use serde_json::Value;
-use serde_json::value::RawValue;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::attachments::{self, Budget};
-use crate::launch::{
-    ExitInfo, LaunchSpec, push_tail, schedule_close_escalation, session_args, session_environment,
-    signal_group, spawn_group,
-};
-use crate::normalize::{
-    Ctx, TailRequest, TaskState, Turn, conversation_missing, signed_out_message,
-};
+use crate::launch::{LaunchSpec, SessionEnv, session_args, session_environment};
+use crate::normalize::{Ctx, TailRequest, Turn};
+use crate::process::{ExitInfo, push_tail, schedule_close_escalation, signal_group, spawn_group};
+use crate::result::{conversation_missing, signed_out_message};
 use crate::tail::{TailHandle, spawn_tail, task_output_root};
-use crate::tools::{
-    approval_action, command_text, file_name, summarize_request, write_creates_file,
-};
+use crate::tasks::{TaskState, fresh_tasks, task_store_dir};
 use crate::wire::{
-    CANCELLED_MESSAGE, CONVERSATION_NOT_FOUND, DecisionInput, NO_ACTIVE_TURN_MESSAGE,
-    OrderedObject, PLAN_CAPTURED_MESSAGE, UserChoice, context_usage_frame, control_request_id,
-    elicitation_decline, error_response, initialize_frame, interrupt_frame, parse_can_use_tool,
-    permission_result, plain_deny, user_message_frame, uuid_v4,
+    CONVERSATION_NOT_FOUND, Priority, context_usage_frame, control_request_id, elicitation_decline,
+    error_response, initialize_frame, interrupt_frame, user_message_frame, uuid_v4,
 };
+
+mod permission;
+
+use permission::{PendingApproval, PendingQuestion};
 
 pub const BOOT_TIMEOUT: Duration = Duration::from_secs(300);
 pub const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -103,20 +101,9 @@ impl Process {
     }
 }
 
-struct PendingQuestion {
-    request_id: String,
-    tool_use_id: String,
-    input: Value,
-    owner: Option<String>,
-}
-
-struct PendingApproval {
-    request_id: String,
-    tool_name: String,
-    tool_use_id: String,
-    input: Option<Box<RawValue>>,
-    suggestions: Option<Vec<OrderedObject>>,
-    owner: Option<String>,
+fn take<T>(items: &mut Vec<T>, wanted: impl Fn(&T) -> bool) -> Option<T> {
+    let index = items.iter().position(wanted)?;
+    Some(items.remove(index))
 }
 
 fn owned(owner: Option<&str>, event: DriverEvent) -> DriverEvent {
@@ -141,7 +128,7 @@ enum ExitClass {
 pub struct Session {
     config: SessionConfig,
     program: String,
-    events: mpsc::UnboundedSender<DriverEvent>,
+    events: EventSink,
     commands: mpsc::UnboundedReceiver<DriverCommand>,
     internal_tx: mpsc::UnboundedSender<Internal>,
     internal_rx: mpsc::UnboundedReceiver<Internal>,
@@ -168,141 +155,24 @@ pub struct Session {
 }
 
 pub async fn start(config: SessionConfig) -> Result<DriverHandle, StartError> {
-    let (command_tx, command_rx) = mpsc::unbounded_channel();
-    let (event_tx, event_rx) = mpsc::unbounded_channel();
-    let mut session = Session::new(config, event_tx, command_rx);
+    let (handle, events, commands) = DriverHandle::channel();
+    let mut session = Session::new(config, events, commands);
     if let Err(error) = session.boot().await {
         session.kill_all();
         return Err(error);
     }
     tokio::spawn(session.run());
-    Ok(DriverHandle {
-        commands: command_tx,
-        events: event_rx,
-    })
+    Ok(handle)
 }
 
-fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    value.get(key).and_then(Value::as_str)
-}
-
-pub fn strip_vt_control(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\u{1b}' => match chars.peek() {
-                Some('[') => {
-                    chars.next();
-                    for next in chars.by_ref() {
-                        if ('\u{40}'..='\u{7e}').contains(&next) {
-                            break;
-                        }
-                    }
-                }
-                Some(']') => {
-                    chars.next();
-                    while let Some(next) = chars.next() {
-                        if next == '\u{7}' {
-                            break;
-                        }
-                        if next == '\u{1b}' && chars.peek() == Some(&'\\') {
-                            chars.next();
-                            break;
-                        }
-                    }
-                }
-                Some(_) => {
-                    chars.next();
-                }
-                None => {}
-            },
-            '\u{9b}' => {
-                for next in chars.by_ref() {
-                    if ('\u{40}'..='\u{7e}').contains(&next) {
-                        break;
-                    }
-                }
-            }
-            other => out.push(other),
-        }
-    }
-    out
-}
-
-fn is_word_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
-}
-
-fn boundary_after(text: &str, end: usize) -> bool {
-    text[end..].chars().next().is_none_or(|c| !is_word_char(c))
-}
-
-pub fn is_dangerous_removal(reason: &str) -> bool {
-    let lower = reason.to_lowercase();
-    let starts = lower.strip_prefix("dangerous rm").is_some_and(|rest| {
-        let base = lower.len() - rest.len();
-        boundary_after(&lower, base)
-            || (rest.starts_with("dir") && boundary_after(&lower, base + 3))
-    });
-    let needle = "dangerous removal";
-    let contains = lower.match_indices(needle).any(|(i, _)| {
-        lower[..i]
-            .chars()
-            .next_back()
-            .is_none_or(|c| !is_word_char(c))
-            && boundary_after(&lower, i + needle.len())
-    });
-    starts
-        || contains
-        || reason == "This shell -c script runs rm and could not be checked"
-        || reason == "A permission rule denies a command in this shell -c script"
-}
-
-pub fn removal_denial_message(reason: &str) -> String {
-    format!(
-        "Claude Code's removal safety check denied this command; the user did not reject it. The command did not run. Do not bypass the check by splitting the removal, putting it in a script, or using another tool or shell. If the warning below supplies a safe rewrite, use it and let the same check evaluate it. Otherwise continue the rest of the task without the removal and tell the user what you needed to delete and why. Warning: {reason}"
-    )
-}
-
-fn task_store_dir(env: &s1_provider::Env, cwd: &Path, session_id: &str) -> Option<PathBuf> {
-    let config_dir = match env
-        .get("CLAUDE_CONFIG_DIR")
-        .map(|d| d.trim())
-        .filter(|d| !d.is_empty())
-    {
-        Some(dir) => {
-            let dir = Path::new(dir);
-            if dir.is_absolute() {
-                dir.to_path_buf()
-            } else {
-                cwd.join(dir)
-            }
-        }
-        None => PathBuf::from(env.get("HOME")?).join(".claude"),
-    };
-    let list_id = env
-        .get("CLAUDE_CODE_TASK_LIST_ID")
-        .map(|v| v.trim().to_owned())
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| session_id.to_owned());
-    let sanitized: String = list_id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    Some(config_dir.join("tasks").join(sanitized))
+fn spawn_failure(error: &std::io::Error) -> String {
+    format!("Failed to spawn Claude Code process: {error}")
 }
 
 impl Session {
     fn new(
         config: SessionConfig,
-        events: mpsc::UnboundedSender<DriverEvent>,
+        events: EventSink,
         commands: mpsc::UnboundedReceiver<DriverCommand>,
     ) -> Self {
         let (internal_tx, internal_rx) = mpsc::unbounded_channel();
@@ -313,11 +183,7 @@ impl Session {
             config.env.get("CLAUDE_CONFIG_DIR").map(String::as_str),
             &config.cwd,
         );
-        let tasks = TaskState {
-            known: false,
-            list: None,
-            store: task_store_dir(&config.env, &config.cwd, &session_id),
-        };
+        let tasks = fresh_tasks(&config, &session_id);
         Self {
             resume_at: config.resume.as_ref().and(config.resume_at.clone()),
             has_turns: config.resume.is_some(),
@@ -335,7 +201,7 @@ impl Session {
             retired: Vec::new(),
             next_generation: 0,
             turn: None,
-            subagents: crate::subagent::Subagents::default(),
+            subagents: crate::subagent::Subagents::new(&config.cwd),
             pending: Vec::new(),
             questions: Vec::new(),
             tasks,
@@ -348,14 +214,8 @@ impl Session {
         }
     }
 
-    fn emit(&self, event: DriverEvent) {
-        let _ = self.events.send(event);
-    }
-
     fn emit_all(&mut self, events: Vec<DriverEvent>) {
-        let events = self
-            .subagents
-            .close_before_turn_end(events, &self.config.cwd);
+        let events = self.subagents.close_before_turn_end(events);
         let mut ended = false;
         for event in events {
             if matches!(event, DriverEvent::TurnEnded { .. }) {
@@ -364,7 +224,7 @@ impl Session {
             if matches!(event, DriverEvent::TurnCursor { .. }) {
                 self.resume_at = None;
             }
-            self.emit(event);
+            self.events.emit(event);
         }
         if ended {
             self.after_turn();
@@ -385,58 +245,44 @@ impl Session {
         }
     }
 
+    fn stop_tails(&mut self) {
+        for (_, tail) in self.tails.drain() {
+            tail.stop();
+        }
+    }
+
+    fn reject_steer(&self, text: &str, attachments: &[SavedAttachment]) {
+        self.events
+            .steer_rejected(text.to_owned(), attachments.to_vec());
+    }
+
     fn live_process(&self) -> Option<&Process> {
         self.process.as_ref().filter(|p| !p.closing)
     }
 
     fn cancel_subagents(&mut self) {
         let mut out = Vec::new();
-        self.subagents.cancel_all(&self.config.cwd, &mut out);
+        self.subagents.cancel_all(&mut out);
         for event in out {
-            self.emit(event);
+            self.events.emit(event);
         }
     }
 
     fn spawn_process(&mut self, resume: bool) -> std::io::Result<()> {
         self.cancel_subagents();
         if self.background.clear() {
-            self.emit(DriverEvent::BackgroundTasks(Vec::new()));
+            self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
         }
-        let launch = crate::launch::split_append_system_prompt(
-            &self.config.args,
-            &self.config.cwd,
-            &self.config.env,
-        );
-        let append_system_prompt = self
-            .config
-            .instructions
-            .iter()
-            .map(|instruction| instruction.text.clone())
-            .chain(launch.append_system_prompt)
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let spec = LaunchSpec {
-            program: self.program.clone(),
-            cwd: self.config.cwd.clone(),
-            session_id: self.session_id.clone(),
-            resume,
-            resume_at: self.resume_at.clone().filter(|_| resume),
-            mode: self.desired_mode,
-            interaction_mode: self.desired_interaction,
-            model: self.desired.model.clone(),
-            effort: self.desired.effort.clone(),
-            fast: self
-                .desired
-                .service_tier
-                .as_deref()
-                .map(|tier| tier == crate::FAST_TIER),
-            auto_disabled: crate::launch::auto_mode_disabled(&self.config.env, &self.config.cwd),
-            mcp_server: self.config.mcp.as_ref().map(|mcp| mcp.name.clone()),
-            extra: launch.rest,
-        };
+        let (spec, append_system_prompt) = self.launch_spec(resume);
         let args = session_args(&spec);
         let active_mode = spec.permission_mode_flag().to_owned();
-        let env = session_environment(&self.config.env, resume, self.config.auto_compact);
+        let env = session_environment(
+            &self.config.env,
+            SessionEnv {
+                resume,
+                auto_compact: self.config.auto_compact,
+            },
+        );
         let spawned = spawn_group(&self.config.cwd, &self.program, &args, &env)?;
         self.next_generation += 1;
         let generation = self.next_generation;
@@ -444,73 +290,15 @@ impl Session {
         let exited = Arc::new(AtomicBool::new(false));
         let stderr_tail = Arc::new(Mutex::new(String::new()));
 
-        let (writer_tx, mut writer_rx) = mpsc::unbounded_channel::<String>();
-        let mut stdin = spawned.stdin;
-        tokio::spawn(async move {
-            while let Some(frame) = writer_rx.recv().await {
-                if stdin.write_all(frame.as_bytes()).await.is_err() {
-                    break;
-                }
-                let _ = stdin.flush().await;
-            }
-            let _ = stdin.shutdown().await;
-        });
-
-        let (status_tx, status_rx) = oneshot::channel::<ExitInfo>();
-        let mut child = spawned.child;
-        let waiter_exited = exited.clone();
-        tokio::spawn(async move {
-            let status = child.wait().await.ok();
-            waiter_exited.store(true, Ordering::SeqCst);
-            signal_group(pid, Signal::SIGKILL);
-            let _ = status_tx.send(ExitInfo::from_status(status));
-        });
-
-        let mut stderr = spawned.stderr;
-        let tail = stderr_tail.clone();
-        tokio::spawn(async move {
-            let mut buf = vec![0u8; 8192];
-            loop {
-                match stderr.read(&mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
-                        if let Ok(mut t) = tail.lock() {
-                            push_tail(&mut t, &text);
-                        }
-                    }
-                }
-            }
-        });
-
-        let stdout = spawned.stdout;
-        let tx = self.internal_tx.clone();
-        tokio::spawn(async move {
-            let mut reader = BufReader::new(stdout);
-            let mut buf = Vec::new();
-            loop {
-                buf.clear();
-                match reader.read_until(b'\n', &mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        let line = String::from_utf8_lossy(&buf);
-                        let line = line.trim_end_matches(['\n', '\r']);
-                        if line.trim().is_empty() {
-                            continue;
-                        }
-                        let _ = tx.send(Internal::Line {
-                            generation,
-                            line: line.to_owned(),
-                        });
-                    }
-                }
-            }
-            let exit = status_rx.await.unwrap_or(ExitInfo {
-                code: None,
-                signal: None,
-            });
-            let _ = tx.send(Internal::Exited { generation, exit });
-        });
+        let writer_tx = Self::spawn_stdin_writer(spawned.pipes.stdin);
+        let status_rx = Self::spawn_exit_waiter(spawned.child, pid, exited.clone());
+        Self::spawn_stderr_tail(spawned.pipes.stderr, stderr_tail.clone());
+        Self::spawn_stdout_reader(
+            spawned.pipes.stdout,
+            self.internal_tx.clone(),
+            generation,
+            status_rx,
+        );
 
         let initialize_id = control_request_id();
         let _ = writer_tx.send(initialize_frame(
@@ -540,6 +328,122 @@ impl Session {
             context_id: None,
         });
         Ok(())
+    }
+
+    fn launch_spec(&self, resume: bool) -> (LaunchSpec, String) {
+        let launch = crate::launch::split_append_system_prompt(
+            &self.config.args,
+            &self.config.cwd,
+            &self.config.env,
+        );
+        let append_system_prompt = self
+            .config
+            .instructions
+            .iter()
+            .map(|instruction| instruction.text.clone())
+            .chain(launch.append_system_prompt)
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let spec = LaunchSpec {
+            program: self.program.clone(),
+            cwd: self.config.cwd.clone(),
+            session_id: self.session_id.clone(),
+            resume,
+            resume_at: self.resume_at.clone().filter(|_| resume),
+            mode: self.desired_mode,
+            interaction_mode: self.desired_interaction,
+            model: self.desired.model.clone(),
+            effort: self.desired.effort.clone(),
+            fast: self
+                .desired
+                .service_tier
+                .as_deref()
+                .map(|tier| tier == crate::provider::FAST_TIER),
+            auto_disabled: crate::launch::auto_mode_disabled(&self.config.env, &self.config.cwd),
+            mcp_server: self.config.mcp.as_ref().map(|mcp| mcp.name.clone()),
+            extra: launch.rest,
+        };
+        (spec, append_system_prompt)
+    }
+
+    fn spawn_stdin_writer(mut stdin: ChildStdin) -> mpsc::UnboundedSender<String> {
+        let (writer_tx, mut writer_rx) = mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            while let Some(frame) = writer_rx.recv().await {
+                if stdin.write_all(frame.as_bytes()).await.is_err() {
+                    break;
+                }
+                let _ = stdin.flush().await;
+            }
+            let _ = stdin.shutdown().await;
+        });
+        writer_tx
+    }
+
+    fn spawn_exit_waiter(
+        mut child: Child,
+        pid: i32,
+        exited: Arc<AtomicBool>,
+    ) -> oneshot::Receiver<ExitInfo> {
+        let (status_tx, status_rx) = oneshot::channel::<ExitInfo>();
+        tokio::spawn(async move {
+            let status = child.wait().await.ok();
+            exited.store(true, Ordering::SeqCst);
+            signal_group(pid, Signal::SIGKILL);
+            let _ = status_tx.send(ExitInfo::from_status(status));
+        });
+        status_rx
+    }
+
+    fn spawn_stderr_tail(mut stderr: ChildStderr, tail: Arc<Mutex<String>>) {
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 8192];
+            loop {
+                match stderr.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+                        if let Ok(mut t) = tail.lock() {
+                            push_tail(&mut t, &text);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn spawn_stdout_reader(
+        stdout: ChildStdout,
+        tx: mpsc::UnboundedSender<Internal>,
+        generation: u64,
+        status_rx: oneshot::Receiver<ExitInfo>,
+    ) {
+        tokio::spawn(async move {
+            let mut reader = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            loop {
+                buf.clear();
+                match reader.read_until(b'\n', &mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let line = String::from_utf8_lossy(&buf);
+                        let line = line.trim_end_matches(['\n', '\r']);
+                        if line.trim().is_empty() {
+                            continue;
+                        }
+                        let _ = tx.send(Internal::Line {
+                            generation,
+                            line: line.to_owned(),
+                        });
+                    }
+                }
+            }
+            let exit = status_rx.await.unwrap_or(ExitInfo {
+                code: None,
+                signal: None,
+            });
+            let _ = tx.send(Internal::Exited { generation, exit });
+        });
     }
 
     fn kill_all(&mut self) {
@@ -575,9 +479,8 @@ impl Session {
     async fn boot(&mut self) -> Result<(), StartError> {
         loop {
             let resume = self.has_turns;
-            self.spawn_process(resume).map_err(|e| {
-                StartError::Failed(format!("Failed to spawn Claude Code process: {e}"))
-            })?;
+            self.spawn_process(resume)
+                .map_err(|error| StartError::Failed(spawn_failure(&error)))?;
             let deadline = tokio::time::Instant::now() + BOOT_TIMEOUT;
             loop {
                 let message = tokio::time::timeout_at(deadline, self.internal_rx.recv()).await;
@@ -594,23 +497,25 @@ impl Session {
                 match message {
                     Internal::Line { generation, line } if Some(generation) == current => {
                         self.handle_line(&line);
-                        let process = self.process.as_ref().expect("current process");
+                        let Some(process) = self.process.as_ref() else {
+                            continue;
+                        };
                         if let Some(error) = process.init_error.clone() {
                             return Err(StartError::Failed(error));
                         }
                         if process.initialized {
-                            self.emit(DriverEvent::Ready {
-                                native_id: self.session_id.clone(),
-                            });
+                            self.events.ready(self.session_id.clone());
                             self.arm_idle();
                             return Ok(());
                         }
                     }
                     Internal::Exited { generation, exit } if Some(generation) == current => {
-                        let process = self.process.take().expect("current process");
+                        let Some(process) = self.process.take() else {
+                            continue;
+                        };
                         match self.classify_exit(&process, exit) {
                             ExitClass::ResumeFailed(detail) => {
-                                self.emit(DriverEvent::ResumeFailed { detail });
+                                self.events.resume_failed(detail);
                                 self.reset_session();
                                 break;
                             }
@@ -632,11 +537,7 @@ impl Session {
         self.session_id = uuid_v4();
         self.has_turns = false;
         self.attachment_budget = Budget::default();
-        self.tasks = TaskState {
-            known: false,
-            list: None,
-            store: task_store_dir(&self.config.env, &self.config.cwd, &self.session_id),
-        };
+        self.tasks = fresh_tasks(&self.config, &self.session_id);
     }
 
     async fn run(mut self) {
@@ -660,9 +561,7 @@ impl Session {
 
     async fn shutdown(&mut self) {
         self.cancel_subagents();
-        for (_, tail) in self.tails.drain() {
-            tail.stop();
-        }
+        self.stop_tails();
         if let Some(process) = self.process.as_mut() {
             process.close();
         }
@@ -691,71 +590,47 @@ impl Session {
         match command {
             DriverCommand::Prompt {
                 text, attachments, ..
-            } => self.on_prompt(&text, &attachments),
-            DriverCommand::Interrupt => {
-                self.on_interrupt();
-                Flow::Continue
-            }
-            DriverCommand::SetMode(mode) => {
-                self.desired_mode = mode;
-                Flow::Continue
-            }
-            DriverCommand::SetInteractionMode(mode) => {
-                self.desired_interaction = mode;
-                Flow::Continue
-            }
-            DriverCommand::Configure(options) => {
-                self.desired = options;
-                Flow::Continue
-            }
+            } => return self.on_prompt(&text, &attachments),
+            DriverCommand::Shutdown => return Flow::Stop,
+            DriverCommand::Interrupt => self.on_interrupt(),
+            DriverCommand::SetMode(mode) => self.desired_mode = mode,
+            DriverCommand::SetInteractionMode(mode) => self.desired_interaction = mode,
+            DriverCommand::Configure(options) => self.desired = options,
             DriverCommand::Answer {
                 request_key,
                 decision,
-            } => {
-                self.on_answer(&request_key, decision);
-                Flow::Continue
-            }
+            } => self.on_answer(&request_key, decision),
             DriverCommand::AnswerQuestion {
                 request_key,
                 answers,
-            } => {
-                self.on_answer_question(&request_key, &answers);
-                Flow::Continue
-            }
-            DriverCommand::Shutdown => Flow::Stop,
+            } => self.on_answer_question(&request_key, &answers),
         }
+        Flow::Continue
     }
 
     fn on_prompt(&mut self, text: &str, attachments: &[SavedAttachment]) -> Flow {
         self.idle_epoch += 1;
+        let live = self.live_process().is_some();
         if self
             .turn
             .as_ref()
-            .is_some_and(|turn| turn.interrupted || self.process.as_ref().is_none_or(|p| p.closing))
+            .is_some_and(|turn| turn.interrupted || !live)
         {
-            self.emit(DriverEvent::SteerRejected {
-                attachments: attachments.to_vec(),
-                text: text.to_owned(),
-            });
+            self.reject_steer(text, attachments);
             return Flow::Continue;
         }
         let content = attachments::content(text, attachments, &mut self.attachment_budget);
         if let Some(turn) = self.turn.as_mut() {
-            if self.process.as_ref().is_some_and(|p| !p.closing) && !turn.interrupted {
-                match content {
-                    Ok(content) => {
-                        let uuid = uuid_v4();
-                        turn.steered = true;
-                        turn.pending_steers.insert(uuid.clone());
-                        self.write(user_message_frame(&content, &uuid, true));
-                    }
-                    Err(error) => {
-                        tracing::warn!("steer rejected: {error}");
-                        self.emit(DriverEvent::SteerRejected {
-                            text: text.to_owned(),
-                            attachments: attachments.to_vec(),
-                        });
-                    }
+            match content {
+                Ok(content) => {
+                    let uuid = uuid_v4();
+                    turn.steered = true;
+                    turn.pending_steers.insert(uuid.clone());
+                    self.write(user_message_frame(&content, &uuid, Priority::Next));
+                }
+                Err(error) => {
+                    tracing::warn!("steer rejected: {error}");
+                    self.reject_steer(text, attachments);
                 }
             }
             return Flow::Continue;
@@ -772,7 +647,7 @@ impl Session {
                 return Flow::Continue;
             }
         };
-        self.turn = Some(Turn::new(content.clone()));
+        self.turn = Some(Turn::new(content.clone(), &self.config.cwd));
         let needs_new = match &self.process {
             None => true,
             Some(process) => {
@@ -790,10 +665,10 @@ impl Session {
                 self.retired.push(old);
             }
             if let Err(error) = self.spawn_process(self.has_turns) {
-                return self.fail_hard(format!("Failed to spawn Claude Code process: {error}"));
+                return self.fail_hard(spawn_failure(&error));
             }
         }
-        self.write(user_message_frame(&content, &uuid_v4(), false));
+        self.write(user_message_frame(&content, &uuid_v4(), Priority::Normal));
         Flow::Continue
     }
 
@@ -806,14 +681,13 @@ impl Session {
                 StopReason::Failed,
                 Some((SystemCode::AgentExited, detail.clone())),
                 Usage::default(),
-                &self.config.cwd,
                 &mut out,
             );
             for event in out {
-                self.emit(event);
+                self.events.emit(event);
             }
         }
-        self.emit(DriverEvent::Exited { detail });
+        self.events.exited(detail);
         Flow::Stop
     }
 
@@ -856,15 +730,13 @@ impl Session {
             return;
         };
         let mut out = Vec::new();
-        turn.finish(stop, failure, usage, &self.config.cwd, &mut out);
+        turn.finish(stop, failure, usage, &mut out);
         self.emit_all(out);
     }
 
     fn after_turn(&mut self) {
         self.turn = None;
-        for (_, tail) in self.tails.drain() {
-            tail.stop();
-        }
+        self.stop_tails();
         self.withdraw_pending();
         self.request_context();
         self.arm_idle();
@@ -883,46 +755,6 @@ impl Session {
         self.write(context_usage_frame(&id));
     }
 
-    fn withdraw_pending(&mut self) {
-        for pending in std::mem::take(&mut self.pending) {
-            self.emit(owned(
-                pending.owner.as_deref(),
-                DriverEvent::ApprovalWithdrawn {
-                    request_key: pending.request_id,
-                },
-            ));
-        }
-        for question in std::mem::take(&mut self.questions) {
-            self.emit(owned(
-                question.owner.as_deref(),
-                DriverEvent::QuestionWithdrawn {
-                    request_key: question.request_id,
-                },
-            ));
-        }
-    }
-
-    fn on_answer_question(
-        &mut self,
-        request_key: &str,
-        answers: &std::collections::BTreeMap<String, Vec<String>>,
-    ) {
-        let Some(index) = self
-            .questions
-            .iter()
-            .position(|question| question.request_id == request_key)
-        else {
-            return;
-        };
-        let question = self.questions.remove(index);
-        let updated = crate::wire::question_input(&question.input, answers);
-        self.write(crate::wire::question_answer(
-            &question.request_id,
-            &question.tool_use_id,
-            &updated,
-        ));
-    }
-
     fn arm_idle(&mut self) {
         if self.turn.is_some()
             || !self.pending.is_empty()
@@ -938,52 +770,6 @@ impl Session {
             .map(|p| p.generation)
             .unwrap_or_default();
         self.schedule(IDLE_TIMEOUT, generation, Timer::Idle(self.idle_epoch));
-    }
-
-    fn on_answer(&mut self, request_key: &str, decision: Decision) {
-        let Some(index) = self
-            .pending
-            .iter()
-            .position(|p| p.request_id == request_key)
-        else {
-            return;
-        };
-        let pending = self.pending.remove(index);
-        let choice = match decision {
-            Decision::AllowOnce => UserChoice::Accept,
-            Decision::AllowSession => UserChoice::AcceptForSession,
-            Decision::Deny => UserChoice::Decline,
-        };
-        self.write(permission_result(
-            &pending.request_id,
-            choice,
-            &DecisionInput {
-                tool_name: &pending.tool_name,
-                tool_input: pending.input.as_deref(),
-                tool_use_id: &pending.tool_use_id,
-                suggestions: pending.suggestions.as_deref(),
-            },
-        ));
-        if matches!(choice, UserChoice::Accept | UserChoice::AcceptForSession) {
-            let mut out = Vec::new();
-            if let Some(owner) = pending.owner.as_deref() {
-                self.subagents.set_tool_status(
-                    owner,
-                    &pending.tool_use_id,
-                    ItemStatus::Running,
-                    &self.config.cwd,
-                    &mut out,
-                );
-            } else if let Some(turn) = self.turn.as_mut() {
-                turn.set_tool_status(
-                    &pending.tool_use_id,
-                    ItemStatus::Running,
-                    &self.config.cwd,
-                    &mut out,
-                );
-            }
-            self.emit_all(out);
-        }
     }
 
     fn on_internal(&mut self, message: Internal) -> Flow {
@@ -1036,7 +822,7 @@ impl Session {
             Internal::TailChunk { tool_key, chunk } => {
                 let mut out = Vec::new();
                 if let Some(turn) = self.turn.as_mut() {
-                    turn.on_tail_chunk(&tool_key, &chunk, &self.config.cwd, &mut out);
+                    turn.on_tail_chunk(&tool_key, &chunk, &mut out);
                 }
                 self.emit_all(out);
                 Flow::Continue
@@ -1048,9 +834,7 @@ impl Session {
         let Some(process) = self.process.take() else {
             return Flow::Continue;
         };
-        for (_, tail) in self.tails.drain() {
-            tail.stop();
-        }
+        self.stop_tails();
         self.cancel_subagents();
         if process.closing {
             self.withdraw_pending();
@@ -1062,18 +846,16 @@ impl Session {
         match self.classify_exit(&process, exit) {
             ExitClass::ResumeFailed(detail) => {
                 self.withdraw_pending();
-                self.emit(DriverEvent::ResumeFailed { detail });
+                self.events.resume_failed(detail);
                 self.reset_session();
                 if let Err(error) = self.spawn_process(false) {
-                    return self.fail_hard(format!("Failed to spawn Claude Code process: {error}"));
+                    return self.fail_hard(spawn_failure(&error));
                 }
-                self.emit(DriverEvent::Ready {
-                    native_id: self.session_id.clone(),
-                });
+                self.events.ready(self.session_id.clone());
                 match self.turn.as_ref().map(|t| t.prompt.clone()) {
                     Some(prompt) => {
-                        self.turn = Some(Turn::new(prompt.clone()));
-                        self.write(user_message_frame(&prompt, &uuid_v4(), false));
+                        self.turn = Some(Turn::new(prompt.clone(), &self.config.cwd));
+                        self.write(user_message_frame(&prompt, &uuid_v4(), Priority::Normal));
                     }
                     None => self.arm_idle(),
                 }
@@ -1088,11 +870,11 @@ impl Session {
             tracing::debug!(line, "non-JSON stdout from Claude Code");
             return;
         };
-        match str_field(&frame, "type") {
+        match str_of(&frame, "type") {
             Some("control_response") => self.on_control_response(&frame),
             Some("control_request") => self.on_control_request(&frame, line),
             Some("control_cancel_request") => {
-                if let Some(id) = str_field(&frame, "request_id") {
+                if let Some(id) = str_of(&frame, "request_id") {
                     self.on_cancel(id);
                 }
             }
@@ -1110,8 +892,8 @@ impl Session {
         let Some(response) = frame.get("response") else {
             return;
         };
-        let id = str_field(response, "request_id").unwrap_or_default();
-        let success = str_field(response, "subtype") == Some("success");
+        let id = str_of(response, "request_id").unwrap_or_default();
+        let success = str_of(response, "subtype") == Some("success");
         let Some(process) = self.process.as_mut() else {
             return;
         };
@@ -1124,7 +906,7 @@ impl Session {
                 }
             } else {
                 process.init_error = Some(
-                    str_field(response, "error")
+                    str_of(response, "error")
                         .unwrap_or("Claude Code control request failed (initialize)")
                         .to_owned(),
                 );
@@ -1138,33 +920,33 @@ impl Session {
                 .filter(|_| success)
                 .and_then(crate::context::report)
             {
-                self.emit(DriverEvent::Context(report));
+                self.events.emit(DriverEvent::Context(report));
             }
         }
     }
 
     fn on_control_request(&mut self, frame: &Value, line: &str) {
-        let Some(id) = str_field(frame, "request_id").map(str::to_owned) else {
+        let Some(id) = str_of(frame, "request_id").map(str::to_owned) else {
             return;
         };
         let Some(request) = frame.get("request") else {
             return;
         };
-        let subtype = str_field(request, "subtype").unwrap_or_default();
+        let subtype = str_of(request, "subtype").unwrap_or_default();
         match subtype {
             "can_use_tool" => self.on_can_use_tool(&id, request, line),
             "hook_callback" => self.write(error_response(
                 &id,
                 &format!(
                     "No hook callback found for ID: {}",
-                    str_field(request, "callback_id").unwrap_or_default()
+                    str_of(request, "callback_id").unwrap_or_default()
                 ),
             )),
             "mcp_message" => self.write(error_response(
                 &id,
                 &format!(
                     "SDK MCP server not found: {}",
-                    str_field(request, "server_name").unwrap_or_default()
+                    str_of(request, "server_name").unwrap_or_default()
                 ),
             )),
             "elicitation" => self.write(elicitation_decline(&id)),
@@ -1188,181 +970,6 @@ impl Session {
         }
     }
 
-    fn on_can_use_tool(&mut self, request_id: &str, request: &Value, line: &str) {
-        let tool_name = str_field(request, "tool_name")
-            .unwrap_or_default()
-            .to_owned();
-        let tool_use_id = str_field(request, "tool_use_id")
-            .unwrap_or_default()
-            .to_owned();
-        let input = request.get("input").cloned().unwrap_or(Value::Null);
-        let raw = parse_can_use_tool(line);
-        if self.turn.is_none() {
-            self.write(plain_deny(request_id, NO_ACTIVE_TURN_MESSAGE, &tool_use_id));
-            return;
-        }
-        let cwd = self.config.cwd.clone();
-        let mut out = Vec::new();
-        let ask = !matches!(tool_name.as_str(), "AskUserQuestion" | "ExitPlanMode");
-        let reason = strip_vt_control(str_field(request, "decision_reason").unwrap_or_default())
-            .trim()
-            .to_owned();
-        let active_mode = self
-            .process
-            .as_ref()
-            .map(|p| p.active_mode.clone())
-            .unwrap_or_default();
-        let auto_deny = tool_name == "Bash"
-            && active_mode == "bypassPermissions"
-            && request.get("matched_ask_rule").is_none_or(Value::is_null)
-            && is_dangerous_removal(&reason);
-        let status = if ask && !auto_deny {
-            ItemStatus::Pending
-        } else {
-            ItemStatus::Running
-        };
-        let owner = self.subagents.owner_of(&tool_use_id);
-        if let Some(key) = owner.as_deref() {
-            self.subagents.ensure_tool(
-                key,
-                (&tool_use_id, &tool_name, input.clone()),
-                status,
-                &cwd,
-                &mut out,
-            );
-        } else if let Some(turn) = self.turn.as_mut() {
-            turn.ensure_tool(
-                &tool_use_id,
-                &tool_name,
-                input.clone(),
-                status,
-                &cwd,
-                &mut out,
-            );
-        }
-        self.emit_all(out);
-        match tool_name.as_str() {
-            "AskUserQuestion" => {
-                let questions = crate::wire::questions_of(&input);
-                if questions.is_empty() {
-                    self.write(plain_deny(request_id, CANCELLED_MESSAGE, &tool_use_id));
-                    return;
-                }
-                self.questions.push(PendingQuestion {
-                    request_id: request_id.to_owned(),
-                    tool_use_id: tool_use_id.clone(),
-                    input: input.clone(),
-                    owner: owner.clone(),
-                });
-                self.emit(owned(
-                    owner.as_deref(),
-                    DriverEvent::Question {
-                        request_key: request_id.to_owned(),
-                        tool_key: Some(tool_use_id.clone()),
-                        questions,
-                    },
-                ));
-                return;
-            }
-            "ExitPlanMode" => {
-                self.write(plain_deny(request_id, PLAN_CAPTURED_MESSAGE, &tool_use_id));
-                return;
-            }
-            _ => {}
-        }
-        if auto_deny {
-            self.write(plain_deny(
-                request_id,
-                &removal_denial_message(&reason),
-                &tool_use_id,
-            ));
-            return;
-        }
-        let creates = write_creates_file(&tool_name, &input, &cwd);
-        let action = approval_action(&tool_name, &input, creates);
-        let command = command_text(&input)
-            .filter(|c| !c.trim().is_empty())
-            .map(str::to_owned);
-        let non_empty = |key: &str| {
-            str_field(request, key)
-                .filter(|s| !s.trim().is_empty())
-                .map(str::to_owned)
-        };
-        let title = non_empty("title")
-            .or_else(|| non_empty("description"))
-            .or_else(|| (!reason.is_empty()).then(|| reason.clone()))
-            .or_else(|| {
-                command
-                    .is_none()
-                    .then(|| summarize_request(&tool_name, &input))
-            });
-        let path = non_empty("blocked_path").or_else(|| file_name(&input).map(str::to_owned));
-        let cwd_text = matches!(action, ActionCode::Execute | ActionCode::Delete)
-            .then(|| cwd.display().to_string());
-        let offers_session = request
-            .get("suppress_always_allow_rule")
-            .and_then(Value::as_bool)
-            != Some(true);
-        let (raw_input, suggestions) = match raw {
-            Some(envelope) => (
-                envelope.request.input,
-                envelope.request.permission_suggestions,
-            ),
-            None => (
-                serde_json::to_string(&input)
-                    .ok()
-                    .and_then(|s| RawValue::from_string(s).ok()),
-                None,
-            ),
-        };
-        self.pending.push(PendingApproval {
-            request_id: request_id.to_owned(),
-            tool_name,
-            tool_use_id: tool_use_id.clone(),
-            input: raw_input,
-            suggestions,
-            owner: owner.clone(),
-        });
-        self.emit(owned(
-            owner.as_deref(),
-            DriverEvent::Approval(ApprovalRequest {
-                request_key: request_id.to_owned(),
-                tool_key: Some(tool_use_id),
-                action,
-                title,
-                command,
-                path,
-                cwd: cwd_text,
-                offers_session,
-                session_covers_kind: false,
-                always_ask: false,
-            }),
-        ));
-    }
-
-    fn on_cancel(&mut self, request_id: &str) {
-        let Some(index) = self.pending.iter().position(|p| p.request_id == request_id) else {
-            return;
-        };
-        let pending = self.pending.remove(index);
-        self.write(permission_result(
-            &pending.request_id,
-            UserChoice::Cancel,
-            &DecisionInput {
-                tool_name: &pending.tool_name,
-                tool_input: pending.input.as_deref(),
-                tool_use_id: &pending.tool_use_id,
-                suggestions: pending.suggestions.as_deref(),
-            },
-        ));
-        self.emit(owned(
-            pending.owner.as_deref(),
-            DriverEvent::ApprovalWithdrawn {
-                request_key: pending.request_id,
-            },
-        ));
-    }
-
     fn on_message(&mut self, frame: &Value) {
         if let Some(missing) = conversation_missing(frame) {
             if let Some(process) = self.process.as_mut() {
@@ -1370,24 +977,23 @@ impl Session {
             }
             return;
         }
-        let kind = str_field(frame, "type").unwrap_or_default();
-        let subtype = str_field(frame, "subtype").unwrap_or_default();
+        let kind = str_of(frame, "type").unwrap_or_default();
+        let subtype = str_of(frame, "subtype").unwrap_or_default();
         if kind == "assistant" {
             self.background.on_assistant(frame);
         }
         if kind == "rate_limit_event"
-            && let Some(limits) =
-                crate::normalize::usage_limits(frame, s1_protocol::model::now_ms())
+            && let Some(limits) = crate::limits::usage_limits(frame, s1_protocol::model::now_ms())
         {
-            self.emit(DriverEvent::Limits(limits));
+            self.events.emit(DriverEvent::Limits(limits));
         }
         if kind == "system" && self.background.on_system(frame) {
-            self.emit(DriverEvent::BackgroundTasks(
+            self.events.emit(DriverEvent::BackgroundTasks(
                 self.background.tasks().to_vec(),
             ));
         }
         if kind == "system" {
-            if let Some(mode) = str_field(frame, "permissionMode")
+            if let Some(mode) = str_of(frame, "permissionMode")
                 && let Some(process) = self.process.as_mut()
             {
                 process.active_mode = mode.to_owned();
@@ -1396,31 +1002,27 @@ impl Session {
                 if self.turn.is_some() {
                     self.has_turns = true;
                 }
-                if let Some(id) = str_field(frame, "session_id")
+                if let Some(id) = str_of(frame, "session_id")
                     && !id.is_empty()
                     && id != self.session_id
                 {
                     self.session_id = id.to_owned();
                     self.tasks.store =
                         task_store_dir(&self.config.env, &self.config.cwd, &self.session_id);
-                    self.emit(DriverEvent::Ready {
-                        native_id: self.session_id.clone(),
-                    });
+                    self.events.ready(self.session_id.clone());
                 }
             }
         }
-        let cwd = self.config.cwd.clone();
         let mut out = Vec::new();
         let mut stopped = Vec::new();
         let mut tail: Option<TailRequest> = None;
         let Some(turn) = self.turn.as_mut() else {
-            self.subagents.observe(frame, None, &cwd, &mut out);
+            self.subagents.observe(frame, None, &mut out);
             self.emit_all(out);
             return;
         };
         turn.accept_steers(frame);
         let mut ctx = Ctx {
-            cwd: &cwd,
             tasks: &mut self.tasks,
             signed_out: &self.signed_out,
         };
@@ -1433,11 +1035,11 @@ impl Session {
             "user" => stopped = turn.on_user(frame, &mut ctx, &mut out),
             "result" => {
                 self.has_turns = true;
-                turn.on_result(frame, &cwd, &mut out);
+                turn.on_result(frame, &mut out);
             }
             _ => {}
         }
-        self.subagents.observe(frame, Some(&*turn), &cwd, &mut out);
+        self.subagents.observe(frame, Some(&*turn), &mut out);
         for key in stopped {
             if let Some(handle) = self.tails.remove(&key) {
                 handle.stop();
@@ -1467,52 +1069,5 @@ impl Session {
             },
         );
         self.tails.insert(request.tool_key, handle);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dangerous_removal_patterns_match_t3() {
-        assert!(is_dangerous_removal("Dangerous rm -rf of /"));
-        assert!(is_dangerous_removal("dangerous rmdir target"));
-        assert!(!is_dangerous_removal("Dangerous rmx"));
-        assert!(is_dangerous_removal("This is a dangerous removal."));
-        assert!(!is_dangerous_removal("undangerous removals"));
-        assert!(is_dangerous_removal(
-            "This shell -c script runs rm and could not be checked"
-        ));
-        assert!(!is_dangerous_removal("Reads a file"));
-    }
-
-    #[test]
-    fn strips_terminal_escapes() {
-        assert_eq!(
-            strip_vt_control("\u{1b}[31mDangerous rm\u{1b}[0m -rf \u{1b}]8;;x\u{7}y"),
-            "Dangerous rm -rf y"
-        );
-    }
-
-    #[test]
-    fn task_store_follows_config_dir_and_list_id() {
-        let env: s1_provider::Env = [("HOME".to_owned(), "/Users/u".to_owned())]
-            .into_iter()
-            .collect();
-        assert_eq!(
-            task_store_dir(&env, Path::new("/w"), "abc-1"),
-            Some(PathBuf::from("/Users/u/.claude/tasks/abc-1"))
-        );
-        let env: s1_provider::Env = [
-            ("CLAUDE_CONFIG_DIR".to_owned(), "cfg".to_owned()),
-            ("CLAUDE_CODE_TASK_LIST_ID".to_owned(), "a/b".to_owned()),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(
-            task_store_dir(&env, Path::new("/w"), "x"),
-            Some(PathBuf::from("/w/cfg/tasks/a-b"))
-        );
     }
 }

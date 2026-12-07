@@ -2,7 +2,6 @@ use crate::titles::{self, TitleRegeneration};
 use std::sync::Arc;
 use std::time::Duration;
 
-use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::model::{Organization, SettledOverride, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::ThreadUpdateParams;
@@ -12,21 +11,21 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::launch::{ModelSelection, ModelSelectionArg, inherited_selection, validate_selection};
-use super::tasks::{effort_of, first_line_title, service_tier_of};
-use super::threads::Status;
-use super::{Context, effective_model};
+use super::status::Status;
+use super::target::{
+    ModelSelection, ModelSelectionArg, effort_of, inherited_selection, service_tier_of,
+    validate_selection,
+};
+use super::text::first_line_title;
+use super::{Context, active_run, effective_model, last_finished_run, pending_permissions_for};
 use crate::engine::Engine;
 use crate::mcp::args::{RequestKey, Text};
-use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
+use crate::mcp::error::{ToolError, ToolResult, ensure_local};
 use crate::mcp::time::IsoTime;
-use crate::mcp::wake::WAKE_CLIENT_PREFIX;
+use crate::mcp::wake::is_wake;
+use crate::store::UpdatedAt;
 
 const SETTLE_AFTER_RUN_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
-
-fn refused(message: impl Into<String>) -> ToolError {
-    ToolError::new(FailureCode::OrchestrationError, message)
-}
 
 fn sequence_of(engine: &Engine, thread: &ThreadSummary) -> u64 {
     engine
@@ -35,17 +34,11 @@ fn sequence_of(engine: &Engine, thread: &ThreadSummary) -> u64 {
         .map_or(thread.last_seq, |fresh| fresh.last_seq)
 }
 
-fn publish(engine: &Engine, thread: &ThreadSummary) {
-    engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: Box::new(thread.clone()),
-    });
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UpdateAction {
-    Rename,
-    RegenerateTitle,
+s1_protocol::string_enum! {
+    pub enum UpdateAction {
+        Rename => "rename",
+        RegenerateTitle => "regenerate_title",
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -100,65 +93,23 @@ pub struct UpdateResult {
 
 pub async fn update(cx: &Context<'_>, args: UpdateArgs) -> ToolResult<UpdateResult> {
     ensure_local(args.environment_id.as_deref())?;
-    let caller = cx.live_caller()?;
-    let id = args
-        .thread_id
-        .clone()
-        .unwrap_or_else(|| cx.scope.thread_id.clone());
-    let target = cx.thread(&id, &format!("Thread {id} was not found."))?;
-    cx.within_limits(&caller, &target)?;
-    let action_name = match args.action {
-        UpdateAction::Rename => "rename",
-        UpdateAction::RegenerateTitle => "regenerate_title",
-    };
-    let key = args.client_request_id.as_ref().map_or_else(
-        || uuid::Uuid::new_v4().to_string(),
-        |key| key.as_str().to_owned(),
-    );
+    let id = cx.own_or(args.thread_id.as_ref());
+    let (_, target) = cx.authorize(&id, &format!("Thread {id} was not found."))?;
+    let action_name = args.action.as_str();
+    let key = RequestKey::or_random(args.client_request_id.as_ref());
     let command = format!(
         "command:mcp:{}:thread-update:{id}:{action_name}:{key}",
         cx.scope.provider_session_id
     );
-    if let Some(stored) = cx.store().receipt(&command)? {
-        return Ok(serde_json::from_value(stored)?);
+    if let Some(stored) = cx.replay(&command)? {
+        return Ok(stored);
     }
     let (thread, title_regeneration) = match args.title {
-        Some(title) => {
-            let title = first_line_title(&title).unwrap_or_else(|| title.into_string());
-            cx.engine.mcp().titles.cancel(&id);
-            let thread = cx
-                .engine
-                .update_thread(&ThreadUpdateParams {
-                    pinned: None,
-
-                    thread_id: id.clone(),
-                    title: Some(title),
-                    permission_mode: None,
-                    model_id: None,
-                    effort: None,
-                    service_tier: None,
-                    agent_id: None,
-                    archived: None,
-                    interaction_mode: None,
-                })
-                .await
-                .map_err(|err| {
-                    refused(format!("Unable to {action_name} for thread {id}: {err}"))
-                })?;
-            (thread, None)
-        }
-        None => {
-            let job = cx.engine.mcp().titles.start(&id, &command, now_ms());
-            titles::spawn(
-                cx.engine.clone(),
-                id.clone(),
-                command.clone(),
-                titles::Kind::Regenerate {
-                    previous: target.title.clone(),
-                },
-            );
-            (target.clone(), Some(job))
-        }
+        Some(title) => (rename(cx, &id, title, action_name).await?, None),
+        None => (
+            target.clone(),
+            Some(regenerate_title(cx, &target, &command)),
+        ),
     };
     let result = UpdateResult {
         thread_id: id,
@@ -170,9 +121,41 @@ pub async fn update(cx: &Context<'_>, args: UpdateArgs) -> ToolResult<UpdateResu
         linked_pull_request: None,
         updated_at: IsoTime(thread.updated_at).format(),
     };
-    cx.store()
-        .save_receipt(&command, &serde_json::to_value(&result)?, now_ms())?;
+    cx.remember(&command, &result)?;
     Ok(result)
+}
+
+async fn rename(
+    cx: &Context<'_>,
+    id: &ThreadId,
+    title: Text<512>,
+    action_name: &str,
+) -> ToolResult<ThreadSummary> {
+    let title = first_line_title(&title).unwrap_or_else(|| title.into_string());
+    cx.engine.mcp().titles.cancel(id);
+    cx.engine
+        .update_thread(&ThreadUpdateParams {
+            title: Some(title),
+            ..ThreadUpdateParams::new(id.clone())
+        })
+        .await
+        .map_err(|err| {
+            ToolError::refused(format!("Unable to {action_name} for thread {id}: {err}"))
+        })
+}
+
+fn regenerate_title(cx: &Context<'_>, target: &ThreadSummary, command: &str) -> TitleRegeneration {
+    let id = &target.thread_id;
+    let job = cx.engine.mcp().titles.start(id, command, now_ms());
+    titles::spawn(
+        cx.engine.clone(),
+        id.clone(),
+        command.to_owned(),
+        titles::Kind::Regenerate {
+            previous: target.title.clone(),
+        },
+    );
+    job
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -211,29 +194,15 @@ pub enum OrganizeResult {
 }
 
 fn has_pending_approval(engine: &Engine, thread: &ThreadId) -> ToolResult<bool> {
-    Ok(engine
-        .store()
-        .pending_permissions()?
-        .iter()
-        .any(|permission| permission.thread_id == *thread))
+    Ok(!pending_permissions_for(engine.store(), thread)?.is_empty())
 }
 
 fn has_queued_user_message(engine: &Engine, thread: &ThreadId) -> ToolResult<bool> {
-    Ok(engine.store().queued(thread)?.iter().any(|entry| {
-        !entry
-            .client_msg_id
-            .as_ref()
-            .is_some_and(|id| id.as_str().starts_with(WAKE_CLIENT_PREFIX))
-    }))
-}
-
-fn active_run(engine: &Engine, thread: &ThreadId) -> ToolResult<Option<TurnId>> {
     Ok(engine
         .store()
-        .runs(thread)?
-        .pop()
-        .filter(|run| run.ended_at.is_none())
-        .map(|run| run.turn_id))
+        .queued(thread)?
+        .iter()
+        .any(|entry| !is_wake(entry)))
 }
 
 fn settle_blocker(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Option<String>> {
@@ -246,7 +215,7 @@ fn settle_blocker(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Option<
             "Thread {id} is waiting on an approval or question. Answer it before settling."
         )));
     }
-    if active_run(engine, id)?.is_some() {
+    if active_run(engine.store(), id)?.is_some() {
         return Ok(Some(format!(
             "Thread {id} is still running. Stop it before settling."
         )));
@@ -323,141 +292,36 @@ fn parse_iso(raw: &str) -> Option<Timestamp> {
 
 pub async fn organize(cx: &Context<'_>, args: OrganizeArgs) -> ToolResult<OrganizeResult> {
     ensure_local(args.environment_id.as_deref())?;
-    let caller = cx.live_caller()?;
-    let id = args
-        .thread_id
-        .clone()
-        .unwrap_or_else(|| cx.scope.thread_id.clone());
-    let target = cx.thread(&id, "The thread was not found.")?;
-    cx.within_limits(&caller, &target)?;
+    let id = cx.own_or(args.thread_id.as_ref());
+    let (caller, target) = cx.authorize(&id, "The thread was not found.")?;
     let now = cx.engine.clock().now_ms();
     let mut organization = target.organization.clone();
-    let archived_refusal = || refused(format!("Thread {id} is archived."));
-    let touch = match args.action {
+    let updated_at = match args.action {
         OrganizeAction::Settle => {
-            if caller.thread_id == target.thread_id
-                && let Some(run) = active_run(cx.engine, &id)?
-            {
-                spawn_settle_after_run(cx.engine.clone(), id.clone(), run, now_ms());
-                return Ok(OrganizeResult::Deferred {
-                    settles_when_turn_ends: true,
-                });
+            if let Some(deferred) = defer_settle(cx, &caller, &target)? {
+                return Ok(deferred);
             }
-            if let Some(blocker) = settle_blocker(cx.engine, &target)? {
-                return Err(refused(blocker));
-            }
-            let touch = !(organization.settled() && organization.snoozed_until.is_none());
-            organization = settled(organization, now);
-            touch
+            settle(cx.engine, &target, &mut organization, now)?
         }
-        OrganizeAction::Unsettle => {
-            if target.archived {
-                return Err(archived_refusal());
-            }
-            let already = organization.settled_override == Some(SettledOverride::Active);
-            organization.settled_override = Some(SettledOverride::Active);
-            organization.settled_at = None;
-            if !already {
-                organization.unsettled_at = Some(now);
-            }
-            !already
-        }
-        OrganizeAction::Snooze => {
-            let Some(raw) = args.snoozed_until.as_deref() else {
-                return Err(ToolError::invalid("snooze requires snoozedUntil."));
-            };
-            if target.archived {
-                return Err(archived_refusal());
-            }
-            let until = parse_iso(raw).filter(|until| *until > now).ok_or_else(|| {
-                refused(format!(
-                    "Thread {id} snooze wake time {raw} is not in the future."
-                ))
-            })?;
-            if has_pending_approval(cx.engine, &id)? {
-                return Err(refused(format!(
-                    "Thread {id} has a pending approval and cannot be snoozed."
-                )));
-            }
-            if has_queued_user_message(cx.engine, &id)? {
-                return Err(refused(format!(
-                    "Thread {id} has a queued run and cannot be snoozed."
-                )));
-            }
-            organization.snoozed_until = Some(until);
-            organization.snoozed_at = Some(now);
-            true
-        }
-        OrganizeAction::Unsnooze => {
-            if target.archived {
-                return Err(archived_refusal());
-            }
-            let was = organization.snoozed_until.is_some();
-            organization.snoozed_until = None;
-            organization.snoozed_at = None;
-            if was {
-                organization.last_snooze_wake_at = Some(now);
-            }
-            was
-        }
-        OrganizeAction::Pin => {
-            if target.archived {
-                return Err(archived_refusal());
-            }
-            let newly = organization.pinned_at.is_none();
-            let promoted = organization.settled();
-            if newly {
-                organization.pinned_at = Some(now);
-                organization.pin_order_key =
-                    Some(key_before(cx.store().smallest_pin_order_key()?.as_deref()));
-            }
-            if promoted {
-                organization.settled_override = Some(SettledOverride::Active);
-                organization.settled_at = None;
-                organization.unsettled_at = Some(now);
-            }
-            if organization.snoozed_until.is_some() {
-                organization.snoozed_until = None;
-                organization.snoozed_at = None;
-                organization.last_snooze_wake_at = Some(now);
-            }
-            newly || promoted
-        }
-        OrganizeAction::Unpin => {
-            if target.archived {
-                return Err(archived_refusal());
-            }
-            let was = organization.pinned_at.is_some();
-            organization.pinned_at = None;
-            organization.pin_order_key = None;
-            was
-        }
-        OrganizeAction::MarkUnread => {
-            let completed = cx
-                .store()
-                .runs(&id)?
-                .into_iter()
-                .rev()
-                .find_map(|run| run.ended_at);
-            let Some(completed) = completed else {
-                return Err(refused(format!(
-                    "Thread {id} has no completed run to mark unread."
-                )));
-            };
-            organization.last_visited_at = Some(completed - 1);
-            if organization.snoozed_until.is_some_and(|until| until <= now) {
-                retire_snooze(&mut organization, now);
-            }
-            false
-        }
-        OrganizeAction::Archive | OrganizeAction::Unarchive => {
-            return archive(cx, &target, args.action == OrganizeAction::Archive).await;
-        }
+        OrganizeAction::Unsettle => unsettle(&target, &mut organization, now)?,
+        OrganizeAction::Snooze => snooze(
+            cx.engine,
+            &target,
+            &mut organization,
+            args.snoozed_until.as_deref(),
+            now,
+        )?,
+        OrganizeAction::Unsnooze => unsnooze(&target, &mut organization, now)?,
+        OrganizeAction::Pin => pin(cx.engine, &target, &mut organization, now)?,
+        OrganizeAction::Unpin => unpin(&target, &mut organization)?,
+        OrganizeAction::MarkUnread => mark_unread(cx.engine, &target, &mut organization, now)?,
+        OrganizeAction::Archive => return archive(cx, &target).await,
+        OrganizeAction::Unarchive => return unarchive(cx, &target).await,
     };
     let thread = cx
         .store()
-        .set_organization(&id, &organization, touch, now_ms())?;
-    publish(cx.engine, &thread);
+        .set_organization(&id, &organization, updated_at, now_ms())?;
+    cx.engine.hub().thread_upserted(&thread);
     if args.action == OrganizeAction::Settle {
         cx.engine.request_worktree_cleanup();
     }
@@ -466,47 +330,218 @@ pub async fn organize(cx: &Context<'_>, args: OrganizeArgs) -> ToolResult<Organi
     })
 }
 
-async fn archive(
-    cx: &Context<'_>,
-    target: &ThreadSummary,
-    archive: bool,
-) -> ToolResult<OrganizeResult> {
-    let id = &target.thread_id;
-    if archive {
-        cx.engine.mcp().titles.cancel(id);
-        if target.archived {
-            return Err(refused(format!("Thread {id} is already archived.")));
-        }
-        let running = cx
-            .store()
-            .tasks_for_parent(id)?
-            .iter()
-            .any(|task| task.child_thread_id.is_some() && !task.status.is_terminal());
-        if running {
-            return Err(refused(format!(
-                "Thread {id} has running delegated tasks. Wait for them or cancel them before archiving."
-            )));
-        }
-        cx.engine
-            .mutate_queue(id, crate::store::QueueMutation::Clear)?;
-        cx.engine.interrupt(id);
-    } else if !target.archived {
-        return Err(refused(format!("Thread {id} is not archived.")));
+fn bump_if(changed: bool) -> UpdatedAt {
+    if changed {
+        UpdatedAt::Bump
+    } else {
+        UpdatedAt::Keep
     }
+}
+
+fn refuse_archived(target: &ThreadSummary) -> ToolResult<()> {
+    if target.archived {
+        return Err(ToolError::refused(format!(
+            "Thread {} is archived.",
+            target.thread_id
+        )));
+    }
+    Ok(())
+}
+
+fn defer_settle(
+    cx: &Context<'_>,
+    caller: &ThreadSummary,
+    target: &ThreadSummary,
+) -> ToolResult<Option<OrganizeResult>> {
+    let id = &target.thread_id;
+    if caller.thread_id != *id {
+        return Ok(None);
+    }
+    let Some(run) = active_run(cx.store(), id)? else {
+        return Ok(None);
+    };
+    spawn_settle_after_run(cx.engine.clone(), id.clone(), run.turn_id, now_ms());
+    Ok(Some(OrganizeResult::Deferred {
+        settles_when_turn_ends: true,
+    }))
+}
+
+fn settle(
+    engine: &Engine,
+    target: &ThreadSummary,
+    organization: &mut Organization,
+    now: Timestamp,
+) -> ToolResult<UpdatedAt> {
+    if let Some(blocker) = settle_blocker(engine, target)? {
+        return Err(ToolError::refused(blocker));
+    }
+    let changed = !(organization.settled() && organization.snoozed_until.is_none());
+    *organization = settled(organization.clone(), now);
+    Ok(bump_if(changed))
+}
+
+fn unsettle(
+    target: &ThreadSummary,
+    organization: &mut Organization,
+    now: Timestamp,
+) -> ToolResult<UpdatedAt> {
+    refuse_archived(target)?;
+    let already = organization.settled_override == Some(SettledOverride::Active);
+    organization.settled_override = Some(SettledOverride::Active);
+    organization.settled_at = None;
+    if !already {
+        organization.unsettled_at = Some(now);
+    }
+    Ok(bump_if(!already))
+}
+
+fn snooze(
+    engine: &Engine,
+    target: &ThreadSummary,
+    organization: &mut Organization,
+    snoozed_until: Option<&str>,
+    now: Timestamp,
+) -> ToolResult<UpdatedAt> {
+    let Some(raw) = snoozed_until else {
+        return Err(ToolError::invalid("snooze requires snoozedUntil."));
+    };
+    refuse_archived(target)?;
+    let id = &target.thread_id;
+    let until = parse_iso(raw).filter(|until| *until > now).ok_or_else(|| {
+        ToolError::refused(format!(
+            "Thread {id} snooze wake time {raw} is not in the future."
+        ))
+    })?;
+    if has_pending_approval(engine, id)? {
+        return Err(ToolError::refused(format!(
+            "Thread {id} has a pending approval and cannot be snoozed."
+        )));
+    }
+    if has_queued_user_message(engine, id)? {
+        return Err(ToolError::refused(format!(
+            "Thread {id} has a queued run and cannot be snoozed."
+        )));
+    }
+    organization.snoozed_until = Some(until);
+    organization.snoozed_at = Some(now);
+    Ok(UpdatedAt::Bump)
+}
+
+fn unsnooze(
+    target: &ThreadSummary,
+    organization: &mut Organization,
+    now: Timestamp,
+) -> ToolResult<UpdatedAt> {
+    refuse_archived(target)?;
+    let was = organization.snoozed_until.is_some();
+    organization.snoozed_until = None;
+    organization.snoozed_at = None;
+    if was {
+        organization.last_snooze_wake_at = Some(now);
+    }
+    Ok(bump_if(was))
+}
+
+fn pin(
+    engine: &Engine,
+    target: &ThreadSummary,
+    organization: &mut Organization,
+    now: Timestamp,
+) -> ToolResult<UpdatedAt> {
+    refuse_archived(target)?;
+    let newly = organization.pinned_at.is_none();
+    let promoted = organization.settled();
+    if newly {
+        organization.pinned_at = Some(now);
+        organization.pin_order_key = Some(key_before(
+            engine.store().smallest_pin_order_key()?.as_deref(),
+        ));
+    }
+    if promoted {
+        organization.settled_override = Some(SettledOverride::Active);
+        organization.settled_at = None;
+        organization.unsettled_at = Some(now);
+    }
+    if organization.snoozed_until.is_some() {
+        organization.snoozed_until = None;
+        organization.snoozed_at = None;
+        organization.last_snooze_wake_at = Some(now);
+    }
+    Ok(bump_if(newly || promoted))
+}
+
+fn unpin(target: &ThreadSummary, organization: &mut Organization) -> ToolResult<UpdatedAt> {
+    refuse_archived(target)?;
+    let was = organization.pinned_at.is_some();
+    organization.pinned_at = None;
+    organization.pin_order_key = None;
+    Ok(bump_if(was))
+}
+
+fn mark_unread(
+    engine: &Engine,
+    target: &ThreadSummary,
+    organization: &mut Organization,
+    now: Timestamp,
+) -> ToolResult<UpdatedAt> {
+    let id = &target.thread_id;
+    let completed = last_finished_run(engine.store(), id)?.and_then(|run| run.ended_at);
+    let Some(completed) = completed else {
+        return Err(ToolError::refused(format!(
+            "Thread {id} has no completed run to mark unread."
+        )));
+    };
+    organization.last_visited_at = Some(completed - 1);
+    if organization.snoozed_until.is_some_and(|until| until <= now) {
+        retire_snooze(organization, now);
+    }
+    Ok(UpdatedAt::Keep)
+}
+
+async fn archive(cx: &Context<'_>, target: &ThreadSummary) -> ToolResult<OrganizeResult> {
+    let id = &target.thread_id;
+    cx.engine.mcp().titles.cancel(id);
+    if target.archived {
+        return Err(ToolError::refused(format!(
+            "Thread {id} is already archived."
+        )));
+    }
+    let running = cx
+        .store()
+        .tasks_for_parent(id)?
+        .iter()
+        .any(|task| task.child_thread_id.is_some() && !task.status.is_terminal());
+    if running {
+        return Err(ToolError::refused(format!(
+            "Thread {id} has running delegated tasks. Wait for them or cancel them before archiving."
+        )));
+    }
+    cx.engine
+        .mutate_queue(id, crate::store::QueueMutation::Clear)?;
+    cx.engine.interrupt(id);
+    write_archived(cx, id, true).await
+}
+
+async fn unarchive(cx: &Context<'_>, target: &ThreadSummary) -> ToolResult<OrganizeResult> {
+    if !target.archived {
+        return Err(ToolError::refused(format!(
+            "Thread {} is not archived.",
+            target.thread_id
+        )));
+    }
+    write_archived(cx, &target.thread_id, false).await
+}
+
+async fn write_archived(
+    cx: &Context<'_>,
+    id: &ThreadId,
+    archived: bool,
+) -> ToolResult<OrganizeResult> {
     let thread = cx
         .engine
         .update_thread(&ThreadUpdateParams {
-            pinned: None,
-
-            thread_id: id.clone(),
-            title: None,
-            permission_mode: None,
-            model_id: None,
-            effort: None,
-            service_tier: None,
-            agent_id: None,
-            archived: Some(archive),
-            interaction_mode: None,
+            archived: Some(archived),
+            ..ThreadUpdateParams::new(id.clone())
         })
         .await?;
     Ok(OrganizeResult::Applied {
@@ -521,21 +556,13 @@ fn spawn_settle_after_run(
     requested_at: Timestamp,
 ) {
     tokio::spawn(async move {
-        let mut changes = engine.notices().subscribe();
         let deadline = tokio::time::Instant::now() + SETTLE_AFTER_RUN_WAIT;
-        loop {
-            changes.borrow_and_update();
-            match settle_when_done(&engine, &thread, &run, requested_at) {
-                Ok(Some(())) | Err(_) => return,
-                Ok(None) => {}
-            }
-            if !matches!(
-                tokio::time::timeout_at(deadline, changes.changed()).await,
-                Ok(Ok(()))
-            ) {
-                return;
-            }
-        }
+        let _ = engine
+            .notices()
+            .settle(deadline, || {
+                settle_when_done(&engine, &thread, &run, requested_at)
+            })
+            .await;
     });
 }
 
@@ -550,7 +577,7 @@ fn settle_when_done(
         return Ok(Some(()));
     };
     let finished = &runs[position];
-    if finished.ended_at.is_none() {
+    if finished.is_active() {
         return Ok(None);
     }
     if Status::of_run(finished) != Status::Completed
@@ -564,10 +591,11 @@ fn settle_when_done(
         return Ok(Some(()));
     }
     let organization = settled(current.organization.clone(), engine.clock().now_ms());
-    let updated = engine
-        .store()
-        .set_organization(thread, &organization, true, now_ms())?;
-    publish(engine, &updated);
+    let updated =
+        engine
+            .store()
+            .set_organization(thread, &organization, UpdatedAt::Bump, now_ms())?;
+    engine.hub().thread_upserted(&updated);
     engine.request_worktree_cleanup();
     Ok(Some(()))
 }
@@ -597,10 +625,7 @@ pub enum ConfigureResult {
 
 pub async fn configure(cx: &Context<'_>, args: ConfigureArgs) -> ToolResult<ConfigureResult> {
     ensure_local(args.environment_id.as_deref())?;
-    let id = args
-        .thread_id
-        .clone()
-        .unwrap_or_else(|| cx.scope.thread_id.clone());
+    let id = cx.own_or(args.thread_id.as_ref());
     let Some(selection) = args.model_selection else {
         let target = cx.thread(&id, "The thread was not found.")?;
         return Ok(ConfigureResult::Read {
@@ -615,7 +640,7 @@ pub async fn configure(cx: &Context<'_>, args: ConfigureArgs) -> ToolResult<Conf
     cx.within_limits(&caller, &target)?;
     let selection = validate_selection(&cx.engine.agents(), selection)?;
     let switching = selection.instance_id != target.agent_id;
-    if switching && active_run(cx.engine, &id)?.is_some() {
+    if switching && active_run(cx.store(), &id)?.is_some() {
         return Err(ToolError::invalid(format!(
             "Thread {id} has an active turn. Wait for it to finish, then retry the provider selection change."
         )));
@@ -625,17 +650,11 @@ pub async fn configure(cx: &Context<'_>, args: ConfigureArgs) -> ToolResult<Conf
     let thread = cx
         .engine
         .update_thread(&ThreadUpdateParams {
-            pinned: None,
-
-            thread_id: id.clone(),
-            title: None,
-            permission_mode: None,
             model_id: (!unchanged_model || switching).then(|| selection.model.clone()),
             effort: Some(effort_of(&selection.options).unwrap_or_default()),
             service_tier: Some(service_tier_of(&selection.options).unwrap_or_default()),
             agent_id: switching.then(|| selection.instance_id.clone()),
-            archived: None,
-            interaction_mode: None,
+            ..ThreadUpdateParams::new(id.clone())
         })
         .await?;
     Ok(ConfigureResult::Written {

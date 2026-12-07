@@ -4,10 +4,13 @@ use serde_json::Value;
 
 use super::{Store, StoreResult};
 
+use crate::sync::LockExt;
+
 impl Store {
     pub fn receipt(&self, command_id: &str) -> StoreResult<Option<Value>> {
         let json: Option<String> = self
-            .lock()
+            .conn
+            .locked()
             .query_row(
                 "SELECT result_json FROM mcp_receipts WHERE command_id = ?1",
                 [command_id],
@@ -18,7 +21,7 @@ impl Store {
     }
 
     pub fn save_receipt(&self, command_id: &str, result: &Value, at: Timestamp) -> StoreResult<()> {
-        self.lock().execute(
+        self.conn.locked().execute(
             "INSERT OR IGNORE INTO mcp_receipts (command_id, result_json, created_at)
              VALUES (?1, ?2, ?3)",
             params![command_id, result.to_string(), at],

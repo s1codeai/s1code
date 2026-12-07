@@ -32,7 +32,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
-          APP_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|lib/web-proxy\.mjs)|app/|crates/(s1-client-core|s1-protocol|s1-transport|s1-wire)/|xtask/src/(check_app|live_tests|source)\.rs$|Cargo\.(toml|lock)$|\.cargo/config\.toml$|\.github/workflows/ci\.yml$)
+          APP_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|lib/(web-proxy|dev-instance)\.mjs)|app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|xtask/src/(check_app|live_tests|test_ids|source)\.rs$|Cargo\.(toml|lock)$|\.cargo/config\.toml$|\.github/workflows/ci\.yml$)
         run: |
           range=""
           if [ "$EVENT" = pull_request ]; then

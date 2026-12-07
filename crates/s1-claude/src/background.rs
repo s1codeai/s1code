@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use s1_protocol::task::BackgroundKind;
 use s1_provider::BackgroundTask;
+use s1_provider::json::{owned_text_of, text_of};
 use serde_json::Value;
 
 const REMEMBERED: usize = 64;
@@ -14,15 +15,6 @@ pub struct Roster {
     monitors: HashSet<String>,
     task_tools: HashMap<String, String>,
     order: VecDeque<String>,
-}
-
-fn text(value: &Value, key: &str) -> Option<String> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned)
 }
 
 impl Roster {
@@ -58,14 +50,15 @@ impl Roster {
             if block.get("type").and_then(Value::as_str) != Some("tool_use") {
                 continue;
             }
-            let (Some(id), Some(name)) = (text(block, "id"), text(block, "name")) else {
+            let (Some(id), Some(name)) = (owned_text_of(block, "id"), text_of(block, "name"))
+            else {
                 continue;
             };
-            let input = block.get("input").cloned().unwrap_or(Value::Null);
+            let input = block.get("input").unwrap_or(&Value::Null);
             if name == "Monitor" {
                 self.monitors.insert(id.clone());
             }
-            if let Some(command) = text(&input, "command") {
+            if let Some(command) = owned_text_of(input, "command") {
                 self.commands.insert(id.clone(), command);
             }
             self.remember(id);
@@ -101,12 +94,12 @@ impl Roster {
                 entry.get("task_type").and_then(Value::as_str) == Some(OPAQUE_TASK_TYPE)
             })
             .filter_map(|entry| {
-                let task_id = text(entry, "task_id")?;
+                let task_id = owned_text_of(entry, "task_id")?;
                 let earlier = previous.iter().find(|task| task.task_id == task_id);
                 let tool = self.task_tools.get(&task_id).cloned();
                 Some(BackgroundTask {
                     kind: self.kind_of(&task_id, tool.as_deref()),
-                    description: text(entry, "description")
+                    description: owned_text_of(entry, "description")
                         .or_else(|| earlier.and_then(|task| task.description.clone())),
                     command: earlier
                         .and_then(|task| task.command.clone())
@@ -123,10 +116,10 @@ impl Roster {
         if frame.get("task_type").and_then(Value::as_str) != Some(OPAQUE_TASK_TYPE) {
             return false;
         }
-        let Some(task_id) = text(frame, "task_id") else {
+        let Some(task_id) = owned_text_of(frame, "task_id") else {
             return false;
         };
-        let tool = text(frame, "tool_use_id");
+        let tool = owned_text_of(frame, "tool_use_id");
         if let Some(tool) = &tool {
             self.task_tools.insert(task_id.clone(), tool.clone());
         }
@@ -150,7 +143,7 @@ impl Roster {
         let task = BackgroundTask {
             task_id,
             kind,
-            description: text(frame, "description"),
+            description: owned_text_of(frame, "description"),
             command,
             auto_awaited,
         };
@@ -162,7 +155,7 @@ impl Roster {
     }
 
     fn finished(&mut self, frame: &Value) -> bool {
-        let Some(task_id) = text(frame, "task_id") else {
+        let Some(task_id) = owned_text_of(frame, "task_id") else {
             return false;
         };
         self.task_tools.remove(&task_id);

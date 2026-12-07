@@ -10,14 +10,15 @@ use s1_protocol::model::{
     ModelInfo, ProviderCatalog, ProviderSkill, ServiceTier, SkillScope, SlashCommand,
     SlashCommandInput,
 };
+use s1_provider::json::str_of;
+use s1_provider::stdio::{ChildPipes, take_pipes};
 use s1_provider::{Env, LaunchCommand, ProviderAccount, ProviderStatus, expand_home};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
-use crate::launch::{
-    apply_sdk_environment, claude_environment, schedule_close_escalation, signal_process,
-};
+use crate::launch::{apply_sdk_environment, claude_environment};
+use crate::process::{schedule_close_escalation, signal_process};
 use crate::wire::{control_request_id, probe_initialize_frame};
 
 pub const VERSION_TIMEOUT: Duration = Duration::from_secs(20);
@@ -225,7 +226,7 @@ pub fn model_catalog(models: &Value) -> Vec<ModelInfo> {
             let service_tiers =
                 if entry.get("supportsFastMode").and_then(Value::as_bool) == Some(true) {
                     vec![ServiceTier {
-                        id: crate::FAST_TIER.to_owned(),
+                        id: crate::provider::FAST_TIER.to_owned(),
                         name: "Fast".to_owned(),
                     }]
                 } else {
@@ -339,8 +340,11 @@ async fn probe_account(
     };
     let pid = child.id().map(|p| p as i32).unwrap_or_default();
     let exited = Arc::new(AtomicBool::new(false));
-    let (Some(mut stdin), Some(stdout), Some(mut stderr)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    let Ok(ChildPipes {
+        mut stdin,
+        stdout,
+        mut stderr,
+    }) = take_pipes(&mut child)
     else {
         let _ = child.start_kill();
         return AccountOutcome::Failed;
@@ -404,9 +408,7 @@ async fn probe_account(
 }
 
 fn non_empty(account: &Value, key: &str) -> Option<String> {
-    account
-        .get(key)
-        .and_then(Value::as_str)
+    str_of(account, key)
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
 }
@@ -727,7 +729,7 @@ mod tests {
             ]
         );
         assert_eq!(catalog[0].efforts.len(), 5);
-        assert_eq!(catalog[0].service_tiers[0].id, crate::FAST_TIER);
+        assert_eq!(catalog[0].service_tiers[0].id, crate::provider::FAST_TIER);
         assert!(catalog[2].service_tiers.is_empty());
         assert!(model_catalog(&json!({})).is_empty());
         assert_eq!(

@@ -2,7 +2,7 @@ import { mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { UsageCard } from "../src/features/usage/UsageCard";
-import { HoverCard } from "../src/ui/HoverCard";
+import { InteractiveHoverCard } from "../src/ui/InteractiveHoverCard";
 import { Txt } from "../src/ui/Txt";
 
 export default function UsageKeyboardFixture() {
@@ -10,7 +10,7 @@ export default function UsageKeyboardFixture() {
   const focused = signal(false);
   return (
     <View class="h-full w-full items-center justify-center">
-      <HoverCard testID="keyboard-usage" label={t("usage.context")} trigger={<Txt>{t("usage.context")}</Txt>}>
+      <InteractiveHoverCard testID="keyboard-usage" label={t("usage.context")} trigger={<Txt>{t("usage.context")}</Txt>}>
         {(close, first) => (
           <View onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
             <UsageCard
@@ -25,7 +25,7 @@ export default function UsageKeyboardFixture() {
             />
           </View>
         )}
-      </HoverCard>
+      </InteractiveHoverCard>
       <If when={focused()}><View testID="keyboard-usage-focused" class="size-px" /></If>
       <If when={selected()}><View testID="keyboard-usage-activated" class="size-px" /></If>
     </View>

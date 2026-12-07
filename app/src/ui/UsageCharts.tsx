@@ -1,6 +1,7 @@
 import { computed, signal, token, View } from "nsh";
 import { Area, Cell, Grid, Plot, PlotAxis } from "nsh/base/plot";
 import { Txt } from "./Txt";
+import { focusRing, raised } from "./styles";
 
 const agentColors = {
   claude: "usage-agent-claude",
@@ -22,8 +23,10 @@ export type TrendSeries = UsagePaint & { id: string; label: string };
 export type ChartReading = { label: string; detail: string };
 export type TrendPoint = ChartReading & { tick: string; value: number; series: { start: number; end: number; detail: string }[] };
 
+const tintOpacities = [1, 0.72, 0.5, 0.85];
+
 function opacity(tint: number | undefined): number {
-  return tint === undefined ? 1 : [1, 0.72, 0.5, 0.85][tint % 4]!;
+  return tint === undefined ? 1 : tintOpacities[tint % tintOpacities.length] ?? 1;
 }
 
 export function UsageDot(props: UsagePaint) {
@@ -75,7 +78,7 @@ function PlotReading(props: { reading?: ChartReading; point?: TrendPoint; series
   });
   const showTotal = () => Boolean(props.point) && (rows().length === 0 || (props.series?.length ?? 0) > 1);
   return (
-    <View class="min-w-[148px] max-w-[260px] gap-0.5 rounded-lg border border-line-1 bg-raised px-2.5 py-1.5 shadow-md" testID="usage-chart-reading">
+    <View class={`min-w-[148px] max-w-[260px] gap-0.5 rounded-lg ${raised} px-2.5 py-1.5 shadow-md`} testID="usage-chart-reading">
       <Txt size="small" weight="medium" lines={1}>{reading()?.label ?? ""}</Txt>
       <If when={props.point} else={<Txt size="small" tone="2" tabular lines={1}>{reading()?.detail ?? ""}</Txt>}>
         <Each of={rows()} key={(row) => row.item.id}>
@@ -127,7 +130,7 @@ export function AreaTrend(props: { points: TrendPoint[]; series: TrendSeries[]; 
       <View class="pl-[52px] pr-4 pt-2 pb-5">
         <Plot<TrendPoint>
           testID={props.testID}
-          class="h-[176px] w-full cursor-crosshair rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
+          class={`h-[176px] w-full cursor-crosshair rounded-sm ${focusRing}`}
           data={props.points}
           y="value"
           yScale={{ type: "linear", domain: [0, ceiling()] }}
@@ -216,7 +219,7 @@ export function CalendarGrid(props: {
       <View class="pl-8 pt-5">
         <Plot<CalendarCell>
           testID={props.testID}
-          class="w-full cursor-pointer rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
+          class={`w-full cursor-pointer rounded-sm ${focusRing}`}
           style={{ height: plotWidth() * 7 / weeks() }}
           data={cells()}
           xScale={{ type: "band", domain: columns(), paddingInner: 0.2 }}
@@ -257,6 +260,7 @@ export function CalendarGrid(props: {
 
 export type BarSegment = { label: string; value: number; detail: string };
 const segmentShades = ["fg-3", "line-2", "fg-4", "fg-1"] as const;
+const segmentShade = (index: number) => token(segmentShades[index % segmentShades.length] ?? "fg-3");
 
 export function StackedBar(props: { segments: BarSegment[]; label: string }) {
   return (
@@ -264,7 +268,7 @@ export function StackedBar(props: { segments: BarSegment[]; label: string }) {
       <View accessibilityLabel={props.label} class="h-2.5 flex-row overflow-hidden rounded-full bg-line-1">
         <Each of={props.segments.map((segment, index) => ({ ...segment, index })).filter((segment) => segment.value > 0)} key={(segment) => segment.label}>
           {(segment) => (
-            <View class="min-w-[2px]" style={{ flexGrow: segment().value, flexBasis: 0, backgroundColor: token(segmentShades[segment().index % segmentShades.length]!) }} />
+            <View class="min-w-[2px]" style={{ flexGrow: segment().value, flexBasis: 0, backgroundColor: segmentShade(segment().index) }} />
           )}
         </Each>
       </View>
@@ -272,7 +276,7 @@ export function StackedBar(props: { segments: BarSegment[]; label: string }) {
         <Each of={props.segments} key={(segment) => segment.label}>
           {(segment, index) => (
             <View class="flex-row items-center gap-1.5">
-              <View class="size-2 rounded-[2px] border border-line-1" style={{ backgroundColor: token(segmentShades[index() % segmentShades.length]!) }} />
+              <View class="size-2 rounded-[2px] border border-line-1" style={{ backgroundColor: segmentShade(index()) }} />
               <Txt size="small" tone="3">{segment().label}</Txt>
               <Txt size="small" tabular>{segment().detail}</Txt>
             </View>

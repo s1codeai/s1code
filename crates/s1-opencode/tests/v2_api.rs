@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,6 +17,7 @@ use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::InteractionMode;
+use s1_provider::testing::next;
 use s1_provider::{
     DriverCommand, DriverEvent, Env, Instruction, LaunchCommand, McpServerConfig, Provider,
     SessionConfig, TurnOptions,
@@ -39,20 +39,7 @@ fn full_json(status: StatusCode, body: Value) -> Response<BoxBody> {
 
 fn base_config() -> SessionConfig {
     SessionConfig {
-        thread_key: "oc-1".into(),
-        cwd: PathBuf::from("/tmp"),
-        env: Env::new(),
-        program: "opencode".into(),
-        args: vec![],
-        mode: PermissionMode::ApprovalRequired,
-        resume: None,
-        resume_at: None,
-        model: None,
-        effort: None,
-        service_tier: None,
         title: Some("Check".into()),
-        client_name: "s1code".into(),
-        client_version: "0.1.0".into(),
         mcp: Some(McpServerConfig {
             name: "s1code".into(),
             direct_name: "s1code-direct".into(),
@@ -65,15 +52,36 @@ fn base_config() -> SessionConfig {
             key: "s1code_orchestration_01".into(),
             text: "Follow rules.".into(),
         }],
-        interaction_mode: InteractionMode::Default,
-        auto_compact: false,
+        ..SessionConfig::new("oc-1", "/tmp", "opencode")
     }
+}
+
+async fn serve<H, F>(handler: H) -> (u16, tokio::task::JoinHandle<()>)
+where
+    H: Fn(Request<Incoming>) -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = Response<BoxBody>> + Send + 'static,
+{
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let handler = handler.clone();
+            tokio::spawn(async move {
+                let service = service_fn(move |request| {
+                    let response = handler(request);
+                    async move { Ok::<_, std::convert::Infallible>(response.await) }
+                });
+                let _ = http1::Builder::new()
+                    .serve_connection(TokioIo::new(stream), service)
+                    .await;
+            });
+        }
+    });
+    (port, task)
 }
 
 #[tokio::test]
 async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Vec::<(String, String, Value)>::new()));
     let (sse_tx, sse_rx) = mpsc::unbounded_channel::<Option<Bytes>>();
     let (reconnected_tx, reconnected_rx) = mpsc::unbounded_channel();
@@ -86,20 +94,10 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
     let sse_tx_srv = sse_tx.clone();
     let sse_rx_srv = sse_rx.clone();
 
-    let server_task = tokio::spawn(async move {
-        loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                break;
-            };
-            let seen_c = seen_srv.clone();
-            let sse_tx_c = sse_tx_srv.clone();
-            let sse_rx_c = sse_rx_srv.clone();
-            let reconnected_tx = reconnected_tx.clone();
-            tokio::spawn(async move {
-                let svc = service_fn(move |req: Request<Incoming>| {
-                    let seen_c = seen_c.clone();
-                    let sse_tx_c = sse_tx_c.clone();
-                    let sse_rx_c = sse_rx_c.clone();
+    let (port, server_task) = serve(move |req: Request<Incoming>| {
+                    let seen_c = seen_srv.clone();
+                    let sse_tx_c = sse_tx_srv.clone();
+                    let sse_rx_c = sse_rx_srv.clone();
                     let reconnected_tx = reconnected_tx.clone();
                     async move {
                         let method = req.method().as_str().to_owned();
@@ -109,13 +107,11 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
                             let rx = sse_rx_c.lock().await.pop_front();
                             let stream = futures_sse(rx);
                             let body = StreamBody::new(stream).boxed();
-                            return Ok::<_, std::convert::Infallible>(
-                                Response::builder()
+                            return Response::builder()
                                     .status(StatusCode::OK)
                                     .header("content-type", "text/event-stream")
                                     .body(body)
-                                    .unwrap(),
-                            );
+                                    .unwrap();
                         }
                         let raw = req.into_body().collect().await.unwrap().to_bytes();
                         let body: Value = if raw.is_empty() {
@@ -130,7 +126,7 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
                         if method == "PUT" && path.starts_with("/api/experimental/mcp/s1code-") {
                             assert_eq!(query.as_deref(), Some("location%5Bdirectory%5D=%2Ftmp"));
                         }
-                        let resp = match (method.as_str(), path.as_str()) {
+                        match (method.as_str(), path.as_str()) {
                             ("GET", "/api/session/missing") => {
                                 full_json(StatusCode::NOT_FOUND, json!({"error": "missing"}))
                             }
@@ -190,10 +186,10 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
                                     }
                                 } else if body["text"] == "Reconnect" {
                                     sse_tx_c.send(None).unwrap();
-                                    return Ok(full_json(
+                                    return full_json(
                                         StatusCode::OK,
                                         json!({"data": {"id": "lost-prompt"}}),
-                                    ));
+                                    );
                                 } else if body["text"] == "Wait for exit" {
                                     push_sse(
                                         &reconnected_tx,
@@ -260,16 +256,10 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
                                 full_json(StatusCode::OK, json!({}))
                             }
                             _ => full_json(StatusCode::OK, json!({})),
-                        };
-                        Ok(resp)
+                        }
                     }
-                });
-                let _ = http1::Builder::new()
-                    .serve_connection(TokioIo::new(stream), svc)
-                    .await;
-            });
-        }
-    });
+    })
+    .await;
 
     let server =
         ManagedServer::from_existing(Client::new(port, "Basic dGVzdA==".into()), "2.4.2".into());
@@ -302,7 +292,7 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
     let mut saw_cmd = false;
     let mut reply = String::new();
     loop {
-        match receive(&mut handle).await {
+        match next(&mut handle).await {
             DriverEvent::Text {
                 channel: DeltaChannel::Thought,
                 delta,
@@ -348,7 +338,7 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
     handle.send(DriverCommand::prompt("Replay decline"));
     let mut response = String::new();
     loop {
-        match receive(&mut handle).await {
+        match next(&mut handle).await {
             DriverEvent::Approval(request) => {
                 assert_eq!(request.command.as_deref(), Some("echo parity"));
                 assert_eq!(
@@ -382,7 +372,7 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
     handle.send(DriverCommand::Interrupt);
     loop {
         if matches!(
-            receive(&mut handle).await,
+            next(&mut handle).await,
             DriverEvent::TurnEnded {
                 stop: StopReason::Cancelled,
                 ..
@@ -395,7 +385,7 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
     handle.send(DriverCommand::prompt("Reconnect"));
     let mut recovered = false;
     loop {
-        match receive(&mut handle).await {
+        match next(&mut handle).await {
             DriverEvent::TextDone { key, text, .. } if key == "lost-reply:text:0" => {
                 assert_eq!(text.as_deref(), Some("Recovered message"));
                 recovered = true;
@@ -479,11 +469,11 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
 
     handle.send(DriverCommand::prompt("Wait for exit"));
     assert!(
-        matches!(receive(&mut handle).await, DriverEvent::Text { delta, .. } if delta == "running")
+        matches!(next(&mut handle).await, DriverEvent::Text { delta, .. } if delta == "running")
     );
     server.shutdown().await;
     assert!(matches!(
-        receive(&mut handle).await,
+        next(&mut handle).await,
         DriverEvent::Exited { .. }
     ));
     server_task.abort();
@@ -499,13 +489,6 @@ fn decline_replay() -> impl Iterator<Item = Value> {
         })
 }
 
-async fn receive(handle: &mut s1_provider::DriverHandle) -> DriverEvent {
-    tokio::time::timeout(Duration::from_secs(5), handle.events.recv())
-        .await
-        .unwrap()
-        .unwrap()
-}
-
 fn push_sse(tx: &mpsc::UnboundedSender<Option<Bytes>>, value: &Value) {
     let line = format!("data: {}\n\n", serde_json::to_string(value).unwrap());
     let _ = tx.send(Some(Bytes::from(line)));
@@ -514,89 +497,52 @@ fn push_sse(tx: &mpsc::UnboundedSender<Option<Bytes>>, value: &Value) {
 fn futures_sse(
     rx: Option<mpsc::UnboundedReceiver<Option<Bytes>>>,
 ) -> impl futures::Stream<Item = Result<Frame<Bytes>, std::convert::Infallible>> {
-    SseStream { rx }
-}
-
-struct SseStream {
-    rx: Option<mpsc::UnboundedReceiver<Option<Bytes>>>,
-}
-
-impl futures::Stream for SseStream {
-    type Item = Result<Frame<Bytes>, std::convert::Infallible>;
-
-    fn poll_next(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Self::Item>> {
-        let Some(rx) = self.rx.as_mut() else {
-            return std::task::Poll::Ready(None);
-        };
-        match rx.poll_recv(cx) {
-            std::task::Poll::Ready(Some(Some(bytes))) => {
-                std::task::Poll::Ready(Some(Ok(Frame::data(bytes))))
-            }
-            std::task::Poll::Ready(Some(None) | None) => std::task::Poll::Ready(None),
-            std::task::Poll::Pending => std::task::Poll::Pending,
-        }
-    }
+    futures::stream::unfold(rx, |rx| async move {
+        let mut rx = rx?;
+        let bytes = rx.recv().await??;
+        Some((Ok(Frame::data(bytes)), Some(rx)))
+    })
 }
 
 #[tokio::test]
 async fn probe_retries_activation_and_waits_for_two_equal_catalogs() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
     let calls = Arc::new(AtomicUsize::new(0));
     let calls_srv = calls.clone();
 
-    let server_task = tokio::spawn(async move {
-        loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                break;
-            };
-            let calls_c = calls_srv.clone();
-            tokio::spawn(async move {
-                let svc = service_fn(move |req: Request<Incoming>| {
-                    let calls_c = calls_c.clone();
-                    async move {
-                        let method = req.method().as_str().to_owned();
-                        let path = req.uri().path().to_owned();
-                        if method == "GET" && path == "/api/model" {
-                            let n = calls_c.fetch_add(1, Ordering::SeqCst);
-                            if n == 0 {
-                                return Ok(full_json(
-                                    StatusCode::SERVICE_UNAVAILABLE,
-                                    json!({"service": "plugin"}),
-                                ));
-                            }
-                            let id = if n == 1 {
-                                "partial-model"
-                            } else {
-                                "kimi-k2.7-code"
-                            };
-                            return Ok(full_json(
-                                StatusCode::OK,
-                                json!({
-                                    "data": [{
-                                        "id": id,
-                                        "providerID": "opencode",
-                                        "name": "Kimi K2.7 Code",
-                                        "variants": [{"id": "low"}, {"id": "high"}]
-                                    }]
-                                }),
-                            ));
-                        }
-                        Ok::<_, std::convert::Infallible>(full_json(
-                            StatusCode::NOT_FOUND,
-                            json!({}),
-                        ))
-                    }
-                });
-                let _ = http1::Builder::new()
-                    .serve_connection(TokioIo::new(stream), svc)
-                    .await;
-            });
+    let (port, server_task) = serve(move |req: Request<Incoming>| {
+        let calls_c = calls_srv.clone();
+        async move {
+            let method = req.method().as_str().to_owned();
+            let path = req.uri().path().to_owned();
+            if method == "GET" && path == "/api/model" {
+                let n = calls_c.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    return full_json(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        json!({"service": "plugin"}),
+                    );
+                }
+                let id = if n == 1 {
+                    "partial-model"
+                } else {
+                    "kimi-k2.7-code"
+                };
+                return full_json(
+                    StatusCode::OK,
+                    json!({
+                        "data": [{
+                            "id": id,
+                            "providerID": "opencode",
+                            "name": "Kimi K2.7 Code",
+                            "variants": [{"id": "low"}, {"id": "high"}]
+                        }]
+                    }),
+                );
+            }
+            full_json(StatusCode::NOT_FOUND, json!({}))
         }
-    });
+    })
+    .await;
 
     let client = Client::new(port, "Basic dGVzdA==".into());
     let models = fetch_models(&client).await;

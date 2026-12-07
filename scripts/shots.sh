@@ -75,8 +75,10 @@ PYTHON
   "codex":{"driver":"codex","config":{"binary_path":"$work/codex-fixture","home_path":"$work/codex-home"}}
 },"agents":[{"agent_id":"claude","default_model":"opus","service_tier":"fast"}]}
 EOF
+  start_daemon mixed
+else
+  start_daemon
 fi
-start_daemon
 case "$file" in
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"

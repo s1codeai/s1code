@@ -94,17 +94,13 @@ test("the title opens the thread menu on right click and the topbar shows icon-o
   expect(app.enabled("id:thread-menu-rename")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitFor("id:thread-menu-rename", { state: "gone" });
-  expect(app.shows("id:more-menu")).toBe(false);
-  expect(app.shows("id:chip-changes")).toBe(false);
   expect(app.shows("id:toggle-workbench")).toBe(true);
   expect(app.shows("id:toggle-details")).toBe(true);
-  expect(app.shows("id:toggle-changes")).toBe(false);
 });
 
 test("the narrow drawer keeps every thread action on its row menu", async () => {
   const app = await open("./App.tsx", { width: 420, height: 820, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
-  expect(app.shows("id:more-menu")).toBe(false);
   await app.press("id:open-drawer");
   await app.waitFor("id:sidebar");
   await app.press("label:Chat actions");
@@ -118,7 +114,6 @@ test("the title shows a static environment icon and the details card opens the e
   const app = await open("./App.tsx", { ...wide, storage: { "details-card": "0" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:thread-env")).toBe(true);
-  expect(app.shows("id:env-menu")).toBe(false);
   expect(app.texts()).not.toContain("This Mac");
   expect(app.accessibility("id:thread-env")?.role).toBe("image");
   await app.press("id:toggle-details");

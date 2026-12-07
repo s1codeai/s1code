@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use s1_provider::Env;
-use tokio::sync::{mpsc, oneshot};
+use s1_provider::output::Utf8Carry;
+use tokio::sync::oneshot;
 
 pub const POLL: Duration = Duration::from_millis(250);
 const MAX_LOCATE_ATTEMPTS: usize = 40;
@@ -24,13 +25,7 @@ pub fn task_output_root(env: &Env, cwd: &Path) -> PathBuf {
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty())
         .unwrap_or(fallback);
-    let base = Path::new(&base);
-    let base = if base.is_absolute() {
-        base.to_path_buf()
-    } else {
-        cwd.join(base)
-    };
-    base.join(format!("claude-{uid}"))
+    cwd.join(base).join(format!("claude-{uid}"))
 }
 
 fn locate(root: &Path, session_id: &str, task_id: &str) -> Option<PathBuf> {
@@ -48,9 +43,10 @@ fn locate(root: &Path, session_id: &str, task_id: &str) -> Option<PathBuf> {
     None
 }
 
+#[derive(Default)]
 struct Reader {
     offset: u64,
-    pending: Vec<u8>,
+    pending: Utf8Carry,
 }
 
 impl Reader {
@@ -89,22 +85,12 @@ impl Reader {
                 first += 1;
             }
         }
-        self.pending.extend_from_slice(&bytes[first..]);
-        let valid = match std::str::from_utf8(&self.pending) {
-            Ok(_) => self.pending.len(),
-            Err(e) if e.error_len().is_none() => e.valid_up_to(),
-            Err(_) => self.pending.len(),
-        };
-        let rest = self.pending.split_off(valid);
-        let text = String::from_utf8_lossy(&self.pending).into_owned();
-        self.pending = rest;
+        let text = self.pending.push(&bytes[first..]);
         if skipped { format!("\n{text}") } else { text }
     }
 
     fn flush(&mut self) -> String {
-        let text = String::from_utf8_lossy(&self.pending).into_owned();
-        self.pending.clear();
-        text
+        self.pending.flush()
     }
 }
 
@@ -140,10 +126,7 @@ where
         let Some(path) = file else {
             return;
         };
-        let mut reader = Reader {
-            offset: 0,
-            pending: Vec::new(),
-        };
+        let mut reader = Reader::default();
         let mut last = stopped;
         loop {
             let text = reader.read(&path);
@@ -178,15 +161,6 @@ async fn pause(stop: &mut oneshot::Receiver<()>, stopped: &mut bool) -> bool {
     }
 }
 
-pub fn chunk_sender<T: Send + 'static>(
-    tx: mpsc::UnboundedSender<T>,
-    wrap: impl Fn(String) -> T + Send + 'static,
-) -> impl Fn(String) + Send + 'static {
-    move |chunk| {
-        let _ = tx.send(wrap(chunk));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,12 +191,14 @@ mod tests {
         std::fs::create_dir_all(&tasks).unwrap();
         let file = tasks.join("t1.output");
         std::fs::write(&file, "line 1\n").unwrap();
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let handle = spawn_tail(
             dir.path().to_path_buf(),
             "sess".into(),
             "t1".into(),
-            chunk_sender(tx, |c| c),
+            move |chunk| {
+                let _ = tx.send(chunk);
+            },
         );
         let first = tokio::time::timeout(Duration::from_secs(5), rx.recv())
             .await

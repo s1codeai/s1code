@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use super::Context;
+use crate::mcp::args::StrictLimit;
 use crate::mcp::error::{ToolResult, ensure_local};
 use crate::mcp::thread_link;
 use crate::mcp::time::IsoTime;
@@ -39,18 +40,7 @@ impl<'de> Deserialize<'de> for Query {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct SearchLimit(usize);
-
-impl<'de> Deserialize<'de> for SearchLimit {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = u64::deserialize(deserializer)?;
-        if !(1..=50).contains(&value) {
-            return Err(D::Error::custom("expected a limit between 1 and 50"));
-        }
-        Ok(Self(value as usize))
-    }
-}
+pub type SearchLimit = StrictLimit<50>;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -198,7 +188,20 @@ fn joined_score(token: &str, field: &str) -> Option<f64> {
     None
 }
 
-fn token_score(token: &str, field: &str, mid_word: bool, primary: bool, typos: bool) -> TokenScore {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Typos {
+    Exact,
+    Tolerated,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Scoring {
+    mid_word: bool,
+    primary: bool,
+    typos: Typos,
+}
+
+fn token_score(token: &str, field: &str, scoring: Scoring) -> TokenScore {
     let mut best = TokenScore::default();
     for word in words(field) {
         if word == token {
@@ -219,11 +222,12 @@ fn token_score(token: &str, field: &str, mid_word: bool, primary: bool, typos: b
             }
         }
     }
-    if best.score == 0.0 && mid_word && token.chars().count() >= 4 && field.contains(token) {
+    if best.score == 0.0 && scoring.mid_word && token.chars().count() >= 4 && field.contains(token)
+    {
         best.score = MID_WORD;
     }
     if best.score <= MID_WORD
-        && primary
+        && scoring.primary
         && let Some(score) = joined_score(token, field)
     {
         return TokenScore {
@@ -233,7 +237,7 @@ fn token_score(token: &str, field: &str, mid_word: bool, primary: bool, typos: b
         };
     }
     if best.score <= MID_WORD
-        && typos
+        && scoring.typos == Typos::Tolerated
         && let Some(score) = typo_score(token, field)
     {
         return TokenScore {
@@ -279,7 +283,7 @@ fn rank_title(
     thread: &ThreadSummary,
     project: &str,
     now: Timestamp,
-    typos: bool,
+    typos: Typos,
 ) -> Option<Ranked> {
     let title = fold(&plain_context_text(&thread.title));
     let branch = thread
@@ -325,7 +329,12 @@ fn rank_title(
             .iter()
             .enumerate()
             .map(|(index, field)| {
-                let scored = token_score(token, &field.text, field.mid_word, index == 0, typos);
+                let scoring = Scoring {
+                    mid_word: field.mid_word,
+                    primary: index == 0,
+                    typos,
+                };
+                let scored = token_score(token, &field.text, scoring);
                 (scored.score * field.weight, scored.whole, scored.start)
             })
             .fold(
@@ -482,7 +491,18 @@ fn message_hits(
                     ..
                 } => (Source::User, plain_context_text(text)),
                 ItemBody::AgentMsg { text } => (Source::Assistant, Cow::Borrowed(text.as_str())),
-                _ => continue,
+                ItemBody::UserMsg { .. }
+                | ItemBody::Thought { .. }
+                | ItemBody::Plan { .. }
+                | ItemBody::ProposedPlan { .. }
+                | ItemBody::Question { .. }
+                | ItemBody::ReadSearch { .. }
+                | ItemBody::EditDiff { .. }
+                | ItemBody::ExecCommand { .. }
+                | ItemBody::Delegation { .. }
+                | ItemBody::Generic { .. }
+                | ItemBody::ContextReset { .. }
+                | ItemBody::System { .. } => continue,
             };
             let Some((quality, offset)) = message_quality(&text, query, exact) else {
                 continue;
@@ -557,7 +577,7 @@ pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
     let raw = args.query.0;
     let exact = raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"');
     let query = fold(&raw);
-    let limit = args.limit.map_or(DEFAULT_LIMIT, |limit| limit.0);
+    let limit = SearchLimit::or(args.limit, DEFAULT_LIMIT);
     let projects = cx.store().projects()?;
     let now = cx.engine.clock().now_ms();
     let threads = cx.store().threads()?;
@@ -570,7 +590,7 @@ pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
                 .is_none_or(|project| *project == thread.project_id)
         })
         .collect();
-    let rank = |typos: bool| -> Vec<(&ThreadSummary, Ranked)> {
+    let rank = |typos: Typos| -> Vec<(&ThreadSummary, Ranked)> {
         candidates
             .iter()
             .filter_map(|thread| {
@@ -583,9 +603,9 @@ pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
             })
             .collect()
     };
-    let mut titled = rank(false);
+    let mut titled = rank(Typos::Exact);
     if !titled.iter().any(|(_, ranked)| ranked.strong) {
-        titled = rank(true);
+        titled = rank(Typos::Tolerated);
     }
     titled.sort_by(|left, right| compare_ranked(&left.1, &right.1));
     let title_ids: Vec<&ThreadId> = titled.iter().map(|(thread, _)| &thread.thread_id).collect();
@@ -632,20 +652,44 @@ pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
 mod tests {
     use super::*;
 
+    const PRIMARY_EXACT: Scoring = Scoring {
+        mid_word: false,
+        primary: true,
+        typos: Typos::Exact,
+    };
+
+    const PRIMARY_MID_WORD: Scoring = Scoring {
+        mid_word: true,
+        primary: true,
+        typos: Typos::Exact,
+    };
+
+    const PRIMARY_TOLERANT: Scoring = Scoring {
+        mid_word: false,
+        primary: true,
+        typos: Typos::Tolerated,
+    };
+
+    const SECONDARY_EXACT: Scoring = Scoring {
+        mid_word: false,
+        primary: false,
+        typos: Typos::Exact,
+    };
+
     #[test]
     fn tokens_score_like_t3() {
         assert_eq!(
-            token_score("login", "fix login bug", true, true, false).score,
+            token_score("login", "fix login bug", PRIMARY_MID_WORD).score,
             1.0
         );
-        let prefix = token_score("log", "fix login bug", true, true, false).score;
+        let prefix = token_score("log", "fix login bug", PRIMARY_MID_WORD).score;
         assert!((prefix - (0.7 + 0.2 * 3.0 / 5.0)).abs() < 1e-9);
         assert_eq!(
-            token_score("ogin", "fix login bug", true, true, false).score,
+            token_score("ogin", "fix login bug", PRIMARY_MID_WORD).score,
             0.3
         );
         assert_eq!(
-            token_score("ogin", "fix login bug", false, false, false).score,
+            token_score("ogin", "fix login bug", SECONDARY_EXACT).score,
             0.0
         );
         assert_eq!(class(1.5), 3);
@@ -655,27 +699,27 @@ mod tests {
     #[test]
     fn typos_and_joined_words_follow_t3() {
         assert_eq!(
-            token_score("githbu", "github actions", false, true, true).score,
+            token_score("githbu", "github actions", PRIMARY_TOLERANT).score,
             TYPO
         );
         assert_eq!(
-            token_score("githbu", "github actions", false, true, false).score,
+            token_score("githbu", "github actions", PRIMARY_EXACT).score,
             0.0
         );
         assert_eq!(
-            token_score("srv", "server setup", false, true, true).score,
+            token_score("srv", "server setup", PRIMARY_TOLERANT).score,
             TYPO
         );
         assert_eq!(
-            token_score("cron", "configure", false, true, true).score,
+            token_score("cron", "configure", PRIMARY_TOLERANT).score,
             0.0
         );
-        assert_eq!(token_score("ihtub", "github", false, true, true).score, 0.0);
+        assert_eq!(token_score("ihtub", "github", PRIMARY_TOLERANT).score, 0.0);
         assert_eq!(
-            token_score("vscode", "vs code setup", false, true, false).score,
+            token_score("vscode", "vs code setup", PRIMARY_EXACT).score,
             JOINED_WORDS
         );
-        assert_eq!(token_score("123", "pr 124", false, true, true).score, 0.0);
+        assert_eq!(token_score("123", "pr 124", PRIMARY_TOLERANT).score, 0.0);
         assert_eq!(fold("Café Ünïcode"), "cafe unicode");
     }
 

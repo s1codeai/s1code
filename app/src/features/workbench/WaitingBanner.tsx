@@ -1,10 +1,12 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { approvals, approvalsFor, currentThread, descendantsOf, type ThreadView } from "../../store/client";
+import { approvalsFor, descendantsOf, hasApproval } from "../../store/session";
+import { currentThread } from "../../store/selection";
+import type { ThreadView } from "../../store/types";
 import { composerOverhang } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { activeSideChat, openSideChat } from "../shell/state";
+import { activeSideChat, openSideChat } from "../../shared/panes";
 import { isSideChat } from "./actions";
 
 type Waiting = { thread: ThreadView; question: boolean };
@@ -24,8 +26,7 @@ export function WaitingBanner() {
     const docked = approvalsFor(thread.threadId)[0]?.threadId;
     for (const child of descendantsOf(thread.threadId, thread.envId)) {
       if (child.threadId === open || child.threadId === docked) continue;
-      const approval = approvals().some((entry) => entry.threadId === child.threadId && entry.envId === child.envId);
-      if (approval) return { thread: child, question: false };
+      if (hasApproval(child)) return { thread: child, question: false };
       if (child.pendingRequest === "question") return { thread: child, question: true };
     }
     return undefined;

@@ -6,9 +6,9 @@ use s1_client_core::ClientStore;
 use s1_client_core::net::{
     Link, OfflineReason, SessionConfig, SessionHandle, Update, channel, run,
 };
+use s1_daemon::agent::launcher::Launcher;
 use s1_daemon::engine::Engine;
-use s1_daemon::launcher::Launcher;
-use s1_daemon::server;
+use s1_daemon::rpc::server;
 use s1_daemon::settings::SettingsStore;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
@@ -74,7 +74,7 @@ impl Daemon {
 impl Drop for Daemon {
     fn drop(&mut self) {
         if let Some(runtime) = self.runtime.take() {
-            runtime.shutdown_background();
+            tokio::task::block_in_place(|| runtime.shutdown_timeout(Duration::from_secs(10)));
         }
     }
 }

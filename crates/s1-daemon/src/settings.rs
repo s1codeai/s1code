@@ -1,16 +1,20 @@
-use s1_protocol::model_selection::ModelOptions;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
 use s1_protocol::model::AgentKind;
+use s1_protocol::model_selection::ModelOptions;
 use s1_protocol::settings::{
-    AgentSettings, ProviderInstance, ProviderInstanceMutation, Settings, SettingsUpdateParams,
-    valid_provider_instance_id,
+    AgentModelPatch, AgentSettings, ProviderInstance, ProviderInstanceMutation, Settings,
+    SettingsUpdateParams, UsagePrice, valid_provider_instance_id,
 };
 use s1_protocol::shell::split_words;
+use s1_protocol::worktree::WorktreeCleanupRules;
 use s1_protocol::{ErrorCode, RpcError};
 use s1_provider::AgentRegistry;
+
+use crate::sync::RwLockExt;
 
 const MAX_LAUNCH_ARGS: usize = 64;
 const MAX_ENV: usize = 128;
@@ -27,7 +31,6 @@ pub struct SettingsStore {
 pub struct Change {
     pub settings: Settings,
     pub relaunch: Vec<String>,
-    pub models: bool,
     pub maintenance: bool,
     pub cleanup: bool,
 }
@@ -101,7 +104,7 @@ impl SettingsStore {
         legacy: &AgentRegistry,
         defaults: &AgentRegistry,
     ) -> Result<(), RpcError> {
-        let mut current = self.current.write().unwrap_or_else(|e| e.into_inner());
+        let mut current = self.current.write_locked();
         if current.providers_migrated {
             return Ok(());
         }
@@ -150,10 +153,7 @@ impl SettingsStore {
     }
 
     pub fn get(&self) -> Settings {
-        self.current
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.current.read_locked().clone()
     }
 
     pub fn update(
@@ -168,182 +168,15 @@ impl SettingsStore {
         {
             return Err(invalid("health_check_minutes"));
         }
-        let mut guard = self.current.write().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.current.write_locked();
         let before = guard.clone();
         let mut next = before.clone();
-        for (model, price) in params.usage_price_overrides {
-            let model = model.trim();
-            if model.is_empty() || model.len() > 512 || model.chars().any(char::is_control) {
-                return Err(invalid("usage_price_overrides"));
-            }
-            if let Some(price) = price {
-                next.usage_price_overrides.insert(model.to_owned(), price);
-            } else {
-                next.usage_price_overrides.remove(model);
-            }
-        }
-        if let Some(mutation) = params.provider_instance_mutation {
-            mutate_provider(&mut next, mutation, &known_agent)?;
-        }
-        let known = |id: &str| next.provider_instances.contains_key(id) || known_agent(id);
-        if let Some(update) = params.remember_model {
-            let selection = update.selection;
-            if !known(&selection.agent_id) {
-                return Err(
-                    RpcError::new(ErrorCode::AgentNotFound).with("agent_id", selection.agent_id)
-                );
-            }
-            if selection.model_id.len() > 512 || selection.model_id.chars().any(char::is_control) {
-                return Err(invalid("model_id"));
-            }
-            next.model_memory.remember(selection, update.options_only);
-        }
-        if let Some(defaults) = params.defaults {
-            if let Some(id) = &defaults.agent_id
-                && !known(id)
-            {
-                return Err(RpcError::new(ErrorCode::AgentNotFound).with("agent_id", id.clone()));
-            }
-            next.defaults = defaults;
-        }
-        for agent in &params.agents {
-            if !next.provider_instances.contains_key(&agent.agent_id)
-                && !known_agent(&agent.agent_id)
-            {
-                return Err(RpcError::new(ErrorCode::AgentNotFound)
-                    .with("agent_id", agent.agent_id.clone()));
-            }
-            validate_agent(agent)?;
-        }
-        for agent in params.agents {
-            let mut agent = normalize(agent);
-            if let Some(instance) = next.provider_instances.get_mut(&agent.agent_id) {
-                instance.take_legacy_runtime(&mut agent);
-            }
-            next.upsert(agent);
-        }
-        if let Some(patch) = params.agent_model_patch {
-            if !next.provider_instances.contains_key(&patch.agent_id)
-                && !known_agent(&patch.agent_id)
-            {
-                return Err(
-                    RpcError::new(ErrorCode::AgentNotFound).with("agent_id", patch.agent_id)
-                );
-            }
-            let mut agent = next
-                .agent(&patch.agent_id)
-                .cloned()
-                .unwrap_or_else(|| AgentSettings::new(&patch.agent_id));
-            patch.apply(&mut agent);
-            validate_agent(&agent)?;
-            next.upsert(normalize(agent));
-        }
-        if let Some(maintenance) = params.maintenance {
-            next.maintenance = maintenance;
-        }
-        if let Some(directory) = params.worktrees_directory {
-            let directory = directory.trim().to_owned();
-            if !directory.is_empty() {
-                crate::worktrees_directory::resolve(&directory, Path::new(""))?;
-            }
-            if directory != next.worktrees_directory {
-                let previous = &mut next.previous_worktrees_directories;
-                previous.retain(|old| *old != directory);
-                let old = std::mem::replace(&mut next.worktrees_directory, directory);
-                if !old.is_empty() && !previous.contains(&old) {
-                    previous.push(old);
-                }
-            }
-        }
-        if let Some(launch) = params.worktree_launch {
-            next.worktree_launch = launch;
-        }
-        if let Some(cleanup) = params.worktree_cleanup {
-            if cleanup
-                .worktree_after_days
-                .is_some_and(|days| !(1..=3650).contains(&days))
-            {
-                return Err(invalid("worktree_after_days"));
-            }
-            if cleanup
-                .worktree_settled_after_days
-                .is_some_and(|days| days > 3650)
-            {
-                return Err(invalid("worktree_settled_after_days"));
-            }
-            if cleanup
-                .cache_after_days
-                .is_some_and(|days| !(1..=3650).contains(&days))
-            {
-                return Err(invalid("cache_after_days"));
-            }
-            if cleanup
-                .storage_budget_gb
-                .is_some_and(|gb| !(1..=1_000_000).contains(&gb))
-            {
-                return Err(invalid("storage_budget_gb"));
-            }
-            next.worktree_cleanup = cleanup;
-        }
+        apply(&mut next, params, &known_agent)?;
         if next != before {
             self.persist(&next)?;
             *guard = next.clone();
         }
-        let ids: std::collections::BTreeSet<String> = before
-            .agents
-            .iter()
-            .chain(next.agents.iter())
-            .map(|a| a.agent_id.clone())
-            .chain(
-                before
-                    .provider_instances
-                    .keys()
-                    .chain(next.provider_instances.keys())
-                    .cloned(),
-            )
-            .collect();
-        let mut relaunch = Vec::new();
-        let mut models = false;
-        for id in ids {
-            let old = before.agent_or_default(&id);
-            let new = next.agent_or_default(&id);
-            let old_config = before.provider_instances.get(&id);
-            let new_config = next.provider_instances.get(&id);
-            let instance_changed = match (old_config, new_config) {
-                (Some(old), Some(new)) => {
-                    old.driver != new.driver
-                        || old.acp_registry != new.acp_registry
-                        || old.config.shadow_home_path != new.config.shadow_home_path
-                }
-                (None, None) => false,
-                _ => {
-                    !known_agent(&id)
-                        || old_config.or(new_config).is_some_and(|config| {
-                            config.config.shadow_home_path.is_some() || config.driver.as_str() != id
-                        })
-                }
-            };
-            if old.launch_differs(&new) || instance_changed {
-                relaunch.push(id.clone());
-            }
-            if old.custom_models != new.custom_models
-                || old.hidden_models != new.hidden_models
-                || old.more_models != new.more_models
-                || old.favorite_models != new.favorite_models
-                || old.model_order != new.model_order
-                || old.custom_model_names != new.custom_model_names
-            {
-                models = true;
-            }
-        }
-        Ok(Change {
-            maintenance: before.maintenance != next.maintenance,
-            cleanup: before.worktree_cleanup != next.worktree_cleanup
-                || before.worktrees_directory != next.worktrees_directory,
-            settings: next,
-            relaunch,
-            models,
-        })
+        Ok(diff(&before, next, &known_agent))
     }
 
     fn persist(&self, settings: &Settings) -> Result<(), RpcError> {
@@ -355,16 +188,214 @@ impl SettingsStore {
                 "settings file could not be read or backed up",
             ));
         }
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        std::fs::create_dir_all(parent).map_err(RpcError::internal)?;
-        let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(RpcError::internal)?;
-        serde_json::to_writer_pretty(tmp.as_file_mut(), settings).map_err(RpcError::internal)?;
-        tmp.write_all(b"\n").map_err(RpcError::internal)?;
-        tmp.persist(path).map_err(RpcError::internal)?;
-        Ok(())
+        std::fs::create_dir_all(crate::atomic_file::parent_directory(path))
+            .map_err(RpcError::internal)?;
+        crate::atomic_file::write_atomic(path, |file| {
+            serde_json::to_writer_pretty(&mut *file, settings)?;
+            file.write_all(b"\n")
+        })
+        .map_err(RpcError::internal)
+    }
+}
+
+fn apply(
+    next: &mut Settings,
+    params: SettingsUpdateParams,
+    known_agent: &impl Fn(&str) -> bool,
+) -> Result<(), RpcError> {
+    apply_price_overrides(next, params.usage_price_overrides)?;
+    if let Some(mutation) = params.provider_instance_mutation {
+        mutate_provider(next, mutation, known_agent)?;
+    }
+    if let Some(defaults) = params.defaults {
+        if let Some(id) = &defaults.agent_id {
+            require_agent(next, known_agent, id)?;
+        }
+        next.defaults = defaults;
+    }
+    apply_agents(next, params.agents, known_agent)?;
+    if let Some(patch) = params.agent_model_patch {
+        apply_model_patch(next, patch, known_agent)?;
+    }
+    if let Some(update) = params.remember_model {
+        let selection = update.selection;
+        require_agent(next, known_agent, &selection.agent_id)?;
+        if selection.model_id.len() > 512 || selection.model_id.chars().any(char::is_control) {
+            return Err(invalid("model_id"));
+        }
+        next.model_memory.remember(selection, update.options_only);
+    }
+    if let Some(maintenance) = params.maintenance {
+        next.maintenance = maintenance;
+    }
+    if let Some(directory) = params.worktrees_directory {
+        apply_worktrees_directory(next, directory)?;
+    }
+    if let Some(launch) = params.worktree_launch {
+        next.worktree_launch = launch;
+    }
+    if let Some(cleanup) = params.worktree_cleanup {
+        validate_cleanup(&cleanup)?;
+        next.worktree_cleanup = cleanup;
+    }
+    Ok(())
+}
+
+fn require_agent(
+    next: &Settings,
+    known_agent: &impl Fn(&str) -> bool,
+    id: &str,
+) -> Result<(), RpcError> {
+    if next.provider_instances.contains_key(id) || known_agent(id) {
+        return Ok(());
+    }
+    Err(RpcError::new(ErrorCode::AgentNotFound).with("agent_id", id.to_owned()))
+}
+
+fn apply_price_overrides(
+    next: &mut Settings,
+    overrides: BTreeMap<String, Option<UsagePrice>>,
+) -> Result<(), RpcError> {
+    for (model, price) in overrides {
+        let model = model.trim();
+        if model.is_empty() || model.len() > 512 || model.chars().any(char::is_control) {
+            return Err(invalid("usage_price_overrides"));
+        }
+        if let Some(price) = price {
+            next.usage_price_overrides.insert(model.to_owned(), price);
+        } else {
+            next.usage_price_overrides.remove(model);
+        }
+    }
+    Ok(())
+}
+
+fn apply_agents(
+    next: &mut Settings,
+    agents: Vec<AgentSettings>,
+    known_agent: &impl Fn(&str) -> bool,
+) -> Result<(), RpcError> {
+    for agent in &agents {
+        require_agent(next, known_agent, &agent.agent_id)?;
+        validate_agent(agent)?;
+    }
+    for agent in agents {
+        let mut agent = normalize(agent);
+        if let Some(instance) = next.provider_instances.get_mut(&agent.agent_id) {
+            instance.take_legacy_runtime(&mut agent);
+        }
+        next.upsert(agent);
+    }
+    Ok(())
+}
+
+fn apply_model_patch(
+    next: &mut Settings,
+    patch: AgentModelPatch,
+    known_agent: &impl Fn(&str) -> bool,
+) -> Result<(), RpcError> {
+    require_agent(next, known_agent, &patch.agent_id)?;
+    let mut agent = next
+        .agent(&patch.agent_id)
+        .cloned()
+        .unwrap_or_else(|| AgentSettings::new(&patch.agent_id));
+    patch.apply(&mut agent);
+    validate_agent(&agent)?;
+    next.upsert(normalize(agent));
+    Ok(())
+}
+
+fn apply_worktrees_directory(next: &mut Settings, directory: String) -> Result<(), RpcError> {
+    let directory = directory.trim().to_owned();
+    if !directory.is_empty() {
+        crate::worktree::directory::resolve(&directory, Path::new(""))?;
+    }
+    if directory != next.worktrees_directory {
+        let previous = &mut next.previous_worktrees_directories;
+        previous.retain(|old| *old != directory);
+        let old = std::mem::replace(&mut next.worktrees_directory, directory);
+        if !old.is_empty() && !previous.contains(&old) {
+            previous.push(old);
+        }
+    }
+    Ok(())
+}
+
+fn validate_cleanup(cleanup: &WorktreeCleanupRules) -> Result<(), RpcError> {
+    for (field, value, range) in [
+        ("worktree_after_days", cleanup.worktree_after_days, 1..=3650),
+        (
+            "worktree_settled_after_days",
+            cleanup.worktree_settled_after_days,
+            0..=3650,
+        ),
+        ("cache_after_days", cleanup.cache_after_days, 1..=3650),
+        (
+            "storage_budget_gb",
+            cleanup.storage_budget_gb,
+            1..=1_000_000,
+        ),
+    ] {
+        if value.is_some_and(|value| !range.contains(&value)) {
+            return Err(invalid(field));
+        }
+    }
+    Ok(())
+}
+
+fn diff(before: &Settings, next: Settings, known_agent: &impl Fn(&str) -> bool) -> Change {
+    let ids: BTreeSet<String> = before
+        .agents
+        .iter()
+        .chain(next.agents.iter())
+        .map(|a| a.agent_id.clone())
+        .chain(
+            before
+                .provider_instances
+                .keys()
+                .chain(next.provider_instances.keys())
+                .cloned(),
+        )
+        .collect();
+    let relaunch = ids
+        .into_iter()
+        .filter(|id| {
+            before
+                .agent_or_default(id)
+                .launch_differs(&next.agent_or_default(id))
+                || instance_changed(before, &next, id, known_agent)
+        })
+        .collect();
+    Change {
+        maintenance: before.maintenance != next.maintenance,
+        cleanup: before.worktree_cleanup != next.worktree_cleanup
+            || before.worktrees_directory != next.worktrees_directory,
+        settings: next,
+        relaunch,
+    }
+}
+
+fn instance_changed(
+    before: &Settings,
+    next: &Settings,
+    id: &str,
+    known_agent: &impl Fn(&str) -> bool,
+) -> bool {
+    let old_config = before.provider_instances.get(id);
+    let new_config = next.provider_instances.get(id);
+    match (old_config, new_config) {
+        (Some(old), Some(new)) => {
+            old.driver != new.driver
+                || old.acp_registry != new.acp_registry
+                || old.config.shadow_home_path != new.config.shadow_home_path
+        }
+        (None, None) => false,
+        (Some(_), None) | (None, Some(_)) => {
+            !known_agent(id)
+                || old_config.or(new_config).is_some_and(|config| {
+                    config.config.shadow_home_path.is_some() || config.driver.as_str() != id
+                })
+        }
     }
 }
 
@@ -410,17 +441,7 @@ fn mutate_provider(
             }
             if !known_default(&instance_id) {
                 settings.agents.retain(|a| a.agent_id != instance_id);
-                settings
-                    .model_memory
-                    .last_model_by_agent
-                    .remove(&instance_id);
-                settings
-                    .model_memory
-                    .options_by_model_by_agent
-                    .remove(&instance_id);
-                if settings.model_memory.active_agent.as_ref() == Some(&instance_id) {
-                    settings.model_memory.active_agent = None;
-                }
+                settings.model_memory.forget_agent(&instance_id);
                 if settings.defaults.agent_id.as_ref() == Some(&instance_id) {
                     settings.defaults.agent_id = None;
                 }
@@ -626,7 +647,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(change.relaunch, vec!["codex".to_owned()]);
-        assert!(change.models);
         assert!(change.maintenance);
         let saved = change.settings.agent("codex").unwrap();
         assert_eq!(saved.binary(), Some("/opt/codex"));
@@ -645,7 +665,10 @@ mod tests {
             )
             .unwrap();
         assert!(again.relaunch.is_empty());
-        assert!(again.models);
+        assert_eq!(
+            again.settings.agent("codex").unwrap().hidden_models,
+            vec!["gpt-y".to_owned()]
+        );
         assert!(!again.maintenance);
     }
 
@@ -733,7 +756,7 @@ mod provider_tests {
         let legacy = dir.path().join("agents.toml");
         std::fs::write(&legacy, "[[agents]]\nid = 'work'\nkind = 'codex'\nname = 'Work'\ncommand = '/old/codex'\n[agents.env]\nOLD = 'yes'\nKEY = 'old'\n").unwrap();
         std::fs::write(&path, r#"{"agents":[{"agent_id":"work","binary_path":"/new/codex","env":{"KEY":"new"},"default_model":"model"}]}"#).unwrap();
-        let legacy = AgentRegistry::load(&legacy, false).unwrap();
+        let legacy = AgentRegistry::load(&legacy).unwrap();
         let defaults = AgentRegistry::builtin();
         let store = SettingsStore::load(&path);
         store.migrate_providers(&legacy, &defaults).unwrap();

@@ -251,6 +251,15 @@ pub fn run(root: &Path) -> Result<bool> {
                 .args(["--", "-D", "warnings"])
                 .current_dir(root),
         )?
+        && step(
+            "cargo clippy (s1-native, production lints)",
+            cargo()
+                .args(["clippy", "--locked", "--lib"])
+                .args(["--manifest-path", NATIVE, "--target-dir", TARGET_DIR])
+                .arg("--")
+                .args(crate::ci::PRODUCTION_LINTS)
+                .current_dir(root),
+        )?
         && tests(root)?;
     if passed {
         println!("check-app: ok");

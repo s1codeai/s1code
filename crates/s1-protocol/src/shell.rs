@@ -26,6 +26,10 @@ pub enum CommandClass {
     Move { from: String, to: String },
 }
 
+pub fn is_compact_command(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case("/compact")
+}
+
 pub fn classify(command: &str) -> Option<CommandClass> {
     if command.is_empty() || is_compound(command) {
         return None;

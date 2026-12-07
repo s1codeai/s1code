@@ -1,14 +1,22 @@
 pub mod attachment;
-pub mod context;
 pub mod delegation;
 pub mod diff;
 pub mod driver;
+pub mod events;
 #[cfg(any(test, feature = "fake-agent"))]
 pub mod fake;
+pub mod http;
+pub mod json;
 pub mod output;
+pub mod process;
+pub mod question;
 pub mod registry;
 pub mod shell_env;
+pub mod stdio;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod text;
+pub mod tool;
 pub mod version;
 
 pub use attachment::SavedAttachment;
@@ -17,9 +25,11 @@ pub use driver::{
     Instruction, LaunchCommand, McpServerConfig, Provider, ProviderAccount, ProviderStatus,
     SessionConfig, StartError, SubagentUpdate, TurnOptions, wrap_instructions,
 };
+pub use events::EventSink;
 pub use output::HeadTail;
 pub use registry::{AgentRegistry, AgentSpec};
 pub use s1_protocol::model::AgentKind;
-pub use shell_env::{Env, expand_home};
+pub use shell_env::{Env, expand_home, expand_home_in};
+pub use stdio::{ChildLines, JsonLines, spawn_piped, start_error};
 pub use text::{TextError, TextRequest};
 pub use version::cli_version;

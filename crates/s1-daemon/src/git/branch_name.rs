@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::Path;
 
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
@@ -92,6 +93,11 @@ pub(crate) fn flatten_if_blocked(branch: &str, existing: &[String]) -> Option<St
     has_parent(&branches, branch)
         .then(|| flatten_temporary(branch))
         .flatten()
+}
+
+pub(crate) async fn available(cwd: &Path, suggested: &str) -> Option<String> {
+    let existing = crate::git::repo::local_branches(cwd).await;
+    resolve_available(&desired(suggested), &existing)
 }
 
 pub(crate) fn resolve_available(desired: &str, existing: &[String]) -> Option<String> {

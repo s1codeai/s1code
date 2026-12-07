@@ -2,9 +2,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use s1_client_core::net::DaemonClient;
+use s1_daemon::agent::launcher::{Launcher, Start};
 use s1_daemon::engine::Engine;
-use s1_daemon::launcher::{Launcher, Start};
-use s1_daemon::server::handle_connection;
+use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::event::{StopReason, ThreadEvent, Usage};
 use s1_protocol::ids::{ClientMsgId, ThreadId, TurnId};
@@ -191,17 +191,8 @@ impl Harness {
     async fn fence(&self, mode: PermissionMode) {
         self.client
             .request::<ThreadUpdate>(&ThreadUpdateParams {
-                interaction_mode: None,
-
-                thread_id: self.thread.clone(),
-                title: None,
                 permission_mode: Some(mode),
-                model_id: None,
-                effort: None,
-                service_tier: None,
-                agent_id: None,
-                archived: None,
-                pinned: None,
+                ..ThreadUpdateParams::new(self.thread.clone())
             })
             .await
             .unwrap();

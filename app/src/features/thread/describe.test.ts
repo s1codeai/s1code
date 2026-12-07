@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { setLocale, t } from "nsh/i18n";
 import agyEdit from "../../../../crates/s1-acp/tests/fixtures/agy-edit.json";
-import type { ApprovalView, ItemView, ThreadView } from "../../store/client";
+import type { ApprovalView, ItemView, ThreadView } from "../../store/types";
 import { childStatus, describeItem, exploredSummary, subagentActive } from "./describe";
 
 function withLocale<T>(locale: string, run: () => T): T {

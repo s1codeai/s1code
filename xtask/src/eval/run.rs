@@ -132,56 +132,16 @@ pub async fn sample<C: ModelClient>(
                 final_text = texts.join("\n\n");
                 break;
             }
-            let text = said.join("\n\n");
-            let progress = Run {
-                calls: &calls,
-                text: &text,
-                stop_reason: &stop_reason,
-                final_text: "",
-            };
-            if grade::failed_early(&case.expect, progress) {
+            if fails_early(case, &calls, &said, &stop_reason) {
                 stop_reason = StopReason::FailedEarly;
                 break;
             }
-            let mut results = Vec::new();
-            for call in uses.iter().filter_map(Block::as_tool_use) {
-                let result = tools::answer(&mut sample, &simulator, call).await?;
-                if let Block::ToolResult {
-                    content, is_error, ..
-                } = &result
-                    && let Some(own) = calls
-                        .iter_mut()
-                        .find(|own| own.id.as_deref() == Some(call.id))
-                {
-                    own.failed = Some(*is_error);
-                    own.output = Some(content.text());
-                }
-                results.push(result);
-            }
-            let loaded = results.iter().any(|result| {
-                matches!(
-                    result,
-                    Block::ToolResult {
-                        content: ToolResultContent::References(_),
-                        ..
-                    }
-                )
-            });
-            if loaded {
-                results.push(Block::text(TOOL_LOADED));
-            }
+            let results = answer_tools(&mut sample, &simulator, &uses, &mut calls).await?;
             conversation.push(Message {
                 role: Role::User,
                 content: results,
             });
-            let text = said.join("\n\n");
-            let progress = Run {
-                calls: &calls,
-                text: &text,
-                stop_reason: &stop_reason,
-                final_text: "",
-            };
-            if grade::failed_early(&case.expect, progress) {
+            if fails_early(case, &calls, &said, &stop_reason) {
                 stop_reason = StopReason::FailedEarly;
                 break;
             }
@@ -200,4 +160,51 @@ pub async fn sample<C: ModelClient>(
         cwd: base.environment.cwd.clone(),
         transcript: conversation.split_off(start),
     })
+}
+
+fn fails_early(case: &Case, calls: &[Call], said: &[String], stop_reason: &StopReason) -> bool {
+    let text = said.join("\n\n");
+    let progress = Run {
+        calls,
+        text: &text,
+        stop_reason,
+        final_text: "",
+    };
+    grade::failed_early(&case.expect, progress)
+}
+
+async fn answer_tools<C: ModelClient>(
+    sample: &mut Sample<'_>,
+    simulator: &Simulator<'_, C>,
+    uses: &[Block],
+    calls: &mut [Call],
+) -> Result<Vec<Block>, EvalError> {
+    let mut results = Vec::new();
+    for call in uses.iter().filter_map(Block::as_tool_use) {
+        let result = tools::answer(sample, simulator, call).await?;
+        if let Block::ToolResult {
+            content, is_error, ..
+        } = &result
+            && let Some(own) = calls
+                .iter_mut()
+                .find(|own| own.id.as_deref() == Some(call.id))
+        {
+            own.failed = Some(*is_error);
+            own.output = Some(content.text());
+        }
+        results.push(result);
+    }
+    let loaded = results.iter().any(|result| {
+        matches!(
+            result,
+            Block::ToolResult {
+                content: ToolResultContent::References(_),
+                ..
+            }
+        )
+    });
+    if loaded {
+        results.push(Block::text(TOOL_LOADED));
+    }
+    Ok(results)
 }

@@ -1,8 +1,8 @@
-type Model = { modelId: string; name: string; efforts?: string[]; isDefault?: boolean };
-type Variant = { level: string; modelId: string };
-export type ModelChoice = { modelId: string; name: string; variants: Variant[] };
+import { EFFORT_LEVELS, isEffortLevel, type EffortLevel } from "../../store/models";
 
-const levels = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+type Model = { modelId: string; name: string; efforts?: string[]; isDefault?: boolean };
+type Variant = { level: EffortLevel; modelId: string };
+export type ModelChoice = { modelId: string; name: string; variants: Variant[] };
 
 export function modelChoices(models: Model[]): ModelChoice[] {
   const choices: ModelChoice[] = [];
@@ -10,7 +10,7 @@ export function modelChoices(models: Model[]): ModelChoice[] {
   for (const model of models) {
     const match = /^(.+) \((\w+)\)$/.exec(model.name);
     const level = match?.[2]?.toLowerCase() ?? "";
-    if (!match || model.efforts?.length || !levels.includes(level) || !model.modelId.endsWith(`-${level}`)) {
+    if (!match || model.efforts?.length || !isEffortLevel(level) || !model.modelId.endsWith(`-${level}`)) {
       choices.push({ ...model, variants: [] });
       continue;
     }
@@ -24,7 +24,7 @@ export function modelChoices(models: Model[]): ModelChoice[] {
     choice.variants.push({ level, modelId: model.modelId });
   }
   for (const choice of families.values()) {
-    choice.variants.sort((a, b) => levels.indexOf(a.level) - levels.indexOf(b.level));
+    choice.variants.sort((a, b) => EFFORT_LEVELS.indexOf(a.level) - EFFORT_LEVELS.indexOf(b.level));
   }
   return choices;
 }

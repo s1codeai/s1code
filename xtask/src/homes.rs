@@ -1,0 +1,326 @@
+use std::fs;
+use std::path::Path;
+use std::sync::LazyLock;
+
+use anyhow::{Context, Result};
+use fancy_regex::Regex;
+
+use crate::source::{LineIndex, files, relative};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Code {
+    All,
+    Tests,
+}
+
+struct Home {
+    name: &'static str,
+    pattern: &'static str,
+    scan: &'static [&'static str],
+    extensions: &'static [&'static str],
+    code: Code,
+    homes: &'static [&'static str],
+    fix: &'static str,
+}
+
+const RUST: &[&str] = &["rs"];
+const TSX: &[&str] = &["ts", "tsx"];
+const APP: &[&str] = &["app/src"];
+const DRIVERS: &[&str] = &[
+    "crates/s1-acp",
+    "crates/s1-claude",
+    "crates/s1-codex",
+    "crates/s1-opencode",
+    "crates/s1-pi",
+    "crates/s1-protocol",
+    "crates/s1-provider",
+];
+
+const HOMES: &[Home] = &[
+    Home {
+        name: "git-process",
+        pattern: r#"\bCommand\s*::\s*new\s*\(\s*"git"\s*\)"#,
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/git/process.rs"],
+        fix: "start git through `crate::git::process::GitCommand`",
+    },
+    Home {
+        name: "path-search",
+        pattern: r"\benv::(split_paths|join_paths)\b",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/agent/path.rs"],
+        fix: "search PATH with `crate::agent::path::find_executable` and extend it with `prepend_path`",
+    },
+    Home {
+        name: "atomic-write",
+        pattern: r"\bNamedTempFile::new_in\b",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/atomic_file.rs"],
+        fix: "replace the file with `crate::atomic_file::write_atomic`",
+    },
+    Home {
+        name: "thread-upserted",
+        pattern: r"\bEnvEvent::ThreadUpserted\s*\{\s*thread\b",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/rpc/hub.rs"],
+        fix: "publish the thread with `Hub::thread_upserted(&thread)`",
+    },
+    Home {
+        name: "worktree-list",
+        pattern: r#""worktree",\s*"list""#,
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/worktree/registration.rs"],
+        fix: "read registered worktrees with `crate::worktree::registration::registered`",
+    },
+    Home {
+        name: "text-request",
+        pattern: r"\bTextRequest\s*\{",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/git/text_generation.rs"],
+        fix: "generate text through `crate::git::text_generation::TextGenerator`",
+    },
+    Home {
+        name: "test-sleep",
+        pattern: r"\b(time|thread)::sleep\(",
+        scan: &[
+            "crates/s1-acp",
+            "crates/s1-claude",
+            "crates/s1-client-core",
+            "crates/s1-codex",
+            "crates/s1-daemon",
+            "crates/s1-opencode",
+            "crates/s1-pi",
+            "crates/s1-protocol",
+            "crates/s1-provider",
+            "app/ext/s1-native/src",
+        ],
+        extensions: RUST,
+        code: Code::Tests,
+        homes: &[],
+        fix: "wait for the event, channel, or paused-clock advance the test depends on instead of sleeping",
+    },
+    Home {
+        name: "compaction-tool",
+        pattern: r#""context_compaction""#,
+        scan: DRIVERS,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/item.rs"],
+        fix: "build the row with `ItemBody::compaction()` and test it with `ItemBody::is_compaction()`",
+    },
+    Home {
+        name: "capabilities-table",
+        pattern: r"(?<!-> )(?<!impl )(?<!struct )\bCapabilities \{",
+        scan: DRIVERS,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/model.rs"],
+        fix: "read the agent's capabilities from `Capabilities::of(kind)`",
+    },
+    Home {
+        name: "loopback-http",
+        pattern: r"\bhttp1::handshake\b",
+        scan: DRIVERS,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-provider/src/http.rs"],
+        fix: "send the request with `s1_provider::http::send`",
+    },
+    Home {
+        name: "browser-storage",
+        pattern: r"\bStorage\.(getItem|setItem|removeItem)\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/persisted.ts"],
+        fix: "keep the value in a `persisted(key, initial, codec)` signal, or call `readStored` / `writeStored`",
+    },
+    Home {
+        name: "raw-timer",
+        pattern: r"\b(setTimeout|setInterval|requestAnimationFrame)\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/timers.ts"],
+        fix: "schedule with `nextFrame`, `wait`, or `pending()`, which cancel with their owner",
+    },
+    Home {
+        name: "clipboard-write",
+        pattern: r"\bClipboard\.writeText\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/shared/feedback.ts"],
+        fix: "copy with `copyText`, which also shows the result toast",
+    },
+    Home {
+        name: "terminal-stream",
+        pattern: r"\bClient\.onTerminal\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/terminal.ts"],
+        fix: "show terminal output through `terminalFeed(id, options)`",
+    },
+    Home {
+        name: "model-lookup",
+        pattern: r"\.models\.find\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/models.ts"],
+        fix: "look the model up with `modelOf(agent, modelId)` or a helper next to it",
+    },
+    Home {
+        name: "local-online",
+        pattern: r"\bisOnline\(LOCAL\)",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/session.ts"],
+        fix: "ask `localOnline()`",
+    },
+];
+
+static TEST_MODULE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"#\[cfg\(test\)\]\s*(pub(\([a-z]+\))?\s+)?mod\b").expect("test module pattern")
+});
+
+fn test_start(path: &str, text: &str) -> Option<usize> {
+    if path.contains("/tests/") {
+        return Some(0);
+    }
+    TEST_MODULE
+        .find(text)
+        .ok()
+        .flatten()
+        .map(|found| found.start())
+}
+
+fn violations(home: &Home, pattern: &Regex, path: &str, text: &str) -> Vec<String> {
+    let from = match home.code {
+        Code::All => 0,
+        Code::Tests => match test_start(path, text) {
+            Some(start) => start,
+            None => return Vec::new(),
+        },
+    };
+    let lines = LineIndex::new(text);
+    pattern
+        .find_iter(text)
+        .filter_map(Result::ok)
+        .filter(|found| found.start() >= from)
+        .map(|found| {
+            let (line, col) = lines.position(found.start());
+            format!("{path}:{line}:{col}: {} [home:{}]", home.fix, home.name)
+        })
+        .collect()
+}
+
+fn check_home(root: &Path, home: &Home) -> Result<Vec<String>> {
+    let pattern = Regex::new(home.pattern)
+        .with_context(|| format!("compiling the `{}` pattern", home.name))?;
+    let mut problems = Vec::new();
+    for start in home.scan {
+        for path in files(&root.join(start), &[]) {
+            let shown = relative(root, &path);
+            let wanted = path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| home.extensions.contains(&extension));
+            if !wanted || home.homes.iter().any(|prefix| shown.starts_with(prefix)) {
+                continue;
+            }
+            let text = fs::read_to_string(&path).with_context(|| format!("reading {shown}"))?;
+            problems.extend(violations(home, &pattern, &shown, &text));
+        }
+    }
+    Ok(problems)
+}
+
+pub fn check(root: &Path) -> Result<Vec<String>> {
+    let mut problems = Vec::new();
+    for home in HOMES {
+        problems.extend(check_home(root, home)?);
+    }
+    Ok(problems)
+}
+
+pub fn run(root: &Path) -> Result<bool> {
+    let problems = check(root)?;
+    for problem in &problems {
+        eprintln!("{problem}");
+    }
+    if problems.is_empty() {
+        println!(
+            "check-homes: {} construct(s) stay in their home",
+            HOMES.len()
+        );
+    } else {
+        eprintln!(
+            "check-homes: {} problem(s); each construct has one home listed in xtask/src/homes.rs",
+            problems.len()
+        );
+    }
+    Ok(problems.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn home(code: Code) -> Home {
+        Home {
+            name: "sample",
+            pattern: r"\bsleep\(",
+            scan: &[],
+            extensions: RUST,
+            code,
+            homes: &[],
+            fix: "wait for a signal",
+        }
+    }
+
+    fn found(code: Code, path: &str, text: &str) -> Vec<String> {
+        let home = home(code);
+        let pattern = Regex::new(home.pattern).unwrap();
+        violations(&home, &pattern, path, text)
+    }
+
+    #[test]
+    fn reports_the_position_and_the_fix() {
+        assert_eq!(
+            found(Code::All, "a.rs", "fn a() {\n    sleep(1);\n}\n"),
+            vec!["a.rs:2:5: wait for a signal [home:sample]"]
+        );
+    }
+
+    #[test]
+    fn test_rules_skip_production_code() {
+        let text = "fn a() { sleep(1); }\n#[cfg(test)]\nmod tests { fn b() { sleep(2); } }\n";
+        assert_eq!(found(Code::Tests, "src/a.rs", text).len(), 1);
+        assert_eq!(found(Code::Tests, "crates/x/tests/a.rs", text).len(), 2);
+        assert!(found(Code::Tests, "src/a.rs", "fn a() { sleep(1); }\n").is_empty());
+        let gated_item = "#[cfg(test)]\nconst A: u8 = 1;\nfn a() { sleep(1); }\n";
+        assert!(found(Code::Tests, "src/a.rs", gated_item).is_empty());
+    }
+
+    #[test]
+    fn every_pattern_compiles() {
+        for home in HOMES {
+            Regex::new(home.pattern).unwrap();
+        }
+    }
+}

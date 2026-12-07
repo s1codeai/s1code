@@ -1,8 +1,9 @@
 import { platform, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { addProject, addProjectAt, type ActionResult, type FailureCode } from "../../store/client";
-import { failureText } from "../shell/failures";
-import { reportAsync } from "../shell/feedback";
+import { addProject, addProjectAt } from "../../store/threads";
+import type { ActionResult, FailureCode } from "../../store/types";
+import { failureText } from "../../shared/failures";
+import { reportAsync } from "../../shared/feedback";
 
 export const folderPromptOpen = signal(false);
 

@@ -99,6 +99,14 @@ impl ModelMemory {
             .insert(selection.model_id, selection.options);
     }
 
+    pub fn forget_agent(&mut self, agent_id: &str) {
+        self.last_model_by_agent.remove(agent_id);
+        self.options_by_model_by_agent.remove(agent_id);
+        if self.active_agent.as_deref() == Some(agent_id) {
+            self.active_agent = None;
+        }
+    }
+
     pub fn options(&self, agent_id: &str, model_id: &str) -> Option<&ModelOptions> {
         self.options_by_model_by_agent.get(agent_id)?.get(model_id)
     }

@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use s1_protocol::item::DiffHunk;
 use similar::{ChangeTag, TextDiff};
 
@@ -62,6 +64,13 @@ fn display_start(start: usize, len: usize) -> u32 {
         start as u32
     } else {
         start as u32 + 1
+    }
+}
+
+pub fn relative(path: &str, cwd: &Path) -> String {
+    match Path::new(path).strip_prefix(cwd) {
+        Ok(inside) if !inside.as_os_str().is_empty() => inside.display().to_string(),
+        _ => path.to_owned(),
     }
 }
 

@@ -1,3 +1,29 @@
+use std::path::{Path, PathBuf};
+
+use s1_protocol::permission::PermissionMode;
+
+pub const APPROVAL_PREFIX: &str = "S1_APPROVAL:";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    Session,
+    Probe,
+}
+
+pub fn mode_token(mode: PermissionMode) -> &'static str {
+    match mode {
+        PermissionMode::ApprovalRequired | PermissionMode::Auto => "approval_required",
+        PermissionMode::AutoAcceptEdits => "auto_accept_edits",
+        PermissionMode::FullAccess => "full_access",
+    }
+}
+
+pub fn write_bridge(dir: &Path) -> std::io::Result<PathBuf> {
+    let path = dir.join("s1-pi-bridge.ts");
+    std::fs::write(&path, include_str!("bridge.mjs"))?;
+    Ok(path)
+}
+
 const CONTROLLED_ARGS: &[&str] = &[
     "--continue",
     "-c",
@@ -65,7 +91,7 @@ const FLAG_ARGS: &[&str] = &[
     "--verbose",
 ];
 
-pub(crate) fn args(args: &[String], passive: bool) -> Result<Vec<&str>, &'static str> {
+pub(crate) fn args(args: &[String], purpose: Purpose) -> Result<Vec<&str>, &'static str> {
     let mut resolved = Vec::new();
     let mut args = args.iter().map(String::as_str).peekable();
     let mut has_provider = false;
@@ -83,7 +109,7 @@ pub(crate) fn args(args: &[String], passive: bool) -> Result<Vec<&str>, &'static
                 .ok_or("Pi launch argument requires a value")?;
             has_provider |= name == "--provider";
             has_model |= name == "--model";
-            if !passive || !matches!(name, "--extension" | "-e") {
+            if purpose == Purpose::Session || !matches!(name, "--extension" | "-e") {
                 resolved.extend([name, value]);
             }
         } else if FLAG_ARGS.contains(&arg) {
@@ -118,7 +144,7 @@ mod tests {
         ]
         .map(str::to_owned);
         assert_eq!(
-            args(&input, false).unwrap(),
+            args(&input, Purpose::Session).unwrap(),
             [
                 "--provider",
                 "proxy",
@@ -129,9 +155,9 @@ mod tests {
             ],
         );
         assert_eq!(
-            args(&input, true).unwrap(),
+            args(&input, Purpose::Probe).unwrap(),
             ["--provider", "proxy", "--model", "org/model"],
         );
-        assert!(args(&["--session=saved.jsonl".into()], true).is_err());
+        assert!(args(&["--session=saved.jsonl".into()], Purpose::Probe).is_err());
     }
 }

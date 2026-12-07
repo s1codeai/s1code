@@ -1,6 +1,9 @@
-import { effect, signal, untracked } from "nsh";
-import { currentThread, currentTurns, type ThreadView, type TurnView } from "../../store/client";
-import { threadContext, type ContextKind, type ContextReportView, type ContextSliceView } from "../../store/workbench";
+import { signal } from "nsh";
+import { t } from "nsh/i18n";
+import { watch } from "../../lib/reactive";
+import { currentThread, currentTurns } from "../../store/selection";
+import type { ThreadView, TurnView, ContextKind, ContextReportView, ContextSliceView } from "../../store/types";
+import { threadContext } from "../../store/workbench";
 
 export type ContextTone = "chart1" | "chart2" | "chart3" | "chart4" | "muted" | "buffer" | "free";
 export type ContextSection = "used" | "reserve" | "deferred";
@@ -31,10 +34,10 @@ export function contextOf(thread: ThreadView | undefined): ContextGauge | null {
   return { used: usage.used, window: usage.max, report: null };
 }
 
-export function refreshContext(thread: ThreadView | undefined = currentThread()) {
+function refreshContext(thread: ThreadView | undefined = currentThread()) {
   if (!thread) return;
   const key = keyOf(thread);
-  threadContext(thread.threadId, thread.envId)
+  threadContext(thread)
     .then((view) => {
       if (view.error) return;
       reports.update((current) => new Map(current).set(key, view));
@@ -44,79 +47,57 @@ export function refreshContext(thread: ThreadView | undefined = currentThread())
 
 export function trackContext() {
   let last: { key: string; at: number | null; busy: boolean } | null = null;
-  effect(() => {
-    const thread = currentThread();
+  watch(currentThread, (thread) => {
     if (!thread) {
       last = null;
       return;
     }
     const key = keyOf(thread);
     const at = thread.contextUpdatedAt ?? null;
-    const busy = thread.busy;
-    untracked(() => {
-      if (!last || last.key !== key || last.at !== at || (last.busy && !busy)) refreshContext(thread);
-      last = { key, at, busy };
-    });
+    if (!last || last.key !== key || last.at !== at || (last.busy && !thread.busy)) refreshContext(thread);
+    last = { key, at, busy: thread.busy };
   });
 }
 
+type KindLook = { section: ContextSection; tone: ContextTone; label: () => string };
+
+const kinds: Record<ContextKind, KindLook> = {
+  messages: { section: "used", tone: "chart1", label: () => t("context.kind.messages") },
+  cachedInput: { section: "used", tone: "chart1", label: () => t("context.kind.cachedInput") },
+  systemPrompt: { section: "used", tone: "chart2", label: () => t("context.kind.systemPrompt") },
+  newInput: { section: "used", tone: "chart2", label: () => t("context.kind.newInput") },
+  systemTools: { section: "used", tone: "chart3", label: () => t("context.kind.systemTools") },
+  output: { section: "used", tone: "chart3", label: () => t("context.kind.output") },
+  mcpTools: { section: "used", tone: "chart4", label: () => t("context.kind.mcpTools") },
+  reasoning: { section: "used", tone: "chart4", label: () => t("context.kind.reasoning") },
+  skills: { section: "used", tone: "muted", label: () => t("context.kind.skills") },
+  customAgents: { section: "used", tone: "muted", label: () => t("context.kind.customAgents") },
+  memoryFiles: { section: "used", tone: "muted", label: () => t("context.kind.memoryFiles") },
+  mcpInstructions: { section: "used", tone: "muted", label: () => t("context.kind.mcpInstructions") },
+  other: { section: "used", tone: "muted", label: () => t("context.kind.other") },
+  autocompactBuffer: { section: "reserve", tone: "buffer", label: () => t("context.kind.autocompactBuffer") },
+  freeSpace: { section: "reserve", tone: "free", label: () => t("context.kind.freeSpace") },
+  mcpToolsDeferred: { section: "deferred", tone: "buffer", label: () => t("context.kind.mcpToolsDeferred") },
+  systemToolsDeferred: { section: "deferred", tone: "buffer", label: () => t("context.kind.systemToolsDeferred") },
+};
+
+const ORDER: string[] = Object.keys(kinds);
+
+function lookOf(kind: ContextKind): KindLook | undefined {
+  return Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;
+}
+
 export function sectionOf(kind: ContextKind): ContextSection {
-  switch (kind) {
-    case "autocompactBuffer":
-    case "freeSpace":
-      return "reserve";
-    case "mcpToolsDeferred":
-    case "systemToolsDeferred":
-      return "deferred";
-    default:
-      return "used";
-  }
+  return lookOf(kind)?.section ?? "used";
 }
 
 export function toneOf(kind: ContextKind): ContextTone {
-  switch (kind) {
-    case "messages":
-    case "cachedInput":
-      return "chart1";
-    case "systemPrompt":
-    case "newInput":
-      return "chart2";
-    case "systemTools":
-    case "output":
-      return "chart3";
-    case "mcpTools":
-    case "reasoning":
-      return "chart4";
-    case "autocompactBuffer":
-    case "mcpToolsDeferred":
-    case "systemToolsDeferred":
-      return "buffer";
-    case "freeSpace":
-      return "free";
-    default:
-      return "muted";
-  }
+  return lookOf(kind)?.tone ?? "muted";
 }
 
-const ORDER: ContextKind[] = [
-  "messages",
-  "cachedInput",
-  "systemPrompt",
-  "newInput",
-  "systemTools",
-  "output",
-  "mcpTools",
-  "reasoning",
-  "skills",
-  "customAgents",
-  "memoryFiles",
-  "mcpInstructions",
-  "other",
-  "autocompactBuffer",
-  "freeSpace",
-  "mcpToolsDeferred",
-  "systemToolsDeferred",
-];
+export function kindLabel(kind: ContextKind): string {
+  return lookOf(kind)?.label() ?? t("context.kind.other");
+}
 
 export function orderedSlices(slices: ContextSliceView[]): ContextSliceView[] {
   return [...slices].filter((slice) => slice.tokens > 0).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));

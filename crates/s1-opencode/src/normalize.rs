@@ -1,8 +1,7 @@
 use s1_protocol::item::{ActionCode, ItemBody};
 use s1_protocol::model::ModelInfo;
-use s1_protocol::shell::effective_words;
 use s1_provider::ApprovalRequest;
-use s1_provider::output::from_text;
+use s1_provider::tool::{ShellCall, ToolCall, ToolOutput, shell_action};
 use serde_json::{Value, json};
 
 pub fn parse_model_ref(model: &str, effort: Option<&str>) -> Option<Value> {
@@ -118,73 +117,30 @@ pub fn classify_tool(name: &str, input: &Value) -> ActionCode {
         "write" => ActionCode::Create,
         "delete" | "remove" => ActionCode::Delete,
         "webfetch" | "websearch" => ActionCode::Fetch,
-        "bash" | "shell" => {
-            if let Some(cmd) = input["command"].as_str() {
-                classify_shell(cmd)
-            } else {
-                ActionCode::Execute
-            }
-        }
+        "bash" | "shell" => input["command"]
+            .as_str()
+            .map_or(ActionCode::Execute, shell_action),
         _ => ActionCode::Call,
     }
 }
 
-fn classify_shell(command: &str) -> ActionCode {
-    let Some(words) = effective_words(command) else {
-        return ActionCode::Execute;
-    };
-    let Some(first) = words.first().map(String::as_str) else {
-        return ActionCode::Execute;
-    };
-    match first {
-        "cat" | "head" | "tail" | "less" | "more" | "bat" | "sed" | "awk" => ActionCode::Read,
-        "rg" | "grep" | "ag" | "fd" | "find" => ActionCode::Search,
-        "ls" | "tree" | "pwd" | "wc" => ActionCode::List,
-        "rm" | "rmdir" | "unlink" => ActionCode::Delete,
-        "mv" => ActionCode::Move,
-        _ => ActionCode::Execute,
-    }
-}
-
-pub fn tool_body(name: &str, input: &Value, content: Option<&Value>, is_error: bool) -> ItemBody {
-    let action = classify_tool(name, input);
-    if matches!(name, "bash" | "shell") {
-        let command = input["command"].as_str().unwrap_or_default().to_owned();
-        let output = content
-            .and_then(extract_content_text)
-            .map(|text| from_text(&text))
-            .unwrap_or_default();
-        return ItemBody::ExecCommand {
-            command,
-            cwd: input["workdir"]
-                .as_str()
-                .or_else(|| input["cwd"].as_str())
-                .map(str::to_owned),
-            exit_code: content.map(|_| if is_error { 1 } else { 0 }),
-            duration_ms: None,
-            output,
-        };
-    }
-    let target = input["filePath"]
-        .as_str()
-        .or_else(|| input["path"].as_str())
-        .or_else(|| input["pattern"].as_str())
-        .or_else(|| input["url"].as_str())
-        .map(str::to_owned);
-    let viewed_image_path = target
-        .as_deref()
-        .filter(|path| {
-            action == ActionCode::Read
-                && s1_protocol::attachment::workspace_image_mime(path).is_some()
-        })
-        .map(str::to_owned);
-    ItemBody::Generic {
-        viewed_image_path,
-        action,
-        tool: name.to_owned(),
-        target,
-        result: content.and_then(extract_content_text).map(Value::String),
-    }
+pub fn tool_body(name: &str, input: &Value, output: ToolOutput<'_>) -> ItemBody {
+    let shell = matches!(name, "bash" | "shell").then(|| ShellCall {
+        command: input["command"].as_str().unwrap_or_default(),
+        cwd: input["workdir"].as_str().or_else(|| input["cwd"].as_str()),
+    });
+    s1_provider::tool::tool_body(ToolCall {
+        name,
+        action: classify_tool(name, input),
+        shell,
+        target: input["filePath"]
+            .as_str()
+            .or_else(|| input["path"].as_str())
+            .or_else(|| input["pattern"].as_str())
+            .or_else(|| input["url"].as_str()),
+        exit_code: output.exit_code(),
+        output: output.value().and_then(extract_content_text),
+    })
 }
 
 pub fn extract_content_text(value: &Value) -> Option<String> {
@@ -217,8 +173,7 @@ pub fn parse_permission(data: &Value) -> Option<ApprovalRequest> {
     let action = match act_name {
         "bash" | "shell" => first_resource
             .as_deref()
-            .map(classify_shell)
-            .unwrap_or(ActionCode::Execute),
+            .map_or(ActionCode::Execute, shell_action),
         "edit" | "patch" => ActionCode::Edit,
         "write" => ActionCode::Create,
         "delete" | "remove" => ActionCode::Delete,
@@ -239,20 +194,17 @@ pub fn parse_permission(data: &Value) -> Option<ApprovalRequest> {
         None
     };
     Some(ApprovalRequest {
-        request_key: id,
         tool_key: data["source"]["id"].as_str().map(str::to_owned),
-        action,
         title: data["message"]
             .as_str()
             .map(str::to_owned)
             .or_else(|| Some(act_name.to_owned())),
         command,
         path,
-        cwd: None,
         offers_session: action != ActionCode::Delete
             && data["save"].as_array().is_some_and(|save| !save.is_empty()),
-        session_covers_kind: false,
         always_ask: true,
+        ..ApprovalRequest::new(id, action)
     })
 }
 

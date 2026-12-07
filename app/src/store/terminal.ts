@@ -1,35 +1,20 @@
-import { Client, type ActionResult, type TerminalListView, type TerminalView } from "s1-native";
-import { LOCAL, onLocalConnectionChanged } from "./client";
+import { signal } from "nsh";
+import type { TerminalRef } from "../ui/Terminal";
+import { Client } from "s1-native";
+import { watch } from "../lib/reactive";
+import { LOCAL, onLocalConnectionChanged } from "./session";
 
-export type { TerminalListView, TerminalView } from "s1-native";
+const DEFAULT_COLS = 120;
+const DEFAULT_ROWS = 30;
 
-export function terminalSupported(): boolean {
-  return true;
-}
+export const terminalOpen = (threadId: string, cols: number, rows: number, envId: string = LOCAL) => Client.terminalOpen(envId, threadId, cols, rows);
+export const openTerminal = (threadId: string) => terminalOpen(threadId, DEFAULT_COLS, DEFAULT_ROWS);
+export const terminalList = (threadId: string, envId: string = LOCAL) => Client.terminalList(envId, threadId);
+export const terminalWrite = (id: string, data: string, envId: string = LOCAL) => Client.terminalWrite(envId, id, data);
+export const terminalResize = (id: string, cols: number, rows: number, envId: string = LOCAL) => Client.terminalResize(envId, id, cols, rows);
+export const terminalClose = (id: string, envId: string = LOCAL) => Client.terminalClose(envId, id);
 
-export async function terminalOpen(threadId: string, cols: number, rows: number, envId: string = LOCAL): Promise<TerminalView> {
-  return Client.terminalOpen(envId, threadId, cols, rows);
-}
-
-export const providerLogin = (instanceId: string) => Client.providerLogin(LOCAL, instanceId);
-
-export async function terminalList(threadId: string, envId: string = LOCAL): Promise<TerminalListView> {
-  return Client.terminalList(envId, threadId);
-}
-
-export async function terminalWrite(id: string, data: string, envId: string = LOCAL): Promise<ActionResult> {
-  return Client.terminalWrite(envId, id, data);
-}
-
-export async function terminalResize(id: string, cols: number, rows: number, envId: string = LOCAL): Promise<ActionResult> {
-  return Client.terminalResize(envId, id, cols, rows);
-}
-
-export async function terminalClose(id: string, envId: string = LOCAL): Promise<ActionResult> {
-  return Client.terminalClose(envId, id);
-}
-
-export function terminalAttach(
+function terminalAttach(
   id: string,
   onData: (data: string, reset: boolean) => void,
   onExit: (code: number | null) => void,
@@ -47,5 +32,56 @@ export function terminalAttach(
     off();
     stop();
     void Client.terminalDetach(envId, id);
+  };
+}
+
+export type TerminalFeedOptions = {
+  onExit: (code: number | null) => void;
+  onAttach?: (id: string) => void;
+  onReset?: () => void;
+  closeOnDispose?: boolean;
+};
+
+export type TerminalFeed = {
+  ref: (view: TerminalRef) => void;
+  view: () => TerminalRef | undefined;
+};
+
+export function terminalFeed(id: () => string, options: TerminalFeedOptions): TerminalFeed {
+  const view = signal<TerminalRef | undefined>(undefined);
+  let buffered: string[] = [];
+  let attached: TerminalRef | undefined;
+
+  const show = (data: string, reset: boolean) => {
+    if (!attached) {
+      if (reset) buffered = [];
+      buffered.push(data);
+      return;
+    }
+    if (reset) {
+      options.onReset?.();
+      attached.reset();
+    }
+    if (data) attached.write(data);
+  };
+
+  watch(id, (current) => {
+    options.onAttach?.(current);
+    const stop = terminalAttach(current, show, options.onExit);
+    return () => {
+      stop();
+      if (options.closeOnDispose) void terminalClose(current);
+    };
+  });
+
+  return {
+    ref(next) {
+      attached = next;
+      const queued = buffered;
+      buffered = [];
+      for (const data of queued) next.write(data);
+      view.set(next);
+    },
+    view: () => view(),
   };
 }

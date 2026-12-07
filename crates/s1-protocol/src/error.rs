@@ -1,42 +1,37 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::names::unit_name;
+use crate::string_enum;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ErrorCode {
-    ProtocolMismatch,
-    HandshakeRequired,
-    UnknownOp,
-    InvalidParams,
-    NotFound,
-    AlreadyExists,
-    ThreadBusy,
-    CheckoutBusy,
-    WorktreeUnavailable,
-    WorktreeFetchFailed,
-    WorktreeCreateFailed,
-    WorktreeNoCommits,
+string_enum! {
+    pub enum ErrorCode {
+        ProtocolMismatch => "protocol_mismatch",
+        HandshakeRequired => "handshake_required",
+        UnknownOp => "unknown_op",
+        InvalidParams => "invalid_params",
+        NotFound => "not_found",
+        AlreadyExists => "already_exists",
+        ThreadBusy => "thread_busy",
+        CheckoutBusy => "checkout_busy",
+        WorktreeUnavailable => "worktree_unavailable",
+        WorktreeFetchFailed => "worktree_fetch_failed",
+        WorktreeCreateFailed => "worktree_create_failed",
+        WorktreeNoCommits => "worktree_no_commits",
 
-    AlreadyResolved,
-    PermissionExpired,
-    AgentNotFound,
-    AgentDisabled,
-    AgentStartFailed,
-    AgentAuthRequired,
-    NotARepository,
-    Disconnected,
-    RollbackFailed,
-    ContextTransferPending,
-    HasRunningChildren,
-    ChildStopFailed,
-    Internal,
-}
-
-impl ErrorCode {
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
+        AlreadyResolved => "already_resolved",
+        PermissionExpired => "permission_expired",
+        AgentNotFound => "agent_not_found",
+        AgentDisabled => "agent_disabled",
+        AgentStartFailed => "agent_start_failed",
+        AgentAuthRequired => "agent_auth_required",
+        NotARepository => "not_a_repository",
+        Disconnected => "disconnected",
+        RollbackFailed => "rollback_failed",
+        ContextTransferPending => "context_transfer_pending",
+        HasRunningChildren => "has_running_children",
+        ChildStopFailed => "child_stop_failed",
+        RestartUnsupported => "restart_unsupported",
+        Internal => "internal",
     }
 }
 

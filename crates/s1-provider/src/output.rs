@@ -1,4 +1,6 @@
 use std::collections::VecDeque;
+use std::iter::Peekable;
+use std::str::Chars;
 
 use s1_protocol::item::CommandOutput;
 
@@ -82,45 +84,76 @@ pub fn from_text(text: &str) -> CommandOutput {
     buf.to_output()
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct RollingWindow {
-    limit: Option<usize>,
-    buf: VecDeque<u8>,
-    truncated: bool,
+#[derive(Debug, Default)]
+pub struct Utf8Carry(Vec<u8>);
+
+impl Utf8Carry {
+    pub fn push(&mut self, bytes: &[u8]) -> String {
+        self.0.extend_from_slice(bytes);
+        let complete = match std::str::from_utf8(&self.0) {
+            Err(error) if error.error_len().is_none() => error.valid_up_to(),
+            _ => self.0.len(),
+        };
+        let text = String::from_utf8_lossy(&self.0[..complete]).into_owned();
+        self.0.drain(..complete);
+        text
+    }
+
+    pub fn flush(&mut self) -> String {
+        let text = String::from_utf8_lossy(&self.0).into_owned();
+        self.0.clear();
+        text
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
 }
 
-impl RollingWindow {
-    pub fn new(limit: Option<usize>) -> Self {
-        Self {
-            limit,
-            buf: VecDeque::new(),
-            truncated: false,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum C1Controls {
+    Keep,
+    Strip,
+}
+
+pub fn strip_vt(text: &str, c1: C1Controls) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => skip_escape(&mut chars),
+            '\u{9b}' if c1 == C1Controls::Strip => skip_control_sequence(&mut chars),
+            other => out.push(other),
         }
     }
+    out
+}
 
-    pub fn push(&mut self, bytes: &[u8]) {
-        self.buf.extend(bytes);
-        if let Some(limit) = self.limit
-            && self.buf.len() > limit
-        {
-            let excess = self.buf.len() - limit;
-            self.buf.drain(..excess);
-            self.truncated = true;
+fn skip_escape(chars: &mut Peekable<Chars<'_>>) {
+    match chars.next() {
+        Some('[') => skip_control_sequence(chars),
+        Some(']') => skip_operating_system_command(chars),
+        _ => {}
+    }
+}
+
+fn skip_control_sequence(chars: &mut Peekable<Chars<'_>>) {
+    for next in chars.by_ref() {
+        if ('\u{40}'..='\u{7e}').contains(&next) {
+            break;
         }
     }
+}
 
-    pub fn text(&self) -> String {
-        let bytes: Vec<u8> = self.buf.iter().copied().collect();
-        let start = if self.truncated {
-            skip_continuation(&bytes)
-        } else {
-            0
-        };
-        String::from_utf8_lossy(&bytes[start..]).into_owned()
-    }
-
-    pub fn truncated(&self) -> bool {
-        self.truncated
+fn skip_operating_system_command(chars: &mut Peekable<Chars<'_>>) {
+    while let Some(next) = chars.next() {
+        if next == '\u{7}' {
+            break;
+        }
+        if next == '\u{1b}' && chars.peek() == Some(&'\\') {
+            chars.next();
+            break;
+        }
     }
 }
 
@@ -145,6 +178,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn carry_holds_a_split_character_until_it_completes() {
+        let mut carry = Utf8Carry::default();
+        let bytes = "aé".as_bytes();
+        assert_eq!(carry.push(&bytes[..2]), "a");
+        assert_eq!(carry.push(&bytes[2..]), "é");
+        assert_eq!(carry.push(b"b\xffc"), "b\u{fffd}c");
+        assert_eq!(carry.push(&bytes[1..2]), "");
+        assert_eq!(carry.flush(), "\u{fffd}");
+        assert_eq!(carry.flush(), "");
+    }
+
+    #[test]
     fn short_output_is_kept_whole() {
         let mut buf = HeadTail::new(4, 4);
         buf.push_str("abcdef");
@@ -167,6 +212,17 @@ mod tests {
     }
 
     #[test]
+    fn strips_terminal_escapes() {
+        let text = "\u{1b}[31mDangerous rm\u{1b}[0m -rf \u{1b}]8;;x\u{7}y\u{9b}1mz";
+        assert_eq!(strip_vt(text, C1Controls::Strip), "Dangerous rm -rf yz");
+        assert_eq!(
+            strip_vt(text, C1Controls::Keep),
+            "Dangerous rm -rf y\u{9b}1mz"
+        );
+        assert_eq!(strip_vt("a\u{1b}", C1Controls::Keep), "a");
+    }
+
+    #[test]
     fn truncation_respects_utf8_boundaries() {
         let mut buf = HeadTail::new(4, 4);
         buf.push_str("中文中文中文");
@@ -174,18 +230,5 @@ mod tests {
         assert_eq!(out.head, "中");
         assert!(out.tail.chars().all(|c| c == '中' || c == '文'));
         assert!(!out.tail.contains('\u{FFFD}'));
-    }
-
-    #[test]
-    fn rolling_window_keeps_latest_bytes() {
-        let mut win = RollingWindow::new(Some(5));
-        win.push(b"hello ");
-        win.push(b"world");
-        assert_eq!(win.text(), "world");
-        assert!(win.truncated());
-        let mut unlimited = RollingWindow::new(None);
-        unlimited.push(b"abc");
-        assert_eq!(unlimited.text(), "abc");
-        assert!(!unlimited.truncated());
     }
 }

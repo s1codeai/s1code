@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import type { PermissionMode } from "../../store/client";
+import type { PermissionMode } from "../../store/types";
 
 export const permissionModes: PermissionMode[] = ["approvalRequired", "autoAcceptEdits", "auto", "fullAccess"];
 

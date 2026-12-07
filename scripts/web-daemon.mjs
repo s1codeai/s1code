@@ -29,6 +29,7 @@ const homeRoot = persistent ? paths.state : await mkdtemp("/tmp/s1web.");
 const home = persistent ? paths.home : join(homeRoot, "home");
 const socket = persistent ? paths.socket : join(homeRoot, "d.sock");
 const daemon = resolve(root, process.env.CARGO_TARGET_DIR ?? "target", "debug/s1-daemon");
+const restartExitStatus = 75;
 const secret = randomBytes(32).toString("hex");
 const upstream = {};
 const status = { daemon: "building", web: "starting", error: null };
@@ -124,13 +125,22 @@ if (!persistent) {
   env.S1_TEST_ACP_REGISTRY_EXECUTABLE = join(root, "crates/s1-daemon/tests/fixtures/acp-registry/agent.py");
 }
 let backend;
+let daemonWork = Promise.resolve();
+let daemonFailed;
+const daemonFailure = new Promise((resolve) => { daemonFailed = resolve; });
+
+function exclusive(task) {
+  const run = daemonWork.then(task);
+  daemonWork = run.catch(() => {});
+  return run;
+}
 
 async function buildDaemon() {
   await command("cargo", ["build", "-q", "-p", "s1-daemon", "--features", "dev-ws,fake-agent"]);
 }
 
 async function startDaemon() {
-  const back = child(daemon, ["--home", home, "--socket", socket, "serve", "--dev-ws"], {
+  const back = child(daemon, ["--home", home, "--socket", socket, "serve", "--dev-ws", "--supervised"], {
     env: { ...env, S1_DEV_WS_ORIGIN: origin, S1_DEV_WS_SECRET: secret },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -145,14 +155,19 @@ async function startDaemon() {
   }
   if (reported === undefined) throw new Error("Daemon did not report its development WebSocket port");
   back.process.stdout.resume();
-  back.closed.then(() => {
+  back.closed.then((code) => {
     if (backend !== back || stopping) return;
     backend = undefined;
     upstream.daemon = undefined;
     setDaemonOnline(false);
+    if (code === restartExitStatus) {
+      restartDaemon();
+      return;
+    }
     status.daemon = "failed";
     status.error = "Daemon exited; save a daemon source file or run scripts/dev.sh restart";
     console.error(status.error);
+    daemonFailed(code);
   }, () => {});
   upstream.daemon = reported;
   backend = back;
@@ -160,6 +175,22 @@ async function startDaemon() {
   status.error = null;
   setDaemonOnline(daemonOnline);
   return back;
+}
+
+function restartDaemon() {
+  console.log("Daemon asked to restart");
+  status.daemon = "building";
+  exclusive(async () => {
+    if (backend || stopping) return;
+    await startDaemon();
+    console.log("Daemon restarted");
+  }).catch((error) => {
+    if (stopping) return;
+    status.daemon = "failed";
+    status.error = String(error.message ?? error);
+    console.error(`Daemon restart failed: ${status.error}`);
+    daemonFailed(1);
+  });
 }
 
 async function stopDaemon() {
@@ -203,8 +234,10 @@ function watchDaemonSources() {
       status.daemon = "building";
       try {
         await buildDaemon();
-        await stopDaemon();
-        await startDaemon();
+        await exclusive(async () => {
+          await stopDaemon();
+          await startDaemon();
+        });
         console.log("Daemon restarted");
       } catch (error) {
         if (stopping) break;
@@ -256,7 +289,7 @@ async function launch() {
     );
   }
   const seed = await sandbox();
-  const back = await startDaemon();
+  await exclusive(startDaemon);
   if (!seed.seeded) {
     await command(join(root, "scripts/seed-development.sh"), [daemon, seed.workspace], {
       env,
@@ -272,7 +305,7 @@ async function launch() {
     env,
   });
   console.log(`S1 web development proxy ${origin}/ (PID ${process.pid}, data ${home})`);
-  if (!persistent) return Promise.race([back.closed, web.closed]);
+  if (!persistent) return Promise.race([daemonFailure, web.closed]);
   watchDaemonSources();
   exitWhenWorktreeIsRemoved();
   return web.closed;

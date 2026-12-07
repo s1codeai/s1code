@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { setLocale } from "nsh/i18n";
-import type { ApprovalView } from "../../store/client";
+import type { ApprovalView } from "../../store/types";
 import { approvalIcon, approvalRequest } from "./approvalText";
 
 function approval(action: ApprovalView["action"], command?: string): ApprovalView {

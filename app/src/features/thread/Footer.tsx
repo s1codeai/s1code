@@ -1,22 +1,17 @@
-import { Clipboard, View } from "nsh";
+import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp } from "../../i18n/format";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
-import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
+import { copyText } from "../../shared/feedback";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
 export function Footer(props: { itemId: string; endedAt: number }) {
   const scope = ThreadScopeContext();
-  const copy = () => {
-    const text = scope.item(props.itemId)?.text ?? "";
-    Clipboard.writeText(text)
-      .then((result) => showToast(() => (result === "failed" ? t("toast.copyFailed") : t("toast.copied"))))
-      .catch(() => showToast(() => t("toast.copyFailed")));
-  };
+  const copy = () => copyText(scope.item(props.itemId)?.text ?? "");
   return (
     <View
       class="-ml-[5px] flex-row items-center gap-1"

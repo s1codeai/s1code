@@ -1,4 +1,4 @@
-import { computed, effect, keymap, Scroll, View, type KeyEvent, type ScrollRef, type ViewRef } from "nsh";
+import { computed, effect, keymap, Scroll, View, type JSX, type KeyEvent, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { SidebarHeader } from "../shell/Chrome";
 import type { IconName } from "../../ui/icons";
@@ -9,12 +9,14 @@ import { SearchField } from "../../ui/TextField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { localEnvironment } from "../../store/client";
-import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettingsFocus, type SettingsPage } from "../shell/state";
+import { localOnline } from "../../store/session";
+import { shortcuts } from "../../shared/shortcuts";
+import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettingsFocus, type SettingsPage } from "../../shared/dialogs";
 import { AboutPage, aboutRows } from "./pages/About";
 import { ArchivedPage, archivedRows } from "./pages/Archived";
 import { ChatPage, chatRows } from "./pages/Chat";
-import { EnvironmentPage, environmentRows, loadDaemonInfo } from "./pages/Environment";
+import { loadDaemonInfo } from "./daemon";
+import { EnvironmentPage, environmentRows } from "./pages/Environment";
 import { GeneralPage, generalRows } from "./pages/General";
 import { ProvidersPage, providersRows } from "./pages/Providers";
 import { ShortcutsPage, shortcutsRows } from "./pages/Shortcuts";
@@ -33,29 +35,35 @@ import {
   targetRow,
   updateSearch,
 } from "./navigation";
-import type { SettingEntry, SettingsLocale } from "./rows";
-
+import { settingText, type SettingEntry, type SettingsLocale } from "./rows";
 
 type Section = {
   page: SettingsPage;
   icon: IconName;
   label: (locale?: SettingsLocale) => string;
   rows: () => SettingEntry[];
+  view: () => JSX.Element;
 };
 
 const sections: Section[] = [
-  { page: "general", icon: "preferences", label: (locale) => t("settings.page.general", locale ? { locale } : undefined), rows: generalRows },
-  { page: "providers", icon: "agent", label: (locale) => t("settings.page.providers", locale ? { locale } : undefined), rows: providersRows },
-  { page: "usage", icon: "usage", label: (locale) => t("settings.page.usage", locale ? { locale } : undefined), rows: usageRows },
-  { page: "chat", icon: "chat", label: (locale) => t("settings.page.chat", locale ? { locale } : undefined), rows: chatRows },
-  { page: "workspaces", icon: "folder", label: (locale) => t("settings.page.workspaces", locale ? { locale } : undefined), rows: workspacesRows },
-  { page: "archived", icon: "archive", label: (locale) => t("settings.page.archived", locale ? { locale } : undefined), rows: archivedRows },
-  { page: "shortcuts", icon: "keyboard", label: (locale) => t("settings.page.shortcuts", locale ? { locale } : undefined), rows: shortcutsRows },
-  { page: "environment", icon: "laptop", label: (locale) => t("settings.page.environment", locale ? { locale } : undefined), rows: environmentRows },
-  { page: "about", icon: "info", label: (locale) => t("settings.page.about", locale ? { locale } : undefined), rows: aboutRows },
+  { page: "general", icon: "preferences", label: settingText("settings.page.general").label, rows: generalRows, view: () => <GeneralPage /> },
+  { page: "providers", icon: "agent", label: settingText("settings.page.providers").label, rows: providersRows, view: () => <ProvidersPage /> },
+  { page: "usage", icon: "usage", label: settingText("settings.page.usage").label, rows: usageRows, view: () => <UsagePage /> },
+  { page: "chat", icon: "chat", label: settingText("settings.page.chat").label, rows: chatRows, view: () => <ChatPage /> },
+  { page: "workspaces", icon: "folder", label: settingText("settings.page.workspaces").label, rows: workspacesRows, view: () => <WorkspacesPage /> },
+  { page: "archived", icon: "archive", label: settingText("settings.page.archived").label, rows: archivedRows, view: () => <ArchivedPage /> },
+  { page: "shortcuts", icon: "keyboard", label: settingText("settings.page.shortcuts").label, rows: shortcutsRows, view: () => <ShortcutsPage /> },
+  { page: "environment", icon: "laptop", label: settingText("settings.page.environment").label, rows: environmentRows, view: () => <EnvironmentPage /> },
+  { page: "about", icon: "info", label: settingText("settings.page.about").label, rows: aboutRows, view: () => <AboutPage /> },
 ];
 
-const sectionKeys = ["ArrowDown", "ArrowUp", "Home", "End"];
+const sectionMoves = new Map<string, (index: number, last: number) => number>([
+  ["ArrowDown", (index, last) => Math.min(index + 1, last)],
+  ["ArrowUp", (index) => Math.max(index - 1, 0)],
+  ["Home", () => 0],
+  ["End", (_, last) => last],
+]);
+const sectionKeys = [...sectionMoves.keys()];
 const searching = () => query().trim().length > 0;
 const resultID = (row: SettingEntry) => `settings-result-${row.id}`;
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase().trim();
@@ -67,6 +75,12 @@ export function openProviderSettings(id?: string) {
   setSettingsOpen(true);
 }
 
+function rankOf(titles: string[], needle: string): number {
+  if (titles.includes(needle)) return 0;
+  if (titles.some((title) => title.startsWith(needle))) return 1;
+  return titles.some((title) => title.includes(needle)) ? 2 : 3;
+}
+
 function matches() {
   const needle = normalize(query());
   const words = needle.split(/\s+/);
@@ -76,9 +90,7 @@ function matches() {
       const terms = (["en", "zh-CN"] as const).flatMap((locale) => [section.label(locale), ...row.terms(locale)]);
       const fields = [...titles, ...terms.map(normalize), normalize(row.context ?? ""), normalize(row.id)];
       if (!words.every((word) => fields.some((field) => field.includes(word)))) return [];
-      const rank = titles.includes(needle) ? 0 : titles.some((title) => title.startsWith(needle)) ? 1
-        : titles.some((title) => title.includes(needle)) ? 2 : 3;
-      return [{ section, row, rank }];
+      return [{ section, row, rank: rankOf(titles, needle) }];
     }),
   ).sort((a, b) => a.rank - b.rank);
 }
@@ -102,13 +114,8 @@ function Nav(props: { compact?: boolean }) {
   const move = (page: SettingsPage, event: KeyEvent) => {
     if (event.modifiers.alt || event.modifiers.control || event.modifiers.platform) return;
     const index = sections.findIndex((section) => section.page === page);
-    const last = sections.length - 1;
-    const next = event.key === "ArrowDown" ? Math.min(index + 1, last)
-      : event.key === "ArrowUp" ? Math.max(index - 1, 0)
-      : event.key === "Home" ? 0
-      : event.key === "End" ? last
-      : undefined;
-    const target = next === undefined ? undefined : sections[next];
+    const step = sectionMoves.get(event.key);
+    const target = step ? sections[step(index, sections.length - 1)] : undefined;
     if (target) revealAndFocus(refs.get(target.page));
   };
   return (
@@ -150,14 +157,14 @@ function Nav(props: { compact?: boolean }) {
             </Each>
           </View>
         }>
-          <Results compact />
+          <SettingResults compact />
         </If>
       </Scroll>
     </View>
   );
 }
 
-function Results(props: { compact?: boolean }) {
+function SettingResults(props: { compact?: boolean }) {
   const results = computed(matches);
   return (
     <View testID="settings-results">
@@ -193,17 +200,9 @@ function Results(props: { compact?: boolean }) {
 
 function Page() {
   return (
-    <>
-      <If when={settingsPage() === "general"}><GeneralPage /></If>
-      <If when={settingsPage() === "providers"}><ProvidersPage /></If>
-      <If when={settingsPage() === "usage"}><UsagePage /></If>
-      <If when={settingsPage() === "chat"}><ChatPage /></If>
-      <If when={settingsPage() === "workspaces"}><WorkspacesPage /></If>
-      <If when={settingsPage() === "archived"}><ArchivedPage /></If>
-      <If when={settingsPage() === "shortcuts"}><ShortcutsPage /></If>
-      <If when={settingsPage() === "environment"}><EnvironmentPage /></If>
-      <If when={settingsPage() === "about"}><AboutPage /></If>
-    </>
+    <Each of={sections} key={(section) => section.page}>
+      {(section) => <If when={settingsPage() === section().page}>{section().view()}</If>}
+    </Each>
   );
 }
 
@@ -234,7 +233,7 @@ function Content() {
           classList={{ "max-w-[800px]": wide() === "providers", "max-w-[880px]": wide() === "usage", "max-w-[680px]": wide() === undefined, "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
         >
           <If when={!isNarrow() && searching()} else={<Page />}>
-            <Results />
+            <SettingResults />
           </If>
         </View>
       </Scroll>
@@ -243,14 +242,14 @@ function Content() {
 }
 
 export function SettingsView() {
-  const online = computed(() => localEnvironment()?.connection === "online");
+  const online = computed(() => localOnline());
   effect(() => {
     if (online()) loadDaemonInfo();
   });
   effect(() => {
     if (showWorktreeSettingsFirst() || usageSettingsFocus()) narrowNav.set(false);
   });
-  keymap.bind("escape", () => {
+  keymap.bind(shortcuts.close, () => {
     if (query()) updateSearch("");
     else closeSettings();
   }, { when: "notEditing" });

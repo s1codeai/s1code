@@ -1,38 +1,44 @@
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp, joinParts, tn } from "../../i18n/format";
-import { agents, approvals, type ItemView, type ThreadView } from "../../store/client";
+import { approvals, agentOf } from "../../store/session";
+import type { ItemView, ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
-import { agentName } from "../shell/names";
-import { isExpanded, openSideChat, toggleExpanded } from "../shell/state";
+import { agentName } from "../../shared/names";
+import { isExpanded, toggleExpanded } from "./expanded";
+import { openSideChat } from "../../shared/panes";
 import { childFor, childStatus, delegationStatus, type SubagentStatus } from "./describe";
 import { resultPreview } from "./preview";
 import { ThreadScopeContext } from "./scope";
+import { focusRing } from "../../ui/styles";
 
 function providerId(fallbackAgentId: string, value?: ItemView, child?: ThreadView): string {
   return child?.agentId || value?.agentId || (value?.kind === "generic" ? fallbackAgentId : "") || "";
 }
 
+const statusDots: Record<SubagentStatus, string> = {
+  completed: "bg-success",
+  waiting: "bg-warning",
+  failed: "bg-destructive",
+  interrupted: "bg-destructive",
+  running: "bg-focus",
+  starting: "bg-focus",
+  cancelled: "bg-dot",
+  queued: "bg-dot",
+  dispatched: "bg-dot",
+};
+
 function Avatar(props: { agentId: string; status?: SubagentStatus; compact?: boolean }) {
-  const kind = () => agents().find((entry) => entry.agentId === props.agentId)?.kind ?? props.agentId;
+  const kind = () => agentOf(props.agentId)?.kind ?? props.agentId;
   return (
     <View class="relative shrink-0 items-center justify-center rounded-full border border-line-1 bg-background" classList={{ "size-6": !props.compact, "size-4": props.compact }}>
       <AgentLogo kind={kind()} size={props.compact ? 12 : 16} />
       <If when={props.status}>
-        <View
-          class="absolute -bottom-px -right-px size-2 rounded-full border border-background"
-          classList={{
-            "bg-success": props.status === "completed",
-            "bg-warning": props.status === "waiting",
-            "bg-destructive": props.status === "failed" || props.status === "interrupted",
-            "bg-focus": props.status === "running" || props.status === "starting",
-            "bg-dot": props.status === "cancelled" || props.status === "queued" || props.status === "dispatched",
-          }}
-        />
+        {(status) => <View class={`absolute -bottom-px -right-px size-2 rounded-full border border-background ${statusDots[status()]}`} />}
       </If>
     </View>
   );
@@ -68,13 +74,25 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
     openSideChat(id, child()?.envId ?? scope.envId() ?? undefined);
     props.onNavigate?.();
   };
+  const role = () => {
+    if (threadId()) return "link";
+    return interactive() ? "button" : undefined;
+  };
+  const statusTone = () => {
+    if (status() === "waiting") return "warning";
+    return label().tone === "destructive" ? "destructive" : "3";
+  };
+  const disclosure = () => {
+    if (threadId()) return "arrow-right";
+    return expanded() ? "chevron-down" : "chevron-right";
+  };
   const timestamp = () => child()?.delegationResult?.completedAt ?? props.value?.updatedAt ?? child()?.updatedAt;
   return (
     <View
       testID={`subagent-${props.value?.itemId ?? threadId()}`}
       class="min-h-11 w-full flex-row items-start gap-2 rounded-md py-1 pr-2"
-      classList={{ "cursor-pointer focus-visible:ring-2 focus-visible:ring-focus": interactive() }}
-      role={threadId() ? "link" : interactive() ? "button" : undefined}
+      classList={{ [`cursor-pointer ${focusRing}`]: interactive() }}
+      role={role()}
       focusable={interactive()}
       accessibilityLabel={joinParts([title(), label().text])}
       accessibilityDescription={expanded() ? result() : secondary()}
@@ -96,14 +114,14 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
         </If>
       </View>
       <View class="min-h-9 shrink-0 items-end justify-center">
-        <Txt size="small" tone={status() === "waiting" ? "warning" : label().tone === "destructive" ? "destructive" : "3"}>{label().text}</Txt>
+        <Txt size="small" tone={statusTone()}>{label().text}</Txt>
         <If when={timestamp()}>
           {(stamp) => <Txt size="small" tone="4" tabular>{formatStamp(stamp(), prefs().timeFormat)}</Txt>}
         </If>
       </View>
       <View class="h-9 w-3 shrink-0 items-center justify-center">
         <If when={interactive()}>
-          <Icon name={threadId() ? "arrow-right" : expanded() ? "chevron-down" : "chevron-right"} size={12} tone="4" />
+          <Icon name={disclosure()} size={12} tone="4" />
         </If>
       </View>
     </View>
@@ -130,7 +148,7 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
       focusable
       accessibilityLabel={props.open ? title() : joinParts([title(), progress()])}
       accessibilityState={{ expanded: props.open }}
-      class="min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-md py-1 pr-2 focus-visible:ring-2 focus-visible:ring-focus"
+      class={`min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-md py-1 pr-2 ${focusRing}`}
       onPress={() => toggleExpanded(scope.threadId(), props.rowKey)}
     >
       <View class="relative size-6 shrink-0 items-center justify-center">

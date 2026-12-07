@@ -1,0 +1,70 @@
+import { signal, Storage, untracked, type Signal } from "nsh";
+
+export type Codec<T> = { parse(raw: string): T | undefined; format(value: T): string };
+
+export type Persisted<T> = Signal<T> & { reset(): void };
+
+export const flag: Codec<boolean> = {
+  parse: (raw) => raw === "1",
+  format: (value) => (value ? "1" : "0"),
+};
+
+export function number(fit: (value: number) => number): Codec<number> {
+  return {
+    parse: (raw) => (Number.isFinite(Number(raw)) ? fit(Number(raw)) : undefined),
+    format: String,
+  };
+}
+
+export function json<T>(read: (data: unknown) => T | undefined, invalid?: T): Codec<T> {
+  return {
+    parse(raw) {
+      try {
+        return read(JSON.parse(raw));
+      } catch {
+        return invalid;
+      }
+    },
+    format: (value) => JSON.stringify(value),
+  };
+}
+
+export const readStored = (key: string): Promise<string | null> => Storage.getItem(key).catch(() => null);
+export const writeStored = (key: string, value: string): Promise<void> => Storage.setItem(key, value);
+
+const restorers: { key: string; restore(raw: string): void }[] = [];
+
+export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persisted<T> {
+  const state = signal(initial);
+  let changed = false;
+  const write = (value: T) => {
+    changed = true;
+    state.set(value);
+    writeStored(key, codec.format(value)).catch(() => {});
+  };
+  restorers.push({
+    key,
+    restore(raw) {
+      if (changed) return;
+      const saved = codec.parse(raw);
+      if (saved !== undefined) state.set(saved);
+    },
+  });
+  return Object.assign(() => state(), {
+    set: write,
+    update: (change: (value: T) => T) => write(change(untracked(state))),
+    reset() {
+      changed = true;
+      state.set(initial);
+      Storage.removeItem(key).catch(() => {});
+    },
+  });
+}
+
+export async function restorePersisted(): Promise<void> {
+  const saved = await Promise.all(restorers.map(({ key }) => readStored(key)));
+  restorers.forEach(({ restore }, index) => {
+    const raw = saved[index];
+    if (raw != null) restore(raw);
+  });
+}

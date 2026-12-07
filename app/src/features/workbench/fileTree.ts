@@ -1,4 +1,4 @@
-import type { GitFileStatus, WorkspaceEntryView } from "../../store/workbench";
+import type { GitFileStatus, WorkspaceEntryView } from "../../store/types";
 
 export type DirState = {
   entries: WorkspaceEntryView[] | null;
@@ -31,21 +31,15 @@ export function flattenTree(dirs: Map<string, DirState>, open: Set<string>): Tre
   return rows;
 }
 
+const gitLetters: Record<GitFileStatus, string> = {
+  added: "A",
+  untracked: "U",
+  deleted: "D",
+  renamed: "R",
+  modified: "M",
+  conflicted: "C",
+};
+
 export function gitLetter(status: GitFileStatus | null): string | null {
-  switch (status) {
-    case "added":
-      return "A";
-    case "untracked":
-      return "U";
-    case "deleted":
-      return "D";
-    case "renamed":
-      return "R";
-    case "modified":
-      return "M";
-    case "conflicted":
-      return "C";
-    default:
-      return null;
-  }
+  return status ? gitLetters[status] : null;
 }

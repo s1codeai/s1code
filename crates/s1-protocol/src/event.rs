@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
 use crate::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, Timestamp};
-use crate::names::{from_unit_name, tag_name, unit_name};
 use crate::settings::Settings;
+use crate::string_enum;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -13,39 +13,20 @@ pub enum DeltaChannel {
     Thought,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TurnTrigger {
-    User,
-}
-
-impl TurnTrigger {
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        from_unit_name(value)
+string_enum! {
+    pub enum TurnTrigger {
+        User => "user",
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StopReason {
-    EndTurn,
-    MaxTokens,
-    MaxTurnRequests,
-    Refusal,
-    Cancelled,
-    Failed,
-}
-
-impl StopReason {
-    pub fn parse(value: &str) -> Option<Self> {
-        from_unit_name(value)
-    }
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
+string_enum! {
+    pub enum StopReason {
+        EndTurn => "end_turn",
+        MaxTokens => "max_tokens",
+        MaxTurnRequests => "max_turn_requests",
+        Refusal => "refusal",
+        Cancelled => "cancelled",
+        Failed => "failed",
     }
 }
 
@@ -73,23 +54,13 @@ pub struct Usage {
     pub reported_cost_nanos: Option<u64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PermissionOutcome {
-    ApprovedOnce,
-    ApprovedSession,
-    Denied,
-    Expired,
-    Cancelled,
-}
-
-impl PermissionOutcome {
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        from_unit_name(value)
+string_enum! {
+    pub enum PermissionOutcome {
+        ApprovedOnce => "approved_once",
+        ApprovedSession => "approved_session",
+        Denied => "denied",
+        Expired => "expired",
+        Cancelled => "cancelled",
     }
 }
 
@@ -152,8 +123,23 @@ pub enum ThreadEvent {
 }
 
 impl ThreadEvent {
-    pub fn event_type(&self) -> String {
-        tag_name(self)
+    pub fn event_type(&self) -> &'static str {
+        match self {
+            Self::TurnStarted { .. } => "turn_started",
+            Self::TurnEnded { .. } => "turn_ended",
+            Self::UserMsg { .. } => "user_msg",
+            Self::QueuedMessageRemoved { .. } => "queued_message_removed",
+            Self::AgentDelta { .. } => "agent_delta",
+            Self::AgentMsg { .. } => "agent_msg",
+            Self::Thought { .. } => "thought",
+            Self::Plan { .. } => "plan",
+            Self::Item { .. } => "item",
+            Self::Permission { .. } => "permission",
+            Self::ContextReset { .. } => "context_reset",
+            Self::System { .. } => "system",
+            Self::Checkpoint { .. } => "checkpoint",
+            Self::RolledBack { .. } => "rolled_back",
+        }
     }
 
     pub fn item(&self) -> Option<&Item> {
@@ -245,18 +231,67 @@ mod tests {
             },
             5,
         );
+        let item_id = item.item_id.clone();
+        let turn_id = item.turn_id.clone();
+        let wrapped = |item: &Item| item.clone();
         let events = [
-            ThreadEvent::for_item(item.clone()),
+            ThreadEvent::TurnStarted {
+                turn_id: turn_id.clone(),
+                trigger: TurnTrigger::User,
+                at: 1,
+            },
+            ThreadEvent::TurnEnded {
+                turn_id: turn_id.clone(),
+                stop_reason: StopReason::EndTurn,
+                at: 2,
+                usage: Usage::default(),
+            },
+            ThreadEvent::UserMsg {
+                item: wrapped(&item),
+            },
+            ThreadEvent::QueuedMessageRemoved {
+                item_id: item_id.clone(),
+            },
             ThreadEvent::AgentDelta {
-                item_id: item.item_id.clone(),
-                turn_id: item.turn_id.clone(),
+                item_id,
+                turn_id: turn_id.clone(),
                 channel: DeltaChannel::Message,
                 text: "do".into(),
             },
-            ThreadEvent::TurnStarted {
-                turn_id: TurnId::from_raw("trn_1"),
-                trigger: TurnTrigger::User,
-                at: 1,
+            ThreadEvent::AgentMsg {
+                item: wrapped(&item),
+            },
+            ThreadEvent::Thought {
+                item: wrapped(&item),
+            },
+            ThreadEvent::Plan {
+                item: wrapped(&item),
+            },
+            ThreadEvent::Item {
+                item: wrapped(&item),
+            },
+            ThreadEvent::Permission {
+                permission: serde_json::from_value(serde_json::json!({
+                    "request_id": "req_1", "thread_id": "thr_1", "action": "execute",
+                    "created_at": 1
+                }))
+                .unwrap(),
+                outcome: None,
+            },
+            ThreadEvent::ContextReset {
+                item: wrapped(&item),
+            },
+            ThreadEvent::System {
+                item: wrapped(&item),
+            },
+            ThreadEvent::Checkpoint {
+                checkpoint: serde_json::from_value(serde_json::json!({
+                    "thread_id": "thr_1", "ordinal": 0, "status": "ready", "captured_at": 1
+                }))
+                .unwrap(),
+            },
+            ThreadEvent::RolledBack {
+                turn_ids: vec![turn_id],
             },
         ];
         for event in events {

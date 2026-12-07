@@ -1,31 +1,24 @@
 import { Clipboard, effect, platform, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { MenuItem as NativeMenuItem } from "nsh/desktop";
-import { terminalAttach, terminalOpen, terminalResize, terminalWrite, type TerminalView } from "../../store/terminal";
+import { latest, task } from "../../lib/reactive";
+import { pending } from "../../lib/timers";
+import { openTerminal, terminalFeed, terminalResize, terminalWrite } from "../../store/terminal";
+import type { TerminalView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
-import { Terminal, type TerminalRef } from "../../ui/Terminal";
+import { Terminal } from "../../ui/Terminal";
 import { Txt } from "../../ui/Txt";
-import { copyText, report } from "../shell/feedback";
+import { copyText, report } from "../../shared/feedback";
 import { SelectionMenu, selectionActions } from "./SelectionMenu";
 import { terminalRecord, type SelectionRecord } from "./selection";
 import { trackSelection } from "./selectionState";
 
-const DEFAULT_COLS = 120;
-const DEFAULT_ROWS = 30;
-
-export async function openTerminal(threadId: string): Promise<TerminalView> {
-  return terminalOpen(threadId, DEFAULT_COLS, DEFAULT_ROWS);
-}
-
 type Exit = { code: number | null };
 
-export function TerminalPanel(props: { threadId: string; terminalId: string; terminalNumber: number; active: boolean; onReopen?: (terminal: TerminalView) => void }) {
+export function TerminalPanel(props: { threadId: string; terminalId: string; terminalNumber: number; onReopen?: (terminal: TerminalView) => void }) {
   const replaced = signal<{ from: string; to: string } | null>(null);
   const exit = signal<Exit | null>(null);
-  const reopening = signal(false);
-  const ready = signal(false);
-  let view: TerminalRef | undefined;
   const selection = signal<SelectionRecord | null>(null);
   const actionSelection = signal<SelectionRecord | null>(null);
   const contextSelection = signal<SelectionRecord | null>(null);
@@ -36,34 +29,36 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
     if (web) webMenuOpen.set(open);
   };
   const selectionLabel = () => t("context.selectionActions");
-  let selectionGeneration = 0;
+  const selectionTurn = latest();
+  const clearFrame = pending();
+  const pressFrame = pending();
   let actionPress: { openedMenu: boolean } | null = null;
   trackSelection(() => `term:${props.terminalId}`, selection);
 
   const select = (text: string, start?: number | null) => {
-    const generation = ++selectionGeneration;
+    const fresh = selectionTurn();
     selection.set(null);
     if (!text) {
       const clearAction = () => {
-        if (generation !== selectionGeneration) return;
+        if (!fresh()) return;
         if (!actionPress) actionSelection.set(null);
         else if (actionPress.openedMenu) actionPress = null;
       };
       if (web) clearAction();
-      else requestAnimationFrame(clearAction);
+      else clearFrame.frame(clearAction);
       return;
     }
     actionPress = null;
     actionSelection.set(null);
-    view?.text().then((snapshot) => {
-      if (generation !== selectionGeneration) return;
+    feed.view()?.text().then((snapshot) => {
+      if (!fresh()) return;
       const record = terminalRecord(terminalId(), props.terminalNumber, text, snapshot, start);
       selection.set(record);
       actionSelection.set(record);
     }).catch(() => {});
   };
   const resetSelection = () => {
-    selectionGeneration++;
+    selectionTurn();
     actionPress = null;
     selection.set(null);
     actionSelection.set(null);
@@ -74,13 +69,12 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
   const endActionPress = () => {
     const press = actionPress;
     if (!press) return;
-    requestAnimationFrame(() => {
+    pressFrame.frame(() => {
       if (press !== actionPress || press.openedMenu) return;
       actionPress = null;
       actionSelection.set(selection());
     });
   };
-  let pending: string[] = [];
   let size: { cols: number; rows: number } | null = null;
 
   const terminalId = () => {
@@ -88,37 +82,19 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
     return swap && swap.from === props.terminalId ? swap.to : props.terminalId;
   };
 
-  const show = (data: string, reset: boolean) => {
-    if (!view) {
-      if (reset) pending = [];
-      pending.push(data);
-      return;
-    }
-    if (reset) {
-      resetSelection();
-      view.reset();
-    }
-    if (data) view.write(data);
-  };
-
-  effect(() => {
-    const id = terminalId();
-    exit.set(null);
-    if (size) void terminalResize(id, size.cols, size.rows);
-    return terminalAttach(id, show, (code) => exit.set({ code }));
+  const feed = terminalFeed(terminalId, {
+    onExit: (code) => exit.set({ code }),
+    onReset: resetSelection,
+    onAttach(id) {
+      exit.set(null);
+      if (size) void terminalResize(id, size.cols, size.rows);
+    },
   });
 
   effect(() => {
-    if (props.active && ready() && exit() === null) view?.focus();
+    const view = feed.view();
+    if (view && exit() === null) view.focus();
   });
-
-  const attachView = (ref: TerminalRef) => {
-    view = ref;
-    const queued = pending;
-    pending = [];
-    for (const data of queued) ref.write(data);
-    ready.set(true);
-  };
 
   const send = (data: string) => {
     if (exit() !== null) return;
@@ -131,7 +107,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
   };
 
   const copyAll = () => {
-    view?.text().then(copyText).catch(() => copyText(""));
+    feed.view()?.text().then(copyText).catch(() => copyText(""));
   };
 
   const paste = () => {
@@ -144,7 +120,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
 
   const clear = () => {
     resetSelection();
-    view?.reset();
+    feed.view()?.reset();
     send("\u000c");
   };
 
@@ -159,23 +135,17 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
     ];
   };
 
-  const reopen = async () => {
-    if (reopening()) return;
-    reopening.set(true);
-    try {
-      const opened = await openTerminal(props.threadId);
-      if (opened.error) {
-        report({ ok: false, code: opened.error });
-        return;
-      }
-      resetSelection();
-      view?.reset();
-      replaced.set({ from: props.terminalId, to: opened.terminalId });
-      props.onReopen?.(opened);
-    } finally {
-      reopening.set(false);
+  const reopen = task(async () => {
+    const opened = await openTerminal(props.threadId);
+    if (opened.error) {
+      report({ ok: false, code: opened.error });
+      return;
     }
-  };
+    resetSelection();
+    feed.view()?.reset();
+    replaced.set({ from: props.terminalId, to: opened.terminalId });
+    props.onReopen?.(opened);
+  });
 
   return (
     <View testID="terminal-panel" class="min-h-0 min-w-0 flex-1 flex-col bg-background">
@@ -192,7 +162,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
             } : undefined}
             onSelectionChange={({ text, start }) => select(text, start)}
           >
-            <Terminal label={t("terminal.label")} testID="terminal-view" terminalRef={attachView} onData={send} onResize={resize} />
+            <Terminal label={t("terminal.label")} testID="terminal-view" terminalRef={feed.ref} onData={send} onResize={resize} />
           </View>
         }
       >
@@ -232,7 +202,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
             <Txt size="small" tone="3" grow>
               {ended().code === null ? t("terminal.ended") : t("terminal.exited", { code: String(ended().code) })}
             </Txt>
-            <Button label={t("terminal.reopen")} variant="outline" icon="refresh" busy={reopening()} testID="terminal-reopen" onPress={() => void reopen()} />
+            <Button label={t("terminal.reopen")} variant="outline" icon="refresh" busy={reopen.busy()} testID="terminal-reopen" onPress={() => void reopen()} />
           </View>
         )}
       </If>

@@ -9,7 +9,6 @@ pub mod item;
 mod macros;
 pub mod model;
 pub mod model_selection;
-pub mod names;
 pub mod ops;
 pub mod permission;
 pub mod rpc;
@@ -19,6 +18,7 @@ pub mod task;
 pub mod terminal;
 pub mod version;
 pub mod workbench;
+pub mod worktree;
 
 pub use error::{ErrorCode, RpcError};
 pub use event::{EnvEvent, PermissionOutcome, ThreadEvent};
@@ -36,4 +36,3 @@ pub use settings::{
     AgentSettings, ChatDefaults, FollowUp, Maintenance, Settings, SettingsUpdateParams,
 };
 pub use version::{PROTOCOL_VERSION, ProtocolVersion};
-pub mod worktree;

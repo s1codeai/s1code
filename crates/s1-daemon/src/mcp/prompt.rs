@@ -69,7 +69,7 @@ pub fn output_instructions(schema: &Value) -> String {
 
 pub fn provider_text(
     entry: &QueuedMessage,
-    lookup: impl Fn(&str) -> Option<s1_provider::context::ThreadRecord>,
+    lookup: impl Fn(&str) -> Option<crate::runtime::context::ThreadRecord>,
 ) -> String {
     let sender = entry
         .delegated_from
@@ -77,7 +77,7 @@ pub fn provider_text(
         .map(|from| &from.parent_thread_id);
     let text = with_sender_note(
         sender,
-        &s1_provider::context::project(&entry.text, entry.context.as_ref(), lookup),
+        &crate::runtime::context::project(&entry.text, entry.context.as_ref(), lookup),
     );
     match &entry.output_schema {
         Some(schema) if !starts_with_command(&entry.text) => {

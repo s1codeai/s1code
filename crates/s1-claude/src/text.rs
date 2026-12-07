@@ -1,4 +1,4 @@
-use s1_provider::text::{CliOutput, run_cli};
+use s1_provider::text::{CliOutput, cli_failure, run_cli};
 use s1_provider::{TextError, TextRequest};
 use serde_json::Value;
 
@@ -71,23 +71,7 @@ pub fn structured_output(stdout: &str) -> Option<Value> {
 }
 
 fn failure(output: &CliOutput) -> TextError {
-    let stdout = output.stdout.trim();
-    let stderr = output.stderr.trim();
-    let detail = error_result(stdout).unwrap_or_else(|| {
-        if stderr.is_empty() {
-            stdout.to_owned()
-        } else {
-            stderr.to_owned()
-        }
-    });
-    if detail.is_empty() {
-        TextError::new(format!(
-            "Claude CLI command failed with code {}.",
-            output.code.unwrap_or(-1)
-        ))
-    } else {
-        TextError::new(format!("Claude CLI command failed: {detail}"))
-    }
+    cli_failure("claude", output, error_result(output.stdout.trim()))
 }
 
 pub async fn generate(mut request: TextRequest) -> Result<Value, TextError> {

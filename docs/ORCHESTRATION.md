@@ -1,6 +1,6 @@
 # s1code 多 Agent 编排方案
 
-> **状态**：v4 已于 2026-12-01 确认；M2 本机编排已在 `crates/s1-daemon/src/mcp/` 落地并由 `crates/s1-daemon/tests/mcp.rs` 测试覆盖（尚未对齐项见 §13.1，延后范围见 §2 与 §4.3）。
+> **状态**：v4 已于 2026-12-01 确认。M2 本机编排已落地（`crates/s1-daemon/src/mcp/`，测试 `crates/s1-daemon/tests/mcp.rs`）；尚未对齐项见 §13.1，延后范围见 §2 与 §4.3。
 > **方针**：契约与行为完全对照 T3 Code，T3 有现成做法的地方一律照搬，不自己设计；代码按 Rust 的惯常写法实现（§13）。只替换品牌名；不属于编排、s1code 也还没有的产品功能（PR、浏览器预览、设备等）暂不挂载，上线时同样照搬。
 > **工具定义**：33 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，取自 T3 开源 `main` `a5031e5e` 的实际下发版本。
 
@@ -29,11 +29,10 @@
 
 ---
 
-## 2. 已落地与延后范围
+## 2. 延后范围
 
-- **已落地（M2 本机编排）**：SQLite 任务 / 线程 / 队列 schema（`crates/s1-daemon/src/db.rs`）、本机 HTTP `/mcp` 服务与每会话 Bearer 凭证（`crates/s1-daemon/src/mcp/server.rs`、`registry.rs`）、`crates/s1-daemon/src/mcp/tools/` 派发的 29 个本机工具及 `catalog.rs` 按作用域控制的可见性、唤醒批次合并（`wake.rs`）、worktree 隔离（`worktree.rs`）、Claude / Codex 的 prompt 与 MCP 注入、上下文字节预算测试（`budget.rs`）、RichEditor `@` 提及，以及移植的 83 条评测用例 + Rust 执行器（`xtask/src/eval/`）。M2 内剩余的小缺口见 §13.1。
-- **延后（M3）**：peer link（OAuth 配对、密钥库、`S1-Mode-Limit`、转发、远程子任务、`s1_thread_handoff` / `thread_import`、`@机器`）、4 个关联环境工具（由 `catalog.rs` 隐藏）与云端穿透。
-- **延后（Phase 3+ / 未排期）**：§4.3 列出的产品专属工具（PR / CI、Issue、定时任务、`request_secret`、`send_to_user`、浏览器 / 设备 / HTML / 主题）。
+- **M3**：peer link（OAuth 配对、密钥库、`S1-Mode-Limit`、转发、远程子任务、`s1_thread_handoff` / `thread_import`、`@机器`）、4 个关联环境工具（由 `catalog.rs` 隐藏）与云端穿透。
+- **Phase 3+ / 未排期**：§4.3 列出的产品专属工具（PR / CI、Issue、定时任务、`request_secret`、`send_to_user`、浏览器 / 设备 / HTML / 主题）。
 
 ---
 
@@ -144,11 +143,7 @@ flowchart LR
 | `<runtime_info>`（告诉 Agent 运行在哪个 harness、文件链接与媒体嵌入格式） | 界面支持点击文件链接与嵌入媒体时 |
 | 浏览器预览、设备、HTML 渲染、主题、项目增删改与克隆、反馈、MCP 服务管理 | 不在当前规划内 |
 
-### 4.4 工具 Schema
-
-`delegate_task` 及其他全部工具的完整 JSON schema 在 [orchestration-tools.json](./orchestration-tools.json) 中（由 `crates/s1-daemon/src/mcp/catalog.rs` 在编译时嵌入），不在本文重复抄录。
-
-### 4.5 返回值与错误
+### 4.4 返回值与错误
 
 照 T3 contracts（`packages/contracts/src/orchestratorMcp.ts`）。`delegate_task` 的返回字段：`taskId`、`childThreadId`、`remoteChild`、`link`、`childRunId`、`childNodeId`、`status`、`workState`、`hasPendingChildRuns`、`latestTerminalRunId`、`latestTerminalStatus`、`latestTerminalSummary`、`latestTerminalResultContextTransferId`、`providerInstanceId`、`model`、`executedModel`、`options`、`summary`、`resultContextTransferId`、`hasPendingQuestion`、`pendingApproval`、`waitTimedOut`、`next`。
 
@@ -223,10 +218,6 @@ stateDiagram-v2
 
 `interactionMode: "plan"` 时 Claude 用 `permissionMode: "plan"`；Codex 每次 `turn/start` 都带 `collaborationMode: { mode, settings }`，退出 plan 时也要带上 `default` 来清除。
 
-### 5.5 数据模型
-
-实现于 `crates/s1-daemon/src/db.rs`、`crates/s1-daemon/src/store/tasks.rs` 与 `crates/s1-protocol/src/task.rs`：`delegated_tasks` 存放 §5.1 的字段（无 `access` 列），父 run 跟踪唤醒批次，`threads` 存放运行状态全集、整理状态与谱系（无 `orchestration_enabled` 开关），权限使用包含 `auto` 的全部四档，`DelegationStatus` 包含全部 8 个变体，`ItemBody::Delegation` 携带 `model`、`executed_model`、`role`、`isolation`、`work_state`、`title` 与 `remote_child`。
-
 ---
 
 ## 6. Prompt
@@ -246,11 +237,7 @@ stateDiagram-v2
 | Claude：Background work you wait on | 原样 |
 | Claude：`send_to_user` | 工具未挂载，说明不注入 |
 
-### 6.2 来源与字节预算
-
-注入的指令段落位于 `crates/s1-daemon/src/mcp/instructions.rs`（两个 provider 共用第一段 + 第二段，Claude 另加后台等待附加段）。Claude 追加文本、Codex `additionalContext` 各段以及紧凑 MCP 工具目录 JSON 的精确 UTF-8 字节数在 `crates/s1-daemon/src/mcp/budget.rs` 中对照提交基线强制校验，并由 `.github/workflows/agent-context-budget.yml` 拦截增长；运行 `cargo xtask mcp-tool-use --context` 可查看当前总数。
-
-### 6.3 唤醒消息、停止说明、子线程
+### 6.2 唤醒消息、停止说明、子线程
 
 - **唤醒**：照 T3 `delegatedCompletionWakeDetail`（`Orchestrator.ts:997`），每个任务一段 `Delegated task <id> (<title>) in child thread <id> [<status>]:\n<result>`，多个任务共享 16,000 字节内联预算，放不下的提示 `Use task_status with taskId <id> to read the result.`
 - **停止**：父线程 Stop 后照 `RestartBackgroundNote` 补一条说明，列出被一并停止的子任务。
@@ -394,39 +381,9 @@ ARCHITECTURE、ROADMAP、FRONTEND、SETTINGS 已同步。
 
 T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行为，不是代码：工具名、参数、返回字段、错误码、状态值、文案、注入文本逐字一致，行为对照 T3 源码实现；代码本身按 Rust 的惯常写法组织，不把 TS 的写法翻译过来。
 
-| T3 | s1code |
-| :--- | :--- |
-| `effect/ai` 的 `Tool.make` + Schema | [orchestration-tools.json](./orchestration-tools.json) 作为唯一来源，编译时嵌入并一次解析成 `rmcp::model::Tool` |
-| `packages/contracts/src/orchestratorMcp.ts` 的入参 Schema | 每个工具一个 `#[derive(Deserialize)]` 结构体；T3 的边界规则做成类型：`Text<MAX>`（去空白、非空、长度上限）、`Limit<MAX>`（正整数，超过上限截断）、`Options`（数组或对象两种写法）、`json_or_text`（`target` 接受 JSON 字符串）、`Inheritable<T>`（`"inherit"` 或具体值） |
-| 返回值 Schema | 每个结果一个 `#[derive(Serialize)]` 结构体，字段顺序照 T3；时间用 `IsoTime` 序列化成 `toISOString` 的格式 |
-| 字符串字面量联合 | 枚举：`DelegationStatus`、`CompletionWake`、`CompletionDelivery`、`Isolation`、`DelegationMode`、`InteractionMode`、`WorkState`（`s1-protocol::task`），由 `string_enum!` 生成 serde 名、`as_str`、`parse`，保证三者一致 |
-| `OrchestratorMcpFailure` | `ToolError { code: FailureCode, message }`（`thiserror`），T3 的 16 个错误码全部是枚举成员；`StoreError` 与 serde 错误经 `From` 转换，工具里直接用 `?` |
-| `McpHttpServer`（Effect HTTP） | `rmcp` 的 `StreamableHttpService`（无状态、JSON 响应）挂在 `hyper` 上，路由 `/mcp` |
-| `McpSessionRegistry` | `mcp/registry.rs`：32 字节随机 token，以 SHA-256 摘要（`[u8; 32]`）为键，会话 id 用 `uuid` |
-| `McpToolExposure`、`EnabledWhen` | `ToolName` 枚举即已实现的工具集；`catalog::resolve` 按作用域决定可见与可调 |
-| `OrchestratorMcpService` | `mcp/tools/`：`capabilities`、`tasks`、`threads`、`projects` 各一个模块，统一接收 `Context { engine, scope }` |
-| `DelegatedCompletionDelivery` | `mcp/wake.rs`：子线程一轮结束经 `Notices` 的通道串行处理，合并唤醒；显式取消与停止父线程把交付标为 `disposed`，不唤醒 |
-| 等待（`wait` 模式） | `tokio::sync::watch` 订阅状态变化，`timeout_at` 到期即升级唤醒，不存在漏通知的窗口 |
-| worktree 准备 | `mcp/worktree.rs` 用 `tokio::process` 调 `git`，不阻塞运行时 |
-| 子任务表 | `store/tasks.rs`：`DelegatedTask` 全部字段带类型，未知取值读出时报错而不是静默兜底；部分更新用 `TaskUpdate` |
-| `ClaudeAdapterV2` 的注入 | `s1-claude`：`initialize` 加 `appendSystemPrompt`，会话开始后发 `mcp_set_servers`；Claude 设置用结构体解析 |
-| `CodexAdapterV2` 的注入 | `s1-codex`：`thread/start` 配置的 `mcp_servers.*` 用结构体序列化，`turn/start` 加 `additionalContext` |
-| `evals/mcp-tool-use` | `xtask/src/eval/` 中的 Rust 执行器（`cargo xtask mcp-tool-use`），读取 s1code 的注入文本与工具定义 |
+工具定义以 [orchestration-tools.json](./orchestration-tools.json) 为唯一来源并在编译时嵌入；T3 的入参边界规则做成类型（`crates/s1-daemon/src/mcp/args.rs`），字符串字面量联合做成 `string_enum!` 枚举，未知取值读出时报错而不是静默兜底。
 
 ### 13.1 尚未对齐 T3 的地方
-
-下列各项已补齐，行为照 T3：
-
-- **附件**：`s1_attachment_prepare_upload` 签发 HMAC 令牌，`POST /api/attachments/upload/<token>` 落盘到 `<home>/attachments`；`s1_attachment_discard` 只许签发者丢弃；`s1_thread_send_attachments` 与 `s1_thread_launch` 把待传附件复制进目标线程的编号。`s1_thread_send_attachments` 的 `mode: "queue"` 让附件在独立轮次投递，适用于 Agent 给自身安排后续任务。消息正文末尾列出保存路径；Claude 收到图片与 PDF 文档块（会话 28 MiB / 100 页预算），Codex 收到 data URL 图片。
-- **标题生成**：`regenerate_title` 与 launch 的 `generateTitle` 在后台调用代理 CLI（`claude -p --json-schema`、`codex exec --output-schema`），提示词、上下文截取、标题清洗与失败信息照 T3；改名或归档撤销进行中的生成。
-- **向用户提问**：Claude 的 `AskUserQuestion` 与 Codex 的 `item/tool/requestUserInput` 成为提问条目，界面在输入框上方作答，父线程被唤醒后可用 `s1_pending_request` 代答。
-- **后台命令**：跟踪 Claude 的后台命令与 Monitor，`s1_background_wait` 与线程状态照 T3。
-- **搜索**：拼写容错、连写词、NFKD 去重音与两轮排序已移植。
-- **线程链接**：`[Title](s1-thread://v2/local/<id>)`，与 T3 的 `formatThreadLink` 一致；`@` 线程芯片送给代理前投影成 `<s1_context>` 信封。
-- **输入框**：RichEditor，`@` 提及是行内芯片（模型带厂商色点），草稿仍以文本保存。
-- **评测执行器**：`cargo xtask mcp-tool-use`（Rust），支持 `--dry-run` 与 `--context`；真实运行需 `ANTHROPIC_API_KEY`，全量约 25–45 美元。
-
-仍未对齐：
 
 - **workflow 与 setup 脚本**：没有 Claude workflow 与项目 setup 脚本，`s1_workflow_stop` 与 handoff 的 `setupScript` 照 T3 的「不在运行」/ `no-script` 作答。
 - **文档文本抽取**：T3 为 docx、xlsx、pptx、odt、epub、ipynb 等生成 `.txt` 侧车并在提示里注明；s1code 只给出保存路径，由代理自行读取。

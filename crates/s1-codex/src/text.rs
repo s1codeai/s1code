@@ -1,4 +1,4 @@
-use s1_provider::text::run_cli;
+use s1_provider::text::{cli_failure, run_cli};
 use s1_provider::{TextError, TextRequest};
 use serde::Deserialize;
 use serde_json::Value;
@@ -118,20 +118,7 @@ pub async fn generate(request: TextRequest) -> Result<Value, TextError> {
     );
     let output = run_cli(&request.program, &args, &request, &request.prompt, "codex").await?;
     if !output.success {
-        let stderr = output.stderr.trim();
-        let detail = if stderr.is_empty() {
-            output.stdout.trim()
-        } else {
-            stderr
-        };
-        return Err(TextError::new(if detail.is_empty() {
-            format!(
-                "Codex CLI command failed with code {}.",
-                output.code.unwrap_or(-1)
-            )
-        } else {
-            format!("Codex CLI command failed: {detail}")
-        }));
+        return Err(cli_failure("codex", &output, None));
     }
     let text = std::fs::read_to_string(&output_path)
         .map_err(|_| TextError::new("Codex CLI returned unexpected output format."))?;

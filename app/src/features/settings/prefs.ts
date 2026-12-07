@@ -1,4 +1,5 @@
-import { signal, Storage } from "nsh";
+import { signal } from "nsh";
+import { readStored, writeStored } from "../../lib/persisted";
 
 export type TimeFormat = "relative" | "12h" | "24h";
 export type SendKey = "enter" | "mod-enter";
@@ -29,14 +30,14 @@ export const prefs = () => state();
 
 export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]) {
   state.update((current) => ({ ...current, [key]: value }));
-  return Storage.setItem(storageKey, JSON.stringify(state()));
+  return writeStored(storageKey, JSON.stringify(state()));
 }
 
 function pick<T>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
 }
 
-export function parsePrefs(raw: string | null): Prefs {
+function parsePrefs(raw: string | null): Prefs {
   if (!raw) return defaultPrefs;
   let data: Record<string, unknown>;
   try {
@@ -58,6 +59,6 @@ export function parsePrefs(raw: string | null): Prefs {
 }
 
 export async function restorePrefs() {
-  const raw = await Storage.getItem(storageKey).catch(() => null);
+  const raw = await readStored(storageKey);
   state.set(parsePrefs(raw));
 }

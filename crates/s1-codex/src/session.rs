@@ -5,19 +5,28 @@ use std::time::Duration;
 use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::item::SystemCode;
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::shell::is_compact_command;
 use s1_protocol::task::InteractionMode;
-use s1_provider::{
-    DriverCommand, DriverEvent, SavedAttachment, SessionConfig, StartError, SubagentUpdate,
-};
+use s1_provider::json::str_of;
+use s1_provider::{DriverCommand, DriverEvent, EventSink, SavedAttachment, SessionConfig};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::approval::{self, ActiveTurn, Context, Pending, Plan};
-use crate::items::Items;
-use crate::provider::{Inner, ModelChoice};
-use crate::rpc::{AppServer, Route, RpcError};
+use crate::normalize::{Approval, Items};
+use crate::pool::{Activity, Pool};
+use crate::rpc::{AppServer, Route};
+use crate::usage;
 use crate::usage::TurnUsage;
 use crate::wire;
+
+mod children;
+mod launch;
+mod retry;
+
+use children::Child;
+use launch::{Launch, LaunchTask};
+use retry::Failure;
 
 pub const STOP_CONFIRM_TIMEOUT: Duration = Duration::from_secs(10);
 pub const QUEUED_START_TIMEOUT: Duration = Duration::from_secs(10);
@@ -57,13 +66,6 @@ pub enum Input {
     },
 }
 
-pub enum Launch {
-    Started(Value),
-    Compacting,
-    Failed(String),
-    Lost,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub enum Timer {
     QueuedStart,
@@ -74,7 +76,7 @@ pub enum Timer {
 
 pub struct Parts {
     pub id: u64,
-    pub inner: Arc<Inner>,
+    pub pool: Arc<Pool>,
     pub config: SessionConfig,
     pub server: Arc<AppServer>,
     pub native_id: String,
@@ -82,26 +84,13 @@ pub struct Parts {
     pub input_tx: Route,
     pub input_rx: mpsc::UnboundedReceiver<Input>,
     pub commands: mpsc::UnboundedReceiver<DriverCommand>,
-    pub events: mpsc::UnboundedSender<DriverEvent>,
-}
-
-struct Failure {
-    native_message: String,
-    native_code: Option<String>,
-    message: String,
-    auth: bool,
+    pub events: EventSink,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Policy {
     mode: PermissionMode,
     interaction: InteractionMode,
-}
-
-struct Child {
-    key: String,
-    items: Items,
-    turn: Option<String>,
 }
 
 struct Turn {
@@ -120,7 +109,13 @@ struct Turn {
     retry_gen: u64,
     capacity_attempt: u32,
     capacity_waiting: bool,
-    steer: Vec<(String, Vec<SavedAttachment>, Vec<Value>)>,
+    steer: Vec<Steer>,
+}
+
+struct Steer {
+    text: String,
+    attachments: Vec<SavedAttachment>,
+    input: Vec<Value>,
 }
 
 impl Turn {
@@ -148,7 +143,7 @@ impl Turn {
 
 struct Session {
     id: u64,
-    inner: Arc<Inner>,
+    pool: Arc<Pool>,
     config: SessionConfig,
     cwd: String,
     server: Arc<AppServer>,
@@ -158,7 +153,7 @@ struct Session {
     service_tier: Option<String>,
     policy: Policy,
     input_tx: Route,
-    events: mpsc::UnboundedSender<DriverEvent>,
+    events: EventSink,
     items: Items,
     usage: TurnUsage,
     approvals: HashMap<String, Pending>,
@@ -168,14 +163,14 @@ struct Session {
     children: HashMap<String, Child>,
     child_requests: HashMap<String, String>,
     generation: u64,
-    activity: (bool, bool),
+    activity: Activity,
     done: bool,
 }
 
 pub fn spawn(parts: Parts) {
     let Parts {
         id,
-        inner,
+        pool,
         config,
         server,
         native_id,
@@ -187,7 +182,7 @@ pub fn spawn(parts: Parts) {
     } = parts;
     let session = Session {
         id,
-        inner,
+        pool,
         cwd: config.cwd.to_string_lossy().into_owned(),
         items: Items::new(config.cwd.clone()),
         policy: Policy {
@@ -210,128 +205,10 @@ pub fn spawn(parts: Parts) {
         children: HashMap::new(),
         child_requests: HashMap::new(),
         generation: 0,
-        activity: (false, false),
+        activity: Activity::default(),
         done: false,
     };
     tokio::spawn(session.run(input_rx, commands));
-}
-
-fn start_error_detail(error: StartError) -> String {
-    match error {
-        StartError::NotInstalled(detail)
-        | StartError::AuthRequired(detail)
-        | StartError::Failed(detail) => detail,
-    }
-}
-
-struct LaunchTask {
-    inner: Arc<Inner>,
-    id: u64,
-    config: SessionConfig,
-    cwd: String,
-    server: Arc<AppServer>,
-    native_id: String,
-    model: Option<String>,
-    effort: Option<String>,
-    service_tier: Option<String>,
-    policy: Policy,
-    route: Route,
-    attached: bool,
-    generation: u64,
-    input: Vec<Value>,
-    compact: bool,
-}
-
-pub fn is_compact_command(text: &str) -> bool {
-    text.trim().eq_ignore_ascii_case("/compact")
-}
-
-impl LaunchTask {
-    async fn run(self) {
-        let outcome = self.start().await;
-        let _ = self.route.send(Input::Launched {
-            generation: self.generation,
-            outcome,
-        });
-    }
-
-    async fn start(&self) -> Launch {
-        let (server, thread_id) = if self.attached {
-            (self.server.clone(), self.native_id.clone())
-        } else {
-            match self
-                .inner
-                .open_thread(
-                    &self.config,
-                    &self.route,
-                    Some(&self.native_id),
-                    ModelChoice::Known(self.model.clone()),
-                )
-                .await
-            {
-                Ok(opened) => {
-                    self.inner
-                        .attach(self.id, opened.server.id(), &opened.native_id);
-                    let _ = self.route.send(Input::Attached {
-                        server: opened.server.clone(),
-                        native_id: opened.native_id.clone(),
-                        events: opened.events,
-                    });
-                    (opened.server, opened.native_id)
-                }
-                Err(error) => return Launch::Failed(start_error_detail(error)),
-            }
-        };
-        if self.compact {
-            return match server
-                .request_deadline(
-                    "thread/compact/start",
-                    wire::thread_id_params(&thread_id),
-                    None,
-                )
-                .await
-            {
-                Ok(_) => Launch::Compacting,
-                Err(RpcError::Remote { code, message })
-                    if wire::is_active_writer_error(code, &message) =>
-                {
-                    Launch::Failed(wire::THREAD_IN_USE_MESSAGE.to_owned())
-                }
-                Err(RpcError::Remote { message, .. }) => Launch::Failed(message),
-                Err(_) => Launch::Lost,
-            };
-        }
-        let summary = match server
-            .request_deadline("config/read", wire::config_read_params(&self.cwd), None)
-            .await
-        {
-            Ok(result) => wire::configured_reasoning_summary(&result).unwrap_or("auto"),
-            Err(RpcError::Unresponsive(_)) => return Launch::Lost,
-            Err(_) => "auto",
-        };
-        let params = wire::turn_start_params(wire::TurnStart {
-            thread_id: &thread_id,
-            input: self.input.clone(),
-            cwd: &self.cwd,
-            model: self.model.as_deref(),
-            effort: self.effort.as_deref(),
-            service_tier: self.service_tier.as_deref(),
-            summary,
-            mode: self.policy.mode,
-            interaction_mode: self.policy.interaction,
-            additional_context: wire::additional_context(&self.config.instructions),
-        });
-        match server.request_deadline("turn/start", params, None).await {
-            Ok(result) => Launch::Started(result),
-            Err(RpcError::Remote { code, message })
-                if wire::is_active_writer_error(code, &message) =>
-            {
-                Launch::Failed(wire::THREAD_IN_USE_MESSAGE.to_owned())
-            }
-            Err(RpcError::Remote { message, .. }) => Launch::Failed(message),
-            Err(_) => Launch::Lost,
-        }
-    }
 }
 
 impl Session {
@@ -367,23 +244,19 @@ impl Session {
         if self.done {
             return;
         }
-        let activity = (
-            self.turn.is_some() || !self.approvals.is_empty() || !self.questions.is_empty(),
-            self.items.has_running(),
-        );
+        let activity = Activity {
+            busy: self.turn.is_some() || !self.approvals.is_empty() || !self.questions.is_empty(),
+            pinned: self.items.has_running(),
+        };
         if activity != self.activity {
             self.activity = activity;
-            self.inner.set_activity(self.id, activity.0, activity.1);
+            self.pool.set_activity(self.id, activity);
         }
-    }
-
-    fn emit(&self, event: DriverEvent) {
-        let _ = self.events.send(event);
     }
 
     fn emit_all(&self, events: Vec<DriverEvent>) {
         for event in events {
-            self.emit(event);
+            self.events.emit(event);
         }
     }
 
@@ -464,24 +337,21 @@ impl Session {
         let input = wire::user_input(&text, attachments);
         if let Some(turn) = self.turn.as_mut() {
             if turn.interrupting || is_compact_command(&text) {
-                self.emit(DriverEvent::SteerRejected {
-                    text,
-                    attachments: attachments.to_vec(),
-                });
-                return;
+                return self.reject_steer(text, attachments);
             }
             match input {
                 Ok(input) if !input.is_empty() => {
-                    turn.steer.push((text, attachments.to_vec(), input));
+                    turn.steer.push(Steer {
+                        text,
+                        attachments: attachments.to_vec(),
+                        input,
+                    });
                     self.flush_steer();
                 }
                 Ok(_) => {}
                 Err(error) => {
                     tracing::warn!("codex steer rejected: {error}");
-                    self.emit(DriverEvent::SteerRejected {
-                        text,
-                        attachments: attachments.to_vec(),
-                    });
+                    self.reject_steer(text, attachments);
                 }
             }
             return;
@@ -492,8 +362,8 @@ impl Session {
             Err(error) => return self.fail_turn(error.to_string()),
         };
         self.generation += 1;
-        let attached = self.inner.begin_turn(self.id);
-        self.activity.0 = true;
+        let attached = self.pool.begin_turn(self.id);
+        self.activity.busy = true;
         self.turn = Some(Turn::new(
             self.generation,
             self.policy,
@@ -503,8 +373,12 @@ impl Session {
         self.launch(input, attached);
     }
 
+    fn reject_steer(&self, text: String, attachments: &[SavedAttachment]) {
+        self.events.steer_rejected(text, attachments.to_vec());
+    }
+
     fn fail_turn(&self, detail: String) {
-        self.emit(DriverEvent::TurnEnded {
+        self.events.emit(DriverEvent::TurnEnded {
             stop: StopReason::Failed,
             failure: Some((SystemCode::AgentError, detail)),
             usage: Default::default(),
@@ -516,7 +390,7 @@ impl Session {
             return;
         };
         let task = LaunchTask {
-            inner: self.inner.clone(),
+            pool: self.pool.clone(),
             id: self.id,
             config: self.config.clone(),
             cwd: self.cwd.clone(),
@@ -550,11 +424,11 @@ impl Session {
         let thread_id = self.native_id.clone();
         let events = self.events.clone();
         tokio::spawn(async move {
-            for (text, attachments, input) in inputs {
-                let params = wire::turn_steer_params(&thread_id, &turn_id, &input);
+            for steer in inputs {
+                let params = wire::turn_steer_params(&thread_id, &turn_id, &steer.input);
                 if let Err(error) = server.request("turn/steer", params).await {
                     tracing::warn!(%error, "codex turn/steer failed");
-                    let _ = events.send(DriverEvent::SteerRejected { text, attachments });
+                    events.steer_rejected(steer.text, steer.attachments);
                 }
             }
         });
@@ -574,7 +448,7 @@ impl Session {
                 turn.native_id = Some(turn_id.to_owned());
                 turn.started |= started;
                 self.usage.begin(turn_id, !turn.continuation);
-                self.emit(DriverEvent::TurnCursor {
+                self.events.emit(DriverEvent::TurnCursor {
                     native_id: turn_id.to_owned(),
                 });
             }
@@ -597,8 +471,7 @@ impl Session {
                 self.end_turn(StopReason::Failed, Some((SystemCode::AgentError, detail)))
             }
             Launch::Started(result) => {
-                let turn_value = result.get("turn").cloned().unwrap_or(Value::Null);
-                let Some(turn_id) = turn_value.get("id").and_then(Value::as_str) else {
+                let Some(turn_id) = wire::id_in(&result, "turn") else {
                     self.end_turn(
                         StopReason::Failed,
                         Some((
@@ -608,7 +481,10 @@ impl Session {
                     );
                     return;
                 };
-                let started = turn_value.get("startedAt").is_some_and(|s| !s.is_null());
+                let started = result
+                    .get("turn")
+                    .and_then(|turn| turn.get("startedAt"))
+                    .is_some_and(|s| !s.is_null());
                 if let Some(turn) = self.turn.as_mut() {
                     turn.launched = true;
                 }
@@ -730,17 +606,9 @@ impl Session {
                 turn.latest_failure = None;
                 turn.retry = None;
                 turn.retry_gen += 1;
-                let attached = self.inner.is_attached(self.id);
+                let attached = self.pool.is_attached(self.id);
                 self.launch(Vec::new(), attached);
             }
-        }
-    }
-
-    fn complete_retry(&mut self) {
-        if let Some(turn) = self.turn.as_mut()
-            && turn.retry.take().is_some()
-        {
-            turn.retry_gen += 1;
         }
     }
 
@@ -763,11 +631,7 @@ impl Session {
         self.emit_all(out);
         match method {
             "turn/started" => {
-                if let Some(turn_id) = params
-                    .get("turn")
-                    .and_then(|t| t.get("id"))
-                    .and_then(Value::as_str)
-                {
+                if let Some(turn_id) = wire::id_in(params, "turn") {
                     self.register_native(turn_id, true);
                     self.flush_steer();
                     self.maybe_send_interrupt();
@@ -782,16 +646,15 @@ impl Session {
                 ) {
                     self.usage.update(turn_id, token_usage);
                     if let Some(report) = crate::usage::context_report(token_usage) {
-                        self.emit(DriverEvent::Context(report));
+                        self.events.emit(DriverEvent::Context(report));
                     }
                 }
             }
             wire::RATE_LIMITS_UPDATED => {
-                if let Some(limits) = params
-                    .get("rateLimits")
-                    .and_then(|snapshot| wire::usage_limits(snapshot, s1_protocol::model::now_ms()))
-                {
-                    self.emit(DriverEvent::Limits(limits));
+                if let Some(limits) = params.get("rateLimits").and_then(|snapshot| {
+                    usage::usage_limits(snapshot, s1_protocol::model::now_ms())
+                }) {
+                    self.events.emit(DriverEvent::Limits(limits));
                 }
             }
             "serverRequest/resolved" => {
@@ -800,7 +663,7 @@ impl Session {
                 }
             }
             "thread/closed" => {
-                self.inner.detach(self.id);
+                self.pool.detach(self.id);
                 let mut out = Vec::new();
                 self.items.cancel_running(None, &mut out);
                 self.emit_all(out);
@@ -809,223 +672,79 @@ impl Session {
         }
     }
 
-    fn adopt(&mut self, spawn: crate::items::Spawn, out: &mut Vec<DriverEvent>) {
-        if spawn.thread == self.native_id || self.children.contains_key(&spawn.thread) {
-            return;
+    fn items_of(&mut self, child: Option<&str>) -> Option<&mut Items> {
+        match child {
+            Some(thread) => self.children.get_mut(thread).map(|child| &mut child.items),
+            None => Some(&mut self.items),
         }
-        self.server.adopt(&spawn.thread, &self.native_id);
-        out.push(DriverEvent::Subagent {
-            key: spawn.key.clone(),
-            update: SubagentUpdate::Started {
-                title: spawn.title,
-                model: spawn.model,
-            },
-        });
-        self.children.insert(
-            spawn.thread,
-            Child {
-                key: spawn.key,
-                items: Items::new(self.config.cwd.clone()),
-                turn: None,
-            },
-        );
     }
 
-    fn on_child(&mut self, thread: &str, method: &str, params: &Value) {
+    fn emit_for(&self, child: Option<&str>, events: Vec<DriverEvent>) {
+        let key = child
+            .and_then(|thread| self.children.get(thread))
+            .map(|child| child.key.as_str());
+        for event in events {
+            self.events.emit(match key {
+                Some(key) => DriverEvent::subagent(key, event),
+                None => event,
+            });
+        }
+    }
+
+    fn apply_plan(&mut self, plan: Plan, id: Value, params: &Value, child: Option<&str>) {
         let mut out = Vec::new();
-        self.items.on_child(thread, method, params, &mut out);
-        let Some(child) = self.children.get_mut(thread) else {
-            return;
-        };
-        let key = child.key.clone();
-        let mut inner = Vec::new();
-        let item = params.get("item");
-        match method {
-            "turn/started" => {
-                child.turn = params
-                    .get("turn")
-                    .and_then(|t| t.get("id"))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-            }
-            "turn/completed" => {
-                child.turn = None;
-                let stop = match params
-                    .get("turn")
-                    .and_then(|t| t.get("status"))
-                    .and_then(Value::as_str)
-                {
-                    Some("interrupted") => StopReason::Cancelled,
-                    Some("failed") => StopReason::Failed,
-                    _ => StopReason::EndTurn,
-                };
-                let mut cancelled = Vec::new();
-                child.items.cancel_running(None, &mut cancelled);
-                inner.extend(cancelled);
-                inner.push(DriverEvent::TurnEnded {
-                    stop,
-                    failure: None,
-                    usage: Usage::default(),
-                });
-            }
-            "item/started" | "item/completed"
-                if item.and_then(|i| i.get("type")).and_then(Value::as_str)
-                    == Some("userMessage") =>
-            {
-                if let Some(text) = item
-                    .filter(|_| method == "item/completed")
-                    .and_then(crate::items::user_text)
-                {
-                    out.push(DriverEvent::Subagent {
-                        key: key.clone(),
-                        update: SubagentUpdate::Prompt(text),
-                    });
-                }
-            }
-            _ => child.items.on_notification(method, params, &mut inner),
-        }
-        out.extend(inner.into_iter().map(|e| DriverEvent::subagent(&key, e)));
-        self.emit_all(out);
-    }
-
-    fn on_child_request(&mut self, thread: &str, id: Value, method: &str, params: &Value) {
-        let mode = self
-            .turn
-            .as_ref()
-            .map_or(self.policy.mode, |t| t.policy.mode);
-        let Some(child) = self.children.get_mut(thread) else {
-            return;
-        };
-        let plan = {
-            let ctx = Context {
-                turn: Some(ActiveTurn {
-                    mode,
-                    native_id: child.turn.as_deref(),
-                }),
-                cwd: &self.config.cwd,
-                items: &child.items,
-            };
-            approval::plan(&id, method, params, &ctx)
-        };
-        let key = child.key.clone();
-        let mut inner = Vec::new();
         match plan {
             Plan::Reply(result) => self.server.respond(&id, result),
             Plan::Error { code, message } => self.server.respond_error(&id, code, &message),
             Plan::Ask(ask) => {
                 let approval::Ask { pending, request } = *ask;
-                if let Some(item_id) = &pending.item_id {
-                    child.items.set_pending(item_id, true, true, &mut inner);
+                if let (Some(item_id), Some(items)) = (&pending.item_id, self.items_of(child)) {
+                    items.set_approval(item_id, Approval::Awaited, &mut out);
                 }
-                self.child_requests
-                    .insert(request.request_key.clone(), thread.to_owned());
+                self.claim_request(&request.request_key, child);
                 self.approvals.insert(request.request_key.clone(), pending);
-                inner.push(DriverEvent::Approval(request));
+                out.push(DriverEvent::Approval(request));
             }
             Plan::Question {
                 request_key,
                 questions,
             } => {
                 self.questions.insert(request_key.clone(), id);
-                self.child_requests
-                    .insert(request_key.clone(), thread.to_owned());
-                inner.push(DriverEvent::Question {
+                self.claim_request(&request_key, child);
+                out.push(DriverEvent::Question {
                     request_key,
-                    tool_key: params
-                        .get("itemId")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
+                    tool_key: str_of(params, "itemId").map(str::to_owned),
                     questions,
                 });
             }
         }
-        let wrapped = inner
-            .into_iter()
-            .map(|e| DriverEvent::subagent(&key, e))
-            .collect();
-        self.emit_all(wrapped);
+        self.emit_for(child, out);
+    }
+
+    fn claim_request(&mut self, request_key: &str, child: Option<&str>) {
+        if let Some(thread) = child {
+            self.child_requests
+                .insert(request_key.to_owned(), thread.to_owned());
+        }
     }
 
     fn settle_pending(&mut self, request_key: &str, item_id: Option<&str>, approved: bool) {
+        let thread = self.child_requests.get(request_key).cloned();
         let mut out = Vec::new();
-        match self.child_requests.get(request_key).cloned() {
-            Some(thread) => {
-                if let (Some(child), Some(item_id)) = (self.children.get_mut(&thread), item_id) {
-                    let mut inner = Vec::new();
-                    child
-                        .items
-                        .set_pending(item_id, false, approved, &mut inner);
-                    out.extend(
-                        inner
-                            .into_iter()
-                            .map(|e| DriverEvent::subagent(&child.key, e)),
-                    );
-                }
-            }
-            None => {
-                if let Some(item_id) = item_id {
-                    self.items.set_pending(item_id, false, approved, &mut out);
-                }
-            }
+        if let (Some(item_id), Some(items)) = (item_id, self.items_of(thread.as_deref())) {
+            let approval = if approved {
+                Approval::Granted
+            } else {
+                Approval::Dropped
+            };
+            items.set_approval(item_id, approval, &mut out);
         }
-        self.emit_all(out);
+        self.emit_for(thread.as_deref(), out);
     }
 
     fn withdrawn(&mut self, request_key: &str, event: DriverEvent) {
         let thread = self.child_requests.get(request_key).cloned();
-        match thread.and_then(|t| self.children.get(&t)) {
-            Some(child) => self.emit(DriverEvent::subagent(&child.key, event)),
-            None => self.emit(event),
-        }
-    }
-
-    fn on_error(&mut self, params: &Value) {
-        let Some(turn) = self.turn.as_mut() else {
-            return;
-        };
-        if let (Some(native), Some(turn_id)) = (
-            turn.native_id.as_deref(),
-            params.get("turnId").and_then(Value::as_str),
-        ) && native != turn_id
-        {
-            return;
-        }
-        let error = params.get("error").cloned().unwrap_or(Value::Null);
-        let native_message = error
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        let details = error
-            .get("additionalDetails")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|d| !d.is_empty())
-            .map(str::to_owned);
-        let info = error.get("codexErrorInfo").cloned().unwrap_or(Value::Null);
-        let message = details
-            .or_else(|| (!native_message.is_empty()).then(|| native_message.clone()))
-            .unwrap_or_else(|| wire::DEFAULT_FAILURE_MESSAGE.to_owned());
-        if params.get("willRetry").and_then(Value::as_bool) == Some(true) {
-            let fresh = turn.retry.is_none();
-            turn.retry = Some(message);
-            if fresh {
-                turn.retry_gen += 1;
-                let (generation, retry_gen) = (turn.generation, turn.retry_gen);
-                self.arm(
-                    generation,
-                    Timer::RetryBudget(retry_gen),
-                    PROVIDER_RETRY_BUDGET,
-                );
-            }
-        } else {
-            turn.latest_failure = Some(Failure {
-                native_code: wire::error_info_code(&info),
-                auth: wire::error_info_is_auth(&info),
-                native_message,
-                message,
-            });
-        }
+        self.emit_for(thread.as_deref(), vec![event]);
     }
 
     fn on_turn_completed(&mut self, params: &Value) {
@@ -1055,69 +774,6 @@ impl Session {
         }
     }
 
-    fn capacity_retry(&mut self, error: Option<&Value>) -> bool {
-        let Some(turn) = self.turn.as_mut() else {
-            return false;
-        };
-        let code = match error
-            .and_then(|e| e.get("codexErrorInfo"))
-            .filter(|i| !i.is_null())
-        {
-            Some(info) => wire::error_info_code(info),
-            None => turn
-                .latest_failure
-                .as_ref()
-                .and_then(|f| f.native_code.clone()),
-        };
-        if code.as_deref() != Some("serverOverloaded")
-            || turn.text.trim().to_lowercase() == "/compact"
-            || turn.capacity_attempt >= CAPACITY_MAX_RETRIES
-            || turn.interrupting
-        {
-            return false;
-        }
-        turn.capacity_attempt += 1;
-        turn.capacity_waiting = true;
-        if let Some(turn_id) = turn.native_id.take() {
-            self.finished.insert(turn_id);
-        }
-        let delay = (2_000u64 << (turn.capacity_attempt - 1)).min(30_000);
-        let generation = turn.generation;
-        self.arm(
-            generation,
-            Timer::CapacityRetry,
-            Duration::from_millis(delay),
-        );
-        true
-    }
-
-    fn failure(&self, error: Option<&Value>) -> (SystemCode, String) {
-        let turn = self.turn.as_ref();
-        let latest = turn.and_then(|t| t.latest_failure.as_ref());
-        let message = error
-            .and_then(|e| e.get("message"))
-            .and_then(Value::as_str)
-            .filter(|m| !m.is_empty());
-        let detail = match (latest, message) {
-            (Some(latest), None) => latest.message.clone(),
-            (Some(latest), Some(m)) if m == latest.native_message => latest.message.clone(),
-            (_, Some(m)) => m.to_owned(),
-            (None, None) => turn
-                .and_then(|t| t.retry.clone())
-                .unwrap_or_else(|| wire::DEFAULT_FAILURE_MESSAGE.to_owned()),
-        };
-        let auth = error
-            .and_then(|e| e.get("codexErrorInfo"))
-            .is_some_and(wire::error_info_is_auth)
-            || latest.is_some_and(|l| l.auth);
-        let code = if auth {
-            SystemCode::AgentAuthRequired
-        } else {
-            SystemCode::AgentError
-        };
-        (code, detail)
-    }
-
     fn withdraw_approvals(&mut self, out: &mut Vec<DriverEvent>) {
         let mut questions: Vec<String> = self.questions.drain().map(|(key, _)| key).collect();
         questions.sort();
@@ -1131,11 +787,36 @@ impl Session {
         for key in keys {
             if let Some(pending) = self.approvals.remove(&key) {
                 if let Some(item_id) = &pending.item_id {
-                    self.items.set_pending(item_id, false, false, out);
+                    self.items.set_approval(item_id, Approval::Dropped, out);
                 }
                 out.push(DriverEvent::ApprovalWithdrawn { request_key: key });
             }
         }
+    }
+
+    fn close_turn(
+        &mut self,
+        turn: Turn,
+        stop: StopReason,
+        failure: Option<(SystemCode, String)>,
+        out: &mut Vec<DriverEvent>,
+    ) {
+        out.extend(
+            turn.steer
+                .into_iter()
+                .map(|steer| DriverEvent::SteerRejected {
+                    text: steer.text,
+                    attachments: steer.attachments,
+                }),
+        );
+        out.push(DriverEvent::TurnEnded {
+            stop,
+            failure,
+            usage: Usage {
+                model_id: turn.model,
+                ..self.usage.complete()
+            },
+        });
     }
 
     fn end_turn(&mut self, stop: StopReason, failure: Option<(SystemCode, String)>) {
@@ -1152,73 +833,29 @@ impl Session {
             self.items.cancel_running(Some(turn_id), &mut out);
         }
         self.withdraw_approvals(&mut out);
-        out.extend(
-            turn.steer
-                .into_iter()
-                .map(|(text, attachments, _)| DriverEvent::SteerRejected { text, attachments }),
-        );
-        out.push(DriverEvent::TurnEnded {
-            stop,
-            failure,
-            usage: Usage {
-                model_id: turn.model,
-                ..self.usage.complete()
-            },
-        });
+        self.close_turn(turn, stop, failure, &mut out);
         self.items.prune();
         self.emit_all(out);
     }
 
     fn on_request(&mut self, id: Value, method: &str, params: &Value) {
-        if let Some(thread) = params
-            .get("threadId")
-            .and_then(Value::as_str)
+        if let Some(thread) = str_of(params, "threadId")
             .filter(|thread| self.children.contains_key(*thread))
+            .map(str::to_owned)
         {
-            let thread = thread.to_owned();
-            self.on_child_request(&thread, id, method, params);
-            return;
+            return self.on_child_request(&thread, id, method, params);
         }
-        let plan = {
-            let turn = self.turn.as_ref().map(|t| ActiveTurn {
-                mode: t.policy.mode,
-                native_id: t.native_id.as_deref(),
-            });
-            let ctx = Context {
-                turn,
-                cwd: &self.config.cwd,
-                items: &self.items,
-            };
-            approval::plan(&id, method, params, &ctx)
+        let turn = self.turn.as_ref().map(|t| ActiveTurn {
+            mode: t.policy.mode,
+            native_id: t.native_id.as_deref(),
+        });
+        let ctx = Context {
+            turn,
+            cwd: &self.config.cwd,
+            items: &self.items,
         };
-        match plan {
-            Plan::Reply(result) => self.server.respond(&id, result),
-            Plan::Error { code, message } => self.server.respond_error(&id, code, &message),
-            Plan::Ask(ask) => {
-                let approval::Ask { pending, request } = *ask;
-                let mut out = Vec::new();
-                if let Some(item_id) = &pending.item_id {
-                    self.items.set_pending(item_id, true, true, &mut out);
-                }
-                self.approvals.insert(request.request_key.clone(), pending);
-                out.push(DriverEvent::Approval(request));
-                self.emit_all(out);
-            }
-            Plan::Question {
-                request_key,
-                questions,
-            } => {
-                self.questions.insert(request_key.clone(), id);
-                self.emit(DriverEvent::Question {
-                    request_key,
-                    tool_key: params
-                        .get("itemId")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    questions,
-                });
-            }
-        }
+        let plan = approval::plan(&id, method, params, &ctx);
+        self.apply_plan(plan, id, params, None);
     }
 
     fn on_answer_question(
@@ -1276,23 +913,12 @@ impl Session {
         self.items.cancel_running(None, &mut out);
         self.withdraw_approvals(&mut out);
         if let Some(turn) = self.turn.take() {
-            out.extend(
-                turn.steer
-                    .into_iter()
-                    .map(|(text, attachments, _)| DriverEvent::SteerRejected { text, attachments }),
-            );
-            out.push(DriverEvent::TurnEnded {
-                stop: StopReason::Failed,
-                failure: Some((SystemCode::AgentExited, detail.clone())),
-                usage: Usage {
-                    model_id: turn.model,
-                    ..self.usage.complete()
-                },
-            });
+            let failure = Some((SystemCode::AgentExited, detail.clone()));
+            self.close_turn(turn, StopReason::Failed, failure, &mut out);
         }
         out.push(DriverEvent::Exited { detail });
         self.emit_all(out);
-        self.inner.remove(self.id);
+        self.pool.remove(self.id);
         self.done = true;
     }
 
@@ -1300,7 +926,7 @@ impl Session {
         if self.done {
             return;
         }
-        if self.inner.is_attached(self.id) {
+        if self.pool.is_attached(self.id) {
             let server = self.server.clone();
             let thread_id = self.native_id.clone();
             let interrupt = self
@@ -1319,7 +945,7 @@ impl Session {
                     .await;
             });
         }
-        self.inner.remove(self.id);
+        self.pool.remove(self.id);
         self.done = true;
     }
 }

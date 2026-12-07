@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use s1_daemon::mcp::tools::tasks::task_prompt;
 
 use super::base::{Base, advertised_name, normalize_tool_name};
-use super::case::{Case, SetupRole};
+use super::case::{Case, PriorTurn, SetupRole};
 use super::context;
 use super::error::EvalError;
 use super::matcher::value_text;
@@ -156,94 +156,16 @@ pub fn build(sample: &mut Sample<'_>) -> Result<Vec<Message>, EvalError> {
         .find_tool("ToolSearch")
         .map_or_else(|| "ToolSearch".to_owned(), |tool| tool.name.clone());
     let mut next_id = 0usize;
-    let mut fresh_id = || {
-        let id = format!("toolu_prior_{next_id}");
-        next_id += 1;
-        id
-    };
     for (turn_index, turn) in setup.prior_turns.iter().enumerate() {
-        let mut calls = Vec::new();
-        for (call_index, call) in turn.tool_calls.iter().enumerate() {
-            let (name, deferred) = match base.find_tool(&call.tool) {
-                Some(tool) => {
-                    let deferred = base.deferred.iter().any(|d| d.name == tool.name);
-                    (tool.name.clone(), deferred.then(|| tool.clone()))
-                }
-                None if NOT_MOUNTED.contains(&call.tool.as_str()) => {
-                    (advertised_name(&call.tool), None)
-                }
-                None => {
-                    return Err(EvalError::invalid(
-                        &case.id,
-                        format!("unknown prior tool {}", call.tool),
-                    ));
-                }
-            };
-            let prior = sample.prior_answers.get(&(turn_index, call_index));
-            let result = call.result.clone().unwrap_or(Value::Null);
-            let answer = match prior {
-                Some(answer) => Value::String(answer.text.clone()),
-                None if normalize_tool_name(&name) == "orchestrator_capabilities" => {
-                    with_inherited_model(base, result)
-                }
-                None => result,
-            };
-            calls.push(PriorCall {
-                id: fresh_id(),
-                name,
-                deferred,
-                input: &call.input,
-                answer,
-                is_error: prior.is_some_and(|answer| answer.is_error),
-            });
-        }
-        let mut unloaded: Vec<ApiTool> = Vec::new();
-        for tool in calls.iter().filter_map(|call| call.deferred.as_ref()) {
-            if !sample.has_tool(&tool.name) && !unloaded.iter().any(|t| t.name == tool.name) {
-                unloaded.push(tool.clone());
-            }
-        }
-        if !unloaded.is_empty() {
-            let id = fresh_id();
-            let query = format!(
-                "select:{}",
-                unloaded
-                    .iter()
-                    .map(|tool| tool.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(",")
-            );
-            let input = json!({ "query": query, "max_results": unloaded.len() });
-            conversation.push(
-                Role::Assistant,
-                [Block::ToolUse {
-                    id: id.clone(),
-                    name: tool_search.clone(),
-                    input,
-                }],
-            );
-            let loaded = load_tools(&mut sample.tools, &id, &unloaded);
-            conversation.push(Role::User, [loaded, Block::text(TOOL_LOADED)]);
-        }
-        for call in calls {
-            conversation.push(
-                Role::Assistant,
-                [Block::ToolUse {
-                    id: call.id.clone(),
-                    name: call.name,
-                    input: call.input.clone(),
-                }],
-            );
-            let text = value_text(Some(&call.answer));
-            conversation.push(
-                Role::User,
-                [Block::tool_result(
-                    &call.id,
-                    ToolResultContent::Text(text),
-                    call.is_error,
-                )],
-            );
-        }
+        let calls = prior_calls(sample, turn_index, turn, &mut next_id)?;
+        load_deferred_tools(
+            sample,
+            &mut conversation,
+            &calls,
+            &tool_search,
+            &mut next_id,
+        );
+        replay_prior_calls(&mut conversation, calls);
         if let Some(text) = &turn.text {
             conversation.push(turn.role, [Block::text(text.clone())]);
         }
@@ -260,6 +182,118 @@ pub fn build(sample: &mut Sample<'_>) -> Result<Vec<Message>, EvalError> {
         conversation.push(Role::User, [Block::text(prompt)]);
     }
     Ok(conversation.into_messages())
+}
+
+fn fresh_id(next_id: &mut usize) -> String {
+    let id = format!("toolu_prior_{next_id}");
+    *next_id += 1;
+    id
+}
+
+fn prior_calls<'c>(
+    sample: &Sample<'_>,
+    turn_index: usize,
+    turn: &'c PriorTurn,
+    next_id: &mut usize,
+) -> Result<Vec<PriorCall<'c>>, EvalError> {
+    let case = sample.case;
+    let base = sample.base;
+    let mut calls = Vec::new();
+    for (call_index, call) in turn.tool_calls.iter().enumerate() {
+        let (name, deferred) = match base.find_tool(&call.tool) {
+            Some(tool) => {
+                let deferred = base.deferred.iter().any(|d| d.name == tool.name);
+                (tool.name.clone(), deferred.then(|| tool.clone()))
+            }
+            None if NOT_MOUNTED.contains(&call.tool.as_str()) => {
+                (advertised_name(&call.tool), None)
+            }
+            None => {
+                return Err(EvalError::invalid(
+                    &case.id,
+                    format!("unknown prior tool {}", call.tool),
+                ));
+            }
+        };
+        let prior = sample.prior_answers.get(&(turn_index, call_index));
+        let result = call.result.clone().unwrap_or(Value::Null);
+        let answer = match prior {
+            Some(answer) => Value::String(answer.text.clone()),
+            None if normalize_tool_name(&name) == "orchestrator_capabilities" => {
+                with_inherited_model(base, result)
+            }
+            None => result,
+        };
+        calls.push(PriorCall {
+            id: fresh_id(next_id),
+            name,
+            deferred,
+            input: &call.input,
+            answer,
+            is_error: prior.is_some_and(|answer| answer.is_error),
+        });
+    }
+    Ok(calls)
+}
+
+fn load_deferred_tools(
+    sample: &mut Sample<'_>,
+    conversation: &mut Conversation,
+    calls: &[PriorCall<'_>],
+    tool_search: &str,
+    next_id: &mut usize,
+) {
+    let mut unloaded: Vec<ApiTool> = Vec::new();
+    for tool in calls.iter().filter_map(|call| call.deferred.as_ref()) {
+        if !sample.has_tool(&tool.name) && !unloaded.iter().any(|t| t.name == tool.name) {
+            unloaded.push(tool.clone());
+        }
+    }
+    if unloaded.is_empty() {
+        return;
+    }
+    let id = fresh_id(next_id);
+    let query = format!(
+        "select:{}",
+        unloaded
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let input = json!({ "query": query, "max_results": unloaded.len() });
+    conversation.push(
+        Role::Assistant,
+        [Block::ToolUse {
+            id: id.clone(),
+            name: tool_search.to_owned(),
+            input,
+        }],
+    );
+    let loaded = load_tools(&mut sample.tools, &id, &unloaded);
+    conversation.push(Role::User, [loaded, Block::text(TOOL_LOADED)]);
+}
+
+fn replay_prior_calls(conversation: &mut Conversation, calls: Vec<PriorCall<'_>>) {
+    for call in calls {
+        conversation.push(
+            Role::Assistant,
+            [Block::ToolUse {
+                id: call.id.clone(),
+                name: call.name,
+                input: call.input.clone(),
+            }],
+        );
+        let text = value_text(Some(&call.answer));
+        conversation.push(
+            Role::User,
+            [Block::tool_result(
+                &call.id,
+                ToolResultContent::Text(text),
+                call.is_error,
+            )],
+        );
+    }
 }
 
 pub fn agent_request<'a>(

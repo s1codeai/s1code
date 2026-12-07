@@ -4,7 +4,10 @@ import { t } from "nsh/i18n";
 import { ModelPicker } from "./src/features/composer/ModelPicker";
 import { messageParts } from "./src/features/thread/Bubble";
 import { restoreLocale } from "./src/i18n/locale";
-import { agents, boot, type AgentView, type PermissionMode } from "./src/store/client";
+import { modelOf, pickerSelection } from "./src/store/models";
+import { agents } from "./src/store/session";
+import { boot } from "./src/store/selection";
+import type { AgentView, ModelSelectionView, PermissionMode } from "./src/store/types";
 import { restoreTheme } from "./src/ui/appearance";
 import { MessageText } from "./src/ui/MessageText";
 
@@ -37,6 +40,14 @@ function catalog(): AgentView[] {
   return [...live, { ...fake, agentId: "agy-preview", name: "Gemini", kind: "agy", models, efforts: [] }, acp];
 }
 
+function resolveSelection(agentId: string, modelId?: string, current?: ModelSelectionView): ModelSelectionView {
+  if (agentId !== "agy-preview" && agentId !== "acp-preview") return pickerSelection(agentId, modelId, current);
+  if (current?.agentId === agentId && (modelId === undefined || current.modelId === modelId)) return current;
+  const agent = catalog().find((entry) => entry.agentId === agentId);
+  const model = modelId === undefined ? agent?.models[0] : modelOf(agent, modelId);
+  return { agentId, modelId: model?.modelId ?? "", effort: model?.defaultEffort ?? "", serviceTier: "" };
+}
+
 restoreLocale();
 restoreTheme();
 void boot();
@@ -53,6 +64,8 @@ mount(() => (
         <ModelPicker
           catalog={catalog()}
           testID="harness-menu"
+          agentTestID="harness"
+          resolveSelection={resolveSelection}
           selection={{ agentId: agent(), modelId: model(), effort: effort(), serviceTier: tier() }}
           permission={permission()}
           permissionCeiling="autoAcceptEdits"

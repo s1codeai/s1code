@@ -2,9 +2,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use s1_client_core::net::DaemonClient;
+use s1_daemon::agent::launcher::{Launcher, Start};
 use s1_daemon::engine::Engine;
-use s1_daemon::launcher::{Launcher, Start};
-use s1_daemon::server::handle_connection;
+use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::event::{
     DeltaChannel, EnvEvent, PermissionOutcome, StopReason, ThreadEvent, Usage,
@@ -315,16 +315,8 @@ impl Harness {
 async fn changing_agents_opens_one_new_context_on_the_next_message() {
     let mut h = harness().await;
     let switch = |id: &str| ThreadUpdateParams {
-        thread_id: h.thread.clone(),
         agent_id: Some(id.into()),
-        title: None,
-        permission_mode: None,
-        model_id: None,
-        effort: None,
-        service_tier: None,
-        archived: None,
-        interaction_mode: None,
-        pinned: None,
+        ..ThreadUpdateParams::new(h.thread.clone())
     };
     let alternate = switch("alt");
     let original = switch("nat");

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import type { ItemView, TurnView } from "../../store/client";
+import type { ItemView, TurnView } from "../../store/types";
 import { buildRows, fileChanges } from "./rows";
 
 test("a direct answer has no empty disclosure", () => {

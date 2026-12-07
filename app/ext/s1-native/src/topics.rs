@@ -1,0 +1,336 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::Hash;
+
+use nsh_core::element::CallbackArgs;
+use nsh_core::prelude::*;
+use s1_client_core::{ClientStore, FrameChange};
+use s1_protocol::ids::{ItemId, ThreadId};
+use s1_protocol::settings::Settings;
+
+use crate::bridge::Bridge;
+use crate::codes::ItemUpdateKind;
+use crate::live;
+use crate::state::{self, LOCAL, local, with_store};
+use crate::view::env::{self, AgentView, EnvironmentView, ProjectView, SettingsView};
+use crate::view::item::{self, ItemUpdate, ItemView};
+use crate::view::thread::{self, ApprovalView, ThreadView, TurnView};
+use crate::worktree::{WorktreeCleanupReportView, WorktreeDiskPressureView};
+
+pub struct Keyed<K, T> {
+    next: u64,
+    items: HashMap<K, Vec<(u64, Callback<T>)>>,
+}
+
+impl<K, T> Default for Keyed<K, T> {
+    fn default() -> Self {
+        Keyed {
+            next: 0,
+            items: HashMap::new(),
+        }
+    }
+}
+
+impl<K: Eq + Hash + Clone, T: CallbackArgs + Clone + 'static> Keyed<K, T> {
+    fn add(&mut self, key: K, listener: Callback<T>) -> u64 {
+        self.next += 1;
+        self.items
+            .entry(key)
+            .or_default()
+            .push((self.next, listener));
+        self.next
+    }
+
+    fn remove(&mut self, key: &K, id: u64) {
+        if let Some(list) = self.items.get_mut(key) {
+            list.retain(|(entry, _)| *entry != id);
+            if list.is_empty() {
+                self.items.remove(key);
+            }
+        }
+    }
+
+    fn keys(&self) -> impl Iterator<Item = &K> {
+        self.items.keys()
+    }
+
+    fn has(&self, key: &K) -> bool {
+        self.items.contains_key(key)
+    }
+
+    fn post(&self, key: &K, value: &T) {
+        if let Some(list) = self.items.get(key) {
+            for (_, listener) in list {
+                listener.post(value.clone());
+            }
+        }
+    }
+}
+
+pub type ThreadKey = (String, String);
+
+#[derive(Default)]
+pub struct Subscribers {
+    pub environments: Keyed<(), Vec<EnvironmentView>>,
+    pub projects: Keyed<String, Vec<ProjectView>>,
+    pub threads: Keyed<String, Vec<ThreadView>>,
+    pub agents: Keyed<String, Vec<AgentView>>,
+    pub settings: Keyed<String, SettingsView>,
+    pub worktrees: Keyed<String, Option<WorktreeCleanupReportView>>,
+    pub disk_pressure: Keyed<String, Option<WorktreeDiskPressureView>>,
+    pub approvals: Keyed<(), Vec<ApprovalView>>,
+    pub items: Keyed<ThreadKey, Vec<String>>,
+    pub turns: Keyed<ThreadKey, Vec<TurnView>>,
+    pub item: Keyed<ThreadKey, ItemUpdate>,
+}
+
+thread_local! {
+    static SUBSCRIBERS: RefCell<Subscribers> = RefCell::new(Subscribers::default());
+}
+
+pub fn listen<K, T>(
+    topic: fn(&mut Subscribers) -> &mut Keyed<K, T>,
+    key: K,
+    listener: Callback<T>,
+) -> Stop
+where
+    K: Eq + Hash + Clone + 'static,
+    T: CallbackArgs + Clone + 'static,
+{
+    let id = SUBSCRIBERS.with_borrow_mut(|s| topic(s).add(key.clone(), listener));
+    Stop::new(move || SUBSCRIBERS.with_borrow_mut(|s| topic(s).remove(&key, id)))
+}
+
+pub fn listen_items(key: ThreadKey, listener: Callback<Vec<String>>) -> Stop {
+    let (first, id) = SUBSCRIBERS.with_borrow_mut(|s| {
+        let first = !s.items.has(&key);
+        (first, s.items.add(key.clone(), listener))
+    });
+    if first {
+        live::watch(&key.1);
+    }
+    Stop::new(move || {
+        let last = SUBSCRIBERS.with_borrow_mut(|s| {
+            s.items.remove(&key, id);
+            !s.items.has(&key)
+        });
+        if last {
+            live::unwatch(&key.1);
+        }
+    })
+}
+
+pub fn watched_threads() -> Vec<String> {
+    SUBSCRIBERS.with_borrow(|s| s.items.keys().map(|(_, id)| id.clone()).collect())
+}
+
+fn post<K, T>(topic: fn(&Subscribers) -> &Keyed<K, T>, key: &K, value: &T)
+where
+    K: Eq + Hash + Clone,
+    T: CallbackArgs + Clone + 'static,
+{
+    SUBSCRIBERS.with_borrow(|s| topic(s).post(key, value));
+}
+
+fn with_env_store<T>(env_id: &str, f: impl FnOnce(&ClientStore) -> T) -> Option<T> {
+    if local(env_id) { with_store(f) } else { None }
+}
+
+pub fn environment_list() -> Vec<EnvironmentView> {
+    vec![env::environment(LOCAL, &state::link())]
+}
+
+pub fn project_list(env_id: &str) -> Vec<ProjectView> {
+    with_env_store(env_id, |s| {
+        s.env()
+            .projects()
+            .map(|p| env::project(env_id, p))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+pub fn thread_list(env_id: &str) -> Vec<ThreadView> {
+    with_env_store(env_id, |s| {
+        let counts = s.env().worktree_member_counts();
+        let mut list: Vec<ThreadView> = s
+            .env()
+            .threads()
+            .map(|t| {
+                let members = t
+                    .worktree_path
+                    .as_deref()
+                    .and_then(|path| counts.get(path))
+                    .copied()
+                    .unwrap_or_default();
+                thread::thread(env_id, t, s.status(t), members)
+            })
+            .collect();
+        list.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
+        list
+    })
+    .unwrap_or_default()
+}
+
+pub fn agent_list(env_id: &str) -> Vec<AgentView> {
+    with_env_store(env_id, |s| {
+        s.env().agents().iter().map(env::agent).collect()
+    })
+    .unwrap_or_default()
+}
+
+pub fn settings_view(env_id: &str) -> SettingsView {
+    with_env_store(env_id, |s| env::settings(s.env().settings()))
+        .unwrap_or_else(|| env::settings(&Settings::default()))
+}
+
+pub fn approval_list() -> Vec<ApprovalView> {
+    with_store(|s| {
+        let mut list: Vec<ApprovalView> = s
+            .env()
+            .permissions()
+            .map(|p| thread::approval(LOCAL, p))
+            .collect();
+        list.sort_by(|a, b| a.created_at.total_cmp(&b.created_at));
+        list
+    })
+    .unwrap_or_default()
+}
+
+pub fn item_ids(env_id: &str, thread_id: &str) -> Vec<String> {
+    with_env_store(env_id, |s| {
+        s.thread(&ThreadId::from_raw(thread_id))
+            .map(|t| t.item_ids().iter().map(ToString::to_string).collect())
+            .unwrap_or_default()
+    })
+    .unwrap_or_default()
+}
+
+pub fn turn_list(env_id: &str, thread_id: &str) -> Vec<TurnView> {
+    with_env_store(env_id, |s| {
+        s.thread(&ThreadId::from_raw(thread_id))
+            .map(|t| t.turns().to_vec().bridge())
+            .unwrap_or_default()
+    })
+    .unwrap_or_default()
+}
+
+pub fn item_view(env_id: &str, item_id: &str) -> Option<ItemView> {
+    with_env_store(env_id, |s| {
+        s.find_item(&ItemId::from_raw(item_id))
+            .map(|(_, item)| item::item(item))
+    })
+    .flatten()
+}
+
+fn cleanup_report() -> Option<WorktreeCleanupReportView> {
+    with_store(|store| store.env().worktree_cleanup().cloned())
+        .flatten()
+        .map(Into::into)
+}
+
+fn disk_pressure() -> Option<WorktreeDiskPressureView> {
+    with_store(|store| store.env().disk_pressure().cloned())
+        .flatten()
+        .map(Into::into)
+}
+
+pub fn post_environments() {
+    post(|s| &s.environments, &(), &environment_list());
+}
+
+fn post_thread(thread_id: &ThreadId, ids: Vec<String>, turns: Vec<TurnView>) {
+    let key = (LOCAL.to_owned(), thread_id.to_string());
+    post(|s| &s.items, &key, &ids);
+    post(|s| &s.turns, &key, &turns);
+}
+
+fn publish_all() {
+    let env_key = LOCAL.to_owned();
+    let projects = project_list(LOCAL);
+    let threads = thread_list(LOCAL);
+    let agents = agent_list(LOCAL);
+    let settings = settings_view(LOCAL);
+    let approvals = approval_list();
+    post_environments();
+    post(|s| &s.projects, &env_key, &projects);
+    post(|s| &s.threads, &env_key, &threads);
+    post(|s| &s.agents, &env_key, &agents);
+    post(|s| &s.settings, &env_key, &settings);
+    post(|s| &s.approvals, &(), &approvals);
+    for thread_id in previous_threads() {
+        let ids = item_ids(LOCAL, thread_id.as_str());
+        let turns = turn_list(LOCAL, thread_id.as_str());
+        post_thread(&thread_id, ids, turns);
+    }
+}
+
+pub fn publish_reset(previous: Vec<ThreadId>) {
+    for thread_id in previous {
+        post_thread(&thread_id, Vec::new(), Vec::new());
+    }
+    publish_all();
+}
+
+pub fn previous_threads() -> Vec<ThreadId> {
+    with_store(|s| s.thread_ids().cloned().collect()).unwrap_or_default()
+}
+
+fn item_update(change: &FrameChange, item_id: &ItemId) -> ItemUpdate {
+    match change.delta(item_id) {
+        Some(text) => ItemUpdate {
+            kind: ItemUpdateKind::Append,
+            item: None,
+            text: text.to_owned(),
+        },
+        None => ItemUpdate {
+            kind: ItemUpdateKind::Full,
+            item: item_view(LOCAL, item_id.as_str()),
+            text: String::new(),
+        },
+    }
+}
+
+fn publish_items(change: &FrameChange) {
+    for (thread_id, thread_change) in &change.threads {
+        let key = (LOCAL.to_owned(), thread_id.to_string());
+        if thread_change.list_changed {
+            post(|s| &s.items, &key, &item_ids(LOCAL, thread_id.as_str()));
+        }
+        if thread_change.turns_changed {
+            post(|s| &s.turns, &key, &turn_list(LOCAL, thread_id.as_str()));
+        }
+        for item_id in &thread_change.items {
+            let item_key = (LOCAL.to_owned(), item_id.to_string());
+            if SUBSCRIBERS.with_borrow(|s| s.item.has(&item_key)) {
+                post(|s| &s.item, &item_key, &item_update(change, item_id));
+            }
+        }
+    }
+}
+
+pub fn publish(change: &FrameChange) {
+    let env_key = LOCAL.to_owned();
+    if change.env.projects {
+        post(|s| &s.projects, &env_key, &project_list(LOCAL));
+    }
+    if change.env.thread_list || !change.env.threads.is_empty() {
+        post(|s| &s.threads, &env_key, &thread_list(LOCAL));
+    }
+    if change.env.agents {
+        post(|s| &s.agents, &env_key, &agent_list(LOCAL));
+    }
+    if change.env.settings {
+        post(|s| &s.settings, &env_key, &settings_view(LOCAL));
+    }
+    if change.env.worktrees {
+        post(|s| &s.worktrees, &env_key, &cleanup_report());
+    }
+    if change.env.disk_pressure {
+        post(|s| &s.disk_pressure, &env_key, &disk_pressure());
+    }
+    if change.env.permissions || change.threads.iter().any(|(_, c)| c.permissions_changed) {
+        post(|s| &s.approvals, &(), &approval_list());
+    }
+    publish_items(change);
+}

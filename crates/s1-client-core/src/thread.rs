@@ -1,11 +1,15 @@
 use std::collections::HashMap;
 
-use s1_protocol::checkpoint::{CheckpointFile, CheckpointStatus};
-use s1_protocol::event::{DeltaChannel, StopReason, ThreadEvent, TurnTrigger};
-use s1_protocol::ids::{ItemId, RequestId, ThreadId, TurnId};
+use s1_protocol::checkpoint::{Checkpoint, CheckpointFile, CheckpointStatus};
+use s1_protocol::event::{
+    DeltaChannel, PermissionOutcome, StopReason, ThreadEvent, TurnTrigger, Usage,
+};
+use s1_protocol::ids::{ItemId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::model::{PendingPermission, ThreadStatus, Timestamp};
 use s1_protocol::ops::{ThreadSubscription, TurnSummary};
+
+use crate::change::{advance, push_unique};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TurnState {
@@ -59,9 +63,16 @@ impl ThreadChange {
         self.turns_changed |= other.turns_changed;
         self.permissions_changed |= other.permissions_changed;
         for id in other.items {
-            if !self.items.contains(&id) {
-                self.items.push(id);
-            }
+            push_unique(&mut self.items, id);
+        }
+    }
+
+    pub fn all(items: Vec<ItemId>) -> Self {
+        Self {
+            list_changed: true,
+            items,
+            turns_changed: true,
+            permissions_changed: false,
         }
     }
 
@@ -152,12 +163,7 @@ impl ThreadState {
                 self.turns = turns.into_iter().map(TurnState::from).collect();
                 self.last_seq = snapshot_seq;
                 self.has_more_before = has_more;
-                ThreadChange {
-                    list_changed: true,
-                    items: self.order.clone(),
-                    turns_changed: true,
-                    permissions_changed: false,
-                }
+                ThreadChange::all(self.order.clone())
             }
         }
     }
@@ -196,56 +202,21 @@ impl ThreadState {
     }
 
     pub fn apply(&mut self, seq: u64, event: ThreadEvent) -> ThreadChange {
-        if seq != 0 && seq <= self.last_seq {
+        if !advance(&mut self.last_seq, seq) {
             return ThreadChange::default();
-        }
-        if seq != 0 {
-            self.last_seq = seq;
         }
         match event {
             ThreadEvent::TurnStarted {
                 turn_id,
                 trigger,
                 at,
-            } => {
-                if !self.turns.iter().any(|t| t.turn_id == turn_id) {
-                    self.turns.push(TurnState {
-                        turn_id,
-                        trigger,
-                        started_at: at,
-                        ended_at: None,
-                        stop_reason: None,
-                        context_tokens: None,
-                        context_window: None,
-                        output_tokens: None,
-                        stream_ms: None,
-                        checkpoint_files: None,
-                    });
-                }
-                ThreadChange {
-                    turns_changed: true,
-                    ..ThreadChange::default()
-                }
-            }
+            } => self.start_turn(turn_id, trigger, at),
             ThreadEvent::TurnEnded {
                 turn_id,
                 stop_reason,
                 at,
                 usage,
-            } => {
-                if let Some(turn) = self.turns.iter_mut().find(|t| t.turn_id == turn_id) {
-                    turn.ended_at = Some(at);
-                    turn.stop_reason = Some(stop_reason);
-                    turn.context_tokens = usage.context_tokens;
-                    turn.context_window = usage.context_window;
-                    turn.output_tokens = usage.output_tokens;
-                    turn.stream_ms = usage.stream_ms;
-                }
-                ThreadChange {
-                    turns_changed: true,
-                    ..ThreadChange::default()
-                }
-            }
+            } => self.end_turn(&turn_id, stop_reason, at, &usage),
             ThreadEvent::AgentDelta {
                 item_id,
                 turn_id,
@@ -255,55 +226,10 @@ impl ThreadState {
             ThreadEvent::Permission {
                 permission,
                 outcome,
-            } => {
-                self.permissions
-                    .retain(|p| p.request_id != permission.request_id);
-                if outcome.is_none() {
-                    self.permissions.push(permission);
-                }
-                ThreadChange {
-                    permissions_changed: true,
-                    ..ThreadChange::default()
-                }
-            }
-            ThreadEvent::QueuedMessageRemoved { item_id } => {
-                let removed = self.items.remove(&item_id).is_some();
-                if removed {
-                    self.order.retain(|id| id != &item_id);
-                }
-                ThreadChange {
-                    list_changed: removed,
-                    ..ThreadChange::default()
-                }
-            }
-            ThreadEvent::RolledBack { turn_ids } => {
-                let before = (self.order.len(), self.turns.len());
-                self.items
-                    .retain(|_, item| !turn_ids.contains(&item.turn_id));
-                let items = &self.items;
-                self.order.retain(|id| items.contains_key(id));
-                self.turns.retain(|turn| !turn_ids.contains(&turn.turn_id));
-                ThreadChange {
-                    list_changed: before.0 != self.order.len(),
-                    turns_changed: before.1 != self.turns.len(),
-                    ..ThreadChange::default()
-                }
-            }
-            ThreadEvent::Checkpoint { checkpoint } => {
-                let Some(turn) = checkpoint
-                    .turn_id
-                    .as_ref()
-                    .and_then(|id| self.turns.iter_mut().find(|t| &t.turn_id == id))
-                else {
-                    return ThreadChange::default();
-                };
-                turn.checkpoint_files =
-                    (checkpoint.status == CheckpointStatus::Ready).then_some(checkpoint.files);
-                ThreadChange {
-                    turns_changed: true,
-                    ..ThreadChange::default()
-                }
-            }
+            } => self.apply_permission(permission, outcome.as_ref()),
+            ThreadEvent::QueuedMessageRemoved { item_id } => self.remove_queued_message(&item_id),
+            ThreadEvent::RolledBack { turn_ids } => self.roll_back(&turn_ids),
+            ThreadEvent::Checkpoint { checkpoint } => self.apply_checkpoint(checkpoint),
             ThreadEvent::UserMsg { item }
             | ThreadEvent::AgentMsg { item }
             | ThreadEvent::Thought { item }
@@ -314,8 +240,103 @@ impl ThreadState {
         }
     }
 
-    pub fn permission(&self, id: &RequestId) -> Option<&PendingPermission> {
-        self.permissions.iter().find(|p| &p.request_id == id)
+    fn start_turn(&mut self, turn_id: TurnId, trigger: TurnTrigger, at: Timestamp) -> ThreadChange {
+        if !self.turns.iter().any(|t| t.turn_id == turn_id) {
+            self.turns.push(TurnState {
+                turn_id,
+                trigger,
+                started_at: at,
+                ended_at: None,
+                stop_reason: None,
+                context_tokens: None,
+                context_window: None,
+                output_tokens: None,
+                stream_ms: None,
+                checkpoint_files: None,
+            });
+        }
+        ThreadChange {
+            turns_changed: true,
+            ..ThreadChange::default()
+        }
+    }
+
+    fn end_turn(
+        &mut self,
+        turn_id: &TurnId,
+        stop_reason: StopReason,
+        at: Timestamp,
+        usage: &Usage,
+    ) -> ThreadChange {
+        if let Some(turn) = self.turns.iter_mut().find(|t| &t.turn_id == turn_id) {
+            turn.ended_at = Some(at);
+            turn.stop_reason = Some(stop_reason);
+            turn.context_tokens = usage.context_tokens;
+            turn.context_window = usage.context_window;
+            turn.output_tokens = usage.output_tokens;
+            turn.stream_ms = usage.stream_ms;
+        }
+        ThreadChange {
+            turns_changed: true,
+            ..ThreadChange::default()
+        }
+    }
+
+    fn apply_permission(
+        &mut self,
+        permission: PendingPermission,
+        outcome: Option<&PermissionOutcome>,
+    ) -> ThreadChange {
+        self.permissions
+            .retain(|p| p.request_id != permission.request_id);
+        if outcome.is_none() {
+            self.permissions.push(permission);
+        }
+        ThreadChange {
+            permissions_changed: true,
+            ..ThreadChange::default()
+        }
+    }
+
+    fn remove_queued_message(&mut self, item_id: &ItemId) -> ThreadChange {
+        let removed = self.items.remove(item_id).is_some();
+        if removed {
+            self.order.retain(|id| id != item_id);
+        }
+        ThreadChange {
+            list_changed: removed,
+            ..ThreadChange::default()
+        }
+    }
+
+    fn roll_back(&mut self, turn_ids: &[TurnId]) -> ThreadChange {
+        let before = (self.order.len(), self.turns.len());
+        self.items
+            .retain(|_, item| !turn_ids.contains(&item.turn_id));
+        let items = &self.items;
+        self.order.retain(|id| items.contains_key(id));
+        self.turns.retain(|turn| !turn_ids.contains(&turn.turn_id));
+        ThreadChange {
+            list_changed: before.0 != self.order.len(),
+            turns_changed: before.1 != self.turns.len(),
+            ..ThreadChange::default()
+        }
+    }
+
+    fn apply_checkpoint(&mut self, checkpoint: Checkpoint) -> ThreadChange {
+        let Some(turn) = checkpoint
+            .turn_id
+            .as_ref()
+            .and_then(|id| self.turns.iter_mut().find(|t| &t.turn_id == id))
+        else {
+            return ThreadChange::default();
+        };
+        turn.checkpoint_files =
+            (checkpoint.status == CheckpointStatus::Ready).then_some(checkpoint.files);
+        ThreadChange {
+            turns_changed: true,
+            ..ThreadChange::default()
+        }
     }
 
     fn upsert(&mut self, item: Item) -> ThreadChange {
@@ -364,6 +385,7 @@ impl ThreadState {
 mod tests {
     use super::*;
     use s1_protocol::event::PermissionOutcome;
+    use s1_protocol::ids::RequestId;
     use s1_protocol::item::ActionCode;
 
     fn msg(id: &str, turn: &TurnId, text: &str) -> Item {

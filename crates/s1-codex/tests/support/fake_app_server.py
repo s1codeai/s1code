@@ -1,15 +1,26 @@
 #!/usr/bin/env python3
 import json
 import os
+import socket
 import sys
 
 LOG_PATH = os.environ.get("FAKE_LOG")
 LOG = open(LOG_PATH, "a", buffering=1) if LOG_PATH else None
+LIFELINE = None
+if os.environ.get("FAKE_LIFELINE"):
+    LIFELINE = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    LIFELINE.connect(os.environ["FAKE_LIFELINE"])
+    LIFELINE.setblocking(False)
 
 
 def record(kind, payload):
     if LOG:
         LOG.write(json.dumps({"kind": kind, "payload": payload}) + "\n")
+    if LIFELINE:
+        try:
+            LIFELINE.send(b".")
+        except OSError:
+            pass
 
 
 record(

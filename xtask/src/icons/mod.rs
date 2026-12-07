@@ -297,15 +297,36 @@ pub fn file_problems(name: &str, grid: Grid, source: &str) -> Vec<String> {
 
 pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut set_problem = |line: Option<usize>, path: &str, rule: SetRule, detail: String| {
-        out.push(report(path, line, rule.id(), &detail, rule.advice()));
-    };
+    let names = registry_problems(set, app_sources, &mut out);
+    file_set_problems(set, &names, &mut out);
+    for ((grid, name), source) in &set.files {
+        out.extend(file_problems(name, *grid, source));
+    }
+    out
+}
+
+fn set_problem(
+    out: &mut Vec<String>,
+    line: Option<usize>,
+    path: &str,
+    rule: SetRule,
+    detail: String,
+) {
+    out.push(report(path, line, rule.id(), &detail, rule.advice()));
+}
+
+fn registry_problems<'s>(
+    set: &'s Set,
+    app_sources: &str,
+    out: &mut Vec<String>,
+) -> BTreeSet<&'s str> {
     let mut names = BTreeSet::new();
     let mut meanings: HashMap<&str, &str> = HashMap::new();
     for entry in &set.entries {
         let line = Some(set.registry_line(&entry.name));
         if !kebab(&entry.name) {
             set_problem(
+                out,
                 line,
                 REGISTRY,
                 SetRule::Name,
@@ -314,6 +335,7 @@ pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
         }
         if !names.insert(entry.name.as_str()) {
             set_problem(
+                out,
                 line,
                 REGISTRY,
                 SetRule::Name,
@@ -323,6 +345,7 @@ pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
         let meaning = entry.meaning.trim();
         if meaning.is_empty() {
             set_problem(
+                out,
                 line,
                 REGISTRY,
                 SetRule::Meaning,
@@ -330,6 +353,7 @@ pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
             );
         } else if let Some(other) = meanings.insert(meaning, entry.name.as_str()) {
             set_problem(
+                out,
                 line,
                 REGISTRY,
                 SetRule::Meaning,
@@ -341,6 +365,7 @@ pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
         }
         if set.source(Grid::Standard, &entry.name).is_none() {
             set_problem(
+                out,
                 line,
                 &file_path(Grid::Standard, &entry.name),
                 SetRule::Missing,
@@ -352,6 +377,7 @@ pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
         }
         if entry.micro && set.source(Grid::Micro, &entry.name).is_none() {
             set_problem(
+                out,
                 line,
                 &file_path(Grid::Micro, &entry.name),
                 SetRule::Missing,
@@ -363,6 +389,7 @@ pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
         }
         if !app_sources.contains(&format!("\"{}\"", entry.name)) {
             set_problem(
+                out,
                 line,
                 REGISTRY,
                 SetRule::Unused,
@@ -370,6 +397,10 @@ pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
             );
         }
     }
+    names
+}
+
+fn file_set_problems(set: &Set, names: &BTreeSet<&str>, out: &mut Vec<String>) {
     let micro: BTreeSet<&str> = set
         .entries
         .iter()
@@ -384,6 +415,7 @@ pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
         };
         if !registered {
             set_problem(
+                out,
                 None,
                 &file_path(*grid, name),
                 SetRule::Unregistered,
@@ -399,6 +431,7 @@ pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
         }
         if !kebab(name) {
             set_problem(
+                out,
                 None,
                 &file_path(*grid, name),
                 SetRule::Name,
@@ -409,6 +442,7 @@ pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
             && let Some(other) = prints.insert((*grid, print), name.as_str())
         {
             set_problem(
+                out,
                 None,
                 &file_path(*grid, name),
                 SetRule::Duplicate,
@@ -416,10 +450,6 @@ pub fn problems(set: &Set, app_sources: &str) -> Vec<String> {
             );
         }
     }
-    for ((grid, name), source) in &set.files {
-        out.extend(file_problems(name, *grid, source));
-    }
-    out
 }
 
 fn app_sources(root: &Path) -> Result<String> {

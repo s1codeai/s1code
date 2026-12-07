@@ -4,24 +4,31 @@ use serde::{Deserialize, Serialize};
 
 use crate::acp_registry::AcpRegistryInstance;
 use crate::model::AgentKind;
-use crate::names::unit_name;
 use crate::permission::PermissionMode;
+use crate::string_enum;
 
 fn enabled_by_default() -> bool {
     true
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FollowUp {
-    #[default]
-    Queue,
-    Steer,
+fn keep<T>(slot: &mut T, update: Option<T>) {
+    if let Some(value) = update {
+        *slot = value;
+    }
 }
 
-impl FollowUp {
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
+fn keep_some<T>(slot: &mut Option<T>, update: Option<T>) {
+    if update.is_some() {
+        *slot = update;
+    }
+}
+
+string_enum! {
+    #[derive(Default)]
+    pub enum FollowUp {
+        #[default]
+        Queue => "queue",
+        Steer => "steer",
     }
 }
 
@@ -212,15 +219,9 @@ pub struct ProviderInstancePatch {
 
 impl ProviderInstancePatch {
     pub fn apply(self, instance: &mut ProviderInstance) {
-        if let Some(value) = self.display_name {
-            instance.display_name = Some(value);
-        }
-        if let Some(value) = self.enabled {
-            instance.enabled = value;
-        }
-        if let Some(value) = self.environment {
-            instance.environment = value;
-        }
+        keep_some(&mut instance.display_name, self.display_name);
+        keep(&mut instance.enabled, self.enabled);
+        keep(&mut instance.environment, self.environment);
         if let Some(config) = self.config {
             instance.config.apply(config);
         }
@@ -229,18 +230,10 @@ impl ProviderInstancePatch {
 
 impl ProviderRuntimeConfig {
     fn apply(&mut self, config: Self) {
-        if let Some(value) = config.binary_path {
-            self.binary_path = Some(value);
-        }
-        if let Some(value) = config.home_path {
-            self.home_path = Some(value);
-        }
-        if let Some(value) = config.shadow_home_path {
-            self.shadow_home_path = Some(value);
-        }
-        if let Some(value) = config.launch_args {
-            self.launch_args = Some(value);
-        }
+        keep_some(&mut self.binary_path, config.binary_path);
+        keep_some(&mut self.home_path, config.home_path);
+        keep_some(&mut self.shadow_home_path, config.shadow_home_path);
+        keep_some(&mut self.launch_args, config.launch_args);
     }
 }
 
@@ -281,15 +274,9 @@ pub struct AgentModelPatch {
 
 impl AgentModelPatch {
     pub fn apply(self, agent: &mut AgentSettings) {
-        if let Some(value) = self.custom_models {
-            agent.custom_models = value;
-        }
-        if let Some(value) = self.hidden_models {
-            agent.hidden_models = value;
-        }
-        if let Some(value) = self.more_models {
-            agent.more_models = value;
-        }
+        keep(&mut agent.custom_models, self.custom_models);
+        keep(&mut agent.hidden_models, self.hidden_models);
+        keep(&mut agent.more_models, self.more_models);
         for (id, tier) in self.model_tiers {
             agent.hidden_models.retain(|model| model != &id);
             agent.more_models.retain(|model| model != &id);
@@ -302,30 +289,18 @@ impl AgentModelPatch {
         agent
             .more_models
             .retain(|id| !agent.hidden_models.contains(id));
-        if let Some(value) = self.favorite_models {
-            agent.favorite_models = value;
-        }
+        keep(&mut agent.favorite_models, self.favorite_models);
         if let Some(favorite) = self.model_favorite {
             agent.favorite_models.retain(|id| *id != favorite.model_id);
             if favorite.favorite {
                 agent.favorite_models.push(favorite.model_id);
             }
         }
-        if let Some(value) = self.model_order {
-            agent.model_order = value;
-        }
-        if let Some(value) = self.custom_model_names {
-            agent.custom_model_names = value;
-        }
-        if let Some(value) = self.default_model {
-            agent.default_model = Some(value);
-        }
-        if let Some(value) = self.default_effort {
-            agent.default_effort = Some(value);
-        }
-        if let Some(value) = self.auto_compact {
-            agent.auto_compact = value;
-        }
+        keep(&mut agent.model_order, self.model_order);
+        keep(&mut agent.custom_model_names, self.custom_model_names);
+        keep_some(&mut agent.default_model, self.default_model);
+        keep_some(&mut agent.default_effort, self.default_effort);
+        keep(&mut agent.auto_compact, self.auto_compact);
     }
 }
 

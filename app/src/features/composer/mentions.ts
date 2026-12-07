@@ -1,3 +1,4 @@
+import { threadToken } from "./richDraft";
 import { defaultVariant, modelChoices } from "./modelChoices";
 
 export type MentionAgent = {
@@ -12,7 +13,7 @@ export type MentionThread = { threadId: string; title: string; workspace?: strin
 
 export type Suggestion =
   | { kind: "model"; key: string; label: string; detail: string; agentKind: string; token: string }
-  | { kind: "thread" | "file" | "skill" | "command"; key: string; label: string; detail: string; token: string };
+  | { kind: "thread" | "file" | "skill" | "command"; key: string; label: string; detail: string; token: string; run?: () => void };
 
 const MODEL_LIMIT = 8;
 const THREAD_LIMIT = 5;
@@ -75,7 +76,7 @@ export function threadSuggestions(threads: MentionThread[], query: string, curre
       key: `thread:${thread.threadId}`,
       label: thread.title,
       detail: thread.workspace ?? "",
-      token: `[${contextLabel(thread.title)}](s1-context://v1/thread/${thread.threadId})`,
+      token: threadToken(contextLabel(thread.title), thread.threadId),
     }));
 }
 
@@ -86,7 +87,7 @@ export function pathSuggestion(path: string): Suggestion {
   return { kind: "file", key: path, label, detail: path, token: `[${escaped}](./${href})` };
 }
 
-export type BuiltinCommand = { name: string; detail: string; token: string; atStartOnly?: boolean };
+export type BuiltinCommand = { name: string; detail: string; token: string; atStartOnly?: boolean; run?: () => void };
 export type CatalogCommand = { name: string; description?: string | null; hint?: string | null };
 export type CatalogSkill = { name: string; description?: string | null; invoke: string };
 export type SlashInput = {
@@ -155,7 +156,7 @@ export function slashSuggestions(input: SlashInput): Suggestion[] {
       score,
       origin: 0,
       name: command.name,
-      suggestion: { kind: "command", key: "command-" + command.name, label: "/" + command.name, detail: command.detail, token: command.token },
+      suggestion: { kind: "command", key: "command-" + command.name, label: "/" + command.name, detail: command.detail, token: command.token, run: command.run },
     });
   }
   if (input.atStart) {

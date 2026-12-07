@@ -1,0 +1,141 @@
+import { Client } from "s1-native";
+import { LOCAL, settings } from "./session";
+import type { ActionResult, AgentKind, AgentSettingsView, FollowUp, ModelSelectionView, PermissionMode, RegistryAgentView } from "./types";
+
+export type ModelTier = "main" | "more" | "off";
+
+type AgentModelChange = Partial<Pick<AgentSettingsView,
+  "customModels" | "hiddenModels" | "moreModels" | "modelOrder" | "customModelNames" |
+  "defaultModel" | "defaultEffort" | "autoCompact"
+>> & { modelTiers?: Record<string, ModelTier>; modelFavorite?: { modelId: string; favorite: boolean } };
+
+type ProviderChange = Partial<Pick<AgentSettingsView,
+  "displayName" | "enabled" | "env" | "binaryPath" | "homeDir" | "launchArgs" | "shadowHomePath"
+>>;
+
+export function agentSettings(agentId: string): AgentSettingsView {
+  return (
+    settings().agents.find((agent) => agent.agentId === agentId) ?? {
+      agentId,
+      displayName: "",
+      shadowHomePath: "",
+      registryAgentId: "",
+      enabled: true,
+      binaryPath: "",
+      homeDir: "",
+      launchArgs: "",
+      env: [],
+      customModels: [],
+      hiddenModels: [],
+      moreModels: [],
+      favoriteModels: [],
+      modelOrder: [],
+      customModelNames: [],
+      defaultModel: "",
+      defaultEffort: "",
+      autoCompact: true,
+    }
+  );
+}
+
+export const rememberModel = (selection: ModelSelectionView, optionsOnly: boolean) => Client.rememberModel(LOCAL, selection, optionsOnly);
+
+export const updateSettings = (patch: Record<string, unknown>) => Client.updateSettings(LOCAL, JSON.stringify(patch));
+
+export function saveAgentSettings(agentId: string, change: AgentModelChange): Promise<ActionResult> {
+  return updateSettings({
+    agent_model_patch: {
+      agent_id: agentId,
+      custom_models: change.customModels,
+      hidden_models: change.hiddenModels,
+      more_models: change.moreModels,
+      model_tiers: change.modelTiers,
+      model_order: change.modelOrder,
+      custom_model_names: change.customModelNames && Object.fromEntries(change.customModelNames.map(({ modelId, name }) => [modelId, name])),
+      default_model: change.defaultModel,
+      default_effort: change.defaultEffort,
+      model_favorite: change.modelFavorite && { model_id: change.modelFavorite.modelId, favorite: change.modelFavorite.favorite },
+      auto_compact: change.autoCompact,
+    },
+  });
+}
+
+function providerPatch(fields: ProviderChange) {
+  return {
+    display_name: fields.displayName,
+    enabled: fields.enabled,
+    environment: fields.env && Object.fromEntries(fields.env.map(({ key, value }) => [key, value])),
+    config: {
+      binary_path: fields.binaryPath,
+      home_path: fields.homeDir,
+      launch_args: fields.launchArgs,
+      shadow_home_path: fields.shadowHomePath,
+    },
+  };
+}
+
+function providerCreation(instanceId: string, driver: AgentKind, fields: ProviderChange, registry?: RegistryAgentView) {
+  const acp_registry = registry && { agent_id: registry.agentId, version: registry.version, distribution: registry.distribution };
+  return { operation: "create", instance_id: instanceId, instance: { driver, ...providerPatch(fields), acp_registry } };
+}
+
+export function saveProvider(
+  operation: "create" | "patch",
+  instanceId: string,
+  driver: AgentKind,
+  fields: ProviderChange,
+  registry?: RegistryAgentView,
+): Promise<ActionResult> {
+  return updateSettings({
+    provider_instance_mutation: operation === "create"
+      ? providerCreation(instanceId, driver, fields, registry)
+      : { operation, instance_id: instanceId, driver, patch: providerPatch(fields) },
+  });
+}
+
+export const removeProvider = (instanceId: string) =>
+  updateSettings({ provider_instance_mutation: { operation: "remove", instance_id: instanceId } });
+export const refreshProvider = (instanceId: string) => Client.refreshProvider(LOCAL, instanceId);
+export const providerLogin = (instanceId: string) => Client.providerLogin(LOCAL, instanceId);
+export const providerUsesRegistryAgent = (agentId: string) => settings().agents.some((instance) => instance.registryAgentId === agentId);
+
+export const acpRegistrySearch = (query: string) => Client.acpRegistrySearch(query);
+export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean) =>
+  Client.acpRegistryPrepare(agent.agentId, agent.version, agent.distribution, install);
+
+export function saveChatDefaults(change: { agentId?: string; permission?: PermissionMode; followUp?: FollowUp }): Promise<ActionResult> {
+  const current = settings();
+  return Client.updateChatDefaults(
+    LOCAL,
+    change.agentId ?? current.defaultAgentId,
+    change.permission ?? current.defaultPermission,
+    change.followUp ?? current.followUp,
+  );
+}
+
+export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinutes?: number }): Promise<ActionResult> {
+  const current = settings();
+  return updateSettings({
+    maintenance: {
+      keep_awake: change.keepAwake ?? current.keepAwake,
+      health_check_minutes: change.healthCheckMinutes ?? current.healthCheckMinutes,
+    },
+  });
+}
+
+export function saveWorktreeLaunch(change: { mode?: "local" | "worktree"; startFromOrigin?: boolean }): Promise<ActionResult> {
+  const current = settings();
+  const launchMode = current.defaultToWorktree ? "worktree" : "local";
+  return updateSettings({
+    worktree_launch: {
+      mode: change.mode ?? launchMode,
+      start_from_origin: change.startFromOrigin ?? current.newWorktreesStartFromOrigin,
+    },
+  });
+}
+
+export const saveWorktreesDirectory = (directory: string) => updateSettings({ worktrees_directory: directory });
+
+export const refreshAgents = () => Client.refreshAgents(LOCAL);
+export const restartDaemon = () => Client.restartDaemon(LOCAL);
+export const daemonInfo = () => Client.daemonInfo(LOCAL).then((info) => info ?? null);

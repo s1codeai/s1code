@@ -1,0 +1,20 @@
+import { signal } from "nsh";
+import { toggled } from "../../lib/collections";
+
+const expanded = signal<Map<string, Set<string>>>(new Map());
+const lastToggle = signal<{ threadId: string; key: string; serial: number } | null>(null);
+
+export function isExpanded(threadId: string | null, key: string): boolean {
+  if (!threadId) return false;
+  return expanded().get(threadId)?.has(key) ?? false;
+}
+
+export function toggleExpanded(threadId: string | null, key: string) {
+  if (!threadId) return;
+  lastToggle.update((last) => ({ threadId, key, serial: (last?.serial ?? 0) + 1 }));
+  expanded.update((current) => {
+    return new Map(current).set(threadId, toggled(current.get(threadId) ?? new Set<string>(), key));
+  });
+}
+
+export const lastToggled = () => lastToggle();

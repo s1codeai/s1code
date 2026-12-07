@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { relativeTo, turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
+import { relativePath } from "../thread/paths";
+import { turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
 
 const edits: PatchEdit[] = [
   { path: "/repo/src/a.ts", turnId: "t1", hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ["-old", "+new"] }] },
@@ -22,7 +23,7 @@ test("all turns merge hunks per file in first-seen order", () => {
 });
 
 test("helpers", () => {
-  expect(relativeTo("/repo/x", "/repo/")).toBe("x");
-  expect(relativeTo("/other/x", "/repo")).toBe("/other/x");
+  expect(relativePath("/repo/x", "/repo/")).toBe("x");
+  expect(relativePath("/other/x", "/repo")).toBe("/other/x");
   expect(turnsWithEdits(edits)).toEqual(["t1", "t2"]);
 });

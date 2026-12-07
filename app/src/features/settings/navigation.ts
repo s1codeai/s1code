@@ -1,5 +1,5 @@
 import { effect, signal, type ViewRef } from "nsh";
-import { setSettingsOpen, setSettingsPage, type SettingsPage } from "../shell/state";
+import { setSettingsOpen, setSettingsPage, type SettingsPage } from "../../shared/dialogs";
 
 export const query = signal("");
 export const narrowNav = signal(true);

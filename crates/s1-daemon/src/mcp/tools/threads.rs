@@ -1,16 +1,18 @@
 use std::cmp::Reverse;
 
-use s1_protocol::event::StopReason;
 use s1_protocol::ids::{ItemId, ProjectId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
-use s1_protocol::model::{Actor, CreationSource, ThreadStatus, ThreadSummary, Timestamp, now_ms};
+use s1_protocol::model::{Actor, CreationSource, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{BackgroundKind, CompletionDelivery, InteractionMode};
 use serde::{Deserialize, Serialize};
 
-use super::{Context, effective_model};
+use super::status::Status;
+use super::{
+    Context, effective_model, is_open_question, last_finished_run, pending_permissions_for,
+};
 use crate::engine::Engine;
-use crate::mcp::args::{Limit, Text};
+use crate::mcp::args::{Limit, Text, page};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::roster::Roster;
 use crate::mcp::thread_link;
@@ -22,54 +24,6 @@ const DEFAULT_READ_LIMIT: usize = 10;
 const DEFAULT_RUN_LIMIT: usize = 10;
 const DEFAULT_ITEM_MAX_CHARS: usize = 500;
 const READ_RESULT_MAX_BYTES: usize = 30_000;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Status {
-    Idle,
-    Preparing,
-    Queued,
-    Starting,
-    Running,
-    Waiting,
-    Completed,
-    Interrupted,
-    Failed,
-    Cancelled,
-    RolledBack,
-}
-
-impl From<ThreadStatus> for Status {
-    fn from(status: ThreadStatus) -> Self {
-        match status {
-            ThreadStatus::Idle => Self::Idle,
-            ThreadStatus::Running => Self::Running,
-            ThreadStatus::WaitingApproval => Self::Waiting,
-            ThreadStatus::Completed => Self::Completed,
-            ThreadStatus::Failed => Self::Failed,
-            ThreadStatus::Cancelled => Self::Cancelled,
-            ThreadStatus::Interrupted => Self::Interrupted,
-        }
-    }
-}
-
-impl Status {
-    pub fn is_terminal(self) -> bool {
-        matches!(
-            self,
-            Self::Completed | Self::Interrupted | Self::Failed | Self::Cancelled | Self::RolledBack
-        )
-    }
-
-    pub fn of_run(run: &RunRow) -> Self {
-        match (run.ended_at, run.stop_reason) {
-            (None, _) => Self::Running,
-            (Some(_), Some(StopReason::Cancelled)) => Self::Cancelled,
-            (Some(_), Some(StopReason::Failed)) => Self::Failed,
-            (Some(_), _) => Self::Completed,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -153,7 +107,7 @@ impl ThreadFacts {
     }
 
     fn active(&self) -> bool {
-        self.runs.last().is_some_and(|run| run.ended_at.is_none())
+        self.runs.last().is_some_and(RunRow::is_active)
     }
 
     fn pending_background(&self) -> Vec<PendingBackgroundTask> {
@@ -259,10 +213,9 @@ pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ThreadList> {
     threads.sort_by_key(|t| Reverse(t.updated_at));
     let total = threads.len();
     let limit = Limit::or(args.limit, DEFAULT_LIST_LIMIT);
-    let page = threads
+    let (threads, next_cursor) = page(threads, args.cursor, limit);
+    let items = threads
         .iter()
-        .skip(args.cursor)
-        .take(limit)
         .map(|thread| {
             Ok(list_item(
                 thread,
@@ -271,12 +224,11 @@ pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ThreadList> {
             ))
         })
         .collect::<ToolResult<Vec<_>>>()?;
-    let end = args.cursor + page.len();
     Ok(ThreadList {
         project_id: project,
         current_thread_id: Some(cx.scope.thread_id.clone()),
-        threads: page,
-        next_cursor: (end < total).then_some(end),
+        threads: items,
+        next_cursor,
         total,
     })
 }
@@ -308,37 +260,15 @@ pub struct ReadArgs {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Detail {
-    thread_id: ThreadId,
-    project_id: ProjectId,
-    title: String,
-    link: String,
-    created_by: Actor,
-    creation_source: CreationSource,
-    status: Status,
-    latest_run_id: Option<TurnId>,
+    #[serde(flatten)]
+    base: ListItem,
     active_run_id: Option<TurnId>,
-    provider_instance_id: String,
-    model: String,
-    runtime_mode: PermissionMode,
-    interaction_mode: InteractionMode,
-    linked_pull_request: Option<()>,
     title_regeneration: Option<crate::titles::TitleRegeneration>,
     branch: Option<String>,
     worktree_path: Option<String>,
-    parent_thread_id: Option<ThreadId>,
-    relationship_to_parent: Option<Relationship>,
     run_count: usize,
-    item_count: usize,
     pending_request_count: usize,
     archived: bool,
-    settled: bool,
-    settled_at: Option<IsoTime>,
-    snoozed: bool,
-    snoozed_until: Option<IsoTime>,
-    pinned: bool,
-    pending_background_tasks: Vec<PendingBackgroundTask>,
-    created_at: IsoTime,
-    updated_at: IsoTime,
 }
 
 #[derive(Debug, Serialize)]
@@ -489,7 +419,18 @@ fn timeline_item(
             ..
         } => (Some(Actor::Agent), Some(CreationSource::Mcp)),
         ItemBody::UserMsg { .. } => (Some(Actor::User), Some(CreationSource::Web)),
-        _ => (None, None),
+        ItemBody::AgentMsg { .. }
+        | ItemBody::Thought { .. }
+        | ItemBody::Plan { .. }
+        | ItemBody::ProposedPlan { .. }
+        | ItemBody::Question { .. }
+        | ItemBody::ReadSearch { .. }
+        | ItemBody::EditDiff { .. }
+        | ItemBody::ExecCommand { .. }
+        | ItemBody::Delegation { .. }
+        | ItemBody::Generic { .. }
+        | ItemBody::ContextReset { .. }
+        | ItemBody::System { .. } => (None, None),
     };
     TimelineItem {
         position,
@@ -516,44 +457,20 @@ fn detail(
     pending_requests: usize,
     now: Timestamp,
 ) -> Detail {
-    let base = list_item(thread, facts, now);
     Detail {
-        thread_id: base.thread_id,
-        project_id: base.project_id,
-        title: base.title,
-        link: base.link,
-        created_by: base.created_by,
-        creation_source: base.creation_source,
-        status: base.status,
-        latest_run_id: base.latest_run_id,
+        base: list_item(thread, facts, now),
         active_run_id: facts
             .runs
             .iter()
             .rev()
-            .find(|run| run.ended_at.is_none())
+            .find(|run| run.is_active())
             .map(|run| run.turn_id.clone()),
-        provider_instance_id: base.provider_instance_id,
-        model: base.model,
-        runtime_mode: base.runtime_mode,
-        interaction_mode: base.interaction_mode,
-        linked_pull_request: None,
         title_regeneration: None,
         branch: thread.branch.clone(),
         worktree_path: thread.worktree_path.clone(),
-        parent_thread_id: base.parent_thread_id,
-        relationship_to_parent: base.relationship_to_parent,
         run_count: facts.runs.len(),
-        item_count: facts.item_count,
         pending_request_count: pending_requests,
         archived: thread.archived,
-        settled: base.settled,
-        settled_at: base.settled_at,
-        snoozed: base.snoozed,
-        snoozed_until: base.snoozed_until,
-        pinned: base.pinned,
-        pending_background_tasks: base.pending_background_tasks,
-        created_at: base.created_at,
-        updated_at: base.updated_at,
     }
 }
 
@@ -585,18 +502,10 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
         model: effective_model(cx.engine, &thread).unwrap_or_default(),
         roster: cx.engine.mcp().rosters.get(&thread.thread_id),
     };
-    let pending_requests = cx
-        .store()
-        .pending_permissions()?
-        .iter()
-        .filter(|p| p.thread_id == thread.thread_id)
-        .count()
+    let pending_requests = pending_permissions_for(cx.store(), &thread.thread_id)?.len()
         + timeline
             .iter()
-            .filter(|item| {
-                matches!(item.body, ItemBody::Question { .. })
-                    && matches!(item.status, ItemStatus::Pending | ItemStatus::Running)
-            })
+            .filter(|item| is_open_question(item))
             .count();
     let run_limit = Limit::or(args.run_limit, DEFAULT_RUN_LIMIT);
     let recent_runs: Vec<Run> = facts
@@ -685,13 +594,8 @@ fn acknowledge_child_result(
         .items
         .iter()
         .any(|item| item.text.as_deref().is_some_and(|t| !t.is_empty()));
-    let Some(result_turn) = cx
-        .store()
-        .runs(&thread.thread_id)?
-        .into_iter()
-        .rev()
-        .find(|run| run.ended_at.is_some())
-        .map(|run| run.turn_id)
+    let Some(result_turn) =
+        last_finished_run(cx.store(), &thread.thread_id)?.map(|run| run.turn_id)
     else {
         return Ok(());
     };

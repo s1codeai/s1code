@@ -80,6 +80,25 @@ impl GitOutput {
     pub fn success(&self) -> bool {
         self.code == 0
     }
+
+    pub fn stdout_text(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+
+    pub fn stderr_text(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).into_owned()
+    }
+
+    pub fn into_exit_error(self) -> GitProcessError {
+        exit_error(self.code, &self.stderr)
+    }
+}
+
+fn exit_error(code: i32, stderr: &[u8]) -> GitProcessError {
+    GitProcessError::Exit {
+        code,
+        stderr: String::from_utf8_lossy(stderr).trim().to_owned(),
+    }
 }
 
 #[must_use]
@@ -134,6 +153,12 @@ impl GitCommand {
         self.env
             .push((key.as_ref().to_os_string(), value.as_ref().to_os_string()));
         self
+    }
+
+    pub fn without_credential_prompts(self) -> Self {
+        self.env("GIT_TERMINAL_PROMPT", "0")
+            .env("GCM_INTERACTIVE", "never")
+            .env("GIT_ASKPASS", "")
     }
 
     pub fn stdin(mut self, bytes: Vec<u8>) -> Self {
@@ -262,10 +287,7 @@ impl GitCommand {
         let (status, stdout, stderr) = result?;
         let code = status.code().ok_or(GitProcessError::MissingExitCode)?;
         if code != 0 && !self.allow_non_zero_exit {
-            return Err(GitProcessError::Exit {
-                code,
-                stderr: String::from_utf8_lossy(&stderr.bytes).trim().to_owned(),
-            });
+            return Err(exit_error(code, &stderr.bytes));
         }
         Ok(GitOutput {
             code,

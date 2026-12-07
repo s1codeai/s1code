@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import type { WorktreeProtection } from "../../store/worktrees";
+import type { WorktreeProtection } from "../../store/types";
 
 const protections: Record<WorktreeProtection, () => string> = {
   removalIncomplete: () => t("worktree.protection.removalIncomplete"),

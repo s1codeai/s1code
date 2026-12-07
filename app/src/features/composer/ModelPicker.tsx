@@ -1,20 +1,22 @@
 import { computed, keymap, Scroll, signal, type Signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { agentSettings, pickerSelection, saveAgentSettings, type AgentView, type ModelSelectionView, type ModelView, type PermissionMode } from "../../store/client";
+import { agentSettings, saveAgentSettings } from "../../store/settings";
+import { modelName, modelOf, pickerSelection, visibleModels } from "../../store/models";
+import type { AgentView, ModelSelectionView, ModelView, PermissionMode } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
-import { PickerHeader, PickerNote, PickerRow, RailTile } from "../../ui/PickerParts";
+import { PickerHeader, PickerNote, PickerRow, RailTile } from "./PickerParts";
 import { Pressable } from "../../ui/Pressable";
 import { Popover } from "../../ui/Popover";
 import { Segmented } from "../../ui/Segmented";
 import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { effortLabel, modelName, tierLabel, visibleModels } from "../settings/common";
-import { persist } from "../shell/feedback";
+import { effortLabel, tierLabel } from "../../shared/models";
+import { persist } from "../../shared/feedback";
 import { favoriteIcon } from "../settings/favoriteIcon";
 import { defaultVariant, familyName, modelChoices, modelMatchRank, type ModelChoice } from "./modelChoices";
 import { permissionHint, permissionLabel, permissionModes, supportedMode } from "./permission";
@@ -28,13 +30,15 @@ export type ModelPickerProps = {
   agentLockReason?: string;
   switchingContext?: boolean;
   testID: string;
+  agentTestID: string;
+  resolveSelection?: typeof pickerSelection;
   onChoose: (selection: ModelSelectionView) => void;
   onPermission: (mode: PermissionMode) => void;
 };
 
 const featuredScenarios = new Set(["import-stream", "parser-guardrails", "report-polish", "diagnostic-refactor", "compatibility-spike"]);
 
-export function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
+function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
   if (!model) return agent?.name ?? agentId ?? t("new.noAgents");
   return familyName(agent?.models ?? [], model) ?? modelName(agent, model);
 }
@@ -74,8 +78,11 @@ function Rail(props: { catalog: AgentView[]; prefix: string; focus: string | und
       <Each of={props.catalog} key={(agent) => agent.agentId}>
         {(agent) => {
           const other = () => agent().agentId !== props.current;
-          const detail = () => !agent().available ? t("picker.agentUnavailable")
-            : other() ? props.lockReason ?? (props.switchingContext ? t("agent.switchNote") : undefined) : undefined;
+          const detail = () => {
+            if (!agent().available) return t("picker.agentUnavailable");
+            if (!other()) return undefined;
+            return props.lockReason ?? (props.switchingContext ? t("agent.switchNote") : undefined);
+          };
           return (
             <RailTile
               testID={`${props.prefix}-${agent().agentId}`}
@@ -205,11 +212,12 @@ function agentRows(agent: AgentView): ModelRow[] {
   }).sort((left, right) => Number(right.favorite) - Number(left.favorite));
 }
 
-function PickerBody(props: ModelPickerProps) {
+function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
+  const resolve = props.resolveSelection ?? pickerSelection;
   const catalog = computed(() => props.catalog.filter((agent) => agent.enabled));
   const currentId = () => props.selection?.agentId;
   const current = computed(() => props.selection
-    ? pickerSelection(props.selection.agentId, undefined, props.selection)
+    ? resolve(props.selection.agentId, undefined, props.selection)
     : undefined);
   const selectable = (agent: AgentView) => agent.available && (!props.agentLockReason || agent.agentId === currentId());
   const favorites = computed(() => catalog().filter((agent) => agent.available).flatMap((agent) => {
@@ -230,20 +238,21 @@ function PickerBody(props: ModelPickerProps) {
   };
   const shown = computed(() => {
     const id = agent()?.agentId;
-    return id ? pickerSelection(id, undefined, props.selection) : undefined;
+    return id ? resolve(id, undefined, props.selection) : undefined;
   });
-  const chosenModel = () => agent()?.models.find((entry) => entry.modelId === shown()?.modelId);
+  const chosenModel = () => modelOf(agent(), shown()?.modelId ?? "");
   const chosenFamily = () => modelChoices(agent()?.models ?? []).find((choice) =>
     choice.modelId === shown()?.modelId || choice.variants.some((variant) => variant.modelId === shown()?.modelId));
-  const levels = () => chosenFamily()?.variants.length
-    ? chosenFamily()!.variants.map((variant) => variant.level)
-    : chosenModel()?.efforts ?? [];
+  const levels = () => {
+    const variants = chosenFamily()?.variants;
+    return variants?.length ? variants.map((variant) => variant.level) : chosenModel()?.efforts ?? [];
+  };
   const rows = computed(() => {
     const current = agent();
     return current ? agentRows(current) : [];
   });
   const more = computed(() => rows().filter((row) =>
-    !row.favorite && row.agent.models.find((model) => model.modelId === row.choice.modelId)?.more));
+    !row.favorite && modelOf(row.agent, row.choice.modelId)?.more));
   const fold = () => !needle() && focus() !== favoritesTab && more().length > 0;
   const direct = computed(() => {
     const term = needle();
@@ -269,16 +278,17 @@ function PickerBody(props: ModelPickerProps) {
   };
   const pick = (row: ModelRow) => {
     if (!selectable(row.agent)) return;
-    const previous = pickerSelection(row.agent.agentId, undefined, props.selection);
+    const previous = resolve(row.agent.agentId, undefined, props.selection);
     const variant = row.choice.variants.find((entry) => entry.modelId === previous.modelId);
     const id = variant?.modelId ?? defaultVariant(row.choice, row.agent.models);
-    props.onChoose(pickerSelection(row.agent.agentId, id, props.selection));
+    props.onChoose(resolve(row.agent.agentId, id, props.selection));
+    props.onPicked();
   };
   const chooseEffort = (level: string) => {
     const choice = shown();
     if (!choice) return;
     const variant = chosenFamily()?.variants.find((entry) => entry.level === level);
-    if (variant) props.onChoose(pickerSelection(choice.agentId, variant.modelId, props.selection));
+    if (variant) props.onChoose(resolve(choice.agentId, variant.modelId, props.selection));
     else props.onChoose({ ...choice, effort: level });
   };
   const chooseTier = (serviceTier: string) => {
@@ -329,7 +339,8 @@ function PickerBody(props: ModelPickerProps) {
   const cycle = (step: number) => {
     const tabs = [favoritesTab, ...catalog().filter(selectable).map((entry) => entry.agentId)];
     const index = Math.max(0, tabs.indexOf(focus() ?? ""));
-    focusAgent(tabs[(index + step + tabs.length) % tabs.length]!);
+    const next = tabs[(index + step + tabs.length) % tabs.length];
+    if (next) focusAgent(next);
   };
   keymap.bind("mod+shift+arrowup", () => cycle(-1), { when: "always" });
   keymap.bind("mod+shift+arrowdown", () => cycle(1), { when: "always" });
@@ -340,7 +351,7 @@ function PickerBody(props: ModelPickerProps) {
   return (
     <View class="flex-col" classList={{ "w-[616px] h-[372px]": !isNarrow(), "w-[340px] h-[440px]": isNarrow() }}>
       <View class="min-h-0 flex-1 flex-row">
-        <Rail catalog={catalog()} prefix={props.testID.replace(/-menu$/, "")} focus={focus()} current={currentId()} lockReason={props.agentLockReason} switchingContext={props.switchingContext} onFocus={focusAgent} />
+        <Rail catalog={catalog()} prefix={props.agentTestID} focus={focus()} current={currentId()} lockReason={props.agentLockReason} switchingContext={props.switchingContext} onFocus={focusAgent} />
         <View class="min-w-0 flex-1 flex-col pt-2">
           <View class="mx-3">
             <SearchField
@@ -359,7 +370,12 @@ function PickerBody(props: ModelPickerProps) {
           <Scroll class="min-h-0 flex-1" contentClass="gap-0.5 px-1.5 py-1.5">
             <If when={agent()?.available && !rows().length && !needle() && focus() !== favoritesTab}>
               <PickerRow label={t("picker.useAgent", { agent: agent()?.name ?? "" })} checked={currentId() === agent()?.agentId}
-                onPress={() => { const choice = shown(); if (choice) props.onChoose(choice); }} />
+                onPress={() => {
+                  const choice = shown();
+                  if (!choice) return;
+                  props.onChoose(choice);
+                  props.onPicked();
+                }} />
             </If>
             <Each of={direct()} key={rowKey}>{row}</Each>
             <If when={!needle() && focus() === favoritesTab && !favorites().length}>
@@ -408,10 +424,11 @@ function PickerBody(props: ModelPickerProps) {
 export function ModelPicker(props: ModelPickerProps) {
   const open = props.open ?? signal(false);
   const agent = () => props.catalog.find((entry) => entry.agentId === props.selection?.agentId);
-  const current = computed(() => props.selection ? pickerSelection(props.selection.agentId, undefined, props.selection) : undefined);
+  const resolve = props.resolveSelection ?? pickerSelection;
+  const current = computed(() => props.selection ? resolve(props.selection.agentId, undefined, props.selection) : undefined);
   const model = () => current()?.modelId ?? "";
   const effort = () => effectiveEffort(agent(), current());
-  const selected = () => agent()?.models.find((entry) => entry.modelId === model());
+  const selected = () => modelOf(agent(), model());
   return (
     <Popover
       open={open()}
@@ -430,7 +447,7 @@ export function ModelPicker(props: ModelPickerProps) {
         />
       }
     >
-      <If when={open()}><PickerBody {...props} /></If>
+      <If when={open()}><PickerBody {...props} onPicked={() => open.set(false)} /></If>
     </Popover>
   );
 }

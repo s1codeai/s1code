@@ -11,6 +11,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::attachment::SavedAttachment;
+use crate::events::EventSink;
 use crate::shell_env::Env;
 use crate::text::{TextError, TextRequest};
 
@@ -34,6 +35,35 @@ pub struct SessionConfig {
     pub instructions: Vec<Instruction>,
     pub interaction_mode: InteractionMode,
     pub auto_compact: bool,
+}
+
+impl SessionConfig {
+    pub fn new(
+        thread_key: impl Into<String>,
+        cwd: impl Into<PathBuf>,
+        program: impl Into<String>,
+    ) -> Self {
+        Self {
+            thread_key: thread_key.into(),
+            cwd: cwd.into(),
+            env: Env::new(),
+            program: program.into(),
+            args: Vec::new(),
+            mode: PermissionMode::ApprovalRequired,
+            resume: None,
+            resume_at: None,
+            model: None,
+            effort: None,
+            service_tier: None,
+            title: None,
+            client_name: "s1code".into(),
+            client_version: env!("CARGO_PKG_VERSION").into(),
+            mcp: None,
+            instructions: Vec::new(),
+            interaction_mode: InteractionMode::default(),
+            auto_compact: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +107,23 @@ pub struct ApprovalRequest {
     pub offers_session: bool,
     pub session_covers_kind: bool,
     pub always_ask: bool,
+}
+
+impl ApprovalRequest {
+    pub fn new(request_key: impl Into<String>, action: ActionCode) -> Self {
+        Self {
+            request_key: request_key.into(),
+            tool_key: None,
+            action,
+            title: None,
+            command: None,
+            path: None,
+            cwd: None,
+            offers_session: false,
+            session_covers_kind: false,
+            always_ask: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -160,6 +207,32 @@ impl DriverEvent {
             update: SubagentUpdate::Event(Box::new(event)),
         }
     }
+
+    pub fn tool(key: impl Into<String>, status: ItemStatus, body: ItemBody) -> Self {
+        Self::Tool {
+            key: key.into(),
+            status,
+            body,
+            urgent: true,
+        }
+    }
+
+    pub fn tool_progress(key: impl Into<String>, body: ItemBody) -> Self {
+        Self::Tool {
+            key: key.into(),
+            status: ItemStatus::Running,
+            body,
+            urgent: false,
+        }
+    }
+
+    pub fn turn_ended(stop: StopReason, failure: Option<String>, usage: Usage) -> Self {
+        Self::TurnEnded {
+            stop,
+            failure: failure.map(|detail| (SystemCode::AgentError, detail)),
+            usage,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -226,6 +299,12 @@ pub struct DriverHandle {
 }
 
 impl DriverHandle {
+    pub fn channel() -> (Self, EventSink, mpsc::UnboundedReceiver<DriverCommand>) {
+        let (commands, inbox) = mpsc::unbounded_channel();
+        let (sink, events) = EventSink::channel();
+        (Self { commands, events }, sink, inbox)
+    }
+
     pub fn send(&self, command: DriverCommand) -> bool {
         self.commands.send(command).is_ok()
     }
@@ -241,6 +320,12 @@ pub enum StartError {
     Failed(String),
 }
 
+impl From<std::io::Error> for StartError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Failed(error.to_string())
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProviderStatus {
     pub installed: bool,
@@ -250,6 +335,16 @@ pub struct ProviderStatus {
     pub limits: Option<UsageLimits>,
     pub account: ProviderAccount,
     pub version_unsupported: bool,
+}
+
+impl ProviderStatus {
+    pub fn installed(version: Option<String>) -> Self {
+        Self {
+            installed: true,
+            version,
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

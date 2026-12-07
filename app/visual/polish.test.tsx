@@ -1,6 +1,6 @@
 import { open, test } from "nsh/test";
 
-const shots = "shots/polish";
+const shots = "app/shots/polish";
 
 type App = Awaited<ReturnType<typeof open>>;
 

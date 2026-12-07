@@ -4,6 +4,7 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
+import { focusRing } from "./styles";
 
 export type Disclosure = {
   open: boolean;
@@ -18,7 +19,6 @@ export type ListItemProps = {
   hoverIcon?: IconName;
   leading?: JSX.Element;
   description?: JSX.Element;
-  caption?: JSX.Element;
   trailing?: JSX.Element;
   actions?: JSX.Element;
   tooltip?: JSX.Element;
@@ -74,7 +74,7 @@ function ListButton(props: ListItemProps) {
       onPress={props.onPress}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      class="group w-full flex-row items-center gap-2 rounded-(--radius-row) pl-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
+      class={`group w-full flex-row items-center gap-2 rounded-(--radius-row) pl-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 ${focusRing} disabled:opacity-40`}
       classList={{
         "h-7": !isNarrow() && !props.description,
         "h-11": isNarrow() && !props.description,
@@ -93,19 +93,18 @@ function ListButton(props: ListItemProps) {
             testID={disclosure().testID}
             accessibilityLabel={disclosure().label}
             onPress={disclosure().onToggle}
-            class="size-4 shrink-0 items-center justify-center rounded-[4px] focus-visible:ring-2 focus-visible:ring-focus"
+            class={`size-4 shrink-0 items-center justify-center rounded-[4px] ${focusRing}`}
           >
             <Icon name={disclosure().open ? "chevron-down" : "chevron-right"} tone="3" hoverTone="1" />
           </BaseButton>
         )}
       </If>
-      <If when={props.description || props.caption} else={
+      <If when={props.description} else={
         <Txt grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
       }>
         <View class="min-w-0 flex-1">
           <View class="min-w-0 flex-row items-baseline gap-1.5">
             <Txt grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
-            {props.caption}
           </View>
           {props.description}
         </View>

@@ -3,16 +3,16 @@ use s1_protocol::attachment::{
     NATIVE_IMAGE_MIME_TYPES, limit_error,
 };
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
-use s1_protocol::item::{DelegatedFrom, ItemBody};
+use s1_protocol::item::ItemBody;
 use s1_protocol::model::{ThreadStatus, ThreadSummary};
 use serde::{Deserialize, Serialize};
 
 use super::Context;
-use super::messaging::active_run;
-use super::threads::Status;
+use super::status::Status;
+use super::{active_run, delegated_from};
 use crate::attachments::{self, ClaimError, Upload, is_pending};
 use crate::mcp::args::Text;
-use crate::mcp::error::{FailureCode, ToolError, ToolResult};
+use crate::mcp::error::{ToolError, ToolResult};
 use crate::store::NewMessage;
 
 const MAX_MESSAGE_CHARS: usize = 120_000;
@@ -209,7 +209,7 @@ impl AttachmentList {
 }
 
 pub fn claim_error(error: ClaimError) -> ToolError {
-    ToolError::new(FailureCode::OrchestrationError, error.to_string())
+    ToolError::refused(error.to_string())
 }
 
 pub fn claim_pending(
@@ -218,7 +218,7 @@ pub fn claim_pending(
     attachments: &[Attachment],
 ) -> ToolResult<Vec<Attachment>> {
     if let Some(problem) = limit_error(attachments) {
-        return Err(ToolError::new(FailureCode::OrchestrationError, problem));
+        return Err(ToolError::refused(problem));
     }
     attachments::claim(&cx.engine.mcp().attachments.dir(), thread, attachments).map_err(claim_error)
 }
@@ -273,9 +273,11 @@ fn stored_attachments(cx: &Context<'_>, thread: &ThreadId) -> ToolResult<Vec<Att
         .store()
         .timeline(thread)?
         .into_iter()
-        .filter_map(|item| match item.body {
-            ItemBody::UserMsg { attachments, .. } => Some(attachments),
-            _ => None,
+        .filter_map(|item| {
+            let ItemBody::UserMsg { attachments, .. } = item.body else {
+                return None;
+            };
+            Some(attachments)
         })
         .flatten()
         .collect())
@@ -324,7 +326,7 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
     }
     let (mut resolved, pending) = resolve(cx, &target, args.attachments.as_slice())?;
     if let Some(problem) = limit_error(&resolved) {
-        return Err(ToolError::new(FailureCode::OrchestrationError, problem));
+        return Err(ToolError::refused(problem));
     }
     let caps = cx
         .engine
@@ -354,7 +356,7 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
     for (&index, attachment) in pending.iter().zip(claimed.iter()) {
         resolved[index] = attachment.clone();
     }
-    let steerable = active_run(cx.engine, &target)?
+    let steerable = active_run(cx.store(), &target.thread_id)?
         .filter(|_| {
             args.mode == AttachmentDelivery::Auto
                 && caps.steer
@@ -367,10 +369,7 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
             &target.thread_id,
             &ClientMsgId::from_raw(format!("mcp:{}", uuid::Uuid::new_v4())),
             NewMessage {
-                delegated_from: Some(DelegatedFrom {
-                    parent_thread_id: caller.thread_id.clone(),
-                    agent_id: caller.agent_id.clone(),
-                }),
+                delegated_from: Some(delegated_from(&caller)),
                 own_turn: args.mode == AttachmentDelivery::Queue,
                 attachments: resolved,
                 ..NewMessage::text(args.message.0)

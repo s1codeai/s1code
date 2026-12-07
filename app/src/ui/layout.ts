@@ -1,8 +1,6 @@
 import { windowSize } from "nsh";
 
-export type WidthClass = "wide" | "compact" | "narrow";
-
-export function widthClass(): WidthClass {
+function widthClass(): "wide" | "compact" | "narrow" {
   const width = windowSize().width;
   if (width >= 900) return "wide";
   if (width >= 600) return "compact";

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Context;
 use crate::mcp::args::Name;
-use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
+use crate::mcp::error::{ToolError, ToolResult, ensure_local};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,12 +51,7 @@ pub fn background_wait(
         .mcp()
         .rosters
         .mark(&thread.thread_id, &requested, args.waiting)
-        .ok_or_else(|| {
-            ToolError::new(
-                FailureCode::OrchestrationError,
-                "This thread has no live provider session.",
-            )
-        })?;
+        .ok_or_else(|| ToolError::refused("This thread has no live provider session."))?;
     if matched.is_empty() && args.waiting {
         return Err(ToolError::invalid(UNMATCHED));
     }
