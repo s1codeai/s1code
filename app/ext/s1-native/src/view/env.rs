@@ -216,6 +216,7 @@ pub struct SettingsView {
     pub worktree_submodules: WorktreeSubmodules,
     pub source_control_writing_mode: SourceControlWritingStyleMode,
     pub source_control_custom_instructions: String,
+    pub follow_change_request_templates: bool,
     pub source_control_writer_model_selection: Option<ModelSelectionView>,
     pub text_generation_model_selection: Option<ModelSelectionView>,
     pub add_project_base_directory: String,
@@ -505,6 +506,9 @@ pub fn settings(s: &Settings) -> SettingsView {
             .source_control_writer_model_selection
             .clone()
             .map(Into::into),
+        follow_change_request_templates: s
+            .source_control_writing_style
+            .follow_change_request_templates,
         text_generation_model_selection: s.text_generation_model_selection.clone().map(Into::into),
         add_project_base_directory: s.add_project_base_directory.clone(),
         ghq_clone_layout: s.ghq_clone_layout,

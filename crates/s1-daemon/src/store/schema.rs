@@ -372,7 +372,8 @@ mod tests {
         for (column, value) in [("local_checkout_branch", "topic"), ("pull_requests", "[]")] {
             let mut conn = Connection::open_in_memory().unwrap();
             conn.execute_batch(&format!(
-                "CREATE TABLE threads (branch TEXT, worktree_path TEXT, {column} TEXT);
+                "CREATE TABLE projects (project_id TEXT);
+                 CREATE TABLE threads (branch TEXT, worktree_path TEXT, {column} TEXT);
                  INSERT INTO threads (branch, {column}) VALUES ('topic', '{value}');
                  PRAGMA user_version = 25;"
             ))

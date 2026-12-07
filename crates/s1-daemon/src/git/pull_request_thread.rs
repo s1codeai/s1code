@@ -182,7 +182,12 @@ impl Engine {
         let head = head?;
         if repo::has_commit(root, &local_ref).await {
             let path = self
-                .checkout_existing_pr_branch(root, &common, &branch)
+                .checkout_existing_pr_branch(
+                    root,
+                    &common,
+                    &branch,
+                    target.project.worktree_sparse_patterns_path.as_deref(),
+                )
                 .await?;
             drop(reservation);
             let on_head = self
@@ -235,7 +240,10 @@ impl Engine {
         root: &Path,
         common: &Path,
         branch: &str,
+        sparse_patterns_path: Option<&str>,
     ) -> Result<PathBuf, RpcError> {
+        let patterns =
+            crate::worktree::sparse::read_patterns(root, branch, sparse_patterns_path).await?;
         let directory = directory::resolve(
             &self.settings().worktrees_directory,
             &self.default_worktrees_root(),
@@ -244,7 +252,7 @@ impl Engine {
         let path = directory::managed_location(&candidate, &directory)
             .ok_or(directory::DirectoryError::Unavailable)?;
         let tree = registration::Worktree::new(path.clone(), branch.to_owned());
-        registration::add_registered(root, &tree)
+        registration::add_registered(root, &tree, patterns.as_deref())
             .await
             .map_err(|_| invalid("branch_in_use"))?;
         if !registration::unlock(root, &tree).await {

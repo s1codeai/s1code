@@ -30,7 +30,7 @@ pub(crate) fn settings_path(path: &str) -> Result<Option<String>, RpcError> {
     Ok(Some(relative.to_string_lossy().into_owned()))
 }
 
-pub(super) async fn read_patterns(
+pub(crate) async fn read_patterns(
     repository: &Path,
     oid: &str,
     path: Option<&str>,

@@ -1,21 +1,26 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use s1_protocol::git_action::{
-    GitActionProgressLabel, GitActionProgressPhase, GitBranchStep, GitCommitStep, GitPushStep,
-    GitRunStackedActionParams, GitRunStackedActionResult, GitStackedAction,
+    GitActionProgressLabel, GitActionProgressPhase, GitBranchStep, GitCommitStep, GitPrStep,
+    GitPushStep, GitRunStackedActionParams, GitRunStackedActionResult, GitStackedAction,
 };
+use s1_protocol::pull_request::ThreadPullRequestLinkSource;
 use s1_protocol::{ErrorCode, RpcError, ThreadId};
 use tokio::sync::OwnedMutexGuard;
 
+use super::PushHooks;
 use super::action_progress::ActionProgress;
-use super::actions::{Committed, GitActionFailure, expected_branch, failure};
+use super::actions::{Committed, GitActionFailure, PushSource, expected_branch, failure};
+use super::change_request::ChangeRequestTarget;
 use super::{repo, thread_status};
 use crate::engine::Engine;
 
 pub(super) struct ActionCheckout {
     pub(super) root: PathBuf,
     pub(super) agent_id: Option<String>,
-    thread_id: Option<ThreadId>,
+    pub(super) thread_id: Option<ThreadId>,
+    pub(super) active_caller: Option<ThreadId>,
 }
 
 impl ActionCheckout {
@@ -26,6 +31,7 @@ impl ActionCheckout {
             root,
             agent_id: Some(thread.agent_id),
             thread_id: Some(id.clone()),
+            active_caller: None,
         })
     }
 
@@ -73,6 +79,7 @@ impl ActionCheckout {
             root,
             agent_id,
             thread_id: None,
+            active_caller: None,
         })
     }
 
@@ -87,7 +94,9 @@ impl ActionCheckout {
             }
             None => engine.checkout_lock(&self.root).lock_owned().await,
         };
-        engine.assert_checkout_idle(&self.root, None).await?;
+        engine
+            .assert_checkout_idle(&self.root, self.active_caller.as_ref())
+            .await?;
         Ok(guard)
     }
 
@@ -104,28 +113,42 @@ fn invalid(field: &str) -> RpcError {
     RpcError::new(ErrorCode::InvalidParams).with("field", field)
 }
 
+struct StackedPlan {
+    commit: bool,
+    push: bool,
+    pr: bool,
+}
+
 impl Engine {
     pub(crate) async fn run_stacked_action(
-        &self,
+        self: &Arc<Self>,
         params: GitRunStackedActionParams,
     ) -> Result<GitRunStackedActionResult, RpcError> {
-        let (commit, push) = match params.action {
-            GitStackedAction::Commit => (true, false),
-            GitStackedAction::Push => (false, true),
-            GitStackedAction::CommitPush => (true, true),
-            GitStackedAction::CreatePr | GitStackedAction::CommitPushPr => {
-                return Err(invalid("action"));
-            }
+        let (commit, mut push, pr) = match params.action {
+            GitStackedAction::Commit => (true, false, false),
+            GitStackedAction::Push => (false, true, false),
+            GitStackedAction::CommitPush => (true, true, false),
+            GitStackedAction::CreatePr => (false, false, true),
+            GitStackedAction::CommitPushPr => (true, true, true),
         };
         let feature_branch = params.feature_branch.unwrap_or_default();
         if feature_branch && !commit {
             return Err(invalid("featureBranch"));
         }
         let checkout = ActionCheckout::for_request(self, &params).await?;
+        let branch = expected_branch(&checkout.root, params.expected_branch.as_deref()).await?;
+        if pr && !feature_branch {
+            let target = self
+                .git_at(&checkout.root)
+                .target_pull_request(&branch, None)
+                .await?;
+            push |= target.needs_push;
+        }
         let phases = [
             feature_branch.then_some(GitActionProgressPhase::Branch),
             commit.then_some(GitActionProgressPhase::Commit),
             push.then_some(GitActionProgressPhase::Push),
+            pr.then_some(GitActionProgressPhase::Pr),
         ]
         .into_iter()
         .flatten()
@@ -139,7 +162,13 @@ impl Engine {
             phases,
         )?;
         let result = self
-            .stacked_steps(&checkout, &params, commit, push, progress.as_ref())
+            .stacked_steps(
+                &checkout,
+                &params,
+                &branch,
+                StackedPlan { commit, push, pr },
+                progress.as_ref(),
+            )
             .await;
         if let Some(progress) = progress {
             progress.finish(&result);
@@ -148,17 +177,16 @@ impl Engine {
     }
 
     async fn stacked_steps(
-        &self,
+        self: &Arc<Self>,
         checkout: &ActionCheckout,
         params: &GitRunStackedActionParams,
-        commit: bool,
-        push: bool,
+        branch: &str,
+        plan: StackedPlan,
         progress: Option<&ActionProgress<'_>>,
     ) -> Result<GitRunStackedActionResult, RpcError> {
-        let branch = expected_branch(&checkout.root, params.expected_branch.as_deref()).await?;
-        let (committed, commit) = if commit {
+        let (committed, commit) = if plan.commit {
             match self
-                .stacked_commit(checkout, params, &branch, progress)
+                .stacked_commit(checkout, params, branch, progress)
                 .await
             {
                 Ok((committed, subject)) => {
@@ -183,26 +211,57 @@ impl Engine {
             (None, GitCommitStep::SkippedNotRequested)
         };
         let created_branch = committed.as_ref().filter(|commit| commit.branch != branch);
-        let push = if push {
-            let target = committed
+        let head = committed
+            .as_ref()
+            .map_or(branch, |commit| commit.branch.as_str());
+        let retry_state = |mut error: RpcError| {
+            if let Some(commit) = &committed {
+                error = error
+                    .with("committed_branch", commit.branch.clone())
+                    .with("commit_sha", commit.sha.clone());
+            }
+            if let Some(commit) = created_branch {
+                error = error.with("created_branch", commit.branch.clone());
+            }
+            error
+        };
+        let target = if plan.pr {
+            Some(
+                self.git_at(&checkout.root)
+                    .target_pull_request(head, None)
+                    .await
+                    .map_err(retry_state)?,
+            )
+        } else {
+            None
+        };
+        let push = if plan.push || target.as_ref().is_some_and(|target| target.needs_push) {
+            let oid = committed
                 .as_ref()
-                .map_or(branch.as_str(), |commit| commit.branch.as_str());
-            let oid = committed.as_ref().map(|commit| commit.sha.as_str());
-            self.push_at(checkout, params, target, oid, progress)
-                .await
-                .map_err(|mut error| {
-                    if let Some(commit) = &committed {
-                        error = error
-                            .with("committed_branch", commit.branch.clone())
-                            .with("commit_sha", commit.sha.clone());
-                    }
-                    if let Some(commit) = created_branch {
-                        error = error.with("created_branch", commit.branch.clone());
-                    }
-                    error
-                })?
+                .map(|commit| commit.sha.as_str())
+                .or_else(|| target.as_ref().map(|target| target.head_oid.as_str()));
+            self.push_at(
+                checkout,
+                params,
+                PushSource {
+                    branch: head,
+                    oid,
+                    pr: target.as_ref(),
+                },
+                progress,
+                PushHooks::All,
+            )
+            .await
+            .map_err(retry_state)?
         } else {
             GitPushStep::SkippedNotRequested
+        };
+        let pr = if let Some(target) = target {
+            self.stacked_pr(checkout, &target, progress)
+                .await
+                .map_err(retry_state)?
+        } else {
+            GitPrStep::SkippedNotRequested
         };
         let branch = created_branch.map_or(GitBranchStep::SkippedNotRequested, |commit| {
             GitBranchStep::Created {
@@ -214,7 +273,43 @@ impl Engine {
             branch,
             commit,
             push,
+            pr,
         })
+    }
+
+    async fn stacked_pr(
+        self: &Arc<Self>,
+        checkout: &ActionCheckout,
+        target: &ChangeRequestTarget,
+        progress: Option<&ActionProgress<'_>>,
+    ) -> Result<GitPrStep, RpcError> {
+        let pull = if let Some(pull) = self.existing_change_request(target).await? {
+            if let Some(progress) = progress {
+                progress.phase(
+                    GitActionProgressPhase::Pr,
+                    GitActionProgressLabel::CreatingPr,
+                );
+            }
+            pull
+        } else {
+            let content = self.generate_pr_content(checkout, target, progress).await?;
+            if let Some(progress) = progress {
+                progress.phase(
+                    GitActionProgressPhase::Pr,
+                    GitActionProgressLabel::CreatingPr,
+                );
+            }
+            self.open_change_request(target, &content, false).await?
+        };
+        if let Some(thread) = &checkout.thread_id {
+            self.link_pull_requests(
+                thread,
+                std::slice::from_ref(&pull.identity),
+                ThreadPullRequestLinkSource::Created,
+            )?;
+        }
+        checkout.refresh(self).await;
+        Ok(pull.into())
     }
 
     async fn stacked_commit(

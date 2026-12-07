@@ -35,14 +35,15 @@ test("Refresh in the Diff panel picks up a commit made outside the app", async (
   await page.getByTestId("toggle-workbench").click();
   await page.getByTestId("launch-changes").click();
   await expect(page.getByTestId("diff-panel")).toBeVisible();
-  await page.getByTestId("git-action-menu").click();
-  await expect(page.getByTestId("git-action-push-only")).toBeDisabled();
+  await page.getByTestId("changes-git-action-menu").click();
+  await expect(page.getByTestId("changes-git-action-push-only")).toBeDisabled();
+  await expect(page.getByTestId("changes-git-action-create-pr")).toBeDisabled();
   await page.keyboard.press("Escape");
 
   git(root, "commit", "--quiet", "--allow-empty", "-m", "Commit made outside s1code");
   await page.getByTestId("diff-refresh").click();
-  await page.getByTestId("git-action-menu").click();
-  await expect(page.getByTestId("git-action-push-only")).toBeEnabled();
+  await page.getByTestId("changes-git-action-menu").click();
+  await expect(page.getByTestId("changes-git-action-push-only")).toBeEnabled();
   await page.keyboard.press("Escape");
   git(root, "push", "--quiet", "origin", "HEAD");
 });

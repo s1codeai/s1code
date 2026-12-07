@@ -17,7 +17,7 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
-if [ "$file" = "app/visual/pr-links.test.tsx" ] || [ "$file" = "app/visual/pr-panel.test.tsx" ] || [ "$file" = "app/visual/pr-thread.test.tsx" ]; then
+if [ "$file" = "app/visual/pr-links.test.tsx" ] || [ "$file" = "app/visual/pr-panel.test.tsx" ] || [ "$file" = "app/visual/pr-thread.test.tsx" ] || [ "$file" = "app/visual/git-pr.test.tsx" ]; then
   cp "$root/scripts/fixtures/fake-github/state.json" "$work/github.json"
   python3 - "$root/scripts/fake-github.py" "$work/github.json" "$file" <<'PYTHON'
 import json
@@ -27,6 +27,8 @@ from pathlib import Path
 
 path = Path(sys.argv[2])
 state = json.loads(path.read_text())
+if sys.argv[3].endswith("/git-pr.test.tsx"):
+    sys.exit()
 repository = runpy.run_path(sys.argv[1])["Repository"](state["values"])
 panel = sys.argv[3].endswith("/pr-panel.test.tsx")
 checkout = sys.argv[3].endswith("/pr-thread.test.tsx")
@@ -199,6 +201,29 @@ PYTHON
     SEED_GIT=1 seed submodules-demo "fix parser" ;;
   app/visual/git-sparse.test.tsx)
     SEED_GIT=1 seed sparse-demo "fix parser" ;;
+  app/visual/git-pr.test.tsx)
+    for locale in en zh-CN; do
+      checkout="$work/pr-$locale"
+      SEED_GIT=1 seed "pr-$locale" "PR $locale"
+      git -C "$checkout" config user.name "S1 Fake Agent"
+      git -C "$checkout" config user.email fake@example.invalid
+      git init -q --bare --initial-branch=main "$work/pr-$locale.git"
+      mkdir -p "$checkout/.github"
+      printf '## Parser review\n\nDescribe the parser changes.\n' > "$checkout/.github/pull_request_template.md"
+      git -C "$checkout" add .github/pull_request_template.md
+      git -C "$checkout" commit -qm 'Add the PR template'
+      git -C "$checkout" remote add origin https://github.com/s1-test/demo.git
+      git -C "$checkout" config "url.file://$work/pr-$locale.git.pushInsteadOf" https://github.com/s1-test/demo.git
+      git -C "$checkout" push -q -u origin main
+      git -C "$checkout" remote set-head origin main
+      git -C "$checkout" switch -qc "fix-parser-$locale"
+      git -C "$checkout" commit -q --allow-empty -m 'Prepare parser fix'
+      printf 'Review delimiter handling.\n' > "$checkout/notes.md"
+      if [ "$locale" = "zh-CN" ]; then
+        git -C "$checkout" add notes.md
+        git -C "$checkout" commit -qm 'Update parser'
+      fi
+    done ;;
   app/visual/workbench.test.tsx|app/visual/branch-picker.test.tsx|app/visual/worktree-toolbar.test.tsx|app/visual/git-actions.test.tsx|app/visual/git-push.test.tsx|app/visual/git-push-destination.test.tsx|app/visual/git-push-unknown-default.test.tsx|app/visual/git-merge.test.tsx|app/visual/worktree-management.test.tsx|app/visual/worktree-move.test.tsx|app/visual/worktree-send.test.tsx|app/visual/worktree-recovery.test.tsx|app/visual/worktree-removal-retry.test.tsx)
     if [ "$file" = "app/visual/worktree-recovery.test.tsx" ]; then
       SEED_GIT=1 seed sandbox "Recovery en" "Recovery zh-CN" "Terminal en" "Terminal zh-CN"

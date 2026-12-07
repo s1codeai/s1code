@@ -33,6 +33,8 @@ fn visible_to(name: &str, scope: &Scope) -> bool {
         | "unlink_pull_requests"
         | "list_thread_pull_requests"
         | "pull_request_read"
+        | "pull_request_create"
+        | "pull_request_update"
         | "pull_request_merge"
         | "pull_request_respond"
         | "pull_request_review"
@@ -252,8 +254,7 @@ mod tests {
                 .iter()
                 .filter(|tool| ToolName::parse(&tool.name).is_some_and(ToolName::pull_request))
                 .count(),
-            13
+            15
         );
-        assert_eq!(resolve("pull_request_create", &github), None);
     }
 }

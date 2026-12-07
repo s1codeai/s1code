@@ -143,6 +143,7 @@ pub struct GitCommand {
     max_output_bytes: usize,
     truncation_marker: bool,
     keep_record: Option<fn(&[u8]) -> bool>,
+    ignore_git_config: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -164,6 +165,7 @@ impl GitCommand {
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
             truncation_marker: false,
             keep_record: None,
+            ignore_git_config: false,
         }
     }
 
@@ -227,8 +229,19 @@ impl GitCommand {
             .env(COUNT_KEY, (count + 1).to_string())
     }
 
+    pub(super) fn override_config(mut self, key: &str, value: &str) -> Self {
+        self.args
+            .splice(..0, ["-c".into(), format!("{key}={value}").into()]);
+        self
+    }
+
     pub fn stdin(mut self, bytes: Vec<u8>) -> Self {
         self.stdin = Some(bytes);
+        self
+    }
+
+    pub(super) fn all_config_files(mut self) -> Self {
+        self.ignore_git_config = true;
         self
     }
 
@@ -280,6 +293,9 @@ impl GitCommand {
             .kill_on_drop(true);
         for name in REPOSITORY_SELECTORS {
             command.env_remove(name);
+        }
+        if self.ignore_git_config {
+            command.env_remove("GIT_CONFIG");
         }
         command.env("LANGUAGE", "C");
         for (key, value) in &self.env {

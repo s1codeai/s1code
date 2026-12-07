@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    InitializeResult, ListToolsResult, PaginatedRequestParams, ServerCapabilities, Tool,
+    InitializeResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
+    Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
@@ -75,6 +76,18 @@ impl ServerHandler for Handler {
         let cx = Context {
             engine: &self.engine,
             scope: &scope,
+            push_approval: super::push_approval::ClientInput {
+                form: context
+                    .protocol_version()
+                    .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28)
+                    && context
+                        .meta
+                        .client_capabilities()
+                        .and_then(|capabilities| capabilities.elicitation)
+                        .is_some_and(|elicitation| elicitation.form.is_some()),
+                state: request.request_state.as_deref(),
+                responses: request.input_responses.as_ref(),
+            },
         };
         let outcome =
             match catalog::normalize_arguments(definition, request.arguments.unwrap_or_default()) {
@@ -83,6 +96,7 @@ impl ServerHandler for Handler {
             };
         let result = match outcome {
             Ok(value) => CallToolResult::structured(value),
+            Err(CallError::InputRequired(input)) => return Ok(input.into()),
             Err(CallError::Arguments(message)) => invalid_arguments(definition, &message),
             Err(CallError::Failed(error)) => {
                 let payload = serde_json::to_string(&FailurePayload::from(&error))

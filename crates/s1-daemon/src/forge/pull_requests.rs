@@ -21,9 +21,12 @@ use super::{Error, Forge, GitHubHost, GraphQlRequest, Priority, RestRequest};
 
 mod actions;
 mod ci;
+mod mutations;
 mod panel;
 mod watch;
 pub(crate) use watch::{WatchObservation, WatchRemark};
+
+pub(crate) use mutations::{NewPullRequest, OpenPullRequest};
 
 const BRANCH_QUERY: &str =
     "query PullRequestsByHead($owner: String!, $name: String!, $head: String!) {

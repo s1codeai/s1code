@@ -39,6 +39,13 @@ struct Record {
     scope: Scope,
     last_alive: Instant,
     expired: bool,
+    push_approval: Option<(String, Instant, PushApproval)>,
+}
+
+pub(super) struct PushApproval {
+    pub arguments: [u8; 32],
+    pub digest: String,
+    pub attempts: u8,
 }
 
 type TokenHash = [u8; 32];
@@ -88,6 +95,7 @@ impl Registry {
                 scope: scope.clone(),
                 last_alive: Instant::now(),
                 expired: false,
+                push_approval: None,
             },
         );
         (scope, raw)
@@ -116,6 +124,40 @@ impl Registry {
     pub fn revoke_thread(&self, thread_id: &ThreadId) {
         self.lock()
             .retain(|_, record| record.scope.thread_id != *thread_id);
+    }
+
+    pub(super) fn request_push_approval(
+        &self,
+        scope: &Scope,
+        approval: PushApproval,
+    ) -> Option<String> {
+        let mut records = self.lock();
+        let record = records
+            .values_mut()
+            .find(|entry| entry.scope.provider_session_id == scope.provider_session_id)?;
+        let token = random_token();
+        record.push_approval = Some((token.clone(), Instant::now(), approval));
+        Some(token)
+    }
+
+    pub(super) fn take_push_approval(
+        &self,
+        scope: &Scope,
+        state: &str,
+        arguments: [u8; 32],
+    ) -> Option<PushApproval> {
+        let mut records = self.lock();
+        let record = records
+            .values_mut()
+            .find(|entry| entry.scope.provider_session_id == scope.provider_session_id)?;
+        let (token, issued, approval) = record.push_approval.as_ref()?;
+        if token != state
+            || approval.arguments != arguments
+            || issued.elapsed() > Duration::from_secs(300)
+        {
+            return None;
+        }
+        record.push_approval.take().map(|(_, _, approval)| approval)
     }
 }
 
@@ -152,6 +194,46 @@ mod tests {
         assert!(registry.resolve(&second).unwrap().subagent);
         registry.revoke_thread(&thread);
         assert_eq!(registry.resolve(&second), None);
+    }
+
+    #[test]
+    fn push_approval_belongs_to_one_request_and_provider_session() {
+        let registry = Registry::default();
+        let (scope, _) = registry.issue(&ThreadId::new(), "claude", false, caps());
+        let (other, _) = registry.issue(&ThreadId::new(), "codex", false, caps());
+        let arguments = [1; 32];
+        let token = registry
+            .request_push_approval(
+                &scope,
+                PushApproval {
+                    arguments,
+                    digest: "approved".into(),
+                    attempts: 1,
+                },
+            )
+            .unwrap();
+        assert!(
+            registry
+                .take_push_approval(&scope, &token, [2; 32])
+                .is_none()
+        );
+        assert!(
+            registry
+                .take_push_approval(&other, &token, arguments)
+                .is_none()
+        );
+        assert_eq!(
+            registry
+                .take_push_approval(&scope, &token, arguments)
+                .unwrap()
+                .digest,
+            "approved"
+        );
+        assert!(
+            registry
+                .take_push_approval(&scope, &token, arguments)
+                .is_none()
+        );
     }
 
     #[tokio::test(start_paused = true)]
