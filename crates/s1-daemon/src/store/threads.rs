@@ -208,21 +208,36 @@ impl Store {
 
     pub(crate) fn record_git_status(
         &self,
-        id: &ThreadId,
-        expected_path: Option<&str>,
-        expected_branch: Option<&str>,
+        expected: &ThreadSummary,
         branch: Option<&str>,
         status: Option<&GitStatus>,
     ) -> StoreResult<Option<ThreadSummary>> {
         let value = status.map(serde_json::to_string).transpose()?;
+        let revision = expected
+            .git_status
+            .as_ref()
+            .and_then(|status| status.refs_revision)
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         let changed = self.conn.locked().execute(
             "UPDATE threads SET git_status = ?4, branch = ?5,
                  name_worktree_branch = CASE WHEN branch IS ?5 THEN name_worktree_branch ELSE 0 END
              WHERE thread_id = ?1 AND worktree_path IS ?2 AND branch IS ?3 AND worktree_removed = 0
+               AND json_extract(git_status, '$.refs_revision') IS ?6
                AND (git_status IS NOT ?4 OR branch IS NOT ?5)",
-            params![id.as_str(), expected_path, expected_branch, value, branch],
+            params![
+                expected.thread_id.as_str(),
+                expected.worktree_path,
+                expected.branch,
+                value,
+                branch,
+                revision
+            ],
         )?;
-        (changed != 0).then(|| self.thread(id)).transpose()
+        (changed != 0)
+            .then(|| self.thread(&expected.thread_id))
+            .transpose()
     }
 
     pub fn set_context_report(

@@ -40,7 +40,7 @@ impl Engine {
         let head = thread_status::publish_checkout_branch(shared, &root, &git).await;
         drop(reservation);
         let refreshed = match head {
-            Ok(head) => thread_status::refresh_checkout(shared, &root, &git, &head).await,
+            Ok(head) => thread_status::refresh_checkout(shared, &root, &git, &head, None).await,
             Err(error) => Err(error),
         };
         if let Err(error) = refreshed {

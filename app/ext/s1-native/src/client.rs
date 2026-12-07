@@ -187,6 +187,16 @@ impl Client {
         actions::done(actions::update_settings(&env_id, &patch).await)
     }
 
+    pub async fn update_git_fetch_interval(env_id: String, seconds: u32) -> ActionResult {
+        let params = SettingsUpdateParams {
+            automatic_git_fetch_interval: Some(s1_protocol::settings::GitFetchInterval(
+                u64::from(seconds) * 1_000,
+            )),
+            ..SettingsUpdateParams::default()
+        };
+        actions::perform::<SettingsUpdate>(&env_id, &params).await
+    }
+
     pub async fn update_chat_defaults(
         env_id: String,
         agent_id: String,
