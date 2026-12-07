@@ -27,7 +27,6 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:pr-thread-worktree");
     await app.waitFor("id:pr-thread-draft", { timeout: 10000 });
     await app.waitFor("id:pr-thread-dialog", { state: "gone" });
-    await app.screenshot(`app/shots/pr-thread-draft-${locale}.png`);
     await app.type("id:new-input", english ? "Review the pull request" : "评审这个拉取请求");
     await app.keyboard.press("enter");
     await app.waitFor("id:thread-pr-chip", { timeout: 10000 });
