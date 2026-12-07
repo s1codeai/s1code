@@ -56,7 +56,14 @@ test("pairing through the dialog adds a remote environment that restores after r
     await dialog.getByTestId("pair-continue").click();
     await expect(dialog.getByTestId("pair-preview")).toContainText(invitation.origin);
     await dialog.getByTestId("pair-device-name").locator("input").fill("Browser fixture");
+    const observer = await page.context().newPage();
+    await observer.goto("/");
+    await expect(observer.getByTestId("sidebar")).toBeVisible();
+    const registered = observer.waitForEvent("websocket", ws => new URL(ws.url()).host === invitation.host)
+      .then(ws => ws.waitForEvent("framereceived", frame => frame.payload.toString().includes('"projects"')));
     await dialog.getByTestId("pair-connect").click();
+    await registered;
+    await observer.close();
     await expect(dialog).toBeHidden();
     await expect(page.getByText(/^Connected to /)).toBeVisible();
 
@@ -67,19 +74,29 @@ test("pairing through the dialog adds a remote environment that restores after r
 
     await page.evaluate(async () => {
       const open = indexedDB.open("s1code:remote", 1);
-      const db = await new Promise<IDBDatabase>((resolve,reject) => { open.onsuccess=()=>resolve(open.result); open.onerror=()=>reject(open.error); });
-      const tx=db.transaction(["environments","keys"],"readwrite");
-      const done=new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);});
-      const key=tx.objectStore("keys").get("direct");
-      key.onsuccess=()=>{if (key.result?.privateKey?.extractable !== false) tx.abort();};
-      const cursor=tx.objectStore("environments").openCursor();
-      cursor.onsuccess=()=>{
-        if (!cursor.result) {tx.abort(); return;}
-        const row=cursor.result.value;
-        const saved=JSON.parse(row.value);
-        if (!saved.proof_expires_at) {tx.abort(); return;}
-        saved.proof_expires_at=1;
-        cursor.result.update({...row,value:JSON.stringify(saved)});
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+      });
+      const tx = db.transaction(["environments", "keys"], "readwrite");
+      const done = new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error("Missing browser proof key or bound session"));
+      });
+      const key = tx.objectStore("keys").get("direct");
+      key.onsuccess = () => {
+        if (key.result?.privateKey?.extractable !== false) tx.abort();
+      };
+      const cursor = tx.objectStore("environments").openCursor();
+      cursor.onsuccess = () => {
+        const row = cursor.result?.value;
+        const saved = row && JSON.parse(row.value);
+        if (!saved?.proof_expires_at) {
+          tx.abort();
+          return;
+        }
+        saved.proof_expires_at = 1;
+        cursor.result!.update({ ...row, value: JSON.stringify(saved) });
       };
       await done;
       db.close();

@@ -5,6 +5,7 @@ export const networkNames: Record<RouteNetwork, () => string> = {
   loopback: () => t("route.loopback"),
   lan: () => t("route.lan"),
   tailnet: () => t("route.tailnet"),
+  vpn: () => t("route.vpn"),
   public: () => t("route.public"),
 };
 

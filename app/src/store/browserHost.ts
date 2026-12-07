@@ -35,6 +35,13 @@ declare const indexedDB: {
   open(name: string, version: number): Request<Database> & { onupgradeneeded: (() => void) | null };
 };
 
+interface CatalogChannel {
+  postMessage(value: string): void;
+  onmessage: (() => void) | null;
+}
+declare const BroadcastChannel: new (name: string) => CatalogChannel;
+let publishChange: ((key: string) => void) | undefined;
+
 function result<T>(request: Request<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -104,6 +111,7 @@ async function primitive(request: BrowserRequest): Promise<string> {
         const matches = (current?.revision ?? null) === (request.expected ?? null);
         if (matches) table.put({value: request.value, revision: (current?.revision ?? 0) + 1}, request.key);
         await done;
+        if (matches) publishChange?.(request.key);
         return JSON.stringify(matches);
       }
       case "removeRow": {
@@ -111,6 +119,7 @@ async function primitive(request: BrowserRequest): Promise<string> {
         const done = completed(tx);
         tx.objectStore("environments").delete(request.key);
         await done;
+        publishChange?.(request.key);
         return "true";
       }
       case "migrateCatalog": {
@@ -130,6 +139,11 @@ async function primitive(request: BrowserRequest): Promise<string> {
 }
 
 export function installBrowserHost() {
+  if (!publishChange && typeof BroadcastChannel === "function") {
+    const changes = new BroadcastChannel("s1code:remote-catalog");
+    publishChange = changes.postMessage.bind(changes);
+    changes.onmessage = () => { void Client.refreshEnvironments(); };
+  }
   Client.installBrowserHost(request => {
     void primitive(request).then(
       value => Client.browserHostResult(request.id, value),

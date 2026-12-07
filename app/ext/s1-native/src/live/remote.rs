@@ -59,18 +59,18 @@ pub fn code(failure: Failure) -> FailureCode {
         Failure::IdentityMismatch => FailureCode::EnvironmentMismatch,
         Failure::Unsupported => FailureCode::ProtocolMismatch,
         Failure::Storage => FailureCode::EnvironmentStorage,
-        Failure::ClockSkew
-        | Failure::RelayError
+        Failure::ClockSkew => FailureCode::RemoteClockSkew,
+        Failure::Dns => FailureCode::RemoteDns,
+        Failure::Tls => FailureCode::RemoteTls,
+        Failure::Refused => FailureCode::RemoteRefused,
+        Failure::Timeout => FailureCode::RemoteTimeout,
+        Failure::InvalidResponse => FailureCode::RemoteInvalidResponse,
+        Failure::EndpointUnavailable => FailureCode::RemoteEndpointUnavailable,
+        Failure::RelayError
         | Failure::ApprovalPending
         | Failure::TunnelDown
         | Failure::OriginUnreachable
-        | Failure::Dns
-        | Failure::Tls
-        | Failure::Refused
-        | Failure::Timeout
-        | Failure::InvalidResponse
         | Failure::Unknown
-        | Failure::EndpointUnavailable
         | Failure::NotLinked
         | Failure::TunnelPending
         | Failure::TunnelNotEnabled => FailureCode::Disconnected,
@@ -168,30 +168,61 @@ pub fn start_restore() {
 }
 
 pub async fn restore() -> ActionResult {
+    reconcile(false).await
+}
+pub async fn reconcile(force: bool) -> ActionResult {
     let edit = EDIT.with(Clone::clone);
     let _guard = edit.lock().await;
-    if RESTORED.get() {
+    if !force && RESTORED.get() {
         return ActionResult::ok();
     }
-    match perform(remote::load_report()).await {
+    let result = match perform(remote::load_report()).await {
         Ok(report) => {
             let mut invalid = report.invalid;
-            for entry in report.entries {
-                if crate::state::known(&entry.id) || crate::state::is_primary(&entry.id) {
+            let mut present = std::collections::HashSet::new();
+            for row in report.entries {
+                present.insert(row.id.clone());
+                if crate::state::is_primary(&row.id) {
                     continue;
                 }
-                if start(entry).is_err() {
-                    invalid = true;
+                let installed = super::with_live(&row.id, |live| {
+                    live.remote.as_ref().map(|e| e.status.revision)
+                })
+                .flatten();
+                if installed.is_some_and(|rev| !force || rev == row.revision()) {
+                    continue;
+                }
+                if start(row).is_err() {
+                    invalid = true
+                }
+            }
+            if force && !invalid {
+                let removed = STATE.with_borrow(|s| {
+                    s.slots
+                        .iter()
+                        .filter(|(id, l)| l.remote.is_some() && !present.contains(*id))
+                        .map(|(id, _)| id.clone())
+                        .collect::<Vec<_>>()
+                });
+                for id in removed {
+                    uninstall(&id);
                 }
             }
             if invalid {
-                return ActionResult::failed(FailureCode::EnvironmentStorage);
+                Some(FailureCode::EnvironmentStorage)
+            } else {
+                None
             }
-            RESTORED.set(true);
-            ActionResult::ok()
         }
-        Err(error) => ActionResult::failed(code(error)),
+        Err(err) => Some(code(err)),
+    };
+    RESTORED.set(result.is_none());
+    let changed =
+        STATE.with_borrow_mut(|s| std::mem::replace(&mut s.restore_error, result) != result);
+    if changed {
+        topics::post_environments()
     }
+    result.map_or_else(ActionResult::ok, ActionResult::failed)
 }
 
 pub fn listen_pairing(listener: Callback<PairingPreview>, sys: System) -> Stop {
@@ -360,8 +391,24 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
     }
     let lock = EDIT.with(Clone::clone);
     let _guard = lock.lock().await;
-    let saved = perform(async move { remote::edit(&env, edit).await }).await;
-    match saved.and_then(start) {
+    let result = perform(async move { Ok(remote::edit(&env, edit).await) }).await;
+    let saved = match result {
+        Ok(Ok(saved)) => saved,
+        Ok(Err(remote::EditFailure::Storage(e))) | Err(e) => return ActionResult::failed(code(e)),
+        Ok(Err(remote::EditFailure::InvalidParams)) => {
+            return ActionResult::failed(FailureCode::InvalidParams);
+        }
+        Ok(Err(remote::EditFailure::UnknownEnvironment)) => {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        Ok(Err(remote::EditFailure::LearnedRoute)) => {
+            return ActionResult::failed(FailureCode::LearnedEnvironmentRoute);
+        }
+        Ok(Err(remote::EditFailure::LastRoute)) => {
+            return ActionResult::failed(FailureCode::LastEnvironmentRoute);
+        }
+    };
+    match start(saved) {
         Ok(_) => ActionResult::ok(),
         Err(e) => ActionResult::failed(code(e)),
     }
@@ -417,12 +464,16 @@ pub async fn forget(id: String) -> ActionResult {
     if let Err(error) = perform(async move { remote::remove(&key).await }).await {
         return ActionResult::failed(code(error));
     }
-    crate::terminal::forget(&id);
-    crate::drafts::forget(&id);
-    let previous = topics::previous_threads(&id);
-    STATE.with_borrow_mut(|s| s.slots.remove(&id));
-    topics::publish_reset(&id, previous);
+    uninstall(&id);
     ActionResult::ok()
+}
+
+fn uninstall(id: &str) {
+    crate::terminal::forget(id);
+    crate::drafts::forget(id);
+    let previous = topics::previous_threads(id);
+    STATE.with_borrow_mut(|s| s.slots.remove(id));
+    topics::publish_reset(id, previous);
 }
 
 pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Update>) {

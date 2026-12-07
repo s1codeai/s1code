@@ -147,6 +147,7 @@ pub fn environment_list() -> Vec<EnvironmentView> {
                 .map(|live| &live.link)
                 .unwrap_or(&s1_client_core::Link::Connecting),
         )];
+        views[0].restore_error = s.restore_error;
         if let Some(hello) = &s.primary {
             views[0].advertised_label = hello.daemon_name.clone();
             views[0].server_version = Some(hello.daemon_version.clone());

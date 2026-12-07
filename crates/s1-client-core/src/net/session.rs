@@ -326,7 +326,7 @@ pub(super) struct Wire {
     reader: futures::future::AbortHandle,
     pending: HashMap<String, Pending>,
     next: u64,
-    pub(super) initial: Option<Response>,
+    pub(super) initial: Option<EnvSnapshot>,
     pub(super) reached_online: bool,
     pub(super) online_since: Option<i64>,
     pub(super) generation: Option<Arc<AtomicU64>>,
@@ -425,7 +425,7 @@ impl Wire {
         watched: &mut Watched,
     ) -> Outcome {
         if let Some(snapshot) = self.initial.take() {
-            match self.on_response(Pending::Env, snapshot, updates, watched) {
+            match self.synchronized(snapshot, updates) {
                 Ok(true) => (),
                 Ok(false) => return Outcome::Closed,
                 Err(e) => return Outcome::Failed(e),
@@ -526,6 +526,28 @@ impl Wire {
         }
     }
 
+    fn synchronized(
+        &mut self,
+        snapshot: EnvSnapshot,
+        updates: &mpsc::Sender<Update>,
+    ) -> Result<bool, OfflineReason> {
+        if !deliver(updates, Update::Snapshot(Box::new(snapshot)))? {
+            return Ok(false);
+        }
+        if !self.reached_online {
+            if let Some(g) = &self.generation {
+                g.fetch_add(1, Ordering::AcqRel);
+            }
+            self.online_since = Some(super::remote::now());
+            self.reached_online = true;
+            let update = match self.remote_status.clone() {
+                Some(status) => Update::Remote(status),
+                None => Update::Link(Link::Online),
+            };
+            return deliver(updates, update);
+        }
+        Ok(true)
+    }
     fn on_response(
         &mut self,
         pending: Pending,
@@ -538,22 +560,7 @@ impl Wire {
                 let snapshot = response
                     .decode::<EnvSubscribe>()
                     .map_err(|e| OfflineReason::Rejected(e.code))?;
-                if !deliver(updates, Update::Snapshot(Box::new(snapshot)))? {
-                    return Ok(false);
-                }
-                if !self.reached_online {
-                    if let Some(g) = &self.generation {
-                        g.fetch_add(1, Ordering::AcqRel);
-                    }
-                    self.online_since = Some(super::remote::now());
-                    self.reached_online = true;
-                    let update = match self.remote_status.clone() {
-                        Some(status) => Update::Remote(status),
-                        None => Update::Link(Link::Online),
-                    };
-                    return deliver(updates, update);
-                }
-                Ok(true)
+                self.synchronized(snapshot, updates)
             }
             Pending::Subscribe(thread) => match response.decode::<ThreadSubscribe>() {
                 Ok(subscription) => {

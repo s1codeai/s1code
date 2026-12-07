@@ -15,6 +15,7 @@ use crate::worktree::WorktreeCleanupRulesView;
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct EnvironmentView {
+    pub restore_error: Option<FailureCode>,
     pub diagnosis: Option<ConnectionDiagnosis>,
     pub alias: Option<String>,
     pub advertised_label: String,
@@ -108,6 +109,7 @@ pub enum SshKind {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum RouteNetwork {
+    Vpn,
     Loopback,
     Public,
     Lan,
@@ -147,19 +149,9 @@ pub enum RemoteFailure {
     TunnelNotEnabled,
 }
 
-pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> EnvironmentView {
-    use s1_client_core::net::remote::{Failure, Phase};
-    let status = &entry.status;
-    let (phase, connection) = match status.phase {
-        Phase::Available => (EnvironmentPhase::Available, Connection::Available),
-        Phase::Offline => (EnvironmentPhase::Offline, Connection::Offline),
-        Phase::Connecting => (EnvironmentPhase::Connecting, Connection::Connecting),
-        Phase::Connected => (EnvironmentPhase::Connected, Connection::Online),
-        Phase::Backoff => (EnvironmentPhase::Backoff, Connection::Reconnecting),
-        Phase::Blocked => (EnvironmentPhase::Blocked, Connection::Blocked),
-    };
-    let failure = status.failure.map(failure_view);
-    let steps = match status.failure {
+fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<RecoveryStep> {
+    use s1_client_core::net::remote::Failure;
+    match failure {
         Some(Failure::Authentication | Failure::IdentityMismatch | Failure::InvalidLink) => {
             vec![RecoveryStep::PairAgain]
         }
@@ -188,15 +180,29 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
             RecoveryStep::Retry,
         ],
         None => vec![],
+    }
+}
+pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> EnvironmentView {
+    use s1_client_core::net::remote::{Failure, Phase};
+    let status = &entry.status;
+    let (phase, connection) = match status.phase {
+        Phase::Available => (EnvironmentPhase::Available, Connection::Available),
+        Phase::Offline => (EnvironmentPhase::Offline, Connection::Offline),
+        Phase::Connecting => (EnvironmentPhase::Connecting, Connection::Connecting),
+        Phase::Connected => (EnvironmentPhase::Connected, Connection::Online),
+        Phase::Backoff => (EnvironmentPhase::Backoff, Connection::Reconnecting),
+        Phase::Blocked => (EnvironmentPhase::Blocked, Connection::Blocked),
     };
+    let failure = status.failure.map(failure_view);
 
     EnvironmentView {
+        restore_error: None,
         diagnosis: Some(ConnectionDiagnosis {
             headline: phase,
             failed_hop: status.failed_hop.map(Into::into),
             cause: failure,
             retry_at: status.retry_at.map(|v| v as f64),
-            steps,
+            steps: recovery(status.failure),
         }),
         env_id: id.into(),
         alias: status.preferences.alias.clone(),
@@ -245,6 +251,7 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
                 origin: r.origin.clone(),
                 network: match r.network {
                     s1_client_core::net::remote::RouteNetwork::Loopback => RouteNetwork::Loopback,
+                    s1_client_core::net::remote::RouteNetwork::Vpn => RouteNetwork::Vpn,
                     s1_client_core::net::remote::RouteNetwork::Public => RouteNetwork::Public,
                     s1_client_core::net::remote::RouteNetwork::Lan => RouteNetwork::Lan,
                     s1_client_core::net::remote::RouteNetwork::Tailnet => RouteNetwork::Tailnet,
@@ -489,6 +496,7 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
         server_version: None,
         ssh_alias: None,
         ssh_targets: vec![],
+        restore_error: None,
         diagnosis: None,
         kind: EnvironmentKind::Local,
         label: env_id.into(),

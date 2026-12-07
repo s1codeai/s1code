@@ -6,6 +6,7 @@ pub const LOCAL: &str = "local";
 
 #[derive(Default)]
 pub struct State {
+    pub restore_error: Option<crate::codes::FailureCode>,
     pub primary: Option<s1_protocol::ops::HelloResult>,
     pub slots: BTreeMap<String, Live>,
     serial: u64,
@@ -50,6 +51,32 @@ mod tests {
     use s1_client_core::Link;
     use s1_protocol::ops::EnvSnapshot;
 
+    #[test]
+    fn the_primary_is_deduplicated_by_hello_identity() {
+        let local = "fae55131-29bc-4927-b737-fff6dd256c77";
+        let peer = "a0c56c0f-bb0b-455c-8587-bd448b2f6afa";
+        for id in [local, peer] {
+            replace(
+                id,
+                Live {
+                    store: ClientStore::default(),
+                    session: None,
+                    remote: None,
+                    generation: 0,
+                    link: Link::Online,
+                },
+            );
+        }
+        primary(s1_protocol::ops::HelloResult {
+            environment_id: Some(local.into()),
+            daemon_name: "Same machine".into(),
+            daemon_version: "test".into(),
+            version: s1_protocol::PROTOCOL_VERSION,
+        });
+        assert!(is_primary(local));
+        assert!(!known(local) && known(peer));
+        STATE.with_borrow_mut(|s| *s = Default::default());
+    }
     #[test]
     fn identical_project_ids_keep_their_own_environment_and_draft() {
         for id in ["fixture-a", "fixture-b"] {

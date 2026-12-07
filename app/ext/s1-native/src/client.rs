@@ -56,6 +56,9 @@ impl Client {
         cfg!(not(target_arch = "wasm32"))
     }
 
+    pub async fn refresh_environments() -> ActionResult {
+        live::remote::reconcile(true).await
+    }
     pub async fn restore_environments(sys: System) -> ActionResult {
         live::configure(sys);
         live::remote::restore().await

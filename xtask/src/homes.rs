@@ -38,6 +38,24 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "browser-remote-storage",
+        pattern: r"\b(?:indexedDB\.open|crypto\.subtle\.(?:sign|generateKey))\s*\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/browserHost.ts"],
+        fix: "perform browser key operations and catalog transactions through the remote host adapter",
+    },
+    Home {
+        name: "direct-proof-claims",
+        pattern: r"\bProofClaims\s*\{",
+        scan: &["crates/s1-client-core/src", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/net/remote/proof.rs"],
+        fix: "construct DPoP claims in the client-core proof signer",
+    },
+    Home {
         name: "remote-session-endpoints",
         pattern: r#""(?:/api/auth/websocket-ticket/rpc|/\.well-known/s1/environment|/oauth/token)""#,
         scan: &[

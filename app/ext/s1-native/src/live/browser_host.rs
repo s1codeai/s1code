@@ -10,7 +10,7 @@ pub enum BrowserOperation {
     MigrateCatalog,
 }
 
-#[derive(Clone, Debug, PartialEq, JsObject)]
+#[derive(Clone, PartialEq, JsObject)]
 pub struct BrowserRequest {
     pub id: u32,
     pub operation: BrowserOperation,
