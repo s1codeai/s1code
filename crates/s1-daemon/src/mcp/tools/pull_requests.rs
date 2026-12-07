@@ -1,4 +1,6 @@
 use s1_protocol::pull_request::tools::*;
+use std::num::NonZeroU32;
+
 use s1_protocol::pull_request::{
     GitStatusPullRequest, PullRequestIdentity, ThreadPullRequestLinkSource, visible_pull_requests,
 };
@@ -250,12 +252,29 @@ pub async fn read(
 ) -> ToolResult<ReadPullRequestResult> {
     ensure_local(input.target.environment_id.as_deref())?;
     let thread = cx.caller()?;
+    let (repo, number) = locate(cx, &thread, &input.target).await?;
+    cx.engine
+        .forge()
+        .read_pull_request(&repo, number, &input)
+        .await
+        .map_err(failure)
+}
+
+async fn locate(
+    cx: &Context<'_>,
+    thread: &ThreadSummary,
+    target: &ThreadPullRequestInput,
+) -> ToolResult<(Repository, NonZeroU32)> {
     let default = cx
         .engine
         .github_repository(&thread.thread_id)
         .await
         .ok_or_else(|| ToolError::invalid("This thread's project has no GitHub repository."))?;
-    let repo = match input.target.repository.as_deref() {
+    let repo = match target
+        .repository
+        .as_deref()
+        .filter(|_| target.number.is_some())
+    {
         Some(repository) => Repository::new(default.host.as_str(), repository)
             .ok_or_else(|| ToolError::invalid("Pass a repository as owner/name."))?,
         None => default,
@@ -271,16 +290,117 @@ pub async fn read(
                 && repo.host.as_str() == link.identity.key.host
         })
         .map(|link| link.identity.key.number);
-    let number = match input.target.number.or(branch) {
+    let number = match target.number.or(branch) {
         Some(number) => Some(number),
         None => match thread.branch.as_deref() {
             Some(branch) => cx.engine.branch_pull_request(&repo, branch).await.map_err(failure)?.map(|pr| pr.number),
             None => None,
         },
     }.ok_or_else(|| ToolError::invalid("This thread's branch has no known PR. Pass number, or open one with pull_request_create."))?;
+    Ok((repo, number))
+}
+
+async fn mutation_target(
+    cx: &Context<'_>,
+    target: &ThreadPullRequestInput,
+) -> ToolResult<(Repository, NonZeroU32)> {
+    ensure_local(target.environment_id.as_deref())?;
+    let thread = cx.live_caller()?;
+    if thread.interaction_mode == s1_protocol::task::InteractionMode::Plan {
+        return Err(ToolError::new(
+            FailureCode::CapabilityDenied,
+            "Plan mode cannot change a pull request.",
+        ));
+    }
+    locate(cx, &thread, target).await
+}
+
+pub async fn merge(
+    cx: &Context<'_>,
+    input: MergePullRequestInput,
+) -> ToolResult<MergePullRequestResult> {
+    if input.auto == Some(true) || input.stack == Some(true) {
+        return Err(ToolError::invalid(
+            "Pass a single pull request for an explicit merge.",
+        ));
+    }
+    let (repo, number) = mutation_target(cx, &input.target).await?;
+    let identity = repo.identity(number);
+    let result = cx
+        .engine
+        .forge()
+        .merge_pull_request(&repo, number, &input.expected_head_sha, input.method)
+        .await
+        .map_err(failure)?;
+    cx.engine.publish_pull_request_action(&identity.key, result);
+    Ok(MergePullRequestResult {
+        identity,
+        state: Some(result.state),
+        note: None,
+    })
+}
+
+pub async fn respond(
+    cx: &Context<'_>,
+    input: RespondToPullRequestInput,
+) -> ToolResult<RespondToPullRequestResult> {
+    if input.review_thread_id.is_none() && input.resolved.is_some() {
+        return Err(ToolError::invalid("resolved needs reviewThreadId."));
+    }
+    if input.body.is_none() && input.resolved.is_none() {
+        return Err(ToolError::invalid(
+            "Pass body, or reviewThreadId with resolved.",
+        ));
+    }
+    let (repo, number) = mutation_target(cx, &input.target).await?;
+    let forge = cx.engine.forge();
+    let thread = input.review_thread_id.as_deref();
+    let subject = forge
+        .pull_request_response_subject(&repo, number, thread)
+        .await
+        .map_err(failure)?;
+    if let Some(body) = input.body.as_deref() {
+        forge
+            .comment_on_pull_request(&repo, &subject, thread.is_some(), body)
+            .await
+            .map_err(failure)?;
+    }
+    if let Some(resolved) = input.resolved {
+        forge
+            .set_pull_request_review_resolution(&repo, &subject, resolved)
+            .await
+            .map_err(|error| {
+                let mut error = failure(error);
+                if input.body.is_some() {
+                    error.message = format!(
+                        "The reply was posted, but setting resolved failed: {} Retry without body.",
+                        error.message,
+                    );
+                }
+                error
+            })?;
+    }
+    Ok(RespondToPullRequestResult {
+        identity: repo.identity(number),
+        replied: input.body.is_some(),
+        resolved: input.resolved,
+    })
+}
+
+pub async fn review(
+    cx: &Context<'_>,
+    input: ReviewPullRequestInput,
+) -> ToolResult<PullRequestIdentity> {
+    if input.verdict == PullRequestReviewVerdict::Approve && input.expected_head_sha.is_none() {
+        let mut error = failure(Error::Invalid);
+        error.message = "Approving needs expectedHeadSha: the headSha pull_request_read reported for the commits you reviewed.".into();
+        return Err(error);
+    }
+    let (repo, number) = mutation_target(cx, &input.target).await?;
     cx.engine
         .forge()
-        .read_pull_request(&repo, number, &input)
+        .submit_pull_request_review(&repo, number, input)
         .await
-        .map_err(failure)
+        .map_err(failure)?;
+    Ok(repo.identity(number))
 }

@@ -9,13 +9,16 @@ use s1_protocol::pull_request::tools::{
 };
 use s1_protocol::pull_request::{
     GitStatusPullRequest, PullRequestActor, PullRequestCheck, PullRequestCheckStatus,
-    PullRequestChecksState, PullRequestIdentity, PullRequestMergeability,
+    PullRequestChecksState, PullRequestIdentity, PullRequestMergeMethod, PullRequestMergeability,
     PullRequestReviewDecision, PullRequestState, ThreadPullRequestKey, ThreadPullRequestSnapshot,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::{Error, Forge, GitHubHost, GraphQlRequest, Priority, RestRequest};
+
+mod actions;
+mod panel;
 
 const BRANCH_QUERY: &str =
     "query PullRequestsByHead($owner: String!, $name: String!, $head: String!) {
@@ -29,8 +32,10 @@ const CORE_QUERY: &str = "query PullRequestCore($owner: String!, $name: String!,
     $headRef: String!, $threads: Boolean!, $comments: Boolean!,
     $reviews: Boolean!, $afterThreads: String, $afterComments: String) {
   repository(owner: $owner, name: $name) {
+    mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerPermission
     pullRequest(number: $number) {
-      number title url body state isDraft baseRefName headRefName headRefOid updatedAt closedAt mergedAt
+      id number title url body state isDraft baseRefName headRefName headRefOid updatedAt closedAt mergedAt
+      viewerCanUpdate viewerDidAuthor
       author { login avatarUrl ... on User { name } }
       additions deletions changedFiles mergeable reviewDecision autoMergeRequest { mergeMethod }
       baseRef { compare(headRef: $headRef) { behindBy } }
@@ -194,11 +199,14 @@ impl From<State> for PullRequestState {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Node {
+    id: Option<String>,
     number: NonZeroU32,
     title: String,
     url: String,
     state: State,
     is_draft: bool,
+    viewer_can_update: Option<bool>,
+    viewer_did_author: Option<bool>,
     base_ref_name: String,
     head_ref_name: String,
     updated_at: Option<String>,
@@ -268,6 +276,29 @@ struct DetailAnswer {
 #[serde(rename_all = "camelCase")]
 struct DetailRepo {
     pull_request: Option<Node>,
+    merge_commit_allowed: Option<bool>,
+    squash_merge_allowed: Option<bool>,
+    rebase_merge_allowed: Option<bool>,
+    viewer_permission: Option<String>,
+}
+
+impl DetailRepo {
+    fn merge_methods(&self) -> Vec<PullRequestMergeMethod> {
+        if !matches!(
+            self.viewer_permission.as_deref(),
+            Some("WRITE" | "MAINTAIN" | "ADMIN")
+        ) {
+            return Vec::new();
+        }
+        [
+            (self.merge_commit_allowed, PullRequestMergeMethod::Merge),
+            (self.squash_merge_allowed, PullRequestMergeMethod::Squash),
+            (self.rebase_merge_allowed, PullRequestMergeMethod::Rebase),
+        ]
+        .into_iter()
+        .filter_map(|(allowed, method)| (allowed == Some(true)).then_some(method))
+        .collect()
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -447,6 +478,16 @@ pub(crate) struct PullRequest {
     pub status: GitStatusPullRequest,
     pub snapshot: ThreadPullRequestSnapshot,
     node: Node,
+    merge_methods: Vec<PullRequestMergeMethod>,
+}
+
+impl PullRequest {
+    fn can_mark_ready(&self) -> bool {
+        self.status.state == PullRequestState::Open
+            && self.snapshot.is_draft
+            && (self.node.viewer_can_update == Some(true)
+                || self.node.viewer_did_author == Some(true))
+    }
 }
 
 fn read_status(node: &Node) -> PullRequestState {
@@ -498,7 +539,12 @@ impl Node {
         }
     }
 
-    fn detail(self, repo: &Repository, observed_at: String) -> PullRequest {
+    fn detail(
+        self,
+        repo: &Repository,
+        observed_at: String,
+        merge_methods: Vec<PullRequestMergeMethod>,
+    ) -> PullRequest {
         let status = self.status(repo);
         let snapshot = ThreadPullRequestSnapshot {
             state: status.state,
@@ -533,6 +579,7 @@ impl Node {
             status,
             snapshot,
             node: self,
+            merge_methods,
         }
     }
 }
@@ -608,12 +655,13 @@ impl Forge {
                 "afterComments": cursor.as_ref().and_then(|cursor| cursor.comments.as_deref()),
             }),
         }).await?;
-        let node = answer
-            .repository
-            .and_then(|repo| repo.pull_request)
+        let repository = answer.repository.ok_or(Error::NotFound)?;
+        let merge_methods = repository.merge_methods();
+        let node = repository
+            .pull_request
             .filter(|node| node.number == number)
             .ok_or(Error::NotFound)?;
-        Ok(node.detail(repo, timestamp(self.clock.now_ms())))
+        Ok(node.detail(repo, timestamp(self.clock.now_ms()), merge_methods))
     }
 
     pub(crate) async fn read_pull_request(
@@ -631,15 +679,10 @@ impl Forge {
             .collect();
         let mut detail = self.pull_request(repo, number, input).await?;
         let diff = if sections.contains("diff") {
-            let number = number.to_string();
-            let bytes = self
-                .rest_with_accept(
-                    &repo.host,
-                    RestRequest::get(&["repos", &repo.owner, &repo.name, "pulls", &number]),
-                    "application/vnd.github.diff",
-                )
-                .await?;
-            Some(diff_page(bytes, input.cursor.as_deref())?)
+            Some(
+                self.pull_request_diff(repo, number, input.cursor.as_deref())
+                    .await?,
+            )
         } else {
             None
         };
@@ -697,6 +740,23 @@ impl Forge {
             conversation,
             diff,
         })
+    }
+
+    async fn pull_request_diff(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        cursor: Option<&str>,
+    ) -> Result<ReadPullRequestDiff, Error> {
+        let number = number.to_string();
+        let bytes = self
+            .rest_with_accept(
+                &repo.host,
+                RestRequest::get(&["repos", &repo.owner, &repo.name, "pulls", &number]),
+                "application/vnd.github.diff",
+            )
+            .await?;
+        diff_page(bytes, cursor)
     }
 }
 

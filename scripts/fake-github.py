@@ -78,7 +78,7 @@ class Repository:
             raise FixtureError(422, "A pull request already exists for this fixture")
         at = now()
         sha = payload.get("head_sha", SHA)
-        self.values.update(conclusion=None, reviews=[], pull={
+        self.values.update(conclusion=None, reviews=[], threads=[], comments=[], comment_counter=0, pull={
             "id": 1, "node_id": "PR_1", "number": 1, "title": title,
             "body": payload.get("body", ""), "html_url": f"{WEB}/pull/1",
             "state": "open", "draft": payload.get("draft", False), "merged": False,
@@ -101,21 +101,41 @@ class Repository:
             )
         return {"sha": pull["merge_commit_sha"], "merged": True, "message": "Pull Request successfully merged"}
 
-    def review(self, body):
+    def review(self, body, event="COMMENT", comments=()):
         self.require_pull()
-        if not isinstance(body, str) or not body.strip():
+        if not isinstance(body, str) or not (body.strip() or comments or event == "APPROVE"):
             raise FixtureError(422, "Review body is required")
+        state = {"COMMENT": "COMMENTED", "APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED"}.get(event)
+        if state is None:
+            raise FixtureError(422, "Review event is invalid")
         reviews = self.values["reviews"]
         number = len(reviews) + 1
         at = now()
         self.pull["updated_at"] = at
         review = {
-            "id": f"PRR_{number}", "body": body, "state": "COMMENTED", "submittedAt": at,
+            "id": f"PRR_{number}", "body": body, "state": state, "submittedAt": at,
             "lastEditedAt": None, "url": f"{WEB}/pull/1#pullrequestreview-{number}",
             "isMinimized": False, "author": actor("s1-reviewer"),
         }
         reviews.append(review)
+        for comment in comments:
+            self.values.setdefault("threads", []).append({
+                "id": f"PRRT_{number}_{len(self.values.get('threads', []))}", "path": comment["path"],
+                "line": comment["line"], "isResolved": False, "isOutdated": False,
+                "comments": connection([self.comment(comment["body"])]),
+            })
         return review
+
+    def comment(self, body):
+        self.require_pull()
+        if not isinstance(body, str) or not body.strip():
+            raise FixtureError(422, "Comment body is required")
+        number = self.values.get("comment_counter", 0) + 1
+        self.values["comment_counter"] = number
+        return {"id": f"PRC_{number}", "author": actor(), "body": body, "createdAt": now()}
+
+    def thread(self, thread_id):
+        return next((thread for thread in self.values.get("threads", []) if thread["id"] == thread_id), None)
 
     def set_check(self, conclusion):
         pull = self.require_pull()
@@ -156,8 +176,8 @@ class Repository:
             "headRef": {"id": "REF_demo"}, "baseRef": {"compare": {"behindBy": 0}},
             "viewerCanUpdate": True, "viewerDidAuthor": True, "viewerCanUpdateBranch": True,
             "autoMergeRequest": None, "reviewRequests": connection(), "labels": connection(),
-            "comments": connection(), "reviews": connection(self.values["reviews"]),
-            "reviewThreads": connection(), "mergeQueueRemovals": {"filteredCount": 0},
+            "comments": connection(self.values.get("comments", [])), "reviews": connection(self.values["reviews"]),
+            "reviewThreads": connection(self.values.get("threads", [])), "mergeQueueRemovals": {"filteredCount": 0},
             "commits": connection([{"commit": {
                 "id": "C_1", "oid": pull["head"]["sha"], "messageHeadline": "Update parser",
                 "committedDate": pull["created_at"], "parents": {"totalCount": 1}, "authors": connection(),
@@ -174,7 +194,7 @@ class Repository:
         pull = self.graphql_pull() if variables.get("number", 1) == 1 else None
         if operation in {"PullRequest", "PullRequestCore", "PullRequestByNumber", "PullRequestSummary",
                          "PullRequestPreview", "PullRequestCheckContexts", "PullRequestActivity",
-                         "PullRequestWatchFingerprint", "PullRequestNodeId", "ReviewThreads"}:
+                         "PullRequestWatchFingerprint", "PullRequestNodeId", "ReviewThreads", "PullRequestCommits"}:
             return {"repository": {
                 "mergeCommitAllowed": True, "squashMergeAllowed": True, "rebaseMergeAllowed": True,
                 "autoMergeAllowed": False, "viewerPermission": "WRITE", "pullRequest": pull,
@@ -190,6 +210,28 @@ class Repository:
                 raise FixtureError(400, "invalid merge input")
             self.merge(mutation.get("expectedHeadOid"))
             return {"mergePullRequest": {"pullRequest": self.graphql_pull()}}
+        if operation == "MarkPullRequestReadyForReview":
+            self.require_pull()["draft"] = False
+            return {"markPullRequestReadyForReview": {"pullRequest": self.graphql_pull()}}
+        if operation == "AddComment":
+            comment = self.comment(variables.get("body"))
+            self.values.setdefault("comments", []).append(comment)
+            return {"addComment": {"commentEdge": {"node": comment}}}
+        if operation == "PullRequestSubject":
+            thread = self.thread(variables.get("subjectId"))
+            return {"node": {"threadPullRequest": {"id": self.require_pull()["node_id"]}} if thread else None}
+        if operation in {"AddReviewThreadReply", "ResolveReviewThread", "UnresolveReviewThread"}:
+            thread = self.thread(variables.get("threadId"))
+            if thread is None:
+                raise FixtureError(404, "Review thread not found")
+            if operation == "AddReviewThreadReply":
+                comment = self.comment(variables.get("body"))
+                thread["comments"]["nodes"].append(comment)
+                return {"addPullRequestReviewThreadReply": {"comment": comment}}
+            resolved = operation == "ResolveReviewThread"
+            thread["isResolved"] = resolved
+            key = "resolveReviewThread" if resolved else "unresolveReviewThread"
+            return {key: {"thread": {"isResolved": resolved}}}
         raise FixtureError(404, "no scripted response")
 
     def scenario(self, payload):
@@ -252,7 +294,9 @@ class Repository:
         if method == "PUT" and path == f"{API}/pulls/1/merge":
             return 200, self.merge(body.get("sha"))
         if method == "POST" and path == f"{API}/pulls/1/reviews":
-            review = self.review(body.get("body"))
+            if body.get("commit_id", self.require_pull()["head"]["sha"]) != self.pull["head"]["sha"]:
+                raise FixtureError(409, "Pull request head changed")
+            review = self.review(body.get("body"), body.get("event", "COMMENT"), body.get("comments", []))
             return 200, {
                 "id": len(self.values["reviews"]), "node_id": review["id"], "body": review["body"],
                 "state": review["state"], "submitted_at": review["submittedAt"],

@@ -8,7 +8,12 @@ use std::time::Duration;
 
 use s1_protocol::ops::{Empty, SettingsUpdate, SourceControlDiscover};
 use s1_protocol::permission::PermissionMode;
-use s1_protocol::pull_request::tools::{PullRequestReadSection, ReadPullRequestInput};
+use s1_protocol::pull_request::panel::PullRequestPanelTab;
+use s1_protocol::pull_request::tools::{
+    PullRequestReadSection, PullRequestReviewVerdict, ReadPullRequestInput, ReviewLineComment,
+    ReviewPullRequestInput,
+};
+use s1_protocol::pull_request::{PullRequestMergeMethod, PullRequestState};
 use s1_protocol::rpc::Request;
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use s1_provider::AgentRegistry;
@@ -25,21 +30,26 @@ use crate::sync::LockExt;
 
 const TOKEN: &str = "s1-test-github-token";
 
-async fn read_fixture_pull_request(forge: &Forge, host: &GitHubHost) -> Value {
-    let repo = pull_requests::Repository::new("github.com", "s1-test/demo").unwrap();
+async fn open_fixture_pull(forge: &Forge, host: &GitHubHost, draft: bool) {
     forge
         .rest(
             host,
             RestRequest {
                 method: Method::POST,
                 body: Some(&json!({
-                    "title": "Repair parser", "head": "fix/parser", "base": "main", "body": "Parser notes"
+                    "title": "Repair parser", "head": "fix/parser", "base": "main", "body": "Parser notes",
+                    "draft": draft,
                 })),
                 ..RestRequest::get(&["repos", "s1-test", "demo", "pulls"])
             },
         )
         .await
         .unwrap();
+}
+
+async fn read_fixture_pull_request(forge: &Forge, host: &GitHubHost) -> Value {
+    let repo = pull_requests::Repository::new("github.com", "s1-test/demo").unwrap();
+    open_fixture_pull(forge, host, false).await;
     let status = forge
         .branch_pull_request(&repo, "fix/parser")
         .await
@@ -74,6 +84,101 @@ async fn read_fixture_pull_request(forge: &Forge, host: &GitHubHost) -> Value {
     assert_eq!(value["body"], "Parser notes");
     assert!(value["diff"]["patch"].as_str().unwrap().contains("+new"));
     value
+}
+
+#[tokio::test]
+async fn pull_request_review_targets_and_merge_use_the_reviewed_head() {
+    let temp = tempfile::tempdir().unwrap();
+    let (_server, address, _) = fixture(temp.path()).await;
+    let forge = Forge::new(fake_path(temp.path()), Clock::default());
+    assert!(
+        forge
+            .test_transport
+            .set((address, crate::http::loopback().build().unwrap()))
+            .is_ok()
+    );
+    let repo = pull_requests::Repository::new("github.com", "s1-test/demo").unwrap();
+    open_fixture_pull(&forge, &repo.host, true).await;
+    let number = std::num::NonZeroU32::MIN;
+    let panel = forge
+        .pull_request_panel(&repo, number, PullRequestPanelTab::Commits, None)
+        .await
+        .unwrap();
+    assert_eq!(panel.commits[0].title, "Update parser");
+    assert!(panel.can_mark_ready);
+    let head = panel.head_sha.unwrap();
+    assert_eq!(
+        forge.merge_pull_request(&repo, number, &head, None).await,
+        Err(Error::Invalid)
+    );
+    assert!(
+        !forge
+            .mark_pull_request_ready(&repo, number)
+            .await
+            .unwrap()
+            .is_draft
+    );
+    let review = ReviewPullRequestInput {
+        target: Default::default(),
+        verdict: PullRequestReviewVerdict::Comment,
+        expected_head_sha: Some(head.clone()),
+        body: Some("Test the empty key.".into()),
+        comments: Some(vec![ReviewLineComment {
+            path: "src/parser.rs".into(),
+            line: number,
+            start_line: None,
+            side: None,
+            body: "Use an empty-key case here.".into(),
+        }]),
+    };
+    forge
+        .submit_pull_request_review(&repo, number, review)
+        .await
+        .unwrap();
+    assert_eq!(
+        forge
+            .pull_request_response_subject(&repo, number, Some("other-thread"))
+            .await,
+        Err(Error::Invalid)
+    );
+    let thread = forge
+        .pull_request_response_subject(&repo, number, Some("PRRT_1_0"))
+        .await
+        .unwrap();
+    forge
+        .comment_on_pull_request(&repo, &thread, true, "Added the case.")
+        .await
+        .unwrap();
+    forge
+        .set_pull_request_review_resolution(&repo, &thread, true)
+        .await
+        .unwrap();
+    let reviews = forge
+        .pull_request_panel(&repo, number, PullRequestPanelTab::Reviews, None)
+        .await
+        .unwrap()
+        .reviews;
+    assert!(
+        reviews
+            .iter()
+            .any(|review| review.body == "Added the case.")
+    );
+    assert_eq!(
+        forge.merge_pull_request(&repo, number, "stale", None).await,
+        Err(Error::Invalid)
+    );
+    let merged = forge
+        .merge_pull_request(&repo, number, &head, Some(PullRequestMergeMethod::Squash))
+        .await
+        .unwrap();
+    assert_eq!(merged.state, PullRequestState::Merged);
+    assert_eq!(
+        forge
+            .merge_pull_request(&repo, number, &head, None)
+            .await
+            .unwrap(),
+        merged
+    );
 }
 
 fn scripts() -> PathBuf {
