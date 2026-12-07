@@ -423,6 +423,27 @@ impl Client {
         actions::created(actions::create_thread(&env_id, project_id, agent_id, options).await)
     }
 
+    pub async fn resolve_pull_request(
+        env_id: String,
+        cwd: String,
+        reference: String,
+    ) -> crate::pr_thread::PullRequestResolutionView {
+        crate::pr_thread::resolve(&env_id, cwd, reference).await
+    }
+
+    pub fn pull_request_reference(reference: String) -> Option<String> {
+        s1_protocol::pull_request::checkout_reference(&reference)
+    }
+
+    pub async fn prepare_pull_request_thread(
+        env_id: String,
+        cwd: String,
+        reference: String,
+        mode: crate::pr_thread::PullRequestCheckoutMode,
+    ) -> crate::pr_thread::PullRequestPreparationView {
+        crate::pr_thread::prepare(&env_id, cwd, reference, mode).await
+    }
+
     pub async fn resolve_permission(
         env_id: String,
         request_id: String,

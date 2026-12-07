@@ -2,7 +2,7 @@ import { Client } from "s1-native";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setPreferredProject, startNewThread } from "./selection";
 import { EFFORT_LEVELS, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE } from "./session";
-import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export const composerDrafts = {
   restore: (json: string) => Client.draftsRestore(json),
@@ -30,6 +30,11 @@ export const renameThread = (thread: ThreadView, title: string) => Client.rename
 export const linkPullRequest = (thread: ThreadRef, url: string) => Client.linkPullRequest(thread.envId, thread.threadId, url);
 export const unlinkPullRequest = (thread: ThreadRef, pr: PullRequestView) =>
   Client.unlinkPullRequest(thread.envId, thread.threadId, pr.host, pr.repository, pr.number);
+export const pullRequestReference = (reference: string) => Client.pullRequestReference(reference);
+export const resolvePullRequest = (project: ProjectView, reference: string) =>
+  Client.resolvePullRequest(project.envId, project.workspaceRoot, reference);
+export const preparePullRequestThread = (project: ProjectView, reference: string, mode: PullRequestCheckoutMode) =>
+  Client.preparePullRequestThread(project.envId, project.workspaceRoot, reference, mode);
 const pullRequestKey = (pr: PullRequestView) => ({ host: pr.host, repository: pr.repository, number: pr.number });
 export const loadPullRequestPanel = (thread: ThreadRef, pr: PullRequestView, tab: PullRequestPanelTab, cursor: string | null) =>
   Client.pullRequestPanel(thread.envId, thread.threadId, pullRequestKey(pr), tab, cursor ?? undefined);

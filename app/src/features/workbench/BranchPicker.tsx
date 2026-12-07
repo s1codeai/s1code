@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
-import { isOnline, threadOf } from "../../store/session";
+import { isOnline, projectOf, threadOf } from "../../store/session";
 import type { BranchEntryView, BranchFailure, ThreadRef, ThreadView } from "../../store/types";
 import { loadBranchPicker, pickBranch } from "../../store/workbench";
 import { Button } from "../../ui/Button";
@@ -14,12 +14,14 @@ import { Popover } from "../../ui/Popover";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
+import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 
 const target = signal<ThreadRef | null>(null);
 const contextTarget = signal<ThreadRef | null>(null);
 const createItem = "create";
 const moreItem = "more";
 const retryItem = "retry";
+const prItem = "pull-request";
 const refId = (entry: BranchEntryView) => `ref:${entry.remote ? "remote:" : "local:"}${entry.name}`;
 
 const branchFailures: Record<BranchFailure, () => string> = {
@@ -101,9 +103,13 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => v
   const rows = () => key() && !page.loading() ? page()?.entries ?? [] : [];
   const match = (id: string) => rows().find((entry) => refId(entry) === id);
   const newRef = () => key() && !page.loading() ? page()?.createCandidate : null;
+  const prReference = () => key() && !page.loading() ? page()?.pullRequestReference : null;
+  const project = () => projectOf(thread());
   const createLabel = () => t("branchPicker.create", { branch: newRef() ?? "" });
   const error = () => page.error() || page()?.error;
   const items = (): CommandItem[] => [
+    ...(prReference() && canOpenPullRequestThread(project())
+      ? [{ id: prItem, label: t("prThread.open"), disabled: busy() }] : []),
     ...rows().map((entry) => ({ id: refId(entry), label: entry.name, disabled: busy(), checked: entry.current })),
     ...(newRef() ? [{ id: createItem, label: createLabel(), disabled: busy() }] : []),
     ...(key() && !page.loading() && page()?.hasMore
@@ -112,6 +118,12 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => v
     ...(error() ? [{ id: retryItem, label: t("branchPicker.retry"), disabled: !key() }] : []),
   ];
   const actionRow = (id: string) => {
+    if (id === prItem) return (
+      <View class="flex-row items-center gap-2" testID="branch-picker-pull-request">
+        <Icon name="pull-request" size={14} tone="3" />
+        <Txt lines={1}>{t("prThread.open")}</Txt>
+      </View>
+    );
     if (id === createItem) return <Txt testID="branch-picker-create" lines={1}>{createLabel()}</Txt>;
     if (id === moreItem) return <Txt testID="branch-picker-more" lines={1}>{t("branchPicker.more")}</Txt>;
     return <Txt testID="branch-picker-retry" lines={1}>{t("branchPicker.retry")}</Txt>;
@@ -139,6 +151,14 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => v
       onSelect={(id) => {
         if (id === retryItem) page.refetch();
         else if (id === moreItem) void loadMore();
+        else if (id === prItem) {
+          const source = project();
+          if (source && prReference()) {
+            const reference = query();
+            props.close();
+            openPullRequestThread(source, reference);
+          }
+        }
         else {
           const name = id === createItem ? newRef() : match(id)?.name;
           if (name) void selecting(name, id === createItem);

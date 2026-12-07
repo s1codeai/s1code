@@ -5,7 +5,7 @@ import { detailsOpen, toggleDetails } from "../../shared/layout";
 import { focusWorktreeSettings, openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
 import { toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
-import { currentThread, currentThreadId, isComposingNew, startNewThread } from "../../store/selection";
+import { currentThread, currentThreadId, isComposingNew, newThreadProject, startNewThread } from "../../store/selection";
 import { LOCAL, agents, isLive, projectOf, source, threads, workspaces } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
@@ -14,6 +14,7 @@ import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { openCloneProject, pickProject } from "../newthread/actions";
+import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
 import { gitFetchIntervalEntry } from "../settings/pages/Environment";
@@ -220,11 +221,17 @@ function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | unde
 
 function paletteCommands(draft: GitInitTarget | undefined): PaletteCommand[] {
   const active = currentThread();
+  const prProject = active ? projectOf(active) : newThreadProject();
+  const pullRequest: PaletteCommand[] = canOpenPullRequestThread(prProject) ? [{
+    id: "action:pr-thread", label: t("prThread.open"), group: t("search.workbench"), icon: "pull-request",
+    run: () => openPullRequestThread(prProject),
+  }] : [];
   return [
     ...chatCommands(),
     ...workspaceCommands(),
     ...worktreeCommands(active),
     ...gitCommands(active, draft),
+    ...pullRequest,
     ...appCommands(),
     ...workbenchCommands(active),
     ...providerCommands(),

@@ -7,6 +7,7 @@ mod codes;
 mod drafts;
 mod live;
 mod pr_panel;
+mod pr_thread;
 mod rpc;
 mod source_control;
 mod state;

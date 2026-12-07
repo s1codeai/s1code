@@ -10,6 +10,7 @@ pub(crate) mod head_watch;
 mod init;
 pub(crate) mod porcelain;
 pub mod process;
+mod pull_request_thread;
 pub(crate) mod refs;
 pub(crate) mod repo;
 mod stacked;
@@ -97,24 +98,59 @@ impl Git {
     pub(crate) async fn github_repository(
         &self,
     ) -> Option<crate::forge::pull_requests::Repository> {
-        let remotes = self.line(&["remote", "-v"]).await?;
-        let fetch = |line: &str| {
-            let (remote, entry) = line.split_once('\t')?;
-            let url = entry.strip_suffix(" (fetch)")?;
-            Some((
-                remote.to_owned(),
-                crate::forge::pull_requests::Repository::from_remote(url)?,
-            ))
-        };
-        remotes
-            .lines()
-            .filter_map(fetch)
+        self.github_remotes()
+            .await
+            .into_iter()
             .min_by_key(|(name, _)| match name.as_str() {
                 "origin" => 0,
                 "upstream" => 1,
                 _ => 2,
             })
             .map(|(_, repo)| repo)
+    }
+
+    async fn github_remotes(&self) -> Vec<(String, crate::forge::pull_requests::Repository)> {
+        use crate::forge::pull_requests::Repository;
+
+        let Some(effective) = self.line(&["remote", "-v"]).await else {
+            return Vec::new();
+        };
+        let fetch_urls: Vec<_> = effective
+            .lines()
+            .filter_map(|line| {
+                let (name, entry) = line.split_once('\t')?;
+                Some((name, entry.strip_suffix(" (fetch)")?))
+            })
+            .collect();
+        let mut remotes: Vec<_> = fetch_urls
+            .iter()
+            .filter_map(|(name, url)| Some(((*name).to_owned(), Repository::from_remote(url)?)))
+            .collect();
+        if remotes.len() == fetch_urls.len() {
+            return remotes;
+        }
+        let Some(raw) = self
+            .line(&["config", "--null", "--get-regexp", "^remote\\..*\\.url$"])
+            .await
+        else {
+            return remotes;
+        };
+        let mut seen: std::collections::HashSet<_> =
+            remotes.iter().map(|(name, _)| name.clone()).collect();
+        remotes.extend(raw.split('\0').filter_map(|entry| {
+            let (key, url) = entry.split_once('\n')?;
+            let remote = key.strip_prefix("remote.")?.strip_suffix(".url")?;
+            if !seen.insert(remote.to_owned()) {
+                return None;
+            }
+            Some((remote.to_owned(), Repository::from_remote(url)?))
+        }));
+        remotes
+    }
+
+    pub(crate) async fn prepared_pull_request(&self, branch: &str) -> Option<String> {
+        let key = format!("branch.{branch}.s1codePullRequest");
+        self.line(&["config", "--local", "--get", &key]).await
     }
 
     pub fn new(root: &Path, path_env: Option<&str>) -> Self {

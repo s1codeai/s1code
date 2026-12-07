@@ -157,8 +157,6 @@ routes! {
             e.thread_git(&p.thread_id)?.commits(p.base.as_deref()).await
         },
         GitActionInfoGet => |e, p| async move { e.git_action_info(&p.thread_id).await },
-        GitResolvePullRequest => |_, _| ready(reserved::<GitResolvePullRequest>()),
-        GitPreparePullRequestThread => |_, _| ready(reserved::<GitPreparePullRequestThread>()),
         PullRequestStackGet => |_, _| ready(reserved::<PullRequestStackGet>()),
         WorktreeSetupCancel => |e, p| ready(done(e.cancel_setup(&p.thread_id))),
         TerminalList => |e, p| e.list_terminals(p),
@@ -174,6 +172,8 @@ routes! {
         ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
     }
     detached {
+        GitResolvePullRequest => |e, p| e.resolve_pull_request(p),
+        GitPreparePullRequestThread => |e, p| e.prepare_pull_request_thread(p),
         SourceControlDiscover => |e, _| async move { Ok(e.forge().discover().await) },
         AcpRegistryList => |e, _| e.acp_registry_list(),
         AcpRegistryPrepare => |e, p| e.acp_registry_prepare(p),
@@ -250,6 +250,8 @@ mod tests {
         assert!(DETACHED.contains(&s1_protocol::ops::VcsInit::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelGet::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelAct::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::GitResolvePullRequest::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::GitPreparePullRequestThread::NAME));
     }
 
     #[test]

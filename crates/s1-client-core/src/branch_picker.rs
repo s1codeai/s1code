@@ -146,6 +146,9 @@ impl BranchPicker {
     }
 
     pub fn create_candidate(&self) -> Option<String> {
+        if self.pull_request_reference().is_some() {
+            return None;
+        }
         let name = sanitize_new_ref(&self.query);
         (!name.is_empty()
             && !name.starts_with('-')
@@ -154,6 +157,12 @@ impl BranchPicker {
                 .iter()
                 .any(|entry| entry.is_remote != Some(true) && entry.name == name))
         .then_some(name)
+    }
+
+    pub fn pull_request_reference(&self) -> Option<String> {
+        (!self.query.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| s1_protocol::pull_request::checkout_reference(&self.query))
+            .flatten()
     }
 }
 
