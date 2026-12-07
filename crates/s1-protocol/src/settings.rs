@@ -503,6 +503,8 @@ pub struct Settings {
     pub ghq_clone_layout: bool,
     #[serde(default, skip_serializing_if = "is_default")]
     pub worktree_submodules: WorktreeSubmodules,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_app_client_id: Option<String>,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {

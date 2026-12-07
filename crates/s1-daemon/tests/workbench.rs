@@ -12,15 +12,17 @@ use s1_protocol::event::EnvEvent;
 use s1_protocol::model::ThreadSummary;
 use s1_protocol::ops::{
     AgentWorkspaceCatalog, EditorList, EditorOpen, Empty, EnvSubscribe, GitCommitsList, GitDiffGet,
-    GitRefsList, GitSummaryGet, ProjectCreate, ProjectCreateParams, SettingsUpdate, ThreadCreate,
-    ThreadCreateParams, ThreadMoveToWorktree, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
-    ThreadUnsubscribe, WorkspaceEntriesList, WorkspaceSearchQuery,
+    GitRefsList, GitSummaryGet, MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams,
+    SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadMoveToWorktree, ThreadRef,
+    ThreadSubscribe, ThreadSubscribeParams, ThreadUnsubscribe, VcsCreateRef, VcsListRefs,
+    VcsSwitchRef, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::settings::SettingsUpdateParams;
 use s1_protocol::workbench::{
     DiffScope, EditorKind, EditorOpenParams, EntryKind, GitCommitsParams, GitDiff, GitDiffParams,
-    GitFileStatus, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearchKind,
+    GitFileStatus, VcsCreateRefParams, VcsListRefsParams, VcsListRefsResult, VcsRefFailure,
+    VcsRefKind, VcsSwitchRefParams, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearchKind,
     WorkspaceSearchParams, WorkspaceSearchRoot,
 };
 use s1_protocol::worktree::ThreadMoveToWorktreeParams;
@@ -124,6 +126,28 @@ async fn setup(init: impl FnOnce(&Path)) -> Harness {
 }
 
 impl Harness {
+    fn project_checkout(&self) -> WorkspaceSearchRoot {
+        WorkspaceSearchRoot::ProjectId(self.project.project_id.clone())
+    }
+
+    fn thread_checkout(&self) -> WorkspaceSearchRoot {
+        WorkspaceSearchRoot::ThreadId(self.thread.clone())
+    }
+
+    async fn list_refs(&self, edit: impl FnOnce(&mut VcsListRefsParams)) -> VcsListRefsResult {
+        let mut params = VcsListRefsParams {
+            checkout: self.project_checkout(),
+            query: None,
+            cursor: None,
+            include_matching_remote_refs: None,
+            ref_kind: None,
+            refresh: None,
+            limit: None,
+        };
+        edit(&mut params);
+        self.client.request::<VcsListRefs>(&params).await.unwrap()
+    }
+
     async fn subscribe(&self) {
         self.client
             .request::<EnvSubscribe>(&Empty {})
@@ -210,6 +234,385 @@ impl Harness {
             .map(|hit| hit.path)
             .collect()
     }
+}
+
+#[tokio::test]
+async fn vcs_ref_pages_search_filter_refresh_and_describe_worktrees() {
+    let h = setup(repo).await;
+    let root = h.dir.path();
+    git(
+        root,
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+    git(root, &["update-ref", "refs/remotes/origin/main", "main"]);
+    git(
+        root,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    git(root, &["branch", "--set-upstream-to=origin/main", "main"]);
+    let worktree = tempfile::tempdir().unwrap();
+    let linked = worktree.path().join("checkout");
+    git(
+        root,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "Topic",
+            linked.to_str().unwrap(),
+            "main",
+        ],
+    );
+
+    let first = h.list_refs(|params| params.limit = Some(1)).await;
+    assert_eq!(first.is_at_repository_root, Some(true));
+    assert!(first.has_primary_remote && first.is_repo);
+    assert_eq!(first.total_count, 3);
+    assert_eq!(first.refs[0].name, "feat");
+    assert!(first.refs[0].current);
+    assert_eq!(
+        first.refs[0].worktree_path.as_deref().map(Path::new),
+        Some(root.canonicalize().unwrap().as_path())
+    );
+    let second = h
+        .list_refs(|params| {
+            params.checkout = h.thread_checkout();
+            params.cursor = first.next_cursor;
+            params.limit = Some(1);
+        })
+        .await;
+    assert_eq!(second.refs[0].name, "main");
+    assert!(second.refs[0].is_default);
+    assert_eq!(
+        second.refs[0].upstream_ref.as_deref(),
+        Some("refs/remotes/origin/main")
+    );
+    let search = h
+        .list_refs(|params| params.query = Some("TOPI".into()))
+        .await;
+    assert_eq!(search.total_count, 1);
+    assert_eq!(
+        search.refs[0].worktree_path.as_deref().map(Path::new),
+        Some(linked.canonicalize().unwrap().as_path())
+    );
+    assert!(!search.refs[0].current);
+
+    let remote = h
+        .list_refs(|params| {
+            params.ref_kind = Some(VcsRefKind::Remote);
+            params.include_matching_remote_refs = Some(true);
+        })
+        .await;
+    assert_eq!(remote.total_count, 1);
+    assert_eq!(remote.refs[0].name, "origin/main");
+    assert_eq!(remote.refs[0].remote_name.as_deref(), Some("origin"));
+    assert!(remote.refs[0].is_default);
+    let exhausted = h.list_refs(|params| params.cursor = Some(u32::MAX)).await;
+    assert!(exhausted.refs.is_empty());
+    assert_eq!(exhausted.next_cursor, None);
+
+    let blocked = h
+        .client
+        .request::<VcsSwitchRef>(&VcsSwitchRefParams {
+            checkout: h.project_checkout(),
+            ref_name: "Topic".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        blocked.params["reason"],
+        VcsRefFailure::BranchCheckedOutInWorktree.as_str()
+    );
+
+    h.list_refs(|_| {}).await;
+    git(root, &["branch", "external"]);
+    assert_eq!(
+        h.list_refs(|params| params.query = Some("external".into()))
+            .await
+            .total_count,
+        0
+    );
+    let fresh = h
+        .list_refs(|params| {
+            params.query = Some("external".into());
+            params.refresh = Some(true);
+        })
+        .await;
+    assert_eq!(fresh.total_count, 1);
+    assert_eq!(fresh.refs[0].name, "external");
+    git(root, &["switch", "-c", "from-terminal"]);
+    let current = h.list_refs(|_| {}).await;
+    assert_eq!(current.refs[0].name, "from-terminal");
+    assert!(current.refs[0].current);
+
+    let nested = h
+        .client
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: root.join("src").display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    let listed = h
+        .list_refs(|params| {
+            params.checkout = WorkspaceSearchRoot::ProjectId(nested.project_id);
+        })
+        .await;
+    assert_eq!(listed.is_at_repository_root, Some(false));
+    assert_eq!(listed.refs[0].name, "from-terminal");
+    assert_eq!(listed.refs[0].worktree_path, current.refs[0].worktree_path);
+}
+
+#[tokio::test]
+async fn vcs_ref_switch_tracks_remotes_and_creates_with_or_without_checkout() {
+    let h = setup(repo).await;
+    let root = h.dir.path();
+    git(
+        root,
+        &[
+            "remote",
+            "add",
+            "team/upstream",
+            "https://example.invalid/upstream",
+        ],
+    );
+    git(
+        root,
+        &[
+            "update-ref",
+            "refs/remotes/team/upstream/feature/new",
+            "main",
+        ],
+    );
+    git(
+        root,
+        &["update-ref", "refs/remotes/team/upstream/reuse", "main"],
+    );
+    git(
+        root,
+        &["update-ref", "refs/remotes/team/upstream/collision", "main"],
+    );
+    git(root, &["branch", "--no-track", "collision"]);
+    git(
+        root,
+        &["update-ref", "refs/remotes/orphan/incomplete", "main"],
+    );
+    git(
+        root,
+        &["branch", "--track", "own-name", "team/upstream/reuse"],
+    );
+    let all = h
+        .list_refs(|params| params.include_matching_remote_refs = Some(true))
+        .await;
+    let remote = all
+        .refs
+        .iter()
+        .find(|entry| entry.name == "team/upstream/feature/new")
+        .unwrap();
+    assert_eq!(remote.remote_name.as_deref(), Some("team/upstream"));
+
+    let switch = |checkout, ref_name: &str| VcsSwitchRefParams {
+        checkout,
+        ref_name: ref_name.into(),
+    };
+    let collision = h
+        .client
+        .request::<VcsSwitchRef>(&switch(h.project_checkout(), "team/upstream/collision"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        collision.params["reason"],
+        VcsRefFailure::BranchAlreadyExists.as_str()
+    );
+    assert_eq!(h.list_refs(|_| {}).await.refs[0].name, "feat");
+    assert!(
+        h.client
+            .request::<VcsSwitchRef>(&switch(h.project_checkout(), "orphan/incomplete"))
+            .await
+            .is_err()
+    );
+    let incomplete = h
+        .list_refs(|params| {
+            params.query = Some("incomplete".into());
+            params.ref_kind = Some(VcsRefKind::Local);
+            params.refresh = Some(true);
+        })
+        .await;
+    assert_eq!(incomplete.total_count, 0);
+    let switched = h
+        .client
+        .request::<VcsSwitchRef>(&switch(h.project_checkout(), "team/upstream/feature/new"))
+        .await
+        .unwrap();
+    assert_eq!(switched.ref_name.as_deref(), Some("feature/new"));
+    let tracked = h
+        .list_refs(|params| params.ref_kind = Some(VcsRefKind::Local))
+        .await;
+    assert_eq!(tracked.refs[0].name, "feature/new");
+    assert_eq!(
+        tracked.refs[0].upstream_ref.as_deref(),
+        Some("refs/remotes/team/upstream/feature/new")
+    );
+    let env = h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    assert_eq!(
+        env.threads
+            .iter()
+            .find(|thread| thread.thread_id == h.thread)
+            .unwrap()
+            .branch
+            .as_deref(),
+        Some("feature/new")
+    );
+
+    let reused = h
+        .client
+        .request::<VcsSwitchRef>(&switch(h.thread_checkout(), "team/upstream/reuse"))
+        .await
+        .unwrap();
+    assert_eq!(reused.ref_name.as_deref(), Some("own-name"));
+    let untouched = h
+        .client
+        .request::<VcsCreateRef>(&VcsCreateRefParams {
+            checkout: h.project_checkout(),
+            ref_name: "Keep/Case".into(),
+            switch_ref: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(untouched.ref_name, "Keep/Case");
+    let listed = h.list_refs(|_| {}).await;
+    assert_eq!(listed.refs[0].name, "own-name");
+    assert!(listed.refs.iter().any(|entry| entry.name == "Keep/Case"));
+    h.client
+        .request::<VcsCreateRef>(&VcsCreateRefParams {
+            checkout: h.thread_checkout(),
+            ref_name: "Picked/Case".into(),
+            switch_ref: Some(true),
+        })
+        .await
+        .unwrap();
+    assert_eq!(h.list_refs(|_| {}).await.refs[0].name, "Picked/Case");
+}
+
+#[tokio::test]
+async fn vcs_ref_switch_preserves_dirty_and_option_like_paths() {
+    let h = setup(repo).await;
+    let root = h.dir.path();
+    write(root, "src/a.txt", "unsaved work\n");
+    write(root, "obsolete-ref", "tracked\n");
+    git(root, &["add", "obsolete-ref"]);
+    git(
+        root,
+        &["commit", "-q", "-m", "track path", "--", "obsolete-ref"],
+    );
+    write(root, "obsolete-ref", "dirty path\n");
+    for (name, reason) in [
+        ("main", VcsRefFailure::CheckoutWouldOverwriteChanges),
+        ("obsolete-ref", VcsRefFailure::RefNotFound),
+        ("-f", VcsRefFailure::InvalidRefName),
+    ] {
+        let error = h
+            .client
+            .request::<VcsSwitchRef>(&VcsSwitchRefParams {
+                checkout: h.thread_checkout(),
+                ref_name: name.into(),
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(error.params["reason"], reason.as_str());
+        assert!(error.params.get("stderr").is_none());
+    }
+    let error = h
+        .client
+        .request::<VcsCreateRef>(&VcsCreateRefParams {
+            checkout: h.project_checkout(),
+            ref_name: "--list".into(),
+            switch_ref: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.params["reason"],
+        VcsRefFailure::InvalidRefName.as_str()
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("obsolete-ref")).unwrap(),
+        "dirty path\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/a.txt")).unwrap(),
+        "unsaved work\n"
+    );
+    assert_eq!(h.list_refs(|_| {}).await.refs[0].name, "feat");
+}
+
+#[tokio::test]
+async fn vcs_ref_mutations_report_the_busy_thread_for_a_project_checkout() {
+    let mut h = setup(repo).await;
+    h.subscribe().await;
+    h.client
+        .request::<MessageSend>(&MessageSendParams {
+            thread_id: h.thread.clone(),
+            client_msg_id: s1_protocol::ClientMsgId::new(),
+            text: "fix the parser".into(),
+            fresh_context: false,
+            context: None,
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(EnvEvent::PermissionPending { permission }) =
+                h.events.recv().await.unwrap().env_event()
+                && permission.thread_id == h.thread
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let switch = h
+        .client
+        .request::<VcsSwitchRef>(&VcsSwitchRefParams {
+            checkout: h.project_checkout(),
+            ref_name: "main".into(),
+        })
+        .await
+        .unwrap_err();
+    let create = h
+        .client
+        .request::<VcsCreateRef>(&VcsCreateRefParams {
+            checkout: h.project_checkout(),
+            ref_name: "new".into(),
+            switch_ref: None,
+        })
+        .await
+        .unwrap_err();
+    for error in [switch, create] {
+        assert_eq!(error.code, ErrorCode::ThreadBusy);
+        assert_eq!(error.params["thread_id"], h.thread.as_str());
+    }
+}
+
+#[tokio::test]
+async fn vcs_ref_list_returns_an_empty_page_for_a_non_repository() {
+    let h = setup(|_| {}).await;
+    assert_eq!(h.list_refs(|_| {}).await, VcsListRefsResult::default());
+    let error = h
+        .client
+        .request::<VcsSwitchRef>(&VcsSwitchRefParams {
+            checkout: h.thread_checkout(),
+            ref_name: "main".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotARepository);
 }
 
 #[tokio::test]

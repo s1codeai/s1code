@@ -18,6 +18,11 @@ use s1_protocol::ops::{
     WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
     WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
+use s1_protocol::ops::{
+    GitPreparePullRequestThread, GitResolvePullRequest, PullRequestStackGet,
+    SourceControlAppAccessGet, SourceControlDiscover, SourceControlSignInCancel,
+    SourceControlSignInStart, SourceControlSignInWait,
+};
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
@@ -113,6 +118,11 @@ routes! {
         DaemonRestart => |e, _| ready(done(e.request_restart())),
         AgentWorkspaceCatalog => |e, p| e.workspace_catalog(p),
         SettingsUpdate => |e, p| e.update_settings(p),
+        SourceControlDiscover => |_, _| ready(reserved::<SourceControlDiscover>()),
+        SourceControlSignInStart => |_, _| ready(reserved::<SourceControlSignInStart>()),
+        SourceControlSignInWait => |_, _| ready(reserved::<SourceControlSignInWait>()),
+        SourceControlSignInCancel => |_, _| ready(reserved::<SourceControlSignInCancel>()),
+        SourceControlAppAccessGet => |_, _| ready(reserved::<SourceControlAppAccessGet>()),
         UsageSummaryGet => |e, p| e.usage_summary(p),
         ProjectCreate => |e, p| ready(e.create_project(p)),
         ProjectUpdate => |e, p| ready(e.update_project(p)),
@@ -138,15 +148,16 @@ routes! {
         GitSummaryGet => |e, p| async move { e.thread_git(&p.thread_id)?.summary().await },
         GitDiffGet => |e, p| async move { e.git_diff(&p).await },
         GitRefsList => |e, p| async move { e.thread_git(&p.thread_id)?.refs().await },
-        VcsListRefs => |_, _| ready(reserved::<VcsListRefs>()),
-        VcsSwitchRef => |_, _| ready(reserved::<VcsSwitchRef>()),
-        VcsCreateRef => |_, _| ready(reserved::<VcsCreateRef>()),
+        VcsListRefs => |e, p| e.vcs_list_refs(p),
         GitCommitsList => |e, p| async move {
             e.thread_git(&p.thread_id)?.commits(p.base.as_deref()).await
         },
         GitActionInfoGet => |e, p| async move { e.git_action_info(&p.thread_id).await },
         GitRunStackedAction => |_, _| ready(reserved::<GitRunStackedAction>()),
         VcsInit => |_, _| ready(reserved::<VcsInit>()),
+        GitResolvePullRequest => |_, _| ready(reserved::<GitResolvePullRequest>()),
+        GitPreparePullRequestThread => |_, _| ready(reserved::<GitPreparePullRequestThread>()),
+        PullRequestStackGet => |_, _| ready(reserved::<PullRequestStackGet>()),
         WorktreeSetupCancel => |e, p| ready(done(e.cancel_setup(&p.thread_id))),
         TerminalList => |e, p| e.list_terminals(p),
         TerminalWrite => |e, p| async move { done(e.write_terminal(p).await) },
@@ -177,6 +188,8 @@ routes! {
         GitCommitMessageGenerate => |e, p| e.generate_commit_message(p),
         GitPull => |e, p| async move { done(e.pull_checkout(&p.thread_id).await) },
         GitPush => |e, p| e.push_checkout(p),
+        VcsSwitchRef => |e, p| e.vcs_switch_ref(p),
+        VcsCreateRef => |e, p| e.vcs_create_ref(p),
         TerminalOpen => |e, p| e.open_terminal(p),
         WorktreeList => |e, _| e.managed_worktrees(),
         WorktreeRefresh => |e, _| async move {
@@ -225,7 +238,7 @@ mod tests {
     #[test]
     fn detached_ops_are_engine_routes() {
         assert!(DETACHED.iter().all(|op| ROUTED.contains(op)));
-        assert_eq!(DETACHED.len(), 27);
+        assert_eq!(DETACHED.len(), 29);
     }
 
     #[test]
