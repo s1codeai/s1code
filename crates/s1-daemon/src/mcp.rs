@@ -67,7 +67,7 @@ impl Mcp {
         self.endpoint()?.strip_suffix("/mcp")
     }
 
-    pub fn mount(&self, thread: &ThreadSummary, kind: AgentKind, has_forge: bool) -> Option<Mount> {
+    pub fn mount(&self, thread: &ThreadSummary, kind: AgentKind) -> Option<Mount> {
         let url = self.endpoint()?.to_owned();
         let mut capabilities: BTreeSet<Capability> =
             [Capability::Orchestration, Capability::Worktree].into();
@@ -89,10 +89,7 @@ impl Mcp {
                 direct_tools: DIRECT_TOOLS.map(str::to_owned).to_vec(),
                 timeout: TOOL_TIMEOUT,
             },
-            instructions: instructions::for_agent(kind)
-                .into_iter()
-                .filter(|instruction| has_forge || instruction.key != "pull_request_linking")
-                .collect(),
+            instructions: instructions::for_agent(kind),
         })
     }
 }
