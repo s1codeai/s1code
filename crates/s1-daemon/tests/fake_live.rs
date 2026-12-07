@@ -232,12 +232,11 @@ async fn sandbox_github_commands_and_models_drive_the_same_fixture() {
     let (items, ..) = h.run_with("pr-open", "Open the sample pull request.").await;
     assert_eq!(exit_code(&items), Some(0));
     let status = loop {
-        if let Some(EnvEvent::ThreadUpserted { thread }) = next(&mut env).await.env_event() {
-            if thread.thread_id == h.thread {
-                if let Some(pr) = thread.git_status.and_then(|status| status.pr) {
-                    break pr;
-                }
-            }
+        if let Some(EnvEvent::ThreadUpserted { thread }) = next(&mut env).await.env_event()
+            && thread.thread_id == h.thread
+            && let Some(pr) = thread.git_status.and_then(|status| status.pr)
+        {
+            break pr;
         }
     };
     assert_eq!(status.head_ref, "alternate");
