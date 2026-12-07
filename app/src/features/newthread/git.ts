@@ -3,11 +3,12 @@ import { newThreadProject } from "../../store/selection";
 import { isLive, isOnline, isScratch } from "../../store/session";
 import { projectWorktreeOptions } from "../../store/threads";
 import { gitInfoRevision, type GitInitTarget } from "../workbench/git";
+import { pendingClone } from "./CloneProgress";
 
 export function createNewThreadGitOptions(active = () => true) {
   const project = () => {
     const current = newThreadProject();
-    return active() && isLive() && current && !isScratch(current) ? current : null;
+    return active() && isLive() && current && !isScratch(current) && !pendingClone(current) ? current : null;
   };
   const loaded = resource(() => {
     const current = project();

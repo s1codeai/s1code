@@ -166,7 +166,7 @@ pub fn project_list(env_id: &str) -> Vec<ProjectView> {
     with_env_store(env_id, |s| {
         s.env()
             .projects()
-            .map(|p| env::project(env_id, p))
+            .map(|p| env::project(env_id, p, s.env().project_clone(&p.project_id)))
             .collect()
     })
     .unwrap_or_default()

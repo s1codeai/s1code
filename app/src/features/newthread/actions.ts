@@ -6,6 +6,10 @@ import { failureText } from "../../shared/failures";
 import { reportAsync } from "../../shared/feedback";
 
 export const folderPromptOpen = signal(false);
+export const projectPrompt = signal<"add" | "clone" | null>(null);
+
+export const openAddProject = () => projectPrompt.set("add");
+export const openCloneProject = () => projectPrompt.set("clone");
 
 export function folderFailure(code: FailureCode | null | undefined): string {
   if (code === "invalidParams") return t("failure.invalidFolder");

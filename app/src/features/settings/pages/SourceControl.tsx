@@ -7,11 +7,12 @@ import { Button } from "../../../ui/Button";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { Row, settingText } from "../rows";
+import { CommitWriting, commitWritingRows } from "./CommitWriting";
 
 const gitEntry = settingText("settings.sourceControl.git");
 const githubEntry = settingText("settings.sourceControl.github");
 
-export const sourceControlRows = () => [gitEntry, githubEntry];
+export const sourceControlRows = () => [gitEntry, githubEntry, ...commitWritingRows()];
 
 const authLabels: Record<SourceControlAuthStatus, () => string> = {
   authenticated: () => t("settings.sourceControl.signedIn"),
@@ -93,6 +94,7 @@ export function SourceControlPage() {
           </Row>
         </SettingGroup>
       }</If>
+      <CommitWriting />
     </View>
   );
 }

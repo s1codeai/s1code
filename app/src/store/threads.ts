@@ -99,6 +99,18 @@ export async function addProject(title: string): Promise<ActionResult | null> {
   return path ? addProjectAt(path) : null;
 }
 
+export function cloneProject(remote: string, destination: string, title: string): Promise<ActionResult> {
+  return Client.startProjectClone(LOCAL, remote, destination, title, Date.now());
+}
+
+export function cancelProjectClone(project: ProjectView): Promise<ActionResult> {
+  return Client.cancelProjectClone(project.envId, project.projectId);
+}
+
+export function retryProjectClone(project: ProjectView): Promise<ActionResult> {
+  return Client.retryProjectClone(project.envId, project.projectId);
+}
+
 export async function ensureScratchProject(): Promise<ActionResult> {
   const result = await Client.ensureScratchProject(LOCAL);
   if (result.ok && result.id && preferredProject() === NO_WORKSPACE) setPreferredProject(result.id);

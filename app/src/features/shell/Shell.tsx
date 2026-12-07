@@ -22,6 +22,7 @@ import { source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
 import { FolderPromptHost } from "../newthread/FolderPrompt";
+import { ProjectPromptHost } from "../newthread/ProjectPrompt";
 import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
 import {
   activeSideChat,
@@ -139,6 +140,7 @@ export function Shell() {
       <ConfirmHost />
       <PullRequestDialogHost />
       <FolderPromptHost />
+      <ProjectPromptHost />
       <ToastHost />
     </View>
   );

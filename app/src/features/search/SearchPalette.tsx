@@ -13,7 +13,7 @@ import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
-import { pickProject } from "../newthread/actions";
+import { openCloneProject, pickProject } from "../newthread/actions";
 import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
 import { gitFetchIntervalEntry } from "../settings/pages/Environment";
@@ -119,6 +119,7 @@ function appCommands(): PaletteCommand[] {
   return [
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: () => startNewThread() },
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: pickProject },
+    { id: "action:clone-project", label: t("clone.title"), keywords: [t("new.addProject"), t("clone.url")], group, disabled: !isLive(), icon: "branch", run: openCloneProject },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
     {
       id: "setting:git-fetch-interval", label: t("settings.gitFetchInterval"), group, icon: "settings",
@@ -130,7 +131,14 @@ function appCommands(): PaletteCommand[] {
     },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
-    { id: "action:source-control", label: t("settings.page.sourceControl"), group, icon: "branch", run: openSourceControlSettings },
+    {
+      id: "action:source-control",
+      label: t("settings.page.sourceControl"),
+      keywords: [t("settings.commit.style"), t("settings.commit.writerModel"), t("settings.commit.textModel")],
+      group,
+      icon: "branch",
+      run: openSourceControlSettings,
+    },
     { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => focusWorktreeSettings() },
   ];
 }

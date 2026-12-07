@@ -209,6 +209,24 @@ impl GitCommand {
             .env("GIT_ASKPASS", "")
     }
 
+    pub(super) fn config(self, key: &str, value: &str) -> Self {
+        let count = self
+            .env
+            .iter()
+            .rev()
+            .find(|(key, _)| key == COUNT_KEY)
+            .map(|(_, value)| value.clone())
+            .or_else(|| std::env::var_os(COUNT_KEY))
+            .as_deref()
+            .and_then(OsStr::to_str)
+            .and_then(config_count)
+            .filter(|count| count.checked_add(1 + SERVER_CONFIG.len()).is_some())
+            .unwrap_or_default();
+        self.env(format!("GIT_CONFIG_KEY_{count}"), key)
+            .env(format!("GIT_CONFIG_VALUE_{count}"), value)
+            .env(COUNT_KEY, (count + 1).to_string())
+    }
+
     pub fn stdin(mut self, bytes: Vec<u8>) -> Self {
         self.stdin = Some(bytes);
         self
@@ -294,13 +312,18 @@ impl GitCommand {
         self,
         reporter: Option<Reporter<'_>>,
     ) -> Result<GitOutput, GitProcessError> {
-        let _permit = match self.tool {
+        let permits = match self.tool {
             Tool::Git => &PERMITS,
             Tool::Gh => &GH_PERMITS,
-        }
-        .acquire()
-        .await;
+        };
         let mut cancellation = SETUP_CANCEL.try_with(Clone::clone).ok();
+        let _permit = match cancellation.as_mut() {
+            Some(token) => tokio::select! {
+                permit = permits.acquire() => permit,
+                _ = token.wait_for(|cancel| *cancel) => return Err(GitProcessError::Cancelled),
+            },
+            None => permits.acquire().await,
+        };
         if cancellation.as_ref().is_some_and(|token| *token.borrow()) {
             return Err(GitProcessError::Cancelled);
         }

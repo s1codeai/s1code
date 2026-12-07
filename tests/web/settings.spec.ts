@@ -87,6 +87,43 @@ test("compact settings keep the search focused and return to the originating res
   await expect(agents).toBeFocused();
 });
 
+test("commit writing is reachable from the palette and preserves custom instructions across reconnect", async ({ page }) => {
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/s1-dev\/socket\?/, (route) => {
+    socket = route.connectToServer();
+  });
+  const id = (key: string) => page.getByTestId(key);
+  await page.goto("/");
+  await id("nav-search").click();
+  const search = id("search-command").getByRole("textbox");
+  await search.fill("commit writing");
+  const sourceControl = id("search-dialog").getByText("Source Control", { exact: true });
+  await expect(sourceControl).toHaveCount(1);
+  await sourceControl.click();
+  await expect(id("settings-source-control-git")).toBeVisible();
+  const style = id("setting-commit-style").filter({ visible: true }).last();
+  await expect(style).toContainText("Repository conventions");
+  await style.click();
+  await id("setting-commit-style-custom").click();
+  const instructions = id("setting-commit-custom-instructions").getByRole("textbox");
+  await instructions.fill("Keep the subject short.\nUse the imperative mood.");
+  await instructions.press("Tab");
+  await style.click();
+  await id("setting-commit-style-conventionalCommits").click();
+  await expect(instructions).toBeHidden();
+
+  const reconnecting = page.waitForRequest("**/s1-dev/ticket");
+  if (!socket) throw new Error("Expected a client connection to the daemon");
+  await socket.close();
+  await reconnecting;
+  await expect(style).toContainText("Conventional Commits");
+  await style.click();
+  await id("setting-commit-style-custom").click();
+  await expect(instructions).toHaveValue("Keep the subject short.\nUse the imperative mood.");
+  await id("settings-row-settings.commit.style-reset").click();
+  await expect(style).toContainText("Repository conventions");
+});
+
 test("follow-up settings reset across clients and provider search focuses the matching rows", async ({ page }) => {
   const other = await page.context().newPage();
   let socket: WebSocketRoute | undefined;

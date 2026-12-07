@@ -8,8 +8,19 @@ impl Store {
         default_agent_id: Option<&str>,
         at: Timestamp,
     ) -> StoreResult<ProjectSummary> {
+        self.insert_project(ProjectId::new(), workspace_root, name, default_agent_id, at)
+    }
+
+    pub(crate) fn insert_project(
+        &self,
+        project_id: ProjectId,
+        workspace_root: &str,
+        name: &str,
+        default_agent_id: Option<&str>,
+        at: Timestamp,
+    ) -> StoreResult<ProjectSummary> {
         let project = ProjectSummary {
-            project_id: ProjectId::new(),
+            project_id,
             name: name.to_owned(),
             workspace_root: workspace_root.to_owned(),
             kind: ProjectKind::Workspace,
@@ -34,6 +45,18 @@ impl Store {
             return Err(StoreError::AlreadyExists);
         }
         Ok(project)
+    }
+
+    pub(crate) fn project_at(&self, workspace_root: &str) -> StoreResult<Option<ProjectSummary>> {
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                &format!("{PROJECT_SELECT} WHERE workspace_root = ?1"),
+                [workspace_root],
+                project_from_row,
+            )
+            .optional()?)
     }
 
     pub fn ensure_scratch_project(

@@ -500,6 +500,8 @@ pub struct AgentInfo {
     pub name: String,
     pub available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub models: Vec<ModelInfo>,

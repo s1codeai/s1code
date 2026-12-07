@@ -2,6 +2,8 @@ mod action_progress;
 pub(crate) mod actions;
 pub(crate) mod background_fetch;
 pub(crate) mod branch_name;
+pub(crate) mod clone;
+mod commit_writing;
 mod diff;
 pub(crate) mod head_watch;
 mod init;
