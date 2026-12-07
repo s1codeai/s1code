@@ -387,7 +387,8 @@ impl Engine {
             if !thread.status.is_busy() && self.store().queue_len(&thread.thread_id)? == 0 {
                 continue;
             }
-            let cwd = self.thread_workspace(&thread.thread_id)?;
+            let project = self.store().project(&thread.project_id)?;
+            let cwd = crate::runtime::checkout_of(&thread, &project.workspace_root);
             let checkout = repo::toplevel(&cwd)
                 .await
                 .and_then(|root| root.canonicalize().ok());
