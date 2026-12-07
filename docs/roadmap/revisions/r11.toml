@@ -1,7 +1,8 @@
 revision = 11
-title = "Point roadmap entries at current paths"
+title = "路线图条目指向当前路径"
 date = "2026-12-07"
-state = "draft"
+state = "adopted"
+seal = "fnv1a64:51f4726d8d9a6ea8"
 parent = 10
 summary = "同步代码重组与移除研究文档目录后的路线图路径引用：将已移动或重命名的源码路径更新为当前位置，移除已删除研究文档与原型目录的引用，并在需要出处处改指当前实现代码或架构与前端文档；不改动任何条目范围、顺序与状态。"
 window_start = "2026-12-01"
@@ -26,12 +27,12 @@ why = "移除已删除的 `docs/research/t3-checkpoints.md`，改指 `docs/ARCHI
 [[changes]]
 kind = "rescoped"
 target = "M5.1"
-why = "将已移除的 `mcp/worktree.rs` 更新为当前路径 `crates/s1-daemon/src/git/worktree.rs` 与 `crates/s1-daemon/src/git/process.rs`"
+why = "将已移除的 `mcp/worktree.rs` 更新为当前路径 `crates/s1-daemon/src/git/repo.rs`、`crates/s1-daemon/src/worktree/registration.rs` 与 `crates/s1-daemon/src/git/process.rs`"
 
 [[changes]]
 kind = "rescoped"
 target = "M6"
-why = "将已移除的 `crates/s1-daemon/src/mcp/worktree.rs:199` 更新为 `crates/s1-daemon/src/git/worktree.rs:252` 的 `managed_path`"
+why = "将已移除的 `crates/s1-daemon/src/mcp/worktree.rs:199` 更新为 `crates/s1-daemon/src/worktree/registration.rs` 的 `managed_path`"
 
 [[changes]]
 kind = "rescoped"
@@ -512,7 +513,7 @@ layers = ["s1-provider", "D 测试"]
 id = "M5.1"
 title = "抽出 Daemon `git` 模块与出口关口"
 detail = """
-把 worktree 的 git 底层调用抽进 Daemon 的 `git` 模块（`crates/s1-daemon/src/git/worktree.rs` 与 `crates/s1-daemon/src/git/process.rs`）并立起统一出口关口与护栏，不改行为；环境策略照 T3（清除 `GIT_DIR` 等仓库选择变量，经 `GIT_CONFIG_COUNT` 注入 `safe.bareRepository=explicit`、`gc.auto=0`、`maintenance.auto=false`，并发 8、超时 30 秒、输出上限 1 MB）；lint 比 T3 更严，禁止关口外直接起 `git`"""
+把 worktree 的 git 底层调用抽进 Daemon 的 `git` 模块（`crates/s1-daemon/src/git/repo.rs`、`crates/s1-daemon/src/worktree/registration.rs` 与 `crates/s1-daemon/src/git/process.rs`）并立起统一出口关口与护栏，不改行为；环境策略照 T3（清除 `GIT_DIR` 等仓库选择变量，经 `GIT_CONFIG_COUNT` 注入 `safe.bareRepository=explicit`、`gc.auto=0`、`maintenance.auto=false`，并发 8、超时 30 秒、输出上限 1 MB）；lint 比 T3 更严，禁止关口外直接起 `git`"""
 effort = "S"
 layers = ["D", "xtask"]
 done = "模块外无 `git` 调用；lint 强制"
@@ -574,7 +575,7 @@ depends = ["M5"]
 goal = "每条线程从创建到清理完整拥有自己的检出目录；worktree 集中放在一个受管根目录下，位置由用户决定；代码无需开终端就能离开本机。"
 result = "在设置里看到 worktree 存放位置并改到自己的路径；从选定基准分支在新 worktree 里开线程；在输入框下方看到分支与未提交计数；用生成的提交信息提交并推送；把本机检出上的线程移到新 worktree；用清理规则或「Delete now」清理。"
 notes = """
-**根目录规则。** 照 T3 `apps/server/src/worktreesDirectory.ts` 与 `apps/server/src/config.ts:166`：默认根目录是数据目录下的 `worktrees/`（s1code 为 `~/.s1code/worktrees`），其下按 `仓库名/分支名加哈希` 存放（已由 `crates/s1-daemon/src/git/worktree.rs:252` 的 `managed_path` 实现）。新增设置 `worktreesDirectory`：必须是本机绝对路径或以 `~/` 开头，拒绝文件系统根；改路径只影响新建的 worktree，旧路径记入 `previousWorktreesDirectories`，清理与孤儿检测同时覆盖新旧目录；只有落在受管目录内且形如「根 / 仓库 / 分支」的路径才允许被 s1code 重建或删除。
+**根目录规则。** 照 T3 `apps/server/src/worktreesDirectory.ts` 与 `apps/server/src/config.ts:166`：默认根目录是数据目录下的 `worktrees/`（s1code 为 `~/.s1code/worktrees`），其下按 `仓库名/分支名加哈希` 存放（已由 `crates/s1-daemon/src/worktree/registration.rs` 的 `managed_path` 实现）。新增设置 `worktreesDirectory`：必须是本机绝对路径或以 `~/` 开头，拒绝文件系统根；改路径只影响新建的 worktree，旧路径记入 `previousWorktreesDirectories`，清理与孤儿检测同时覆盖新旧目录；只有落在受管目录内且形如「根 / 仓库 / 分支」的路径才允许被 s1code 重建或删除。
 
 **Agent 覆盖。** 与 provider 无关。提交信息生成使用各 provider 的文本模型，能力声明里没有文本生成时隐藏生成按钮。
 

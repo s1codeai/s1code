@@ -78,7 +78,7 @@
 
 ## 里程碑与进度
 
-> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r11「Point roadmap entries at current paths」**（草案，待开发者采纳，2026-12-07）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
+> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r11「路线图条目指向当前路径」**（已采纳，2026-12-07）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
 **窗口内总进度**：🔄 进行中 · 已完成 77/149，进行中 3。
 
@@ -776,7 +776,7 @@ flowchart LR
 
 每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。
 
-#### r11「Point roadmap entries at current paths」（2026-12-07，草案，自 r10 分叉）
+#### r11「路线图条目指向当前路径」（2026-12-07，已采纳，自 r10 分叉）
 
 同步代码重组与移除研究文档目录后的路线图路径引用：将已移动或重命名的源码路径更新为当前位置，移除已删除研究文档与原型目录的引用，并在需要出处处改指当前实现代码或架构与前端文档；不改动任何条目范围、顺序与状态。
 
@@ -785,8 +785,8 @@ flowchart LR
 | 调整范围 | `M16` | 块 `B1` 中的 `git/status.rs` 已重命名为 `git/thread_status.rs` |
 | 调整范围 | `M11` | 移除已删除的 `crates/s1-client-core/fixtures/<场景>.jsonl`，改指 `crates/s1-provider/src/fake/scenarios.rs`、`crates/s1-provider/src/fake/development/` 与 `docs/ARCHITECTURE.md` §13.4 |
 | 调整范围 | `M5` | 移除已删除的 `docs/research/t3-checkpoints.md`，改指 `docs/ARCHITECTURE.md` §7.2 及 `crates/s1-daemon/src/checkpoint.rs`、`crates/s1-daemon/src/checkpoint/` |
-| 调整范围 | `M5.1` | 将已移除的 `mcp/worktree.rs` 更新为当前路径 `crates/s1-daemon/src/git/worktree.rs` 与 `crates/s1-daemon/src/git/process.rs` |
-| 调整范围 | `M6` | 将已移除的 `crates/s1-daemon/src/mcp/worktree.rs:199` 更新为 `crates/s1-daemon/src/git/worktree.rs:252` 的 `managed_path` |
+| 调整范围 | `M5.1` | 将已移除的 `mcp/worktree.rs` 更新为当前路径 `crates/s1-daemon/src/git/repo.rs`、`crates/s1-daemon/src/worktree/registration.rs` 与 `crates/s1-daemon/src/git/process.rs` |
+| 调整范围 | `M6` | 将已移除的 `crates/s1-daemon/src/mcp/worktree.rs:199` 更新为 `crates/s1-daemon/src/worktree/registration.rs` 的 `managed_path` |
 | 调整范围 | `M12` | 移除已删除的 `docs/research/workbench-panels.md`，改指 `docs/FRONTEND.md` §3.2 |
 | 调整范围 | `M12.1` | 移除已在 PR 24 删除的 `docs/prototype/` 引用 |
 | 调整范围 | `M8` | 将已拆分的 `crates/s1-acp/src/agy_children.rs` 更新为 `crates/s1-acp/src/agy/` |
