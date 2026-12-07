@@ -148,6 +148,31 @@ impl Client {
         live::remote::forget(env_id).await
     }
 
+    pub async fn set_tailscale_serve(
+        env_id: String,
+        enabled: bool,
+        port: Option<u32>,
+    ) -> ActionResult {
+        let port = match port.map(u16::try_from).transpose() {
+            Ok(p) => p,
+            Err(_) => return ActionResult::failed(FailureCode::InvalidParams),
+        };
+        match rpc::call::<s1_protocol::ops::ServeConfigure>(
+            &env_id,
+            &s1_protocol::remote::ServeOptions { enabled, port },
+        )
+        .await
+        {
+            Ok(_) => ActionResult::ok(),
+            Err(e) => {
+                let detail = e.text("reason").map(str::to_owned);
+                ActionResult {
+                    detail,
+                    ..ActionResult::failed(e.code)
+                }
+            }
+        }
+    }
     pub async fn host_access(env_id: String) -> HostAccessView {
         access::snapshot(&env_id).await
     }

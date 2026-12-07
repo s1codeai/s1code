@@ -781,7 +781,14 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             String::from_utf8(out.stdout).unwrap()
         }
     };
-    let printed = cli(vec!["pair".into()]).await;
+    let printed = cli(vec![
+        "pair".into(),
+        "--label".into(),
+        "Shared viewer".into(),
+        "--ttl".into(),
+        "5m".into(),
+    ])
+    .await;
     let field = |prefix: &str| {
         printed
             .lines()
@@ -802,7 +809,10 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         url
     );
     assert!(!field("Expires: ").is_empty());
-    let exchange = Exchange::bootstrap(code, "Session test".into());
+    let exchange = Exchange::bootstrap(
+        format!("{}-{} {}", &code[..4], &code[4..8], &code[8..]).to_lowercase(),
+        "Session test".into(),
+    );
     let bootstrap = http
         .post(format!("http://{address}{TOKEN}"))
         .form(&exchange);
@@ -953,6 +963,14 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::InsufficientScope);
     assert_eq!(refused.params["required_scope"], "environment:maintain");
+    assert_eq!(
+        reader
+            .request::<AccessGet>(&Empty {})
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InsufficientScope
+    );
     let _local_link = loopback::Loopback::start(&loopback_socket, local_socket.clone());
     let mut local = Client::connect(&loopback_socket);
     let pair = cli(vec!["pair".into()]).await;
@@ -1169,4 +1187,36 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         })
         .await;
     assert_eq!(remote.store.env().projects().count(), 1);
+    remote_link.set_online(true).await;
+    wake.send_modify(|w| w.revision += 1);
+    let preferred = format!("http://{address}");
+    remote
+        .until("preferred route recovered", |c| {
+            c.active_route.as_ref() == Some(&preferred)
+        })
+        .await;
+    let namespace = remote
+        .handle
+        .message_id()
+        .as_str()
+        .rsplit_once('_')
+        .unwrap()
+        .0
+        .to_owned();
+    let before = remote.links.len();
+    wake.send_modify(|w| w.revision += 1);
+    remote
+        .until("healthy lease probed", |c| c.links.len() > before)
+        .await;
+    assert!(remote.links[before..].iter().all(|s| s == &Link::Online));
+    assert_eq!(
+        remote
+            .handle
+            .message_id()
+            .as_str()
+            .rsplit_once('_')
+            .unwrap()
+            .0,
+        namespace
+    );
 }

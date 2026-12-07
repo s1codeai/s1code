@@ -49,7 +49,7 @@ enum Cmd {
     Pair {
         #[arg(long)]
         label: Option<String>,
-        #[arg(long = "ttl", value_name = "SECONDS")]
+        #[arg(long="ttl",value_name="DURATION",value_parser=cli::remote::ttl)]
         ttl_seconds: Option<u32>,
         #[arg(long = "scope")]
         scopes: Vec<s1_protocol::remote::Scope>,

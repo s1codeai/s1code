@@ -12,6 +12,8 @@ use s1_protocol::{
 
 #[derive(Clone, Default, PartialEq, JsObject)]
 pub struct HostAccessView {
+    pub endpoints: Vec<ShareEndpointView>,
+    pub can_configure_serve: bool,
     pub links: Vec<PairingLinkView>,
     pub clients: Vec<AuthorizedClientView>,
     pub scopes: Vec<String>,
@@ -53,6 +55,20 @@ pub enum EndpointState {
     HttpsPending,
     Loopback,
 }
+impl From<ShareState> for EndpointState {
+    fn from(state: ShareState) -> Self {
+        match state {
+            ShareState::Loopback => Self::Loopback,
+            ShareState::Ready => Self::Ready,
+            ShareState::HttpsPending => Self::HttpsPending,
+        }
+    }
+}
+#[derive(Clone, PartialEq, JsObject)]
+pub struct ShareEndpointView {
+    pub origin: String,
+    pub state: EndpointState,
+}
 #[derive(Clone, PartialEq, JsObject)]
 pub struct PairingEndpointView {
     pub origin: String,
@@ -63,6 +79,7 @@ pub struct PairingEndpointView {
 }
 #[derive(Clone, Default, PartialEq, JsObject)]
 pub struct IssuedPairingLink {
+    pub tailnet_reason: Option<String>,
     pub id: Option<String>,
     pub code: Option<String>,
     pub origin: Option<String>,
@@ -84,6 +101,15 @@ rpc::fallible!(HostAccessView, IssuedPairingLink);
 pub async fn snapshot(env: &str) -> HostAccessView {
     match rpc::call::<AccessGet>(env, &Empty {}).await {
         Ok(s) => HostAccessView {
+            endpoints: s
+                .endpoints
+                .into_iter()
+                .map(|e| ShareEndpointView {
+                    origin: e.origin,
+                    state: e.state.into(),
+                })
+                .collect(),
+            can_configure_serve: s.can_configure_serve,
             links: s.links.bridge(),
             clients: s.clients.bridge(),
             scopes: s.scopes.bridge(),
@@ -118,7 +144,13 @@ pub async fn issue(env: &str, options: CreatePairingOptions) -> IssuedPairingLin
     };
     let grant = match rpc::call::<PairIssue>(env, &options).await {
         Ok(g) => g,
-        Err(e) => return IssuedPairingLink::failed(e),
+        Err(e) => {
+            let tailnet_reason = e.text("reason").map(str::to_owned);
+            return IssuedPairingLink {
+                tailnet_reason,
+                ..IssuedPairingLink::failed(e)
+            };
+        }
     };
     let mut endpoints = Vec::new();
     for endpoint in grant.endpoints {
@@ -127,11 +159,7 @@ pub async fn issue(env: &str, options: CreatePairingOptions) -> IssuedPairingLin
         else {
             return IssuedPairingLink::failed(FailureCode::InvalidPairingLink.into());
         };
-        let state = match endpoint.state {
-            ShareState::Loopback => EndpointState::Loopback,
-            ShareState::HttpsPending => EndpointState::HttpsPending,
-            ShareState::Ready => EndpointState::Ready,
-        };
+        let state = endpoint.state.into();
         let qr_svg = if state == EndpointState::Ready {
             match QrCode::new(link.as_str()) {
                 Ok(qr) => Some(qr.render::<svg::Color>().build()),
@@ -149,6 +177,7 @@ pub async fn issue(env: &str, options: CreatePairingOptions) -> IssuedPairingLin
         });
     }
     IssuedPairingLink {
+        tailnet_reason: None,
         id: Some(grant.id),
         code: Some(grant.code),
         origin: Some(grant.origin),

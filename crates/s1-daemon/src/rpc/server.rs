@@ -23,6 +23,7 @@ pub(crate) const SESSION_OPS: &[&str] = &[
     s1_protocol::ops::EnvironmentDescribe::NAME,
     s1_protocol::ops::PairIssue::NAME,
     s1_protocol::ops::AccessGet::NAME,
+    s1_protocol::ops::ServeConfigure::NAME,
     s1_protocol::ops::PairRevoke::NAME,
     s1_protocol::ops::SessionRevoke::NAME,
     s1_protocol::ops::OtherSessionsRevoke::NAME,
@@ -137,6 +138,16 @@ struct Client {
     lagged: Arc<Notify>,
 }
 
+fn admit_operation(
+    client: Arc<tokio::sync::Semaphore>,
+    daemon: &tokio::sync::Semaphore,
+) -> Option<(
+    tokio::sync::OwnedSemaphorePermit,
+    tokio::sync::SemaphorePermit<'_>,
+)> {
+    Some((client.try_acquire_owned().ok()?, daemon.try_acquire().ok()?))
+}
+
 fn response(id: &str, result: Result<serde_json::Value, RpcError>) -> ServerMessage {
     ServerMessage::Response(match result {
         Ok(value) => Response::success(id, value),
@@ -184,6 +195,7 @@ impl Client {
         match request.op.as_str() {
             s1_protocol::ops::PairIssue::NAME
             | s1_protocol::ops::AccessGet::NAME
+            | s1_protocol::ops::ServeConfigure::NAME
             | s1_protocol::ops::PairRevoke::NAME
             | s1_protocol::ops::SessionRevoke::NAME
             | s1_protocol::ops::OtherSessionsRevoke::NAME
@@ -238,24 +250,7 @@ impl Client {
                 });
                 self.reply(&request.id, result);
             }
-            TerminalAttach::NAME => {
-                let attached = request.params::<TerminalAttach>().and_then(|p| {
-                    let (attachment, forward) = self.engine.terminals().attach(
-                        &p.terminal_id,
-                        p.after,
-                        self.out.clone(),
-                    )?;
-                    let value = serde_json::to_value(attachment).map_err(RpcError::internal)?;
-                    Ok((value, StreamId::Terminal(p.terminal_id), forward))
-                });
-                match attached {
-                    Ok((value, stream, forward)) => {
-                        self.reply(&request.id, Ok(value));
-                        self.track(stream, tokio::spawn(forward));
-                    }
-                    Err(err) => self.reply(&request.id, Err(err)),
-                }
-            }
+            TerminalAttach::NAME => self.terminal_attach(&request),
             TerminalDetach::NAME => {
                 let result = request.params::<TerminalDetach>().map(|p| {
                     self.untrack(&StreamId::Terminal(p.terminal_id));
@@ -263,51 +258,71 @@ impl Client {
                 });
                 self.reply(&request.id, result);
             }
-            ThreadHistory::NAME => {
-                let result = request.params::<ThreadHistory>().and_then(|p| {
-                    let (items, has_more) = self.engine.store().history(
-                        &p.thread_id,
-                        &p.before_item,
-                        p.limit.min(200),
-                    )?;
-                    let turns = self
-                        .engine
-                        .store()
-                        .turns_for(&p.thread_id, &items)
-                        .unwrap_or_default();
-                    serde_json::to_value(HistoryPage {
-                        items,
-                        turns,
-                        has_more,
-                    })
-                    .map_err(RpcError::internal)
-                });
-                self.reply(&request.id, result);
-            }
-            op if crate::rpc::dispatch::is_detached(op) => {
-                let Ok(per_client) = self.operations.clone().try_acquire_owned() else {
-                    self.lagged.notify_one();
-                    return;
-                };
-                let Ok(global) = DETACHED.try_acquire() else {
-                    self.lagged.notify_one();
-                    return;
-                };
-                let engine = self.engine.clone();
-                let out = self.out.downgrade();
-                tokio::spawn(async move {
-                    let _permits = (per_client, global);
-                    let result = engine.handle(&request).await;
-                    if let Some(out) = out.upgrade() {
-                        let _ = out.send(response(&request.id, result)).await;
-                    }
-                });
-            }
+            ThreadHistory::NAME => self.thread_history(&request),
+            op if crate::rpc::dispatch::is_detached(op) => self.detach(request),
             _ => {
                 let result = self.engine.handle(&request).await;
                 self.reply(&request.id, result);
             }
         }
+    }
+
+    fn terminal_attach(&mut self, request: &Request) {
+        let attached = request.params::<TerminalAttach>().and_then(|p| {
+            let (attachment, forward) =
+                self.engine
+                    .terminals()
+                    .attach(&p.terminal_id, p.after, self.out.clone())?;
+            let value = serde_json::to_value(attachment).map_err(RpcError::internal)?;
+            Ok((value, StreamId::Terminal(p.terminal_id), forward))
+        });
+        match attached {
+            Ok((value, stream, forward)) => {
+                self.reply(&request.id, Ok(value));
+                self.track(stream, tokio::spawn(forward));
+            }
+            Err(err) => self.reply(&request.id, Err(err)),
+        }
+    }
+
+    fn thread_history(&self, request: &Request) {
+        let result = request.params::<ThreadHistory>().and_then(|p| {
+            let (items, has_more) =
+                self.engine
+                    .store()
+                    .history(&p.thread_id, &p.before_item, p.limit.min(200))?;
+            let turns = self
+                .engine
+                .store()
+                .turns_for(&p.thread_id, &items)
+                .unwrap_or_default();
+            serde_json::to_value(HistoryPage {
+                items,
+                turns,
+                has_more,
+            })
+            .map_err(RpcError::internal)
+        });
+        self.reply(&request.id, result);
+    }
+
+    fn detach(&self, request: Request) {
+        let Some(permits) = admit_operation(self.operations.clone(), &DETACHED) else {
+            self.lagged.notify_one();
+            return;
+        };
+        let engine = self.engine.clone();
+        let out = self.out.downgrade();
+        tokio::spawn(async move {
+            let _permits = permits;
+            if out.strong_count() == 0 {
+                return;
+            }
+            let result = engine.handle(&request).await;
+            if let Some(out) = out.upgrade() {
+                let _ = out.send(response(&request.id, result)).await;
+            }
+        });
     }
 
     fn subscribe_env(&mut self, request: &Request, redact: bool) {
@@ -490,5 +505,21 @@ async fn send_stored(
                 return false;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use super::*;
+    #[test]
+    fn detached_operations_release_both_budgets_on_rejection_and_completion() {
+        let client = Arc::new(tokio::sync::Semaphore::new(2));
+        let global = tokio::sync::Semaphore::new(1);
+        let running = admit_operation(client.clone(), &global).unwrap();
+        assert!(admit_operation(client.clone(), &global).is_none());
+        assert_eq!(client.available_permits(), 1);
+        drop(running);
+        assert_eq!(client.available_permits(), 2);
+        assert_eq!(global.available_permits(), 1);
     }
 }

@@ -20,7 +20,7 @@ fn access(op: &str) -> Option<Access> {
         PairIssue::NAME | PairRevoke::NAME | SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
             Access::Scope(AccessWrite)
         }
-        DeviceRevoke::NAME | DaemonRestart::NAME => Access::Owner,
+        ServeConfigure::NAME | DeviceRevoke::NAME | DaemonRestart::NAME => Access::Owner,
         EnvSubscribe::NAME
         | AgentList::NAME
         | AgentWorkspaceCatalog::NAME
@@ -132,6 +132,26 @@ pub(crate) fn redact(settings: &mut Settings) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shell_reads_file_reads_terminal_observation_and_mutations_have_distinct_authority() {
+        for (op, expected) in [
+            (GitSummaryGet::NAME, Scope::Read),
+            (GitRefsList::NAME, Scope::Read),
+            (GitDiffGet::NAME, Scope::FilesRead),
+            (EditorOpen::NAME, Scope::Operate),
+            (WorktreeSetupCancel::NAME, Scope::Operate),
+            (TerminalAttach::NAME, Scope::TerminalRead),
+            (TerminalWrite::NAME, Scope::TerminalOperate),
+            (AccessGet::NAME, Scope::AccessRead),
+            (PairIssue::NAME, Scope::AccessWrite),
+            (SessionRevoke::NAME, Scope::AccessWrite),
+        ] {
+            assert!(
+                matches!(access(op),Some(Access::Scope(s)) if s==expected),
+                "{op}"
+            );
+        }
+    }
     #[test]
     fn every_operation_has_a_remote_policy() {
         for op in NAMES {

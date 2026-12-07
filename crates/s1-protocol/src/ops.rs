@@ -389,6 +389,7 @@ op_table! {
     DaemonInfoGet = "daemon.info": Empty => DaemonInfo;
     EnvironmentDescribe = "remote.descriptor": Empty => crate::remote::Descriptor;
     PairIssue = "remote.pair": crate::remote::PairOptions => crate::remote::PairingGrant;
+    ServeConfigure = "remote.serve.configure": crate::remote::ServeOptions => Empty;
     AccessGet = "remote.access": Empty => crate::remote::AccessSnapshot;
     PairRevoke = "remote.link.revoke": crate::remote::DeviceRef => Empty;
     SessionRevoke = "remote.session.revoke": crate::remote::DeviceRef => Empty;

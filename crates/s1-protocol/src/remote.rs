@@ -16,8 +16,9 @@ pub fn token_digest(bytes: impl AsRef<[u8]>) -> String {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ProofJwk {
+    #[serde(rename = "d", default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<String>,
     pub crv: String,
     pub kty: String,
     pub x: String,
@@ -41,6 +42,14 @@ pub struct ProofClaims {
     pub ath: Option<String>,
 }
 
+crate::string_enum! {
+    pub enum ProofReason {
+        Malformed=>"malformed_proof", Method=>"method_mismatch", Target=>"url_mismatch", Signature=>"invalid_signature", TokenHash=>"access_token_hash_mismatch", Replay=>"replay", Clock=>"time_window"
+    }
+}
+
+pub const EXPECTED_ENVIRONMENT: &str = "x-s1-environment";
+pub const PROTOCOL_MAJOR: &str = "x-s1-protocol-major";
 pub const DESCRIPTOR: &str = "/.well-known/s1/environment";
 pub const PAIR: &str = "/pair";
 pub const TOKEN: &str = "/oauth/token";
@@ -226,6 +235,8 @@ pub struct PairingGrant {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
     pub id: String,
     pub label: String,
     pub paired_at: i64,
@@ -270,9 +281,19 @@ pub struct AuthorizedClient {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AccessSnapshot {
+    #[serde(default)]
+    pub endpoints: Vec<ShareEndpoint>,
+    #[serde(default)]
+    pub can_configure_serve: bool,
     pub links: Vec<PendingLink>,
     pub clients: Vec<AuthorizedClient>,
     pub scopes: Vec<Scope>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServeOptions {
+    pub enabled: bool,
+    pub port: Option<u16>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

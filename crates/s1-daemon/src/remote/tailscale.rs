@@ -143,7 +143,7 @@ fn holder(proxy: &str, local: SocketAddr) -> Holder {
             local.ip() == IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
         }
         Some(ip) => ip == local.ip().to_canonical(),
-        None => true,
+        None => host == "localhost" && local.ip().is_loopback(),
     };
     if port == local.port() && same {
         return Holder::Ours;
@@ -155,7 +155,7 @@ fn holder(proxy: &str, local: SocketAddr) -> Holder {
     }
 }
 
-async fn can_publish(raw: &str, port: u16, local: SocketAddr) -> Result<(), TailnetFailure> {
+fn root_owners(raw: &str, port: u16, local: SocketAddr) -> Result<Vec<Holder>, TailnetFailure> {
     let config = serde_json::from_str::<Option<ServeConfig>>(raw)
         .map_err(|_| TailnetFailure::InvalidStatus)?
         .unwrap_or_default();
@@ -182,9 +182,10 @@ async fn can_publish(raw: &str, port: u16, local: SocketAddr) -> Result<(), Tail
             )
         }
     }
-    if holders.iter().any(|h| matches!(h, Holder::Ours)) {
-        return Ok(());
-    }
+    Ok(holders)
+}
+async fn can_publish(raw: &str, port: u16, local: SocketAddr) -> Result<(), TailnetFailure> {
+    let holders = root_owners(raw, port, local)?;
     for owner in holders {
         match owner {
             Holder::Ours => (),
@@ -366,6 +367,7 @@ async fn publish<F, Fut>(
     executable: &Path,
     port: u16,
     bind: SocketAddr,
+    persist: impl FnOnce(&str) -> Result<(), TailnetFailure>,
     check: F,
 ) -> Result<(String, bool), TailnetFailure>
 where
@@ -374,13 +376,17 @@ where
 {
     let origin = origin(executable, port).await?;
     match check(origin.clone()).await {
-        Probe::Ours => return Ok((origin, true)),
+        Probe::Ours => {
+            persist(&origin)?;
+            return Ok((origin, true));
+        }
         Probe::Other => return Err(TailnetFailure::PortOccupied),
         Probe::Missing => (),
     }
     let local = target(bind);
     let config = output(executable, &["serve", "status", "--json"], STATUS_TIMEOUT).await?;
     can_publish(&config, port, local).await?;
+    persist(&origin)?;
     output(
         executable,
         &[
@@ -403,9 +409,11 @@ where
     Ok((origin, false))
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Config {
     port: std::num::NonZeroU16,
+    #[serde(default)]
+    origin: Option<String>,
 }
 pub(super) struct Serve {
     path: PathBuf,
@@ -438,21 +446,62 @@ impl Serve {
     ) -> Result<(String, bool), TailnetFailure> {
         let _guard = self.operation.lock().await;
         let port = std::num::NonZeroU16::new(port).ok_or(TailnetFailure::InvalidStatus)?;
-        let bytes =
-            serde_json::to_vec(&Config { port }).map_err(|_| TailnetFailure::Persistence)?;
-        write_atomic(&self.path, |file| file.write_all(&bytes))
-            .map_err(|_| TailnetFailure::Persistence)?;
-        *self.config.write_locked() = Some(Config { port });
         let (url, ready) = publish(
             Path::new(process::TAILSCALE),
             port.get(),
             bind,
+            |url| {
+                let config = Config {
+                    port,
+                    origin: Some(url.into()),
+                };
+                let bytes = serde_json::to_vec(&config).map_err(|_| TailnetFailure::Persistence)?;
+                write_atomic(&self.path, |file| file.write_all(&bytes))
+                    .map_err(|_| TailnetFailure::Persistence)?;
+                *self.config.write_locked() = Some(config);
+                Ok(())
+            },
             |url: String| async move { probe(&url, id).await },
         )
         .await?;
 
         *self.verified.write_locked() = ready.then(|| url.clone());
         Ok((url, ready))
+    }
+    pub(super) async fn disable(&self, bind: SocketAddr) -> Result<(), TailnetFailure> {
+        self.disable_with(Path::new(process::TAILSCALE), bind).await
+    }
+    async fn disable_with(
+        &self,
+        executable: &Path,
+        bind: SocketAddr,
+    ) -> Result<(), TailnetFailure> {
+        let _guard = self.operation.lock().await;
+        let Some(config) = self.config.read_locked().clone() else {
+            return Ok(());
+        };
+        let port = config.port.get();
+        let raw = output(executable, &["serve", "status", "--json"], STATUS_TIMEOUT).await?;
+        let owners = root_owners(&raw, port, target(bind))?;
+        if owners.iter().any(|h| !matches!(h, Holder::Ours)) {
+            return Err(TailnetFailure::PortOccupied);
+        }
+        if !owners.is_empty() {
+            output(
+                executable,
+                &["serve", &format!("--https={port}"), "--set-path=/", "off"],
+                STATUS_TIMEOUT,
+            )
+            .await?;
+        }
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => (),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(_) => return Err(TailnetFailure::Persistence),
+        }
+        *self.config.write_locked() = None;
+        *self.verified.write_locked() = None;
+        Ok(())
     }
     pub(super) fn due(&self) -> bool {
         use crate::sync::LockExt;
@@ -470,7 +519,7 @@ impl Serve {
         let Ok(_guard) = self.operation.try_lock() else {
             return;
         };
-        let Some(config) = *self.config.read_locked() else {
+        let Some(config) = self.config.read_locked().clone() else {
             return;
         };
         let verified = match origin(Path::new(process::TAILSCALE), config.port.get()).await {
@@ -482,6 +531,10 @@ impl Serve {
             }
         };
         *self.verified.write_locked() = verified;
+    }
+    pub(super) fn pending(&self) -> Option<String> {
+        let origin = self.config.read_locked().as_ref()?.origin.clone()?;
+        (self.verified.read_locked().as_deref() != Some(&origin)).then_some(origin)
     }
     pub(super) fn endpoint(&self) -> Option<DirectEndpoint> {
         self.verified
@@ -537,6 +590,7 @@ case "$1 $2" in
   'status --json') echo '{{"BackendState":"Running","Self":{{"DNSName":"fixture.ts.net.","CapMap":{{"https":null}}}}}}';;
   'serve status') cat '{}';;
   'serve --bg') exit 0;;
+  'serve --https=443') [ "$3" = '--set-path=/' ] && [ "$4" = 'off' ];;
   *) exit 9;;
 esac
 "#,
@@ -554,19 +608,63 @@ esac
             .unwrap();
         let occupied = serde_json::json!({"Web":{"fixture.ts.net:443":{"Handlers":{"/":{"Proxy":format!("http://{}",foreign.local_addr().unwrap())}}}}});
         std::fs::write(&config, occupied.to_string()).unwrap();
+        let record = dir.path().join("tailscale-serve.json");
+        std::fs::write(&record, r#"{"port":443,"origin":"https://fixture.ts.net"}"#).unwrap();
+        let serve = Serve::load(dir.path()).unwrap();
+        assert_eq!(
+            serve.disable_with(&program, bind).await,
+            Err(TailnetFailure::PortOccupied)
+        );
+        assert!(record.exists());
+        assert!(
+            !std::fs::read_to_string(&log)
+                .unwrap()
+                .contains("--set-path=/ off")
+        );
         let missing = |_url: String| std::future::ready(Probe::Missing);
         assert_eq!(
-            publish(&program, 443, bind, missing).await.unwrap_err(),
+            publish(&program, 443, bind, |_| Ok(()), missing)
+                .await
+                .unwrap_err(),
             TailnetFailure::PortOccupied
         );
         assert!(!std::fs::read_to_string(&log).unwrap().contains("--bg"));
         std::fs::write(&config, "null").unwrap();
+        assert_eq!(
+            publish(
+                &program,
+                443,
+                bind,
+                |_| Err(TailnetFailure::Persistence),
+                missing
+            )
+            .await
+            .unwrap_err(),
+            TailnetFailure::Persistence
+        );
+        assert!(!std::fs::read_to_string(&log).unwrap().contains("--bg"));
+        let ours = serde_json::json!({"Web":{"fixture.ts.net:443":{"Handlers":{"/":{"Proxy":format!("http://{bind}")},"/another":{"Proxy":"http://other.invalid"}}}}});
+        std::fs::write(&config, ours.to_string()).unwrap();
+        serve.disable_with(&program, bind).await.unwrap();
+        assert!(!record.exists());
+        assert!(
+            std::fs::read_to_string(&log)
+                .unwrap()
+                .lines()
+                .any(|l| l == "serve --https=443 --set-path=/ off")
+        );
         let checks = std::cell::Cell::new(0);
-        let (url, verified) = publish(&program, 443, bind, |_url: String| {
-            let n = checks.get();
-            checks.set(n + 1);
-            std::future::ready(if n == 0 { Probe::Missing } else { Probe::Ours })
-        })
+        let (url, verified) = publish(
+            &program,
+            443,
+            bind,
+            |_| Ok(()),
+            |_url: String| {
+                let n = checks.get();
+                checks.set(n + 1);
+                std::future::ready(if n == 0 { Probe::Missing } else { Probe::Ours })
+            },
+        )
         .await
         .unwrap();
         assert_eq!(url, "https://fixture.ts.net");
@@ -577,9 +675,13 @@ esac
                 .lines()
                 .any(|line| line == format!("serve --bg --https=443 http://{bind}"))
         );
-        publish(&program, 443, bind, |_url: String| {
-            std::future::ready(Probe::Ours)
-        })
+        publish(
+            &program,
+            443,
+            bind,
+            |_| Ok(()),
+            |_url: String| std::future::ready(Probe::Ours),
+        )
         .await
         .unwrap();
         assert_eq!(
@@ -590,9 +692,13 @@ esac
             1
         );
         assert_eq!(
-            publish(&program, 443, bind, |_url: String| std::future::ready(
-                Probe::Other
-            ))
+            publish(
+                &program,
+                443,
+                bind,
+                |_| Ok(()),
+                |_url: String| std::future::ready(Probe::Other)
+            )
             .await
             .unwrap_err(),
             TailnetFailure::PortOccupied

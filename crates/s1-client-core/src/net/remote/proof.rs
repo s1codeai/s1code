@@ -74,6 +74,7 @@ pub(super) async fn sign(method: &str, url: &str, token: Option<&str>) -> Result
     let key = key()?;
     let point = key.public_key().as_ref();
     let jwk = ProofJwk {
+        private: None,
         kty: "EC".into(),
         crv: "P-256".into(),
         x: B64.encode(&point[1..33]),

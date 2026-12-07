@@ -11,6 +11,24 @@ pub(crate) enum Devices {
     Revoke { id: String },
 }
 
+pub(crate) fn ttl(raw: &str) -> Result<u32, String> {
+    let raw = raw.trim();
+    let n = raw.find(|c: char| !c.is_ascii_digit()).unwrap_or(raw.len());
+    let multiplier = match raw[n..].trim() {
+        "" | "s" | "second" | "seconds" => 1,
+        "m" | "minute" | "minutes" => 60,
+        "h" | "hour" | "hours" => 3600,
+        "d" | "day" | "days" => 86400,
+        _unit => return Err("expected a duration in seconds, minutes, hours, or days".into()),
+    };
+    raw[..n]
+        .parse::<u32>()
+        .ok()
+        .and_then(|v| v.checked_mul(multiplier))
+        .filter(|v| *v > 0)
+        .ok_or_else(|| "expected a positive duration".into())
+}
+
 async fn client(socket: &Path) -> anyhow::Result<DaemonClient> {
     let (client, _events) = DaemonClient::connect(socket).await?;
     client.hello("s1-daemon-cli").await?;
@@ -59,7 +77,7 @@ pub(crate) async fn pair(
         )?;
     if options.tailscale {
         eprintln!(
-            "Tailscale Serve keeps this HTTPS mapping after exit. To remove it, run: tailscale serve --https={} off",
+            "Tailscale Serve keeps this HTTPS mapping after exit. To remove it, run: tailscale serve --https={} --set-path=/ off",
             options.serve_port.unwrap_or(443)
         );
     }
@@ -103,6 +121,8 @@ pub(crate) async fn devices(socket: &Path, action: Devices) -> anyhow::Result<()
                     device.id,
                     if device.revoked_at.is_some() {
                         "revoked"
+                    } else if device.active == Some(false) {
+                        "inactive"
                     } else {
                         "paired"
                     },

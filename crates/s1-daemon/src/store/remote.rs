@@ -43,7 +43,7 @@ fn record(tx: &Transaction<'_>, proof: Option<&Proof>, now: i64) -> Result<(), A
             params![proof.key, proof.jti, proof.expires],
         )? != 1
         {
-            return Err(AuthError::Invalid);
+            return Err(AuthError::Proof(s1_protocol::remote::ProofReason::Replay));
         }
     }
     Ok(())
@@ -248,6 +248,8 @@ impl Store {
         }
         tx.commit()?;
         Ok(AccessSnapshot {
+            endpoints: vec![],
+            can_configure_serve: false,
             links,
             clients,
             scopes: grants.scopes().to_vec(),
@@ -298,20 +300,27 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn devices(&self) -> Result<Vec<Device>, AuthError> {
-        let conn = self.conn.locked();
-        let mut query=conn.prepare("SELECT device_id,device_name,paired_at,last_seen_at,revoked_at FROM client_devices ORDER BY paired_at,device_id")?;
-        Ok(query
-            .query_map([], |r| {
-                Ok(Device {
-                    id: r.get(0)?,
-                    label: r.get(1)?,
-                    paired_at: r.get(2)?,
-                    last_seen_at: r.get(3)?,
-                    revoked_at: r.get(4)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?)
+    pub(crate) fn devices(&self, now: i64) -> Result<Vec<Device>, AuthError> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        prune(&tx, now)?;
+        let devices = {
+            let mut query=tx.prepare("SELECT d.device_id,d.device_name,d.paired_at,d.last_seen_at,d.revoked_at,EXISTS(SELECT 1 FROM auth_sessions s WHERE s.device_id=d.device_id AND s.revoked_at IS NULL AND s.expires_at>?1 AND d.revoked_at IS NULL) FROM client_devices d ORDER BY d.paired_at,d.device_id")?;
+            query
+                .query_map([now], |r| {
+                    Ok(Device {
+                        id: r.get(0)?,
+                        label: r.get(1)?,
+                        paired_at: r.get(2)?,
+                        last_seen_at: r.get(3)?,
+                        revoked_at: r.get(4)?,
+                        active: Some(r.get(5)?),
+                    })
+                })?
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        tx.commit()?;
+        Ok(devices)
     }
 
     pub(crate) fn revoke(&self, id: &str, now: i64) -> Result<bool, AuthError> {
