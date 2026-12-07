@@ -302,6 +302,8 @@ const MIGRATIONS: &[(i64, Step)] = &[
             CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, device_id TEXT NOT NULL REFERENCES client_devices(device_id), expires_at INTEGER NOT NULL);
             CREATE TABLE ws_tickets (digest TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES auth_sessions(id) ON DELETE CASCADE, audience TEXT NOT NULL, expires_at INTEGER NOT NULL);
             CREATE TABLE dpop_proofs (proof_key TEXT NOT NULL, jti TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(proof_key,jti));")),
+    (26, Step::Sql("ALTER TABLE pairing_links ADD COLUMN scopes TEXT;
+                    ALTER TABLE auth_sessions ADD COLUMN scopes TEXT;")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -358,6 +360,10 @@ mod tests {
     #[test]
     fn migrates_checked_in_databases_to_latest() {
         for (version, fixture) in [
+            (
+                25,
+                include_bytes!("../../tests/fixtures/schema-v25.sqlite3").as_slice(),
+            ),
             (
                 24,
                 include_bytes!("../../tests/fixtures/schema-v24.sqlite3").as_slice(),

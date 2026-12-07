@@ -13,6 +13,7 @@ use capture::{ExchangeError, Limits, exchange};
 
 pub(crate) const BUSCTL: &str = "busctl";
 pub(crate) const LAUNCHCTL: &str = "/bin/launchctl";
+pub(crate) const TAILSCALE: &str = "tailscale";
 pub(crate) const SYSTEMCTL: &str = "systemctl";
 const OUTPUT_LIMIT: usize = 64 * 1024;
 
@@ -33,7 +34,7 @@ pub(crate) enum ProcessError {
     Exchange(#[from] ExchangeError),
     #[error("command timed out after {0:?}")]
     Timeout(Duration),
-    #[error("command exceeded the {OUTPUT_LIMIT}-byte output limit")]
+    #[error("command exceeded its output limit")]
     OutputLimit,
     #[error("command was terminated by a signal")]
     Signalled,
@@ -68,6 +69,15 @@ pub(crate) async fn run(
     args: &[&str],
     timeout: Duration,
 ) -> Result<CommandOutput, ProcessError> {
+    run_bounded(program, args, timeout, OUTPUT_LIMIT).await
+}
+
+pub(crate) async fn run_bounded(
+    program: &Path,
+    args: &[&str],
+    timeout: Duration,
+    bytes: usize,
+) -> Result<CommandOutput, ProcessError> {
     let mut child = Command::new(program)
         .args(args)
         .env("LC_ALL", "C")
@@ -83,7 +93,7 @@ pub(crate) async fn run(
             _ => ProcessError::Spawn(error),
         })?;
     let limits = Limits {
-        bytes: OUTPUT_LIMIT,
+        bytes,
         marker: false,
         keep: None,
     };

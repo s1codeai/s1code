@@ -37,6 +37,8 @@ pub enum Failure {
     InvalidLink,
     #[error("authentication")]
     Authentication,
+    #[error("permission")]
+    Permission,
     #[error("unsupported")]
     Unsupported,
     #[error("identity_mismatch")]
@@ -45,6 +47,28 @@ pub enum Failure {
     EndpointUnavailable,
     #[error("storage")]
     Storage,
+    #[error("clock_skew")]
+    ClockSkew,
+    #[error("relay_error")]
+    RelayError,
+    #[error("approval_pending")]
+    ApprovalPending,
+    #[error("tunnel_down")]
+    TunnelDown,
+    #[error("origin_unreachable")]
+    OriginUnreachable,
+    #[error("dns")]
+    Dns,
+    #[error("tls")]
+    Tls,
+    #[error("refused")]
+    Refused,
+    #[error("timeout")]
+    Timeout,
+    #[error("invalid_response")]
+    InvalidResponse,
+    #[error("unknown")]
+    Unknown,
     #[error("not_linked")]
     NotLinked,
     #[error("tunnel_pending")]
@@ -184,7 +208,7 @@ fn parse(raw: &str) -> Result<(String, String), Failure> {
             .1;
         url = Url::parse(&link).map_err(|_| Failure::InvalidLink)?;
     }
-    if url.path().trim_end_matches('/') != "/pair" {
+    if url.path().trim_end_matches('/') != remote::PAIR {
         return Err(Failure::InvalidLink);
     }
     let code = url::form_urlencoded::parse(url.fragment().unwrap_or_default().as_bytes())
@@ -591,7 +615,13 @@ pub async fn supervise(
                 return;
             }
             loop {
-                tokio::select! {changed=wake.changed()=>{if changed.is_err(){return}if wake.borrow().online{break}},closed=inbox.disconnected(&mut watched)=>if closed{return}}
+                tokio::select! {
+                    changed = wake.changed() => {
+                        if changed.is_err() { return }
+                        if wake.borrow().online { break }
+                    }
+                    closed = inbox.disconnected(&mut watched) => if closed { return },
+                }
             }
             failures = 0;
         }
@@ -643,6 +673,9 @@ pub async fn supervise(
                 quick = wire.reached_online && failures == 0;
                 match result {
                     Outcome::Closed => return,
+                    Outcome::Failed(OfflineReason::Rejected(ErrorCode::InsufficientScope)) => {
+                        Failure::Permission
+                    }
                     Outcome::Failed(OfflineReason::Rejected(ErrorCode::ProtocolMismatch)) => {
                         Failure::Unsupported
                     }
@@ -654,6 +687,7 @@ pub async fn supervise(
         let blocked = matches!(
             failure,
             Failure::Authentication
+                | Failure::Permission
                 | Failure::Unsupported
                 | Failure::IdentityMismatch
                 | Failure::InvalidLink

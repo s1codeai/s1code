@@ -16,6 +16,10 @@ impl DaemonLaunch {
     }
 }
 
+pub fn application_home() -> Option<PathBuf> {
+    default_home(option_env!("S1_MACOS_PACKAGE") == Some("demo"))
+}
+
 pub fn default_home(with_fake: bool) -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("S1_HOME").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(home));

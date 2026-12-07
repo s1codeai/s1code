@@ -125,7 +125,7 @@ impl SessionHandle {
             .generation
             .as_ref()
             .map_or(1, |g| g.load(Ordering::Acquire));
-        if generation % 2 == 0 {
+        if generation.is_multiple_of(2) {
             return Err(RpcError::new(ErrorCode::Disconnected));
         }
         let params = serde_json::to_value(params).map_err(RpcError::internal)?;

@@ -6,7 +6,7 @@ mod platform {
     use std::io::{ErrorKind, Write};
     use std::path::{Path, PathBuf};
     fn folder() -> Result<PathBuf, Failure> {
-        super::super::super::default_home(false)
+        super::super::super::application_home()
             .map(|p| p.join("environments"))
             .ok_or(Failure::Storage)
     }
@@ -74,8 +74,8 @@ mod platform {
         Ok(())
     }
     fn write(dir: &Path, row: &Saved) -> Result<(), Failure> {
-        std::fs::create_dir_all(&dir).map_err(|_| Failure::Storage)?;
-        let path = file(&dir, &row.id)?;
+        std::fs::create_dir_all(dir).map_err(|_| Failure::Storage)?;
+        let path = file(dir, &row.id)?;
         let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|_| Failure::Storage)?;
         temp.write_all(&serde_json::to_vec(row).map_err(|_| Failure::Storage)?)
             .map_err(|_| Failure::Storage)?;

@@ -45,11 +45,11 @@ pub async fn serve(engine: Arc<Engine>, listener: LocalListener) {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Principal {
     LocalOwner,
     DebugWeb,
-    PairedClient,
+    PairedClient(s1_protocol::remote::Grants),
 }
 
 pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
@@ -160,21 +160,22 @@ impl Client {
             );
             return;
         }
-        if self.principal == Principal::PairedClient
-            && request.op == s1_protocol::ops::DaemonRestart::NAME
-        {
-            self.reply(
-                &request.id,
-                Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
-            );
-            return;
-        }
+        let redact = match &self.principal {
+            Principal::LocalOwner | Principal::DebugWeb => false,
+            Principal::PairedClient(grants) => {
+                if let Err(error) = crate::remote::permissions::authorize(grants, &request) {
+                    self.reply(&request.id, Err(error));
+                    return;
+                }
+                !grants.contains(s1_protocol::remote::Scope::Providers)
+            }
+        };
         match request.op.as_str() {
             s1_protocol::ops::PairIssue::NAME
             | s1_protocol::ops::DevicesList::NAME
             | s1_protocol::ops::DeviceRevoke::NAME => {
                 let result = if self.principal == Principal::LocalOwner {
-                    crate::remote::admin(&self.engine, &request)
+                    crate::remote::admin(&self.engine, &request).await
                 } else {
                     Err(RpcError::new(ErrorCode::LocalOwnerRequired))
                 };
@@ -185,7 +186,17 @@ impl Client {
                 self.greeted = result.is_ok();
                 self.reply(&request.id, result);
             }
-            EnvSubscribe::NAME => self.subscribe_env(&request),
+            EnvSubscribe::NAME => self.subscribe_env(&request, redact),
+            s1_protocol::ops::SettingsGet::NAME | s1_protocol::ops::SettingsUpdate::NAME
+                if redact =>
+            {
+                let settings = self.engine.handle(&request).await.and_then(|value| {
+                    let mut settings = serde_json::from_value(value).map_err(RpcError::internal)?;
+                    crate::remote::permissions::redact(&mut settings);
+                    serde_json::to_value(settings).map_err(RpcError::internal)
+                });
+                self.reply(&request.id, settings);
+            }
             ThreadSubscribe::NAME => self.subscribe_thread(&request),
             ThreadUnsubscribe::NAME => {
                 let result = request.params::<ThreadUnsubscribe>().map(|p| {
@@ -257,13 +268,16 @@ impl Client {
         }
     }
 
-    fn subscribe_env(&mut self, request: &Request) {
+    fn subscribe_env(&mut self, request: &Request, redact: bool) {
         let mut live = self.engine.hub().subscribe_env();
         let env_seq = self.engine.hub().env_seq();
-        let snapshot = match self.engine.env_snapshot(env_seq) {
+        let mut snapshot = match self.engine.env_snapshot(env_seq) {
             Ok(snapshot) => snapshot,
             Err(err) => return self.reply(&request.id, Err(err)),
         };
+        if redact {
+            crate::remote::permissions::redact(&mut snapshot.settings);
+        }
         self.reply(
             &request.id,
             serde_json::to_value(snapshot).map_err(RpcError::internal),
@@ -273,7 +287,20 @@ impl Client {
         let task = tokio::spawn(async move {
             loop {
                 match live.recv().await {
-                    Ok(frame) if frame.seq > env_seq => {
+                    Ok(mut frame) if frame.seq > env_seq => {
+                        if redact {
+                            let Some(event) = frame.env_event() else {
+                                lagged.notify_one();
+                                break;
+                            };
+                            if let s1_protocol::EnvEvent::SettingsChanged { mut settings } = event {
+                                crate::remote::permissions::redact(&mut settings);
+                                frame = EventFrame::env(
+                                    frame.seq,
+                                    &s1_protocol::EnvEvent::SettingsChanged { settings },
+                                );
+                            }
+                        }
                         if out.send(ServerMessage::Event(frame)).await.is_err() {
                             break;
                         }

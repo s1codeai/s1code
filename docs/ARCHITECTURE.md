@@ -62,7 +62,7 @@ flowchart LR
 
     subgraph Net["传输（本地套接字与远程 WebSocket）"]
         L["Local<br/>Unix Socket"]
-        TS["Tailscale（设计）<br/>WebSocket"]
+        TS["Tailscale Serve<br/>HTTPS / WebSocket"]
         R["s1-relay（设计）<br/>WSS 密文转发"]
     end
 
@@ -101,7 +101,7 @@ flowchart LR
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
 | `crates/s1-pi` | pi 原生驱动：`pi --mode rpc` 严格 JSONL、`--extension` 桥接 `/mcp` 与审批、`--no-session` 被动探测 |
 | `crates/s1-opencode` | OpenCode 原生驱动：托管带随机密码的 `opencode serve`（v2 API）、HTTP + SSE 归一化、`/mcp` 与指令注入 |
-| `crates/s1-daemon` | 无头 Daemon（`serve` / `agents` / `chat` CLI；`pair` / `devices` 规划见 §6）、SQLite、编排器与 `/mcp` |
+| `crates/s1-daemon` | 无头 Daemon（`serve`、`service`、`agents`、`chat`、`pair` 和 `devices`）、SQLite、编排器与 `/mcp` |
 | `crates/s1-client-core` | 客户端核心：连接管理、同步、把事件折叠成界面可读的状态。不依赖 NSH，可用 `cargo test` 独立测试 |
 | `app/` | NSH mixed 工程。`App.tsx` 是入口，`theme.json` 是设计令牌，`locales/` 是文案 |
 | `app/src/lib` | 响应式写法的唯一归属：`watch`、`task`、定时与帧、持久化信号。只依赖 `nsh`，其余各层都可引用 |
@@ -151,13 +151,15 @@ Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode �
 
 远程监听器默认绑定回环地址。首次使用系统分配的端口并将端口写入数据目录，重启时重新绑定。显式设置 `--remote-bind` 或 `S1_REMOTE_BIND` 可开放私网地址；服务检查 TCP 连接两端的地址。通配绑定只公布可达的私网接口，忽略容器和隔离网桥。客户端可匿名读取 `/.well-known/s1/environment`，按环境身份识别路由。
 
+主机可通过 `s1-daemon pair --tailscale` 使用 MagicDNS 的 HTTPS 地址。它检查 `tailscale status --json`、证书能力、已响应的环境身份和 Serve 根路径的现有占用者，再使用 `tailscale serve --bg` 建立持久映射，默认端口为 `443`。证书尚在配置时，配对命令提示等待；环境描述只公布已验证的地址。客户端并行探测已保存的路由，为首选路由保留最多 500 毫秒的优先时间，通过可用路由重新协商协议、获取快照并恢复线程和终端订阅。
+
 以后计划在已认证的 WebSocket 字节流和 RPC 编帧之间加入 `Noise`。经过 Relay 和 Cloudflare 的应用数据届时为密文，现有配对、会话与权限检查继续生效。
 
 ### 6.2 身份与配对
 
 环境的持久身份是随机 UUID。主机上的配对命令经 Unix 套接字申请 12 位一次性配对码，默认五分钟有效。配对链接将码放在 `/pair#token=…` 的片段中，应用链接用 `s1code://pair?pairingUrl=…` 包装它。
 
-客户端在 `/oauth/token` 将配对码换成有效期 30 天的会话；消费配对码与保存会话在同一个 SQLite 事务内完成。客户端支持 Bearer 凭据，提供 ES256 证明的会话同时绑定 DPoP 公钥。客户端先用会话换取五分钟有效的专用 WebSocket 票据。DPoP 检查签名、请求方法、目标 URL、时间、令牌摘要及已使用的证明编号。撤销设备会关闭该设备的现有连接，并使其所有会话与票据失效。签发配对码、查看和撤销设备都由本机所有者执行。
+客户端在 `/oauth/token` 将配对码换成有效期 30 天的会话；消费配对码与保存会话在同一个 SQLite 事务内完成。Bearer 凭据随会话到期。提供 ES256 证明的客户端获得绑定 DPoP 公钥的一小时访问令牌；持有该密钥的客户端可在 30 天会话窗口内续签令牌并延长窗口。客户端先用会话换取五分钟有效的专用 WebSocket 票据。DPoP 检查签名、请求方法、目标 URL、时间、令牌摘要及已使用的证明编号。撤销设备会关闭该设备的现有连接，并使其所有会话与票据失效。签发配对码、查看和撤销设备都由本机所有者执行。`pair --scope` 可重复指定工作台权限。兑换请求可以进一步缩小权限，已签发会话在每个 RPC 入口校验所需权限。缺少 `providers:manage` 的客户端读取设置或订阅环境时不会收到供应商配置。
 
 ### 6.3 中继
 
@@ -400,7 +402,8 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 | 表 | 职责 |
 | :--- | :--- |
-| `trusted_devices` | 已配对的客户端设备（§6.2，设计） |
+| `client_devices`、`auth_sessions` | 已配对的设备、绑定的证明密钥、会话权限和撤销状态 |
+| `pairing_links`、`ws_tickets`、`dpop_proofs` | 一次性配对授权、限定用途的短期票据和证明重放记录 |
 | `projects` | 工作区；`kind = scratch` 的一行是内置的「无工作区」项目 |
 | `threads` | Thread 元数据与原生会话 id |
 | `thread_events` | 只追加的事件日志 |

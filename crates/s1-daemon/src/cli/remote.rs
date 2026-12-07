@@ -18,12 +18,33 @@ async fn client(socket: &Path) -> anyhow::Result<DaemonClient> {
     Ok(client)
 }
 
-pub(crate) async fn pair(socket: &Path) -> anyhow::Result<()> {
+pub(crate) async fn pair(
+    socket: &Path,
+    options: s1_protocol::remote::PairOptions,
+) -> anyhow::Result<()> {
     let grant = client(socket)
         .await?
-        .request::<PairIssue>(&Empty {})
-        .await?;
-    let mut url = Url::parse(&grant.origin)?.join("/pair")?;
+        .request::<PairIssue>(&options)
+        .await
+        .map_err(
+            |error| match error.params.get("reason").and_then(|v| v.as_str()) {
+                Some(reason) => anyhow::anyhow!("{} ({reason})", error.code),
+                None => anyhow::Error::new(error),
+            },
+        )?;
+    if grant.https_pending {
+        eprintln!("Waiting for the Tailscale HTTPS endpoint to serve this environment.");
+    }
+    let mut url = Url::parse(&grant.origin)?.join(s1_protocol::remote::PAIR)?;
+    if url.host_str().is_some_and(|host| {
+        host.trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+    }) {
+        eprintln!(
+            "This URL connects on this host. For other devices, use a private network listener or pair --tailscale."
+        );
+    }
     url.set_fragment(Some(&format!("token={}", grant.code)));
     let mut app = Url::parse("s1code://pair")?;
     app.query_pairs_mut()

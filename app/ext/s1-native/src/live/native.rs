@@ -53,8 +53,7 @@ pub fn start() -> ActionResult {
     if is_live() {
         return ActionResult::ok();
     }
-    let with_fake = option_env!("S1_MACOS_PACKAGE") == Some("demo");
-    let Some(home) = net::default_home(with_fake) else {
+    let Some(home) = net::application_home() else {
         return ActionResult::failed(FailureCode::HomeUnknown);
     };
     let socket = std::env::var_os("S1_SOCKET")

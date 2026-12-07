@@ -115,16 +115,24 @@ mod tests {
         assert!(verify(&jwt, "GET", url, None, now).is_err());
         assert!(verify(&jwt, "POST", url, None, now + 301_000).is_err());
         assert!(verify(&jwt, "POST", "https://other.invalid/oauth/token", None, now).is_err());
-        store.grant("grant", now, now + 300_000).unwrap();
         store
-            .exchange(
+            .grant(
                 "grant",
-                "fixture",
-                "token",
-                Some(&key),
+                &s1_protocol::remote::Grants::standard(),
                 now,
-                now + 86_400_000,
+                now + 300_000,
             )
+            .unwrap();
+        store
+            .exchange(crate::store::remote::Issue {
+                code: "grant",
+                label: "fixture",
+                digest: "token",
+                proof: Some(&key),
+                requested: None,
+                now,
+                expires: now + 86_400_000,
+            })
             .unwrap();
         assert!(
             store
@@ -150,5 +158,38 @@ mod tests {
         assert!(store.admit("ticket", Some(&key), now + 300_000).is_err());
         store.admit("ticket", Some(&key), now).unwrap();
         assert!(store.admit("ticket", Some(&key), now).is_err());
+        let renewal_url = "https://test.invalid/oauth/token";
+        let renewal = verify(
+            &sign(renewal_url, "POST", "", "renew"),
+            "POST",
+            renewal_url,
+            None,
+            now,
+        )
+        .unwrap();
+        let renewed = store
+            .renew("token", &renewal, now, now + 90_000_000)
+            .unwrap();
+        assert_eq!(renewed, s1_protocol::remote::Grants::standard());
+        assert!(
+            store
+                .renew("token", &renewal, now, now + 90_000_000)
+                .is_err()
+        );
+        let device = store.devices().unwrap().remove(0);
+        store.revoke(&device.id, now).unwrap();
+        let revoked = verify(
+            &sign(renewal_url, "POST", "", "after-revoke"),
+            "POST",
+            renewal_url,
+            None,
+            now,
+        )
+        .unwrap();
+        assert!(
+            store
+                .renew("token", &revoked, now, now + 90_000_000)
+                .is_err()
+        );
     }
 }

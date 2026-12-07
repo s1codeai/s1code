@@ -61,6 +61,15 @@ const HOMES: &[Home] = &[
         fix: "start git through `crate::git::process::GitCommand`",
     },
     Home {
+        name: "tailscale-command",
+        pattern: r#"const\s+[A-Z_]+\s*:\s*&str\s*=\s*"tailscale"|(?:Command|Path)\s*::\s*new\s*\(\s*"tailscale""#,
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/process.rs"],
+        fix: "invoke Tailscale through the bounded crate::process gateway",
+    },
+    Home {
         name: "service-manager-command",
         pattern: r#""(?:[^"\s]*/)?(?:busctl|launchctl|systemctl)""#,
         scan: &["crates/s1-daemon/src"],

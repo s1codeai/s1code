@@ -87,9 +87,6 @@ impl Client {
         sys: System,
     ) -> Stop {
         live::configure(sys);
-        spawn(async {
-            live::remote::restore().await;
-        });
         topics::listen(|s| &mut s.environments, (), listener)
     }
 
@@ -359,7 +356,14 @@ impl Client {
         topics::listen(|s| &mut s.turns, (env_id, thread_id), listener)
     }
 
-    pub fn web_opened(namespace: String, #[args(frame)] send: Callback<String>) {
+    pub fn web_opened(
+        namespace: String,
+        #[args(frame)] send: Callback<String>,
+        sys: System,
+        _cx: &mut ModuleCx,
+    ) {
+        live::configure(sys);
+        live::remote::start_restore();
         #[cfg(target_arch = "wasm32")]
         live::opened(namespace, send);
         #[cfg(not(target_arch = "wasm32"))]
@@ -378,7 +382,9 @@ impl Client {
         live::closed();
     }
 
-    pub fn connect_local(_cx: &mut ModuleCx) -> ActionResult {
+    pub fn connect_local(sys: System, _cx: &mut ModuleCx) -> ActionResult {
+        live::configure(sys);
+        live::remote::start_restore();
         #[cfg(not(target_arch = "wasm32"))]
         return live::start();
         #[cfg(target_arch = "wasm32")]

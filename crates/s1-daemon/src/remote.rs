@@ -1,6 +1,9 @@
+mod access;
 mod dpop;
 mod endpoints;
 mod identity;
+pub(crate) mod permissions;
+mod tailscale;
 
 use crate::engine::Engine;
 use crate::rpc::server::Principal;
@@ -28,11 +31,14 @@ use tokio_tungstenite::{
 };
 
 const GRANT_MS: i64 = 300_000;
+const ACCESS_MS: i64 = 3_600_000;
 const SESSION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const TICKET_MS: i64 = 300_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
+    #[error("invalid_scope")]
+    Scope,
     #[error("invalid_credential")]
     Invalid,
     #[error("invalid_request")]
@@ -46,6 +52,8 @@ pub enum AuthError {
 }
 
 pub struct Origin {
+    signer: access::Signer,
+    serve: tailscale::Serve,
     pub identity: Identity,
     pub address: SocketAddr,
     pub endpoints: Vec<DirectEndpoint>,
@@ -80,6 +88,8 @@ pub async fn listen(
         crate::atomic_file::write_atomic(&port_file, |file| writeln!(file, "{}", address.port()))?
     }
     let origin = Origin {
+        signer: access::Signer::load(home)?,
+        serve: tailscale::Serve::load(home)?,
         identity,
         address,
         endpoints: endpoints::advertised(address)?,
@@ -128,14 +138,19 @@ pub async fn listen(
 
 impl Origin {
     pub fn descriptor(&self, engine: &Engine) -> Descriptor {
+        let mut direct_endpoints = self.endpoints.clone();
+        direct_endpoints.extend(self.serve.endpoint());
         Descriptor {
+            capabilities: Capabilities {
+                access_token_renewal: true,
+            },
             environment_id: self.identity.id.to_string(),
             label: engine.name().into(),
             protocol_version: s1_protocol::PROTOCOL_VERSION,
-            direct_endpoints: self.endpoints.clone(),
+            direct_endpoints,
         }
     }
-    pub fn grant(&self, engine: &Engine) -> Result<PairingGrant, AuthError> {
+    pub fn grant(&self, engine: &Engine, grants: &Grants) -> Result<PairingGrant, AuthError> {
         const ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
         let mut bytes = [0; 12];
         getrandom::fill(&mut bytes).map_err(|_| AuthError::Unavailable)?;
@@ -146,7 +161,7 @@ impl Origin {
         let now = engine.clock().now_ms();
         engine
             .store()
-            .grant(&dpop::digest(&code), now, now + GRANT_MS)?;
+            .grant(&dpop::digest(&code), grants, now, now + GRANT_MS)?;
         let fallback = if self.address.ip().is_unspecified() {
             SocketAddr::from(([127, 0, 0, 1], self.address.port()))
         } else {
@@ -158,6 +173,7 @@ impl Origin {
             .map(|e| e.http_base_url.trim_end_matches('/').into())
             .unwrap_or_else(|| format!("http://{fallback}"));
         Ok(PairingGrant {
+            https_pending: false,
             code,
             origin,
             expires_at: now + GRANT_MS,
@@ -200,6 +216,7 @@ fn failure(error: AuthError) -> Reply {
     let (status, code) = match error {
         AuthError::Invalid => (StatusCode::UNAUTHORIZED, "invalid_credential"),
         AuthError::Request => (StatusCode::BAD_REQUEST, "invalid_request"),
+        AuthError::Scope => (StatusCode::BAD_REQUEST, "invalid_scope"),
         AuthError::Device => (StatusCode::NOT_FOUND, "unknown_device"),
         AuthError::Unavailable => (StatusCode::INTERNAL_SERVER_ERROR, "auth_unavailable"),
         AuthError::Store(error) => {
@@ -236,10 +253,33 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
         return Ok(r);
     }
     if *method == Method::GET {
+        if path == PAIR {
+            let mut response = Response::new(Full::new(Bytes::from_static(include_bytes!(
+                "remote/pair.html"
+            ))));
+            response.headers_mut().insert(
+                header::CONTENT_TYPE,
+                header::HeaderValue::from_static("text/html; charset=utf-8"),
+            );
+            response.headers_mut().insert(
+                header::REFERRER_POLICY,
+                header::HeaderValue::from_static("no-referrer"),
+            );
+            response.headers_mut().insert(header::CONTENT_SECURITY_POLICY,header::HeaderValue::from_static("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"));
+            return Ok(response);
+        }
         if path == "/healthz" {
             return Ok(empty(StatusCode::NO_CONTENT));
         }
         if path == DESCRIPTOR {
+            if origin.serve.due() {
+                let host = engine.clone();
+                tokio::spawn(async move {
+                    if let Some(origin) = host.remote.get() {
+                        origin.serve.refresh(&origin.identity.id.to_string()).await;
+                    }
+                });
+            }
             return json(origin.descriptor(&engine));
         }
     }
@@ -249,8 +289,17 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .ok_or(AuthError::Request)?;
+    let scheme = if request
+        .headers()
+        .get("x-forwarded-proto")
+        .is_some_and(|proto| proto == "https")
+    {
+        "https"
+    } else {
+        "http"
+    };
     let external =
-        url::Url::parse(&format!("http://{host}{path}")).map_err(|_| AuthError::Request)?;
+        url::Url::parse(&format!("{scheme}://{host}{path}")).map_err(|_| AuthError::Request)?;
     let proof_header = request
         .headers()
         .get("dpop")
@@ -269,25 +318,45 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
             .to_bytes();
         let exchange: Exchange =
             serde_urlencoded::from_bytes(&bytes).map_err(|_| AuthError::Request)?;
-        if exchange.grant_type != EXCHANGE
-            || exchange.subject_token_type != BOOTSTRAP
-            || exchange.requested_token_type != ACCESS_TOKEN
-            || exchange
-                .scope
-                .as_deref()
-                .is_some_and(|s| s != CLIENT_SCOPES)
-        {
+        if exchange.grant_type != EXCHANGE || exchange.requested_token_type != ACCESS_TOKEN {
             return Err(AuthError::Request);
         }
-        let token = random_token()?;
-        engine.store().exchange(
-            &dpop::digest(exchange.subject_token.to_ascii_uppercase()),
-            exchange.client_label.as_deref().unwrap_or("Client"),
-            &dpop::digest(&token),
-            key.as_ref(),
-            now,
-            now + SESSION_MS,
-        )?;
+        let ttl = if key.is_some() { ACCESS_MS } else { SESSION_MS };
+        let (token, grants) = match exchange.subject_token_type.as_str() {
+            BOOTSTRAP => {
+                let nonce = random_token()?;
+                let token = if key.is_some() {
+                    origin.signer.issue(&nonce, now + ttl)
+                } else {
+                    nonce
+                };
+                let grants = engine.store().exchange(crate::store::remote::Issue {
+                    code: &dpop::digest(exchange.subject_token.to_ascii_uppercase()),
+                    label: exchange.client_label.as_deref().unwrap_or("Client"),
+                    digest: &origin.signer.lookup(&token, now)?,
+                    proof: key.as_ref(),
+                    requested: exchange.scope.as_deref(),
+                    now,
+                    expires: now + SESSION_MS,
+                })?;
+                (token, grants)
+            }
+            ACCESS_TOKEN => {
+                if exchange.scope.is_some() {
+                    return Err(AuthError::Scope);
+                }
+                let proof = key.as_ref().ok_or(AuthError::Invalid)?;
+                let nonce = origin.signer.subject(&exchange.subject_token, None)?;
+                let grants = engine.store().renew(
+                    &access::Signer::bound_digest(nonce),
+                    proof,
+                    now,
+                    now + SESSION_MS,
+                )?;
+                (origin.signer.issue(nonce, now + ttl), grants)
+            }
+            _unsupported => return Err(AuthError::Request),
+        };
         return json(SessionToken {
             access_token: token,
             issued_token_type: ACCESS_TOKEN.into(),
@@ -296,8 +365,8 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
             } else {
                 TokenType::Bearer
             },
-            scope: CLIENT_SCOPES.into(),
-            expires_in: SESSION_MS / 1000,
+            scope: grants.encode(),
+            expires_in: ttl / 1000,
         });
     }
     if *method == Method::POST && path == RPC_TICKET {
@@ -313,7 +382,7 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
         }
         let ticket = random_token()?;
         engine.store().ticket(
-            &dpop::digest(token),
+            &origin.signer.lookup(token, now)?,
             &dpop::digest(&ticket),
             key.as_ref(),
             now,
@@ -348,24 +417,23 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
             .await;
             let invalid = async {
                 loop {
-                    if !engine
-                        .store()
-                        .active_session(&session.id, engine.clock().now_ms())
-                        .unwrap_or(false)
-                    {
-                        return;
-                    }
-                    let left = session
-                        .expires
-                        .saturating_sub(engine.clock().now_ms())
-                        .max(0) as u64;
-                    tokio::select! {_=tokio::time::sleep(Duration::from_millis(left))=>return,result=changes.changed()=>if result.is_err(){return}}
+                    let now = engine.clock().now_ms();
+                    let expiry = match engine.store().live_until(&session.id, now) {
+                        Ok(Some(expiry)) => expiry,
+                        Ok(None) => return,
+                        Err(error) => {
+                            tracing::error!(%error,session_id=%session.id,"could not verify live session");
+                            return;
+                        }
+                    };
+                    let remaining = Duration::from_millis(expiry.saturating_sub(now).max(0) as u64);
+                    tokio::select! {_=tokio::time::sleep(remaining)=>(),changed=changes.changed()=>if changed.is_err(){return}}
                 }
             };
             crate::rpc::server::handle_as(
                 engine.clone(),
                 s1_transport::websocket::connection(socket),
-                Principal::PairedClient,
+                Principal::PairedClient(session.grants),
                 invalid,
             )
             .await;
@@ -374,7 +442,7 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
     Ok(response)
 }
 
-pub(crate) fn admin(
+pub(crate) async fn admin(
     engine: &Engine,
     request: &s1_protocol::Request,
 ) -> Result<serde_json::Value, s1_protocol::RpcError> {
@@ -389,15 +457,49 @@ pub(crate) fn admin(
                 tracing::error!(%err,"remote administration failed");
                 RpcError::new(ErrorCode::Internal)
             }
-            AuthError::Invalid | AuthError::Request => RpcError::new(ErrorCode::InvalidParams),
+            AuthError::Invalid | AuthError::Request | AuthError::Scope => {
+                RpcError::new(ErrorCode::InvalidParams)
+            }
             AuthError::Unavailable => RpcError::new(ErrorCode::Disconnected),
         }
     }
     let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
     match request.op.as_str() {
         PairIssue::NAME => {
-            request.params::<PairIssue>()?;
-            serde_json::to_value(origin.grant(engine).map_err(rpc_error)?)
+            let options = request.params::<PairIssue>()?;
+            if options.serve_port == Some(0) || (!options.tailscale && options.serve_port.is_some())
+            {
+                return Err(RpcError::new(ErrorCode::InvalidParams));
+            }
+            let served = if options.tailscale {
+                Some(
+                    origin
+                        .serve
+                        .enable(
+                            options.serve_port.unwrap_or(443),
+                            origin.address,
+                            &origin.identity.id.to_string(),
+                        )
+                        .await
+                        .map_err(|reason| {
+                            RpcError::new(ErrorCode::TailnetUnavailable)
+                                .with("reason", reason.as_str())
+                        })?,
+                )
+            } else {
+                None
+            };
+            let grants = if options.scopes.is_empty() {
+                Grants::standard()
+            } else {
+                Grants::from_scopes(&options.scopes)
+            };
+            let mut grant = origin.grant(engine, &grants).map_err(rpc_error)?;
+            if let Some((url, ready)) = served {
+                grant.origin = url;
+                grant.https_pending = !ready;
+            }
+            serde_json::to_value(grant)
         }
         DevicesList::NAME => {
             request.params::<DevicesList>()?;

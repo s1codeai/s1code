@@ -68,6 +68,8 @@ mirror!(
         ContextTransferPending,
         HasRunningChildren,
         ChildStopFailed,
+        InsufficientScope,
+        TailnetUnavailable,
         LocalOwnerRequired,
         RestartUnsupported,
         Internal,

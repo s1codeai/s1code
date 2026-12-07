@@ -129,7 +129,7 @@ impl Host for Browser {
         .boxed_local()
     }
     fn delay(&self, time: Duration) -> LocalBoxFuture<'static, ()> {
-        nsh_core::element::set_timeout(time, || {}).boxed_local()
+        nsh_core::element::timer(time).boxed_local()
     }
     fn spawn(&self, task: LocalBoxFuture<'static, ()>) {
         spawn(task);

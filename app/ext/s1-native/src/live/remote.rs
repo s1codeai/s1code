@@ -46,11 +46,23 @@ thread_local! {
 pub fn code(failure: Failure) -> FailureCode {
     match failure {
         Failure::InvalidLink => FailureCode::InvalidPairingLink,
+        Failure::Permission => FailureCode::InsufficientScope,
         Failure::Authentication => FailureCode::RemoteAuthentication,
         Failure::IdentityMismatch => FailureCode::EnvironmentMismatch,
         Failure::Unsupported => FailureCode::ProtocolMismatch,
         Failure::Storage => FailureCode::EnvironmentStorage,
-        Failure::EndpointUnavailable
+        Failure::ClockSkew
+        | Failure::RelayError
+        | Failure::ApprovalPending
+        | Failure::TunnelDown
+        | Failure::OriginUnreachable
+        | Failure::Dns
+        | Failure::Tls
+        | Failure::Refused
+        | Failure::Timeout
+        | Failure::InvalidResponse
+        | Failure::Unknown
+        | Failure::EndpointUnavailable
         | Failure::NotLinked
         | Failure::TunnelPending
         | Failure::TunnelNotEnabled => FailureCode::Disconnected,
@@ -122,6 +134,12 @@ fn start(saved: Saved) -> Result<(), Failure> {
     }
     spawn(pump(id, generation, rx));
     Ok(())
+}
+
+pub fn start_restore() {
+    spawn(async {
+        restore().await;
+    });
 }
 
 pub async fn restore() -> ActionResult {

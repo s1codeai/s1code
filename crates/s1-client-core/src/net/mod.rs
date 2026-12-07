@@ -9,7 +9,7 @@ pub use crate::link::{Link, OfflineReason};
 #[cfg(not(target_arch = "wasm32"))]
 pub use client::DaemonClient;
 #[cfg(not(target_arch = "wasm32"))]
-pub use launch::{DaemonLaunch, default_home, find_program, spawn_daemon};
+pub use launch::{DaemonLaunch, application_home, default_home, find_program, spawn_daemon};
 #[cfg(not(target_arch = "wasm32"))]
 pub use s1_transport::default_socket_path;
 pub use session::{SessionHandle, SessionInbox, Update, channel, remote_channel};

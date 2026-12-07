@@ -103,6 +103,7 @@ struct Client {
     link: Link,
     links: Vec<Link>,
     failed: Vec<(ThreadId, ErrorCode)>,
+    active_route: Option<String>,
 }
 
 impl Client {
@@ -126,6 +127,7 @@ impl Client {
             link: Link::Connecting,
             links: Vec::new(),
             failed: Vec::new(),
+            active_route: None,
         }
     }
 
@@ -137,6 +139,7 @@ impl Client {
                 .expect("session ended");
             match update {
                 Update::Remote(status) => {
+                    self.active_route = status.active_route;
                     use s1_client_core::net::remote::Phase;
                     self.link = match status.phase {
                         Phase::Available | Phase::Connecting => Link::Connecting,
@@ -744,6 +747,14 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let health = format!("http://{address}/healthz");
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
     assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
+    let landing = http
+        .get(format!("http://{address}/pair"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(landing.status(), 200);
+    assert_eq!(landing.headers()["referrer-policy"], "no-referrer");
+    assert!(landing.text().await.unwrap().contains("s1code://pair"));
     let ws = format!("ws://{address}/ws");
     assert!(s1_transport::websocket::connect(&ws).await.is_err());
     use s1_protocol::remote::{Exchange, RPC_TICKET, SessionToken, TOKEN, Ticket};
@@ -833,7 +844,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let (_reconnected, mut stream) = connect().await;
     let (_second, mut second_stream) = connect().await;
     let forbidden = _reconnected
-        .request::<s1_protocol::ops::PairIssue>(&s1_protocol::ops::Empty {})
+        .request::<s1_protocol::ops::PairIssue>(&s1_protocol::remote::PairOptions::default())
         .await;
     assert_eq!(forbidden.unwrap_err().code, ErrorCode::LocalOwnerRequired);
     let devices = cli(vec!["devices".into(), "list".into()]).await;
@@ -851,6 +862,69 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         401
     );
 
+    let read_only = cli(vec![
+        "pair".into(),
+        "--scope".into(),
+        "orchestration:read".into(),
+    ])
+    .await;
+    let read_code = read_only
+        .lines()
+        .find_map(|line| line.strip_prefix("Token: "))
+        .unwrap();
+    let mut exchange = Exchange::bootstrap(read_code.into(), "Read-only viewer".into());
+    exchange.scope = Some("settings:write".into());
+    let endpoint = format!("http://{address}{TOKEN}");
+    assert_eq!(
+        http.post(&endpoint)
+            .form(&exchange)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    exchange.scope = None;
+    let read_token: SessionToken = http
+        .post(&endpoint)
+        .form(&exchange)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(read_token.scope, "orchestration:read");
+    let read_ticket: Ticket = http
+        .post(format!("http://{address}{RPC_TICKET}"))
+        .bearer_auth(&read_token.access_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let read_wire =
+        s1_transport::websocket::connect(&format!("{ws}?wsTicket={}", read_ticket.ticket))
+            .await
+            .unwrap();
+    let (reader, _frames) = s1_client_core::net::DaemonClient::over(read_wire);
+    reader.hello("viewer").await.unwrap();
+    let snapshot = reader
+        .request::<s1_protocol::ops::EnvSubscribe>(&s1_protocol::ops::Empty {})
+        .await
+        .unwrap();
+    assert!(snapshot.settings.provider_instances.is_empty());
+    let refused = reader
+        .request::<s1_protocol::ops::WorktreeCleanup>(&s1_protocol::ops::Empty {})
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::InsufficientScope);
+    assert_eq!(refused.params["required_scope"], "environment:maintain");
     let _local_link = loopback::Loopback::start(&loopback_socket, local_socket.clone());
     let mut local = Client::connect(&loopback_socket);
     let pair = cli(vec!["pair".into()]).await;
@@ -862,9 +936,18 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         s1_client_core::net::remote::preview(&format!("http://{address}/pair#token={code}"))
             .await
             .unwrap();
-    let saved = s1_client_core::net::remote::confirm(invite, "Viewer".into())
+    let mut saved = s1_client_core::net::remote::confirm(invite, "Viewer".into())
         .await
         .unwrap();
+    let (alternate_link, alternate) = loopback::Loopback::tcp(peer_daemon.remote).await;
+    alternate_link.set_online(false).await;
+    let alternate_origin = format!("http://{alternate}");
+    saved.routes.push(s1_client_core::net::remote::Route {
+        id: alternate_origin.clone(),
+        origin: alternate_origin.clone(),
+        network: s1_client_core::net::remote::RouteNetwork::Loopback,
+        learned: false,
+    });
     let (handle, inbox) = s1_client_core::net::remote_channel();
     let (tx, rx) = mpsc::unbounded_channel();
     let (wake, signal) = tokio::sync::watch::channel(s1_client_core::net::remote::Wake::default());
@@ -974,7 +1057,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .request_id
         .clone();
 
-    remote_link.set_online(true).await;
+    alternate_link.set_online(true).await;
     wake.send_modify(|v| v.revision += 1);
     remote
         .until("remote catch-up", |c| {
@@ -1000,6 +1083,10 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
                 })
         })
         .await;
+    assert_eq!(
+        remote.active_route.as_deref(),
+        Some(alternate_origin.as_str())
+    );
     assert_eq!(remote.store.env().permissions().count(), 1);
     assert_eq!(
         remote

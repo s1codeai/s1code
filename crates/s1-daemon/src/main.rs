@@ -46,7 +46,14 @@ enum Cmd {
     },
     #[command(subcommand, about = "Manage the daemon as a user service")]
     Service(ServiceCommand),
-    Pair,
+    Pair {
+        #[arg(long = "scope")]
+        scopes: Vec<s1_protocol::remote::Scope>,
+        #[arg(long)]
+        tailscale: bool,
+        #[arg(long,requires="tailscale",value_parser=clap::value_parser!(u16).range(1..))]
+        tailscale_serve_port: Option<u16>,
+    },
     #[command(subcommand)]
     Devices(cli::remote::Devices),
     Agents,
@@ -240,8 +247,20 @@ async fn main() -> anyhow::Result<ExitCode> {
             );
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Pair => {
-            cli::remote::pair(socket).await?;
+        Cmd::Pair {
+            scopes,
+            tailscale,
+            tailscale_serve_port,
+        } => {
+            cli::remote::pair(
+                socket,
+                s1_protocol::remote::PairOptions {
+                    scopes,
+                    tailscale,
+                    serve_port: tailscale_serve_port,
+                },
+            )
+            .await?;
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Devices(action) => {
@@ -372,6 +391,39 @@ async fn serve(
 #[cfg(all(test, not(feature = "fake-agent")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn non_default_serve_ports_require_tailnet_pairing() {
+        let parsed = Cli::try_parse_from([
+            "s1-daemon",
+            "pair",
+            "--tailscale",
+            "--tailscale-serve-port",
+            "8443",
+        ])
+        .unwrap();
+        assert!(matches!(
+            parsed.command,
+            Cmd::Pair {
+                tailscale: true,
+                tailscale_serve_port: Some(8443),
+                ..
+            }
+        ));
+        assert!(
+            Cli::try_parse_from(["s1-daemon", "pair", "--tailscale-serve-port", "8443"]).is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "s1-daemon",
+                "pair",
+                "--tailscale",
+                "--tailscale-serve-port",
+                "0"
+            ])
+            .is_err()
+        );
+    }
 
     #[test]
     fn standard_launcher_keeps_real_agents_when_old_config_declares_fake() {
