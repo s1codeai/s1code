@@ -34,7 +34,7 @@ impl Harness {
     async fn with_launcher(
         temp: tempfile::TempDir,
         workspace: &Path,
-        launcher: Arc<s1_daemon::launcher::Launcher>,
+        launcher: Arc<s1_daemon::agent::launcher::Launcher>,
     ) -> Self {
         let store = Arc::new(Store::open_in_memory().unwrap());
         let engine = Engine::new(store.clone(), launcher, "fake-live");
@@ -75,15 +75,8 @@ impl Harness {
     async fn select(&self, model: &str) {
         self.engine
             .update_thread(&s1_protocol::ops::ThreadUpdateParams {
-                thread_id: self.thread.clone(),
                 model_id: Some(model.to_owned()),
-                title: None,
-                permission_mode: None,
-                effort: None,
-                agent_id: None,
-                archived: None,
-                interaction_mode: None,
-                pinned: None,
+                ..s1_protocol::ops::ThreadUpdateParams::new(self.thread.clone())
             })
             .await
             .unwrap();
@@ -105,9 +98,19 @@ impl Harness {
     }
 
     async fn run_with(&self, model: &str, text: &str) -> (Vec<Item>, Usage, Vec<ThreadEvent>) {
+        self.run_message(model, NewMessage::text(text)).await
+    }
+
+    async fn run_message(
+        &self,
+        model: &str,
+        message: NewMessage,
+    ) -> (Vec<Item>, Usage, Vec<ThreadEvent>) {
         let mut events = self.engine.hub().subscribe_thread(&self.thread);
         self.select(model).await;
-        self.send(text);
+        self.engine
+            .send_message(&self.thread, &ClientMsgId::new(), message)
+            .unwrap();
         let mut observed = Vec::new();
         let (turn, usage) = loop {
             if let Some((_, event)) = next(&mut events).await.thread_event() {
@@ -978,15 +981,8 @@ async fn fake_delegate_runs_two_children_and_delivers_one_completion_wake() {
 
 fn select_on(h: &Harness, thread: &ThreadId, model: &str) -> impl std::future::Future<Output = ()> {
     let params = s1_protocol::ops::ThreadUpdateParams {
-        thread_id: thread.clone(),
         model_id: Some(model.to_owned()),
-        title: None,
-        permission_mode: None,
-        effort: None,
-        agent_id: None,
-        archived: None,
-        interaction_mode: None,
-        pinned: None,
+        ..s1_protocol::ops::ThreadUpdateParams::new(thread.clone())
     };
     let engine = h.engine.clone();
     async move {
@@ -1354,15 +1350,8 @@ async fn fake_plan_then_implement_restores_default_mode_and_runs_the_turn() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
     let update = |mode| s1_protocol::ops::ThreadUpdateParams {
-        thread_id: h.thread.clone(),
-        title: None,
-        permission_mode: None,
-        model_id: None,
-        effort: None,
-        agent_id: None,
-        archived: None,
         interaction_mode: Some(mode),
-        pinned: None,
+        ..s1_protocol::ops::ThreadUpdateParams::new(h.thread.clone())
     };
     h.engine
         .update_thread(&update(InteractionMode::Plan))
@@ -1641,6 +1630,39 @@ async fn fake_attach_demo_uploads_a_file_then_echoes_the_saved_attachment_and_me
         if text.contains("No attachments or file mentions.")))
     );
     assert_eq!(h.engine.store().runs(&h.thread).unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn fake_attach_echoes_a_file_picked_from_the_mention_popup_and_a_selected_file() {
+    use s1_protocol::context::{ContextRecord, MessageContext};
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let message = NewMessage {
+        context: Some(MessageContext::new(vec![ContextRecord::Mention {
+            version: 1,
+            context_id: "mention_parser".into(),
+            label: "parser.rs".into(),
+            path: "src/parser.rs".into(),
+        }])),
+        ..NewMessage::text(
+            "Read [README.md](./README.md) and [parser.rs](s1-context://v1/mention/mention_parser)",
+        )
+    };
+    let (items, _, _) = h.run_message("attach", message).await;
+    let reply = items
+        .iter()
+        .find_map(|item| match &item.body {
+            ItemBody::AgentMsg { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        !reply.contains("No attachments or file mentions."),
+        "{reply}"
+    );
+    assert!(reply.contains("- @README.md"), "{reply}");
+    assert!(reply.contains("- @src/parser.rs"), "{reply}");
 }
 
 #[tokio::test]
@@ -2260,7 +2282,7 @@ async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_e
         "Original text\n"
     );
     use s1_client_core::net::DaemonClient;
-    use s1_daemon::server::handle_connection;
+    use s1_daemon::rpc::server::handle_connection;
     use s1_protocol::ops::{MessageSend, MessageSendParams};
     use s1_transport::Connection;
 
@@ -2525,7 +2547,7 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     let mut local_events = h.engine.hub().subscribe_thread(&h.thread);
     let mut other_events = h.engine.hub().subscribe_thread(&other);
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
-    tokio::spawn(s1_daemon::server::handle_connection(
+    tokio::spawn(s1_daemon::rpc::server::handle_connection(
         h.engine.clone(),
         Connection::new(server_io),
     ));
@@ -2582,7 +2604,7 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
 
 #[tokio::test]
 async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
-    use s1_daemon::launcher::Launcher;
+    use s1_daemon::agent::launcher::Launcher;
     use s1_protocol::model::{AgentKind, Capabilities};
     use s1_protocol::rpc::Request;
     use s1_provider::fake::FakeProvider;
@@ -2687,4 +2709,45 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
     driver.release.notify_one();
     assert!(!accepted.unwrap().queued);
     started.unwrap();
+}
+
+#[tokio::test]
+async fn a_question_wake_steered_into_a_running_parent_stays_a_wake() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    h.engine
+        .launcher()
+        .settings()
+        .update(
+            s1_protocol::settings::SettingsUpdateParams {
+                defaults: Some(s1_protocol::settings::ChatDefaults {
+                    follow_up: Some(s1_protocol::settings::FollowUp::Steer),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            |_| true,
+        )
+        .unwrap();
+    let mut events = h.engine.hub().subscribe_thread(&h.thread);
+    h.select("delegate").await;
+    h.send("Please run the selected scenario.");
+    let mut turns = 0;
+    while turns < 2 {
+        if let Some((_, ThreadEvent::TurnEnded { .. })) = next(&mut events).await.thread_event() {
+            turns += 1;
+        }
+    }
+    let store = h.engine.store();
+    let replies: Vec<String> = store
+        .timeline(&h.thread)
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item.body {
+            ItemBody::AgentMsg { text } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(replies, ["Received the delegated task update."]);
+    assert_eq!(store.threads().unwrap().len(), 3);
 }

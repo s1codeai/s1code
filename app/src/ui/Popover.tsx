@@ -1,5 +1,6 @@
 import { type JSX } from "nsh";
 import { Popover as BasePopover } from "nsh/base";
+import { raised } from "./styles";
 
 export type PopoverProps = {
   open: boolean;
@@ -19,7 +20,7 @@ export function Popover(props: PopoverProps) {
       align={props.align ?? "start"}
       offset={8}
       trigger={props.trigger}
-      popupClass="overflow-hidden rounded-(--radius-menu) border border-line-1 bg-raised shadow-lg transition-all duration-100"
+      popupClass={`overflow-hidden rounded-(--radius-menu) ${raised} shadow-lg transition-all duration-100`}
       popupStartingClass="opacity-0 translate-y-1"
       popupEndingClass="opacity-0"
     >

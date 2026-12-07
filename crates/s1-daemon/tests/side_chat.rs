@@ -2,9 +2,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use s1_client_core::net::DaemonClient;
+use s1_daemon::agent::launcher::{Launcher, Start};
 use s1_daemon::engine::Engine;
-use s1_daemon::launcher::{Launcher, Start};
-use s1_daemon::server::handle_connection;
+use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
 use s1_protocol::event::{DeltaChannel, StopReason, ThreadEvent, Usage};
@@ -212,15 +212,8 @@ impl Harness {
     async fn archive(&self, thread_id: &ThreadId, archived: bool) {
         self.client
             .request::<ThreadUpdate>(&ThreadUpdateParams {
-                thread_id: thread_id.clone(),
-                title: None,
-                permission_mode: None,
-                model_id: None,
-                effort: None,
-                agent_id: None,
                 archived: Some(archived),
-                interaction_mode: None,
-                pinned: None,
+                ..ThreadUpdateParams::new(thread_id.clone())
             })
             .await
             .unwrap();

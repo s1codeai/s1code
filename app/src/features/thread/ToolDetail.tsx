@@ -1,5 +1,6 @@
 import { effect, Scroll, View, type JSX, type ScrollRef } from "nsh";
 import { t } from "nsh/i18n";
+import { nextFrame } from "../../lib/timers";
 import { Txt } from "../../ui/Txt";
 
 const ANSI_PATTERN = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
@@ -25,7 +26,7 @@ export function ToolDetail(props: { children: JSX.Element; follow?: string; medi
   let scroll: ScrollRef | undefined;
   effect(() => {
     if (props.follow === undefined) return;
-    requestAnimationFrame(() => scroll?.scrollTo({ y: 1_000_000, animated: false }));
+    nextFrame(() => scroll?.scrollTo({ y: 1_000_000, animated: false }));
   });
   return (
     <View class="w-full pl-[11px] pt-1">

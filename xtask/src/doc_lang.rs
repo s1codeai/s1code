@@ -3,6 +3,7 @@ use std::{fs, path::Path};
 use anyhow::{Context, Result};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
+use crate::doc_paths;
 use crate::source::{LineIndex, files, relative};
 
 const MIN_ENGLISH_WORDS: usize = 8;
@@ -15,8 +16,6 @@ enum Audience {
 
 fn audience(path: &str) -> Audience {
     let owner = path == "AGENTS.md"
-        || path.starts_with("docs/research/")
-        || path.starts_with("docs/spikes/")
         || path.starts_with("app/assets/")
         || path.starts_with("evals/")
         || path
@@ -135,12 +134,13 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
 }
 
 pub fn run(root: &Path) -> Result<bool> {
-    let problems = check(root)?;
+    let mut problems = check(root)?;
+    problems.extend(doc_paths::check(root)?);
     for problem in &problems {
         eprintln!("{problem}");
     }
     if problems.is_empty() {
-        println!("check-doc-lang: ok");
+        println!("check-docs: ok");
     }
     Ok(problems.is_empty())
 }
@@ -154,8 +154,6 @@ mod tests {
         for (path, expected) in [
             ("AGENTS.md", Audience::Owner),
             ("docs/ARCHITECTURE.md", Audience::Owner),
-            ("docs/research/cursor-settings.md", Audience::Owner),
-            ("docs/spikes/spike-a.md", Audience::Owner),
             ("docs/DEVELOPMENT.md", Audience::Agent),
             ("docs/prototype/notes.md", Audience::Agent),
             (".agents/skills/fix-bug/SKILL.md", Audience::Agent),

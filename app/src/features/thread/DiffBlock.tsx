@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import type { HunkView } from "../../store/client";
-import { DiffLine } from "../../ui/DiffLine";
+import type { HunkView } from "../../store/types";
+import { DiffLine } from "./DiffLine";
 import { Txt } from "../../ui/Txt";
 
 type DiffRow = { kind: "hunk" | "add" | "del" | "same"; number: string; marker: string; text: string };

@@ -1,151 +1,97 @@
-use std::path::PathBuf;
-
-use s1_pi::{PiProvider, extension::APPROVAL_PREFIX, session};
+use s1_pi::{Dialect, PiProvider, launch::APPROVAL_PREFIX, session};
 use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_provider::testing::{install_script, pipe};
 use s1_provider::{
     DriverCommand, DriverEvent, Env, LaunchCommand, Provider, SessionConfig, TurnOptions,
 };
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 fn base_config() -> SessionConfig {
-    SessionConfig {
-        thread_key: "pi-1".into(),
-        cwd: PathBuf::from("/tmp"),
-        env: Env::new(),
-        program: "pi".into(),
-        args: vec![],
-        mode: PermissionMode::ApprovalRequired,
-        resume: None,
-        resume_at: None,
-        model: None,
-        effort: None,
-        service_tier: None,
-        title: None,
-        client_name: "s1code".into(),
-        client_version: "0.1.0".into(),
-        mcp: None,
-        instructions: vec![],
-        interaction_mode: Default::default(),
-        auto_compact: false,
-    }
-}
-
-async fn write_frame<W: AsyncWriteExt + Unpin>(writer: &mut W, value: &Value) {
-    let mut bytes = serde_json::to_vec(value).unwrap();
-    bytes.push(b'\n');
-    writer.write_all(&bytes).await.unwrap();
-    writer.flush().await.unwrap();
-}
-
-async fn read_frame<R: AsyncBufReadExt + Unpin>(lines: &mut tokio::io::Lines<R>) -> Value {
-    let line = lines.next_line().await.unwrap().unwrap();
-    serde_json::from_str(&line).unwrap()
+    SessionConfig::new("pi-1", "/tmp", "pi")
 }
 
 #[tokio::test]
 async fn streams_text_thinking_tools_approvals_and_steer() {
-    let (client_io, server_io) = tokio::io::duplex(64 * 1024);
-    let (client_r, client_w) = tokio::io::split(client_io);
-    let (server_r, mut server_w) = tokio::io::split(server_io);
+    let (mut agent, client_w, client_r) = pipe();
 
     let server = tokio::spawn(async move {
-        let mut lines = BufReader::new(server_r).lines();
-        let state = read_frame(&mut lines).await;
+        let state = agent.read().await;
         assert_eq!(state["type"], "get_state");
-        write_frame(
-            &mut server_w,
-            &json!({
+        agent
+            .write(&json!({
                 "id": state["id"],
                 "type": "response",
                 "command": "get_state",
                 "success": true,
                 "data": {"sessionId": "pi-sess-1", "sessionFile": "/tmp/pi-sess-1.jsonl"}
-            }),
-        )
-        .await;
+            }))
+            .await;
 
-        let set_model = read_frame(&mut lines).await;
+        let set_model = agent.read().await;
         assert_eq!(set_model["type"], "set_model");
         assert_eq!(set_model["provider"], "gateway");
         assert_eq!(set_model["modelId"], "org/model");
-        write_frame(
-            &mut server_w,
-            &json!({"id": set_model["id"], "type": "response", "command": "set_model", "success": true}),
+        agent.write(&json!({"id": set_model["id"], "type": "response", "command": "set_model", "success": true}),
         )
         .await;
 
-        let set_think = read_frame(&mut lines).await;
+        let set_think = agent.read().await;
         assert_eq!(set_think["type"], "set_thinking_level");
         assert_eq!(set_think["level"], "high");
-        write_frame(
-            &mut server_w,
-            &json!({"id": set_think["id"], "type": "response", "command": "set_thinking_level", "success": true}),
+        agent.write(&json!({"id": set_think["id"], "type": "response", "command": "set_thinking_level", "success": true}),
         )
         .await;
 
-        let tier = read_frame(&mut lines).await;
+        let tier = agent.read().await;
         assert_eq!(tier["type"], "prompt");
         assert_eq!(tier["message"], "/s1-service-tier fast");
-        write_frame(
-            &mut server_w,
-            &json!({"id": tier["id"], "type": "response", "command": "prompt", "success": true}),
+        agent.write(&json!({"id": tier["id"], "type": "response", "command": "prompt", "success": true}),
         )
         .await;
 
-        let prompt = read_frame(&mut lines).await;
+        let prompt = agent.read().await;
         assert_eq!(prompt["type"], "prompt");
         assert_eq!(prompt["message"], "Run tests");
-        write_frame(
-            &mut server_w,
-            &json!({"id": prompt["id"], "type": "response", "command": "prompt", "success": true, "data": {"disposition": "started"}}),
+        agent.write(&json!({"id": prompt["id"], "type": "response", "command": "prompt", "success": true, "data": {"disposition": "started"}}),
         )
         .await;
 
-        write_frame(
-            &mut server_w,
-            &json!({"type": "message_update", "usage": {"input": 100, "output": 5, "totalTokens": 105}, "assistantMessageEvent": {"type": "thinking_delta", "contentIndex": 0, "delta": "Checking..."}}),
+        agent.write(&json!({"type": "message_update", "usage": {"input": 100, "output": 5, "totalTokens": 105}, "assistantMessageEvent": {"type": "thinking_delta", "contentIndex": 0, "delta": "Checking..."}}),
         )
         .await;
-        write_frame(
-            &mut server_w,
-            &json!({"type": "message_update", "usage": {}, "assistantMessageEvent": {"type": "thinking_end", "contentIndex": 0, "content": "Checking..."}}),
+        agent.write(&json!({"type": "message_update", "usage": {}, "assistantMessageEvent": {"type": "thinking_end", "contentIndex": 0, "content": "Checking..."}}),
         )
         .await;
 
         let approval_payload =
             json!({"toolCallId": "tc-1", "toolName": "bash", "input": {"command": "cargo test"}})
                 .to_string();
-        write_frame(
-            &mut server_w,
-            &json!({
+        agent
+            .write(&json!({
                 "type": "extension_ui_request",
                 "id": "ui-1",
                 "method": "confirm",
                 "title": "Allow bash?",
                 "message": format!("{APPROVAL_PREFIX}{approval_payload}")
-            }),
-        )
-        .await;
+            }))
+            .await;
 
-        let ui_reply = read_frame(&mut lines).await;
+        let ui_reply = agent.read().await;
         assert_eq!(ui_reply["type"], "extension_ui_response");
         assert_eq!(ui_reply["id"], "ui-1");
         assert_eq!(ui_reply["confirmed"], true);
 
-        write_frame(
-            &mut server_w,
-            &json!({
+        agent
+            .write(&json!({
                 "type": "extension_ui_request",
                 "id": "ui-repeat",
                 "method": "confirm",
                 "message": format!("{APPROVAL_PREFIX}{}", approval_payload.replace("tc-1", "tc-2"))
-            }),
-        )
-        .await;
-        let (mut repeat, mut steer) = (read_frame(&mut lines).await, read_frame(&mut lines).await);
+            }))
+            .await;
+        let (mut repeat, mut steer) = (agent.read().await, agent.read().await);
         if repeat["type"] == "steer" {
             std::mem::swap(&mut repeat, &mut steer);
         }
@@ -155,48 +101,36 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
         assert_eq!(steer["type"], "steer");
         assert_eq!(steer["message"], "Also check lint");
         let changed_payload = approval_payload.replace("cargo test", "cargo test --all");
-        write_frame(
-            &mut server_w,
-            &json!({
+        agent
+            .write(&json!({
                 "type": "extension_ui_request",
                 "id": "ui-changed",
                 "method": "confirm",
                 "message": format!("{APPROVAL_PREFIX}{changed_payload}")
-            }),
-        )
-        .await;
-        let changed = read_frame(&mut lines).await;
+            }))
+            .await;
+        let changed = agent.read().await;
         assert_eq!(changed["id"], "ui-changed");
         assert_eq!(changed["confirmed"], false);
-        write_frame(
-            &mut server_w,
-            &json!({"id": steer["id"], "type": "response", "command": "steer", "success": false, "error": "queue full"}),
+        agent.write(&json!({"id": steer["id"], "type": "response", "command": "steer", "success": false, "error": "queue full"}),
         )
         .await;
 
-        write_frame(
-            &mut server_w,
-            &json!({"type": "tool_execution_start", "toolCallId": "tc-1", "toolName": "bash", "args": {"command": "cargo test"}}),
+        agent.write(&json!({"type": "tool_execution_start", "toolCallId": "tc-1", "toolName": "bash", "args": {"command": "cargo test"}}),
         )
         .await;
-        write_frame(
-            &mut server_w,
-            &json!({"type": "tool_execution_end", "toolCallId": "tc-1", "toolName": "bash", "args": {"command": "cargo test"}, "result": {"content": [{"type": "text", "text": "ok"}]}, "isError": false}),
+        agent.write(&json!({"type": "tool_execution_end", "toolCallId": "tc-1", "toolName": "bash", "args": {"command": "cargo test"}, "result": {"content": [{"type": "text", "text": "ok"}]}, "isError": false}),
         )
         .await;
-        write_frame(
-            &mut server_w,
-            &json!({"type": "message_update", "usage": {"input": 120, "output": 15, "totalTokens": 135}, "assistantMessageEvent": {"type": "text_delta", "contentIndex": 1, "delta": "All green."}}),
+        agent.write(&json!({"type": "message_update", "usage": {"input": 120, "output": 15, "totalTokens": 135}, "assistantMessageEvent": {"type": "text_delta", "contentIndex": 1, "delta": "All green."}}),
         )
         .await;
-        write_frame(
-            &mut server_w,
-            &json!({"type": "agent_settled", "aborted": false}),
-        )
-        .await;
+        agent
+            .write(&json!({"type": "agent_settled", "aborted": false}))
+            .await;
     });
 
-    let mut handle = session::start_io(base_config(), client_w, BufReader::new(client_r), false)
+    let mut handle = session::start_io(base_config(), client_w, client_r, Dialect::Current)
         .await
         .unwrap();
 
@@ -284,45 +218,34 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
 
 #[tokio::test]
 async fn interrupt_cancels_pending_approval_and_aborts_turn() {
-    let (client_io, server_io) = tokio::io::duplex(64 * 1024);
-    let (client_r, client_w) = tokio::io::split(client_io);
-    let (server_r, mut server_w) = tokio::io::split(server_io);
+    let (mut agent, client_w, client_r) = pipe();
 
     let server = tokio::spawn(async move {
-        let mut lines = BufReader::new(server_r).lines();
-        let state = read_frame(&mut lines).await;
-        write_frame(
-            &mut server_w,
-            &json!({"id": state["id"], "type": "response", "command": "get_state", "success": true, "data": {"sessionId": "s-abort"}}),
+        let state = agent.read().await;
+        agent.write(&json!({"id": state["id"], "type": "response", "command": "get_state", "success": true, "data": {"sessionId": "s-abort"}}),
         )
         .await;
-        let prompt = read_frame(&mut lines).await;
-        write_frame(
-            &mut server_w,
-            &json!({"id": prompt["id"], "type": "response", "command": "prompt", "success": true, "data": {"disposition": "started"}}),
+        let prompt = agent.read().await;
+        agent.write(&json!({"id": prompt["id"], "type": "response", "command": "prompt", "success": true, "data": {"disposition": "started"}}),
         )
         .await;
         let payload = json!({"toolCallId": "tc-del", "toolName": "bash", "input": {"command": "rm -rf build"}}).to_string();
-        write_frame(
-            &mut server_w,
-            &json!({"type": "extension_ui_request", "id": "ui-del", "method": "confirm", "title": "Allow bash?", "message": format!("{APPROVAL_PREFIX}{payload}")}),
+        agent.write(&json!({"type": "extension_ui_request", "id": "ui-del", "method": "confirm", "title": "Allow bash?", "message": format!("{APPROVAL_PREFIX}{payload}")}),
         )
         .await;
-        let clear = read_frame(&mut lines).await;
+        let clear = agent.read().await;
         assert_eq!(clear["type"], "clear_queue");
-        let ui_cancel = read_frame(&mut lines).await;
+        let ui_cancel = agent.read().await;
         assert_eq!(ui_cancel["type"], "extension_ui_response");
         assert_eq!(ui_cancel["cancelled"], true);
-        let abort = read_frame(&mut lines).await;
+        let abort = agent.read().await;
         assert_eq!(abort["type"], "abort");
-        write_frame(
-            &mut server_w,
-            &json!({"type": "agent_settled", "aborted": true}),
-        )
-        .await;
+        agent
+            .write(&json!({"type": "agent_settled", "aborted": true}))
+            .await;
     });
 
-    let mut handle = session::start_io(base_config(), client_w, BufReader::new(client_r), false)
+    let mut handle = session::start_io(base_config(), client_w, client_r, Dialect::Current)
         .await
         .unwrap();
     let _ = handle.events.recv().await;
@@ -403,26 +326,23 @@ async fn local_pi_passive_probe_creates_no_session_files() {
 
 async fn replay_recording(
     recording: &'static str,
-    legacy: bool,
+    dialect: Dialect,
 ) -> (s1_provider::DriverHandle, tokio::task::JoinHandle<()>) {
-    let (client, server) = tokio::io::duplex(64 * 1024);
-    let (client_r, client_w) = tokio::io::split(client);
-    let (server_r, mut server_w) = tokio::io::split(server);
+    let (mut agent, client_w, client_r) = pipe();
     let replay = tokio::spawn(async move {
-        let mut lines = BufReader::new(server_r).lines();
         for line in recording.lines() {
             let record: Value = serde_json::from_str(line).unwrap();
             if record["send"]["id"] == "levels-4" {
                 break;
             }
             if let Some(expected) = record.get("send") {
-                assert_eq!(&read_frame(&mut lines).await, expected);
+                assert_eq!(&agent.read().await, expected);
             } else {
-                write_frame(&mut server_w, &record["receive"]).await;
+                agent.write(&record["receive"]).await;
             }
         }
     });
-    let mut handle = session::start_io(base_config(), client_w, BufReader::new(client_r), legacy)
+    let mut handle = session::start_io(base_config(), client_w, client_r, dialect)
         .await
         .unwrap();
     assert!(matches!(
@@ -434,11 +354,17 @@ async fn replay_recording(
 
 #[tokio::test]
 async fn replays_real_pi_command_acknowledgements() {
-    for (recording, legacy) in [
-        (include_str!("fixtures/command-0.73.1.jsonl"), true),
-        (include_str!("fixtures/command-1.8.0.jsonl"), false),
+    for (recording, dialect) in [
+        (
+            include_str!("fixtures/command-0.73.1.jsonl"),
+            Dialect::Legacy,
+        ),
+        (
+            include_str!("fixtures/command-1.8.0.jsonl"),
+            Dialect::Current,
+        ),
     ] {
-        let (mut handle, replay) = replay_recording(recording, legacy).await;
+        let (mut handle, replay) = replay_recording(recording, dialect).await;
         handle.send(DriverCommand::prompt("/s1-record"));
         assert!(matches!(
             tokio::time::timeout(std::time::Duration::from_secs(2), handle.events.recv()).await,
@@ -453,11 +379,11 @@ async fn replays_real_pi_command_acknowledgements() {
 
 #[tokio::test]
 async fn replays_real_pi_turns_with_mcp_and_confirmation() {
-    for (recording, legacy) in [
-        (include_str!("fixtures/turn-1.8.0.jsonl"), false),
-        (include_str!("fixtures/turn-0.73.1.jsonl"), true),
+    for (recording, dialect) in [
+        (include_str!("fixtures/turn-1.8.0.jsonl"), Dialect::Current),
+        (include_str!("fixtures/turn-0.73.1.jsonl"), Dialect::Legacy),
     ] {
-        let (mut handle, replay) = replay_recording(recording, legacy).await;
+        let (mut handle, replay) = replay_recording(recording, dialect).await;
         handle.send(DriverCommand::prompt("Run the fixture tools."));
         let mut saw_mcp = false;
         let mut saw_denial = false;
@@ -517,12 +443,9 @@ async fn replays_real_pi_turns_with_mcp_and_confirmation() {
 }
 
 fn script(directory: &std::path::Path, body: &str) -> String {
-    use std::os::unix::fs::PermissionsExt;
-
-    let path = directory.join("pi");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path.to_string_lossy().into_owned()
+    install_script(directory, "pi", &format!("#!/bin/sh\n{body}"))
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[tokio::test]

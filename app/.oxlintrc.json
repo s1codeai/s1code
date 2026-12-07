@@ -43,6 +43,8 @@
     ],
     "eslint/no-unsafe-optional-chaining": "error",
     "eslint/no-unneeded-ternary": "error",
+    "eslint/no-nested-ternary": "error",
+    "typescript/no-non-null-assertion": "error",
     "unicorn/no-useless-fallback-in-spread": "error",
     "unicorn/require-module-specifiers": "error",
     "eslint/no-shadow": "off",
@@ -65,6 +67,12 @@
               "nsh/base/**"
             ],
             "message": "Only app/src/ui imports nsh/base. Use the matching component from app/src/ui, or add one there."
+          },
+          {
+            "group": [
+              "s1-native"
+            ],
+            "message": "Only app/src/store imports s1-native. Use or add an accessor or action in app/src/store."
           }
         ]
       }
@@ -86,10 +94,53 @@
                   "nsh-longbridge/**"
                 ],
                 "message": "s1code builds its own components on nsh/base. Use or add a component in app/src/ui instead."
+              },
+              {
+                "group": [
+                  "s1-native"
+                ],
+                "message": "Only app/src/store imports s1-native. Use or add an accessor or action in app/src/store."
               }
             ]
           }
         ]
+      }
+    },
+    {
+      "files": [
+        "src/store/**"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "nsh-longbridge",
+                  "nsh-longbridge/**"
+                ],
+                "message": "s1code builds its own components on nsh/base. Use or add a component in app/src/ui instead."
+              },
+              {
+                "group": [
+                  "nsh/base",
+                  "nsh/base/**"
+                ],
+                "message": "Only app/src/ui imports nsh/base. Use the matching component from app/src/ui, or add one there."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ],
+      "rules": {
+        "typescript/no-non-null-assertion": "off"
       }
     }
   ]

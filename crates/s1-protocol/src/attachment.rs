@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::macros::string_enum;
+use crate::string_enum;
 
 pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 pub const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;

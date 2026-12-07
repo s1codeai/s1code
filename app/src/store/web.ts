@@ -1,4 +1,5 @@
 import { UrlScheme } from "nsh";
+import { wait } from "../lib/timers";
 import { Client } from "s1-native";
 
 export function connectWeb(): boolean {
@@ -23,7 +24,7 @@ export function connectWeb(): boolean {
   }
   function retry() {
     Client.webClosed();
-    setTimeout(() => void connect(), delay);
+    void wait(delay).then(connect);
     delay = Math.min(delay * 2, 5000);
   }
   void connect();

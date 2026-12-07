@@ -8,6 +8,10 @@ async function horizontalBounds(element: Locator) {
 
 for (const width of [1180, 420]) {
   test(`the transcript and composer share their column width and inner axes at ${width}px`, async ({ page }) => {
+    const warnings: string[] = [];
+    page.on("console", (message) => {
+      if (message.text().includes("IndexSizeError")) warnings.push(message.text());
+    });
     await page.goto("/");
     await page.getByTestId("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
     await page.setViewportSize({ width, height: 980 });
@@ -64,6 +68,7 @@ for (const width of [1180, 420]) {
     expect(stackedEditor.right - stackedEditor.left).toBeGreaterThan((bar.right - bar.left) - 12);
     expect((edBox?.y ?? 0) + (edBox?.height ?? 0)).toBeLessThanOrEqual(sendBox?.y ?? 0);
     expect(stackedRing.center).toBe(stackedSend.center);
+    expect(warnings).toEqual([]);
   });
 }
 

@@ -32,17 +32,16 @@ impl From<ScratchError> for RpcError {
                 .with("reason", "scratch_inside_checkout")
                 .with("path", path.display().to_string()),
             ScratchError::Store(err) => err.into(),
-            other => RpcError::internal(other),
+            other @ (ScratchError::NoFolder(_) | ScratchError::Io(_)) => RpcError::internal(other),
         }
     }
 }
 
 pub fn root(home: &Path) -> PathBuf {
-    if home.as_os_str().is_empty() {
-        std::env::temp_dir().join("s1code-scratch")
-    } else {
-        home.join("scratch")
-    }
+    crate::engine::configured_home(home).map_or_else(
+        || std::env::temp_dir().join("s1code-scratch"),
+        |home| home.join("scratch"),
+    )
 }
 
 pub struct Ensured {

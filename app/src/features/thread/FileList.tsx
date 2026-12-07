@@ -1,12 +1,12 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { rootOf } from "../../store/client";
+import { rootOf } from "../../store/session";
 import { ReviewPanel } from "../../ui/ReviewPanel";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { activeWorkbenchPane, openWorkbench, selectedFile } from "../shell/state";
-import { requestDiffScope } from "../workbench/DiffPanel";
+import { activeWorkbenchPane, openWorkbench, selectedFile } from "../../shared/panes";
+import { requestDiffScope } from "../workbench/diff";
 import { relativePath } from "./paths";
 import type { FileChange } from "./rows";
 import { scopedTestId, ThreadScopeContext } from "./scope";

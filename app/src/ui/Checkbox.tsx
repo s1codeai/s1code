@@ -2,6 +2,7 @@ import { View } from "nsh";
 import { Checkbox as BaseCheckbox } from "nsh/base";
 import { Icon } from "./Icon";
 import { isNarrow } from "./layout";
+import { focusRing } from "./styles";
 
 export function Checkbox(props: {
   checked: boolean;
@@ -19,7 +20,7 @@ export function Checkbox(props: {
       indeterminate={props.indeterminate}
       disabled={props.disabled}
       hitSlop={isNarrow() ? 12 : 4}
-      class="shrink-0 rounded-sm focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
+      class={`shrink-0 rounded-sm ${focusRing} disabled:opacity-40`}
       indicatorClass="size-4 items-center justify-center rounded-sm border border-line-2 bg-raised checked:border-ink checked:bg-ink"
       indicator={
         <If when={props.indeterminate} else={

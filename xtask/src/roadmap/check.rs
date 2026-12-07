@@ -59,6 +59,17 @@ fn integrity(revision: &Revision, problems: &mut Vec<String>) {
     if tracks.len() != revision.tracks.len() {
         push("track ids must be unique".into());
     }
+    let (milestones, items) = milestone_problems(revision, &tracks, &mut push);
+    reference_problems(revision, &milestones, &mut push);
+    block_problems(revision, &milestones, &items, &mut push);
+    next_problems(revision, &items, &mut push);
+}
+
+fn milestone_problems<'r>(
+    revision: &'r Revision,
+    tracks: &HashSet<&str>,
+    push: &mut impl FnMut(String),
+) -> (HashSet<&'r str>, HashSet<&'r str>) {
     let mut milestones = HashSet::new();
     let mut items = HashSet::new();
     for milestone in &revision.milestones {
@@ -102,6 +113,14 @@ fn integrity(revision: &Revision, problems: &mut Vec<String>) {
             }
         }
     }
+    (milestones, items)
+}
+
+fn reference_problems(
+    revision: &Revision,
+    milestones: &HashSet<&str>,
+    push: &mut impl FnMut(String),
+) {
     for milestone in &revision.milestones {
         for dep in &milestone.depends {
             if !milestones.contains(dep.as_str()) {
@@ -122,6 +141,14 @@ fn integrity(revision: &Revision, problems: &mut Vec<String>) {
             }
         }
     }
+}
+
+fn block_problems(
+    revision: &Revision,
+    milestones: &HashSet<&str>,
+    items: &HashSet<&str>,
+    push: &mut impl FnMut(String),
+) {
     let mut blocks = HashSet::new();
     let mut claimed = HashSet::new();
     for block in &revision.blocks {
@@ -153,6 +180,9 @@ fn integrity(revision: &Revision, problems: &mut Vec<String>) {
             }
         }
     }
+}
+
+fn next_problems(revision: &Revision, items: &HashSet<&str>, push: &mut impl FnMut(String)) {
     let mut seen = HashSet::new();
     for id in &revision.next {
         if !items.contains(id.as_str()) {

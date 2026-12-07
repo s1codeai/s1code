@@ -1,19 +1,17 @@
-import { agents, sendMessageTo, source, type ActionResult, type AgentView, type ThreadView } from "../../store/client";
+import { agentOf, isLive } from "../../store/session";
+import { sendMessage } from "../../store/threads";
+import type { ActionResult, ThreadView } from "../../store/types";
 
-export const COMPACT_COMMAND = "/compact";
-
-export function agentOf(thread: ThreadView): AgentView | undefined {
-  return agents().find((agent) => agent.agentId === thread.agentId);
-}
+const COMPACT_COMMAND = "/compact";
 
 export function compactSupported(thread: ThreadView): boolean {
-  return agentOf(thread)?.capabilities.compact === true;
+  return agentOf(thread.agentId)?.capabilities.compact === true;
 }
 
 export function compactReady(thread: ThreadView): boolean {
-  return compactSupported(thread) && source() === "live" && !thread.busy && !thread.archived;
+  return compactSupported(thread) && isLive() && !thread.busy && !thread.archived;
 }
 
 export function compactThread(thread: ThreadView): Promise<ActionResult> {
-  return sendMessageTo(thread.envId, thread.threadId, COMPACT_COMMAND);
+  return sendMessage(thread.envId, thread.threadId, COMPACT_COMMAND);
 }

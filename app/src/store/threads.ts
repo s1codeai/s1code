@@ -1,0 +1,144 @@
+import { Client } from "s1-native";
+import { currentEnvId, currentThreadId, openThread, preferredProject, setPreferredProject, startNewThread } from "./selection";
+import { EFFORT_LEVELS, modelOf } from "./models";
+import { agentOf, LOCAL, NO_WORKSPACE } from "./session";
+import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, PermissionMode, ProjectView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+
+export const composerDrafts = {
+  restore: (json: string) => Client.draftsRestore(json),
+  snapshot: () => Client.draftsSnapshot(),
+  text: (threadId: string) => Client.draftText(threadId),
+  setText: (threadId: string, text: string) => Client.draftSetText(threadId, text),
+  addContext: (threadId: string, record: object) => Client.draftAddContext(threadId, JSON.stringify(record)),
+  referenceOffsets: (threadId: string, text: string) => Client.draftReferenceOffsets(threadId, text),
+  context: (threadId: string, text: string) => Client.draftContext(threadId, text),
+};
+
+export const plainContextText = (text: string) => Client.plainContextText(text);
+export const revealPath = (path: string) => Client.revealPath(path);
+
+export const renameProject = (project: ProjectView, name: string) => Client.renameProject(project.envId, project.projectId, name);
+export const setProjectAgent = (project: ProjectView, agentId: string) => Client.setProjectAgent(project.envId, project.projectId, agentId);
+export const removeProject = (project: ProjectView) => Client.removeProject(project.envId, project.projectId);
+export const projectWorktreeOptions = (project: ProjectView) => Client.projectWorktreeOptions(project.envId, project.projectId);
+
+export const restoreThread = (thread: ThreadView) => Client.setArchived(thread.envId, thread.threadId, false);
+export const setPinned = (thread: ThreadView, pinned: boolean) => Client.setPinned(thread.envId, thread.threadId, pinned);
+export const renameThread = (thread: ThreadView, title: string) => Client.renameThread(thread.envId, thread.threadId, title);
+export const setThreadPlan = (thread: ThreadView, plan: boolean) =>
+  Client.setInteractionMode(thread.envId, thread.threadId, plan ? "plan" : "default");
+
+export const updateModel = (envId: string, threadId: string, model: string, effort: string) =>
+  Client.updateThreadModel(envId, threadId, model, effort);
+export const updatePermission = (envId: string, threadId: string, mode: PermissionMode) => Client.updateThread(envId, threadId, mode);
+export const cancelRun = (envId: string, threadId: string) => Client.cancelRun(envId, threadId);
+export const answerQuestion = (envId: string, threadId: string, requestId: string, answers: AnswerView[]) =>
+  Client.answerQuestion(envId, threadId, requestId, answers);
+export const resolveApproval = (approval: ApprovalView, decision: Decision) =>
+  Client.resolvePermission(approval.envId, approval.requestId, decision);
+
+export const workspaceImageRead = (envId: string, threadId: string, path: string) => Client.workspaceImageRead(envId, threadId, path);
+export const toolOutputImageRead = (envId: string, threadId: string, itemId: string, index: number) =>
+  Client.toolOutputImageRead(envId, threadId, itemId, index);
+export const workspaceFileRead = (thread: ThreadRef, path: string) => Client.workspaceFileRead(thread.envId, thread.threadId, path);
+
+export function sendMessage(
+  envId: string,
+  threadId: string,
+  text: string,
+  freshContext = false,
+  context = composerDrafts.context(threadId, text),
+): Promise<ActionResult> {
+  return Client.sendMessage(envId, threadId, text, freshContext, context);
+}
+
+export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode, model: string, effort: string) {
+  const interaction = agent.capabilities.plan ? thread.interactionMode : "default";
+  return Client.switchAgent(thread.envId, thread.threadId, agent.agentId, mode, interaction, model, effort);
+}
+
+export async function implementPlan(thread: ThreadView, text: string): Promise<ActionResult> {
+  if (thread.interactionMode === "plan") {
+    const result = await Client.setInteractionMode(thread.envId, thread.threadId, "default");
+    if (!result.ok) return result;
+  }
+  return Client.sendMessage(thread.envId, thread.threadId, text, false);
+}
+
+export async function archiveThread(thread: ThreadView): Promise<ActionResult> {
+  const wasCurrent = currentThreadId() === thread.threadId && currentEnvId() === thread.envId;
+  const result = await Client.setArchived(thread.envId, thread.threadId, true);
+  if (result.ok && wasCurrent) startNewThread();
+  return result;
+}
+
+export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
+  const result = await Client.deleteThread(thread.envId, thread.threadId);
+  if (result.ok && currentThreadId() === thread.threadId) startNewThread();
+  return result;
+}
+
+export async function addProjectAt(path: string): Promise<ActionResult> {
+  const result = await Client.createProject(LOCAL, path);
+  if (result.ok && result.id) setPreferredProject(result.id);
+  return result;
+}
+
+export async function addProject(title: string): Promise<ActionResult | null> {
+  const path = await Client.pickFolder(title);
+  return path ? addProjectAt(path) : null;
+}
+
+export async function ensureScratchProject(): Promise<ActionResult> {
+  const result = await Client.ensureScratchProject(LOCAL);
+  if (result.ok && result.id && preferredProject() === NO_WORKSPACE) setPreferredProject(result.id);
+  return result;
+}
+
+const EFFORT_SUFFIX = new RegExp(` \\((?:${EFFORT_LEVELS.join("|")})\\)$`, "i");
+
+function readableTokens(text: string): string {
+  return plainContextText(text)
+    .replace(/\[([^[\]\n]{0,512})\]\(\.\/[^)\s]+\)/g, "$1")
+    .replace(/model:([^\s/]+)\/(\S+)/g, (token: string, agentId: string, modelId: string) => {
+      const name = modelOf(agentOf(agentId), modelId)?.name;
+      return name ? name.replace(EFFORT_SUFFIX, "") : token;
+    })
+    .replace(/\s+/g, " ");
+}
+
+function titleFrom(text: string): string {
+  const line = readableTokens(text.trim().split("\n")[0] ?? "").trim();
+  return line.length > 60 ? `${line.slice(0, 57)}...` : line;
+}
+
+type ThreadChoice = {
+  projectId: string;
+  agentId: string;
+  mode: PermissionMode;
+  model: string;
+  effort: string;
+  plan: boolean;
+  workspace?: WorkspaceRequest;
+};
+
+export async function createThreadFromDraft(choice: ThreadChoice, text: string): Promise<ActionResult> {
+  if (!text.trim()) return { ok: false, code: "emptyMessage" };
+  const created = await Client.createThreadWithOptions(LOCAL, choice.projectId, choice.agentId, {
+    permissionMode: choice.mode,
+    interactionMode: choice.plan ? "plan" : "default",
+    model: choice.model,
+    effort: choice.effort,
+    title: titleFrom(text),
+    initialMessage: text,
+    workspace: choice.workspace,
+  });
+  if (created.ok && created.id) setPreferredProject(choice.projectId);
+  return created;
+}
+
+export async function sendInitialMessage(threadId: string, text: string): Promise<ActionResult> {
+  const sent = await Client.sendInitialMessage(LOCAL, threadId, text);
+  if (sent.ok) openThread(threadId, LOCAL);
+  return sent;
+}

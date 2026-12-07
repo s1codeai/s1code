@@ -1,62 +1,71 @@
+use nsh_core::prelude::*;
 use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::ops::{
-    ToolOutputImageParams, ToolOutputImageRead, WorkspaceFileParams, WorkspaceFileRead,
-    WorkspaceImageContent, WorkspaceImageRead,
+    ToolOutputImageParams, ToolOutputImageRead, WorkspaceFileContent, WorkspaceFileParams,
+    WorkspaceFileRead, WorkspaceImageContent, WorkspaceImageRead,
 };
 
-use crate::failure::FailureCode;
-use crate::session;
-use crate::views::FileTextView;
+use crate::bridge::view_from;
+use crate::codes::FailureCode;
+use crate::rpc;
 
-fn failed_text(path: String, code: FailureCode) -> FileTextView {
-    FileTextView {
-        path,
-        error: Some(code),
-        ..FileTextView::default()
-    }
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct FileTextView {
+    pub path: String,
+    pub text: String,
+    pub size_bytes: f64,
+    pub binary: bool,
+    pub truncated: bool,
+    pub error: Option<FailureCode>,
 }
 
-pub async fn read(thread_id: String, path: String) -> FileTextView {
-    let Some(session) = session::current() else {
-        return failed_text(path, FailureCode::Disconnected);
-    };
+view_from!(WorkspaceFileContent => FileTextView {
+    path,
+    text,
+    size_bytes,
+    binary,
+    truncated,
+    ..Default::default()
+});
+
+pub async fn read(env_id: &str, thread_id: String, path: String) -> FileTextView {
     let params = WorkspaceFileParams {
         thread_id: ThreadId::from_raw(thread_id),
         path: path.clone(),
     };
-    match session.request::<WorkspaceFileRead>(&params).await {
-        Ok(content) => FileTextView {
-            path: content.path,
-            text: content.text,
-            size_bytes: content.size_bytes as f64,
-            binary: content.binary,
-            truncated: content.truncated,
-            error: None,
+    match rpc::call::<WorkspaceFileRead>(env_id, &params).await {
+        Ok(content) => content.into(),
+        Err(failure) => FileTextView {
+            path,
+            error: Some(failure.code),
+            ..FileTextView::default()
         },
-        Err(error) => failed_text(path, error.code.into()),
     }
 }
 
-pub async fn read_image(thread_id: String, path: String) -> Option<String> {
-    let session = session::current()?;
-    let content = session
-        .request::<WorkspaceImageRead>(&WorkspaceFileParams {
-            thread_id: ThreadId::from_raw(thread_id),
-            path,
-        })
+pub async fn read_image(env_id: &str, thread_id: String, path: String) -> Option<String> {
+    let params = WorkspaceFileParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        path,
+    };
+    let content = rpc::call::<WorkspaceImageRead>(env_id, &params)
         .await
         .ok()?;
     Some(image_src(content))
 }
 
-pub async fn read_tool_image(thread_id: String, item_id: String, index: u32) -> Option<String> {
-    let session = session::current()?;
-    let content = session
-        .request::<ToolOutputImageRead>(&ToolOutputImageParams {
-            thread_id: ThreadId::from_raw(thread_id),
-            item_id: ItemId::from_raw(item_id),
-            index,
-        })
+pub async fn read_tool_image(
+    env_id: &str,
+    thread_id: String,
+    item_id: String,
+    index: u32,
+) -> Option<String> {
+    let params = ToolOutputImageParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        item_id: ItemId::from_raw(item_id),
+        index,
+    };
+    let content = rpc::call::<ToolOutputImageRead>(env_id, &params)
         .await
         .ok()?;
     Some(image_src(content))

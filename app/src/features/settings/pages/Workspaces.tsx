@@ -1,22 +1,23 @@
-import { showWorktreeSettingsFirst } from "../../shell/state";
+import { showWorktreeSettingsFirst } from "../../../shared/dialogs";
+import { isRenaming, startRename } from "../../../shared/rename";
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { Row, settingText, Target } from "../rows";
-import { agents, saveWorktreeLaunch, saveWorktreesDirectory, setProjectAgent, settings, source, workspaces, type ProjectView } from "../../../store/client";
+import { Row, settingText, SwitchRow, Target } from "../rows";
+import { agentOf, agents, settings, workspaces, isLive } from "../../../store/session";
+import { saveWorktreeLaunch, saveWorktreesDirectory } from "../../../store/settings";
+import { setProjectAgent } from "../../../store/threads";
+import type { FailureCode, ProjectView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
-import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { pickProject } from "../../newthread/actions";
-import { saveSetting } from "../save";
-import { reportAsync, reveal } from "../../shell/feedback";
-import { failureText } from "../../shell/failures";
-import { shortPath } from "../../shell/names";
+import { persist, reveal, saveSetting } from "../../../shared/feedback";
+import { failureText } from "../../../shared/failures";
+import { shortPath } from "../../../shared/names";
 import { InlineInput } from "../../../ui/InlineInput";
-import { isRenaming, startRename } from "../../shell/state";
 import { finishWorkspaceRename, removeWorkspace } from "../../sidebar/actions";
 import { WorktreeManagement, worktreeRows } from "./WorktreeManagement";
 
@@ -34,8 +35,7 @@ const startFromOrigin = settingText("new.worktree.startFromOrigin", { aliases: [
 export const workspacesRows = () => [addWorkspace, ...workspaces().map(workspaceEntry), location, startFromOrigin, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
-  const live = () => source() === "live";
-  const fallbackAgent = () => agents().find((agent) => agent.agentId === settings().defaultAgentId)?.name ?? "";
+  const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
   return (
     <Row
       entry={workspaceEntry(props.project)}
@@ -59,14 +59,14 @@ function WorkspaceRow(props: { project: ProjectView }) {
         testID={`workspace-${props.project.projectId}-agent`}
         label={t("settings.workspace.agent")}
         value={props.project.defaultAgentId ?? ""}
-        disabled={!live()}
+        disabled={!isLive()}
         options={[
           { value: "", label: fallbackAgent() ? t("settings.workspace.agentDefaultNamed", { agent: fallbackAgent() }) : t("settings.workspace.agentDefault") },
           ...agents()
             .filter((agent) => agent.enabled)
             .map((agent) => ({ value: agent.agentId, label: agent.name })),
         ]}
-        onChange={(value) => saveSetting(setProjectAgent(props.project, value))}
+        onChange={(value) => persist(setProjectAgent(props.project, value))}
       />
       <Menu
         label={t("settings.workspace.more")}
@@ -75,12 +75,12 @@ function WorkspaceRow(props: { project: ProjectView }) {
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} />}
         testID={`workspace-${props.project.projectId}-more`}
       >
-        <MenuItem label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => startRename(props.project.projectId, "settings")} />
+        <MenuItem label={t("settings.workspace.rename")} disabled={!isLive()} onSelect={() => startRename(props.project.projectId, "settings")} />
         <MenuItem label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
         <MenuSeparator />
         <MenuItem
           label={t("settings.workspace.remove")}
-          disabled={!live()}
+          disabled={!isLive()}
           onSelect={() => void removeWorkspace(props.project)}
           testID={`workspace-${props.project.projectId}-remove`}
         />
@@ -90,12 +90,13 @@ function WorkspaceRow(props: { project: ProjectView }) {
 }
 
 function WorktreeLocation() {
-  const live = () => source() === "live";
-  const save = (value: string) => {
-    if (!live()) return;
-    reportAsync(saveWorktreesDirectory(value), (code) =>
-      code === "invalidParams" ? t("settings.worktree.invalidLocation") : failureText(code),
-    );
+  const locationFailure = (code: FailureCode | null | undefined) =>
+    code === "invalidParams" ? t("settings.worktree.invalidLocation") : failureText(code);
+  const commit = (value: string) => {
+    if (isLive()) saveSetting(saveWorktreesDirectory(value), locationFailure);
+  };
+  const reset = () => {
+    if (isLive()) persist(saveWorktreesDirectory(""), locationFailure);
   };
   return (
     <SettingGroup>
@@ -107,28 +108,27 @@ function WorktreeLocation() {
           value={settings().worktreesDirectory}
           width="small"
           mono
-          disabled={!live()}
-          onCommit={save}
+          disabled={!isLive()}
+          onCommit={commit}
         />
         <If when={settings().worktreesDirectory !== ""}>
           <Button
             label={t("settings.worktree.reset")}
             accessibilityLabel={t("settings.worktree.resetLocation")}
             testID="worktrees-location-reset"
-            disabled={!live()}
-            onPress={() => save("")}
+            disabled={!isLive()}
+            onPress={reset}
           />
         </If>
       </Row>
-      <Row entry={startFromOrigin}>
-        <Switch
-          testID="setting-worktrees-start-from-origin"
-          label={t("settings.worktree.startFromRemoteDefault")}
-          checked={settings().newWorktreesStartFromOrigin}
-          disabled={!live()}
-          onChange={(checked) => saveSetting(saveWorktreeLaunch({ startFromOrigin: checked }))}
-        />
-      </Row>
+      <SwitchRow
+        entry={startFromOrigin}
+        label={t("settings.worktree.startFromRemoteDefault")}
+        testID="setting-worktrees-start-from-origin"
+        checked={settings().newWorktreesStartFromOrigin}
+        disabled={!isLive()}
+        save={(checked) => saveWorktreeLaunch({ startFromOrigin: checked })}
+      />
     </SettingGroup>
   );
 }
@@ -141,7 +141,7 @@ export function WorkspacesPage() {
       <SettingGroup
         trailing={
           <Target entry={addWorkspace}>
-            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={source() !== "live"} onPress={pickProject} testID="workspace-add" />
+            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={!isLive()} onPress={pickProject} testID="workspace-add" />
           </Target>
         }
       >

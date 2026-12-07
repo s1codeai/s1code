@@ -3,7 +3,10 @@ use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::model::{Actor, Timestamp};
 use s1_protocol::task::{TransferKind, TransferStatus};
 
-use super::{Store, StoreResult, parse_column};
+use super::row::{self, RowExt};
+use super::{Store, StoreResult};
+
+use crate::sync::LockExt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContextTransfer {
@@ -19,6 +22,30 @@ pub struct ContextTransfer {
     pub updated_at: Timestamp,
 }
 
+impl ContextTransfer {
+    pub(crate) fn pending(
+        kind: TransferKind,
+        source: &ThreadId,
+        target: &ThreadId,
+        source_run_id: Option<TurnId>,
+        created_by: Actor,
+        at: Timestamp,
+    ) -> Self {
+        Self {
+            transfer_id: crate::mcp::context_transfer::transfer_id(kind, source, target),
+            kind,
+            source_thread_id: source.clone(),
+            target_thread_id: target.clone(),
+            source_run_id,
+            status: TransferStatus::Pending,
+            error: None,
+            created_by,
+            created_at: at,
+            updated_at: at,
+        }
+    }
+}
+
 const COLUMNS: &str =
     "transfer_id, kind, source_thread_id, target_thread_id, source_run_id, status,
     error, created_by, created_at, updated_at";
@@ -26,13 +53,13 @@ const COLUMNS: &str =
 fn read_transfer(row: &Row<'_>) -> rusqlite::Result<ContextTransfer> {
     Ok(ContextTransfer {
         transfer_id: row.get(0)?,
-        kind: parse_column(1, &row.get::<_, String>(1)?, TransferKind::parse)?,
-        source_thread_id: ThreadId::from_raw(row.get::<_, String>(2)?),
-        target_thread_id: ThreadId::from_raw(row.get::<_, String>(3)?),
-        source_run_id: row.get::<_, Option<String>>(4)?.map(TurnId::from_raw),
-        status: parse_column(5, &row.get::<_, String>(5)?, TransferStatus::parse)?,
+        kind: row.parsed(1, TransferKind::parse)?,
+        source_thread_id: row.id(2)?,
+        target_thread_id: row.id(3)?,
+        source_run_id: row.id_opt(4)?,
+        status: row.parsed(5, TransferStatus::parse)?,
         error: row.get(6)?,
-        created_by: parse_column(7, &row.get::<_, String>(7)?, Actor::parse)?,
+        created_by: row.parsed(7, Actor::parse)?,
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
     })
@@ -40,7 +67,7 @@ fn read_transfer(row: &Row<'_>) -> rusqlite::Result<ContextTransfer> {
 
 impl Store {
     pub fn insert_transfer(&self, transfer: &ContextTransfer) -> StoreResult<()> {
-        self.lock().execute(
+        self.conn.locked().execute(
             &format!("INSERT INTO context_transfers ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"),
             params![
                 transfer.transfer_id,
@@ -63,12 +90,15 @@ impl Store {
         filter: &str,
         thread: &ThreadId,
     ) -> StoreResult<Vec<ContextTransfer>> {
-        let conn = self.lock();
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM context_transfers WHERE {filter} ORDER BY created_at, rowid"
-        ))?;
-        let rows = stmt.query_map([thread.as_str()], read_transfer)?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let conn = self.conn.locked();
+        row::list(
+            &conn,
+            &format!(
+                "SELECT {COLUMNS} FROM context_transfers WHERE {filter} ORDER BY created_at, rowid"
+            ),
+            [thread.as_str()],
+            read_transfer,
+        )
     }
 
     pub fn transfers_touching(&self, thread: &ThreadId) -> StoreResult<Vec<ContextTransfer>> {
@@ -86,7 +116,7 @@ impl Store {
         error: Option<&str>,
         at: Timestamp,
     ) -> StoreResult<()> {
-        self.lock().execute(
+        self.conn.locked().execute(
             "UPDATE context_transfers SET status = ?2, error = COALESCE(?3, error), updated_at = ?4
              WHERE transfer_id = ?1",
             params![transfer_id, status.as_str(), error, at],

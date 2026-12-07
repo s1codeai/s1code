@@ -1,4 +1,3 @@
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -7,38 +6,23 @@ use s1_codex::CodexProvider;
 use s1_protocol::event::StopReason;
 use s1_protocol::item::{ItemBody, ItemStatus, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_provider::testing::{Lifelines, WAIT, install_script, next, ready, turn_ended, until};
 use s1_provider::{
-    DriverCommand, DriverEvent, DriverHandle, LaunchCommand, SessionConfig, StartError,
-    SubagentUpdate,
+    DriverCommand, DriverEvent, LaunchCommand, Provider, SessionConfig, StartError, SubagentUpdate,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const SCRIPT: &str = include_str!("support/fake_app_server.py");
-const WAIT: Duration = Duration::from_secs(15);
 
-static PROGRAM: LazyLock<PathBuf> = LazyLock::new(|| install_script("fake-codex", SCRIPT));
-
-fn install_script(name: &str, contents: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let path = dir.join(name);
-    let current = std::fs::read_to_string(&path).ok();
-    let executable =
-        std::fs::metadata(&path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0);
-    if current.as_deref() == Some(contents) && executable {
-        return path;
-    }
-    let staging = dir.join(format!("{name}.{}", std::process::id()));
-    std::fs::write(&staging, contents).unwrap();
-    std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::rename(&staging, &path).unwrap();
-    path
-}
+static PROGRAM: LazyLock<PathBuf> =
+    LazyLock::new(|| install_script(Path::new(env!("CARGO_TARGET_TMPDIR")), "fake-codex", SCRIPT));
 
 struct Fake {
     dir: TempDir,
     program: String,
     log: PathBuf,
+    servers: Lifelines,
 }
 
 fn fake() -> Fake {
@@ -46,6 +30,7 @@ fn fake() -> Fake {
     let log = dir.path().join("log.jsonl");
     Fake {
         program: PROGRAM.display().to_string(),
+        servers: Lifelines::bind(&dir.path().join("servers")),
         log,
         dir,
     }
@@ -57,29 +42,20 @@ impl Fake {
         env.remove("CODEX_INTERNAL_ORIGINATOR_OVERRIDE");
         env.remove("CODEX_HOME");
         env.insert("FAKE_LOG".into(), self.log.display().to_string());
+        env.insert(
+            "FAKE_LIFELINE".into(),
+            self.dir.path().join("servers").display().to_string(),
+        );
         env
     }
 
     fn config(&self, mode: PermissionMode, resume: Option<&str>) -> SessionConfig {
         SessionConfig {
-            thread_key: "thr_test".into(),
-            cwd: self.dir.path().to_path_buf(),
             env: self.env(),
-            program: self.program.clone(),
-            args: Vec::new(),
-            effort: None,
-            service_tier: None,
             mode,
             resume: resume.map(str::to_owned),
-            resume_at: None,
-            model: None,
-            title: None,
-            client_name: "s1code".into(),
             client_version: "9.9.9".into(),
-            mcp: None,
-            instructions: Vec::new(),
-            interaction_mode: Default::default(),
-            auto_compact: true,
+            ..SessionConfig::new("thr_test", self.dir.path(), self.program.clone())
         }
     }
 
@@ -105,49 +81,6 @@ impl Fake {
             .filter(|e| e["kind"] == kind)
             .map(|e| e["payload"].clone())
             .collect()
-    }
-
-    async fn eventually<F: Fn(&Fake) -> bool>(&self, check: F) -> bool {
-        for _ in 0..100 {
-            if check(self) {
-                return true;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        false
-    }
-}
-
-async fn next(handle: &mut DriverHandle) -> DriverEvent {
-    tokio::time::timeout(WAIT, handle.events.recv())
-        .await
-        .expect("timed out waiting for an event")
-        .expect("event channel closed")
-}
-
-async fn until<F: Fn(&DriverEvent) -> bool>(
-    handle: &mut DriverHandle,
-    done: F,
-) -> Vec<DriverEvent> {
-    let mut seen = Vec::new();
-    loop {
-        let event = next(handle).await;
-        let stop = done(&event);
-        seen.push(event);
-        if stop {
-            return seen;
-        }
-    }
-}
-
-fn is_turn_end(event: &DriverEvent) -> bool {
-    matches!(event, DriverEvent::TurnEnded { .. })
-}
-
-async fn ready(handle: &mut DriverHandle) -> String {
-    match next(handle).await {
-        DriverEvent::Ready { native_id } => native_id,
-        other => panic!("expected Ready, got {other:?}"),
     }
 }
 
@@ -251,7 +184,7 @@ async fn handshake_prompt_approval_and_completion() {
         request_key: "0".into(),
         decision: Decision::AllowOnce,
     });
-    let after = until(&mut handle, is_turn_end).await;
+    let after = until(&mut handle, turn_ended).await;
     assert!(after.iter().any(|e| matches!(
         e,
         DriverEvent::Tool { urgent: false, body: ItemBody::ExecCommand { output, .. }, .. } if output.head == "hello\n"
@@ -314,7 +247,7 @@ async fn two_sessions_share_one_process_and_route_by_thread() {
     first.send(DriverCommand::prompt("echo"));
     second.send(DriverCommand::prompt("echo"));
     for (handle, id) in [(&mut first, &first_id), (&mut second, &second_id)] {
-        let events = until(handle, is_turn_end).await;
+        let events = until(handle, turn_ended).await;
         let text: String = events
             .iter()
             .filter_map(|e| match e {
@@ -353,10 +286,10 @@ async fn compact_command_starts_native_compaction_instead_of_a_turn() {
         .unwrap();
     let thread = ready(&mut handle).await;
     handle.send(DriverCommand::prompt(" /Compact "));
-    let events = until(&mut handle, is_turn_end).await;
+    let events = until(&mut handle, turn_ended).await;
     assert!(events.iter().any(|e| matches!(
         e,
-        DriverEvent::Tool { body: ItemBody::Generic { tool, .. }, .. } if tool == "context_compaction"
+        DriverEvent::Tool { body, .. } if body.is_compaction()
     )));
     assert!(matches!(
         events.last(),
@@ -384,7 +317,7 @@ async fn full_access_auto_accepts_command_approvals() {
     ready(&mut handle).await;
     handle.send(DriverCommand::SetMode(PermissionMode::FullAccess));
     handle.send(DriverCommand::prompt("approve"));
-    let events = until(&mut handle, is_turn_end).await;
+    let events = until(&mut handle, turn_ended).await;
     assert!(!events.iter().any(|e| matches!(e, DriverEvent::Approval(_))));
     assert!(matches!(
         events.last(),
@@ -426,7 +359,7 @@ async fn interrupt_sends_turn_interrupt_and_reports_cancelled() {
     })
     .await;
     handle.send(DriverCommand::Interrupt);
-    let events = until(&mut handle, is_turn_end).await;
+    let events = until(&mut handle, turn_ended).await;
     assert!(events.iter().any(|e| matches!(
         e,
         DriverEvent::Tool {
@@ -447,12 +380,14 @@ async fn interrupt_sends_turn_interrupt_and_reports_cancelled() {
         interrupts[0]["params"],
         json!({ "threadId": thread, "turnId": "turn-2" })
     );
-    assert!(
-        fake.eventually(|f| !f
-            .received("thread/backgroundTerminals/terminate")
-            .is_empty())
-            .await
-    );
+    let mut server = fake.servers.next().await;
+    server
+        .until(|| {
+            !fake
+                .received("thread/backgroundTerminals/terminate")
+                .is_empty()
+        })
+        .await;
     assert_eq!(
         fake.received("thread/backgroundTerminals/terminate")[0]["params"],
         json!({ "threadId": thread, "processId": "4242" })
@@ -500,7 +435,7 @@ async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
         text: "late".into(),
         attachments: Vec::new(),
     });
-    let events = until(&mut handle, is_turn_end).await;
+    let events = until(&mut handle, turn_ended).await;
     assert!(
         events
             .iter()
@@ -538,7 +473,7 @@ async fn native_subagent_streams_into_its_own_child_events() {
         .unwrap();
     ready(&mut handle).await;
     handle.send(DriverCommand::prompt("subagent"));
-    let events = until(&mut handle, is_turn_end).await;
+    let events = until(&mut handle, turn_ended).await;
     let delegation = |event: &DriverEvent| match event {
         DriverEvent::Tool {
             key,
@@ -601,7 +536,7 @@ async fn native_subagent_streams_into_its_own_child_events() {
         event,
         DriverEvent::TextDone { text: Some(text), .. } if text == "Hello."
     )));
-    assert_eq!(events.iter().filter(|event| is_turn_end(event)).count(), 1);
+    assert_eq!(events.iter().filter(|event| turn_ended(event)).count(), 1);
     assert!(matches!(
         events.last(),
         Some(DriverEvent::TurnEnded {
@@ -610,7 +545,7 @@ async fn native_subagent_streams_into_its_own_child_events() {
         })
     ));
     handle.send(DriverCommand::prompt("echo"));
-    let events = until(&mut handle, is_turn_end).await;
+    let events = until(&mut handle, turn_ended).await;
     assert!(events.iter().any(|e| matches!(
         e,
         DriverEvent::TextDone { text: Some(t), .. } if t.starts_with("reply ")
@@ -648,7 +583,7 @@ async fn native_subagent_approval_is_asked_on_the_child_and_answered() {
         request_key: request.request_key.clone(),
         decision: Decision::AllowOnce,
     });
-    let events = until(&mut handle, is_turn_end).await;
+    let events = until(&mut handle, turn_ended).await;
     assert!(
         child_events(&events)
             .iter()
@@ -678,7 +613,7 @@ async fn events_before_turn_start_response_are_handled() {
         .unwrap();
     ready(&mut handle).await;
     handle.send(DriverCommand::prompt("early"));
-    let events = until(&mut handle, is_turn_end).await;
+    let events = until(&mut handle, turn_ended).await;
     assert!(events.iter().any(|e| matches!(
         e,
         DriverEvent::TextDone { text: Some(t), .. } if t == "early bird"
@@ -691,7 +626,7 @@ async fn events_before_turn_start_response_are_handled() {
         })
     ));
     handle.send(DriverCommand::prompt("echo"));
-    let events = until(&mut handle, is_turn_end).await;
+    let events = until(&mut handle, turn_ended).await;
     assert!(matches!(
         events.last(),
         Some(DriverEvent::TurnEnded {
@@ -712,7 +647,7 @@ async fn failed_turn_maps_auth_errors() {
         .unwrap();
     ready(&mut handle).await;
     handle.send(DriverCommand::prompt("fail"));
-    let events = until(&mut handle, is_turn_end).await;
+    let events = until(&mut handle, turn_ended).await;
     match events.last() {
         Some(DriverEvent::TurnEnded {
             stop: StopReason::Failed,
@@ -737,7 +672,7 @@ async fn resolved_request_withdraws_approval_and_sends_nothing() {
         .unwrap();
     ready(&mut handle).await;
     handle.send(DriverCommand::prompt("withdraw"));
-    let events = until(&mut handle, is_turn_end).await;
+    let events = until(&mut handle, turn_ended).await;
     let approval = events
         .iter()
         .position(|e| matches!(e, DriverEvent::Approval(_)));
@@ -750,7 +685,7 @@ async fn resolved_request_withdraws_approval_and_sends_nothing() {
         decision: Decision::AllowOnce,
     });
     handle.send(DriverCommand::prompt("echo"));
-    until(&mut handle, is_turn_end).await;
+    until(&mut handle, turn_ended).await;
     assert!(fake.of_kind("response").is_empty());
     provider.shutdown().await;
 }
@@ -911,10 +846,10 @@ async fn shutdown_unsubscribes_and_closes_events() {
             .unwrap()
             .is_none()
     );
-    assert!(
-        fake.eventually(|f| !f.received("thread/unsubscribe").is_empty())
-            .await
-    );
+    let mut server = fake.servers.next().await;
+    server
+        .until(|| !fake.received("thread/unsubscribe").is_empty())
+        .await;
     assert_eq!(
         fake.received("thread/unsubscribe")[0]["params"],
         json!({ "threadId": thread })
@@ -927,7 +862,7 @@ async fn probe_reads_version_and_account() {
     let fake = fake();
     let provider = CodexProvider::new();
     let status = provider
-        .probe(&LaunchCommand {
+        .probe(LaunchCommand {
             program: fake.program.clone(),
             args: vec!["-c".into(), "model=o9-mini".into()],
             env: fake.env(),
@@ -951,7 +886,7 @@ async fn probe_reads_version_and_account() {
     assert_eq!(fake.received("account/read")[0]["params"], json!({}));
 
     let missing = provider
-        .probe(&LaunchCommand {
+        .probe(LaunchCommand {
             program: "/definitely/not/here/codex".into(),
             args: Vec::new(),
             env: fake.env(),
@@ -970,4 +905,54 @@ async fn probe_reads_version_and_account() {
         })
         .await;
     assert!(matches!(not_found, Err(StartError::NotInstalled(_))));
+}
+
+#[tokio::test]
+async fn idle_release_unsubscribes_kills_and_reattaches_on_next_prompt() {
+    let fake = fake();
+    let provider = CodexProvider::with_idle_timeout(Duration::from_millis(300));
+    let config = SessionConfig {
+        model: Some("gpt-6-astra".into()),
+        ..fake.config(PermissionMode::ApprovalRequired, None)
+    };
+    let mut handle = provider.start(config).await.unwrap();
+    let thread = ready(&mut handle).await;
+    assert!(fake.received("model/list").is_empty());
+
+    let mut first = fake.servers.next().await;
+    first
+        .until(|| !fake.received("thread/unsubscribe").is_empty())
+        .await;
+    first.ended().await;
+    assert_eq!(
+        fake.received("thread/unsubscribe")[0]["params"],
+        json!({ "threadId": thread })
+    );
+
+    handle.send(DriverCommand::prompt("echo"));
+    let events = until(&mut handle, turn_ended).await;
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, DriverEvent::Ready { .. }))
+    );
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+    assert_eq!(fake.received("initialize").len(), 2);
+    let resume = &fake.received("thread/resume")[0]["params"];
+    assert_eq!(resume["threadId"], json!(thread));
+    assert_eq!(resume["excludeTurns"], true);
+    assert_eq!(resume["model"], "gpt-6-astra");
+    let turn = &fake.received("turn/start")[0]["params"];
+    assert_eq!(turn["effort"], "medium");
+    assert_eq!(
+        turn["collaborationMode"],
+        json!({ "mode": "default", "settings": { "model": "gpt-6-astra", "reasoning_effort": "medium" } })
+    );
+    provider.shutdown().await;
 }

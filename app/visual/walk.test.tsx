@@ -1,6 +1,6 @@
 import { open, test } from "nsh/test";
 
-const shots = "shots/walk";
+const shots = "app/shots/walk";
 
 type Size = { width: number; height: number };
 
@@ -8,8 +8,9 @@ const wide: Size = { width: 1200, height: 800 };
 const compact: Size = { width: 760, height: 800 };
 const narrow: Size = { width: 400, height: 820 };
 
-async function settle(opening: ReturnType<typeof open>) {
-  const app = await opening;
+async function settle(size: Size, storage: Record<string, string>) {
+  const app = await open("../App.tsx", { ...size, storage });
+  await app.setViewport(size.width, size.height);
   await app.wait(400);
   return app;
 }
@@ -34,12 +35,12 @@ async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Pro
 }
 
 async function expandAll(app: Awaited<ReturnType<typeof open>>) {
-  await app.press("id:worked");
+  await app.press("id:worked >> nth=0");
   await app.waitFor("text:cargo test");
 }
 
 test("wide english, light and dark", async () => {
-  const app = await settle(open("../App.tsx", { ...wide, storage: {} }));
+  const app = await settle(wide, {});
   await app.waitFor("text:Worked for", { timeout: 10000 });
   if (!(await capture(app, "01-wide-light-en-final"))) return;
   await app.press("id:nav-search");
@@ -67,13 +68,13 @@ test("wide english, light and dark", async () => {
   await app.setColorScheme("dark");
   await app.wait(400);
   await capture(app, "03-wide-dark-en-expanded");
-  await app.press("id:chip-changes");
+  await app.keyboard.press("mod+shift+d");
   await app.wait(400);
   await capture(app, "04-wide-dark-en-workbench");
 }, 120000);
 
 test("wide approval in both languages", async () => {
-  const app = await settle(open("../App.tsx", { ...wide, storage: {} }));
+  const app = await settle(wide, {});
   await ask(app);
   if (!(await capture(app, "05-wide-light-en-approval"))) return;
   await app.press("id:agent-menu");
@@ -81,7 +82,7 @@ test("wide approval in both languages", async () => {
   await app.press("id:permission-menu");
   await app.wait(300);
   await capture(app, "06-wide-light-en-menu");
-  const zh = await settle(open("../App.tsx", { ...wide, storage: { locale: "zh-CN" } }));
+  const zh = await settle(wide, { locale: "zh-CN" });
   await ask(zh);
   await capture(zh, "07-wide-light-zh-approval");
   await zh.setColorScheme("dark");
@@ -92,7 +93,7 @@ test("wide approval in both languages", async () => {
 }, 120000);
 
 test("wide chinese expanded and settings", async () => {
-  const app = await settle(open("../App.tsx", { ...wide, storage: { locale: "zh-CN" } }));
+  const app = await settle(wide, { locale: "zh-CN" });
   await app.waitFor("text:用时", { timeout: 10000 });
   if (!(await capture(app, "09-wide-light-zh-final"))) return;
   await expandAll(app);
@@ -108,19 +109,19 @@ test("wide chinese expanded and settings", async () => {
 }, 120000);
 
 test("compact and narrow", async () => {
-  const app = await settle(open("../App.tsx", { ...compact, storage: {} }));
+  const app = await settle(compact, {});
   await app.waitFor("text:Worked for", { timeout: 10000 });
   if (!(await capture(app, "12-compact-light-en"))) return;
-  await app.press("id:chip-changes");
+  await app.keyboard.press("mod+shift+d");
   await app.wait(300);
   await capture(app, "13-compact-light-en-workbench");
-  const phone = await settle(open("../App.tsx", { ...narrow, storage: {} }));
+  const phone = await settle(narrow, {});
   await phone.waitFor("text:Worked for", { timeout: 10000 });
   await capture(phone, "14-narrow-light-en");
   await phone.press("id:open-drawer");
   await phone.wait(500);
   await capture(phone, "15-narrow-light-en-drawer");
-  const phoneZh = await settle(open("../App.tsx", { ...narrow, storage: { locale: "zh-CN" } }));
+  const phoneZh = await settle(narrow, { locale: "zh-CN" });
   await ask(phoneZh);
   await phoneZh.setColorScheme("dark");
   await phoneZh.wait(400);

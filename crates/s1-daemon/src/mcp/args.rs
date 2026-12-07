@@ -1,10 +1,21 @@
 use std::ops::Deref;
+use std::time::Duration;
 
 use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 use s1_protocol::task::ProviderOption;
+
+const DEFAULT_WAIT: Duration = Duration::from_secs(30);
+const MAX_WAIT: Duration = Duration::from_secs(45);
+
+pub fn wait_budget(timeout_ms: Option<f64>) -> Duration {
+    timeout_ms
+        .filter(|ms| ms.is_finite())
+        .map_or(DEFAULT_WAIT, |ms| Duration::from_millis(ms.max(1.0) as u64))
+        .min(MAX_WAIT)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Text<const MAX: usize>(String);
@@ -21,6 +32,15 @@ impl<const MAX: usize> Text<MAX> {
 
     pub fn into_string(self) -> String {
         self.0
+    }
+}
+
+impl RequestKey {
+    pub fn or_random(key: Option<&Self>) -> String {
+        key.map_or_else(
+            || uuid::Uuid::new_v4().to_string(),
+            |key| key.as_str().to_owned(),
+        )
     }
 }
 
@@ -68,6 +88,33 @@ impl<'de, const MAX: usize> Deserialize<'de> for Limit<MAX> {
             value => Ok(Self(usize::try_from(value).unwrap_or(MAX).min(MAX))),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StrictLimit<const MAX: usize>(usize);
+
+impl<const MAX: usize> StrictLimit<MAX> {
+    pub fn or(limit: Option<Self>, default: usize) -> usize {
+        limit.map_or(default, |limit| limit.0)
+    }
+}
+
+impl<'de, const MAX: usize> Deserialize<'de> for StrictLimit<MAX> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match usize::try_from(u64::deserialize(deserializer)?) {
+            Ok(value) if (1..=MAX).contains(&value) => Ok(Self(value)),
+            _ => Err(D::Error::custom(format!(
+                "expected a limit between 1 and {MAX}"
+            ))),
+        }
+    }
+}
+
+pub fn page<T>(items: Vec<T>, cursor: usize, limit: usize) -> (Vec<T>, Option<usize>) {
+    let total = items.len();
+    let page: Vec<T> = items.into_iter().skip(cursor).take(limit).collect();
+    let end = cursor + page.len();
+    (page, (end < total).then_some(end))
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

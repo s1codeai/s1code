@@ -1,20 +1,13 @@
-import { relativePath } from "./paths";
+import { LOCAL } from "../../store/session";
+import type { ThreadRef } from "../../store/types";
+import { relativePath, safeDecode } from "./paths";
 
-export type ThreadTarget = { envId: string; threadId: string };
 export type FileLinkTarget = { path: string; line?: number };
 
-const LOCAL = "local";
-
-export function threadTarget(url: string): ThreadTarget | null {
+export function threadTarget(url: string): ThreadRef | null {
   const [scheme, rest] = url.split("://", 2);
   if (rest === undefined) return null;
-  const parts = rest.split("/").map((part) => {
-    try {
-      return decodeURIComponent(part);
-    } catch {
-      return part;
-    }
-  });
+  const parts = rest.split("/").map(safeDecode);
   if (scheme === "s1-thread") {
     if (parts[0] === "v1" && parts.length === 2 && parts[1]) return { envId: LOCAL, threadId: parts[1] };
     if (parts[0] === "v2" && parts.length === 3 && parts[1] && parts[2]) return { envId: parts[1], threadId: parts[2] };
@@ -88,7 +81,7 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-export function linkKind(url: string, root: string | undefined): LinkKind | null {
+function linkKind(url: string, root: string | undefined): LinkKind | null {
   if (threadTarget(url)) return "thread";
   if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith("file://")) return null;
   return fileTarget(url, root) ? "file" : null;

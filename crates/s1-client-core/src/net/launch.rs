@@ -63,6 +63,7 @@ pub fn spawn_daemon(launch: &DaemonLaunch, socket: &Path) -> std::io::Result<()>
         .arg("--socket")
         .arg(socket)
         .arg("serve")
+        .arg("--supervised")
         .stdin(Stdio::null())
         .stdout(log)
         .stderr(err);

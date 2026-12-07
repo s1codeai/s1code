@@ -1,12 +1,10 @@
 use std::path::Path;
 
-use s1_protocol::item::{
-    ActionCode, CommandOutput, DiffHunk, ItemBody, PlanEntry, PlanEntryStatus,
-};
+use s1_protocol::item::{ActionCode, CommandOutput, DiffHunk, ItemBody};
 use s1_protocol::permission::command_is_delete;
 use s1_protocol::shell::{CommandClass, classify};
 use s1_provider::HeadTail;
-use s1_provider::diff::{count_lines, line_diff};
+use s1_provider::diff::{count_lines, line_diff, relative};
 use s1_provider::output;
 use serde_json::Value;
 
@@ -40,12 +38,7 @@ pub fn is_mcp_tool(name: &str) -> Option<(&str, &str)> {
 }
 
 pub fn resolve(cwd: &Path, path: &str) -> std::path::PathBuf {
-    let path = Path::new(path);
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        cwd.join(path)
-    }
+    cwd.join(path)
 }
 
 pub fn write_creates_file(name: &str, input: &Value, cwd: &Path) -> bool {
@@ -91,198 +84,6 @@ pub fn summarize_request(name: &str, input: &Value) -> String {
         Some(target) => format!("{name} {target}"),
         None => name.to_owned(),
     }
-}
-
-pub fn todo_entries(input: &Value) -> Vec<PlanEntry> {
-    let Some(todos) = input.get("todos").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    todos
-        .iter()
-        .filter_map(|todo| {
-            let content = todo.get("content").and_then(Value::as_str)?.trim();
-            if content.is_empty() {
-                return None;
-            }
-            let status = match todo.get("status").and_then(Value::as_str) {
-                Some("completed") => PlanEntryStatus::Completed,
-                Some("in_progress") => PlanEntryStatus::InProgress,
-                _ => PlanEntryStatus::Pending,
-            };
-            Some(PlanEntry {
-                content: content.to_owned(),
-                status,
-            })
-        })
-        .collect()
-}
-
-pub const TASK_TOOL_NAMES: &[&str] = &["TaskCreate", "TaskUpdate", "TaskList"];
-
-pub type TaskList = Vec<(String, PlanEntry)>;
-
-fn trimmed_field<'a>(value: Option<&'a Value>, key: &str) -> Option<&'a str> {
-    value?
-        .get(key)?
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-}
-
-fn task_status(value: Option<&Value>) -> Option<PlanEntryStatus> {
-    match value?.as_str()? {
-        "pending" => Some(PlanEntryStatus::Pending),
-        "in_progress" => Some(PlanEntryStatus::InProgress),
-        "completed" => Some(PlanEntryStatus::Completed),
-        _ => None,
-    }
-}
-
-fn created_task_from_text(result: &Value) -> Option<(String, String)> {
-    let text = result.as_str()?.strip_prefix("Task #")?;
-    let (id, rest) = text.split_once(' ')?;
-    let subject = rest.strip_prefix("created successfully: ")?.trim();
-    (!id.is_empty() && !subject.is_empty()).then(|| (id.to_owned(), subject.to_owned()))
-}
-
-pub fn apply_task_tool(
-    tasks: &TaskList,
-    tool_name: &str,
-    input: &Value,
-    result: &Value,
-) -> Option<TaskList> {
-    match tool_name {
-        "TaskList" => {
-            let listed = result.get("tasks")?.as_array()?;
-            let mut next = TaskList::new();
-            for task in listed {
-                let (Some(id), Some(text), Some(status)) = (
-                    trimmed_field(Some(task), "id"),
-                    trimmed_field(Some(task), "subject"),
-                    task_status(task.get("status")),
-                ) else {
-                    continue;
-                };
-                upsert(
-                    &mut next,
-                    id,
-                    PlanEntry {
-                        content: text.to_owned(),
-                        status,
-                    },
-                );
-            }
-            (!(next.is_empty() && tasks.is_empty())).then_some(next)
-        }
-        "TaskCreate" => {
-            let created = result.get("task");
-            let from_text = created_task_from_text(result);
-            let id = trimmed_field(created, "id")
-                .map(str::to_owned)
-                .or_else(|| from_text.as_ref().map(|(id, _)| id.clone()))?;
-            let text = trimmed_field(created, "subject")
-                .map(str::to_owned)
-                .or_else(|| from_text.as_ref().map(|(_, s)| s.clone()))
-                .or_else(|| trimmed_field(Some(input), "subject").map(str::to_owned))?;
-            let mut next = tasks.clone();
-            upsert(
-                &mut next,
-                &id,
-                PlanEntry {
-                    content: text,
-                    status: PlanEntryStatus::Pending,
-                },
-            );
-            Some(next)
-        }
-        "TaskUpdate" => {
-            if result.get("success").and_then(Value::as_bool) == Some(false)
-                || result
-                    .as_str()
-                    .is_some_and(|text| !text.starts_with("Updated task #"))
-            {
-                return None;
-            }
-            let id = trimmed_field(Some(input), "taskId")
-                .or_else(|| trimmed_field(Some(result), "taskId"))?;
-            let (_, task) = tasks.iter().find(|(k, _)| k == id)?;
-            if input.get("status").and_then(Value::as_str) == Some("deleted") {
-                return Some(tasks.iter().filter(|(k, _)| k != id).cloned().collect());
-            }
-            let text = trimmed_field(Some(input), "subject")
-                .map(str::to_owned)
-                .unwrap_or_else(|| task.content.clone());
-            let status = task_status(input.get("status")).unwrap_or(task.status);
-            if text == task.content && status == task.status {
-                return None;
-            }
-            let mut next = tasks.clone();
-            upsert(
-                &mut next,
-                id,
-                PlanEntry {
-                    content: text,
-                    status,
-                },
-            );
-            Some(next)
-        }
-        _ => None,
-    }
-}
-
-fn upsert(tasks: &mut TaskList, id: &str, entry: PlanEntry) {
-    match tasks.iter_mut().find(|(k, _)| k == id) {
-        Some(slot) => slot.1 = entry,
-        None => tasks.push((id.to_owned(), entry)),
-    }
-}
-
-pub fn read_task_store(directory: &Path) -> Option<TaskList> {
-    let mut names: Vec<String> = std::fs::read_dir(directory)
-        .ok()?
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .collect();
-    names.sort_by_key(|n| {
-        let stem = n.split('.').next().unwrap_or(n);
-        (stem.parse::<u64>().unwrap_or(u64::MAX), n.clone())
-    });
-    let mut tasks = TaskList::new();
-    for name in names {
-        let Ok(contents) = std::fs::read_to_string(directory.join(&name)) else {
-            continue;
-        };
-        let Ok(task) = serde_json::from_str::<Value>(&contents) else {
-            continue;
-        };
-        if task
-            .get("metadata")
-            .and_then(|m| m.get("_internal"))
-            .is_some_and(|v| !v.is_null() && v != &Value::Bool(false))
-        {
-            continue;
-        }
-        let (Some(id), Some(subject), Some(status)) = (
-            trimmed_field(Some(&task), "id"),
-            trimmed_field(Some(&task), "subject"),
-            task_status(task.get("status")),
-        ) else {
-            continue;
-        };
-        upsert(
-            &mut tasks,
-            id,
-            PlanEntry {
-                content: subject.to_owned(),
-                status,
-            },
-        );
-    }
-    Some(tasks)
-}
-
-pub fn task_entries(tasks: &TaskList) -> Vec<PlanEntry> {
-    tasks.iter().map(|(_, entry)| entry.clone()).collect()
 }
 
 #[derive(Clone, Debug, Default)]
@@ -365,13 +166,12 @@ impl ToolView<'_> {
             ) {
                 return body;
             }
-            return ItemBody::Generic {
-                viewed_image_path: None,
-                action: ActionCode::Call,
-                tool: tool.to_owned(),
-                target: Some(server.to_owned()),
-                result: self.generic_result(),
-            };
+            return ItemBody::generic(
+                ActionCode::Call,
+                tool,
+                Some(server.to_owned()),
+                self.generic_result(),
+            );
         }
         match normalized_tool_name(self.name).as_str() {
             "bash" => self.bash(),
@@ -411,11 +211,7 @@ impl ToolView<'_> {
     }
 
     fn rel(&self, path: &str) -> String {
-        let p = Path::new(path);
-        match p.strip_prefix(self.cwd) {
-            Ok(rel) if !rel.as_os_str().is_empty() => rel.display().to_string(),
-            _ => path.to_owned(),
-        }
+        relative(path, self.cwd)
     }
 
     fn structured(&self) -> Option<&Value> {
@@ -437,13 +233,12 @@ impl ToolView<'_> {
     }
 
     fn generic(&self, action: ActionCode, target: Option<&str>) -> ItemBody {
-        ItemBody::Generic {
-            viewed_image_path: None,
+        ItemBody::generic(
             action,
-            tool: self.name.to_owned(),
-            target: target.map(str::to_owned),
-            result: self.generic_result(),
-        }
+            self.name,
+            target.map(str::to_owned),
+            self.generic_result(),
+        )
     }
 
     fn web_search(&self) -> ItemBody {
@@ -514,18 +309,14 @@ impl ToolView<'_> {
         Some(match classify(command)? {
             CommandClass::Search { target } => {
                 let text = self.output_text();
-                ItemBody::ReadSearch {
-                    viewed_image_path: None,
-                    action: ActionCode::Search,
-                    target,
-                    locations: Vec::new(),
-                    lines: None,
-                    matches: text
-                        .as_deref()
-                        .map(|t| t.lines().filter(|l| !l.trim().is_empty()).count() as u32),
-                    files: None,
-                    preview: text.map(|t| truncate(&t)),
-                }
+                let matches = text
+                    .as_deref()
+                    .map(|t| t.lines().filter(|l| !l.trim().is_empty()).count() as u32);
+                let found = Found {
+                    matches,
+                    ..Found::default()
+                };
+                read_search(ActionCode::Search, target, text, found)
             }
             CommandClass::Read { path } => {
                 self.read_target(ActionCode::Read, path.map(|p| self.rel(&p)))
@@ -546,16 +337,12 @@ impl ToolView<'_> {
 
     fn read_target(&self, action: ActionCode, target: Option<String>) -> ItemBody {
         let text = self.output_text();
-        ItemBody::ReadSearch {
-            viewed_image_path: None,
-            action,
-            target: target.unwrap_or_else(|| self.name.to_owned()),
-            locations: Vec::new(),
+        let found = Found {
             lines: text.as_deref().map(count_lines),
-            matches: None,
-            files: None,
-            preview: text.map(|t| truncate(&t)),
-        }
+            ..Found::default()
+        };
+        let target = target.unwrap_or_else(|| self.name.to_owned());
+        read_search(action, target, text, found)
     }
 
     fn read(&self) -> ItemBody {
@@ -577,18 +364,15 @@ impl ToolView<'_> {
                     .is_some_and(|outcome| outcome.image_result && !outcome.is_error)
             })
             .map(|path| self.rel(path));
-        ItemBody::ReadSearch {
-            viewed_image_path,
-            action: ActionCode::Read,
-            target: file_name(self.input)
-                .map(|p| self.rel(p))
-                .unwrap_or_else(|| self.name.to_owned()),
-            locations: Vec::new(),
+        let target = file_name(self.input)
+            .map(|p| self.rel(p))
+            .unwrap_or_else(|| self.name.to_owned());
+        let found = Found {
             lines,
-            matches: None,
-            files: None,
-            preview: content.map(|t| truncate(&t)),
-        }
+            viewed_image_path,
+            ..Found::default()
+        };
+        read_search(ActionCode::Read, target, content, found)
     }
 
     fn filenames_preview(&self) -> Option<String> {
@@ -615,50 +399,39 @@ impl ToolView<'_> {
             .map(str::to_owned)
             .or_else(|| self.filenames_preview())
             .or_else(|| self.result_text());
-        ItemBody::ReadSearch {
-            viewed_image_path: None,
-            action: ActionCode::Search,
-            target: input_str(self.input, &["pattern"])
-                .unwrap_or(self.name)
-                .to_owned(),
-            locations: Vec::new(),
-            lines: None,
+        let found = Found {
             matches: self.count("numMatches").or_else(|| self.count("numLines")),
             files: self.count("numFiles"),
-            preview: preview.map(|t| truncate(&t)),
-        }
+            ..Found::default()
+        };
+        read_search(ActionCode::Search, self.pattern(), preview, found)
     }
 
     fn glob(&self) -> ItemBody {
         let preview = self.filenames_preview().or_else(|| self.result_text());
-        ItemBody::ReadSearch {
-            viewed_image_path: None,
-            action: ActionCode::List,
-            target: input_str(self.input, &["pattern"])
-                .unwrap_or(self.name)
-                .to_owned(),
-            locations: Vec::new(),
-            lines: None,
-            matches: None,
+        let found = Found {
             files: self.count("numFiles"),
-            preview: preview.map(|t| truncate(&t)),
-        }
+            ..Found::default()
+        };
+        read_search(ActionCode::List, self.pattern(), preview, found)
+    }
+
+    fn pattern(&self) -> String {
+        input_str(self.input, &["pattern"])
+            .unwrap_or(self.name)
+            .to_owned()
     }
 
     fn list_dir(&self) -> ItemBody {
         let text = self.result_text();
-        ItemBody::ReadSearch {
-            viewed_image_path: None,
-            action: ActionCode::List,
-            target: input_str(self.input, &["path"])
-                .map(|p| self.rel(p))
-                .unwrap_or_else(|| ".".into()),
-            locations: Vec::new(),
+        let found = Found {
             lines: text.as_deref().map(count_lines),
-            matches: None,
-            files: None,
-            preview: text.map(|t| truncate(&t)),
-        }
+            ..Found::default()
+        };
+        let target = input_str(self.input, &["path"])
+            .map(|p| self.rel(p))
+            .unwrap_or_else(|| ".".into());
+        read_search(ActionCode::List, target, text, found)
     }
 
     fn edit(&self) -> ItemBody {
@@ -708,36 +481,48 @@ impl ToolView<'_> {
     fn input_hunks(&self) -> Vec<DiffHunk> {
         let input = self.input;
         match normalized_tool_name(self.name).as_str() {
-            "edit" => match (
-                input_str(input, &["old_string"]),
-                input_str(input, &["new_string"]),
-            ) {
-                (Some(old), Some(new)) => line_diff(old, new).hunks,
-                _ => Vec::new(),
-            },
+            "edit" => replacement_hunks(input),
             "multiedit" => input
                 .get("edits")
                 .and_then(Value::as_array)
-                .map(|edits| {
-                    edits
-                        .iter()
-                        .flat_map(|edit| {
-                            match (
-                                input_str(edit, &["old_string"]),
-                                input_str(edit, &["new_string"]),
-                            ) {
-                                (Some(old), Some(new)) => line_diff(old, new).hunks,
-                                _ => Vec::new(),
-                            }
-                        })
-                        .collect()
-                })
+                .map(|edits| edits.iter().flat_map(replacement_hunks).collect())
                 .unwrap_or_default(),
             "write" => input_str(input, &["content"])
                 .map(|content| line_diff("", content).hunks)
                 .unwrap_or_default(),
             _ => Vec::new(),
         }
+    }
+}
+
+#[derive(Default)]
+struct Found {
+    lines: Option<u32>,
+    matches: Option<u32>,
+    files: Option<u32>,
+    viewed_image_path: Option<String>,
+}
+
+fn read_search(action: ActionCode, target: String, text: Option<String>, found: Found) -> ItemBody {
+    ItemBody::ReadSearch {
+        viewed_image_path: found.viewed_image_path,
+        action,
+        target,
+        locations: Vec::new(),
+        lines: found.lines,
+        matches: found.matches,
+        files: found.files,
+        preview: text.map(|t| truncate(&t)),
+    }
+}
+
+fn replacement_hunks(edit: &Value) -> Vec<DiffHunk> {
+    match (
+        input_str(edit, &["old_string"]),
+        input_str(edit, &["new_string"]),
+    ) {
+        (Some(old), Some(new)) => line_diff(old, new).hunks,
+        _ => Vec::new(),
     }
 }
 
@@ -1071,61 +856,5 @@ mod tests {
             view("Agent", &agent, None).body(),
             ItemBody::Generic { action: ActionCode::Delegate, target: Some(t), .. } if t == "Explore repo"
         ));
-    }
-
-    #[test]
-    fn todo_and_task_lists() {
-        let input = json!({"todos": [
-            {"content": "a", "status": "completed"},
-            {"content": " b ", "status": "in_progress"},
-            {"content": "", "status": "pending"},
-            {"content": "c", "status": "pending"}
-        ]});
-        let entries = todo_entries(&input);
-        assert_eq!(entries.len(), 3);
-        assert_eq!(entries[1].content, "b");
-        assert_eq!(entries[1].status, PlanEntryStatus::InProgress);
-
-        let created = apply_task_tool(
-            &TaskList::new(),
-            "TaskCreate",
-            &json!({"subject": "write tests"}),
-            &json!({"task": {"id": "1", "subject": "write tests"}}),
-        )
-        .unwrap();
-        assert_eq!(created.len(), 1);
-        let from_text = apply_task_tool(
-            &created,
-            "TaskCreate",
-            &json!({}),
-            &json!("Task #2 created successfully: ship it"),
-        )
-        .unwrap();
-        assert_eq!(from_text[1].1.content, "ship it");
-        let updated = apply_task_tool(
-            &from_text,
-            "TaskUpdate",
-            &json!({"taskId": "1", "status": "in_progress"}),
-            &json!({"success": true}),
-        )
-        .unwrap();
-        assert_eq!(updated[0].1.status, PlanEntryStatus::InProgress);
-        assert!(
-            apply_task_tool(
-                &updated,
-                "TaskUpdate",
-                &json!({"taskId": "1", "status": "in_progress"}),
-                &json!({"success": true}),
-            )
-            .is_none()
-        );
-        let deleted = apply_task_tool(
-            &updated,
-            "TaskUpdate",
-            &json!({"taskId": "2", "status": "deleted"}),
-            &json!({"success": true}),
-        )
-        .unwrap();
-        assert_eq!(deleted.len(), 1);
     }
 }

@@ -1,22 +1,38 @@
+use std::io;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use s1_protocol::model::ModelInfo;
-use s1_provider::{LaunchCommand, ProviderAccount, ProviderStatus, cli_version};
+use s1_provider::{LaunchCommand, ProviderAccount, ProviderStatus, cli_version, spawn_piped};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncWrite};
 use tokio::process::Command;
 
-use crate::profile::{AcpProfile, ProbeStrategy};
+use crate::peer::{Framing, Peer, Retention};
+use crate::profile::{AcpProfile, ProbeHistory, ProbeStrategy};
 use crate::protocol::{error_message, initialize, is_v2, parse_session_meta, session_capability};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+const MODELS_TIMEOUT: Duration = Duration::from_secs(10);
+const DELETE_TIMEOUT: Duration = Duration::from_secs(2);
+const DSH_EXECUTABLES: [&str; 3] = ["dsh", "dsh.cmd", "dsh.exe"];
+const AUTH_WORDS: [&str; 8] = [
+    "authenticate",
+    "authenticated",
+    "authenticates",
+    "authenticating",
+    "authentication",
+    "credential",
+    "credentials",
+    "login",
+];
 
 pub async fn probe(profile: &AcpProfile, command: LaunchCommand) -> ProviderStatus {
     match &profile.probe {
         ProbeStrategy::ModelsCommand { args } => probe_models_command(command, args).await,
-        ProbeStrategy::AcpHandshake { dsh_temp_patch } => {
-            probe_acp_handshake(profile, command, *dsh_temp_patch).await
+        ProbeStrategy::AcpHandshake { history } => {
+            probe_acp_handshake(profile, command, *history).await
         }
     }
 }
@@ -44,18 +60,13 @@ async fn probe_models_command(command: LaunchCommand, args: &[String]) -> Provid
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .output();
-    match tokio::time::timeout(Duration::from_secs(10), output).await {
+    match tokio::time::timeout(MODELS_TIMEOUT, output).await {
         Ok(Ok(output)) => ProviderStatus {
-            version_unsupported: false,
-            limits: None,
             account: ProviderAccount {
                 kind: Some(kind.into()),
                 label: Some(label.into()),
                 email: None,
             },
-            installed: true,
-            version,
-            authenticated: None,
             models: String::from_utf8_lossy(&output.stdout)
                 .lines()
                 .filter_map(|line| {
@@ -63,12 +74,13 @@ async fn probe_models_command(command: LaunchCommand, args: &[String]) -> Provid
                     Some(ModelInfo::new(id, name))
                 })
                 .collect(),
+            ..ProviderStatus::installed(version)
         },
         _ => ProviderStatus::default(),
     }
 }
 
-pub fn write_dsh_temp_patch(root: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+pub fn write_dsh_temp_patch(root: &Path) -> io::Result<PathBuf> {
     let patch_path = root.join("probe.json");
     let body = json!([
         {"id": "session-persistence-jsonl", "config": {"root": root.join("sessions")}},
@@ -81,7 +93,7 @@ pub fn write_dsh_temp_patch(root: &std::path::Path) -> std::io::Result<std::path
 async fn probe_acp_handshake(
     profile: &AcpProfile,
     command: LaunchCommand,
-    dsh_temp_patch: bool,
+    history: ProbeHistory,
 ) -> ProviderStatus {
     let Ok(dir) = tempfile::tempdir() else {
         return ProviderStatus::default();
@@ -91,157 +103,148 @@ async fn probe_acp_handshake(
         return ProviderStatus::default();
     }
     let version = cli_version(&command).await;
+    let Ok(mut cmd) = handshake_command(profile, &command, dir.path(), history) else {
+        return ProviderStatus::default();
+    };
+    cmd.env_clear().envs(&command.env).current_dir(&work);
+    let Ok((mut child, io)) = spawn_piped(&mut cmd) else {
+        return ProviderStatus::default();
+    };
+    let mut peer =
+        Peer::new(io, None, Framing::Lenient).retain(Retention::Latest(advertises_options));
+    let result =
+        tokio::time::timeout(PROBE_TIMEOUT, discover(&mut peer, &work, version.clone())).await;
+    let _ = child.kill().await;
+    match result {
+        Ok(Some(status)) => status,
+        _ => ProviderStatus {
+            installed: version.is_some(),
+            version,
+            ..ProviderStatus::default()
+        },
+    }
+}
 
+fn handshake_command(
+    profile: &AcpProfile,
+    command: &LaunchCommand,
+    root: &Path,
+    history: ProbeHistory,
+) -> io::Result<Command> {
     let mut cmd = Command::new(&command.program);
     let args: Vec<_> = profile.subcommand.iter().chain(&command.args).collect();
     let separator = args
         .iter()
         .position(|arg| arg.as_str() == "--")
         .unwrap_or(args.len());
-    let executable = std::path::Path::new(&command.program)
+    let launcher = &args[..separator];
+    cmd.args(launcher);
+    if history == ProbeHistory::Redirected || launches_dsh_acp(&command.program, launcher) {
+        cmd.arg("--patch").arg(write_dsh_temp_patch(root)?);
+    }
+    cmd.args(&args[separator..]);
+    Ok(cmd)
+}
+
+fn launches_dsh_acp(program: &str, launcher: &[&String]) -> bool {
+    let executable = Path::new(program)
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let launcher = &args[..separator];
-    let dsh_acp = matches!(executable.as_str(), "dsh" | "dsh.cmd" | "dsh.exe")
+    DSH_EXECUTABLES.contains(&executable.as_str())
         && (launcher.first().is_some_and(|arg| arg.as_str() == "acp")
             || launcher.iter().any(|arg| arg.as_str() == "--profile=acp")
             || launcher
                 .windows(2)
-                .any(|pair| pair[0] == "--profile" && pair[1] == "acp"));
-    cmd.args(launcher);
-    if dsh_temp_patch || dsh_acp {
-        let Ok(patch) = write_dsh_temp_patch(dir.path()) else {
-            return ProviderStatus::default();
-        };
-        cmd.arg("--patch").arg(patch);
-    }
-    cmd.args(&args[separator..]);
-    cmd.env_clear()
-        .envs(&command.env)
-        .current_dir(&work)
-        .kill_on_drop(true)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+                .any(|pair| pair[0] == "--profile" && pair[1] == "acp"))
+}
 
-    let Ok(mut child) = cmd.spawn() else {
-        return ProviderStatus::default();
-    };
-    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-        return ProviderStatus::default();
-    };
-    let mut lines = BufReader::new(stdout).lines();
-    let mut advertised = None;
-
-    let result = tokio::time::timeout(PROBE_TIMEOUT, async {
-        let hello = rpc(
-            &mut stdin,
-            &mut lines,
-            &mut advertised,
-            1,
+async fn discover<W, R>(
+    peer: &mut Peer<W, R>,
+    work: &Path,
+    version: Option<String>,
+) -> Option<ProviderStatus>
+where
+    W: AsyncWrite + Unpin + Send,
+    R: AsyncBufRead + Unpin + Send,
+{
+    let hello = peer
+        .exchange(
             "initialize",
             initialize("s1code-provider-test", env!("CARGO_PKG_VERSION")),
         )
         .await
+        .ok()?
         .ok()?;
-        let info = if is_v2(&hello) {
-            &hello["info"]
-        } else {
-            &hello["agentInfo"]
-        };
-        let agent_version = info["version"].as_str().map(str::to_owned);
-        let cwd = work.canonicalize().unwrap_or_else(|_| work.clone());
-        let sess = rpc(
-            &mut stdin,
-            &mut lines,
-            &mut advertised,
-            2,
-            "session/new",
-            json!({"cwd": cwd, "mcpServers": []}),
-        )
+    let info = if is_v2(&hello) {
+        &hello["info"]
+    } else {
+        &hello["agentInfo"]
+    };
+    let agent_version = info["version"].as_str().map(str::to_owned);
+    let cwd = work.canonicalize().unwrap_or_else(|_| work.to_owned());
+    let session = peer
+        .exchange("session/new", json!({"cwd": cwd, "mcpServers": []}))
         .await;
-        let (authenticated, account, models) = match sess {
-            Ok(mut session) => {
-                let sid = session["sessionId"].as_str().map(str::to_owned);
-                if session_capability(&hello, "delete")
-                    && let Some(sid) = &sid
-                {
-                    let _ = tokio::time::timeout(
-                        Duration::from_secs(2),
-                        rpc(
-                            &mut stdin,
-                            &mut lines,
-                            &mut advertised,
-                            3,
-                            "session/delete",
-                            json!({"sessionId": sid}),
-                        ),
-                    )
-                    .await;
-                }
-                if let Some((notified_sid, config)) = advertised.take()
-                    && Some(notified_sid) == sid
-                {
-                    session["configOptions"] = config;
-                }
-                (
-                    None,
-                    ProviderAccount::default(),
-                    parse_session_meta(&session).models,
-                )
+    let (authenticated, account, models) = match session {
+        Ok(Ok(mut session)) => {
+            let sid = session["sessionId"].as_str().map(str::to_owned);
+            if session_capability(&hello, "delete")
+                && let Some(sid) = &sid
+            {
+                let delete = peer.exchange("session/delete", json!({"sessionId": sid}));
+                let _ = tokio::time::timeout(DELETE_TIMEOUT, delete).await;
             }
-            Err(error) if auth_required(&error) => {
-                (Some(false), advertised_account(&hello), Vec::new())
+            if let Some(options) = advertised_options(peer, sid.as_deref()) {
+                session["configOptions"] = options;
             }
-            Err(_) => (None, ProviderAccount::default(), Vec::new()),
-        };
-        Some(ProviderStatus {
-            version_unsupported: false,
-            limits: None,
-            account,
-            installed: true,
-            version: agent_version.or(version.clone()),
-            authenticated,
-            models,
-        })
+            (
+                None,
+                ProviderAccount::default(),
+                parse_session_meta(&session).models,
+            )
+        }
+        Ok(Err(error)) if auth_required(&error) => {
+            (Some(false), advertised_account(&hello), Vec::new())
+        }
+        _ => (None, ProviderAccount::default(), Vec::new()),
+    };
+    Some(ProviderStatus {
+        account,
+        authenticated,
+        models,
+        ..ProviderStatus::installed(agent_version.or(version))
     })
-    .await;
+}
 
-    let _ = child.kill().await;
-    match result {
-        Ok(Some(status)) => status,
-        _ => ProviderStatus {
-            version_unsupported: false,
-            limits: None,
-            account: Default::default(),
-            installed: version.is_some(),
-            version,
-            authenticated: None,
-            models: Vec::new(),
-        },
-    }
+fn advertises_options(frame: &Value) -> bool {
+    let update = &frame["params"]["update"];
+    frame["method"] == "session/update"
+        && update["sessionUpdate"] == "config_option_update"
+        && update["configOptions"].is_array()
+        && frame["params"]["sessionId"].is_string()
+}
+
+fn advertised_options<W, R>(peer: &Peer<W, R>, session: Option<&str>) -> Option<Value> {
+    let frame = peer
+        .notifications
+        .iter()
+        .rev()
+        .find(|frame| advertises_options(frame))?;
+    (frame["params"]["sessionId"].as_str() == session)
+        .then(|| frame["params"]["update"]["configOptions"].clone())
 }
 
 fn auth_required(error: &Value) -> bool {
     error["code"] == -32000
         || error_message(error).is_some_and(|message| {
-            message.split(|c: char| !c.is_alphanumeric()).any(|word| {
-                matches!(
-                    word.to_ascii_lowercase().as_str(),
-                    "authenticate"
-                        | "authenticated"
-                        | "authenticates"
-                        | "authenticating"
-                        | "authentication"
-                        | "credential"
-                        | "credentials"
-                        | "login"
-                )
-            }) || ["log in", "log-in"]
-                .iter()
-                .any(|text| message.to_ascii_lowercase().contains(text))
+            message
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| AUTH_WORDS.contains(&word.to_ascii_lowercase().as_str()))
+                || ["log in", "log-in"]
+                    .iter()
+                    .any(|text| message.to_ascii_lowercase().contains(text))
         })
 }
 
@@ -274,70 +277,83 @@ fn advertised_account(hello: &Value) -> ProviderAccount {
     }
 }
 
-async fn rpc(
-    stdin: &mut tokio::process::ChildStdin,
-    lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
-    advertised: &mut Option<(String, Value)>,
-    id: u64,
-    method: &str,
-    params: Value,
-) -> Result<Value, Value> {
-    let mut bytes = serde_json::to_vec(&json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "method": method,
-        "params": params,
-    }))
-    .map_err(|e| json!(e.to_string()))?;
-    bytes.push(b'\n');
-    stdin
-        .write_all(&bytes)
-        .await
-        .map_err(|e| json!(e.to_string()))?;
-    stdin.flush().await.map_err(|e| json!(e.to_string()))?;
-    loop {
-        let line = lines
-            .next_line()
-            .await
-            .map_err(|e| json!(e.to_string()))?
-            .ok_or_else(|| json!("ACP connection closed"))?;
-        let Ok(frame) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
-        if frame["method"] == "session/update"
-            && frame["params"]["update"]["sessionUpdate"] == "config_option_update"
-            && let Some(session) = frame["params"]["sessionId"].as_str()
-        {
-            let options = &frame["params"]["update"]["configOptions"];
-            if options.is_array() {
-                *advertised = Some((session.to_owned(), options.clone()));
-            }
-        }
-        if frame.get("method").is_some() {
-            if let Some(req_id) = frame.get("id") {
-                let mut reply = serde_json::to_vec(&json!({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {"code": -32601, "message": "Unsupported client method"}
-                }))
-                .map_err(|e| json!(e.to_string()))?;
-                reply.push(b'\n');
-                let _ = stdin.write_all(&reply).await;
-            }
-            continue;
-        }
-        if frame["id"] == id {
-            if let Some(err) = frame.get("error") {
-                return Err(err.clone());
-            }
-            return Ok(frame["result"].clone());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn model_options(model: &str) -> Value {
+        json!([{
+            "id": "model",
+            "category": "model",
+            "type": "select",
+            "currentValue": model,
+            "options": [{"value": model, "name": model}],
+        }])
+    }
+
+    fn session_update(update: Value) -> Value {
+        json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": update}})
+    }
+
+    async fn scripted_agent(io: tokio::io::DuplexStream) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let (read, mut write) = tokio::io::split(io);
+        let mut lines = tokio::io::BufReader::new(read).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let mut frames = Vec::new();
+            let result = match request["method"].as_str() {
+                Some("initialize") => {
+                    json!({"protocolVersion": 1, "agentInfo": {"version": "1.0"}})
+                }
+                Some("session/new") => {
+                    frames.push(session_update(json!({
+                        "sessionUpdate": "config_option_update",
+                        "configOptions": model_options("old"),
+                    })));
+                    frames.extend((0..64).map(|n| {
+                        session_update(json!({
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": n.to_string()},
+                        }))
+                    }));
+                    frames.push(session_update(json!({
+                        "sessionUpdate": "config_option_update",
+                        "configOptions": model_options("new"),
+                    })));
+                    frames.push(session_update(
+                        json!({"sessionUpdate": "available_commands_update"}),
+                    ));
+                    json!({"sessionId": "s1"})
+                }
+                _ => json!({}),
+            };
+            frames.push(json!({"jsonrpc": "2.0", "id": request["id"], "result": result}));
+            for frame in frames {
+                write
+                    .write_all(format!("{frame}\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_keeps_only_the_latest_advertised_options() {
+        let (client, agent) = tokio::io::duplex(1 << 20);
+        let agent = tokio::spawn(scripted_agent(agent));
+        let (read, write) = tokio::io::split(client);
+        let io = s1_provider::JsonLines::new(write, tokio::io::BufReader::new(read));
+        let mut peer =
+            Peer::new(io, None, Framing::Lenient).retain(Retention::Latest(advertises_options));
+        let work = tempfile::tempdir().unwrap();
+        let status = discover(&mut peer, work.path(), None).await.unwrap();
+        let models: Vec<_> = status.models.iter().map(|m| m.model_id.as_str()).collect();
+        assert_eq!(models, ["new"]);
+        assert_eq!(peer.notifications.len(), 1);
+        drop(peer);
+        agent.await.unwrap();
+    }
 
     #[test]
     fn only_authentication_failure_uses_the_advertised_auth_method() {

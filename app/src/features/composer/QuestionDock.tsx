@@ -1,13 +1,13 @@
 import { signal, View } from "nsh";
+import { task } from "../../lib/reactive";
 import { Input } from "../../ui/Input";
 import { t } from "nsh/i18n";
-import { type ItemView } from "../../store/client";
+import type { ItemView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Frame } from "../../ui/Frame";
+import { Frame } from "./Frame";
 import { Glyph } from "../../ui/Glyph";
-import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
-import { failureText } from "../shell/failures";
+import { reportAsync } from "../../shared/feedback";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { answerValues, type Draft } from "./questions";
 
@@ -18,7 +18,6 @@ export type QuestionDockProps = {
 export function QuestionDock(props: QuestionDockProps) {
   const scope = ThreadScopeContext();
   const drafts = signal<Record<string, Draft>>({});
-  const sending = signal(false);
   const draftOf = (id: string): Draft => drafts()[id] ?? { selected: [], custom: "" };
   const update = (id: string, next: Draft) => drafts.set({ ...drafts(), [id]: next });
   const toggle = (id: string, label: string, multi: boolean) => {
@@ -31,17 +30,12 @@ export function QuestionDock(props: QuestionDockProps) {
     }
   };
   const ready = () => props.question.questions.every((question) => answerValues(draftOf(question.id)).length > 0);
-  const submit = () => {
-    if (!ready() || sending()) return;
-    sending.set(true);
+  const send = task(() => {
     const answers = props.question.questions.map((question) => ({ questionId: question.id, values: answerValues(draftOf(question.id)) }));
-    scope
-      .answerQuestion(props.question.requestId, answers)
-      .then((result) => {
-        if (!result.ok) showToast(() => failureText(result.code));
-      })
-      .catch(() => showToast(() => failureText(null)))
-      .finally(() => sending.set(false));
+    return reportAsync(scope.answerQuestion(props.question.requestId, answers));
+  });
+  const submit = () => {
+    if (ready()) void send();
   };
   return (
     <Frame kind="dock" testID={scopedTestId(scope, "question-dock")}>
@@ -88,7 +82,7 @@ export function QuestionDock(props: QuestionDockProps) {
         )}
       </Each>
       <View class="mt-2 flex-row items-center justify-end gap-1">
-        <Button variant="solid" label={t("question.submit")} disabled={!ready() || sending()} onPress={submit} testID="question-submit" />
+        <Button variant="solid" label={t("question.submit")} disabled={!ready() || send.busy()} onPress={submit} testID="question-submit" />
       </View>
     </Frame>
   );

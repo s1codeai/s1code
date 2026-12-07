@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -21,12 +22,17 @@ pub enum ReadError {
 }
 
 pub fn expand_home(path: &str, env: &Env) -> String {
-    match env.get("HOME").filter(|h| !h.is_empty()) {
-        Some(home) if path == "~" => home.clone(),
-        Some(home) if path.starts_with("~/") => {
-            format!("{}/{}", home.trim_end_matches('/'), &path[2..])
-        }
-        _ => path.to_owned(),
+    expand_home_in(path, env.get("HOME").map(OsStr::new))
+        .to_string_lossy()
+        .into_owned()
+}
+
+pub fn expand_home_in(path: &str, home: Option<&OsStr>) -> PathBuf {
+    let home = home.filter(|home| !home.is_empty()).map(Path::new);
+    match (home, path.strip_prefix("~/")) {
+        (Some(home), _) if path == "~" => home.to_owned(),
+        (Some(home), Some(rest)) => home.join(rest.trim_start_matches('/')),
+        _ => PathBuf::from(path),
     }
 }
 
@@ -91,34 +97,28 @@ fn user_login_shell() -> Option<String> {
     passwd_user().and_then(|u| trim_non_empty(Some(&u.shell.display().to_string())))
 }
 
+fn read_login_shell(shell: &str, env: &Env, slow_retry: &mut Option<Duration>) -> Option<Env> {
+    let read =
+        |timeout| read_environment_from_login_shell(shell, LOGIN_SHELL_ENV_NAMES, env, timeout);
+    let error = match read(LOGIN_SHELL_TIMEOUT) {
+        Ok(values) => return Some(values),
+        Err(error) => error,
+    };
+    tracing::warn!(shell = %shell, ?error, "failed to read PATH from login shell");
+    let timeout = slow_retry.take_if(|_| matches!(error, ReadError::Timeout))?;
+    read(timeout)
+        .inspect_err(|error| {
+            tracing::warn!(shell = %shell, ?error, "failed to read PATH from slow login shell")
+        })
+        .ok()
+}
+
 fn hydrate_path(env: &mut Env) {
     let mut shell_env = Env::new();
-    let mut waited_for_slow_shell = false;
+    let mut slow_retry = Some(SLOW_LOGIN_SHELL_TIMEOUT);
     for shell in login_shell_candidates(env.get("SHELL").map(String::as_str), user_login_shell()) {
-        match read_environment_from_login_shell(
-            &shell,
-            LOGIN_SHELL_ENV_NAMES,
-            env,
-            LOGIN_SHELL_TIMEOUT,
-        ) {
-            Ok(values) => shell_env = values,
-            Err(error) => {
-                tracing::warn!(shell = %shell, ?error, "failed to read PATH from login shell");
-                if !waited_for_slow_shell && matches!(error, ReadError::Timeout) {
-                    waited_for_slow_shell = true;
-                    match read_environment_from_login_shell(
-                        &shell,
-                        LOGIN_SHELL_ENV_NAMES,
-                        env,
-                        SLOW_LOGIN_SHELL_TIMEOUT,
-                    ) {
-                        Ok(values) => shell_env = values,
-                        Err(error) => {
-                            tracing::warn!(shell = %shell, ?error, "failed to read PATH from slow login shell")
-                        }
-                    }
-                }
-            }
+        if let Some(values) = read_login_shell(&shell, env, &mut slow_retry) {
+            shell_env = values;
         }
         if shell_env.contains_key("PATH") {
             break;
@@ -399,6 +399,20 @@ mod tests {
         assert_eq!(expand_home("~/bin/x", &env), "/Users/me/bin/x");
         assert_eq!(expand_home("~other/x", &env), "~other/x");
         assert_eq!(expand_home("/opt/x", &env), "/opt/x");
+        assert_eq!(expand_home("~/", &env), "/Users/me/");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn expands_against_a_home_that_is_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let home = OsStr::from_bytes(b"/Users/m\xffe");
+        assert_eq!(
+            expand_home_in("~/repo", Some(home)),
+            Path::new(home).join("repo")
+        );
+        assert_eq!(expand_home_in("~", Some(home)), Path::new(home));
+        assert_eq!(expand_home_in("~/repo", None), Path::new("~/repo"));
     }
 
     #[test]
@@ -469,11 +483,6 @@ mod tests {
         };
         assert!(values.get("PATH").is_some_and(|p| p.contains('/')));
     }
-}
-
-#[cfg(test)]
-mod launchd_like {
-    use super::*;
 
     #[test]
     #[ignore]

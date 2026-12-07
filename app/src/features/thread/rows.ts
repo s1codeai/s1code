@@ -1,4 +1,4 @@
-import type { ItemKind, ItemView, TurnView } from "../../store/client";
+import type { ItemKind, ItemView, TurnView } from "../../store/types";
 
 export function isProviderFailure(item: ItemView): boolean {
   return item.kind === "system" &&
@@ -52,7 +52,7 @@ const isStep: Record<ItemKind, boolean> = {
   system: true,
 };
 
-export function isDelegation(item: ItemView | undefined): boolean {
+function isDelegation(item: ItemView | undefined): boolean {
   return item?.kind === "delegation" || (item?.kind === "generic" && item.action === "delegate");
 }
 
@@ -70,9 +70,9 @@ export function isLive(item: ItemView): boolean {
   return item.status === "running" || item.status === "pending";
 }
 
-export const turnKey = (turnId: string) => `turn:${turnId}`;
+const turnKey = (turnId: string) => `turn:${turnId}`;
 export const itemKey = (itemId: string) => `item:${itemId}`;
-export const exploreKey = (firstId: string) => `explore:${firstId}`;
+const exploreKey = (firstId: string) => `explore:${firstId}`;
 
 export function fileChanges(items: ItemView[]): FileChange[] {
   const byPath = new Map<string, FileChange>();
@@ -88,7 +88,7 @@ export function fileChanges(items: ItemView[]): FileChange[] {
   return [...byPath.values()];
 }
 
-export function checkpointChanges(files: NonNullable<TurnView["checkpointFiles"]>): FileChange[] {
+function checkpointChanges(files: NonNullable<TurnView["checkpointFiles"]>): FileChange[] {
   return files.map((file) => ({ path: file.path, added: file.additions, removed: file.deletions, itemIds: [] }));
 }
 

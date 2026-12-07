@@ -4,6 +4,7 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
+import { focusRing } from "./styles";
 
 export type PanelTabProps = {
   label: string;
@@ -31,7 +32,7 @@ export function PanelTab(props: PanelTabProps) {
       onPress={props.onPress}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      class="group h-[26px] min-w-0 max-w-[160px] shrink-0 flex-row items-center gap-1.5 rounded-[7px] pl-1.5 pr-2.5 transition-colors duration-100 hover:bg-surface-2 selected:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus"
+      class={`group h-[26px] min-w-0 max-w-[160px] shrink-0 flex-row items-center gap-1.5 rounded-[7px] pl-1.5 pr-2.5 transition-colors duration-100 hover:bg-surface-2 selected:bg-surface-3 ${focusRing}`}
     >
       <View class="relative size-4 shrink-0 items-center justify-center">
         <If

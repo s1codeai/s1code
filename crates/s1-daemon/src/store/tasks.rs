@@ -7,7 +7,10 @@ use s1_protocol::task::{
     CompletionDelivery, CompletionWake, DelegationMode, InteractionMode, Isolation, ProviderOption,
 };
 
-use super::{Store, StoreResult, parse_column};
+use super::row::RowExt;
+use super::{Store, StoreResult};
+
+use crate::sync::LockExt;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DelegatedTask {
@@ -72,39 +75,25 @@ const COLUMNS: &str = "task_id, parent_thread_id, parent_run_id, child_thread_id
     interaction_mode, status, completion_wake, completion_delivery, summary, client_request_id,
     created_at, updated_at, completed_at";
 
-fn enum_column<T>(
-    row: &Row<'_>,
-    index: usize,
-    parse: fn(&str) -> Option<T>,
-) -> rusqlite::Result<T> {
-    parse_column(index, &row.get::<_, String>(index)?, parse)
-}
-
 fn read_task(row: &Row<'_>) -> rusqlite::Result<DelegatedTask> {
-    let options: String = row.get(11)?;
     Ok(DelegatedTask {
-        task_id: TaskId::from_raw(row.get::<_, String>(0)?),
-        parent_thread_id: ThreadId::from_raw(row.get::<_, String>(1)?),
-        parent_run_id: row.get::<_, Option<String>>(2)?.map(TurnId::from_raw),
-        child_thread_id: row.get::<_, Option<String>>(3)?.map(ThreadId::from_raw),
+        task_id: row.id(0)?,
+        parent_thread_id: row.id(1)?,
+        parent_run_id: row.id_opt(2)?,
+        child_thread_id: row.id_opt(3)?,
         title: row.get(4)?,
         task: row.get(5)?,
         role: row.get(6)?,
-        isolation: enum_column(row, 7, Isolation::parse)?,
-        mode: enum_column(row, 8, DelegationMode::parse)?,
+        isolation: row.parsed(7, Isolation::parse)?,
+        mode: row.parsed(8, DelegationMode::parse)?,
         provider_instance_id: row.get(9)?,
         model: row.get(10)?,
-        options: serde_json::from_str(&options).map_err(|err| {
-            rusqlite::Error::FromSqlConversionFailure(11, rusqlite::types::Type::Text, err.into())
-        })?,
-        runtime_mode: enum_column(row, 12, PermissionMode::parse)?,
-        interaction_mode: enum_column(row, 13, InteractionMode::parse)?,
-        status: enum_column(row, 14, DelegationStatus::parse)?,
-        completion_wake: enum_column(row, 15, CompletionWake::parse)?,
-        completion_delivery: row
-            .get::<_, Option<String>>(16)?
-            .map(|text| parse_column(16, &text, CompletionDelivery::parse))
-            .transpose()?,
+        options: row.json(11)?,
+        runtime_mode: row.parsed(12, PermissionMode::parse)?,
+        interaction_mode: row.parsed(13, InteractionMode::parse)?,
+        status: row.parsed(14, DelegationStatus::parse)?,
+        completion_wake: row.parsed(15, CompletionWake::parse)?,
+        completion_delivery: row.parsed_opt(16, CompletionDelivery::parse)?,
         summary: row.get(17)?,
         client_request_id: row.get(18)?,
         created_at: row.get(19)?,
@@ -115,7 +104,7 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<DelegatedTask> {
 
 impl Store {
     pub fn insert_task(&self, task: &DelegatedTask) -> StoreResult<()> {
-        self.lock().execute(
+        self.conn.locked().execute(
             &format!(
                 "INSERT INTO delegated_tasks ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                  ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)"
@@ -153,20 +142,27 @@ impl Store {
         filter: &str,
         values: impl rusqlite::Params,
     ) -> StoreResult<Vec<DelegatedTask>> {
-        let conn = self.lock();
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM delegated_tasks WHERE {filter} ORDER BY created_at, rowid"
-        ))?;
-        let rows = stmt.query_map(values, read_task)?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let conn = self.conn.locked();
+        super::row::list(
+            &conn,
+            &format!(
+                "SELECT {COLUMNS} FROM delegated_tasks WHERE {filter} ORDER BY created_at, rowid"
+            ),
+            values,
+            read_task,
+        )
     }
 
     pub fn task(&self, task_id: &TaskId) -> StoreResult<Option<DelegatedTask>> {
-        let conn = self.lock();
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM delegated_tasks WHERE task_id = ?1"
-        ))?;
-        Ok(stmt.query_row([task_id.as_str()], read_task).optional()?)
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM delegated_tasks WHERE task_id = ?1"),
+                [task_id.as_str()],
+                read_task,
+            )
+            .optional()?)
     }
 
     pub fn tasks_for_parent(&self, parent: &ThreadId) -> StoreResult<Vec<DelegatedTask>> {
@@ -199,7 +195,7 @@ impl Store {
         at: Timestamp,
     ) -> StoreResult<()> {
         let completed = update.status.is_some_and(DelegationStatus::is_terminal);
-        self.lock().execute(
+        self.conn.locked().execute(
             "UPDATE delegated_tasks SET
                  status = COALESCE(?2, status),
                  summary = COALESCE(?3, summary),
@@ -222,16 +218,13 @@ impl Store {
     }
 
     pub fn parents_awaiting_wakes(&self) -> StoreResult<Vec<ThreadId>> {
-        let conn = self.lock();
-        let mut stmt = conn.prepare(
+        super::row::ids(
+            &self.conn.locked(),
             "SELECT DISTINCT parent_thread_id FROM delegated_tasks
              WHERE completion_delivery = 'pending' AND completion_wake = 'always'
                AND status IN ('completed', 'failed', 'interrupted', 'cancelled')",
-        )?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        Ok(rows
-            .map(|r| r.map(ThreadId::from_raw))
-            .collect::<Result<_, _>>()?)
+            [],
+        )
     }
 }
 
@@ -247,16 +240,10 @@ mod tests {
         store
             .create_thread(
                 NewThread {
-                    project_id: project.project_id,
-                    parent_thread_id: None,
                     title: "Parent".into(),
                     agent_id: "claude".into(),
-                    model_id: None,
-                    effort: None,
                     permission_mode: PermissionMode::Auto,
-                    interaction_mode: Default::default(),
-                    created_by: Default::default(),
-                    creation_source: Default::default(),
+                    ..crate::store::fixtures::new_thread(project.project_id)
                 },
                 0,
             )
@@ -301,16 +288,10 @@ mod tests {
         let child = store
             .create_thread(
                 NewThread {
-                    project_id: store.thread(&owner).unwrap().project_id,
                     parent_thread_id: Some(owner.clone()),
                     title: "Child".into(),
-                    agent_id: "fake".into(),
-                    model_id: None,
-                    effort: None,
                     permission_mode: PermissionMode::Auto,
-                    interaction_mode: Default::default(),
-                    created_by: Default::default(),
-                    creation_source: Default::default(),
+                    ..crate::store::fixtures::new_thread(store.thread(&owner).unwrap().project_id)
                 },
                 1,
             )

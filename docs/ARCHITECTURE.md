@@ -104,19 +104,21 @@ flowchart LR
 | `crates/s1-daemon` | 无头 Daemon（`serve` / `agents` / `chat` CLI；`pair` / `devices` 规划见 §6）、SQLite、编排器与 `/mcp` |
 | `crates/s1-client-core` | 客户端核心：连接管理、同步、把事件折叠成界面可读的状态。不依赖 NSH，可用 `cargo test` 独立测试 |
 | `app/` | NSH mixed 工程。`App.tsx` 是入口，`theme.json` 是设计令牌，`locales/` 是文案 |
+| `app/src/lib` | 响应式写法的唯一归属：`watch`、`task`、定时与帧、持久化信号。只依赖 `nsh`，其余各层都可引用 |
 | `app/src/ui` | 自建样式层：在 `nsh/base` 的行为上给外观，见 §13.6 |
-| `app/src/features` | 业务界面，只组合 `ui` 与 `store` |
-| `app/src/store` | 对 nshm 访问器与动作的薄封装；信号不外露，只导出读取函数与动作 |
+| `app/src/store` | 对 nshm 访问器与动作的薄封装，唯一导入 `s1-native` 的地方；信号不外露，只导出读取函数与动作 |
+| `app/src/shared` | 多个功能共用的界面状态与反馈：面板、布局、草稿、确认框、快捷键表、失败文案 |
+| `app/src/features` | 业务界面，按区域分目录，只组合 `ui`、`store`、`shared` 与 `lib` |
 | `app/src/i18n` | 时长、相对时间、单复数的格式化辅助 |
 | `app/ext/s1-native` | nshm crate，只放 `#[module]` 胶水，逻辑全在 `s1-client-core` |
 | `xtask` | 仓库检查任务，子命令见 `xtask/src/main.rs` |
 
-NSH 的 mixed 模板让 `ext/` 下的 crate 自带空的 `[workspace]` 独立构建，因此根 workspace 排除 `app/ext`，`s1-native` 以路径依赖 `s1-client-core` 与 `s1-protocol`。代价是仓库里有三份锁文件，真正决定宿主与发布包版本的是 NSH 生成的 `app/.nsh/rust/Cargo.lock`；管理方式见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6.1。
+NSH 的 mixed 模板让 `ext/` 下的 crate 自带空的 `[workspace]` 独立构建，因此根 workspace 排除 `app/ext`，`s1-native` 以路径依赖 `s1-client-core` 与 `s1-protocol`。代价是仓库里有三份锁文件，真正决定宿主与发布包版本的是 NSH 生成的 `app/.nsh/rust/Cargo.lock`；管理方式见 [DEVELOPMENT.md](./DEVELOPMENT.md) §5.1。
 
 内部 crate 的依赖只向下层走：
 
 ```text
-界面        app/src/features → app/src/ui、app/src/store
+界面        app/src/features → app/src/shared → app/src/ui、app/src/store → app/src/lib
 客户端      app/ext/s1-native → s1-client-core
 Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode → s1-provider
 协议与传输  s1-protocol；s1-transport → s1-wire
@@ -240,19 +242,55 @@ Thread 流的订阅规则：
 - 不带 `after_seq`，或落后超过阈值：返回最近 N 个条目的快照与 `snapshot_seq`，然后从该 `seq` 尾随。
 - 更早的历史用 `thread.history { before_item, limit }` 向上分页。与快照一样，每一页都会附带其条目所属轮次的摘要，使更早的轮次也能像近期轮次一样折叠为 `Worked for`。
 
-工作区与仓库读取是同步的只读请求，不走事件流，已有对话以线程工作区为作用域（优先使用工作树，其次是项目根目录）。新对话尚无线程，输入框用所选的项目标识搜索该项目根目录。`workspace.entries { thread_id, dir }` 只列出一层目录（目录在前、名称不分大小写排序，从不列出 `.git`），并用 `git status --porcelain=v2` 与 `git check-ignore` 标出 Git 状态、忽略项与「目录内有改动」；`workspace.search` 在 `git ls-files` 的结果（非仓库时走带重型目录跳过的有界遍历）上做模糊路径匹配。技能搜索只列出工作区内 `.agents/skills/` 与 `.claude/skills/` 下带 `SKILL.md` 的技能目录。`workspace.file.read { thread_id, path }` 返回单文件正文。三者由 `crates/s1-daemon/src/files.rs` 落实：路径必须是工作区内的相对路径，解析后必须仍在工作区内，二进制文件只标记不返回正文，超限文本文件在 UTF-8 边界截断后返回前段正文并标记 `truncated`。`git.summary`、`git.diff`、`git.refs`、`git.commits` 由 `crates/s1-daemon/src/git.rs` 直接调用 `git` 命令行（不引入 libgit2），设 `GIT_OPTIONAL_LOCKS=0` 且从不改动索引；Daemon 的每个 `git` 进程都经 `crates/s1-daemon/src/git/process.rs` 的 `GitCommand` 这一个出口启动，环境策略照 T3 `VcsProcess`：清除继承来的 `GIT_DIR` 等仓库选择变量，经 `GIT_CONFIG_COUNT` 注入 `safe.bareRepository=explicit`、`gc.auto=0`、`maintenance.auto=false`（不改用户配置与参数），全局并发 8、默认超时 30 秒（先 `SIGTERM`，1 秒后强杀）、输出默认 1 MB 截断，文件列表类调用放宽到 16 MB；`cargo xtask check-deps` 拦截出口之外的 `Command::new("git")`，比 T3 更严；检查点照 T3 `CheckpointStore`/`CheckpointService` 实现（`crates/s1-daemon/src/checkpoint.rs` 与 `git/checkpoint.rs`）：每线程按轮次序号写隐藏 ref `refs/s1/checkpoints/<thread>/ordinal/<n>`，序号 0 是第一轮之前的基线，序号 N 是第 N 轮结束后的整个工作区快照（遵守 `.gitignore`，含未跟踪文件，第一父是当时的 `HEAD`）；快照用以用户索引为种子的临时 `GIT_INDEX_FILE` 加 `write-tree`、`commit-tree`、`update-ref` 写出（与 T3 一样，有 `assume-unchanged`/`skip-worktree` 条目时不走「工作区干净就复用 `HEAD`」的捷径，并用 `update-index --index-info` 把这些条目以不带标记、不带 stat 缓存的形式重新放进临时索引，逼 Git 重读文件；稀疏检出里的 `skip-worktree` 是正常排除，不动），不碰用户的暂存区、stash、分支与 hooks；轮次开始、向 Agent 发提示词之前补缺失的基线（等目录锁、查 ref 与捕获共用一个 5 秒期限，同一目录连续超时两次后不再补），轮次结束后异步捕获并把 numstat 文件列表写入 `checkpoints` 表，同一目录的捕获互斥，同一线程下一轮的基线先等上一轮的捕获完成，避免把下一轮的改动记进上一轮；ref 已存在而数据库没有记录（写完 ref 后崩溃）时，只有归属对得上才直接采用：轮次快照与序号 N>0 的基线都在提交信息里写 `s1-turn: <id>`，必须等于该序号上的现存轮次，序号 0 的基线必须没有归属，否则重拍；暂存失败只在确实找到未提交的嵌套仓库时排除它们重试一次，且重试必须成功（比 T3 的 `--ignore-errors` 更严，不发布缺文件的快照）；非 git 工作区记为 `missing`，捕获失败记为 `error`；Daemon 重启时为最后一轮缺检查点的线程补捕获；删除线程（含移除项目带走的线程）时在同一事务里写一条 `checkpoint_cleanups` 记录，由后台任务取消其未完成的捕获并删掉 `ordinal/` 下的 ref（在项目根目录做，ref 本就在共享仓库里；只有项目根目录不是仓库时才退回 worktree 目录），成功才删记录，失败的留到 Daemon 下次启动重试，删除请求本身不等目录锁；只按记录清理、不按「库里没有的线程」扫 ref，因为开发版与正式版 Daemon 可能共用一个仓库；`backup/` 下回退失败留下的备份 ref 保留给用户找回；每次写入检查点都追加并广播 `ThreadEvent::Checkpoint`，轮次摘要随之带上 `checkpoint_files`（仅 `ready` 时有值，空列表表示没有改动），对话里的「改动的文件」优先用它，缺失时退回 Agent 自报的编辑；`git.diff` 的 `turn` 范围比较序号 N-1 与 N，`thread` 范围比较序号 0 与 N，缺检查点时返回 `not_found`（`kind: checkpoint`）；「回到这条消息之前」照 T3 `CheckpointRollbackService`：`checkpoint.rollback { thread_id, turn_id, restore_files }` 在线程运行时里执行，要求线程空闲且队列为空；保留第 N-1 轮时取该轮的原生游标（驱动经 `TurnCursor` 上报，存于 `turns.native_turn_id`）写入线程的 `resume_at`，下次启动驱动时交给 Agent 应用并在新一轮写出游标后清除；回到第一条消息则清掉会话、下次全新开始；被回退的轮次标记 `rolled_back_at`、删除其条目并广播 `ThreadEvent::RolledBack`，序号随之复用，序号大于 N-1 的检查点行与 ref 一并删除；`restore_files` 只在线程有独占 worktree 时允许，稀疏检出直接拒绝；每次尝试先把当前工作区拍成独立的备份 ref（`refs/s1/checkpoints/<thread>/backup/<id>`，以用户索引为种子，强制加入的被忽略文件也在内），再按 `restore --source --ignore-skip-worktree-bits`（索引与目标树都为空时跳过）、`clean -fd`（最多 4 遍）、`reset` 恢复，暂存区与 T3 一样回到 `HEAD`，失败时用该备份与保存的索引放回；失败统一返回 `rollback_failed` 加 `reason`（`rollback-target-invalid`、`active-provider-changed`、`provider-turn-unavailable`、`shared-workspace`、`unexpected-failure`）；能力位 `rollback` 只有原生驱动为真，ACP 与 agy 为假，界面据此在用户消息下显示「从这里编辑」（线程忙时禁用），确认框只在独占 worktree 时提供「同时还原文件」，成功后把原提示词放回输入框；未跟踪文件由 Daemon 自己拼出新增文件的补丁；单文件补丁超过 200 KB 或改动超过 1000 行时标记 `too_large`，只有按 `path` 单独请求时才返回正文；非仓库工作区的 `git.summary` 返回 `repo: false`，其余操作返回 `not_a_repository`。`editor.list` 与 `editor.open` 由 `crates/s1-daemon/src/editors.rs` 按应用包与 `PATH` 上的命令行探测编辑器，只返回类型化的编辑器代码，显示名由客户端决定。
+#### 工作区与仓库读取
 
-时间线里的工作区图片用 `workspace.image.read { thread_id, path }` 按需读取。Agent 可报告相对路径或工作区内的绝对路径，Daemon 解析后仍检查工作区边界，并按 T3 的图片扩展名白名单和 10 MiB 文件上限返回 MIME 类型与 Base64。
+同步的只读请求，不走事件流。已有对话以线程的检出目录为作用域（worktree 优先，其次项目根目录）；新对话尚无线程，按所选项目搜索其根目录。
 
-斜杠菜单的 Agent 命令与技能来自 `agent.workspaceCatalog { agent_id, thread_id | project_id }`，作用域规则同上。Daemon 按（Agent，工作目录）缓存结果：成功 5 分钟、失败 10 秒，并发请求合并为一次，`agent.refresh` 清空缓存。来源只用官方接口：Claude Code 取 `initialize` 控制响应里的 `commands`，`builtin` 为命令，其余按 `descriptionEnding` 归为用户、项目、插件或系统技能；Codex 用 app-server 的 `skills/list`（Codex 在 s1code 里没有真正的压缩，因此不列命令）。agy 与通用 ACP 的 `available_commands_update` 只在会话内下发，暂返回空目录。
+- **路径边界**：`workspace.*` 只接受工作区内的相对路径，解析后必须仍在工作区内；二进制文件只标记不返回正文，超限文本在 UTF-8 边界截断并标记 `truncated`。图片读取照 T3 的扩展名白名单与 10 MiB 上限。
+- **Git 只走命令行**：不引入 libgit2，读取从不改动索引。Daemon 的每个 `git` 进程都经 `GitCommand` 这一个出口启动（lint 拦截其他出口，比 T3 更严），环境策略照 T3 `VcsProcess`：清除继承的仓库选择变量，只经 `GIT_CONFIG_COUNT` 注入配置，限并发、限时、截断输出。
+- **降级**：非仓库工作区的 `git.summary` 返回 `repo: false`，其余操作返回 `not_a_repository`；过大的单文件补丁标记 `too_large`，按 `path` 单独请求才返回正文。
+- **类型化代码**：`editor.list` 只返回编辑器代码，显示名由客户端决定。
 
-侧聊由 `thread.fork { parent_thread_id }` 创建：新线程设 `parent_thread_id` 与 `creation_source: side_chat`，继承父线程的项目、worktree、Agent、模型、强度、权限档位与交互模式；侧聊里不能再开侧聊，父线程没有用户消息时也拒绝。前言不按厂商分支，也暂不使用原生会话 fork：创建时登记一条 `side_chat` 类型的待消费上下文转交，首轮在 provider 连接就绪后把固定框定语与父线程用户和 Agent 文本的摘要（保留最新，至多 8000 字符）拼到提示词前面，因此 Claude Code、Codex、agy 与 Fake 走同一条路径。用户可见的时间线里只多一条 `side_chat_context` 系统项，不复制父线程历史。删除或归档（含取消归档）父线程时级联到它的侧聊；侧聊仍在 `EnvSnapshot.threads` 中，客户端按 `creation_source` 把它们从左栏隐藏。
+#### 检查点与回退
 
-`thread.create` 与 `s1_thread_launch` 共用工作区准备逻辑。工作区策略支持项目目录、已登记的工作树，以及从基准 ref 新建的工作树。创建时 Git 锁保护检出，Daemon 记录创建意图及锁标记，在同一条数据库记录保存线程、分支和路径后释放锁。重启时恢复已经登记到线程的检出，未登记的中断创建会出现在工作树管理列表。设置的工作树目录只影响新检出，Daemon 记录自定义目录的历史。新建工作树的临时分支在首次用户轮次启动驱动前由支持文本生成的 Agent 命名。命名失败或超过 20 秒会保留临时分支，并在线程中显示提示。重命名后，Daemon 同步该工作树上仍记录旧分支名的线程。 每轮结束和窗口聚焦时更新当前检出的分支、未提交文件数和相对上游的领先落后数。状态随线程写入环境快照，重连后可直接恢复。移除工作树时保留线程原路径并登记已移除状态，后续消息不会切到项目检出运行。移除前统一校验受管根目录、Git 注册反向链接、活跃会话、改动和分支可达性。
+照 T3 `CheckpointStore`、`CheckpointService` 与 `CheckpointRollbackService`。
 
-差异、文件、终端选区与文件提及以结构化 `context` 随 `message.send` 进入队列，并随用户消息写入时间线。Daemon 保留正文里的胶囊引用，发送和转向时由各 Agent 共用的投影生成 `<s1_context>`，已发送的胶囊可随快照或事件重放恢复。
+- **存储**：每线程按轮次序号写隐藏 ref `refs/s1/checkpoints/<thread>/ordinal/<n>`。序号 0 是第一轮之前的基线，序号 N 是第 N 轮结束后的整个工作区快照（遵守 `.gitignore`，含未跟踪文件）。
+- **不碰用户状态**：快照用临时索引写出，不动暂存区、stash、分支与 hooks；`assume-unchanged` 与 `skip-worktree` 条目强制重读，稀疏检出的排除保持不变。
+- **时序**：发提示词之前补缺失的基线，轮次结束后异步捕获。同一目录的捕获互斥，下一轮的基线等上一轮捕获完成，避免把下一轮的改动记进上一轮。非 Git 工作区记 `missing`，捕获失败记 `error`。
+- **崩溃恢复**：ref 已存在而数据库没有记录时，只有提交信息里的归属（`s1-turn: <id>`）对得上才采用，否则重拍；Daemon 重启时为最后一轮缺检查点的线程补捕获。
+- **比 T3 更严**：暂存失败只在确实找到未提交的嵌套仓库时排除它们重试一次，不发布缺文件的快照（T3 用 `--ignore-errors`）。
+- **清理**：删除线程在同一事务里写清理记录，由后台任务删 ref，失败的留到下次启动重试。只按记录清理、不扫描「库里没有的线程」，因为开发版与正式版 Daemon 可能共用一个仓库。
+- **Diff 范围**：`git.diff` 的 `turn` 比较序号 N-1 与 N，`thread` 比较序号 0 与 N，缺检查点返回 `not_found`。对话里的「改动的文件」优先用轮次摘要的 `checkpoint_files`，缺失时退回 Agent 自报的编辑。
+- **回退**（`checkpoint.rollback`）：要求线程空闲且队列为空。对话回退用驱动上报的原生游标在下次启动时恢复到第 N-1 轮，回到第一条消息则全新开始；被回退的轮次删除条目，序号随之复用。
+- **文件恢复**：`restore_files` 只在线程有独占 worktree 时允许，稀疏检出直接拒绝。恢复前先把当前工作区拍成备份 ref（`…/backup/<id>`），失败时放回，备份保留给用户找回。失败统一返回 `rollback_failed` 加类型化原因。
+- **能力位**：`rollback` 只有原生驱动为真，ACP 与 `agy` 为假；界面据此显示「从这里编辑」。
 
-每条工具输出最多保留八张 GIF、JPEG、PNG 或 WebP 图片。Daemon 将图片内容保存在服务端条目中，每张图片的 Base64 长度上限为 10 MiB 原始数据对应的编码长度。实时事件、订阅快照、历史分页和断线补齐只传图片标记。客户端展开详情时按线程、条目和图片序号调用 `tool.output.image.read` 逐张读取。
+#### 斜杠目录
+
+斜杠菜单的命令与技能来自 `agent.workspaceCatalog`，Daemon 按（Agent，工作目录）缓存并合并并发请求，`agent.refresh` 清空缓存。来源只用官方接口：Claude Code 取 `initialize` 响应里的 `commands`，Codex 用 `skills/list`；`agy` 与通用 ACP 的命令只在会话内下发，暂返回空目录。
+
+#### 侧聊
+
+`thread.fork` 新建带 `creation_source: side_chat` 的线程，继承父线程的项目、检出、Agent、模型与权限。侧聊里不能再开侧聊。
+
+- **前言不按厂商分支**：不使用原生会话 fork。创建时登记一条待消费的上下文转交，首轮把固定框定语与父线程摘要拼到提示词前面，所有 Agent 走同一条路径。
+- **时间线**：用户只多看到一条 `side_chat_context` 系统项，不复制父线程历史。
+- **级联**：删除、归档与取消归档父线程时级联到侧聊；侧聊仍在环境快照里，由客户端按 `creation_source` 从左栏隐藏。
+
+#### 工作区准备与 worktree
+
+`thread.create` 与 `s1_thread_launch` 共用工作区准备逻辑：项目目录、已登记的 worktree，或从基准 ref 新建的 worktree。
+
+- **崩溃安全**：创建时 Daemon 先记录创建意图与锁标记，线程、分支和路径写入同一条数据库记录后才释放。重启时恢复已登记的检出，未登记的中断创建出现在 worktree 管理列表。
+- **临时分支命名**：新建 worktree 的临时分支在首轮启动驱动前由支持文本生成的 Agent 命名，失败或超时保留临时分支并在线程里提示。
+- **状态随快照**：分支、未提交文件数与领先落后数随线程写入环境快照，重连后直接恢复。
+- **移除不换目录**：移除 worktree 时线程保留原路径并登记已移除状态，后续消息不会改到项目检出里运行。移除前统一校验受管根目录、Git 注册反向链接、活跃会话、改动和分支可达性。
+
+#### 上下文胶囊与工具图片
+
+- 差异、文件、终端选区与文件提及以结构化 `context` 随 `message.send` 入队并写入时间线。发送和转向时由各 Agent 共用的投影生成 `<s1_context>`，已发送的胶囊可随快照或事件重放恢复。
+- 工具输出的图片保存在服务端条目里。实时事件、快照、历史分页和断线补齐只传图片标记，客户端展开详情时按 `tool.output.image.read` 逐张读取。
 
 ### 7.3 事件与条目
 
@@ -313,9 +351,9 @@ Thread 流的订阅规则：
 
 **插话不丢。** 运行中或 Stop 之后才到的追加消息，驱动送不进当前轮时以 `DriverEvent::SteerRejected` 退回，运行时把它们合并为下一轮的提示，排在队列消息之前。
 
-**环境与发现。** Daemon 启动时照 T3 服务端的 `fixPath` 读一次登录 shell：依次尝试 `$SHELL`、账户登录 shell、`/bin/zsh`，执行 `-ilc` 打印 `PATH` 等变量（5 秒，首次超时再等 20 秒；macOS 都失败时退到 `launchctl getenv PATH`），shell 的 `PATH` 排在继承的前面。之后所有 Agent 进程都用这份环境，所以从 Dock 打开也能找到 `~/.local/bin` 里的 CLI。
+**环境与发现。** Daemon 启动时照 T3 服务端的 `fixPath` 读一次登录 shell 的 `PATH` 等变量（实现见 `crates/s1-provider/src/shell_env.rs`），此后所有 Agent 进程都用这份环境，所以从 Dock 打开也能找到 `~/.local/bin` 里的 CLI。
 
-**状态。** Claude 用 `claude --version`，再做一次只握手、不发模型请求的启动探测读取账号，探测始终带 `--strict-mcp-config` 并只显式传入托管的 MCP 配置，所以被动探测不会加载用户的 MCP server；Codex 起一个短命的 app-server，`initialize` 后 `account/read`。启动时检查一次，之后按可配置的刷新间隔重复检查（默认 5 分钟；见 `crates/s1-daemon/src/engine.rs`、`crates/s1-protocol/src/settings.rs` 与 [SETTINGS.md](./SETTINGS.md)），还有 Agent 在检查中时 30 秒后重试。结果随 `AgentInfo.health` 下发，分别表示安装、状态与认证。诊断由类型化代码表示，显示文本由客户端本地化。旧的 `AgentInfo.status` 继续用于已有客户端。
+**状态。** 探测只做握手、不发模型请求，也不加载用户的 MCP server：Claude 的启动探测始终带 `--strict-mcp-config`，Codex 起一个短命的 app-server 读账号。启动时检查一次，之后按可配置的间隔重复（见 [SETTINGS.md](./SETTINGS.md)）。结果随 `AgentInfo.health` 下发，诊断是类型化代码，文本由客户端本地化。
 
 **权限档位映射：**
 
@@ -330,9 +368,9 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 **本会话允许。** Claude 按命令前缀放行（§10.3）。Codex 照 T3 按类别记忆：对命令或改文件选了本会话允许，同一 Thread 之后同类请求都自动回答 `acceptForSession`；Daemon 把它记为 `kind:<动作>`，换档或会话结束时清掉。强制询问的请求（如网络访问）由驱动处理会话授权，不读写该缓存。
 
-设置页写入 `~/.s1code/settings.json`。每个实例用稳定 ID 寻址，已有线程的 `agent_id` 继续引用同一个 ID。同一驱动可以有多个实例，运行配置、探测缓存与可复用的驱动进程均按实例隔离。Launcher 为探测、正式会话和认证终端构建同一份命令环境。在 Codex 配了独立主目录时，Launcher 先准备共享条目的链接，再把该目录传给子进程；认证文件保留在独立目录。每个 Thread 持久化自己的模型与推理强度。迁移与配置变化后的生效时机见 [SETTINGS.md](./SETTINGS.md)。
+**实例。** 每个提供方实例用稳定 ID 寻址，已有线程的 `agent_id` 继续引用同一个 ID。同一驱动可以有多个实例，运行配置、探测缓存与可复用的驱动进程按实例隔离；Launcher 为探测、正式会话和认证终端构建同一份命令环境。配置变化后的生效时机见 [SETTINGS.md](./SETTINGS.md)。
 
-Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。正式包内置仅编译真实驱动的 Daemon。演示包显式启用 `fake-agent`，使用独立的应用标识和数据目录，默认同时注册真实驱动与 `fake`；设置 `S1_FAKE_AGENT=1` 可只注册 `fake`。Web 开发沙盒预置侧栏开发回放，可在模型菜单选择子任务、工作树或审批场景。
+**用户配置与 Fake。** Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。正式包只编译真实驱动；演示包与开发环境启用 `fake-agent`，使用独立的应用标识和数据目录。
 
 ### 9.2 归一化
 
@@ -393,7 +431,7 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 
 ## 11. 数据模型
 
-单文件 `~/.s1code/s1code.db`，WAL 模式，开启外键，schema 版本记在 `PRAGMA user_version`。完整建表与迁移见 `crates/s1-daemon/src/db.rs`。
+单文件 `~/.s1code/s1code.db`，WAL 模式，开启外键，schema 版本记在 `PRAGMA user_version`。完整建表与迁移见 `crates/s1-daemon/src/store/schema.rs`。
 
 | 表 | 职责 |
 | :--- | :--- |
@@ -413,9 +451,9 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 - 一轮结束后 Thread 状态为 `completed`（正常结束）、`cancelled` 或 `failed`；`idle` 只用于从未运行过的 Thread。
 - 「无工作区」对话照搬 T3 Code 的 Scratch 项目，而不是把 `project_id` 改成可选：那样要改动协议与 Daemon 里所有按项目取工作目录的路径，而一个内置项目让排序、归档、审批、编排与断线重连全部原样复用。`project.ensure_scratch` 懒创建并幂等返回这一行（根目录 `<S1_HOME>/scratch`，位于 Git 检出内时拒绝，否则子目录会被当成外层仓库的一部分）。每个对话在创建时得到自己的子目录 `<日期>-<首条消息前五个词>-<thread id 尾部>`，记为 `worktree_path`，运行时本就优先用它作工作目录；它从不是 Git 仓库，所以没有分支与 `git_status`，工作台的 Git 视图按「非仓库」降级。对这一行的工作树、分支请求一律降级为该对话的文件夹，委派子任务共用父对话的文件夹；它不能重命名或移除，MCP 的项目列表照常列出并标出 `kind`。
 - 置顶由 `thread.update` 的 `pinned` 设置或清除，只改置顶不动 `updated_at`，归档不清除置顶。
-- `input_tokens` / `output_tokens` 是整轮累计；`context_tokens` 是这一轮最后一次模型请求时上下文里的 token 数，`context_window` 是模型的上下文上限，Agent 报告了才有。Claude 取最后一次顶层请求的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，上限取 `result.modelUsage[<model>].contextWindow`；Codex 取 `thread/tokenUsage/updated` 的 `tokenUsage.last.inputTokens` 与 `modelContextWindow`；ACP 取标准 `usage_update` 的 `used` / `size`。
-- 设置的用量摘要与对话上下文分开。`usage.summary` 使用各 Agent 的原生会话记录计算 token 和费用。Claude 读取 `CLAUDE_CONFIG_DIR` 下的 `projects`，按消息与请求 ID 合并流式快照。Codex 读取 `CODEX_HOME` 下的 `sessions` 与 `archived_sessions`，优先按响应 ID 记账，旧记录用累计计数校验请求增量。Antigravity 读取本机对话数据库的用量元数据，按请求标识归并。重复看到的 s1code 轮次只提供流式速度。缺少原生读取器的 Agent 可从本地轮次贡献其已报告数据。扫描在后台线程进行，增量读取新追加的 JSONL 行并缓存解析结果。
-- 上下文明细是另一条通路：驱动发出 `DriverEvent::Context(ContextReport)`，Daemon 把每个线程最新的一份存进 `threads.context_report`（JSON），并通过线程摘要的 `context_updated_at` 广播变化；客户端在看到时间戳变化时用 `thread.context` 取全量。明细只用类型化的 `ContextKind` 与数字，显示名由客户端翻译。来源按各 Agent 真实可得的数据定：Claude Code 在每轮结束后向同一进程发 `get_context_usage` 控制请求，得到按类别（消息、系统提示词、工具、MCP、技能、记忆文件、自动压缩预留、剩余空间、延迟加载工具）的拆分与 MCP 工具、记忆文件清单；Codex 只有最后一次请求的 token 拆分（缓存输入、新输入、输出、推理）与上限；ACP（含 agy）用 `usage_update` 的总量加 `session/prompt` 返回的 `usage` 拆分。没有报告的 Agent 不显示上下文模块。换 Agent 时清空明细。
+- `input_tokens` / `output_tokens` 是整轮累计；`context_tokens` 是这一轮最后一次模型请求时上下文里的 token 数，`context_window` 是模型的上下文上限，Agent 报告了才有。
+- 设置页的用量摘要（`usage.summary`）与对话上下文分开：它读各 Agent 的原生会话记录，因此包含 s1code 之外的用量；缺少原生读取器的 Agent 只贡献 s1code 记录的轮次。扫描在后台线程增量进行。
+- 上下文明细是另一条通路：驱动上报 `ContextReport`，Daemon 只存每个线程最新的一份，经线程摘要的 `context_updated_at` 广播变化，客户端看到时间戳变化再用 `thread.context` 取全量。明细只用类型化的 `ContextKind` 与数字；没有报告的 Agent 不显示上下文模块，换 Agent 时清空。
 
 ---
 
@@ -430,6 +468,8 @@ Agent 进程随 Daemon 一起结束（Claude 由看护脚本在 Daemon 退出后
 | `pending` 的权限请求 | 标记 `expired`，界面明确提示 |
 | 队列中的消息 | 保留，Thread 恢复可用后继续发送 |
 
+主动重启走 `daemon.restart`：只有以 `serve --supervised` 启动的 Daemon 接受，否则回 `restart_unsupported`，`daemon.info` 的 `restart_unavailable` 同样给出这个错误码，设置页据此禁用按钮并说明原因。接受后 Daemon 先回复，再关闭所有连接，以退出码 `75` 结束；Web 预览的看护进程（`scripts/web-daemon.mjs`）见到 `75` 就重新拉起，macOS 客户端在重连时自己重新拉起 Daemon（`crates/s1-client-core/src/net/launch.rs` 以 `--supervised` 启动）。客户端重连后重取 `daemon.info`，显示新的 PID。
+
 ---
 
 ## 13. 客户端架构
@@ -437,8 +477,9 @@ Agent 进程随 Daemon 一起结束（Claude 由看护脚本在 Daemon 退出后
 ### 13.1 分层
 
 ```text
-features  →  ui  →  nsh/base  →  nsh
-features  →  store  →  s1-native（nshm）  →  s1-client-core
+features  →  shared  →  ui  →  nsh/base  →  nsh
+features  →  shared  →  store  →  s1-native（nshm）  →  s1-client-core
+lib（只依赖 nsh）在最底层，各层都可引用
 ```
 
 依赖只向下，导入边界见 [AGENTS.md](../AGENTS.md) §4。
@@ -473,32 +514,15 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 
 ### 13.6 自建组件层
 
-`nsh/base` 只提供行为，外观由应用自己给。NSH 的设计指南也是这个要求：每个应用建立自己的 `ui` 层，业务界面只组合它。
-
-- 位置：`app/src/ui/`，一个文件一个组件或组件族；业务组件放在 `app/src/features/`，导入边界见 [AGENTS.md](../AGENTS.md) §4。
-- 样式入口：主部件用 `class`，其余部件用 `<part>Class`（如 `popupClass`、`backdropClass`、`itemClass`）；状态用 Tailwind 变体（`hover:`、`active:`、`focus-visible:`、`selected:`、`checked:`、`aria-expanded:`、`disabled:`）。
-- 令牌：全部写在 `app/theme.json`，每个令牌有浅色与深色两个值；自定义令牌（如 `success`、`warning`）自动成为可用的类名。
-- 图标：`Icon` 组件渲染 `assets/icons/` 里的单色 SVG，用 `tintColor` 跟随文字颜色。
-
-视觉规则与组件约定见 [FRONTEND.md](./FRONTEND.md) §7、§8。
+`nsh/base` 只提供行为，外观由应用自己给，这也是 NSH 设计指南的要求。组件约定、令牌与图标规则见 [FRONTEND.md](./FRONTEND.md) §7、§8。
 
 ### 13.7 国际化
 
-- 文案文件：`app/locales/app.yml`，rust-i18n 格式，一个文件里每个键同时列出 `en` 与 `zh-CN`。构建自动打包。
-  ```yaml
-  _version: 2
-
-  approval.run:
-    en: "%{agent} wants to run a command"
-    zh-CN: "%{agent} 请求运行命令"
-  ```
-- 取用：`t("approval.run", { agent })`，来自 `nsh/i18n`。它是响应式的，切换语言后界面自动更新；必须在显示处调用，不能提前存进常量。
-- 默认语言：NSH 默认跟随系统语言，本项目启动时同步 `setLocale("en")`，再异步读 `Storage` 里保存的选择覆盖。设置页提供 English、简体中文、跟随系统三个选项，选择存入 `Storage`。冷启动保存为中文时可能先闪一帧英文，若明显，把语言选择改由 Rust 侧同步读取。
+- 文案在 `app/locales/app.yml`（rust-i18n 格式，每个键同时列出 `en` 与 `zh-CN`），用 `nsh/i18n` 的 `t(key, params)` 取用。`t` 是响应式的，必须在显示处调用，不能提前存进常量。
+- 默认语言：NSH 默认跟随系统语言，本项目启动时同步 `setLocale("en")`，再异步读保存的选择覆盖。测试因此用 `storage: { locale: "zh-CN" }` 预置中文，`locale` 选项会被启动时的 `en` 覆盖。
 - 回退：键在当前语言缺失时回退到 `en`；`en` 也没有时界面显示 `<语言>.<键>`，缺口一眼可见。
-- 单复数：NSH 没有复数规则。需要区分的键拆成 `.one` 与 `.other`，由 `src/i18n` 的辅助函数按数量选择；中文两者相同。
-- 时长与相对时间：NSH 没有相对时间格式化，由 `src/i18n` 用文案键拼出（如 `2m 08s` 与 `2 分 08 秒`）。数字与日期用 `Intl`，`nsh.json` 的 `locales` 声明 `en` 与 `zh-CN`。
-- 来自 Rust 与 Daemon 的一切面向用户的信息都是代码加参数：动作代码、状态、错误码、通知。翻译只发生在 TSX。
-- 检查：`cargo xtask check-i18n` 校验代码里用到的键在 `app.yml` 中存在、两种语言齐全、没有无人使用的键。`App.test.tsx` 对两种语言各跑一遍，并断言界面上没有 `en.` / `zh-CN.` 前缀的缺键文案；中文用 `storage: { locale: "zh-CN" }` 预置保存的选择，因为启动时强制的 `en` 会覆盖 `locale` 选项。
+- NSH 没有复数规则与相对时间格式化：需要区分数量的键拆成 `.one` 与 `.other`，时长与相对时间由 `app/src/i18n` 用文案键拼出。
+- 来自 Rust 与 Daemon 的一切面向用户的信息都是代码加参数，翻译只发生在 TSX。
 
 ### 13.8 系统集成
 
@@ -524,3 +548,24 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 | 中继滥用 | 内存与带宽被打满 | 帧上限、有界队列、注册鉴权、可选准入密钥 |
 | 文案键漂移 | 界面出现未翻译的键 | `xtask` 校验；测试覆盖两种语言 |
 | Web 与原生表现不一致 | 只在一端出现的问题被晚发现 | macOS 专属改动做原生核对；视觉回归走 `walk.test.tsx` |
+
+---
+
+## 15. 与 T3 的偏离
+
+默认照搬 T3 Code（`pingdotgg/t3code`，对照基线 `b1f4a74`，2026-12-05）的契约与行为，对照时直接读它的源码。下表是开发者拍板的全部偏离；不在表里的差异都算缺陷。新增偏离先由开发者决定，再记到这里。
+
+| 范围 | T3 | s1code | 理由 |
+| :--- | :--- | :--- | :--- |
+| `git` 进程出口 | 约定走 `VcsProcess` | lint 强制单一出口 | 机械保证环境策略不被绕过 |
+| 检查点暂存失败 | `--ignore-errors` | 只排除未提交的嵌套仓库重试一次 | 不发布缺文件的快照 |
+| 分离 HEAD 上提交 | 允许 | 要求先检出分支 | 避免产生会被 `gc` 回收的提交 |
+| Worktree 管理 | 只有清理规则 | 另有设置内管理列表、逐个与批量移除、存储概览 | 开发者要求看得见、管得了 |
+| 构建缓存与存储预算 | 无 | 保留 worktree 的同时清理构建产物；按预算与低磁盘提醒主动回收 | 重复构建产物是磁盘占用的主因 |
+| 详情卡分组 | 环境行含机器与 worktree 选择 | 环境行只管运行环境，分支行管检出位置与分支 | 一行一个概念 |
+| 选区加入侧聊 | 只能加入主对话 | 另有「加入侧聊」与 `⇧⌘S` | 按 Cursor 的入口 |
+| OpenCode 版本 | 支持 1.x 与 2.x | 只支持 2.x 及以上 | 不维护旧 API |
+| `dsh` 权限 | 不设 `DSH_PERMISSION_MODE` | 按档位设置，换档时空闲重启并恢复会话 | 让「每次询问」名副其实 |
+| pi 版本 | 跟随最新 | 保留 0.73.x 兼容 | 本机常见版本 |
+| 项目管家（M14，待定） | Labs Workflows 做仓库分诊 | 规则巡检加提议卡，不搬 Workflows 引擎 | 开发者尚未拍板 |
+

@@ -4,6 +4,10 @@ app.title:
   en: "s1code"
   zh-CN: "s1code"
 
+app.lang:
+  en: "en"
+  zh-CN: "zh-CN"
+
 nav.newChat:
   en: "New Chat"
   zh-CN: "新对话"
@@ -1110,9 +1114,9 @@ failure.invalidSetting:
   en: "That value isn't valid"
   zh-CN: "这个值无效"
 
-failure.restartFailed:
-  en: "Couldn't restart the daemon"
-  zh-CN: "无法重启 Daemon"
+failure.restartUnsupported:
+  en: "This daemon was started by hand, so restart it where you started it"
+  zh-CN: "这个 Daemon 是手动启动的，请在启动它的地方重启"
 
 settings.about.copy:
   en: "Copy diagnostics"
@@ -2343,10 +2347,6 @@ workbench.launcher.noThread:
 workbench.launcher.prLater:
   en: "Arrives with the GitHub integration"
   zh-CN: "随 GitHub 集成提供"
-
-workbench.launcher.terminalUnsupported:
-  en: "Terminals need the desktop app"
-  zh-CN: "终端需要桌面应用"
 
 workbench.launcher.sideInSide:
   en: "Side chats can't start another side chat"

@@ -1,4 +1,5 @@
 import type { RichNodeJSON } from "../../ui/RichEditor";
+import { safeDecode } from "../thread/paths";
 
 export type MentionAttrs = { id: string; label: string };
 
@@ -17,8 +18,10 @@ export function mentionLabel(token: string, fallback: string): string {
   return /^\[([^[\]\n]*)\]\(s1-context:/.exec(token)?.[1] ?? fallback;
 }
 
+export const threadToken = (label: string, threadId: string) => `[${label}](${CONTEXT_HREF}${threadId})`;
+
 export function mentionText(attrs: MentionAttrs): string {
-  if (attrs.id.startsWith(THREAD_ID)) return `[${attrs.label}](${CONTEXT_HREF}${attrs.id.slice(THREAD_ID.length)})`;
+  if (attrs.id.startsWith(THREAD_ID)) return threadToken(attrs.label, attrs.id.slice(THREAD_ID.length));
   return attrs.id;
 }
 
@@ -47,30 +50,22 @@ export type MessageSegment =
   | { kind: "context"; text: string; contextKind: SelectionKind; contextId: string; label: string }
   | { kind: "file"; text: string; path: string; label: string };
 
-function decodePath(path: string): string {
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
-}
-
 export function messageSegments(text: string, contextOffsets?: ReadonlySet<number>, textOffset = 0): MessageSegment[] {
   const out: MessageSegment[] = [];
   let cursor = 0;
   for (const match of text.matchAll(TOKENS)) {
     const start = match.index;
-    const [source, agentId, modelId, title, kind, contextId, label, path] = match;
+    const [source, agentId, modelId = "", title = "", kind, contextId = "", label = "", path] = match;
     if (kind && kind !== "thread" && contextOffsets && !contextOffsets.has(textOffset + start)) continue;
     if (start > cursor) out.push({ kind: "text", text: text.slice(cursor, start) });
     if (agentId) {
-      out.push({ kind: "model", text: source, agentId, modelId: modelId! });
+      out.push({ kind: "model", text: source, agentId, modelId });
     } else if (path) {
-      out.push({ kind: "file", text: source, path: decodePath(path), label: label! });
+      out.push({ kind: "file", text: source, path: safeDecode(path), label });
     } else if (kind === "thread") {
-      out.push({ kind: "thread", text: source, threadId: contextId!, title: title! });
-    } else {
-      out.push({ kind: "context", text: source, contextKind: kind as SelectionKind, contextId: contextId!, label: title! });
+      out.push({ kind: "thread", text: source, threadId: contextId, title });
+    } else if (kind === "review-comment" || kind === "terminal" || kind === "mention") {
+      out.push({ kind: "context", text: source, contextKind: kind, contextId, label: title });
     }
     cursor = start + source.length;
   }

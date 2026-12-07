@@ -1,33 +1,28 @@
-import { openProviderSettings } from "../settings/SettingsView";
-import { signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { LOCAL, agents, currentThread, currentThreadId, openThread, projectOf, source, startNewThread, threads, workspaces as workspaceList, type ThreadView } from "../../store/client";
-import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
+import { detailsOpen, toggleDetails } from "../../shared/layout";
+import { focusWorktreeSettings, openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
+import { toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
+import { shortcuts } from "../../shared/shortcuts";
+import { currentThread, currentThreadId, startNewThread } from "../../store/selection";
+import { LOCAL, agents, isLive, projectOf, source, threads, workspaces } from "../../store/session";
+import type { ThreadView } from "../../store/types";
+import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
-import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
 import { pickProject } from "../newthread/actions";
-import { agentName, workspaceName } from "../shell/names";
-import {
-  detailsOpen,
-  focusWorktreeSettings,
-  openUsageSettings,
-  openSideChat,
-  searchOpen,
-  setSearchOpen,
-  setSettingsOpen,
-  toggleDetails,
-  toggleWorkbench,
-  toggleWorkbenchMaximized,
-  workbenchOpen,
-} from "../shell/state";
-import { launch, launcherBlocked, launcherEntries, type LauncherKind } from "../workbench/actions";
+import { openProviderSettings } from "../settings/SettingsView";
+import { reportAsync } from "../../shared/feedback";
+import { agentName, threadTitle, workspaceName } from "../../shared/names";
+import { revealThread } from "../shell/navigation";
+import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
+import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
 import { compactReady, compactSupported, compactThread } from "../workbench/compact";
-import { reportAsync } from "../shell/feedback";
 
+type PaletteCommand = CommandItem & { icon: IconName; thread?: ThreadView; run: () => void };
 
 const query = signal("");
 
@@ -41,156 +36,164 @@ export function toggleSearch() {
   else openSearch();
 }
 
-function threadOf(id: string): ThreadView | undefined {
-  return threads().find((thread) => `thread:${thread.threadId}` === id);
-}
-
-function items(): CommandItem[] {
-  const live = source() === "live";
-  const chats = threads().filter((thread) => thread.creationSource !== "sideChat").map((thread) => ({
+function chatCommands(): PaletteCommand[] {
+  return threads().filter((thread) => thread.creationSource !== "sideChat").map((thread) => ({
     id: `thread:${thread.threadId}`,
-    label: thread.title || t("thread.untitled"),
+    label: threadTitle(thread),
     keywords: [agentName(thread.agentId), workspaceName(projectOf(thread))],
     group: t("search.chats"),
+    icon: "chat",
+    thread,
+    run: () => revealThread(thread),
   }));
-  const workspaces = workspaceList().map((project) => ({
+}
+
+function workspaceCommands(): PaletteCommand[] {
+  return workspaces().map((project) => ({
     id: `workspace:${project.projectId}`,
     label: t("sidebar.newChatIn", { name: project.name }),
     keywords: [project.name, project.workspaceRoot],
     group: t("search.workspaces"),
     disabled: source() === "pending",
+    icon: "folder",
+    run: () => startNewThread(project.projectId),
   }));
-  const active = currentThread();
-  const providers = agents().map((agent) => ({
+}
+
+function providerCommands(): PaletteCommand[] {
+  return agents().map((agent) => ({
     id: `provider:${agent.agentId}`,
     label: agent.name,
     keywords: [agent.agentId, agent.kind, t("settings.page.providers")],
     group: t("settings.page.providers"),
+    icon: "settings",
+    run: () => openProviderSettings(agent.agentId),
   }));
-  const actions = [
-    ...(active?.envId === LOCAL && active.worktreePath ? [{
-      id: "action:worktree-settings", label: t("worktree.openManagement"), group: t("search.workbench"),
-    }] : []),
-    ...(active && hasLocalCheckout(active) ? [{
-      id: "action:move-to-worktree", label: t("worktree.move"), group: t("search.workbench"),
-      disabled: !canMoveToWorktree(active),
-    }] : []),
-    { id: "action:new", label: t("nav.newChat"), group: t("search.actions"), shortcut: "mod+n", disabled: source() === "pending" },
-    { id: "action:open", label: t("sidebar.openWorkspace"), group: t("search.actions"), disabled: !live },
-    { id: "action:settings", label: t("nav.settings"), group: t("search.actions") },
-    { id: "action:usage", label: t("usage.open"), group: t("search.actions") },
-    { id: "action:providers", label: t("settings.page.providers"), group: t("search.actions") },
-    { id: "action:worktrees", label: t("settings.worktree.manage"), group: t("search.actions") },
-    ...(currentThreadId() === null
-      ? []
-      : [
-          { id: "action:workbench", label: workbenchOpen() ? t("workbench.hide") : t("workbench.show"), group: t("search.workbench"), shortcut: "mod+alt+b" },
-          { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group: t("search.workbench"), shortcut: "mod+shift+b" },
-          { id: "action:maximize", label: t("workbench.maximize"), group: t("search.workbench"), shortcut: "mod+alt+e" },
-          ...(active && compactSupported(active) ? [{
-            id: "action:compact", label: t("context.compact"), group: t("search.workbench"), disabled: !compactReady(active),
-          }] : []),
-          ...launcherEntries.map((entry) => ({
-            id: `action:launch-${entry.kind}`,
-            label: entry.label(),
-            group: t("search.workbench"),
-            shortcut: entry.shortcut,
-            disabled: launcherBlocked(entry.kind) !== null,
-          })),
-        ]),
+}
+
+function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
+  const group = t("search.workbench");
+  const manage: PaletteCommand = {
+    id: "action:worktree-settings",
+    label: t("worktree.openManagement"),
+    group,
+    icon: "branch",
+    run() {
+      const path = currentThread()?.worktreePath;
+      if (path) focusWorktreeSettings(path);
+    },
+  };
+  const move: PaletteCommand = {
+    id: "action:move-to-worktree",
+    label: t("worktree.move"),
+    group,
+    disabled: !active || !canMoveToWorktree(active),
+    icon: "branch",
+    run() {
+      const thread = currentThread();
+      if (thread) void moveThreadToWorktree(thread);
+    },
+  };
+  return [
+    ...(active?.envId === LOCAL && active.worktreePath ? [manage] : []),
+    ...(active && hasLocalCheckout(active) ? [move] : []),
   ];
-  return [...chats, ...workspaces, ...actions, ...providers];
 }
 
-function iconOf(id: string): IconName {
-  if (id.startsWith("thread:")) return "chat";
-  if (id.startsWith("workspace:")) return "folder";
-  if (id === "action:workbench") return "workbench";
-  if (id === "action:details") return "details";
-  if (id === "action:maximize") return "maximize";
-  if (id === "action:compact") return "collapse-all";
-  if (id === "action:usage") return "usage";
-  if (id.startsWith("action:launch-")) return launcherEntries.find((entry) => `action:launch-${entry.kind}` === id)?.icon ?? "workbench";
-  if (id === "action:new") return "new-chat";
-  if (id === "action:open") return "workspace-add";
-  if (id === "action:move-to-worktree" || id === "action:worktree-settings") return "branch";
-  return "settings";
+function appCommands(): PaletteCommand[] {
+  const group = t("search.actions");
+  return [
+    { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: () => startNewThread() },
+    { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: pickProject },
+    { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
+    { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
+    { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
+    { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => focusWorktreeSettings() },
+  ];
 }
 
-function run(id: string) {
-  setSearchOpen(false);
-  const thread = threadOf(id);
-  if (thread) {
-    const parent = thread.parentThreadId
-      ? threads().find((candidate) => candidate.threadId === thread.parentThreadId && candidate.envId === thread.envId)
-      : undefined;
-    if (parent) {
-      openSideChat(thread.threadId, thread.envId, parent.threadId);
-      if (currentThreadId() !== parent.threadId) openThread(parent.threadId, parent.envId);
-    } else {
-      openThread(thread.threadId, thread.envId);
-    }
-  } else if (id.startsWith("workspace:")) startNewThread(id.slice("workspace:".length));
-  else if (id === "action:new") startNewThread();
-  else if (id === "action:open") pickProject();
-  else if (id === "action:settings") setSettingsOpen(true);
-  else if (id === "action:usage") openUsageSettings("tokens");
-  else if (id === "action:providers") openProviderSettings();
-  else if (id.startsWith("provider:")) openProviderSettings(id.slice("provider:".length));
-  else if (id === "action:worktrees") focusWorktreeSettings();
-  else if (id === "action:worktree-settings") {
-    const path = currentThread()?.worktreePath;
-    if (path) focusWorktreeSettings(path);
-  }
-  else if (id === "action:move-to-worktree") {
-    const active = currentThread();
-    if (active) void moveThreadToWorktree(active);
-  }
-  else if (id === "action:workbench") toggleWorkbench();
-  else if (id === "action:details") toggleDetails();
-  else if (id === "action:maximize") toggleWorkbenchMaximized();
-  else if (id === "action:compact") {
-    const active = currentThread();
-    if (active) reportAsync(compactThread(active));
-  }
-  else if (id.startsWith("action:launch-")) launch(id.slice("action:launch-".length) as LauncherKind);
+function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
+  if (currentThreadId() === null) return [];
+  const group = t("search.workbench");
+  const compact: PaletteCommand = {
+    id: "action:compact",
+    label: t("context.compact"),
+    group,
+    disabled: !active || !compactReady(active),
+    icon: "collapse-all",
+    run() {
+      const thread = currentThread();
+      if (thread) reportAsync(compactThread(thread));
+    },
+  };
+  return [
+    { id: "action:workbench", label: workbenchOpen() ? t("workbench.hide") : t("workbench.show"), group, shortcut: shortcuts.workbench, icon: "workbench", run: toggleWorkbench },
+    { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group, shortcut: shortcuts.details, icon: "details", run: toggleDetails },
+    { id: "action:maximize", label: t("workbench.maximize"), group, shortcut: shortcuts.maximize, icon: "maximize", run: toggleWorkbenchMaximized },
+    ...(active && compactSupported(active) ? [compact] : []),
+    ...launcherEntries.map((entry): PaletteCommand => ({
+      id: `action:launch-${entry.kind}`,
+      label: entry.label(),
+      group,
+      shortcut: entry.shortcut,
+      disabled: launcherBlocked(entry.kind) !== null,
+      icon: entry.icon,
+      run: () => launch(entry.kind),
+    })),
+  ];
 }
 
-function Row(props: { entry: CommandEntry }) {
-  const thread = () => threadOf(props.entry.id);
+function paletteCommands(): PaletteCommand[] {
+  const active = currentThread();
+  return [
+    ...chatCommands(),
+    ...workspaceCommands(),
+    ...worktreeCommands(active),
+    ...appCommands(),
+    ...workbenchCommands(active),
+    ...providerCommands(),
+  ];
+}
+
+function Row(props: { command: PaletteCommand }) {
   return (
     <View class="h-8 w-full flex-row items-center gap-2">
-      <Icon name={iconOf(props.entry.id)} tone="3" />
+      <Icon name={props.command.icon} tone="3" />
       <Txt grow lines={1}>
-        {props.entry.label}
+        {props.command.label}
       </Txt>
-      <If when={thread()}>
+      <If when={props.command.thread}>
         {(found) => (
           <Txt size="small" tone="4" tabular>
             {formatAge(found().updatedAt, Date.now())}
           </Txt>
         )}
       </If>
-      <If when={props.entry.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
+      <If when={props.command.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
     </View>
   );
 }
 
 export function SearchPalette() {
+  const commands = computed(paletteCommands);
+  const find = (id: string) => commands().find((command) => command.id === id);
   return (
     <CommandPalette
       testID="search-dialog"
       listTestID="search-command"
       open={searchOpen()}
-      items={items()}
+      items={commands()}
       query={query()}
       placeholder={t("search.placeholder")}
       accessibilityLabel={t("nav.search")}
       empty={<Txt tone="3">{t("search.empty")}</Txt>}
-      renderItem={(entry) => <Row entry={entry} />}
+      renderItem={(entry) => <If when={find(entry.id)}>{(command) => <Row command={command()} />}</If>}
       onOpenChange={setSearchOpen}
       onQueryChange={(value) => query.set(value)}
-      onSelect={run}
+      onSelect={(id) => {
+        setSearchOpen(false);
+        find(id)?.run();
+      }}
     />
   );
 }

@@ -1,0 +1,259 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use s1_protocol::acp_registry::{AcpRegistryCatalog, AcpRegistryPrepareParams, AcpRegistryResult};
+use s1_protocol::event::EnvEvent;
+use s1_protocol::model::{
+    AgentInfo, AgentKind, AgentStatus, WorkspaceCatalog, WorkspaceCatalogParams, now_ms,
+};
+use s1_protocol::ops::{Empty, ProviderRefreshParams, UsageSummary, UsageSummaryParams};
+use s1_protocol::settings::{ProviderInstanceMutation, Settings, SettingsUpdateParams};
+use s1_protocol::terminal::{ProviderLoginParams, TerminalSummary};
+use s1_protocol::{ErrorCode, RpcError};
+
+use super::{AGENT_RECHECK_DELAY, Engine, blocking};
+use crate::runtime::Command;
+use crate::sync::LockExt;
+
+impl Engine {
+    pub(super) fn publish_agents(&self) {
+        self.hub().publish_env(&EnvEvent::AgentsChanged {
+            agents: self.agents(),
+        });
+    }
+
+    fn apply_settings_change(self: &Arc<Self>, change: crate::settings::Change) {
+        self.hub().publish_env(&EnvEvent::SettingsChanged {
+            settings: change.settings.clone(),
+        });
+        let threads = self.store().threads().unwrap_or_default();
+        for (id, handle) in self.live_runtimes() {
+            let agent = threads
+                .iter()
+                .find(|t| t.thread_id == id)
+                .map(|t| t.agent_id.as_str());
+            if agent.is_some_and(|a| change.relaunch.iter().any(|r| r == a)) {
+                handle.send(Command::Reload);
+            } else {
+                handle.send(Command::Configure);
+            }
+        }
+        for id in &change.relaunch {
+            self.shared.launcher.forget(id);
+        }
+        self.publish_agents();
+        if change.cleanup {
+            self.request_worktree_cleanup();
+        }
+        if change.maintenance {
+            self.health_interval_changed.notify_one();
+        }
+        if !change.relaunch.is_empty() {
+            let engine = self.clone();
+            let ids = change.relaunch.clone();
+            tokio::spawn(async move {
+                engine.run_provider_checks(Some(ids)).await;
+            });
+        }
+    }
+
+    pub fn agents(&self) -> Vec<s1_protocol::model::AgentInfo> {
+        self.shared.launcher.agents()
+    }
+
+    async fn run_provider_checks(&self, ids: Option<Vec<String>>) {
+        let probes = self.launcher().refresh_only(ids);
+        self.publish_agents();
+        probes.await;
+        self.publish_agents();
+    }
+
+    pub async fn refresh_agents(&self) -> bool {
+        self.run_provider_checks(None).await;
+        self.agents()
+            .iter()
+            .all(|a| a.status != AgentStatus::Checking)
+    }
+
+    pub fn spawn_agent_refresh(self: &Arc<Self>) {
+        let engine = self.clone();
+        tokio::spawn(async move {
+            let mut settled = engine.refresh_agents().await;
+            loop {
+                let minutes = engine.settings().maintenance.health_check_minutes();
+                if minutes == 0 {
+                    engine.health_interval_changed.notified().await;
+                    continue;
+                }
+                let delay = if settled {
+                    std::time::Duration::from_secs(u64::from(minutes) * 60)
+                } else {
+                    AGENT_RECHECK_DELAY
+                };
+                tokio::select! {
+                    biased;
+                    _ = engine.health_interval_changed.notified() => {}
+                    _ = tokio::time::sleep(delay) => {
+                        settled = engine.refresh_agents().await;
+                    }
+                }
+            }
+        });
+    }
+
+    pub(super) fn known_agent(&self, agent_id: &str) -> bool {
+        self.shared.launcher.spec(agent_id).is_some()
+    }
+
+    pub(crate) async fn refresh_all_agents(&self) -> Result<Vec<AgentInfo>, RpcError> {
+        self.launcher().forget_catalogs();
+        self.refresh_agents().await;
+        Ok(self.agents())
+    }
+
+    pub(crate) async fn refresh_provider(
+        &self,
+        params: ProviderRefreshParams,
+    ) -> Result<Vec<AgentInfo>, RpcError> {
+        if !self.known_agent(&params.instance_id) {
+            return Err(
+                RpcError::new(ErrorCode::AgentNotFound).with("agent_id", params.instance_id)
+            );
+        }
+        self.launcher().forget_catalogs();
+        self.run_provider_checks(Some(vec![params.instance_id]))
+            .await;
+        Ok(self.agents())
+    }
+
+    pub(crate) async fn workspace_catalog(
+        &self,
+        params: WorkspaceCatalogParams,
+    ) -> Result<WorkspaceCatalog, RpcError> {
+        if self.launcher().spec(&params.agent_id).is_none() {
+            return Err(RpcError::new(ErrorCode::InvalidParams));
+        }
+        let root = self.search_root(params.root)?;
+        let catalog = self
+            .launcher()
+            .workspace_catalog(&params.agent_id, &root)
+            .await
+            .unwrap_or_default();
+        Ok(WorkspaceCatalog {
+            agent_id: params.agent_id,
+            cwd: root.display().to_string(),
+            checked_at: now_ms(),
+            catalog,
+        })
+    }
+
+    pub(crate) async fn update_settings(
+        self: &Arc<Self>,
+        mut params: SettingsUpdateParams,
+    ) -> Result<Settings, RpcError> {
+        self.attach_registry_launch(&mut params).await?;
+        let _update = self.settings_updates.locked();
+        let change = self
+            .shared
+            .launcher
+            .settings()
+            .update(params, |id| self.launcher().registry().get(id).is_some())?;
+        let settings = change.settings.clone();
+        self.apply_settings_change(change);
+        Ok(settings)
+    }
+
+    async fn attach_registry_launch(
+        &self,
+        params: &mut SettingsUpdateParams,
+    ) -> Result<(), RpcError> {
+        if let Some(
+            ProviderInstanceMutation::Create { instance, .. }
+            | ProviderInstanceMutation::Upsert { instance, .. },
+        ) = &mut params.provider_instance_mutation
+            && let Some(registry) = &mut instance.acp_registry
+        {
+            registry.launch = Some(
+                self.acp_registry
+                    .prepared(&registry.target)
+                    .await
+                    .ok_or_else(|| {
+                        RpcError::new(ErrorCode::InvalidParams).with("field", "acp_registry")
+                    })?,
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn acp_registry_list(
+        &self,
+    ) -> Result<AcpRegistryResult<AcpRegistryCatalog>, RpcError> {
+        Ok(self.acp_registry.list(self.launcher().env()).await)
+    }
+
+    pub(crate) async fn acp_registry_prepare(
+        &self,
+        params: AcpRegistryPrepareParams,
+    ) -> Result<AcpRegistryResult<Empty>, RpcError> {
+        let result = self
+            .acp_registry
+            .prepare(params, self.launcher().env())
+            .await;
+        Ok(result.map(|()| Empty {}))
+    }
+
+    pub(crate) async fn provider_login(
+        &self,
+        params: ProviderLoginParams,
+    ) -> Result<TerminalSummary, RpcError> {
+        let command = self.launcher().login(&params.instance_id)?;
+        let cwd = self
+            .launcher()
+            .env()
+            .get("HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir())
+            .unwrap_or_else(|| self.home());
+        let terminals = self.terminals.clone();
+        blocking(move || terminals.open_login(&cwd, &command, params.cols, params.rows)).await?
+    }
+
+    pub(crate) async fn usage_summary(
+        &self,
+        params: UsageSummaryParams,
+    ) -> Result<UsageSummary, RpcError> {
+        let home = self.home();
+        let roots = crate::usage::logs::roots(self.launcher());
+        let rates = self.usage_rates(&home).await;
+        let request = crate::usage::logs::SummaryRequest {
+            params,
+            home,
+            roots,
+            rates,
+            scanner: self.usage_scanner.clone(),
+            launcher: self.shared.launcher.clone(),
+            store: self.shared.store.clone(),
+            overrides: self.settings().usage_price_overrides,
+        };
+        let summary = tokio::task::spawn_blocking(move || request.run())
+            .await
+            .map_err(|_| RpcError::new(ErrorCode::Internal))??;
+        Ok(summary)
+    }
+
+    async fn usage_rates(&self, home: &Path) -> Arc<crate::usage::pricing::Table> {
+        if crate::engine::configured_home(home).is_none() || self.only_fake_agents() {
+            Arc::new(crate::usage::pricing::Table::default())
+        } else {
+            self.usage_pricing.rates(home).await
+        }
+    }
+
+    fn only_fake_agents(&self) -> bool {
+        self.launcher()
+            .registry()
+            .specs()
+            .iter()
+            .all(|spec| spec.kind == AgentKind::Fake)
+    }
+}

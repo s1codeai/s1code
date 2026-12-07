@@ -1,7 +1,9 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { agents, currentThreadId, environmentOf, openThread, rootOf, source, threads, type ThreadView } from "../../store/client";
+import { currentThreadId } from "../../store/selection";
+import { agentOf, environmentOf, isLive, rootOf, threadKey } from "../../store/session";
+import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -11,16 +13,19 @@ import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, HoverCard, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { modelName } from "../settings/common";
-import { agentName, environmentName, shortPath } from "../shell/names";
-import { activeSideChat, isRenaming, openSideChat, setDrawerOpen } from "../shell/state";
-import { finishThreadRename, threadKey, toggleArchive, togglePin } from "./actions";
+import { modelName } from "../../store/models";
+import { agentName, environmentName, shortPath, threadTitle } from "../../shared/names";
+import { revealThread } from "../shell/navigation";
+import { activeSideChat } from "../../shared/panes";
+import { isRenaming } from "../../shared/rename";
+import { setDrawerOpen } from "../../shared/dialogs";
+import { archiveAction, finishThreadRename, pinAction } from "./actions";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadMenu } from "./ThreadMenu";
 import { hiddenUrgency, isFolded, rowState, toggleFolded, type RowState } from "./view";
 
 function agentSource(thread: ThreadView): string {
-  const agent = agents().find((entry) => entry.agentId === thread.agentId);
+  const agent = agentOf(thread.agentId);
   const name = agentName(thread.agentId);
   return thread.modelId ? t("sidebar.agentModel", { agent: name, model: modelName(agent, thread.modelId) }) : name;
 }
@@ -42,7 +47,7 @@ function ThreadCard(props: { thread: ThreadView }) {
   return (
     <>
       <Txt weight="medium" lines={2}>
-        {props.thread.title || t("thread.untitled")}
+        {threadTitle(props.thread)}
       </Txt>
       <View class="flex-row items-start gap-2">
         <View class="pt-px">
@@ -68,24 +73,24 @@ function ThreadCard(props: { thread: ThreadView }) {
 }
 
 function HoverActions(props: { thread: ThreadView }) {
-  const pinLabel = () => (props.thread.pinned ? t("thread.unpin") : t("thread.pin"));
-  const archiveLabel = () => (props.thread.archived ? t("thread.unarchive") : t("more.archive"));
+  const pin = () => pinAction(props.thread);
+  const archive = () => archiveAction(props.thread);
   return (
     <>
       <IconButton
-        icon={props.thread.pinned ? "unpin" : "pin"}
+        icon={pin().icon}
         size={24}
-        label={pinLabel()}
-        tooltip={<Tip label={pinLabel()} placement="top" />}
-        onPress={() => togglePin(props.thread)}
+        label={pin().label}
+        tooltip={<Tip label={pin().label} placement="top" />}
+        onPress={() => pin().run()}
         testID={`thread-pin-${props.thread.threadId}`}
       />
       <IconButton
-        icon={props.thread.archived ? "unarchive" : "archive"}
+        icon={archive().icon}
         size={24}
-        label={archiveLabel()}
-        tooltip={<Tip label={archiveLabel()} placement="top" />}
-        onPress={() => toggleArchive(props.thread)}
+        label={archive().label}
+        tooltip={<Tip label={archive().label} placement="top" />}
+        onPress={() => archive().run()}
         testID={`thread-archive-${props.thread.threadId}`}
       />
     </>
@@ -100,7 +105,7 @@ function markTone(state: RowState): LogoTone {
 
 function ChildMark(props: { thread: ThreadView }) {
   const state = () => rowState(props.thread);
-  const kind = () => agents().find((agent) => agent.agentId === props.thread.agentId)?.kind ?? props.thread.agentId;
+  const kind = () => agentOf(props.thread.agentId)?.kind ?? props.thread.agentId;
   return (
     <If when={state() !== "attention"} else={<StatusGlyph state="attention" testID={`glyph-${props.thread.threadId}`} />}>
       <AgentLogo kind={kind()} mono={markTone(state())} pulse={state() === "working"} testID={`glyph-${props.thread.threadId}`} />
@@ -131,12 +136,15 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
   const state = () => leadingState(rowState(props.thread), folded() ? hiddenUrgency(props.subthreads ?? []) : null);
   const menuOpen = signal(false);
   const cardOpen = signal(false);
-  const live = () => source() === "live";
   const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && rowState(props.thread) !== "attention";
+  const actions = () => {
+    if (isNarrow()) return <NarrowActions thread={props.thread} foldable={foldable()} />;
+    return isLive() ? <HoverActions thread={props.thread} /> : undefined;
+  };
   const row = () => (
     <ListItem
       testID={`thread-${props.thread.threadId}`}
-      label={props.thread.title || t("thread.untitled")}
+      label={threadTitle(props.thread)}
       tooltip={plan() ? <Tip label={t("sidebar.planReady")} placement="right" /> : undefined}
       indent={props.nested === true}
       editor={
@@ -168,7 +176,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
             }
           : undefined
       }
-      actions={isNarrow() ? <NarrowActions thread={props.thread} foldable={foldable()} /> : live() ? <HoverActions thread={props.thread} /> : undefined}
+      actions={actions()}
       trailing={
         <View class="flex-row items-center gap-1.5">
           <If when={props.thread.worktreePath}>
@@ -181,14 +189,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       }
       onPress={() => {
         cardOpen.set(false);
-        const parentId = props.thread.parentThreadId;
-        const parent = parentId ? threads().find((candidate) => candidate.threadId === parentId && candidate.envId === props.thread.envId) : undefined;
-        if (parent) {
-          openSideChat(props.thread.threadId, props.thread.envId, parent.threadId);
-          if (currentThreadId() !== parent.threadId) openThread(parent.threadId, parent.envId);
-        } else {
-          openThread(props.thread.threadId, props.thread.envId);
-        }
+        revealThread(props.thread);
         setDrawerOpen(false);
       }}
     />

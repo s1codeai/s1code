@@ -1,20 +1,22 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { toggled } from "../../lib/collections";
 import {
   agents,
   allThreads,
   allThreadsOf,
-  currentThread,
   isScratchThread,
   NO_WORKSPACE,
   scratchProject,
-  setProjectAgent,
   settings,
   source,
   workspaces,
-  type ProjectView,
-  type ThreadView,
-} from "../../store/client";
+  agentOf,
+  isLive,
+} from "../../store/session";
+import { currentThread } from "../../store/selection";
+import { setProjectAgent } from "../../store/threads";
+import type { ProjectView, ThreadView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
@@ -23,24 +25,19 @@ import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } 
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
-import { copyText, reportAsync, reveal } from "../shell/feedback";
-import { isRenaming, openSettings, startRename } from "../shell/state";
+import { copyText, reportAsync, reveal } from "../../shared/feedback";
+import { isRenaming, startRename } from "../../shared/rename";
+import { openSettings } from "../../shared/dialogs";
 import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
 import { OptionsMenu } from "./OptionsMenu";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
-import { childrenOf, passesFilter, sidebarView, sortThreads, visibleLimit, withChildren } from "./view";
+import { childrenOf, listed, sidebarView, sortThreads, visibleLimit, withChildren } from "./view";
+import { shortcuts } from "../../shared/shortcuts";
 
 const sectionOpen = signal(true);
 const collapsed = signal<Set<string>>(new Set());
 const expanded = signal<Set<string>>(new Set());
-
-function toggled(current: Set<string>, id: string): Set<string> {
-  const next = new Set(current);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  return next;
-}
 
 function currentRootId(): string | null {
   const current = currentThread();
@@ -48,25 +45,24 @@ function currentRootId(): string | null {
 }
 
 function WorkspaceMenu(props: { project: ProjectView }) {
-  const live = () => source() === "live";
-  const fallbackAgent = () => agents().find((agent) => agent.agentId === settings().defaultAgentId)?.name ?? "";
+  const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
   return (
     <>
       <MenuItem icon="new-chat" label={t("nav.newChat")} disabled={source() === "pending"} onSelect={() => newChat(props.project.projectId)} testID="workspace-menu-new" />
       <MenuItem icon="external" label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} testID="workspace-menu-reveal" />
       <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(props.project.workspaceRoot)} testID="workspace-menu-copy" />
-      <MenuItem icon="rename" label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => startRename(props.project.projectId, "row")} testID="workspace-menu-rename" />
+      <MenuItem icon="rename" label={t("settings.workspace.rename")} disabled={!isLive()} onSelect={() => startRename(props.project.projectId, "row")} testID="workspace-menu-rename" />
       <SubMenu
         icon="agent"
         label={t("settings.workspace.agent")}
-        value={agents().find((agent) => agent.agentId === props.project.defaultAgentId)?.name ?? ""}
+        value={agentOf(props.project.defaultAgentId)?.name ?? ""}
         testID="workspace-menu-agent"
       >
         <MenuItem
           checkable
           checked={!props.project.defaultAgentId}
           label={fallbackAgent() ? t("settings.workspace.agentDefaultNamed", { agent: fallbackAgent() }) : t("settings.workspace.agentDefault")}
-          disabled={!live()}
+          disabled={!isLive()}
           onSelect={() => reportAsync(setProjectAgent(props.project, ""))}
         />
         <Each of={agents().filter((agent) => agent.enabled)} key={(agent) => agent.agentId}>
@@ -75,7 +71,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
               checkable
               checked={props.project.defaultAgentId === agent().agentId}
               label={agent().name}
-              disabled={!live()}
+              disabled={!isLive()}
               onSelect={() => reportAsync(setProjectAgent(props.project, agent().agentId))}
             />
           )}
@@ -87,7 +83,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
         icon="trash"
         destructive
         label={t("settings.workspace.remove")}
-        disabled={!live()}
+        disabled={!isLive()}
         onSelect={() => void removeWorkspace(props.project)}
         testID="workspace-menu-remove"
       />
@@ -134,7 +130,7 @@ function Threads(props: { id: string; all: ThreadView[]; indent?: boolean }) {
 function Workspace(props: { project: ProjectView }) {
   const id = () => props.project.projectId;
   const open = () => !collapsed().has(id());
-  const all = () => allThreadsOf(props.project).filter((thread) => !thread.pinned && passesFilter(thread));
+  const all = () => listed(allThreadsOf(props.project));
   const row = () => (
     <ListItem
       testID={`workspace-${id()}`}
@@ -165,7 +161,7 @@ function Workspace(props: { project: ProjectView }) {
             icon="plus"
             size={24}
             label={t("sidebar.newChatIn", { name: props.project.name })}
-            tooltip={<Tip label={t("sidebar.newChatIn", { name: props.project.name })} shortcut="mod+n" placement="top" />}
+            tooltip={<Tip label={t("sidebar.newChatIn", { name: props.project.name })} shortcut={shortcuts.newChat} placement="top" />}
             disabled={source() === "pending"}
             onPress={() => newChat(id())}
             testID={`workspace-new-${id()}`}
@@ -195,7 +191,7 @@ export function ChatsSection() {
   const scratch = () => scratchProject();
   const all = () => {
     const project = scratch();
-    return project ? allThreadsOf(project).filter((thread) => !thread.pinned && passesFilter(thread)) : [];
+    return project ? listed(allThreadsOf(project)) : [];
   };
   return (
     <If when={all().length > 0}>
@@ -226,7 +222,7 @@ export function ChatsSection() {
 }
 
 function FlatList() {
-  const all = () => allThreads().filter((thread) => !thread.pinned && !isScratchThread(thread) && passesFilter(thread));
+  const all = () => listed(allThreads().filter((thread) => !isScratchThread(thread)));
   const roots = () => sortThreads(all().filter((thread) => !thread.parentThreadId));
   return (
     <If when={roots().length > 0} else={<EmptyRow label={t("sidebar.noChats")} />}>
@@ -248,7 +244,7 @@ export function WorkspaceSection() {
         trailing={
           <View class="flex-row items-center gap-1">
             <OptionsMenu />
-            <If when={source() === "live"}>
+            <If when={isLive()}>
               <IconButton
                 icon="workspace-add"
                 size={24}

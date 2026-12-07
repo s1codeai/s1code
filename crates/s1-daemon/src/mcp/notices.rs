@@ -3,6 +3,9 @@ use std::sync::Mutex;
 use s1_protocol::event::StopReason;
 use s1_protocol::ids::{RequestId, ThreadId};
 use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
+
+use crate::sync::LockExt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
@@ -76,8 +79,28 @@ impl Notices {
         self.changes.subscribe()
     }
 
+    pub async fn settle<T, E>(
+        &self,
+        deadline: Instant,
+        mut observe: impl FnMut() -> Result<Option<T>, E>,
+    ) -> Result<Option<T>, E> {
+        let mut changes = self.subscribe();
+        loop {
+            changes.borrow_and_update();
+            if let Some(settled) = observe()? {
+                return Ok(Some(settled));
+            }
+            if !matches!(
+                tokio::time::timeout_at(deadline, changes.changed()).await,
+                Ok(Ok(()))
+            ) {
+                return Ok(None);
+            }
+        }
+    }
+
     pub(super) fn take_receiver(&self) -> Option<mpsc::UnboundedReceiver<Notice>> {
-        self.rx.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.rx.locked().take()
     }
 }
 
@@ -99,6 +122,37 @@ mod tests {
                 stop: StopReason::EndTurn
             })
         );
+    }
+
+    #[tokio::test]
+    async fn settle_observes_again_after_each_status_change() {
+        let notices = std::sync::Arc::new(Notices::default());
+        let mut observations = 0;
+        let changer = notices.clone();
+        let settled = notices
+            .settle(Instant::now() + std::time::Duration::from_secs(60), || {
+                observations += 1;
+                if observations < 3 {
+                    changer.status_changed();
+                    return Ok::<_, ()>(None);
+                }
+                Ok(Some(observations))
+            })
+            .await;
+        assert_eq!(settled, Ok(Some(3)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn settle_gives_up_at_the_deadline() {
+        let notices = Notices::default();
+        let start = Instant::now();
+        let settled = notices
+            .settle(start + std::time::Duration::from_secs(5), || {
+                Ok::<Option<()>, ()>(None)
+            })
+            .await;
+        assert_eq!(settled, Ok(None));
+        assert_eq!(start.elapsed(), std::time::Duration::from_secs(5));
     }
 
     #[tokio::test]

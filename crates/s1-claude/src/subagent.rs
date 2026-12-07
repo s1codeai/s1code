@@ -1,12 +1,14 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::ItemStatus;
+use s1_provider::json::{str_of, text_of};
 use s1_provider::{DriverEvent, SubagentUpdate};
 use serde_json::Value;
 
-use crate::normalize::{Ctx, TaskState, Turn, tool_result_status};
+use crate::normalize::{Ctx, Turn, tool_result_status};
+use crate::tasks::TaskState;
 use crate::tools::normalized_tool_name;
 
 struct Child {
@@ -16,19 +18,9 @@ struct Child {
     reply: Option<String>,
 }
 
-#[derive(Default)]
 pub struct Subagents {
+    cwd: PathBuf,
     children: HashMap<String, Child>,
-}
-
-fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    value.get(key).and_then(Value::as_str)
-}
-
-fn non_empty<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    str_field(value, key)
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
 }
 
 fn content_blocks<'a>(frame: &'a Value, kind: &str) -> Vec<&'a Value> {
@@ -39,7 +31,7 @@ fn content_blocks<'a>(frame: &'a Value, kind: &str) -> Vec<&'a Value> {
         .map(|blocks| {
             blocks
                 .iter()
-                .filter(|b| str_field(b, "type") == Some(kind))
+                .filter(|b| str_of(b, "type") == Some(kind))
                 .collect()
         })
         .unwrap_or_default()
@@ -51,7 +43,7 @@ fn is_delegation(name: &str) -> bool {
 
 fn launched_async(frame: &Value) -> bool {
     frame.get("tool_use_result").is_some_and(|result| {
-        str_field(result, "status") == Some("async_launched")
+        str_of(result, "status") == Some("async_launched")
             || result.get("isAsync").and_then(Value::as_bool) == Some(true)
     })
 }
@@ -62,8 +54,8 @@ fn result_reply(frame: &Value) -> Option<String> {
         .get("content")?
         .as_array()?
         .iter()
-        .filter(|block| str_field(block, "type") == Some("text"))
-        .filter_map(|block| str_field(block, "text"))
+        .filter(|block| str_of(block, "type") == Some("text"))
+        .filter_map(|block| str_of(block, "text"))
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .collect();
@@ -116,6 +108,13 @@ fn wrap(key: &str, events: Vec<DriverEvent>, out: &mut Vec<DriverEvent>) {
 }
 
 impl Subagents {
+    pub fn new(cwd: &Path) -> Self {
+        Self {
+            cwd: cwd.to_path_buf(),
+            children: HashMap::new(),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.children.is_empty()
     }
@@ -130,19 +129,17 @@ impl Subagents {
     pub fn ensure_tool(
         &mut self,
         key: &str,
-        tool: (&str, &str, Value),
+        id: &str,
+        name: &str,
+        input: Value,
         status: ItemStatus,
-        cwd: &Path,
         out: &mut Vec<DriverEvent>,
     ) {
         let Some(child) = self.children.get_mut(key) else {
             return;
         };
-        let (id, name, input) = tool;
         let mut events = Vec::new();
-        child
-            .turn
-            .ensure_tool(id, name, input, status, cwd, &mut events);
+        child.turn.ensure_tool(id, name, input, status, &mut events);
         wrap(key, events, out);
     }
 
@@ -151,28 +148,21 @@ impl Subagents {
         key: &str,
         tool: &str,
         status: ItemStatus,
-        cwd: &Path,
         out: &mut Vec<DriverEvent>,
     ) {
         let Some(child) = self.children.get_mut(key) else {
             return;
         };
         let mut events = Vec::new();
-        child.turn.set_tool_status(tool, status, cwd, &mut events);
+        child.turn.set_tool_status(tool, status, &mut events);
         wrap(key, events, out);
     }
 
-    pub fn observe(
-        &mut self,
-        frame: &Value,
-        parent: Option<&Turn>,
-        cwd: &Path,
-        out: &mut Vec<DriverEvent>,
-    ) {
-        let kind = str_field(frame, "type").unwrap_or_default();
-        if let Some(key) = str_field(frame, "parent_tool_use_id") {
+    pub fn observe(&mut self, frame: &Value, parent: Option<&Turn>, out: &mut Vec<DriverEvent>) {
+        let kind = str_of(frame, "type").unwrap_or_default();
+        if let Some(key) = str_of(frame, "parent_tool_use_id") {
             if matches!(kind, "assistant" | "user" | "stream_event") {
-                self.forward(key, frame, cwd, out);
+                self.forward(key, frame, out);
             }
             return;
         }
@@ -184,17 +174,17 @@ impl Subagents {
             }
             "user" => {
                 let interrupted = parent.is_some_and(|turn| turn.interrupted);
-                self.on_results(frame, interrupted, cwd, out);
+                self.on_results(frame, interrupted, out);
             }
-            "system" if str_field(frame, "subtype") == Some("task_notification") => {
-                if let Some(key) = str_field(frame, "tool_use_id") {
-                    let stop = stop_for_notification(str_field(frame, "status"));
-                    let reply = non_empty(frame, "summary")
+            "system" if str_of(frame, "subtype") == Some("task_notification") => {
+                if let Some(key) = str_of(frame, "tool_use_id") {
+                    let stop = stop_for_notification(str_of(frame, "status"));
+                    let reply = text_of(frame, "summary")
                         .filter(|_| {
                             frame.get("summary_is_report").and_then(Value::as_bool) != Some(false)
                         })
                         .map(str::to_owned);
-                    self.end(key, stop, reply, cwd, out);
+                    self.end(key, stop, reply, out);
                 }
             }
             _ => {}
@@ -203,7 +193,7 @@ impl Subagents {
 
     fn start(&mut self, frame: &Value, parent: &Turn, out: &mut Vec<DriverEvent>) {
         for block in content_blocks(frame, "tool_use") {
-            let (Some(key), Some(name)) = (str_field(block, "id"), str_field(block, "name")) else {
+            let (Some(key), Some(name)) = (str_of(block, "id"), str_of(block, "name")) else {
                 continue;
             };
             if !is_delegation(name) || self.children.contains_key(key) || !parent.has_tool(key) {
@@ -213,7 +203,7 @@ impl Subagents {
             self.children.insert(
                 key.to_owned(),
                 Child {
-                    turn: Turn::sidechain(),
+                    turn: Turn::sidechain(&self.cwd),
                     tasks: TaskState::default(),
                     detached: false,
                     reply: None,
@@ -222,13 +212,13 @@ impl Subagents {
             out.push(DriverEvent::Subagent {
                 key: key.to_owned(),
                 update: SubagentUpdate::Started {
-                    title: non_empty(input, "description")
-                        .or_else(|| non_empty(input, "subagent_type"))
+                    title: text_of(input, "description")
+                        .or_else(|| text_of(input, "subagent_type"))
                         .map(str::to_owned),
-                    model: non_empty(input, "model").map(str::to_owned),
+                    model: text_of(input, "model").map(str::to_owned),
                 },
             });
-            if let Some(prompt) = non_empty(input, "prompt") {
+            if let Some(prompt) = text_of(input, "prompt") {
                 out.push(DriverEvent::Subagent {
                     key: key.to_owned(),
                     update: SubagentUpdate::Prompt(prompt.to_owned()),
@@ -237,17 +227,16 @@ impl Subagents {
         }
     }
 
-    fn forward(&mut self, key: &str, frame: &Value, cwd: &Path, out: &mut Vec<DriverEvent>) {
+    fn forward(&mut self, key: &str, frame: &Value, out: &mut Vec<DriverEvent>) {
         let Some(child) = self.children.get_mut(key) else {
             return;
         };
         let mut events = Vec::new();
         let mut ctx = Ctx {
-            cwd,
             tasks: &mut child.tasks,
             signed_out: "",
         };
-        match str_field(frame, "type") {
+        match str_of(frame, "type") {
             Some("stream_event") => child.turn.on_stream_event(frame, &mut events),
             Some("assistant") => child.turn.on_assistant(frame, &mut ctx, &mut events),
             Some("user") => {
@@ -261,17 +250,11 @@ impl Subagents {
         wrap(key, events, out);
     }
 
-    fn on_results(
-        &mut self,
-        frame: &Value,
-        interrupted: bool,
-        cwd: &Path,
-        out: &mut Vec<DriverEvent>,
-    ) {
+    fn on_results(&mut self, frame: &Value, interrupted: bool, out: &mut Vec<DriverEvent>) {
         let results = content_blocks(frame, "tool_result");
         let single = results.len() == 1;
         for result in results {
-            let Some(key) = str_field(result, "tool_use_id") else {
+            let Some(key) = str_of(result, "tool_use_id") else {
                 continue;
             };
             let Some(child) = self.children.get_mut(key) else {
@@ -285,7 +268,7 @@ impl Subagents {
                 child.detached = true;
                 continue;
             }
-            self.end(key, stop_for(status), result_reply(frame), cwd, out);
+            self.end(key, stop_for(status), result_reply(frame), out);
         }
     }
 
@@ -294,7 +277,6 @@ impl Subagents {
         key: &str,
         stop: StopReason,
         reply: Option<String>,
-        cwd: &Path,
         out: &mut Vec<DriverEvent>,
     ) {
         let Some(mut child) = self.children.remove(key) else {
@@ -309,13 +291,11 @@ impl Subagents {
                 .turn
                 .emit_whole(&format!("{key}:reply"), &reply, &mut events);
         }
-        child
-            .turn
-            .finish(stop, None, Usage::default(), cwd, &mut events);
+        child.turn.finish(stop, None, Usage::default(), &mut events);
         wrap(key, events, out);
     }
 
-    fn cancel_where(&mut self, cwd: &Path, out: &mut Vec<DriverEvent>, pick: fn(&Child) -> bool) {
+    fn cancel_where(&mut self, out: &mut Vec<DriverEvent>, pick: fn(&Child) -> bool) {
         let mut keys: Vec<String> = self
             .children
             .iter()
@@ -324,30 +304,26 @@ impl Subagents {
             .collect();
         keys.sort();
         for key in keys {
-            self.end(&key, StopReason::Cancelled, None, cwd, out);
+            self.end(&key, StopReason::Cancelled, None, out);
         }
     }
 
-    pub fn cancel_attached(&mut self, cwd: &Path, out: &mut Vec<DriverEvent>) {
-        self.cancel_where(cwd, out, |child| !child.detached);
+    pub fn cancel_attached(&mut self, out: &mut Vec<DriverEvent>) {
+        self.cancel_where(out, |child| !child.detached);
     }
 
-    pub fn cancel_all(&mut self, cwd: &Path, out: &mut Vec<DriverEvent>) {
-        self.cancel_where(cwd, out, |_| true);
+    pub fn cancel_all(&mut self, out: &mut Vec<DriverEvent>) {
+        self.cancel_where(out, |_| true);
     }
 
-    pub fn close_before_turn_end(
-        &mut self,
-        events: Vec<DriverEvent>,
-        cwd: &Path,
-    ) -> Vec<DriverEvent> {
+    pub fn close_before_turn_end(&mut self, events: Vec<DriverEvent>) -> Vec<DriverEvent> {
         if self.is_empty() {
             return events;
         }
         let mut out = Vec::with_capacity(events.len());
         for event in events {
             if matches!(event, DriverEvent::TurnEnded { .. }) {
-                self.cancel_attached(cwd, &mut out);
+                self.cancel_attached(&mut out);
             }
             out.push(event);
         }

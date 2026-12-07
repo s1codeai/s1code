@@ -4,6 +4,8 @@ use std::sync::{Mutex, MutexGuard};
 use s1_protocol::ids::ThreadId;
 use s1_provider::BackgroundTask;
 
+use crate::sync::LockExt;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Roster {
     pub tasks: Vec<BackgroundTask>,
@@ -29,7 +31,7 @@ pub struct Rosters {
 
 impl Rosters {
     fn lock(&self) -> MutexGuard<'_, HashMap<ThreadId, Roster>> {
-        self.live.lock().unwrap_or_else(|e| e.into_inner())
+        self.live.locked()
     }
 
     pub fn open(&self, thread: &ThreadId) {

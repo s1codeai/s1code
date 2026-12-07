@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::macros::string_enum;
+use crate::string_enum;
 
 string_enum! {
     pub enum Isolation {

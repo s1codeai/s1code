@@ -1,18 +1,23 @@
-import { computed, effect, signal, untracked, View, type JSX, type Signal } from "nsh";
+import { computed, effect, resource, signal, View, type JSX, type Signal } from "nsh";
 import { t } from "nsh/i18n";
-import { agents, projectOf, threads, type ProjectView } from "../../store/client";
-import { composerSearch, workspaceCatalog, type WorkspaceCatalogView } from "../../store/workbench";
+import { watch } from "../../lib/reactive";
+import { nextFrame, wait } from "../../lib/timers";
+import { agents, projectOf, threads, agentOf } from "../../store/session";
+import type { ProjectView } from "../../store/types";
+import { composerSearch, workspaceCatalog } from "../../store/workbench";
 import { Chip } from "../../ui/Chip";
-import { Frame } from "../../ui/Frame";
+import { Frame } from "./Frame";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { Popover } from "../../ui/Popover";
 import { RichEditor, focus, insertContent } from "../../ui/RichEditor";
 import { composerInset } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
-import { modelName } from "../settings/common";
+import { modelName } from "../../store/models";
 import { prefs } from "../settings/prefs";
-import { draftFocusRequested, draftReferenceOffsets, openSettings, takeDraftFocus } from "../shell/state";
+import { draftFocusRequested, draftReferenceOffsets, takeDraftFocus } from "../../shared/drafts";
+import { openSettings } from "../../shared/dialogs";
+import { sendShortcuts } from "../../shared/shortcuts";
 import { createComposerEditor } from "./editor";
 import { MentionList } from "./MentionPanel";
 import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
@@ -45,7 +50,7 @@ function SendButton(props: { busy: boolean; disabled: boolean; testID: string; s
           size={24}
           iconSize={14}
           label={t("composer.send")}
-          tooltip={<Tip label={t("composer.send")} shortcut={prefs().sendKey === "mod-enter" ? "mod+enter" : "enter"} placement="top" />}
+          tooltip={<Tip label={t("composer.send")} shortcut={sendShortcuts[prefs().sendKey]} placement="top" />}
           disabled={props.disabled}
           onPress={props.onSend}
           testID={props.testID}
@@ -57,7 +62,7 @@ function SendButton(props: { busy: boolean; disabled: boolean; testID: string; s
   );
 }
 
-export type PlanControl = { active: boolean; onChange: (plan: boolean) => void };
+type PlanControl = { active: boolean; onChange: (plan: boolean) => void };
 
 export function ComposerBar(props: {
   project?: ProjectView;
@@ -95,7 +100,7 @@ export function ComposerBar(props: {
   const pickerOpen = signal(false);
   const tall = () => props.roomy === true || stacked();
   const editor = createComposerEditor({
-    modelLabel: (id, model) => modelName(agents().find((agent) => agent.agentId === id), model),
+    modelLabel: (id, model) => modelName(agentOf(id), model),
     contextOffsets: (text) => draftReferenceOffsets(props.threadId, text),
     onChange: (text) => {
       props.onChange(text);
@@ -117,98 +122,69 @@ export function ComposerBar(props: {
   effect(() => {
     const threadId = props.threadId;
     if (!threadId || !draftFocusRequested(threadId)) return;
-    const frame = requestAnimationFrame(() => {
+    nextFrame(() => {
       if (takeDraftFocus(threadId)) editor.session.run(focus("end"));
     });
-    return () => cancelAnimationFrame(frame);
   });
-  effect(() => {
-    const insertion = props.insertion;
-    if (!insertion) return;
-    untracked(() => {
+  watch(
+    () => props.insertion,
+    (insertion) => {
+      if (!insertion) return;
       editor.session.insertContent(insertion.text);
       editor.session.focus();
-    });
-  });
+    },
+  );
   const catalogKey = computed(() => {
     const project = props.project;
     return project && props.agentId ? [project.envId, project.projectId, props.threadId ?? "", props.agentId].join("\n") : "";
   });
-  const catalog = signal<WorkspaceCatalogView | null>(null);
-  const catalogPending = signal(false);
-  effect(() => {
-    const key = catalogKey();
-    const project = untracked(() => props.project);
-    const agentId = untracked(() => props.agentId);
-    const threadId = untracked(() => props.threadId ?? null);
-    catalog.set(null);
-    if (!key || !project || !agentId) return;
-    let current = true;
-    catalogPending.set(true);
-    workspaceCatalog(project, threadId, agentId)
-      .then((view) => {
-        if (current && !view.error) catalog.set(view);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (current) catalogPending.set(false);
-      });
-    return () => {
-      current = false;
-    };
-  });
+  const catalogLoad = resource(
+    () => catalogKey() || null,
+    async (key) => {
+      const { project, agentId } = props;
+      if (!project || !agentId) return undefined;
+      return { key, view: await workspaceCatalog(project, props.threadId ?? null, agentId) };
+    },
+  );
+  const catalog = () => {
+    const loaded = catalogLoad();
+    return catalogLoad.state() === "ready" && loaded?.key === catalogKey() && !loaded.view.error ? loaded.view : null;
+  };
   const trigger = computed(() => editor.mention()?.open ? editor.mention()?.key : undefined);
   const query = computed(() => editor.mention()?.query ?? "");
-  const paths = signal<Suggestion[]>([]);
-  effect(() => {
-    const key = trigger();
-    const needle = query();
-    const project = props.project;
-    const threadId = props.threadId ?? null;
-    paths.set([]);
-    if (!key) return;
-    let current = true;
-    const settle = () => {
-      const active = editor.mention();
-      if (current && active?.key === key && active.query === needle && !suggestions().length) editor.closeList();
-    };
-    if (key === "slash") {
-      if (!catalogPending()) settle();
-      return () => {
-        current = false;
-      };
-    }
-    const timer = setTimeout(async () => {
-      if (project && props.files !== false) {
-        const result = await composerSearch(project, threadId, needle).catch(() => null);
-        if (current && result) paths.set(result.entries.filter((hit) => hit.kind === "file").map((hit) => pathSuggestion(hit.path)));
-      }
-      settle();
-    }, 100);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
+  const pathRequest = computed(() =>
+    trigger() === "mention" ? { needle: query(), project: props.project, threadId: props.threadId ?? null } : null,
+  );
+  const pathSearch = resource(pathRequest, async (request, info) => {
+    await wait(100);
+    if (info.signal.aborted || !request.project || props.files === false) return { request, paths: [] };
+    const result = await composerSearch(request.project, request.threadId, request.needle).catch(() => null);
+    const hits = result?.entries.filter((hit) => hit.kind === "file") ?? [];
+    return { request, paths: hits.map((hit) => pathSuggestion(hit.path)) };
   });
+  const searchedPaths = () => {
+    const done = pathSearch();
+    return done && done.request === pathRequest() ? done.paths : undefined;
+  };
   const suggestions = computed((): Suggestion[] => {
     const active = editor.mention();
     if (!active?.open) return [];
     if (active.key === "slash") {
-      const builtins: BuiltinCommand[] = [{ name: "model", detail: t("composer.cmd.model"), token: "" }];
+      const builtins: BuiltinCommand[] = [{ name: "model", detail: t("composer.cmd.model"), token: "", run: () => pickerOpen.set(true) }];
       if (props.plan) {
         builtins.push(props.plan.active
-          ? { name: "default", detail: t("composer.cmd.default"), token: "", atStartOnly: true }
-          : { name: "plan", detail: t("composer.cmd.plan"), token: "", atStartOnly: true });
+          ? { name: "default", detail: t("composer.cmd.default"), token: "", atStartOnly: true, run: () => props.plan?.onChange(false) }
+          : { name: "plan", detail: t("composer.cmd.plan"), token: "", atStartOnly: true, run: () => props.plan?.onChange(true) });
       }
-      if (props.onClear) builtins.push({ name: "clear", detail: t("composer.cmd.clear"), token: "", atStartOnly: true });
-      if (props.threadId && agents().find((agent) => agent.agentId === props.agentId)?.capabilities.compact) {
+      if (props.onClear) builtins.push({ name: "clear", detail: t("composer.cmd.clear"), token: "", atStartOnly: true, run: () => props.onClear?.() });
+      if (props.threadId && agentOf(props.agentId)?.capabilities.compact) {
         builtins.push({ name: "compact", detail: t("composer.cmd.compact"), token: "/compact", atStartOnly: true });
       }
       if (props.sideCommand) {
         builtins.push({ name: "side", detail: t("composer.cmd.side"), token: "/side", atStartOnly: true });
         builtins.push({ name: "btw", detail: t("composer.cmd.btw"), token: "/btw", atStartOnly: true });
       }
-      builtins.push({ name: "settings", detail: t("composer.cmd.settings"), token: "", atStartOnly: true });
+      builtins.push({ name: "settings", detail: t("composer.cmd.settings"), token: "", atStartOnly: true, run: () => openSettings() });
       const found = catalog();
       return slashSuggestions({
         query: active.query,
@@ -225,17 +201,13 @@ export function ComposerBar(props: {
         props.threadId ?? undefined,
       ),
       ...modelSuggestions(agents(), active.query),
-      ...paths(),
+      ...(searchedPaths() ?? []),
     ];
   });
   const choose = (entry: Suggestion) => {
     editor.choose(entry);
     highlighted.set(0);
-    if (entry.key === "command-model" && entry.kind === "command") pickerOpen.set(true);
-    if (entry.key === "command-settings" && entry.kind === "command") openSettings();
-    if (entry.key === "command-plan" && entry.kind === "command") props.plan?.onChange(true);
-    if (entry.key === "command-default" && entry.kind === "command") props.plan?.onChange(false);
-    if (entry.key === "command-clear" && entry.kind === "command") props.onClear?.();
+    if (entry.kind === "command") entry.run?.();
   };
   const listOpen = () => suggestions().length > 0;
   const submit = () => {
@@ -244,23 +216,26 @@ export function ComposerBar(props: {
     if (entry) choose(entry);
     else if (!props.disabled) props.onSend(editor.text());
   };
+  watch(searchedPaths, (found) => {
+    if (found && !suggestions().length) editor.closeList();
+  });
   effect(() => {
-    const { key, count } = editor.captured();
+    if (trigger() === "slash" && !catalogLoad.loading() && !suggestions().length) editor.closeList();
+  });
+  watch(editor.captured, ({ key, count }) => {
     if (!count) return;
-    untracked(() => {
-      const entries = suggestions();
-      if (!entries.length) {
-        if (key === "Enter" && prefs().sendKey === "enter") submit();
-        return;
-      }
-      if (key === "ArrowUp" || key === "ArrowDown") {
-        const step = key === "ArrowDown" ? 1 : -1;
-        highlighted.set((highlighted() + step + entries.length) % entries.length);
-      } else if (key === "Tab" || key === "Enter") {
-        const entry = entries[highlighted()];
-        if (entry) choose(entry);
-      }
-    });
+    const entries = suggestions();
+    if (!entries.length) {
+      if (key === "Enter" && prefs().sendKey === "enter") submit();
+      return;
+    }
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      const step = key === "ArrowDown" ? 1 : -1;
+      highlighted.set((highlighted() + step + entries.length) % entries.length);
+    } else if (key === "Tab" || key === "Enter") {
+      const entry = entries[highlighted()];
+      if (entry) choose(entry);
+    }
   });
   return (
     <View class="relative w-full" onLayout={({ bounds }) => width.set(bounds.size.width)}>

@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn every_implemented_tool_has_a_definition() {
         assert_eq!(definitions().len(), 33);
-        for tool in ToolName::IMPLEMENTED {
+        for tool in ToolName::ALL {
             assert!(
                 definitions().iter().any(|d| d.name == tool.as_str()),
                 "{tool:?}"

@@ -1,18 +1,20 @@
 import { effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
-import { LOCAL, allThreads, currentThread, currentThreadId, environmentOf, source } from "../../store/client";
+import { allThreads, source, localOnline } from "../../store/session";
+import { currentThread, currentThreadId } from "../../store/selection";
 import { storageSize } from "../../i18n/format";
 import { worktreeDiskPressure } from "../../store/worktrees";
 import { Kbd } from "../../ui/Kbd";
 import { ListItem } from "../../ui/ListItem";
 import { openSearch } from "../search/SearchPalette";
 import { SidebarHeader } from "../shell/Chrome";
-import { focusWorktreeSettings, setDrawerOpen, setSettingsOpen } from "../shell/state";
+import { focusWorktreeSettings, setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { newChat } from "./actions";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { markSeen, passesFilter } from "./view";
 import { ChatsSection, WorkspaceSection } from "./WorkspaceSection";
+import { shortcuts } from "../../shared/shortcuts";
 
 const pinnedOpen = signal(true);
 
@@ -50,21 +52,21 @@ export function Sidebar() {
           label={t("nav.newChat")}
           selected={currentThreadId() === null}
           disabled={source() === "pending"}
-          hint={<Kbd keys="mod+n" />}
+          hint={<Kbd keys={shortcuts.newChat} />}
           onPress={() => newChat()}
         />
         <ListItem
           testID="nav-search"
           icon="search"
           label={t("nav.search")}
-          hint={<Kbd keys="mod+k" />}
+          hint={<Kbd keys={shortcuts.search} />}
           onPress={() => {
             setDrawerOpen(false);
             openSearch();
           }}
         />
       </View>
-      <If when={environmentOf(LOCAL)?.connection === "online" ? worktreeDiskPressure() : null}>
+      <If when={localOnline() ? worktreeDiskPressure() : null}>
         {(pressure) => <ListItem testID="sidebar-low-disk" icon="alert-circle"
           label={t("sidebar.lowDisk", { free: storageSize(pressure().freeBytes) })}
           onPress={() => {
@@ -81,7 +83,7 @@ export function Sidebar() {
         testID="nav-settings"
         icon="settings"
         label={t("nav.settings")}
-        hint={<Kbd keys="mod+," />}
+        hint={<Kbd keys={shortcuts.settings} />}
         onPress={() => {
           setDrawerOpen(false);
           setSettingsOpen(true);

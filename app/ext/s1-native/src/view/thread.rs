@@ -1,0 +1,236 @@
+use nsh_core::prelude::*;
+use s1_client_core::TurnState;
+use s1_protocol::checkpoint::CheckpointFile;
+use s1_protocol::model::{DelegationResult, GitStatus, PendingPermission, ThreadSummary};
+use s1_protocol::ops::WorkspaceStrategy;
+use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
+
+use crate::bridge::{Bridge, view_from};
+use crate::codes::{
+    ActionCode, CreationSource, DelegationStatus, InteractionMode, PendingRequestKind,
+    PermissionMode, ThreadStatus, WorktreeRecovery, WorktreeSetup,
+};
+use crate::workbench::GitRefView;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum WorkspaceMode {
+    Root,
+    Worktree,
+    ExistingWorktree,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct WorkspaceRequest {
+    pub mode: WorkspaceMode,
+    pub path: Option<String>,
+    pub branch: Option<String>,
+    pub base_ref: Option<GitRefView>,
+    pub start_from_origin: Option<bool>,
+}
+
+fn exact_base(base: GitRefView) -> WorktreeBaseRef {
+    WorktreeBaseRef::Exact(if base.remote {
+        ExactWorktreeBase::Remote {
+            ref_name: format!("refs/remotes/{}", base.name),
+        }
+    } else {
+        ExactWorktreeBase::Local {
+            ref_name: format!("refs/heads/{}", base.name),
+        }
+    })
+}
+
+impl From<WorkspaceRequest> for WorkspaceStrategy {
+    fn from(workspace: WorkspaceRequest) -> Self {
+        let WorkspaceRequest {
+            mode,
+            path,
+            branch,
+            base_ref,
+            start_from_origin,
+        } = workspace;
+        match mode {
+            WorkspaceMode::Root => Self::Root { branch },
+            WorkspaceMode::Worktree => Self::Worktree {
+                base_ref: base_ref.map_or_else(|| "".into(), exact_base),
+                branch,
+                start_from_origin,
+            },
+            WorkspaceMode::ExistingWorktree => Self::ExistingWorktree {
+                worktree_path: path.unwrap_or_default(),
+                branch,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct ThreadOptions {
+    pub initial_message: Option<String>,
+    pub workspace: Option<WorkspaceRequest>,
+    pub permission_mode: PermissionMode,
+    pub interaction_mode: InteractionMode,
+    pub model: String,
+    pub effort: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct GitStatusView {
+    pub branch: Option<String>,
+    pub dirty_files: u32,
+    pub ahead: u32,
+    pub behind: u32,
+    pub has_upstream: bool,
+}
+
+view_from!(GitStatus => GitStatusView { branch, dirty_files, ahead, behind, has_upstream });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct DelegationResultView {
+    pub status: DelegationStatus,
+    pub preview: Option<String>,
+    pub completed_at: f64,
+}
+
+view_from!(DelegationResult => DelegationResultView { status, preview, completed_at });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ThreadView {
+    pub env_id: String,
+    pub thread_id: String,
+    pub project_id: String,
+    pub parent_thread_id: Option<String>,
+    pub delegation_result: Option<DelegationResultView>,
+    pub title: String,
+    pub agent_id: String,
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
+    pub permission_mode: PermissionMode,
+    pub interaction_mode: InteractionMode,
+    pub status: ThreadStatus,
+    pub busy: bool,
+    pub has_activity: bool,
+    pub worktree_path: Option<String>,
+    pub worktree_members: u32,
+    pub worktree_removed: bool,
+    pub worktree_setup: Option<WorktreeSetup>,
+    pub worktree_recovery: Option<WorktreeRecovery>,
+    pub branch: Option<String>,
+    pub git_status: Option<GitStatusView>,
+    pub context_updated_at: Option<f64>,
+    pub pending_request: Option<PendingRequestKind>,
+    pub archived: bool,
+    pub pinned: bool,
+    pub pinned_at: Option<f64>,
+    pub creation_source: CreationSource,
+    pub created_at: f64,
+    pub updated_at: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ApprovalView {
+    pub env_id: String,
+    pub request_id: String,
+    pub thread_id: String,
+    pub item_id: Option<String>,
+    pub action: ActionCode,
+    pub title: Option<String>,
+    pub command: Option<String>,
+    pub path: Option<String>,
+    pub cwd: Option<String>,
+    pub offers_session: bool,
+    pub scope_label: Option<String>,
+    pub created_at: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct TurnView {
+    pub turn_id: String,
+    pub started_at: f64,
+    pub ended_at: Option<f64>,
+    pub context_tokens: Option<f64>,
+    pub context_window: Option<f64>,
+    pub output_tokens: Option<f64>,
+    pub stream_ms: Option<f64>,
+    pub checkpoint_files: Option<Vec<CheckpointFileView>>,
+}
+
+view_from!(TurnState => TurnView {
+    turn_id,
+    started_at,
+    ended_at,
+    context_tokens,
+    context_window,
+    output_tokens,
+    stream_ms,
+    checkpoint_files,
+});
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct CheckpointFileView {
+    pub path: String,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+view_from!(CheckpointFile => CheckpointFileView { path, additions, deletions });
+
+pub fn thread(
+    env_id: &str,
+    t: &ThreadSummary,
+    status: s1_protocol::model::ThreadStatus,
+    worktree_members: u32,
+) -> ThreadView {
+    ThreadView {
+        env_id: env_id.to_owned(),
+        thread_id: t.thread_id.to_string(),
+        project_id: t.project_id.to_string(),
+        parent_thread_id: t.parent_thread_id.clone().bridge(),
+        delegation_result: t.delegation_result.clone().bridge(),
+        title: s1_protocol::context::plain_context_text(&t.title).into_owned(),
+        agent_id: t.agent_id.clone(),
+        model_id: t.model_id.clone(),
+        effort: t.effort.clone(),
+        permission_mode: t.permission_mode.into(),
+        interaction_mode: t.interaction_mode.into(),
+        status: status.into(),
+        busy: status.is_busy(),
+        has_activity: t.last_seq > 0,
+        worktree_path: t.worktree_path.clone().filter(|path| !path.is_empty()),
+        worktree_members,
+        worktree_removed: t.worktree_removed,
+        worktree_setup: t.worktree_setup.bridge(),
+        worktree_recovery: s1_client_core::workspace::worktree_recovery(t).bridge(),
+        branch: t.branch.clone(),
+        git_status: t.git_status.clone().bridge(),
+        context_updated_at: t.context_updated_at.bridge(),
+        pending_request: t
+            .pending_request
+            .as_ref()
+            .map(|request| request.kind.into()),
+        archived: t.archived,
+        pinned: t.organization.pinned_at.is_some(),
+        pinned_at: t.organization.pinned_at.bridge(),
+        creation_source: t.creation_source.into(),
+        created_at: t.created_at as f64,
+        updated_at: t.updated_at as f64,
+    }
+}
+
+pub fn approval(env_id: &str, p: &PendingPermission) -> ApprovalView {
+    ApprovalView {
+        env_id: env_id.to_owned(),
+        request_id: p.request_id.to_string(),
+        thread_id: p.thread_id.to_string(),
+        item_id: p.item_id.as_ref().map(ToString::to_string),
+        action: p.action.into(),
+        title: p.title.clone(),
+        command: p.command.clone(),
+        path: p.path.clone(),
+        cwd: p.cwd.clone(),
+        offers_session: p.scope.is_some(),
+        scope_label: p.scope.as_ref().and_then(|s| s.label.clone()),
+        created_at: p.created_at as f64,
+    }
+}

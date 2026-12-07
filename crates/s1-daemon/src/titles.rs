@@ -10,12 +10,14 @@ use s1_protocol::ids::ThreadId;
 use s1_protocol::item::{Item, ItemBody};
 use s1_protocol::model::Timestamp;
 use s1_protocol::ops::ThreadUpdateParams;
-use s1_provider::{TextError, TextRequest};
+use s1_provider::TextError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::engine::Engine;
+use crate::git::text_generation::TextGenerator;
 use crate::mcp::time::IsoTime;
+use crate::sync::LockExt;
 
 const MAX_CONTEXT: usize = 8_000;
 const MAX_MESSAGE: usize = 2_000;
@@ -38,35 +40,32 @@ pub struct TitleJobs {
 }
 
 impl TitleJobs {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<ThreadId, TitleRegeneration>> {
-        self.current.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     pub fn start(&self, thread: &ThreadId, request_id: &str, at: Timestamp) -> TitleRegeneration {
         let job = TitleRegeneration {
             request_id: request_id.to_owned(),
             started_at: IsoTime(at).format(),
         };
-        self.lock().insert(thread.clone(), job.clone());
+        self.current.locked().insert(thread.clone(), job.clone());
         job
     }
 
     pub fn cancel(&self, thread: &ThreadId) {
-        self.lock().remove(thread);
+        self.current.locked().remove(thread);
     }
 
     pub fn current(&self, thread: &ThreadId) -> Option<TitleRegeneration> {
-        self.lock().get(thread).cloned()
+        self.current.locked().get(thread).cloned()
     }
 
     fn is_current(&self, thread: &ThreadId, request_id: &str) -> bool {
-        self.lock()
+        self.current
+            .locked()
             .get(thread)
             .is_some_and(|job| job.request_id == request_id)
     }
 
     fn finish(&self, thread: &ThreadId, request_id: &str) -> bool {
-        let mut current = self.lock();
+        let mut current = self.current.locked();
         if current
             .get(thread)
             .is_some_and(|job| job.request_id == request_id)
@@ -126,7 +125,18 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
                 text: text.clone(),
                 attachments: Vec::new(),
             }),
-            _ => None,
+            ItemBody::UserMsg { .. }
+            | ItemBody::Thought { .. }
+            | ItemBody::Plan { .. }
+            | ItemBody::ProposedPlan { .. }
+            | ItemBody::Question { .. }
+            | ItemBody::ReadSearch { .. }
+            | ItemBody::EditDiff { .. }
+            | ItemBody::ExecCommand { .. }
+            | ItemBody::Delegation { .. }
+            | ItemBody::Generic { .. }
+            | ItemBody::ContextReset { .. }
+            | ItemBody::System { .. } => None,
         })
         .collect()
 }
@@ -195,23 +205,17 @@ pub struct Context {
     pub attachments: Vec<Attachment>,
 }
 
-pub fn format_context(messages: &[Message]) -> Context {
-    let sections: Vec<Section<'_>> = messages
-        .iter()
-        .enumerate()
-        .filter(|(_, message)| !message.text.trim().is_empty() || !message.attachments.is_empty())
-        .map(|(index, message)| Section { index, message })
-        .collect();
-    let mut selected: HashMap<usize, String> = HashMap::new();
-    let mut remaining = (MAX_CONTEXT - char_len(OMITTED)) as i64;
-    let add = |section: &Section<'_>,
-               budget: i64,
-               selected: &mut HashMap<usize, String>,
-               remaining: &mut i64| {
-        if selected.contains_key(&section.index) {
+struct Selection {
+    texts: HashMap<usize, String>,
+    remaining: i64,
+}
+
+impl Selection {
+    fn add(&mut self, section: &Section<'_>, budget: i64) {
+        if self.texts.contains_key(&section.index) {
             return;
         }
-        let limit = budget.min(*remaining) - char_len(section.prefix()) as i64 - 2;
+        let limit = budget.min(self.remaining) - char_len(section.prefix()) as i64 - 2;
         if limit <= char_len(TRUNCATED) as i64 {
             return;
         }
@@ -220,50 +224,67 @@ pub fn format_context(messages: &[Message]) -> Context {
             return;
         }
         let text = format!("{}{contents}", section.prefix());
-        *remaining -= char_len(&text) as i64 + 2;
-        selected.insert(section.index, text);
+        self.remaining -= char_len(&text) as i64 + 2;
+        self.texts.insert(section.index, text);
+    }
+
+    fn expand(&mut self, section: &Section<'_>) {
+        let Some(previous) = self.texts.get(&section.index).cloned() else {
+            return;
+        };
+        let budget = (char_len(&previous) as i64 + self.remaining
+            - char_len(section.prefix()) as i64)
+            .max(0);
+        let expanded = format!(
+            "{}{}",
+            section.prefix(),
+            limit_message(&section.contents(), budget as usize)
+        );
+        self.remaining -= char_len(&expanded) as i64 - char_len(&previous) as i64;
+        self.texts.insert(section.index, expanded);
+    }
+}
+
+fn select_sections(sections: &[Section<'_>], first_user: Option<&Section<'_>>) -> Selection {
+    let mut selection = Selection {
+        texts: HashMap::new(),
+        remaining: (MAX_CONTEXT - char_len(OMITTED)) as i64,
     };
+    if let Some(first) = first_user {
+        selection.add(first, MAX_MESSAGE as i64);
+    }
+    let latest = |role: Role| {
+        sections
+            .iter()
+            .rev()
+            .filter(move |section| section.message.role == role)
+    };
+    for section in latest(Role::User) {
+        let budget = (MAX_MESSAGE as i64).min(selection.remaining - 2_000);
+        selection.add(section, budget);
+    }
+    for section in latest(Role::Assistant) {
+        selection.add(section, MAX_MESSAGE as i64);
+    }
+    for role in [Role::User, Role::Assistant] {
+        for section in latest(role) {
+            selection.expand(section);
+        }
+    }
+    selection
+}
+
+pub fn format_context(messages: &[Message]) -> Context {
+    let sections: Vec<Section<'_>> = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, message)| !message.text.trim().is_empty() || !message.attachments.is_empty())
+        .map(|(index, message)| Section { index, message })
+        .collect();
     let first_user = sections
         .iter()
         .find(|section| section.message.role == Role::User);
-    if let Some(first) = first_user {
-        add(first, MAX_MESSAGE as i64, &mut selected, &mut remaining);
-    }
-    for section in sections
-        .iter()
-        .rev()
-        .filter(|section| section.message.role == Role::User)
-    {
-        let budget = (MAX_MESSAGE as i64).min(remaining - 2_000);
-        add(section, budget, &mut selected, &mut remaining);
-    }
-    for section in sections
-        .iter()
-        .rev()
-        .filter(|section| section.message.role == Role::Assistant)
-    {
-        add(section, MAX_MESSAGE as i64, &mut selected, &mut remaining);
-    }
-    for role in [Role::User, Role::Assistant] {
-        for section in sections
-            .iter()
-            .rev()
-            .filter(|section| section.message.role == role)
-        {
-            let Some(previous) = selected.get(&section.index).cloned() else {
-                continue;
-            };
-            let budget =
-                (char_len(&previous) as i64 + remaining - char_len(section.prefix()) as i64).max(0);
-            let expanded = format!(
-                "{}{}",
-                section.prefix(),
-                limit_message(&section.contents(), budget as usize)
-            );
-            remaining -= char_len(&expanded) as i64 - char_len(&previous) as i64;
-            selected.insert(section.index, expanded);
-        }
-    }
+    let selected = select_sections(&sections, first_user).texts;
     let retained: Vec<&Section<'_>> = sections
         .iter()
         .filter(|section| selected.contains_key(&section.index))
@@ -282,6 +303,16 @@ pub fn format_context(messages: &[Message]) -> Context {
     } else {
         ""
     };
+    Context {
+        message: format!("{marker}{body}"),
+        attachments: context_attachments(first_user, &retained),
+    }
+}
+
+fn context_attachments(
+    first_user: Option<&Section<'_>>,
+    retained: &[&Section<'_>],
+) -> Vec<Attachment> {
     let first_attachment =
         first_user.and_then(|section| section.message.attachments.first().cloned());
     let recent: Vec<Attachment> = retained
@@ -301,10 +332,7 @@ pub fn format_context(messages: &[Message]) -> Context {
             .skip(recent.len().saturating_sub(keep))
             .cloned(),
     );
-    Context {
-        message: format!("{marker}{body}"),
-        attachments,
-    }
+    attachments
 }
 
 fn avoid_rule(project: Option<&str>, others: &str) -> String {
@@ -318,6 +346,14 @@ fn avoid_rule(project: Option<&str>, others: &str) -> String {
 }
 
 const LENGTH_RULE: &str = "- 3-8 words, fewer than 40 characters.";
+const COMPACT_RULE: &str = "- Use a compact noun phrase or clear action phrase.";
+const THREAD_BEHAVIOR_RULE: &str = r#"- When asked about thread behavior, never include the referenced titles' topics. "[Fix login] why didn't this thread start?" means "Thread Startup Failure". Use linked topics only for requests about that work."#;
+const TOOLING_RULE: &str = "- Models, subagents, tools, output formats, and monitoring instructions do not belong in the title unless they are themselves the topic.";
+const UNFINISHED_RULE: &str = "- Do not claim the work is complete.";
+const SOURCE_RULES: &str = r#"- Use attached images as primary context for UI issues.
+- When a URL or attachment is the only source of the subject, use available tools to inspect it directly.
+- Local git history is not evidence of what a linked PR or issue is about. Never title the thread after branch names, commit messages, or merged commits found in the checkout.
+- If a linked PR or issue cannot be read, fall back to the user's stated action plus its number, such as "Take Over PR 8588". This is the one case where a PR or issue number belongs in the title."#;
 
 fn initial_prompt(project: Option<&str>) -> String {
     format!(
@@ -334,20 +370,17 @@ Title the subject and outcome. Discard incidental instructions.
 
 Editorial rules:
 {LENGTH_RULE}
-- Use a compact noun phrase or clear action phrase.
+{COMPACT_RULE}
 - Capture the umbrella goal when the request lists several symptoms or steps.
-- When asked about thread behavior, never include the referenced titles' topics. "[Fix login] why didn't this thread start?" means "Thread Startup Failure". Use linked topics only for requests about that work.
+{THREAD_BEHAVIOR_RULE}
 - Name the product change, not the mock, plan, report, branch, or PR used to produce it.
-- Models, subagents, tools, output formats, and monitoring instructions do not belong in the title unless they are themselves the topic.
+{TOOLING_RULE}
 - For reviews, name what is being reviewed and the relevant concern. Avoid generic titles such as "Review PR 123" when linked or attached context reveals the subject.
 - For research, name the question domain rather than the requested research process.
-- Do not claim the work is complete.
+{UNFINISHED_RULE}
 - Do not copy and truncate the user's message.
 {}
-- Use attached images as primary context for UI issues.
-- When a URL or attachment is the only source of the subject, use available tools to inspect it directly.
-- Local git history is not evidence of what a linked PR or issue is about. Never title the thread after branch names, commit messages, or merged commits found in the checkout.
-- If a linked PR or issue cannot be read, fall back to the user's stated action plus its number, such as "Take Over PR 8588". This is the one case where a PR or issue number belongs in the title."#,
+{SOURCE_RULES}"#,
         avoid_rule(project, "quotes, labels, filler, and trailing punctuation")
     )
 }
@@ -366,22 +399,19 @@ Determine the title in this order:
 
 Editorial rules:
 {LENGTH_RULE}
-- Use a compact noun phrase or clear action phrase.
+{COMPACT_RULE}
 - Preserve the umbrella subject when later messages focus on one finding, provider, platform, or implementation detail.
-- When asked about thread behavior, never include the referenced titles' topics. "[Fix login] why didn't this thread start?" means "Thread Startup Failure". Use linked topics only for requests about that work.
+{THREAD_BEHAVIOR_RULE}
 - A thread progressing through research, planning, implementation, review, CI, merge, and monitoring has usually not changed subjects.
 - Ignore deliverables and operations such as mocks, plans, HTML, branches, PRs, tests, CI, commits, merging, and monitoring unless they are the actual topic.
-- Models, subagents, tools, output formats, and monitoring instructions do not belong in the title unless they are themselves the topic.
+{TOOLING_RULE}
 - Treat final operational follow-ups and assistant completion summaries as weak evidence of subject.
 - For reviews, name the reviewed feature or system and its durable concern, not one finding from the review.
 - For research, name the question domain rather than the research process.
-- Do not claim the work is complete.
+{UNFINISHED_RULE}
 - Do not copy and truncate a thread message.
 {}
-- Use attached images as primary context for UI issues.
-- When a URL or attachment is the only source of the subject, use available tools to inspect it directly.
-- Local git history is not evidence of what a linked PR or issue is about. Never title the thread after branch names, commit messages, or merged commits found in the checkout.
-- If a linked PR or issue cannot be read, fall back to the user's stated action plus its number, such as "Take Over PR 8588". This is the one case where a PR or issue number belongs in the title.
+{SOURCE_RULES}
 - Keep the previous title unchanged if it is already accurate. Otherwise return a meaningfully improved title, not a cosmetic paraphrase.
 
 Examples of the distinction:
@@ -562,16 +592,8 @@ async fn complete(engine: &Engine, thread: &ThreadId, request_id: &str, outcome:
     match outcome {
         Outcome::Renamed(title) => {
             let params = ThreadUpdateParams {
-                pinned: None,
-
-                thread_id: thread.clone(),
                 title: Some(title),
-                permission_mode: None,
-                model_id: None,
-                effort: None,
-                agent_id: None,
-                archived: None,
-                interaction_mode: None,
+                ..ThreadUpdateParams::new(thread.clone())
             };
             if let Err(err) = engine.update_thread(&params).await {
                 tracing::warn!(%thread, "applying the generated title failed: {err}");
@@ -601,10 +623,7 @@ async fn generate(engine: &Engine, thread_id: &ThreadId, kind: &Kind) -> Outcome
     if context.message.is_empty() && context.attachments.is_empty() {
         return Outcome::Failed("This thread has no messages to title yet.".into());
     }
-    let Some((provider, effective)) = engine.launcher().text_generator(&thread.agent_id) else {
-        return Outcome::Failed("Title generation failed.".into());
-    };
-    let Some(model) = provider.text_model() else {
+    let Some(generator) = TextGenerator::for_agent(engine.launcher(), &thread.agent_id) else {
         return Outcome::Failed("Title generation failed.".into());
     };
     let cwd = thread
@@ -613,16 +632,8 @@ async fn generate(engine: &Engine, thread_id: &ThreadId, kind: &Kind) -> Outcome
         .map(PathBuf::from)
         .filter(|path| path.exists())
         .unwrap_or_else(|| PathBuf::from(&project.workspace_root));
-    let request = TextRequest {
-        program: effective.program,
-        env: effective.env,
-        cwd,
-        prompt: prompt(kind, Some(&project.name), &context),
-        schema: schema(),
-        model: model.to_owned(),
-        effort: None,
-    };
-    let generated = match provider.generate(request).await {
+    let request = generator.generate(cwd, prompt(kind, Some(&project.name), &context), schema());
+    let generated = match request.await {
         Ok(value) => value,
         Err(error) => return Outcome::Failed(failure_message(&error)),
     };

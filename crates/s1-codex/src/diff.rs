@@ -1,16 +1,8 @@
 use std::path::Path;
 
 use s1_protocol::item::{ActionCode, DiffHunk, ItemBody};
+use s1_provider::diff::{DiffSummary, MAX_LINES, relative};
 use serde_json::Value;
-
-pub const MAX_LINES: usize = 4000;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Parsed {
-    pub added: u32,
-    pub removed: u32,
-    pub hunks: Vec<DiffHunk>,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeKind {
@@ -58,27 +50,20 @@ pub fn kinds_action(kinds: &[ChangeKind]) -> ActionCode {
     }
 }
 
-pub fn relative(path: &str, cwd: &Path) -> String {
-    match Path::new(path).strip_prefix(cwd) {
-        Ok(rel) if !rel.as_os_str().is_empty() => rel.display().to_string(),
-        _ => path.to_owned(),
-    }
-}
-
 pub fn change_body(change: &Value, cwd: &Path) -> Option<ItemBody> {
     let path = change.get("path").and_then(Value::as_str)?;
-    let kind_value = change.get("kind").cloned().unwrap_or(Value::Null);
-    let kind = ChangeKind::from_kind(&kind_value);
+    let kind_value = change.get("kind").unwrap_or(&Value::Null);
+    let kind = ChangeKind::from_kind(kind_value);
     let diff = change.get("diff").and_then(Value::as_str).unwrap_or("");
     let parsed = match kind {
-        ChangeKind::Add => contents(diff, true),
-        ChangeKind::Delete => contents(diff, false),
+        ChangeKind::Add => contents(diff, Side::Added),
+        ChangeKind::Delete => contents(diff, Side::Removed),
         ChangeKind::Update | ChangeKind::Move => unified(diff),
     };
     Some(ItemBody::EditDiff {
         action: kind.action(),
         path: relative(path, cwd),
-        new_path: move_path(&kind_value).map(|p| relative(p, cwd)),
+        new_path: move_path(kind_value).map(|p| relative(p, cwd)),
         added: parsed.added,
         removed: parsed.removed,
         hunks: parsed.hunks,
@@ -89,9 +74,16 @@ fn clean(line: &str) -> &str {
     line.strip_suffix('\r').unwrap_or(line)
 }
 
-pub fn contents(text: &str, added: bool) -> Parsed {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Added,
+    Removed,
+}
+
+pub fn contents(text: &str, side: Side) -> DiffSummary {
+    let added = side == Side::Added;
     if text.is_empty() {
-        return Parsed::default();
+        return DiffSummary::default();
     }
     let mut lines: Vec<&str> = text.split('\n').collect();
     if text.ends_with('\n') {
@@ -110,7 +102,7 @@ pub fn contents(text: &str, added: bool) -> Parsed {
             .map(|line| format!("{prefix}{}", clean(line)))
             .collect(),
     };
-    Parsed {
+    DiffSummary {
         added: if added { count } else { 0 },
         removed: if added { 0 } else { count },
         hunks: vec![hunk],
@@ -141,8 +133,8 @@ struct Open {
     new_left: u32,
 }
 
-pub fn unified(text: &str) -> Parsed {
-    let mut parsed = Parsed::default();
+pub fn unified(text: &str) -> DiffSummary {
+    let mut parsed = DiffSummary::default();
     let mut open: Option<Open> = None;
     let mut emitted = 0usize;
     for raw in text.split('\n') {
@@ -221,7 +213,7 @@ mod tests {
 
     #[test]
     fn added_file_contents_become_one_hunk() {
-        let parsed = contents("a\nb\n", true);
+        let parsed = contents("a\nb\n", Side::Added);
         assert_eq!(parsed.added, 2);
         assert_eq!(parsed.removed, 0);
         assert_eq!(
@@ -234,11 +226,11 @@ mod tests {
                 lines: vec!["+a".into(), "+b".into()],
             }]
         );
-        let deleted = contents("x", false);
+        let deleted = contents("x", Side::Removed);
         assert_eq!(deleted.removed, 1);
         assert_eq!(deleted.hunks[0].lines, vec!["-x".to_owned()]);
         assert_eq!(deleted.hunks[0].old_start, 1);
-        assert_eq!(contents("", true), Parsed::default());
+        assert_eq!(contents("", Side::Added), DiffSummary::default());
     }
 
     #[test]
@@ -282,7 +274,7 @@ mod tests {
                 new_path: None,
                 added: 1,
                 removed: 0,
-                hunks: contents("hello\n", true).hunks,
+                hunks: contents("hello\n", Side::Added).hunks,
             }
         );
         let moved = change_body(

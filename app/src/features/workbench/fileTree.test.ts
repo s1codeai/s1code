@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import type { WorkspaceEntryView } from "../../store/workbench";
+import type { WorkspaceEntryView } from "../../store/types";
 import { flattenTree, formatBytes, gitLetter, type DirState } from "./fileTree";
 
 function entry(path: string, kind: "file" | "dir"): WorkspaceEntryView {

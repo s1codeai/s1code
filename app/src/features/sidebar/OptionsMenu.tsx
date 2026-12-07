@@ -1,26 +1,27 @@
 import { t } from "nsh/i18n";
 import { Menu, MenuHeader, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { stateLabel } from "./StatusGlyph";
-import { filtersActive, markAllRead, resetFilters, rowStates, setSidebarView, sidebarView, toggleHidden } from "./view";
+import { filtersActive, markAllRead, resetFilters, rowStates, setSidebarView, sidebarView, toggleHidden, type Grouping, type Ordering, type ShowCount } from "./view";
 
-function groupingLabel(): string {
-  return sidebarView().grouping === "none" ? t("sidebar.grouping.none") : t("sidebar.grouping.workspace");
-}
+const groupings: Record<Grouping, { label: () => string; testID: string }> = {
+  workspace: { label: () => t("sidebar.grouping.workspace"), testID: "sidebar-grouping-workspace" },
+  none: { label: () => t("sidebar.grouping.none"), testID: "sidebar-grouping-none" },
+};
 
-function orderingLabel(): string {
-  return sidebarView().ordering === "created" ? t("sidebar.ordering.created") : t("sidebar.ordering.updated");
-}
+const orderings: Record<Ordering, () => string> = {
+  updated: () => t("sidebar.ordering.updated"),
+  created: () => t("sidebar.ordering.created"),
+};
 
-function showLabel(): string {
-  switch (sidebarView().show) {
-    case "ten":
-      return t("sidebar.show.ten");
-    case "all":
-      return t("sidebar.show.all");
-    default:
-      return t("sidebar.show.five");
-  }
-}
+const showCounts: Record<ShowCount, () => string> = {
+  five: () => t("sidebar.show.five"),
+  ten: () => t("sidebar.show.ten"),
+  all: () => t("sidebar.show.all"),
+};
+
+const groupingOrder: Grouping[] = ["workspace", "none"];
+const orderingOrder: Ordering[] = ["updated", "created"];
+const showOrder: ShowCount[] = ["five", "ten", "all"];
 
 export function OptionsMenu() {
   return (
@@ -33,18 +34,30 @@ export function OptionsMenu() {
         <MenuIconTrigger icon="filter" size={24} active={filtersActive()} testID="sidebar-options" />
       }
     >
-      <SubMenu label={t("sidebar.grouping")} value={groupingLabel()} testID="sidebar-grouping">
-        <MenuItem checkable checked={sidebarView().grouping === "workspace"} label={t("sidebar.grouping.workspace")} onSelect={() => setSidebarView({ grouping: "workspace" })} testID="sidebar-grouping-workspace" />
-        <MenuItem checkable checked={sidebarView().grouping === "none"} label={t("sidebar.grouping.none")} onSelect={() => setSidebarView({ grouping: "none" })} testID="sidebar-grouping-none" />
+      <SubMenu label={t("sidebar.grouping")} value={groupings[sidebarView().grouping].label()} testID="sidebar-grouping">
+        <Each of={groupingOrder}>
+          {(grouping) => (
+            <MenuItem
+              checkable
+              checked={sidebarView().grouping === grouping()}
+              label={groupings[grouping()].label()}
+              onSelect={() => setSidebarView({ grouping: grouping() })}
+              testID={groupings[grouping()].testID}
+            />
+          )}
+        </Each>
       </SubMenu>
-      <SubMenu label={t("sidebar.ordering")} value={orderingLabel()} testID="sidebar-ordering">
-        <MenuItem checkable checked={sidebarView().ordering === "updated"} label={t("sidebar.ordering.updated")} onSelect={() => setSidebarView({ ordering: "updated" })} />
-        <MenuItem checkable checked={sidebarView().ordering === "created"} label={t("sidebar.ordering.created")} onSelect={() => setSidebarView({ ordering: "created" })} />
+      <SubMenu label={t("sidebar.ordering")} value={orderings[sidebarView().ordering]()} testID="sidebar-ordering">
+        <Each of={orderingOrder}>
+          {(ordering) => (
+            <MenuItem checkable checked={sidebarView().ordering === ordering()} label={orderings[ordering()]()} onSelect={() => setSidebarView({ ordering: ordering() })} />
+          )}
+        </Each>
       </SubMenu>
-      <SubMenu label={t("sidebar.show")} value={showLabel()} testID="sidebar-show">
-        <MenuItem checkable checked={sidebarView().show === "five"} label={t("sidebar.show.five")} onSelect={() => setSidebarView({ show: "five" })} />
-        <MenuItem checkable checked={sidebarView().show === "ten"} label={t("sidebar.show.ten")} onSelect={() => setSidebarView({ show: "ten" })} />
-        <MenuItem checkable checked={sidebarView().show === "all"} label={t("sidebar.show.all")} onSelect={() => setSidebarView({ show: "all" })} />
+      <SubMenu label={t("sidebar.show")} value={showCounts[sidebarView().show]()} testID="sidebar-show">
+        <Each of={showOrder}>
+          {(show) => <MenuItem checkable checked={sidebarView().show === show()} label={showCounts[show()]()} onSelect={() => setSidebarView({ show: show() })} />}
+        </Each>
       </SubMenu>
       <MenuSeparator />
       <MenuHeader label={t("sidebar.filters")} action={filtersActive() ? t("sidebar.reset") : undefined} onAction={resetFilters} testID="sidebar-filters-reset" />

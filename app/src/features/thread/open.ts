@@ -1,6 +1,7 @@
 import { openUrl } from "nsh";
-import { currentThread, openThread, rootOf } from "../../store/client";
-import { openFileInWorkbench } from "../shell/state";
+import { currentThread, openThread } from "../../store/selection";
+import { rootOf } from "../../store/session";
+import { openFileInWorkbench } from "../../shared/panes";
 import { fileTarget, threadTarget } from "./links";
 
 function workspaceRoot(): string | undefined {

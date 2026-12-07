@@ -1,6 +1,7 @@
 import { View, type JSX } from "nsh";
 import { Command, Dialog as BaseDialog, type CommandEntry, type CommandItem } from "nsh/base";
 import { Icon } from "./Icon";
+import { raised } from "./styles";
 
 export type { CommandEntry, CommandItem };
 
@@ -27,7 +28,7 @@ export function CommandPalette(props: CommandPaletteProps) {
       animation="fade"
       accessibilityLabel={props.accessibilityLabel}
       onOpenChange={(event) => props.onOpenChange(event.open)}
-      class="mx-auto mt-[14%] mb-auto w-[520px] max-w-[92%] overflow-hidden rounded-(--radius-menu) border border-line-1 bg-raised shadow-xl"
+      class={`mx-auto mt-[14%] mb-auto w-[520px] max-w-[92%] overflow-hidden rounded-(--radius-menu) ${raised} shadow-xl`}
       backdropClass="bg-scrim"
     >
       <Command

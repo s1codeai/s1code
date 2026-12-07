@@ -1,19 +1,25 @@
 use nsh_core::prelude::*;
+use s1_client_core::workspace::{
+    StorageGroup, StorageOverview, WorktreeGroup, group_worktrees, storage_overview,
+};
+use s1_protocol::ids::ProjectId;
 use s1_protocol::ops::{
     Empty, WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches,
     WorktreeList, WorktreeRefresh, WorktreeRemove,
 };
 use s1_protocol::worktree::{
-    ManagedWorktree, WorktreeBudgetReport, WorktreeBulkEntry, WorktreeBulkParams,
-    WorktreeCacheReport, WorktreeCacheTarget, WorktreeCleanupReport, WorktreeCleanupRules,
+    BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeBudgetReport, WorktreeBulkEntry,
+    WorktreeBulkParams, WorktreeCacheEntry, WorktreeCacheReport, WorktreeCacheTarget,
+    WorktreeCleanupReport, WorktreeCleanupRules, WorktreeDiskPressure, WorktreeMember,
     WorktreePathParams, WorktreeRemoval,
 };
 
+use crate::bridge::{Bridge, view_from};
 use crate::codes::{
     WorktreeCleanupCause, WorktreeCleanupTrigger, WorktreeKeepWhen, WorktreeProtection,
     WorktreeRemovalOutcome,
 };
-use crate::session;
+use crate::rpc::{self, project_ref};
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct WorktreeCleanupRulesView {
@@ -65,6 +71,8 @@ pub struct WorktreeMemberView {
     pub title: String,
 }
 
+view_from!(WorktreeMember => WorktreeMemberView { thread_id, title });
+
 #[derive(Debug, Clone, JsObject)]
 pub struct ManagedWorktreeView {
     pub path: String,
@@ -84,34 +92,23 @@ pub struct ManagedWorktreeView {
     pub protection: Option<WorktreeProtection>,
 }
 
-impl From<ManagedWorktree> for ManagedWorktreeView {
-    fn from(entry: ManagedWorktree) -> Self {
-        Self {
-            path: entry.path,
-            branch: entry.branch,
-            branch_verified: entry.branch_verified,
-            removal_incomplete: entry.removal_incomplete,
-            cache_protection: entry.cache_protection.map(Into::into),
-            allocated_bytes: entry.allocated_bytes.map(|size| size as f64),
-            reclaimable_bytes: entry.reclaimable_bytes.map(|size| size as f64),
-            threads: entry
-                .threads
-                .into_iter()
-                .map(|thread| WorktreeMemberView {
-                    thread_id: thread.thread_id.to_string(),
-                    title: thread.title,
-                })
-                .collect(),
-            orphan: entry.orphan,
-            dirty_files: entry.dirty_files,
-            ahead: entry.ahead,
-            behind: entry.behind,
-            unmerged: entry.unmerged,
-            checked_base_ref: entry.checked_base_ref,
-            protection: entry.protection.map(Into::into),
-        }
-    }
-}
+view_from!(ManagedWorktree => ManagedWorktreeView {
+    path,
+    branch,
+    branch_verified,
+    removal_incomplete,
+    cache_protection,
+    allocated_bytes,
+    reclaimable_bytes,
+    threads,
+    orphan,
+    dirty_files,
+    ahead,
+    behind,
+    unmerged,
+    checked_base_ref,
+    protection,
+});
 
 #[derive(Debug, Clone, JsObject)]
 pub struct WorktreeGroupView {
@@ -119,6 +116,8 @@ pub struct WorktreeGroupView {
     pub project_name: Option<String>,
     pub worktrees: Vec<ManagedWorktreeView>,
 }
+
+view_from!(WorktreeGroup => WorktreeGroupView { project_id, project_name, worktrees });
 
 #[derive(Debug, Clone, JsObject)]
 pub struct WorktreeRemovalView {
@@ -133,21 +132,17 @@ pub struct WorktreeRemovalView {
     pub cause: Option<WorktreeCleanupCause>,
 }
 
-impl From<WorktreeRemoval> for WorktreeRemovalView {
-    fn from(removal: WorktreeRemoval) -> Self {
-        Self {
-            path: removal.path,
-            project_name: removal.project_name,
-            outcome: removal.outcome.into(),
-            recovered_bytes: removal.recovered_bytes as f64,
-            detail: removal.detail,
-            thread_titles: removal.thread_titles,
-            checked_base_ref: removal.checked_base_ref,
-            reason: removal.reason.map(Into::into),
-            cause: removal.cause.map(Into::into),
-        }
-    }
-}
+view_from!(WorktreeRemoval => WorktreeRemovalView {
+    path,
+    project_name,
+    outcome,
+    recovered_bytes,
+    detail,
+    thread_titles,
+    checked_base_ref,
+    reason,
+    cause,
+});
 
 #[derive(Debug, Clone, JsObject)]
 pub struct WorktreeCacheEntryView {
@@ -157,29 +152,15 @@ pub struct WorktreeCacheEntryView {
     pub detail: Option<String>,
 }
 
+view_from!(WorktreeCacheEntry => WorktreeCacheEntryView { path, recovered_bytes, reason, detail });
+
 #[derive(Debug, Clone, JsObject)]
 pub struct WorktreeCacheReportView {
     pub recovered_bytes: f64,
     pub entries: Vec<WorktreeCacheEntryView>,
 }
 
-impl From<WorktreeCacheReport> for WorktreeCacheReportView {
-    fn from(report: WorktreeCacheReport) -> Self {
-        Self {
-            recovered_bytes: report.recovered_bytes as f64,
-            entries: report
-                .entries
-                .into_iter()
-                .map(|entry| WorktreeCacheEntryView {
-                    path: entry.path,
-                    recovered_bytes: entry.recovered_bytes as f64,
-                    reason: entry.reason.map(Into::into),
-                    detail: entry.detail,
-                })
-                .collect(),
-        }
-    }
-}
+view_from!(WorktreeCacheReport => WorktreeCacheReportView { recovered_bytes, entries });
 
 #[derive(Debug, Clone, JsObject)]
 pub struct WorktreeBudgetReportView {
@@ -190,17 +171,13 @@ pub struct WorktreeBudgetReportView {
     pub blocked: Vec<WorktreeProtection>,
 }
 
-impl From<WorktreeBudgetReport> for WorktreeBudgetReportView {
-    fn from(report: WorktreeBudgetReport) -> Self {
-        Self {
-            limit_bytes: report.limit_bytes as f64,
-            remaining_bytes: report.remaining_bytes as f64,
-            unknown_entries: report.unknown_entries,
-            met: report.met,
-            blocked: report.blocked.into_iter().map(Into::into).collect(),
-        }
-    }
-}
+view_from!(WorktreeBudgetReport => WorktreeBudgetReportView {
+    limit_bytes,
+    remaining_bytes,
+    unknown_entries,
+    met,
+    blocked,
+});
 
 #[derive(Debug, Clone, JsObject)]
 pub struct WorktreeCleanupReportView {
@@ -217,23 +194,19 @@ pub struct WorktreeCleanupReportView {
     pub entries: Vec<WorktreeRemovalView>,
 }
 
-impl From<WorktreeCleanupReport> for WorktreeCleanupReportView {
-    fn from(report: WorktreeCleanupReport) -> Self {
-        Self {
-            trigger: report.trigger.into(),
-            at: report.at as f64,
-            removed: report.removed,
-            kept: report.kept,
-            failed: report.failed,
-            omitted_count: report.omitted_count,
-            recovered_bytes: report.recovered_bytes as f64,
-            duration_ms: report.duration_ms as f64,
-            caches: report.caches.into(),
-            budget: report.budget.map(Into::into),
-            entries: report.entries.into_iter().map(Into::into).collect(),
-        }
-    }
-}
+view_from!(WorktreeCleanupReport => WorktreeCleanupReportView {
+    trigger,
+    at,
+    removed,
+    kept,
+    failed,
+    omitted_count,
+    recovered_bytes,
+    duration_ms,
+    caches,
+    budget,
+    entries,
+});
 
 #[derive(Debug, Clone, JsObject)]
 pub struct StorageGroupView {
@@ -242,12 +215,16 @@ pub struct StorageGroupView {
     pub entries: u32,
 }
 
+view_from!(StorageGroup => StorageGroupView { reason, bytes, entries });
+
 #[derive(Debug, Clone, JsObject)]
 pub struct StorageOverviewView {
     pub total_bytes: f64,
     pub unknown_entries: u32,
     pub groups: Vec<StorageGroupView>,
 }
+
+view_from!(StorageOverview => StorageOverviewView { total_bytes, unknown_entries, groups });
 
 #[derive(Debug, Clone, JsObject)]
 pub struct WorktreeListView {
@@ -258,78 +235,50 @@ pub struct WorktreeListView {
     pub last_automatic_run: Option<WorktreeCleanupReportView>,
 }
 
-pub async fn list(refresh_sizes: bool) -> Option<WorktreeListView> {
-    let session = session::current()?;
+pub async fn list(env_id: &str, refresh_sizes: bool) -> Option<WorktreeListView> {
     let listed = if refresh_sizes {
-        session.request::<WorktreeRefresh>(&Empty {}).await.ok()?
+        rpc::call::<WorktreeRefresh>(env_id, &Empty {}).await
     } else {
-        session.request::<WorktreeList>(&Empty {}).await.ok()?
-    };
-    let storage = s1_client_core::workspace::storage_overview(&listed.worktrees);
-    let groups = s1_client_core::workspace::group_worktrees(listed.worktrees);
+        rpc::call::<WorktreeList>(env_id, &Empty {}).await
+    }
+    .ok()?;
+    let storage = storage_overview(&listed.worktrees);
     Some(WorktreeListView {
-        groups: groups
-            .into_iter()
-            .map(|group| WorktreeGroupView {
-                project_id: group.project_id.map(|id| id.to_string()),
-                project_name: group.project_name,
-                worktrees: group.worktrees.into_iter().map(Into::into).collect(),
-            })
-            .collect(),
-        storage: StorageOverviewView {
-            total_bytes: storage.total_bytes as f64,
-            unknown_entries: storage.unknown_entries,
-            groups: storage
-                .groups
-                .into_iter()
-                .map(|group| StorageGroupView {
-                    reason: group.reason.map(Into::into),
-                    bytes: group.bytes as f64,
-                    entries: group.entries,
-                })
-                .collect(),
-        },
-        build_cache_directories: s1_protocol::worktree::BUILD_CACHE_DIRECTORIES
+        groups: group_worktrees(listed.worktrees).bridge(),
+        storage: storage.into(),
+        build_cache_directories: BUILD_CACHE_DIRECTORIES
             .iter()
             .map(|name| (*name).to_owned())
             .collect(),
-        last_run: listed.last_run.map(Into::into),
-        last_automatic_run: listed.last_automatic_run.map(Into::into),
+        last_run: listed.last_run.bridge(),
+        last_automatic_run: listed.last_automatic_run.bridge(),
     })
 }
 
-pub async fn remove(path: String) -> Option<WorktreeRemovalView> {
-    session::current()?
-        .request::<WorktreeRemove>(&WorktreePathParams { path })
-        .await
-        .ok()
-        .map(Into::into)
+pub async fn remove(env_id: &str, path: String) -> Option<WorktreeRemovalView> {
+    let removal = rpc::call::<WorktreeRemove>(env_id, &WorktreePathParams { path }).await;
+    removal.ok().map(Into::into)
 }
 
-pub async fn cleanup() -> Option<WorktreeCleanupReportView> {
-    session::current()?
-        .request::<WorktreeCleanup>(&Empty {})
-        .await
-        .ok()
-        .map(Into::into)
+pub async fn cleanup(env_id: &str) -> Option<WorktreeCleanupReportView> {
+    let report = rpc::call::<WorktreeCleanup>(env_id, &Empty {}).await;
+    report.ok().map(Into::into)
 }
 
 pub async fn clear_caches(
+    env_id: &str,
     path: Option<String>,
     project_id: Option<String>,
 ) -> Option<WorktreeCacheReportView> {
     let target = match (path, project_id) {
         (Some(path), None) => WorktreeCacheTarget::Path { path },
         (None, Some(project_id)) => WorktreeCacheTarget::Project {
-            project_id: s1_protocol::ids::ProjectId::from_raw(project_id),
+            project_id: ProjectId::from_raw(project_id),
         },
         _ => return None,
     };
-    session::current()?
-        .request::<WorktreeClearCaches>(&target)
-        .await
-        .ok()
-        .map(Into::into)
+    let report = rpc::call::<WorktreeClearCaches>(env_id, &target).await;
+    report.ok().map(Into::into)
 }
 
 #[derive(Debug, Clone, JsObject)]
@@ -340,47 +289,35 @@ pub struct WorktreeBulkEntryView {
     pub ticket: Option<String>,
 }
 
-pub async fn bulk_preview(project_id: String) -> Option<Vec<WorktreeBulkEntryView>> {
-    let project_id = s1_protocol::ids::ProjectId::from_raw(project_id);
-    let listed = session::current()?
-        .request::<WorktreeBulkPreview>(&s1_protocol::ops::ProjectRef { project_id })
-        .await
-        .ok()?;
-    Some(
-        listed
-            .into_iter()
-            .map(|entry| WorktreeBulkEntryView {
-                path: entry.path,
-                branch: entry.branch,
-                reason: entry.reason.map(Into::into),
-                ticket: entry.ticket,
-            })
-            .collect(),
-    )
-}
+view_from!(WorktreeBulkEntry => WorktreeBulkEntryView { path, branch, reason, ticket });
 
-pub async fn bulk_remove(
-    project_id: String,
-    entries: Vec<WorktreeBulkEntryView>,
-) -> Option<Vec<WorktreeRemovalView>> {
-    let project_id = s1_protocol::ids::ProjectId::from_raw(project_id);
-    let entries = entries
-        .into_iter()
-        .map(|entry| WorktreeBulkEntry {
+impl From<WorktreeBulkEntryView> for WorktreeBulkEntry {
+    fn from(entry: WorktreeBulkEntryView) -> Self {
+        Self {
             path: entry.path,
             branch: entry.branch,
             reason: entry.reason.map(Into::into),
             ticket: entry.ticket,
-        })
-        .collect();
-    let removed = session::current()?
-        .request::<WorktreeBulkRemove>(&WorktreeBulkParams {
-            project_id,
-            entries,
-        })
-        .await
-        .ok()?;
-    Some(removed.into_iter().map(Into::into).collect())
+        }
+    }
+}
+
+pub async fn bulk_preview(env_id: &str, project_id: String) -> Option<Vec<WorktreeBulkEntryView>> {
+    let listed = rpc::call::<WorktreeBulkPreview>(env_id, &project_ref(project_id)).await;
+    listed.ok().map(Bridge::bridge)
+}
+
+pub async fn bulk_remove(
+    env_id: &str,
+    project_id: String,
+    entries: Vec<WorktreeBulkEntryView>,
+) -> Option<Vec<WorktreeRemovalView>> {
+    let params = WorktreeBulkParams {
+        project_id: ProjectId::from_raw(project_id),
+        entries: entries.into_iter().map(Into::into).collect(),
+    };
+    let removed = rpc::call::<WorktreeBulkRemove>(env_id, &params).await;
+    removed.ok().map(Bridge::bridge)
 }
 
 #[derive(Debug, Clone, JsObject)]
@@ -389,11 +326,4 @@ pub struct WorktreeDiskPressureView {
     pub free_bytes: f64,
 }
 
-impl From<&s1_protocol::worktree::WorktreeDiskPressure> for WorktreeDiskPressureView {
-    fn from(pressure: &s1_protocol::worktree::WorktreeDiskPressure) -> Self {
-        Self {
-            path: pressure.path.clone(),
-            free_bytes: pressure.free_bytes as f64,
-        }
-    }
-}
+view_from!(WorktreeDiskPressure => WorktreeDiskPressureView { path, free_bytes });

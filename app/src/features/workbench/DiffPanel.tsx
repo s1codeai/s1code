@@ -1,193 +1,55 @@
-import { effect, signal, Storage, untracked, View } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentItemIds, currentThread, currentTurns, item, rootOf, type ItemView, type ThreadView } from "../../store/client";
-import { gitCommits, gitDiff, gitRefs, type DiffScope as GitScope, type GitCommitView, type GitDiffFileView, type GitDiffRequest, type GitRefsView } from "../../store/workbench";
+import { watch } from "../../lib/reactive";
+import { currentThread, currentTurns } from "../../store/selection";
+import { threadKey } from "../../store/session";
+import type { ThreadView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
-import { Kbd } from "../../ui/Kbd";
-import { DiffCounts } from "../thread/FileList";
 import { IconButton } from "../../ui/IconButton";
+import { Kbd } from "../../ui/Kbd";
 import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
+import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { PatchView, type DiffFile, type DiffLineRange, type DiffViewRef } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
-import { Tip } from "../../ui/Tip";
+import type { Tone } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
-import { copyText } from "../shell/feedback";
-import { openFileInWorkbench, selectedFile } from "../shell/state";
-import { gitRevision, refreshGit } from "./git";
-import { turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
-import { PanelBar } from "../../ui/PanelBar";
-
+import { copyText } from "../../shared/feedback";
+import { openFileInWorkbench, selectedFile } from "../../shared/panes";
+import { shortcuts } from "../../shared/shortcuts";
+import { DiffCounts } from "../thread/FileList";
+import { baseName } from "../thread/paths";
+import {
+  baseFor,
+  bases,
+  commit,
+  commits,
+  diffRequest,
+  emptyText,
+  extra,
+  fromHunks,
+  fullPatch,
+  hasCheckpoints,
+  load,
+  loadLargeHere,
+  loaded,
+  loading,
+  loadMenus,
+  options,
+  panelTurns,
+  refs,
+  requestDiffScope,
+  scope,
+  scopeLabel,
+  setOptions,
+  totals,
+  turnId,
+} from "./diff";
+import { refreshGitState } from "./git";
 import { SelectionMenu } from "./SelectionMenu";
 import { diffRecord } from "./selection";
 import { trackSelection } from "./selectionState";
 
-export type DiffScope = "base" | "uncommitted" | "turn" | "thread" | "commit";
-
-type Options = { layout: "unified" | "split"; ignoreWhitespace: boolean; wrap: boolean; tree: boolean };
-type Loaded = { patch: string; files: GitDiffFileView[]; baseRef: string | null; error: string | null };
-
-const optionsKey = "diff-options";
-const scope = signal<DiffScope>("base");
-const turnId = signal<string | null>(null);
-const commit = signal<GitCommitView | null>(null);
-const bases = signal<Map<string, string>>(new Map());
-const options = signal<Options>({ layout: "unified", ignoreWhitespace: true, wrap: false, tree: false });
-const loaded = signal<Loaded | null>(null);
-const loading = signal(false);
-const refs = signal<GitRefsView | null>(null);
-const commits = signal<GitCommitView[]>([]);
-const extra = signal<Map<string, string>>(new Map());
-let serial = 0;
-let restored = false;
-
-const keyOf = (thread: ThreadView) => `${thread.envId}/${thread.threadId}`;
-
-export function requestDiffScope(next: DiffScope, turn: string | null = null) {
-  scope.set(next);
-  turnId.set(turn);
-}
-
-function setOptions(change: Partial<Options>) {
-  const next = { ...options(), ...change };
-  options.set(next);
-  Storage.setItem(optionsKey, JSON.stringify(next)).catch(() => {});
-}
-
-function restoreOptions() {
-  if (restored) return;
-  restored = true;
-  Storage.getItem(optionsKey)
-    .then((saved) => {
-      if (!saved) return;
-      const value = JSON.parse(saved) as Partial<Options>;
-      options.set({ ...options(), ...value });
-    })
-    .catch(() => {});
-}
-
-function edits(): PatchEdit[] {
-  return currentItemIds()
-    .map((id) => item(id))
-    .filter((value): value is ItemView => value !== undefined && value.kind === "editDiff" && value.status === "completed")
-    .map((value) => ({ path: value.newPath ?? value.path, turnId: value.turnId, hunks: value.hunks }));
-}
-
-function baseFor(thread: ThreadView): string | undefined {
-  return bases().get(keyOf(thread));
-}
-
-function panelTurns(): string[] {
-  const edited = new Set(turnsWithEdits(edits()));
-  return currentTurns()
-    .filter((turn) => (turn.checkpointFiles ? turn.checkpointFiles.length > 0 : edited.has(turn.turnId)))
-    .map((turn) => turn.turnId);
-}
-
-function chosenTurn(): string | null {
-  return turnId() ?? currentTurns().at(-1)?.turnId ?? null;
-}
-
-function hunkSignature(turn: string | null): string {
-  return edits()
-    .filter((edit) => edit.turnId === turn)
-    .map((edit) => `${edit.path}:${JSON.stringify(edit.hunks)}`)
-    .join(",");
-}
-
-function hasCheckpoints(): boolean {
-  return currentTurns().some((turn) => turn.checkpointFiles != null);
-}
-
-function fromHunks(): boolean {
-  if (scope() !== "turn") return false;
-  const chosen = chosenTurn();
-  return chosen === null || currentTurns().find((turn) => turn.turnId === chosen)?.checkpointFiles == null;
-}
-
-function request(thread: ThreadView, path?: string): GitDiffRequest {
-  return {
-    scope: scope() as GitScope,
-    base: scope() === "base" ? baseFor(thread) : undefined,
-    commit: scope() === "commit" ? commit()?.sha : undefined,
-    turnId: scope() === "turn" ? chosenTurn() ?? undefined : undefined,
-    ignoreWhitespace: options().ignoreWhitespace,
-    path,
-  };
-}
-
-function load(thread: ThreadView) {
-  const token = ++serial;
-  extra.set(new Map());
-  if (fromHunks()) {
-    const chosen = chosenTurn();
-    loaded.set({ patch: chosen ? turnPatch(edits(), chosen, rootOf(thread)) : "", files: [], baseRef: null, error: null });
-    loading.set(false);
-    return;
-  }
-  loading.set(true);
-  gitDiff(thread.threadId, request(thread), thread.envId)
-    .then((view) => {
-      if (token !== serial) return;
-      loading.set(false);
-      const missing = view.error === "notFound" && (scope() === "turn" || scope() === "thread");
-      loaded.set({ patch: missing ? "" : view.patch, files: missing ? [] : view.files, baseRef: view.baseRef ?? null, error: missing ? null : view.error ?? null });
-    })
-    .catch(() => {
-      if (token !== serial) return;
-      loading.set(false);
-      loaded.set({ patch: "", files: [], baseRef: null, error: "internal" });
-    });
-}
-
-function loadLarge(thread: ThreadView, path: string) {
-  const token = serial;
-  gitDiff(thread.threadId, request(thread, path), thread.envId)
-    .then((view) => {
-      if (token === serial && !view.error && view.patch.length > 0) extra.update((current) => new Map(current).set(path, view.patch));
-    })
-    .catch(() => {});
-}
-
-function loadMenus(thread: ThreadView) {
-  gitRefs(thread.threadId, thread.envId).then((view) => refs.set(view)).catch(() => {});
-  gitCommits(thread.threadId, baseFor(thread), thread.envId).then((view) => commits.set(view.commits)).catch(() => {});
-}
-
-function fullPatch(): string {
-  const base = loaded()?.patch ?? "";
-  const added = [...extra().values()].join("");
-  return base + added;
-}
-
-function scopeLabel(): string {
-  if (scope() === "uncommitted") return t("diff.scope.uncommitted");
-  if (scope() === "turn") return turnId() ? t("diff.scope.turn") : t("diff.scope.latestTurn");
-  if (scope() === "thread") return t("diff.scope.thread");
-  if (scope() === "commit") return commit()?.short ?? t("diff.scope.commit");
-  return t("diff.scope.base");
-}
-
-function emptyText(): string {
-  if (scope() === "uncommitted") return t("diff.empty.uncommitted");
-  if (scope() === "turn") return t("diff.empty.turn");
-  if (scope() === "thread") return t("diff.empty.thread");
-  if (scope() === "commit") return t("diff.empty.commit");
-  return t("diff.empty.base", { base: loaded()?.baseRef ?? "base" });
-}
-
-function totals(): { added: number; removed: number } {
-  const files = loaded()?.files ?? [];
-  if (files.length > 0) return files.reduce((sum, file) => ({ added: sum.added + file.additions, removed: sum.removed + file.deletions }), { added: 0, removed: 0 });
-  let added = 0;
-  let removed = 0;
-  for (const line of fullPatch().split("\n")) {
-    if (line.startsWith("+") && !line.startsWith("+++")) added += 1;
-    else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
-  }
-  return { added, removed };
-}
-
-function ScopeMenu(props: { thread: ThreadView }) {
+function ScopeMenu() {
   const turns = () => panelTurns();
   return (
     <Menu label={t("diff.scope.label")} width="narrow" testID="diff-scope" trigger={<MenuTrigger variant="inline" label={scopeLabel()} testID="diff-scope-trigger" />}>
@@ -229,7 +91,7 @@ function ScopeMenu(props: { thread: ThreadView }) {
           </Each>
         </SubMenu>
       </If>
-      <If when={props.thread && commits().length === 0 && scope() !== "turn" && scope() !== "thread"}>
+      <If when={commits().length === 0 && scope() !== "turn" && scope() !== "thread"}>
         <MenuNote text={t("diff.scope.noCommits")} />
       </If>
     </Menu>
@@ -241,8 +103,8 @@ function BaseMenu(props: { thread: ThreadView }) {
   const choose = (name: string | null) => {
     bases.update((map) => {
       const next = new Map(map);
-      if (name === null) next.delete(keyOf(props.thread));
-      else next.set(keyOf(props.thread), name);
+      if (name === null) next.delete(threadKey(props.thread));
+      else next.set(threadKey(props.thread), name);
       return next;
     });
   };
@@ -264,7 +126,7 @@ function BaseMenu(props: { thread: ThreadView }) {
 
 function OptionsMenu(props: { onCollapseAll: () => void; onExpandAll: () => void; onRefresh: () => void }) {
   return (
-    <Menu label={t("diff.options")} align="end" width="narrow" testID="diff-options" trigger={<MenuIconTrigger icon="more" size={28} iconSize={14} testID="diff-options-trigger" />}>
+    <Menu label={t("diff.options")} align="end" width="narrow" testID="diff-options" trigger={<MenuIconTrigger icon="more" iconSize={14} testID="diff-options-trigger" />}>
       <MenuNote text={t("diff.layout")} />
       <MenuItem label={t("diff.unified")} checkable checked={options().layout === "unified"} onSelect={() => setOptions({ layout: "unified" })} />
       <MenuItem label={t("diff.split")} checkable checked={options().layout === "split"} testID="diff-layout-split" onSelect={() => setOptions({ layout: "split" })} />
@@ -280,7 +142,7 @@ function OptionsMenu(props: { onCollapseAll: () => void; onExpandAll: () => void
       <MenuSeparator />
       <MenuItem label={t("diff.collapseAll")} onSelect={props.onCollapseAll} />
       <MenuItem label={t("diff.expandAll")} onSelect={props.onExpandAll} />
-      <MenuItem label={t("diff.refresh")} trailing={<Kbd keys="mod+r" />} onSelect={props.onRefresh} />
+      <MenuItem label={t("diff.refresh")} trailing={<Kbd keys={shortcuts.refreshDiff} />} onSelect={props.onRefresh} />
     </Menu>
   );
 }
@@ -292,6 +154,11 @@ function statusLetter(status: string): string {
   return "M";
 }
 
+function statusTone(status: string): Tone {
+  if (status === "added") return "success";
+  return status === "deleted" ? "destructive" : "warning";
+}
+
 function FileTree(props: { files: DiffFile[]; onPick: (path: string) => void }) {
   return (
     <View testID="diff-tree" class="h-full w-[220px] shrink-0 border-l border-line-1 p-1.5">
@@ -300,9 +167,9 @@ function FileTree(props: { files: DiffFile[]; onPick: (path: string) => void }) 
           <Pressable shape="row" label={file().path} testID={`diff-tree-${file().path}`} onPress={() => props.onPick(file().path)}>
             <View class="h-7 w-full flex-row items-center gap-1.5 px-2">
               <Txt size="small" tone="2" hoverTone="1" lines={1} grow>
-                {file().path.split("/").pop() ?? file().path}
+                {baseName(file().path)}
               </Txt>
-              <Txt size="small" tone={file().status === "added" ? "success" : file().status === "deleted" ? "destructive" : "warning"}>
+              <Txt size="small" tone={statusTone(file().status)}>
                 {statusLetter(file().status)}
               </Txt>
             </View>
@@ -338,45 +205,27 @@ export function DiffPanel(props: { width: number }) {
     return lines ? diffRecord(fullPatch(), files().map((file) => file.path), lines) : null;
   };
   trackSelection(() => "changes", selection);
-  restoreOptions();
   let view: DiffViewRef | undefined;
   let lastKey = "";
   const files = signal<DiffFile[]>([]);
-  effect(() => {
-    const thread = currentThread();
-    const key = [
-      thread?.threadId,
-      scope(),
-      turnId(),
-      commit()?.sha,
-      thread ? baseFor(thread) : undefined,
-      options().ignoreWhitespace,
-      gitRevision(),
-      fromHunks() ? hunkSignature(chosenTurn()) : "",
-      scope() === "turn" || scope() === "thread" ? currentTurns().map((turn) => turn.checkpointFiles?.length ?? -1).join(",") : "",
-    ].join("|");
-    if (!thread || key === lastKey) return;
-    lastKey = key;
-    untracked(() => load(thread));
+  watch(diffRequest, (target) => {
+    if (!target || target.key === lastKey) return;
+    lastKey = target.key;
+    load(target.thread);
   });
-  effect(() => {
-    const thread = currentThread();
-    if (thread) untracked(() => loadMenus(thread));
+  watch(currentThread, (thread) => {
+    if (thread) loadMenus(thread);
   });
-  effect(() => {
-    const target = selectedFile();
-    const patch = fullPatch();
+  watch(() => ({ target: selectedFile(), patch: fullPatch() }), ({ target, patch }) => {
     if (!view || patch.length === 0) return;
-    untracked(() => {
-      view?.files().then((list) => files.set(list)).catch(() => {});
-      if (target) view?.scrollToFile(target);
-    });
+    view.files().then((list) => files.set(list)).catch(() => {});
+    if (target) view.scrollToFile(target);
   });
   const refresh = () => {
     const thread = currentThread();
     if (!thread) return;
     lastKey = "";
-    refreshGit(thread);
+    refreshGitState(thread);
     load(thread);
     loadMenus(thread);
   };
@@ -387,7 +236,7 @@ export function DiffPanel(props: { width: number }) {
       <If when={currentThread()}>
         {(thread) => (
           <PanelBar>
-            <ScopeMenu thread={thread()} />
+            <ScopeMenu />
             <If when={scope() === "base"}>
               <BaseMenu thread={thread()} />
             </If>
@@ -397,7 +246,7 @@ export function DiffPanel(props: { width: number }) {
                 <DiffCounts added={totals().added} removed={totals().removed} />
               </View>
             </If>
-            <IconButton icon="refresh" size={28} iconSize={14} label={t("diff.refresh")} tooltip={<Tip label={t("diff.refresh")} shortcut="mod+r" placement="bottom" />} onPress={refresh} testID="diff-refresh" />
+            <IconButton icon="refresh" iconSize={14} label={t("diff.refresh")} tip={{ shortcut: shortcuts.refreshDiff }} onPress={refresh} testID="diff-refresh" />
             <If when={selection()}>
               <Menu label={t("context.selectionActions")} trigger={<MenuIconTrigger icon="chat" label={t("context.selectionActions")} testID="diff-selection-actions" />}>
                 <SelectionMenu record={selection} testID="diff" />
@@ -410,11 +259,10 @@ export function DiffPanel(props: { width: number }) {
             />
             <IconButton
               icon="file-tree"
-              size={28}
               iconSize={14}
               selected={options().tree}
               label={options().tree ? t("diff.hideTree") : t("diff.showTree")}
-              tooltip={<Tip label={options().tree ? t("diff.hideTree") : t("diff.showTree")} placement="bottom" />}
+              tip
               onPress={() => setOptions({ tree: !options().tree })}
               testID="diff-tree-toggle"
             />
@@ -423,37 +271,22 @@ export function DiffPanel(props: { width: number }) {
       </If>
       <If
         when={!loading() || loaded() !== null}
-        else={
-          <View class="items-center p-6">
-            <Txt size="small" tone="3">
-              {t("files.loading")}
-            </Txt>
-          </View>
-        }
+        else={<PanelNote centered text={t("files.loading")} />}
       >
         <If
           when={!loaded()?.error}
-          else={
-            <View class="items-center p-6">
-              <Txt size="small" tone="3" testID="diff-error">
-                {loaded()?.error === "notARepository" ? t("diff.notRepo") : t("diff.unavailable")}
-              </Txt>
-            </View>
-          }
+          else={<PanelNote centered text={loaded()?.error === "notARepository" ? t("diff.notRepo") : t("diff.unavailable")} testID="diff-error" />}
         >
           <If
             when={fullPatch().length > 0 || tooLarge().length > 0}
             else={
-              <View class="items-center p-6">
-                <Txt size="small" tone="3" testID="diff-empty">
-                  {emptyText()}
-                </Txt>
+              <PanelNote centered text={emptyText()} testID="diff-empty">
                 <If when={(scope() === "turn" || scope() === "thread") && !fromHunks()}>
                   <Txt size="small" tone="4" testID="diff-checkpoint-note">
                     {t("diff.checkpointNote")}
                   </Txt>
                 </If>
-              </View>
+              </PanelNote>
             }
           >
             <View class="min-h-0 flex-1 flex-row">
@@ -467,7 +300,7 @@ export function DiffPanel(props: { width: number }) {
                       <Txt size="small" tone="4">
                         {t("diff.tooLarge")}
                       </Txt>
-                      <Pressable shape="chip" label={t("diff.loadFile")} onPress={() => loadLarge(currentThread()!, file().path)}>
+                      <Pressable shape="chip" label={t("diff.loadFile")} onPress={() => loadLargeHere(file().path)}>
                         <Txt size="small" tone="2" hoverTone="1">
                           {t("diff.loadFile")}
                         </Txt>

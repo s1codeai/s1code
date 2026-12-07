@@ -4,8 +4,28 @@ use std::io;
 use tokio::fs;
 use tokio::process::Command;
 
+pub(super) const REQUIRED: &str =
+    "Open a repository created by scripts/sandbox-repo.sh to run this scenario.";
 const MARKER: &str = ".s1-fake-sandbox";
 const SIGNATURE: &[u8] = b"s1-fake-sandbox-v1\n";
+
+#[derive(Clone, Copy)]
+pub(super) enum Op {
+    Edit,
+    Checkpoint,
+    Commit,
+    Push,
+    Switch,
+    RemoteAdvance,
+    InitPlain,
+}
+
+fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
 
 async fn marked(path: &Path) -> bool {
     let marker = path.join(MARKER);
@@ -252,14 +272,14 @@ pub(super) async fn development_diff(cwd: &Path, path: &str) -> io::Result<Strin
     .await
 }
 
-async fn edit(cwd: &Path, turn: u32, variant: Option<&str>) -> io::Result<String> {
+async fn edit(cwd: &Path, turn: u32, variant: Option<Variant>) -> io::Result<String> {
     let fixture = cwd.join("fixture");
     if !fs::symlink_metadata(&fixture).await?.is_dir() {
         return Err(io::Error::other("Expected the sandbox fixture directory"));
     }
     let contents = match variant {
-        Some("alpha") => "Edited in worktree A\n".to_owned(),
-        Some("beta") => "Edited in worktree B\n".to_owned(),
+        Some(Variant::Alpha) => "Edited in worktree A\n".to_owned(),
+        Some(Variant::Beta) => "Edited in worktree B\n".to_owned(),
         _ => format!("Edited in turn {turn}\n"),
     };
     for (name, bytes) in [
@@ -270,14 +290,8 @@ async fn edit(cwd: &Path, turn: u32, variant: Option<&str>) -> io::Result<String
     ] {
         replace_file(&fixture, name, bytes, turn).await?;
     }
-    match fs::remove_file(fixture.join("delete.txt")).await {
-        Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
-        _ => {}
-    }
-    match fs::rename(fixture.join("before.txt"), fixture.join("after.txt")).await {
-        Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
-        _ => {}
-    }
+    ignore_missing(fs::remove_file(fixture.join("delete.txt")).await)?;
+    ignore_missing(fs::rename(fixture.join("before.txt"), fixture.join("after.txt")).await)?;
     Ok("Added, modified, removed, and renamed the sandbox fixtures.".into())
 }
 
@@ -373,10 +387,7 @@ async fn checkpoint(cwd: &Path, turn: u32) -> io::Result<String> {
         stale.push(fixture.join(format!("turn-{previous}.txt")));
     }
     for path in stale {
-        match fs::remove_file(path).await {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
-            _ => {}
-        }
+        ignore_missing(fs::remove_file(path).await)?;
     }
     let ignored = cwd.join("target");
     fs::create_dir_all(&ignored).await?;
@@ -393,26 +404,22 @@ async fn checkpoint(cwd: &Path, turn: u32) -> io::Result<String> {
 }
 
 impl Turn<'_> {
-    pub(super) async fn sandbox(&mut self, scenario: &str) -> Result<(), Stop> {
+    pub(super) async fn sandbox(&mut self, op: Op) -> Result<(), Stop> {
         let Some(repo) = sandbox_repo(self.cwd).await else {
             self.emit(DriverEvent::GitStatus(None));
-            return self
-                .message(
-                    "Open a repository created by scripts/sandbox-repo.sh to run this scenario.",
-                )
-                .await;
+            return self.message(REQUIRED).await;
         };
         let cwd = self.cwd.display().to_string();
-        let (label, outcome) = match scenario {
-            "edit" => (
+        let (label, outcome) = match op {
+            Op::Edit => (
                 "Edit sandbox files",
                 edit(self.cwd, self.n, self.variant).await,
             ),
-            "checkpoint" => (
+            Op::Checkpoint => (
                 "Write checkpoint fixtures",
                 checkpoint(self.cwd, self.n).await,
             ),
-            "commit" => (
+            Op::Commit => (
                 "git commit",
                 async {
                     git(self.cwd, &["add", "-A", "--", "fixture"]).await?;
@@ -432,16 +439,16 @@ impl Turn<'_> {
                 }
                 .await,
             ),
-            "git-switch" => ("git switch", switch(self.cwd).await),
-            "git-remote-advance" => ("git push", remote_advance(&repo, self.n).await),
-            "git-init-plain" => ("mkdir", init_plain(&repo).await),
-            "push" if self.variant == Some("rejected") => (
+            Op::Switch => ("git switch", switch(self.cwd).await),
+            Op::RemoteAdvance => ("git push", remote_advance(&repo, self.n).await),
+            Op::InitPlain => ("mkdir", init_plain(&repo).await),
+            Op::Push if self.variant == Some(Variant::Rejected) => (
                 "git push",
                 Err(io::Error::other(
                     "Updates were rejected (non-fast-forward).",
                 )),
             ),
-            _ => (
+            Op::Push => (
                 "git push",
                 async {
                     let origin = sandbox_origin(&repo)

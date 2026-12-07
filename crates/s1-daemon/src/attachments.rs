@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::clock::Clock;
+use crate::engine::configured_home;
+use crate::sync::LockExt;
 
 pub const PENDING_SEGMENT: &str = "pending";
 pub const UPLOAD_PREFIX: &str = "/api/attachments/upload/";
@@ -33,11 +35,10 @@ const IMAGE_EXTENSIONS: [&str; 12] = [
 type HmacSha256 = Hmac<Sha256>;
 
 pub fn dir(home: &Path) -> PathBuf {
-    if home.as_os_str().is_empty() {
-        std::env::temp_dir().join("s1code-attachments")
-    } else {
-        home.join("attachments")
-    }
+    configured_home(home).map_or_else(
+        || std::env::temp_dir().join("s1code-attachments"),
+        |home| home.join("attachments"),
+    )
 }
 
 fn image_extension_for_mime(mime_type: &str) -> Option<&'static str> {
@@ -299,9 +300,9 @@ fn random_key() -> [u8; 32] {
 }
 
 fn load_key(home: &Path) -> [u8; 32] {
-    if home.as_os_str().is_empty() {
+    let Some(home) = configured_home(home) else {
         return random_key();
-    }
+    };
     let path = home.join("secrets").join("asset-access-signing-key");
     if let Ok(bytes) = std::fs::read(&path)
         && let Ok(key) = <[u8; 32]>::try_from(bytes.as_slice())
@@ -337,19 +338,15 @@ impl Attachments {
     }
 
     pub fn set_home(&self, home: PathBuf) {
-        *self.home.lock().unwrap_or_else(|e| e.into_inner()) = home;
+        *self.home.locked() = home;
     }
 
     fn home(&self) -> PathBuf {
-        self.home.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.home.locked().clone()
     }
 
     pub fn dir(&self) -> PathBuf {
         dir(&self.home())
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn mac(&self) -> HmacSha256 {
@@ -385,7 +382,7 @@ impl Attachments {
         let mut mac = self.mac();
         mac.update(payload.as_bytes());
         let signature = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
-        let mut state = self.lock();
+        let mut state = self.state.locked();
         state
             .owners
             .retain(|_, owner| now - owner.issued_at <= OWNER_TTL_MS);
@@ -420,7 +417,7 @@ impl Attachments {
     }
 
     pub fn discard(&self, owner: &str, id: &str) -> Result<(), DiscardError> {
-        let mut state = self.lock();
+        let mut state = self.state.locked();
         if state.owners.get(id).is_none_or(|entry| entry.key != owner) {
             return Err(DiscardError::NotOwner);
         }
@@ -436,7 +433,7 @@ impl Attachments {
 
     fn sweep(&self, dir: &Path) {
         {
-            let mut state = self.lock();
+            let mut state = self.state.locked();
             let now = Instant::now();
             if state
                 .swept

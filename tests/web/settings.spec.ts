@@ -61,7 +61,7 @@ test("follow-up settings reset across clients and provider search focuses the ma
     await id("setting-follow-up").filter({ visible: true }).last().click();
     await id("setting-follow-up-steer").click();
     await expect(otherFollowUp).toContainText("Steer");
-    await expect(id("toast").filter({ hasText: "Setting saved" })).toBeVisible();
+    await expect(id("toast")).toBeHidden();
     await other.route("**/s1-dev/ticket", async (route) => {
       await resume.promise;
       await route.continue();
@@ -173,4 +173,17 @@ test("an ACP Registry provider stays selected when the connection returns", asyn
   await search.fill("launch arguments");
   await id("settings-result-settings.agent.launchArgs-acp_cline").click();
   await expect(id("settings-row-settings.agent.launchArgs-acp_cline")).toBeFocused();
+});
+
+test("the document language follows the chosen language at startup and when it changes", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN"));
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("setting-locale").click();
+  await page.getByTestId("setting-locale-en").click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await page.getByTestId("setting-locale").click();
+  await page.getByTestId("setting-locale-zh-CN").click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
 });

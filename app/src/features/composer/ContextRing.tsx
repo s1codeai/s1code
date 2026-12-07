@@ -1,29 +1,28 @@
 import { Canvas, token, View } from "nsh";
 import { t } from "nsh/i18n";
+import { clamp } from "../../lib/collections";
 import { contextUsage, type ContextUsage } from "../workbench/context";
-import { agents, openThread } from "../../store/client";
-import { HoverCard } from "../../ui/HoverCard";
+import { agentOf } from "../../store/session";
+import { openThread } from "../../store/selection";
+import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
 import { UsageCard } from "../usage/UsageCard";
 import { compactNumber, speedOf } from "../usage/usage";
-import { openUsageSettings, revealContext } from "../shell/state";
+import { openUsageSettings } from "../../shared/dialogs";
+import { revealContext } from "../../shared/layout";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 
 function percent(usage: ContextUsage): number | null {
   if (usage.max === null) return null;
-  return Math.round(Math.max(0, Math.min(100, (usage.used / usage.max) * 100)));
-}
-
-function color(name: string): string {
-  return token(name as never) as unknown as string;
+  return Math.round(clamp((usage.used / usage.max) * 100, 0, 100));
 }
 
 function Ring(props: { usage: ContextUsage }) {
   const share = () => percent(props.usage);
   const stroke = () => {
     const value = props.usage.max ? (props.usage.used / props.usage.max) * 100 : 0;
-    if (value > 90) return color("destructive");
-    if (value > 80) return color("warning");
-    return color("fg-2");
+    if (value > 90) return token("destructive");
+    if (value > 80) return token("warning");
+    return token("fg-2");
   };
   return (
     <Canvas
@@ -31,8 +30,9 @@ function Ring(props: { usage: ContextUsage }) {
       draw={(cx, size) => {
         const center = size.width / 2;
         const radius = center - 1.5;
+        if (radius <= 0) return;
         cx.lineWidth = 2;
-        cx.strokeStyle = color("line-2");
+        cx.strokeStyle = token("line-2");
         cx.beginPath();
         cx.arc(center, center, radius, 0, Math.PI * 2);
         cx.stroke();
@@ -56,7 +56,7 @@ export function ContextRing() {
     const share = current ? percent(current) : null;
     return share === null ? t("context.tokensUsed", { used: compactNumber(current?.used ?? 0) }) : t("context.percentUsed", { used: share });
   };
-  const agent = () => agents().find((entry) => entry.agentId === scope.thread()?.agentId);
+  const agent = () => agentOf(scope.thread()?.agentId);
   function showContext() {
     const thread = scope.thread();
     if (scope.role === "side" && thread) openThread(thread.threadId, thread.envId);
@@ -64,7 +64,7 @@ export function ContextRing() {
   }
   return (
     <If when={usage() !== null}>
-      <HoverCard
+      <InteractiveHoverCard
         label={label()}
         testID={scopedTestId(scope, "context-ring")}
         cardID={scopedTestId(scope, "usage-tip")}
@@ -87,7 +87,7 @@ export function ContextRing() {
             onSpeed={() => { close(); openUsageSettings("tokens"); }}
           />
         )}
-      </HoverCard>
+      </InteractiveHoverCard>
     </If>
   );
 }

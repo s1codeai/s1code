@@ -3,15 +3,17 @@ import { Popover } from "../../ui/Popover";
 import { reviewContextLabel, terminalContextLabel, terminalRange, terminalTitle } from "../composer/contextLabel";
 import { Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { openThread, plainContextText, type SelectionContextView } from "../../store/client";
+import { openThread } from "../../store/selection";
+import { plainContextText } from "../../store/threads";
+import type { SelectionContextView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { MessageText, type MessagePart } from "../../ui/MessageText";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { messageSegments, type MessageSegment } from "../composer/richDraft";
-import { agentName } from "../shell/names";
-import { openFileInWorkbench } from "../shell/state";
+import { agentName } from "../../shared/names";
+import { openFileInWorkbench } from "../../shared/panes";
 import { fileHint, modelReference, threadHint } from "./references";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { scopedTestId, ThreadScopeContext } from "./scope";
@@ -23,6 +25,11 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
   const label = () => selectionLabel(props.segment);
   const start = () => props.record.lineStart;
   const end = () => props.record.lineEnd;
+  const lines = () => {
+    const from = start();
+    const to = end();
+    return from != null && to != null ? terminalRange(from, to) : "";
+  };
   return (
     <Popover
       open={open()}
@@ -37,7 +44,7 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
     >
       <View class="w-[260px] gap-2 p-3" testID="selection-context-preview">
         <Txt tone="1" size="small">{terminal() ? terminalTitle(props.record.title) : props.record.title}</Txt>
-        <If when={props.record.range || (start() != null && end() != null ? terminalRange(start()!, end()!) : "")}>
+        <If when={props.record.range || lines()}>
           {(range) => <Txt tone="3" size="small">{review() ? reviewContextLabel(range()) : range()}</Txt>}
         </If>
         <If when={props.record.excerpt}>

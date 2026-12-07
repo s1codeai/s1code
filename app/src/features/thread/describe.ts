@@ -1,8 +1,10 @@
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
-import { currentThread, rootOf, allThreads, plainContextText } from "../../store/client";
-import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode, ThreadView } from "../../store/client";
-import { agentName } from "../shell/names";
+import { currentThread } from "../../store/selection";
+import { rootOf, threadOf } from "../../store/session";
+import { plainContextText } from "../../store/threads";
+import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode, ThreadView } from "../../store/types";
+import { agentName } from "../../shared/names";
 import { failedItem } from "./rows";
 import { baseName, relativePath } from "./paths";
 import { s1ToolName, s1ToolText } from "./s1tools";
@@ -61,7 +63,7 @@ function systemText(code: SystemCode | null | undefined): string {
 }
 
 export function childFor(item: ItemView): ThreadView | undefined {
-  return item.childThreadId ? allThreads().find((thread) => thread.threadId === item.childThreadId) : undefined;
+  return item.childThreadId ? threadOf(item.childThreadId) : undefined;
 }
 
 export type SubagentStatus = DelegationStatus | "dispatched";
@@ -89,27 +91,38 @@ function firstLine(text: string): string {
   return text.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "";
 }
 
+const delegationStatuses: Record<SubagentStatus, { text: () => string; tone: TrailerTone }> = {
+  dispatched: { text: () => t("delegation.dispatched"), tone: "4" },
+  queued: { text: () => t("delegation.queued"), tone: "4" },
+  starting: { text: () => t("delegation.starting"), tone: "4" },
+  running: { text: () => t("delegation.running"), tone: "4" },
+  waiting: { text: () => t("delegation.waiting"), tone: "4" },
+  interrupted: { text: () => t("delegation.interrupted"), tone: "destructive" },
+  completed: { text: () => t("delegation.completed"), tone: "4" },
+  failed: { text: () => t("delegation.failed"), tone: "destructive" },
+  cancelled: { text: () => t("delegation.stopped"), tone: "destructive" },
+};
+
 export function delegationStatus(status: SubagentStatus): { text: string; tone: TrailerTone } {
-  switch (status) {
-    case "dispatched":
-      return { text: t("delegation.dispatched"), tone: "4" };
-    case "queued":
-      return { text: t("delegation.queued"), tone: "4" };
-    case "starting":
-      return { text: t("delegation.starting"), tone: "4" };
-    case "running":
-      return { text: t("delegation.running"), tone: "4" };
-    case "waiting":
-      return { text: t("delegation.waiting"), tone: "4" };
-    case "interrupted":
-      return { text: t("delegation.interrupted"), tone: "destructive" };
-    case "completed":
-      return { text: t("delegation.completed"), tone: "4" };
-    case "failed":
-      return { text: t("delegation.failed"), tone: "destructive" };
-    case "cancelled":
-      return { text: t("delegation.stopped"), tone: "destructive" };
-  }
+  const { text, tone } = delegationStatuses[status];
+  return { text: text(), tone };
+}
+
+function outcomeText(item: ItemView): string | undefined {
+  if (item.status === "failed") return t("step.failed");
+  return item.status === "cancelled" ? t("step.stopped") : undefined;
+}
+
+function readTrailer(item: ItemView): string | undefined {
+  return item.lines != null ? tn("step.lines", item.lines) : undefined;
+}
+
+function exitTrailer(item: ItemView): string {
+  return item.exitCode != null ? t("step.exitCode", { code: item.exitCode }) : t("step.failed");
+}
+
+function ranTrailer(item: ItemView, live: boolean): string | undefined {
+  return item.durationMs != null && !live ? formatDuration(item.durationMs) : undefined;
 }
 
 function searchTrailer(item: ItemView): string | undefined {
@@ -136,7 +149,7 @@ function editObject(item: ItemView, expanded: boolean): string {
   return path(item.newPath ?? item.path);
 }
 
-export function planSummary(item: ItemView): string {
+function planSummary(item: ItemView): string {
   const done = item.entries.filter((entry) => entry.status === "completed").length;
   const total = item.entries.length;
   const current = item.entries.find(entry => entry.status === "inProgress") ??
@@ -157,7 +170,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       expandable: false,
     };
   }
-  const outcome = item.status === "failed" ? t("step.failed") : item.status === "cancelled" ? t("step.stopped") : undefined;
+  const outcome = outcomeText(item);
   const outcomeTone = item.status === "failed" ? "destructive" : "4";
   switch (item.kind) {
     case "thought": {
@@ -177,7 +190,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       return {
         verb: actionVerb(item.action, live),
         object: read && !expanded ? baseName(item.target) : workspacePath(item.target),
-        trailer: outcome ?? (read ? (item.lines != null ? tn("step.lines", item.lines) : undefined) : searchTrailer(item)),
+        trailer: outcome ?? (read ? readTrailer(item) : searchTrailer(item)),
         trailerTone: outcomeTone,
         live,
         expandable: !!item.viewedImage || item.preview.length > 0 || item.locations.length > 0,
@@ -212,13 +225,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       return {
         verb: cancelled ? t("step.stopped") : actionVerb("execute", live),
         object: item.command,
-        trailer: failed
-          ? item.exitCode != null
-            ? t("step.exitCode", { code: item.exitCode })
-            : t("step.failed")
-          : item.durationMs != null && !live
-            ? formatDuration(item.durationMs)
-            : undefined,
+        trailer: failed ? exitTrailer(item) : ranTrailer(item, live),
         trailerTone: failed ? "destructive" : "4",
         live,
         expandable: true,

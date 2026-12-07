@@ -23,7 +23,7 @@ import { docToDraft, draftToDoc, mentionId, mentionLabel } from "./richDraft";
 export type MentionQuery = { key: "mention" | "slash"; query: string; range: RichRange; open: boolean };
 export type CapturedKey = { key: string; count: number };
 
-export type ComposerEditor = {
+type ComposerEditor = {
   session: RichEditorSession;
   mention: Signal<MentionQuery | null>;
   captured: Signal<CapturedKey>;

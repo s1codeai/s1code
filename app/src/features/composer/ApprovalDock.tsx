@@ -1,13 +1,15 @@
 import { Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { environmentOf, resolveApproval, threads, type ApprovalView, type Decision } from "../../store/client";
+import { threads, isOnline } from "../../store/session";
+import { resolveApproval } from "../../store/threads";
+import type { ApprovalView, Decision } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { composerOverhang } from "../../ui/layout";
 import { ReviewPanel } from "../../ui/ReviewPanel";
 import { Txt } from "../../ui/Txt";
-import { reportAsync } from "../shell/feedback";
-import { agentName } from "../shell/names";
+import { reportAsync } from "../../shared/feedback";
+import { agentName } from "../../shared/names";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { approvalIcon, approvalRequest, approvalSubject } from "./approvalText";
 
@@ -24,7 +26,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
   const scope = () => props.approval.scopeLabel ?? "";
   const extendedScope = () => props.approval.offersSession && (scope().length > 24 || scope().includes("\n"));
   const sessionLabel = () => scope() ? t("approval.allowSession", { scope: scope() }) : t("approval.allowSessionShort");
-  const reachable = () => environmentOf(props.approval.envId)?.connection === "online";
+  const reachable = () => isOnline(props.approval.envId);
   const locked = () => !reachable() || deciding() === props.approval.requestId;
   const decide = (decision: Decision) => {
     const requestId = props.approval.requestId;

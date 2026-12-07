@@ -216,6 +216,77 @@ test("startup leaves an existing wildcard listener in place", { timeout: 10_000 
   assert.equal(listener.address().port, port);
 });
 
+test("only a supervised daemon accepts a restart, and it answers before it exits for its supervisor", { timeout: 15_000 }, async (t) => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const daemon = resolve(root, process.env.CARGO_TARGET_DIR ?? "target", "debug/s1-daemon");
+  const home = await mkdtemp("/tmp/s1wsrestart.");
+  t.after(() => rm(home, { recursive: true, force: true }));
+
+  async function start(flags) {
+    const secret = randomBytes(32).toString("hex");
+    const origin = "http://127.0.0.1:9";
+    const proc = spawn(daemon, ["--home", home, "serve", "--dev-ws", ...flags], {
+      env: { ...process.env, S1_DEV_WS_SECRET: secret, S1_DEV_WS_ORIGIN: origin, S1_FAKE_AGENT: "1" },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const closed = once(proc, "close");
+    t.after(async () => {
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGTERM");
+      await closed;
+    });
+    let port;
+    for await (const line of createInterface({ input: proc.stdout })) {
+      const match = /^S1_DEV_WS_PORT=(\d+)$/.exec(line);
+      if (match) {
+        port = Number(match[1]);
+        break;
+      }
+    }
+    assert.ok(port, "daemon reported its loopback port");
+    proc.stdout.resume();
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/socket`, {
+      headers: { Origin: origin, "X-S1-Dev-Secret": secret },
+    });
+    const replies = new Map();
+    const arrived = new EventEmitter();
+    socket.addEventListener("message", (event) => {
+      const message = JSON.parse(event.data);
+      replies.set(message.id, message);
+      arrived.emit("reply");
+    });
+    await once(socket, "open", { signal: AbortSignal.timeout(5000) });
+    async function call(op, params = {}) {
+      const id = randomUUID();
+      socket.send(JSON.stringify({ id, op, params }));
+      while (!replies.has(id)) await once(arrived, "reply", { signal: AbortSignal.timeout(5000) });
+      return replies.get(id);
+    }
+    const hello = await call("hello", {
+      version: { major: 1, minor: 0 },
+      client_name: "web-daemon-restart-test",
+      client_version: "0",
+    });
+    assert.equal(hello.ok, true);
+    return { proc, closed, call };
+  }
+
+  const alone = await start([]);
+  const unsupervised = await alone.call("daemon.info");
+  assert.equal(unsupervised.result.restart_unavailable, "restart_unsupported");
+  const refused = await alone.call("daemon.restart");
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error.code, "restart_unsupported");
+  alone.proc.kill("SIGTERM");
+  assert.deepEqual(await alone.closed, [0, null]);
+
+  const supervised = await start(["--supervised"]);
+  const info = await supervised.call("daemon.info");
+  assert.equal(info.result.restart_unavailable, undefined);
+  const accepted = await supervised.call("daemon.restart");
+  assert.equal(accepted.ok, true, JSON.stringify(accepted.error));
+  assert.deepEqual(await supervised.closed, [75, null]);
+});
+
 function upgradeStatus(port, path, headers) {
   return new Promise((resolve, reject) => {
     const client = request({

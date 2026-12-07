@@ -170,7 +170,13 @@ struct UserContent<'a> {
     content: &'a Content,
 }
 
-pub fn user_message_frame(content: &Content, uuid: &str, steer: bool) -> String {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Priority {
+    Normal,
+    Next,
+}
+
+pub fn user_message_frame(content: &Content, uuid: &str, priority: Priority) -> String {
     frame(&UserMessage {
         kind: "user",
         message: UserContent {
@@ -178,7 +184,7 @@ pub fn user_message_frame(content: &Content, uuid: &str, steer: bool) -> String 
             content,
         },
         parent_tool_use_id: None,
-        priority: steer.then_some("next"),
+        priority: (priority == Priority::Next).then_some("next"),
         uuid,
     })
 }
@@ -269,8 +275,7 @@ impl<'de> Deserialize<'de> for OrderedObject {
 }
 
 fn raw(json: String) -> Box<RawValue> {
-    RawValue::from_string(json)
-        .unwrap_or_else(|_| RawValue::from_string("null".to_owned()).expect("null is valid JSON"))
+    RawValue::from_string(json).unwrap_or_default()
 }
 
 fn raw_string(text: &str) -> Box<RawValue> {
@@ -279,7 +284,6 @@ fn raw_string(text: &str) -> Box<RawValue> {
 
 #[derive(Debug, Deserialize)]
 pub struct CanUseToolEnvelope {
-    pub request_id: String,
     pub request: CanUseToolPayload,
 }
 
@@ -372,59 +376,6 @@ pub fn question_answer(
             tool_use_id,
         },
     )
-}
-
-pub fn questions_of(input: &serde_json::Value) -> Vec<s1_protocol::item::Question> {
-    let text = |value: &serde_json::Value, key: &str| {
-        value
-            .get(key)
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default()
-            .to_owned()
-    };
-    input
-        .get("questions")
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .filter_map(|(index, entry)| {
-            let question = text(entry, "question");
-            if question.is_empty() {
-                return None;
-            }
-            let header = Some(text(entry, "header"))
-                .filter(|header| !header.is_empty())
-                .unwrap_or_else(|| format!("Question {}", index + 1));
-            let options = entry
-                .get("options")
-                .and_then(serde_json::Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|option| {
-                    let label = text(option, "label");
-                    if label.is_empty() {
-                        return None;
-                    }
-                    let description = Some(text(option, "description"))
-                        .filter(|description| !description.is_empty())
-                        .unwrap_or_else(|| label.clone());
-                    Some(s1_protocol::item::QuestionOption { label, description })
-                })
-                .collect();
-            Some(s1_protocol::item::Question {
-                id: question.clone(),
-                header,
-                question,
-                options,
-                multi_select: entry
-                    .get("multiSelect")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(false),
-            })
-        })
-        .collect()
 }
 
 pub fn question_input(
@@ -627,12 +578,12 @@ mod tests {
             user_message_frame(
                 &Content::Text("Run this exact shell command".into()),
                 "99a8b580-5528-4f14-b057-e5bf7b2769d5",
-                false
+                Priority::Normal
             ),
             "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run this exact shell command\"},\"parent_tool_use_id\":null,\"uuid\":\"99a8b580-5528-4f14-b057-e5bf7b2769d5\"}\n"
         );
         assert_eq!(
-            user_message_frame(&Content::Text("also this".into()), "u-2", true),
+            user_message_frame(&Content::Text("also this".into()), "u-2", Priority::Next),
             "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"also this\"},\"parent_tool_use_id\":null,\"priority\":\"next\",\"uuid\":\"u-2\"}\n"
         );
     }
@@ -649,7 +600,7 @@ mod tests {
     fn allow_once_echoes_input_and_tool_use_id() {
         let envelope = can_use_tool(BASH_REQUEST);
         let line = permission_result(
-            &envelope.request_id,
+            "cli-2",
             UserChoice::Accept,
             &decision(&envelope, "Bash", "toolu_01CUcXE2dtk9uUvh3LpAWzhK"),
         );
@@ -663,7 +614,7 @@ mod tests {
     fn allow_for_session_rewrites_suggestion_destinations() {
         let envelope = can_use_tool(BASH_REQUEST);
         let line = permission_result(
-            &envelope.request_id,
+            "cli-2",
             UserChoice::AcceptForSession,
             &decision(&envelope, "Bash", "toolu_01CUcXE2dtk9uUvh3LpAWzhK"),
         );
@@ -678,7 +629,7 @@ mod tests {
         let line = r#"{"type":"control_request","request_id":"cli-3","request":{"subtype":"can_use_tool","tool_name":"WebFetch","input":{"url":"https://example.com"},"tool_use_id":"toolu_3"}}"#;
         let envelope = can_use_tool(line);
         let response = permission_result(
-            &envelope.request_id,
+            "cli-3",
             UserChoice::AcceptForSession,
             &decision(&envelope, "WebFetch", "toolu_3"),
         );
@@ -692,7 +643,7 @@ mod tests {
     fn decline_matches_recorded_fixture() {
         let envelope = can_use_tool(WRITE_REQUEST);
         let line = permission_result(
-            &envelope.request_id,
+            "cli-1",
             UserChoice::Decline,
             &decision(&envelope, "Write", "toolu_016StH6rgvnkDxU2MWt46gYE"),
         );
@@ -706,7 +657,7 @@ mod tests {
     fn cancel_sets_interrupt() {
         let envelope = can_use_tool(WRITE_REQUEST);
         let line = permission_result(
-            &envelope.request_id,
+            "cli-1",
             UserChoice::Cancel,
             &decision(&envelope, "Write", "toolu_016StH6rgvnkDxU2MWt46gYE"),
         );

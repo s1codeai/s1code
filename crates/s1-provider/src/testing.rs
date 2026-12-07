@@ -1,0 +1,155 @@
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, BufReader, DuplexStream, ReadHalf, WriteHalf};
+use tokio::net::{UnixListener, UnixStream};
+
+use crate::driver::{DriverCommand, DriverEvent, DriverHandle};
+use crate::stdio::JsonLines;
+
+pub const WAIT: Duration = Duration::from_secs(15);
+const PIPE_BYTES: usize = 64 * 1024;
+
+pub type ClientWriter = WriteHalf<DuplexStream>;
+pub type ClientReader = BufReader<ReadHalf<DuplexStream>>;
+
+pub struct AgentEnd(JsonLines<WriteHalf<DuplexStream>, BufReader<ReadHalf<DuplexStream>>>);
+
+pub fn pipe() -> (AgentEnd, ClientWriter, ClientReader) {
+    let (client, agent) = tokio::io::duplex(PIPE_BYTES);
+    let (client_reader, client_writer) = tokio::io::split(client);
+    let (agent_reader, agent_writer) = tokio::io::split(agent);
+    let agent = JsonLines::new(agent_writer, BufReader::new(agent_reader));
+    (
+        AgentEnd(agent),
+        client_writer,
+        BufReader::new(client_reader),
+    )
+}
+
+impl AgentEnd {
+    pub async fn read(&mut self) -> Value {
+        self.try_read().await.expect("driver closed its output")
+    }
+
+    pub async fn try_read(&mut self) -> Option<Value> {
+        self.0
+            .next_strict()
+            .await
+            .expect("driver wrote one JSON line")
+    }
+
+    pub async fn write(&mut self, value: &Value) {
+        self.0.send(value).await.expect("driver still reads");
+    }
+
+    pub async fn drain(&mut self) {
+        while let Ok(Some(_)) = self.0.next().await {}
+    }
+}
+
+pub fn install_script(dir: &Path, name: &str, contents: &str) -> PathBuf {
+    let path = dir.join(name);
+    let current = std::fs::read_to_string(&path).ok();
+    let executable =
+        std::fs::metadata(&path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0);
+    if current.as_deref() == Some(contents) && executable {
+        return path;
+    }
+    let staging = dir.join(format!("{name}.{}", std::process::id()));
+    std::fs::write(&staging, contents).expect("staging script is writable");
+    std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755))
+        .expect("staging script can be made executable");
+    std::fs::rename(&staging, &path).expect("staging script can replace the target script");
+    path
+}
+
+pub async fn next(handle: &mut DriverHandle) -> DriverEvent {
+    next_within(handle, WAIT).await
+}
+
+pub async fn next_within(handle: &mut DriverHandle, wait: Duration) -> DriverEvent {
+    tokio::time::timeout(wait, handle.events.recv())
+        .await
+        .expect("driver event in time")
+        .expect("driver still alive")
+}
+
+pub async fn until(
+    handle: &mut DriverHandle,
+    done: impl Fn(&DriverEvent) -> bool,
+) -> Vec<DriverEvent> {
+    let mut events = Vec::new();
+    loop {
+        let event = next(handle).await;
+        let stop = done(&event);
+        events.push(event);
+        if stop {
+            return events;
+        }
+    }
+}
+
+pub fn turn_ended(event: &DriverEvent) -> bool {
+    matches!(event, DriverEvent::TurnEnded { .. })
+}
+
+pub async fn ready(handle: &mut DriverHandle) -> String {
+    match next(handle).await {
+        DriverEvent::Ready { native_id } => native_id,
+        other => panic!("expected Ready, got {other:?}"),
+    }
+}
+
+pub async fn shutdown(mut handle: DriverHandle) {
+    handle.send(DriverCommand::Shutdown);
+    let closed = tokio::time::timeout(WAIT, async {
+        while handle.events.recv().await.is_some() {}
+    })
+    .await;
+    assert!(closed.is_ok(), "event channel closes after shutdown");
+}
+
+pub struct Lifelines(UnixListener);
+
+impl Lifelines {
+    pub fn bind(path: &Path) -> Self {
+        Self(UnixListener::bind(path).expect("lifeline socket binds"))
+    }
+
+    pub async fn next(&self) -> Lifeline {
+        let (stream, _) = tokio::time::timeout(WAIT, self.0.accept())
+            .await
+            .expect("process connects in time")
+            .expect("lifeline socket accepts");
+        Lifeline(stream)
+    }
+}
+
+pub struct Lifeline(UnixStream);
+
+impl Lifeline {
+    pub async fn pulse(&mut self) -> bool {
+        let mut byte = [0u8; 1];
+        let read = tokio::time::timeout(WAIT, self.0.read(&mut byte))
+            .await
+            .expect("lifeline activity in time")
+            .expect("lifeline stays readable");
+        read > 0
+    }
+
+    pub async fn until(&mut self, done: impl Fn() -> bool) {
+        while !done() {
+            assert!(
+                self.pulse().await,
+                "process exited before the condition held"
+            );
+        }
+    }
+
+    pub async fn ended(mut self) {
+        while self.pulse().await {}
+    }
+}

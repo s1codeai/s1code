@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import type { ThreadView } from "../../store/client";
+import type { ThreadView } from "../../store/types";
 import { crewCounts, crewDuration, crewRows, crewState } from "./crew";
 
 function thread(threadId: string, parentThreadId: string | undefined, extra: Partial<ThreadView> = {}): ThreadView {

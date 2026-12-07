@@ -5,8 +5,9 @@ mod colors;
 mod comments;
 mod dev_commands;
 mod doc_lang;
+mod doc_paths;
 mod eval;
-mod git_gate;
+mod homes;
 mod i18n;
 mod icons;
 mod item_pages;
@@ -14,12 +15,13 @@ mod lint_app;
 mod live_tests;
 mod roadmap;
 mod source;
+mod test_ids;
 
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cargo xtask <check-comments | check-i18n | check-deps | lint-app | test-app <file>... [--target web|macos] | dev-commands | check-doc-lang | check-icons | icons [write|check|sheet [name...]] | roadmap [write|check|status|fork|adopt] | lint | check-app | ci | mcp-tool-use>";
+const USAGE: &str = "usage: cargo xtask <check-comments | check-i18n | check-deps | check-homes | lint-app | test-app <file>... [--target web|macos] | dev-commands | check-docs | check-icons | icons [write|check|sheet [name...]] | roadmap [write|check|status|fork|adopt] | lint | check-app | ci | mcp-tool-use>";
 
 fn main() -> ExitCode {
     let task = env::args().nth(1);
@@ -32,7 +34,8 @@ fn main() -> ExitCode {
         Some("check-app") => check_app::run(&root),
         Some("lint") => ci::lint(&root),
         Some("dev-commands") => dev_commands::run(&root),
-        Some("check-doc-lang") => doc_lang::run(&root),
+        Some("check-docs") => doc_lang::run(&root),
+        Some("check-homes") => homes::run(&root),
         Some("check-icons") => icons::check_step(&root),
         Some("icons") => icons::run(&root, env::args().skip(2)),
         Some("roadmap") => roadmap::run(&root, env::args().skip(2)),

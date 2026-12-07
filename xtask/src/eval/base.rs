@@ -310,23 +310,7 @@ fn native_schema(name: &str) -> ApiTool {
 impl Base {
     pub fn build(template: &Template, model: Model, key: BaseKey) -> Result<Self, EvalError> {
         let request = &template.request;
-        let first_assistant = request
-            .messages
-            .iter()
-            .position(|message| message.role == TemplateRole::Assistant)
-            .unwrap_or(request.messages.len());
-        let head = &request.messages[..first_assistant];
-        let system_texts: Vec<String> = request
-            .system
-            .iter()
-            .flat_map(TemplateContent::texts)
-            .chain(
-                head.iter()
-                    .filter(|message| message.role == TemplateRole::System)
-                    .flat_map(|message| message.content.texts()),
-            )
-            .filter(|text| !text.starts_with(BILLING_HEADER))
-            .collect();
+        let system_texts = Self::system_texts(request);
         let joined = system_texts.join("\n");
         let markers = system_texts
             .iter()
@@ -343,13 +327,7 @@ impl Base {
             .filter(|name| !name.is_empty() && !is_s1_name(name))
             .collect();
         let s1 = s1_tools(model.harness(), key.links);
-        let mut names: Vec<&str> = native_deferred
-            .iter()
-            .copied()
-            .chain(s1.iter().map(|tool| tool.name.as_str()))
-            .collect();
-        names.sort_unstable();
-        let names = names.join("\n");
+        let names = Self::deferred_names(&native_deferred, &s1);
         let append = if key.native_subagent {
             String::new()
         } else {
@@ -367,45 +345,9 @@ impl Base {
             .ok()
             .flatten()
             .map(|m| m.as_str().to_owned());
-        let anonymize = |value: &str| match &home {
-            Some(home) => {
-                let parent = home.rsplit_once('/').map_or("", |(parent, _)| parent);
-                value.replace(home.as_str(), &format!("{parent}/user"))
-            }
-            None => value.to_owned(),
-        };
-        let system = system_texts
-            .iter()
-            .map(|value| {
-                let cut = match value.find(RUNTIME_MARKER) {
-                    Some(at) => format!("{}{append}", &value[..at]),
-                    None => value.clone(),
-                };
-                let text = anonymize(&cut);
-                let text = DEFERRED_LIST
-                    .replace(&text, |caps: &Captures<'_, str>| {
-                        format!("{}{names}\n", &caps[1])
-                    })
-                    .into_owned();
-                let text = MODEL_LINE
-                    .replace(&text, |_: &Captures<'_, str>| model_line.clone())
-                    .into_owned();
-                IDENTITY
-                    .replace_all(&text, |_: &Captures<'_, str>| NEUTRAL_IDENTITY.to_owned())
-                    .into_owned()
-            })
-            .collect();
-        let reminders: Vec<String> = match request.messages.first() {
-            Some(first) if first.role == TemplateRole::User => {
-                let mut texts = first.content.texts();
-                texts.pop();
-                texts
-                    .into_iter()
-                    .filter(|text| !text.contains(USER_INSTRUCTIONS))
-                    .collect()
-            }
-            _ => Vec::new(),
-        };
+        let home = home.as_deref();
+        let system = Self::rewritten_system(&system_texts, &append, &names, &model_line, home);
+        let reminders = Self::first_user_reminders(request);
         let git_status_at = reminders
             .iter()
             .position(|text| text.contains("# gitStatus"));
@@ -414,7 +356,7 @@ impl Base {
             .iter()
             .enumerate()
             .filter(|(index, _)| Some(*index) != git_status_at)
-            .map(|(_, text)| anonymize(text))
+            .map(|(_, text)| Self::anonymize(home, text))
             .collect::<Vec<_>>();
         let native_tools = request
             .tools
@@ -433,7 +375,7 @@ impl Base {
             git_status_at: git_status_at.unwrap_or(kept.len()),
             reminders: kept,
             environment: Environment {
-                cwd: anonymize(&cwd),
+                cwd: Self::anonymize(home, &cwd),
                 platform: first_group(r"Platform: (\w+)", &joined)
                     .unwrap_or_else(|| "linux".to_owned()),
                 date,
@@ -441,6 +383,90 @@ impl Base {
             native_tools,
             deferred,
         })
+    }
+
+    fn system_texts(request: &TemplateRequest) -> Vec<String> {
+        let first_assistant = request
+            .messages
+            .iter()
+            .position(|message| message.role == TemplateRole::Assistant)
+            .unwrap_or(request.messages.len());
+        let head = &request.messages[..first_assistant];
+        request
+            .system
+            .iter()
+            .flat_map(TemplateContent::texts)
+            .chain(
+                head.iter()
+                    .filter(|message| message.role == TemplateRole::System)
+                    .flat_map(|message| message.content.texts()),
+            )
+            .filter(|text| !text.starts_with(BILLING_HEADER))
+            .collect()
+    }
+
+    fn deferred_names(native_deferred: &[&str], s1: &[ApiTool]) -> String {
+        let mut names: Vec<&str> = native_deferred
+            .iter()
+            .copied()
+            .chain(s1.iter().map(|tool| tool.name.as_str()))
+            .collect();
+        names.sort_unstable();
+        names.join("\n")
+    }
+
+    fn anonymize(home: Option<&str>, value: &str) -> String {
+        match home {
+            Some(home) => {
+                let parent = home.rsplit_once('/').map_or("", |(parent, _)| parent);
+                value.replace(home, &format!("{parent}/user"))
+            }
+            None => value.to_owned(),
+        }
+    }
+
+    fn rewritten_system(
+        system_texts: &[String],
+        append: &str,
+        names: &str,
+        model_line: &str,
+        home: Option<&str>,
+    ) -> Vec<String> {
+        system_texts
+            .iter()
+            .map(|value| {
+                let cut = match value.find(RUNTIME_MARKER) {
+                    Some(at) => format!("{}{append}", &value[..at]),
+                    None => value.clone(),
+                };
+                let text = Self::anonymize(home, &cut);
+                let text = DEFERRED_LIST
+                    .replace(&text, |caps: &Captures<'_, str>| {
+                        format!("{}{names}\n", &caps[1])
+                    })
+                    .into_owned();
+                let text = MODEL_LINE
+                    .replace(&text, |_: &Captures<'_, str>| model_line.to_owned())
+                    .into_owned();
+                IDENTITY
+                    .replace_all(&text, |_: &Captures<'_, str>| NEUTRAL_IDENTITY.to_owned())
+                    .into_owned()
+            })
+            .collect()
+    }
+
+    fn first_user_reminders(request: &TemplateRequest) -> Vec<String> {
+        match request.messages.first() {
+            Some(first) if first.role == TemplateRole::User => {
+                let mut texts = first.content.texts();
+                texts.pop();
+                texts
+                    .into_iter()
+                    .filter(|text| !text.contains(USER_INSTRUCTIONS))
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
     }
 
     pub fn find_tool(&self, bare: &str) -> Option<&ApiTool> {

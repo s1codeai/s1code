@@ -1,8 +1,9 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { item, plainContextText } from "../../store/client";
+import { item } from "../../store/selection";
+import { plainContextText } from "../../store/threads";
 import { HoverCard } from "../../ui/Menu";
-import { NavTick } from "../../ui/NavTick";
+import { NavTick } from "./NavTick";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import type { Row } from "./rows";

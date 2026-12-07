@@ -3,18 +3,18 @@ use std::time::Duration;
 
 use s1_client_core::net::DaemonClient;
 use s1_daemon::engine::{DaemonPaths, Engine};
-use s1_daemon::server::handle_connection;
+use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::event::{EnvEvent, ThreadEvent};
 use s1_protocol::ids::ClientMsgId;
 use s1_protocol::item::ItemBody;
 use s1_protocol::model::AgentStatus;
 use s1_protocol::ops::{
-    AgentList, AgentRefresh, DaemonInfoGet, Empty, EnvSubscribe, MessageSend, MessageSendParams,
-    ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove, ProjectUpdate,
-    ProjectUpdateParams, SettingsGet, SettingsUpdate, ThreadCreate, ThreadCreateParams,
-    ThreadDelete, ThreadRef, ThreadSubscribe, ThreadSubscribeParams, ThreadUpdate,
-    ThreadUpdateParams,
+    AgentList, AgentRefresh, DaemonInfoGet, DaemonRestart, Empty, EnvSubscribe, MessageSend,
+    MessageSendParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
+    ProjectUpdate, ProjectUpdateParams, SettingsGet, SettingsUpdate, ThreadCreate,
+    ThreadCreateParams, ThreadDelete, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
+    ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::rpc::EventFrame;
@@ -38,7 +38,7 @@ async fn harness(pace: Duration) -> Harness {
     harness_with_launcher(common::fake_launcher(pace)).await
 }
 
-async fn harness_with_launcher(launcher: Arc<s1_daemon::launcher::Launcher>) -> Harness {
+async fn harness_with_launcher(launcher: Arc<s1_daemon::agent::launcher::Launcher>) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let engine = Engine::new(store.clone(), launcher, "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
@@ -127,10 +127,10 @@ async fn thread_event(
 #[tokio::test]
 async fn custom_provider_routing_and_login_use_the_instance_configuration() {
     use s1_protocol::model::AgentKind;
+    use s1_protocol::ops::{ProviderLogin, TerminalAttach, TerminalClose};
     use s1_protocol::settings::{ProviderInstance, ProviderInstanceMutation};
     use s1_protocol::terminal::{
-        ProviderLogin, ProviderLoginParams, TerminalAttach, TerminalAttachParams, TerminalClose,
-        TerminalEvent, TerminalRef,
+        ProviderLoginParams, TerminalAttachParams, TerminalEvent, TerminalRef,
     };
 
     let mut h = harness(Duration::ZERO).await;
@@ -275,15 +275,9 @@ async fn settings_round_trip_and_shape_new_threads() {
     let changed = h
         .client
         .request::<ThreadUpdate>(&ThreadUpdateParams {
-            thread_id: explicit.thread_id.clone(),
-            title: None,
-            permission_mode: None,
             model_id: Some(String::new()),
             effort: Some("max".into()),
-            agent_id: None,
-            archived: None,
-            interaction_mode: None,
-            pinned: None,
+            ..ThreadUpdateParams::new(explicit.thread_id.clone())
         })
         .await
         .unwrap();
@@ -475,7 +469,7 @@ async fn disabled_agent_is_reported_and_refused() {
 
 #[tokio::test]
 async fn missing_installation_and_removed_instance_have_distinct_turn_errors() {
-    use s1_daemon::launcher::Launcher;
+    use s1_daemon::agent::launcher::Launcher;
     use s1_protocol::model::AgentKind;
     use s1_protocol::settings::{ProviderInstance, ProviderInstanceMutation};
     use s1_provider::{AgentRegistry, Env};
@@ -661,6 +655,38 @@ async fn daemon_info_reports_paths_and_process() {
     assert_eq!(info.database_path, "/tmp/s1/s1code.db");
     assert_eq!(info.daemon_version, env!("CARGO_PKG_VERSION"));
     assert!(info.started_at > 0);
+}
+
+#[tokio::test]
+async fn restart_needs_a_supervisor_and_then_closes_every_connection() {
+    let mut h = harness(Duration::ZERO).await;
+    let info = h.client.request::<DaemonInfoGet>(&Empty {}).await.unwrap();
+    assert_eq!(
+        info.restart_unavailable,
+        Some(ErrorCode::RestartUnsupported)
+    );
+    let refused = h
+        .client
+        .request::<DaemonRestart>(&Empty {})
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::RestartUnsupported);
+
+    h.engine.set_supervised(true);
+    let info = h.client.request::<DaemonInfoGet>(&Empty {}).await.unwrap();
+    assert_eq!(info.restart_unavailable, None);
+    let engine = h.engine.clone();
+    let requested = tokio::spawn(async move { engine.restart_requested().await });
+    h.client.request::<DaemonRestart>(&Empty {}).await.unwrap();
+    requested.await.unwrap();
+    h.engine.close_connections().await;
+    while h.events.recv().await.is_some() {}
+    let after = h
+        .client
+        .request::<DaemonInfoGet>(&Empty {})
+        .await
+        .unwrap_err();
+    assert_eq!(after.code, ErrorCode::Disconnected);
 }
 
 async fn second_message_turn(follow_up: FollowUp) -> bool {
@@ -1720,7 +1746,7 @@ async fn an_idle_lineage_can_remove_a_checkout_behind_the_default() {
                     settled_at: Some(1),
                     ..Default::default()
                 },
-                false,
+                s1_daemon::store::UpdatedAt::Keep,
                 1,
             )
             .unwrap();
@@ -1859,8 +1885,8 @@ async fn a_worktree_rename_refreshes_all_members_and_delete_offers_last_owner() 
 
 #[tokio::test]
 async fn worktree_storage_only_counts_untracked_ignored_artifact_directories() {
-    use s1_protocol::ops::{WorkspaceStrategy, WorktreeList};
-    use s1_protocol::terminal::{TerminalClose, TerminalOpen, TerminalOpenParams, TerminalRef};
+    use s1_protocol::ops::{TerminalClose, TerminalOpen, WorkspaceStrategy, WorktreeList};
+    use s1_protocol::terminal::{TerminalOpenParams, TerminalRef};
     use s1_protocol::worktree::WorktreeProtection;
 
     let h = harness(Duration::ZERO).await;

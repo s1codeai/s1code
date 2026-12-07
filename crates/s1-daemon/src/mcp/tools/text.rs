@@ -1,0 +1,96 @@
+use serde_json::Value;
+
+const SUBAGENT_TITLE_MAX: usize = 72;
+const SUBAGENT_TITLE_KEEP: usize = 69;
+const OUTPUT_SCHEMA_MAX_CHARS: usize = 32_000;
+
+pub fn first_line_title(text: &str) -> Option<String> {
+    text.split(['\r', '\n', '\u{2028}', '\u{2029}'])
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(str::to_owned)
+}
+
+pub fn truncate_utf16(text: &str, max: usize, keep: usize) -> String {
+    if text.encode_utf16().count() <= max {
+        return text.to_owned();
+    }
+    let mut units = 0;
+    let kept: String = text
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= keep
+        })
+        .collect();
+    format!("{kept}...")
+}
+
+pub fn subagent_title(
+    parent_title: &str,
+    title: Option<&str>,
+    prompt: &str,
+    ordinal: usize,
+) -> String {
+    let detail = title
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .or_else(|| Some(prompt.trim()).filter(|prompt| !prompt.is_empty()));
+    match detail {
+        Some(detail) => truncate_utf16(detail, SUBAGENT_TITLE_MAX, SUBAGENT_TITLE_KEEP),
+        None => format!("{parent_title} subagent {ordinal}"),
+    }
+}
+
+fn is_provider_command(text: &str) -> bool {
+    let command = text.trim().to_lowercase();
+    command == "/compact"
+        || command == "/logout"
+        || command == "/goal"
+        || command
+            .strip_prefix("/goal")
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+}
+
+pub fn output_request_problem(schema: &Value, text: &str) -> Option<&'static str> {
+    if is_provider_command(text) {
+        return Some("A command cannot be asked for a result. Ask for it in a message.");
+    }
+    if schema.to_string().chars().count() > OUTPUT_SCHEMA_MAX_CHARS {
+        return Some("The output schema is larger than 32000 characters.");
+    }
+    if jsonschema::draft202012::new(schema).is_err() {
+        return Some("The output schema is not a usable JSON Schema.");
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn output_requests_are_checked_like_t3() {
+        let schema = json!({ "type": "object" });
+        assert_eq!(
+            output_request_problem(&schema, " /Compact "),
+            Some("A command cannot be asked for a result. Ask for it in a message.")
+        );
+        assert_eq!(
+            output_request_problem(&schema, "/goal ship it"),
+            Some("A command cannot be asked for a result. Ask for it in a message.")
+        );
+        assert_eq!(output_request_problem(&schema, "Summarize"), None);
+        assert_eq!(
+            output_request_problem(&json!({ "type": 5 }), "Summarize"),
+            Some("The output schema is not a usable JSON Schema.")
+        );
+        let huge = json!({ "description": "x".repeat(OUTPUT_SCHEMA_MAX_CHARS) });
+        assert_eq!(
+            output_request_problem(&huge, "Summarize"),
+            Some("The output schema is larger than 32000 characters.")
+        );
+    }
+}

@@ -1,21 +1,7 @@
 import { signal } from "nsh";
-import { Client, type WorktreeBulkEntryView, type WorktreeCleanupReportView, type WorktreeCleanupRulesView, type WorktreeDiskPressureView } from "s1-native";
-import { LOCAL, settings, type ThreadView } from "./client";
-
-export type {
-  ManagedWorktreeView,
-  WorktreeCleanupCause,
-  WorktreeCacheReportView,
-  WorktreeBulkEntryView,
-  WorktreeRemovalView,
-  WorktreeCleanupReportView,
-  WorktreeCleanupRulesView,
-  WorktreeKeepWhen,
-  WorktreeListView,
-  WorktreeProtection,
-  WorktreeRemovalOutcome,
-  WorktreeRecovery,
-} from "s1-native";
+import { Client } from "s1-native";
+import { LOCAL, settings } from "./session";
+import type { ThreadView, WorktreeBulkEntryView, WorktreeCleanupReportView, WorktreeCleanupRulesView, WorktreeDiskPressureView } from "./types";
 
 export const worktreeDiskPressure = signal<WorktreeDiskPressureView | null>(null);
 Client.onWorktreeDiskPressure(LOCAL, (pressure) => worktreeDiskPressure.set(pressure ?? null));

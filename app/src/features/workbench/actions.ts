@@ -1,48 +1,40 @@
 import { t } from "nsh/i18n";
 import type { IconName } from "../../ui/icons";
-import {
-  allThreads,
-  composerDrafts,
-  cancelRunFor,
-  currentThread,
-  deleteThread,
-  sendMessageTo,
-  type ThreadView,
-} from "../../store/client";
-import { terminalClose, terminalList, terminalSupported } from "../../store/terminal";
+import { threadOf } from "../../store/session";
+import { composerDrafts, cancelRun, deleteThread, sendMessage } from "../../store/threads";
+import { currentThread } from "../../store/selection";
+import type { ThreadView } from "../../store/types";
+import { openTerminal, terminalClose, terminalList } from "../../store/terminal";
 import { forkThread } from "../../store/workbench";
-import { askChoice, askConfirm } from "../shell/confirm";
-import { report } from "../shell/feedback";
+import { askChoice, askConfirm } from "../../shared/confirm";
+import { report } from "../../shared/feedback";
 import {
   activeWorkbenchPane,
-  appendDraftContext,
   closeWorkbenchPane,
-  draftOf,
-  setDraft,
   forgetPane,
   openSideChat,
   openTerminalPane,
   openWorkbench,
-  requestDraftFocus,
   recentlyFocusedChats,
   toggleActiveKind,
   type WorkbenchPane,
-} from "../shell/state";
-import { openTerminal } from "./TerminalPanel";
+} from "../../shared/panes";
+import { appendDraftContext, draftOf, setDraft, requestDraftFocus } from "../../shared/drafts";
 import { sideScope } from "../thread/scope";
 import type { SelectionRecord } from "./selection";
 import { activeSelection } from "./selectionState";
+import { shortcuts } from "../../shared/shortcuts";
 
 export type LauncherKind = "changes" | "files" | "terminal" | "pr" | "side";
 
 export type LauncherEntry = { kind: LauncherKind; icon: IconName; label: () => string; key: string; shortcut?: string };
 
 export const launcherEntries: LauncherEntry[] = [
-  { kind: "changes", icon: "diff", label: () => t("workbench.diff"), key: "d", shortcut: "mod+shift+d" },
-  { kind: "files", icon: "folder", label: () => t("workbench.files"), key: "f", shortcut: "mod+shift+f" },
-  { kind: "terminal", icon: "terminal", label: () => t("workbench.terminal"), key: "t", shortcut: "mod+j" },
+  { kind: "changes", icon: "diff", label: () => t("workbench.diff"), key: "d", shortcut: shortcuts.changes },
+  { kind: "files", icon: "folder", label: () => t("workbench.files"), key: "f", shortcut: shortcuts.files },
+  { kind: "terminal", icon: "terminal", label: () => t("workbench.terminal"), key: "t", shortcut: shortcuts.terminal },
   { kind: "pr", icon: "pull-request", label: () => t("workbench.pr"), key: "p" },
-  { kind: "side", icon: "chat", label: () => t("workbench.sideChat"), key: "s", shortcut: "mod+shift+s" },
+  { kind: "side", icon: "chat", label: () => t("workbench.sideChat"), key: "s", shortcut: shortcuts.sideChat },
 ];
 
 export const isSideChat = (thread: ThreadView | undefined) => thread?.creationSource === "sideChat";
@@ -51,7 +43,6 @@ export function launcherBlocked(kind: LauncherKind): string | null {
   const thread = currentThread();
   if (!thread) return t("workbench.launcher.noThread");
   if (kind === "pr") return t("workbench.launcher.prLater");
-  if (kind === "terminal" && !terminalSupported()) return t("workbench.launcher.terminalUnsupported");
   if (kind === "side") {
     if (isSideChat(thread)) return t("workbench.launcher.sideInSide");
     if (!thread.hasActivity) return t("workbench.launcher.sideNeedsMessage");
@@ -59,7 +50,7 @@ export function launcherBlocked(kind: LauncherKind): string | null {
   return null;
 }
 
-export async function newTerminal() {
+async function newTerminal() {
   const thread = currentThread();
   if (!thread || launcherBlocked("terminal")) return;
   const summary = await openTerminal(thread.threadId);
@@ -71,7 +62,7 @@ export async function newTerminal() {
 }
 
 async function createSideChat(thread: ThreadView): Promise<string | undefined> {
-  const result = await forkThread(thread.threadId, undefined, thread.envId);
+  const result = await forkThread(thread);
   if (!result.ok || !result.id) {
     report(result);
     return undefined;
@@ -88,7 +79,7 @@ export async function newSideChat(question?: string): Promise<boolean> {
   if (!threadId) return false;
   openSideChat(threadId, thread.envId, thread.threadId);
   if (text) {
-    const sent = await sendMessageTo(thread.envId, threadId, text, false, context);
+    const sent = await sendMessage(thread.envId, threadId, text, false, context);
     if (!sent.ok) {
       report(sent);
       return false;
@@ -116,8 +107,8 @@ export function toggleLauncherKind(kind: "terminal") {
   toggleActiveKind(kind, () => launch(kind));
 }
 
-function threadOf(pane: Extract<WorkbenchPane, { kind: "chat" }>) {
-  return allThreads().find((thread) => thread.threadId === pane.threadId && thread.envId === pane.envId);
+export function paneThread(pane: Extract<WorkbenchPane, { kind: "chat" }>) {
+  return threadOf(pane.threadId, pane.envId);
 }
 
 export async function closePane(pane: WorkbenchPane) {
@@ -139,7 +130,7 @@ export async function closePane(pane: WorkbenchPane) {
     return;
   }
   if (pane.kind === "chat") {
-    const thread = threadOf(pane);
+    const thread = paneThread(pane);
     if (thread && isSideChat(thread) && !thread.hasActivity && !thread.busy) {
       closeWorkbenchPane(pane.id);
       forgetPane(pane.id);
@@ -156,7 +147,7 @@ export async function closePane(pane: WorkbenchPane) {
         secondary: t("sideChat.keepRunning"),
       });
       if (choice === "cancel") return;
-      if (choice === "accept") void cancelRunFor(thread.envId, thread.threadId);
+      if (choice === "accept") void cancelRun(thread.envId, thread.threadId);
     }
   }
   closeWorkbenchPane(pane.id);
@@ -185,7 +176,7 @@ export async function addToSideChat(record: SelectionRecord, alwaysNew = false) 
   const parent = currentThread();
   if (!parent || launcherBlocked("side")) return;
   const existing = alwaysNew ? undefined : recentlyFocusedChats().find((pane) => {
-    const thread = threadOf(pane);
+    const thread = paneThread(pane);
     return thread?.envId === parent.envId && thread.parentThreadId === parent.threadId && isSideChat(thread);
   });
   const threadId = existing?.threadId ?? await createSideChat(parent);
@@ -202,6 +193,11 @@ export function sideChatAnswer(): string {
   return answer?.text.trim() ?? "";
 }
 
+function quoteLead(draft: string): string {
+  if (draft.length === 0 || draft.endsWith("\n\n")) return "";
+  return draft.endsWith("\n") ? "\n" : "\n\n";
+}
+
 export function bringToMainChat(title: string) {
   const threadId = currentThread()?.threadId ?? null;
   const answer = sideChatAnswer();
@@ -211,6 +207,6 @@ export function bringToMainChat(title: string) {
     .map((line) => (line.length > 0 ? `> ${line}` : ">"))
     .join("\n");
   const draft = draftOf(threadId);
-  const lead = draft.length === 0 || draft.endsWith("\n\n") ? "" : draft.endsWith("\n") ? "\n" : "\n\n";
+  const lead = quoteLead(draft);
   setDraft(threadId, `${draft}${lead}${t("sideChat.fromSideChat", { title })}\n${quoted}\n\n`);
 }

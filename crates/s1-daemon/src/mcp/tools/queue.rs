@@ -5,11 +5,11 @@ use s1_protocol::task::CompletionDelivery;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::Context;
-use super::messaging::output_request_problem;
-use crate::mcp::args::{Limit, nullable};
-use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
-use crate::mcp::wake::WAKE_CLIENT_PREFIX;
+use super::text::output_request_problem;
+use super::{Context, active_run, is_open_question};
+use crate::mcp::args::{Limit, nullable, page};
+use crate::mcp::error::{ToolError, ToolResult, ensure_local};
+use crate::mcp::wake::{WAKE_CLIENT_PREFIX, is_wake};
 use crate::store::{QueuedMessage, TaskUpdate};
 
 const LIST_TEXT_CHARS: usize = 1_000;
@@ -70,10 +70,6 @@ fn required<T>(value: Option<T>, name: &str) -> ToolResult<T> {
     value.ok_or_else(|| ToolError::invalid(format!("This action needs `{name}`.")))
 }
 
-fn refused(message: impl Into<String>) -> ToolError {
-    ToolError::new(FailureCode::OrchestrationError, message)
-}
-
 fn entry_view(entry: &QueuedMessage, max_chars: usize) -> QueueEntry {
     let total = entry.text.chars().count();
     QueueEntry {
@@ -81,13 +77,6 @@ fn entry_view(entry: &QueuedMessage, max_chars: usize) -> QueueEntry {
         text: entry.text.chars().take(max_chars).collect(),
         truncated: total > max_chars,
     }
-}
-
-fn is_automatic(entry: &QueuedMessage) -> bool {
-    entry
-        .client_msg_id
-        .as_ref()
-        .is_some_and(|id| id.as_str().starts_with(WAKE_CLIENT_PREFIX))
 }
 
 fn target_thread(cx: &Context<'_>, thread_id: Option<&ThreadId>) -> ToolResult<ThreadSummary> {
@@ -105,169 +94,222 @@ fn written(cx: &Context<'_>, thread: &ThreadId) -> ToolResult<QueueResult> {
 pub fn queue(cx: &Context<'_>, args: QueueArgs) -> ToolResult<QueueResult> {
     ensure_local(args.environment_id.as_deref())?;
     match args.action {
-        QueueAction::List | QueueAction::Read => read_queue(cx, args),
-        _ => write_queue(cx, args),
+        QueueAction::List => list_queue(cx, args),
+        QueueAction::Read => read_queued(cx, args),
+        QueueAction::Edit => {
+            let queued = Writable::load(cx, &args)?;
+            edit_queued(cx, &queued, args.text)
+        }
+        QueueAction::Cancel => {
+            let queued = Writable::load(cx, &args)?;
+            cancel_queued(cx, &queued)
+        }
+        QueueAction::Reorder => {
+            let queued = Writable::load(cx, &args)?;
+            reorder_queued(cx, &queued, args.before_run_id)
+        }
+        QueueAction::PromoteToSteer => {
+            let queued = Writable::load(cx, &args)?;
+            promote_queued(cx, &queued, args.target_run_id)
+        }
     }
 }
 
-fn read_queue(cx: &Context<'_>, args: QueueArgs) -> ToolResult<QueueResult> {
+fn list_queue(cx: &Context<'_>, args: QueueArgs) -> ToolResult<QueueResult> {
     let thread = target_thread(cx, args.thread_id.as_ref())?;
     let entries = cx.store().queued(&thread.thread_id)?;
-    if args.action == QueueAction::Read {
-        let run = required(args.queued_run_id, "queuedRunId")?;
-        let entry = entries
-            .iter()
-            .find(|entry| entry.turn_id == run)
-            .ok_or_else(|| ToolError::invalid("The queued message was not found."))?;
-        return Ok(QueueResult::Entry(entry_view(entry, READ_TEXT_CHARS)));
-    }
     let limit = Limit::or(args.limit, DEFAULT_LIST_LIMIT);
-    let items: Vec<QueueEntry> = entries
-        .iter()
-        .skip(args.cursor)
-        .take(limit)
-        .map(|entry| entry_view(entry, LIST_TEXT_CHARS))
-        .collect();
-    let end = args.cursor + limit;
+    let (entries, next_cursor) = page(entries, args.cursor, limit);
     Ok(QueueResult::List {
-        items,
-        next_cursor: (end < entries.len()).then_some(end),
+        items: entries
+            .iter()
+            .map(|entry| entry_view(entry, LIST_TEXT_CHARS))
+            .collect(),
+        next_cursor,
     })
 }
 
-fn write_queue(cx: &Context<'_>, args: QueueArgs) -> ToolResult<QueueResult> {
-    let caller = cx.live_caller()?;
+fn read_queued(cx: &Context<'_>, args: QueueArgs) -> ToolResult<QueueResult> {
     let thread = target_thread(cx, args.thread_id.as_ref())?;
-    cx.within_limits(&caller, &thread)?;
-    let run = required(args.queued_run_id, "queuedRunId")?;
     let entries = cx.store().queued(&thread.thread_id)?;
-    let entry = entries.iter().find(|entry| entry.turn_id == run);
-    match args.action {
-        QueueAction::Edit => {
-            let text = required(args.text, "text")?;
-            if text.chars().count() > TEXT_MAX_CHARS {
-                return Err(ToolError::invalid(
-                    "text must be at most 100000 characters.",
-                ));
-            }
-            if text.trim().eq_ignore_ascii_case("/logout") {
-                return Err(ToolError::invalid(
-                    "A queued message cannot be edited into a provider sign-out.",
-                ));
-            }
-            let entry = entry.ok_or_else(|| refused(format!("Run {run} is not queued.")))?;
-            if text.trim().is_empty() {
-                return Err(refused(format!(
-                    "Queued run {run} cannot be edited to an empty message."
-                )));
-            }
-            if is_automatic(entry) {
-                return Err(refused("Automatic completion deliveries cannot be edited."));
-            }
-            if let Some(problem) = entry
-                .output_schema
-                .as_ref()
-                .and_then(|schema| output_request_problem(schema, &text))
-            {
-                return Err(refused(problem));
-            }
-            cx.engine.mutate_queue(
-                &entry.thread_id,
-                crate::store::QueueMutation::Edit(entry, &text),
-            )?;
-            written(cx, &thread.thread_id)
-        }
-        QueueAction::Cancel => {
-            let entry = entry.ok_or_else(|| refused(format!("Run {run} is not queued.")))?;
-            cx.engine.mutate_queue(
-                &entry.thread_id,
-                crate::store::QueueMutation::Remove(&entry.queue_id),
-            )?;
-            if is_automatic(entry) {
-                dispose_wake(cx, entry)?;
-            }
-            written(cx, &thread.thread_id)
-        }
-        QueueAction::Reorder => {
-            let before = required(args.before_run_id, "beforeRunId")?;
-            let entry = entry.ok_or_else(|| refused(format!("Run {run} is not queued.")))?;
-            if is_automatic(entry) {
-                return Err(refused(
-                    "Automatic completion deliveries cannot be reordered.",
-                ));
-            }
-            let before_entry = match &before {
-                Some(before) => Some(
-                    entries
-                        .iter()
-                        .find(|candidate| candidate.turn_id == *before)
-                        .ok_or_else(|| refused(format!("Queue target {before} is not queued.")))?,
-                ),
-                None => None,
-            };
-            if before_entry.is_some_and(is_automatic) {
-                return Err(refused(
-                    "Queued messages cannot be reordered ahead of automatic completion delivery.",
-                ));
-            }
-            cx.store().move_queued(
-                &thread.thread_id,
-                &entry.queue_id,
-                before_entry.map(|candidate| candidate.queue_id.as_str()),
-            )?;
-            written(cx, &thread.thread_id)
-        }
-        QueueAction::PromoteToSteer => {
-            if !cx
-                .engine
-                .launcher()
-                .capabilities(&thread.agent_id)
-                .is_some_and(|caps| caps.steer)
-            {
-                return Err(refused(
-                    "The selected provider cannot steer a running turn.",
-                ));
-            }
-            let target_run = required(args.target_run_id, "targetRunId")?;
-            let active = cx
-                .store()
-                .runs(&thread.thread_id)?
-                .pop()
-                .filter(|last| last.ended_at.is_none());
-            let Some(active) = active else {
-                return Err(refused(format!(
-                    "Thread {} is not active.",
-                    thread.thread_id
-                )));
-            };
-            let entry = entry.ok_or_else(|| refused(format!("Queued run {run} is not queued.")))?;
-            if is_automatic(entry) {
-                return Err(refused(
-                    "Automatic completion deliveries cannot be promoted to Steer.",
-                ));
-            }
-            if entry.fresh_context {
-                return Err(refused(
-                    "A message that starts a fresh session can't steer the current turn.",
-                ));
-            }
-            if entry.output_schema.is_some() {
-                return Err(refused(
-                    "A message that asks for a result can't steer the current turn.",
-                ));
-            }
-            if active.turn_id != target_run || thread.status != ThreadStatus::Running {
-                return Err(refused(
-                    "The current turn is not running yet. Try again once it is.",
-                ));
-            }
-            cx.engine.steer_queued(&thread.thread_id, &entry.turn_id);
-            written(cx, &thread.thread_id)
-        }
-        QueueAction::List | QueueAction::Read => {
-            unreachable!("read actions are handled before writes")
-        }
+    let run = required(args.queued_run_id, "queuedRunId")?;
+    let entry = entries
+        .iter()
+        .find(|entry| entry.turn_id == run)
+        .ok_or_else(|| ToolError::invalid("The queued message was not found."))?;
+    Ok(QueueResult::Entry(entry_view(entry, READ_TEXT_CHARS)))
+}
+
+struct Writable {
+    thread: ThreadSummary,
+    run: TurnId,
+    entries: Vec<QueuedMessage>,
+}
+
+impl Writable {
+    fn load(cx: &Context<'_>, args: &QueueArgs) -> ToolResult<Self> {
+        let caller = cx.live_caller()?;
+        let thread = target_thread(cx, args.thread_id.as_ref())?;
+        cx.within_limits(&caller, &thread)?;
+        let run = required(args.queued_run_id.clone(), "queuedRunId")?;
+        let entries = cx.store().queued(&thread.thread_id)?;
+        Ok(Self {
+            thread,
+            run,
+            entries,
+        })
     }
+
+    fn entry(&self) -> Option<&QueuedMessage> {
+        self.entries.iter().find(|entry| entry.turn_id == self.run)
+    }
+
+    fn queued_entry(&self) -> ToolResult<&QueuedMessage> {
+        self.entry()
+            .ok_or_else(|| ToolError::refused(format!("Run {} is not queued.", self.run)))
+    }
+}
+
+fn edit_queued(
+    cx: &Context<'_>,
+    queued: &Writable,
+    text: Option<String>,
+) -> ToolResult<QueueResult> {
+    let text = required(text, "text")?;
+    if text.chars().count() > TEXT_MAX_CHARS {
+        return Err(ToolError::invalid(
+            "text must be at most 100000 characters.",
+        ));
+    }
+    if text.trim().eq_ignore_ascii_case("/logout") {
+        return Err(ToolError::invalid(
+            "A queued message cannot be edited into a provider sign-out.",
+        ));
+    }
+    let entry = queued.queued_entry()?;
+    if text.trim().is_empty() {
+        return Err(ToolError::refused(format!(
+            "Queued run {} cannot be edited to an empty message.",
+            queued.run
+        )));
+    }
+    if is_wake(entry) {
+        return Err(ToolError::refused(
+            "Automatic completion deliveries cannot be edited.",
+        ));
+    }
+    if let Some(problem) = entry
+        .output_schema
+        .as_ref()
+        .and_then(|schema| output_request_problem(schema, &text))
+    {
+        return Err(ToolError::refused(problem));
+    }
+    cx.engine.mutate_queue(
+        &entry.thread_id,
+        crate::store::QueueMutation::Edit(entry, &text),
+    )?;
+    written(cx, &queued.thread.thread_id)
+}
+
+fn cancel_queued(cx: &Context<'_>, queued: &Writable) -> ToolResult<QueueResult> {
+    let entry = queued.queued_entry()?;
+    cx.engine.mutate_queue(
+        &entry.thread_id,
+        crate::store::QueueMutation::Remove(&entry.queue_id),
+    )?;
+    if is_wake(entry) {
+        dispose_wake(cx, entry)?;
+    }
+    written(cx, &queued.thread.thread_id)
+}
+
+fn reorder_queued(
+    cx: &Context<'_>,
+    queued: &Writable,
+    before: Option<Option<TurnId>>,
+) -> ToolResult<QueueResult> {
+    let before = required(before, "beforeRunId")?;
+    let entry = queued.queued_entry()?;
+    if is_wake(entry) {
+        return Err(ToolError::refused(
+            "Automatic completion deliveries cannot be reordered.",
+        ));
+    }
+    let before_entry = match &before {
+        Some(before) => Some(
+            queued
+                .entries
+                .iter()
+                .find(|candidate| candidate.turn_id == *before)
+                .ok_or_else(|| {
+                    ToolError::refused(format!("Queue target {before} is not queued."))
+                })?,
+        ),
+        None => None,
+    };
+    if before_entry.is_some_and(is_wake) {
+        return Err(ToolError::refused(
+            "Queued messages cannot be reordered ahead of automatic completion delivery.",
+        ));
+    }
+    cx.store().move_queued(
+        &queued.thread.thread_id,
+        &entry.queue_id,
+        before_entry.map(|candidate| candidate.queue_id.as_str()),
+    )?;
+    written(cx, &queued.thread.thread_id)
+}
+
+fn promote_queued(
+    cx: &Context<'_>,
+    queued: &Writable,
+    target_run: Option<TurnId>,
+) -> ToolResult<QueueResult> {
+    let thread = &queued.thread;
+    if !cx
+        .engine
+        .launcher()
+        .capabilities(&thread.agent_id)
+        .is_some_and(|caps| caps.steer)
+    {
+        return Err(ToolError::refused(
+            "The selected provider cannot steer a running turn.",
+        ));
+    }
+    let target_run = required(target_run, "targetRunId")?;
+    let Some(active) = active_run(cx.store(), &thread.thread_id)? else {
+        return Err(ToolError::refused(format!(
+            "Thread {} is not active.",
+            thread.thread_id
+        )));
+    };
+    let entry = queued
+        .entry()
+        .ok_or_else(|| ToolError::refused(format!("Queued run {} is not queued.", queued.run)))?;
+    if let Some(problem) = steer_problem(entry) {
+        return Err(ToolError::refused(problem));
+    }
+    if active.turn_id != target_run || thread.status != ThreadStatus::Running {
+        return Err(ToolError::refused(
+            "The current turn is not running yet. Try again once it is.",
+        ));
+    }
+    cx.engine.steer_queued(&thread.thread_id, &entry.turn_id);
+    written(cx, &thread.thread_id)
+}
+
+fn steer_problem(entry: &QueuedMessage) -> Option<&'static str> {
+    if is_wake(entry) {
+        return Some("Automatic completion deliveries cannot be promoted to Steer.");
+    }
+    if entry.fresh_context {
+        return Some("A message that starts a fresh session can't steer the current turn.");
+    }
+    if entry.output_schema.is_some() {
+        return Some("A message that asks for a result can't steer the current turn.");
+    }
+    None
 }
 
 fn dispose_wake(cx: &Context<'_>, entry: &QueuedMessage) -> ToolResult<()> {
@@ -348,19 +390,22 @@ fn questions_in(cx: &Context<'_>, thread: &ThreadId) -> ToolResult<Vec<(RequestI
         .store()
         .timeline(thread)?
         .into_iter()
-        .filter_map(|item| match item.body {
-            ItemBody::Question {
+        .filter_map(|item| {
+            let ItemBody::Question {
                 request_id,
                 questions,
                 ..
-            } => Some((
+            } = item.body
+            else {
+                return None;
+            };
+            Some((
                 request_id,
                 Asked {
                     status: item.status,
                     questions,
                 },
-            )),
-            _ => None,
+            ))
         })
         .collect())
 }
@@ -402,12 +447,9 @@ fn answer_values(value: &Value) -> Option<Vec<String>> {
 }
 
 pub fn has_pending_question(cx: &crate::engine::Engine, thread: &ThreadId) -> bool {
-    cx.store().timeline(thread).is_ok_and(|items| {
-        items.iter().any(|item| {
-            matches!(item.body, ItemBody::Question { .. })
-                && matches!(item.status, ItemStatus::Pending | ItemStatus::Running)
-        })
-    })
+    cx.store()
+        .timeline(thread)
+        .is_ok_and(|items| items.iter().any(is_open_question))
 }
 
 pub async fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<PendingResult> {
@@ -424,18 +466,14 @@ pub async fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<
             if !questions.iter().any(|question| question.id == id) {
                 continue;
             }
-            let values = answer_values(&value).ok_or_else(|| {
-                ToolError::new(
-                    FailureCode::OrchestrationError,
-                    "The operation could not be completed.",
-                )
-            })?;
+            let values = answer_values(&value)
+                .ok_or_else(|| ToolError::refused("The operation could not be completed."))?;
             decoded.insert(id, values);
         }
         cx.engine
             .answer_question(&thread.thread_id, request_id, decoded)
             .await
-            .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?;
+            .map_err(|err| ToolError::refused(err.to_string()))?;
         return Ok(PendingResult::Responded {
             sequence: cx.store().thread(&thread.thread_id)?.last_seq,
         });
@@ -451,7 +489,7 @@ pub async fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<
                 .map(|(id, _)| id)
                 .collect(),
         }),
-        _ => {
+        PendingAction::Read | PendingAction::Respond => {
             let request_id = required(args.request_id, "requestId")?;
             let questions = pending_question(cx, &thread.thread_id, &request_id)?;
             Ok(PendingResult::Read {

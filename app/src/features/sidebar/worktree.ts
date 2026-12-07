@@ -1,9 +1,10 @@
 import { t } from "nsh/i18n";
-import { rootOf, source, type ThreadView } from "../../store/client";
+import { rootOf, isLive } from "../../store/session";
+import type { ThreadView } from "../../store/types";
 import { moveToWorktree } from "../../store/worktrees";
-import { askConfirm } from "../shell/confirm";
-import { report } from "../shell/feedback";
-import { shortPath } from "../shell/names";
+import { askConfirm } from "../../shared/confirm";
+import { report } from "../../shared/feedback";
+import { shortPath } from "../../shared/names";
 
 export function hasLocalCheckout(thread: ThreadView): boolean {
   const branch = thread.gitStatus ? thread.gitStatus.branch : thread.branch;
@@ -11,7 +12,7 @@ export function hasLocalCheckout(thread: ThreadView): boolean {
 }
 
 export function canMoveToWorktree(thread: ThreadView): boolean {
-  return source() === "live" && hasLocalCheckout(thread) && !thread.busy;
+  return isLive() && hasLocalCheckout(thread) && !thread.busy;
 }
 
 export async function moveThreadToWorktree(thread: ThreadView) {

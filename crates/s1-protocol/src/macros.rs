@@ -1,3 +1,4 @@
+#[macro_export]
 macro_rules! string_enum {
     ($(#[$meta:meta])* pub enum $name:ident { $($(#[$vmeta:meta])* $variant:ident => $text:literal),+ $(,)? }) => {
         $(#[$meta])*
@@ -31,4 +32,20 @@ macro_rules! string_enum {
     };
 }
 
-pub(crate) use string_enum;
+macro_rules! op_table {
+    ($($ty:ident = $name:literal: $params:ty => $output:ty;)+) => {
+        $(
+            pub enum $ty {}
+
+            impl Op for $ty {
+                const NAME: &'static str = $name;
+                type Params = $params;
+                type Output = $output;
+            }
+        )+
+
+        pub const NAMES: &[&str] = &[$($name),+];
+    };
+}
+
+pub(crate) use op_table;

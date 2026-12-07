@@ -1,49 +1,31 @@
-use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId, TurnId};
-use s1_protocol::item::DelegatedFrom;
 use s1_protocol::model::{Actor, AgentInfo, CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::permission::PermissionMode;
-use s1_protocol::task::{InteractionMode, ProviderOption};
+use s1_protocol::task::InteractionMode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::attachments::{AttachmentList, claim_pending};
-use super::messaging::output_request_problem;
-use super::tasks::{
-    Inheritable, Target, effort_of, first_line_title, resolve_agent, resolve_interaction_mode,
-    resolve_model, resolve_options, resolve_runtime_mode, truncate_utf16,
+use super::status::Status;
+use super::target::{
+    Inheritable, ModelSelection, ModelSelectionArg, Target, effort_of, inherited_selection,
+    resolve_child, resolve_interaction_mode, resolve_runtime_mode, supported_modes,
+    validate_selection,
 };
-use super::threads::Status;
-use super::{Context, driver_kind, effective_model};
-use crate::mcp::args::{Name, Options, RequestKey, Text};
+use super::text::output_request_problem;
+use super::text::{first_line_title, truncate_utf16};
+use super::{Context, delegated_from, effective_model};
+use crate::mcp::args::{Name, RequestKey, Text};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::thread_link;
 use crate::store::{NewMessage, NewThread};
-use crate::workspace::WorkspaceError;
+use crate::worktree::{PlacementError, PreparedWorkspace, WorkspaceError};
+use s1_protocol::attachment::Attachment;
 
-const MAX_BATCH_THREADS: usize = 20;
+pub(super) const MAX_BATCH_THREADS: usize = 20;
 const BATCH_TITLE_CHARS: usize = 80;
-const ADVERTISED_MODEL_LIMIT: usize = 8;
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ModelSelectionArg {
-    instance_id: Option<Name>,
-    provider: Option<Name>,
-    model: Name,
-    options: Option<Options>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ModelSelection {
-    pub instance_id: String,
-    pub model: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub options: Vec<ProviderOption>,
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,169 +78,6 @@ fn attachments_problem(attachments: &AttachmentList) -> Option<ToolError> {
     (!pending).then(|| ToolError::invalid("A new thread accepts only pending attachment uploads."))
 }
 
-fn advertised_hint(agent: &AgentInfo, model: &str) -> String {
-    let visible: Vec<&str> = agent
-        .models
-        .iter()
-        .filter(|candidate| !candidate.hidden)
-        .map(|candidate| candidate.model_id.as_str())
-        .collect();
-    let segment = model.rsplit('/').next().unwrap_or(model).to_lowercase();
-    let close: Vec<&str> = visible
-        .iter()
-        .copied()
-        .filter(|id| {
-            let id = id.to_lowercase();
-            id.contains(&segment) || segment.contains(&id)
-        })
-        .collect();
-    if !close.is_empty() {
-        return format!("Did you mean {}?", close.join(", "));
-    }
-    let listed: Vec<&str> = visible
-        .iter()
-        .copied()
-        .take(ADVERTISED_MODEL_LIMIT)
-        .collect();
-    let more = visible.len() - listed.len();
-    let tail = if more > 0 {
-        format!(" and {more} more; orchestrator_capabilities with search finds them")
-    } else {
-        String::new()
-    };
-    format!("Advertised models: {}{tail}.", listed.join(", "))
-}
-
-fn option_problems(agent: &AgentInfo, model: &str, options: &[ProviderOption]) -> Vec<String> {
-    let info = agent
-        .models
-        .iter()
-        .find(|candidate| candidate.model_id == model);
-    let effort_id = driver_kind(agent).effort_option();
-    let supported: Vec<(&str, Vec<String>)> = info
-        .map(|info| {
-            let mut supported = Vec::new();
-            if !info.efforts.is_empty() {
-                supported.push((effort_id, info.efforts.clone()));
-            }
-            if !info.service_tiers.is_empty() {
-                supported.push((
-                    "serviceTier",
-                    info.service_tiers
-                        .iter()
-                        .map(|tier| tier.id.clone())
-                        .collect(),
-                ));
-            }
-            supported
-        })
-        .unwrap_or_default();
-    let mut seen = Vec::new();
-    let mut problems = Vec::new();
-    for option in options {
-        if seen.contains(&option.id) {
-            problems.push(format!(
-                "Option {} was specified more than once.",
-                option.id
-            ));
-            continue;
-        }
-        seen.push(option.id.clone());
-        match supported.iter().find(|(id, _)| *id == option.id) {
-            None => {
-                let names: Vec<&str> = supported.iter().map(|(id, _)| *id).collect();
-                let names = if names.is_empty() {
-                    "none".to_owned()
-                } else {
-                    names.join(", ")
-                };
-                problems.push(format!(
-                    "Unknown option {}; supported options: {names}.",
-                    option.id
-                ));
-            }
-            Some((_, values))
-                if !option
-                    .value
-                    .as_str()
-                    .is_some_and(|value| values.iter().any(|v| v == value)) =>
-            {
-                problems.push(format!(
-                    "Option {} must be one of: {}.",
-                    option.id,
-                    values.join(", ")
-                ));
-            }
-            Some(_) => {}
-        }
-    }
-    problems
-}
-
-pub(super) fn validate_selection(
-    agents: &[AgentInfo],
-    selection: ModelSelectionArg,
-) -> ToolResult<ModelSelection> {
-    let instance = selection
-        .instance_id
-        .or(selection.provider)
-        .map(Name::into_string)
-        .ok_or_else(|| ToolError::invalid("modelSelection needs instanceId."))?;
-    let model = selection.model.into_string();
-    let options = selection
-        .options
-        .map(|Options(options)| options)
-        .unwrap_or_default();
-    if let Some(agent) = agents.iter().find(|agent| agent.agent_id == instance) {
-        if !agent.models.is_empty()
-            && !agent
-                .models
-                .iter()
-                .any(|candidate| candidate.model_id == model)
-        {
-            return Err(ToolError::new(
-                FailureCode::ModelUnavailable,
-                format!(
-                    "Model {model} is not advertised by provider {instance}. {}",
-                    advertised_hint(agent, &model)
-                ),
-            ));
-        }
-        let problems = option_problems(agent, &model, &options);
-        if !problems.is_empty() {
-            return Err(ToolError::invalid(format!(
-                "Model {model} on provider {instance} rejected options: {}",
-                problems.join(" ")
-            )));
-        }
-    }
-    Ok(ModelSelection {
-        instance_id: instance,
-        model,
-        options,
-    })
-}
-
-pub(super) fn inherited_selection(cx: &Context<'_>, caller: &ThreadSummary) -> ModelSelection {
-    let agents = cx.engine.agents();
-    let effort_id = agents
-        .iter()
-        .find(|agent| agent.agent_id == caller.agent_id)
-        .map_or("effort", |agent| driver_kind(agent).effort_option());
-    ModelSelection {
-        instance_id: caller.agent_id.clone(),
-        model: effective_model(cx.engine, caller).unwrap_or_default(),
-        options: caller
-            .effort
-            .iter()
-            .map(|effort| ProviderOption {
-                id: effort_id.to_owned(),
-                value: effort.as_str().into(),
-            })
-            .collect(),
-    }
-}
-
 fn worktree_hint(error: &WorkspaceError, start_from_origin: bool) -> String {
     match error {
         WorkspaceError::NotRepository => {
@@ -287,7 +106,15 @@ fn worktree_hint(error: &WorkspaceError, start_from_origin: bool) -> String {
             };
             format!("Pass a branch, tag, or commit that exists there{tail}")
         }
-        _ => String::new(),
+        WorkspaceError::Setup(_)
+        | WorkspaceError::NoCommits
+        | WorkspaceError::Fetch(_)
+        | WorkspaceError::FetchRemote
+        | WorkspaceError::ExistingWorktree
+        | WorkspaceError::InvalidField(_)
+        | WorkspaceError::Create(_)
+        | WorkspaceError::Store(_)
+        | WorkspaceError::Directory(_) => String::new(),
     }
 }
 
@@ -307,7 +134,18 @@ fn worktree_problem(
             WorkspaceError::ExistingWorktree => ToolError::invalid(
                 "worktreePath must be one of the project's git worktrees. s1_worktree_list shows them.",
             ),
-            _ => ToolError::invalid(error.to_string()),
+            WorkspaceError::Setup(_)
+            | WorkspaceError::NotRepository
+            | WorkspaceError::BaseRef
+            | WorkspaceError::NoCommits
+            | WorkspaceError::Fetch(_)
+            | WorkspaceError::FetchRemote
+            | WorkspaceError::BranchExists
+            | WorkspaceError::BranchConflict { .. }
+            | WorkspaceError::InvalidField(_)
+            | WorkspaceError::Create(_)
+            | WorkspaceError::Store(_)
+            | WorkspaceError::Directory(_) => ToolError::invalid(error.to_string()),
         };
     };
     let branch = branch.as_deref().unwrap_or_default().trim();
@@ -337,12 +175,14 @@ fn worktree_problem(
             "The repository needs an initial commit before it can create a worktree.".into()
         }
         WorkspaceError::Create(err) => {
-            return ToolError::new(
-                FailureCode::OrchestrationError,
-                format!("Workspace preparation failed during worktree creation: {err}"),
+            return ToolError::refused(format!("Workspace preparation failed during worktree creation: {err}"),
             );
         }
-        _ => return ToolError::invalid(error.to_string()),
+        WorkspaceError::Setup(_)
+        | WorkspaceError::ExistingWorktree
+        | WorkspaceError::InvalidField(_)
+        | WorkspaceError::Store(_)
+        | WorkspaceError::Directory(_) => return ToolError::invalid(error.to_string()),
     };
     ToolError::invalid(format!(
         "{message} No thread was created. {}",
@@ -353,59 +193,20 @@ fn worktree_problem(
     ))
 }
 
-pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResult> {
+pub async fn launch(cx: &Context<'_>, mut args: LaunchArgs) -> ToolResult<LaunchResult> {
     ensure_local(args.environment_id.as_deref())?;
     let caller = cx.live_caller()?;
-    let runtime_mode = resolve_runtime_mode(
-        caller.permission_mode,
-        args.runtime_mode.map(Inheritable::Value),
-    )?;
+    let requested_runtime = args.runtime_mode.map(Inheritable::Value);
+    let runtime_mode = resolve_runtime_mode(caller.permission_mode, requested_runtime)?;
     let interaction_mode = resolve_interaction_mode(
         caller.interaction_mode,
         args.interaction_mode.map(Inheritable::Value),
     )?;
     let message = args.message.as_deref().unwrap_or_default().to_owned();
     let has_message = !message.trim().is_empty() || !args.attachments.is_empty();
-    if args.generate_title && !has_message {
-        return Err(ToolError::invalid(
-            "Title generation requires a message or attachments. No thread was created.",
-        ));
-    }
-    let output_schema = args.output_schema.map(Value::Object);
-    if let Some(schema) = &output_schema {
-        let problem = output_request_problem(schema, &message).or_else(|| {
-            message
-                .trim()
-                .is_empty()
-                .then_some("outputSchema needs a message that asks for the result.")
-        });
-        if let Some(problem) = problem {
-            return Err(ToolError::invalid(problem));
-        }
-    }
-    if let Some(problem) = attachments_problem(&args.attachments) {
-        return Err(problem);
-    }
-    if args.scratch && (args.project_id.is_some() || args.workspace_strategy.is_some()) {
-        return Err(ToolError::invalid(
-            "scratch:true picks its own project and folder; omit projectId and workspaceStrategy.",
-        ));
-    }
-    let project = if args.scratch {
-        cx.engine
-            .ensure_scratch_project()
-            .await
-            .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?
-    } else {
-        let id = args
-            .project_id
-            .clone()
-            .unwrap_or_else(|| caller.project_id.clone());
-        cx.store()
-            .project(&id)
-            .map_err(|_| ToolError::invalid("The project was not found."))?
-    };
-    let scratch = project.is_scratch();
+    let output_schema = args.output_schema.take().map(Value::Object);
+    check_launch(&args, &message, has_message, output_schema.as_ref())?;
+    let project = launch_project(cx, &caller, &args).await?;
     let command = args
         .client_request_id
         .as_ref()
@@ -414,45 +215,25 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         Some(command) => Some(cx.engine.reserve_request(command).await),
         None => None,
     };
-    if let Some(command) = &command
-        && let Some(stored) = cx.store().receipt(command)?
-    {
-        let replay: LaunchResult = serde_json::from_value(stored)?;
-        if replay.project_id != project.project_id {
-            return Err(ToolError::invalid(
-                "A launch retry must use the original project.",
-            ));
-        }
+    if let Some(replay) = replay_launch(cx, command.as_deref(), &project)? {
         return Ok(replay);
     }
     let strategy = args
         .workspace_strategy
+        .take()
         .unwrap_or(WorkspaceStrategy::Root { branch: None });
-    let selection = match args.model_selection {
+    let selection = match args.model_selection.take() {
         Some(selection) => validate_selection(&cx.engine.agents(), selection)?,
         None => inherited_selection(cx, &caller),
     };
-    let caps = cx
-        .engine
-        .launcher()
-        .capabilities(&selection.instance_id)
-        .ok_or_else(|| ToolError::invalid("Unknown provider instance."))?;
-    let runtime_mode = super::tasks::supported_modes(
-        &caps,
+    let runtime_mode = launch_runtime_mode(
+        cx,
+        &selection,
         runtime_mode,
-        args.runtime_mode.is_some(),
+        requested_runtime,
         interaction_mode,
+        &args.attachments,
     )?;
-    if args
-        .attachments
-        .as_slice()
-        .iter()
-        .any(|item| !caps.attachments.contains(&item.kind))
-    {
-        return Err(ToolError::invalid(
-            "The selected provider does not support this attachment type.",
-        ));
-    }
     let new = NewThread {
         project_id: project.project_id.clone(),
         parent_thread_id: None,
@@ -465,98 +246,30 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         created_by: Actor::Agent,
         creation_source: CreationSource::Mcp,
     };
-    let (thread, prepared) =
-        if matches!(strategy, WorkspaceStrategy::Worktree { .. }) && !project.is_scratch() {
-            let (_, task) = cx.engine.begin_provision(new, strategy.clone(), None)?;
-            let thread = task
-                .await
-                .map_err(|error| ToolError::invalid(error.to_string()))?
-                .map_err(|error| {
-                    worktree_problem(
-                        error,
-                        &project,
-                        &strategy,
-                        cx.engine.worktree_start_from_origin(),
-                    )
-                })?;
-            (thread, None)
-        } else {
-            let prepared = cx
-                .engine
-                .prepare_workspace(&project, &strategy)
-                .await
-                .map_err(|error| {
-                    worktree_problem(
-                        error,
-                        &project,
-                        &strategy,
-                        cx.engine.worktree_start_from_origin(),
-                    )
-                })?;
-            let thread = prepared.record(cx.engine, new, now_ms())?;
-            (thread, Some(prepared))
-        };
-    let claimed = match claim_pending(cx, &thread.thread_id, args.attachments.as_slice()) {
-        Ok(claimed) => claimed,
-        Err(err) => {
-            if let Some(prepared) = prepared {
-                discard(cx, &thread.thread_id);
-                prepared.rollback(cx.engine).await;
-            }
-            return Err(err);
-        }
-    };
-    if let Some(prepared) = prepared {
-        prepared.release(cx.engine).await;
-    }
-    let thread = if scratch {
-        let seed = if message.trim().is_empty() {
-            args.title.as_str()
-        } else {
-            message.as_str()
-        };
-        cx.engine
-            .place_in_scratch(&project, &thread.thread_id, seed)
-            .await
-            .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?
+    let (thread, prepared) = create_launched_thread(cx, &project, &strategy, new).await?;
+    let (claimed, prepared) =
+        claim_launch_attachments(cx, &thread, prepared, &args.attachments).await?;
+    let seed = if message.trim().is_empty() {
+        args.title.as_str()
     } else {
-        thread
+        message.as_str()
     };
-    cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: Box::new(thread.clone()),
-    });
+    let thread = cx
+        .engine
+        .settle_thread_in(&project, thread, prepared, seed)
+        .await
+        .map_err(|err| ToolError::refused(err.to_string()))?;
     if args.generate_title {
-        let request_id = format!("s1-launch:{}:title", thread.thread_id);
-        cx.engine
-            .mcp()
-            .titles
-            .start(&thread.thread_id, &request_id, now_ms());
-        crate::titles::spawn(
-            cx.engine.clone(),
-            thread.thread_id.clone(),
-            request_id,
-            crate::titles::Kind::Initial(crate::titles::Context {
-                message: message.clone(),
-                attachments: claimed.clone(),
-            }),
-        );
+        start_title_generation(cx, &thread, &message, &claimed);
     }
     let run_id = if has_message {
-        let (_, entry) = cx.engine.enqueue_message(
-            &thread.thread_id,
-            &ClientMsgId::from_raw(format!("s1-launch:{}", thread.thread_id)),
-            NewMessage {
-                delegated_from: Some(DelegatedFrom {
-                    parent_thread_id: caller.thread_id.clone(),
-                    agent_id: caller.agent_id.clone(),
-                }),
-                output_schema,
-                attachments: claimed,
-                ..NewMessage::text(message)
-            },
-        )?;
-        cx.engine.wake(&thread.thread_id);
-        entry.map(|entry| entry.turn_id)
+        let first = NewMessage {
+            delegated_from: Some(delegated_from(&caller)),
+            output_schema,
+            attachments: claimed,
+            ..NewMessage::text(message)
+        };
+        start_first_run(cx, &thread, first)?
     } else {
         None
     };
@@ -569,10 +282,194 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         run_id,
     };
     if let Some(command) = &command {
-        cx.store()
-            .save_receipt(command, &serde_json::to_value(&result)?, now_ms())?;
+        cx.remember(command, &result)?;
     }
     Ok(result)
+}
+
+fn check_launch(
+    args: &LaunchArgs,
+    message: &str,
+    has_message: bool,
+    output_schema: Option<&Value>,
+) -> ToolResult<()> {
+    if let Some(problem) =
+        launch_message_problem(args.generate_title, has_message, message, output_schema)
+    {
+        return Err(ToolError::invalid(problem));
+    }
+    if let Some(problem) = attachments_problem(&args.attachments) {
+        return Err(problem);
+    }
+    if args.scratch && (args.project_id.is_some() || args.workspace_strategy.is_some()) {
+        return Err(ToolError::invalid(
+            "scratch:true picks its own project and folder; omit projectId and workspaceStrategy.",
+        ));
+    }
+    Ok(())
+}
+
+async fn launch_project(
+    cx: &Context<'_>,
+    caller: &ThreadSummary,
+    args: &LaunchArgs,
+) -> ToolResult<ProjectSummary> {
+    if args.scratch {
+        return cx
+            .engine
+            .ensure_scratch_project()
+            .await
+            .map_err(|err| ToolError::refused(err.to_string()));
+    }
+    cx.store()
+        .project(args.project_id.as_ref().unwrap_or(&caller.project_id))
+        .map_err(|_| ToolError::invalid("The project was not found."))
+}
+
+fn launch_message_problem(
+    generate_title: bool,
+    has_message: bool,
+    message: &str,
+    output_schema: Option<&Value>,
+) -> Option<&'static str> {
+    if generate_title && !has_message {
+        return Some("Title generation requires a message or attachments. No thread was created.");
+    }
+    let schema = output_schema?;
+    output_request_problem(schema, message).or_else(|| {
+        message
+            .trim()
+            .is_empty()
+            .then_some("outputSchema needs a message that asks for the result.")
+    })
+}
+
+fn replay_launch(
+    cx: &Context<'_>,
+    command: Option<&str>,
+    project: &ProjectSummary,
+) -> ToolResult<Option<LaunchResult>> {
+    let Some(command) = command else {
+        return Ok(None);
+    };
+    let Some(replay) = cx.replay::<LaunchResult>(command)? else {
+        return Ok(None);
+    };
+    if replay.project_id != project.project_id {
+        return Err(ToolError::invalid(
+            "A launch retry must use the original project.",
+        ));
+    }
+    Ok(Some(replay))
+}
+
+fn launch_runtime_mode(
+    cx: &Context<'_>,
+    selection: &ModelSelection,
+    runtime_mode: PermissionMode,
+    requested_runtime: Option<Inheritable<PermissionMode>>,
+    interaction_mode: InteractionMode,
+    attachments: &AttachmentList,
+) -> ToolResult<PermissionMode> {
+    let caps = cx
+        .engine
+        .launcher()
+        .capabilities(&selection.instance_id)
+        .ok_or_else(|| ToolError::invalid("Unknown provider instance."))?;
+    let runtime_mode = supported_modes(&caps, runtime_mode, requested_runtime, interaction_mode)?;
+    if attachments
+        .as_slice()
+        .iter()
+        .any(|item| !caps.attachments.contains(&item.kind))
+    {
+        return Err(ToolError::invalid(
+            "The selected provider does not support this attachment type.",
+        ));
+    }
+    Ok(runtime_mode)
+}
+
+async fn create_launched_thread(
+    cx: &Context<'_>,
+    project: &ProjectSummary,
+    strategy: &WorkspaceStrategy,
+    new: NewThread,
+) -> ToolResult<(ThreadSummary, Option<PreparedWorkspace>)> {
+    let problem = |error| {
+        worktree_problem(
+            error,
+            project,
+            strategy,
+            cx.engine.worktree_start_from_origin(),
+        )
+    };
+    if matches!(strategy, WorkspaceStrategy::Worktree { .. }) && !project.is_scratch() {
+        let (_, task) = cx.engine.begin_provision(new, strategy.clone(), None)?;
+        let thread = task
+            .await
+            .map_err(|error| ToolError::invalid(error.to_string()))?
+            .map_err(problem)?;
+        return Ok((thread, None));
+    }
+    match cx.engine.create_thread_in(project, strategy, new).await {
+        Ok((thread, prepared)) => Ok((thread, Some(prepared))),
+        Err(PlacementError::Prepare(error)) => Err(problem(error)),
+        Err(PlacementError::Record(error)) => Err(error.into()),
+    }
+}
+
+async fn claim_launch_attachments(
+    cx: &Context<'_>,
+    thread: &ThreadSummary,
+    prepared: Option<PreparedWorkspace>,
+    attachments: &AttachmentList,
+) -> ToolResult<(Vec<Attachment>, Option<PreparedWorkspace>)> {
+    match claim_pending(cx, &thread.thread_id, attachments.as_slice()) {
+        Ok(claimed) => Ok((claimed, prepared)),
+        Err(err) => {
+            if let Some(prepared) = prepared {
+                discard(cx, &thread.thread_id);
+                prepared.rollback(cx.engine).await;
+            }
+            Err(err)
+        }
+    }
+}
+
+fn start_title_generation(
+    cx: &Context<'_>,
+    thread: &ThreadSummary,
+    message: &str,
+    claimed: &[Attachment],
+) {
+    let request_id = format!("s1-launch:{}:title", thread.thread_id);
+    cx.engine
+        .mcp()
+        .titles
+        .start(&thread.thread_id, &request_id, now_ms());
+    crate::titles::spawn(
+        cx.engine.clone(),
+        thread.thread_id.clone(),
+        request_id,
+        crate::titles::Kind::Initial(crate::titles::Context {
+            message: message.to_owned(),
+            attachments: claimed.to_vec(),
+        }),
+    );
+}
+
+fn start_first_run(
+    cx: &Context<'_>,
+    thread: &ThreadSummary,
+    message: NewMessage,
+) -> ToolResult<Option<TurnId>> {
+    let (_, entry) = cx.engine.enqueue_message(
+        &thread.thread_id,
+        &ClientMsgId::from_raw(format!("s1-launch:{}", thread.thread_id)),
+        message,
+    )?;
+    cx.engine.wake(&thread.thread_id);
+    Ok(entry.map(|entry| entry.turn_id))
 }
 
 fn discard(cx: &Context<'_>, thread: &ThreadId) {
@@ -624,20 +521,7 @@ fn batch_title(parent: &ThreadSummary, request: &CreateThreadRequest, index: usi
         .title
         .as_deref()
         .and_then(first_line_title)
-        .or_else(|| {
-            request
-                .prompt
-                .as_deref()
-                .and_then(|prompt| {
-                    prompt
-                        .trim()
-                        .split(['\r', '\n', '\u{2028}', '\u{2029}'])
-                        .next()
-                })
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-        });
+        .or_else(|| request.prompt.as_deref().and_then(first_line_title));
     match detail {
         Some(detail) => truncate_utf16(&detail, BATCH_TITLE_CHARS, BATCH_TITLE_CHARS - 3),
         None => format!("{} thread {}", parent.title, index + 1),
@@ -660,9 +544,7 @@ pub async fn create_threads(
         )
     })?;
     cx.engine.thread_workspace(&parent.thread_id)?;
-    let key = args
-        .client_request_id
-        .map_or_else(|| uuid::Uuid::new_v4().to_string(), RequestKey::into_string);
+    let key = RequestKey::or_random(args.client_request_id.as_ref());
     let agents = cx.engine.agents();
     let mut created = Vec::new();
     for (index, request) in args.threads.iter().enumerate() {
@@ -671,106 +553,87 @@ pub async fn create_threads(
             cx.scope.provider_session_id
         );
         let _request = cx.engine.reserve_request(&command).await;
-        if let Some(stored) = cx.store().receipt(&command)? {
-            created.push(serde_json::from_value(stored)?);
+        if let Some(stored) = cx.replay(&command)? {
+            created.push(stored);
             continue;
         }
-        let agent = resolve_agent(&agents, &parent, &request.target)?;
-        let model = resolve_model(cx.engine, agent, &parent, request.target.model_name())?;
-        let options = resolve_options(agent, &parent, &request.target);
-        let runtime_mode = resolve_runtime_mode(parent.permission_mode, request.runtime_mode)?;
-        let interaction_mode =
-            resolve_interaction_mode(parent.interaction_mode, request.interaction_mode)?;
-        let runtime_mode = super::tasks::supported_modes(
-            &agent.capabilities,
-            runtime_mode,
-            matches!(request.runtime_mode, Some(Inheritable::Value(_))),
-            interaction_mode,
-        )?;
-        let title = batch_title(&parent, request, index);
-        let thread = cx
-            .store()
-            .create_thread(
-                NewThread {
-                    project_id: parent.project_id.clone(),
-                    parent_thread_id: None,
-                    title: title.clone(),
-                    agent_id: agent.agent_id.clone(),
-                    model_id: model.clone(),
-                    effort: effort_of(&options),
-                    permission_mode: runtime_mode,
-                    interaction_mode,
-                    created_by: Actor::Agent,
-                    creation_source: CreationSource::Mcp,
-                },
-                now_ms(),
-            )
-            .map_err(|err| {
-                ToolError::new(
-                    FailureCode::OrchestrationError,
-                    format!("Unable to create thread {}: {err}", index + 1),
-                )
-            })?;
-        let thread = match &parent.worktree_path {
-            Some(path) => {
-                cx.store()
-                    .set_worktree(&thread.thread_id, path, parent.branch.as_deref())?
-            }
-            None => {
-                cx.store()
-                    .set_branch(&thread.thread_id, parent.branch.as_deref())?;
-                cx.store().thread(&thread.thread_id)?
-            }
-        };
-        cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-            thread: Box::new(thread.clone()),
-        });
-        let run_id = match &request.prompt {
-            Some(prompt) => {
-                let (_, entry) = cx
-                    .engine
-                    .enqueue_message(
-                        &thread.thread_id,
-                        &ClientMsgId::from_raw(format!("s1-create:{command}")),
-                        NewMessage {
-                            delegated_from: Some(DelegatedFrom {
-                                parent_thread_id: parent.thread_id.clone(),
-                                agent_id: parent.agent_id.clone(),
-                            }),
-                            ..NewMessage::text(prompt.as_str())
-                        },
-                    )
-                    .map_err(|err| {
-                        ToolError::new(
-                            FailureCode::OrchestrationError,
-                            format!("Unable to start thread {}: {err}", index + 1),
-                        )
-                    })?;
-                cx.engine.wake(&thread.thread_id);
-                entry.map(|entry| entry.turn_id)
-            }
-            None => None,
-        };
-        let entry = CreatedThread {
-            link: thread_link(&thread.thread_id, Some(&thread.title)),
-            status: if run_id.is_some() {
-                Status::Starting
-            } else {
-                Status::Idle
-            },
-            run_id,
-            title,
-            created_by: Actor::Agent,
-            creation_source: CreationSource::Mcp,
-            provider_instance_id: agent.agent_id.clone(),
-            model: effective_model(cx.engine, &thread).unwrap_or_default(),
-            thread_id: thread.thread_id,
-        };
-        cx.store()
-            .save_receipt(&command, &serde_json::to_value(&entry)?, now_ms())?;
+        let entry = create_one(cx, &agents, &parent, request, index, &command)?;
+        cx.remember(&command, &entry)?;
         created.push(entry);
     }
     Ok(CreatedThreads { threads: created })
+}
+
+fn create_one(
+    cx: &Context<'_>,
+    agents: &[AgentInfo],
+    parent: &ThreadSummary,
+    request: &CreateThreadRequest,
+    index: usize,
+    command: &str,
+) -> ToolResult<CreatedThread> {
+    let child = resolve_child(
+        cx.engine,
+        agents,
+        parent,
+        &request.target,
+        request.runtime_mode,
+        request.interaction_mode,
+    )?;
+    let title = batch_title(parent, request, index);
+    let new = NewThread {
+        parent_thread_id: None,
+        ..child.new_thread(parent, title.clone())
+    };
+    let thread = cx.store().create_thread(new, now_ms()).map_err(|err| {
+        ToolError::refused(format!("Unable to create thread {}: {err}", index + 1))
+    })?;
+    let thread = cx.store().inherit_checkout(&thread.thread_id, parent)?;
+    cx.engine.hub().thread_upserted(&thread);
+    let run_id = match &request.prompt {
+        Some(prompt) => start_batch_prompt(cx, parent, &thread, prompt, index, command)?,
+        None => None,
+    };
+    Ok(CreatedThread {
+        link: thread_link(&thread.thread_id, Some(&thread.title)),
+        status: if run_id.is_some() {
+            Status::Starting
+        } else {
+            Status::Idle
+        },
+        run_id,
+        title,
+        created_by: Actor::Agent,
+        creation_source: CreationSource::Mcp,
+        provider_instance_id: child.agent.agent_id.clone(),
+        model: effective_model(cx.engine, &thread).unwrap_or_default(),
+        thread_id: thread.thread_id,
+    })
+}
+
+fn start_batch_prompt(
+    cx: &Context<'_>,
+    parent: &ThreadSummary,
+    thread: &ThreadSummary,
+    prompt: &str,
+    index: usize,
+    command: &str,
+) -> ToolResult<Option<TurnId>> {
+    let (_, entry) = cx
+        .engine
+        .enqueue_message(
+            &thread.thread_id,
+            &ClientMsgId::from_raw(format!("s1-create:{command}")),
+            NewMessage {
+                delegated_from: Some(delegated_from(parent)),
+                ..NewMessage::text(prompt)
+            },
+        )
+        .map_err(|err| {
+            ToolError::refused(format!("Unable to start thread {}: {err}", index + 1))
+        })?;
+    cx.engine.wake(&thread.thread_id);
+    Ok(entry.map(|entry| entry.turn_id))
 }
 
 #[cfg(test)]

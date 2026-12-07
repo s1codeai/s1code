@@ -1,11 +1,13 @@
-import { effect, signal, untracked, View } from "nsh";
+import { cleanup, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { refreshProvider, type AgentKind } from "../../../store/client";
-import { providerLogin, terminalAttach, terminalClose, terminalResize, terminalWrite } from "../../../store/terminal";
+import { watch } from "../../../lib/reactive";
+import { refreshProvider, providerLogin } from "../../../store/settings";
+import type { AgentKind } from "../../../store/types";
+import { terminalClose, terminalFeed, terminalResize, terminalWrite } from "../../../store/terminal";
 import { Button } from "../../../ui/Button";
-import { Terminal, type TerminalRef } from "../../../ui/Terminal";
+import { Terminal } from "../../../ui/Terminal";
 import { Txt } from "../../../ui/Txt";
-import { report } from "../../shell/feedback";
+import { report } from "../../../shared/feedback";
 
 export const supportsLogin = (kind: AgentKind) => kind !== "acp" && kind !== "dsh" && kind !== "fake";
 
@@ -13,9 +15,9 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
   const active = signal("");
   const launching = signal(false);
   const exit = signal<number | null>(null);
-  let mounted = true;
-
-  effect(() => () => { mounted = false; });
+  const unmounted = new AbortController();
+  const mounted = () => !unmounted.signal.aborted;
+  cleanup(() => unmounted.abort());
 
   const launch = async () => {
     launching.set(true);
@@ -23,23 +25,23 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
     try {
       const terminal = await providerLogin(props.id);
       if (terminal.error) {
-        if (mounted) {
+        if (mounted()) {
           props.onRunning?.(false);
           report({ ok: false, code: terminal.error });
         }
-      } else if (!mounted) {
+      } else if (!mounted()) {
         void terminalClose(terminal.terminalId);
       } else {
         exit.set(null);
         active.set(terminal.terminalId);
       }
     } finally {
-      if (mounted) launching.set(false);
+      if (mounted()) launching.set(false);
     }
   };
 
-  effect(() => {
-    if (props.autoStart && supportsLogin(props.kind)) untracked(() => void launch());
+  watch(() => props.autoStart && supportsLogin(props.kind), (start) => {
+    if (start) void launch();
   });
 
   return (
@@ -71,34 +73,14 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
 }
 
 function LoginTerminal(props: { id: string; onExit: (code: number | null) => void }) {
-  let view: TerminalRef | undefined;
-  let queue: string[] = [];
-  effect(() => {
-    const id = props.id;
-    const stop = terminalAttach(id, (data, reset) => {
-      if (reset) {
-        queue = [];
-        view?.reset();
-      }
-      if (view) view.write(data);
-      else queue.push(data);
-    }, props.onExit);
-    return () => {
-      stop();
-      void terminalClose(id);
-    };
-  });
+  const feed = terminalFeed(() => props.id, { onExit: (code) => props.onExit(code), closeOnDispose: true });
+  watch(feed.view, (view) => view?.focus());
   return (
     <View class="h-[200px] min-w-0 bg-background">
       <Terminal
         testID="provider-login-terminal"
         label={t("settings.provider.authentication")}
-        terminalRef={(ref) => {
-          view = ref;
-          for (const data of queue) ref.write(data);
-          queue = [];
-          ref.focus();
-        }}
+        terminalRef={feed.ref}
         onData={(data) => { void terminalWrite(props.id, data); }}
         onResize={(cols, rows) => { void terminalResize(props.id, cols, rows); }}
       />

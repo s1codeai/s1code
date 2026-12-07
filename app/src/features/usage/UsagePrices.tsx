@@ -1,6 +1,8 @@
 import { signal, View } from "nsh";
+import { task } from "../../lib/reactive";
 import { t } from "nsh/i18n";
-import { settings, updateSettings } from "../../store/client";
+import { settings } from "../../store/session";
+import { updateSettings } from "../../store/settings";
 import { Button } from "../../ui/Button";
 import { SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
 import { TextField } from "../../ui/TextField";
@@ -11,14 +13,12 @@ const fields = ["input", "output", "cache_read", "cache_write"] as const;
 type Rate = typeof fields[number];
 type Draft = { model: string; locked: boolean } & Record<Rate, string>;
 
-function fieldLabel(field: Rate) {
-  switch (field) {
-    case "input": return t("usage.price.input");
-    case "output": return t("usage.price.output");
-    case "cache_read": return t("usage.price.read");
-    case "cache_write": return t("usage.price.write");
-  }
-}
+const fieldLabels: Record<Rate, () => string> = {
+  input: () => t("usage.price.input"),
+  output: () => t("usage.price.output"),
+  cache_read: () => t("usage.price.read"),
+  cache_write: () => t("usage.price.write"),
+};
 
 function priceDraft(price?: Price): Draft {
   return {
@@ -53,15 +53,12 @@ function parse(draft: Draft) {
 
 export function UsagePrices() {
   const draft = signal<Draft | null>(null);
-  const busy = signal(false);
   const error = signal(false);
   function edit(price?: Price) {
     error.set(false);
     draft.set(priceDraft(price));
   }
-  async function persist(model: string, price: Record<Rate, number | null> | null) {
-    if (busy()) return;
-    busy.set(true);
+  const savePrice = task(async (model: string, price: Record<Rate, number | null> | null) => {
     error.set(false);
     try {
       const result = await updateSettings({ usage_price_overrides: { [model]: price } });
@@ -69,14 +66,13 @@ export function UsagePrices() {
       else draft.set(null);
     } catch {
       error.set(true);
-    } finally {
-      busy.set(false);
     }
-  }
+  });
+  const busy = savePrice.busy;
   function save() {
     const current = draft();
     const parsed = current && parse(current);
-    if (parsed) void persist(parsed.model, parsed.price);
+    if (parsed) void savePrice(parsed.model, parsed.price);
   }
   return (
     <SettingGroup
@@ -118,11 +114,11 @@ export function UsagePrices() {
                     <Each of={row()} key={(field) => field}>
                       {(field) => (
                         <View class="min-w-0 flex-1 gap-1">
-                          <Txt size="small" tone="2">{fieldLabel(field())}</Txt>
+                          <Txt size="small" tone="2">{fieldLabels[field()]()}</Txt>
                           <View class="flex-row">
                             <TextField
                               width="full"
-                              label={fieldLabel(field())}
+                              label={fieldLabels[field()]()}
                               placeholder={field() === "input" || field() === "output" ? "0.00" : t("usage.price.useInput")}
                               value={form()[field()]}
                               disabled={busy()}
@@ -138,7 +134,7 @@ export function UsagePrices() {
               </Each>
               <View class="flex-row flex-wrap justify-end gap-1.5">
                 <If when={form().locked}>
-                  <Button label={t("usage.price.remove")} testID="usage-price-remove" disabled={busy()} onPress={() => void persist(form().model, null)} />
+                  <Button label={t("usage.price.remove")} testID="usage-price-remove" disabled={busy()} onPress={() => void savePrice(form().model, null)} />
                 </If>
                 <Button label={t("usage.price.cancel")} disabled={busy()} onPress={() => draft.set(null)} />
                 <Button label={t("usage.price.save")} variant="solid" testID="usage-price-save" disabled={busy() || parse(form()) === null} onPress={save} />

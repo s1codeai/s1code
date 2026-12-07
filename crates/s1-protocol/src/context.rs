@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::macros::string_enum;
 use crate::model::Timestamp;
+use crate::string_enum;
 
 string_enum! {
     pub enum ContextKind {

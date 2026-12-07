@@ -1,215 +1,32 @@
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::time::Duration;
 
 use s1_claude::ClaudeProvider;
 use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, Question, QuestionOption};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::shell_env::inherited;
+use s1_provider::testing::{Lifelines, install_script, next, shutdown, turn_ended, until};
 use s1_provider::{
-    ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SessionConfig, SubagentUpdate,
+    ApprovalRequest, DriverCommand, DriverEvent, Provider, SessionConfig, SubagentUpdate,
 };
 use serde_json::Value;
 
-const FAKE_CLAUDE: &str = r##"#!/usr/bin/env python3
-import json, os, subprocess, sys
+const FAKE_CLAUDE: &str = include_str!("support/fake_cli.py");
 
-LOG = os.environ["FAKE_CLAUDE_LOG"]
-ARGV = sys.argv[1:]
-
-def log(name, obj):
-    with open(os.path.join(LOG, name), "a") as f:
-        f.write(json.dumps(obj) + "\n")
-
-def fd_open(n):
-    try:
-        os.fstat(n)
-        return True
-    except OSError:
-        return False
-
-def group_members():
-    try:
-        out = subprocess.run(["ps", "-A", "-o", "pgid="], capture_output=True, text=True).stdout
-        return len([l for l in out.split() if l.strip() == str(os.getpgrp())]) - 1
-    except Exception:
-        return -1
-
-log("spawns.jsonl", {
-    "argv": ARGV,
-    "cwd": os.getcwd(),
-    "pid": os.getpid(),
-    "pgid": os.getpgrp(),
-    "fd3": fd_open(3),
-    "fd4": fd_open(4),
-    "group": group_members(),
-    "entrypoint": os.environ.get("CLAUDE_CODE_ENTRYPOINT"),
-    "sdk": os.environ.get("CLAUDE_AGENT_SDK_VERSION"),
-    "reads_state": os.environ.get("CLAUDE_CODE_SDK_READS_SESSION_STATE"),
-    "nonblocking": os.environ.get("MCP_CONNECTION_NONBLOCKING"),
-    "claudecode": os.environ.get("CLAUDECODE"),
-})
-
-def out(obj):
-    sys.stdout.write(json.dumps(obj) + "\n")
-    sys.stdout.flush()
-
-session = None
-for a in ARGV:
-    if a.startswith("--session-id=") or a.startswith("--resume="):
-        session = a.split("=", 1)[1]
-if "--resume=missing-session" in ARGV:
-    out({"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": ["No conversation found with session ID: missing-session"], "session_id": "missing-session"})
-    sys.stderr.write("No conversation found with session ID: missing-session\n")
-    sys.exit(1)
-
-LAST = [""]
-
-def read():
-    line = sys.stdin.readline()
-    if not line:
-        return None
-    LAST[0] = line.rstrip("\n")
-    with open(os.path.join(LOG, "stdin.jsonl"), "a") as f:
-        f.write(LAST[0] + "\n")
-    return json.loads(line)
-
-def init():
-    out({"type": "system", "subtype": "init", "session_id": session, "permissionMode": "default", "cwd": os.getcwd()})
-
-def result(text, extra=None):
-    frame = {"type": "result", "subtype": "success", "is_error": False, "result": text, "session_id": session, "uuid": "res-" + text, "usage": {"input_tokens": 3, "cache_read_input_tokens": 7, "output_tokens": 5}}
-    if extra:
-        frame.update(extra)
-    out(frame)
-
-def wait_response(request_id):
-    while True:
-        msg = read()
-        if msg is None:
-            sys.exit(0)
-        if msg.get("type") == "control_response" and msg["response"].get("request_id") == request_id:
-            with open(os.path.join(LOG, "responses.jsonl"), "a") as f:
-                f.write(LAST[0] + "\n")
-            return msg["response"].get("response", {})
-
-def stream(index, msg_id, text):
-    out({"type": "stream_event", "event": {"type": "message_start", "message": {"id": msg_id, "usage": {}}}, "parent_tool_use_id": None, "session_id": session})
-    out({"type": "stream_event", "event": {"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": None, "session_id": session})
-    for part in text:
-        out({"type": "stream_event", "event": {"type": "content_block_delta", "index": index, "delta": {"type": "text_delta", "text": part}}, "parent_tool_use_id": None, "session_id": session})
-
-def tool_turn(request_id, cancel):
-    init()
-    tool_input = {"command": "echo hi", "description": "say hi"}
-    out({"type": "assistant", "message": {"id": "msg_tool", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": tool_input}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-tool"})
-    out({"type": "control_request", "request_id": request_id, "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": tool_input, "permission_suggestions": [{"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "echo:*"}], "behavior": "allow", "destination": "localSettings"}], "display_name": "Bash", "tool_use_id": "toolu_1"}})
-    if cancel:
-        out({"type": "control_cancel_request", "request_id": request_id})
-    decision = wait_response(request_id)
-    if decision.get("behavior") == "allow":
-        out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_1", "type": "tool_result", "content": "hi", "is_error": False}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-tool", "tool_use_result": {"stdout": "hi\n", "stderr": "", "interrupted": False, "isImage": False, "noOutputExpected": False}})
-        out({"type": "assistant", "message": {"id": "msg_done", "model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "done"}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-done"})
-        result("done")
-    else:
-        out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": decision.get("message", ""), "is_error": True, "tool_use_id": "toolu_1"}]}, "parent_tool_use_id": None, "session_id": session, "tool_use_result": "Error: " + decision.get("message", "")})
-        result("stopped")
-
-while True:
-    msg = read()
-    if msg is None:
-        sys.exit(0)
-    kind = msg.get("type")
-    if kind == "control_request":
-        subtype = msg["request"].get("subtype")
-        if subtype == "initialize":
-            out({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"], "response": {"commands": [], "models": [], "account": {"email": "t@example.com"}}}})
-        else:
-            out({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"], "response": {}}})
-        continue
-    if kind != "user":
-        continue
-    text = msg["message"]["content"]
-    if text == "hello":
-        init()
-        stream(0, "msg_1", ["Hel", "lo"])
-        out({"type": "assistant", "message": {"id": "msg_1", "model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "Hello"}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-hello"})
-        out({"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": None, "session_id": session})
-        result("Hello")
-    elif text == "run":
-        tool_turn("req-1", False)
-    elif text == "cancel":
-        tool_turn("req-2", True)
-    elif text == "ask":
-        init()
-        ask = {"questions": [{"question": "Which database?", "header": "Storage", "options": [{"label": "SQLite", "description": "Local file"}, {"label": "Postgres"}], "multiSelect": False}]}
-        out({"type": "assistant", "message": {"id": "msg_ask", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_ask", "name": "AskUserQuestion", "input": ask}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-ask"})
-        out({"type": "control_request", "request_id": "req-ask", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": ask, "tool_use_id": "toolu_ask"}})
-        reply = wait_response("req-ask")
-        answers = reply.get("updatedInput", {}).get("answers", {})
-        out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_ask", "type": "tool_result", "content": json.dumps(answers), "is_error": False}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-ask"})
-        result("answered")
-    elif text == "delegate":
-        init()
-        agent = {"description": "Say pong", "prompt": "Reply with pong.", "subagent_type": "general-purpose"}
-        out({"type": "assistant", "message": {"id": "msg_agent", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_agent", "name": "Agent", "input": agent, "caller": {"type": "direct"}}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-agent"})
-        out({"type": "system", "subtype": "task_started", "task_id": "a97", "tool_use_id": "toolu_agent", "description": "Say pong", "task_type": "local_agent", "session_id": session})
-        out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_agent", "type": "tool_result", "content": [{"type": "text", "text": "Async agent launched successfully."}]}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-agent", "tool_use_result": {"isAsync": True, "status": "async_launched", "agentId": "a97", "description": "Say pong", "prompt": "Reply with pong."}})
-        out({"type": "assistant", "message": {"id": "msg_child", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "thinking it over"}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a97", "session_id": session, "uuid": "c-1"})
-        result("launched")
-        out({"type": "assistant", "message": {"id": "msg_child_2", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "pong"}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a97", "session_id": session, "uuid": "c-2"})
-        out({"type": "system", "subtype": "task_notification", "task_id": "a97", "tool_use_id": "toolu_agent", "status": "completed", "output_file": "", "summary": "pong", "session_id": session})
-    elif text == "delegate-sync":
-        init()
-        agent = {"description": "List files", "prompt": "Run ls.", "subagent_type": "general-purpose"}
-        out({"type": "assistant", "message": {"id": "msg_agent", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_agent", "name": "Agent", "input": agent}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-agent"})
-        sub_input = {"command": "ls", "description": "List files"}
-        out({"type": "assistant", "message": {"id": "msg_sub", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_sub", "name": "Bash", "input": sub_input}]}, "parent_tool_use_id": "toolu_agent", "session_id": session, "uuid": "c-tool"})
-        out({"type": "control_request", "request_id": "req-sub", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": sub_input, "display_name": "Bash", "tool_use_id": "toolu_sub"}})
-        wait_response("req-sub")
-        out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_sub", "type": "tool_result", "content": "a.txt", "is_error": False}]}, "parent_tool_use_id": "toolu_agent", "session_id": session, "uuid": "c-result", "tool_use_result": {"stdout": "a.txt\n", "stderr": "", "interrupted": False}})
-        out({"type": "system", "subtype": "task_notification", "task_id": "a1", "tool_use_id": "toolu_agent", "status": "completed", "summary": "files: a.txt", "session_id": session})
-        out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_agent", "type": "tool_result", "content": [{"type": "text", "text": "[Subagent hand-back] files: a.txt"}]}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-agent", "tool_use_result": {"status": "completed", "prompt": "Run ls.", "content": [{"type": "text", "text": "files: a.txt"}]}})
-        out({"type": "assistant", "message": {"id": "msg_done", "model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "It found a.txt"}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-done"})
-        result("It found a.txt")
-    elif text == "wait":
-        init()
-        stream(0, "msg_wait", ["working"])
-        while True:
-            m = read()
-            if m is None:
-                sys.exit(0)
-            if m.get("type") == "control_request" and m["request"].get("subtype") == "interrupt":
-                out({"type": "control_response", "response": {"subtype": "success", "request_id": m["request_id"], "response": {}}})
-                out({"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": ["Request interrupted by user"], "session_id": session})
-                break
-"##;
-
-static PROGRAM: LazyLock<PathBuf> = LazyLock::new(|| install_script("fake-claude", FAKE_CLAUDE));
-
-fn install_script(name: &str, contents: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let path = dir.join(name);
-    let current = std::fs::read_to_string(&path).ok();
-    let executable =
-        std::fs::metadata(&path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0);
-    if current.as_deref() == Some(contents) && executable {
-        return path;
-    }
-    let staging = dir.join(format!("{name}.{}", std::process::id()));
-    std::fs::write(&staging, contents).unwrap();
-    std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::rename(&staging, &path).unwrap();
-    path
-}
+static PROGRAM: LazyLock<PathBuf> = LazyLock::new(|| {
+    install_script(
+        Path::new(env!("CARGO_TARGET_TMPDIR")),
+        "fake-claude",
+        FAKE_CLAUDE,
+    )
+});
 
 struct Harness {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     logs: PathBuf,
     work: PathBuf,
-    script: PathBuf,
+    groups: Lifelines,
 }
 
 impl Harness {
@@ -220,45 +37,34 @@ impl Harness {
         std::fs::create_dir_all(&logs).unwrap();
         std::fs::create_dir_all(&work).unwrap();
         Self {
-            _dir: dir,
+            groups: Lifelines::bind(&dir.path().join("groups")),
+            dir,
             logs,
             work,
-            script: PROGRAM.clone(),
         }
     }
 
     fn config(&self, resume: Option<&str>) -> SessionConfig {
         let mut env = inherited();
         env.insert("FAKE_CLAUDE_LOG".into(), self.logs.display().to_string());
+        env.insert(
+            "FAKE_CLAUDE_LIFELINE".into(),
+            self.dir.path().join("groups").display().to_string(),
+        );
         env.insert("CLAUDECODE".into(), "1".into());
         env.remove("MCP_CONNECTION_NONBLOCKING");
         SessionConfig {
-            thread_key: "thread-1".into(),
-            cwd: self.work.clone(),
             env,
-            program: self.script.display().to_string(),
-            args: Vec::new(),
-            effort: None,
-            service_tier: None,
-            mode: PermissionMode::ApprovalRequired,
             resume: resume.map(str::to_owned),
-            resume_at: None,
-            model: None,
             title: Some("Fake thread".into()),
-            client_name: "s1code".into(),
-            client_version: "0.1.0".into(),
-            mcp: None,
-            instructions: Vec::new(),
-            interaction_mode: Default::default(),
-            auto_compact: true,
+            ..SessionConfig::new("thread-1", &self.work, PROGRAM.display().to_string())
         }
     }
 
     fn log(&self, name: &str) -> Vec<Value> {
-        std::fs::read_to_string(self.logs.join(name))
-            .unwrap_or_default()
-            .lines()
-            .map(|l| serde_json::from_str(l).unwrap())
+        self.raw_log(name)
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
             .collect()
     }
 
@@ -271,47 +77,8 @@ impl Harness {
     }
 }
 
-async fn next(handle: &mut DriverHandle) -> DriverEvent {
-    tokio::time::timeout(Duration::from_secs(15), handle.events.recv())
-        .await
-        .expect("driver event in time")
-        .expect("driver still alive")
-}
-
-async fn until<F: Fn(&DriverEvent) -> bool>(
-    handle: &mut DriverHandle,
-    stop: F,
-) -> Vec<DriverEvent> {
-    let mut events = Vec::new();
-    loop {
-        let event = next(handle).await;
-        let done = stop(&event);
-        events.push(event);
-        if done {
-            return events;
-        }
-    }
-}
-
-fn turn_ended(event: &DriverEvent) -> bool {
-    matches!(event, DriverEvent::TurnEnded { .. })
-}
-
 fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap()
-}
-
-async fn shutdown(mut handle: DriverHandle) {
-    handle.send(DriverCommand::Shutdown);
-    let closed = tokio::time::timeout(Duration::from_secs(15), async {
-        while handle.events.recv().await.is_some() {}
-    })
-    .await;
-    assert!(closed.is_ok(), "event channel closes after shutdown");
-}
-
-fn group_alive(pgid: i32) -> bool {
-    nix::sys::signal::killpg(nix::unistd::Pid::from_raw(pgid), None).is_ok()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -361,7 +128,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     assert_eq!(spawn["reads_state"], "1");
     assert_eq!(spawn["claudecode"], Value::Null);
     assert_eq!(spawn["nonblocking"], Value::Null);
-    let first_pgid = spawn["pgid"].as_i64().unwrap() as i32;
+    let first_group = harness.groups.next().await;
 
     let stdin = harness.raw_log("stdin.jsonl");
     let init: Value = serde_json::from_str(&stdin[0]).unwrap();
@@ -476,13 +243,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
         serde_json::json!({"subtype": "interrupt"})
     );
 
-    for _ in 0..50 {
-        if !group_alive(first_pgid) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert!(!group_alive(first_pgid), "closed CLI group is gone");
+    first_group.ended().await;
 
     handle.send(DriverCommand::SetMode(PermissionMode::FullAccess));
     handle.send(DriverCommand::prompt("hello"));
@@ -502,11 +263,10 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     assert!(argv.contains(&"--permission-mode=bypassPermissions".to_owned()));
     assert!(argv.contains(&"--allow-dangerously-skip-permissions".to_owned()));
     assert_eq!(spawns[1]["nonblocking"], "0");
-    let second_pgid = spawns[1]["pgid"].as_i64().unwrap() as i32;
+    let second_group = harness.groups.next().await;
 
     shutdown(handle).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(!group_alive(second_pgid), "shutdown kills the CLI group");
+    second_group.ended().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

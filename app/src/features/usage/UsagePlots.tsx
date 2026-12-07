@@ -1,10 +1,10 @@
 import { computed, locale, View } from "nsh";
 import { t } from "nsh/i18n";
-import type { UsageBucketView, UsageDayView } from "../../store/client";
+import type { UsageBucketView, UsageDayView } from "../../store/types";
 import { Segmented } from "../../ui/Segmented";
 import { Txt } from "../../ui/Txt";
-import { AreaTrend, CalendarGrid, type CalendarTick, type TrendSeries } from "../../ui/UsageCharts";
-import { axisCost, compactNumber, formatCost, heatLevel, heatQuartiles, HISTORY_WEEKS, historyDays, trendSince, trendStarts, trendTotals, type DayTotal, type UsageMetric } from "./usage";
+import { AreaTrend, CalendarGrid, type CalendarTick } from "../../ui/UsageCharts";
+import { axisCost, compactNumber, formatCost, heatLevel, heatQuartiles, HISTORY_WEEKS, historyDays, trendSince, trendStarts, trendTotals, type DayTotal, type UsageMetric, type UsageSeries } from "./usage";
 
 export function UsageMetricSwitch(props: { id: string; value: UsageMetric; onChange: (value: UsageMetric) => void }) {
   return (
@@ -16,7 +16,7 @@ export function UsageMetricSwitch(props: { id: string; value: UsageMetric; onCha
         { value: "tokens", label: t("usage.tokensLabel"), testID: `${props.id}-tokens` },
         { value: "cost", label: t("usage.costShort"), testID: `${props.id}-cost` },
       ]}
-      onChange={(value) => props.onChange(value === "cost" ? "cost" : "tokens")}
+      onChange={props.onChange}
     />
   );
 }
@@ -26,8 +26,6 @@ function reading(day: DayTotal, metric: UsageMetric): string {
   if (day.cost === null && day.partial) return t("usage.noPricedRecords");
   return formatCost(day.cost ?? 0, day.partial);
 }
-
-export type UsageSeries = TrendSeries & { buckets: UsageBucketView[] };
 
 export function UsageTrend(props: { series: UsageSeries[]; buckets: UsageBucketView[]; now: number; days: number; metric: UsageMetric; label: string }) {
   const points = computed(() => {
@@ -45,11 +43,12 @@ export function UsageTrend(props: { series: UsageSeries[]; buckets: UsageBucketV
         tick: tick.format(day.day),
         detail: reading(day, props.metric),
         value: day[props.metric] ?? 0,
-        series: series.map((days) => {
-          const row = days[index]!;
+        series: series.flatMap((days) => {
+          const row = days[index];
+          if (!row) return [];
           const start = end;
           end += row[props.metric] ?? 0;
-          return { start, end, detail: reading(row, props.metric) };
+          return [{ start, end, detail: reading(row, props.metric) }];
         }),
       };
     });

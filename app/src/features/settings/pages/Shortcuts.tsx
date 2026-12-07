@@ -5,6 +5,7 @@ import { Kbd } from "../../../ui/Kbd";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { prefs } from "../prefs";
 import { Row, settingText, type SettingEntry } from "../rows";
+import { sendShortcuts, shortcuts } from "../../../shared/shortcuts";
 
 function Keys(props: { keys: string[] }) {
   return (
@@ -14,7 +15,7 @@ function Keys(props: { keys: string[] }) {
   );
 }
 
-const send = () => (prefs().sendKey === "enter" ? "enter" : "mod+enter");
+const send = () => sendShortcuts[prefs().sendKey];
 const newline = () => (prefs().sendKey === "enter" ? "shift+enter" : "enter");
 
 type Shortcut = [SettingEntry, string | (() => string)];
@@ -23,27 +24,27 @@ const groups: { title: () => string; shortcuts: Shortcut[] }[] = [
   {
     title: () => t("settings.group.general"),
     shortcuts: [
-      [settingText("settings.key.newChat"), "mod+n"],
-      [settingText("settings.key.search"), "mod+k"],
-      [settingText("settings.key.settings"), "mod+,"],
-      [settingText("settings.key.toggleSidebar"), "mod+b"],
-      [settingText("settings.key.back"), "mod+["],
-      [settingText("settings.key.forward"), "mod+]"],
-      [settingText("settings.key.close"), "escape"],
+      [settingText("settings.key.newChat"), shortcuts.newChat],
+      [settingText("settings.key.search"), shortcuts.search],
+      [settingText("settings.key.settings"), shortcuts.settings],
+      [settingText("settings.key.toggleSidebar"), shortcuts.toggleSidebar],
+      [settingText("settings.key.back"), shortcuts.back],
+      [settingText("settings.key.forward"), shortcuts.forward],
+      [settingText("settings.key.close"), shortcuts.close],
     ],
   },
   {
     title: () => t("settings.group.workbench"),
     shortcuts: [
-      [settingText("settings.key.workbenchPanel"), "mod+alt+b"],
-      [settingText("settings.key.detailsCard"), "mod+shift+b"],
-      [settingText("settings.key.maximizePanel"), "mod+alt+e"],
-      [settingText("settings.key.toggleChanges"), "mod+shift+d"],
-      [settingText("settings.key.toggleFiles"), "mod+shift+f"],
-      [settingText("settings.key.toggleTerminal"), "mod+j"],
-      [settingText("settings.key.newSideChat"), "mod+shift+s"],
-      [settingText("settings.key.closePane"), "mod+w"],
-      [settingText("settings.key.reopenPane"), "mod+shift+t"],
+      [settingText("settings.key.workbenchPanel"), shortcuts.workbench],
+      [settingText("settings.key.detailsCard"), shortcuts.details],
+      [settingText("settings.key.maximizePanel"), shortcuts.maximize],
+      [settingText("settings.key.toggleChanges"), shortcuts.changes],
+      [settingText("settings.key.toggleFiles"), shortcuts.files],
+      [settingText("settings.key.toggleTerminal"), shortcuts.terminal],
+      [settingText("settings.key.newSideChat"), shortcuts.sideChat],
+      [settingText("settings.key.closePane"), shortcuts.closePane],
+      [settingText("settings.key.reopenPane"), shortcuts.reopenPane],
     ],
   },
   {

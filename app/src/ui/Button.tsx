@@ -3,6 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
+import { classes, focusRing } from "./styles";
 import { Txt } from "./Txt";
 
 export type ButtonVariant = "solid" | "ghost" | "outline" | "danger";
@@ -22,6 +23,13 @@ export type ButtonProps = {
   onPress?: () => void;
 };
 
+const looks: Record<ButtonVariant, string> = {
+  solid: "bg-ink px-3.5 hover:opacity-90 active:opacity-75",
+  danger: "bg-destructive-fill/90 px-3.5 hover:bg-destructive-fill/95 active:bg-destructive-fill",
+  ghost: "px-2.5 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
+  outline: "border border-line-2 bg-raised px-3 hover:bg-surface-1 active:bg-surface-2 selected:bg-surface-2",
+};
+
 export function Button(props: ButtonProps) {
   const variant = () => props.variant ?? "ghost";
   const filled = () => variant() === "solid" || variant() === "danger";
@@ -35,15 +43,11 @@ export function Button(props: ButtonProps) {
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       hitSlop={isNarrow() ? 8 : 0}
       onPress={props.onPress}
-      class="group flex-row items-center justify-center gap-1.5 rounded-full transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
+      class={classes("group flex-row items-center justify-center gap-1.5 rounded-full transition-colors duration-100 disabled:opacity-40", focusRing, looks[variant()])}
       classList={{
         "cursor-pointer": props.disabled !== true,
         "h-7 shrink-0": !props.wrap,
         "min-h-7 min-w-0 max-w-full shrink py-1 text-center": props.wrap === true,
-        "bg-ink px-3.5 hover:opacity-90 active:opacity-75": variant() === "solid",
-        "bg-destructive-fill/90 px-3.5 hover:bg-destructive-fill/95 active:bg-destructive-fill": variant() === "danger",
-        "px-2.5 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3": variant() === "ghost",
-        "border border-line-2 bg-raised px-3 hover:bg-surface-1 active:bg-surface-2 selected:bg-surface-2": variant() === "outline",
       }}
     >
       <If when={props.icon}>

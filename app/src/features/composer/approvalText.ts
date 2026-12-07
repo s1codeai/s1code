@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import type { ActionCode, ApprovalView } from "../../store/client";
+import type { ActionCode, ApprovalView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { relativePath } from "../thread/paths";
 
@@ -19,12 +19,12 @@ const groups: Record<ActionCode, ActionGroup> = {
   call: "generic",
 };
 
-const actionIcons: Record<ActionGroup, IconName> = {
-  execute: "terminal",
-  delete: "trash",
-  edit: "diff",
-  fetch: "cloud",
-  generic: "tool",
+const texts: Record<ActionGroup, { icon: IconName; request: (agent: string) => string; subject: () => string }> = {
+  execute: { icon: "terminal", request: (agent) => t("approval.run", { agent }), subject: () => t("approval.subject.execute") },
+  delete: { icon: "trash", request: (agent) => t("approval.delete", { agent }), subject: () => t("approval.subject.delete") },
+  edit: { icon: "diff", request: (agent) => t("approval.edit", { agent }), subject: () => t("approval.subject.edit") },
+  fetch: { icon: "cloud", request: (agent) => t("approval.fetch", { agent }), subject: () => t("approval.subject.fetch") },
+  generic: { icon: "tool", request: (agent) => t("approval.generic", { agent }), subject: () => t("approval.subject.generic") },
 };
 
 function approvalGroup(approval: ApprovalView): ActionGroup {
@@ -33,41 +33,15 @@ function approvalGroup(approval: ApprovalView): ActionGroup {
 }
 
 export function approvalIcon(approval: ApprovalView): IconName {
-  return actionIcons[approvalGroup(approval)];
+  return texts[approvalGroup(approval)].icon;
 }
 
 export function approvalRequest(approval: ApprovalView, agent: string): string {
-  switch (approvalGroup(approval)) {
-    case "execute":
-      return t("approval.run", { agent });
-    case "delete":
-      return t("approval.delete", { agent });
-    case "edit":
-      return t("approval.edit", { agent });
-    case "fetch":
-      return t("approval.fetch", { agent });
-    default:
-      return t("approval.generic", { agent });
-  }
-}
-
-function fallbackSubject(action: ActionCode): string {
-  switch (groups[action]) {
-    case "execute":
-      return t("approval.subject.execute");
-    case "delete":
-      return t("approval.subject.delete");
-    case "edit":
-      return t("approval.subject.edit");
-    case "fetch":
-      return t("approval.subject.fetch");
-    default:
-      return t("approval.subject.generic");
-  }
+  return texts[approvalGroup(approval)].request(agent);
 }
 
 export function approvalSubject(approval: ApprovalView): string {
   if (approval.command) return approval.command;
   if (approval.path) return relativePath(approval.path, approval.cwd ?? undefined);
-  return approval.title ?? fallbackSubject(approval.action);
+  return approval.title ?? texts[groups[approval.action]].subject();
 }

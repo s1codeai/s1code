@@ -15,8 +15,6 @@ test("a completed fake turn ends with a collapsed turn, the answer and its files
   expect(texts).toContain("fix parser");
   expect(texts).toContain("1 file changed");
   expect(texts).toContain("src/parser.rs");
-  expect(app.shows("id:env-menu")).toBe(false);
-  expect(app.shows("id:status-line")).toBe(false);
   expect(app.shows("id:context-ring")).toBe(true);
   const ring = app.layout("id:context-ring")!;
   const sendButton = app.layout("id:send")!;
@@ -29,11 +27,8 @@ test("a completed fake turn ends with a collapsed turn, the answer and its files
   expect(texts).not.toContain("Allow once");
   expect(texts).not.toContain("Explored");
   expect(app.shows("id:approval-dock")).toBe(false);
-  expect(app.shows("id:nav-approvals")).toBe(false);
-  expect(app.shows("id:chip-changes")).toBe(false);
   expect(app.shows("id:toggle-details")).toBe(true);
   expect(app.shows("id:toggle-workbench")).toBe(true);
-  expect(app.shows("id:toggle-changes")).toBe(false);
   expect(missingKeys(texts)).toEqual([]);
 });
 
@@ -170,6 +165,41 @@ for (const locale of ["en", "zh-CN"]) {
   });
 }
 
+for (const [locale, reason] of [
+  ["en", "This daemon was started by hand, so restart it where you started it"],
+  ["zh-CN", "这个 Daemon 是手动启动的，请在启动它的地方重启"],
+] as const) {
+  test(`a daemon that cannot restart itself disables Restart and says why in ${locale}`, async () => {
+    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    await app.waitFor("id:sidebar", { timeout: 10000 });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-environment");
+    await app.waitFor(`text:${reason}`);
+    expect(app.enabled("id:env-restart")).toBe(false);
+    await app.waitUntil(() => app.texts().some((text) => /PID \d+/.test(text)));
+  });
+}
+
+test("turning a cleanup rule on saves the number it shows without a toast", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-workspaces");
+  await app.press("id:worktree-cache-idle");
+  await app.waitFor("id:worktree-cache-idle-days");
+  await app.press("id:settings-nav-general");
+  await app.waitFor("id:settings-page-general");
+  await app.press("id:settings-nav-workspaces");
+  await app.waitUntil(() => app.value("id:worktree-cache-idle-days") === "8");
+  expect(app.shows("id:toast")).toBe(false);
+  await app.press("id:worktree-cache-idle");
+  await app.waitFor("id:worktree-cache-idle-days", { state: "gone" });
+  await app.press("id:settings-nav-general");
+  await app.press("id:settings-nav-workspaces");
+  await app.waitFor("id:worktree-cache-idle");
+  expect(app.shows("id:worktree-cache-idle-days")).toBe(false);
+});
+
 test("client preferences persist, reset, and search jumps to a specific row", async () => {
   const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("id:sidebar", { timeout: 10000 });
@@ -181,6 +211,7 @@ test("client preferences persist, reset, and search jumps to a specific row", as
   await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").sendKey === "mod-enter");
   await app.press("id:settings-row-settings.sendKey-reset");
   await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").sendKey === "enter");
+  expect(app.shows("id:toast")).toBe(false);
   await app.press("id:settings-nav-shortcuts");
   await app.waitFor("id:settings-page-shortcuts");
   await app.type("id:settings-search", "keep awake");
@@ -252,7 +283,6 @@ test("dragging the sidebar edge resizes it, keeps the width, and moves its windo
 test("the sidebar omits cross-thread approval inbox and the workbench resizes and maximizes", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { "workbench-width": "520" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
-  expect(app.shows("id:nav-inbox")).toBe(false);
   await app.keyboard.press("mod+shift+d");
   await app.waitFor("id:workbench");
   await app.waitUntil(() => app.layout("id:workbench-pane")?.width === 520);
@@ -264,6 +294,23 @@ test("the sidebar omits cross-thread approval inbox and the workbench resizes an
   await app.waitFor("id:main");
   expect(app.shows("id:workbench-pane")).toBe(true);
   expect(missingKeys(app.texts())).toEqual([]);
+});
+
+test("the right panel and its tabs come back after a reload", async () => {
+  const first = await open("./App.tsx", { ...wide, storage: {} });
+  await first.waitFor("id:review-files", { timeout: 10000 });
+  await first.press("id:review-files");
+  await first.waitFor("id:diff-panel");
+  await first.waitUntil(() => (first.storage()["workbench-by-thread"] ?? "").includes('"open":true'));
+  const reloaded = await open("./App.tsx", { ...wide, storage: first.storage() });
+  await reloaded.waitFor("id:diff-panel", { timeout: 10000 });
+  expect(reloaded.shows("id:tab-changes")).toBe(true);
+  await reloaded.press("id:close-workbench");
+  await reloaded.waitFor("id:workbench", { state: "gone" });
+  await reloaded.waitUntil(() => !(reloaded.storage()["workbench-by-thread"] ?? "").includes('"open":true'));
+  const closed = await open("./App.tsx", { ...wide, storage: reloaded.storage() });
+  await closed.waitFor("text:Worked for", { timeout: 10000 });
+  expect(closed.shows("id:workbench")).toBe(false);
 });
 
 test("the right panel opens tabs from the launcher, previews files, and remembers its tabs", async () => {
@@ -507,8 +554,6 @@ test("a parent folds its subagents from the leading chevron without opening and 
   await app.press("id:sidebar >> text:Sandbox approvals");
   await app.waitFor("id:side-chat");
   await app.waitFor("id:side-composer");
-  expect(app.shows("id:side-status-line")).toBe(false);
-  expect(app.shows("id:status-line")).toBe(false);
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
@@ -637,7 +682,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:model-delegate");
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
-    await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
+    await app.waitFor("id:conversation >> text:Sandbox approvals", { timeout: 15000 });
+    await app.waitFor(`id:sidebar >> text:${prompt}`);
     await app.rightClick(`id:sidebar >> text:${prompt}`);
     await app.press("id:thread-menu-archive");
     if (app.shows("id:confirm-dialog")) await app.press("id:confirm-accept");

@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../ui/Button";
-import { Frame } from "../../ui/Frame";
+import { Frame } from "./Frame";
 import { Glyph } from "../../ui/Glyph";
 import { Txt } from "../../ui/Txt";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";

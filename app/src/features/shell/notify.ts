@@ -1,18 +1,11 @@
 import { Notifications } from "nsh";
 import { t } from "nsh/i18n";
 import { prefs } from "../settings/prefs";
-import {
-  approvals,
-  onApprovalsChanged,
-  onThreadsChanged,
-  openThread,
-  threads,
-  type ApprovalView,
-  type ThreadStatus,
-  type ThreadView,
-} from "../../store/client";
+import { approvals, onApprovalsChanged, onThreadsChanged, threads } from "../../store/session";
+import { openThread } from "../../store/selection";
+import type { ApprovalView, ThreadStatus, ThreadView } from "../../store/types";
 import { approvalSubject } from "../composer/approvalText";
-import { agentName } from "./names";
+import { agentName } from "../../shared/names";
 
 const prefix = "approval:";
 const donePrefix = "done:";
@@ -69,7 +62,7 @@ export function watchApprovals(reveal: () => void) {
   }
 }
 
-export function finishedThreads(previous: ThreadView[], next: ThreadView[]): ThreadView[] {
+function finishedThreads(previous: ThreadView[], next: ThreadView[]): ThreadView[] {
   const busy = new Set(previous.filter((thread) => thread.busy).map((thread) => thread.threadId));
   return next.filter((thread) => busy.has(thread.threadId) && finished.has(thread.status) && !thread.parentThreadId);
 }

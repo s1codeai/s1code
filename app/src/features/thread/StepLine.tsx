@@ -6,6 +6,7 @@ import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Txt } from "../../ui/Txt";
 import type { StepText } from "./describe";
+import { focusRing } from "../../ui/styles";
 
 export type StepLineProps = {
   text: StepText;
@@ -19,6 +20,10 @@ export type StepLineProps = {
 function Line(props: StepLineProps) {
   const open = () => props.open === true;
   const live = computed(() => props.text.live);
+  const verbTone = () => {
+    if (live()) return "1";
+    return props.text.waiting ? "warning" : "3";
+  };
   const settle = createMotion();
   let wasLive = false;
   effect(() => {
@@ -44,7 +49,7 @@ function Line(props: StepLineProps) {
       <View class="min-w-0 shrink flex-row items-start gap-1.5">
         <Txt
           size="step"
-          tone={live() ? "1" : props.text.waiting ? "warning" : "3"}
+          tone={verbTone()}
           pulse={live()}
           lines={1}
           shrink={!props.text.object}
@@ -112,7 +117,7 @@ export function StepLine(props: StepLineProps) {
         <View
           role="button"
           focusable
-          class="group self-start max-w-full cursor-pointer rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
+          class={`group self-start max-w-full cursor-pointer rounded-sm ${focusRing}`}
           testID={props.testID}
           accessibilityLabel={label()}
           accessibilityState={{ expanded: props.open === true }}

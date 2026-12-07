@@ -8,7 +8,10 @@ use s1_protocol::model::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Store, StoreResult, bump_thread, insert_event, next_seq, upsert_item};
+use super::row::{self, RowExt};
+use super::{Store, StoreResult, append_in, bump_thread, insert_event, next_seq, upsert_item};
+
+use crate::sync::LockExt;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct QueuedMessage {
@@ -70,10 +73,10 @@ pub(super) fn pending_initial(
         .query_row(
             &format!("SELECT {COLUMNS} FROM thread_queue WHERE thread_id=?1 AND client_msg_id=?2"),
             params![thread.as_str(), ClientMsgId::initial(thread).as_str()],
-            read_entry,
+            QueueRow::read,
         )
         .optional()?;
-    row.map(entry_of)
+    row.map(QueueRow::into_entry)
         .transpose()
         .map(|entry| entry.map(|entry| entry.pending_item()))
 }
@@ -134,36 +137,45 @@ impl NewMessage {
 
 const COLUMNS: &str = "queue_id, thread_id, client_msg_id, payload_json, created_at";
 
-fn read_entry(row: &Row<'_>) -> rusqlite::Result<(String, String, Option<String>, String, i64)> {
-    Ok((
-        row.get(0)?,
-        row.get(1)?,
-        row.get(2)?,
-        row.get(3)?,
-        row.get(4)?,
-    ))
+struct QueueRow {
+    queue_id: String,
+    thread_id: ThreadId,
+    client_msg_id: Option<ClientMsgId>,
+    payload_json: String,
+    created_at: Timestamp,
 }
 
-fn entry_of(row: (String, String, Option<String>, String, i64)) -> StoreResult<QueuedMessage> {
-    let (queue_id, thread_id, client_msg_id, json, created_at) = row;
-    let payload: QueuePayload = serde_json::from_str(&json)?;
-    Ok(QueuedMessage {
-        turn_id: payload
-            .turn_id
-            .unwrap_or_else(|| TurnId::from_raw(queue_id.clone())),
-        queue_id,
-        thread_id: ThreadId::from_raw(thread_id),
-        client_msg_id: client_msg_id.map(ClientMsgId::from_raw),
-        item_id: payload.item_id,
-        text: payload.text,
-        delegated_from: payload.delegated_from,
-        fresh_context: payload.fresh_context,
-        output_schema: payload.output_schema,
-        own_turn: payload.own_turn,
-        attachments: payload.attachments,
-        context: payload.context,
-        created_at,
-    })
+impl QueueRow {
+    fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            queue_id: row.get(0)?,
+            thread_id: row.id(1)?,
+            client_msg_id: row.id_opt(2)?,
+            payload_json: row.get(3)?,
+            created_at: row.get(4)?,
+        })
+    }
+
+    fn into_entry(self) -> StoreResult<QueuedMessage> {
+        let payload: QueuePayload = serde_json::from_str(&self.payload_json)?;
+        Ok(QueuedMessage {
+            turn_id: payload
+                .turn_id
+                .unwrap_or_else(|| TurnId::from_raw(self.queue_id.clone())),
+            queue_id: self.queue_id,
+            thread_id: self.thread_id,
+            client_msg_id: self.client_msg_id,
+            item_id: payload.item_id,
+            text: payload.text,
+            delegated_from: payload.delegated_from,
+            fresh_context: payload.fresh_context,
+            output_schema: payload.output_schema,
+            own_turn: payload.own_turn,
+            attachments: payload.attachments,
+            context: payload.context,
+            created_at: self.created_at,
+        })
+    }
 }
 
 fn payload_of(entry: &QueuedMessage) -> QueuePayload {
@@ -216,7 +228,7 @@ impl Store {
         thread: &ThreadId,
         client_msg_id: &ClientMsgId,
     ) -> StoreResult<Option<ItemId>> {
-        accepted_item(&self.lock(), thread, client_msg_id)
+        accepted_item(&self.conn.locked(), thread, client_msg_id)
     }
 
     pub fn enqueue_message(
@@ -236,7 +248,7 @@ impl Store {
         message: NewMessage,
         at: Timestamp,
     ) -> StoreResult<Enqueued> {
-        let mut conn = self.lock();
+        let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         let result = Self::enqueue_in(&tx, thread, client_msg_id, message, at)?;
         tx.commit()?;
@@ -300,15 +312,15 @@ impl Store {
     }
 
     pub fn queued(&self, thread: &ThreadId) -> StoreResult<Vec<QueuedMessage>> {
-        let rows: Vec<_> = {
-            let conn = self.lock();
-            let mut stmt = conn.prepare(&format!(
+        let rows = row::list(
+            &self.conn.locked(),
+            &format!(
                 "SELECT {COLUMNS} FROM thread_queue WHERE thread_id = ?1 ORDER BY position, rowid"
-            ))?;
-            stmt.query_map([thread.as_str()], read_entry)?
-                .collect::<Result<_, _>>()?
-        };
-        rows.into_iter().map(entry_of).collect()
+            ),
+            [thread.as_str()],
+            QueueRow::read,
+        )?;
+        rows.into_iter().map(QueueRow::into_entry).collect()
     }
 
     pub fn next_queued(&self, thread: &ThreadId) -> StoreResult<Option<QueuedMessage>> {
@@ -331,7 +343,7 @@ impl Store {
         thread: &ThreadId,
         mutation: QueueMutation<'_>,
     ) -> StoreResult<(usize, Option<(u64, ThreadEvent)>)> {
-        let mut conn = self.lock();
+        let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         let before = pending_initial(&tx, thread)?;
         let count = match mutation {
@@ -368,10 +380,7 @@ impl Store {
                         item_id: before.item_id,
                     },
                 };
-                let seq = next_seq(&tx, thread)?;
-                let at = s1_protocol::model::now_ms();
-                insert_event(&tx, thread, seq, &event, at)?;
-                bump_thread(&tx, thread, seq, at)?;
+                let seq = append_in(&tx, thread, &event, None, s1_protocol::model::now_ms())?;
                 update = Some((seq, event));
             }
         }
@@ -386,18 +395,19 @@ impl Store {
 
     pub fn remove_queued(&self, queue_id: &str) -> StoreResult<bool> {
         let thread = self
-            .lock()
+            .conn
+            .locked()
             .query_row(
                 "SELECT thread_id FROM thread_queue WHERE queue_id=?1",
                 [queue_id],
-                |row| row.get::<_, String>(0),
+                |row| row.id::<ThreadId>(0),
             )
             .optional()?;
         let Some(thread) = thread else {
             return Ok(false);
         };
         Ok(self
-            .mutate_queue(&ThreadId::from_raw(thread), QueueMutation::Remove(queue_id))?
+            .mutate_queue(&thread, QueueMutation::Remove(queue_id))?
             .0
             != 0)
     }
@@ -418,7 +428,7 @@ impl Store {
             .and_then(|before| order.iter().position(|id| id == before))
             .unwrap_or(order.len());
         order.insert(index, queue_id.to_owned());
-        let mut conn = self.lock();
+        let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         for (position, id) in order.iter().enumerate() {
             tx.execute(
@@ -435,12 +445,11 @@ impl Store {
     }
 
     pub fn queue_len(&self, thread: &ThreadId) -> StoreResult<u64> {
-        let n: i64 = self.lock().query_row(
+        Ok(self.conn.locked().query_row(
             "SELECT count(*) FROM thread_queue WHERE thread_id = ?1",
             [thread.as_str()],
-            |r| r.get(0),
-        )?;
-        Ok(n as u64)
+            |r| r.unsigned(0),
+        )?)
     }
 
     pub fn deliver_queued(
@@ -450,7 +459,7 @@ impl Store {
         at: Timestamp,
     ) -> StoreResult<Vec<(u64, ThreadEvent)>> {
         let item = entry.user_item(turn, ItemStatus::Completed, at);
-        let mut conn = self.lock();
+        let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         let thread = entry.thread_id.as_str();
         let changed_agent: bool = tx.query_row(
@@ -509,16 +518,8 @@ mod tests {
         store
             .create_thread(
                 NewThread {
-                    project_id: project.project_id,
-                    parent_thread_id: None,
-                    title: "t".into(),
-                    agent_id: "fake".into(),
-                    model_id: None,
-                    effort: None,
                     permission_mode: PermissionMode::FullAccess,
-                    interaction_mode: Default::default(),
-                    created_by: Default::default(),
-                    creation_source: Default::default(),
+                    ..crate::store::fixtures::new_thread(project.project_id)
                 },
                 0,
             )

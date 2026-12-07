@@ -64,6 +64,10 @@ impl ToolError {
         }
     }
 
+    pub fn refused(message: impl Into<String>) -> Self {
+        Self::new(FailureCode::OrchestrationError, message)
+    }
+
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new(FailureCode::InvalidRequest, message)
     }

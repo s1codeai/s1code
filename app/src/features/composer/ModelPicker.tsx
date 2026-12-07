@@ -1,19 +1,21 @@
 import { computed, keymap, Scroll, signal, type Signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { agentSettings, saveAgentSettings, type AgentView, type ModelView, type PermissionMode } from "../../store/client";
+import { agentSettings, saveAgentSettings } from "../../store/settings";
+import type { AgentView, ModelView, PermissionMode } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
-import { PickerHeader, PickerNote, PickerRow, RailTile } from "../../ui/PickerParts";
+import { PickerHeader, PickerNote, PickerRow, RailTile } from "./PickerParts";
 import { Pressable } from "../../ui/Pressable";
 import { Popover } from "../../ui/Popover";
 import { Segmented } from "../../ui/Segmented";
 import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { configuredModel, effortLabel, effortsFor, modelName, tierLabel, visibleModels } from "../settings/common";
-import { persist } from "../shell/feedback";
+import { configuredModel, defaultEffortOf, effortsFor, modelName, modelOf, visibleModels } from "../../store/models";
+import { effortLabel, tierLabel } from "../../shared/models";
+import { persist } from "../../shared/feedback";
 import { familyName, modelChoices, type ModelChoice } from "./modelChoices";
 import { permissionHint, permissionLabel, permissionModes } from "./permission";
 
@@ -28,23 +30,24 @@ export type ModelPickerProps = {
   agentLockReason?: string;
   switchingContext?: boolean;
   testID: string;
+  agentTestID: string;
   onChoose: (agentId: string, model: string, effort: string) => void;
   onPermission: (mode: PermissionMode) => void;
 };
 
 const featuredScenarios = new Set(["import-stream", "parser-guardrails", "report-polish", "diagnostic-refactor", "compatibility-spike"]);
 
-export function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
+function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
   if (!model) return agent?.name ?? agentId ?? t("new.noAgents");
   return familyName(agent?.models ?? [], model) ?? modelName(agent, model);
 }
 
-export function effectiveModel(agent: AgentView | undefined, explicit: string): string {
+function effectiveModel(agent: AgentView | undefined, explicit: string): string {
   if (explicit || !agent) return explicit;
   return configuredModel(agent, agentSettings(agent.agentId).defaultModel);
 }
 
-export function effectiveEffort(agent: AgentView | undefined, model: string, explicit: string): string {
+function effectiveEffort(agent: AgentView | undefined, model: string, explicit: string): string {
   const variant = modelChoices(agent?.models ?? [])
     .flatMap((choice) => choice.variants)
     .find((entry) => entry.modelId === model);
@@ -52,7 +55,7 @@ export function effectiveEffort(agent: AgentView | undefined, model: string, exp
   const supported = effortsFor(agent, model);
   if (!supported.length) return "";
   if (explicit && supported.includes(explicit)) return explicit;
-  return agent?.models.find((entry) => entry.modelId === model)?.defaultEffort ?? "";
+  return defaultEffortOf(agent, model);
 }
 
 function reasoningLabel(level: string, model: ModelView | undefined): string {
@@ -66,7 +69,7 @@ function reasoningLabel(level: string, model: ModelView | undefined): string {
 function fastTier(agent: AgentView | undefined, model: string): boolean {
   if (!agent) return false;
   const tier = agentSettings(agent.agentId).serviceTier;
-  return !!tier && !!agent.models.find((entry) => entry.modelId === model)?.serviceTiers.some((entry) => entry.id === tier);
+  return !!tier && !!modelOf(agent, model)?.serviceTiers.some((entry) => entry.id === tier);
 }
 
 function Rail(props: { catalog: AgentView[]; prefix: string; focus: string | undefined; lockReason?: string; switchingContext?: boolean; current: string | undefined; onFocus: (id: string) => void }) {
@@ -190,7 +193,7 @@ function PermissionMenu(props: { modes: PermissionMode[]; mode: PermissionMode; 
   );
 }
 
-function PickerBody(props: ModelPickerProps) {
+function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
   const focus = signal<string | undefined>(props.agentId);
   const query = signal("");
   const moreOpen = signal(false);
@@ -203,7 +206,7 @@ function PickerBody(props: ModelPickerProps) {
   const needle = () => query().trim().toLowerCase();
   const choices = () => needle() ? all() : [...main(), ...more()];
   const chosen = () => choices().find((choice) => choice.modelId === model() || choice.variants.some((variant) => variant.modelId === model()));
-  const chosenModel = () => agent()?.models.find((entry) => entry.modelId === model());
+  const chosenModel = () => modelOf(agent(), model());
   const effort = () => effectiveEffort(agent(), model(), sameAgent() ? props.effort : agentSettings(focus() ?? "").defaultEffort);
   const fold = () => !needle() && more().length > 0;
   const direct = () => {
@@ -227,19 +230,24 @@ function PickerBody(props: ModelPickerProps) {
   };
   const commit = (model: string, effort: string) => {
     const id = focus();
-    if (!id || (!sameAgent() && props.agentLockReason)) return;
+    if (!id || (!sameAgent() && props.agentLockReason)) return false;
     props.onChoose(id, model, effort);
+    return true;
+  };
+  const commitAndClose = (model: string, effort: string) => {
+    if (commit(model, effort)) props.onPicked();
   };
   const pick = (choice: ModelChoice) => {
     const current = effort();
-    if (choice.variants.length) {
-      const variant = choice.variants.find((entry) => entry.level === current) ?? choice.variants[0]!;
-      commit(variant.modelId, "");
+    const variant = choice.variants.find((entry) => entry.level === current) ?? choice.variants[0];
+    if (variant) {
+      commitAndClose(variant.modelId, "");
       return;
     }
     const supported = effortsFor(agent(), choice.modelId);
-    const fallback = agent()?.models.find((entry) => entry.modelId === choice.modelId)?.defaultEffort ?? "";
-    commit(choice.modelId, !supported.length ? "" : current === "" || supported.includes(current) ? current : fallback);
+    const fallback = defaultEffortOf(agent(), choice.modelId);
+    const kept = current === "" || supported.includes(current) ? current : fallback;
+    commitAndClose(choice.modelId, supported.length ? kept : "");
   };
   const levels = () => {
     const choice = chosen();
@@ -285,7 +293,7 @@ function PickerBody(props: ModelPickerProps) {
   return (
     <View class="flex-col" classList={{ "w-[616px] h-[372px]": !isNarrow(), "w-[340px] h-[440px]": isNarrow() }}>
       <View class="min-h-0 flex-1 flex-row">
-        <Rail catalog={props.catalog} prefix={props.testID.replace(/-menu$/, "")} focus={focus()} current={props.agentId} lockReason={props.agentLockReason} switchingContext={props.switchingContext} onFocus={focusAgent} />
+        <Rail catalog={props.catalog} prefix={props.agentTestID} focus={focus()} current={props.agentId} lockReason={props.agentLockReason} switchingContext={props.switchingContext} onFocus={focusAgent} />
         <View class="min-w-0 flex-1 flex-col pt-2">
           <View class="mx-3">
             <SearchField
@@ -303,7 +311,7 @@ function PickerBody(props: ModelPickerProps) {
           </View>
           <Scroll class="min-h-0 flex-1" contentClass="gap-0.5 px-1.5 py-1.5">
             <If when={agent()?.available && choices().length === 0 && !query()}>
-              <PickerRow label={t("picker.useAgent", { agent: agent()?.name ?? "" })} checked={sameAgent()} onPress={() => commit("", "")} />
+              <PickerRow label={t("picker.useAgent", { agent: agent()?.name ?? "" })} checked={sameAgent()} onPress={() => commitAndClose("", "")} />
             </If>
             <Each of={direct()} key={(entry) => entry.modelId}>{row}</Each>
             <If when={fold()}>
@@ -346,7 +354,7 @@ export function ModelPicker(props: ModelPickerProps) {
   const agent = () => props.catalog.find((entry) => entry.agentId === props.agentId);
   const model = () => effectiveModel(agent(), props.model);
   const effort = () => effectiveEffort(agent(), model(), props.effort);
-  const selected = () => agent()?.models.find((entry) => entry.modelId === model());
+  const selected = () => modelOf(agent(), model());
   return (
     <Popover
       open={open()}
@@ -365,7 +373,7 @@ export function ModelPicker(props: ModelPickerProps) {
         />
       }
     >
-      <PickerBody {...props} />
+      <PickerBody {...props} onPicked={() => open.set(false)} />
     </Popover>
   );
 }

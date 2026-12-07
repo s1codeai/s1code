@@ -1,48 +1,426 @@
-use s1_protocol::Op;
+use nsh_core::prelude::*;
+use s1_client_core::git_actions;
 use s1_protocol::checkpoint::{CheckpointRollbackParams, RollbackFailure};
+use s1_protocol::context::{ContextFile, ContextReport, ContextSlice, ContextTool};
 use s1_protocol::ids::{ProjectId, ThreadId, TurnId};
-use s1_protocol::model::WorkspaceCatalogParams;
+use s1_protocol::model::{ProviderSkill, WorkspaceCatalog, WorkspaceCatalogParams};
 use s1_protocol::ops::{
-    AgentWorkspaceCatalog, CheckpointRollback, EditorList, EditorOpen, Empty, GitCommitsList,
-    GitDiffGet, GitRefsList, GitStatusRefresh, GitSummaryGet, ProjectRef, ProjectWorktreeRefsGet,
-    ThreadContextGet, ThreadRef, UsageSummaryGet, UsageSummaryParams, WorkspaceEntriesList,
-    WorkspaceSearchQuery,
+    AgentWorkspaceCatalog, CheckpointRollback, EditorList, EditorOpen, Empty, GitActionInfoGet,
+    GitCommitCreate, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitPull, GitPush,
+    GitRefsList, GitStatusRefresh, GitSummaryGet, ProjectRef, ProjectWorktreeRefsGet,
+    ThreadContextGet, UsageBucket, UsageDay, UsageSummary, UsageSummaryGet, UsageSummaryParams,
+    WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::workbench::{
-    DiffStat, EditorOpenParams, GitCommitsParams, GitDiffParams, WorkspaceEntriesParams,
-    WorkspaceSearchKind, WorkspaceSearchParams, WorkspaceSearchRoot,
+    DiffStat, EditorInfo, EditorOpenParams, GitCommit, GitCommitMessageParams, GitCommitParams,
+    GitCommitsParams, GitDiff, GitDiffFile, GitDiffParams, GitPushParams, GitRef, GitRefs,
+    GitSummary, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceEntry, WorkspaceSearch,
+    WorkspaceSearchHit, WorkspaceSearchKind, WorkspaceSearchParams, WorkspaceSearchRoot,
 };
 
-use crate::codes::EditorKind;
-use crate::failure::{ActionResult, FailureCode};
-use crate::session;
-use crate::views::{
-    ContextFileView, ContextReportView, ContextSliceView, ContextToolView, DiffStatView,
-    EditorView, EditorsView, GitCommitView, GitCommitsView, GitDiffFileView, GitDiffOptions,
-    GitDiffView, GitRefView, GitRefsView, GitSummaryView, ProviderSkillView, RollbackView,
-    SearchHitView, SlashCommandView, UsageBucketView, UsageDayView, UsageSessionsView,
-    UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceEntryView,
-    WorkspaceSearchView, WorktreeOptionsView,
+use crate::actions;
+use crate::bridge::{ActionResult, Bridge, view_from};
+use crate::codes::{
+    ContextKind, DiffScope, EditorKind, EntryKind, FailureCode, GitFileStatus, GitQuickAction,
+    RollbackReason, SkillScope,
 };
+use crate::drafts;
+use crate::rpc::{self, Failure, Fallible, fallible, thread_ref};
+use crate::state::with_store;
 
-pub trait Fallible: Default {
-    fn set_error(&mut self, code: FailureCode);
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorktreeOptionsView {
+    pub repository: bool,
+    pub has_remote: bool,
+    pub prefer_worktree: bool,
+    pub start_from_origin: bool,
+    pub base_ref: Option<GitRefView>,
+    pub branches: Vec<GitRefView>,
+    pub previous_path: Option<String>,
+    pub previous_branch: Option<String>,
 }
 
-macro_rules! fallible {
-    ($($view:ty),+ $(,)?) => {
-        $(impl Fallible for $view {
-            fn set_error(&mut self, code: FailureCode) {
-                self.error = Some(code);
-            }
-        })+
-    };
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct DiffStatView {
+    pub files: u32,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+view_from!(DiffStat => DiffStatView { files, additions, deletions });
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitSummaryView {
+    pub repo: bool,
+    pub branch: Option<String>,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub base_ref: Option<String>,
+    pub against_base: DiffStatView,
+    pub uncommitted: DiffStatView,
+    pub error: Option<FailureCode>,
+}
+
+view_from!(GitSummary => GitSummaryView {
+    repo,
+    branch,
+    upstream,
+    ahead,
+    behind,
+    base_ref,
+    against_base,
+    uncommitted,
+    ..Default::default()
+});
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitDiffOptions {
+    pub scope: DiffScope,
+    pub base: Option<String>,
+    pub commit: Option<String>,
+    pub turn_id: Option<String>,
+    pub ignore_whitespace: bool,
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct GitDiffFileView {
+    pub path: String,
+    pub old_path: Option<String>,
+    pub status: GitFileStatus,
+    pub additions: u32,
+    pub deletions: u32,
+    pub binary: bool,
+    pub too_large: bool,
+}
+
+view_from!(GitDiffFile => GitDiffFileView {
+    path,
+    old_path,
+    status,
+    additions,
+    deletions,
+    binary,
+    too_large,
+});
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitDiffView {
+    pub base_ref: Option<String>,
+    pub files: Vec<GitDiffFileView>,
+    pub patch: String,
+    pub truncated: bool,
+    pub error: Option<FailureCode>,
+}
+
+view_from!(GitDiff => GitDiffView {
+    base_ref,
+    files,
+    patch,
+    truncated,
+    ..Default::default()
+});
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct RollbackView {
+    pub prompt: Option<String>,
+    pub reason: Option<RollbackReason>,
+    pub backup: Option<String>,
+    pub error: Option<FailureCode>,
+}
+
+impl Fallible for RollbackView {
+    fn failed(failure: Failure) -> Self {
+        Self {
+            reason: failure
+                .text("reason")
+                .and_then(RollbackFailure::parse)
+                .map(Into::into),
+            backup: failure.text("backup").map(str::to_owned),
+            error: Some(failure.code),
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitRefView {
+    pub name: String,
+    pub remote: bool,
+}
+
+view_from!(GitRef => GitRefView { name, remote });
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitRefsView {
+    pub default_base: Option<String>,
+    pub branches: Vec<GitRefView>,
+    pub error: Option<FailureCode>,
+}
+
+view_from!(GitRefs => GitRefsView {
+    default_base,
+    branches,
+    ..Default::default()
+});
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitCommitView {
+    pub sha: String,
+    pub short: String,
+    pub subject: String,
+    pub author: String,
+    pub time_ms: f64,
+}
+
+view_from!(GitCommit => GitCommitView { sha, short, subject, author, time_ms });
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitCommitsView {
+    pub commits: Vec<GitCommitView>,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WorkspaceEntryView {
+    pub name: String,
+    pub path: String,
+    pub kind: EntryKind,
+    pub ignored: bool,
+    pub git: Option<GitFileStatus>,
+    pub changed_inside: bool,
+    pub size_bytes: Option<f64>,
+    pub binary: bool,
+}
+
+view_from!(WorkspaceEntry => WorkspaceEntryView {
+    name,
+    path,
+    kind,
+    ignored,
+    git,
+    changed_inside,
+    size_bytes,
+    binary,
+});
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ContextSliceView {
+    pub kind: ContextKind,
+    pub tokens: f64,
+}
+
+view_from!(ContextSlice => ContextSliceView { kind, tokens });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ContextToolView {
+    pub name: String,
+    pub server: Option<String>,
+    pub tokens: f64,
+    pub loaded: bool,
+}
+
+view_from!(ContextTool => ContextToolView { name, server, tokens, loaded });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ContextFileView {
+    pub path: String,
+    pub tokens: f64,
+}
+
+view_from!(ContextFile => ContextFileView { path, tokens });
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct UsageBucketView {
+    pub agent_id: String,
+    pub model_id: Option<String>,
+    pub hour: f64,
+    pub start: Option<f64>,
+    pub turns: f64,
+    pub input_tokens: f64,
+    pub output_tokens: f64,
+    pub stream_ms: f64,
+    pub stream_tokens: f64,
+    pub cost_usd: Option<f64>,
+    pub priced_turns: f64,
+    pub cache_read_tokens: f64,
+    pub cache_write_tokens: f64,
+    pub timed_turns: f64,
+    pub cache_savings_usd: Option<f64>,
+    pub unrated_cache_reads: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct UsageDayView {
+    pub day: f64,
+    pub start: Option<f64>,
+    pub tokens: f64,
+    pub turns: f64,
+    pub cost_usd: Option<f64>,
+    pub priced_turns: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct UsageSessionsView {
+    pub agent_id: String,
+    pub count: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct UsageSummaryView {
+    pub buckets: Vec<UsageBucketView>,
+    pub history: Vec<UsageDayView>,
+    pub sessions: Vec<UsageSessionsView>,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ContextReportView {
+    pub available: bool,
+    pub used: f64,
+    pub window: f64,
+    pub model: Option<String>,
+    pub slices: Vec<ContextSliceView>,
+    pub mcp_tools: Vec<ContextToolView>,
+    pub memory_files: Vec<ContextFileView>,
+    pub updated_at: f64,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorkspaceEntriesView {
+    pub root: String,
+    pub dir: String,
+    pub entries: Vec<WorkspaceEntryView>,
+    pub truncated: bool,
+    pub error: Option<FailureCode>,
+}
+
+view_from!(WorkspaceEntries => WorkspaceEntriesView {
+    root,
+    dir,
+    entries,
+    truncated,
+    ..Default::default()
+});
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SearchHitView {
+    pub path: String,
+    pub kind: EntryKind,
+}
+
+view_from!(WorkspaceSearchHit => SearchHitView { path, kind });
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorkspaceSearchView {
+    pub entries: Vec<SearchHitView>,
+    pub truncated: bool,
+    pub error: Option<FailureCode>,
+}
+
+view_from!(WorkspaceSearch => WorkspaceSearchView {
+    entries,
+    truncated,
+    ..Default::default()
+});
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SlashCommandView {
+    pub name: String,
+    pub description: Option<String>,
+    pub hint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProviderSkillView {
+    pub name: String,
+    pub description: Option<String>,
+    pub scope: Option<SkillScope>,
+    pub invoke: String,
+}
+
+view_from!(ProviderSkill => ProviderSkillView { name, description, scope, invoke });
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorkspaceCatalogView {
+    pub agent_id: String,
+    pub cwd: String,
+    pub commands: Vec<SlashCommandView>,
+    pub skills: Vec<ProviderSkillView>,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct EditorView {
+    pub id: String,
+    pub kind: EditorKind,
+}
+
+view_from!(EditorInfo => EditorView { id, kind });
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct EditorsView {
+    pub editors: Vec<EditorView>,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitActionInfoView {
+    pub can_commit: bool,
+    pub can_push: bool,
+    pub repo: bool,
+    pub action: GitQuickAction,
+    pub branch: Option<String>,
+    pub is_default_branch: bool,
+    pub can_generate: bool,
+    pub merging: bool,
+    pub unresolved_conflicts: bool,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitCommitOptions {
+    pub message: String,
+    pub file_paths: Vec<String>,
+    pub expected_branch: Option<String>,
+    pub confirm_default: bool,
+    pub feature_branch: bool,
+}
+
+#[derive(Debug, Clone, Default, JsObject)]
+pub struct GitActionView {
+    pub remote_ref: Option<String>,
+    pub upstream_branch: Option<String>,
+    pub ok: bool,
+    pub code: Option<FailureCode>,
+    pub reason: Option<String>,
+    pub branch: Option<String>,
+    pub commit_sha: Option<String>,
+    pub message: Option<String>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Fallible for GitActionView {
+    fn failed(failure: Failure) -> Self {
+        let text = |key: &str| failure.text(key).map(str::to_owned);
+        Self {
+            code: Some(failure.code),
+            reason: text("reason"),
+            remote_ref: text("remote_ref"),
+            branch: text("branch"),
+            commit_sha: text("commit_sha"),
+            stdout: text("stdout").unwrap_or_default(),
+            stderr: text("stderr").unwrap_or_default(),
+            ..Self::default()
+        }
+    }
 }
 
 fallible!(
     UsageSummaryView,
     ContextReportView,
-    RollbackView,
     GitSummaryView,
     GitDiffView,
     GitRefsView,
@@ -53,229 +431,160 @@ fallible!(
     EditorsView,
 );
 
-pub fn failed<V: Fallible>(code: FailureCode) -> V {
-    let mut view = V::default();
-    view.set_error(code);
-    view
+fn usd(nanos: u64) -> f64 {
+    nanos as f64 / 1e9
 }
 
-async fn request<O: Op, V: Fallible>(params: O::Params, map: impl FnOnce(O::Output) -> V) -> V {
-    let Some(session) = session::current() else {
-        return failed(FailureCode::Disconnected);
-    };
-    match session.request::<O>(&params).await {
-        Ok(output) => map(output),
-        Err(error) => failed(error.code.into()),
+fn usage_bucket(b: UsageBucket) -> UsageBucketView {
+    UsageBucketView {
+        agent_id: b.agent_id,
+        model_id: b.model_id,
+        hour: b.hour as f64,
+        start: b.start.bridge(),
+        turns: b.turns as f64,
+        input_tokens: b.input_tokens as f64,
+        output_tokens: b.output_tokens as f64,
+        stream_ms: b.stream_ms as f64,
+        stream_tokens: b.stream_tokens as f64,
+        cost_usd: b.cost_nanos.map(usd),
+        priced_turns: b.priced_turns as f64,
+        cache_read_tokens: b.cache_read_tokens as f64,
+        cache_write_tokens: b.cache_write_tokens as f64,
+        timed_turns: b.timed_turns as f64,
+        cache_savings_usd: b.cache_savings_nanos.map(|value| value as f64 / 1e9),
+        unrated_cache_reads: b.unrated_cache_reads as f64,
     }
 }
 
-fn thread_ref(thread_id: String) -> ThreadRef {
-    ThreadRef {
-        thread_id: ThreadId::from_raw(thread_id),
+fn usage_day(day: UsageDay) -> UsageDayView {
+    UsageDayView {
+        day: day.day as f64,
+        start: day.start.bridge(),
+        tokens: day.tokens as f64,
+        turns: day.turns as f64,
+        cost_usd: day.cost_nanos.map(usd),
+        priced_turns: day.priced_turns as f64,
     }
 }
 
-fn stat(stat: DiffStat) -> DiffStatView {
-    DiffStatView {
-        files: stat.files,
-        additions: stat.additions,
-        deletions: stat.deletions,
+fn usage_view(summary: UsageSummary) -> UsageSummaryView {
+    UsageSummaryView {
+        buckets: summary.buckets.into_iter().map(usage_bucket).collect(),
+        history: summary.history.into_iter().map(usage_day).collect(),
+        sessions: summary
+            .sessions
+            .into_iter()
+            .map(|(agent_id, count)| UsageSessionsView {
+                agent_id,
+                count: count as f64,
+            })
+            .collect(),
+        error: None,
     }
 }
 
 pub async fn usage_summary(
+    env_id: &str,
     since: f64,
     history_since: Option<f64>,
     bucket_starts: Vec<f64>,
     history_starts: Vec<f64>,
 ) -> UsageSummaryView {
-    request::<UsageSummaryGet, _>(
-        UsageSummaryParams {
-            since: since as i64,
-            history_since: history_since.map(|at| at as i64),
-            bucket_starts: bucket_starts.into_iter().map(|at| at as i64).collect(),
-            history_starts: history_starts.into_iter().map(|at| at as i64).collect(),
-        },
-        |summary| UsageSummaryView {
-            buckets: summary
-                .buckets
-                .into_iter()
-                .map(|b| UsageBucketView {
-                    agent_id: b.agent_id,
-                    model_id: b.model_id,
-                    hour: b.hour as f64,
-                    start: b.start.map(|at| at as f64),
-                    turns: b.turns as f64,
-                    input_tokens: b.input_tokens as f64,
-                    output_tokens: b.output_tokens as f64,
-                    stream_ms: b.stream_ms as f64,
-                    stream_tokens: b.stream_tokens as f64,
-                    cost_usd: b.cost_nanos.map(|value| value as f64 / 1e9),
-                    priced_turns: b.priced_turns as f64,
-                    cache_read_tokens: b.cache_read_tokens as f64,
-                    cache_write_tokens: b.cache_write_tokens as f64,
-                    timed_turns: b.timed_turns as f64,
-                    cache_savings_usd: b.cache_savings_nanos.map(|value| value as f64 / 1e9),
-                    unrated_cache_reads: b.unrated_cache_reads as f64,
-                })
-                .collect(),
-            history: summary
-                .history
-                .into_iter()
-                .map(|day| UsageDayView {
-                    day: day.day as f64,
-                    start: day.start.map(|at| at as f64),
-                    tokens: day.tokens as f64,
-                    turns: day.turns as f64,
-                    cost_usd: day.cost_nanos.map(|value| value as f64 / 1e9),
-                    priced_turns: day.priced_turns as f64,
-                })
-                .collect(),
-            sessions: summary
-                .sessions
-                .into_iter()
-                .map(|(agent_id, count)| UsageSessionsView {
-                    agent_id,
-                    count: count as f64,
-                })
-                .collect(),
-            error: None,
-        },
-    )
-    .await
+    let params = UsageSummaryParams {
+        since: since as i64,
+        history_since: history_since.map(|at| at as i64),
+        bucket_starts: bucket_starts.into_iter().map(|at| at as i64).collect(),
+        history_starts: history_starts.into_iter().map(|at| at as i64).collect(),
+    };
+    rpc::read::<UsageSummaryGet, _>(env_id, &params, usage_view).await
 }
 
-pub async fn context(thread_id: String) -> ContextReportView {
-    request::<ThreadContextGet, _>(thread_ref(thread_id), |c| match c.report {
-        None => ContextReportView::default(),
-        Some(r) => ContextReportView {
-            available: true,
-            used: r.used as f64,
-            window: r.window as f64,
-            model: r.model,
-            slices: r
-                .slices
-                .into_iter()
-                .map(|s| ContextSliceView {
-                    kind: s.kind.into(),
-                    tokens: s.tokens as f64,
-                })
-                .collect(),
-            mcp_tools: r
-                .mcp_tools
-                .into_iter()
-                .map(|t| ContextToolView {
-                    name: t.name,
-                    server: t.server,
-                    tokens: t.tokens as f64,
-                    loaded: t.loaded,
-                })
-                .collect(),
-            memory_files: r
-                .memory_files
-                .into_iter()
-                .map(|f| ContextFileView {
-                    path: f.path,
-                    tokens: f.tokens as f64,
-                })
-                .collect(),
-            updated_at: r.updated_at as f64,
-            error: None,
-        },
+fn context_report(report: ContextReport) -> ContextReportView {
+    ContextReportView {
+        available: true,
+        used: report.used as f64,
+        window: report.window as f64,
+        model: report.model,
+        slices: report.slices.bridge(),
+        mcp_tools: report.mcp_tools.bridge(),
+        memory_files: report.memory_files.bridge(),
+        updated_at: report.updated_at as f64,
+        error: None,
+    }
+}
+
+pub async fn context(env_id: &str, thread_id: String) -> ContextReportView {
+    rpc::read::<ThreadContextGet, _>(env_id, &thread_ref(thread_id), |context| {
+        context
+            .report
+            .map_or_else(ContextReportView::default, context_report)
     })
     .await
 }
 
-pub async fn rollback(thread_id: String, turn_id: String, restore_files: bool) -> RollbackView {
-    let Some(session) = session::current() else {
-        return failed(FailureCode::Disconnected);
-    };
+pub async fn rollback(
+    env_id: &str,
+    thread_id: String,
+    turn_id: String,
+    restore_files: bool,
+) -> RollbackView {
     let params = CheckpointRollbackParams {
         thread_id: ThreadId::from_raw(thread_id.clone()),
         turn_id: TurnId::from_raw(turn_id),
         restore_files,
     };
-    match session.request::<CheckpointRollback>(&params).await {
-        Ok(output) => {
-            let draft = s1_client_core::draft::Draft::from_message(
-                output.prompt.clone().unwrap_or_default(),
-                output.context,
-            );
-            crate::client::replace_draft(thread_id, draft);
-            RollbackView {
-                prompt: output.prompt,
-                ..RollbackView::default()
-            }
+    rpc::read::<CheckpointRollback, _>(env_id, &params, |output| {
+        drafts::replace_from_message(
+            thread_id,
+            output.prompt.clone().unwrap_or_default(),
+            output.context,
+        );
+        RollbackView {
+            prompt: output.prompt,
+            ..RollbackView::default()
         }
-        Err(error) => {
-            let text = |key: &str| error.params.get(key).and_then(|v| v.as_str());
-            RollbackView {
-                reason: text("reason")
-                    .and_then(RollbackFailure::parse)
-                    .map(Into::into),
-                backup: text("backup").map(str::to_owned),
-                error: Some(error.code.into()),
-                ..RollbackView::default()
-            }
-        }
-    }
+    })
+    .await
 }
 
-pub async fn project_worktree_options(project_id: String) -> Option<WorktreeOptionsView> {
-    let session = session::current()?;
+pub async fn project_worktree_options(
+    env_id: &str,
+    project_id: String,
+) -> Option<WorktreeOptionsView> {
     let project_id = ProjectId::from_raw(project_id);
-    let refs = session
-        .request::<ProjectWorktreeRefsGet>(&ProjectRef {
-            project_id: project_id.clone(),
-        })
+    let params = ProjectRef {
+        project_id: project_id.clone(),
+    };
+    let refs = rpc::call::<ProjectWorktreeRefsGet>(env_id, &params)
         .await
         .ok()?;
-    crate::state::with_store(|store| {
+    with_store(|store| {
         let options = s1_client_core::workspace::worktree_options(store.env(), &project_id, &refs);
         let (previous_path, previous_branch) = options.previous.map_or((None, None), |previous| {
             (Some(previous.path), previous.branch)
         });
-        let view = |branch: &s1_protocol::workbench::GitRef| GitRefView {
-            name: branch.name.clone(),
-            remote: branch.remote,
-        };
         WorktreeOptionsView {
             repository: options.available,
             has_remote: refs.has_remote,
             prefer_worktree: options.prefer_worktree,
             start_from_origin: options.start_from_origin,
-            base_ref: options.base_ref.as_ref().map(view),
-            branches: refs.refs.branches.iter().map(view).collect(),
+            base_ref: options.base_ref.bridge(),
+            branches: refs.refs.branches.clone().bridge(),
             previous_path,
             previous_branch,
         }
     })
 }
 
-pub async fn refresh_git_status(thread_id: String) {
-    if let Some(session) = session::current() {
-        let _ = session
-            .request::<GitStatusRefresh>(&thread_ref(thread_id))
-            .await;
-    }
+pub async fn refresh_git_status(env_id: &str, thread_id: String) {
+    let _ = rpc::call::<GitStatusRefresh>(env_id, &thread_ref(thread_id)).await;
 }
 
-pub async fn summary(thread_id: String) -> GitSummaryView {
-    request::<GitSummaryGet, _>(thread_ref(thread_id), |s| GitSummaryView {
-        repo: s.repo,
-        branch: s.branch,
-        upstream: s.upstream,
-        ahead: s.ahead,
-        behind: s.behind,
-        base_ref: s.base_ref,
-        against_base: stat(s.against_base),
-        uncommitted: stat(s.uncommitted),
-        error: None,
-    })
-    .await
+pub async fn summary(env_id: &str, thread_id: String) -> GitSummaryView {
+    rpc::read::<GitSummaryGet, _>(env_id, &thread_ref(thread_id), GitSummaryView::from).await
 }
 
-pub async fn diff(thread_id: String, options: GitDiffOptions) -> GitDiffView {
+pub async fn diff(env_id: &str, thread_id: String, options: GitDiffOptions) -> GitDiffView {
     let params = GitDiffParams {
         thread_id: ThreadId::from_raw(thread_id),
         scope: options.scope.into(),
@@ -284,98 +593,46 @@ pub async fn diff(thread_id: String, options: GitDiffOptions) -> GitDiffView {
         turn_id: options
             .turn_id
             .filter(|t| !t.is_empty())
-            .map(s1_protocol::ids::TurnId::from_raw),
+            .map(TurnId::from_raw),
         ignore_whitespace: options.ignore_whitespace,
         path: options.path.filter(|p| !p.is_empty()),
     };
-    request::<GitDiffGet, _>(params, |d| GitDiffView {
-        base_ref: d.base_ref,
-        files: d
-            .files
-            .into_iter()
-            .map(|f| GitDiffFileView {
-                path: f.path,
-                old_path: f.old_path,
-                status: f.status.into(),
-                additions: f.additions,
-                deletions: f.deletions,
-                binary: f.binary,
-                too_large: f.too_large,
-            })
-            .collect(),
-        patch: d.patch,
-        truncated: d.truncated,
-        error: None,
-    })
-    .await
+    rpc::read::<GitDiffGet, _>(env_id, &params, GitDiffView::from).await
 }
 
-pub async fn refs(thread_id: String) -> GitRefsView {
-    request::<GitRefsList, _>(thread_ref(thread_id), |r| GitRefsView {
-        default_base: r.default_base,
-        branches: r
-            .branches
-            .into_iter()
-            .map(|b| GitRefView {
-                name: b.name,
-                remote: b.remote,
-            })
-            .collect(),
-        error: None,
-    })
-    .await
+pub async fn refs(env_id: &str, thread_id: String) -> GitRefsView {
+    rpc::read::<GitRefsList, _>(env_id, &thread_ref(thread_id), GitRefsView::from).await
 }
 
-pub async fn commits(thread_id: String, base: Option<String>) -> GitCommitsView {
+pub async fn commits(env_id: &str, thread_id: String, base: Option<String>) -> GitCommitsView {
     let params = GitCommitsParams {
         thread_id: ThreadId::from_raw(thread_id),
         base: base.filter(|b| !b.is_empty()),
     };
-    request::<GitCommitsList, _>(params, |list| GitCommitsView {
-        commits: list
-            .into_iter()
-            .map(|c| GitCommitView {
-                sha: c.sha,
-                short: c.short,
-                subject: c.subject,
-                author: c.author,
-                time_ms: c.time_ms as f64,
-            })
-            .collect(),
+    rpc::read::<GitCommitsList, _>(env_id, &params, |list| GitCommitsView {
+        commits: list.bridge(),
         error: None,
     })
     .await
 }
 
-pub async fn entries(thread_id: String, dir: String) -> WorkspaceEntriesView {
+pub async fn entries(env_id: &str, thread_id: String, dir: String) -> WorkspaceEntriesView {
     let params = WorkspaceEntriesParams {
         thread_id: ThreadId::from_raw(thread_id),
         dir,
     };
-    request::<WorkspaceEntriesList, _>(params, |e| WorkspaceEntriesView {
-        root: e.root,
-        dir: e.dir,
-        entries: e
-            .entries
-            .into_iter()
-            .map(|entry| WorkspaceEntryView {
-                name: entry.name,
-                path: entry.path,
-                kind: entry.kind.into(),
-                ignored: entry.ignored,
-                git: entry.git.map(Into::into),
-                changed_inside: entry.changed_inside,
-                size_bytes: entry.size_bytes.map(|size| size as f64),
-                binary: entry.binary,
-            })
-            .collect(),
-        truncated: e.truncated,
-        error: None,
-    })
-    .await
+    rpc::read::<WorkspaceEntriesList, _>(env_id, &params, WorkspaceEntriesView::from).await
+}
+
+pub fn search_root(project_id: String, thread_id: Option<String>) -> WorkspaceSearchRoot {
+    match thread_id {
+        Some(id) => WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(id)),
+        None => WorkspaceSearchRoot::ProjectId(ProjectId::from_raw(project_id)),
+    }
 }
 
 pub async fn search(
+    env_id: &str,
     root: WorkspaceSearchRoot,
     query: String,
     limit: u32,
@@ -387,133 +644,69 @@ pub async fn search(
         query,
         limit,
     };
-    request::<WorkspaceSearchQuery, _>(params, |s| WorkspaceSearchView {
-        entries: s
-            .entries
+    rpc::read::<WorkspaceSearchQuery, _>(env_id, &params, WorkspaceSearchView::from).await
+}
+
+fn catalog_view(catalog: WorkspaceCatalog) -> WorkspaceCatalogView {
+    WorkspaceCatalogView {
+        agent_id: catalog.agent_id,
+        cwd: catalog.cwd,
+        commands: catalog
+            .catalog
+            .slash_commands
             .into_iter()
-            .map(|hit| SearchHitView {
-                path: hit.path,
-                kind: hit.kind.into(),
+            .map(|command| SlashCommandView {
+                name: command.name,
+                description: command.description,
+                hint: command.input.map(|input| input.hint),
             })
             .collect(),
-        truncated: s.truncated,
+        skills: catalog.catalog.skills.bridge(),
         error: None,
-    })
-    .await
+    }
 }
 
 pub async fn workspace_catalog(
+    env_id: &str,
     agent_id: String,
     root: WorkspaceSearchRoot,
 ) -> WorkspaceCatalogView {
-    request::<AgentWorkspaceCatalog, _>(WorkspaceCatalogParams { agent_id, root }, |c| {
-        WorkspaceCatalogView {
-            agent_id: c.agent_id,
-            cwd: c.cwd,
-            commands: c
-                .catalog
-                .slash_commands
-                .into_iter()
-                .map(|command| SlashCommandView {
-                    name: command.name,
-                    description: command.description,
-                    hint: command.input.map(|input| input.hint),
-                })
-                .collect(),
-            skills: c
-                .catalog
-                .skills
-                .into_iter()
-                .map(|skill| ProviderSkillView {
-                    name: skill.name,
-                    description: skill.description,
-                    scope: skill.scope.map(Into::into),
-                    invoke: skill.invoke,
-                })
-                .collect(),
-            error: None,
-        }
-    })
-    .await
+    let params = WorkspaceCatalogParams { agent_id, root };
+    rpc::read::<AgentWorkspaceCatalog, _>(env_id, &params, catalog_view).await
 }
 
-pub async fn editors() -> EditorsView {
-    request::<EditorList, _>(Empty {}, |list| EditorsView {
-        editors: list
-            .into_iter()
-            .map(|editor| EditorView {
-                id: editor.id,
-                kind: editor.kind.into(),
-            })
-            .collect(),
+pub async fn editors(env_id: &str) -> EditorsView {
+    rpc::read::<EditorList, _>(env_id, &Empty {}, |list| EditorsView {
+        editors: list.bridge(),
         error: None,
     })
     .await
 }
 
 pub async fn open_editor(
+    env_id: &str,
     thread_id: String,
     editor: EditorKind,
     path: Option<String>,
     line: Option<u32>,
 ) -> ActionResult {
-    let Some(session) = session::current() else {
-        return ActionResult::failed(FailureCode::Disconnected);
-    };
     let params = EditorOpenParams {
         thread_id: ThreadId::from_raw(thread_id),
         editor: editor.into(),
         path: path.filter(|p| !p.is_empty()),
         line,
     };
-    match session.request::<EditorOpen>(&params).await {
-        Ok(_) => ActionResult::ok(),
-        Err(error) => ActionResult::failed(error.code),
-    }
+    actions::done_without_detail(rpc::call::<EditorOpen>(env_id, &params).await)
 }
 
-fn git_action_error(error: s1_protocol::RpcError) -> crate::views::GitActionView {
-    let text = |key: &str| {
-        error
-            .params
-            .get(key)
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned)
-    };
-    crate::views::GitActionView {
-        code: Some(error.code.into()),
-        reason: text("reason"),
-        remote_ref: text("remote_ref"),
-        branch: text("branch"),
-        commit_sha: text("commit_sha"),
-        stdout: text("stdout").unwrap_or_default(),
-        stderr: text("stderr").unwrap_or_default(),
-        ..Default::default()
-    }
-}
-
-async fn git_action<O: Op>(
-    params: O::Params,
-    map: impl FnOnce(O::Output) -> crate::views::GitActionView,
-) -> crate::views::GitActionView {
-    match session::current() {
-        Some(session) => match session.request::<O>(&params).await {
-            Ok(result) => map(result),
-            Err(error) => git_action_error(error),
-        },
-        None => git_action_error(s1_protocol::ErrorCode::Disconnected.into()),
-    }
-}
-
-pub async fn git_action_info(thread_id: String) -> Option<crate::views::GitActionInfoView> {
-    let info = session::current()?
-        .request::<s1_protocol::ops::GitActionInfoGet>(&thread_ref(thread_id))
+pub async fn git_action_info(env_id: &str, thread_id: String) -> Option<GitActionInfoView> {
+    let info = rpc::call::<GitActionInfoGet>(env_id, &thread_ref(thread_id))
         .await
         .ok()?;
-    Some(crate::views::GitActionInfoView {
-        action: s1_client_core::git_actions::resolve_quick_action(&info).into(),
-        can_commit: s1_client_core::git_actions::can_commit(&info),
-        can_push: s1_client_core::git_actions::can_push(&info),
+    Some(GitActionInfoView {
+        action: git_actions::resolve_quick_action(&info).into(),
+        can_commit: git_actions::can_commit(&info),
+        can_push: git_actions::can_push(&info),
         repo: info.repo,
         branch: info.branch,
         is_default_branch: info.is_default_branch,
@@ -524,10 +717,11 @@ pub async fn git_action_info(thread_id: String) -> Option<crate::views::GitActio
 }
 
 pub async fn git_commit(
+    env_id: &str,
     thread_id: String,
-    options: crate::views::GitCommitOptions,
-) -> crate::views::GitActionView {
-    let params = s1_protocol::workbench::GitCommitParams {
+    options: GitCommitOptions,
+) -> GitActionView {
+    let params = GitCommitParams {
         thread_id: ThreadId::from_raw(thread_id),
         message: options.message,
         file_paths: options.file_paths,
@@ -535,7 +729,7 @@ pub async fn git_commit(
         confirm_default: options.confirm_default,
         feature_branch: options.feature_branch,
     };
-    git_action::<s1_protocol::ops::GitCommitCreate>(params, |result| crate::views::GitActionView {
+    rpc::read::<GitCommitCreate, _>(env_id, &params, |result| GitActionView {
         ok: true,
         branch: Some(result.branch),
         commit_sha: Some(result.commit_sha),
@@ -547,46 +741,44 @@ pub async fn git_commit(
 }
 
 pub async fn git_commit_message(
+    env_id: &str,
     thread_id: String,
     file_paths: Vec<String>,
-) -> crate::views::GitActionView {
-    git_action::<s1_protocol::ops::GitCommitMessageGenerate>(
-        s1_protocol::workbench::GitCommitMessageParams {
-            thread_id: ThreadId::from_raw(thread_id),
-            file_paths,
-        },
-        |result| crate::views::GitActionView {
-            ok: true,
-            message: Some(result.message),
-            ..Default::default()
-        },
-    )
+) -> GitActionView {
+    let params = GitCommitMessageParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        file_paths,
+    };
+    rpc::read::<GitCommitMessageGenerate, _>(env_id, &params, |result| GitActionView {
+        ok: true,
+        message: Some(result.message),
+        ..Default::default()
+    })
     .await
 }
 
-pub async fn git_pull(thread_id: String) -> crate::views::GitActionView {
-    git_action::<s1_protocol::ops::GitPull>(thread_ref(thread_id), |_| {
-        crate::views::GitActionView {
-            ok: true,
-            ..Default::default()
-        }
+pub async fn git_pull(env_id: &str, thread_id: String) -> GitActionView {
+    rpc::read::<GitPull, _>(env_id, &thread_ref(thread_id), |_| GitActionView {
+        ok: true,
+        ..Default::default()
     })
     .await
 }
 
 pub async fn git_push(
+    env_id: &str,
     thread_id: String,
     expected_branch: Option<String>,
     confirm_default: bool,
     confirm_destination: Option<String>,
-) -> crate::views::GitActionView {
-    let params = s1_protocol::workbench::GitPushParams {
+) -> GitActionView {
+    let params = GitPushParams {
         thread_id: ThreadId::from_raw(thread_id),
         expected_branch,
         confirm_default,
         confirm_destination,
     };
-    git_action::<s1_protocol::ops::GitPush>(params, |result| crate::views::GitActionView {
+    rpc::read::<GitPush, _>(env_id, &params, |result| GitActionView {
         ok: true,
         branch: Some(result.branch),
         upstream_branch: result.upstream_branch,
@@ -595,4 +787,67 @@ pub async fn git_push(
         ..Default::default()
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use s1_protocol::{ErrorCode, RpcError};
+
+    use super::*;
+
+    #[test]
+    fn git_action_failures_surface_the_daemon_details() {
+        let error = RpcError::new(ErrorCode::Internal)
+            .with("reason", "default_branch")
+            .with("branch", "main")
+            .with("stderr", "rejected");
+        let view = GitActionView::failed(error.into());
+        assert!(!view.ok);
+        assert_eq!(view.code, Some(FailureCode::Internal));
+        assert_eq!(view.reason.as_deref(), Some("default_branch"));
+        assert_eq!(view.branch.as_deref(), Some("main"));
+        assert_eq!(view.stderr, "rejected");
+        assert_eq!(view.stdout, "");
+    }
+
+    #[test]
+    fn rollback_failures_keep_their_reason_and_backup() {
+        let error = RpcError::new(ErrorCode::RollbackFailed)
+            .with("reason", "shared-workspace")
+            .with("backup", "refs/s1/backup/1");
+        let view = RollbackView::failed(error.into());
+        assert_eq!(view.error, Some(FailureCode::RollbackFailed));
+        assert_eq!(view.reason, Some(RollbackReason::SharedWorkspace));
+        assert_eq!(view.backup.as_deref(), Some("refs/s1/backup/1"));
+    }
+
+    #[test]
+    fn copied_views_convert_ids_counts_and_nested_lists() {
+        let diff = GitDiff {
+            base_ref: Some("main".into()),
+            files: vec![GitDiffFile {
+                path: "a.rs".into(),
+                old_path: None,
+                status: s1_protocol::workbench::GitFileStatus::Modified,
+                additions: 2,
+                deletions: 1,
+                binary: false,
+                too_large: false,
+            }],
+            patch: "@@".into(),
+            truncated: true,
+        };
+        let view = GitDiffView::from(diff);
+        assert_eq!(view.files[0].status, GitFileStatus::Modified);
+        assert_eq!(view.files[0].additions, 2);
+        assert!(view.truncated && view.error.is_none());
+        let commit = GitCommit {
+            sha: "abc".into(),
+            short: "a".into(),
+            subject: "s".into(),
+            author: "me".into(),
+            time_ms: 1_700_000_000_000,
+        };
+        assert_eq!(GitCommitView::from(commit).time_ms, 1_700_000_000_000.0);
+    }
 }

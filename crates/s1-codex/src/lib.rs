@@ -1,8 +1,9 @@
 mod approval;
+mod catalog;
 mod diff;
-#[cfg(test)]
-mod idle_tests;
-mod items;
+mod errors;
+mod normalize;
+mod pool;
 mod probe;
 mod provider;
 mod rpc;

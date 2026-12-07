@@ -3,23 +3,13 @@ use serde::{Deserialize, Serialize};
 use crate::attachment::Attachment;
 use crate::ids::{ThreadId, TurnId};
 use crate::model::Timestamp;
-use crate::names::{from_unit_name, unit_name};
+use crate::string_enum;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CheckpointStatus {
-    Ready,
-    Missing,
-    Error,
-}
-
-impl CheckpointStatus {
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        from_unit_name(value)
+string_enum! {
+    pub enum CheckpointStatus {
+        Ready => "ready",
+        Missing => "missing",
+        Error => "error",
     }
 }
 
@@ -42,23 +32,13 @@ pub struct Checkpoint {
     pub captured_at: Timestamp,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum RollbackFailure {
-    RollbackTargetInvalid,
-    ActiveProviderChanged,
-    ProviderTurnUnavailable,
-    SharedWorkspace,
-    UnexpectedFailure,
-}
-
-impl RollbackFailure {
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        from_unit_name(value)
+string_enum! {
+    pub enum RollbackFailure {
+        RollbackTargetInvalid => "rollback-target-invalid",
+        ActiveProviderChanged => "active-provider-changed",
+        ProviderTurnUnavailable => "provider-turn-unavailable",
+        SharedWorkspace => "shared-workspace",
+        UnexpectedFailure => "unexpected-failure",
     }
 }
 

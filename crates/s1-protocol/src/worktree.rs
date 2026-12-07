@@ -9,7 +9,7 @@ pub struct WorktreeDiskPressure {
     pub free_bytes: u64,
 }
 
-crate::macros::string_enum! {
+crate::string_enum! {
     pub enum WorktreeSetup {
         FetchingBase => "fetching_base",
         Creating => "creating",

@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use s1_client_core::net::DaemonClient;
+use s1_daemon::agent::launcher::Launcher;
 use s1_daemon::engine::Engine;
-use s1_daemon::launcher::Launcher;
-use s1_daemon::server::handle_connection;
+use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
 use s1_protocol::ids::TerminalId;
@@ -13,11 +13,14 @@ use s1_protocol::ops::{
     ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadRef,
     ThreadUpdate, ThreadUpdateParams,
 };
+use s1_protocol::ops::{
+    TerminalAttach, TerminalClose, TerminalDetach, TerminalList, TerminalOpen, TerminalResize,
+    TerminalWrite,
+};
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::terminal::{
-    TerminalAttach, TerminalAttachParams, TerminalAttachment, TerminalClose, TerminalDetach,
-    TerminalEvent, TerminalList, TerminalOpen, TerminalOpenParams, TerminalRef, TerminalResize,
-    TerminalResizeParams, TerminalSummary, TerminalWrite, TerminalWriteParams,
+    TerminalAttachParams, TerminalAttachment, TerminalEvent, TerminalOpenParams, TerminalRef,
+    TerminalResizeParams, TerminalSummary, TerminalWriteParams,
 };
 use s1_protocol::{ProjectSummary, ThreadSummary};
 use s1_provider::fake::FakeProvider;
@@ -338,15 +341,8 @@ async fn deleting_or_archiving_the_thread_kills_its_terminals() {
 
     h.client
         .request::<ThreadUpdate>(&ThreadUpdateParams {
-            thread_id: archived.thread_id.clone(),
-            title: None,
-            permission_mode: None,
-            model_id: None,
-            effort: None,
-            agent_id: None,
             archived: Some(true),
-            interaction_mode: None,
-            pinned: None,
+            ..ThreadUpdateParams::new(archived.thread_id.clone())
         })
         .await
         .unwrap();

@@ -1,0 +1,401 @@
+use super::*;
+
+impl Runtime {
+    pub(super) fn on_driver_event(&mut self, event: DriverEvent) {
+        match event {
+            DriverEvent::Question {
+                request_key,
+                tool_key: _,
+                questions,
+            } => self.on_question(request_key, questions),
+            DriverEvent::QuestionWithdrawn { request_key } => {
+                self.on_question_withdrawn(&request_key)
+            }
+            DriverEvent::Subagent { key, update } => self.on_subagent(key, update),
+            DriverEvent::BackgroundTasks(tasks) => {
+                self.shared.mcp.rosters.replace(&self.thread_id, tasks);
+                self.shared.mcp.notices.status_changed();
+            }
+            DriverEvent::Context(report) => self.on_context(report),
+            DriverEvent::Limits(limits) => self.on_limits(limits),
+            DriverEvent::GitStatus(status) => self.on_git_status(status.as_ref()),
+            DriverEvent::Ready { native_id } => self.on_ready(&native_id),
+            DriverEvent::TurnCursor { native_id } => self.on_turn_cursor(&native_id),
+            DriverEvent::ResumeFailed { detail } => self.on_resume_failed(&detail),
+            DriverEvent::Text {
+                key,
+                channel,
+                delta,
+            } => self.on_text(key, channel, delta),
+            DriverEvent::TextDone { key, channel, text } => self.finish_text(key, channel, text),
+            DriverEvent::Tool {
+                key,
+                status,
+                body,
+                urgent,
+            } => self.on_tool(key, status, body, urgent),
+            DriverEvent::Plan { entries } => {
+                if self.turn.is_some() {
+                    self.upsert_plan(entries);
+                }
+            }
+            DriverEvent::Approval(request) => self.on_approval(request),
+            DriverEvent::ApprovalWithdrawn { request_key } => {
+                self.on_approval_withdrawn(&request_key)
+            }
+            DriverEvent::SteerRejected { text, attachments } => {
+                tracing::warn!(thread = %self.thread_id, "steer rejected, carrying it to the next turn");
+                let wake = self.take_steered_wake(&text);
+                self.rejected.push(RejectedSteer {
+                    text,
+                    attachments,
+                    wake,
+                });
+            }
+            DriverEvent::TurnEnded {
+                stop,
+                failure,
+                usage,
+            } => self.end_turn(stop, failure, usage),
+            DriverEvent::Exited { detail } => {
+                self.release_exited_driver();
+                self.forget_kind_allows();
+                self.fail_open_turn(detail);
+            }
+        }
+    }
+
+    pub(super) fn on_context(&self, mut report: s1_protocol::context::ContextReport) {
+        report.updated_at = now_ms();
+        match self.store().set_context_report(&self.thread_id, &report) {
+            Ok(thread) => {
+                self.shared.hub.thread_upserted(&thread);
+            }
+            Err(error) => tracing::warn!(%error, "failed to record context usage"),
+        }
+    }
+
+    pub(super) fn on_limits(&self, limits: s1_protocol::model::UsageLimits) {
+        if let Some(conn) = &self.conn
+            && self.shared.launcher.record_limits(&conn.agent_id, limits)
+        {
+            self.shared.hub.publish_env(&EnvEvent::AgentsChanged {
+                agents: self.shared.launcher.agents(),
+            });
+        }
+    }
+
+    pub(super) fn on_git_status(&self, status: Option<&s1_protocol::model::GitStatus>) {
+        match self.store().set_git_status(&self.thread_id, status) {
+            Ok(Some(thread)) => {
+                self.shared.hub.thread_upserted(&thread);
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%error, "failed to record workspace Git status"),
+        }
+    }
+
+    pub(super) fn on_ready(&self, native_id: &str) {
+        if let Err(err) = self
+            .store()
+            .set_agent_session(&self.thread_id, Some(native_id))
+        {
+            tracing::error!(thread = %self.thread_id, "agent session save failed: {err}");
+        }
+    }
+
+    pub(super) fn on_turn_cursor(&self, native_id: &str) {
+        if let Some(turn) = self.turn_id()
+            && let Err(err) = self.store().set_turn_cursor(&turn, native_id)
+        {
+            tracing::error!(thread = %self.thread_id, "turn cursor save failed: {err}");
+        }
+        self.clear_resume_point();
+    }
+
+    pub(super) fn on_resume_failed(&self, detail: &str) {
+        tracing::warn!(thread = %self.thread_id, "resume failed: {detail}");
+        self.clear_resume_point();
+        let turn = self.turn_id().unwrap_or_default();
+        let item = Item::new(
+            turn,
+            ItemStatus::Completed,
+            ItemBody::ContextReset {
+                reason: ContextResetReason::ResumeFailed,
+            },
+            now_ms(),
+        );
+        self.emit(ThreadEvent::ContextReset { item });
+    }
+
+    pub(super) fn clear_resume_point(&self) {
+        if let Err(err) = self.store().set_resume_at(&self.thread_id, None) {
+            tracing::error!(thread = %self.thread_id, "resume point clear failed: {err}");
+        }
+    }
+
+    pub(super) fn on_text(&mut self, key: String, channel: DeltaChannel, delta: String) {
+        if self.turn.is_none() {
+            return;
+        }
+        if !delta.is_empty() {
+            let now = Instant::now();
+            let first = self.output_window.map_or(now, |(first, _)| first);
+            self.output_window = Some((first, now));
+        }
+        self.stream_text(channel, delta, Some(key));
+    }
+
+    pub(super) fn on_driver_closed(&mut self) {
+        self.release_exited_driver();
+        self.fail_open_turn(String::new());
+    }
+
+    pub(super) fn release_exited_driver(&mut self) {
+        self.end_subagents();
+        self.conn = None;
+        self.shared.mcp.rosters.close(&self.thread_id);
+        self.request_checkout_cleanup();
+    }
+
+    pub(super) fn fail_open_turn(&mut self, detail: String) {
+        if self.turn.is_some() {
+            self.end_turn(
+                StopReason::Failed,
+                Some((SystemCode::AgentExited, detail)),
+                Usage::default(),
+            );
+        }
+    }
+
+    pub(super) fn upsert_plan(&mut self, entries: Vec<PlanEntry>) {
+        let Some(turn_id) = self.turn_id() else {
+            return;
+        };
+        if let Some((_, previous)) = &self.plan
+            && *previous == entries
+        {
+            return;
+        }
+        let item_id = self
+            .plan
+            .as_ref()
+            .map(|(id, _)| id.clone())
+            .unwrap_or_default();
+        let item = plan_item(
+            item_id.clone(),
+            turn_id,
+            ItemStatus::Running,
+            entries.clone(),
+            now_ms(),
+        );
+        self.emit(ThreadEvent::Plan { item });
+        self.plan = Some((item_id, entries));
+    }
+
+    pub(super) fn arm(&mut self, after: Duration) {
+        let at = Instant::now() + after;
+        self.flush_at = Some(match self.flush_at {
+            Some(existing) if existing <= at => existing,
+            _ => at,
+        });
+    }
+
+    pub(super) fn stream_text(&mut self, channel: DeltaChannel, text: String, key: Option<String>) {
+        if text.is_empty() {
+            return;
+        }
+        let switch = self
+            .stream
+            .as_ref()
+            .is_some_and(|s| s.channel != channel || (key.is_some() && s.key != key));
+        if switch {
+            self.end_stream();
+        }
+        if self.stream.is_none() {
+            let Some(turn_id) = self.turn_id() else {
+                return;
+            };
+            let body = match channel {
+                DeltaChannel::Message => ItemBody::AgentMsg {
+                    text: String::new(),
+                },
+                DeltaChannel::Thought => ItemBody::Thought {
+                    text: String::new(),
+                    duration_ms: None,
+                },
+            };
+            self.stream = Some(Stream {
+                item: Item::new(turn_id, ItemStatus::Running, body, now_ms()),
+                channel,
+                key,
+                started: Instant::now(),
+            });
+        }
+        if let Some(stream) = &mut self.stream {
+            if let ItemBody::AgentMsg { text: acc } | ItemBody::Thought { text: acc, .. } =
+                &mut stream.item.body
+            {
+                acc.push_str(&text);
+            }
+            stream.item.updated_at = now_ms();
+        }
+        self.pending_delta.push_str(&text);
+        self.arm(DELTA_FLUSH);
+    }
+
+    pub(super) fn finish_text(&mut self, key: String, channel: DeltaChannel, text: Option<String>) {
+        if self.turn.is_none() {
+            return;
+        }
+        let streaming = self
+            .stream
+            .as_ref()
+            .is_some_and(|s| s.key.as_deref() == Some(key.as_str()));
+        if !streaming {
+            if let Some(text) = text.filter(|t| !t.is_empty()) {
+                self.stream_text(channel, text, Some(key));
+                self.end_stream();
+            }
+            return;
+        }
+        self.flush_delta();
+        if let Some(final_text) = text
+            && let Some(stream) = &mut self.stream
+            && let ItemBody::AgentMsg { text: acc } | ItemBody::Thought { text: acc, .. } =
+                &mut stream.item.body
+            && *acc != final_text
+        {
+            *acc = final_text;
+        }
+        self.end_stream();
+    }
+
+    pub(super) fn flush_delta(&mut self) {
+        if self.pending_delta.is_empty() {
+            return;
+        }
+        let text = std::mem::take(&mut self.pending_delta);
+        let Some(stream) = &self.stream else { return };
+        let event = ThreadEvent::AgentDelta {
+            item_id: stream.item.item_id.clone(),
+            turn_id: stream.item.turn_id.clone(),
+            channel: stream.channel,
+            text,
+        };
+        let appended =
+            self.store()
+                .append_with_item(&self.thread_id, &event, Some(&stream.item), now_ms());
+        self.publish(&self.thread_id, appended, &event, "delta append");
+    }
+
+    pub(super) fn flush(&mut self) {
+        self.flush_at = None;
+        self.flush_delta();
+        let dirty: Vec<String> = self.dirty_tools.drain().collect();
+        for key in dirty {
+            self.emit_tool(&key);
+        }
+    }
+
+    pub(super) fn end_stream(&mut self) {
+        self.flush_delta();
+        let Some(mut stream) = self.stream.take() else {
+            return;
+        };
+        stream.item.status = ItemStatus::Completed;
+        stream.item.updated_at = now_ms();
+        if let ItemBody::Thought { duration_ms, .. } = &mut stream.item.body {
+            *duration_ms = Some(stream.started.elapsed().as_millis() as u64);
+        }
+        if let ItemBody::AgentMsg { text } = &stream.item.body
+            && self.mirroring
+            && !text.trim().is_empty()
+        {
+            self.last_message = Some(text.clone());
+        }
+        let appended = self
+            .store()
+            .finish_message(&self.thread_id, &stream.item, now_ms());
+        let event = ThreadEvent::for_item(stream.item);
+        self.publish(&self.thread_id, appended, &event, "finish");
+    }
+
+    pub(super) fn on_tool(
+        &mut self,
+        key: String,
+        status: ItemStatus,
+        mut body: ItemBody,
+        urgent: bool,
+    ) {
+        if self.turn.is_none() {
+            return;
+        }
+        if let ItemBody::Generic {
+            result: Some(result),
+            ..
+        } = &mut body
+        {
+            crate::workbench::tool_images::retain_served_bytes(result);
+        }
+        let known = self.tools.contains_key(&key);
+        if !known {
+            self.end_stream();
+        }
+        let entry = self.tools.entry(key.clone()).or_insert_with(|| Tool {
+            item_id: ItemId::new(),
+            created_at: now_ms(),
+            status,
+            body: body.clone(),
+        });
+        entry.status = status;
+        entry.body = body;
+        if urgent || !known {
+            self.dirty_tools.remove(&key);
+            self.emit_tool(&key);
+        } else {
+            self.dirty_tools.insert(key);
+            self.arm(TOOL_FLUSH);
+        }
+    }
+
+    pub(super) fn emit_tool(&mut self, key: &str) {
+        let Some(turn_id) = self.turn_id() else {
+            return;
+        };
+        let approved = self.approved_tools.contains(key) && !self.has_pending_permission(key);
+        let Some(tool) = self.tools.get(key) else {
+            return;
+        };
+        let mut status = tool.status;
+        if status == ItemStatus::Pending && approved {
+            status = ItemStatus::Running;
+        }
+        let body = match self.subagents.get(key) {
+            Some(child) => self.linked_body(
+                child,
+                self.working_subagents.contains(key),
+                status,
+                &tool.body,
+            ),
+            None => tool.body.clone(),
+        };
+        let item = Item {
+            item_id: tool.item_id.clone(),
+            turn_id,
+            status,
+            body,
+            created_at: tool.created_at,
+            updated_at: now_ms(),
+        };
+        let item_id = item.item_id.clone();
+        if let Some(seq) = self.emit(ThreadEvent::for_item(item))
+            && status.is_terminal()
+            && let Err(err) = self
+                .store()
+                .compact_item_events(&self.thread_id, &item_id, seq)
+        {
+            tracing::error!(thread = %self.thread_id, "item compaction failed: {err}");
+        }
+    }
+}

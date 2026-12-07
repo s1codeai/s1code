@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use s1_protocol::ids::ThreadId;
-use s1_protocol::names::unit_name;
 use s1_protocol::ops::{
     Empty, EnvSnapshot, EnvSubscribe, Hello, HelloParams, ThreadRef, ThreadSubscribe,
     ThreadSubscribeParams, ThreadSubscription, ThreadUnsubscribe,
@@ -12,12 +11,12 @@ use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamI
 use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::{ErrorCode, RpcError};
 use s1_transport::{Connection, ConnectionWriter, TransportError, connect_local};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
 use super::launch::{DaemonLaunch, spawn_daemon};
+use crate::link::{Link, OfflineReason};
 
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(100);
@@ -29,33 +28,6 @@ pub struct SessionConfig {
     pub launch: Option<DaemonLaunch>,
     pub client_name: String,
     pub client_version: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OfflineReason {
-    DaemonUnreachable,
-    DaemonMissing,
-    DaemonStartFailed,
-    DaemonStartTimeout,
-    Disconnected,
-    Rejected(ErrorCode),
-}
-
-impl OfflineReason {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Rejected(code) => code.as_str(),
-            other => unit_name(&other),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Link {
-    Connecting,
-    Online,
-    Offline(OfflineReason),
 }
 
 #[derive(Debug)]
@@ -433,28 +405,6 @@ impl Wire {
                 Ok(true)
             }
             Pending::Ignore => Ok(true),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn offline_reasons_keep_their_wire_strings() {
-        for (reason, text) in [
-            (OfflineReason::DaemonUnreachable, "daemon_unreachable"),
-            (OfflineReason::DaemonMissing, "daemon_missing"),
-            (OfflineReason::DaemonStartFailed, "daemon_start_failed"),
-            (OfflineReason::DaemonStartTimeout, "daemon_start_timeout"),
-            (OfflineReason::Disconnected, "disconnected"),
-            (
-                OfflineReason::Rejected(ErrorCode::ProtocolMismatch),
-                "protocol_mismatch",
-            ),
-        ] {
-            assert_eq!(reason.as_str(), text);
         }
     }
 }

@@ -24,6 +24,10 @@ impl AgentSpec {
             env: BTreeMap::new(),
         }
     }
+
+    pub fn builtin(kind: AgentKind) -> Self {
+        Self::new(kind.as_str(), kind.display_name(), kind, kind.as_str())
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -54,14 +58,16 @@ pub struct AgentRegistry {
 impl AgentRegistry {
     pub fn builtin() -> Self {
         Self {
-            specs: vec![
-                AgentSpec::new("claude", "Claude Code", AgentKind::Claude, "claude"),
-                AgentSpec::new("codex", "Codex", AgentKind::Codex, "codex"),
-                AgentSpec::new("agy", "Gemini", AgentKind::Agy, "agy"),
-                AgentSpec::new("dsh", "DeepSeek Harness", AgentKind::Dsh, "dsh"),
-                AgentSpec::new("pi", "pi", AgentKind::Pi, "pi"),
-                AgentSpec::new("opencode", "OpenCode", AgentKind::Opencode, "opencode"),
-            ],
+            specs: [
+                AgentKind::Claude,
+                AgentKind::Codex,
+                AgentKind::Agy,
+                AgentKind::Dsh,
+                AgentKind::Pi,
+                AgentKind::Opencode,
+            ]
+            .map(AgentSpec::builtin)
+            .to_vec(),
         }
     }
 
@@ -69,10 +75,21 @@ impl AgentRegistry {
         Self::default()
     }
 
-    pub fn load(config: &Path, include_fake: bool) -> Result<Self, RegistryError> {
-        let mut registry = Self::builtin();
+    pub fn load(config: &Path) -> Result<Self, RegistryError> {
+        let specs = Self::file_specs(config)?
+            .into_iter()
+            .filter(|spec| spec.kind != AgentKind::Fake);
+        Ok(specs.fold(Self::builtin(), Self::with))
+    }
+
+    pub fn load_with_fake(config: &Path) -> Result<Self, RegistryError> {
+        let specs = Self::file_specs(config)?;
+        Ok(specs.into_iter().fold(Self::builtin(), Self::with))
+    }
+
+    fn file_specs(config: &Path) -> Result<Vec<AgentSpec>, RegistryError> {
         if !config.exists() {
-            return Ok(registry);
+            return Ok(Vec::new());
         }
         let text = std::fs::read_to_string(config).map_err(|source| RegistryError::Read {
             path: config.to_owned(),
@@ -82,12 +99,7 @@ impl AgentRegistry {
             path: config.to_owned(),
             source,
         })?;
-        for spec in file.agents {
-            if include_fake || spec.kind != AgentKind::Fake {
-                registry.upsert(spec);
-            }
-        }
-        Ok(registry)
+        Ok(file.agents)
     }
 
     pub fn upsert(&mut self, spec: AgentSpec) {
@@ -124,7 +136,7 @@ mod tests {
             "[[agents]]\nid = \"claude\"\nname = \"Claude Code\"\nkind = \"claude\"\ncommand = \"/opt/bin/claude\"\n[agents.env]\nCLAUDE_CONFIG_DIR = \"/tmp/c\"\n",
         )
         .unwrap();
-        let registry = AgentRegistry::load(&config, false).unwrap();
+        let registry = AgentRegistry::load(&config).unwrap();
         let claude = registry.get("claude").unwrap();
         assert_eq!(claude.command, "/opt/bin/claude");
         assert_eq!(claude.env["CLAUDE_CONFIG_DIR"], "/tmp/c");
@@ -134,12 +146,12 @@ mod tests {
     #[test]
     fn missing_file_yields_builtins_and_bad_file_errors() {
         let dir = tempfile::tempdir().unwrap();
-        let registry = AgentRegistry::load(&dir.path().join("none.toml"), false).unwrap();
+        let registry = AgentRegistry::load(&dir.path().join("none.toml")).unwrap();
         assert_eq!(registry.get("agy").unwrap().kind, AgentKind::Agy);
         let bad = dir.path().join("bad.toml");
         std::fs::write(&bad, "agents = 3").unwrap();
         assert!(matches!(
-            AgentRegistry::load(&bad, false),
+            AgentRegistry::load(&bad),
             Err(RegistryError::Parse { .. })
         ));
     }

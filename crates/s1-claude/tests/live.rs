@@ -2,59 +2,33 @@ use std::time::Duration;
 
 use s1_claude::ClaudeProvider;
 use s1_protocol::event::{DeltaChannel, StopReason};
-use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::permission::Decision;
 use s1_provider::shell_env::{fix_path, inherited};
-use s1_provider::{DriverCommand, DriverEvent, DriverHandle, LaunchCommand, SessionConfig};
+use s1_provider::testing::{next_within, shutdown};
+use s1_provider::{
+    DriverCommand, DriverEvent, DriverHandle, LaunchCommand, Provider, SessionConfig,
+};
 
 fn live_config(cwd: &std::path::Path) -> SessionConfig {
     SessionConfig {
-        thread_key: "live".into(),
-        cwd: cwd.to_path_buf(),
         env: fix_path(inherited()),
-        program: "claude".into(),
-        args: Vec::new(),
-        effort: None,
-        service_tier: None,
-        mode: PermissionMode::ApprovalRequired,
-        resume: None,
-        resume_at: None,
-        model: None,
         title: Some("s1 live test".into()),
-        client_name: "s1code".into(),
-        client_version: env!("CARGO_PKG_VERSION").into(),
-        mcp: None,
-        instructions: Vec::new(),
-        interaction_mode: Default::default(),
-        auto_compact: true,
+        ..SessionConfig::new("live", cwd, "claude")
     }
-}
-
-async fn next(handle: &mut DriverHandle, wait: Duration) -> DriverEvent {
-    tokio::time::timeout(wait, handle.events.recv())
-        .await
-        .expect("event in time")
-        .expect("driver alive")
-}
-
-async fn shutdown(mut handle: DriverHandle) {
-    handle.send(DriverCommand::Shutdown);
-    let closed = tokio::time::timeout(Duration::from_secs(15), async {
-        while handle.events.recv().await.is_some() {}
-    })
-    .await;
-    assert!(closed.is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn live_probe_reports_installed_cli() {
-    let status = ClaudeProvider::new()
-        .probe(&LaunchCommand {
+    let status = Provider::probe(
+        &ClaudeProvider::new(),
+        LaunchCommand {
             program: "claude".into(),
             args: Vec::new(),
             env: fix_path(inherited()),
-        })
-        .await;
+        },
+    )
+    .await;
     println!("{status:?}");
     assert!(status.installed);
     assert!(status.version.is_some());
@@ -68,7 +42,7 @@ async fn live_boot_and_shutdown_without_prompt() {
         .start(live_config(dir.path()))
         .await
         .expect("start");
-    let event = next(&mut handle, Duration::from_secs(60)).await;
+    let event = next_within(&mut handle, Duration::from_secs(60)).await;
     println!("{event:?}");
     assert!(matches!(event, DriverEvent::Ready { .. }));
     shutdown(handle).await;
@@ -82,7 +56,7 @@ async fn live_prompt_round_trip() {
         .start(live_config(dir.path()))
         .await
         .expect("start");
-    let ready = next(&mut handle, Duration::from_secs(60)).await;
+    let ready = next_within(&mut handle, Duration::from_secs(60)).await;
     println!("{ready:?}");
     assert!(matches!(ready, DriverEvent::Ready { .. }));
     handle.send(DriverCommand::prompt(
@@ -90,7 +64,7 @@ async fn live_prompt_round_trip() {
     ));
     let mut reply = String::new();
     let stop = loop {
-        let event = next(&mut handle, Duration::from_secs(180)).await;
+        let event = next_within(&mut handle, Duration::from_secs(180)).await;
         println!("{event:?}");
         match event {
             DriverEvent::Approval(request) => {
@@ -120,7 +94,7 @@ async fn live_prompt_round_trip() {
 #[tokio::test]
 #[ignore = "probes the locally installed claude"]
 async fn probe_reports_versioned_model_names() {
-    let status = s1_provider::Provider::probe(
+    let status = Provider::probe(
         &ClaudeProvider::new(),
         LaunchCommand {
             program: "claude".into(),
@@ -157,7 +131,7 @@ async fn run_turn(handle: &mut DriverHandle, text: &str) -> Vec<DriverEvent> {
     handle.send(DriverCommand::prompt(text));
     let mut seen = Vec::new();
     loop {
-        let event = next(handle, Duration::from_secs(300)).await;
+        let event = next_within(handle, Duration::from_secs(300)).await;
         println!("{event:?}");
         if let DriverEvent::Approval(request) = &event {
             handle.send(DriverCommand::Answer {
@@ -180,10 +154,7 @@ fn compacted(events: &[DriverEvent]) -> bool {
     events.iter().any(|event| {
         matches!(
             event,
-            DriverEvent::Tool {
-                body: s1_protocol::item::ItemBody::Generic { tool, .. },
-                ..
-            } if tool == "context_compaction"
+            DriverEvent::Tool { body, .. } if body.is_compaction()
         )
     })
 }
@@ -197,7 +168,7 @@ async fn live_compact_command_compacts_the_session() {
         .await
         .expect("start");
     assert!(matches!(
-        next(&mut handle, Duration::from_secs(60)).await,
+        next_within(&mut handle, Duration::from_secs(60)).await,
         DriverEvent::Ready { .. }
     ));
     run_turn(
@@ -251,7 +222,7 @@ async fn live_auto_compact_setting_reaches_claude() {
         config.auto_compact = auto;
         let mut handle = ClaudeProvider::new().start(config).await.expect("start");
         assert!(matches!(
-            next(&mut handle, Duration::from_secs(60)).await,
+            next_within(&mut handle, Duration::from_secs(60)).await,
             DriverEvent::Ready { .. }
         ));
         let mut events = run_turn(
@@ -260,7 +231,7 @@ async fn live_auto_compact_setting_reaches_claude() {
         )
         .await;
         while has_autocompact_buffer(&events).is_none() {
-            events.push(next(&mut handle, Duration::from_secs(30)).await);
+            events.push(next_within(&mut handle, Duration::from_secs(30)).await);
         }
         assert_eq!(
             has_autocompact_buffer(&events),

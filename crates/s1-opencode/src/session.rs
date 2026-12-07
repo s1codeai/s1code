@@ -1,57 +1,62 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
-use s1_protocol::event::{DeltaChannel, StopReason, Usage};
-use s1_protocol::item::{ItemStatus, SystemCode};
+use s1_protocol::event::{StopReason, Usage};
+use s1_protocol::item::ItemStatus;
 use s1_protocol::permission::Decision;
 use s1_protocol::task::InteractionMode;
 use s1_provider::attachment::{SavedAttachment, prompt_text};
+use s1_provider::tool::ToolOutput;
 use s1_provider::{
-    DriverCommand, DriverEvent, DriverHandle, McpServerConfig, SessionConfig, StartError,
+    DriverCommand, DriverHandle, EventSink, McpServerConfig, SessionConfig, StartError, TurnOptions,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::http::{Client, location_query};
-use crate::normalize::{parse_model_ref, parse_permission, tool_body};
-use crate::policy::{Policy, check_response, read_location, rule};
-use crate::recovery::{Snapshot, TurnState, snapshot};
+use crate::http::{Client, check_response, read_location};
+use crate::normalize::{parse_model_ref, tool_body};
+use crate::permissions::{Approvals, answer_permission, cancel_form};
+use crate::policy::Policy;
+use crate::recovery::{Snapshot, restore, snapshot};
 use crate::server::{ManagedServer, StreamEvent};
+use crate::turn::{TextStream, TurnState};
+
+const RECONCILE_TIMEOUT: Duration = Duration::from_secs(10);
+const CATALOG_REFRESH_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub async fn start_with_server(
     server: Arc<ManagedServer>,
     config: SessionConfig,
 ) -> Result<DriverHandle, StartError> {
-    let lease = server
-        .borrow()
-        .ok_or_else(|| StartError::Failed("OpenCode server exited".into()))?;
+    let lease = server.lease()?;
     server.wait_connected().await?;
-    let (tx, events) = mpsc::unbounded_channel();
+    let (handle, events, commands) = DriverHandle::channel();
     let mut policy = Policy::new(&config);
     policy.refresh_agents(&server.client).await;
-    let session_id = open_session(&server, &config, &mut policy, &tx).await?;
+    let session_id = open_session(&server, &config, &mut policy, &events).await?;
     mount_instructions(&server, &session_id, &config).await;
 
-    let sse_rx = server.subscribe(&session_id);
-    let (commands, cmd_rx) = mpsc::unbounded_channel();
-    let _ = tx.send(DriverEvent::Ready {
-        native_id: session_id.clone(),
-    });
+    let stream = server.subscribe(&session_id);
+    events.ready(session_id.clone());
 
     tokio::spawn(async move {
-        run_loop(&server, &session_id, config.mcp, policy, cmd_rx, sse_rx, tx).await;
+        Session::open(&server.client, &session_id, config, policy, events)
+            .await
+            .run(commands, stream)
+            .await;
         server.unsubscribe(&session_id);
         drop(lease);
     });
 
-    Ok(DriverHandle { commands, events })
+    Ok(handle)
 }
 
 async fn open_session(
     server: &ManagedServer,
     config: &SessionConfig,
     policy: &mut Policy,
-    tx: &mpsc::UnboundedSender<DriverEvent>,
+    events: &EventSink,
 ) -> Result<String, StartError> {
     if let Some(resume_id) = &config.resume {
         match server
@@ -63,16 +68,10 @@ async fn open_session(
                 policy.sync(&server.client, resume_id).await?;
                 return Ok(resume_id.clone());
             }
-            Ok((status, _)) => {
-                let _ = tx.send(DriverEvent::ResumeFailed {
-                    detail: format!("OpenCode session {resume_id} unavailable ({status})"),
-                });
-            }
-            Err(err) => {
-                let _ = tx.send(DriverEvent::ResumeFailed {
-                    detail: err.to_string(),
-                });
-            }
+            Ok((status, _)) => events.resume_failed(format!(
+                "OpenCode session {resume_id} unavailable ({status})"
+            )),
+            Err(error) => events.resume_failed(error.to_string()),
         }
     }
 
@@ -94,11 +93,7 @@ async fn open_session(
         body["model"] = model;
     }
 
-    let (status, resp) = server
-        .client
-        .post_json("/api/session", body)
-        .await
-        .map_err(|e| StartError::Failed(e.to_string()))?;
+    let (status, resp) = server.client.post_json("/api/session", body).await?;
     if !status.is_success() {
         return Err(StartError::Failed(format!(
             "Failed to create OpenCode session ({status})"
@@ -108,22 +103,6 @@ async fn open_session(
         .as_str()
         .map(str::to_owned)
         .ok_or_else(|| StartError::Failed("Missing OpenCode session id".into()))
-}
-
-async fn mount_mcp(client: &Client, policy: &Policy, mcp: &McpServerConfig) {
-    let path = location_query(
-        &format!("/api/experimental/mcp/{}", policy.mcp),
-        &policy.cwd,
-    );
-    let body = json!({
-        "config": {
-            "type": "remote",
-            "url": mcp.url,
-            "headers": {"Authorization": mcp.authorization},
-            "oauth": false,
-        }
-    });
-    let _ = client.put_json(&path, body).await;
 }
 
 async fn mount_instructions(server: &ManagedServer, session_id: &str, config: &SessionConfig) {
@@ -142,330 +121,382 @@ async fn mount_instructions(server: &ManagedServer, session_id: &str, config: &S
     }
 }
 
-async fn run_loop(
-    server: &ManagedServer,
-    session_id: &str,
-    mcp: Option<McpServerConfig>,
-    mut policy: Policy,
-    mut commands: mpsc::UnboundedReceiver<DriverCommand>,
-    mut sse: mpsc::UnboundedReceiver<StreamEvent>,
-    tx: mpsc::UnboundedSender<DriverEvent>,
-) {
-    let client = &server.client;
-    let mut busy = false;
-    let mut prompt_id = None;
-    let mut tools: HashMap<String, (String, Value)> = HashMap::new();
-    let mut approvals: HashMap<String, Value> = HashMap::new();
-    let mut turn = TurnState::default();
-    let mut catalog = read_location(client, "/api/model", &policy.cwd).await;
+enum Input {
+    Command(Option<DriverCommand>),
+    Event(Option<StreamEvent>),
+}
 
-    enum Input {
-        Command(Option<DriverCommand>),
-        Event(Option<StreamEvent>),
+struct Session<'a> {
+    client: &'a Client,
+    session_id: &'a str,
+    mcp: Option<McpServerConfig>,
+    policy: Policy,
+    model: Option<String>,
+    effort: Option<String>,
+    events: EventSink,
+    busy: bool,
+    prompt_id: Option<String>,
+    tools: HashMap<String, (String, Value)>,
+    approvals: Approvals,
+    turn: TurnState,
+    catalog: Value,
+}
+
+impl<'a> Session<'a> {
+    async fn open(
+        client: &'a Client,
+        session_id: &'a str,
+        config: SessionConfig,
+        policy: Policy,
+        events: EventSink,
+    ) -> Self {
+        let catalog = read_location(client, "/api/model", &policy.cwd).await;
+        Self {
+            client,
+            session_id,
+            mcp: config.mcp,
+            policy,
+            model: config.model,
+            effort: config.effort,
+            events,
+            busy: false,
+            prompt_id: None,
+            tools: HashMap::new(),
+            approvals: Approvals::default(),
+            turn: TurnState::default(),
+            catalog,
+        }
     }
 
-    loop {
-        let input = tokio::select! {
-            command = commands.recv() => Input::Command(command),
-            event = sse.recv() => Input::Event(event),
-        };
-        match input {
-            Input::Command(None | Some(DriverCommand::Shutdown)) => {
-                if busy {
-                    let _ = client
-                        .post_json(&format!("/api/session/{session_id}/interrupt"), json!({}))
-                        .await;
-                }
-                if mcp.is_some() {
-                    let _ = client
-                        .request(
-                            http::Method::DELETE,
-                            &location_query(
-                                &format!("/api/experimental/mcp/{}", policy.mcp),
-                                &policy.cwd,
-                            ),
-                            None,
-                        )
-                        .await;
-                }
-                return;
-            }
-            Input::Command(Some(DriverCommand::Prompt {
-                text, attachments, ..
-            })) => {
-                let body = prompt_body(&text, &attachments, busy).await;
-                let result = async {
-                    if !busy {
-                        policy.sync(client, session_id).await?;
-                        if let Some(mcp) = &mcp {
-                            mount_mcp(client, &policy, mcp).await;
-                        }
+    async fn run(
+        mut self,
+        mut commands: mpsc::UnboundedReceiver<DriverCommand>,
+        mut stream: mpsc::UnboundedReceiver<StreamEvent>,
+    ) {
+        loop {
+            let input = tokio::select! {
+                command = commands.recv() => Input::Command(command),
+                event = stream.recv() => Input::Event(event),
+            };
+            match input {
+                Input::Command(None | Some(DriverCommand::Shutdown)) => return self.close().await,
+                Input::Command(Some(command)) => self.on_command(command).await,
+                Input::Event(None) => return self.events.exited("OpenCode event stream closed"),
+                Input::Event(Some(StreamEvent::Reconnected)) => {
+                    if self.busy && !self.reconcile().await {
+                        return self
+                            .events
+                            .exited("Could not reconcile the OpenCode turn after reconnecting");
                     }
-                    check_response(
-                        client
-                            .post_json(&format!("/api/session/{session_id}/prompt"), body)
-                            .await,
-                        "send OpenCode prompt",
-                    )
                 }
+                Input::Event(Some(StreamEvent::Native(event))) => self.on_event(&event).await,
+            }
+        }
+    }
+
+    async fn close(&self) {
+        if self.busy {
+            self.interrupt_turn().await;
+        }
+        if self.mcp.is_some() {
+            let _ = self
+                .client
+                .request(http::Method::DELETE, &self.policy.mcp_path(), None)
                 .await;
-                match result {
-                    Ok(reply) if !busy => {
-                        busy = true;
-                        turn = TurnState::default();
-                        prompt_id = reply["data"]["id"].as_str().map(str::to_owned);
-                    }
-                    Ok(_) => {}
-                    Err(_) if busy => {
-                        let _ = tx.send(DriverEvent::SteerRejected { text, attachments });
-                    }
-                    Err(error) => {
-                        finish(
-                            &tx,
-                            StopReason::Failed,
-                            Some(error.to_string()),
-                            Usage::default(),
-                        );
-                    }
-                }
-            }
-            Input::Command(Some(DriverCommand::Interrupt)) => {
-                let _ = server
-                    .client
-                    .post_json(&format!("/api/session/{session_id}/interrupt"), json!({}))
+        }
+    }
+
+    async fn interrupt_turn(&self) {
+        let path = format!("/api/session/{}/interrupt", self.session_id);
+        let _ = self.client.post_json(&path, json!({})).await;
+    }
+
+    async fn on_command(&mut self, command: DriverCommand) {
+        match command {
+            DriverCommand::Prompt {
+                text, attachments, ..
+            } => self.prompt(text, attachments).await,
+            DriverCommand::Interrupt => {
+                self.interrupt_turn().await;
+                self.approvals
+                    .reject(self.client, &self.events, self.session_id)
                     .await;
-                for (req_id, request) in approvals.drain() {
-                    let asker = request["sessionID"].as_str().unwrap_or(session_id);
-                    let _ = client
-                        .post_json(
-                            &format!("/api/session/{asker}/permission/{req_id}/reply"),
-                            json!({"decision": "reject"}),
-                        )
-                        .await;
-                    let _ = tx.send(DriverEvent::ApprovalWithdrawn {
-                        request_key: req_id,
-                    });
-                }
             }
-            Input::Command(Some(DriverCommand::Configure(options))) => {
-                if options.model.is_some() {
-                    policy.model = options.model;
-                }
-                if options.effort.is_some() {
-                    policy.effort = options.effort;
-                }
-                if let Some(model_ref) = policy
-                    .model
-                    .as_deref()
-                    .and_then(|m| parse_model_ref(m, policy.effort.as_deref()))
-                {
-                    let _ = client
-                        .post_json(
-                            &format!("/api/session/{session_id}/model"),
-                            json!({"model": model_ref}),
-                        )
-                        .await;
-                }
+            DriverCommand::Configure(options) => self.configure(options).await,
+            DriverCommand::SetInteractionMode(mode) => {
+                self.policy.interaction = mode;
+                let _ = self.policy.sync(self.client, self.session_id).await;
             }
-            Input::Command(Some(DriverCommand::SetInteractionMode(mode))) => {
-                policy.interaction = mode;
-                let _ = policy.sync(client, session_id).await;
+            DriverCommand::SetMode(mode) => {
+                self.policy.mode = mode;
+                let _ = self.policy.sync(self.client, self.session_id).await;
             }
-            Input::Command(Some(DriverCommand::SetMode(mode))) => {
-                policy.mode = mode;
-                let _ = policy.sync(client, session_id).await;
-            }
-            Input::Command(Some(DriverCommand::Answer {
+            DriverCommand::Answer {
                 request_key,
                 decision,
-            })) => {
-                if let Some(request) = approvals.remove(&request_key) {
-                    answer_permission(client, &mut policy, &request_key, &request, decision).await;
-                }
+            } => self.answer(&request_key, decision).await,
+            DriverCommand::AnswerQuestion { .. } | DriverCommand::Shutdown => {}
+        }
+    }
+
+    async fn prompt(&mut self, text: String, attachments: Vec<SavedAttachment>) {
+        let delivery = if self.busy {
+            Delivery::Steer
+        } else {
+            Delivery::Prompt
+        };
+        let body = prompt_body(&text, &attachments, delivery).await;
+        match self.send_prompt(body).await {
+            Ok(reply) if !self.busy => {
+                self.busy = true;
+                self.turn = TurnState::default();
+                self.prompt_id = reply["data"]["id"].as_str().map(str::to_owned);
             }
-            Input::Command(Some(DriverCommand::AnswerQuestion { .. })) => {}
-            Input::Event(None) => {
-                let _ = tx.send(DriverEvent::Exited {
-                    detail: "OpenCode event stream closed".into(),
-                });
-                return;
+            Ok(_) => {}
+            Err(_) if self.busy => self.events.steer_rejected(text, attachments),
+            Err(error) => {
+                self.events.turn_ended(
+                    StopReason::Failed,
+                    Some(error.to_string()),
+                    Usage::default(),
+                );
             }
-            Input::Event(Some(StreamEvent::Reconnected)) if busy => {
-                let recovery = tokio::time::timeout(
-                    std::time::Duration::from_secs(10),
-                    snapshot(client, session_id, prompt_id.as_deref(), &policy.children),
-                )
+        }
+    }
+
+    async fn send_prompt(&mut self, body: Value) -> Result<Value, StartError> {
+        if !self.busy {
+            self.policy.sync(self.client, self.session_id).await?;
+            if let Some(mcp) = &self.mcp {
+                mount_mcp(self.client, &self.policy, mcp).await;
+            }
+        }
+        let path = format!("/api/session/{}/prompt", self.session_id);
+        check_response(
+            self.client.post_json(&path, body).await,
+            "send OpenCode prompt",
+        )
+    }
+
+    async fn configure(&mut self, options: TurnOptions) {
+        if options.model.is_some() {
+            self.model = options.model;
+        }
+        if options.effort.is_some() {
+            self.effort = options.effort;
+        }
+        if let Some(model_ref) = self
+            .model
+            .as_deref()
+            .and_then(|m| parse_model_ref(m, self.effort.as_deref()))
+        {
+            let path = format!("/api/session/{}/model", self.session_id);
+            let _ = self
+                .client
+                .post_json(&path, json!({"model": model_ref}))
                 .await;
-                match recovery {
-                    Ok(Ok(Snapshot {
-                        messages,
-                        active,
-                        pending,
-                    })) => {
-                        let outcome = turn.restore(&tx, &messages, &catalog, active);
-                        if active {
-                            for (asker, requests) in pending {
-                                restore_requests(client, &tx, &mut approvals, &asker, &requests)
-                                    .await;
-                            }
-                        } else {
-                            busy = false;
-                            withdraw(&tx, &mut approvals);
-                            let detail = (outcome == StopReason::Failed)
-                                .then(|| "OpenCode turn failed while reconnecting".into());
-                            finish(&tx, outcome, detail, std::mem::take(&mut turn.total));
-                        }
-                    }
-                    _ => {
-                        let _ = tx.send(DriverEvent::Exited {
-                            detail: "Could not reconcile the OpenCode turn after reconnecting"
-                                .into(),
-                        });
-                        return;
-                    }
+        }
+    }
+
+    async fn answer(&mut self, request_key: &str, decision: Decision) {
+        if let Some(request) = self.approvals.take(request_key) {
+            answer_permission(
+                self.client,
+                &mut self.policy,
+                request_key,
+                &request,
+                decision,
+            )
+            .await;
+        }
+    }
+
+    async fn reconcile(&mut self) -> bool {
+        let recovery = tokio::time::timeout(
+            RECONCILE_TIMEOUT,
+            snapshot(
+                self.client,
+                self.session_id,
+                self.prompt_id.as_deref(),
+                &self.policy.children,
+            ),
+        )
+        .await;
+        let Ok(Ok(Snapshot {
+            messages,
+            active,
+            pending,
+        })) = recovery
+        else {
+            return false;
+        };
+        let outcome = restore(
+            &mut self.turn,
+            &self.events,
+            &messages,
+            &self.catalog,
+            active,
+        );
+        if active {
+            for (asker, requests) in pending {
+                self.approvals
+                    .restore(self.client, &self.events, &asker, &requests)
+                    .await;
+            }
+        } else {
+            let detail = (outcome == StopReason::Failed)
+                .then(|| "OpenCode turn failed while reconnecting".into());
+            self.end_turn(outcome, detail);
+        }
+        true
+    }
+
+    fn end_turn(&mut self, stop: StopReason, detail: Option<String>) {
+        self.busy = false;
+        self.approvals.withdraw(&self.events);
+        self.events
+            .turn_ended(stop, detail, std::mem::take(&mut self.turn.total));
+    }
+
+    async fn on_event(&mut self, event: &Value) {
+        let data = &event["data"];
+        let asker = data["sessionID"].as_str().unwrap_or(self.session_id);
+        let own = asker == self.session_id;
+        if event["type"] == "session.created" && !own {
+            self.policy.children.insert(asker.to_owned());
+        }
+        match event["type"].as_str() {
+            Some("session.text.delta") => {
+                self.turn.text_delta(&self.events, data, TextStream::Text);
+            }
+            Some("session.text.ended") => {
+                self.turn.text_ended(&self.events, data, TextStream::Text);
+            }
+            Some("session.reasoning.delta") => {
+                self.turn
+                    .text_delta(&self.events, data, TextStream::Reasoning);
+            }
+            Some("session.reasoning.ended") => {
+                self.turn
+                    .text_ended(&self.events, data, TextStream::Reasoning);
+            }
+            Some(
+                kind @ ("session.tool.input.started"
+                | "session.tool.called"
+                | "session.tool.success"
+                | "session.tool.failed"),
+            ) => self.on_tool(kind, data),
+            Some("permission.asked") if self.busy => self.approvals.show(&self.events, data),
+            Some("permission.replied") => {
+                if let Some(request_key) = data["requestID"].as_str() {
+                    self.approvals.replied(&self.events, request_key);
                 }
             }
-            Input::Event(Some(StreamEvent::Reconnected)) => {}
-            Input::Event(Some(StreamEvent::Native(event))) => {
-                let data = &event["data"];
-                let asker = data["sessionID"].as_str().unwrap_or(session_id);
-                if event["type"] == "session.created" && asker != session_id {
-                    policy.children.insert(asker.to_owned());
-                }
-                match event["type"].as_str() {
-                    Some("session.text.delta") => {
-                        turn.emit_text(&tx, data, "text", DeltaChannel::Message, false);
-                    }
-                    Some("session.text.ended") => {
-                        turn.emit_text(&tx, data, "text", DeltaChannel::Message, true);
-                    }
-                    Some("session.reasoning.delta") => {
-                        turn.emit_text(&tx, data, "reasoning", DeltaChannel::Thought, false);
-                    }
-                    Some("session.reasoning.ended") => {
-                        turn.emit_text(&tx, data, "reasoning", DeltaChannel::Thought, true);
-                    }
-                    Some("session.tool.input.started") => {
-                        if let Some(id) = data["id"].as_str() {
-                            let name = data["name"].as_str().unwrap_or("tool").to_owned();
-                            tools.insert(id.to_owned(), (name.clone(), Value::Null));
-                            let _ = tx.send(DriverEvent::Tool {
-                                key: id.to_owned(),
-                                status: ItemStatus::Running,
-                                body: tool_body(&name, &Value::Null, None, false),
-                                urgent: true,
-                            });
-                        }
-                    }
-                    Some("session.tool.called") => {
-                        if let Some(id) = data["id"].as_str() {
-                            let entry = tools
-                                .entry(id.to_owned())
-                                .or_insert_with(|| ("tool".into(), Value::Null));
-                            entry.1 = data["input"].clone();
-                            let _ = tx.send(DriverEvent::Tool {
-                                key: id.to_owned(),
-                                status: ItemStatus::Running,
-                                body: tool_body(&entry.0, &entry.1, None, false),
-                                urgent: true,
-                            });
-                        }
-                    }
-                    Some("session.tool.success") => {
-                        if let Some(id) = data["id"].as_str() {
-                            let (name, input) = tools
-                                .remove(id)
-                                .unwrap_or_else(|| ("tool".into(), Value::Null));
-                            let _ = tx.send(DriverEvent::Tool {
-                                key: id.to_owned(),
-                                status: ItemStatus::Completed,
-                                body: tool_body(&name, &input, Some(&data["content"]), false),
-                                urgent: true,
-                            });
-                        }
-                    }
-                    Some("session.tool.failed") => {
-                        if let Some(id) = data["id"].as_str() {
-                            let (name, input) = tools
-                                .remove(id)
-                                .unwrap_or_else(|| ("tool".into(), Value::Null));
-                            let _ = tx.send(DriverEvent::Tool {
-                                key: id.to_owned(),
-                                status: ItemStatus::Failed,
-                                body: tool_body(&name, &input, Some(&data["error"]), true),
-                                urgent: true,
-                            });
-                        }
-                    }
-                    Some("permission.asked") if busy => {
-                        show_permission(&tx, &mut approvals, data);
-                    }
-                    Some("permission.replied") => {
-                        if let Some(req_id) = data["requestID"].as_str()
-                            && approvals.remove(req_id).is_some()
-                        {
-                            let _ = tx.send(DriverEvent::ApprovalWithdrawn {
-                                request_key: req_id.to_owned(),
-                            });
-                        }
-                    }
-                    Some("form.created") => cancel_form(client, &data["form"]).await,
-                    Some("session.step.ended" | "session.step.failed")
-                        if busy && asker == session_id =>
-                    {
-                        turn.add(
-                            data["assistantMessageID"].as_str(),
-                            &data["tokens"],
-                            &catalog,
-                        );
-                    }
-                    Some(
-                        kind @ ("session.execution.succeeded"
-                        | "session.execution.interrupted"
-                        | "session.execution.failed"),
-                    ) if busy && asker == session_id => {
-                        busy = false;
-                        withdraw(&tx, &mut approvals);
-                        let (stop, detail) = match kind {
-                            "session.execution.succeeded" => (StopReason::EndTurn, None),
-                            "session.execution.interrupted" => (StopReason::Cancelled, None),
-                            _ => (
-                                StopReason::Failed,
-                                Some(
-                                    data["error"]["message"]
-                                        .as_str()
-                                        .unwrap_or("OpenCode turn failed")
-                                        .to_owned(),
-                                ),
-                            ),
-                        };
-                        finish(&tx, stop, detail, std::mem::take(&mut turn.total));
-                    }
-                    Some("session.step.started") if busy && asker == session_id => {
-                        turn.select_model(&data["model"]);
-                        if turn.context_window(&catalog).is_none() {
-                            let refreshed = tokio::time::timeout(
-                                std::time::Duration::from_secs(2),
-                                read_location(client, "/api/model", &policy.cwd),
-                            )
-                            .await;
-                            if let Ok(catalog_update) = refreshed
-                                && catalog_update["data"].is_array()
-                            {
-                                catalog = catalog_update;
-                            }
-                        }
-                    }
-                    _ => {}
-                }
+            Some("form.created") => cancel_form(self.client, &data["form"]).await,
+            Some("session.step.ended" | "session.step.failed") if self.busy && own => {
+                self.turn.add(
+                    data["assistantMessageID"].as_str(),
+                    &data["tokens"],
+                    &self.catalog,
+                );
             }
+            Some("session.execution.succeeded") if self.busy && own => {
+                self.end_turn(StopReason::EndTurn, None);
+            }
+            Some("session.execution.interrupted") if self.busy && own => {
+                self.end_turn(StopReason::Cancelled, None);
+            }
+            Some("session.execution.failed") if self.busy && own => {
+                let detail = data["error"]["message"]
+                    .as_str()
+                    .unwrap_or("OpenCode turn failed");
+                self.end_turn(StopReason::Failed, Some(detail.to_owned()));
+            }
+            Some("session.step.started") if self.busy && own => {
+                self.select_model(&data["model"]).await;
+            }
+            _ => {}
+        }
+    }
+
+    fn on_tool(&mut self, kind: &str, data: &Value) {
+        let Some(id) = data["id"].as_str() else {
+            return;
+        };
+        match kind {
+            "session.tool.input.started" => {
+                let name = data["name"].as_str().unwrap_or("tool").to_owned();
+                let body = tool_body(&name, &Value::Null, ToolOutput::Pending);
+                self.tools.insert(id.to_owned(), (name, Value::Null));
+                self.events.tool(id, ItemStatus::Running, body);
+            }
+            "session.tool.called" => {
+                let (name, input) = self
+                    .tools
+                    .entry(id.to_owned())
+                    .or_insert_with(|| ("tool".into(), Value::Null));
+                *input = data["input"].clone();
+                let body = tool_body(name, input, ToolOutput::Pending);
+                self.events.tool(id, ItemStatus::Running, body);
+            }
+            _ => {
+                let (name, input) = self
+                    .tools
+                    .remove(id)
+                    .unwrap_or_else(|| ("tool".into(), Value::Null));
+                let (status, output) = if kind == "session.tool.success" {
+                    (
+                        ItemStatus::Completed,
+                        ToolOutput::Succeeded(&data["content"]),
+                    )
+                } else {
+                    (ItemStatus::Failed, ToolOutput::Failed(&data["error"]))
+                };
+                self.events
+                    .tool(id, status, tool_body(&name, &input, output));
+            }
+        }
+    }
+
+    async fn select_model(&mut self, model: &Value) {
+        self.turn.select_model(model);
+        if self.turn.context_window(&self.catalog).is_some() {
+            return;
+        }
+        let refreshed = tokio::time::timeout(
+            CATALOG_REFRESH_TIMEOUT,
+            read_location(self.client, "/api/model", &self.policy.cwd),
+        )
+        .await;
+        if let Ok(catalog) = refreshed
+            && catalog["data"].is_array()
+        {
+            self.catalog = catalog;
         }
     }
 }
 
-async fn prompt_body(text: &str, attachments: &[SavedAttachment], steer: bool) -> Value {
+async fn mount_mcp(client: &Client, policy: &Policy, mcp: &McpServerConfig) {
+    let body = json!({
+        "config": {
+            "type": "remote",
+            "url": mcp.url,
+            "headers": {"Authorization": mcp.authorization},
+            "oauth": false,
+        }
+    });
+    let _ = client.put_json(&policy.mcp_path(), body).await;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    Prompt,
+    Steer,
+}
+
+async fn prompt_body(text: &str, attachments: &[SavedAttachment], delivery: Delivery) -> Value {
     let mut body = json!({"text": prompt_text(text, attachments).trim()});
-    if steer {
+    if delivery == Delivery::Steer {
         body["delivery"] = json!("steer");
     }
     let mut files = Vec::new();
@@ -482,137 +513,6 @@ async fn prompt_body(text: &str, attachments: &[SavedAttachment], steer: bool) -
         body["files"] = Value::Array(files);
     }
     body
-}
-
-async fn answer_permission(
-    client: &Client,
-    policy: &mut Policy,
-    key: &str,
-    request: &Value,
-    decision: Decision,
-) {
-    let Some(session) = request["sessionID"].as_str() else {
-        return;
-    };
-    let action = request["action"].as_str().unwrap_or_default();
-    if decision == Decision::AllowSession {
-        let grants = policy.session_grants(session);
-        for pattern in request["save"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-        {
-            let grant = rule(action, pattern, "allow");
-            if !grants.contains(&grant) {
-                grants.push(grant);
-            }
-        }
-        let _ = policy.write_rules(client, session).await;
-    }
-    let body = if decision == Decision::Deny {
-        let resources = request["resources"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>()
-            .join(", ");
-        let target = if resources.is_empty() {
-            String::new()
-        } else {
-            format!(" ({resources})")
-        };
-        let _ = client.post_json(
-            &format!("/api/session/{session}/synthetic"),
-            json!({
-                "text": format!("The user declined the {action} request{target}. Do not retry it; continue without it or ask the user how to proceed."),
-                "delivery": "steer",
-                "resume": false
-            }),
-        ).await;
-        json!({"decision": "reject", "message": "The user declined this request."})
-    } else {
-        json!({"decision": "once"})
-    };
-    let _ = client
-        .post_json(
-            &format!("/api/session/{session}/permission/{key}/reply"),
-            body,
-        )
-        .await;
-}
-
-fn withdraw(tx: &mpsc::UnboundedSender<DriverEvent>, approvals: &mut HashMap<String, Value>) {
-    for (request_key, _) in approvals.drain() {
-        let _ = tx.send(DriverEvent::ApprovalWithdrawn { request_key });
-    }
-}
-
-fn finish(
-    tx: &mpsc::UnboundedSender<DriverEvent>,
-    stop: StopReason,
-    detail: Option<String>,
-    usage: Usage,
-) {
-    let _ = tx.send(DriverEvent::TurnEnded {
-        stop,
-        failure: detail.map(|detail| (SystemCode::AgentError, detail)),
-        usage,
-    });
-}
-
-async fn cancel_form(client: &Client, form: &Value) {
-    if let (Some(asker), Some(id)) = (form["sessionID"].as_str(), form["id"].as_str()) {
-        let _ = client.request(
-            http::Method::DELETE,
-            &format!("/api/session/{asker}/form/{id}"),
-            Some(json!({"message": "This client cannot display the question. Continue without an answer."})),
-        ).await;
-    }
-}
-
-fn show_permission(
-    tx: &mpsc::UnboundedSender<DriverEvent>,
-    approvals: &mut HashMap<String, Value>,
-    data: &Value,
-) {
-    if let Some(request) = parse_permission(data)
-        && !approvals.contains_key(&request.request_key)
-    {
-        approvals.insert(request.request_key.clone(), data.clone());
-        let _ = tx.send(DriverEvent::Approval(request));
-    }
-}
-
-async fn restore_requests(
-    client: &Client,
-    tx: &mpsc::UnboundedSender<DriverEvent>,
-    approvals: &mut HashMap<String, Value>,
-    asker: &str,
-    requests: &crate::recovery::Pending,
-) {
-    approvals.retain(|key, request| {
-        if request["sessionID"] == asker
-            && !requests
-                .permissions
-                .iter()
-                .any(|entry| entry["id"] == key.as_str())
-        {
-            let _ = tx.send(DriverEvent::ApprovalWithdrawn {
-                request_key: key.clone(),
-            });
-            false
-        } else {
-            true
-        }
-    });
-    for request in &requests.permissions {
-        show_permission(tx, approvals, request);
-    }
-    for form in &requests.forms {
-        cancel_form(client, form).await;
-    }
 }
 
 #[cfg(test)]
@@ -655,7 +555,7 @@ mod tests {
                 temp.path().join("missing.png"),
             ),
         ];
-        let body = prompt_body("Describe these", &attachments, true).await;
+        let body = prompt_body("Describe these", &attachments, Delivery::Steer).await;
         assert_eq!(body["delivery"], "steer");
         assert!(body["text"].as_str().unwrap().contains("notes.txt"));
         assert!(body["text"].as_str().unwrap().contains("missing.png"));

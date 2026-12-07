@@ -1,3 +1,4 @@
+import { baseName } from "../thread/paths";
 type ReviewRecord = {
   kind: "review-comment";
   label: string;
@@ -17,17 +18,13 @@ export type SelectionRecord =
   | { kind: "mention"; label: string; path: string }
   | { kind: "terminal"; label: string; terminalId: string; terminalLabel: string; lineStart: number; lineEnd: number; text: string };
 
-function basename(path: string) {
-  return path.split("/").at(-1) || path;
-}
-
 function truncate(text: string, limit: number) {
   const tail = text.charCodeAt(limit - 1);
   return text.slice(0, tail >= 0xd800 && tail <= 0xdbff ? limit - 1 : limit);
 }
 
 export function mentionRecord(path: string): SelectionRecord {
-  return { kind: "mention", path, label: basename(path) };
+  return { kind: "mention", path, label: baseName(path) || path };
 }
 
 function reviewRecord(path: string, fields: Omit<ReviewRecord, "kind" | "filePath" | "label" | "text">): ReviewRecord {
@@ -35,7 +32,7 @@ function reviewRecord(path: string, fields: Omit<ReviewRecord, "kind" | "filePat
     ...fields,
     kind: "review-comment",
     filePath: path,
-    label: `${basename(path)} ${fields.rangeLabel}`,
+    label: `${baseName(path) || path} ${fields.rangeLabel}`,
     sectionId: truncate(fields.sectionId, 255),
     text: "",
     diff: truncate(fields.diff, 32_000),
@@ -45,7 +42,7 @@ function reviewRecord(path: string, fields: Omit<ReviewRecord, "kind" | "filePat
 
 export function fileRecord(path: string, contents: string, startIndex: number, endIndex: number): SelectionRecord {
   const rangeLabel = startIndex === endIndex ? `L${startIndex + 1}` : `L${startIndex + 1} to L${endIndex + 1}`;
-  const extension = /\.([^.]+)$/.exec(basename(path))?.[1];
+  const extension = /\.([^.]+)$/.exec(baseName(path) || path)?.[1];
   return reviewRecord(path, {
     sectionId: `file:${path}`,
     sectionTitle: "File comment",
@@ -100,6 +97,16 @@ function diffRows(patch: string): DiffRow[] {
   return rows;
 }
 
+function diffRangeLabel(excerpt: DiffRow[], first: DiffRow, last: DiffRow): string {
+  const firstNumber = first.new ?? first.old ?? 0;
+  const lastNumber = last.new ?? last.old ?? 0;
+  if (firstNumber > lastNumber) return `${excerpt.length} lines`;
+  const prefix = excerpt.every((row) => row.text[0] === first.text[0]) ? first.text[0]?.trim() : "";
+  const start = `${prefix ?? ""}${firstNumber}`;
+  const end = `${prefix ?? ""}${lastNumber}`;
+  return start === end ? start : `${start} to ${end}`;
+}
+
 export function diffRecord(patch: string, paths: readonly string[], range: DiffRange): SelectionRecord | null {
   const sections = patch.split(/(?=^diff --git )/m).filter((part) => part.trim());
   if (sections.length !== paths.length) return null;
@@ -111,18 +118,14 @@ export function diffRecord(patch: string, paths: readonly string[], range: DiffR
       const startIndex = side[range.start - offset];
       const endIndex = side[range.end - offset];
       if (startIndex === undefined || endIndex === undefined) return null;
-      const path = paths[index]!;
+      const path = paths[index];
       const excerpt = rows.slice(startIndex, endIndex + 1);
       const old = excerpt.flatMap((row) => row.old === null ? [] : [row.old]);
       const next = excerpt.flatMap((row) => row.new === null ? [] : [row.new]);
-      const first = excerpt[0]!;
-      const last = excerpt.at(-1)!;
-      const firstNumber = first.new ?? first.old!;
-      const lastNumber = last.new ?? last.old!;
-      const prefix = excerpt.every((row) => row.text[0] === first.text[0]) ? first.text[0]?.trim() : "";
-      const start = `${prefix ?? ""}${firstNumber}`;
-      const end = `${prefix ?? ""}${lastNumber}`;
-      const rangeLabel = firstNumber > lastNumber ? `${excerpt.length} lines` : start === end ? start : `${start} to ${end}`;
+      const first = excerpt[0];
+      const last = excerpt.at(-1);
+      if (path === undefined || !first || !last) return null;
+      const rangeLabel = diffRangeLabel(excerpt, first, last);
       return reviewRecord(path, {
         sectionId: `diff:${path}`,
         sectionTitle: "Diff comment",
