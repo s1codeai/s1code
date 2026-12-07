@@ -18,6 +18,11 @@ use s1_protocol::ops::{
     WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
     WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
+use s1_protocol::ops::{
+    GitPreparePullRequestThread, GitResolvePullRequest, PullRequestStackGet,
+    SourceControlAppAccessGet, SourceControlDiscover, SourceControlSignInCancel,
+    SourceControlSignInStart, SourceControlSignInWait,
+};
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
@@ -113,6 +118,11 @@ routes! {
         DaemonRestart => |e, _| ready(done(e.request_restart())),
         AgentWorkspaceCatalog => |e, p| e.workspace_catalog(p),
         SettingsUpdate => |e, p| e.update_settings(p),
+        SourceControlDiscover => |_, _| ready(reserved::<SourceControlDiscover>()),
+        SourceControlSignInStart => |_, _| ready(reserved::<SourceControlSignInStart>()),
+        SourceControlSignInWait => |_, _| ready(reserved::<SourceControlSignInWait>()),
+        SourceControlSignInCancel => |_, _| ready(reserved::<SourceControlSignInCancel>()),
+        SourceControlAppAccessGet => |_, _| ready(reserved::<SourceControlAppAccessGet>()),
         UsageSummaryGet => |e, p| e.usage_summary(p),
         ProjectCreate => |e, p| ready(e.create_project(p)),
         ProjectUpdate => |e, p| ready(e.update_project(p)),
@@ -147,6 +157,9 @@ routes! {
         GitActionInfoGet => |e, p| async move { e.git_action_info(&p.thread_id).await },
         GitRunStackedAction => |_, _| ready(reserved::<GitRunStackedAction>()),
         VcsInit => |_, _| ready(reserved::<VcsInit>()),
+        GitResolvePullRequest => |_, _| ready(reserved::<GitResolvePullRequest>()),
+        GitPreparePullRequestThread => |_, _| ready(reserved::<GitPreparePullRequestThread>()),
+        PullRequestStackGet => |_, _| ready(reserved::<PullRequestStackGet>()),
         WorktreeSetupCancel => |e, p| ready(done(e.cancel_setup(&p.thread_id))),
         TerminalList => |e, p| e.list_terminals(p),
         TerminalWrite => |e, p| async move { done(e.write_terminal(p).await) },
