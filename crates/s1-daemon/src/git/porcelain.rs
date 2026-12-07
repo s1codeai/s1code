@@ -37,6 +37,7 @@ impl StatusMap {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct BranchInfo {
     pub(super) head: Option<String>,
+    pub(super) head_sha: Option<String>,
     pub(super) upstream: Option<String>,
     pub(super) ahead: u32,
     pub(super) behind: u32,
@@ -50,6 +51,8 @@ pub(super) fn parse_branch(out: &[u8]) -> BranchInfo {
         };
         if let Some(head) = header.strip_prefix("branch.head ") {
             info.head = (head != "(detached)").then(|| head.to_owned());
+        } else if let Some(oid) = header.strip_prefix("branch.oid ") {
+            info.head_sha = (oid != "(initial)").then(|| oid.to_owned());
         } else if let Some(upstream) = header.strip_prefix("branch.upstream ") {
             info.upstream = Some(upstream.to_owned());
         } else if let Some(ab) = header.strip_prefix("branch.ab ") {

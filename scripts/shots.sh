@@ -151,6 +151,52 @@ else
   start_daemon
 fi
 case "$file" in
+  app/visual/git-history.test.tsx)
+    export GIT_CONFIG_GLOBAL="$work/git-history-config"
+    export GIT_CONFIG_NOSYSTEM=1
+    git config --global user.name "Morgan Chen"
+    git config --global user.email "morgan@example.invalid"
+    git config --global commit.gpgsign false
+    git config --global core.hooksPath /dev/null
+    for state in linear merge diverged dirty; do
+      SEED_GIT=1 seed "graph-$state" "Graph $state"
+    done
+    seed graph-empty "Graph empty"
+    seed graph-plain "Graph plain"
+    git -C "$work/graph-empty" init -q -b main
+    printf '/*\n' >"$work/graph-empty/.git/info/exclude"
+    linear="$work/graph-linear"
+    git -C "$linear" add -A
+    git -C "$linear" commit -qm "Format the parser" --allow-empty
+    for number in $(seq 1 45); do
+      git -C "$linear" commit -qm "Linear commit $number" --allow-empty
+    done
+    printf 'changed by the head commit\n' >"$linear/head.txt"
+    git -C "$linear" add head.txt
+    git -C "$linear" commit -qm "Finish the parser cleanup" -m "The thread now reports the input it could not read."
+    graph="$work/graph-merge"
+    git -C "$graph" switch -qc feature/retries
+    git -C "$graph" commit -qm "Cap retry attempts" --allow-empty
+    git -C "$graph" switch -qc topic/metrics
+    printf 'retries = "histogram"\n' >"$graph/metrics.toml"
+    git -C "$graph" add metrics.toml
+    git -C "$graph" commit -qm "Record retry metrics"
+    git -C "$graph" switch -q feature/retries
+    git -C "$graph" commit -qm "Add jitter to delays" --allow-empty
+    git -C "$graph" merge -q --no-ff topic/metrics -m "Merge retry metrics"
+    git -C "$graph" tag -am "Retry preview" v0.9.0
+    graph="$work/graph-diverged"
+    git init -q --bare --initial-branch=main "$work/history-origin.git"
+    git -C "$graph" remote add origin "$work/history-origin.git"
+    git -C "$graph" push -q --set-upstream origin main
+    git -C "$graph" remote set-head origin main
+    git -C "$graph" switch -qc history-upstream
+    git -C "$graph" commit -qm "Document upstream defaults" --allow-empty
+    git -C "$graph" push -q origin HEAD:main
+    git -C "$graph" switch -q main
+    git -C "$graph" commit -qm "Update local examples" --allow-empty
+    graph="$work/graph-dirty"
+    printf 'A draft working-tree note.\n' >"$graph/draft.md" ;;
   app/visual/pr-thread.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
     git init -q --bare --initial-branch=main "$work/pr-origin.git"

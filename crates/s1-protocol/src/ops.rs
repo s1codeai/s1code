@@ -502,6 +502,7 @@ op_table! {
     GitDiffGet = "git.diff": GitDiffParams => GitDiff;
     GitRefsList = "git.refs": ThreadRef => GitRefs;
     GitCommitsList = "git.commits": GitCommitsParams => Vec<GitCommit>;
+    GitHistoryGet = "git.history": crate::git_history::GitHistoryParams => crate::git_history::GitHistory;
     GitActionInfoGet = "git.action.info": ThreadRef => GitActionInfo;
     GitCommitMessageGenerate = "git.commit.message": GitCommitMessageParams => GitCommitMessage;
     GitPull = "git.pull": ThreadRef => GitPullResult;

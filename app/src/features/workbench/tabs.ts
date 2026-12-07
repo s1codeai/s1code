@@ -25,6 +25,8 @@ export function describePane(pane: WorkbenchPane): PaneLook {
   switch (pane.kind) {
     case "changes":
       return { icon: "diff", label: t("workbench.diff"), testID: "tab-changes" };
+    case "history":
+      return { icon: "commit", label: t("workbench.history"), testID: "tab-history" };
     case "files":
       return { icon: "folder", label: t("workbench.files"), testID: "tab-files" };
     case "pr":

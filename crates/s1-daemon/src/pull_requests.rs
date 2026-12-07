@@ -25,6 +25,7 @@ use crate::git::Git;
 use crate::sync::LockExt;
 
 mod stack;
+pub(crate) use stack::derived::derived_stack;
 pub(crate) mod watch;
 mod watch_state;
 

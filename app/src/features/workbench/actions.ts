@@ -26,12 +26,13 @@ import type { SelectionRecord } from "./selection";
 import { activeSelection } from "./selectionState";
 import { shortcuts } from "../../shared/shortcuts";
 
-export type LauncherKind = "changes" | "files" | "terminal" | "pr" | "side";
+export type LauncherKind = "changes" | "history" | "files" | "terminal" | "pr" | "side";
 
 export type LauncherEntry = { kind: LauncherKind; icon: IconName; label: () => string; key: string; shortcut?: string };
 
 export const launcherEntries: LauncherEntry[] = [
   { kind: "changes", icon: "diff", label: () => t("workbench.diff"), key: "d", shortcut: shortcuts.changes },
+  { kind: "history", icon: "commit", label: () => t("workbench.history"), key: "h" },
   { kind: "files", icon: "folder", label: () => t("workbench.files"), key: "f", shortcut: shortcuts.files },
   { kind: "terminal", icon: "terminal", label: () => t("workbench.terminal"), key: "t", shortcut: shortcuts.terminal },
   { kind: "pr", icon: "pull-request", label: () => t("workbench.pr"), key: "p" },
@@ -99,7 +100,7 @@ export function newSideChatFromSelection() {
 
 export function launch(kind: LauncherKind) {
   if (launcherBlocked(kind)) return;
-  if (kind === "changes" || kind === "files") openWorkbench(kind);
+  if (kind === "changes" || kind === "files" || kind === "history") openWorkbench(kind);
   else if (kind === "terminal") void newTerminal();
   else if (kind === "side") void newSideChat();
   else if (kind === "pr") {

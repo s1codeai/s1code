@@ -1,5 +1,6 @@
 use nsh_core::prelude::*;
-use s1_client_core::git_actions;
+use s1_client_core::{git_actions, git_history as history_layout};
+use s1_protocol::git_history;
 use s1_protocol::{
     acp_registry, checkpoint, context, git_action, item, model, permission, project_clone,
     pull_request, settings, source_control, task, workbench, worktree,
@@ -87,6 +88,22 @@ mirror!(
         Open,
         Closed,
         Merged
+    }
+);
+
+mirror!(
+    GitHistoryRefKind = git_history::GitHistoryRefKind {
+        Branch,
+        Remote,
+        Tag
+    }
+);
+mirror!(GitHistorySync = git_history::GitHistorySync { Incoming, Outgoing });
+mirror!(
+    HistoryEdgeKind = history_layout::HistoryEdgeKind {
+        Incoming,
+        Outgoing,
+        Through
     }
 );
 

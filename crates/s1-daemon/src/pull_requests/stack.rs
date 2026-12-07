@@ -15,7 +15,7 @@ use super::pull_request_error;
 use crate::engine::Engine;
 use crate::forge::pull_requests::{PinnedStack, Repository, StackError, StackScope};
 
-mod derived;
+pub(crate) mod derived;
 
 impl Engine {
     async fn reserve_stack_write(&self, repo: &Repository) -> tokio::sync::OwnedMutexGuard<()> {

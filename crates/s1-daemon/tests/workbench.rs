@@ -1378,3 +1378,199 @@ async fn the_workspace_catalog_lists_agent_commands_and_skills_for_a_project_or_
         .unwrap_err();
     assert_eq!(unknown.code, ErrorCode::InvalidParams);
 }
+
+#[tokio::test]
+async fn git_history_scopes_the_graph_and_preserves_refs_and_merge_parents() {
+    use s1_protocol::git_history::{GitHistoryParams, GitHistoryRefKind, GitHistorySync};
+    use s1_protocol::ops::GitHistoryGet;
+
+    let h = setup(|dir| {
+        git(dir, &["init", "-q", "-b", "main"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Root"]);
+        git(dir, &["switch", "-qc", "unrelated"]);
+        git(
+            dir,
+            &["commit", "-q", "--allow-empty", "-m", "Unrelated tip"],
+        );
+        git(dir, &["switch", "-qc", "topic", "main"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Topic"]);
+        git(dir, &["switch", "-qc", "feat", "main"]);
+        write(dir, "feature.txt", "Commit contents");
+        git(dir, &["add", "feature.txt"]);
+        git(
+            dir,
+            &["commit", "-qm", "Feature", "-m", "Full\n\ncommit message"],
+        );
+        git(dir, &["merge", "-q", "--no-ff", "topic", "-m", "Merge"]);
+        git(dir, &["tag", "-am", "A decorated tip", "preview,1"]);
+        git(dir, &["switch", "-qc", "incoming"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Incoming"]);
+        git(dir, &["remote", "add", "origin", "."]);
+        git(dir, &["update-ref", "refs/remotes/origin/feat", "HEAD"]);
+        git(dir, &["switch", "-q", "main"]);
+        git(
+            dir,
+            &["commit", "-q", "--allow-empty", "-m", "Default branch"],
+        );
+        git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(
+            dir,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+            ],
+        );
+        git(dir, &["switch", "-q", "feat"]);
+        git(dir, &["branch", "--set-upstream-to=origin/feat"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Outgoing"]);
+        write(dir, "dirty.txt", "Untracked");
+    })
+    .await;
+    let page = h
+        .client
+        .request::<GitHistoryGet>(&GitHistoryParams {
+            thread_id: h.thread.clone(),
+            cursor: None,
+        })
+        .await
+        .unwrap();
+    assert!(page.repo);
+    assert_eq!(page.branch.as_deref(), Some("feat"));
+    assert_eq!(page.upstream.as_deref(), Some("origin/feat"));
+    assert_eq!((page.ahead, page.behind, page.dirty_files), (1, 1, 1));
+    let row = |subject: &str| {
+        page.commits
+            .iter()
+            .find(|row| row.commit.subject == subject)
+            .unwrap()
+    };
+    assert!(
+        page.commits
+            .iter()
+            .all(|row| row.commit.subject != "Unrelated tip")
+    );
+    assert_eq!(row("Incoming").sync, Some(GitHistorySync::Incoming));
+    assert_eq!(row("Outgoing").sync, Some(GitHistorySync::Outgoing));
+    assert_eq!(
+        page.head.as_deref(),
+        Some(row("Outgoing").commit.sha.as_str())
+    );
+    assert!(
+        row("Outgoing")
+            .refs
+            .iter()
+            .any(|rf| rf.name == "feat" && rf.current)
+    );
+    assert!(
+        row("Incoming")
+            .refs
+            .iter()
+            .any(|rf| rf.name == "origin/feat" && rf.kind == GitHistoryRefKind::Remote)
+    );
+    assert!(
+        row("Merge")
+            .refs
+            .iter()
+            .any(|rf| rf.name == "preview,1" && rf.kind == GitHistoryRefKind::Tag)
+    );
+    assert_eq!(
+        row("Merge").parents,
+        [
+            row("Feature").commit.sha.clone(),
+            row("Topic").commit.sha.clone()
+        ]
+    );
+    assert_eq!(
+        row("Feature").message,
+        "Feature\n\nFull\n\ncommit message\n"
+    );
+    assert!(row("Root").parents.is_empty());
+    assert!(
+        row("Default branch")
+            .refs
+            .iter()
+            .any(|rf| rf.name == "origin/main")
+    );
+    let feature = h
+        .diff(DiffScope::Commit, |params| {
+            params.commit = Some(row("Feature").commit.sha.clone())
+        })
+        .await;
+    assert_eq!(feature.files[0].path, "feature.txt");
+}
+
+#[tokio::test]
+async fn git_history_pages_without_duplicates_and_resets_a_stale_cursor() {
+    use s1_protocol::git_history::GitHistoryParams;
+    use s1_protocol::ops::GitHistoryGet;
+
+    let h = setup(|dir| {
+        git(dir, &["init", "-q", "-b", "main"]);
+        for number in 1..=45 {
+            git(
+                dir,
+                &[
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "-m",
+                    &format!("Change {number}"),
+                ],
+            );
+        }
+    })
+    .await;
+    let mut params = GitHistoryParams {
+        thread_id: h.thread.clone(),
+        cursor: None,
+    };
+    let first = h.client.request::<GitHistoryGet>(&params).await.unwrap();
+    assert_eq!(first.commits.len(), 40);
+    params.cursor.clone_from(&first.next);
+    let second = h.client.request::<GitHistoryGet>(&params).await.unwrap();
+    assert!(!second.reset);
+    assert!(second.next.is_none());
+    assert_eq!(second.commits.len(), 5);
+    assert_eq!(
+        first.commits.last().unwrap().parents[0],
+        second.commits[0].commit.sha
+    );
+    assert_eq!(second.commits.last().unwrap().commit.subject, "Change 1");
+
+    git(
+        h.dir.path(),
+        &["commit", "-q", "--allow-empty", "-m", "New tip"],
+    );
+    let restarted = h.client.request::<GitHistoryGet>(&params).await.unwrap();
+    assert!(restarted.reset);
+    assert_eq!(restarted.commits[0].commit.subject, "New tip");
+    params.cursor = Some("10000:0123456789abcdef".into());
+    let invalid = h
+        .client
+        .request::<GitHistoryGet>(&params)
+        .await
+        .unwrap_err();
+    assert_eq!(invalid.code, ErrorCode::InvalidParams);
+}
+
+#[tokio::test]
+async fn git_history_distinguishes_unborn_and_non_git_checkouts() {
+    use s1_protocol::git_history::GitHistoryParams;
+    use s1_protocol::ops::GitHistoryGet;
+
+    let h = setup(|_| {}).await;
+    let params = GitHistoryParams {
+        thread_id: h.thread.clone(),
+        cursor: None,
+    };
+    let plain = h.client.request::<GitHistoryGet>(&params).await.unwrap();
+    assert!(!plain.repo);
+    git(h.dir.path(), &["init", "-q", "-b", "main"]);
+    write(h.dir.path(), "first.txt", "Before the first commit");
+    let unborn = h.client.request::<GitHistoryGet>(&params).await.unwrap();
+    assert!(unborn.repo);
+    assert_eq!(unborn.branch.as_deref(), Some("main"));
+    assert_eq!(unborn.dirty_files, 1);
+    assert!(unborn.head.is_none() && unborn.commits.is_empty());
+}

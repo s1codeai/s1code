@@ -7,6 +7,9 @@ export function InteractiveHoverCard(props: {
   testID?: string;
   cardID?: string;
   trigger: JSX.Element;
+  triggerClass?: string;
+  onPointerPress?: () => void;
+  delay?: number;
   children: (close: () => void, first: (button: ViewRef) => void) => JSX.Element;
 }) {
   const open = signal(false);
@@ -17,6 +20,7 @@ export function InteractiveHoverCard(props: {
   let hovered = false;
   const focusFrame = pending();
   const closeTimer = pending();
+  const hoverTimer = pending();
 
   function showWithKeyboard() {
     closeTimer.cancel();
@@ -27,6 +31,7 @@ export function InteractiveHoverCard(props: {
 
   function close() {
     closeTimer.cancel();
+    hoverTimer.cancel();
     focusFrame.cancel();
     hovered = false;
     openedWithKeyboard = false;
@@ -52,16 +57,19 @@ export function InteractiveHoverCard(props: {
 
   function enter() {
     hold();
-    open.set(true);
+    if (props.delay) hoverTimer.after(props.delay, () => open.set(true));
+    else open.set(true);
   }
 
   function leave() {
+    hoverTimer.cancel();
     hovered = false;
     maybeClose();
   }
 
   return (
     <View
+      class={props.triggerClass ? "min-w-0 flex-1" : undefined}
       onFocusIn={() => { focusWithin = true; }}
       onFocusOut={() => { focusWithin = false; maybeClose(); }}
     >
@@ -71,8 +79,14 @@ export function InteractiveHoverCard(props: {
         accessibilityLabel={props.label}
         role="button"
         accessibilityState={{ expanded: open(), hasPopup: true }}
-        class={`cursor-pointer rounded-full transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 ${focusRing}`}
-        onPress={(event) => { if (event.clickCount === 0) showWithKeyboard(); }}
+        class={`cursor-pointer ${props.triggerClass ?? "rounded-full"} transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 ${focusRing}`}
+        onPress={(event) => {
+          if (event.clickCount === 0) showWithKeyboard();
+          else if (props.onPointerPress) {
+            close();
+            props.onPointerPress();
+          }
+        }}
         onMouseEnter={enter}
         onMouseLeave={leave}
       >

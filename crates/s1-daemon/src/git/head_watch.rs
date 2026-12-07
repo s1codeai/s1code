@@ -1,5 +1,6 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -21,6 +22,8 @@ const INIT_PROBES: u8 = 4;
 
 #[derive(Default)]
 pub(crate) struct HeadWatches(Mutex<HashMap<PathBuf, Weak<HeadWatch>>>);
+
+type CheckoutObservation = Option<(CheckoutHead, Option<u64>)>;
 
 struct HeadWatch {
     changed: Arc<Notify>,
@@ -154,13 +157,13 @@ async fn refresh_status(
     shared: &Shared,
     root: &Path,
     git: &Git,
-    mut observations: watch::Receiver<Option<CheckoutHead>>,
+    mut observations: watch::Receiver<CheckoutObservation>,
 ) {
     while observations.changed().await.is_ok() {
         let head = observations.borrow_and_update().clone();
-        if let Some(head) = head
+        if let Some((head, revision)) = head
             && let Err(error) =
-                thread_status::refresh_checkout(shared, root, git, &head, None).await
+                thread_status::refresh_checkout(shared, root, git, &head, revision).await
         {
             tracing::warn!(path = %root.display(), %error, "could not refresh watched Git status");
         }
@@ -172,24 +175,27 @@ async fn observe_head(
     root: &Path,
     git: &Git,
     changed: Arc<Notify>,
-    observations: watch::Sender<Option<CheckoutHead>>,
+    observations: watch::Sender<CheckoutObservation>,
 ) -> notify::Result<()> {
     if !root.is_dir() {
         return Ok(());
     }
     let layout = Arc::new(Notify::new());
+    let refs_changed = Arc::new(AtomicBool::new(false));
     let handle = {
         let root = root.to_owned();
         let layout = layout.clone();
         let changed = changed.clone();
-        move |event| signal_event(&root, event, &layout, &changed)
+        let refs_changed = refs_changed.clone();
+        move |event| signal_event(&root, event, &layout, &changed, &refs_changed)
     };
     let mut watcher = notify::recommended_watcher(handle)?;
     watcher.watch(root, RecursiveMode::NonRecursive)?;
-    let mut directories = BTreeSet::new();
+    let mut directories = BTreeMap::new();
     let mut rediscover = true;
     let mut is_repo = false;
     let mut init_probes = 0;
+    let mut revision = None;
     loop {
         if !root.is_dir() {
             return Ok(());
@@ -198,6 +204,9 @@ async fn observe_head(
             let (found_repo, wanted) = git_directories(root, git).await;
             update_watches(&mut watcher, &mut directories, wanted);
             is_repo = found_repo;
+        }
+        if refs_changed.swap(false, Ordering::Relaxed) {
+            revision = Some(shared.fetches.next_revision());
         }
         let head = if is_repo {
             let _reservation = shared.checkout_lock(root).lock_owned().await;
@@ -211,7 +220,7 @@ async fn observe_head(
         } else {
             Some(CheckoutHead::NoRepository)
         };
-        observations.send_replace(head);
+        observations.send_replace(head.map(|head| (head, revision)));
         let awaiting_init = !is_repo && init_probes < INIT_PROBES && root.join(".git").exists();
         rediscover = tokio::select! {
             biased;
@@ -228,7 +237,13 @@ async fn observe_head(
     }
 }
 
-fn signal_event(root: &Path, event: notify::Result<Event>, layout: &Notify, changed: &Notify) {
+fn signal_event(
+    root: &Path,
+    event: notify::Result<Event>,
+    layout: &Notify,
+    changed: &Notify,
+    refs_changed: &AtomicBool,
+) {
     let event = match event {
         Ok(event) => event,
         Err(error) => {
@@ -240,7 +255,12 @@ fn signal_event(root: &Path, event: notify::Result<Event>, layout: &Notify, chan
     if event.kind.is_access() {
         return;
     }
-    if event.need_rescan()
+    let rescan = event.need_rescan();
+    if rescan || event.paths.iter().any(|path| is_ref_path(path)) {
+        refs_changed.store(true, Ordering::Relaxed);
+        changed.notify_one();
+    }
+    if rescan
         || event.paths.iter().any(|path| {
             path == root || matches!(name(path), Some(".git" | "commondir" | "reftable"))
         })
@@ -254,51 +274,66 @@ fn signal_event(root: &Path, event: notify::Result<Event>, layout: &Notify, chan
     }
 }
 
+fn is_ref_path(path: &Path) -> bool {
+    if matches!(name(path), Some("packed-refs" | "tables.list")) {
+        return true;
+    }
+    path.extension().is_none_or(|suffix| suffix != "lock")
+        && path.ancestors().any(|entry| {
+            ["refs/heads", "refs/remotes", "refs/tags"]
+                .into_iter()
+                .any(|prefix| entry.ends_with(prefix))
+        })
+}
+
 fn name(path: &Path) -> Option<&str> {
     path.file_name()?.to_str()
 }
 
-async fn git_directories(root: &Path, git: &Git) -> (bool, BTreeSet<PathBuf>) {
-    let mut dirs = BTreeSet::new();
+async fn git_directories(root: &Path, git: &Git) -> (bool, BTreeMap<PathBuf, RecursiveMode>) {
+    let mut dirs = BTreeMap::new();
     let args = ["rev-parse", "--path-format=absolute", "--git-path", "HEAD"];
     if let Some(head) = git.line(&args).await
         && let Some(admin) = Path::new(&head).parent()
         && admin != root
     {
-        dirs.insert(admin.to_owned());
-        dirs.insert(admin.join("reftable"));
+        dirs.insert(admin.to_owned(), RecursiveMode::NonRecursive);
+        dirs.insert(admin.join("reftable"), RecursiveMode::NonRecursive);
         if let Some(common) = git
             .line(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
             .await
         {
-            dirs.insert(Path::new(&common).join("reftable"));
+            let common = PathBuf::from(common);
+            dirs.insert(common.join("reftable"), RecursiveMode::NonRecursive);
+            dirs.insert(common.join("refs"), RecursiveMode::Recursive);
+            dirs.insert(common, RecursiveMode::NonRecursive);
         }
-        dirs.retain(|dir| dir.is_dir());
+        dirs.retain(|dir, _| dir.is_dir());
         return (true, dirs);
     }
     let marker = root.join(".git");
     if marker.is_dir() {
-        dirs.insert(marker);
+        dirs.insert(marker, RecursiveMode::NonRecursive);
     }
     (false, dirs)
 }
 
 fn update_watches(
     watcher: &mut impl Watcher,
-    installed: &mut BTreeSet<PathBuf>,
-    wanted: BTreeSet<PathBuf>,
+    installed: &mut BTreeMap<PathBuf, RecursiveMode>,
+    wanted: BTreeMap<PathBuf, RecursiveMode>,
 ) {
-    for path in std::mem::take(installed) {
+    for (path, _) in std::mem::take(installed) {
         if let Err(error) = watcher.unwatch(&path)
             && !matches!(error.kind, notify::ErrorKind::WatchNotFound)
         {
             tracing::warn!(path = %path.display(), %error, "could not release Git metadata watch");
         }
     }
-    for path in wanted {
-        match watcher.watch(&path, RecursiveMode::NonRecursive) {
+    for (path, mode) in wanted {
+        match watcher.watch(&path, mode) {
             Ok(()) => {
-                installed.insert(path);
+                installed.insert(path, mode);
             }
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "could not watch Git metadata")
@@ -316,7 +351,7 @@ mod tests {
     use crate::store::Store;
     use s1_provider::{AgentRegistry, Env};
 
-    async fn next_head(observations: &mut watch::Receiver<Option<CheckoutHead>>) -> CheckoutHead {
+    async fn next_head(observations: &mut watch::Receiver<CheckoutObservation>) -> CheckoutHead {
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 observations.changed().await.unwrap();
