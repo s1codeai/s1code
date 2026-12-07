@@ -1,5 +1,5 @@
 import { Client } from "s1-native";
-import { LOCAL, rootOf } from "./session";
+import { LOCAL } from "./session";
 import type { EditorKind, GitStackedActionOptions, GitDiffOptions, HistoryLanesView, ProjectView, PublishRepositoryOptions, ThreadRef, ThreadView } from "./types";
 
 export const gitSummary = (thread: ThreadRef) => Client.gitSummary(thread.envId, thread.threadId);
