@@ -3,7 +3,7 @@ use s1_protocol::model::GitStatus;
 use s1_protocol::ops::{GitPreparePullRequestThread, SourceControlSignInStart};
 use s1_protocol::pull_request::tools::{
     ListThreadPullRequestsResult, MergePullRequestInput, MergePullRequestResult,
-    ReadPullRequestResult, WatchPullRequestInput,
+    PullRequestForgeFailureCode, ReadPullRequestResult, WatchPullRequestInput,
 };
 use s1_protocol::pull_request::{
     GitPreparePullRequestThreadInput, GitPreparePullRequestThreadResult, PullRequestActionInput,
@@ -143,6 +143,28 @@ fn tool_targets_are_flat_and_unknown_state_stays_null() {
         "mergeability": "unknown", "behindBy": null, "autoMergeEnabled": null,
         "checks": {"passed": 0, "pending": 1, "failed": []}, "unresolvedThreads": 0
     }));
+}
+
+#[test]
+fn pr_forge_reasons_map_to_t3_diagnostic_codes() {
+    use SourceControlFailureReason as Reason;
+
+    let cases = [
+        (None, "PullRequestForgeError"),
+        (Some(Reason::MissingTool), "PullRequestForgeToolMissing"),
+        (
+            Some(Reason::Unauthenticated),
+            "PullRequestForgeUnauthenticated",
+        ),
+        (Some(Reason::Forbidden), "PullRequestForgeForbidden"),
+        (Some(Reason::RateLimited), "PullRequestForgeRateLimited"),
+        (Some(Reason::NotFound), "PullRequestForgeNotFound"),
+        (Some(Reason::Unreachable), "PullRequestForgeUnreachable"),
+        (Some(Reason::Invalid), "PullRequestForgeInvalid"),
+    ];
+    for (reason, expected) in cases {
+        assert_eq!(PullRequestForgeFailureCode::from(reason).as_str(), expected);
+    }
 }
 
 #[test]
