@@ -296,6 +296,7 @@ const MIGRATIONS: &[(i64, Step)] = &[
     (24, Step::Sql("ALTER TABLE threads ADD COLUMN service_tier TEXT;")),
     (25, Step::Sql("ALTER TABLE threads ADD COLUMN local_checkout_branch TEXT;
              UPDATE threads SET local_checkout_branch = branch WHERE worktree_path IS NULL;")),
+    (26, Step::Run(add_pull_request_columns)),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -333,14 +334,30 @@ fn add_turn_and_pin_columns(tx: &Transaction) -> rusqlite::Result<()> {
         ("turns", "context_tokens"),
         ("turns", "context_window"),
     ] {
-        let present: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)",
-            [table, column],
-            |r| r.get(0),
-        )?;
-        if !present {
+        if !has_column(tx, table, column)? {
             tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} INTEGER"))?;
         }
+    }
+    Ok(())
+}
+
+fn has_column(tx: &Transaction, table: &str, column: &str) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)",
+        [table, column],
+        |r| r.get(0),
+    )
+}
+
+fn add_pull_request_columns(tx: &Transaction) -> rusqlite::Result<()> {
+    if !has_column(tx, "threads", "local_checkout_branch")? {
+        tx.execute_batch(
+            "ALTER TABLE threads ADD COLUMN local_checkout_branch TEXT;
+            UPDATE threads SET local_checkout_branch = branch WHERE worktree_path IS NULL;",
+        )?;
+    }
+    if !has_column(tx, "threads", "pull_requests")? {
+        tx.execute_batch("ALTER TABLE threads ADD COLUMN pull_requests TEXT;")?;
     }
     Ok(())
 }
@@ -348,6 +365,32 @@ fn add_turn_and_pin_columns(tx: &Transaction) -> rusqlite::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrades_both_version_25_thread_tables() {
+        for (column, value) in [("local_checkout_branch", "topic"), ("pull_requests", "[]")] {
+            let mut conn = Connection::open_in_memory().unwrap();
+            conn.execute_batch(&format!(
+                "CREATE TABLE threads (branch TEXT, worktree_path TEXT, {column} TEXT);
+                 INSERT INTO threads (branch, {column}) VALUES ('topic', '{value}');
+                 PRAGMA user_version = 25;"
+            ))
+            .unwrap();
+            assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
+            let (branch, associations): (String, Option<String>) = conn
+                .query_row(
+                    "SELECT local_checkout_branch, pull_requests FROM threads",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(branch, "topic");
+            assert_eq!(
+                associations.as_deref(),
+                (column == "pull_requests").then_some("[]")
+            );
+        }
+    }
 
     #[test]
     fn migrates_checked_in_databases_to_latest() {

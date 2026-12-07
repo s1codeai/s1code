@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use s1_protocol::ops::{Empty, SettingsUpdate, SourceControlDiscover};
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::pull_request::tools::{PullRequestReadSection, ReadPullRequestInput};
 use s1_protocol::rpc::Request;
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use s1_provider::AgentRegistry;
@@ -23,6 +24,57 @@ use crate::store::Store;
 use crate::sync::LockExt;
 
 const TOKEN: &str = "s1-test-github-token";
+
+async fn read_fixture_pull_request(forge: &Forge, host: &GitHubHost) -> Value {
+    let repo = pull_requests::Repository::new("github.com", "s1-test/demo").unwrap();
+    forge
+        .rest(
+            host,
+            RestRequest {
+                method: Method::POST,
+                body: Some(&json!({
+                    "title": "Repair parser", "head": "fix/parser", "base": "main", "body": "Parser notes"
+                })),
+                ..RestRequest::get(&["repos", "s1-test", "demo", "pulls"])
+            },
+        )
+        .await
+        .unwrap();
+    let status = forge
+        .branch_pull_request(&repo, "fix/parser")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        forge
+            .branch_pull_request(&repo, "main")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let read = forge
+        .read_pull_request(
+            &repo,
+            status.number,
+            &ReadPullRequestInput {
+                target: Default::default(),
+                include: Some(vec![
+                    PullRequestReadSection::Body,
+                    PullRequestReadSection::Diff,
+                ]),
+                include_resolved: None,
+                cursor: None,
+            },
+        )
+        .await
+        .unwrap();
+    let value = serde_json::to_value(read).unwrap();
+    assert_eq!(value["headBranch"], "fix/parser");
+    assert_eq!(value["state"], "open");
+    assert_eq!(value["body"], "Parser notes");
+    assert!(value["diff"]["patch"].as_str().unwrap().contains("+new"));
+    value
+}
 
 fn scripts() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts")
@@ -271,6 +323,7 @@ async fn daemon_forge_flow_keeps_credentials_out_of_data_logs_and_events() {
         .await
         .unwrap();
     assert_eq!(graph["viewer"]["login"], "s1-test");
+    let pull_request = read_fixture_pull_request(forge, &host).await;
     assert_eq!(fs::read_to_string(&calls).unwrap().lines().count(), 1);
 
     override_viewer(
@@ -297,6 +350,7 @@ async fn daemon_forge_flow_keeps_credentials_out_of_data_logs_and_events() {
         updated,
         discovered,
         graph,
+        pull_request,
         serde_json::to_value(frame).unwrap(),
     ] {
         assert_no_token(&serde_json::to_vec(&payload).unwrap());

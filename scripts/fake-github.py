@@ -347,6 +347,10 @@ class GitHubHandler(BaseHTTPRequestHandler):
             if not isinstance(operation, str) or not isinstance(variables, dict):
                 raise FixtureError(400, "invalid GraphQL request")
             return 200, {"data": repo.graphql(operation, variables)}, None
+        if key == f"GET {API}/pulls/1" and self.headers.get("Accept") == "application/vnd.github.diff":
+            repo.require_pull()
+            diff = "diff --git a/src/parser.rs b/src/parser.rs\n--- a/src/parser.rs\n+++ b/src/parser.rs\n@@ -1 +1 @@\n-old\n+new\n"
+            return 200, diff, None
         status, body = repo.rest(self.command, url.path, parse_qs(url.query), payload)
         return status, body, None
 
