@@ -26,6 +26,7 @@ pub(super) struct Host {
     addr: SocketAddr,
     change: watch::Sender<Option<Link>>,
     status: watch::Sender<TunnelStatus>,
+    revision: watch::Sender<String>,
     pub(super) gate: Mutex<()>,
     http: reqwest::Client,
 }
@@ -105,6 +106,7 @@ impl Host {
             addr,
             http,
             gate: Mutex::default(),
+            revision: watch::Sender::new(uuid::Uuid::new_v4().to_string()),
             change: watch::Sender::new(link),
             status: watch::Sender::new(TunnelStatus::Starting),
         })
@@ -118,6 +120,22 @@ impl Host {
         Ok(())
     }
 
+    pub(super) fn notify(&self) {
+        self.revision.send_replace(uuid::Uuid::new_v4().to_string());
+    }
+    fn set_status(&self, next: TunnelStatus) {
+        if self.status.send_if_modified(|s| {
+            if *s == next {
+                false
+            } else {
+                *s = next;
+                true
+            }
+        }) {
+            self.notify();
+        }
+    }
+
     fn save(&self, link: Option<Link>) -> Result<(), RpcError> {
         crate::atomic_file::write_atomic(&self.path, |file| {
             serde_json::to_writer(&mut *file, &link)?;
@@ -126,6 +144,7 @@ impl Host {
         .map_err(|_| RpcError::new(ErrorCode::Internal))?;
         self.status.send_replace(TunnelStatus::Starting);
         self.change.send_replace(link);
+        self.notify();
         Ok(())
     }
 
@@ -277,6 +296,7 @@ impl Host {
         let _guard = self.gate.lock().await;
         let now = engine.clock().now_ms();
         let store = engine.store();
+        let changed = !matches!(action, HostAction::Status);
         match action {
             HostAction::Status => (),
             HostAction::ConfirmUnlink { relay } => {
@@ -310,8 +330,13 @@ impl Host {
                 origin.invalidation.send_replace(());
             }
         }
+        if changed {
+            self.notify();
+        }
+        let revision = self.revision.borrow().clone();
         let link = self.change.borrow();
         Ok(HostStatus {
+            revision,
             environment_id: origin.identity.id.to_string(),
             tunnel: match link.as_ref() {
                 None => TunnelStatus::Unlinked,
@@ -405,5 +430,32 @@ impl Host {
             payload
         )?);
         super::json(data)
+    }
+}
+
+impl Origin {
+    pub(crate) async fn wait_connect(
+        &self,
+        engine: &Engine,
+        previous: &str,
+    ) -> Result<(), RpcError> {
+        let mut revision = self.connect.revision.subscribe();
+        let now = engine.clock().now_ms();
+        let deadline = engine
+            .store()
+            .next_connect_expiry(now)
+            .map_err(super::management::rpc_error)?;
+        let expiry = async {
+            if let Some(exp) = deadline {
+                tokio::time::sleep(Duration::from_millis(exp.saturating_sub(now) as u64)).await;
+            } else {
+                std::future::pending().await
+            }
+        };
+        tokio::select! {
+            result=revision.wait_for(|s|s!=previous)=>{result.map_err(|_|offline())?;}
+            ()=expiry=>self.connect.notify(),
+        }
+        Ok(())
     }
 }

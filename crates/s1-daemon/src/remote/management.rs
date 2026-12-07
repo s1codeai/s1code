@@ -135,43 +135,12 @@ pub(crate) async fn admin(
             if caller.is_some() {
                 return Err(ErrorCode::LocalOwnerRequired.into());
             }
-            let options = request.params::<ServeConfigure>()?;
-            if options.port == Some(0) {
-                return Err(ErrorCode::InvalidParams.into());
-            }
-            let result = if options.enabled {
-                origin
-                    .serve
-                    .enable(
-                        options.port.unwrap_or(443),
-                        origin.address,
-                        &origin.identity.id.to_string(),
-                    )
-                    .await
-                    .map(|_| ())
-            } else {
-                origin.serve.disable(origin.address).await
-            };
-            result.map_err(|e| {
-                RpcError::new(ErrorCode::TailnetUnavailable).with("reason", e.as_str())
-            })?;
+            configure_serve(origin, request.params::<ServeConfigure>()?).await?;
             serde_json::to_value(Empty {})
         }
         AccessGet::NAME => {
             request.params::<AccessGet>()?;
-            let local = Grants::standard();
-            let (current, grants) = caller.map_or((None, &local), |(id, g)| (Some(id), g));
-            let mut snapshot = engine
-                .store()
-                .access_snapshot(current, grants, engine.clock().now_ms())
-                .map_err(rpc_error)?;
-            snapshot.endpoints = origin.share_endpoints(engine).map_err(rpc_error)?.1;
-            snapshot.can_configure_serve = caller.is_none();
-            let sockets = origin.sockets.locked();
-            for client in &mut snapshot.clients {
-                client.connected = sockets.contains_key(&client.id);
-            }
-            serde_json::to_value(snapshot)
+            serde_json::to_value(snapshot(engine, origin, caller)?)
         }
         PairRevoke::NAME => {
             let p = request.params::<PairRevoke>()?;
@@ -211,4 +180,45 @@ pub(crate) async fn admin(
         other => return Err(RpcError::new(ErrorCode::UnknownOp).with("op", other)),
     }
     .map_err(RpcError::internal)
+}
+
+fn snapshot(
+    engine: &Engine,
+    origin: &Origin,
+    caller: Option<(&str, &Grants)>,
+) -> Result<AccessSnapshot, RpcError> {
+    let local = Grants::standard();
+    let (current, grants) = caller.map_or((None, &local), |(id, g)| (Some(id), g));
+    let mut snapshot = engine
+        .store()
+        .access_snapshot(current, grants, engine.clock().now_ms())
+        .map_err(rpc_error)?;
+    snapshot.endpoints = origin.share_endpoints(engine).map_err(rpc_error)?.1;
+    snapshot.can_configure_serve = caller.is_none();
+    let sockets = origin.sockets.locked();
+    for client in &mut snapshot.clients {
+        client.connected = sockets.contains_key(&client.id);
+    }
+    Ok(snapshot)
+}
+
+async fn configure_serve(origin: &Origin, options: ServeOptions) -> Result<(), RpcError> {
+    if options.port == Some(0) {
+        return Err(ErrorCode::InvalidParams.into());
+    }
+    let result = if options.enabled {
+        origin
+            .serve
+            .enable(
+                options.port.unwrap_or(443),
+                origin.address,
+                &origin.identity.id.to_string(),
+            )
+            .await
+            .map(|_| ())
+    } else {
+        origin.serve.disable(origin.address).await
+    };
+    result.map_err(|e| RpcError::new(ErrorCode::TailnetUnavailable).with("reason", e.as_str()))?;
+    Ok(())
 }

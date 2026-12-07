@@ -66,14 +66,14 @@ pub fn code(failure: Failure) -> FailureCode {
         Failure::Timeout => FailureCode::RemoteTimeout,
         Failure::InvalidResponse => FailureCode::RemoteInvalidResponse,
         Failure::EndpointUnavailable => FailureCode::RemoteEndpointUnavailable,
-        Failure::RelayError
-        | Failure::ApprovalPending
-        | Failure::TunnelDown
-        | Failure::OriginUnreachable
-        | Failure::Unknown
-        | Failure::NotLinked
-        | Failure::TunnelPending
-        | Failure::TunnelNotEnabled => FailureCode::Disconnected,
+        Failure::RelayError => FailureCode::RelayError,
+        Failure::ApprovalPending => FailureCode::ApprovalPending,
+        Failure::TunnelDown => FailureCode::TunnelDown,
+        Failure::OriginUnreachable => FailureCode::OriginUnreachable,
+        Failure::NotLinked => FailureCode::NotLinked,
+        Failure::TunnelPending => FailureCode::TunnelPending,
+        Failure::TunnelNotEnabled => FailureCode::TunnelNotEnabled,
+        Failure::Unknown => FailureCode::Disconnected,
     }
 }
 
@@ -95,7 +95,7 @@ fn worker() -> Result<&'static tokio::runtime::Runtime, Failure> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn perform<T: Send + 'static>(
+pub(crate) async fn perform<T: Send + 'static>(
     f: impl Future<Output = Result<T, Failure>> + Send + 'static,
 ) -> Result<T, Failure> {
     worker()?
@@ -104,7 +104,7 @@ async fn perform<T: Send + 'static>(
         .map_err(|_| Failure::EndpointUnavailable)?
 }
 #[cfg(target_arch = "wasm32")]
-async fn perform<T>(f: impl Future<Output = Result<T, Failure>>) -> Result<T, Failure> {
+pub(crate) async fn perform<T>(f: impl Future<Output = Result<T, Failure>>) -> Result<T, Failure> {
     f.await
 }
 
@@ -269,11 +269,7 @@ pub async fn preview(
             }
         }
         Ok(invite) => {
-            let id = NEXT.with(|next| {
-                let id = next.get() + 1;
-                next.set(id);
-                format!("pair_{id}")
-            });
+            let id = next_attempt();
             let result = PairingPreview {
                 attempt_id: Some(id.clone()),
                 env_id: Some(invite.descriptor.environment_id.clone()),
@@ -292,6 +288,29 @@ pub async fn preview(
 }
 pub fn cancel(id: &str) {
     INVITES.with_borrow_mut(|invites| invites.remove(id));
+}
+
+pub(crate) async fn register_connect(issued: Saved) -> ActionResult {
+    if crate::state::is_primary(&issued.id) {
+        return ActionResult::with_id(LOCAL.into());
+    }
+    let id = next_attempt();
+    INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued)));
+    let result = confirm(id.clone(), String::new()).await;
+    cancel(&id);
+    result
+}
+
+fn next_attempt() -> String {
+    NEXT.with(|next| {
+        let id = next.get() + 1;
+        next.set(id);
+        format!("pair_{id}")
+    })
+}
+
+pub(crate) fn account_changed() {
+    wake_system(ONLINE.get());
 }
 
 pub async fn confirm(id: String, label: String) -> ActionResult {

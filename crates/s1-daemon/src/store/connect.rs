@@ -4,6 +4,9 @@ use rusqlite::{Transaction, params};
 use s1_protocol::connect::{Approval, ConnectDevice};
 
 impl Store {
+    pub(crate) fn next_connect_expiry(&self, now: i64) -> Result<Option<i64>, AuthError> {
+        Ok(self.conn.locked().query_row("SELECT MIN(expires_at) FROM pairing_links p JOIN connect_devices d ON p.connect_key=d.key WHERE d.state='pending' AND expires_at>?1 AND revoked_at IS NULL AND consumed_at IS NULL",[now],|r|r.get(0))?)
+    }
     pub(crate) fn connect_required(&self) -> Result<bool, AuthError> {
         Ok(self
             .conn

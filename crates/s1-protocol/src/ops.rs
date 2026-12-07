@@ -388,6 +388,7 @@ op_table! {
     Hello = "hello": HelloParams => HelloResult;
     DaemonInfoGet = "daemon.info": Empty => DaemonInfo;
     EnvironmentDescribe = "remote.descriptor": Empty => crate::remote::Descriptor;
+    ConnectWait = "connect.wait": String => Empty;
     ConnectProof = "connect.proof": crate::connect::LinkChallenge => String;
     ConnectInstall = "connect.install": crate::connect::Link => Empty;
     ConnectHost = "connect.host": crate::connect::HostAction => crate::connect::HostStatus;

@@ -5353,3 +5353,27 @@ connection.offlineShort:
 connection.online:
   en: "Online"
   zh-CN: "在线"
+
+transport.connect:
+  en: "S1 Connect"
+  zh-CN: "S1 Connect"
+
+remote.failure.tunnelDown:
+  en: "The host tunnel is offline"
+  zh-CN: "主机隧道已离线"
+
+remote.failure.originUnreachable:
+  en: "The tunnel cannot reach the host"
+  zh-CN: "隧道无法连接到主机"
+
+remote.failure.notLinked:
+  en: "This environment is no longer linked to the account"
+  zh-CN: "该环境已解除账号关联"
+
+remote.failure.tunnelPending:
+  en: "The host tunnel is starting"
+  zh-CN: "主机隧道正在启动"
+
+remote.failure.tunnelNotEnabled:
+  en: "The host tunnel is disabled"
+  zh-CN: "主机隧道已停用"

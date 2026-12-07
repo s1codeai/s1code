@@ -481,22 +481,29 @@ async fn exchange(
             } else {
                 nonce
             };
-            let grants = engine.store().exchange(crate::store::remote::Issue {
-                code: &dpop::digest(
-                    exchange
-                        .subject_token
-                        .chars()
-                        .filter(|c| !c.is_whitespace() && *c != '-')
-                        .collect::<String>()
-                        .to_ascii_uppercase(),
-                ),
-                label: exchange.client_label.as_deref().unwrap_or("Client"),
-                digest: &origin.signer.lookup(&token, now)?,
-                proof: key.as_ref(),
-                requested: exchange.scope.as_deref(),
-                now,
-                expires: now + SESSION_MS,
-            })?;
+            let grants = engine
+                .store()
+                .exchange(crate::store::remote::Issue {
+                    code: &dpop::digest(
+                        exchange
+                            .subject_token
+                            .chars()
+                            .filter(|c| !c.is_whitespace() && *c != '-')
+                            .collect::<String>()
+                            .to_ascii_uppercase(),
+                    ),
+                    label: exchange.client_label.as_deref().unwrap_or("Client"),
+                    digest: &origin.signer.lookup(&token, now)?,
+                    proof: key.as_ref(),
+                    requested: exchange.scope.as_deref(),
+                    now,
+                    expires: now + SESSION_MS,
+                })
+                .inspect_err(|error| {
+                    if matches!(error, AuthError::ApprovalPending) {
+                        origin.connect.notify();
+                    }
+                })?;
             (token, grants)
         }
         ACCESS_TOKEN => {
@@ -639,27 +646,7 @@ async fn route(
         return Ok(reply);
     }
     let now = engine.clock().now_ms();
-    let host = request
-        .headers()
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok())
-        .ok_or(AuthError::Request)?;
-    let served = origin.serve.endpoint();
-    let scheme = if peer.ip().is_loopback()
-        && served
-            .as_ref()
-            .is_some_and(|ep| ep.http_base_url.trim_end_matches('/') == format!("https://{host}"))
-        && request
-            .headers()
-            .get("x-forwarded-proto")
-            .is_some_and(|proto| proto == "https")
-    {
-        "https"
-    } else {
-        "http"
-    };
-    let base = tunnel_base.unwrap_or_else(|| format!("{scheme}://{host}"));
-    let external = url::Url::parse(&format!("{base}{path}")).map_err(|_| AuthError::Request)?;
+    let external = proof_url(&request, origin, peer, tunnel_base)?;
     let proof_header = request
         .headers()
         .get("dpop")
@@ -716,4 +703,33 @@ async fn route(
         .map_err(|_| AuthError::Invalid)?;
     let key = proof(proof_header.or(query.dpop.as_deref()), Some(&query.ticket))?;
     upgrade(engine, request, query, key, now, permit)
+}
+
+fn proof_url(
+    request: &Request<Incoming>,
+    origin: &Origin,
+    peer: SocketAddr,
+    tunnel_base: Option<String>,
+) -> Result<url::Url, AuthError> {
+    let host = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .ok_or(AuthError::Request)?;
+    let served = origin.serve.endpoint();
+    let scheme = if peer.ip().is_loopback()
+        && served
+            .as_ref()
+            .is_some_and(|ep| ep.http_base_url.trim_end_matches('/') == format!("https://{host}"))
+        && request
+            .headers()
+            .get("x-forwarded-proto")
+            .is_some_and(|proto| proto == "https")
+    {
+        "https"
+    } else {
+        "http"
+    };
+    let base = tunnel_base.unwrap_or_else(|| format!("{scheme}://{host}"));
+    url::Url::parse(&format!("{base}{}", request.uri().path())).map_err(|_| AuthError::Request)
 }

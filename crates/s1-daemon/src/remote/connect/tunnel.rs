@@ -51,7 +51,7 @@ async fn generation(engine: &Engine, origin: &Origin, link: Option<Link>) {
                         process::kill_group(&mut child).await;
                     }
                 } else {
-                    host.status.send_replace(TunnelStatus::Unavailable);
+                    host.set_status(TunnelStatus::Unavailable);
                 }
             }
             Err(e) if matches!(e.code, ErrorCode::InsufficientScope | ErrorCode::NotFound) => {
@@ -77,7 +77,7 @@ async fn generation(engine: &Engine, origin: &Origin, link: Option<Link>) {
             Err(_unavailable) => (),
         }
         if *host.status.borrow() != TunnelStatus::Unavailable {
-            host.status.send_replace(TunnelStatus::Recovering);
+            host.set_status(TunnelStatus::Recovering);
         }
         if start.elapsed() >= Duration::from_secs(30) {
             attempt = 0;
@@ -207,10 +207,10 @@ async fn monitor(host: &Host, link: &Link, stderr: tokio::process::ChildStderr) 
             },
             _=tick.tick()=>{
                 if let Some(addr)=metrics && healthy(host,link,addr).await{
-                    host.status.send_replace(TunnelStatus::Online);
+                    host.set_status(TunnelStatus::Online);
                     last_ready=Instant::now();
                 }else if last_ready.elapsed()>=Duration::from_secs(30){return;}
-                else if *host.status.borrow()==TunnelStatus::Online{host.status.send_replace(TunnelStatus::Recovering);}
+                else if *host.status.borrow()==TunnelStatus::Online{host.set_status(TunnelStatus::Recovering);}
             }
         }
     }

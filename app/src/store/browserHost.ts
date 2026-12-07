@@ -37,7 +37,7 @@ declare const indexedDB: {
 
 interface CatalogChannel {
   postMessage(value: string): void;
-  onmessage: (() => void) | null;
+  onmessage: ((event: {data: string}) => void) | null;
 }
 declare const BroadcastChannel: new (name: string) => CatalogChannel;
 let publishChange: ((key: string) => void) | undefined;
@@ -103,6 +103,7 @@ async function primitive(request: BrowserRequest): Promise<string> {
         if (matches && next !== null) keys.put(next, "connect-account");
         if (matches && next === null) keys.delete("connect-account");
         await done;
+        if (matches) publishChange?.("connect-account");
         return JSON.stringify(matches);
       }
       case "proofMaterial": {
@@ -158,7 +159,10 @@ export function installBrowserHost() {
   if (!publishChange && typeof BroadcastChannel === "function") {
     const changes = new BroadcastChannel("s1code:remote-catalog");
     publishChange = changes.postMessage.bind(changes);
-    changes.onmessage = () => { void Client.refreshEnvironments(); };
+    changes.onmessage = (event) => {
+      if (event.data === "connect-account") Client.wakeConnections(network().online);
+      else void Client.refreshEnvironments();
+    };
   }
   Client.installBrowserHost(request => {
     void primitive(request).then(

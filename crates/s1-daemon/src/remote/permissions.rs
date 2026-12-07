@@ -22,6 +22,7 @@ fn access(op: &str) -> Option<Access> {
             Access::Scope(AccessWrite)
         }
         ConnectInstall::NAME | ConnectProof::NAME => Access::Scope(RelayConfigure),
+        ConnectWait::NAME => Access::Scope(RelayRead),
         ConnectHost::NAME => Access::Connect,
         ServeConfigure::NAME | DeviceRevoke::NAME | DaemonRestart::NAME => Access::Owner,
         EnvSubscribe::NAME

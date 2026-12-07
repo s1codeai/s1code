@@ -48,6 +48,7 @@ pub struct ConnectDevice {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct HostStatus {
+    pub revision: String,
     pub environment_id: String,
     pub cloud_user_id: Option<String>,
     pub relay: Option<String>,

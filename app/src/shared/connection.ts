@@ -15,6 +15,7 @@ export const activeRoute = (env: EnvironmentView): RouteView | undefined =>
 
 const transportNames: Record<Transport, (env: EnvironmentView) => string> = {
   local: () => t("transport.local"),
+  connect: () => t("transport.connect"),
   webSocket: (env) => {
     const route = activeRoute(env);
     return route ? t("route.via", { network: networkNames[route.network]() }) : t("transport.remote");
@@ -40,7 +41,7 @@ const remoteFailureTexts: Record<RemoteFailure, () => string> = {
   unsupported: () => t("connection.protocolMismatch"),
   identityMismatch: () => t("failure.environmentMismatch"),
   endpointUnavailable: unreachable,
-  originUnreachable: unreachable,
+  originUnreachable: () => t("remote.failure.originUnreachable"),
   refused: unreachable,
   dns: () => t("remote.failure.dns"),
   tls: () => t("remote.failure.tls"),
@@ -50,10 +51,10 @@ const remoteFailureTexts: Record<RemoteFailure, () => string> = {
   approvalPending: () => t("remote.failure.approvalPending"),
   invalidResponse: () => t("remote.failure.invalidResponse"),
   relayError: relay,
-  tunnelDown: relay,
-  notLinked: relay,
-  tunnelPending: relay,
-  tunnelNotEnabled: relay,
+  tunnelDown: () => t("remote.failure.tunnelDown"),
+  notLinked: () => t("remote.failure.notLinked"),
+  tunnelPending: () => t("remote.failure.tunnelPending"),
+  tunnelNotEnabled: () => t("remote.failure.tunnelNotEnabled"),
   unknown: () => t("connection.offline"),
 };
 

@@ -95,6 +95,13 @@ test("a linked daemon gates Connect grants, signs callbacks and withdraws sessio
   const open=async()=>openSession(linked.endpoint,(await (await ticket()).json()).ticket,key);
   const connection=await open();
   await connection.call("env.subscribe");
+  const before=await connection.call("connect.host",{action:"status"});
+  const changed=connection.call("connect.wait",before.revision);
+  await host.cmd("approval","false");
+  await changed;
+  const updated=await connection.call("connect.host",{action:"status"});
+  assert.notEqual(updated.revision,before.revision);
+  assert.equal(updated.require_approval,false);
   const project=await connection.call("project.create",{workspace_root:host.home,name:"Relay approvals"});
   const thread=await connection.call("thread.create",{project_id:project.project_id,agent_id:"fake",model_id:"approvals",permission_mode:"approval-required"});
   await connection.call("message.send",{thread_id:thread.thread_id,client_msg_id:"cm_"+randomUUID(),text:"Check the proposed tool actions"});

@@ -1140,26 +1140,7 @@ async fn open(entry: &mut Saved, status: &mut Status) -> Result<Lease, Failure> 
             .filter(|_| route.connect);
         let id = entry.id.clone();
         probes.push(async move {
-            let checked = bounded(
-                descriptor(client, &route.origin),
-                Duration::from_millis(2500),
-            )
-            .await;
-            let checked = match (checked, cloud) {
-                (Err(original), Some(transport)) => {
-                    let result = async {
-                        connect::owner(&transport).await?;
-                        let account = account::Storage::local()?.active().await?;
-                        if !transport.belongs_to(&account.config.relay, &account.generation) {
-                            return Err(Failure::Authentication);
-                        }
-                        account.check(&id).await
-                    }
-                    .await;
-                    Err(result.err().unwrap_or(original))
-                }
-                (checked, _) => checked,
-            };
+            let checked = connect::probe(client, &route.origin, cloud.as_ref(), &id).await;
             (i, checked)
         });
     }
@@ -1344,6 +1325,9 @@ async fn monitor(
             }
         }
         tokio::select! {_=delay(Duration::from_secs(wait))=>(),r=wake.changed()=>{if r.is_err(){return Ok(None)}}}
+        if let Some(transport) = entry.credential_for(route).and_then(|c| c.connect.as_ref()) {
+            connect::owner(transport).await?;
+        }
         let desc = bounded(
             async {
                 match handle.request::<EnvironmentDescribe>(&Empty {}).await {

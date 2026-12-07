@@ -21,6 +21,7 @@ const CATCHUP_LIMIT: u64 = 2000;
 #[cfg(test)]
 pub(crate) const SESSION_OPS: &[&str] = &[
     s1_protocol::ops::EnvironmentDescribe::NAME,
+    s1_protocol::ops::ConnectWait::NAME,
     s1_protocol::ops::ConnectProof::NAME,
     s1_protocol::ops::ConnectInstall::NAME,
     s1_protocol::ops::ConnectHost::NAME,
@@ -196,6 +197,7 @@ impl Client {
             }
         };
         match request.op.as_str() {
+            s1_protocol::ops::ConnectWait::NAME => self.wait_connect(request),
             s1_protocol::ops::ConnectProof::NAME
             | s1_protocol::ops::ConnectInstall::NAME
             | s1_protocol::ops::ConnectHost::NAME
@@ -310,6 +312,29 @@ impl Client {
             .map_err(RpcError::internal)
         });
         self.reply(&request.id, result);
+    }
+
+    fn wait_connect(&self, request: Request) {
+        if self.principal == Principal::DebugWeb {
+            self.reply(&request.id, Err(ErrorCode::LocalOwnerRequired.into()));
+            return;
+        }
+        let out = self.out.clone();
+        let engine = self.engine.clone();
+        let Some(permits) = admit_operation(self.operations.clone(), &DETACHED) else {
+            self.reply(&request.id, Err(ErrorCode::Disconnected.into()));
+            return;
+        };
+        tokio::spawn(async move {
+            let _permits = permits;
+            let wait = async {
+                let previous = request.params::<s1_protocol::ops::ConnectWait>()?;
+                let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
+                origin.wait_connect(&engine, &previous).await?;
+                Ok(serde_json::json!({}))
+            };
+            tokio::select! {_=out.closed()=>(),result=wait=>{let _=out.send(response(&request.id,result)).await;}}
+        });
     }
 
     fn detach(&self, request: Request) {

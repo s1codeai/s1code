@@ -258,3 +258,23 @@ pub(super) async fn owner(transport: &ConnectTransport) -> Result<Account, Failu
     }
     Ok(current)
 }
+
+pub(super) async fn probe(
+    client: &Http,
+    origin: &str,
+    transport: Option<&ConnectTransport>,
+    id: &str,
+) -> Result<Descriptor, Failure> {
+    let result = bounded(descriptor(client, origin), Duration::from_millis(2500)).await;
+    match (result, transport) {
+        (Err(original), Some(transport)) => {
+            let account = Storage::local()?.active().await?;
+            if !transport.belongs_to(&account.config.relay, &account.generation) {
+                return Err(Failure::Authentication);
+            }
+            account.check(id).await?;
+            Err(original)
+        }
+        (other, _) => other,
+    }
+}
