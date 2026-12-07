@@ -16,6 +16,8 @@ import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
 import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
+import { gitFetchIntervalEntry } from "../settings/pages/Environment";
+import { openSetting } from "../settings/navigation";
 import { reportAsync } from "../../shared/feedback";
 import { agentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
@@ -118,6 +120,14 @@ function appCommands(): PaletteCommand[] {
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: () => startNewThread() },
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: pickProject },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
+    {
+      id: "setting:git-fetch-interval", label: t("settings.gitFetchInterval"), group, icon: "settings",
+      keywords: [t("settings.backgroundActivity")],
+      run: () => {
+        setSettingsOpen(true);
+        openSetting("environment", gitFetchIntervalEntry.id);
+      },
+    },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
     { id: "action:source-control", label: t("settings.page.sourceControl"), group, icon: "branch", run: openSourceControlSettings },

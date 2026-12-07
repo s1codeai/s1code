@@ -1368,6 +1368,26 @@ settings.group.power:
   en: "Power"
   zh-CN: "电源"
 
+settings.backgroundActivity:
+  en: "Background activity"
+  zh-CN: "后台活动"
+
+settings.gitFetchInterval:
+  en: "Git fetch interval"
+  zh-CN: "Git 获取间隔"
+
+settings.gitFetchHint:
+  en: "Refresh remote branch status in the background. Set to 0 to turn off automatic fetch."
+  zh-CN: "在后台刷新远端分支状态。设为 0 可关闭自动获取。"
+
+settings.gitFetchSeconds:
+  en: "Git fetch interval in seconds"
+  zh-CN: "Git 获取间隔（秒）"
+
+settings.gitFetchUnit:
+  en: "seconds"
+  zh-CN: "秒"
+
 settings.group.preferences:
   en: "Preferences"
   zh-CN: "偏好"
