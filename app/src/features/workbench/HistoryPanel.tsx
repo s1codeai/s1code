@@ -29,14 +29,14 @@ const laneColor = (index: number) => token(colors[index % colors.length] ?? colo
 const laneX = (column: number, step: number) => 8 + column * step;
 const laneWidth = (columns: number, step: number) => laneX(columns - 1, step) + 8;
 
-function Graph(props: { row: HistoryRowView; step: number; open?: boolean; head?: boolean }) {
+function Graph(props: { row: HistoryRowView; step: number; columns: number; open?: boolean; head?: boolean }) {
   return (
     <Canvas
       class="shrink-0 self-stretch"
-      style={{ width: laneWidth(props.row.columns, props.step) }}
+      style={{ width: laneWidth(props.columns, props.step) }}
       draw={(cx, size) => {
         const x = (column: number) => laneX(column, props.step);
-        const middle = Math.min(size.height / 2, 16);
+        const middle = size.height / 2;
         cx.lineWidth = 1.5;
         for (const edge of props.row.edges) {
           const start = edge.kind === "outgoing" ? middle : 0;
@@ -69,14 +69,14 @@ function Graph(props: { row: HistoryRowView; step: number; open?: boolean; head?
   );
 }
 
-function Badges(props: { item: GitHistoryCommitView; all?: boolean }) {
+function Badges(props: { item: GitHistoryCommitView; all?: boolean; inline?: boolean }) {
   const count = () => props.item.refs.length + props.item.threads.length + props.item.pullRequests.length;
-  const limit = () => props.all ? count() : 3;
+  const limit = () => props.all ? count() : 2;
   const shownRefs = () => props.item.refs.slice(0, limit());
   const shownPRs = () => props.item.pullRequests.slice(0, Math.max(0, limit() - shownRefs().length));
   const shownThreads = () => props.item.threads.slice(0, Math.max(0, limit() - shownRefs().length - shownPRs().length));
   return (
-    <View class="min-w-0 flex-row flex-wrap items-center gap-1">
+    <View class="min-w-0 flex-row items-center gap-1" classList={{ "flex-wrap": !props.inline, "shrink-0 max-w-[45%]": props.inline }}>
       <Each of={shownRefs()} key={(ref) => `${ref.kind}:${ref.name}`}>
         {(ref) => (
           <View class="max-w-full flex-row items-center gap-1 rounded-md border border-line-1 px-1.5"
@@ -114,12 +114,12 @@ function Badges(props: { item: GitHistoryCommitView; all?: boolean }) {
   );
 }
 
-function CommitRow(props: { item: GitHistoryCommitView; step: number; head: boolean; expanded: boolean; toggle: () => void }) {
+function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: number; head: boolean; expanded: boolean; toggle: () => void }) {
   const info = () => props.item.commit;
   const subject = () => info().subject || t("history.noMessage");
   return (
     <View class="min-w-0 flex-row items-stretch pr-1.5" classList={{ "bg-surface-1": props.expanded }}>
-      <Graph row={props.item.row} step={props.step} head={props.head} />
+      <Graph row={props.item.row} step={props.step} columns={props.columns} head={props.head} />
       <InteractiveHoverCard
         label={t("history.commitDetails", { subject: subject() })}
         testID={`history-commit-${info().short}`}
@@ -130,15 +130,14 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; head: bool
         triggerClass="min-w-0 rounded-md"
         onPointerPress={props.toggle}
         trigger={
-          <View class="min-h-8 min-w-0 justify-center gap-1 px-1.5 py-1">
-            <View class="min-w-0 flex-row items-center gap-1.5">
-              <Txt lines={1} grow weight={props.head ? "semibold" : "normal"}>{subject()}</Txt>
-              <If when={props.item.sync}>
-                {(sync) => <Icon name={syncIcons[sync()]} size={14} tone={sync() === "outgoing" ? "success" : "3"} />}
-              </If>
-            </View>
+          <View class="h-8 min-w-0 flex-row items-center gap-1.5 px-1.5">
+            <Txt lines={1} shrink weight={props.head ? "semibold" : "normal"}>{subject()}</Txt>
+            <Txt size="small" tone="4" lines={1} grow>{info().author}</Txt>
+            <If when={props.item.sync}>
+              {(sync) => <Icon name={syncIcons[sync()]} size={14} tone={sync() === "outgoing" ? "success" : "3"} />}
+            </If>
             <If when={props.item.refs.length + props.item.threads.length + props.item.pullRequests.length > 0}>
-              <Badges item={props.item} />
+              <Badges item={props.item} inline />
             </If>
           </View>
         }
@@ -175,10 +174,10 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; head: bool
   );
 }
 
-function ChangedFiles(props: { row: HistoryRowView; step: number; loaded: GitDiffView | null; open: (path: string) => void }) {
+function ChangedFiles(props: { row: HistoryRowView; step: number; columns: number; loaded: GitDiffView | null; open: (path: string) => void }) {
   return (
     <View class="flex-row items-stretch bg-surface-1">
-      <Canvas class="shrink-0 self-stretch" style={{ width: laneWidth(props.row.columns, props.step) }} draw={(cx, size) => {
+      <Canvas class="shrink-0 self-stretch" style={{ width: laneWidth(props.columns, props.step) }} draw={(cx, size) => {
         cx.lineWidth = 1.5;
         for (const [column, color] of props.row.bottom.entries()) {
           const x = laneX(column, props.step);
@@ -322,11 +321,8 @@ export function HistoryPanel(props: { active: boolean }) {
     openWorkbench("changes", path);
   }
 
-  const step = computed(() => {
-    const commits = page()?.commits ?? [];
-    const columns = commits.reduce((max, item) => Math.max(max, item.row.columns), 1);
-    return 12 * Math.min(1, 8 / columns);
-  });
+  const columns = computed(() => (page()?.commits ?? []).reduce((max, item) => Math.max(max, item.row.columns), page()?.uncommitted?.columns ?? 1));
+  const step = computed(() => 12 * Math.min(1, 8 / columns()));
 
   function stateText() {
     const failure = error();
@@ -368,7 +364,7 @@ export function HistoryPanel(props: { active: boolean }) {
             testID="history-scroll"
             class="min-h-0 flex-1"
             contentClass="pb-2"
-            estimatedItemSize={34}
+            estimatedItemSize={32}
             each={page()?.commits ?? []}
             keyExtractor={(item) => item.commit.sha}
             onScroll={(event) => {
@@ -382,8 +378,8 @@ export function HistoryPanel(props: { active: boolean }) {
                     <>
                       <Pressable label={t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })} shape="row"
                         testID="history-uncommitted" selected={expanded()?.id === dirty.id} onPress={() => toggle(dirty)}>
-                        <View class="min-h-9 min-w-0 flex-row items-stretch border-b border-line-1 pr-2">
-                          <Graph row={row()} step={step()} open />
+                        <View class="h-8 min-w-0 flex-row items-stretch border-b border-line-1 pr-2">
+                          <Graph row={row()} step={step()} columns={columns()} open />
                           <View class="min-w-0 flex-1 flex-row items-center justify-between gap-1.5 px-1.5">
                             <Txt lines={1} weight="medium" grow>{t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })}</Txt>
                             <Icon name={expanded()?.id === dirty.id ? "chevron-down" : "chevron-right"} size={14} tone="3" />
@@ -391,7 +387,7 @@ export function HistoryPanel(props: { active: boolean }) {
                         </View>
                       </Pressable>
                       <If when={expanded()?.id === dirty.id}>
-                        <ChangedFiles row={row()} step={step()} loaded={files()} open={(path) => openDiff(dirty, path)} />
+                        <ChangedFiles row={row()} step={step()} columns={columns()} loaded={files()} open={(path) => openDiff(dirty, path)} />
                       </If>
                     </>
                   )}
@@ -422,10 +418,10 @@ export function HistoryPanel(props: { active: boolean }) {
               const selected = () => expanded()?.id === selection().id;
               return (
                 <>
-                  <CommitRow item={item()} step={step()} head={page()?.head === selection().id}
+                  <CommitRow item={item()} step={step()} columns={columns()} head={page()?.head === selection().id}
                     expanded={selected()} toggle={() => toggle(selection())} />
                   <If when={selected()}>
-                    <ChangedFiles row={item().row} step={step()} loaded={files()} open={(path) => openDiff(selection(), path)} />
+                    <ChangedFiles row={item().row} step={step()} columns={columns()} loaded={files()} open={(path) => openDiff(selection(), path)} />
                   </If>
                 </>
               );
