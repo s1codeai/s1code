@@ -18,6 +18,7 @@ use s1_protocol::ops::{
     WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
     WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
+use s1_protocol::ops::{ForgeIssueGet, ForgeList, ForgePullRequestGet};
 use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestPanelAct, PullRequestPanelGet,
     PullRequestPanelStackGet, PullRequestStackGet, PullRequestStackRebase,
@@ -181,6 +182,9 @@ routes! {
         ProjectCreateNew => |e, p| e.create_named_project(p),
         SourceControlLookupRepository => |e, p| e.lookup_source_repository(p),
         SourceControlPublishRepository => |e, p| e.publish_repository(p),
+        ForgeList => |e, p| e.forge_list(p),
+        ForgePullRequestGet => |e, p| e.forge_pull_request(p),
+        ForgeIssueGet => |e, p| e.forge_issue(p),
         SourceControlDiscover => |e, _| async move { Ok(e.forge().discover().await) },
         SourceControlSignInStart => |e, p| async move { e.forge().start_app_sign_in(&p.host).await },
         SourceControlSignInWait => |e, p| async move {

@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::num::NonZeroU32;
 
 use reqwest::Method;
+use s1_protocol::forge_list::{ForgeListItem, ListedIssue};
 use s1_protocol::issue::tools::{CreateIssueInput, IssueListState};
 use s1_protocol::issue::{
     IssueComment, IssueDetail, IssuePullRequest, IssueState, IssueStateCategory, IssueSummary,
@@ -127,18 +128,18 @@ struct PageInfo {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Connection<T> {
+pub(super) struct Connection<T> {
     nodes: Option<Vec<Option<T>>>,
     page_info: Option<PageInfo>,
     total_count: Option<u32>,
 }
 
 impl<T> Connection<T> {
-    fn nodes(self) -> impl Iterator<Item = T> {
+    pub(super) fn nodes(self) -> impl Iterator<Item = T> {
         self.nodes.into_iter().flatten().flatten()
     }
 
-    fn next(&self) -> Result<Option<String>, Error> {
+    pub(super) fn next(&self) -> Result<Option<String>, Error> {
         match self.page_info.as_ref() {
             Some(page) if page.has_next_page == Some(true) => {
                 page.end_cursor.clone().map(Some).ok_or(Error::Invalid)
@@ -295,6 +296,8 @@ struct RawIssue {
     state_reason: Option<StateReason>,
     status: Option<PlanningStatus>,
     updated_at: String,
+    #[serde(rename = "listCreatedAt")]
+    created_at: Option<String>,
     assignees: Option<Connection<Actor>>,
     labels: Option<Connection<Label>>,
     comments: Option<Connection<RawComment>>,
@@ -593,18 +596,8 @@ impl Forge {
         limit: u32,
         cursor: Option<&str>,
     ) -> Result<(Vec<(IssueMetadata, IssueSummary)>, Option<String>), Error> {
-        let variables =
-            json!({"q": search_query(repo, state, query), "cursor": cursor, "rows": limit});
-        let search = if repo.host.cloud() {
-            match self.issue_search_query(repo, &variables, true).await {
-                Err(Error::IssueStatusesUnavailable) => {
-                    self.issue_search_query(repo, &variables, false).await?
-                }
-                result => result?,
-            }
-        } else {
-            self.issue_search_query(repo, &variables, false).await?
-        };
+        let query = search_query(repo, state, query);
+        let search = self.issue_search(repo, &query, limit, cursor).await?;
         let next = search.next()?;
         let rows = search
             .nodes()
@@ -618,6 +611,57 @@ impl Forge {
             })
             .collect();
         Ok((rows, next))
+    }
+
+    pub(crate) async fn list_issues(
+        &self,
+        repo: &Repository,
+        query: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> Result<super::listing::ListRows, Error> {
+        let search = self.issue_search(repo, query, limit, cursor).await?;
+        let next = search.next()?;
+        let items = search
+            .nodes()
+            .map(|SearchNode::Issue(row)| {
+                let location = IssueLocation {
+                    repo: repo.clone(),
+                    number: row.meta.number,
+                };
+                let key = location.key();
+                let url = format!("https://{}/{}/issues/{}", key.host, key.scope, key.key);
+                let created_at = row.created_at.clone().ok_or(Error::Invalid)?;
+                Ok(ForgeListItem::Issue(Box::new(ListedIssue {
+                    number: location.number,
+                    key,
+                    url,
+                    summary: row.summary(),
+                    created_at,
+                })))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        Ok((items, next))
+    }
+
+    async fn issue_search(
+        &self,
+        repo: &Repository,
+        query: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> Result<Connection<SearchNode>, Error> {
+        let variables = json!({"q": query, "cursor": cursor, "rows": limit});
+        if repo.host.cloud() {
+            match self.issue_search_query(repo, &variables, true).await {
+                Err(Error::IssueStatusesUnavailable) => {
+                    self.issue_search_query(repo, &variables, false).await
+                }
+                result => result,
+            }
+        } else {
+            self.issue_search_query(repo, &variables, false).await
+        }
     }
 
     async fn issue_search_query(
@@ -639,7 +683,7 @@ impl Forge {
             search(type: ISSUE, query: $q, first: $rows, after: $cursor) {{
                 pageInfo {{ hasNextPage endCursor }}
                 nodes {{ __typename ... on Issue {{
-                    {ISSUE_ROW} {status}
+                    {ISSUE_ROW} {status} listCreatedAt: createdAt
                     labels(first: 20) {{ nodes {{ name }} }}
                     assignees(first: 20) {{ nodes {{ login }} }}
                     comments {{ totalCount }}

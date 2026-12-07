@@ -5871,3 +5871,295 @@ issue.notFound:
 issue.failed:
   en: "GitHub could not complete the issue request."
   zh-CN: "GitHub 未能完成议题请求。"
+
+forge.pullRequests:
+  en: "Pull requests"
+  zh-CN: "拉取请求"
+
+forge.issues:
+  en: "Issues"
+  zh-CN: "议题"
+
+forge.viewAll:
+  en: "View all"
+  zh-CN: "查看全部"
+
+forge.viewAllPullRequests:
+  en: "View all pull requests"
+  zh-CN: "查看全部拉取请求"
+
+forge.viewAllIssues:
+  en: "View all issues"
+  zh-CN: "查看全部议题"
+
+forge.searchPullRequests:
+  en: "Search pull requests, or label:bug"
+  zh-CN: "搜索拉取请求，或输入 label:bug"
+
+forge.searchIssues:
+  en: "Search issues"
+  zh-CN: "搜索议题"
+
+forge.sort:
+  en: "Sort"
+  zh-CN: "排序"
+
+forge.filters:
+  en: "Filters"
+  zh-CN: "筛选"
+
+forge.views:
+  en: "Views"
+  zh-CN: "视图"
+
+forge.noViews:
+  en: "No saved views"
+  zh-CN: "没有已保存的视图"
+
+forge.saveView:
+  en: "Save current view"
+  zh-CN: "保存当前视图"
+
+forge.updateView:
+  en: "Update saved view"
+  zh-CN: "更新已保存的视图"
+
+forge.renameView:
+  en: "Rename view"
+  zh-CN: "重命名视图"
+
+forge.deleteView:
+  en: "Delete view"
+  zh-CN: "删除视图"
+
+forge.save:
+  en: "Save"
+  zh-CN: "保存"
+
+forge.viewName:
+  en: "View name"
+  zh-CN: "视图名称"
+
+forge.all:
+  en: "All"
+  zh-CN: "全部"
+
+forge.any:
+  en: "Any"
+  zh-CN: "不限"
+
+forge.everyone:
+  en: "Everyone"
+  zh-CN: "所有人"
+
+forge.authored:
+  en: "Opened by me"
+  zh-CN: "我发起的"
+
+forge.reviewing:
+  en: "Reviewing"
+  zh-CN: "待我审查"
+
+forge.assigned:
+  en: "Assigned to me"
+  zh-CN: "分配给我的"
+
+forge.mentioned:
+  en: "Mentioning me"
+  zh-CN: "提及我的"
+
+forge.ready:
+  en: "Merge readiness"
+  zh-CN: "合并就绪程度"
+
+forge.blocked:
+  en: "Blocked on me"
+  zh-CN: "等待我处理"
+
+forge.updated:
+  en: "Recently updated"
+  zh-CN: "最近更新"
+
+forge.newest:
+  en: "Newest"
+  zh-CN: "最新创建"
+
+forge.oldest:
+  en: "Oldest shown"
+  zh-CN: "已加载中最早的"
+
+forge.largest:
+  en: "Largest shown"
+  zh-CN: "已加载中改动最多的"
+
+forge.smallest:
+  en: "Smallest shown"
+  zh-CN: "已加载中改动最少的"
+
+forge.state:
+  en: "State"
+  zh-CN: "状态"
+
+forge.involvement:
+  en: "Involvement"
+  zh-CN: "参与方式"
+
+forge.projects:
+  en: "Workspaces"
+  zh-CN: "工作区"
+
+forge.allProjects:
+  en: "Show all workspaces"
+  zh-CN: "显示所有工作区"
+
+forge.host:
+  en: "Host"
+  zh-CN: "托管站点"
+
+forge.drafts:
+  en: "Drafts"
+  zh-CN: "草稿"
+
+forge.onlyDrafts:
+  en: "Drafts only"
+  zh-CN: "仅草稿"
+
+forge.hideDrafts:
+  en: "Hide drafts"
+  zh-CN: "隐藏草稿"
+
+forge.reviewRequired:
+  en: "Review required"
+  zh-CN: "需要审查"
+
+forge.author:
+  en: "Author"
+  zh-CN: "作者"
+
+forge.clearFilters:
+  en: "Clear filters"
+  zh-CN: "清除筛选"
+
+forge.clearSearch:
+  en: "Clear search"
+  zh-CN: "清除搜索"
+
+forge.checkAgain:
+  en: "Check again"
+  zh-CN: "重新检查"
+
+forge.retry:
+  en: "Retry"
+  zh-CN: "重试"
+
+forge.refresh:
+  en: "Refresh results"
+  zh-CN: "刷新结果"
+
+forge.more:
+  en: "Load more"
+  zh-CN: "加载更多"
+
+forge.error:
+  en: "GitHub results unavailable"
+  zh-CN: "暂时无法读取 GitHub 列表"
+
+forge.partialError:
+  en: "Some results could not be read."
+  zh-CN: "部分结果读取失败。"
+
+forge.repositoryFailure:
+  en: "%{repository} · %{reason}"
+  zh-CN: "%{repository} · %{reason}"
+
+forge.forbidden:
+  en: "GitHub denied access."
+  zh-CN: "GitHub 拒绝访问。"
+
+forge.notFound:
+  en: "GitHub repository not found."
+  zh-CN: "找不到 GitHub 仓库。"
+
+forge.unreachable:
+  en: "GitHub could not be reached."
+  zh-CN: "无法连接 GitHub。"
+
+forge.signIn:
+  en: "Sign in to GitHub"
+  zh-CN: "登录 GitHub"
+
+forge.signInDetail:
+  en: "Connect a GitHub account in Source Control settings."
+  zh-CN: "在源码托管设置中连接 GitHub 账户。"
+
+forge.noProjects:
+  en: "No workspaces yet"
+  zh-CN: "还没有工作区"
+
+forge.addProjectDetail:
+  en: "Add a workspace to see pull requests from its GitHub repository."
+  zh-CN: "添加工作区后即可查看其 GitHub 仓库的拉取请求。"
+
+forge.noTrackers:
+  en: "No trackers to read"
+  zh-CN: "没有可读取的跟踪器"
+
+forge.noTrackersDetail:
+  en: "Add a workspace with a GitHub remote."
+  zh-CN: "添加带有 GitHub 远端的工作区。"
+
+forge.hiddenProjects:
+  en: "Every workspace is hidden"
+  zh-CN: "所有工作区都已隐藏"
+
+forge.noResults:
+  en: "No search results"
+  zh-CN: "没有搜索结果"
+
+forge.noResultsDetail:
+  en: "Nothing matches “%{query}”."
+  zh-CN: "找不到与「%{query}」匹配的结果。"
+
+forge.noFiltered:
+  en: "Nothing under these filters"
+  zh-CN: "没有符合筛选条件的结果"
+
+forge.noFilteredDetail:
+  en: "Widen the filters to see more results."
+  zh-CN: "放宽筛选条件以查看更多结果。"
+
+forge.noPullRequests:
+  en: "No pull requests"
+  zh-CN: "没有拉取请求"
+
+forge.noIssues:
+  en: "No issues"
+  zh-CN: "没有议题"
+
+forge.emptyPullRequestsDetail:
+  en: "Pull requests from every workspace appear here."
+  zh-CN: "此处显示所有工作区的拉取请求。"
+
+forge.emptyIssuesDetail:
+  en: "Issues from GitHub workspaces appear here."
+  zh-CN: "此处显示 GitHub 工作区的议题。"
+
+forge.checkSummary:
+  en: "Checks · %{state}"
+  zh-CN: "检查 · %{state}"
+
+forge.openThread:
+  en: "Open %{title}"
+  zh-CN: "打开 %{title}"
+
+forge.startThread:
+  en: "Start thread"
+  zh-CN: "新建对话"
+
+forge.linkedIssue:
+  en: "Issue #%{number}"
+  zh-CN: "议题 #%{number}"
+
+forge.removeIssue:
+  en: "Remove linked issue"
+  zh-CN: "移除关联议题"

@@ -228,6 +228,15 @@ class Repository:
                 "mergeCommitAllowed": True, "squashMergeAllowed": True, "rebaseMergeAllowed": True,
                 "autoMergeAllowed": False, "viewerPermission": "WRITE", "pullRequest": pull,
             }}
+        if operation in {"PullRequestSearch", "PullRequestListNumber"}:
+            row = None if pull is None else {"__typename": "PullRequest", **pull}
+            if row:
+                row["listCommits"] = connection([{"commit": {
+                    "statusCheckRollup": {"state": self.conclusion.upper() if self.conclusion else "PENDING"},
+                }}])
+            if operation == "PullRequestListNumber":
+                return {"viewer": actor(), "repository": {"pullRequest": row}}
+            return {"viewer": actor(), "search": self.search_catalog(variables, [row] if row else [])}
         if operation in {"PullRequestsByHead", "PullRequestHeads"}:
             matching = pull and pull["headRefName"] == variables.get("head", pull["headRefName"])
             return {"repository": {"pullRequests": connection([pull] if matching else [])}}
@@ -346,18 +355,50 @@ class Repository:
         return value
 
     def search_issues(self, variables):
-        terms = shlex.split(variables["q"])
-        state = next((term[3:].upper() for term in terms[2:] if term in {"is:open", "is:closed"}), None)
-        words = [term.casefold() for term in terms[terms.index("sort:updated-desc") + 1:]]
         by_number = {"2": issue()} | self.values.get("issues", {})
-        issues = [value for value in by_number.values()
-                  if (state is None or value["state"] == state)
-                  and all(word in (value["title"] + " " + value["body"]).casefold() for word in words)]
-        issues.sort(key=lambda value: value["updatedAt"], reverse=True)
+        return self.search_catalog(variables, [
+            {"__typename": "Issue", "listCreatedAt": value.get("createdAt", value["updatedAt"]), **value}
+            for value in by_number.values()
+        ])
+
+    def search_catalog(self, variables, rows):
+        terms = shlex.split(variables["q"])
+        scope = next((term[5:] for term in terms if term.startswith("repo:")), REPO)
+        mode = self.values.get("catalog_failures", {}).get(scope)
+        if mode:
+            raise FixtureError(mode, "Fixture repository cannot be read")
+        if scope.lower() != REPO:
+            rows = self.values.get("catalog_rows", {}).get(scope, [])
+        state = next((term[3:].upper() for term in terms[2:] if term in {"is:open", "is:closed", "is:merged"}), None)
+        draft = next((term[6:] == "true" for term in terms if term.startswith("draft:")), None)
+        qualifiers = dict(term.split(":", 1) for term in terms[2:] if ":" in term)
+        number = next((int(term) for term in terms[2:] if term.isdigit()), None) if "in" in qualifiers else None
+        words = [term.casefold() for term in terms[2:] if ":" not in term and number is None]
+
+        def matches(value):
+            if state is not None and value["state"] != state:
+                return False
+            if draft is not None and value.get("isDraft") != draft:
+                return False
+            if number is not None and value["number"] != number:
+                return False
+            if not all(word in (value["title"] + " " + (value.get("body") or "")).casefold() for word in words):
+                return False
+            if "author" in qualifiers and (value.get("author") or {}).get("login") != qualifiers["author"].replace("@me", LOGIN):
+                return False
+            if "label" in qualifiers and qualifiers["label"] not in [label["name"] for label in value.get("labels", connection())["nodes"]]:
+                return False
+            if "assignee" in qualifiers and qualifiers["assignee"].replace("@me", LOGIN) not in [actor["login"] for actor in value.get("assignees", connection())["nodes"]]:
+                return False
+            return True
+
+        matching = [value for value in rows if matches(value)]
+        key = "createdAt" if qualifiers.get("sort") == "created-desc" else "updatedAt"
+        matching.sort(key=lambda value: value[key], reverse=True)
         start = int(variables["cursor"] or 0)
-        end = min(start + variables["rows"], len(issues))
-        return connection([{"__typename": "Issue", **item} for item in issues[start:end]]) | {
-            "pageInfo": {"hasNextPage": end < len(issues), "endCursor": str(end)},
+        end = min(start + variables["rows"], len(matching))
+        return connection(matching[start:end]) | {
+            "pageInfo": {"hasNextPage": end < len(matching), "endCursor": str(end)},
         }
 
     def move_issue(self, value, state, reason):
@@ -581,6 +622,11 @@ class GitHubHandler(BaseHTTPRequestHandler):
             variables = payload.get("variables", {})
             if not isinstance(operation, str) or not isinstance(variables, dict):
                 raise FixtureError(400, "invalid GraphQL request")
+            if operation in {"PullRequestSearch", "IssueSearch", "IssueSearchWithStatus"} \
+                    and "fixture-error" in shlex.split(variables.get("q", "")) \
+                    and not repo.values.get("catalog_failed"):
+                repo.values["catalog_failed"] = True
+                return 422, {"message": "Fixture search failed"}, None
             return 200, {"data": repo.graphql(operation, variables)}, None
         if key == f"GET {API}/pulls/1" and self.headers.get("Accept") == "application/vnd.github.diff":
             repo.require_pull()

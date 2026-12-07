@@ -17,7 +17,7 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
-if [[ "$file" =~ ^app/visual/(pr-(links|panel|thread|stack)|issue-links|git-pr|project-repository|github-app-sign-in)\.test\.tsx$ ]]; then
+if [[ "$file" =~ ^app/visual/(pr-(links|panel|thread|stack)|issue-links|forge-lists|git-pr|project-repository|github-app-sign-in)\.test\.tsx$ ]]; then
   cp "$root/scripts/fixtures/fake-github/state.json" "$work/github.json"
   python3 - "$root/scripts/fake-github.py" "$work/github.json" "$file" <<'PYTHON'
 import json
@@ -34,7 +34,7 @@ if sys.argv[3].endswith("/github-app-sign-in.test.tsx"):
 if sys.argv[3].endswith(("/issue-links.test.tsx", "/git-pr.test.tsx", "/project-repository.test.tsx")):
     sys.exit()
 repository = runpy.run_path(sys.argv[1])["Repository"](state["values"])
-panel = sys.argv[3].endswith("/pr-panel.test.tsx")
+panel = sys.argv[3].endswith(("/pr-panel.test.tsx", "/forge-lists.test.tsx"))
 checkout = sys.argv[3].endswith("/pr-thread.test.tsx")
 stack = sys.argv[3].endswith("/pr-stack.test.tsx")
 pull = repository.create({
@@ -170,7 +170,7 @@ PYTHON
     git -C "$work/sandbox" switch -q main
     git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git
     git -C "$work/sandbox" config "url.file://$work/pr-origin.git.insteadOf" https://github.com/s1-test/demo.git ;;
-  app/visual/pr-links.test.tsx|app/visual/pr-panel.test.tsx|app/visual/pr-stack.test.tsx|app/visual/issue-links.test.tsx)
+  app/visual/pr-links.test.tsx|app/visual/pr-panel.test.tsx|app/visual/pr-stack.test.tsx|app/visual/issue-links.test.tsx|app/visual/forge-lists.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
     git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git ;;
   app/visual/project-clone.test.tsx)

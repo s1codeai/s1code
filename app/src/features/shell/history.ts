@@ -1,4 +1,6 @@
-export type Place = { kind: "thread"; envId: string; threadId: string } | { kind: "new" };
+import type { ForgeListKind } from "../../store/types";
+
+export type Place = { kind: "thread"; envId: string; threadId: string } | { kind: "new" } | { kind: "forge"; page: ForgeListKind };
 
 export type History = { entries: Place[]; index: number };
 
@@ -7,8 +9,9 @@ const limit = 100;
 export const emptyHistory: History = { entries: [], index: -1 };
 
 function samePlace(a: Place, b: Place): boolean {
-  if (a.kind === "new" || b.kind === "new") return a.kind === b.kind;
-  return a.envId === b.envId && a.threadId === b.threadId;
+  if (a.kind === "new") return b.kind === "new";
+  if (a.kind === "forge") return b.kind === "forge" && a.page === b.page;
+  return b.kind === "thread" && a.envId === b.envId && a.threadId === b.threadId;
 }
 
 export function current(history: History): Place | null {

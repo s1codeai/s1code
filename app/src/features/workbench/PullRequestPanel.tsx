@@ -17,10 +17,11 @@ import { PatchView } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestTone, showPullRequests } from "../thread/PullRequests";
+import { openForgePage } from "../shell/navigation";
 import { PullRequestStack, stackPin, usePullRequestStack } from "./PullRequestStack";
 
-const tabs: PullRequestPanelTab[] = ["description", "changes", "commits", "checks", "reviews"];
-const tabLabel: Record<PullRequestPanelTab, () => string> = {
+export const pullRequestPanelTabs: PullRequestPanelTab[] = ["description", "changes", "commits", "checks", "reviews"];
+export const pullRequestPanelTabLabel: Record<PullRequestPanelTab, () => string> = {
   description: () => t("pr.description"),
   changes: () => t("pr.changes"),
   commits: () => t("pr.commits"),
@@ -154,7 +155,7 @@ function Changes(props: { patch: string }) {
   );
 }
 
-function PanelContent(props: { panel: PullRequestPanelView; tab: PullRequestPanelTab }) {
+export function PullRequestPanelContent(props: { panel: PullRequestPanelView; tab: PullRequestPanelTab }) {
   const content: Record<PullRequestPanelTab, () => JSX.Element> = {
     description: () => <If when={props.panel.body} else={<PanelEmpty text={t("pr.noDescription")} />}>
       {(body) => <Markdown text={body()} onLinkPress={openWeb} testID="pr-description" />}
@@ -269,6 +270,8 @@ export function PullRequestPanel(props: Target) {
           <Txt grow shrink size="small" lines={1} tone="3">
             {loaded() ? t("pr.branches", { head: loaded()?.headBranch ?? "", base: loaded()?.baseBranch ?? "" }) : props.pr.repository}
           </Txt>
+          <Button label={t("forge.viewAll")} accessibilityLabel={t("forge.viewAllPullRequests")} testID="pr-view-all"
+            onPress={() => openForgePage("pullRequests")} />
           <IconButton icon="plus" label={t("pr.addToChat")} testID="pr-add-to-chat" tip
             disabled={props.thread.archived} onPress={() => addToComposer(props.thread, props.pr.url)} />
           <IconButton icon="copy" label={t("pr.copyLink")} testID="pr-copy-link" tip onPress={() => copyText(props.pr.url)} />
@@ -287,8 +290,8 @@ export function PullRequestPanel(props: Target) {
         </View>
       </View>
       <Scroll horizontal scrollbar={false} class="shrink-0 border-b border-line-1" contentClass="flex-row gap-0.5 px-2 py-1">
-        <Each of={tabs}>
-          {(entry) => <Button label={tabLabel[entry()]()} selected={tab() === entry()} onPress={() => selectTab(entry())}
+        <Each of={pullRequestPanelTabs}>
+          {(entry) => <Button label={pullRequestPanelTabLabel[entry()]()} selected={tab() === entry()} onPress={() => selectTab(entry())}
             testID={`pr-tab-${entry()}`} />}
         </Each>
       </Scroll>
@@ -302,7 +305,7 @@ export function PullRequestPanel(props: Target) {
           <PanelEmpty text={unavailableText()} />
         </View>
       }>
-        {(panel) => <PanelContent panel={panel()} tab={tab()} />}
+        {(panel) => <PullRequestPanelContent panel={panel()} tab={tab()} />}
       </If>
       <If when={pages().length > 1 || loaded()?.nextCursor}>
         <View class="flex-row justify-end gap-0.5 border-t border-line-1 px-2 py-1">
