@@ -4,7 +4,9 @@ use crate::acp_registry::{AcpRegistryCatalog, AcpRegistryPrepareParams, AcpRegis
 use crate::checkpoint::{CheckpointRollbackParams, CheckpointRollbackResult};
 use crate::context::ThreadContext;
 use crate::event::TurnTrigger;
-use crate::git_action::{GitRunStackedActionParams, GitRunStackedActionResult, VcsInitParams};
+use crate::git_action::{
+    GitActionProgressEvent, GitRunStackedActionParams, GitRunStackedActionResult, VcsInitParams,
+};
 use crate::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
 use crate::macros::op_table;
@@ -118,6 +120,8 @@ pub enum ThreadSubscription {
         items: Vec<Item>,
         turns: Vec<TurnSummary>,
         has_more: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        git_action_progress: Vec<GitActionProgressEvent>,
     },
 }
 

@@ -3,6 +3,7 @@ pub mod change;
 pub mod draft;
 pub mod env;
 pub mod git_actions;
+mod git_progress;
 pub mod link;
 pub mod model_picker;
 #[cfg(feature = "net")]
@@ -13,6 +14,7 @@ pub mod workspace;
 
 pub use change::{FrameChange, ItemDelta};
 pub use env::{EnvChange, EnvState};
+pub use git_progress::{GitActionProgressState, GitHookState};
 pub use link::{Link, OfflineReason};
 pub use store::ClientStore;
 pub use thread::{ThreadChange, ThreadState, TurnState};

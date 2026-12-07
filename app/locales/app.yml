@@ -1042,6 +1042,9 @@ failure.disconnected:
   en: "Not connected to the daemon"
   zh-CN: "未连接到 Daemon"
 
+failure.gitCommitHookFailed:
+  en: "Commit hook failed."
+  zh-CN: "提交钩子失败。"
 failure.checkoutBusy:
   en: "Another operation is using this checkout. Wait for it to finish and try again."
   zh-CN: "另一项操作正在使用此检出目录，请等待完成后重试。"
@@ -3509,6 +3512,27 @@ git.action.error.operation:
 git.action.push:
   en: "Push"
   zh-CN: "推送"
+git.progress.preparingBranch:
+  en: "Preparing feature branch..."
+  zh-CN: "正在准备功能分支…"
+git.progress.generatingCommit:
+  en: "Generating commit message..."
+  zh-CN: "正在生成提交信息…"
+git.progress.committing:
+  en: "Committing..."
+  zh-CN: "正在提交…"
+git.progress.pushing:
+  en: "Pushing..."
+  zh-CN: "正在推送…"
+git.progress.runningHook:
+  en: "Running %{name} hook..."
+  zh-CN: "正在运行 %{name} 钩子…"
+git.progress.finishedHook:
+  en: "%{name} hook finished"
+  zh-CN: "%{name} 钩子已结束"
+git.progress.hookExitCode:
+  en: "%{name} hook exited with code %{code}"
+  zh-CN: "%{name} 钩子已退出，退出码 %{code}"
 git.action.commitPush:
   en: "Commit & push"
   zh-CN: "提交并推送"

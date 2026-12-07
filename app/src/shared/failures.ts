@@ -19,6 +19,7 @@ const texts: Record<FailureCode, () => string> = {
   worktreeNoCommits: () => t("new.worktree.noCommits"),
   worktreeUnavailable: () => t("thread.worktreeUnavailable"),
   checkoutBusy: () => t("failure.checkoutBusy"),
+  gitCommitHookFailed: () => t("failure.gitCommitHookFailed"),
   threadBusy: () => t("failure.threadBusy"),
   agentNotFound: () => t("failure.agentNotFound"),
   agentStartFailed,

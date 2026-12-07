@@ -123,6 +123,12 @@ PYTHON
     git -C "$work/sandbox" branch alternate
     git -C "$work/sandbox" config user.name "S1 Fake Agent"
     git -C "$work/sandbox" config user.email fake@example.invalid
+    if [ "$file" = "app/visual/git-actions.test.tsx" ]; then
+      git -C "$work/sandbox" config core.hooksPath .git/hooks
+      mkdir -p "$work/sandbox/.git/hooks"
+      printf '#!/bin/sh\nif grep -q "Reject hook progress fixture" "$1"; then\n  printf "Checking commit message\\n" >&2\n  exit 17\nfi\n' >"$work/sandbox/.git/hooks/commit-msg"
+      chmod +x "$work/sandbox/.git/hooks/commit-msg"
+    fi
     if [ "$file" = "app/visual/git-push.test.tsx" ]; then
       git init -q --bare --initial-branch=main "$work/origin.git"
       git -C "$work/sandbox" remote add origin "$work/origin.git"

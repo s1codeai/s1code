@@ -1,7 +1,9 @@
 use nsh_core::prelude::*;
 use s1_client_core::TurnState;
 use s1_protocol::checkpoint::CheckpointFile;
-use s1_protocol::model::{DelegationResult, GitStatus, PendingPermission, ThreadSummary};
+use s1_protocol::model::{
+    DelegationResult, GitBranchChanges, GitLineChanges, GitStatus, PendingPermission, ThreadSummary,
+};
 use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
 
@@ -83,9 +85,25 @@ pub struct GitStatusView {
     pub ahead: u32,
     pub behind: u32,
     pub has_upstream: bool,
+    pub working_tree: Option<GitLineChangesView>,
+    pub branch_changes: Option<GitBranchChangesView>,
 }
 
-view_from!(GitStatus => GitStatusView { branch, dirty_files, ahead, behind, has_upstream });
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct GitLineChangesView {
+    pub insertions: u32,
+    pub deletions: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct GitBranchChangesView {
+    pub base_ref: Option<String>,
+    pub lines: GitLineChangesView,
+}
+
+view_from!(GitLineChanges => GitLineChangesView { insertions, deletions });
+view_from!(GitBranchChanges => GitBranchChangesView { base_ref, lines });
+view_from!(GitStatus => GitStatusView { branch, dirty_files, ahead, behind, has_upstream, working_tree, branch_changes });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct DelegationResultView {
