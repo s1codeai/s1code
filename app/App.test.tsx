@@ -147,7 +147,7 @@ test("settings switch the language at run time", async () => {
   expect(app.shows("id:settings")).toBe(false);
 });
 
-const settingsPages = ["general", "providers", "usage", "chat", "workspaces", "archived", "shortcuts", "environment", "about"];
+const settingsPages = ["general", "providers", "usage", "chat", "workspaces", "source-control", "archived", "shortcuts", "environment", "about"];
 
 for (const locale of ["en", "zh-CN"]) {
   test(`every settings page renders in ${locale}`, async () => {

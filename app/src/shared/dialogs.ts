@@ -5,6 +5,7 @@ export type SettingsPage =
   | "providers"
   | "chat"
   | "workspaces"
+  | "source-control"
   | "archived"
   | "usage"
   | "shortcuts"

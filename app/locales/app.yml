@@ -1544,6 +1544,74 @@ settings.page.workspaces:
   en: "Workspaces"
   zh-CN: "工作区"
 
+settings.page.sourceControl:
+  en: "Source control"
+  zh-CN: "源代码管理"
+
+settings.commit.open:
+  en: "Open commit writing settings"
+  zh-CN: "打开提交写作设置"
+
+settings.commit.group:
+  en: "Commit messages"
+  zh-CN: "提交信息"
+
+settings.commit.style:
+  en: "Commit writing"
+  zh-CN: "提交写作"
+
+settings.commit.repository:
+  en: "Repository conventions"
+  zh-CN: "仓库惯例"
+
+settings.commit.repositoryHint:
+  en: "Commit messages follow the repository's history and instructions."
+  zh-CN: "提交信息遵循仓库历史和指令。"
+
+settings.commit.conventional:
+  en: "Conventional Commits"
+  zh-CN: "约定式提交"
+
+settings.commit.conventionalHint:
+  en: "Use Conventional Commit prefixes and concise subjects."
+  zh-CN: "使用约定式提交前缀和简洁的主题。"
+
+settings.commit.custom:
+  en: "Custom instructions"
+  zh-CN: "自定义指令"
+
+settings.commit.customHint:
+  en: "Your instructions shape generated commit messages."
+  zh-CN: "按你的指令生成提交信息。"
+
+settings.commit.customPlaceholder:
+  en: "Keep commit subjects under 60 characters."
+  zh-CN: "将提交主题控制在 60 个字符以内。"
+
+settings.commit.writerModel:
+  en: "Source control writer model"
+  zh-CN: "源代码写作模型"
+
+settings.commit.writerModelHint:
+  en: "Use a dedicated model for commit messages. If unavailable, use the text generation model."
+  zh-CN: "使用专用模型生成提交信息。专用模型不可用时，使用文本生成模型。"
+
+settings.commit.textModel:
+  en: "Text generation model"
+  zh-CN: "文本生成模型"
+
+settings.commit.textModelHint:
+  en: "Default model for generating commit messages."
+  zh-CN: "生成提交信息时使用的默认模型。"
+
+settings.commit.useTextModel:
+  en: "Use text generation model"
+  zh-CN: "使用文本生成模型"
+
+settings.commit.useAgentModel:
+  en: "Use agent default"
+  zh-CN: "使用智能体默认模型"
+
 settings.results:
   en: "Results"
   zh-CN: "结果"

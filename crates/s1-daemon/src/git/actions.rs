@@ -16,11 +16,10 @@ use crate::engine::Engine;
 use crate::git::{
     Git, RemoteLookup,
     action_progress::ActionProgress,
-    branch_name,
+    branch_name, commit_writing,
     process::{GitCommand, GitOutput, Reporter},
     repo,
     stacked::ActionCheckout,
-    text_generation::{self, TextGenerator},
     thread_status,
 };
 
@@ -439,7 +438,9 @@ impl Engine {
             Some(branch) => git.push_remote(branch).await.is_some(),
             None => false,
         };
-        let can_generate = text_generation::can_generate(self.launcher(), &thread.agent_id);
+        let can_generate =
+            commit_writing::generator(self.launcher(), &self.settings(), Some(&thread.agent_id))
+                .is_some();
         Ok(GitActionInfo {
             repo: true,
             branch: status.branch,
@@ -477,11 +478,11 @@ impl Engine {
         let root = &checkout.root;
         let git = self.git_at(root);
         let (paths, merging) = git.commit_paths(selected, feature_branch).await?;
-        let generator = checkout
-            .agent_id
-            .as_deref()
-            .and_then(|agent| TextGenerator::for_agent(self.launcher(), agent))
-            .ok_or_else(|| failure(GitActionFailure::GenerationUnavailable))?;
+        let settings = self.settings();
+        let style = &settings.source_control_writing_style;
+        let generator =
+            commit_writing::generator(self.launcher(), &settings, checkout.agent_id.as_deref())
+                .ok_or_else(|| failure(GitActionFailure::GenerationUnavailable))?;
         let diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv"];
         let command = git.command(&diff).max_output_bytes(50_000);
         let index = if merging {
@@ -512,11 +513,8 @@ impl Engine {
         let output = git.run(&diff, command).await?;
         let patch = String::from_utf8_lossy(&output.stdout);
         let selected = paths.join("\n");
-        let prompt = format!(
-            "Write a concise Git commit message for the selected files. Use an imperative subject and add a body only if needed.\nSelected files:\n{}\nDiff:\n{}",
-            crate::titles::limit_message(&selected, 8_000),
-            crate::titles::limit_message(&patch, 50_000)
-        );
+        let instructions = git.commit_instructions(style, generator.kind).await;
+        let prompt = commit_writing::prompt(&instructions, &selected, &patch);
         let generated = generator
             .field(
                 root.clone(),
@@ -528,9 +526,11 @@ impl Engine {
         let message = generated
             .as_deref()
             .map(str::trim)
-            .filter(|message| !message.is_empty() && message.len() <= 10_000)
+            .filter(|message| !message.is_empty() && !message.contains('\0'))
+            .map(|message| commit_writing::format_message(message, style.mode))
+            .filter(|message| message.len() <= 10_000)
             .ok_or_else(|| failure(GitActionFailure::GenerationFailed))?;
-        Ok(message.to_owned())
+        Ok(message)
     }
 
     pub(super) async fn commit_at(

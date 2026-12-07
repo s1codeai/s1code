@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use s1_protocol::model::AgentKind;
+use s1_protocol::model_selection::ModelSelection;
 use s1_provider::{LaunchCommand, Provider, TextError, TextRequest};
 use serde_json::{Value, json};
 
@@ -12,17 +14,28 @@ pub(crate) struct TextGenerator {
     provider: Arc<dyn Provider>,
     command: LaunchCommand,
     model: String,
+    effort: Option<String>,
+    pub(super) kind: AgentKind,
 }
 
 impl TextGenerator {
     pub(crate) fn for_agent(launcher: &Launcher, agent_id: &str) -> Option<Self> {
-        let (provider, command) = launcher.text_generator(agent_id)?;
+        let (kind, provider, command) = launcher.text_generator(agent_id)?;
         let model = provider.text_model()?.to_owned();
         Some(Self {
             provider,
             command,
             model,
+            effort: None,
+            kind,
         })
+    }
+
+    pub(super) fn for_selection(launcher: &Launcher, selection: ModelSelection) -> Option<Self> {
+        let mut generator = Self::for_agent(launcher, &selection.agent_id)?;
+        generator.model = selection.model_id;
+        generator.effort = selection.options.effort;
+        Some(generator)
     }
 
     pub(crate) async fn generate(
@@ -39,7 +52,7 @@ impl TextGenerator {
                 prompt,
                 schema,
                 model: self.model,
-                effort: None,
+                effort: self.effort,
             })
             .await
     }

@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
 use s1_protocol::model::AgentKind;
-use s1_protocol::model_selection::ModelOptions;
+use s1_protocol::model_selection::{ModelOptions, ModelSelection};
 use s1_protocol::settings::{
     AgentModelPatch, AgentSettings, ProviderInstance, ProviderInstanceMutation, Settings,
-    SettingsUpdateParams, UsagePrice, valid_provider_instance_id,
+    SettingsUpdateParams, SourceControlWritingStylePatch, UsagePrice, valid_provider_instance_id,
 };
 use s1_protocol::shell::split_words;
 use s1_protocol::worktree::WorktreeCleanupRules;
@@ -205,14 +205,6 @@ fn apply(
 ) -> Result<(), RpcError> {
     for (provided, field) in [
         (
-            params.source_control_writing_style.is_some(),
-            "source_control_writing_style",
-        ),
-        (
-            params.source_control_writer_model_selection.is_some(),
-            "source_control_writer_model_selection",
-        ),
-        (
             params.add_project_base_directory.is_some(),
             "add_project_base_directory",
         ),
@@ -239,12 +231,16 @@ fn apply(
     }
     if let Some(update) = params.remember_model {
         let selection = update.selection;
-        require_agent(next, known_agent, &selection.agent_id)?;
-        if selection.model_id.len() > 512 || selection.model_id.chars().any(char::is_control) {
-            return Err(invalid("model_id"));
-        }
+        validate_model_selection(next, known_agent, &selection)?;
         next.model_memory.remember(selection, update.options_only);
     }
+    apply_writing_settings(
+        next,
+        params.source_control_writing_style,
+        params.source_control_writer_model_selection,
+        params.text_generation_model_selection,
+        known_agent,
+    )?;
     if let Some(maintenance) = params.maintenance {
         next.maintenance = maintenance;
     }
@@ -257,6 +253,49 @@ fn apply(
     if let Some(cleanup) = params.worktree_cleanup {
         validate_cleanup(&cleanup)?;
         next.worktree_cleanup = cleanup;
+    }
+    Ok(())
+}
+
+fn apply_writing_settings(
+    next: &mut Settings,
+    style: Option<SourceControlWritingStylePatch>,
+    writer: Option<Option<ModelSelection>>,
+    general: Option<Option<ModelSelection>>,
+    known_agent: &impl Fn(&str) -> bool,
+) -> Result<(), RpcError> {
+    for selection in writer.iter().chain(general.iter()).flatten() {
+        if selection.model_id.trim().is_empty() {
+            return Err(invalid("model_id"));
+        }
+        validate_model_selection(next, known_agent, selection)?;
+    }
+    if let Some(writer) = writer {
+        next.source_control_writer_model_selection = writer;
+    }
+    if let Some(general) = general {
+        next.text_generation_model_selection = general;
+    }
+    if let Some(style) = style {
+        let current = &mut next.source_control_writing_style;
+        if let Some(mode) = style.mode {
+            current.mode = mode;
+        }
+        if let Some(instructions) = style.custom_instructions {
+            current.custom_instructions = instructions.trim().to_owned();
+        }
+    }
+    Ok(())
+}
+
+fn validate_model_selection(
+    settings: &Settings,
+    known_agent: &impl Fn(&str) -> bool,
+    selection: &ModelSelection,
+) -> Result<(), RpcError> {
+    require_agent(settings, known_agent, &selection.agent_id)?;
+    if selection.model_id.len() > 512 || selection.model_id.chars().any(char::is_control) {
+        return Err(invalid("model_id"));
     }
     Ok(())
 }
