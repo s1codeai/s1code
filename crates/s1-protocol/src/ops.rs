@@ -37,11 +37,11 @@ use crate::terminal::{
 use crate::version::ProtocolVersion;
 use crate::workbench::{
     EditorInfo, EditorOpenParams, GitActionInfo, GitCommit, GitCommitMessage,
-    GitCommitMessageParams, GitCommitsParams, GitDiff, GitDiffParams, GitRefs, GitSummary,
-    ProjectWorktreeRefs, ThreadForkParams, ThreadSelectBranchParams, VcsCreateRefParams,
-    VcsCreateRefResult, VcsListRefsParams, VcsListRefsResult, VcsSwitchRefParams,
-    VcsSwitchRefResult, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearch,
-    WorkspaceSearchParams,
+    GitCommitMessageParams, GitCommitsParams, GitDiff, GitDiffParams, GitPullResult, GitRefs,
+    GitSummary, ProjectWorktreeRefs, ThreadForkParams, ThreadSelectBranchParams,
+    VcsCreateRefParams, VcsCreateRefResult, VcsListRefsParams, VcsListRefsResult,
+    VcsSwitchRefParams, VcsSwitchRefResult, WorkspaceEntries, WorkspaceEntriesParams,
+    WorkspaceSearch, WorkspaceSearchParams,
 };
 use crate::worktree::{
     ThreadDeleted, ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBulkEntry,
@@ -487,7 +487,7 @@ op_table! {
     GitCommitsList = "git.commits": GitCommitsParams => Vec<GitCommit>;
     GitActionInfoGet = "git.action.info": ThreadRef => GitActionInfo;
     GitCommitMessageGenerate = "git.commit.message": GitCommitMessageParams => GitCommitMessage;
-    GitPull = "git.pull": ThreadRef => Empty;
+    GitPull = "git.pull": ThreadRef => GitPullResult;
     VcsListRefs = "vcs.listRefs": VcsListRefsParams => VcsListRefsResult;
     VcsSwitchRef = "vcs.switchRef": VcsSwitchRefParams => VcsSwitchRefResult;
     VcsCreateRef = "vcs.createRef": VcsCreateRefParams => VcsCreateRefResult;

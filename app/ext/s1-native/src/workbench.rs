@@ -16,8 +16,8 @@ use s1_protocol::ops::{
 };
 use s1_protocol::workbench::{
     DiffStat, EditorInfo, EditorOpenParams, GitCommit, GitCommitMessageParams, GitCommitsParams,
-    GitDiff, GitDiffFile, GitDiffParams, GitRef, GitRefs, GitSummary, WorkspaceEntries,
-    WorkspaceEntriesParams, WorkspaceEntry, WorkspaceSearch, WorkspaceSearchHit,
+    GitDiff, GitDiffFile, GitDiffParams, GitPullResult, GitRef, GitRefs, GitSummary,
+    WorkspaceEntries, WorkspaceEntriesParams, WorkspaceEntry, WorkspaceSearch, WorkspaceSearchHit,
     WorkspaceSearchKind, WorkspaceSearchParams, WorkspaceSearchRoot,
 };
 
@@ -25,7 +25,7 @@ use crate::actions;
 use crate::bridge::{ActionResult, Bridge, view_from};
 use crate::codes::{
     ContextKind, DiffScope, EditorKind, EntryKind, FailureCode, GitActionProgressLabel,
-    GitFileStatus, GitQuickAction, GitStackedAction, RollbackReason, SkillScope,
+    GitFileStatus, GitPullStatus, GitQuickAction, GitStackedAction, RollbackReason, SkillScope,
 };
 use crate::drafts;
 use crate::rpc::{self, Failure, Fallible, fallible, thread_ref};
@@ -434,6 +434,7 @@ impl From<&GitActionProgressState> for GitActionProgressView {
 
 #[derive(Debug, Clone, Default, JsObject)]
 pub struct GitActionView {
+    pub pull: Option<GitPullResultView>,
     pub hook_name: Option<String>,
     pub remote_ref: Option<String>,
     pub upstream_branch: Option<String>,
@@ -447,6 +448,15 @@ pub struct GitActionView {
     pub stdout: String,
     pub stderr: String,
 }
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitPullResultView {
+    pub status: GitPullStatus,
+    pub ref_name: String,
+    pub upstream_ref: Option<String>,
+}
+
+view_from!(GitPullResult => GitPullResultView { status, ref_name, upstream_ref });
 
 impl Fallible for GitActionView {
     fn failed(failure: Failure) -> Self {
@@ -833,8 +843,9 @@ pub async fn git_commit_message(
 }
 
 pub async fn git_pull(env_id: &str, thread_id: String) -> GitActionView {
-    rpc::read::<GitPull, _>(env_id, &thread_ref(thread_id), |_| GitActionView {
+    rpc::read::<GitPull, _>(env_id, &thread_ref(thread_id), |result| GitActionView {
         ok: true,
+        pull: Some(result.into()),
         ..Default::default()
     })
     .await

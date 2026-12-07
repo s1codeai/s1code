@@ -3424,6 +3424,21 @@ git.action.commit:
 git.action.pull:
   en: "Pull"
   zh-CN: "拉取"
+git.action.pulled:
+  en: "Pulled"
+  zh-CN: "已拉取"
+git.action.pulledFrom:
+  en: "Updated %{ref} from %{upstream}"
+  zh-CN: "已从 %{upstream} 更新 %{ref}"
+git.action.pulledFromUpstream:
+  en: "Updated %{ref} from upstream"
+  zh-CN: "已从上游更新 %{ref}"
+git.action.pullUpToDate:
+  en: "Already up to date"
+  zh-CN: "已是最新"
+git.action.pullSynchronized:
+  en: "%{ref} is already synchronized."
+  zh-CN: "%{ref} 已同步。"
 git.action.busy:
   en: "Git action in progress."
   zh-CN: "Git 操作进行中。"

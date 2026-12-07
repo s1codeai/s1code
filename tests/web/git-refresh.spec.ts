@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { call } from "./daemon";
 
 type Snapshot = {
@@ -8,21 +8,26 @@ type Snapshot = {
 };
 
 function git(root: string, ...args: string[]) {
-  execFileSync("git", ["-c", "user.name=S1 Web Spec", "-c", "user.email=web-spec@example.invalid", "-C", root, ...args], {
+  return execFileSync("git", ["-c", "user.name=S1 Web Spec", "-c", "user.email=web-spec@example.invalid", "-C", root, ...args], {
     env: { PATH: process.env.PATH ?? "", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
-    stdio: "ignore",
-  });
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
 }
 
-test("Refresh in the Diff panel picks up a commit made outside the app", async ({ page, baseURL }) => {
-  const origin = baseURL ?? "";
-  await page.goto("/");
+async function activeCheckout(page: Page, origin: string) {
   const title = (await page.getByTestId("thread-title").innerText()).trim();
   const snapshot = await call<Snapshot>(origin, "env.subscribe");
   const thread = snapshot.result?.threads.find((candidate) => candidate.title === title && !candidate.archived);
   const project = snapshot.result?.projects.find((candidate) => candidate.project_id === thread?.project_id);
   const root = thread?.worktree_path ?? project?.workspace_root;
   if (!root) throw new Error(`no checkout for ${title}`);
+  return root;
+}
+
+test("Refresh in the Diff panel picks up a commit made outside the app", async ({ page, baseURL }) => {
+  await page.goto("/");
+  const root = await activeCheckout(page, baseURL ?? "");
   git(root, "push", "--quiet", "--set-upstream", "origin", "HEAD");
   await page.reload();
 
@@ -40,6 +45,41 @@ test("Refresh in the Diff panel picks up a commit made outside the app", async (
   await expect(page.getByTestId("git-action-push-only")).toBeEnabled();
   await page.keyboard.press("Escape");
   git(root, "push", "--quiet", "origin", "HEAD");
+});
+
+test("Pull reports an update and a branch that is already synchronized", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  await page.goto("/");
+  const root = await activeCheckout(page, origin);
+  git(root, "add", "--", ".");
+  git(root, "commit", "--quiet", "--allow-empty", "-m", "Commit the seeded fixture");
+  git(root, "push", "--quiet", "--set-upstream", "origin", "main");
+  const advanced = git(root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Remote change");
+  git(root, "push", "--quiet", "origin", `${advanced}:refs/heads/main`);
+  await page.reload();
+  await page.getByTestId("toggle-details").click();
+  const primary = page.getByTestId("git-action-primary");
+  const toast = page.getByTestId("toast");
+  await expect(primary).toHaveText("Pull");
+  await primary.click();
+  await expect(toast.getByText("Pulled", { exact: true })).toBeVisible();
+  await expect(toast.getByText("Updated main from origin/main", { exact: true })).toBeVisible();
+  await expect(primary).toHaveText("Commit");
+
+  const settings = await call(origin, "settings.update", { automatic_git_fetch_interval: 0 });
+  expect(settings.ok).toBe(true);
+  try {
+    const stale = git(root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Stale remote-tracking commit");
+    git(root, "update-ref", "refs/remotes/origin/main", stale);
+    await page.reload();
+    await expect(primary).toHaveText("Pull");
+    await primary.click();
+    await expect(toast.getByText("Already up to date", { exact: true })).toBeVisible();
+    await expect(toast.getByText("main is already synchronized.", { exact: true })).toBeVisible();
+  } finally {
+    const restored = await call(origin, "settings.update", { automatic_git_fetch_interval: 30000 });
+    expect(restored.ok).toBe(true);
+  }
 });
 
 test("Restoring local branch drift and switching intentionally through the picker", async ({ page, baseURL }) => {

@@ -1004,7 +1004,7 @@ mod tests {
         assert_eq!(summary.error, Some(FailureCode::Disconnected));
         let pull = wait(Client::git_pull(FOREIGN.into(), id()));
         assert_eq!(pull.code, Some(FailureCode::UnknownEnvironment));
-        assert!(!pull.ok && pull.stdout.is_empty());
+        assert!(!pull.ok && pull.pull.is_none() && pull.stdout.is_empty());
         let rollback = wait(Client::rollback_checkpoint(LOCAL.into(), id(), id(), false));
         assert_eq!(rollback.error, Some(FailureCode::Disconnected));
         assert_eq!(rollback.reason, None);
