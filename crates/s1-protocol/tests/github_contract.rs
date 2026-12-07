@@ -13,7 +13,7 @@ use s1_protocol::source_control::{
     SourceControlDiscoveryResult, SourceControlFailureReason, SourceControlSignInInput,
     SourceControlSignInPrompt,
 };
-use s1_protocol::{Request, Settings, issue::ThreadIssueLink};
+use s1_protocol::{EnvEvent, Request, Settings, issue::ThreadIssueLink};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -31,7 +31,8 @@ fn old_settings_and_git_status_accept_missing_github_fields() {
     let mut wire = serde_json::to_value(settings).unwrap();
     assert!(wire.get("github_app_client_id").is_none());
     wire["github_app_client_id"] = json!("Iv23example");
-    round_trip::<Settings>(wire);
+    round_trip::<Settings>(wire.clone());
+    round_trip::<EnvEvent>(json!({"type": "settings_changed", "settings": wire}));
 
     let mut status: GitStatus = serde_json::from_value(json!({"dirty_files": 1})).unwrap();
     assert!(status.pr.is_none());
