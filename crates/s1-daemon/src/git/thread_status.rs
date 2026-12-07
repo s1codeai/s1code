@@ -88,20 +88,22 @@ async fn watched_members(shared: &Shared, root: &Path) -> Result<Vec<ThreadSumma
     Ok(members)
 }
 
-async fn checked_out_branch(git: &Git) -> Result<Option<String>, RpcError> {
-    let args = ["symbolic-ref", "--quiet", "HEAD"];
-    let output = git
-        .run(&args, git.command(&args).allow_non_zero_exit())
-        .await?;
-    match output.code {
-        0 => output
-            .stdout_text()
-            .trim_end_matches('\n')
-            .strip_prefix("refs/heads/")
-            .map(|branch| Some(branch.to_owned()))
-            .ok_or_else(|| git_failed(&args)),
-        1 => Ok(None),
-        _ => Err(git_failed(&args)),
+impl Git {
+    pub(super) async fn checked_out_branch(&self) -> Result<Option<String>, RpcError> {
+        let args = ["symbolic-ref", "--quiet", "HEAD"];
+        let output = self
+            .run(&args, self.command(&args).allow_non_zero_exit())
+            .await?;
+        match output.code {
+            0 => output
+                .stdout_text()
+                .trim_end_matches('\n')
+                .strip_prefix("refs/heads/")
+                .map(|branch| Some(branch.to_owned()))
+                .ok_or_else(|| git_failed(&args)),
+            1 => Ok(None),
+            _ => Err(git_failed(&args)),
+        }
     }
 }
 
@@ -111,8 +113,7 @@ pub(super) async fn publish_checkout_branch(
     git: &Git,
 ) -> Result<CheckoutHead, RpcError> {
     let members = watched_members(shared, root).await?;
-    let _reservation = shared.checkout_lock(root).lock_owned().await;
-    let branch = checked_out_branch(git).await?;
+    let branch = git.checked_out_branch().await?;
     for member in members {
         let mut status = member.git_status.clone().unwrap_or_default();
         if status.branch != branch {
@@ -145,7 +146,7 @@ pub(super) async fn refresh_checkout(
     let _reservation = shared.checkout_lock(root).lock_owned().await;
     let current = match (observed, &status) {
         (CheckoutHead::Repository(branch), Some(status)) if *branch == status.branch => {
-            checked_out_branch(git).await? == *branch
+            git.checked_out_branch().await? == *branch
         }
         (CheckoutHead::NoRepository, None) => !git.is_repo().await,
         (CheckoutHead::Repository(_), Some(_) | None) | (CheckoutHead::NoRepository, Some(_)) => {
@@ -236,7 +237,7 @@ pub(crate) async fn refresh_thread(
         updates.push((member, branch));
     }
     if let Some(status) = &status
-        && checked_out_branch(&git).await? != status.branch
+        && git.checked_out_branch().await? != status.branch
     {
         return Ok(shared.store.thread(id)?.git_status);
     }
