@@ -238,7 +238,8 @@ mod tests {
     #[test]
     fn detached_ops_are_engine_routes() {
         assert!(DETACHED.iter().all(|op| ROUTED.contains(op)));
-        assert_eq!(DETACHED.len(), 29);
+        assert!(DETACHED.contains(&s1_protocol::ops::SourceControlDiscover::NAME));
+        assert_eq!(DETACHED.len(), 30);
     }
 
     #[test]
