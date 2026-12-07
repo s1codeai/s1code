@@ -14,6 +14,7 @@ impl Store {
             workspace_root: workspace_root.to_owned(),
             kind: ProjectKind::Workspace,
             default_agent_id: default_agent_id.map(str::to_owned),
+            worktree_sparse_patterns_path: None,
             created_at: at,
             updated_at: at,
         };

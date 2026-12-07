@@ -6,13 +6,14 @@ use s1_protocol::ops::{
     AcpRegistryList, AcpRegistryPrepare, AgentList, AgentRefresh, AgentWorkspaceCatalog,
     CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
     GitActionInfoGet, GitCommitCreate, GitCommitMessageGenerate, GitCommitsList, GitDiffGet,
-    GitPull, GitPush, GitRefsList, GitStatusRefresh, GitSummaryGet, Hello, MessageSend,
-    PermissionResolve, ProjectCreate, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
+    GitPull, GitPush, GitRefsList, GitRunStackedAction, GitStatusRefresh, GitSummaryGet, Hello,
+    MessageSend, PermissionResolve, ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart,
+    ProjectCreate, ProjectCreateNew, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
     ProjectWorktreeRefsGet, ProviderLogin, ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet,
     SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
     ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
-    ThreadProvision, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsListRefs,
-    VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
+    ThreadProvision, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit,
+    VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
     WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup,
     WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
     WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
@@ -61,8 +62,8 @@ fn done(result: Result<(), RpcError>) -> Result<Empty, RpcError> {
     result.map(|()| Empty {})
 }
 
-fn unavailable<O: Op>() -> impl Future<Output = Result<O::Output, RpcError>> {
-    ready(Err(RpcError::new(ErrorCode::UnknownOp).with("op", O::NAME)))
+fn reserved<O: Op>() -> Result<O::Output, RpcError> {
+    Err(RpcError::new(ErrorCode::UnknownOp).with("op", O::NAME))
 }
 
 macro_rules! routes {
@@ -118,6 +119,10 @@ routes! {
         ProjectRemove => |e, p| async move { done(e.remove_project(p).await) },
         ProjectEnsureScratch => |e, _| e.ensure_scratch_project(),
         ProjectWorktreeRefsGet => |e, p| e.project_worktree_refs(p),
+        ProjectCreateNew => |_, _| ready(reserved::<ProjectCreateNew>()),
+        ProjectCloneStart => |_, _| ready(reserved::<ProjectCloneStart>()),
+        ProjectCloneCancel => |_, _| ready(reserved::<ProjectCloneCancel>()),
+        ProjectCloneRetry => |_, _| ready(reserved::<ProjectCloneRetry>()),
         ThreadUpdate => |e, p| async move { e.update_thread_and_remember(&p).await },
         ThreadContextGet => |e, p| ready(e.thread_context(&p.thread_id)),
         RunCancel => |e, p| ready(done(e.cancel_run(&p.thread_id))),
@@ -133,13 +138,15 @@ routes! {
         GitSummaryGet => |e, p| async move { e.thread_git(&p.thread_id)?.summary().await },
         GitDiffGet => |e, p| async move { e.git_diff(&p).await },
         GitRefsList => |e, p| async move { e.thread_git(&p.thread_id)?.refs().await },
-        VcsListRefs => |_, _| unavailable::<VcsListRefs>(),
-        VcsSwitchRef => |_, _| unavailable::<VcsSwitchRef>(),
-        VcsCreateRef => |_, _| unavailable::<VcsCreateRef>(),
+        VcsListRefs => |_, _| ready(reserved::<VcsListRefs>()),
+        VcsSwitchRef => |_, _| ready(reserved::<VcsSwitchRef>()),
+        VcsCreateRef => |_, _| ready(reserved::<VcsCreateRef>()),
         GitCommitsList => |e, p| async move {
             e.thread_git(&p.thread_id)?.commits(p.base.as_deref()).await
         },
         GitActionInfoGet => |e, p| async move { e.git_action_info(&p.thread_id).await },
+        GitRunStackedAction => |_, _| ready(reserved::<GitRunStackedAction>()),
+        VcsInit => |_, _| ready(reserved::<VcsInit>()),
         WorktreeSetupCancel => |e, p| ready(done(e.cancel_setup(&p.thread_id))),
         TerminalList => |e, p| e.list_terminals(p),
         TerminalWrite => |e, p| async move { done(e.write_terminal(p).await) },

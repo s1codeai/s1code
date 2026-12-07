@@ -507,6 +507,8 @@ pub struct GitActionInfo {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitCommitParams {
     pub thread_id: ThreadId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_id: Option<String>,
     pub message: String,
     pub file_paths: Vec<String>,
     #[serde(default)]
@@ -539,6 +541,8 @@ pub struct GitCommitMessage {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitPushParams {
     pub thread_id: ThreadId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_id: Option<String>,
     #[serde(default)]
     pub expected_branch: Option<String>,
     #[serde(default)]

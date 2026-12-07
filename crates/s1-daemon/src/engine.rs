@@ -350,6 +350,7 @@ impl Engine {
             permissions: self.store().pending_permissions()?,
             agents: self.agents(),
             settings: self.settings(),
+            project_clones: Vec::new(),
             worktree_cleanup: self.store().last_worktree_cleanup()?.map(Box::new),
             worktree_disk_pressure: self.disk_pressure.locked().clone().map(Box::new),
         })

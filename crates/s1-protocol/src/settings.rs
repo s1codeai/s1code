@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::acp_registry::AcpRegistryInstance;
 use crate::ids::ProjectId;
 use crate::model::AgentKind;
+use crate::model_selection::ModelSelection;
 use crate::permission::PermissionMode;
 use crate::string_enum;
 
@@ -431,6 +432,31 @@ impl GitSettings {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorktreeSubmodules {
+    #[default]
+    Recursive,
+    TopLevel,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceControlWritingStyleMode {
+    #[default]
+    RepoConventions,
+    ConventionalCommits,
+    Custom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SourceControlWritingStyle {
+    pub mode: SourceControlWritingStyleMode,
+    pub custom_instructions: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsagePrice {
     pub input: u64,
@@ -467,10 +493,30 @@ pub struct Settings {
     pub previous_worktrees_directories: Vec<String>,
     #[serde(flatten)]
     pub git: GitSettings,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub source_control_writing_style: SourceControlWritingStyle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_control_writer_model_selection: Option<ModelSelection>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub add_project_base_directory: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ghq_clone_layout: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub worktree_submodules: WorktreeSubmodules,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
+}
+
+pub(crate) fn deserialize_nullable_update<'de, D, T>(
+    deserializer: D,
+) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer).map(Some)
 }
 
 impl Settings {
@@ -535,6 +581,20 @@ pub struct SettingsUpdateParams {
     pub worktree_launch: Option<WorktreeLaunchSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_cleanup: Option<crate::worktree::WorktreeCleanupRules>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_control_writing_style: Option<SourceControlWritingStyle>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub source_control_writer_model_selection: Option<Option<ModelSelection>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_project_base_directory: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ghq_clone_layout: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_submodules: Option<WorktreeSubmodules>,
 }
 
 #[cfg(test)]
