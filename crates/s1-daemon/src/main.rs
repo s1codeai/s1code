@@ -41,6 +41,8 @@ enum Cmd {
         dev_ws: bool,
         #[arg(long)]
         supervised: bool,
+        #[arg(long, env = "S1_REMOTE_BIND", default_value = "127.0.0.1:0")]
+        remote_bind: std::net::SocketAddr,
     },
     #[command(subcommand, about = "Manage the daemon as a user service")]
     Service(ServiceCommand),
@@ -209,11 +211,16 @@ async fn main() -> anyhow::Result<ExitCode> {
     let socket = cli.socket.as_deref().unwrap_or(&default_socket);
     match cli.command {
         Cmd::AcpMcpStdio => Ok(ExitCode::SUCCESS),
-        Cmd::Serve { supervised, .. } => {
+        Cmd::Serve {
+            supervised,
+            remote_bind,
+            ..
+        } => {
             serve(
                 &home,
                 socket,
                 supervised,
+                remote_bind,
                 #[cfg(all(debug_assertions, feature = "dev-ws"))]
                 access,
             )
@@ -273,6 +280,7 @@ async fn serve(
     home: &Path,
     socket: &Path,
     supervised: bool,
+    remote_bind: std::net::SocketAddr,
     #[cfg(all(debug_assertions, feature = "dev-ws"))] access: Option<dev_ws::Access>,
 ) -> anyhow::Result<ExitCode> {
     std::fs::create_dir_all(home)?;
@@ -320,6 +328,8 @@ async fn serve(
         let port = dev_ws::start(engine.clone(), access).await?;
         println!("S1_DEV_WS_PORT={port}");
     }
+    let remote = s1_daemon::remote::listen(engine.clone(), remote_bind, |_| false).await?;
+    tracing::info!(%remote, "remote origin listening");
     engine.spawn_agent_refresh();
     engine.start_worktree_cleanup();
     s1_daemon::awake::spawn(engine.clone());

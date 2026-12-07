@@ -67,7 +67,10 @@ impl Daemon {
             );
             engine.recover().unwrap();
             engine.refresh_agents().await;
-            let address = s1_daemon::remote::listen(([127, 0, 0, 1], 0).into())
+            let address =
+                s1_daemon::remote::listen(engine.clone(), ([127, 0, 0, 1], 0).into(), |uri| {
+                    uri.query() == Some("wsTicket=test-only")
+                })
                 .await
                 .unwrap();
             ready.send(address).unwrap();
@@ -723,10 +726,24 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let health = format!("http://{address}/healthz");
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
     assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
+    let ws = format!("ws://{address}/ws");
+    assert!(s1_transport::websocket::connect(&ws).await.is_err());
+    let connect = || async {
+        let wire = s1_transport::websocket::connect(&format!("{ws}?wsTicket=test-only"))
+            .await
+            .unwrap();
+        let (client, events) = s1_client_core::net::DaemonClient::over(wire);
+        assert_eq!(client.hello("peer").await.unwrap().daemon_name, "test");
+        (client, events)
+    };
+    let (viewer, mut events) = connect().await;
     remote_link.set_online(false).await;
+    assert!(events.recv().await.is_none());
+    assert!(viewer.hello("peer").await.is_err());
     assert!(http.get(&health).send().await.is_err());
     remote_link.set_online(true).await;
     assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
+    let _reconnected = connect().await;
     let link = loopback::Loopback::start(&loopback_socket, peer_socket.clone());
     let mut local = Client::connect(&local_socket);
     let mut remote = Client::connect(&loopback_socket);

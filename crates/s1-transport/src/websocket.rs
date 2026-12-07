@@ -1,0 +1,56 @@
+use bytes::Bytes;
+use futures::{SinkExt, StreamExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::{Error, Message, protocol::WebSocketConfig};
+
+use crate::Connection;
+use crate::conn::Io;
+
+pub fn config() -> WebSocketConfig {
+    let limit = s1_wire::MAX_FRAME_LEN + size_of::<u32>();
+    WebSocketConfig::default()
+        .max_message_size(Some(limit))
+        .max_frame_size(Some(limit))
+}
+
+pub async fn connect(url: &str) -> Result<Connection, Error> {
+    let (socket, _) =
+        tokio_tungstenite::connect_async_with_config(url, Some(config()), true).await?;
+    Ok(connection(socket))
+}
+
+pub fn connection<S: Io>(socket: WebSocketStream<S>) -> Connection {
+    let (rpc, bridge) = tokio::io::duplex(64 * 1024);
+    let (mut reader, mut writer) = tokio::io::split(bridge);
+    let (mut outgoing, mut incoming) = socket.split();
+    tokio::spawn(async move {
+        let uploading = async {
+            let mut chunk = vec![0; 64 * 1024];
+            loop {
+                let size = reader.read(&mut chunk).await?;
+                if size == 0 {
+                    return outgoing.close().await;
+                }
+                outgoing
+                    .send(Message::Binary(Bytes::copy_from_slice(&chunk[..size])))
+                    .await?;
+            }
+        };
+        let downloading = async {
+            while let Some(message) = incoming.next().await.transpose()? {
+                match message {
+                    Message::Binary(bytes) => writer.write_all(&bytes).await?,
+                    Message::Close(_) => break,
+                    Message::Ping(_) | Message::Pong(_) => continue,
+                    Message::Text(_) | Message::Frame(_) => {
+                        return Err(Error::Io(std::io::ErrorKind::InvalidData.into()));
+                    }
+                }
+            }
+            Ok(())
+        };
+        tokio::select! { _ = uploading => (), _ = downloading => () }
+    });
+    Connection::new(rpc)
+}

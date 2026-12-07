@@ -13,12 +13,12 @@ path = "src/main.rs"
 
 [features]
 fake-agent = ["s1-provider/fake-agent"]
-dev-ws = ["dep:futures", "dep:tokio-tungstenite"]
+dev-ws = ["dep:futures"]
 
 [dependencies]
 anyhow.workspace = true
 futures = { workspace = true, optional = true }
-tokio-tungstenite = { version = "0.28", optional = true, default-features = false, features = ["handshake"] }
+tokio-tungstenite.workspace = true
 clap.workspace = true
 rusqlite.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
