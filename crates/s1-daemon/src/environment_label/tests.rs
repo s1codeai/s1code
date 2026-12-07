@@ -128,8 +128,8 @@ async fn other_platforms_use_the_os_hostname_directly() {
 async fn an_unavailable_hostname_falls_back_to_the_cwd_then_the_default_label() {
     for (hostname, cwd, expected) in [
         (None, Some(Path::new("/work/ Project ")), "Project"),
-        (Some("\n"), Some(Path::new("/")), "T3 environment"),
-        (None, None, "T3 environment"),
+        (Some("\n"), Some(Path::new("/")), "s1code environment"),
+        (None, None, "s1code environment"),
     ] {
         let host = Host {
             hostname,

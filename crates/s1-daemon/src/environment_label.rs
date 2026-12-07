@@ -101,7 +101,7 @@ impl Host<'_> {
             .and_then(Path::file_name)
             .and_then(|name| name.to_str())
             .and_then(nonempty)
-            .unwrap_or("T3 environment")
+            .unwrap_or("s1code environment")
             .to_owned()
     }
 }
