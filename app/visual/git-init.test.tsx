@@ -20,7 +20,7 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.shows(`id:git-action-initialize >> text:${label}`)).toBe(true);
     await shot("details-before");
     await app.press("id:git-action-initialize");
-    await app.waitFor("id:git-action-primary");
+    await app.waitUntil(() => app.enabled("id:git-action-menu"));
     await app.waitFor("id:git-action-initialize", { state: "gone" });
     await shot("details-after");
 
@@ -31,7 +31,7 @@ for (const locale of ["en", "zh-CN"]) {
     await shot("search-before");
     await app.press(`id:search-dialog >> text:${label}`);
     await app.waitFor("id:search-dialog", { state: "gone" });
-    await app.waitFor("id:git-action-primary");
+    await app.waitUntil(() => app.enabled("id:git-action-menu"));
     await search(label);
     await app.waitFor(`id:search-dialog >> text:${zh ? "没有结果" : "No results"}`);
     await shot("search-after");
