@@ -139,3 +139,61 @@ pub(super) fn verify(
     }
     Ok(c)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use s1_protocol::remote::{Exchange, TokenType};
+
+    #[test]
+    fn worker_and_daemon_share_callback_claims_and_bound_bootstrap_contract() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../infra/relay/fixtures/connect-v1.json"
+        ))
+        .unwrap();
+        let link:Link=serde_json::from_value(json!({
+            "environmentId":fixture["environmentId"], "cloudMintPublicKey":fixture["cloudMintPublicKey"], "relayIssuer":fixture["relayIssuer"],
+            "cloudUserId":"fixture-owner","environmentCredential":"fixture",
+            "endpoint":{"providerKind":"cloudflare_tunnel","httpBaseUrl":"https://fixture.invalid","wsBaseUrl":"wss://fixture.invalid/ws"},
+            "endpointRuntime":{"providerKind":"cloudflare_tunnel","tunnelId":"fixture","connectorToken":"fixture"}
+        })).unwrap();
+        for (name, mint) in [("health", false), ("mint", true)] {
+            let token = fixture[name]["request"].as_str().unwrap();
+            let now = fixture[name]["issuedAt"].as_i64().unwrap();
+            let signed = verify(token, &link, &link.environment_id, mint, now).unwrap();
+            assert!(verify(token, &link, &link.environment_id, !mint, now).is_err());
+            assert!(verify(token, &link, &link.environment_id, mint, signed.exp).is_err());
+            let store = crate::store::Store::open_in_memory().unwrap();
+            store
+                .connect_replay(&signed.jti, &signed.nonce, signed.exp, now)
+                .unwrap();
+            assert!(
+                store
+                    .connect_replay("second", &signed.nonce, signed.exp, now)
+                    .is_err()
+            );
+        }
+        let exchange: Exchange =
+            serde_json::from_value(fixture["exchange"]["form"].clone()).unwrap();
+        assert_eq!(exchange.subject_token_type, s1_protocol::remote::BOOTSTRAP);
+        assert_eq!(
+            exchange.subject_token,
+            fixture["mint"]["response"]["credential"]
+        );
+        assert_eq!(fixture["exchange"]["scope"], Grants::standard().encode());
+        assert_eq!(
+            serde_json::to_value(TokenType::Dpop).unwrap(),
+            fixture["exchange"]["tokenType"]
+        );
+        assert_eq!(
+            fixture["exchange"]["expiresIn"],
+            crate::remote::ACCESS_MS / 1000
+        );
+        let reply = crate::remote::failure(AuthError::Invalid);
+        assert_eq!(
+            reply.status().as_u16(),
+            fixture["revoke"]["ticketStatus"].as_u64().unwrap() as u16
+        );
+        assert_eq!(AuthError::Invalid.to_string(), fixture["revoke"]["code"]);
+    }
+}

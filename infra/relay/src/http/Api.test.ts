@@ -1,6 +1,7 @@
 import * as HttpServer from "effect/http/HttpServer";
 import { RelayClientAuth, RelayClientPrincipal } from "../../vendor/contracts/relay.ts";
 import * as EnvironmentLinker from "../environments/EnvironmentLinker.ts";
+import * as DpopProofs from "../auth/DpopProofs.ts";
 import * as RelayTokens from "../auth/RelayTokens.ts";
 import * as NodeCrypto from "node:crypto";
 import { createClerkClient, verifyToken } from "@clerk/backend";
@@ -27,6 +28,7 @@ import {
   registerEnvironmentTunnelRecovery,
   unlinkEnvironmentRecord,
   verifyRelayClientBearerToken,
+  verifyExchangeSubject,
   verifyEnvironmentTunnelRecoveryProof,
 } from "./Api.ts";
 import * as RelayHttpApi from "./Api.ts";
@@ -47,6 +49,7 @@ const relaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
   clerkSecretKey: Redacted.make("clerk-secret-key"),
   clerkPublishableKey: "pk_test_test",
   clerkJwtAudience: "s1code-relay",
+  clerkOAuthClientId: "public-cli-test",
   cloudMintPrivateKey: Redacted.make("cloud-mint-private-key"),
   cloudMintPublicKey: "cloud-mint-public-key",
   managedEndpointBaseDomain: undefined,
@@ -202,10 +205,12 @@ describe("relay client authentication", () => {
       vi.mocked(createClerkClient).mockReturnValue({
         authenticateRequest: vi.fn().mockResolvedValue({
           isAuthenticated: true,
-          toAuth: () => ({ userId: "user_oauth" }),
+          toAuth: () => ({ userId: "user_oauth", clientId: "public-cli-test" }),
         }),
       } as never);
 
+      expect(yield* verifyExchangeSubject(relaySettings, "urn:ietf:params:oauth:token-type:access_token", "oauth-token")).toMatchObject({ sub: "user_oauth" });
+      expect(yield* Effect.flip(verifyExchangeSubject({...relaySettings, clerkOAuthClientId: "other-client"}, "urn:ietf:params:oauth:token-type:access_token", "oauth-token"))).toMatchObject({_tag:"ClerkTokenVerificationFailed"});
       expect(yield* verifyRelayClientBearerToken(relaySettings, "oauth-token")).toEqual({
         sub: "user_oauth",
         mode: "clerk_oauth_bearer",
@@ -331,6 +336,18 @@ const linkedEnvironmentRecord = {
   linkedAt: "2026-07-28T00:00:00.000Z",
 } as const;
 
+function recoveryReplay() {
+  const used = new Set<string>();
+  return Layer.mock(DpopProofs.DpopProofReplay, {
+    consume: ({thumbprint, jti}) => Effect.sync(() => {
+      const key = JSON.stringify([thumbprint, jti]);
+      if (used.has(key)) return false;
+      used.add(key);
+      return true;
+    }),
+  });
+}
+
 describe("relay managed tunnel recovery", () => {
   it.effect("binds recovery requests to the host, cloud user, and S1 service origin", () =>
     Effect.gen(function* () {
@@ -366,6 +383,7 @@ describe("relay managed tunnel recovery", () => {
       };
 
       yield* verifyEnvironmentTunnelRecoveryProof(request);
+      expect(yield* Effect.flip(verifyEnvironmentTunnelRecoveryProof(request))).toMatchObject({_tag:"Unauthorized"});
 
       const wrongOwner = yield* Effect.flip(
         verifyEnvironmentTunnelRecoveryProof({ ...request, userId: "user-2" }),
@@ -395,6 +413,7 @@ describe("relay managed tunnel recovery", () => {
     }).pipe(
       Effect.provideService(RelayConfiguration.RelayConfiguration, relaySettings),
       Effect.provide(NodeCryptoLayer.layerSignature),
+      Effect.provide(recoveryReplay()),
     ),
   );
 
@@ -440,6 +459,7 @@ describe("relay managed tunnel recovery", () => {
     }).pipe(
       Effect.provideService(RelayConfiguration.RelayConfiguration, relaySettings),
       Effect.provide(NodeCryptoLayer.layerSignature),
+      Effect.provide(recoveryReplay()),
     ),
   );
 

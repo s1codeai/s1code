@@ -158,7 +158,7 @@ impl Account {
         let data = serde_urlencoded::to_string([
             ("grant_type", remote::EXCHANGE),
             ("subject_token", self.bearer()),
-            ("subject_token_type", "urn:ietf:params:oauth:token-type:jwt"),
+            ("subject_token_type", remote::ACCESS_TOKEN),
             ("requested_token_type", remote::ACCESS_TOKEN),
             ("resource", relay),
             ("scope", &scope),

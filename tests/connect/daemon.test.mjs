@@ -62,7 +62,8 @@ test("a linked daemon gates Connect grants, signs callbacks and withdraws sessio
   const url=relay.issuer + "/v1/client/dpop-token";
   const scope="environment:connect environment:status";
   const access=await (await fetch(url,{method:"POST",headers:{dpop:key(url)},body:new URLSearchParams({
-    subject_token:account.access,scope,requested_token_type:"urn:ietf:params:oauth:token-type:access_token"})})).json();
+    grant_type:"urn:ietf:params:oauth:grant-type:token-exchange",subject_token_type:"urn:ietf:params:oauth:token-type:access_token",
+    resource:relay.issuer,client_id:"s1-native",subject_token:account.access,scope,requested_token_type:"urn:ietf:params:oauth:token-type:access_token"})})).json();
   const broker=async op=>{
     const url=relay.issuer+"/v1/environments/"+linked.environment_id+"/"+op;
     const res=await fetch(url,{method:"POST",headers:{dpop:key(url,access.access_token),authorization:"DPoP "+access.access_token,"content-type":"application/json"},body:"{}"});

@@ -141,6 +141,11 @@ export async function fakeRelay() {
       }
       if (path === "/v1/client/dpop-token") {
         assert.equal(b.subject_token, clerk);
+        assert.equal(b.grant_type,"urn:ietf:params:oauth:grant-type:token-exchange");
+        assert.equal(b.subject_token_type,"urn:ietf:params:oauth:token-type:access_token");
+        assert.equal(b.requested_token_type,"urn:ietf:params:oauth:token-type:access_token");
+        assert.equal(b.resource,issuer);
+        assert.ok(["s1-web","s1-native"].includes(b.client_id));
         const jkt = dpop(req, url);
         const token = jwt(signer.privateKey, "s1-relay-dpop-access+jwt", {...claims(issuer, issuer, user, 1800), cnf:{jkt}, scope:b.scope});
         return send({access_token:token, issued_token_type:b.requested_token_type, token_type:"DPoP", expires_in:1800, scope:b.scope});
