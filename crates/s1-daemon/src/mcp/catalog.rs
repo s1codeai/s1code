@@ -32,7 +32,10 @@ fn visible_to(name: &str, scope: &Scope) -> bool {
         | "unlink_pull_request"
         | "unlink_pull_requests"
         | "list_thread_pull_requests"
-        | "pull_request_read" => scope.has(Capability::PullRequests),
+        | "pull_request_read"
+        | "pull_request_merge"
+        | "pull_request_respond"
+        | "pull_request_review" => scope.has(Capability::PullRequests),
         name => !LINKED_ENVIRONMENT_TOOLS.contains(&name),
     }
 }
@@ -229,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn github_checkouts_mount_the_six_association_tools() {
+    fn github_checkouts_mount_the_association_read_and_review_tools() {
         let github = scope(&[Capability::PullRequests]);
         let plain = scope(&[]);
         for tool in ToolName::ALL
@@ -245,7 +248,7 @@ mod tests {
                 .iter()
                 .filter(|tool| ToolName::parse(&tool.name).is_some_and(ToolName::pull_request))
                 .count(),
-            6
+            9
         );
         assert_eq!(resolve("watch_pull_request", &github), None);
     }

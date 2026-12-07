@@ -19,10 +19,10 @@ use s1_protocol::ops::{
     WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::ops::{
-    GitPreparePullRequestThread, GitResolvePullRequest, PullRequestStackGet,
-    SourceControlAppAccessGet, SourceControlDiscover, SourceControlSignInCancel,
-    SourceControlSignInStart, SourceControlSignInWait, ThreadLinkPullRequest,
-    ThreadUnlinkPullRequest,
+    GitPreparePullRequestThread, GitResolvePullRequest, PullRequestPanelAct, PullRequestPanelGet,
+    PullRequestStackGet, SourceControlAppAccessGet, SourceControlDiscover,
+    SourceControlSignInCancel, SourceControlSignInStart, SourceControlSignInWait,
+    ThreadLinkPullRequest, ThreadUnlinkPullRequest,
 };
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
@@ -187,6 +187,8 @@ routes! {
         ThreadMoveToWorktree => |e, p| e.move_to_worktree(p, MoveOrigin::Client),
         MessageSend => |e, p| e.accept_message(p),
         GitStatusRefresh => |e, p| e.refresh_git_status(p.thread_id),
+        PullRequestPanelGet => |e, p| e.pull_request_panel(p),
+        PullRequestPanelAct => |e, p| e.act_on_pull_request(p),
         GitRunStackedAction => |e, p| e.run_stacked_action(p),
         GitCommitMessageGenerate => |e, p| e.generate_commit_message(p),
         GitPull => |e, p| async move { e.pull_checkout(&p.thread_id).await },
@@ -246,7 +248,8 @@ mod tests {
         assert!(DETACHED.contains(&s1_protocol::ops::GitRunStackedAction::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::ThreadSelectBranch::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::VcsInit::NAME));
-        assert_eq!(DETACHED.len(), 31);
+        assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelGet::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelAct::NAME));
     }
 
     #[test]

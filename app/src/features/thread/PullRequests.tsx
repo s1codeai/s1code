@@ -1,6 +1,7 @@
 import { openUrl, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { failureText } from "../../shared/failures";
+import { openPullRequest } from "../../shared/panes";
 import { isOnline, threadOf } from "../../store/session";
 import { linkPullRequest, unlinkPullRequest } from "../../store/threads";
 import type { FailureCode, PullRequestView, ThreadRef, ThreadView } from "../../store/types";
@@ -8,6 +9,8 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { IconButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
+import { Icon } from "../../ui/Icon";
+import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 
 const target = signal<ThreadRef | null>(null);
@@ -21,11 +24,15 @@ export function PullRequestChip(props: { thread: ThreadView }) {
   return (
     <If when={links()[0]}>
       {(primary) => (
-        <Button icon="pull-request" testID="thread-pr-chip" accessibilityLabel={t("pr.manage")}
-          label={links().length === 1
-            ? t("pr.number", { number: primary().number })
-            : t("pr.chipCount", { count: links().length })}
-          onPress={() => showPullRequests(props.thread)} />
+        <Pressable shape="chip" testID="thread-pr-chip" label={t("pr.openPanel")}
+          onPress={() => openPullRequest(props.thread, primary())}>
+          <View class="flex-row items-center gap-1.5">
+            <Icon name="pull-request" size={14} tone={pullRequestTone(primary())} />
+            <Txt size="small" tone="2">{links().length === 1
+              ? t("pr.number", { number: primary().number })
+              : t("pr.chipCount", { count: links().length })}</Txt>
+          </View>
+        </Pressable>
       )}
     </If>
   );
@@ -37,9 +44,17 @@ const stateLabels: Record<NonNullable<PullRequestView["state"]>, () => string> =
   merged: () => t("pr.merged"),
 };
 
-function prState(pr: PullRequestView) {
+export function prState(pr: Pick<PullRequestView, "state" | "isDraft">) {
   if (pr.state === "open" && pr.isDraft) return t("pr.draft");
   return pr.state ? stateLabels[pr.state]() : t("pr.unknown");
+}
+
+export function pullRequestTone(pr: Pick<PullRequestView, "state" | "isDraft">): "success" | "destructive" | "merged" | "3" {
+  if (pr.isDraft) return "3";
+  if (pr.state === "open") return "success";
+  if (pr.state === "closed") return "destructive";
+  if (pr.state === "merged") return "merged";
+  return "3";
 }
 
 function ManagePullRequests(props: { thread: ThreadView }) {
@@ -72,12 +87,17 @@ function ManagePullRequests(props: { thread: ThreadView }) {
       <Each of={props.thread.pullRequests} key={(pr) => pr.url}>
         {(pr) => (
           <View class="min-w-0 flex-row items-center gap-2 border-b border-line-1 py-2" testID="thread-pr-row">
-            <View class="min-w-0 flex-1 gap-0.5">
-              <Txt lines={1} weight="medium">{pr().title ?? t("pr.number", { number: pr().number })}</Txt>
-              <Txt lines={1} tone="3" size="small">{t("pr.reference", {
-                repository: pr().repository, number: pr().number, state: prState(pr()),
-              })}</Txt>
-            </View>
+            <Pressable shape="fill" label={t("pr.openPanel")} onPress={() => {
+              openPullRequest(props.thread, pr());
+              target.set(null);
+            }}>
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Txt lines={1} weight="medium">{pr().title ?? t("pr.number", { number: pr().number })}</Txt>
+                <Txt lines={1} tone="3" size="small">{t("pr.reference", {
+                  repository: pr().repository, number: pr().number, state: prState(pr()),
+                })}</Txt>
+              </View>
+            </Pressable>
             <IconButton icon="external" label={t("pr.openOnGitHub")} onPress={() => void openUrl(pr().url)} />
             <Button label={t("pr.unlink")} disabled={!writable() || busy()} testID="thread-pr-unlink"
               onPress={() => void update(pr())} />

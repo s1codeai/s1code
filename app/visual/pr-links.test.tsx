@@ -12,6 +12,9 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:thread-pr-chip", { timeout: 10000 });
     await app.screenshot(`app/shots/pr-links-after-${locale}.png`);
     await app.press("id:thread-pr-chip");
+    await app.waitFor("id:pr-panel");
+    await app.press("id:pr-panel-options");
+    await app.press("id:pr-panel-manage");
     await app.waitFor("text:Repair parser");
     await app.screenshot(`app/shots/pr-links-dialog-${locale}.png`);
     if (locale !== "en") return;

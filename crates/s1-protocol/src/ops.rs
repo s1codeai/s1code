@@ -19,6 +19,10 @@ use crate::project_clone::{
     ProjectCloneActionParams, ProjectCloneActionResult, ProjectCloneSnapshot,
     ProjectCloneStartParams, ProjectCloneStartResult,
 };
+use crate::pull_request::panel::{
+    PullRequestPanel, PullRequestPanelActionRequest, PullRequestPanelActionResult,
+    PullRequestPanelRequest,
+};
 use crate::pull_request::{
     GitPreparePullRequestThreadInput, GitPreparePullRequestThreadResult, GitPullRequestRefInput,
     GitResolvePullRequestResult, PullRequestRef, PullRequestStack, ThreadLinkPullRequestParams,
@@ -500,6 +504,8 @@ op_table! {
     PullRequestStackGet = "pullRequests.stack": PullRequestRef => Option<PullRequestStack>;
     ThreadLinkPullRequest = "thread.pull_request.link": ThreadLinkPullRequestParams => Empty;
     ThreadUnlinkPullRequest = "thread.pull_request.unlink": ThreadUnlinkPullRequestParams => Empty;
+    PullRequestPanelGet = "pull_request.panel": PullRequestPanelRequest => Box<PullRequestPanel>;
+    PullRequestPanelAct = "pull_request.act": PullRequestPanelActionRequest => PullRequestPanelActionResult;
 
     WorktreeList = "worktree.list": Empty => crate::worktree::WorktreeList;
     WorktreeRefresh = "worktree.refresh": Empty => crate::worktree::WorktreeList;

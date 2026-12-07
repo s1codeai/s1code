@@ -2,6 +2,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use s1_protocol::pull_request::panel::{
+    PullRequestPanel, PullRequestPanelAction, PullRequestPanelActionRequest,
+    PullRequestPanelActionResult, PullRequestPanelRequest, PullRequestPanelTarget,
+};
 use s1_protocol::pull_request::tools::{
     PullRequestNumbersByRepository, ReadPullRequestInput, UnlinkedPullRequests,
 };
@@ -29,6 +33,120 @@ type CacheEntry = Arc<tokio::sync::Mutex<Option<CacheValue>>>;
 pub(crate) struct BranchCache(Mutex<HashMap<CacheKey, CacheEntry>>);
 
 impl Engine {
+    fn panel_repository(
+        &self,
+        target: &PullRequestPanelTarget,
+        write: bool,
+    ) -> Result<Repository, RpcError> {
+        let thread = self.store().thread(&target.thread_id)?;
+        let associated = visible_pull_requests(&thread)
+            .iter()
+            .any(|link| link.identity.key.matches(&target.key));
+        if !associated || (write && thread.archived) {
+            return Err(RpcError::not_found("pull_request", target.key.number));
+        }
+        Repository::new(&target.key.host, &target.key.repository)
+            .ok_or_else(|| ErrorCode::InvalidParams.into())
+    }
+
+    pub(crate) async fn pull_request_panel(
+        &self,
+        request: PullRequestPanelRequest,
+    ) -> Result<Box<PullRequestPanel>, RpcError> {
+        let repo = self.panel_repository(&request.target, false)?;
+        self.forge()
+            .pull_request_panel(
+                &repo,
+                request.target.key.number,
+                request.tab,
+                request.cursor.as_deref(),
+            )
+            .await
+            .map(Box::new)
+            .map_err(pull_request_error)
+    }
+
+    pub(crate) async fn act_on_pull_request(
+        &self,
+        request: PullRequestPanelActionRequest,
+    ) -> Result<PullRequestPanelActionResult, RpcError> {
+        let repo = self.panel_repository(&request.target, true)?;
+        let number = request.target.key.number;
+        let result = match request.action {
+            PullRequestPanelAction::Merge {
+                method,
+                expected_head_sha,
+            } => {
+                self.forge()
+                    .merge_pull_request(&repo, number, &expected_head_sha, Some(method))
+                    .await
+            }
+            PullRequestPanelAction::Ready => {
+                self.forge().mark_pull_request_ready(&repo, number).await
+            }
+        }
+        .map_err(pull_request_error)?;
+        self.publish_pull_request_action(&request.target.key, result);
+        Ok(result)
+    }
+
+    pub(crate) fn publish_pull_request_action(
+        &self,
+        key: &ThreadPullRequestKey,
+        result: PullRequestPanelActionResult,
+    ) {
+        self.pull_requests
+            .0
+            .locked()
+            .retain(|(host, repository, _), _| {
+                !host.eq_ignore_ascii_case(&key.host)
+                    || !repository.eq_ignore_ascii_case(&key.repository)
+            });
+        let threads = match self.store().threads() {
+            Ok(threads) => threads,
+            Err(error) => {
+                tracing::warn!(%error, "could not refresh threads after pull request action");
+                return;
+            }
+        };
+        for thread in threads.into_iter().filter(|thread| {
+            visible_pull_requests(thread)
+                .iter()
+                .any(|link| link.identity.key.matches(key))
+        }) {
+            let updated = self
+                .store()
+                .update_pull_requests(&thread.thread_id, |thread| {
+                    for link in &mut thread.pull_requests {
+                        if link.identity.key.matches(key)
+                            && let Some(snapshot) = &mut link.snapshot
+                        {
+                            snapshot.state = result.state;
+                            snapshot.is_draft = result.is_draft;
+                        }
+                    }
+                    if let Some(pr) = thread
+                        .git_status
+                        .as_mut()
+                        .and_then(|status| status.pr.as_deref_mut())
+                        && pr
+                            .branch_link()
+                            .is_some_and(|link| link.identity.key.matches(key))
+                    {
+                        pr.state = result.state;
+                        pr.is_draft = Some(result.is_draft);
+                    }
+                });
+            match updated {
+                Ok(((), Some(thread))) => self.hub().thread_upserted(&thread),
+                Ok(((), None)) => {}
+                Err(error) => {
+                    tracing::warn!(thread_id = %thread.thread_id, %error, "could not refresh pull request status")
+                }
+            }
+        }
+    }
+
     pub(crate) async fn github_repository(&self, thread: &ThreadId) -> Option<Repository> {
         let root = self.runtime_shared().checkout_path(thread).ok()?;
         let path = self.launcher().env().get("PATH").map(String::as_str);
@@ -249,6 +367,20 @@ impl Engine {
         }
         Ok(result)
     }
+}
+
+fn pull_request_error(error: Error) -> RpcError {
+    let code = match error {
+        Error::Invalid => ErrorCode::InvalidParams,
+        Error::NotFound => ErrorCode::NotFound,
+        Error::CliMissing
+        | Error::CliUnauthenticated
+        | Error::Authentication
+        | Error::Forbidden
+        | Error::RateLimited { .. }
+        | Error::Unreachable => ErrorCode::Internal,
+    };
+    RpcError::new(code).with("reason", error.reason().as_str())
 }
 
 fn dismiss(summary: &mut s1_protocol::model::ThreadSummary, mut link: ThreadPullRequestLink) {

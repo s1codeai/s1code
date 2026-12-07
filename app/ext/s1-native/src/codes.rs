@@ -1,5 +1,6 @@
 use nsh_core::prelude::*;
 use s1_client_core::git_actions;
+use s1_protocol::pull_request::panel;
 use s1_protocol::{
     acp_registry, checkpoint, context, git_action, item, model, permission, pull_request, settings,
     source_control, task, workbench, worktree,
@@ -56,6 +57,49 @@ mirror!(
         Open,
         Closed,
         Merged
+    }
+);
+
+mirror!(
+    PullRequestMergeMethod = pull_request::PullRequestMergeMethod {
+        Merge,
+        Squash,
+        Rebase,
+        FastForward
+    }
+);
+mirror!(
+    PullRequestMergeability = pull_request::PullRequestMergeability {
+        Mergeable,
+        Conflicting,
+        Unknown
+    }
+);
+mirror!(
+    PullRequestChecksState = pull_request::PullRequestChecksState {
+        Passing,
+        Failing,
+        Pending
+    }
+);
+mirror!(
+    PullRequestCheckStatus = pull_request::PullRequestCheckStatus {
+        Pending,
+        ActionRequired,
+        Success,
+        Failure,
+        Skipped,
+        Neutral,
+        Cancelled
+    }
+);
+mirror!(
+    PullRequestPanelTab = panel::PullRequestPanelTab {
+        Description,
+        Changes,
+        Commits,
+        Checks,
+        Reviews
     }
 );
 
