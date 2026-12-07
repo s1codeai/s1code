@@ -185,8 +185,9 @@ impl Store {
     ) -> StoreResult<Option<ThreadSummary>> {
         let value = status.map(serde_json::to_string).transpose()?;
         let changed = self.conn.locked().execute(
-            "UPDATE threads SET git_status = ?4, branch = ?5
-             WHERE thread_id = ?1 AND worktree_path IS ?2 AND branch IS ?3
+            "UPDATE threads SET git_status = ?4, branch = ?5,
+                 name_worktree_branch = CASE WHEN branch IS ?5 THEN name_worktree_branch ELSE 0 END
+             WHERE thread_id = ?1 AND worktree_path IS ?2 AND branch IS ?3 AND worktree_removed = 0
                AND (git_status IS NOT ?4 OR branch IS NOT ?5)",
             params![id.as_str(), expected_path, expected_branch, value, branch],
         )?;
