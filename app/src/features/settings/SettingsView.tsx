@@ -77,6 +77,11 @@ export function openProviderSettings(id?: string) {
   setSettingsOpen(true);
 }
 
+export function openSourceControlSettings() {
+  openSetting("source-control");
+  setSettingsOpen(true);
+}
+
 function rankOf(titles: string[], needle: string): number {
   if (titles.includes(needle)) return 0;
   if (titles.some((title) => title.startsWith(needle))) return 1;

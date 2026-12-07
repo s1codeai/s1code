@@ -1,150 +1,100 @@
-import { View } from "nsh";
+import { resource, View } from "nsh";
 import { t } from "nsh/i18n";
-import { persist } from "../../../shared/feedback";
-import { pickerSelection } from "../../../store/models";
-import { agents, isLive, settings } from "../../../store/session";
-import { updateSettings } from "../../../store/settings";
-import type { ModelSelectionView, SourceControlWritingStyleMode } from "../../../store/types";
-import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
-import { Select } from "../../../ui/Select";
-import { TextField } from "../../../ui/TextField";
+import { discoverSourceControl } from "../../../store/settings";
+import { localOnline } from "../../../store/session";
+import type { SourceControlAuthStatus, SourceControlGitHubView, SourceControlToolView } from "../../../store/types";
+import { Button } from "../../../ui/Button";
+import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
-import { ModelPicker } from "../../composer/ModelPicker";
-import { Row, settingText, type SettingEntry } from "../rows";
+import { Row, settingText } from "../rows";
+import { CommitWriting, commitWritingRows } from "./CommitWriting";
 
-const style = settingText("settings.commit.style", {
-  aliases: ["settings.commit.repository", "settings.commit.conventional", "settings.commit.custom"],
-});
-const writerModel = settingText("settings.commit.writerModel");
-const textModel = settingText("settings.commit.textModel");
-export const sourceControlRows = () => [style, writerModel, textModel];
+const gitEntry = settingText("settings.sourceControl.git");
+const githubEntry = settingText("settings.sourceControl.github");
 
-const wireModes: Record<SourceControlWritingStyleMode, string> = {
-  repoConventions: "repo_conventions",
-  conventionalCommits: "conventional_commits",
-  custom: "custom",
+export const sourceControlRows = () => [gitEntry, githubEntry, ...commitWritingRows()];
+
+const authLabels: Record<SourceControlAuthStatus, () => string> = {
+  authenticated: () => t("settings.sourceControl.signedIn"),
+  unauthenticated: () => t("settings.sourceControl.signedOut"),
+  unknown: () => t("settings.sourceControl.authUnknown"),
 };
 
-const textProviders = () => agents().filter((agent) => !!agent.textModel);
+function installStatus(tool: SourceControlToolView) {
+  return tool.installed ? t("settings.sourceControl.installed") : t("settings.sourceControl.missing");
+}
 
-const resolveTextModel: typeof pickerSelection = (agentId, modelId, current) => {
-  const selection = pickerSelection(agentId, modelId, current);
-  const defaultModel = textProviders().find((agent) => agent.agentId === agentId)?.textModel;
-  return { ...selection, modelId: selection.modelId || defaultModel || "" };
-};
+function version(tool: SourceControlToolView) {
+  return tool.version ? t("settings.sourceControl.version", { version: tool.version }) : undefined;
+}
 
-function TextModelRow(props: {
-  entry: SettingEntry;
-  description: string;
-  testID: string;
-  field: "source_control_writer_model_selection" | "text_generation_model_selection";
-  selection?: ModelSelectionView | null;
-  fallback: string;
-}) {
-  const first = () => textProviders().find((agent) => agent.enabled && agent.available);
-  const active = () => textProviders().find((agent) => agent.agentId === props.selection?.agentId && agent.enabled && agent.available);
-  const seed = () => {
-    if (active()) return props.selection ?? undefined;
-    const agent = first();
-    return agent && resolveTextModel(agent.agentId, agent.textModel ?? undefined);
-  };
-  const available = () => !!first() && isLive();
-  const save = (selection?: ModelSelectionView) => updateSettings({
-    [props.field]: selection ? {
-      agent_id: selection.agentId,
-      model_id: selection.modelId,
-      effort: selection.effort || undefined,
-    } : null,
-  });
-  return (
-    <Row
-      entry={props.entry}
-      description={props.description}
-      reset={{ visible: !!props.selection, disabled: !isLive(), save: () => save() }}
-    >
-      <If when={available()} else={<Txt size="small" tone="3">{props.selection?.modelId ?? props.fallback}</Txt>}>
-        <ModelPicker
-          catalog={textProviders()}
-          testID={props.testID}
-          agentTestID={`${props.testID}-provider`}
-          selection={seed()}
-          resolveSelection={resolveTextModel}
-          triggerLabel={active() ? undefined : props.selection?.modelId ?? props.fallback}
-          onChoose={(selection) => {
-            if (!selection.modelId) return;
-            persist(save(selection));
-          }}
-        />
-      </If>
-    </Row>
-  );
+function githubAccount(github: SourceControlGitHubView) {
+  if (github.account && github.host) {
+    return t("settings.sourceControl.accountOnHost", { account: github.account, host: github.host });
+  }
+  return github.account ?? authLabels[github.auth]();
 }
 
 export function SourceControlPage() {
-  const mode = () => settings().sourceControlWritingMode;
-  const instructions = () => settings().sourceControlCustomInstructions;
-  const descriptions: Record<SourceControlWritingStyleMode, () => string> = {
-    repoConventions: () => t("settings.commit.repositoryHint"),
-    conventionalCommits: () => t("settings.commit.conventionalHint"),
-    custom: () => t("settings.commit.customHint"),
-  };
+  const scan = resource(localOnline, discoverSourceControl);
+  const result = () => localOnline() && !scan()?.error ? scan() : undefined;
   return (
     <View testID="settings-page-source-control">
       <SettingsHeader title={t("settings.page.sourceControl")} />
-      <SettingGroup label={t("settings.commit.group")}>
-        <Row
-          entry={style}
-          description={descriptions[mode()]()}
-          reset={{
-            visible: mode() !== "repoConventions" || !!instructions(),
-            disabled: !isLive(),
-            save: () => updateSettings({ source_control_writing_style: { mode: "repo_conventions", custom_instructions: "" } }),
-          }}
-          body={
-            <If when={mode() === "custom"}>
-              <TextField
-                testID="setting-commit-custom-instructions"
-                width="full"
-                multiline
-                label={t("settings.commit.custom")}
-                placeholder={t("settings.commit.customPlaceholder")}
-                value={instructions()}
-                disabled={!isLive()}
-                onCommit={(value) => persist(updateSettings({ source_control_writing_style: { custom_instructions: value } }))}
-              />
-            </If>
-          }
-        >
-          <Select<SourceControlWritingStyleMode>
-            testID="setting-commit-style"
-            label={style.label()}
-            value={mode()}
-            disabled={!isLive()}
-            options={[
-              { value: "repoConventions", label: t("settings.commit.repository") },
-              { value: "conventionalCommits", label: t("settings.commit.conventional") },
-              { value: "custom", label: t("settings.commit.custom") },
-            ]}
-            onChange={(value) => persist(updateSettings({ source_control_writing_style: { mode: wireModes[value] } }))}
+      <SettingGroup
+        label={t("settings.sourceControl.versionControl")}
+        trailing={
+          <Button
+            icon="refresh"
+            label={t("settings.sourceControl.scan")}
+            testID="settings-source-control-scan"
+            accessibilityLabel={t("settings.sourceControl.rescan")}
+            disabled={!localOnline() || scan.loading()}
+            busy={scan.loading()}
+            onPress={() => scan.refetch()}
           />
-        </Row>
-        <TextModelRow
-          entry={writerModel}
-          description={t("settings.commit.writerModelHint")}
-          testID="setting-commit-writer-model"
-          field="source_control_writer_model_selection"
-          selection={settings().sourceControlWriterModelSelection}
-          fallback={t("settings.commit.useTextModel")}
-        />
-        <TextModelRow
-          entry={textModel}
-          description={t("settings.commit.textModelHint")}
-          testID="setting-commit-text-model"
-          field="text_generation_model_selection"
-          selection={settings().textGenerationModelSelection}
-          fallback={t("settings.commit.useAgentModel")}
-        />
+        }
+      >
+        <If when={!localOnline()}><SettingRow title={t("settings.sourceControl.offline")} /></If>
+        <If when={localOnline() && scan.loading() && !scan()}>
+          <SettingRow title={t("settings.sourceControl.scanning")} />
+        </If>
+        <If when={localOnline() && scan()?.error}>
+          <SettingRow title={t("settings.sourceControl.scanFailed")} />
+        </If>
+        <If when={result()?.git}>{(git) =>
+          <Row
+            entry={gitEntry}
+            testID="settings-source-control-git"
+            description={git().installed ? version(git()) : t("settings.sourceControl.installGit")}
+          >
+            <Txt size="small" tone="3">{installStatus(git())}</Txt>
+          </Row>
+        }</If>
       </SettingGroup>
+      <If when={result()?.github}>{(github) =>
+        <SettingGroup label={t("settings.sourceControl.providers")}>
+          <Row
+            entry={githubEntry}
+            testID="settings-source-control-github"
+            description={github().cli.installed ? version(github().cli) : t("settings.sourceControl.installGh")}
+            detail={
+              <View class="gap-0.5">
+                <Txt size="small" tone="3">{githubAccount(github())}</Txt>
+                <If when={github().environmentVariable}>{(variable) =>
+                  <Txt size="small" tone="3">{t("settings.sourceControl.environmentToken", { variable: variable() })}</Txt>
+                }</If>
+                <If when={github().cli.installed && github().auth === "unauthenticated"}>
+                  <Txt size="small" tone="3">{t("settings.sourceControl.loginHint")}</Txt>
+                </If>
+              </View>
+            }
+          >
+            <Txt size="small" tone="3">{installStatus(github().cli)}</Txt>
+          </Row>
+        </SettingGroup>
+      }</If>
+      <CommitWriting />
     </View>
   );
 }

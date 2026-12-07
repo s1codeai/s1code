@@ -9,6 +9,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:settings-search", locale === "en" ? "Commit writing" : "提交写作");
     await app.press("id:settings-result-settings.commit.style");
     await app.waitFor("id:settings-page-source-control");
+    await app.waitFor("id:settings-source-control-github");
     await app.screenshot(`app/shots/commit-writing-after-${locale}.png`);
 
     await app.press("id:setting-commit-style");
@@ -36,8 +37,9 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:settings-back");
     await app.waitFor("id:settings", { state: "gone" });
     await app.keyboard.press("mod+k");
-    await app.type("id:search-command", locale === "en" ? "Commit writing" : "提交写作");
+    await app.type("id:search-command", locale === "en" ? "Source Control" : "源码托管");
     await app.keyboard.press("enter");
-    await app.waitFor("id:settings-page-source-control");
+    await app.waitFor("id:settings-source-control-git");
+    await app.waitFor("id:setting-commit-style");
   }, 60000);
 }

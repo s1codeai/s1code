@@ -13,6 +13,7 @@
 | :--- | :--- |
 | 左栏底部「Settings」 | 打开设置，停在上次的页面（默认 General） |
 | `⌘,` | 同上；在设置里按 `⌘N` 会关掉设置并新建对话 |
+| `⌘K` 搜索「源码托管」 | 直接打开源码托管页 |
 | Back、Esc | 回到原来的界面；搜索框有内容时 Esc 先清空搜索 |
 | 窄屏（`< 600`） | 先显示导航列表，选中后进入页面，顶栏左上角返回导航 |
 
@@ -115,29 +116,31 @@ Daemon 从 [LiteLLM](https://github.com/BerriAI/litellm/blob/main/model_prices_a
 
 构建缓存可按工作树或工作区清理，也可启用按空闲天数清理的规则（默认关闭）。只处理 s1code 创建且空闲的工作树，并要求 Git 忽略整个目录、索引内没有该目录的文件；包含嵌套仓库的目录保留。目录名单以代码为准（`target`、`node_modules`、`dist` 等常见构建产物）。
 
-### 3.6 源代码管理
-
-从设置导航或 `⌘K` 的「打开提交写作设置」进入。写作风格、专用写作模型和通用文本生成模型保存在 Daemon 设置中。生成提交信息时依次使用可用的专用模型、通用模型、当前对话或工作区 Agent 的文本模型。手动输入的提交信息直接交给 Git。
-
-仓库惯例参考最近的非合并提交以及检出目录内的 `AGENTS.md`；Claude Code 写作时也参考 `CLAUDE.md`。另外两种模式分别使用约定式提交和自定义指令。切换风格时保留自定义指令。
-
-### 3.7 Archived
+### 3.6 Archived
 
 已归档的对话，按时间倒序：标题、工作区 · 时间、Restore、删除。删除会停掉驱动并删掉对话及其事件、条目、队列与审批，子对话保留并解除父子关系。
 
-### 3.8 Shortcuts
+### 3.7 Shortcuts
 
 只读：`⌘N` 新对话、`⌘K` 搜索、`⌘,` 设置、`⌘B` 显示或隐藏侧栏、`⌘[` 后退、`⌘]` 前进、`Esc` 关闭；发送与换行随「Send with」变化。
 
-### 3.9 Environment
+### 3.8 Environment
 
 这台 Mac 的 Daemon：在线状态、版本、PID、运行时长、Restart daemon；数据目录、设置文件、数据库、日志（存在时）、Socket，可复制、可在 Finder 中显示；登录 shell 的 `PATH`；「Agent 运行时保持唤醒」：有对话处于运行或等待审批时，Daemon 持有 `caffeinate -i -w <pid>`，全部停下后释放。
 
 Restart daemon 发 `daemon.restart`。只有以 `serve --supervised` 启动的 Daemon 接受，否则回 `restart_unsupported`；`daemon.info` 带 `restart_unavailable` 时按钮禁用，行内显示原因（`failure.restartUnsupported`）。接受后 Daemon 先回复、关闭连接，以退出码 `75` 结束：Web 预览由看护进程见到 `75` 重新拉起，macOS 客户端在重连时重新拉起。重连后页面重取 `daemon.info`，PID 随之更新。
 
-### 3.10 About
+### 3.9 About
 
 s1code、Daemon、协议与各提供方的版本；Copy diagnostics 把版本、数据目录与提供方状态复制到剪贴板。
+
+### 3.10 源码托管
+
+打开页面或重新连接时，客户端读取 Daemon 所在环境的 `git`、`gh` 安装状态和版本，以及 GitHub 登录账号。点「扫描」在同一环境重新探测。账号探测读取 `gh` 的状态，或用环境令牌向 GitHub 查询当前账号。登录与凭证管理由 GitHub CLI 和 Daemon 环境负责。
+
+下方的「提交信息」分组提供写作设置。写作风格、专用写作模型和通用文本生成模型保存在 Daemon 设置中。生成提交信息时依次使用可用的专用模型、通用模型、当前对话或工作区 Agent 的文本模型。手动输入的提交信息直接交给 Git。
+
+仓库惯例参考最近的非合并提交以及检出目录内的 `AGENTS.md`；Claude Code 写作时也参考 `CLAUDE.md`。另外两种模式分别使用约定式提交和自定义指令。切换风格时保留自定义指令。
 
 ## 4. 输入框里的变化
 

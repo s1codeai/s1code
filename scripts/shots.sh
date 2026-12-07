@@ -18,8 +18,11 @@ if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
 case "$file" in
-  app/App.test.tsx|app/visual/settings.test.tsx)
-    export S1_TEST_ACP_REGISTRY_EXECUTABLE="$root/crates/s1-daemon/tests/fixtures/acp-registry/agent.py" ;;
+  app/App.test.tsx|app/visual/settings.test.tsx|app/visual/commit-writing.test.tsx)
+    export S1_TEST_ACP_REGISTRY_EXECUTABLE="$root/crates/s1-daemon/tests/fixtures/acp-registry/agent.py"
+    export GH_CONFIG_DIR="$work/gh"
+    unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+    export PATH="$root/scripts/fixtures/fake-github/bin:$PATH" ;;
 esac
 if [ "$file" = "app/visual/settings.test.tsx" ]; then
   mkdir -p "$work/home"

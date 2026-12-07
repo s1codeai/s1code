@@ -15,8 +15,7 @@ import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
 import { createNewThreadGitOptions } from "../newthread/git";
-import { openProviderSettings } from "../settings/SettingsView";
-import { openSetting } from "../settings/navigation";
+import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
 import { reportAsync } from "../../shared/feedback";
 import { agentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
@@ -111,18 +110,15 @@ function appCommands(): PaletteCommand[] {
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
-    { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => focusWorktreeSettings() },
     {
-      id: "action:source-control-settings",
-      label: t("settings.commit.open"),
-      keywords: [t("settings.page.sourceControl"), t("settings.commit.style"), t("settings.commit.writerModel"), t("settings.commit.textModel")],
+      id: "action:source-control",
+      label: t("settings.page.sourceControl"),
+      keywords: [t("settings.commit.style"), t("settings.commit.writerModel"), t("settings.commit.textModel")],
       group,
       icon: "branch",
-      run: () => {
-        openSetting("source-control");
-        setSettingsOpen(true);
-      },
+      run: openSourceControlSettings,
     },
+    { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => focusWorktreeSettings() },
   ];
 }
 

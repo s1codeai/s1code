@@ -1,5 +1,26 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 
+test("source control loads and rescans through the Web connection", async ({ page }) => {
+  const socketReady = page.waitForEvent("websocket", (socket) => socket.url().includes("/s1-dev/socket?"));
+  await page.goto("/");
+  const socket = await socketReady;
+  const discoveryRequest = () => socket.waitForEvent("framesent", {
+    predicate: (frame) => frame.payload.toString().includes('"server.discoverSourceControl"'),
+  });
+  const id = (key: string) => page.getByTestId(key);
+  await id("nav-search").click();
+  await id("search-command").getByRole("textbox").fill("Source Control");
+  const first = discoveryRequest();
+  await id("search-dialog").getByText("Source Control", { exact: true }).click();
+  await first;
+  await expect(id("settings-source-control-git")).toBeVisible();
+  await expect(id("settings-source-control-github")).toBeVisible();
+  const rescan = discoveryRequest();
+  await id("settings-source-control-scan").click();
+  await rescan;
+  await expect(id("settings-source-control-scan")).toBeEnabled();
+});
+
 test("compact settings keep the search focused and return to the originating result or section", async ({ page }) => {
   await page.setViewportSize({ width: 440, height: 600 });
   await page.goto("/");
@@ -53,7 +74,10 @@ test("commit writing is reachable from the palette and preserves custom instruct
   await id("nav-search").click();
   const search = id("search-command").getByRole("textbox");
   await search.fill("commit writing");
-  await search.press("Enter");
+  const sourceControl = id("search-dialog").getByText("Source Control", { exact: true });
+  await expect(sourceControl).toHaveCount(1);
+  await sourceControl.click();
+  await expect(id("settings-source-control-git")).toBeVisible();
   const style = id("setting-commit-style").filter({ visible: true }).last();
   await expect(style).toContainText("Repository conventions");
   await style.click();
