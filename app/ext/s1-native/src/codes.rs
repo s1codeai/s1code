@@ -60,6 +60,8 @@ mirror!(
     }
 );
 
+mirror!(PullRequestPanelStackKind = panel::PullRequestPanelStackKind { Native, Derived });
+
 mirror!(
     PullRequestMergeMethod = pull_request::PullRequestMergeMethod {
         Merge,

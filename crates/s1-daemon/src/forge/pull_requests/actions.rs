@@ -104,6 +104,9 @@ impl Forge {
         expected_head_sha: &str,
         method: Option<PullRequestMergeMethod>,
     ) -> Result<PullRequestPanelActionResult, Error> {
+        if self.native_stack(repo, number).await?.is_some() {
+            return Err(Error::Invalid);
+        }
         let pull = self.action_detail(repo, number).await?;
         if pull.status.state == PullRequestState::Merged {
             return Ok(PullRequestPanelActionResult {

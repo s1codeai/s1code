@@ -2,7 +2,7 @@ import { Client } from "s1-native";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setPreferredProject, startNewThread } from "./selection";
 import { EFFORT_LEVELS, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE } from "./session";
-import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, StackPinView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export const composerDrafts = {
   restore: (json: string) => Client.draftsRestore(json),
@@ -38,8 +38,12 @@ export const preparePullRequestThread = (project: ProjectView, reference: string
 const pullRequestKey = (pr: PullRequestView) => ({ host: pr.host, repository: pr.repository, number: pr.number });
 export const loadPullRequestPanel = (thread: ThreadRef, pr: PullRequestView, tab: PullRequestPanelTab, cursor: string | null) =>
   Client.pullRequestPanel(thread.envId, thread.threadId, pullRequestKey(pr), tab, cursor ?? undefined);
-export const mergePullRequest = (thread: ThreadRef, pr: PullRequestView, method: PullRequestMergeMethod, head: string) =>
-  Client.mergePullRequest(thread.envId, thread.threadId, pullRequestKey(pr), method, head);
+export const loadPullRequestStack = (thread: ThreadRef, pr: PullRequestView) =>
+  Client.pullRequestStack(thread.envId, thread.threadId, pullRequestKey(pr));
+export const rebasePullRequestStack = (thread: ThreadRef, pr: PullRequestView, pin: StackPinView) =>
+  Client.rebasePullRequestStack(thread.envId, thread.threadId, pullRequestKey(pr), pin);
+export const mergePullRequest = (thread: ThreadRef, pr: PullRequestView, method: PullRequestMergeMethod, head: string, pin?: StackPinView) =>
+  Client.mergePullRequest(thread.envId, thread.threadId, pullRequestKey(pr), method, head, pin);
 export const markPullRequestReady = (thread: ThreadRef, pr: PullRequestView) =>
   Client.markPullRequestReady(thread.envId, thread.threadId, pullRequestKey(pr));
 export const setThreadPlan = (thread: ThreadView, plan: boolean) =>

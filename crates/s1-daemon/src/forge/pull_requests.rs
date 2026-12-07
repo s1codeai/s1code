@@ -23,7 +23,9 @@ mod actions;
 mod ci;
 mod mutations;
 mod panel;
+mod stack;
 mod watch;
+pub(crate) use stack::{PinnedStack, StackError, StackScope};
 pub(crate) use watch::{WatchObservation, WatchRemark};
 
 pub(crate) use mutations::{NewPullRequest, OpenPullRequest};

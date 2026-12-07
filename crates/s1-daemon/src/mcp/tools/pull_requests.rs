@@ -2,12 +2,13 @@ use s1_protocol::pull_request::tools::*;
 use std::num::NonZeroU32;
 
 use s1_protocol::pull_request::{
-    GitStatusPullRequest, PullRequestIdentity, ThreadPullRequestLinkSource, visible_pull_requests,
+    GitStatusPullRequest, PullRequestIdentity, PullRequestMergeMethod, PullRequestStackHead,
+    PullRequestState, ThreadPullRequestLinkSource, visible_pull_requests,
 };
 use s1_protocol::{ThreadId, model::ThreadSummary};
 
 use super::{CallError, Context, FailureCode, ToolError, ToolResult};
-use crate::forge::pull_requests::{Repository, custom_identity, parse_identity};
+use crate::forge::pull_requests::{Repository, StackError, custom_identity, parse_identity};
 use crate::forge::{Error, Priority};
 use crate::mcp::error::{FailureTag, ensure_local};
 
@@ -453,13 +454,20 @@ pub async fn merge(
     cx: &Context<'_>,
     input: MergePullRequestInput,
 ) -> ToolResult<MergePullRequestResult> {
-    if input.auto == Some(true) || input.stack == Some(true) {
-        return Err(ToolError::invalid(
-            "Pass a single pull request for an explicit merge.",
-        ));
+    if input.auto == Some(true) {
+        return Err(ToolError::invalid("Use an explicit pull request merge."));
     }
     let (repo, number) = mutation_target(cx, &input.target).await?;
     let identity = repo.identity(number);
+    if input.stack == Some(true) {
+        let state = merge_stack(cx, &repo, number, &input).await?;
+        return Ok(MergePullRequestResult {
+            identity,
+            state: Some(state),
+            note: (state == PullRequestState::Open)
+                .then(|| "GitHub queued the stack merge.".into()),
+        });
+    }
     let _changes = cx.engine.pr_watches.changes.lock().await;
     let result = cx
         .engine
@@ -474,6 +482,57 @@ pub async fn merge(
         state: Some(result.state),
         note: None,
     })
+}
+
+async fn merge_stack(
+    cx: &Context<'_>,
+    repo: &Repository,
+    number: NonZeroU32,
+    input: &MergePullRequestInput,
+) -> ToolResult<PullRequestState> {
+    let stack = cx
+        .engine
+        .forge()
+        .native_stack(repo, number)
+        .await
+        .map_err(failure)?;
+    let index = stack
+        .as_ref()
+        .and_then(|stack| stack.layers.iter().position(|layer| layer.number == number));
+    let (Some(stack), Some(index)) = (stack, index) else {
+        return Err(ToolError::invalid(
+            "This pull request is outside a native stack. Merge it without stack.",
+        ));
+    };
+    let heads = stack.layers[..=index]
+        .iter()
+        .filter(|layer| layer.state != PullRequestState::Merged)
+        .map(|layer| {
+            let head_sha = if layer.number == number {
+                input.expected_head_sha.clone()
+            } else {
+                layer.head_sha.clone().ok_or_else(|| {
+                    ToolError::invalid(format!("GitHub did not report a head for PR #{}. Refresh the stack before merging.", layer.number))
+                })?
+            };
+            Ok(PullRequestStackHead { number: layer.number, head_sha })
+        })
+        .collect::<ToolResult<Vec<_>>>()?;
+    cx.engine
+        .merge_watched_stack(
+            repo,
+            number,
+            stack.number,
+            &heads,
+            input.method.unwrap_or(PullRequestMergeMethod::Merge),
+            Some(&cx.scope.thread_id),
+        )
+        .await
+        .map(|result| result.state)
+        .map_err(|error| match error {
+            StackError::Forge(error) => failure(error),
+            other => ToolError::invalid(other.to_string()),
+        })
 }
 
 pub async fn respond(

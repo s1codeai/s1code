@@ -159,8 +159,21 @@ class Repository:
             }},
         }]) | {"checkRunCountsByState": [{"state": state, "count": 1}], "statusContextCountsByState": []}
 
-    def graphql_pull(self):
+    def graphql_pull(self, number=1):
         pull = self.pull
+        if pull is not None and number != pull["number"]:
+            stacks = self.stacks_for(number)
+            if not stacks:
+                return None
+            stack = stacks[0]
+            layer = next(layer for layer in stack["pull_requests"] if layer["number"] == number)
+            base = stack["base"]
+            pull = pull | layer | {
+                "node_id": f"PR_{number}", "html_url": f"{WEB}/pull/{number}",
+                "base": {"ref": base if isinstance(base, str) else base["ref"]},
+                "body": None, "merged": layer.get("merged_at") is not None,
+                "merged_at": layer.get("merged_at"), "closed_at": None,
+            }
         if pull is None:
             return None
         return {
@@ -194,7 +207,12 @@ class Repository:
         owner, name = REPO.split("/")
         if (variables.get("owner", owner), variables.get("name", name)) != (owner, name):
             return {"repository": None}
-        pull = self.graphql_pull() if variables.get("number", 1) == 1 else None
+        pull = self.graphql_pull(variables.get("number", 1))
+        if operation == "PullRequestBranchAccess":
+            stacks = self.stacks_for(variables["number"])
+            access = {"headRepository": {"nameWithOwner": REPO, "viewerPermission": "WRITE"},
+                      "maintainerCanModify": False}
+            return {"repository": {"pullRequest": access if stacks else None}}
         if operation in {"PullRequest", "PullRequestCore", "PullRequestByNumber", "PullRequestSummary",
                          "PullRequestPreview", "PullRequestCheckContexts", "PullRequestActivity",
                          "PullRequestWatchFingerprint", "PullRequestNodeId", "ReviewThreads", "PullRequestCommits"}:
@@ -277,9 +295,40 @@ class Repository:
             "state": pull_state(pull), "is_draft": pull["draft"], "updated_at": pull["updated_at"],
         }
 
+    def stacks_for(self, number):
+        matching = []
+        for stack in self.values.get("stacks", []):
+            if any(layer["number"] == number for layer in stack["pull_requests"]):
+                layers = [self.pull if self.pull and layer["number"] == self.pull["number"] else layer
+                          for layer in stack["pull_requests"]]
+                matching.append(stack | {"pull_requests": layers})
+        return matching
+
+    def merge_stack(self, number, body):
+        stacks = self.stacks_for(number)
+        if not stacks:
+            raise FixtureError(404, "Stack not found")
+        layers = stacks[0]["pull_requests"]
+        index = next(index for index, layer in enumerate(layers) if layer["number"] == number)
+        if layers[index]["head"]["sha"] != body.get("sha"):
+            raise FixtureError(409, "Head branch was modified")
+        for layer in layers[:index + 1]:
+            if layer is self.pull:
+                self.merge()
+            else:
+                layer.update(state="closed", merged_at=now())
+        return {"status": "merged", "details": {}}
+
     def rest(self, method, path, query, body):
         if method == "GET" and path == "/user":
             return 200, {"id": 123, "login": LOGIN, "name": None}
+        if method == "GET" and path == f"{API}/stacks":
+            number = query.get("pull_request", [""])[0]
+            return 200, self.stacks_for(int(number)) if number.isdecimal() else []
+        if method == "PUT" and path.startswith(f"{API}/pulls/") and path.endswith("/merge-async"):
+            number = path.split("/")[-2]
+            if number.isdecimal():
+                return 200, self.merge_stack(int(number), body)
         if path == f"{API}/pulls":
             if method == "POST":
                 return 201, self.create(body)

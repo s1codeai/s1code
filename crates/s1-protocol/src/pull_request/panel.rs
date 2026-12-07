@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    PullRequestCheck, PullRequestMergeMethod, PullRequestState, ThreadPullRequestKey,
-    ThreadPullRequestSnapshot,
+    PullRequestCheck, PullRequestMergeMethod, PullRequestStackHead, PullRequestStackLayer,
+    PullRequestState, ThreadPullRequestKey, ThreadPullRequestSnapshot,
 };
 use crate::ThreadId;
+use std::num::NonZeroU32;
 
 crate::string_enum! {
     pub enum PullRequestPanelTab {
@@ -68,6 +69,12 @@ pub enum PullRequestPanelAction {
         expected_head_sha: String,
     },
     Ready,
+    MergeStack {
+        method: PullRequestMergeMethod,
+        expected_head_sha: String,
+        stack_number: NonZeroU32,
+        expected_stack_heads: Vec<PullRequestStackHead>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,4 +89,32 @@ pub struct PullRequestPanelActionRequest {
 pub struct PullRequestPanelActionResult {
     pub state: PullRequestState,
     pub is_draft: bool,
+}
+
+crate::string_enum! {
+    pub enum PullRequestPanelStackKind { Native => "native", Derived => "derived" }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestPanelStackLayer {
+    #[serde(flatten)]
+    pub layer: PullRequestStackLayer,
+    pub depth: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestPanelStack {
+    pub kind: PullRequestPanelStackKind,
+    pub number: Option<NonZeroU32>,
+    pub base: String,
+    pub layers: Vec<PullRequestPanelStackLayer>,
+    pub fresh: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestStackRebaseRequest {
+    #[serde(flatten)]
+    pub target: PullRequestPanelTarget,
+    pub stack_number: NonZeroU32,
+    pub expected_stack_heads: Vec<PullRequestStackHead>,
 }
