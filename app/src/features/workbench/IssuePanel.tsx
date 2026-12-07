@@ -1,5 +1,6 @@
 import { computed, openUrl, resource, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { openWebLink } from "../thread/open";
 import { task } from "../../lib/reactive";
 import { isOnline } from "../../store/session";
 import { loadIssue, setIssueState } from "../../store/threads";
@@ -30,7 +31,7 @@ function IssueBody(props: { detail: IssueDetailView }) {
   return (
     <Scroll class="min-h-0 flex-1" contentClass="gap-4 px-4 py-3">
       <If when={props.detail.body} else={<Txt size="small" tone="3">{t("pr.noDescription")}</Txt>}>
-        {(body) => <Markdown text={body()} onLinkPress={openWeb} testID="issue-description" />}
+        {(body) => <Markdown text={body()} onLinkPress={openWebLink} testID="issue-description" />}
       </If>
       <If when={props.detail.assignees.length}>
         <View class="gap-1">
@@ -48,7 +49,7 @@ function IssueBody(props: { detail: IssueDetailView }) {
         <View class="gap-1 border-t border-line-1 pt-3">
           <Txt weight="medium" size="small">{t("issue.linkedPullRequests")}</Txt>
           <Each of={props.detail.linkedPullRequests} key={(pr) => pr.url}>
-            {(pr) => <Pressable shape="row" label={pr().title} onPress={() => openWeb(pr().url)}>
+            {(pr) => <Pressable shape="row" label={pr().title} onPress={() => openWebLink(pr().url)}>
               <View class="min-w-0 flex-row items-center gap-2 py-1">
                 <Icon name="pull-request" size={14} tone="3" />
                 <Txt shrink tone="2" size="small" lines={1}>{pr().title}</Txt>
@@ -67,7 +68,7 @@ function IssueBody(props: { detail: IssueDetailView }) {
             {(comment) => (
               <View class="gap-1.5 border-b border-line-1 pb-2">
                 <Txt tone="2" size="small" weight="medium">{comment().author ?? t("pr.unknownAuthor")}</Txt>
-                <Markdown text={comment().body} size="small" onLinkPress={openWeb} />
+                <Markdown text={comment().body} size="small" onLinkPress={openWebLink} />
               </View>
             )}
           </Each>

@@ -175,6 +175,15 @@ const HOMES: &[Home] = &[
         fix: "schedule with `nextFrame`, `wait`, or `pending()`, which cancel with their owner",
     },
     Home {
+        name: "file-panel-state",
+        pattern: r"\bfunction\s+FilePanel(?:Loading|Error)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/workbench/FileView.tsx"],
+        fix: "use the workbench file panel's loading or error state",
+    },
+    Home {
         name: "clipboard-write",
         pattern: r"\bClipboard\.writeText\(",
         scan: APP,

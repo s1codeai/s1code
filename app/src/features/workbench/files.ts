@@ -127,6 +127,8 @@ export const markdownRendered = signal(true);
 export type FileDoc = {
   view: () => FileTextView | null;
   loading: () => boolean;
+  failed: () => boolean;
+  retry: () => void;
   selectedRange: () => { start: number; end: number } | null;
   selection: () => SelectionRecord | null;
   select: (start: number, end: number) => void;
@@ -157,6 +159,8 @@ export function loadFile(path: () => string | null): FileDoc {
   return {
     view,
     loading: () => file.loading(),
+    failed: () => Boolean(file.error() || view()?.error),
+    retry: () => file.refetch(),
     selectedRange: () => range(),
     selection,
     select: (start, end) => range.set({ start, end }),

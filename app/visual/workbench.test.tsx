@@ -12,7 +12,7 @@ async function capture(app: Awaited<ReturnType<typeof open>>, name: string) {
 
 for (const theme of ["light", "dark"]) {
   test(`the right panel states in ${theme}`, async () => {
-    const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos", storage: { theme, "details-card": "1" } });
+    const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos", storage: { theme, "details-card": "1", "workbench-width": "480" } });
     await app.waitFor("text:Worked for", { timeout: 10000 });
     await app.waitFor("id:details-card");
     await app.wait(600);
@@ -132,6 +132,9 @@ for (const locale of ["en", "zh-CN"]) {
     await app.keyboard.press("mod+shift+d");
     await app.waitFor("id:workbench-diff");
     const line = "id:diff-line:new:7";
+    const expand = "id:diff-file-toggle-src/parser.rs";
+    await app.waitUntil(() => app.accessibility(expand)?.label === (locale === "en" ? "Expand file" : "展开文件"));
+    await app.press(expand);
     await app.waitFor(line);
     await app.drag(line, { y: 40 });
     await app.waitFor("id:diff-selection-actions");

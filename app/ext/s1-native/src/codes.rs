@@ -308,6 +308,8 @@ mirror!(
     }
 );
 
+mirror!(DiffLayout = settings::DiffLayout { Stacked, Split });
+
 mirror!(
     SourceControlWritingStyleMode = settings::SourceControlWritingStyleMode {
         RepoConventions,

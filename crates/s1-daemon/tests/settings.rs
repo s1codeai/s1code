@@ -218,6 +218,51 @@ async fn custom_provider_routing_and_login_use_the_instance_configuration() {
 }
 
 #[tokio::test]
+async fn diff_preferences_are_patched_and_published() {
+    let mut h = harness(Duration::ZERO).await;
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    update(
+        &h,
+        serde_json::from_value(serde_json::json!({
+            "diff": {
+                "layout": "split",
+                "ignore_whitespace": false,
+                "files_collapsed": false,
+                "wrap_lines": false,
+                "pull_request_links_open_in_app": false,
+                "proactive_panels": true
+            }
+        }))
+        .unwrap(),
+    )
+    .await;
+    let EnvEvent::SettingsChanged { settings } = env_event(&mut h.events, |e| {
+        matches!(e, EnvEvent::SettingsChanged { .. })
+    })
+    .await
+    else {
+        unreachable!()
+    };
+    let published = serde_json::to_value(&*settings).unwrap();
+    assert_eq!(published["diff"]["layout"], "split");
+    assert_eq!(published["diff"]["ignore_whitespace"], false);
+
+    update(
+        &h,
+        serde_json::from_value(serde_json::json!({ "diff": { "files_collapsed": true } })).unwrap(),
+    )
+    .await;
+    let snapshot = h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let reconnected = serde_json::to_value(snapshot.settings).unwrap();
+    assert_eq!(reconnected["diff"]["layout"], "split");
+    assert_eq!(reconnected["diff"]["ignore_whitespace"], false);
+    assert_eq!(reconnected["diff"]["files_collapsed"], true);
+    assert_eq!(reconnected["diff"]["wrap_lines"], false);
+    assert_eq!(reconnected["diff"]["pull_request_links_open_in_app"], false);
+    assert_eq!(reconnected["diff"]["proactive_panels"], true);
+}
+
+#[tokio::test]
 async fn settings_round_trip_and_shape_new_threads() {
     let mut h = harness(Duration::ZERO).await;
     h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
