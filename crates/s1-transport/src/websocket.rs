@@ -2,7 +2,8 @@ use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::WebSocketStream;
-use tokio_tungstenite::tungstenite::{Error, Message, protocol::WebSocketConfig};
+pub use tokio_tungstenite::tungstenite::Error;
+use tokio_tungstenite::tungstenite::{Message, protocol::WebSocketConfig};
 
 use crate::Connection;
 use crate::conn::Io;

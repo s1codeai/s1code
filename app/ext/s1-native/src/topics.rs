@@ -147,6 +147,10 @@ pub fn environment_list() -> Vec<EnvironmentView> {
                 .map(|live| &live.link)
                 .unwrap_or(&s1_client_core::Link::Connecting),
         )];
+        if let Some(hello) = &s.primary {
+            views[0].advertised_label = hello.daemon_name.clone();
+            views[0].server_version = Some(hello.daemon_version.clone());
+        }
         views.extend(
             s.slots.iter().filter_map(|(id, live)| {
                 live.remote.as_ref().map(|r| env::remote_environment(id, r))

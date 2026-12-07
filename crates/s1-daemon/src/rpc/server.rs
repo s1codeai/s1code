@@ -20,6 +20,7 @@ const CATCHUP_LIMIT: u64 = 2000;
 
 #[cfg(test)]
 pub(crate) const SESSION_OPS: &[&str] = &[
+    s1_protocol::ops::EnvironmentDescribe::NAME,
     s1_protocol::ops::PairIssue::NAME,
     s1_protocol::ops::AccessGet::NAME,
     s1_protocol::ops::PairRevoke::NAME,
@@ -197,6 +198,20 @@ impl Client {
                     }
                     Principal::DebugWeb => Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
                 };
+                self.reply(&request.id, result);
+            }
+            s1_protocol::ops::EnvironmentDescribe::NAME => {
+                let result = request
+                    .params::<s1_protocol::ops::EnvironmentDescribe>()
+                    .and_then(|_| {
+                        let origin = self.engine.remote.get().ok_or(ErrorCode::Disconnected)?;
+                        serde_json::to_value(
+                            origin
+                                .descriptor(&self.engine)
+                                .map_err(RpcError::internal)?,
+                        )
+                        .map_err(RpcError::internal)
+                    });
                 self.reply(&request.id, result);
             }
             Hello::NAME => {

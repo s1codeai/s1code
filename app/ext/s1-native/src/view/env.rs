@@ -15,6 +15,7 @@ use crate::worktree::WorktreeCleanupRulesView;
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct EnvironmentView {
+    pub diagnosis: Option<ConnectionDiagnosis>,
     pub alias: Option<String>,
     pub advertised_label: String,
     pub enabled: bool,
@@ -38,11 +39,61 @@ pub struct EnvironmentView {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct RouteView {
+    pub sign_in_refused: bool,
+    pub last_outcome: Option<RouteOutcomeView>,
     pub learned: bool,
     pub in_use: bool,
     pub id: String,
     pub origin: String,
     pub network: RouteNetwork,
+}
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RouteOutcomeView {
+    pub hop: ConnectionHop,
+    pub cause: Option<RemoteFailure>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ConnectionHop {
+    Discovery,
+    Ticket,
+    Socket,
+    Hello,
+    Snapshot,
+    Live,
+    Storage,
+}
+impl From<s1_client_core::net::remote::Hop> for ConnectionHop {
+    fn from(value: s1_client_core::net::remote::Hop) -> Self {
+        use s1_client_core::net::remote::Hop;
+        match value {
+            Hop::Discovery => Self::Discovery,
+            Hop::Ticket => Self::Ticket,
+            Hop::Socket => Self::Socket,
+            Hop::Hello => Self::Hello,
+            Hop::Snapshot => Self::Snapshot,
+            Hop::Live => Self::Live,
+            Hop::Storage => Self::Storage,
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum RecoveryStep {
+    Retry,
+    CheckHost,
+    CheckNetwork,
+    PairAgain,
+    CheckPermissions,
+    UpdateClient,
+    CheckClock,
+    CheckStorage,
+}
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ConnectionDiagnosis {
+    pub headline: EnvironmentPhase,
+    pub failed_hop: Option<ConnectionHop>,
+    pub cause: Option<RemoteFailure>,
+    pub retry_at: Option<f64>,
+    pub steps: Vec<RecoveryStep>,
 }
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SshTargetView {
@@ -107,30 +158,46 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
         Phase::Backoff => (EnvironmentPhase::Backoff, Connection::Reconnecting),
         Phase::Blocked => (EnvironmentPhase::Blocked, Connection::Blocked),
     };
-    let failure = status.failure.map(|f| match f {
-        Failure::InvalidLink => RemoteFailure::InvalidLink,
-        Failure::Permission => RemoteFailure::Permission,
-        Failure::Authentication => RemoteFailure::Authentication,
-        Failure::Unsupported => RemoteFailure::Unsupported,
-        Failure::IdentityMismatch => RemoteFailure::IdentityMismatch,
-        Failure::EndpointUnavailable => RemoteFailure::EndpointUnavailable,
-        Failure::Storage => RemoteFailure::Storage,
-        Failure::ClockSkew => RemoteFailure::ClockSkew,
-        Failure::RelayError => RemoteFailure::RelayError,
-        Failure::ApprovalPending => RemoteFailure::ApprovalPending,
-        Failure::TunnelDown => RemoteFailure::TunnelDown,
-        Failure::OriginUnreachable => RemoteFailure::OriginUnreachable,
-        Failure::Dns => RemoteFailure::Dns,
-        Failure::Tls => RemoteFailure::Tls,
-        Failure::Refused => RemoteFailure::Refused,
-        Failure::Timeout => RemoteFailure::Timeout,
-        Failure::InvalidResponse => RemoteFailure::InvalidResponse,
-        Failure::Unknown => RemoteFailure::Unknown,
-        Failure::NotLinked => RemoteFailure::NotLinked,
-        Failure::TunnelPending => RemoteFailure::TunnelPending,
-        Failure::TunnelNotEnabled => RemoteFailure::TunnelNotEnabled,
-    });
+    let failure = status.failure.map(failure_view);
+    let steps = match status.failure {
+        Some(Failure::Authentication | Failure::IdentityMismatch | Failure::InvalidLink) => {
+            vec![RecoveryStep::PairAgain]
+        }
+        Some(Failure::Permission) => vec![RecoveryStep::CheckPermissions],
+        Some(Failure::Unsupported) => vec![RecoveryStep::UpdateClient],
+        Some(Failure::ClockSkew) => vec![RecoveryStep::CheckClock],
+        Some(Failure::Storage) => vec![RecoveryStep::CheckStorage, RecoveryStep::Retry],
+        Some(
+            Failure::Dns
+            | Failure::Tls
+            | Failure::Timeout
+            | Failure::EndpointUnavailable
+            | Failure::OriginUnreachable
+            | Failure::TunnelDown
+            | Failure::TunnelNotEnabled
+            | Failure::RelayError
+            | Failure::Refused
+            | Failure::ApprovalPending
+            | Failure::TunnelPending
+            | Failure::NotLinked
+            | Failure::Unknown
+            | Failure::InvalidResponse,
+        ) => vec![
+            RecoveryStep::CheckHost,
+            RecoveryStep::CheckNetwork,
+            RecoveryStep::Retry,
+        ],
+        None => vec![],
+    };
+
     EnvironmentView {
+        diagnosis: Some(ConnectionDiagnosis {
+            headline: phase,
+            failed_hop: status.failed_hop.map(Into::into),
+            cause: failure,
+            retry_at: status.retry_at.map(|v| v as f64),
+            steps,
+        }),
         env_id: id.into(),
         alias: status.preferences.alias.clone(),
         advertised_label: status.advertised_label.clone(),
@@ -165,6 +232,14 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
             .iter()
             .map(|r| RouteView {
                 id: r.id.clone(),
+                sign_in_refused: status
+                    .outcomes
+                    .get(&r.id)
+                    .is_some_and(|v| v.failure == Some(Failure::Authentication)),
+                last_outcome: status.outcomes.get(&r.id).map(|o| RouteOutcomeView {
+                    hop: o.hop.into(),
+                    cause: o.failure.map(failure_view),
+                }),
                 learned: r.learned,
                 in_use: status.active_route.as_ref() == Some(&r.id),
                 origin: r.origin.clone(),
@@ -414,6 +489,7 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
         server_version: None,
         ssh_alias: None,
         ssh_targets: vec![],
+        diagnosis: None,
         kind: EnvironmentKind::Local,
         label: env_id.into(),
         routes: vec![],
@@ -629,5 +705,32 @@ mod tests {
         let rejected = environment("local", &rejected);
         assert_eq!(rejected.error, Some(OfflineReason::Rejected));
         assert_eq!(rejected.rejection, Some(FailureCode::ProtocolMismatch));
+    }
+}
+
+fn failure_view(f: s1_client_core::net::remote::Failure) -> RemoteFailure {
+    use s1_client_core::net::remote::Failure;
+    match f {
+        Failure::InvalidLink => RemoteFailure::InvalidLink,
+        Failure::Permission => RemoteFailure::Permission,
+        Failure::Authentication => RemoteFailure::Authentication,
+        Failure::Unsupported => RemoteFailure::Unsupported,
+        Failure::IdentityMismatch => RemoteFailure::IdentityMismatch,
+        Failure::EndpointUnavailable => RemoteFailure::EndpointUnavailable,
+        Failure::Storage => RemoteFailure::Storage,
+        Failure::ClockSkew => RemoteFailure::ClockSkew,
+        Failure::RelayError => RemoteFailure::RelayError,
+        Failure::ApprovalPending => RemoteFailure::ApprovalPending,
+        Failure::TunnelDown => RemoteFailure::TunnelDown,
+        Failure::OriginUnreachable => RemoteFailure::OriginUnreachable,
+        Failure::Dns => RemoteFailure::Dns,
+        Failure::Tls => RemoteFailure::Tls,
+        Failure::Refused => RemoteFailure::Refused,
+        Failure::Timeout => RemoteFailure::Timeout,
+        Failure::InvalidResponse => RemoteFailure::InvalidResponse,
+        Failure::Unknown => RemoteFailure::Unknown,
+        Failure::NotLinked => RemoteFailure::NotLinked,
+        Failure::TunnelPending => RemoteFailure::TunnelPending,
+        Failure::TunnelNotEnabled => RemoteFailure::TunnelNotEnabled,
     }
 }

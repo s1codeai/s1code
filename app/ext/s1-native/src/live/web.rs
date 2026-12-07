@@ -123,7 +123,7 @@ fn on_response(session: &DevSession, response: Response) -> Result<(), RpcError>
     let pending = session.0.pending.borrow_mut().remove(&response.id);
     match pending {
         Some(Pending::Hello) => {
-            response.decode::<Hello>()?;
+            crate::state::primary(response.decode::<Hello>()?);
             session.send::<EnvSubscribe>(&Empty {}, Pending::Snapshot)?;
         }
         Some(Pending::Snapshot) => {

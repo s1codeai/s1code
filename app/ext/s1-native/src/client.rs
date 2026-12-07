@@ -129,6 +129,9 @@ impl Client {
         #[cfg(not(target_arch = "wasm32"))]
         let _ = (id, value);
     }
+    pub fn wake_connections(online: bool) {
+        live::remote::wake_system(online)
+    }
     pub fn set_network_available(online: bool) {
         live::remote::network(online);
     }

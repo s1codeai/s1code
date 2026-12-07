@@ -15,7 +15,7 @@ enum Access {
 fn access(op: &str) -> Option<Access> {
     use Scope::*;
     Some(match op {
-        Hello::NAME => Access::Session,
+        Hello::NAME | EnvironmentDescribe::NAME => Access::Session,
         AccessGet::NAME | DevicesList::NAME => Access::Scope(AccessRead),
         PairIssue::NAME | PairRevoke::NAME | SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
             Access::Scope(AccessWrite)

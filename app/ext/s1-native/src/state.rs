@@ -6,12 +6,27 @@ pub const LOCAL: &str = "local";
 
 #[derive(Default)]
 pub struct State {
+    pub primary: Option<s1_protocol::ops::HelloResult>,
     pub slots: BTreeMap<String, Live>,
     serial: u64,
 }
 
 thread_local! {pub static STATE:RefCell<State>=RefCell::new(State::default());}
 
+pub fn is_primary(id: &str) -> bool {
+    STATE.with_borrow(|s| s.primary.as_ref().and_then(|p| p.environment_id.as_deref()) == Some(id))
+}
+pub fn primary(hello: s1_protocol::ops::HelloResult) {
+    if let Some(id) = &hello.environment_id
+        && STATE.with_borrow(|s| s.slots.contains_key(id))
+    {
+        let previous = crate::topics::previous_threads(id);
+        STATE.with_borrow_mut(|s| s.slots.remove(id));
+        crate::topics::publish_reset(id, previous);
+    }
+    STATE.with_borrow_mut(|s| s.primary = Some(hello));
+    crate::topics::post_environments();
+}
 pub fn known(id: &str) -> bool {
     id == LOCAL || STATE.with_borrow(|s| s.slots.contains_key(id))
 }

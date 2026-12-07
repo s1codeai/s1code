@@ -1,3 +1,5 @@
+import { lifecycle, network, wakeCount } from "nsh";
+import { watch } from "../lib/reactive";
 import { Client } from "s1-native";
 import type { BrowserRequest } from "s1-native";
 
@@ -135,3 +137,8 @@ export function installBrowserHost() {
     );
   });
 }
+
+watch(() => ({ network: network(), lifecycle: lifecycle(), wake: wakeCount() }), state => {
+  if (state.lifecycle === "active") Client.wakeConnections(state.network.online);
+  else Client.setNetworkAvailable(state.network.online);
+});

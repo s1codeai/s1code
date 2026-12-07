@@ -98,7 +98,7 @@ impl Drop for Daemon {
 
 struct Client {
     handle: SessionHandle,
-    updates: mpsc::UnboundedReceiver<Update>,
+    updates: mpsc::Receiver<Update>,
     store: ClientStore,
     link: Link,
     links: Vec<Link>,
@@ -109,7 +109,7 @@ struct Client {
 impl Client {
     fn connect(socket: &Path) -> Self {
         let (handle, inbox) = channel();
-        let (tx, updates) = mpsc::unbounded_channel();
+        let (tx, updates) = mpsc::channel(128);
         let config = SessionConfig {
             socket: socket.to_owned(),
             launch: None,
@@ -119,7 +119,7 @@ impl Client {
         tokio::spawn(run(config, inbox, tx));
         Self::with_updates(handle, updates)
     }
-    fn with_updates(handle: SessionHandle, updates: mpsc::UnboundedReceiver<Update>) -> Self {
+    fn with_updates(handle: SessionHandle, updates: mpsc::Receiver<Update>) -> Self {
         Self {
             handle,
             updates,
@@ -138,6 +138,7 @@ impl Client {
                 .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
                 .expect("session ended");
             match update {
+                Update::Primary(_) => (),
                 Update::Remote(status) => {
                     self.active_route = status.active_route;
                     use s1_client_core::net::remote::Phase;
@@ -985,7 +986,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .unwrap();
     alternate_link.set_online(false).await;
     let (handle, inbox) = s1_client_core::net::remote_channel();
-    let (tx, rx) = mpsc::unbounded_channel();
+    let (tx, rx) = mpsc::channel(128);
     let (wake, signal) = tokio::sync::watch::channel(s1_client_core::net::remote::Wake::default());
     tokio::spawn(s1_client_core::net::remote::supervise(
         saved, inbox, tx, signal,

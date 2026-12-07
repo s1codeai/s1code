@@ -111,7 +111,7 @@ async fn perform<T>(f: impl Future<Output = Result<T, Failure>>) -> Result<T, Fa
 fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, Failure> {
     saved.validate()?;
     let id = saved.id.clone();
-    let (tx, rx) = mpsc::unbounded_channel();
+    let (tx, rx) = mpsc::channel(128);
     let (wake, signal) = watch::channel(remote::Wake {
         online: ONLINE.get(),
         ..Default::default()
@@ -177,7 +177,7 @@ pub async fn restore() -> ActionResult {
         Ok(report) => {
             let mut invalid = report.invalid;
             for entry in report.entries {
-                if crate::state::known(&entry.id) {
+                if crate::state::known(&entry.id) || crate::state::is_primary(&entry.id) {
                     continue;
                 }
                 if start(entry).is_err() {
@@ -217,6 +217,12 @@ pub async fn preview(
                 ..Default::default()
             }
         }
+        Ok(invite) if crate::state::is_primary(&invite.descriptor.environment_id) => {
+            PairingPreview {
+                code: Some(FailureCode::AlreadyExists),
+                ..Default::default()
+            }
+        }
         Ok(invite) => {
             let id = NEXT.with(|next| {
                 let id = next.get() + 1;
@@ -248,6 +254,12 @@ pub async fn confirm(id: String, label: String) -> ActionResult {
     let _guard = edit.lock().await;
     let attempt = INVITES.with_borrow(|invites| invites.get(&id).cloned());
     let issued = match attempt {
+        Some(Attempt::Preview(invite))
+            if crate::state::is_primary(&invite.descriptor.environment_id) =>
+        {
+            cancel(&id);
+            return ActionResult::with_id(LOCAL.into());
+        }
         Some(Attempt::Preview(invite)) => match perform(remote::confirm(invite, label)).await {
             Ok(issued) => {
                 INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued.clone())));
@@ -320,6 +332,17 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
     }
 }
 
+pub fn wake_system(online: bool) {
+    ONLINE.set(online);
+    STATE.with_borrow(|s| {
+        for e in s.slots.values().filter_map(|l| l.remote.as_ref()) {
+            e.wake.send_modify(|w| {
+                w.online = online;
+                w.revision = w.revision.wrapping_add(1)
+            });
+        }
+    });
+}
 pub fn network(online: bool) {
     if ONLINE.replace(online) == online {
         return;
@@ -367,11 +390,22 @@ pub async fn forget(id: String) -> ActionResult {
     ActionResult::ok()
 }
 
-pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::UnboundedReceiver<Update>) {
+pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Update>) {
     while let Some(first) = rx.recv().await {
         let mut batch = vec![first];
-        while let Ok(more) = rx.try_recv() {
+        while batch.len() < 128
+            && let Ok(more) = rx.try_recv()
+        {
             batch.push(more)
+        }
+        if id == LOCAL
+            && STATE.with_borrow(|s| s.slots.get(&id).is_some_and(|l| l.generation == generation))
+            && let Some(hello) = batch.iter().find_map(|u| match u {
+                Update::Primary(hello) => Some(hello),
+                _ => None,
+            })
+        {
+            crate::state::primary(hello.clone())
         }
         let applied = STATE.with_borrow_mut(|state| {
             let live = state.slots.get_mut(&id)?;
@@ -383,6 +417,7 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::UnboundedRec
             let mut online = false;
             for update in batch {
                 let next = match update {
+                    Update::Primary(_) => continue,
                     Update::Remote(status) => {
                         let remote = live.remote.as_mut()?;
                         online |= status.phase == Phase::Connected

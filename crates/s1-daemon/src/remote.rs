@@ -320,6 +320,10 @@ struct UpgradeQuery {
     #[serde(rename = "wsTicket")]
     ticket: String,
     dpop: Option<String>,
+    #[serde(rename = "protocolMajor")]
+    major: Option<u16>,
+    #[serde(rename = "environmentId")]
+    environment: Option<String>,
 }
 
 async fn route(
@@ -514,6 +518,18 @@ async fn route(
     let session = engine
         .store()
         .admit(&dpop::digest(query.ticket), key.as_ref(), now)?;
+    if query
+        .major
+        .is_some_and(|major| major != s1_protocol::PROTOCOL_VERSION.major)
+    {
+        return Ok(empty(StatusCode::UPGRADE_REQUIRED));
+    }
+    if query
+        .environment
+        .is_some_and(|id| id != origin.identity.id.to_string())
+    {
+        return Ok(empty(StatusCode::CONFLICT));
+    }
     let response = create_response_with_body(&request, || Full::new(Bytes::new()))
         .map_err(|_| AuthError::Request)?;
     let upgrade = hyper::upgrade::on(&mut request);

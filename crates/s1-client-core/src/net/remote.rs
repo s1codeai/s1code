@@ -5,6 +5,10 @@ use s1_protocol::remote::{
     self, Descriptor, DirectEndpoint, Exchange, Network, SessionToken, Ticket,
 };
 use s1_protocol::{ErrorCode, PROTOCOL_VERSION};
+use s1_protocol::{
+    Request, Response, ServerMessage,
+    ops::{Empty, EnvSubscribe, EnvironmentDescribe},
+};
 use s1_transport::Connection;
 use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
@@ -121,8 +125,25 @@ pub struct Route {
     pub network: RouteNetwork,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hop {
+    Discovery,
+    Ticket,
+    Socket,
+    Hello,
+    Snapshot,
+    Live,
+    Storage,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RouteOutcome {
+    pub hop: Hop,
+    pub failure: Option<Failure>,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
+    pub outcomes: BTreeMap<String, RouteOutcome>,
+    pub failed_hop: Option<Hop>,
     pub preferences: Preferences,
     pub advertised_label: String,
     pub server_version: Option<String>,
@@ -273,6 +294,8 @@ impl Saved {
     }
     pub fn status(&self) -> Status {
         Status {
+            outcomes: Default::default(),
+            failed_hop: None,
             preferences: self.preferences.clone(),
             advertised_label: self.label.clone(),
             server_version: self.server_version.clone(),
@@ -370,6 +393,29 @@ fn http() -> Result<Http, Failure> {
     web::host()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn network_error(error: &(dyn std::error::Error + 'static)) -> Failure {
+    let mut cause = Some(error);
+    while let Some(e) = cause {
+        if let Some(io) = e.downcast_ref::<std::io::Error>() {
+            match io.kind() {
+                std::io::ErrorKind::ConnectionRefused => return Failure::Refused,
+                std::io::ErrorKind::TimedOut => return Failure::Timeout,
+                _kind => (),
+            }
+        }
+        let message = e.to_string().to_ascii_lowercase();
+        if message.contains("dns error") || message.contains("failed to lookup address") {
+            return Failure::Dns;
+        }
+        if message.contains("invalid peer certificate") || message.contains("tls handshake") {
+            return Failure::Tls;
+        }
+        cause = e.source();
+    }
+    Failure::EndpointUnavailable
+}
+
 async fn response<T: serde::de::DeserializeOwned>(
     client: &Http,
     method: &str,
@@ -385,11 +431,13 @@ async fn response<T: serde::de::DeserializeOwned>(
             for (name, value) in headers {
                 request = request.header(name, value)
             }
-            let response = request
-                .body(body)
-                .send()
-                .await
-                .map_err(|_| Failure::EndpointUnavailable)?;
+            let response = request.body(body).send().await.map_err(|e| {
+                if e.is_timeout() {
+                    Failure::Timeout
+                } else {
+                    network_error(&e)
+                }
+            })?;
             let status = response.status().as_u16();
             let mut response = response;
             let mut bytes = Vec::new();
@@ -399,7 +447,7 @@ async fn response<T: serde::de::DeserializeOwned>(
                 .map_err(|_| Failure::EndpointUnavailable)?
             {
                 if bytes.len() + chunk.len() > 1024 * 1024 {
-                    return Err(Failure::Unsupported);
+                    return Err(Failure::InvalidResponse);
                 }
                 bytes.extend(chunk);
             }
@@ -407,10 +455,17 @@ async fn response<T: serde::de::DeserializeOwned>(
         };
         #[cfg(target_arch = "wasm32")]
         let (status, bytes) = client.http(method, &url, headers, body).await?;
+        let code = (status != 200)
+            .then(|| serde_json::from_slice::<serde_json::Value>(&bytes))
+            .and_then(Result::ok)
+            .and_then(|v| v["code"].as_str().map(str::to_owned));
         match status {
-            401 | 403 => Err(Failure::Authentication),
+            401 if code.as_deref() == Some("clock_skew") => Err(Failure::ClockSkew),
+            401 => Err(Failure::Authentication),
+            403 => Err(Failure::Permission),
+            400 if code.as_deref() == Some("invalid_scope") => Err(Failure::Permission),
             426 => Err(Failure::Unsupported),
-            200 => serde_json::from_slice(&bytes).map_err(|_| Failure::Unsupported),
+            200 => serde_json::from_slice(&bytes).map_err(|_| Failure::InvalidResponse),
             _status => Err(Failure::EndpointUnavailable),
         }
     };
@@ -421,7 +476,7 @@ async fn bounded<T>(
     work: impl Future<Output = Result<T, Failure>>,
     time: Duration,
 ) -> Result<T, Failure> {
-    tokio::select! {result=work=>result,()=delay(time)=>Err(Failure::EndpointUnavailable)}
+    tokio::select! {result=work=>result,()=delay(time)=>Err(Failure::Timeout)}
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -530,17 +585,17 @@ pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Fai
 
 pub async fn save_pairing(issued: &Saved) -> Result<Saved, Failure> {
     loop {
-        let previous = load_report()
-            .await?
-            .entries
-            .into_iter()
-            .find(|e| e.id == issued.id);
+        let report = load_report().await?;
+        let previous = report.entries.into_iter().find(|e| e.id == issued.id);
         let mut entry = issued.clone();
         if let Some(old) = &previous {
             entry.keep_pairing(old.clone())?;
         }
         if catalog::persist(previous.as_ref(), &mut entry).await? {
             return Ok(entry);
+        }
+        if report.invalid && previous.is_none() {
+            return Err(Failure::Storage);
         }
     }
 }
@@ -738,7 +793,8 @@ async fn dial(
     client: &Http,
     entry: &Saved,
     route: &Route,
-) -> Result<(Connection, String), Failure> {
+    hop: &mut Hop,
+) -> Result<(Connection, String, Response), Failure> {
     let credential = entry.credential_for(route).ok_or(Failure::Permission)?;
     let bound = credential.proof_expires_at.is_some();
     let target = format!("{}{}", route.origin, remote::RPC_TICKET);
@@ -756,6 +812,7 @@ async fn dial(
             proof::sign("POST", &target, Some(&credential.token)).await?,
         ));
     }
+    *hop = Hop::Ticket;
     let ticket: Ticket = response(client, "POST", target, headers, vec![]).await?;
     use sha2::{Digest, Sha256};
     let namespace = format!("{:x}", Sha256::digest(ticket.ticket.as_bytes()));
@@ -764,7 +821,9 @@ async fn dial(
         .map_err(|_| Failure::InvalidLink)?;
     url.set_path(remote::SOCKET);
     url.query_pairs_mut()
-        .append_pair("wsTicket", &ticket.ticket);
+        .append_pair("wsTicket", &ticket.ticket)
+        .append_pair("protocolMajor", &PROTOCOL_VERSION.major.to_string())
+        .append_pair("environmentId", &entry.id);
     if bound {
         let signed = proof::sign(
             "GET",
@@ -774,14 +833,26 @@ async fn dial(
         .await?;
         url.query_pairs_mut().append_pair("dpop", &signed);
     }
-    bounded(
+    *hop = Hop::Socket;
+    let mut conn = bounded(
         async {
             #[cfg(not(target_arch = "wasm32"))]
-            let mut conn = s1_transport::websocket::connect(url.as_str())
-                .await
-                .map_err(|_| Failure::EndpointUnavailable)?;
+            {
+                s1_transport::websocket::connect(url.as_str())
+                    .await
+                    .map_err(|_| Failure::EndpointUnavailable)
+            }
             #[cfg(target_arch = "wasm32")]
-            let mut conn = client.socket(url.as_str()).await?;
+            {
+                client.socket(url.as_str()).await
+            }
+        },
+        Duration::from_secs(15),
+    )
+    .await?;
+    *hop = Hop::Hello;
+    bounded(
+        async {
             super::session::greet(
                 &mut conn,
                 "s1code",
@@ -790,16 +861,58 @@ async fn dial(
             )
             .await
             .map_err(|e| match e {
-                OfflineReason::Rejected(_) => Failure::Unsupported,
-                _unreachable => Failure::EndpointUnavailable,
-            })?;
-            Ok((conn, namespace))
+                OfflineReason::Rejected(ErrorCode::ProtocolMismatch) => Failure::Unsupported,
+                OfflineReason::Rejected(ErrorCode::InvalidParams) => Failure::IdentityMismatch,
+                OfflineReason::Rejected(ErrorCode::InsufficientScope) => Failure::Permission,
+                _reason => Failure::InvalidResponse,
+            })
         },
-        Duration::from_secs(5),
+        Duration::from_secs(15),
     )
-    .await
+    .await?;
+    *hop = Hop::Snapshot;
+    let reply = bounded(snapshot(&mut conn), Duration::from_secs(75)).await?;
+    Ok((conn, namespace, reply))
 }
 
+async fn snapshot(conn: &mut Connection) -> Result<Response, Failure> {
+    let request = Request::new::<EnvSubscribe>("initial-snapshot", &Empty {})
+        .map_err(|_| Failure::InvalidResponse)?;
+    conn.send_json(&request)
+        .await
+        .map_err(|_| Failure::EndpointUnavailable)?;
+    let Some(ServerMessage::Response(reply)) = conn
+        .recv_json()
+        .await
+        .map_err(|_| Failure::InvalidResponse)?
+    else {
+        return Err(Failure::EndpointUnavailable);
+    };
+    if reply.id != request.id {
+        return Err(Failure::InvalidResponse);
+    }
+    if !reply.ok {
+        return Err(
+            if reply
+                .error
+                .as_ref()
+                .is_some_and(|e| e.code == ErrorCode::InsufficientScope)
+            {
+                Failure::Permission
+            } else {
+                Failure::InvalidResponse
+            },
+        );
+    }
+    Ok(reply)
+}
+struct Lease {
+    conn: Connection,
+    nonce: String,
+    route: Route,
+    descriptor: Descriptor,
+    snapshot: Response,
+}
 async fn renew(client: &Http, entry: &mut Saved, route: &Route) -> Result<(), Failure> {
     let credential = entry.credential_for(route).ok_or(Failure::Permission)?;
     if !credential
@@ -856,7 +969,7 @@ async fn renew(client: &Http, entry: &mut Saved, route: &Route) -> Result<(), Fa
     Ok(())
 }
 
-async fn open(entry: &mut Saved) -> Result<(Connection, String, String, Descriptor), Failure> {
+async fn open(entry: &mut Saved, status: &mut Status) -> Result<Lease, Failure> {
     let client = http()?;
     let candidates = entry.routes.clone();
     let mut probes = FuturesUnordered::new();
@@ -888,12 +1001,43 @@ async fn open(entry: &mut Saved) -> Result<(Connection, String, String, Descript
             let route: &Route = &candidates[i];
             if let Err(error) = renew(&client, entry, route).await {
                 failure = error;
+                status.failed_hop = Some(Hop::Ticket);
+                status.outcomes.insert(
+                    route.id.clone(),
+                    RouteOutcome {
+                        hop: Hop::Ticket,
+                        failure: Some(error),
+                    },
+                );
                 continue;
             }
-            match dial(&client, entry, route).await {
-                Ok((conn, nonce)) => return Ok((conn, nonce, route.id.clone(), desc)),
-                Err(Failure::Unsupported) => return Err(Failure::Unsupported),
+            let mut hop = Hop::Ticket;
+            match dial(&client, entry, route, &mut hop).await {
+                Ok((conn, nonce, snapshot)) => {
+                    status.outcomes.insert(
+                        route.id.clone(),
+                        RouteOutcome {
+                            hop: Hop::Live,
+                            failure: None,
+                        },
+                    );
+                    return Ok(Lease {
+                        conn,
+                        nonce,
+                        snapshot,
+                        route: route.clone(),
+                        descriptor: desc,
+                    });
+                }
                 Err(error) => {
+                    status.failed_hop = Some(hop);
+                    status.outcomes.insert(
+                        route.id.clone(),
+                        RouteOutcome {
+                            hop,
+                            failure: Some(error),
+                        },
+                    );
                     failure = error;
                     continue;
                 }
@@ -904,13 +1048,12 @@ async fn open(entry: &mut Saved) -> Result<(Connection, String, String, Descript
             Some((i,result))=probes.next()=> {
                 if i==0{preferred_pending=false}
                 match result {
-                    Ok(desc) if desc.environment_id!=entry.id=>failure=Failure::IdentityMismatch,
+                    Ok(desc) if desc.environment_id!=entry.id=>{failure=Failure::IdentityMismatch;status.outcomes.insert(candidates[i].id.clone(),RouteOutcome{hop:Hop::Discovery,failure:Some(failure)});},
                     Ok(desc)=>{
-                        PROTOCOL_VERSION.negotiate(desc.protocol_version).map_err(|_|Failure::Unsupported)?;
+
                         ready.insert(i,desc);
                     },
-                    Err(error) if failure==Failure::EndpointUnavailable=>failure=error,
-                    Err(_error)=>(),
+                    Err(error)=>{status.outcomes.insert(candidates[i].id.clone(),RouteOutcome{hop:Hop::Discovery,failure:Some(error)});if status.failed_hop.is_none(){failure=error;status.failed_hop=Some(Hop::Discovery)}},
                 }
             }
         }
@@ -954,22 +1097,131 @@ impl Default for Wake {
     }
 }
 
+fn learn(entry: &mut Saved, desc: &Descriptor, route: &Route) {
+    let issuer = route
+        .credential_origin
+        .as_deref()
+        .unwrap_or(&entry.paired_origin);
+    entry.routes = routes(entry, &desc.direct_endpoints, issuer);
+    entry.label = desc.label.clone();
+    entry.ssh_targets = desc.ssh_targets.clone();
+    entry.server_version = desc.server_version.clone();
+}
+fn connected(status: &mut Status, entry: &Saved, route: &Route) {
+    let base = entry.status();
+    status.routes = base.routes;
+    status.label = base.label;
+    status.advertised_label = base.advertised_label;
+    status.preferences = base.preferences;
+    status.server_version = base.server_version;
+    status.ssh_targets = base.ssh_targets;
+    status.phase = Phase::Connected;
+    status.active_route = Some(route.id.clone());
+    status.failure = None;
+    status.failed_hop = None;
+}
+async fn monitor(
+    handle: &super::SessionHandle,
+    wake: &mut watch::Receiver<Wake>,
+    entry: &mut Saved,
+    persisted: &mut Saved,
+    route: &Route,
+    status: &mut Status,
+    updates: &mpsc::Sender<Update>,
+) -> Result<Option<Lease>, Failure> {
+    let client = http()?;
+    loop {
+        let dirty = entry.routes != persisted.routes
+            || entry.label != persisted.label
+            || entry.ssh_targets != persisted.ssh_targets
+            || entry.server_version != persisted.server_version
+            || entry.revision != persisted.revision;
+        let mut wait = 20;
+        if dirty {
+            let mut candidate = entry.clone();
+            match catalog::persist(Some(persisted), &mut candidate).await {
+                Ok(true) => {
+                    *persisted = candidate.clone();
+                    *entry = candidate
+                }
+                Ok(false) => {
+                    if let Some(current) = load_report()
+                        .await?
+                        .entries
+                        .into_iter()
+                        .find(|r| r.id == entry.id)
+                    {
+                        if !current.preferences.enabled {
+                            return Ok(None);
+                        }
+                        *persisted = current.clone();
+                        *entry = current;
+                    } else if persisted.revision > 0 {
+                        return Ok(None);
+                    }
+                }
+                Err(_) => wait = 1,
+            }
+        }
+        tokio::select! {_=delay(Duration::from_secs(wait))=>(),r=wake.changed()=>{if r.is_err(){return Ok(None)}}}
+        let desc = bounded(
+            async {
+                match handle.request::<EnvironmentDescribe>(&Empty {}).await {
+                    Ok(d) => Ok(d),
+                    Err(e) if e.code == ErrorCode::UnknownOp => {
+                        descriptor(&client, &route.origin).await
+                    }
+                    Err(_) => Err(Failure::EndpointUnavailable),
+                }
+            },
+            Duration::from_secs(15),
+        )
+        .await?;
+        if desc.environment_id != entry.id {
+            return Err(Failure::IdentityMismatch);
+        }
+        learn(entry, &desc, route);
+        connected(status, entry, route);
+        if updates.send(Update::Remote(status.clone())).await.is_err() {
+            return Ok(None);
+        }
+        if let Some(preferred) = entry.routes.first().filter(|p| p.id != route.id).cloned()
+            && let Ok(desc) = descriptor(&client, &preferred.origin).await
+            && desc.environment_id == entry.id
+            && renew(&client, entry, &preferred).await.is_ok()
+            && let Ok((conn, nonce, snapshot)) =
+                dial(&client, entry, &preferred, &mut Hop::Ticket).await
+        {
+            return Ok(Some(Lease {
+                conn,
+                nonce,
+                snapshot,
+                route: preferred,
+                descriptor: desc,
+            }));
+        }
+        renew(&client, entry, route).await?;
+    }
+}
+
 pub async fn supervise(
     mut entry: Saved,
     mut inbox: SessionInbox,
-    updates: mpsc::UnboundedSender<Update>,
+    updates: mpsc::Sender<Update>,
     mut wake: watch::Receiver<Wake>,
 ) {
     let mut watched = Watched::new();
     let mut failures = 0;
     let mut status = entry.status();
+    let mut promoted = None;
+    let mut persisted = entry.clone();
     loop {
         if !wake.borrow().online {
             status.phase = Phase::Offline;
             status.active_route = None;
             status.retry_at = None;
             status.failure = Some(Failure::EndpointUnavailable);
-            if updates.send(Update::Remote(status.clone())).is_err() {
+            if updates.send(Update::Remote(status.clone())).await.is_err() {
                 return;
             }
             loop {
@@ -988,49 +1240,42 @@ pub async fn supervise(
         status.active_route = None;
         status.retry_at = None;
         status.failure = None;
-        if updates.send(Update::Remote(status.clone())).is_err() {
+        if updates.send(Update::Remote(status.clone())).await.is_err() {
             return;
         }
-        let opened = tokio::select! {r=open(&mut entry)=>r,r=wake.changed()=>{if r.is_err(){return}continue}};
+        status.failed_hop = None;
+        let opened = match promoted.take() {
+            Some(lease) => Ok(lease),
+            None => {
+                tokio::select! {r=open(&mut entry,&mut status)=>r,r=wake.changed()=>{if r.is_err(){return}continue}}
+            }
+        };
         let mut quick = false;
         let failure = match opened {
-            Ok((conn, nonce, id, desc)) => {
-                let issuer = entry
-                    .routes
-                    .iter()
-                    .find(|r| r.id == id)
-                    .and_then(|r| r.credential_origin.as_deref())
-                    .unwrap_or(&entry.paired_origin);
-                let next = routes(&entry, &desc.direct_endpoints, issuer);
-                if next != entry.routes || desc.label != entry.label {
-                    let previous = entry.clone();
-                    entry.routes = next;
-                    entry.label = desc.label;
-                    if catalog::persist(Some(&previous), &mut entry).await.is_err() {
-                        status.phase = Phase::Blocked;
-                        status.failure = Some(Failure::Storage);
-                        if updates.send(Update::Remote(status.clone())).is_err()
-                            || wake.changed().await.is_err()
-                        {
-                            return;
-                        }
-                        continue;
-                    }
-                }
-                status.routes = entry.routes.clone();
-                status.label = entry.status().label;
-                status.advertised_label = entry.label.clone();
-                status.server_version = desc.server_version;
-                status.ssh_targets = desc.ssh_targets;
+            Ok(lease) => {
+                let Lease {
+                    conn,
+                    nonce,
+                    route,
+                    descriptor,
+                    snapshot,
+                } = lease;
+                learn(&mut entry, &descriptor, &route);
                 let mut wire = Wire::new(conn);
+                wire.initial = Some(snapshot);
                 wire.generation = inbox.generation.clone();
                 inbox.set_namespace(nonce);
-                let mut connected = status.clone();
-                connected.phase = Phase::Connected;
-                connected.active_route = Some(id);
-                connected.failure = None;
-                wire.remote_status = Some(connected);
-                let result = tokio::select! {r=wire.serve(&mut inbox,&updates,&mut watched)=>r,r=wake.changed()=>{if r.is_err(){return}continue}};
+                connected(&mut status, &entry, &route);
+                wire.remote_status = Some(status.clone());
+                let Some(handle) = inbox.probe_handle() else {
+                    return;
+                };
+                let result = tokio::select! {
+                    r=wire.serve(&mut inbox,&updates,&mut watched)=>r,
+                    r=monitor(&handle,&mut wake,&mut entry,&mut persisted,&route,&mut status,&updates)=>{
+                        match r {Ok(Some(lease))=>{promoted=Some(lease);continue},Ok(None)=>return,Err(e)=>{status.failed_hop=Some(Hop::Live);status.outcomes.insert(route.id.clone(),RouteOutcome{hop:Hop::Live,failure:Some(e)});Outcome::Failed(OfflineReason::Disconnected)}}
+                    }
+                };
                 if wire
                     .online_since
                     .is_some_and(|start| now().saturating_sub(start) >= 30_000)
@@ -1046,7 +1291,11 @@ pub async fn supervise(
                     Outcome::Failed(OfflineReason::Rejected(ErrorCode::ProtocolMismatch)) => {
                         Failure::Unsupported
                     }
-                    Outcome::Failed(_reason) => Failure::EndpointUnavailable,
+                    Outcome::Failed(_reason) => status
+                        .outcomes
+                        .get(&route.id)
+                        .and_then(|o| o.failure)
+                        .unwrap_or(Failure::EndpointUnavailable),
                 }
             }
             Err(error) => error,
@@ -1060,21 +1309,20 @@ pub async fn supervise(
                 | Failure::InvalidLink
         );
         let wait = if quick {
-            Duration::from_millis(100)
+            Duration::from_millis(125 + u64::from(jitter(&entry.id, failures)) % 126)
         } else {
             backoff(failures, jitter(&entry.id, failures))
         };
         failures = failures.saturating_add(1);
         status.phase = if blocked {
             Phase::Blocked
-        } else if quick || status.attempt > 1 {
-            Phase::Backoff
         } else {
-            Phase::Offline
+            Phase::Backoff
         };
+        status.active_route = None;
         status.failure = Some(failure);
         status.retry_at = (!blocked).then(|| now() + wait.as_millis() as i64);
-        if updates.send(Update::Remote(status.clone())).is_err() {
+        if updates.send(Update::Remote(status.clone())).await.is_err() {
             return;
         }
         let pause = delay(wait);
@@ -1092,6 +1340,44 @@ pub async fn supervise(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_peer_has_separate_snapshot_and_live_deadlines() {
+        let (client, _peer) = tokio::io::duplex(4096);
+        let mut conn = Connection::new(client);
+        assert!(matches!(
+            bounded(snapshot(&mut conn), Duration::from_secs(75)).await,
+            Err(Failure::Timeout)
+        ));
+        let mut entry:Saved=serde_json::from_value(serde_json::json!({
+            "id":"fae55131-29bc-4927-b737-fff6dd256c77","label":"Host","paired_origin":"https://host.invalid","token":"unit",
+            "routes":[{"id":"https://host.invalid","origin":"https://host.invalid","network":"public"}]
+        })).unwrap();
+        let mut status = entry.status();
+        let mut persisted = entry.clone();
+        let (handle, inbox) = super::super::remote_channel();
+        inbox
+            .generation
+            .as_ref()
+            .unwrap()
+            .store(1, std::sync::atomic::Ordering::Release);
+        let (_wake, mut wake) = watch::channel(Wake::default());
+        let (updates, _rx) = mpsc::channel(1);
+        let route = entry.routes[0].clone();
+        assert!(matches!(
+            monitor(
+                &handle,
+                &mut wake,
+                &mut entry,
+                &mut persisted,
+                &route,
+                &mut status,
+                &updates
+            )
+            .await,
+            Err(Failure::Timeout)
+        ));
+    }
+
     #[test]
     fn editing_routes_preserves_preference_and_separate_credentials() {
         let make = |origin: &str, token: &str| {
