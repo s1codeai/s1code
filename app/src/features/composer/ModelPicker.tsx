@@ -442,7 +442,7 @@ export function ModelPicker(props: ModelPickerProps) {
         <MenuTrigger
           variant="picker"
           testID={props.testID}
-          leading={<If when={!props.triggerLabel && agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
+          leading={<If when={props.triggerLabel ? undefined : agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
           label={props.triggerLabel ?? pickerName(agent(), props.selection?.agentId, model())}
           detail={!props.triggerLabel && effort() ? reasoningLabel(effort(), selected()) : undefined}
           detailTestID={`${props.testID}-effort`}
