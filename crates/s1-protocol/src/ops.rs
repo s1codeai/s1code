@@ -21,7 +21,8 @@ use crate::project_clone::{
 };
 use crate::pull_request::{
     GitPreparePullRequestThreadInput, GitPreparePullRequestThreadResult, GitPullRequestRefInput,
-    GitResolvePullRequestResult, PullRequestRef, PullRequestStack,
+    GitResolvePullRequestResult, PullRequestRef, PullRequestStack, ThreadLinkPullRequestParams,
+    ThreadUnlinkPullRequestParams,
 };
 use crate::rpc::Op;
 use crate::settings::{Settings, SettingsUpdateParams};
@@ -495,6 +496,8 @@ op_table! {
     GitResolvePullRequest = "git.resolvePullRequest": GitPullRequestRefInput => GitResolvePullRequestResult;
     GitPreparePullRequestThread = "git.preparePullRequestThread": GitPreparePullRequestThreadInput => GitPreparePullRequestThreadResult;
     PullRequestStackGet = "pullRequests.stack": PullRequestRef => Option<PullRequestStack>;
+    ThreadLinkPullRequest = "thread.pull_request.link": ThreadLinkPullRequestParams => Empty;
+    ThreadUnlinkPullRequest = "thread.pull_request.unlink": ThreadUnlinkPullRequestParams => Empty;
 
     WorktreeList = "worktree.list": Empty => crate::worktree::WorktreeList;
     WorktreeRefresh = "worktree.refresh": Empty => crate::worktree::WorktreeList;

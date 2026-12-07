@@ -1,6 +1,7 @@
 mod credentials;
 mod discovery;
 mod limits;
+pub(crate) mod pull_requests;
 #[cfg(test)]
 mod tests;
 
@@ -155,6 +156,7 @@ struct GraphQlError {
     #[serde(rename = "type")]
     kind: Option<String>,
     message: Option<String>,
+    path: Option<Vec<serde_json::Value>>,
 }
 
 pub struct Forge {
@@ -166,10 +168,14 @@ pub struct Forge {
     clock: Clock,
     #[cfg(test)]
     test_transport: std::sync::OnceLock<(std::net::SocketAddr, Client)>,
+    #[cfg(feature = "fake-agent")]
+    fixture: Option<Result<(Url, Client), Error>>,
 }
 
 impl Forge {
     pub fn new(env: Env, clock: Clock) -> Self {
+        #[cfg(feature = "fake-agent")]
+        let fixture = env.get("S1_FAKE_GITHUB_URL").map(|value| fixture(value));
         Self {
             client: crate::http::direct()
                 .timeout(REQUEST_TIMEOUT)
@@ -183,6 +189,8 @@ impl Forge {
             clock,
             #[cfg(test)]
             test_transport: std::sync::OnceLock::new(),
+            #[cfg(feature = "fake-agent")]
+            fixture,
         }
     }
 
@@ -191,6 +199,16 @@ impl Forge {
     }
 
     pub async fn rest(&self, host: &GitHubHost, input: RestRequest<'_>) -> Result<Vec<u8>, Error> {
+        self.rest_with_accept(host, input, "application/vnd.github+json")
+            .await
+    }
+
+    async fn rest_with_accept(
+        &self,
+        host: &GitHubHost,
+        input: RestRequest<'_>,
+        accept: &str,
+    ) -> Result<Vec<u8>, Error> {
         let resource = Resource::Rest;
         let (client, mut url) = self.transport(host, resource)?;
         if input.path.is_empty()
@@ -211,7 +229,7 @@ impl Forge {
         }
         let request = client
             .request(input.method, url)
-            .header(header::ACCEPT, "application/vnd.github+json");
+            .header(header::ACCEPT, accept);
         let request = match input.body {
             Some(body) => request.json(body),
             None => request,
@@ -247,6 +265,16 @@ impl Forge {
                 .map_err(|_| Error::Invalid)?;
             return Ok((client, fixture));
         }
+        #[cfg(feature = "fake-agent")]
+        if let Some(fixture) = &self.fixture {
+            let (origin, client) = fixture.as_ref().map_err(|error| *error)?;
+            if host.as_str() != "github.com" {
+                return Err(Error::Invalid);
+            }
+            let mut result = origin.clone();
+            result.set_path(url.path());
+            return Ok((client, result));
+        }
         Ok((self.client.as_ref().map_err(|error| *error)?, url))
     }
 
@@ -258,7 +286,7 @@ impl Forge {
         request: reqwest::RequestBuilder,
         decode: impl FnOnce(Vec<u8>) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let held = self.credentials.get(host, &self.env).await?;
+        let held = self.credential(host).await?;
         let _slot = self.slots.acquire().await.map_err(|_| Error::Unreachable)?;
         let key = (host.clone(), held.fingerprint());
         let lease = self
@@ -276,7 +304,10 @@ impl Forge {
         let now = self.clock.now_ms();
         self.limits.observe(&key, resource, &headers, now);
         let bytes = response.as_deref().unwrap_or_default();
-        let errors = graphql_errors(resource, bytes);
+        let mut errors = graphql_errors(resource, bytes);
+        if status == StatusCode::OK {
+            errors.retain(|error| !missing_pull_comparison(error));
+        }
         if limits::rate_limited(status, &headers, bytes, &errors) {
             let retry_at = self
                 .limits
@@ -300,6 +331,37 @@ impl Forge {
         self.limits.success(&key, lease, now);
         Ok(result)
     }
+
+    async fn credential(&self, host: &GitHubHost) -> Result<credentials::Held, Error> {
+        #[cfg(feature = "fake-agent")]
+        if self.fixture.is_some() {
+            return credentials::Held::parse("s1-test-github-token");
+        }
+        self.credentials.get(host, &self.env).await
+    }
+}
+
+#[cfg(feature = "fake-agent")]
+fn fixture(value: &str) -> Result<(Url, Client), Error> {
+    let url = Url::parse(value).map_err(|_| Error::Invalid)?;
+    if url.scheme() != "http"
+        || url.path() != "/"
+        || url.query().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !url.host_str().is_some_and(|host| {
+            host.trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+        })
+    {
+        return Err(Error::Invalid);
+    }
+    let client = crate::http::loopback()
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .map_err(|_| Error::Unreachable)?;
+    Ok((url, client))
 }
 
 fn check_response(status: StatusCode, errors: &[GraphQlError]) -> Result<(), Error> {
@@ -324,6 +386,18 @@ fn check_response(status: StatusCode, errors: &[GraphQlError]) -> Result<(), Err
         return Err(Error::Invalid);
     }
     Ok(())
+}
+
+fn missing_pull_comparison(error: &GraphQlError) -> bool {
+    error.kind.as_deref() == Some("NOT_FOUND")
+        && error
+            .path
+            .as_deref()
+            .is_some_and(|path| path == ["repository", "pullRequest", "baseRef", "compare"])
+        && error
+            .message
+            .as_deref()
+            .is_some_and(|message| message.starts_with("Could not resolve head ref 'refs/pull/"))
 }
 
 fn graphql_errors(resource: Resource, body: &[u8]) -> Vec<GraphQlError> {

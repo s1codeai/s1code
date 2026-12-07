@@ -199,7 +199,7 @@ const THREAD_SELECT: &str =
                 'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
-         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup, service_tier
+         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup, service_tier, pull_requests
     FROM threads";
 
 const PROJECT_SELECT: &str =
@@ -237,6 +237,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         worktree_setup: r.parsed_opt(33, s1_protocol::worktree::WorktreeSetup::parse)?,
         branch: r.get(11)?,
         git_status: r.json_opt(27)?,
+        pull_requests: r.json_opt(35)?.unwrap_or_default(),
         delegation_result: r.json_opt(28)?,
         context_updated_at: r.get(29)?,
         pending_request: r.json_opt(30)?,

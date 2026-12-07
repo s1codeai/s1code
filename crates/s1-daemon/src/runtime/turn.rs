@@ -182,7 +182,7 @@ impl Runtime {
         if self.conn.is_some() {
             return Ok(());
         }
-        let config = self.session_config(&thread, spec.kind);
+        let config = self.session_config(&thread, spec.kind).await;
         let Some(start) = self.shared.launcher.start(&thread.agent_id, config) else {
             return Err((
                 RpcError::new(ErrorCode::AgentNotFound).with("agent_id", thread.agent_id.clone()),
@@ -229,8 +229,17 @@ impl Runtime {
         Ok(())
     }
 
-    pub(super) fn session_config(&self, thread: &ThreadSummary, kind: AgentKind) -> SessionConfig {
-        let (mcp, instructions) = match self.shared.mcp.mount(thread, kind) {
+    pub(super) async fn session_config(
+        &self,
+        thread: &ThreadSummary,
+        kind: AgentKind,
+    ) -> SessionConfig {
+        let has_forge = if let Some(engine) = self.shared.engine.upgrade() {
+            engine.github_repository(&thread.thread_id).await.is_some()
+        } else {
+            false
+        };
+        let (mcp, instructions) = match self.shared.mcp.mount(thread, kind, has_forge) {
             Some(mount) => (Some(mount.server), mount.instructions),
             None => (None, Vec::new()),
         };

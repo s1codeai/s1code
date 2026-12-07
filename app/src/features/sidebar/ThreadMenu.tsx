@@ -7,6 +7,7 @@ import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "./wor
 import { copyText } from "../../shared/feedback";
 import { focusWorktreeSettings } from "../../shared/dialogs";
 import { startRename, type RenamePlace } from "../../shared/rename";
+import { showPullRequests } from "../thread/PullRequests";
 import { archiveAction, deleteWithConfirm, pinAction } from "./actions";
 import { isFolded, isUnread, markSeen, markUnread, toggleFolded } from "./view";
 
@@ -34,6 +35,10 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
       <If when={isLive() && hasLocalCheckout(props.thread)}>
         <MenuItem testID="thread-menu-move-worktree" icon="branch" label={t("worktree.move")}
           disabled={!canMoveToWorktree(props.thread)} onSelect={() => void moveThreadToWorktree(props.thread)} />
+      </If>
+      <If when={isLive() && !props.thread.archived}>
+        <MenuItem testID="thread-menu-pr" icon="pull-request" label={t("pr.manage")}
+          onSelect={() => showPullRequests(props.thread)} />
       </If>
       <If when={props.thread.envId === LOCAL ? props.thread.worktreePath : null}>
         {(path) => <MenuItem testID="thread-menu-worktree-settings" icon="branch" label={t("worktree.openManagement")}

@@ -19,6 +19,7 @@ import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, startNewThread, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
+import { PullRequestDialogHost } from "../thread/PullRequests";
 import { FolderPromptHost } from "../newthread/FolderPrompt";
 import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
 import {
@@ -134,6 +135,7 @@ export function Shell() {
       </If>
       <SearchPalette />
       <ConfirmHost />
+      <PullRequestDialogHost />
       <FolderPromptHost />
       <ToastHost />
     </View>

@@ -141,8 +141,9 @@ pub(super) async fn refresh_checkout(
     git: &Git,
     observed: &CheckoutHead,
 ) -> Result<(), RpcError> {
-    let status = git.live_status().await?;
+    let mut status = git.live_status().await?;
     let members = watched_members(shared, root).await?;
+    attach_pull_request(shared, git, status.as_mut(), &members).await;
     let _reservation = shared.checkout_lock(root).lock_owned().await;
     let current = match (observed, &status) {
         (CheckoutHead::Repository(branch), Some(status)) if *branch == status.branch => {
@@ -217,10 +218,11 @@ pub(crate) async fn refresh_thread(
     } else {
         vec![thread]
     };
-    let status = git.live_status().await?;
+    let mut status = git.live_status().await?;
     if status.is_none() && fake_status {
         return Ok(shared.store.thread(id)?.git_status);
     }
+    attach_pull_request(shared, &git, status.as_mut(), &members).await;
     let live_branch = status.as_ref().and_then(|status| status.branch.as_deref());
     let mut updates = Vec::new();
     for member in &members {
@@ -245,6 +247,40 @@ pub(crate) async fn refresh_thread(
         record(shared, member, branch, status.as_ref())?;
     }
     Ok(status)
+}
+
+async fn attach_pull_request(
+    shared: &Shared,
+    git: &Git,
+    status: Option<&mut GitStatus>,
+    members: &[ThreadSummary],
+) {
+    let Some(status) = status else { return };
+    let Some(branch) = status.branch.as_deref() else {
+        return;
+    };
+    let Some(engine) = shared.engine.upgrade() else {
+        return;
+    };
+    let Some(repo) = git.github_repository().await else {
+        return;
+    };
+    status.pr = match engine.branch_pull_request(&repo, branch).await {
+        Ok(pr) => pr.map(Box::new),
+        Err(error) => {
+            tracing::debug!(reason = %error.reason(), "could not read branch pull request");
+            members
+                .iter()
+                .filter_map(|thread| thread.git_status.as_ref()?.pr.as_ref())
+                .find(|pr| {
+                    pr.head_ref == branch
+                        && crate::forge::pull_requests::parse_identity(&pr.url).is_some_and(
+                            |identity| identity.key.matches(&repo.identity(pr.number).key),
+                        )
+                })
+                .cloned()
+        }
+    };
 }
 
 fn resolved_branch<'a>(stored: Option<&'a str>, live: Option<&'a str>) -> Option<&'a str> {

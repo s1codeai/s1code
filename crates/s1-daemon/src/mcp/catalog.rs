@@ -27,6 +27,12 @@ pub fn definitions() -> &'static [Tool] {
 fn visible_to(name: &str, scope: &Scope) -> bool {
     match name {
         "s1_background_wait" => scope.has(Capability::BackgroundWait),
+        "link_pull_request"
+        | "link_pull_requests"
+        | "unlink_pull_request"
+        | "unlink_pull_requests"
+        | "list_thread_pull_requests"
+        | "pull_request_read" => scope.has(Capability::PullRequests),
         name => !LINKED_ENVIRONMENT_TOOLS.contains(&name),
     }
 }
@@ -220,5 +226,27 @@ mod tests {
         assert!(plain.iter().any(|t| t.name == "orchestrator_capabilities"));
         assert!(!plain.iter().any(|t| t.name == "s1_environment_links"));
         assert_eq!(resolve("s1_background_wait", &scope(&[])), None);
+    }
+
+    #[test]
+    fn github_checkouts_mount_the_six_association_tools() {
+        let github = scope(&[Capability::PullRequests]);
+        let plain = scope(&[]);
+        for tool in ToolName::ALL
+            .iter()
+            .copied()
+            .filter(|tool| tool.pull_request())
+        {
+            assert_eq!(resolve(tool.as_str(), &github), Some(tool));
+            assert_eq!(resolve(tool.as_str(), &plain), None);
+        }
+        assert_eq!(
+            visible(&github)
+                .iter()
+                .filter(|tool| ToolName::parse(&tool.name).is_some_and(ToolName::pull_request))
+                .count(),
+            6
+        );
+        assert_eq!(resolve("watch_pull_request", &github), None);
     }
 }

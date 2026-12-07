@@ -294,6 +294,7 @@ const MIGRATIONS: &[(i64, Step)] = &[
                  AND e.thread_id = t.thread_id AND json_extract(e.payload_json, '$.turn_id') = t.turn_id
                  AND json_type(e.payload_json, '$.usage.reported_cost_nanos') = 'integer';")),
     (24, Step::Sql("ALTER TABLE threads ADD COLUMN service_tier TEXT;")),
+    (25, Step::Sql("ALTER TABLE threads ADD COLUMN pull_requests TEXT;")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {

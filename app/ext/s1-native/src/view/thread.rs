@@ -5,12 +5,15 @@ use s1_protocol::model::{
     DelegationResult, GitBranchChanges, GitLineChanges, GitStatus, PendingPermission, ThreadSummary,
 };
 use s1_protocol::ops::WorkspaceStrategy;
+use s1_protocol::pull_request::{
+    GitStatusPullRequest, ThreadPullRequestLink, visible_pull_requests,
+};
 use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
     ActionCode, CreationSource, DelegationStatus, InteractionMode, PendingRequestKind,
-    PermissionMode, ThreadStatus, WorktreeRecovery, WorktreeSetup,
+    PermissionMode, PullRequestState, ThreadStatus, WorktreeRecovery, WorktreeSetup,
 };
 use crate::workbench::GitRefView;
 
@@ -87,6 +90,7 @@ pub struct GitStatusView {
     pub has_upstream: bool,
     pub working_tree: Option<GitLineChangesView>,
     pub branch_changes: Option<GitBranchChangesView>,
+    pub pr: Option<PullRequestView>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -103,7 +107,52 @@ pub struct GitBranchChangesView {
 
 view_from!(GitLineChanges => GitLineChangesView { insertions, deletions });
 view_from!(GitBranchChanges => GitBranchChangesView { base_ref, lines });
-view_from!(GitStatus => GitStatusView { branch, dirty_files, ahead, behind, has_upstream, working_tree, branch_changes });
+impl Bridge<GitStatusView> for GitStatus {
+    fn bridge(self) -> GitStatusView {
+        GitStatusView {
+            branch: self.branch,
+            dirty_files: self.dirty_files,
+            ahead: self.ahead,
+            behind: self.behind,
+            has_upstream: self.has_upstream,
+            working_tree: self.working_tree.bridge(),
+            branch_changes: self.branch_changes.bridge(),
+            pr: self
+                .pr
+                .as_deref()
+                .and_then(GitStatusPullRequest::branch_link)
+                .map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PullRequestView {
+    pub host: String,
+    pub repository: String,
+    pub number: u32,
+    pub url: String,
+    pub title: Option<String>,
+    pub state: Option<PullRequestState>,
+    pub is_draft: bool,
+}
+
+impl From<ThreadPullRequestLink> for PullRequestView {
+    fn from(link: ThreadPullRequestLink) -> Self {
+        Self {
+            host: link.identity.key.host,
+            repository: link.identity.key.repository,
+            number: link.identity.key.number.get(),
+            url: link.identity.url,
+            state: link.snapshot.as_ref().map(|snapshot| snapshot.state.into()),
+            is_draft: link
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.is_draft),
+            title: link.snapshot.map(|snapshot| snapshot.title),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct DelegationResultView {
@@ -138,6 +187,7 @@ pub struct ThreadView {
     pub worktree_recovery: Option<WorktreeRecovery>,
     pub branch: Option<String>,
     pub git_status: Option<GitStatusView>,
+    pub pull_requests: Vec<PullRequestView>,
     pub context_updated_at: Option<f64>,
     pub pending_request: Option<PendingRequestKind>,
     pub archived: bool,
@@ -225,6 +275,10 @@ pub fn thread(
         worktree_recovery: s1_client_core::workspace::worktree_recovery(t).bridge(),
         branch: t.branch.clone(),
         git_status: t.git_status.clone().bridge(),
+        pull_requests: visible_pull_requests(t)
+            .into_iter()
+            .map(Into::into)
+            .collect(),
         context_updated_at: t.context_updated_at.bridge(),
         pending_request: t
             .pending_request

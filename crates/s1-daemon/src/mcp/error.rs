@@ -25,6 +25,8 @@ pub enum FailureCode {
     AlreadyInWorktree,
     WorktreeUnavailable,
     OperationFailed,
+    #[serde(untagged)]
+    PullRequestForge(s1_protocol::pull_request::tools::PullRequestForgeFailureCode),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -34,6 +36,8 @@ pub enum FailureTag {
     Orchestrator,
     #[serde(rename = "WorktreeMcpFailure")]
     Worktree,
+    #[serde(rename = "PullRequestForgeError")]
+    PullRequestForge,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, thiserror::Error)]

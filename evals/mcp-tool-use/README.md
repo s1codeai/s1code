@@ -76,7 +76,7 @@ cargo xtask mcp-tool-use --model claude-opus-5-5 --out target/mcp-tool-use/opus
 - 线程链接：用例要求 `s1-thread://v2/<environmentId>/<threadId>`（T3 的格式，评测环境 id 为 `eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee`），有 3 个用例明确禁止 `s1-thread://v1/`。执行器照 T3 生成 v2 链接，但 Daemon 的 `thread_link` 现在产出的是 `<s1-thread://v1/<threadId>>`。两边需要统一（改用例或改 Daemon）；在那之前，这些用例衡量的是 T3 的链接格式。
 - 上下文 chip：s1code 的输入框把 `[标题](s1-context://v1/thread/<id>)` 原样发给 Agent，没有 T3 的 `<t3_context>` 投影。3 个 `promptContext` 用例要靠投影里的 `threadId` 与 `environmentId`，执行器暂用 T3 的投影（改名为 `s1_context`、`s1_thread_read`），文本在 `xtask/src/eval/context.rs`，等 s1code 有了自己的投影再换。
 - `$peerFailure` 的失败文本取自 T3 的 `PeerMcpClient`（关联环境还没实现），用 Daemon 的 `FailurePayload` 包装返回。
-- PR 工具（`link_pull_request`、`watch_pull_request`）已进入工具目录，随 M7 挂载。评测把先前轮次里的调用按 `mcp__s1code__<tool>` 原样回放，当前再次调用会得到 deferred 错误。
+- GitHub 工作区已挂载 PR 关联和读取工具。评测尚未模拟 GitHub 服务，仍将先前轮次里的 PR 工具调用按 `mcp__s1code__<tool>` 原样回放。
 - 没 mock 的 `orchestrator_capabilities` 返回 T3 的 provider 列表（`claudeAgent`、`codex` 等），和用例里 mock 的形状一致，不是 Daemon 的真实输出。
 
 ## 现状
