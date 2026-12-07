@@ -6,6 +6,7 @@ pub(crate) mod head_watch;
 pub(crate) mod porcelain;
 pub mod process;
 pub(crate) mod repo;
+mod stacked;
 pub(crate) mod text_generation;
 pub(crate) mod thread_status;
 

@@ -505,29 +505,6 @@ pub struct GitActionInfo {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GitCommitParams {
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub action_id: Option<String>,
-    pub message: String,
-    pub file_paths: Vec<String>,
-    #[serde(default)]
-    pub expected_branch: Option<String>,
-    #[serde(default)]
-    pub confirm_default: bool,
-    #[serde(default)]
-    pub feature_branch: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GitCommitResult {
-    pub branch: String,
-    pub commit_sha: String,
-    pub stdout: String,
-    pub stderr: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitCommitMessageParams {
     pub thread_id: ThreadId,
     pub file_paths: Vec<String>,
@@ -536,36 +513,6 @@ pub struct GitCommitMessageParams {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitCommitMessage {
     pub message: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GitPushParams {
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub action_id: Option<String>,
-    #[serde(default)]
-    pub expected_branch: Option<String>,
-    #[serde(default)]
-    pub confirm_default: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm_destination: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GitPushStatus {
-    Pushed,
-    SkippedUpToDate,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GitPushResult {
-    pub status: GitPushStatus,
-    pub branch: String,
-    pub upstream_branch: Option<String>,
-    pub set_upstream: bool,
-    pub stdout: String,
-    pub stderr: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

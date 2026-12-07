@@ -5,18 +5,18 @@ use std::sync::Arc;
 use s1_protocol::ops::{
     AcpRegistryList, AcpRegistryPrepare, AgentList, AgentRefresh, AgentWorkspaceCatalog,
     CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
-    GitActionInfoGet, GitCommitCreate, GitCommitMessageGenerate, GitCommitsList, GitDiffGet,
-    GitPull, GitPush, GitRefsList, GitRunStackedAction, GitStatusRefresh, GitSummaryGet, Hello,
-    MessageSend, PermissionResolve, ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart,
-    ProjectCreate, ProjectCreateNew, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
-    ProjectWorktreeRefsGet, ProviderLogin, ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet,
-    SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
-    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
-    ThreadProvision, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit,
-    VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
-    WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup,
-    WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
-    WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitPull, GitRefsList,
+    GitRunStackedAction, GitStatusRefresh, GitSummaryGet, Hello, MessageSend, PermissionResolve,
+    ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectCreate, ProjectCreateNew,
+    ProjectEnsureScratch, ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet, ProviderLogin,
+    ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, TerminalClose,
+    TerminalList, TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet, ThreadCreate,
+    ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision, ThreadUpdate,
+    ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef,
+    WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery,
+    WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
+    WorktreeRefresh, WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
+    WorktreeSetupRetry,
 };
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
@@ -145,7 +145,6 @@ routes! {
             e.thread_git(&p.thread_id)?.commits(p.base.as_deref()).await
         },
         GitActionInfoGet => |e, p| async move { e.git_action_info(&p.thread_id).await },
-        GitRunStackedAction => |_, _| ready(reserved::<GitRunStackedAction>()),
         VcsInit => |_, _| ready(reserved::<VcsInit>()),
         WorktreeSetupCancel => |e, p| ready(done(e.cancel_setup(&p.thread_id))),
         TerminalList => |e, p| e.list_terminals(p),
@@ -173,10 +172,9 @@ routes! {
         ThreadMoveToWorktree => |e, p| e.move_to_worktree(p, MoveOrigin::Client),
         MessageSend => |e, p| e.accept_message(p),
         GitStatusRefresh => |e, p| e.refresh_git_status(p.thread_id),
-        GitCommitCreate => |e, p| e.commit_checkout(p),
+        GitRunStackedAction => |e, p| e.run_stacked_action(p),
         GitCommitMessageGenerate => |e, p| e.generate_commit_message(p),
         GitPull => |e, p| async move { done(e.pull_checkout(&p.thread_id).await) },
-        GitPush => |e, p| e.push_checkout(p),
         TerminalOpen => |e, p| e.open_terminal(p),
         WorktreeList => |e, _| e.managed_worktrees(),
         WorktreeRefresh => |e, _| async move {
@@ -225,7 +223,8 @@ mod tests {
     #[test]
     fn detached_ops_are_engine_routes() {
         assert!(DETACHED.iter().all(|op| ROUTED.contains(op)));
-        assert_eq!(DETACHED.len(), 27);
+        assert!(DETACHED.contains(&s1_protocol::ops::GitRunStackedAction::NAME));
+        assert_eq!(DETACHED.len(), 26);
     }
 
     #[test]
