@@ -13,6 +13,7 @@ export type DialogProps = {
   testID?: string;
   children: JSX.Element;
   actions: JSX.Element;
+  wrapActions?: boolean;
   onOpen: () => void;
   onOpenChange: (open: boolean) => void;
 };
@@ -27,7 +28,8 @@ function Content(props: DialogProps) {
         </View>
         {props.children}
       </Scroll>
-      <View class="shrink-0 flex-row items-center justify-end gap-2 border-t border-line-1 px-3 py-2">
+      <View class="shrink-0 flex-row items-center justify-end gap-2 border-t border-line-1 px-3 py-2"
+        classList={{ "flex-wrap": props.wrapActions === true }}>
         {props.actions}
       </View>
     </>

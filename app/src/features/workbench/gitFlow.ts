@@ -1,13 +1,14 @@
 import { resource, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
-import { isLive, rootOf, workspaces } from "../../store/session";
+import { pending } from "../../lib/timers";
+import { isLive, isOnline, rootOf, workspaces } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitDiffFileView, GitPullResultView, GitPullStatus, GitQuickAction, GitStackedActionOptions } from "../../store/types";
 import { gitActionInfo, gitCommitMessage, gitDiff, gitProgress, gitPull, gitRunStackedAction, newGitActionId, onGitAutoPull, onGitProgress } from "../../store/workbench";
 import type { IconName } from "../../ui/icons";
 import { showToast } from "../../ui/Toast";
-import { askConfirm } from "../../shared/confirm";
+import { askChoice, askConfirm } from "../../shared/confirm";
 import { openPullRequest } from "../../shared/panes";
 import { failureText } from "../../shared/failures";
 import { shortPath, shortRef } from "../../shared/names";
@@ -68,12 +69,19 @@ export function errorText(result: GitActionView): string {
   return text ? text(result) : failureText(result.code);
 }
 
-const pullFeedback: Record<GitPullStatus, (result: GitPullResultView, project?: string) => void> = {
-  pulled: ({ refName, upstreamRef }, project) => showToast(() => project ? t("git.action.autoPulled", { project }) : t("git.action.pulled"), () => upstreamRef
-    ? t("git.action.pulledFrom", { ref: refName, upstream: upstreamRef })
-    : t("git.action.pulledFromUpstream", { ref: refName })),
-  skippedUpToDate: ({ refName }) => showToast(() => t("git.action.pullUpToDate"),
-    () => t("git.action.pullSynchronized", { ref: refName })),
+type ActionFeedback = { title: () => string; description?: () => string };
+
+const pullFeedback: Record<GitPullStatus, (result: GitPullResultView, project?: string) => ActionFeedback> = {
+  pulled: ({ refName, upstreamRef }, project) => ({
+    title: () => project ? t("git.action.autoPulled", { project }) : t("git.action.pulled"),
+    description: () => upstreamRef
+      ? t("git.action.pulledFrom", { ref: refName, upstream: upstreamRef })
+      : t("git.action.pulledFromUpstream", { ref: refName }),
+  }),
+  skippedUpToDate: ({ refName }) => ({
+    title: () => t("git.action.pullUpToDate"),
+    description: () => t("git.action.pullSynchronized", { ref: refName }),
+  }),
 };
 
 export function trackAutoPull() {
@@ -81,7 +89,8 @@ export function trackAutoPull() {
     if (!live) return;
     return onGitAutoPull(({ projectId, result }) => {
       const project = workspaces().find((workspace) => workspace.projectId === projectId);
-      pullFeedback[result.status](result, project?.name);
+      const feedback = pullFeedback[result.status](result, project?.name);
+      showToast(feedback.title, feedback.description);
       const thread = currentThread();
       if (thread?.projectId === projectId && !thread.worktreePath) refreshGitState(thread);
     });
@@ -90,21 +99,69 @@ export function trackAutoPull() {
 
 type CommitAction = "commit" | "commitPush" | "commitPushPr";
 type PublishAction = "push" | "createPr";
-type CommitTarget = { thread: ThreadView; info: GitActionInfoView; action: CommitAction };
+type Checkout = { key: string; thread: ThreadView; cwd: string };
+type CommitTarget = Checkout & { info: GitActionInfoView; action: CommitAction };
+type CommitOptions = { featureBranch: boolean; confirmDefault: boolean; commitMessage?: string; filePaths?: string[] };
+
+function keyOfCheckout(thread: ThreadView | undefined): string {
+  const cwd = rootOf(thread);
+  return thread && cwd && !thread.worktreeRemoved && !thread.worktreeSetup
+    ? JSON.stringify([thread.envId, thread.threadId, cwd])
+    : "";
+}
 
 export function createGitActions(thread: () => ThreadView) {
-  const infoLoad = resource(() => ({ thread: thread(), revision: gitInfoRevision() }), (source) => gitActionInfo(source.thread));
-  const info = (): GitActionInfoView | null => infoLoad() ?? null;
-  const target = signal<CommitTarget | null>(null);
+  const checkoutKey = () => keyOfCheckout(thread());
+  const checkout = (): Checkout => ({ key: checkoutKey(), thread: thread(), cwd: rootOf(thread()) ?? "" });
+  const online = () => isOnline(thread().envId);
+  const isCurrent = (key: string) => Boolean(key) && checkoutKey() === key && keyOfCheckout(currentThread()) === key && online();
+  const infoKey = () => {
+    if (!checkoutKey() || !online()) return null;
+    const current = thread();
+    const status = current.gitStatus;
+    return JSON.stringify([checkoutKey(), gitInfoRevision(), current.agentId, current.busy,
+      status?.branch, status?.dirtyFiles, status?.ahead, status?.behind, status?.hasUpstream,
+      status?.workingTree, status?.pr?.state]);
+  };
+  const infoLoad = resource(infoKey, async (key) => ({ key, value: await gitActionInfo(thread()) }));
+  const loading = () => Boolean(infoKey() && (infoLoad.loading() || infoLoad()?.key !== infoKey()));
+  const info = (): GitActionInfoView | null => online() && !loading() && infoLoad()?.key === infoKey()
+    ? infoLoad()?.value ?? null : null;
+  const activeTarget = signal<CommitTarget | null>(null);
+  const target = Object.assign(
+    () => activeTarget()?.key === checkoutKey() && online() ? activeTarget() : null,
+    { set: activeTarget.set },
+  );
+  watch(() => [checkoutKey(), online()] as const, ([key, connected]) => {
+    if (!connected || activeTarget()?.key !== key) activeTarget.set(null);
+  });
   const dialogInfo = () => target()?.info;
+  const successTimer = pending();
+  const elapsedTimer = pending();
+  const feedback = signal<{ key: string; value: ActionFeedback } | null>(null);
+  const success = () => feedback()?.key === checkoutKey() && online() ? feedback()?.value : undefined;
+  const showSuccess = (key: string, value: ActionFeedback) => {
+    if (!isCurrent(key)) return;
+    feedback.set({ key, value });
+    successTimer.after(10_000, () => feedback.set(null));
+  };
+  const running = signal<{ key: string; action: GitQuickAction } | null>(null);
+  const runningAction = () => running()?.key === checkoutKey() ? running()?.action : undefined;
+  const elapsed = signal(0);
+  const startRunning = (key: string, action: GitQuickAction) => {
+    const started = Date.now();
+    running.set({ key, action });
+    elapsed.set(0);
+    elapsedTimer.every(1000, () => elapsed.set(Math.floor((Date.now() - started) / 1000)));
+  };
   const files = signal<GitDiffFileView[]>([]);
   const selected = signal<string[]>([]);
   const message = signal("");
   const result = signal<GitActionView | null>(null);
-  const confirmation = signal(false);
+  const confirmedDefault = signal(false);
   const retryBranch = signal<string | null>(null);
-  const lastPush = signal<{ threadId: string; actionId: string; output: GitActionView } | null>(null);
-  const currentPush = () => lastPush()?.threadId === thread().threadId ? lastPush() : null;
+  const lastPush = signal<{ key: string; actionId: string; output: GitActionView } | null>(null);
+  const currentPush = () => lastPush()?.key === checkoutKey() ? lastPush() : null;
   const output = () => currentPush()?.output;
   const actionIds = signal<string[]>([]);
   const progressRows = signal<GitActionProgressView[]>([]);
@@ -125,43 +182,66 @@ export function createGitActions(thread: () => ThreadView) {
   }
 
   const work = task(async (action: () => Promise<unknown>) => {
-    result.set(null);
     actionIds.set([]);
-    await action();
+    try {
+      await action();
+    } finally {
+      running.set(null);
+      elapsedTimer.cancel();
+    }
   });
   const busy = work.busy;
 
   const choice = () => info()?.action ?? "unavailable";
-  const canCommit = () => choice() === "commit" || choice() === "commitPush" || choice() === "commitPushPr";
+  const canPrimary = () => {
+    const ready = info();
+    if (!ready) return false;
+    const { action } = ready;
+    if (action === "commit" || action === "commitPush" || action === "commitPushPr") {
+      return ready.canCommit && ready.canGenerate && !ready.unresolvedConflicts;
+    }
+    return action === "pull" || (action === "push" && ready.canPush) || (action === "createPr" && ready.canCreatePr)
+      || (action === "noRemote" && ready.canPublish);
+  };
   const allSelected = () => files().length > 0 && selected().length === files().length;
-  const canSubmit = () => !dialogInfo()?.unresolvedConflicts
-    && result()?.reason !== "index_sync_failed" && result()?.reason !== "commit_result_unknown"
-    && (selected().length > 0 || dialogInfo()?.merging === true)
-    && !busy() && (message().trim().length > 0 || dialogInfo()?.canGenerate === true);
+  const hasCommitSelection = () => {
+    const review = target();
+    const current = info();
+    return Boolean(review && current?.canCommit && current.branch === review.info.branch && isCurrent(review.key))
+      && !current?.unresolvedConflicts && !review?.info.unresolvedConflicts
+      && result()?.reason !== "index_sync_failed" && result()?.reason !== "commit_result_unknown"
+      && (selected().length > 0 || review?.info.merging === true);
+  };
+  const canGenerateMessage = () => hasCommitSelection() && info()?.canGenerate === true;
+  const canCommitSelection = () => hasCommitSelection() && (message().trim().length > 0 || info()?.canGenerate === true);
+  const canSubmit = () => !busy() && canCommitSelection();
 
   const loadFiles = async (action: CommitAction) => {
-    const current = thread();
+    const current = checkout();
     const options = info();
-    if (!options) return;
-    const diff = options.merging ? null : await gitDiff(current, { scope: "uncommitted", ignoreWhitespace: false });
-    if (diff?.error) {
+    if (!options?.canCommit || !isCurrent(current.key)) return;
+    const diff = await gitDiff(current.thread, { scope: "uncommitted", ignoreWhitespace: false });
+    if (!isCurrent(current.key)) return;
+    if (diff.error) {
       showToast(() => failureText(diff.error));
       return;
     }
-    if (thread().threadId !== current.threadId) return;
-    files.set(diff?.files ?? []);
-    selected.set(diff?.files.map((file) => file.path) ?? []);
+    if (info() !== options) return;
+    files.set(diff.files);
+    selected.set(diff.files.map((file) => file.path));
     result.set(null);
     message.set("");
-    confirmation.set(false);
+    confirmedDefault.set(false);
     retryBranch.set(null);
-    target.set({ thread: current, info: options, action });
+    target.set({ ...current, info: options, action });
   };
 
   const generate = async () => {
     const dialog = target();
-    if (!dialog) return undefined;
-    const generated = await gitCommitMessage(dialog.thread, selected());
+    if (!dialog || !canGenerateMessage()) return undefined;
+    result.set(null);
+    const generated = await gitCommitMessage(dialog.thread, dialog.info.merging ? [] : selected());
+    if (target() !== dialog) return undefined;
     if (!generated.ok || !generated.message) {
       result.set(generated);
       return undefined;
@@ -170,28 +250,45 @@ export function createGitActions(thread: () => ThreadView) {
     return generated.message;
   };
 
-  const refreshAfterMutation = (changed: ThreadView) => {
-    if (thread().threadId === changed.threadId) infoLoad.refetch();
+  const refreshAfterMutation = (changed: ThreadView, key: string) => {
+    if (checkoutKey() === key && online()) infoLoad.refetch();
     refreshGit(changed);
   };
 
-  const runAction = async (changed: ThreadView, options: Omit<GitStackedActionOptions, "cwd" | "projectId" | "actionId">) => {
+  const runAction = async (changed: Checkout, options: Omit<GitStackedActionOptions, "cwd" | "projectId" | "actionId">) => {
+    const { key } = changed;
+    if (!isCurrent(key)) return null;
+    feedback.set(null);
+    startRunning(key, options.action);
     const actionId = startProgress() ?? "";
-    const outcome = await gitRunStackedAction(changed, { ...options, actionId });
+    const outcome = await gitRunStackedAction(changed.thread, { ...options, actionId, cwd: changed.cwd });
     if (options.action === "push" || options.action === "createPr"
       || ((options.action === "commitPush" || options.action === "commitPushPr") && (outcome.ok || outcome.committedBranch))) {
-      lastPush.set({ threadId: changed.threadId, actionId, output: outcome });
+      lastPush.set({ key, actionId, output: outcome });
     }
-    refreshAfterMutation(changed);
-    if (outcome.pr) {
+    refreshAfterMutation(changed.thread, key);
+    if (outcome.pr && isCurrent(key)) {
       const pr = outcome.pr;
-      showToast(() => pr.created ? t("git.action.prCreated") : t("git.action.prExisting"), () => pr.title);
-      openPullRequest(changed, pr);
+      showSuccess(key, {
+        title: () => pr.created ? t("git.action.prCreated") : t("git.action.prExisting"),
+        description: () => pr.title,
+      });
+      openPullRequest(changed.thread, pr);
+    } else if (outcome.ok) {
+      const subject = outcome.message;
+      const upstream = outcome.upstreamBranch;
+      showSuccess(key, {
+        title: () => {
+          if (options.action === "commit") return outcome.commitSha ? t("git.action.committed") : t("git.action.error.noChanges");
+          return outcome.commitSha ? t("git.action.committedAndPushed") : t("git.action.pushed");
+        },
+        description: () => subject ?? (upstream ? t("git.action.upstream", { branch: upstream }) : ""),
+      });
     }
     return outcome;
   };
 
-  const publish = (action: PublishAction, changed: ThreadView, branch: string | null | undefined, confirmed: boolean, destination?: string) =>
+  const publish = (action: PublishAction, changed: Checkout, branch: string | null | undefined, confirmed: boolean, destination?: string) =>
     runAction(changed, {
       action,
       expectedBranch: branch,
@@ -200,9 +297,9 @@ export function createGitActions(thread: () => ThreadView) {
       featureBranch: false,
     });
 
-  const confirmPush = (changed: ThreadView, branch: string) => askConfirm({
+  const confirmPush = (changed: Checkout, branch: string) => askConfirm({
     title: t("git.action.confirmPush"),
-    target: { icon: "folder", name: shortPath(rootOf(changed) ?? "") },
+    target: { icon: "folder", name: shortPath(changed.cwd) },
     body: t("git.action.confirmPushBody", { branch }),
     action: t("git.action.pushTo", { branch }),
   });
@@ -214,87 +311,122 @@ export function createGitActions(thread: () => ThreadView) {
     action: t("git.action.pushDestinationAction"),
   });
 
-  const confirmPushOutcome = async (action: PublishAction, changed: ThreadView, branch: string | null | undefined, confirmed: boolean, outcome: GitActionView) => {
-    if (outcome.reason === "push_destination_differs" && outcome.remoteRef) {
+  const confirmPushOutcome = async (action: PublishAction, changed: Checkout, branch: string | null | undefined, confirmed: boolean, outcome: GitActionView | null) => {
+    if (outcome?.reason === "push_destination_differs" && outcome.remoteRef) {
       if (!await confirmDestination(branch, outcome.remoteRef)) return outcome;
       return publish(action, changed, branch, confirmed, outcome.remoteRef);
     }
     return outcome;
   };
-  const publishWithConfirmation = async (action: PublishAction, changed: ThreadView, branch: string | null | undefined, confirmed: boolean) =>
+  const publishWithConfirmation = async (action: PublishAction, changed: Checkout, branch: string | null | undefined, confirmed: boolean) =>
     confirmPushOutcome(action, changed, branch, confirmed, await publish(action, changed, branch, confirmed));
 
   const publishOnly = async (action: PublishAction) => {
     const current = info();
-    const pushed = thread();
-    if (!current) return;
-    if (current.isDefaultBranch && !await confirmPush(pushed, current.branch ?? "")) return;
+    const pushed = checkout();
+    if (!current || !(action === "push" ? current.canPush : current.canCreatePr)) return;
+    if (current.isDefaultBranch && (!await confirmPush(pushed, current.branch ?? "") || info() !== current)) return;
     let outcome = await publishWithConfirmation(action, pushed, current.branch, current.isDefaultBranch);
-    if (!current.isDefaultBranch && outcome.reason === "default_branch_confirmation" && outcome.branch) {
+    if (!current.isDefaultBranch && outcome?.reason === "default_branch_confirmation" && outcome.branch) {
       if (!await confirmPush(pushed, outcome.branch)) return;
       outcome = await publishWithConfirmation(action, pushed, current.branch, true);
     }
-    if (!outcome.ok) showToast(() => errorText(outcome));
+    if (outcome && !outcome.ok) {
+      const failure = outcome;
+      showToast(() => errorText(failure));
+    }
   };
 
-  const commit = (featureBranch: boolean) => work(async () => {
-    const dialog = target();
-    if (!dialog) return;
-    const { thread: committed, info: prepared } = dialog;
-    if (prepared.isDefaultBranch && !featureBranch && !confirmation()) {
-      confirmation.set(true);
-      return;
-    }
-    const outcome = await runAction(committed, {
-      action: dialog.action,
-      commitMessage: message().trim() || undefined,
-      filePaths: prepared.merging ? undefined : selected(),
-      expectedBranch: prepared.branch,
-      confirmDefault: confirmation(),
-      featureBranch,
-    });
+  const executeCommit = async (dialog: CommitTarget, options: CommitOptions) => {
+    const { key, info: prepared, action } = dialog;
+    result.set(null);
+    const outcome = await runAction(dialog, { ...options, action, expectedBranch: prepared.branch });
+    if (!outcome || !isCurrent(key)) return;
     if (!outcome.ok) {
       const branch = outcome.committedBranch;
       if (!branch) {
-        result.set(outcome);
+        if (target()) result.set(outcome);
+        else showToast(() => errorText(outcome));
         return;
       }
-      const action = dialog.action === "commitPushPr" ? "createPr" : "push";
-      const pushed = await confirmPushOutcome(action, committed, branch, confirmation(), outcome);
+      const nextAction = action === "commitPushPr" ? "createPr" : "push";
+      const pushed = await confirmPushOutcome(nextAction, dialog, branch, options.confirmDefault, outcome);
+      if (!pushed || !isCurrent(key)) return;
       if (!pushed.ok) {
         retryBranch.set(branch);
+        confirmedDefault.set(options.confirmDefault);
         result.set(pushed);
+        target.set(dialog);
         return;
       }
     }
     target.set(null);
+  };
+
+  const commit = (featureBranch: boolean) => work(async () => {
+    const dialog = target();
+    const prepared = dialog?.info;
+    if (!dialog || !prepared || !canCommitSelection()) return;
+    await executeCommit(dialog, {
+      commitMessage: message().trim() || undefined,
+      filePaths: prepared.merging ? undefined : selected(),
+      confirmDefault: !featureBranch && Boolean(prepared.branch),
+      featureBranch,
+    });
   });
+
+  const quickCommit = async (action: CommitAction, prepared: GitActionInfoView) => {
+    const dialog = { ...checkout(), info: prepared, action };
+    const branch = prepared.branch ?? "";
+    const localCommit = action === "commit";
+    const needsConfirmation = !localCommit && prepared.isDefaultBranch;
+    const choice = needsConfirmation ? await askChoice({
+      title: t("git.action.confirmCommitPush"),
+      target: { icon: "folder", name: shortPath(dialog.cwd) },
+      body: t("git.action.confirmCommitPushBody", { branch }),
+      action: t("git.action.commitPushTo", { branch }),
+      secondary: t("git.action.onNewBranch"),
+    }) : "accept";
+    if (choice === "cancel" || info() !== prepared || !canPrimary()) return;
+    await executeCommit(dialog, {
+      confirmDefault: (localCommit && Boolean(prepared.branch)) || (needsConfirmation && choice === "accept"),
+      featureBranch: choice === "secondary",
+    });
+  };
 
   const retry = () => work(async () => {
     const dialog = target();
     const branch = retryBranch();
     if (!dialog || !branch) return;
+    result.set(null);
     const failedPush = output();
     const destination = failedPush?.reason === "default_branch_confirmation" ? failedPush.branch : null;
-    if (destination && !await confirmPush(dialog.thread, destination)) return;
+    if (destination && !await confirmPush(dialog, destination)) return;
     const action = dialog.action === "commitPushPr" ? "createPr" : "push";
-    const outcome = await publishWithConfirmation(action, dialog.thread, branch, confirmation() || destination != null);
+    const outcome = await publishWithConfirmation(action, dialog, branch, confirmedDefault() || destination != null);
+    if (!outcome || target() !== dialog) return;
     if (outcome.ok) target.set(null);
     else result.set(outcome);
   });
 
   const primary = () => work(async () => {
-    const action = choice();
-    if (action === "commit" || action === "commitPush" || action === "commitPushPr") return loadFiles(action);
+    const ready = info();
+    if (!ready || !canPrimary()) return;
+    const { action } = ready;
+    if (action === "commit" || action === "commitPush" || action === "commitPushPr") return quickCommit(action, ready);
     if (action === "push" || action === "createPr") return publishOnly(action);
     if (action === "pull") {
       const pulled = thread();
+      const key = checkoutKey();
+      if (!isCurrent(key)) return;
+      feedback.set(null);
+      startRunning(key, action);
       const outcome = await gitPull(pulled);
-      refreshAfterMutation(pulled);
+      refreshAfterMutation(pulled, key);
       if (!outcome.ok) {
         showToast(() => errorText(outcome));
       } else if (outcome.pull) {
-        pullFeedback[outcome.pull.status](outcome.pull);
+        showSuccess(key, pullFeedback[outcome.pull.status](outcome.pull));
       }
     }
   });
@@ -305,22 +437,27 @@ export function createGitActions(thread: () => ThreadView) {
 
   return {
     info,
+    loading,
+    checkoutKey,
+    runningAction,
+    elapsed,
+    success,
     target,
     dialogInfo,
     files,
     selected,
     message,
     result,
-    confirmation,
     retryBranch,
     output,
     progress,
     pushProgress,
     busy,
     choice,
-    canCommit,
+    canPrimary,
     allSelected,
     canSubmit,
+    canGenerateMessage,
     commitOnly: () => work(() => loadFiles("commit")),
     pushOnly: () => work(() => publishOnly("push")),
     createPr: () => work(() => publishOnly("createPr")),

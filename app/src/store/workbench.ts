@@ -1,5 +1,5 @@
 import { Client } from "s1-native";
-import { LOCAL, rootOf } from "./session";
+import { LOCAL } from "./session";
 import type { EditorKind, GitStackedActionOptions, GitDiffOptions, ProjectView, PublishRepositoryOptions, ThreadRef, ThreadView } from "./types";
 
 export const gitSummary = (thread: ThreadRef) => Client.gitSummary(thread.envId, thread.threadId);
@@ -14,11 +14,12 @@ export const gitCommits = (thread: ThreadRef, base?: string) => Client.gitCommit
 export const refreshGitStatus = (thread: ThreadRef) => Client.refreshGitStatus(thread.envId, thread.threadId);
 export const gitActionInfo = (thread: ThreadView) => Client.gitActionInfo(thread.envId, thread.threadId);
 export const vcsInit = (envId: string, cwd: string) => Client.vcsInit(envId, cwd);
+export const publishRepositoryPreview = (envId: string, repository: string) => Client.publishRepositoryPreview(envId, repository);
 export const publishRepository = (envId: string, cwd: string, options: PublishRepositoryOptions) =>
   Client.publishRepository(envId, cwd, options);
-export const gitRunStackedAction = (thread: ThreadView, options: Omit<GitStackedActionOptions, "cwd" | "projectId">) =>
+export const gitRunStackedAction = (thread: ThreadView, options: Omit<GitStackedActionOptions, "projectId">) =>
   Client.gitRunStackedAction(thread.envId, thread.threadId, {
-    ...options, cwd: rootOf(thread) ?? "", projectId: thread.projectId,
+    ...options, projectId: thread.projectId,
   });
 export const gitCommitMessage = (thread: ThreadView, filePaths: string[]) => Client.gitCommitMessage(thread.envId, thread.threadId, filePaths);
 export const gitPull = (thread: ThreadView) => Client.gitPull(thread.envId, thread.threadId);

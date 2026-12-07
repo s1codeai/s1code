@@ -3,7 +3,7 @@ use s1_protocol::git_action::{GitRunStackedActionResult, GitStackedAction};
 use s1_protocol::ops::{
     EnvSnapshot, GitRunStackedAction, ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart,
     ProjectCreateNew, ProjectUpdateParams, SourceControlLookupRepository,
-    SourceControlPublishRepository, VcsInit,
+    SourceControlPublishPreviewGet, SourceControlPublishRepository, VcsInit,
 };
 use s1_protocol::project_clone::{ProjectCloneSnapshot, ProjectCloneStartResult};
 use s1_protocol::settings::{Settings, SettingsUpdateParams, WorktreeSubmodules};
@@ -149,6 +149,10 @@ fn repository_operations_match_the_source_control_contract() {
         json!({
             "repository": "owner/repo", "provider": "github"
         }),
+    );
+    operation::<SourceControlPublishPreviewGet>(
+        "sourceControl.publishPreview",
+        json!({ "repository": "owner/repo" }),
     );
     operation::<SourceControlPublishRepository>(
         "sourceControl.publishRepository",

@@ -9,10 +9,15 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor(`text:Repository ${locale}`, { timeout: 15000 });
     await app.press(`text:Repository ${locale} >> nth=0`);
     await app.waitFor("id:git-action-primary", { timeout: 15000 });
+    await app.waitUntil(() => app.enabled("id:git-action-primary"));
     await app.press("id:git-action-primary");
     await app.waitFor("id:publish-repository-name");
     await app.hover("id:publish-repository-name");
     await app.screenshot(`app/shots/repository-publish-after-${locale}.png`);
+    await app.press("id:publish-repository-review");
+    await app.waitFor("id:publish-repository-summary");
+    await app.waitFor("id:publish-repository-destination");
+    await app.screenshot(`app/shots/repository-summary-after-${locale}.png`);
     await app.press("id:publish-repository-submit");
     await app.waitFor("id:publish-repository-result", { timeout: 15000 });
     await app.press("id:publish-repository-dialog >> id:dialog-close");

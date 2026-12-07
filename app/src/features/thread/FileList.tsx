@@ -11,15 +11,15 @@ import { relativePath } from "./paths";
 import type { FileChange } from "./rows";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
-export function DiffCounts(props: { added: number; removed: number }) {
+export function DiffCounts(props: { added: number; removed: number; showZero?: boolean }) {
   return (
     <View class="shrink-0 flex-row gap-[5px]">
-      <If when={props.added > 0 || props.removed === 0}>
+      <If when={props.showZero || props.added > 0 || props.removed === 0}>
         <Txt tone="success" tabular>
           {t("diff.added", { count: props.added })}
         </Txt>
       </If>
-      <If when={props.removed > 0}>
+      <If when={props.showZero || props.removed > 0}>
         <Txt tone="destructive" tabular>
           {t("diff.removed", { count: props.removed })}
         </Txt>

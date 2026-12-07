@@ -57,6 +57,21 @@ pub fn sanitize_new_ref(query: &str) -> String {
         .join("-")
 }
 
+fn valid_new_ref(name: &str) -> bool {
+    !name.is_empty()
+        && name != "HEAD"
+        && !name.starts_with('-')
+        && !name.ends_with('.')
+        && !name.contains("..")
+        && !name.contains("@{")
+        && !name
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || b" ~^:?*[\\".contains(&byte))
+        && name
+            .split('/')
+            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
+}
+
 pub fn select(thread: &ThreadSummary, ref_name: String) -> Option<ThreadSelectBranchParams> {
     can_pick(thread).then(|| ThreadSelectBranchParams {
         thread_id: thread.thread_id.clone(),
@@ -66,12 +81,10 @@ pub fn select(thread: &ThreadSummary, ref_name: String) -> Option<ThreadSelectBr
 
 pub fn create(thread: &ThreadSummary, query: &str) -> Option<VcsCreateRefParams> {
     let ref_name = sanitize_new_ref(query);
-    (can_pick(thread) && !ref_name.is_empty() && !ref_name.starts_with('-')).then(|| {
-        VcsCreateRefParams {
-            checkout: WorkspaceSearchRoot::ThreadId(thread.thread_id.clone()),
-            ref_name,
-            switch_ref: Some(true),
-        }
+    (can_pick(thread) && valid_new_ref(&ref_name)).then(|| VcsCreateRefParams {
+        checkout: WorkspaceSearchRoot::ThreadId(thread.thread_id.clone()),
+        ref_name,
+        switch_ref: Some(true),
     })
 }
 
@@ -150,13 +163,18 @@ impl BranchPicker {
             return None;
         }
         let name = sanitize_new_ref(&self.query);
-        (!name.is_empty()
-            && !name.starts_with('-')
+        (valid_new_ref(&name)
             && !self
                 .refs
                 .iter()
                 .any(|entry| entry.is_remote != Some(true) && entry.name == name))
         .then_some(name)
+    }
+
+    pub fn invalid_query(&self) -> bool {
+        !self.query.is_empty()
+            && self.pull_request_reference().is_none()
+            && !valid_new_ref(&sanitize_new_ref(&self.query))
     }
 
     pub fn pull_request_reference(&self) -> Option<String> {
@@ -214,7 +232,19 @@ mod tests {
             create(&thread, "  feature  one\t two ").unwrap().ref_name,
             "feature-one-two"
         );
-        assert!(create(&thread, "-f").is_none());
+        for invalid in [
+            "-f",
+            "HEAD",
+            "foo..bar",
+            "foo/.hidden",
+            "foo.lock/name",
+            "/foo",
+            "foo@{1}",
+            "foo*",
+        ] {
+            assert!(create(&thread, invalid).is_none(), "{invalid}");
+        }
+        assert!(create(&thread, "foo@").is_some());
         assert_eq!(sanitize_new_ref("topic\u{a0}one"), "topic\u{a0}one");
         thread.status = s1_protocol::model::ThreadStatus::Running;
         assert!(super::select(&thread, "main".into()).is_none());

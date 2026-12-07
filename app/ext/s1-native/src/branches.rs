@@ -41,6 +41,7 @@ pub struct BranchPickerView {
     pub has_more: bool,
     pub create_candidate: Option<String>,
     pub pull_request_reference: Option<String>,
+    pub invalid_query: bool,
     pub error: Option<FailureCode>,
 }
 
@@ -80,6 +81,7 @@ pub async fn load(
                 has_more: picker.has_more(),
                 create_candidate: repo.then(|| picker.create_candidate()).flatten(),
                 pull_request_reference: repo.then(|| picker.pull_request_reference()).flatten(),
+                invalid_query: picker.invalid_query(),
                 error: None,
             })
         }),
