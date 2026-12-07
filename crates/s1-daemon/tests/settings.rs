@@ -247,9 +247,9 @@ async fn settings_round_trip_and_shape_new_threads() {
     };
     assert_eq!(settings.permission_mode(), PermissionMode::AutoAcceptEdits);
     let fetched = h.client.request::<SettingsGet>(&Empty {}).await.unwrap();
-    assert_eq!(fetched, settings);
+    assert_eq!(fetched, *settings);
     let snapshot = h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
-    assert_eq!(snapshot.settings, settings);
+    assert_eq!(snapshot.settings, *settings);
     let agents = h.client.request::<AgentList>(&Empty {}).await.unwrap();
     assert!(
         agents[0]
