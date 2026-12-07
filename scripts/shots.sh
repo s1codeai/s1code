@@ -3,7 +3,7 @@ set -euo pipefail
 
 target=()
 case "${1:-}" in
-  settings|polish|picker|branch-picker|composer|conversation|git-fetch|git-pull|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
+  settings|polish|picker|branch-picker|composer|conversation|git-fetch|git-pull|git-auto-pull|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
   app/*.test.tsx) file="$1" ;;
   *) echo "usage: scripts/shots.sh <suite> [macos]" >&2; exit 2 ;;
 esac
@@ -131,6 +131,8 @@ PYTHON
       git -C "$checkout" push -q origin peer:release
       git -C "$checkout" switch -q main
     done ;;
+  app/visual/git-auto-pull.test.tsx)
+    SEED_GIT=1 seed auto-pull-demo "fix parser" ;;
   app/visual/workbench.test.tsx|app/visual/branch-picker.test.tsx|app/visual/worktree-toolbar.test.tsx|app/visual/git-actions.test.tsx|app/visual/git-push.test.tsx|app/visual/git-push-destination.test.tsx|app/visual/git-push-unknown-default.test.tsx|app/visual/git-merge.test.tsx|app/visual/worktree-management.test.tsx|app/visual/worktree-move.test.tsx|app/visual/worktree-send.test.tsx|app/visual/worktree-recovery.test.tsx|app/visual/worktree-removal-retry.test.tsx)
     if [ "$file" = "app/visual/worktree-recovery.test.tsx" ]; then
       SEED_GIT=1 seed sandbox "Recovery en" "Recovery zh-CN" "Terminal en" "Terminal zh-CN"

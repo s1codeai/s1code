@@ -31,9 +31,9 @@ use crate::view::item::{AnswerView, ItemUpdate, ItemView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
-    GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitStackedActionOptions,
-    GitSummaryView, RollbackView, UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView,
-    WorkspaceSearchView, WorktreeOptionsView,
+    GitAutoPullView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView,
+    GitStackedActionOptions, GitSummaryView, RollbackView, UsageSummaryView, WorkspaceCatalogView,
+    WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workspace::{self, FileTextView};
 use crate::worktree::{
@@ -753,6 +753,13 @@ impl Client {
 
     pub async fn git_pull(env_id: String, thread_id: String) -> GitActionView {
         workbench::git_pull(&env_id, thread_id).await
+    }
+
+    pub fn on_git_auto_pull(
+        env_id: String,
+        #[args(pull)] listener: Callback<GitAutoPullView>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.git_auto_pull, env_id, listener)
     }
 
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {

@@ -4,7 +4,7 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText, SwitchRow, Target } from "../rows";
 import { agentOf, agents, settings, workspaces, isLive } from "../../../store/session";
-import { saveWorktreeLaunch, saveWorktreesDirectory } from "../../../store/settings";
+import { saveWorktreeLaunch, saveWorktreesDirectory, updateSettings } from "../../../store/settings";
 import { setProjectAgent } from "../../../store/threads";
 import type { FailureCode, ProjectView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
@@ -31,8 +31,9 @@ const workspaceEntry = (project: ProjectView) => settingText("settings.workspace
 
 const location = settingText("settings.worktree.location", { aliases: ["settings.worktree.resetLocation"] });
 const startFromOrigin = settingText("new.worktree.startFromOrigin", { aliases: ["settings.worktree.startFromRemoteDefault"] });
+export const autoPullEntry = settingText("settings.autoPull", { keywords: ["Git"] });
 
-export const workspacesRows = () => [addWorkspace, ...workspaces().map(workspaceEntry), location, startFromOrigin, ...worktreeRows()];
+export const workspacesRows = () => [autoPullEntry, addWorkspace, ...workspaces().map(workspaceEntry), location, startFromOrigin, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
   const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
@@ -138,6 +139,16 @@ export function WorkspacesPage() {
     <View testID="settings-page-workspaces">
       <SettingsHeader title={t("settings.page.workspaces")} description={t("settings.workspacesHint")} />
       <If when={showWorktreeSettingsFirst()}><WorktreeManagement /></If>
+      <SettingGroup>
+        <SwitchRow
+          entry={autoPullEntry}
+          description={t("settings.autoPullHint")}
+          testID="settings-auto-pull"
+          checked={settings().defaultAutoPull}
+          disabled={!isLive()}
+          save={(checked) => updateSettings({ default_auto_pull: checked })}
+        />
+      </SettingGroup>
       <SettingGroup
         trailing={
           <Target entry={addWorkspace}>

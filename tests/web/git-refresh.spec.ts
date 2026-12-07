@@ -109,3 +109,50 @@ test("Restoring local branch drift and switching intentionally through the picke
   await page.getByTestId("branch-picker-ref-main").click();
   await expect(trigger).toContainText("main");
 });
+
+test("Automatic pull respects the project override and reports the fast-forward", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  await page.goto("/");
+  const root = await activeCheckout(page, origin);
+  const snapshot = await call<Snapshot>(origin, "env.subscribe");
+  const project = snapshot.result?.projects.find(({ workspace_root }) => workspace_root === root);
+  if (!project) throw new Error("missing workspace project");
+  git(root, "add", "--", ".");
+  git(root, "commit", "--quiet", "--allow-empty", "-m", "Prepare automatic pull fixture");
+  git(root, "push", "--quiet", "--set-upstream", "origin", "main");
+  git(root, "remote", "set-head", "origin", "main");
+  const id = (key: string) => page.getByTestId(key);
+  try {
+    await id("nav-search").click();
+    await id("search-command").getByRole("textbox").fill("Automatically pull");
+    await id("search-dialog").getByText("Automatically pull", { exact: true }).click();
+    await expect(id("settings-auto-pull")).not.toBeChecked();
+    await id("settings-auto-pull").click();
+    await expect(id("settings-auto-pull")).toBeChecked();
+    await id("settings-back").click();
+
+    const workspace = id("sidebar").getByRole("button", { name: "repo", exact: true });
+    const menu = id("workspace-menu-auto-pull");
+    await workspace.click({ button: "right" });
+    await menu.hover();
+    await expect(id("workspace-auto-pull-default")).toHaveText("Use default (On)");
+    await id("workspace-auto-pull-off").click();
+    await expect(menu).toBeHidden();
+    await workspace.click({ button: "right" });
+    await expect(menu).toContainText("Off");
+    const advanced = git(root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Automatic pull change");
+    git(root, "push", "--quiet", "origin", `${advanced}:refs/heads/main`);
+
+    await menu.hover();
+    await id("workspace-auto-pull-default").click();
+    const toast = id("toast");
+    await expect(toast.getByText("Pulled repo", { exact: true })).toBeVisible();
+    await expect(toast.getByText("Updated main from origin/main", { exact: true })).toBeVisible();
+    expect(git(root, "rev-parse", "HEAD")).toBe(advanced);
+  } finally {
+    const restored = await call(origin, "settings.update", {
+      default_auto_pull: false, project_auto_pull: { project_id: project.project_id, enabled: null },
+    });
+    expect(restored.ok).toBe(true);
+  }
+});

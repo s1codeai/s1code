@@ -251,6 +251,22 @@ fn apply(
     if let Some(interval) = params.automatic_git_fetch_interval {
         next.git.automatic_git_fetch_interval = interval;
     }
+    if let Some(enabled) = params.default_auto_pull {
+        next.git.default_auto_pull = enabled;
+    }
+    if let Some(update) = params.project_auto_pull {
+        let entry = next
+            .git
+            .project_settings_overrides
+            .entry(update.project_id.clone())
+            .or_default();
+        entry.default_auto_pull = update.enabled;
+        if *entry == s1_protocol::settings::ProjectSettingsOverride::default() {
+            next.git
+                .project_settings_overrides
+                .remove(&update.project_id);
+        }
+    }
     if let Some(directory) = params.worktrees_directory {
         apply_worktrees_directory(next, directory)?;
     }

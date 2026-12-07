@@ -458,6 +458,12 @@ pub struct GitPullResultView {
 
 view_from!(GitPullResult => GitPullResultView { status, ref_name, upstream_ref });
 
+#[derive(Debug, Clone, JsObject)]
+pub struct GitAutoPullView {
+    pub project_id: String,
+    pub result: GitPullResultView,
+}
+
 impl Fallible for GitActionView {
     fn failed(failure: Failure) -> Self {
         let text = |key: &str| failure.text(key).map(str::to_owned);

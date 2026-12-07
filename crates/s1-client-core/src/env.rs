@@ -5,6 +5,7 @@ use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::settings::Settings;
+use s1_protocol::workbench::GitPullResult;
 use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
 
 use crate::change::{advance, push_unique};
@@ -19,6 +20,7 @@ pub struct EnvChange {
     pub settings: bool,
     pub worktrees: bool,
     pub disk_pressure: bool,
+    pub auto_pulls: Vec<(ProjectId, GitPullResult)>,
 }
 
 impl EnvChange {
@@ -32,6 +34,7 @@ impl EnvChange {
             settings: true,
             worktrees: true,
             disk_pressure: true,
+            auto_pulls: Vec::new(),
         }
     }
 
@@ -43,6 +46,7 @@ impl EnvChange {
         self.settings |= other.settings;
         self.worktrees |= other.worktrees;
         self.disk_pressure |= other.disk_pressure;
+        self.auto_pulls.extend(other.auto_pulls);
         for id in other.threads {
             push_unique(&mut self.threads, id);
         }
@@ -194,6 +198,9 @@ impl EnvState {
             EnvEvent::WorktreeCleanupUpdated { report } => {
                 self.worktree_cleanup = Some(report);
                 change.worktrees = true;
+            }
+            EnvEvent::GitAutoPulled { project_id, result } => {
+                change.auto_pulls.push((project_id, result));
             }
             EnvEvent::SettingsChanged { settings } => {
                 change.settings = self.settings != *settings;

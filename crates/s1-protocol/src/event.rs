@@ -221,6 +221,10 @@ pub enum EnvEvent {
     WorktreeDiskPressureChanged {
         pressure: Option<crate::worktree::WorktreeDiskPressure>,
     },
+    GitAutoPulled {
+        project_id: ProjectId,
+        result: crate::workbench::GitPullResult,
+    },
 }
 
 #[cfg(test)]
