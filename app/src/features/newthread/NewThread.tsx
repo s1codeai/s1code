@@ -1,4 +1,4 @@
-import { resource, signal, View } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { pickerSelection } from "../../store/models";
 import { rememberModel } from "../../store/settings";
@@ -9,12 +9,13 @@ import {
   draftAgentId,
   draftWorkspaceSeed,
   newDraftRevision,
+  newThreadProject as chosenProject,
   newThreadSelection,
-  preferredProject,
+  newThreadUsesScratch as noWorkspace,
   setPreferredProject,
 } from "../../store/selection";
-import { ensureScratchProject, projectWorktreeOptions, createThreadFromDraft, sendInitialMessage } from "../../store/threads";
-import type { AgentView, ModelSelectionView, PermissionMode, ProjectView, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
+import { ensureScratchProject, createThreadFromDraft, sendInitialMessage } from "../../store/threads";
+import type { AgentView, ModelSelectionView, PermissionMode, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { ListItem } from "../../ui/ListItem";
 import { composerInset } from "../../ui/layout";
@@ -29,7 +30,9 @@ import { ModelPicker } from "../composer/ModelPicker";
 import { report, reportAsync } from "../../shared/feedback";
 import { MainTitleBar } from "../shell/Chrome";
 import { EnvIndicator } from "../../shared/EnvIndicator";
+import { initializeGit } from "../workbench/git";
 import { pickProject } from "./actions";
+import { createNewThreadGitOptions } from "./git";
 
 const draft = signal("");
 const modeChoice = signal<PermissionMode | null>(null);
@@ -55,18 +58,6 @@ function chosenModel(): ModelSelectionView | undefined {
   return choice && agents().some((agent) => agent.available && agent.agentId === choice.agentId)
     ? pickerSelection(choice.agentId, undefined, choice)
     : newThreadSelection(chosenProject()?.defaultAgentId ?? undefined);
-}
-
-function noWorkspace(): boolean {
-  const preferred = preferredProject();
-  if (preferred === NO_WORKSPACE || (preferred !== null && preferred === scratchProject()?.projectId)) return true;
-  return workspaces().length === 0;
-}
-
-function chosenProject(): ProjectView | undefined {
-  if (noWorkspace()) return scratchProject();
-  const list = workspaces();
-  return list.find((project) => project.projectId === preferredProject()) ?? list[0];
 }
 
 function chooseNoWorkspace() {
@@ -218,19 +209,7 @@ function Compose() {
   const sending = () => stage() !== null;
   const error = signal<{ text: string; detail?: string | null; localFallback?: boolean } | null>(null);
   const insertion = signal<{ id: number; text: string } | undefined>(undefined);
-  const optionsProject = () => {
-    const project = chosenProject();
-    return isLive() && project && !noWorkspace() ? project : null;
-  };
-  const loaded = resource(optionsProject, async (project) => ({
-    projectId: project.projectId,
-    options: await projectWorktreeOptions(project).then((options) => options ?? null, () => null),
-  }));
-  const options = () => {
-    const found = loaded();
-    return !loaded.loading() && found?.projectId === optionsProject()?.projectId ? found?.options : undefined;
-  };
-  const optionsExpected = () => optionsProject() !== null;
+  const { options, initTarget, expected: optionsExpected, refetch } = createNewThreadGitOptions();
   const workspace = (): WorkspaceRequest => {
     const preferred = draftWorkspaceSeed() ?? workspaceChoice();
     if (preferred && preferred.projectId === chosenProject()?.projectId) return preferred.request;
@@ -362,12 +341,21 @@ function Compose() {
             {options() === null ? t("new.worktree.optionsFailed") : t("new.worktree.loading")}
           </Txt>
           <If when={options() === null}>
-            <Button label={t("new.worktree.retry")} onPress={loaded.refetch} />
+            <Button label={t("new.worktree.retry")} onPress={refetch} />
           </If>
           <If when={workspace().mode !== "root"}>
             <Button label={t("new.worktree.current")} onPress={() => chooseWorkspace({ mode: "root" })} />
           </If>
         </View>
+      </If>
+      <If when={initTarget()}>
+        {(target) => (
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Txt size="small" tone="3">{t("new.git.notRepository")}</Txt>
+            <Button testID="new-git-initialize" label={initializeGit.busy() ? t("git.action.initializing") : t("git.action.initialize")}
+              disabled={initializeGit.busy()} onPress={() => void initializeGit(target())} />
+          </View>
+        )}
       </If>
       <If when={options()?.repository && options()?.branches.length === 0}>
         <Txt size="small" tone="3">{t("new.worktree.noCommits")}</Txt>
