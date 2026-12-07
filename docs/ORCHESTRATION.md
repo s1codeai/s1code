@@ -104,6 +104,7 @@ flowchart LR
 | | `s1_thread_transfer` | `t3_thread_transfer` | 总是 | M2 |
 | 项目 | `s1_project_list` | `t3_project_list` | 总是 | M2 |
 | | `s1_project_read` | `t3_project_read` | 总是 | M2 |
+| | `s1_project_clone` | `t3_project_clone` | Full access 与默认交互模式 | M16.15 |
 | 附件 | `s1_attachment_prepare_upload` | `t3_attachment_prepare_upload` | 总是 | M2 |
 | | `s1_attachment_discard` | `t3_attachment_discard` | 总是 | M2 |
 | | `s1_thread_send_attachments` | `t3_thread_send_attachments` | 总是 | M2 |
@@ -141,7 +142,7 @@ flowchart LR
 | `schedule_task` 等 4 个定时工具 | Phase 3「定时任务」 |
 | `request_secret`、`send_to_user` 及其说明 | 对应能力上线时 |
 | `<runtime_info>`（告诉 Agent 运行在哪个 harness、文件链接与媒体嵌入格式） | 界面支持点击文件链接与嵌入媒体时 |
-| 浏览器预览、设备、HTML 渲染、主题、项目增删改与克隆、反馈、MCP 服务管理 | 不在当前规划内 |
+| 浏览器预览、设备、HTML 渲染、主题、项目增删改、反馈、MCP 服务管理 | 不在当前规划内 |
 
 ### 4.4 返回值与错误
 
@@ -361,7 +362,7 @@ sequenceDiagram
 
 ## 11. 评测与预算（照 T3）
 
-- **评测**：83 条用例（56 条 `orchestration.ndjson` + 27 条 `threads-vs-tasks.ndjson`）从 T3 `evals/mcp-tool-use`（MIT）移植，仅做 `t3_` → `s1_` 品牌替换，由 Rust 执行器 `cargo xtask mcp-tool-use` 运行（仅支持 Claude 模型；见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。CI 跑离线用例校验（`crates/s1-daemon/tests/eval_cases.rs`），不跑付费模型评测；只在修改注入编排文本或工具 schema 时手动跑定向付费样本（始终先跑 `--dry-run`）。
+- **评测**：83 条用例移植自 T3 `evals/mcp-tool-use`（MIT），只替换品牌名。另有一条 s1code 的克隆与登记用例。Rust 执行器 `cargo xtask mcp-tool-use` 支持 Claude 模型（见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。CI 跑离线用例校验（`crates/s1-daemon/tests/eval_cases.rs`）。调整注入文本或工具 schema 时，手动运行定向付费样本前先跑 `--dry-run`。
 - **预算棘轮**：照 T3 #25785，`crates/s1-daemon/src/mcp/budget.rs` 对照提交基线 JSON 断言精确相等，`.github/workflows/agent-context-budget.yml` 在字节增长时拦截 PR，除非贴上 `agent-context-increase` 标签。运行 `cargo xtask mcp-tool-use --context` 查看当前字节数。
 
 ---

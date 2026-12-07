@@ -341,6 +341,123 @@ async fn publishing_an_unborn_branch_creates_a_private_repo_and_adds_its_remote(
 
 #[cfg(feature = "fake-agent")]
 #[tokio::test]
+async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone() {
+    use s1_protocol::event::TurnTrigger;
+    use s1_protocol::ids::{ProjectId, TurnId};
+    use s1_protocol::ops::ThreadUpdateParams;
+    use serde_json::{Value, json};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let (temp, repo) = sandbox();
+    let (_server, _, forge) = github_fixture(temp.path()).await;
+    let remote = git(&repo, &["remote", "get-url", "origin"]);
+    symlink(remote.trim(), temp.path().join("clone-origin.git")).unwrap();
+    let wrapper = temp.path().join("git");
+    std::fs::write(&wrapper, concat!(
+        "#!/bin/sh\n",
+        "wrapper=$(dirname \"$0\")\n",
+        "PATH=\"${PATH#*:}\" exec git -c \"url.file://$wrapper/clone-origin.git.insteadOf=https://github.com/s1-test/demo\" \"$@\"\n",
+    )).unwrap();
+    std::fs::set_permissions(wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let path = format!(
+        "{}:{}",
+        temp.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let destination = temp.path().join("checkout");
+    let failed = temp.path().join("failed");
+    let missing = temp.path().join("missing");
+    let launcher = common::fake_launcher_with_env(
+        Duration::ZERO,
+        [("S1_FAKE_GITHUB_URL".into(), forge), ("PATH".into(), path)].into(),
+    );
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    let token = h
+        .engine
+        .mcp()
+        .registry
+        .issue(&h.thread, "fake", false, BTreeSet::new())
+        .1;
+    let endpoint = h.engine.mcp().endpoint().unwrap();
+    let client = reqwest::Client::new();
+    let rpc = |method: &'static str, params: Value| {
+        let request = client
+            .post(endpoint)
+            .bearer_auth(&token)
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2025-06-18")
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}));
+        async move {
+            request
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+    let list = rpc("tools/list", json!({})).await;
+    assert!(
+        !list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "s1_project_clone")
+    );
+    let mut mode = ThreadUpdateParams::new(h.thread.clone());
+    mode.permission_mode = Some(PermissionMode::FullAccess);
+    h.engine.update_thread(&mode).await.unwrap();
+    h.engine
+        .store()
+        .start_turn(&h.thread, &TurnId::new(), TurnTrigger::User, now_ms())
+        .unwrap();
+    let list = rpc("tools/list", json!({})).await;
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "s1_project_clone"));
+    assert!(!tools.iter().any(|tool| tool["name"] == "s1_project_create"));
+    let clone = |args: Value| {
+        rpc(
+            "tools/call",
+            json!({"name":"s1_project_clone","arguments":args}),
+        )
+    };
+    let rejected = clone(json!({"remoteUrl":missing,"destinationPath":failed})).await;
+    assert_eq!(rejected["result"]["isError"], true, "{rejected}");
+    assert_eq!(h.engine.env_snapshot(0).unwrap().projects.len(), 1);
+
+    let mut events = h.engine.hub().subscribe_env();
+    let cloned = clone(json!({
+        "provider":"github", "repository":"s1-test/demo", "destinationPath":destination, "protocol":"https"
+    })).await;
+    let result = &cloned["result"]["structuredContent"];
+    assert_eq!(
+        result["repository"]["nameWithOwner"], "s1-test/demo",
+        "{cloned}"
+    );
+    assert_eq!(result["remoteUrl"], "https://github.com/s1-test/demo");
+    let project_id = ProjectId::from_raw(result["projectId"].as_str().unwrap());
+    assert!(destination.join(".git").is_dir());
+    let stored = h.engine.store().project(&project_id).unwrap();
+    assert_eq!(stored.name, "checkout");
+    assert_eq!(stored.workspace_root, result["cwd"].as_str().unwrap());
+    assert!(h.engine.env_snapshot(0).unwrap().projects.contains(&stored));
+    loop {
+        if let Some(EnvEvent::ProjectUpserted { project }) = next(&mut events).await.env_event()
+            && project.project_id == project_id
+        {
+            break;
+        }
+    }
+    let reused = clone(json!({"remoteUrl":remote.trim(),"destinationPath":destination})).await;
+    assert_eq!(reused["result"]["isError"], true, "{reused}");
+    assert_eq!(h.engine.env_snapshot(0).unwrap().projects.len(), 2);
+}
+
+#[cfg(feature = "fake-agent")]
+#[tokio::test]
 async fn mcp_pull_request_push_requires_approval_when_hooks_are_present() {
     use s1_protocol::event::TurnTrigger;
     use s1_protocol::ids::TurnId;

@@ -111,10 +111,13 @@ fn api_tool(tool: &Tool) -> ApiTool {
     api_tool
 }
 
-pub fn s1_tools(harness: Harness, links: bool) -> Vec<ApiTool> {
+pub fn s1_tools(harness: Harness, links: bool, full_access: bool) -> Vec<ApiTool> {
     let mut capabilities = BTreeSet::from([Capability::Orchestration, Capability::Worktree]);
     if harness == Harness::Claude {
         capabilities.insert(Capability::BackgroundWait);
+    }
+    if full_access {
+        capabilities.insert(Capability::ProjectClone);
     }
     let scope = Scope {
         thread_id: ThreadId::from_raw("mcp-tool-use-eval"),
@@ -255,6 +258,7 @@ pub struct Environment {
 pub struct BaseKey {
     pub native_subagent: bool,
     pub links: bool,
+    pub full_access: bool,
 }
 
 impl BaseKey {
@@ -262,6 +266,7 @@ impl BaseKey {
         Self {
             native_subagent: case.setup.role == SetupRole::NativeSubagent,
             links: case.setup.linked_environments,
+            full_access: case.setup.full_access,
         }
     }
 }
@@ -335,9 +340,10 @@ impl Base {
             .split('\n')
             .filter(|name| !name.is_empty() && !is_s1_name(name))
             .collect();
-        let (eager, deferred_s1): (Vec<_>, Vec<_>) = s1_tools(model.harness(), key.links)
-            .into_iter()
-            .partition(|tool| tool.defer_loading == Some(false));
+        let (eager, deferred_s1): (Vec<_>, Vec<_>) =
+            s1_tools(model.harness(), key.links, key.full_access)
+                .into_iter()
+                .partition(|tool| tool.defer_loading == Some(false));
         let names = Self::deferred_names(&native_deferred, &deferred_s1);
         let append = if key.native_subagent {
             String::new()

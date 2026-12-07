@@ -6,8 +6,8 @@ use std::time::Duration;
 use s1_protocol::event::EnvEvent;
 use s1_protocol::model::ProjectSummary;
 use s1_protocol::project_clone::{
-    ProjectCloneActionParams, ProjectCloneActionResult, ProjectClonePhase, ProjectCloneProtocol,
-    ProjectCloneSnapshot, ProjectCloneStage, ProjectCloneStartParams, ProjectCloneStartResult,
+    ProjectCloneActionParams, ProjectCloneActionResult, ProjectClonePhase, ProjectCloneSnapshot,
+    ProjectCloneStage, ProjectCloneStartParams, ProjectCloneStartResult,
 };
 use s1_protocol::source_control::{SourceControlProviderKind, SourceControlRepositoryLookupInput};
 use s1_protocol::{ErrorCode, ProjectId, RpcError};
@@ -18,6 +18,8 @@ use crate::git::clone::{CloneDestination, CloneFailure, CloneRemote, parse_progr
 use crate::git::process::{GitProcessError, SETUP_CANCEL};
 use crate::rpc::hub::Hub;
 use crate::sync::LockExt;
+
+mod mcp;
 
 const STALL_AFTER: Duration = Duration::from_secs(20);
 const DONE_RETENTION: Duration = Duration::from_secs(30);
@@ -32,6 +34,7 @@ pub(crate) struct ProjectClones {
 struct CloneState {
     sequence: u64,
     entries: BTreeMap<ProjectId, Tracked>,
+    unregistered: BTreeMap<ProjectId, Active>,
 }
 
 struct Tracked {
@@ -117,13 +120,16 @@ impl ProjectClones {
 
     pub(super) async fn shutdown(&self) {
         let _action = self.action.lock().await;
-        let active: Vec<_> = self
-            .state
-            .locked()
-            .entries
-            .values()
-            .filter_map(|entry| entry.active.clone())
-            .collect();
+        let active: Vec<_> = {
+            let state = self.state.locked();
+            state
+                .entries
+                .values()
+                .filter_map(|entry| entry.active.as_ref())
+                .chain(state.unregistered.values())
+                .cloned()
+                .collect()
+        };
         for attempt in &active {
             attempt.cancel.send_replace(true);
         }
@@ -227,13 +233,7 @@ impl Engine {
                 cwd: None,
             })
             .await?;
-        let url = match params.protocol {
-            Some(ProjectCloneProtocol::Https) => repository.url,
-            None | Some(ProjectCloneProtocol::Auto | ProjectCloneProtocol::Ssh) => {
-                repository.ssh_url
-            }
-        };
-        CloneRemote::parse(&url, params.protocol)
+        CloneRemote::from_repository(&repository, params.protocol)
     }
 
     fn register_clone_project(
@@ -427,6 +427,7 @@ impl Engine {
             remote
                 .run(&attempt.destination, self.path_env(), &on_output)
                 .await
+                .map(|_| ())
         });
         let monitor = watch_for_stall(updates, || {
             self.project_clones.revise(self.hub(), id, |entry| {

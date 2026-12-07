@@ -65,7 +65,7 @@ fn tools(value: &Value, out: &mut BTreeSet<String>) {
 #[test]
 fn ported_cases_name_only_known_tools() {
     let cases = cases();
-    assert_eq!(cases.len(), 83);
+    assert_eq!(cases.len(), 84);
     let defined: BTreeSet<String> = catalog::definitions()
         .iter()
         .map(|tool| tool.name.to_string())

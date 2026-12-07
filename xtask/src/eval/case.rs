@@ -81,6 +81,8 @@ pub struct Setup {
     #[serde(default)]
     pub linked_environments: bool,
     #[serde(default)]
+    pub full_access: bool,
+    #[serde(default)]
     pub delegate_role: Option<DelegateRole>,
     #[serde(default)]
     pub context: Option<String>,

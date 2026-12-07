@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::source_control::{SourceControlProviderKind, SourceControlRepositoryInfo};
 use crate::{ProjectId, RpcError, Timestamp};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -8,6 +9,31 @@ pub enum ProjectCloneProtocol {
     Auto,
     Ssh,
     Https,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectCloneToolInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<SourceControlProviderKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_url: Option<String>,
+    pub destination_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<ProjectCloneProtocol>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectCloneToolResult {
+    pub project_id: ProjectId,
+    pub cwd: String,
+    pub remote_url: String,
+    pub repository: Option<SourceControlRepositoryInfo>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

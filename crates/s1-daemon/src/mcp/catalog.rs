@@ -30,6 +30,7 @@ fn visible_to(name: &str, scope: &Scope) -> bool {
     }
     match name {
         "s1_background_wait" => scope.has(Capability::BackgroundWait),
+        "s1_project_clone" => scope.has(Capability::ProjectClone),
         "link_pull_request"
         | "link_pull_requests"
         | "unlink_pull_request"
@@ -156,7 +157,7 @@ mod tests {
             .map(|tool| tool.name.as_ref())
             .collect();
         assert_eq!(names.len(), definitions().len());
-        assert_eq!(definitions().len(), 57);
+        assert_eq!(definitions().len(), 58);
     }
 
     #[test]
