@@ -4,6 +4,7 @@ mod diff;
 pub(crate) mod head_watch;
 pub(crate) mod porcelain;
 pub mod process;
+pub(crate) mod refs;
 pub(crate) mod repo;
 pub(crate) mod text_generation;
 pub(crate) mod thread_status;
@@ -348,8 +349,8 @@ impl Git {
             has_primary_remote,
             is_default_ref,
             ahead_of_default,
-            refs_revision: None,
             pr: None,
+            refs_revision: None,
         }))
     }
 
