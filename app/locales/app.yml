@@ -5679,3 +5679,107 @@ prThread.unauthenticated:
 prThread.offHead:
   en: "The checkout is on a different commit. Your local commits and edits are preserved."
   zh-CN: "检出位于另一提交，本地提交和改动已保留。"
+
+issue.issues:
+  en: "Issues"
+  zh-CN: "议题"
+
+issue.manage:
+  en: "Manage linked issues"
+  zh-CN: "管理关联议题"
+
+issue.open:
+  en: "Open linked issue"
+  zh-CN: "打开关联议题"
+
+issue.link:
+  en: "Link issue"
+  zh-CN: "关联议题"
+
+issue.unlink:
+  en: "Unlink"
+  zh-CN: "解除关联"
+
+issue.url:
+  en: "GitHub issue URL"
+  zh-CN: "GitHub 议题链接"
+
+issue.count:
+  en: "%{count} issues"
+  zh-CN: "%{count} 个议题"
+
+issue.noLink:
+  en: "This issue is no longer linked to the chat."
+  zh-CN: "此议题已与当前对话解除关联。"
+
+issue.loading:
+  en: "Loading issue…"
+  zh-CN: "正在加载议题…"
+
+issue.changeState:
+  en: "Change issue status"
+  zh-CN: "更改议题状态"
+
+issue.completed:
+  en: "Completed"
+  zh-CN: "已完成"
+
+issue.notPlanned:
+  en: "Not planned"
+  zh-CN: "不计划处理"
+
+issue.duplicate:
+  en: "Duplicate"
+  zh-CN: "重复"
+
+issue.assignees:
+  en: "Assignees"
+  zh-CN: "负责人"
+
+issue.labels:
+  en: "Labels"
+  zh-CN: "标签"
+
+issue.linkedPullRequests:
+  en: "Linked pull requests"
+  zh-CN: "关联的拉取请求"
+
+issue.comments:
+  en: "Comments"
+  zh-CN: "评论"
+
+issue.commentsTruncated:
+  en: "Open on GitHub to view the full conversation."
+  zh-CN: "在 GitHub 上打开以查看完整讨论。"
+
+issue.invalidUrl:
+  en: "Enter a GitHub issue URL."
+  zh-CN: "请输入 GitHub 议题链接。"
+
+issue.noTracker:
+  en: "Add a workspace for this GitHub repository to link its issues."
+  zh-CN: "请添加此 GitHub 仓库的工作区，以关联它的议题。"
+
+issue.readOnly:
+  en: "This issue is outside the workspace’s repositories."
+  zh-CN: "此议题不在当前工作区的仓库中。"
+
+issue.unknownState:
+  en: "Refresh the issue to see its current statuses."
+  zh-CN: "请刷新议题以查看当前可用状态。"
+
+issue.closedReason:
+  en: "Reopen the issue before changing its closing reason."
+  zh-CN: "请先重新打开议题，再更改关闭原因。"
+
+issue.rateLimited:
+  en: "GitHub’s request limit was reached. Try again later."
+  zh-CN: "已达到 GitHub 请求上限，请稍后重试。"
+
+issue.notFound:
+  en: "GitHub could not find this issue."
+  zh-CN: "GitHub 未找到此议题。"
+
+issue.failed:
+  en: "GitHub could not complete the issue request."
+  zh-CN: "GitHub 未能完成议题请求。"

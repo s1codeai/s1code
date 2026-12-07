@@ -2,7 +2,7 @@ import { Client } from "s1-native";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setPreferredProject, startNewThread } from "./selection";
 import { EFFORT_LEVELS, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE } from "./session";
-import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, StackPinView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export const composerDrafts = {
   restore: (json: string) => Client.draftsRestore(json),
@@ -28,6 +28,13 @@ export const restoreThread = (thread: ThreadView) => Client.setArchived(thread.e
 export const setPinned = (thread: ThreadView, pinned: boolean) => Client.setPinned(thread.envId, thread.threadId, pinned);
 export const renameThread = (thread: ThreadView, title: string) => Client.renameThread(thread.envId, thread.threadId, title);
 export const linkPullRequest = (thread: ThreadRef, url: string) => Client.linkPullRequest(thread.envId, thread.threadId, url);
+export const linkIssue = (thread: ThreadRef, url: string) => Client.linkIssue(thread.envId, thread.threadId, url);
+export const unlinkIssue = (thread: ThreadRef, issue: ThreadIssueView) =>
+  Client.unlinkIssue(thread.envId, thread.threadId, issue.key);
+export const loadIssue = (thread: ThreadRef, issue: ThreadIssueView) =>
+  Client.issueDetail(thread.envId, thread.threadId, issue.key);
+export const setIssueState = (thread: ThreadRef, issue: ThreadIssueView, state: string) =>
+  Client.setIssueState(thread.envId, thread.threadId, issue.key, state);
 export const unlinkPullRequest = (thread: ThreadRef, pr: PullRequestView) =>
   Client.unlinkPullRequest(thread.envId, thread.threadId, pr.host, pr.repository, pr.number);
 export const pullRequestReference = (reference: string) => Client.pullRequestReference(reference);

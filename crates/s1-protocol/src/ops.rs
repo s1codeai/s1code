@@ -519,6 +519,10 @@ op_table! {
     PullRequestPanelAct = "pull_request.act": PullRequestPanelActionRequest => PullRequestPanelActionResult;
     PullRequestPanelStackGet = "pull_request.panel_stack": PullRequestPanelTarget => Option<PullRequestPanelStack>;
     PullRequestStackRebase = "pull_request.stack_rebase": PullRequestStackRebaseRequest => u32;
+    ThreadLinkIssue = "thread.issue.link": crate::issue::LinkThreadIssueParams => Empty;
+    ThreadUnlinkIssue = "thread.issue.unlink": crate::issue::ThreadIssueRef => Empty;
+    ThreadIssueGet = "thread.issue.get": crate::issue::ThreadIssueRef => Box<crate::issue::IssueDetail>;
+    ThreadIssueSetState = "thread.issue.set_state": crate::issue::SetThreadIssueStateParams => Empty;
 
     WorktreeList = "worktree.list": Empty => crate::worktree::WorktreeList;
     WorktreeRefresh = "worktree.refresh": Empty => crate::worktree::WorktreeList;

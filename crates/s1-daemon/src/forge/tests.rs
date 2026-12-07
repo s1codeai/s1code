@@ -29,6 +29,7 @@ use crate::store::Store;
 use crate::sync::LockExt;
 
 mod checkout_fixture;
+mod issue_fixture;
 mod stack_fixture;
 mod watch_fixture;
 

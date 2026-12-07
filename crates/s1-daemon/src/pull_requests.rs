@@ -447,7 +447,7 @@ impl Engine {
 
 fn pull_request_error(error: Error) -> RpcError {
     let code = match error {
-        Error::Invalid => ErrorCode::InvalidParams,
+        Error::Invalid | Error::IssueStatusesUnavailable => ErrorCode::InvalidParams,
         Error::NotFound => ErrorCode::NotFound,
         Error::CliMissing
         | Error::CliUnauthenticated

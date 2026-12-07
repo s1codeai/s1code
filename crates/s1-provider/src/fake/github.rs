@@ -41,7 +41,7 @@ impl Action {
             Self::CiFail => "Fail fixture check",
             Self::CiPass => "Pass fixture check",
             Self::Review => "Post fixture review",
-            Self::Issue => "Read fixture issue",
+            Self::Issue => "Find fixture issue",
             Self::Merge => "gh pr merge",
         }
     }
@@ -149,6 +149,11 @@ impl Turn<'_> {
                     }
                 };
                 self.command(&cwd, action.label(), output, 0).await?;
+                if let Some(issue) = reply.issue {
+                    return self
+                        .mcp_call("link_issue", serde_json::json!({ "url": issue.url }))
+                        .await;
+                }
                 status.pr = reply.pull;
                 self.emit(DriverEvent::GitStatus(Some(status)));
                 Ok(())

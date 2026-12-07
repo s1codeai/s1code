@@ -223,6 +223,7 @@ impl Sweep {
             | Error::CliMissing
             | Error::CliUnauthenticated
             | Error::Invalid
+            | Error::IssueStatusesUnavailable
             | Error::Forbidden
             | Error::NotFound
             | Error::Unreachable => (

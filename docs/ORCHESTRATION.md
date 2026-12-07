@@ -2,7 +2,7 @@
 
 > **状态**：v4 已于 2026-12-01 确认。M2 本机编排已落地（`crates/s1-daemon/src/mcp/`，测试 `crates/s1-daemon/tests/mcp.rs`）；尚未对齐项见 §13.1，延后范围见 §2 与 §4.3。
 > **方针**：契约与行为完全对照 T3 Code，T3 有现成做法的地方一律照搬，不自己设计；代码按 Rust 的惯常写法实现（§13）。只替换品牌名；不属于编排、s1code 也还没有的产品功能（PR、浏览器预览、设备等）暂不挂载，上线时同样照搬。
-> **工具定义**：57 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `b1f4a74`。GitHub 工作区已挂载 13 个 PR 关联、读取、评审、合并、监听与 CI 工具，其余 PR 与 Issue 工具随对应功能开放。
+> **工具定义**：57 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `b1f4a74`。GitHub 工作区挂载 15 个 PR 与 CI 工具和 8 个 Issue 工具。Issue 工具支持按 URL 或仓库内编号读取，评论和状态变更限于项目绑定的仓库。
 
 ---
 

@@ -28,6 +28,7 @@ use crate::codes::{
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
+use crate::issues::{self, IssueActionResult, IssueKeyView, IssueLoad};
 use crate::pr_panel::{
     self, PullRequestPanelKey, PullRequestPanelLoad, PullRequestStackLoad, StackPinView,
     StackRebaseResult,
@@ -738,6 +739,31 @@ impl Client {
             },
         )
         .await
+    }
+
+    pub async fn link_issue(env_id: String, thread_id: String, url: String) -> IssueActionResult {
+        issues::link(&env_id, thread_id, url).await
+    }
+
+    pub async fn unlink_issue(
+        env_id: String,
+        thread_id: String,
+        key: IssueKeyView,
+    ) -> IssueActionResult {
+        issues::unlink(&env_id, thread_id, key).await
+    }
+
+    pub async fn issue_detail(env_id: String, thread_id: String, key: IssueKeyView) -> IssueLoad {
+        issues::load(&env_id, thread_id, key).await
+    }
+
+    pub async fn set_issue_state(
+        env_id: String,
+        thread_id: String,
+        key: IssueKeyView,
+        state: String,
+    ) -> IssueActionResult {
+        issues::set_state(&env_id, thread_id, key, state).await
     }
 
     pub async fn pull_request_panel(

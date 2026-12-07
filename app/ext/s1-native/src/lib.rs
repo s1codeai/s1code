@@ -5,6 +5,7 @@ mod bridge;
 mod client;
 mod codes;
 mod drafts;
+mod issues;
 mod live;
 mod pr_panel;
 mod pr_thread;

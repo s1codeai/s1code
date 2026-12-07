@@ -439,7 +439,7 @@ fn invalid(reason: &str) -> RpcError {
 fn forge_failure(error: Error) -> RpcError {
     let code = match error {
         Error::NotFound => ErrorCode::NotFound,
-        Error::Invalid => ErrorCode::InvalidParams,
+        Error::Invalid | Error::IssueStatusesUnavailable => ErrorCode::InvalidParams,
         Error::CliMissing
         | Error::CliUnauthenticated
         | Error::Authentication
