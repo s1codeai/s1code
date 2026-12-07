@@ -2718,8 +2718,7 @@ async fn git_pull_fast_forwards_to_the_configured_upstream() {
 
     let (temp, repo) = sandbox();
     let origin = repo.with_file_name("origin.git");
-    git(&repo, &["fetch", "origin"]);
-    git(&repo, &["branch", "--set-upstream-to=origin/main", "main"]);
+    git(&repo, &["push", "--set-upstream", "origin", "main:release"]);
     let writer = repo.with_file_name("writer");
     git(
         &repo,
@@ -2738,19 +2737,25 @@ async fn git_pull_fast_forwards_to_the_configured_upstream() {
             "From upstream",
         ],
     );
-    git(&writer, &["push", "origin", "main"]);
+    git(&writer, &["push", "origin", "main:release"]);
+    git(&repo, &["update-ref", "-d", "refs/remotes/origin/release"]);
     let h = Harness::new(temp, &repo).await;
-    h.engine
-        .handle(&Request {
-            id: "pull".into(),
-            op: "git.pull".into(),
-            params: serde_json::json!({ "thread_id": h.thread }),
-        })
-        .await
-        .unwrap();
+    let request = Request {
+        id: "pull".into(),
+        op: "git.pull".into(),
+        params: serde_json::json!({ "thread_id": h.thread }),
+    };
+    assert_eq!(
+        h.engine.handle(&request).await.unwrap(),
+        serde_json::json!({ "status": "pulled", "ref_name": "main", "upstream_ref": "origin/release" })
+    );
     assert_eq!(
         git(&repo, &["rev-parse", "HEAD"]),
         git(&writer, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(
+        h.engine.handle(&request).await.unwrap(),
+        serde_json::json!({ "status": "skipped_up_to_date", "ref_name": "main", "upstream_ref": "origin/release" })
     );
     assert_eq!(git(&repo, &["for-each-ref", "refs/s1/pull"]), "");
 }

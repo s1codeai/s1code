@@ -15,7 +15,7 @@ use crate::state::{self, LOCAL, local, with_store};
 use crate::view::env::{self, AgentView, EnvironmentView, ProjectView, SettingsView};
 use crate::view::item::{self, ItemUpdate, ItemView};
 use crate::view::thread::{self, ApprovalView, ThreadView, TurnView};
-use crate::workbench::GitActionProgressView;
+use crate::workbench::{GitActionProgressView, GitAutoPullView};
 use crate::worktree::{WorktreeCleanupReportView, WorktreeDiskPressureView};
 
 pub struct Keyed<K, T> {
@@ -83,6 +83,7 @@ pub struct Subscribers {
     pub items: Keyed<ThreadKey, Vec<String>>,
     pub turns: Keyed<ThreadKey, Vec<TurnView>>,
     pub git_progress: Keyed<ThreadKey, Vec<GitActionProgressView>>,
+    pub git_auto_pull: Keyed<String, GitAutoPullView>,
     pub item: Keyed<ThreadKey, ItemUpdate>,
 }
 
@@ -371,6 +372,16 @@ pub fn publish(change: &FrameChange) {
     }
     if change.env.disk_pressure {
         post(|s| &s.disk_pressure, &env_key, &disk_pressure());
+    }
+    for (project_id, result) in &change.env.auto_pulls {
+        post(
+            |s| &s.git_auto_pull,
+            &env_key,
+            &GitAutoPullView {
+                project_id: project_id.to_string(),
+                result: result.clone().into(),
+            },
+        );
     }
     if change.env.permissions || change.threads.iter().any(|(_, c)| c.permissions_changed) {
         post(|s| &s.approvals, &(), &approval_list());

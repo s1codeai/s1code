@@ -15,6 +15,7 @@ import {
   isLive,
 } from "../../store/session";
 import { currentThread } from "../../store/selection";
+import { saveProjectAutoPull } from "../../store/settings";
 import { setProjectAgent } from "../../store/threads";
 import type { ProjectView, ThreadView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
@@ -42,6 +43,22 @@ const expanded = signal<Set<string>>(new Set());
 function currentRootId(): string | null {
   const current = currentThread();
   return current ? (current.parentThreadId ?? current.threadId) : null;
+}
+
+function ProjectAutoPullMenu(props: { project: ProjectView }) {
+  const override = () => settings().projectAutoPullOverrides.find(({ projectId }) => projectId === props.project.projectId)?.enabled;
+  const label = (enabled: boolean) => enabled ? t("settings.autoPullOn") : t("settings.autoPullOff");
+  const save = (enabled: boolean | null) => reportAsync(saveProjectAutoPull(props.project.projectId, enabled));
+  return (
+    <SubMenu icon="pull" label={t("settings.autoPull")} value={label(override() ?? settings().defaultAutoPull)} testID="workspace-menu-auto-pull">
+      <MenuItem checkable checked={override() === undefined} label={t("settings.autoPullDefault", { state: label(settings().defaultAutoPull) })}
+        disabled={!isLive()} onSelect={() => void save(null)} testID="workspace-auto-pull-default" />
+      <MenuItem checkable checked={override() === true} label={t("settings.autoPullOn")}
+        disabled={!isLive()} onSelect={() => void save(true)} testID="workspace-auto-pull-on" />
+      <MenuItem checkable checked={override() === false} label={t("settings.autoPullOff")}
+        disabled={!isLive()} onSelect={() => void save(false)} testID="workspace-auto-pull-off" />
+    </SubMenu>
+  );
 }
 
 function WorkspaceMenu(props: { project: ProjectView }) {
@@ -77,6 +94,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
           )}
         </Each>
       </SubMenu>
+      <ProjectAutoPullMenu project={props.project} />
       <MenuItem icon="settings" label={t("workspace.settings")} onSelect={() => openSettings("workspaces")} testID="workspace-menu-settings" />
       <MenuSeparator />
       <MenuItem

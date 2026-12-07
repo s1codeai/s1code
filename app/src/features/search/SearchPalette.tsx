@@ -17,6 +17,7 @@ import { openCloneProject, pickProject } from "../newthread/actions";
 import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
 import { gitFetchIntervalEntry } from "../settings/pages/Environment";
+import { autoPullEntry } from "../settings/pages/Workspaces";
 import { openSetting } from "../settings/navigation";
 import { reportAsync } from "../../shared/feedback";
 import { agentName, threadTitle, workspaceName } from "../../shared/names";
@@ -121,6 +122,14 @@ function appCommands(): PaletteCommand[] {
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: pickProject },
     { id: "action:clone-project", label: t("clone.title"), keywords: [t("new.addProject"), t("clone.url")], group, disabled: !isLive(), icon: "branch", run: openCloneProject },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
+    {
+      id: "setting:auto-pull", label: autoPullEntry.label(), group, icon: "pull",
+      keywords: ["Git"],
+      run: () => {
+        setSettingsOpen(true);
+        openSetting("workspaces", autoPullEntry.id);
+      },
+    },
     {
       id: "setting:git-fetch-interval", label: t("settings.gitFetchInterval"), group, icon: "settings",
       keywords: [t("settings.backgroundActivity")],

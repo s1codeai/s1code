@@ -1792,6 +1792,26 @@ settings.timeRelative:
   en: "Relative · 3m"
   zh-CN: "相对时间 · 3 分钟"
 
+settings.autoPull:
+  en: "Automatically pull"
+  zh-CN: "自动拉取"
+
+settings.autoPullHint:
+  en: "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it."
+  zh-CN: "检出目录没有本地更改或提交时，自动更新默认分支。项目可以覆盖此设置。"
+
+settings.autoPullDefault:
+  en: "Use default (%{state})"
+  zh-CN: "使用默认值（%{state}）"
+
+settings.autoPullOn:
+  en: "On"
+  zh-CN: "开启"
+
+settings.autoPullOff:
+  en: "Off"
+  zh-CN: "关闭"
+
 settings.workspace.add:
   en: "Add workspace"
   zh-CN: "添加工作区"
@@ -3576,6 +3596,24 @@ git.action.commit:
 git.action.pull:
   en: "Pull"
   zh-CN: "拉取"
+git.action.pulled:
+  en: "Pulled"
+  zh-CN: "已拉取"
+git.action.autoPulled:
+  en: "Pulled %{project}"
+  zh-CN: "已拉取 %{project}"
+git.action.pulledFrom:
+  en: "Updated %{ref} from %{upstream}"
+  zh-CN: "已从 %{upstream} 更新 %{ref}"
+git.action.pulledFromUpstream:
+  en: "Updated %{ref} from upstream"
+  zh-CN: "已从上游更新 %{ref}"
+git.action.pullUpToDate:
+  en: "Already up to date"
+  zh-CN: "已是最新"
+git.action.pullSynchronized:
+  en: "%{ref} is already synchronized."
+  zh-CN: "%{ref} 已同步。"
 git.action.busy:
   en: "Git action in progress."
   zh-CN: "Git 操作进行中。"

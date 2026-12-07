@@ -202,6 +202,8 @@ pub struct SettingsView {
     pub keep_awake: bool,
     pub health_check_minutes: u32,
     pub automatic_git_fetch_seconds: f64,
+    pub default_auto_pull: bool,
+    pub project_auto_pull_overrides: Vec<ProjectAutoPullOverrideView>,
     pub worktrees_directory: String,
     pub worktree_cleanup: WorktreeCleanupRulesView,
     pub default_to_worktree: bool,
@@ -213,6 +215,12 @@ pub struct SettingsView {
     pub add_project_base_directory: String,
     pub ghq_clone_layout: bool,
     pub agents: Vec<AgentSettingsView>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProjectAutoPullOverrideView {
+    pub project_id: String,
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -439,6 +447,18 @@ pub fn settings(s: &Settings) -> SettingsView {
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
         automatic_git_fetch_seconds: s.git.automatic_git_fetch_interval.0 as f64 / 1_000.0,
+        default_auto_pull: s.git.default_auto_pull,
+        project_auto_pull_overrides: s
+            .git
+            .project_settings_overrides
+            .iter()
+            .filter_map(|(project_id, patch)| {
+                Some(ProjectAutoPullOverrideView {
+                    project_id: project_id.to_string(),
+                    enabled: patch.default_auto_pull?,
+                })
+            })
+            .collect(),
         worktrees_directory: s.worktrees_directory.clone(),
         worktree_cleanup: (&s.worktree_cleanup).into(),
         default_to_worktree: s.worktree_launch.mode

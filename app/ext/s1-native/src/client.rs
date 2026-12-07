@@ -11,10 +11,10 @@ use s1_protocol::ops::{
     ThreadUnlinkPullRequest, ThreadUpdate, ThreadUpdateParams, WorktreeRestore,
     WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
+use s1_protocol::project_clone::{ProjectCloneActionParams, ProjectCloneStartParams};
 use s1_protocol::pull_request::{
     ThreadLinkPullRequestParams, ThreadPullRequestKey, ThreadUnlinkPullRequestParams,
 };
-use s1_protocol::project_clone::{ProjectCloneActionParams, ProjectCloneStartParams};
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
 use s1_protocol::worktree::ThreadMoveToWorktreeParams;
@@ -40,9 +40,9 @@ use crate::view::item::{AnswerView, ItemUpdate, ItemView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
-    GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitStackedActionOptions,
-    GitSummaryView, RollbackView, UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView,
-    WorkspaceSearchView, WorktreeOptionsView,
+    GitAutoPullView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView,
+    GitStackedActionOptions, GitSummaryView, RollbackView, UsageSummaryView, WorkspaceCatalogView,
+    WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workspace::{self, FileTextView};
 use crate::worktree::{
@@ -894,6 +894,13 @@ impl Client {
         workbench::git_pull(&env_id, thread_id).await
     }
 
+    pub fn on_git_auto_pull(
+        env_id: String,
+        #[args(pull)] listener: Callback<GitAutoPullView>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.git_auto_pull, env_id, listener)
+    }
+
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {
         workbench::summary(&env_id, thread_id).await
     }
@@ -1143,7 +1150,7 @@ mod tests {
         assert_eq!(summary.error, Some(FailureCode::Disconnected));
         let pull = wait(Client::git_pull(FOREIGN.into(), id()));
         assert_eq!(pull.code, Some(FailureCode::UnknownEnvironment));
-        assert!(!pull.ok && pull.stdout.is_empty());
+        assert!(!pull.ok && pull.pull.is_none() && pull.stdout.is_empty());
         let rollback = wait(Client::rollback_checkpoint(LOCAL.into(), id(), id(), false));
         assert_eq!(rollback.error, Some(FailureCode::Disconnected));
         assert_eq!(rollback.reason, None);

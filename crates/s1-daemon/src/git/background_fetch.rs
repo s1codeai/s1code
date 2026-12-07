@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use s1_protocol::RpcError;
+use s1_protocol::event::EnvEvent;
 use s1_protocol::model::now_ms;
 use s1_protocol::settings::GitFetchInterval;
 use sha2::{Digest, Sha256};
@@ -127,7 +128,12 @@ pub(super) async fn run(shared: &Shared, root: &Path, git: &Git) {
     }
 }
 
-async fn poll_checkout(shared: &Shared, root: &Path, git: &Git, interval: Duration) -> Duration {
+pub(super) async fn poll_checkout(
+    shared: &Shared,
+    root: &Path,
+    git: &Git,
+    interval: Duration,
+) -> Duration {
     let checkout = shared.reserve_remote_checkout(root).await;
     match fetch_target(git).await {
         Ok(Some((key, branch))) => poll_remote(shared, git, key, branch, interval, checkout).await,
@@ -167,16 +173,19 @@ async fn poll_remote(
         && !attempt.remaining(interval).is_zero()
     {
         drop(remote);
-        publish_status(shared, git, &key.common, branch).await;
+        reconcile_status(shared, git, &key, branch, attempt).await;
         return attempt.remaining(interval);
     }
     let shared = shared.clone();
     let git = Git::new(&git.root, git.path_env.as_deref());
+    if shared.fetches.interval.borrow().0 == 0 {
+        return interval;
+    }
     let writer = tokio::spawn(async move {
         let _checkout = checkout;
         let attempt = fetch(&shared, &git, &key, previous, interval).await;
         drop(remote);
-        publish_status(&shared, &git, &key.common, branch).await;
+        reconcile_status(&shared, &git, &key, branch, attempt).await;
         attempt.remaining(interval)
     });
     match writer.await {
@@ -188,13 +197,35 @@ async fn poll_remote(
     }
 }
 
-async fn publish_status(shared: &Shared, git: &Git, common: &Path, branch: String) {
-    let revision = shared.fetches.revision_for(common);
+async fn reconcile_status(
+    shared: &Shared,
+    git: &Git,
+    key: &FetchKey,
+    branch: String,
+    attempt: Attempt,
+) {
+    let pulled = if attempt.failures == 0 {
+        match super::auto_pull::maybe_pull(shared, git, &branch, &key.remote).await {
+            Ok(result) => result,
+            Err(error) => {
+                tracing::warn!(path = %git.root.display(), %error, "automatic project pull failed");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let revision = shared.fetches.revision_for(&key.common);
     let head = CheckoutHead::Repository(Some(branch));
     if let Err(error) =
         thread_status::refresh_checkout(shared, &git.root, git, &head, revision).await
     {
         tracing::warn!(path = %git.root.display(), %error, "could not refresh Git status after fetch");
+    }
+    if let Some((project_id, result)) = pulled {
+        shared
+            .hub
+            .publish_env(&EnvEvent::GitAutoPulled { project_id, result });
     }
 }
 
@@ -249,7 +280,7 @@ enum FetchFailure {
 }
 
 impl Git {
-    async fn upstream_remote(&self, branch: &str) -> Result<Option<String>, RpcError> {
+    pub(super) async fn upstream_remote(&self, branch: &str) -> Result<Option<String>, RpcError> {
         let full = format!("refs/heads/{branch}");
         let output = self
             .stdout(&[

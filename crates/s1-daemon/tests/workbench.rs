@@ -18,7 +18,7 @@ use s1_protocol::ops::{
     VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::rpc::EventFrame;
-use s1_protocol::settings::{GitFetchInterval, SettingsUpdateParams};
+use s1_protocol::settings::{GitFetchInterval, ProjectAutoPullUpdate, SettingsUpdateParams};
 use s1_protocol::workbench::{
     DiffScope, EditorKind, EditorOpenParams, EntryKind, GitCommitsParams, GitDiff, GitDiffParams,
     GitFileStatus, ThreadSelectBranchParams, VcsCreateRefParams, VcsListRefsParams,
@@ -88,6 +88,7 @@ fn repo(dir: &Path) {
 async fn setup(init: impl FnOnce(&Path)) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let engine = Engine::new(store, common::fake_launcher(Duration::ZERO), "test");
+    engine.start_project_auto_pull();
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(engine, Connection::new(server_io)));
     let (client, events) = DaemonClient::over(Connection::new(client_io));
@@ -801,6 +802,110 @@ async fn background_fetch_starts_on_a_visible_checkout_when_enabled() {
         .unwrap();
     assert_eq!(status.refs_revision, revision);
     assert_eq!(status.behind, 1);
+}
+
+#[tokio::test]
+async fn auto_pull_checks_unviewed_projects_and_preserves_dirty_checkouts() {
+    let origin = tempfile::tempdir().unwrap();
+    git(origin.path(), &["init", "--bare", "-q", "-b", "main"]);
+    let mut h = setup(|root| {
+        git(root, &["init", "-q", "-b", "main"]);
+        git(root, &["commit", "-q", "--allow-empty", "-m", "Initial"]);
+        git(
+            root,
+            &["remote", "add", "origin", origin.path().to_str().unwrap()],
+        );
+        git(root, &["push", "-q", "-u", "origin", "main"]);
+        git(root, &["remote", "set-head", "origin", "main"]);
+        git(root, &["switch", "-qc", "next"]);
+        write(root, "incoming.txt", "Remote change\n");
+        git(root, &["add", "incoming.txt"]);
+        git(root, &["commit", "-qm", "Remote change"]);
+        git(root, &["push", "-q", "origin", "next:staging"]);
+        git(root, &["switch", "-q", "main"]);
+    })
+    .await;
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let project_id = h.project.project_id.clone();
+    let override_update = |enabled| ProjectAutoPullUpdate {
+        project_id: project_id.clone(),
+        enabled,
+    };
+    let settings = h
+        .client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            default_auto_pull: Some(true),
+            project_auto_pull: Some(override_update(Some(false))),
+            automatic_git_fetch_interval: Some(GitFetchInterval(0)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(!settings.git.auto_pull(&project_id));
+    git(
+        origin.path(),
+        &["update-ref", "refs/heads/main", "refs/heads/staging"],
+    );
+    write(h.dir.path(), "local.txt", "Local work\n");
+    h.client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            project_auto_pull: Some(override_update(Some(true))),
+            automatic_git_fetch_interval: Some(GitFetchInterval::default()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.thread_update(|thread| {
+        thread
+            .git_status
+            .as_ref()
+            .is_some_and(|status| status.dirty_files == 1 && status.behind == 1)
+    })
+    .await;
+    assert!(!h.dir.path().join("incoming.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(h.dir.path().join("local.txt")).unwrap(),
+        "Local work\n"
+    );
+    std::fs::remove_file(h.dir.path().join("local.txt")).unwrap();
+
+    let settings = h
+        .client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            project_auto_pull: Some(override_update(None)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(settings.git.auto_pull(&project_id));
+    assert!(
+        !settings
+            .git
+            .project_settings_overrides
+            .contains_key(&project_id)
+    );
+    let result = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let frame = h.events.recv().await.unwrap();
+            if let Some(EnvEvent::GitAutoPulled {
+                project_id: pulled,
+                result,
+            }) = frame.env_event()
+                && pulled == project_id
+            {
+                return result;
+            }
+        }
+    })
+    .await
+    .expect("automatic pull result without a thread subscription");
+    assert_eq!(result.status, s1_protocol::workbench::GitPullStatus::Pulled);
+    assert_eq!(result.ref_name, "main");
+    assert_eq!(result.upstream_ref.as_deref(), Some("origin/main"));
+    assert_eq!(
+        std::fs::read_to_string(h.dir.path().join("incoming.txt")).unwrap(),
+        "Remote change\n"
+    );
 }
 
 #[tokio::test]

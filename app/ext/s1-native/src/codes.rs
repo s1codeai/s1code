@@ -566,6 +566,13 @@ mirror!(
 );
 
 mirror!(
+    GitPullStatus = workbench::GitPullStatus {
+        Pulled,
+        SkippedUpToDate,
+    }
+);
+
+mirror!(
     GitActionProgressLabel = git_action::GitActionProgressLabel {
         PreparingFeatureBranch,
         GeneratingCommitMessage,

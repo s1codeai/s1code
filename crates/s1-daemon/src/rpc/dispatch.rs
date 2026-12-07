@@ -191,7 +191,7 @@ routes! {
         PullRequestPanelAct => |e, p| e.act_on_pull_request(p),
         GitRunStackedAction => |e, p| e.run_stacked_action(p),
         GitCommitMessageGenerate => |e, p| e.generate_commit_message(p),
-        GitPull => |e, p| async move { done(e.pull_checkout(&p.thread_id).await) },
+        GitPull => |e, p| async move { e.pull_checkout(&p.thread_id).await },
         VcsInit => |e, p| async move { done(e.vcs_init(p).await) },
         VcsSwitchRef => |e, p| e.vcs_switch_ref(p),
         VcsCreateRef => |e, p| e.vcs_create_ref(p),

@@ -5,7 +5,9 @@ use s1_protocol::git_action::{
     GitActionProgressLabel, GitActionProgressPhase, GitPushStep, GitRunStackedActionParams,
 };
 use s1_protocol::ids::ThreadId;
-use s1_protocol::workbench::{GitActionInfo, GitCommitMessage, GitCommitMessageParams};
+use s1_protocol::workbench::{
+    GitActionInfo, GitCommitMessage, GitCommitMessageParams, GitPullResult, GitPullStatus,
+};
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 use tokio::sync::OwnedMutexGuard;
@@ -648,6 +650,31 @@ pub(super) async fn expected_branch(
 }
 
 impl Git {
+    pub(super) async fn integrate_pull(
+        &self,
+        before: &str,
+        oid: &str,
+        ref_name: String,
+        upstream_ref: String,
+    ) -> Result<GitPullResult, RpcError> {
+        let integrate = self.hook_command(&["merge", "--ff-only", "--", oid]);
+        self.index_mutation(integrate, None, None).await?;
+        let after = self
+            .head()
+            .await
+            .ok_or_else(|| failure(GitActionFailure::CommandFailed))?;
+        let status = if before == after {
+            GitPullStatus::SkippedUpToDate
+        } else {
+            GitPullStatus::Pulled
+        };
+        Ok(GitPullResult {
+            status,
+            ref_name,
+            upstream_ref: Some(upstream_ref),
+        })
+    }
+
     async fn commit_paths(
         &self,
         selected: Option<&[String]>,
@@ -672,7 +699,10 @@ impl Git {
 }
 
 impl Engine {
-    pub(crate) async fn pull_checkout(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
+    pub(crate) async fn pull_checkout(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<GitPullResult, RpcError> {
         let remote_root = self.thread_workspace(thread_id)?;
         let _remote = self
             .runtime_shared()
@@ -703,15 +733,32 @@ impl Engine {
             .config(&remote_key)
             .await
             .ok_or_else(|| failure(GitActionFailure::PullUnavailable))?;
-        let merge = git
+        let merge_ref = git
             .config(&merge_key)
             .await
-            .filter(|merge| merge.starts_with("refs/heads/"))
             .ok_or_else(|| failure(GitActionFailure::PullUnavailable))?;
+        let merge_branch = merge_ref
+            .strip_prefix("refs/heads/")
+            .ok_or_else(|| failure(GitActionFailure::PullUnavailable))?;
+        let upstream_ref = git
+            .line(&[
+                "rev-parse",
+                "--abbrev-ref",
+                "--symbolic-full-name",
+                "@{upstream}",
+            ])
+            .await
+            .unwrap_or_else(|| {
+                if remote == "." {
+                    merge_branch.to_owned()
+                } else {
+                    format!("{remote}/{merge_branch}")
+                }
+            });
         drop(guard);
 
         let fetched_ref = format!("refs/s1/pull/{}", uuid::Uuid::new_v4());
-        let refspec = format!("{merge}:{fetched_ref}");
+        let refspec = format!("{merge_ref}:{fetched_ref}");
         let fetch = git.hook_command(&["fetch", "--no-write-fetch-head", "--", &remote, &refspec]);
         let result = async {
             git.index_mutation(fetch, None, None).await?;
@@ -723,7 +770,7 @@ impl Engine {
                 || self.thread_workspace(thread_id)? != root
                 || git.head().await.as_deref() != Some(&head)
                 || git.config(&remote_key).await.as_deref() != Some(&remote)
-                || git.config(&merge_key).await.as_deref() != Some(&merge)
+                || git.config(&merge_key).await.as_deref() != Some(&merge_ref)
             {
                 return Err(failure(GitActionFailure::BranchChanged));
             }
@@ -736,8 +783,7 @@ impl Engine {
             {
                 return Err(failure(GitActionFailure::PullUnavailable));
             }
-            let integrate = git.hook_command(&["merge", "--ff-only", "--", &oid]);
-            git.index_mutation(integrate, None, None).await.map(|_| ())
+            git.integrate_pull(&head, &oid, branch, upstream_ref).await
         }
         .await;
         if let Err(error) = git.mutation(&["update-ref", "-d", &fetched_ref]).await {

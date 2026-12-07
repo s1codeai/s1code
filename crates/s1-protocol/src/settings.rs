@@ -382,6 +382,12 @@ pub struct ProjectSettingsOverride {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectAutoPullUpdate {
+    pub project_id: ProjectId,
+    pub enabled: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitSettings {
     #[serde(default, skip_serializing_if = "is_default")]
     pub automatic_git_fetch_interval: GitFetchInterval,
@@ -589,6 +595,10 @@ pub struct SettingsUpdateParams {
     pub maintenance: Option<Maintenance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automatic_git_fetch_interval: Option<GitFetchInterval>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_auto_pull: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_auto_pull: Option<ProjectAutoPullUpdate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktrees_directory: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

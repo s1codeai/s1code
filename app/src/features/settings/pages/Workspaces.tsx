@@ -33,8 +33,9 @@ const location = settingText("settings.worktree.location", { aliases: ["settings
 const startFromOrigin = settingText("new.worktree.startFromOrigin", { aliases: ["settings.worktree.startFromRemoteDefault"] });
 const cloneBase = settingText("clone.baseDirectory");
 const cloneLayout = settingText("clone.hostFolders");
+export const autoPullEntry = settingText("settings.autoPull", { keywords: ["Git"] });
 
-export const workspacesRows = () => [addWorkspace, ...workspaces().map(workspaceEntry), cloneBase, cloneLayout, location, startFromOrigin, ...worktreeRows()];
+export const workspacesRows = () => [autoPullEntry, addWorkspace, ...workspaces().map(workspaceEntry), cloneBase, cloneLayout, location, startFromOrigin, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
   const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
@@ -155,6 +156,16 @@ export function WorkspacesPage() {
     <View testID="settings-page-workspaces">
       <SettingsHeader title={t("settings.page.workspaces")} description={t("settings.workspacesHint")} />
       <If when={showWorktreeSettingsFirst()}><WorktreeManagement /></If>
+      <SettingGroup>
+        <SwitchRow
+          entry={autoPullEntry}
+          description={t("settings.autoPullHint")}
+          testID="settings-auto-pull"
+          checked={settings().defaultAutoPull}
+          disabled={!isLive()}
+          save={(checked) => updateSettings({ default_auto_pull: checked })}
+        />
+      </SettingGroup>
       <SettingGroup
         trailing={
           <Target entry={addWorkspace}>

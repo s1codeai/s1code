@@ -1,5 +1,6 @@
 mod action_progress;
 pub(crate) mod actions;
+mod auto_pull;
 pub(crate) mod background_fetch;
 pub(crate) mod branch_name;
 pub(crate) mod clone;
@@ -331,18 +332,7 @@ impl Git {
         if !self.is_repo().await {
             return Ok(None);
         }
-        let status = self
-            .listing(
-                &[
-                    "status",
-                    "--porcelain=v2",
-                    "--branch",
-                    "-z",
-                    "--untracked-files=all",
-                ],
-                0,
-            )
-            .await?;
+        let status = self.checkout_status().await?;
         let branch = parse_branch(&status);
         let has_primary_remote = !repo::remotes(&self.root).await.is_empty();
         let default = self.default_branch(RemoteLookup::LocalRefs).await.ok();
@@ -401,6 +391,20 @@ impl Git {
             pr: None,
             refs_revision: None,
         }))
+    }
+
+    async fn checkout_status(&self) -> Result<Vec<u8>, RpcError> {
+        self.listing(
+            &[
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "-z",
+                "--untracked-files=all",
+            ],
+            0,
+        )
+        .await
     }
 
     async fn line_changes(&self, base: &str) -> Result<GitLineChanges, RpcError> {

@@ -8,7 +8,7 @@ const entries = signal<ToastEntry[]>([]);
 const ticker = pending();
 let counter = 0;
 let paused = false;
-const texts = new Map<string, () => string>();
+const texts = new Map<string, { title: () => string; detail?: () => string }>();
 
 function refresh() {
   entries.set(manager.visible(3));
@@ -21,10 +21,10 @@ function tick() {
   if (manager.isEmpty()) ticker.cancel();
 }
 
-export function showToast(text: () => string) {
+export function showToast(title: () => string, detail?: () => string) {
   counter += 1;
   const id = `toast-${counter}`;
-  texts.set(id, text);
+  texts.set(id, { title, detail });
   manager.push(id, id, { timeout: 2600 });
   refresh();
   if (!ticker.waiting()) ticker.every(100, tick);
@@ -57,11 +57,15 @@ export function ToastHost() {
                 }}
                 startingClass="opacity-0 translate-y-1.5"
                 endingClass="opacity-0"
-                class="max-w-[560px] self-center rounded-full bg-ink px-[13px] py-1.5 shadow-lg transition-all duration-150"
+                class="max-w-[560px] self-center bg-ink px-[13px] py-1.5 shadow-lg transition-all duration-150"
+                classList={{ "rounded-full": !texts.get(entry().id)?.detail, "rounded-xl": Boolean(texts.get(entry().id)?.detail) }}
               >
                 <Txt tone="on-ink" lines={1}>
-                  {texts.get(entry().id)?.() ?? ""}
+                  {texts.get(entry().id)?.title() ?? ""}
                 </Txt>
+                <If when={texts.get(entry().id)?.detail?.()}>
+                  {(detail) => <Txt size="small" tone="on-ink" lines={2}>{detail()}</Txt>}
+                </If>
               </BaseToast>
             )}
           </Each>

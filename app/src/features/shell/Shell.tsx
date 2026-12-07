@@ -41,6 +41,7 @@ import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../work
 import { DetailsCard } from "../workbench/DetailsCard";
 import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
+import { trackAutoPull } from "../workbench/gitFlow";
 import { WaitingBanner } from "../workbench/WaitingBanner";
 
 const DETAILS_TOP = 44;
@@ -84,6 +85,7 @@ function Main() {
 export function Shell() {
   trackPlace();
   trackGit();
+  trackAutoPull();
   trackContext();
   watch(currentThreadId, restoreWorkbenchForThread);
   watch(activeSideChat, (target) => {
