@@ -8,7 +8,7 @@ import { repositorySettingsProject } from "../navigation";
 import { Row, SelectRow, settingText, SwitchRow } from "../rows";
 
 const scope = settingText("settings.repository.scope");
-const autoPull = settingText("settings.autoPull", { keywords: ["Git", "pull"] });
+const autoPull = settingText("settings.autoPull", { keywords: ["pull", "fast forward"] });
 const mergeMethod = settingText("settings.repository.mergeMethod", { keywords: ["Git", "GitHub", "merge", "pull request"] });
 const agentCredits = settingText("settings.repository.agentCredits", { keywords: ["Git", "GitHub", "merge", "commit", "squash"] });
 export const repositoryDefaultsRows = [autoPull, mergeMethod, agentCredits];

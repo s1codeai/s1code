@@ -5947,3 +5947,7 @@ settings.gitFetchDisable:
 settings.repository.projectSettings:
   en: "Repository settings"
   zh-CN: "仓库设置"
+
+settings.gitFetchTurnOff:
+  en: "Turn off"
+  zh-CN: "关闭"

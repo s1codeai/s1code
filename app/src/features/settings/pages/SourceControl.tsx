@@ -20,8 +20,8 @@ const gitEntry = settingText("settings.sourceControl.git");
 const githubEntry = settingText("settings.sourceControl.github", { keywords: ["gh", "account", "token"] });
 
 export const sourceControlRows = () => [
-  gitEntry, githubEntry, ...(settings().githubAppConfigured ? [githubAppEntry] : []),
-  ...repositoryDefaultsRows, ...commitWritingRows(), gitFetchIntervalEntry,
+  gitEntry, githubEntry, gitFetchIntervalEntry, ...(settings().githubAppConfigured ? [githubAppEntry] : []),
+  ...repositoryDefaultsRows, ...commitWritingRows(),
 ];
 
 const authLabels: Record<SourceControlAuthStatus, () => string> = {
@@ -47,7 +47,7 @@ function githubAccount(github: SourceControlGitHubView) {
   if (github.account && github.host) {
     return t("settings.sourceControl.accountOnHost", { account: github.account, host: github.host });
   }
-  return github.account ?? authLabels[github.auth]();
+  return github.account;
 }
 
 function DiscoverySkeleton() {
@@ -75,7 +75,9 @@ function GitHubRow(props: { github: SourceControlGitHubView; onChanged: () => vo
         testID="settings-source-control-github" keepMounted
         reveal={targetRow() === githubEntry.id || targetRow() === githubAppEntry.id}>
         <SettingBlock>
-          <Txt size="small" tone="3">{githubAccount(props.github)}</Txt>
+          <If when={githubAccount(props.github)}>
+            {(account) => <Txt size="small" tone="3">{account()}</Txt>}
+          </If>
           <If when={props.github.environmentVariable}>{(variable) =>
             <Txt size="small" tone="3">{t("settings.sourceControl.environmentToken", { variable: variable() })}</Txt>
           }</If>

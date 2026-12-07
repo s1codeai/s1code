@@ -187,6 +187,38 @@ test("repository defaults override and inherit across a reload", async ({ page, 
   }
 });
 
+test("Git results stay in view when a pasted query matches many chats", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");
+  const project = snapshot.result?.projects.find(({ name }) => name === "repo");
+  if (!project) throw new Error("missing workspace");
+  const chats: string[] = [];
+  try {
+    for (let index = 1; index <= 16; index++) {
+      const created = await call<{ thread_id: string }>(origin, "thread.create", {
+        project_id: project.project_id, agent_id: "fake", title: `git github branch commit collision ${index}`,
+      });
+      if (!created.result) throw new Error("could not seed a search collision");
+      chats.push(created.result.thread_id);
+    }
+    await page.goto("/");
+    await expect(page.getByTestId("sidebar").getByRole("button", { name: "git github branch commit collision 16" })).toBeVisible();
+    await page.getByTestId("nav-search").click();
+    await page.getByTestId("search-command").getByRole("textbox").fill("git");
+    const results = page.getByTestId("search-dialog");
+    await expect(results.getByRole("heading", { name: "Git settings" })).toBeInViewport();
+    await expect(results.getByRole("option", { name: "Git fetch interval" })).toBeInViewport();
+    await expect(results.getByRole("heading", { name: "Git commands" })).toBeInViewport();
+    await expect(results.getByRole("option", { name: "Clone repository" })).toBeInViewport();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("settings-page-source-control")).toBeVisible();
+  } finally {
+    for (const threadId of chats) {
+      expect((await call(origin, "thread.delete", { thread_id: threadId })).ok).toBe(true);
+    }
+  }
+});
+
 test("source control loads and rescans through the Web connection", async ({ page }) => {
   const socketReady = page.waitForEvent("websocket", (socket) => socket.url().includes("/s1-dev/socket?"));
   await page.goto("/");

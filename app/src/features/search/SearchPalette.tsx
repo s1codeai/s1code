@@ -195,9 +195,11 @@ function gitSettings(): PaletteCommand[] {
   });
   return [
     { id: "action:source-control", label: t("settings.page.sourceControl"), group, icon: "branch", run: openSourceControlSettings },
-    ...sourceControlRows().map((entry) => setting("source-control", entry)),
-    setting("workspaces", branchNamingEntry),
-    setting("workspaces", submodulesEntry),
+    ...(query().trim() ? [
+      ...sourceControlRows().map((entry) => setting("source-control", entry)),
+      setting("workspaces", branchNamingEntry),
+      setting("workspaces", submodulesEntry),
+    ] : []),
     { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => focusWorktreeSettings() },
   ];
 }
@@ -231,12 +233,10 @@ function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | unde
 
 function paletteCommands(draft: GitInitTarget | undefined): PaletteCommand[] {
   const active = currentThread();
-  const git = [...gitSettings(), ...gitCommands(active, draft)];
-  const general = [
-    ...chatCommands(), ...workspaceCommands(), ...appCommands(), ...workbenchCommands(active), ...providerCommands(),
+  return [
+    ...appCommands(), ...gitSettings(), ...gitCommands(active, draft),
+    ...chatCommands(), ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(),
   ];
-  const gitQuery = /\b(?:git|github|branch(?:es)?|commits?)\b|源码托管|分支|提交/i.test(query());
-  return gitQuery ? [...git, ...general] : [...general, ...git];
 }
 
 function Row(props: { command: PaletteCommand }) {

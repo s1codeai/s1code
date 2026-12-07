@@ -14,6 +14,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:github-app-device-code");
     expect(app.shows("label:TEST-4321")).toBe(true);
     expect(app.texts().includes("s1-private-device-code")).toBe(false);
+    await app.scroll("id:settings-page-scroll", 200);
     for (const theme of ["light", "dark"] as const) {
       await app.setColorScheme(theme);
       await app.screenshot(`app/shots/github-app-device-${locale}-${theme}.png`);

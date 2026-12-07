@@ -3,7 +3,7 @@ import { open, test } from "nsh/test";
 for (const locale of ["en", "zh-CN"]) {
   test(`find worktree branch naming and edit its mode in ${locale}`, async () => {
     const app = await open("../App.tsx", {
-      platform: "macos", width: 1200, height: 860, storage: { locale, theme: "light" },
+      platform: "macos", width: 1200, height: 860, storage: { locale },
     });
     const label = locale === "en" ? "Worktree branch naming" : "Worktree 分支命名";
     const mode = "id:setting-branch-naming-mode";

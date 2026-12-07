@@ -166,7 +166,10 @@ test("a disabled provider explains why an existing chat cannot continue", async 
 
 test("Git settings and commands precede matching conversation titles in search", async () => {
   const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale: "en" } });
-  await app.waitFor("id:sidebar >> text:git-collisions");
+  const collision = "git github branch commit conversation 16";
+  await app.waitFor(`id:sidebar >> text:${collision}`);
+  await app.press(`id:sidebar >> text:${collision}`);
+  await app.waitFor(`id:thread-title >> text:${collision}`);
   for (const [query, setting] of [
     ["git", "Git"],
     ["github", "GitHub"],
@@ -177,6 +180,7 @@ test("Git settings and commands precede matching conversation titles in search",
     await app.waitFor("id:search-dialog");
     await app.type("id:search-command", query);
     await app.waitFor("id:search-dialog >> text:Git settings");
+    await app.waitFor("id:search-dialog >> text:Git commands");
     await app.waitFor(`id:search-dialog >> text:${setting}`);
     for (const theme of ["light", "dark"] as const) {
       await app.setColorScheme(theme);

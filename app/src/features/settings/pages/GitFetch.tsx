@@ -39,7 +39,7 @@ export function GitFetchInterval() {
         <If when={settings().automaticGitFetchSeconds > 0} else={
           <Txt size="small" tone="3" testID="git-fetch-off">{t("settings.autoPullOff")}</Txt>
         }>
-          <Button label={t("settings.autoPullOff")} accessibilityLabel={t("settings.gitFetchDisable")}
+          <Button variant="outline" label={t("settings.gitFetchTurnOff")} accessibilityLabel={t("settings.gitFetchDisable")}
             disabled={!localOnline()} onPress={() => saveSetting(saveGitFetchInterval(0))} />
         </If>
       </Row>

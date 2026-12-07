@@ -188,7 +188,7 @@ PYTHON
       for index in {1..16}; do
         collision_titles+=("git github branch commit conversation $index")
       done
-      seed git-collisions "${collision_titles[@]}"
+      SEED_GIT=1 seed git-collisions "${collision_titles[@]}"
       stop_daemons
       python3 - "$work/home/settings.json" <<'PYTHON'
 import json

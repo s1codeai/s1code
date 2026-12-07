@@ -11,7 +11,6 @@ import { Row, settingText } from "../rows";
 
 export const branchNamingEntry = settingText("settings.branchNaming", {
   aliases: ["settings.branchNamingPrefix", "settings.branchNamingInstructions"],
-  keywords: ["Git"],
 });
 const scopeEntry = settingText("settings.branchNamingScope");
 const prefixEntry = settingText("settings.branchNamingPrefix");
