@@ -1,3 +1,4 @@
+mod action_progress;
 pub(crate) mod actions;
 pub(crate) mod branch_name;
 mod diff;
@@ -6,6 +7,7 @@ pub(crate) mod porcelain;
 pub mod process;
 pub(crate) mod refs;
 pub(crate) mod repo;
+mod stacked;
 pub(crate) mod text_generation;
 pub(crate) mod thread_status;
 
@@ -14,6 +16,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use s1_protocol::model::{GitBranchChanges, GitLineChanges};
 use s1_protocol::workbench::{
     DiffScope, DiffStat, GitCommit, GitDiff, GitDiffFile, GitDiffParams, GitFileStatus, GitRef,
     GitRefs, GitSummary,
@@ -340,18 +343,82 @@ impl Git {
             base_count
         };
         let ahead_of_default = if is_default_ref { 0 } else { base_count };
+        let head = self.head_or_empty().await?;
+        let files = parse_status(&status, "").files;
+        let (working_tree, branch_changes) = tokio::join!(
+            self.line_changes(&head),
+            self.branch_changes(
+                &head,
+                default.as_ref(),
+                files.values().any(|file| *file == GitFileStatus::Untracked),
+            ),
+        );
+        let branch_changes = match branch_changes {
+            Ok(changes) => Some(changes),
+            Err(error) => {
+                tracing::debug!(%error, "Git branch change totals unavailable");
+                None
+            }
+        };
         Ok(Some(s1_protocol::model::GitStatus {
             branch: branch.head,
-            dirty_files: u32::try_from(parse_status(&status, "").files.len()).unwrap_or(u32::MAX),
+            dirty_files: u32::try_from(files.len()).unwrap_or(u32::MAX),
             ahead,
             behind: branch.behind,
             has_upstream,
             has_primary_remote,
             is_default_ref,
             ahead_of_default,
+            working_tree: Some(working_tree?),
+            branch_changes,
             pr: None,
             refs_revision: None,
         }))
+    }
+
+    async fn line_changes(&self, base: &str) -> Result<GitLineChanges, RpcError> {
+        let bytes = self
+            .listing(
+                &[
+                    "diff-index",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "-M",
+                    "--numstat",
+                    "-z",
+                    base,
+                    "--",
+                ],
+                0,
+            )
+            .await?;
+        Ok(parse_numstat(&bytes)
+            .into_iter()
+            .fold(GitLineChanges::default(), |mut lines, file| {
+                lines.insertions = lines.insertions.saturating_add(file.additions.unwrap_or(0));
+                lines.deletions = lines.deletions.saturating_add(file.deletions.unwrap_or(0));
+                lines
+            }))
+    }
+
+    async fn branch_changes(
+        &self,
+        head: &str,
+        default: Option<&DefaultBranch>,
+        has_untracked: bool,
+    ) -> Result<GitBranchChanges, RpcError> {
+        let base_ref = default.map(DefaultBranch::reference);
+        let mut lines = match &base_ref {
+            Some(base) => self.line_changes(&self.merge_base(base).await?).await?,
+            None => self.line_changes(head).await?,
+        };
+        if has_untracked {
+            let untracked = self.untracked(Patches::Skip).await?;
+            for entry in untracked {
+                lines.insertions = lines.insertions.saturating_add(entry.file.additions);
+            }
+        }
+        Ok(GitBranchChanges { base_ref, lines })
     }
 
     pub async fn summary(&self) -> Result<GitSummary, RpcError> {
@@ -573,6 +640,7 @@ mod tests {
             stderr: Vec::new(),
             stdout_truncated: truncated,
             stderr_truncated: false,
+            commit_hook_failure: None,
         };
         assert_eq!(whole_records(output(b"a\0b\0par", true), 0), b"a\0b\0");
         assert_eq!(whole_records(output(b"a\0b\0par", false), 0), b"a\0b\0par");

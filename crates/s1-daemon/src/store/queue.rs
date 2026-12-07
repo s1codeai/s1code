@@ -574,6 +574,7 @@ mod tests {
             items,
             turns: Vec::new(),
             has_more,
+            git_action_progress: vec![],
         });
         let (_, update) = store
             .mutate_queue(&id, QueueMutation::Edit(&first, "Edited prompt"))

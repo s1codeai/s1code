@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
-import { LOCAL } from "./session";
-import type { EditorKind, GitCommitOptions, GitDiffOptions, ProjectView, ThreadRef, ThreadView } from "./types";
+import { LOCAL, rootOf } from "./session";
+import type { EditorKind, GitStackedActionOptions, GitDiffOptions, ProjectView, ThreadRef, ThreadView } from "./types";
 
 export const gitSummary = (thread: ThreadRef) => Client.gitSummary(thread.envId, thread.threadId);
 export const gitDiff = (thread: ThreadRef, options: GitDiffOptions) => Client.gitDiff(thread.envId, thread.threadId, options);
@@ -9,11 +9,16 @@ export const gitCommits = (thread: ThreadRef, base?: string) => Client.gitCommit
 
 export const refreshGitStatus = (thread: ThreadRef) => Client.refreshGitStatus(thread.envId, thread.threadId);
 export const gitActionInfo = (thread: ThreadView) => Client.gitActionInfo(thread.envId, thread.threadId);
-export const gitCommit = (thread: ThreadView, options: GitCommitOptions) => Client.gitCommit(thread.envId, thread.threadId, options);
+export const gitRunStackedAction = (thread: ThreadView, options: Omit<GitStackedActionOptions, "cwd" | "projectId">) =>
+  Client.gitRunStackedAction(thread.envId, thread.threadId, {
+    ...options, cwd: rootOf(thread) ?? "", projectId: thread.projectId,
+  });
 export const gitCommitMessage = (thread: ThreadView, filePaths: string[]) => Client.gitCommitMessage(thread.envId, thread.threadId, filePaths);
 export const gitPull = (thread: ThreadView) => Client.gitPull(thread.envId, thread.threadId);
-export const gitPush = (thread: ThreadView, expectedBranch: string | null | undefined, confirmDefault: boolean, confirmedDestination?: string) =>
-  Client.gitPush(thread.envId, thread.threadId, expectedBranch ?? null, confirmDefault, confirmedDestination ?? null);
+export const newGitActionId = () => Client.newGitActionId();
+export const gitProgress = (thread: ThreadRef) => Client.gitProgress(thread.envId, thread.threadId);
+export const onGitProgress = (thread: ThreadRef, listener: Parameters<typeof Client.onGitProgress>[2]) =>
+  Client.onGitProgress(thread.envId, thread.threadId, listener);
 
 export const workspaceEntries = (thread: ThreadRef, dir: string) => Client.workspaceEntries(thread.envId, thread.threadId, dir);
 export const workspaceSearch = (thread: ThreadRef, query: string, limit: number) =>

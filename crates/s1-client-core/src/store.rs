@@ -207,6 +207,7 @@ mod tests {
                 }],
                 turns: vec![],
                 has_more: true,
+                git_action_progress: vec![],
             },
         );
         assert!(replaced.thread(&thread).unwrap().list_changed);
