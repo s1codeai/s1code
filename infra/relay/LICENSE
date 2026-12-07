@@ -1,0 +1,89 @@
+MIT License
+
+Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Upstream: https://github.com/pingdotgg/t3code
+Commit: b1f4a74ce7bb8d1ca746f906dd2e850bd9dd6227
+
+Imported paths (some files contain only the relay-specific portions):
+  LICENSE
+  infra/relay/package.json
+  infra/relay/scripts/tunnel-census.ts
+  infra/relay/src/Config.ts
+  infra/relay/src/accounts/AccountDeletion.test.ts
+  infra/relay/src/accounts/AccountDeletion.ts
+  infra/relay/src/accounts/AccountEmails.ts
+  infra/relay/src/auth/CloudMintSigner.ts
+  infra/relay/src/auth/DpopProofs.ts
+  infra/relay/src/auth/DpopProofs.verifyAndConsume.test.ts
+  infra/relay/src/auth/RelayTokens.test.ts
+  infra/relay/src/auth/RelayTokens.ts
+  infra/relay/src/clientConfig.test.ts
+  infra/relay/src/clientConfig.ts
+  infra/relay/src/db.ts
+  infra/relay/src/deploymentConfig.test.ts
+  infra/relay/src/deploymentConfig.ts
+  infra/relay/src/environments/CloudflareApiPause.ts
+  infra/relay/src/environments/EnvironmentConnector.test.ts
+  infra/relay/src/environments/EnvironmentConnector.ts
+  infra/relay/src/environments/EnvironmentCredentials.test.ts
+  infra/relay/src/environments/EnvironmentCredentials.ts
+  infra/relay/src/environments/EnvironmentLinker.test.ts
+  infra/relay/src/environments/EnvironmentLinker.ts
+  infra/relay/src/environments/EnvironmentLinks.test.ts
+  infra/relay/src/environments/EnvironmentLinks.ts
+  infra/relay/src/environments/ManagedEndpointAllocations.test.ts
+  infra/relay/src/environments/ManagedEndpointAllocations.ts
+  infra/relay/src/environments/ManagedEndpointProvider.test.ts
+  infra/relay/src/environments/ManagedEndpointProvider.ts
+  infra/relay/src/environments/ManagedEndpointReaper.test.ts
+  infra/relay/src/environments/ManagedEndpointReaper.ts
+  infra/relay/src/environments/ManagedTunnelBinding.ts
+  infra/relay/src/environments/ManagedTunnelLimits.test.ts
+  infra/relay/src/environments/ManagedTunnelLimits.ts
+  infra/relay/src/environments/endpointFailure.test.ts
+  infra/relay/src/environments/endpointFailure.ts
+  infra/relay/src/http/Api.test.ts
+  infra/relay/src/http/Api.ts
+  infra/relay/src/observability.ts
+  infra/relay/src/persistence/schema.ts
+  infra/relay/src/previewStages.test.ts
+  infra/relay/src/previewStages.ts
+  infra/relay/src/previewTunnelSweep.test.ts
+  infra/relay/src/previewTunnelSweep.ts
+  infra/relay/src/worker.ts
+  infra/relay/src/zone.ts
+  infra/relay/tsconfig.json
+  packages/client-runtime/src/rpc/http.ts
+  packages/contracts/src/auth.ts
+  packages/contracts/src/baseSchemas.ts
+  packages/contracts/src/environment.ts
+  packages/contracts/src/environmentHttp.ts
+  packages/contracts/src/relay.ts
+  packages/shared/src/dpop.ts
+  packages/shared/src/dpopCommon.ts
+  packages/shared/src/httpObservability.ts
+  packages/shared/src/oauthScope.ts
+  packages/shared/src/relayJwt.ts
+  packages/shared/src/relaySigning.ts
+  tsconfig.base.json
+
+The S1 initial PostgreSQL migration is generated from the reduced relay schema.

@@ -1,0 +1,43 @@
+{
+  "name": "s1code-relay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "tunnels:census": "node scripts/tunnel-census.ts"
+  },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.85",
+    "@alchemy.run/drizzle": "2.0.0-beta.85",
+    "@clerk/backend": "3.36.0",
+    "@distilled.cloud/cloudflare": "1.0.0-rc.18",
+    "@effect/sql-pg": "4.2.0",
+    "@noble/curves": "1.9.1",
+    "@noble/hashes": "1.8.0",
+    "alchemy": "2.0.0-beta.85",
+    "drizzle-orm": "1.0.0-rc.5",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@alchemy.run/test": "2.0.0-beta.85",
+    "@cloudflare/workers-types": "4.20260604.1",
+    "@effect/platform-node": "4.2.0",
+    "@effect/vitest": "4.2.0",
+    "@electric-sql/pglite": "0.3.15",
+    "@types/node": "24.12.4",
+    "drizzle-kit": "1.0.0-rc.5",
+    "typescript": "6.0.3",
+    "vitest": "5.1.1"
+  },
+  "overrides": {
+    "alchemy": "$alchemy",
+    "effect": "$effect",
+    "@distilled.cloud/cloudflare": "$@distilled.cloud/cloudflare",
+    "@effect/platform-node": "$@effect/platform-node",
+    "@effect/platform-node-shared": "4.2.0",
+    "@effect/sql-pg": "$@effect/sql-pg",
+    "drizzle-orm": "$drizzle-orm",
+    "vitest": "$vitest"
+  }
+}

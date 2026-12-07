@@ -1,0 +1,192 @@
+import { and, count, eq, exists, gt, gte, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as SqlError from "effect/sql/SqlError";
+import { DEFAULT_MANAGED_TUNNEL_LIMIT } from "../../vendor/contracts/relay.ts";
+
+import * as RelayDb from "../db.ts";
+import {
+  relayEnvironmentLinks,
+  relayManagedEndpointAllocations,
+  relayManagedTunnelLimits,
+} from "../persistence/schema.ts";
+
+const MANAGED_TUNNEL_PENDING_WINDOW_MINUTES = 15;
+
+export class ManagedTunnelLimitPersistenceError extends Schema.TaggedError<ManagedTunnelLimitPersistenceError>()(
+  "ManagedTunnelLimitPersistenceError",
+  {
+    operation: Schema.Literals(["transaction", "lock-user", "load-limit", "count-tunnels"]),
+    userId: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Managed tunnel limit '${this.operation}' failed for user '${this.userId}'`;
+  }
+}
+
+export class ManagedTunnelLimitExceeded extends Schema.TaggedError<ManagedTunnelLimitExceeded>()(
+  "ManagedTunnelLimitExceeded",
+  {
+    userId: Schema.String,
+    environmentId: Schema.String,
+    maxTunnels: Schema.Number,
+    activeTunnels: Schema.Number,
+  },
+) {
+  override get message(): string {
+    return `Managed tunnel limit reached for user '${this.userId}': ${this.activeTunnels} of ${this.maxTunnels} tunnels in use`;
+  }
+}
+
+const allocation = relayManagedEndpointAllocations;
+
+const withdrawnLink = (since: typeof allocation.updatedAt) =>
+  exists(
+    new QueryBuilder()
+      .select({ userId: relayEnvironmentLinks.userId })
+      .from(relayEnvironmentLinks)
+      .where(
+        and(
+          eq(relayEnvironmentLinks.userId, allocation.userId),
+          eq(relayEnvironmentLinks.environmentId, allocation.environmentId),
+          or(
+            isNotNull(relayEnvironmentLinks.revokedAt),
+            eq(relayEnvironmentLinks.managedTunnelsEnabled, false),
+          ),
+          gte(relayEnvironmentLinks.updatedAt, since),
+        ),
+      ),
+  );
+
+export const countedAllocations = (input: {
+  readonly userId: string;
+  readonly environmentId: string;
+  readonly pendingCutoff: string;
+  readonly environment: typeof eq;
+}) =>
+  and(
+    eq(allocation.userId, input.userId),
+    input.environment(allocation.environmentId, input.environmentId),
+    or(
+      and(
+        gt(allocation.updatedAt, input.pendingCutoff),
+        or(
+          isNull(allocation.tunnelReleasedAt),
+          gt(allocation.updatedAt, allocation.tunnelReleasedAt),
+        ),
+        not(withdrawnLink(allocation.updatedAt)),
+      ),
+      and(
+        isNotNull(allocation.tunnelId),
+        isNull(allocation.tunnelReleasedAt),
+        not(withdrawnLink(allocation.updatedAt)),
+      ),
+    ),
+  );
+
+export class ManagedTunnelLimits extends Context.Service<
+  ManagedTunnelLimits,
+  {
+    readonly withCapacity: <A, E, R>(
+      input: { readonly userId: string; readonly environmentId: string },
+      reserve: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | ManagedTunnelLimitExceeded | ManagedTunnelLimitPersistenceError, R>;
+  }
+>()("s1code-relay/environments/ManagedTunnelLimits") {}
+
+const make = Effect.gen(function* () {
+  const db = yield* RelayDb.RelayDb;
+  const loadOverride = (userId: string) =>
+    db
+      .select({ maxTunnels: relayManagedTunnelLimits.maxTunnels })
+      .from(relayManagedTunnelLimits)
+      .where(eq(relayManagedTunnelLimits.userId, userId))
+      .limit(1)
+      .pipe(
+        Effect.map((rows) => rows[0]?.maxTunnels ?? null),
+        Effect.mapError(
+          (cause) =>
+            new ManagedTunnelLimitPersistenceError({ operation: "load-limit", userId, cause }),
+        ),
+      );
+
+  return ManagedTunnelLimits.of({
+    withCapacity: Effect.fn("relay.managed_tunnel_limits.with_capacity")(function* <A, E, R>(
+      input: { readonly userId: string; readonly environmentId: string },
+      reserve: Effect.Effect<A, E, R>,
+    ): Effect.fn.Return<A, E | ManagedTunnelLimitExceeded | ManagedTunnelLimitPersistenceError, R> {
+      const checkAndReserve = Effect.gen(function* () {
+        yield* db
+          .execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${`managed-tunnel-limit:${input.userId}`}, 0))`,
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ManagedTunnelLimitPersistenceError({
+                  operation: "lock-user",
+                  userId: input.userId,
+                  cause,
+                }),
+            ),
+          );
+
+        const override = yield* loadOverride(input.userId);
+        const maxTunnels = override ?? DEFAULT_MANAGED_TUNNEL_LIMIT;
+
+        const pendingCutoff = DateTime.formatIso(
+          DateTime.subtract(yield* DateTime.now, {
+            minutes: MANAGED_TUNNEL_PENDING_WINDOW_MINUTES,
+          }),
+        );
+        const countSlots = (environment: typeof eq) =>
+          db
+            .select({ slots: count() })
+            .from(allocation)
+            .where(countedAllocations({ ...input, pendingCutoff, environment }))
+            .pipe(
+              Effect.map((rows) => rows[0]?.slots ?? 0),
+              Effect.mapError(
+                (cause) =>
+                  new ManagedTunnelLimitPersistenceError({
+                    operation: "count-tunnels",
+                    userId: input.userId,
+                    cause,
+                  }),
+              ),
+            );
+        const activeTunnels = yield* countSlots(ne);
+        if (activeTunnels < maxTunnels) return yield* reserve;
+
+        if ((yield* countSlots(eq)) > 0) return yield* reserve;
+
+        return yield* new ManagedTunnelLimitExceeded({
+          userId: input.userId,
+          environmentId: input.environmentId,
+          maxTunnels,
+          activeTunnels,
+        });
+      });
+
+      return yield* db.$client.withTransaction(checkAndReserve).pipe(
+        Effect.mapError((cause) =>
+          SqlError.isSqlError(cause)
+            ? new ManagedTunnelLimitPersistenceError({
+                operation: "transaction",
+                userId: input.userId,
+                cause,
+              })
+            : cause,
+        ),
+      );
+    }),
+  });
+});
+
+export const layer = Layer.effect(ManagedTunnelLimits, make);
