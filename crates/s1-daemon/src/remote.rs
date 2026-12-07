@@ -11,6 +11,7 @@ use crate::sync::LockExt;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 pub(crate) use dpop::Proof;
+pub(crate) use endpoints::loopback as local_target;
 use http::{Method, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{body::Incoming, server::conn::http1, service::service_fn};

@@ -11,6 +11,7 @@ use tokio::process::{Child, Command};
 
 use capture::{ExchangeError, Limits, exchange};
 
+pub(crate) const LOGINCTL: &str = "loginctl";
 pub(crate) const BUSCTL: &str = "busctl";
 pub(crate) const HOSTNAMECTL: &str = "hostnamectl";
 pub(crate) const LAUNCHCTL: &str = "/bin/launchctl";

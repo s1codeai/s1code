@@ -28,6 +28,9 @@ pub enum ServiceCommand {
 }
 
 pub struct ServiceStatus {
+    pub bind: Option<std::net::SocketAddr>,
+    pub reachable: bool,
+    pub linger: Option<bool>,
     pub path: PathBuf,
     pub installed: bool,
     pub loaded: bool,
@@ -68,6 +71,11 @@ impl Service {
         let program = kind.program().into();
         let path = dir.join(kind.filename());
         let unit = Unit {
+            remote_bind: std::env::var("S1_REMOTE_BIND")
+                .ok()
+                .map(|s| s.parse())
+                .transpose()
+                .context("invalid S1_REMOTE_BIND")?,
             launch: DaemonLaunch::new(std::env::current_exe()?, std::path::absolute(home)?),
             socket: socket.map(std::path::absolute).transpose()?,
             user_home,
@@ -76,6 +84,7 @@ impl Service {
         };
         Ok(Self {
             manager: Controller {
+                loginctl: crate::process::LOGINCTL.into(),
                 kind,
                 program,
                 path,
@@ -106,9 +115,43 @@ impl Service {
     }
 
     async fn status(&self) -> Result<ServiceStatus> {
-        let installed = self.installed_definition()?.is_some();
+        let definition = self.installed_definition()?;
+        let installed = definition.is_some();
+        let mut bind = definition
+            .as_deref()
+            .map(|d| Unit::installed_bind(&self.manager.kind, d))
+            .transpose()?;
+        if let Some(addr) = &mut bind
+            && addr.port() == 0
+        {
+            match fs::read_to_string(self.unit.launch.home.join("remote-port")) {
+                Ok(raw) => {
+                    addr.set_port(raw.trim().parse().context("invalid running remote port")?)
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e.into()),
+            }
+        }
         let state = self.manager.state().await?;
+        let reachable = if let Some(addr) = bind.filter(|a| a.port() != 0 && state.running) {
+            let contact = if addr.ip().is_unspecified() {
+                crate::remote::local_target(addr)
+            } else {
+                addr
+            };
+            tokio::time::timeout(
+                std::time::Duration::from_secs(1),
+                tokio::net::TcpStream::connect(contact),
+            )
+            .await
+            .is_ok_and(|s| s.is_ok())
+        } else {
+            false
+        };
         Ok(ServiceStatus {
+            bind,
+            reachable,
+            linger: self.manager.linger().await.ok().flatten(),
             path: self.manager.path.clone(),
             installed,
             loaded: state.loaded,
@@ -117,7 +160,9 @@ impl Service {
     }
 
     async fn install(&self, state: &State, definition: Option<&str>) -> Result<()> {
-        let contents = self.unit.render(&self.manager.kind)?;
+        let contents = self
+            .unit
+            .render(&self.manager.kind, definition.unwrap_or_default())?;
         let replace = Some(contents.as_str()) != definition;
         fs::create_dir_all(parent_directory(&self.unit.launch.log))?;
         if replace {
@@ -154,6 +199,9 @@ impl Service {
             .map_err(|(_, error)| error)
             .context("could not lock the user service directory")?;
         let definition = self.installed_definition()?;
+        if matches!(command, ServiceCommand::Install) {
+            self.manager.ensure_user_manager().await?;
+        }
         let state = self.manager.state().await?;
         let state = if definition.is_none() {
             self.manager.reconcile_missing_file(state).await?

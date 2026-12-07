@@ -71,7 +71,7 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "system-command",
-        pattern: r#""(?:[^"\s]*/)?(?:busctl|hostnamectl|launchctl|scutil|systemctl)""#,
+        pattern: r#""(?:[^"\s]*/)?(?:busctl|hostnamectl|loginctl|launchctl|scutil|systemctl)""#,
         scan: &["crates/s1-daemon/src"],
         extensions: RUST,
         code: Code::All,

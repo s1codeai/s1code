@@ -249,6 +249,12 @@ async fn main() -> anyhow::Result<ExitCode> {
                 status.loaded,
                 status.running
             );
+            if let Some(bind) = status.bind {
+                println!("remote bind: {bind}\nreachable: {}", status.reachable);
+            }
+            if let Some(linger) = status.linger {
+                println!("linger: {linger}");
+            }
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Pair {

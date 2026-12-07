@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 
-pub(super) fn loopback(bind: SocketAddr) -> SocketAddr {
+pub(crate) fn loopback(bind: SocketAddr) -> SocketAddr {
     SocketAddr::new(
         if bind.is_ipv4() {
             std::net::Ipv4Addr::LOCALHOST.into()
