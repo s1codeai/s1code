@@ -91,6 +91,7 @@ pub struct GitStatusView {
     pub working_tree: Option<GitLineChangesView>,
     pub branch_changes: Option<GitBranchChangesView>,
     pub pr: Option<PullRequestView>,
+    pub refs_revision: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -117,6 +118,7 @@ impl Bridge<GitStatusView> for GitStatus {
             has_upstream: self.has_upstream,
             working_tree: self.working_tree.bridge(),
             branch_changes: self.branch_changes.bridge(),
+            refs_revision: self.refs_revision.bridge(),
             pr: self
                 .pr
                 .as_deref()
@@ -155,6 +157,12 @@ impl From<ThreadPullRequestLink> for PullRequestView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BranchDriftView {
+    pub previous: String,
+    pub current: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct DelegationResultView {
     pub status: DelegationStatus,
     pub preview: Option<String>,
@@ -186,6 +194,10 @@ pub struct ThreadView {
     pub worktree_setup: Option<WorktreeSetup>,
     pub worktree_recovery: Option<WorktreeRecovery>,
     pub branch: Option<String>,
+    pub branch_picker_available: bool,
+    pub branch_picker_enabled: bool,
+    pub branch_picker_name: Option<String>,
+    pub branch_drift: Option<BranchDriftView>,
     pub git_status: Option<GitStatusView>,
     pub pull_requests: Vec<PullRequestView>,
     pub context_updated_at: Option<f64>,
@@ -274,6 +286,15 @@ pub fn thread(
         worktree_setup: t.worktree_setup.bridge(),
         worktree_recovery: s1_client_core::workspace::worktree_recovery(t).bridge(),
         branch: t.branch.clone(),
+        branch_picker_available: s1_client_core::branch_picker::available(t),
+        branch_picker_enabled: s1_client_core::branch_picker::can_pick(t),
+        branch_picker_name: s1_client_core::branch_picker::displayed_branch(t).map(str::to_owned),
+        branch_drift: s1_client_core::branch_picker::local_checkout_drift(t).map(
+            |(previous, current)| BranchDriftView {
+                previous: previous.to_owned(),
+                current: current.to_owned(),
+            },
+        ),
         git_status: t.git_status.clone().bridge(),
         pull_requests: visible_pull_requests(t)
             .into_iter()

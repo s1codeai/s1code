@@ -188,6 +188,13 @@ pub struct VcsSwitchRefResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ThreadSelectBranchParams {
+    pub thread_id: ThreadId,
+    pub ref_name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct VcsCreateRefParams {
     #[serde(flatten)]
     pub checkout: WorkspaceSearchRoot,

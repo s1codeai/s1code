@@ -14,16 +14,16 @@ use s1_protocol::ops::{
     AgentWorkspaceCatalog, EditorList, EditorOpen, Empty, EnvSubscribe, GitCommitsList, GitDiffGet,
     GitRefsList, GitSummaryGet, MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams,
     SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadMoveToWorktree, ThreadRef,
-    ThreadSubscribe, ThreadSubscribeParams, ThreadUnsubscribe, VcsCreateRef, VcsListRefs,
-    VcsSwitchRef, WorkspaceEntriesList, WorkspaceSearchQuery,
+    ThreadSelectBranch, ThreadSubscribe, ThreadSubscribeParams, ThreadUnsubscribe, VcsCreateRef,
+    VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::settings::SettingsUpdateParams;
 use s1_protocol::workbench::{
     DiffScope, EditorKind, EditorOpenParams, EntryKind, GitCommitsParams, GitDiff, GitDiffParams,
-    GitFileStatus, VcsCreateRefParams, VcsListRefsParams, VcsListRefsResult, VcsRefFailure,
-    VcsRefKind, VcsSwitchRefParams, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearchKind,
-    WorkspaceSearchParams, WorkspaceSearchRoot,
+    GitFileStatus, ThreadSelectBranchParams, VcsCreateRefParams, VcsListRefsParams,
+    VcsListRefsResult, VcsRefFailure, VcsRefKind, VcsSwitchRefParams, WorkspaceEntries,
+    WorkspaceEntriesParams, WorkspaceSearchKind, WorkspaceSearchParams, WorkspaceSearchRoot,
 };
 use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 use s1_protocol::{ProjectSummary, SkillScope, ThreadId, WorkspaceCatalogParams};
@@ -613,6 +613,92 @@ async fn vcs_ref_list_returns_an_empty_page_for_a_non_repository() {
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::NotARepository);
+}
+
+#[tokio::test]
+async fn picker_reuses_a_verified_worktree_and_remembers_intentional_local_branches() {
+    let mut h = setup(repo).await;
+    git(
+        h.dir.path(),
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+    git(
+        h.dir.path(),
+        &["update-ref", "refs/remotes/origin/main", "main"],
+    );
+    git(
+        h.dir.path(),
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    let worktrees = tempfile::tempdir().unwrap();
+    let linked = worktrees.path().join("linked");
+    git(
+        h.dir.path(),
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "topic",
+            linked.to_str().unwrap(),
+            "main",
+        ],
+    );
+    h.subscribe().await;
+    h.branch_update(Some("feat")).await;
+    let pick = |ref_name: &str| ThreadSelectBranchParams {
+        thread_id: h.thread.clone(),
+        ref_name: ref_name.into(),
+    };
+    let topic = pick("topic");
+    let main = pick("main");
+    h.client
+        .request::<ThreadSelectBranch>(&topic)
+        .await
+        .unwrap();
+    let selected = h.branch_update(Some("topic")).await;
+    assert_eq!(
+        selected.worktree_path.as_deref().map(Path::new),
+        Some(linked.canonicalize().unwrap().as_path())
+    );
+    h.client.request::<ThreadSelectBranch>(&main).await.unwrap();
+    let selected = h.branch_update(Some("main")).await;
+    assert_eq!(selected.worktree_path, None);
+    assert_eq!(selected.local_checkout_branch.as_deref(), Some("main"));
+
+    git(h.dir.path(), &["switch", "-c", "external"]);
+    let drift = h.branch_update(Some("external")).await;
+    assert_eq!(drift.local_checkout_branch.as_deref(), Some("main"));
+    h.client.request::<ThreadSelectBranch>(&main).await.unwrap();
+    let restored = h
+        .thread_update(|thread| thread.branch.as_deref() == Some("main"))
+        .await;
+    assert_eq!(restored.local_checkout_branch.as_deref(), Some("main"));
+    assert!(
+        restored
+            .git_status
+            .as_ref()
+            .is_none_or(|status| status.branch.as_deref() == Some("main"))
+    );
+
+    h.client
+        .request::<ThreadSelectBranch>(&topic)
+        .await
+        .unwrap();
+    h.branch_update(Some("topic")).await;
+    git(h.dir.path(), &["switch", "-c", "project-base"]);
+    git(h.dir.path(), &["branch", "-d", "main"]);
+    h.client
+        .request::<ThreadSelectBranch>(&ThreadSelectBranchParams {
+            thread_id: main.thread_id,
+            ref_name: "origin/main".into(),
+        })
+        .await
+        .unwrap();
+    assert!(h.branch_update(Some("main")).await.worktree_path.is_none());
 }
 
 #[tokio::test]

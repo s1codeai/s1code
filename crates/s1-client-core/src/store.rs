@@ -238,6 +238,7 @@ mod tests {
                     worktree_recovery: None,
                     worktree_setup: None,
                     branch: None,
+                    local_checkout_branch: None,
                     git_status: None,
                     pull_requests: Vec::new(),
                     context_updated_at: None,

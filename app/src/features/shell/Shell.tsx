@@ -9,6 +9,7 @@ import { ToastHost } from "../../ui/Toast";
 import { Composer } from "../composer/Composer";
 import { NewThread } from "../newthread/NewThread";
 import { SearchPalette, toggleSearch } from "../search/SearchPalette";
+import { BranchPickerHost } from "../workbench/BranchPicker";
 import { SettingsView } from "../settings/SettingsView";
 import { closeSettings } from "../settings/navigation";
 import { Sidebar } from "../sidebar/Sidebar";
@@ -134,6 +135,7 @@ export function Shell() {
         <Workspace />
       </If>
       <SearchPalette />
+      <BranchPickerHost />
       <ConfirmHost />
       <PullRequestDialogHost />
       <FolderPromptHost />

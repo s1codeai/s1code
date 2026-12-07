@@ -19,6 +19,7 @@ use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 
 use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
+use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
@@ -633,6 +634,38 @@ impl Client {
                     number,
                 },
             },
+        )
+        .await
+    }
+
+    pub async fn branch_picker_load(
+        env_id: String,
+        thread_id: String,
+        query: String,
+        more: bool,
+        refresh: bool,
+    ) -> Option<BranchPickerView> {
+        branches::load(
+            &env_id,
+            s1_protocol::ThreadId::from_raw(thread_id),
+            &query,
+            more,
+            refresh,
+        )
+        .await
+    }
+
+    pub async fn branch_picker_select(
+        env_id: String,
+        thread_id: String,
+        name: String,
+        create: bool,
+    ) -> BranchActionView {
+        branches::pick(
+            &env_id,
+            s1_protocol::ThreadId::from_raw(thread_id),
+            name,
+            create,
         )
         .await
     }
