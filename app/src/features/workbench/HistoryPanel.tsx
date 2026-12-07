@@ -1,5 +1,5 @@
-import { Canvas, computed, List, Scroll, signal, token, View } from "nsh";
-import { locale, t } from "nsh/i18n";
+import { Canvas, computed, List, locale, Scroll, signal, token, View } from "nsh";
+import { t } from "nsh/i18n";
 import { latest, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
@@ -81,7 +81,7 @@ function Badges(props: { item: GitHistoryCommitView; all?: boolean }) {
         {(ref) => (
           <View class="max-w-full flex-row items-center gap-1 rounded-md border border-line-1 px-1.5"
             classList={{ "bg-surface-2": ref().current }}>
-            <Icon name={refIcons[ref().kind]} size={12} tone={ref().current ? "1" : "3"} />
+            <Icon name={refIcons[ref().kind]} size={14} tone={ref().current ? "1" : "3"} />
             <Txt size="kbd" tone={ref().current ? "1" : "2"} weight={ref().current ? "semibold" : "normal"} lines={1} shrink>{ref().name}</Txt>
           </View>
         )}
@@ -91,7 +91,7 @@ function Badges(props: { item: GitHistoryCommitView; all?: boolean }) {
           const info = () => ({ state: pr().state, isDraft: pr().draft });
           return (
             <View class="max-w-full flex-row items-center gap-1 rounded-md border border-line-1 px-1.5">
-              <Icon name="pull-request" size={12} tone={pullRequestTone(info())} />
+              <Icon name="pull-request" size={14} tone={pullRequestTone(info())} />
               <Txt size="kbd" tone={pullRequestTone(info())} lines={1} shrink>
                 {t("history.prState", { number: pr().number, state: prState(info()) })}
               </Txt>
@@ -102,7 +102,7 @@ function Badges(props: { item: GitHistoryCommitView; all?: boolean }) {
       <Each of={shownThreads()}>
         {(thread) => (
           <View class="max-w-full flex-row items-center gap-1 rounded-md border border-line-1 px-1.5">
-            <Icon name={thread().worktree ? "folder" : "chat"} size={12} tone="3" />
+            <Icon name={thread().worktree ? "folder" : "chat"} size={14} tone="3" />
             <Txt size="kbd" tone="2" lines={1} shrink>{thread().title}</Txt>
           </View>
         )}
@@ -132,7 +132,7 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; head: bool
             <View class="min-w-0 flex-row items-center gap-1.5">
               <Txt lines={1} grow weight={props.head ? "semibold" : "normal"}>{subject()}</Txt>
               <If when={props.item.sync}>
-                {(sync) => <Icon name={syncIcons[sync()]} size={12} tone={sync() === "outgoing" ? "success" : "3"} />}
+                {(sync) => <Icon name={syncIcons[sync()]} size={14} tone={sync() === "outgoing" ? "success" : "3"} />}
               </If>
             </View>
             <If when={props.item.refs.length + props.item.threads.length + props.item.pullRequests.length > 0}>
@@ -196,7 +196,7 @@ function ChangedFiles(props: { row: HistoryRowView; step: number; loaded: GitDif
                   {(file) => (
                     <Pressable shape="row" label={file().path} testID={`history-file-${file().path}`} onPress={() => props.open(file().path)}>
                       <View class="min-h-7 min-w-0 flex-row items-center gap-1.5 px-1.5">
-                        <Icon name="file" size={12} tone="3" />
+                        <Icon name="file" size={14} tone="3" />
                         <Txt size="small" lines={1} shrink>{baseName(file().path)}</Txt>
                         <Txt size="kbd" lines={1} tone="4" grow>{file().path.slice(0, -baseName(file().path).length)}</Txt>
                         <DiffCounts added={file().additions} removed={file().deletions} />
@@ -341,7 +341,7 @@ export function HistoryPanel(props: { active: boolean }) {
         <If when={page()?.behind}>
           {(count) => (
             <View testID="history-incoming" class="shrink-0 flex-row items-center gap-0.5">
-              <Icon name="arrow-down" size={12} tone="3" />
+              <Icon name="arrow-down" size={14} tone="3" />
               <Txt size="kbd" tone="3">{t("history.incoming", { count: count() })}</Txt>
             </View>
           )}
@@ -349,7 +349,7 @@ export function HistoryPanel(props: { active: boolean }) {
         <If when={page()?.ahead}>
           {(count) => (
             <View testID="history-outgoing" class="shrink-0 flex-row items-center gap-0.5">
-              <Icon name="arrow-up" size={12} tone="success" />
+              <Icon name="arrow-up" size={14} tone="success" />
               <Txt size="kbd" tone="success">{t("history.outgoing", { count: count() })}</Txt>
             </View>
           )}
@@ -384,7 +384,7 @@ export function HistoryPanel(props: { active: boolean }) {
                           <Graph row={row()} step={step()} open />
                           <View class="min-w-0 flex-1 flex-row items-center justify-between gap-1.5 px-1.5">
                             <Txt lines={1} weight="medium" grow>{t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })}</Txt>
-                            <Icon name={expanded()?.id === dirty.id ? "chevron-down" : "chevron-right"} size={12} tone="3" />
+                            <Icon name={expanded()?.id === dirty.id ? "chevron-down" : "chevron-right"} size={14} tone="3" />
                           </View>
                         </View>
                       </Pressable>
