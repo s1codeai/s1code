@@ -150,7 +150,10 @@ pub async fn remote_base(cwd: &Path, base_ref: &str) -> Option<(String, String)>
         .and_then(|line| {
             let (remote, merge) = line.split_once('\t')?;
             let branch = merge.strip_prefix("refs/heads/")?;
-            (remote != "." && !remote.is_empty()).then(|| (remote.to_owned(), branch.to_owned()))
+            known
+                .iter()
+                .any(|name| name == remote)
+                .then(|| (remote.to_owned(), branch.to_owned()))
         })
     } else {
         None
@@ -175,7 +178,6 @@ pub async fn remote_base(cwd: &Path, base_ref: &str) -> Option<(String, String)>
         known
             .iter()
             .find(|remote| remote.as_str() == "origin")
-            .or_else(|| (known.len() == 1).then(|| &known[0]))
             .map(|remote| (remote.clone(), local_name.to_owned()))
     };
     let (remote, branch) = upstream.or_else(parsed).or_else(preferred)?;

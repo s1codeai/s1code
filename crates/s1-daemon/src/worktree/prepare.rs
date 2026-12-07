@@ -432,22 +432,40 @@ impl Engine {
                 name => name,
             },
         };
+        let mut local_fallback = None;
         if start_from_origin {
             if let Some((remote, branch)) = repo::remote_base(root, lookup).await {
-                let (oid, tracking) = repo::fetch_remote_base(root, &remote, &branch)
-                    .await
-                    .map_err(WorkspaceError::Fetch)?;
-                return Ok(WorktreeBase {
-                    common,
-                    oid,
-                    tracking: Some(tracking),
-                    remote: true,
-                });
-            }
-            if !repo::remotes(root).await.is_empty() {
+                match repo::fetch_remote_base(root, &remote, &branch).await {
+                    Ok((oid, tracking)) => {
+                        return Ok(WorktreeBase {
+                            common,
+                            oid,
+                            tracking: Some(tracking),
+                            remote: true,
+                        });
+                    }
+                    Err(GitError::Failed(stderr))
+                        if stderr.lines().any(|line| {
+                            line.strip_prefix("fatal: couldn't find remote ref refs/heads/")
+                                == Some(branch.as_str())
+                        }) =>
+                    {
+                        if lookup.starts_with("refs/remotes/") {
+                            return Err(WorkspaceError::Fetch(GitError::Failed(stderr)));
+                        }
+                        local_fallback = Some(if lookup.starts_with("refs/heads/") {
+                            lookup.to_owned()
+                        } else {
+                            format!("refs/heads/{lookup}")
+                        });
+                    }
+                    Err(error) => return Err(WorkspaceError::Fetch(error)),
+                }
+            } else if lookup.starts_with("refs/remotes/") && !repo::remotes(root).await.is_empty() {
                 return Err(WorkspaceError::FetchRemote);
             }
         }
+        let lookup = local_fallback.as_deref().unwrap_or(lookup);
         let oid = match repo::resolve_commit(root, lookup).await {
             Ok(oid) => oid,
             Err(_)
@@ -621,6 +639,35 @@ mod tests {
             created_by: Default::default(),
             creation_source: Default::default(),
         }
+    }
+
+    #[tokio::test]
+    async fn a_missing_remote_base_uses_the_local_branch() {
+        let Fixture {
+            _directory: directory,
+            repo,
+            ..
+        } = fixture().await;
+        let remote = directory.path().join("remote.git");
+        repo::git(
+            directory.path(),
+            &["init", "-q", "--bare", remote.to_str().unwrap()],
+        )
+        .await
+        .unwrap();
+        repo::git(
+            &repo,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        )
+        .await
+        .unwrap();
+        let local = repo::head(&repo).await.unwrap();
+        let base = Engine::resolve_worktree_base(&repo, &"main".into(), true)
+            .await
+            .unwrap();
+        assert_eq!(base.oid, local);
+        assert!(!base.remote);
+        assert!(base.tracking.is_none());
     }
 
     #[tokio::test]
