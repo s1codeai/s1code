@@ -118,10 +118,6 @@ impl Registry {
     }
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "a token must never be minted from a weaker source, so a failing OS random source is fatal"
-)]
 fn random_token() -> String {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("system randomness unavailable");

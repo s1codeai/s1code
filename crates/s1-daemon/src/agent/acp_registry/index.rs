@@ -177,12 +177,10 @@ fn validate_options(options: &Options) -> bool {
 
 const VERSION: &str = r"v?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?";
 const PACKAGE_NAME: &str = r"[A-Za-z0-9][A-Za-z0-9._-]*";
-#[expect(clippy::expect_used, reason = "the pattern is built from literals")]
 static NPX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"^(?:@{PACKAGE_NAME}/)?{PACKAGE_NAME}@{VERSION}$"))
         .expect("valid package pattern")
 });
-#[expect(clippy::expect_used, reason = "the pattern is built from literals")]
 static UVX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"^{PACKAGE_NAME}(?:@|==){VERSION}$")).expect("valid package pattern")
 });

@@ -65,10 +65,6 @@ fn failure(error: RegistryError, fallback: AcpRegistryFailure) -> AcpRegistryFai
     }
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "building a client without custom TLS settings does not fail"
-)]
 fn https_client() -> Client {
     Client::builder()
         .https_only(true)

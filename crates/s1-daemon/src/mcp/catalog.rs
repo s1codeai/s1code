@@ -8,10 +8,6 @@ use super::tools::ToolName;
 
 const TOOLS_JSON: &str = include_str!("../../../../docs/orchestration-tools.json");
 
-#[expect(
-    clippy::expect_used,
-    reason = "the definitions are compiled in from a checked-in file that a unit test parses"
-)]
 static DEFINITIONS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     serde_json::from_str(TOOLS_JSON)
         .expect("docs/orchestration-tools.json holds MCP tool definitions")

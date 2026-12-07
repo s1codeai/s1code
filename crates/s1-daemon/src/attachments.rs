@@ -293,10 +293,6 @@ pub struct Attachments {
     state: Mutex<State>,
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "the daemon cannot sign uploads without system randomness"
-)]
 fn random_key() -> [u8; 32] {
     let mut key = [0u8; 32];
     getrandom::fill(&mut key).expect("system randomness unavailable");
@@ -353,7 +349,6 @@ impl Attachments {
         dir(&self.home())
     }
 
-    #[expect(clippy::expect_used, reason = "HMAC accepts keys of any length")]
     fn mac(&self) -> HmacSha256 {
         let key = self.key.get_or_init(|| load_key(&self.home()));
         HmacSha256::new_from_slice(key).expect("hmac accepts any key length")
