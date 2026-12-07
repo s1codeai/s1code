@@ -13,6 +13,19 @@ async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Pro
 }
 
 for (const locale of ["en", "zh-CN"]) {
+  test(`source control discovery in ${locale}`, async () => {
+    const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale } });
+    await app.waitFor("id:sidebar", { timeout: 20000 });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-source-control");
+    await app.waitFor("id:settings-source-control-git");
+    await app.waitFor("id:settings-source-control-github");
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`app/shots/m7-1-source-control-after-${locale}-${theme}.png`);
+    }
+  }, 30000);
+
   test(`provider overview, setup, and model tiers in ${locale}`, async () => {
     const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale } });
     const name = locale === "en" ? "Codex Work" : "Codex Studio";

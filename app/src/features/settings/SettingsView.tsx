@@ -20,6 +20,7 @@ import { EnvironmentPage, environmentRows } from "./pages/Environment";
 import { GeneralPage, generalRows } from "./pages/General";
 import { ProvidersPage, providersRows } from "./pages/Providers";
 import { ShortcutsPage, shortcutsRows } from "./pages/Shortcuts";
+import { SourceControlPage, sourceControlRows } from "./pages/SourceControl";
 import { UsagePage, usageRows } from "./pages/Usage";
 import { WorkspacesPage, workspacesRows } from "./pages/Workspaces";
 import { providerPage, selectProvider, showProviders } from "./providers/selection";
@@ -51,6 +52,7 @@ const sections: Section[] = [
   { page: "usage", icon: "usage", label: settingText("settings.page.usage").label, rows: usageRows, view: () => <UsagePage /> },
   { page: "chat", icon: "chat", label: settingText("settings.page.chat").label, rows: chatRows, view: () => <ChatPage /> },
   { page: "workspaces", icon: "folder", label: settingText("settings.page.workspaces").label, rows: workspacesRows, view: () => <WorkspacesPage /> },
+  { page: "source-control", icon: "branch", label: settingText("settings.page.sourceControl").label, rows: sourceControlRows, view: () => <SourceControlPage /> },
   { page: "archived", icon: "archive", label: settingText("settings.page.archived").label, rows: archivedRows, view: () => <ArchivedPage /> },
   { page: "shortcuts", icon: "keyboard", label: settingText("settings.page.shortcuts").label, rows: shortcutsRows, view: () => <ShortcutsPage /> },
   { page: "environment", icon: "laptop", label: settingText("settings.page.environment").label, rows: environmentRows, view: () => <EnvironmentPage /> },
@@ -72,6 +74,11 @@ export function openProviderSettings(id?: string) {
   if (id) selectProvider(id);
   else showProviders();
   openSetting("providers");
+  setSettingsOpen(true);
+}
+
+export function openSourceControlSettings() {
+  openSetting("source-control");
   setSettingsOpen(true);
 }
 
