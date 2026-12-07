@@ -106,7 +106,6 @@ impl Runtime {
             }
             Next::Rejected(carried) => (carried.text, carried.attachments),
         };
-        self.remember_local_branch().await;
         self.set_status(ThreadStatus::Running);
         self.turn = Some(turn_id.clone());
         self.output_window = None;
@@ -147,6 +146,7 @@ impl Runtime {
             Ok(None) => {}
             Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
         }
+        self.remember_local_branch().await;
         self.checkpoint_baseline(&turn_id).await;
         if !self.driver(DriverCommand::Prompt {
             text,
