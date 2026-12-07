@@ -1,54 +1,354 @@
 #!/usr/bin/env python3
 import argparse
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
+
+REPO = "s1-test/demo"
+WEB = f"https://github.com/{REPO}"
+API = f"/repos/{REPO}"
+LOGIN = "s1-test"
+TOKEN = "s1-test-github-token"
+JOB = 11
+RUN = 10
+SHA = "a" * 40
+JOB_URL = f"{WEB}/actions/runs/{RUN}/job/{JOB}"
+FAILURE_LOG = "Checkout complete\nRun cargo test\nerror: parser regression\n"
+PAGE = {"hasNextPage": False, "endCursor": None}
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def actor(login=LOGIN):
+    return {"login": login, "name": None, "avatarUrl": None}
+
+
+def connection(nodes=()):
+    return {"nodes": list(nodes), "totalCount": len(nodes), "pageInfo": PAGE}
+
+
+def pull_state(pull):
+    return "merged" if pull["merged"] else pull["state"]
+
+
+def issue():
+    return {
+        "id": "I_2", "number": 2, "title": "Investigate the parser regression",
+        "body": "The sandbox parser accepts an empty key.", "url": f"{WEB}/issues/2",
+        "state": "OPEN", "createdAt": "2026-07-01T00:00:00Z",
+        "updatedAt": "2026-07-01T00:00:00Z", "closedAt": None,
+        "author": actor(), "assignees": connection(), "labels": connection(),
+        "comments": connection(), "closedByPullRequestsReferences": connection(),
+    }
+
+
+class FixtureError(Exception):
+    def __init__(self, status, message):
+        self.status = status
+        self.message = message
+
+
+class Repository:
+    def __init__(self, values):
+        self.values = values
+
+    @property
+    def pull(self):
+        return self.values.get("pull")
+
+    @property
+    def conclusion(self):
+        return self.values.get("conclusion")
+
+    def require_pull(self):
+        if self.pull is None:
+            raise FixtureError(404, "Pull request not found")
+        return self.pull
+
+    def create(self, payload):
+        head, base = payload.get("head"), payload.get("base")
+        title = payload.get("title")
+        if not all(isinstance(v, str) and v.strip() for v in (head, base, title)) or head == base:
+            raise FixtureError(422, "A pull request needs a title and different head and base refs")
+        if self.pull is not None:
+            raise FixtureError(422, "A pull request already exists for this fixture")
+        at = now()
+        sha = payload.get("head_sha", SHA)
+        self.values.update(conclusion=None, reviews=[], pull={
+            "id": 1, "node_id": "PR_1", "number": 1, "title": title,
+            "body": payload.get("body", ""), "html_url": f"{WEB}/pull/1",
+            "state": "open", "draft": payload.get("draft", False), "merged": False,
+            "created_at": at, "updated_at": at, "closed_at": None, "merged_at": None,
+            "merge_commit_sha": None, "user": {"id": 123, "login": LOGIN},
+            "head": {"ref": head, "sha": sha, "repo": {"full_name": REPO}, "user": {"login": LOGIN}},
+            "base": {"ref": base, "sha": SHA, "repo": {"full_name": REPO}},
+        })
+        return self.pull
+
+    def merge(self, expected_sha=None):
+        pull = self.require_pull()
+        if expected_sha is not None and expected_sha != pull["head"]["sha"]:
+            raise FixtureError(409, "Head branch was modified")
+        if not pull["merged"]:
+            at = now()
+            pull.update(
+                state="closed", merged=True, closed_at=at, merged_at=at,
+                updated_at=at, merge_commit_sha="b" * 40,
+            )
+        return {"sha": pull["merge_commit_sha"], "merged": True, "message": "Pull Request successfully merged"}
+
+    def review(self, body):
+        self.require_pull()
+        if not isinstance(body, str) or not body.strip():
+            raise FixtureError(422, "Review body is required")
+        reviews = self.values["reviews"]
+        number = len(reviews) + 1
+        at = now()
+        self.pull["updated_at"] = at
+        review = {
+            "id": f"PRR_{number}", "body": body, "state": "COMMENTED", "submittedAt": at,
+            "lastEditedAt": None, "url": f"{WEB}/pull/1#pullrequestreview-{number}",
+            "isMinimized": False, "author": actor("s1-reviewer"),
+        }
+        reviews.append(review)
+        return review
+
+    def set_check(self, conclusion):
+        pull = self.require_pull()
+        self.values["conclusion"] = conclusion
+        pull["updated_at"] = now()
+
+    def checks(self):
+        conclusion = self.conclusion
+        state = conclusion.upper() if conclusion else "IN_PROGRESS"
+        return connection([{
+            "__typename": "CheckRun", "name": "build", "status": "COMPLETED" if conclusion else "IN_PROGRESS",
+            "conclusion": conclusion.upper() if conclusion else None,
+            "startedAt": self.pull["created_at"],
+            "completedAt": self.pull["updated_at"] if conclusion else None,
+            "detailsUrl": JOB_URL, "isRequired": True,
+            "checkSuite": {"workflowRun": {
+                "event": "push", "runNumber": 1, "workflow": {"id": "W_build", "name": "build"},
+            }},
+        }]) | {"checkRunCountsByState": [{"state": state, "count": 1}], "statusContextCountsByState": []}
+
+    def graphql_pull(self):
+        pull = self.pull
+        if pull is None:
+            return None
+        return {
+            "id": pull["node_id"], "number": pull["number"], "title": pull["title"],
+            "body": pull["body"], "url": pull["html_url"], "state": pull_state(pull).upper(),
+            "isDraft": pull["draft"], "mergeable": "MERGEABLE",
+            "mergeStateStatus": "BLOCKED" if self.conclusion != "success" else "CLEAN",
+            "reviewDecision": None, "additions": 1, "deletions": 0, "changedFiles": 1,
+            "createdAt": pull["created_at"], "updatedAt": pull["updated_at"],
+            "closedAt": pull["closed_at"], "mergedAt": pull["merged_at"],
+            "mergeCommit": {"oid": pull["merge_commit_sha"]} if pull["merged"] else None,
+            "mergedBy": actor() if pull["merged"] else None, "author": actor(),
+            "headRefName": pull["head"]["ref"], "baseRefName": pull["base"]["ref"],
+            "headRefOid": pull["head"]["sha"], "isCrossRepository": False, "maintainerCanModify": True,
+            "headRepositoryOwner": {"login": LOGIN}, "headRepository": {"nameWithOwner": REPO, "viewerPermission": "WRITE"},
+            "headRef": {"id": "REF_demo"}, "baseRef": {"compare": {"behindBy": 0}},
+            "viewerCanUpdate": True, "viewerDidAuthor": True, "viewerCanUpdateBranch": True,
+            "autoMergeRequest": None, "reviewRequests": connection(), "labels": connection(),
+            "comments": connection(), "reviews": connection(self.values["reviews"]),
+            "reviewThreads": connection(), "mergeQueueRemovals": {"filteredCount": 0},
+            "commits": connection([{"commit": {
+                "id": "C_1", "oid": pull["head"]["sha"], "messageHeadline": "Update parser",
+                "committedDate": pull["created_at"], "parents": {"totalCount": 1}, "authors": connection(),
+                "statusCheckRollup": {"contexts": self.checks()},
+            }}]),
+        }
+
+    def graphql(self, operation, variables):
+        if operation in {"RoutingIdentityViewer", "IssueViewer"}:
+            return {"viewer": {"databaseId": 123, **actor()}}
+        owner, name = REPO.split("/")
+        if (variables.get("owner", owner), variables.get("name", name)) != (owner, name):
+            return {"repository": None}
+        pull = self.graphql_pull() if variables.get("number", 1) == 1 else None
+        if operation in {"PullRequest", "PullRequestCore", "PullRequestByNumber", "PullRequestSummary",
+                         "PullRequestPreview", "PullRequestCheckContexts", "PullRequestActivity",
+                         "PullRequestWatchFingerprint", "PullRequestNodeId", "ReviewThreads"}:
+            return {"repository": {
+                "mergeCommitAllowed": True, "squashMergeAllowed": True, "rebaseMergeAllowed": True,
+                "autoMergeAllowed": False, "viewerPermission": "WRITE", "pullRequest": pull,
+            }}
+        if operation in {"PullRequestsByHead", "PullRequestHeads"}:
+            matching = pull and pull["headRefName"] == variables.get("head", pull["headRefName"])
+            return {"repository": {"pullRequests": connection([pull] if matching else [])}}
+        if operation in {"IssueLinkMetadata", "IssueDetail"}:
+            return {"repository": {"issue": issue() if variables.get("number", 2) == 2 else None}}
+        if operation == "MergePullRequest":
+            mutation = variables.get("input", {})
+            if not isinstance(mutation, dict):
+                raise FixtureError(400, "invalid merge input")
+            self.merge(mutation.get("expectedHeadOid"))
+            return {"mergePullRequest": {"pullRequest": self.graphql_pull()}}
+        raise FixtureError(404, "no scripted response")
+
+    def scenario(self, payload):
+        action = payload.get("action")
+        if action not in {"open", "ci_fail", "ci_pass", "review", "issue", "merge"}:
+            raise FixtureError(400, "unknown fixture scenario")
+        seed = payload.get("seed") is True
+        head = payload.get("head")
+        if seed and action in {"open", "ci_fail"} and self.pull and (
+            self.pull["merged"] and self.pull["head"]["ref"] == head
+        ):
+            self.values["pull"] = None
+        if self.pull is None and (action == "open" or seed):
+            self.create(payload)
+        if action != "issue":
+            pull = self.require_pull()
+            if pull["head"]["ref"] != head:
+                raise FixtureError(409, "The fixture pull request is for another branch")
+        if action == "ci_fail":
+            self.set_check("failure")
+        elif action == "ci_pass":
+            self.set_check("success")
+        elif action == "review":
+            self.review("The empty-key test needs a fix.")
+        elif action == "merge":
+            self.merge()
+        matching = self.pull and self.pull["head"]["ref"] == head
+        return {
+            "pull": self.status() if matching else None,
+            "issue": {"url": issue()["url"]} if action == "issue" else None,
+        }
+
+    def status(self):
+        pull = self.pull
+        if pull is None:
+            return None
+        return {
+            "number": pull["number"], "title": pull["title"], "url": pull["html_url"],
+            "base_ref": pull["base"]["ref"], "head_ref": pull["head"]["ref"],
+            "state": pull_state(pull), "is_draft": pull["draft"], "updated_at": pull["updated_at"],
+        }
+
+    def rest(self, method, path, query, body):
+        if method == "GET" and path == "/user":
+            return 200, {"id": 123, "login": LOGIN, "name": None}
+        if path == f"{API}/pulls":
+            if method == "POST":
+                return 201, self.create(body)
+            if method == "GET":
+                pull = self.pull
+                head = query.get("head", [None])[0]
+                state = query.get("state", ["open"])[0]
+                if pull and state in ("all", pull["state"]) and (
+                    head is None or head == f"{LOGIN}:{pull['head']['ref']}"
+                ):
+                    return 200, [pull]
+                return 200, []
+        if method == "GET" and path == f"{API}/pulls/1":
+            return 200, self.require_pull()
+        if method == "PUT" and path == f"{API}/pulls/1/merge":
+            return 200, self.merge(body.get("sha"))
+        if method == "POST" and path == f"{API}/pulls/1/reviews":
+            review = self.review(body.get("body"))
+            return 200, {
+                "id": len(self.values["reviews"]), "node_id": review["id"], "body": review["body"],
+                "state": review["state"], "submitted_at": review["submittedAt"],
+                "html_url": review["url"], "user": {"login": review["author"]["login"]},
+            }
+        if method == "GET" and path == f"{API}/issues/2":
+            value = issue()
+            return 200, {
+                "node_id": value["id"], "number": value["number"], "title": value["title"],
+                "body": value["body"], "html_url": value["url"], "state": "open",
+                "user": {"login": LOGIN}, "labels": [], "assignees": [],
+            }
+        return self.actions(method, path)
+
+    def actions(self, method, path):
+        if method == "GET" and path == f"{API}/actions/runs/{RUN}/jobs":
+            self.require_pull()
+            return 200, {"total_count": 1, "jobs": [{
+                "id": JOB, "run_id": RUN, "name": "build", "conclusion": self.conclusion,
+                "status": "completed" if self.conclusion else "in_progress", "html_url": JOB_URL,
+            }]}
+        if method == "GET" and path == f"{API}/actions/jobs/{JOB}/logs":
+            self.require_pull()
+            return 200, FAILURE_LOG if self.conclusion == "failure" else "Build completed\n"
+        if method == "POST" and path == f"{API}/actions/runs/{RUN}/rerun-failed-jobs":
+            self.set_check(None)
+            return 201, {}
+        raise FixtureError(404, "no scripted response")
 
 
 class GitHubHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def respond(self, status, body):
-        data = b"" if status == 204 else json.dumps(body).encode()
+    def respond(self, status, body, headers=None):
+        data = b"" if status in {204, 304} else (
+            body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        )
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "text/plain" if isinstance(body, str) else "application/json")
+        for key, value in (headers or {}).items():
+            self.send_header(key, str(value))
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
-    def dispatch(self):
-        path = urlsplit(self.path).path
-        operation = None
-        if path == "/graphql" and self.command == "POST":
-            try:
-                length = int(self.headers.get("Content-Length", 0))
-                if not 0 < length <= 1024 * 1024:
-                    raise ValueError
-                body = json.loads(self.rfile.read(length))
-                operation = body.get("operationName")
-            except (ValueError, AttributeError):
-                self.respond(400, {"message": "invalid GraphQL request"})
-                return
+    def payload(self):
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 <= length <= 1024 * 1024:
+                raise ValueError
+            body = json.loads(self.rfile.read(length)) if length else {}
+            if not isinstance(body, dict):
+                raise ValueError
+            return body
+        except ValueError:
+            raise FixtureError(400, "invalid request body") from None
 
+    def dispatch(self):
+        url = urlsplit(self.path)
         state_path = self.server.state_path
         state = json.loads(state_path.read_text())
-        key = f"{self.command} {path}"
-        routes = state["routes"]
-        route = routes.get(f"{key} {operation}", routes.get(key))
-        if route is None:
-            self.respond(404, {"message": "no scripted response"})
-            return
-
         values = state.setdefault("values", {})
-        if "set" in route:
-            values.update(route["set"])
+        before = json.dumps(state)
+        try:
+            status, body, headers = self.reply(url, state.get("routes", {}), Repository(values))
+        except FixtureError as error:
+            self.respond(error.status, {"message": error.message})
+            return
+        if json.dumps(state) != before:
             temporary = state_path.with_suffix(state_path.suffix + ".tmp")
             temporary.write_text(json.dumps(state, indent=2) + "\n")
             temporary.replace(state_path)
-        body = values[route["from"]] if "from" in route else route.get("body")
-        self.respond(route.get("status", 200), body)
+        self.respond(status, body, headers)
+
+    def reply(self, url, routes, repo):
+        payload = self.payload()
+        key = f"{self.command} {url.path}"
+        operation = payload.get("operationName") if url.path == "/graphql" else None
+        route = routes.get(f"{key} {operation}", routes.get(key))
+        if route is not None:
+            repo.values.update(route.get("set", {}))
+            body = repo.values[route["from"]] if "from" in route else route.get("body")
+            return route.get("status", 200), body, route.get("headers")
+        if key == "POST /_s1/scenario":
+            return 200, repo.scenario(payload), None
+        auth = self.headers.get("Authorization")
+        if auth != f"Bearer {TOKEN}":
+            raise FixtureError(401, "Bad credentials")
+        if key == "POST /graphql":
+            variables = payload.get("variables", {})
+            if not isinstance(operation, str) or not isinstance(variables, dict):
+                raise FixtureError(400, "invalid GraphQL request")
+            return 200, {"data": repo.graphql(operation, variables)}, None
+        status, body = repo.rest(self.command, url.path, parse_qs(url.query), payload)
+        return status, body, None
 
     do_GET = dispatch
     do_POST = dispatch

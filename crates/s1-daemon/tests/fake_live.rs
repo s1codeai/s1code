@@ -170,6 +170,28 @@ fn sandbox() -> (tempfile::TempDir, PathBuf) {
     (temp, path)
 }
 
+async fn github_fixture(temp: &Path) -> (tokio::process::Child, PathBuf, String) {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let state = temp.join("github.json");
+    std::fs::copy("../../scripts/fixtures/fake-github/state.json", &state).unwrap();
+    let mut server = tokio::process::Command::new("python3")
+        .arg("../../scripts/fake-github.py")
+        .arg(&state)
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(server.stdout.take().unwrap()).lines();
+    let origin = tokio::time::timeout(Duration::from_secs(5), stdout.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    (server, state, origin)
+}
+
 fn git(path: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .current_dir(path)
@@ -189,6 +211,89 @@ fn exit_code(items: &[Item]) -> Option<i32> {
         ItemBody::ExecCommand { exit_code, .. } => exit_code,
         _ => None,
     })
+}
+
+#[tokio::test]
+async fn sandbox_github_commands_and_models_drive_the_same_fixture() {
+    let (temp, repo) = sandbox();
+    let (mut server, state, origin) = github_fixture(temp.path()).await;
+    let launcher = common::fake_launcher_with_env(
+        Duration::ZERO,
+        [("S1_FAKE_GITHUB_URL".into(), origin)].into(),
+    );
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    let read = || {
+        serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&state).unwrap())
+            .unwrap()
+    };
+
+    assert_eq!(exit_code(&h.run("git-switch").await), Some(0));
+    let mut env = h.engine.hub().subscribe_env();
+    let (items, ..) = h.run_with("pr-open", "Open the sample pull request.").await;
+    assert_eq!(exit_code(&items), Some(0));
+    let status = loop {
+        if let Some(EnvEvent::ThreadUpserted { thread }) = next(&mut env).await.env_event() {
+            if thread.thread_id == h.thread {
+                if let Some(pr) = thread.git_status.and_then(|status| status.pr) {
+                    break pr;
+                }
+            }
+        }
+    };
+    assert_eq!(status.head_ref, "alternate");
+    assert_eq!(
+        status.state,
+        s1_protocol::pull_request::PullRequestState::Open
+    );
+    let opened = read();
+    assert_eq!(
+        opened["values"]["pull"]["head"]["sha"],
+        git(&repo, &["rev-parse", "HEAD"]).trim()
+    );
+    assert_eq!(exit_code(&h.run_with("parser", "/pr").await.0), Some(0));
+    assert_eq!(read(), opened);
+
+    for (command, conclusion) in [("/ci fail", "failure"), ("/ci pass", "success")] {
+        assert_eq!(exit_code(&h.run_with("parser", command).await.0), Some(0));
+        assert_eq!(read()["values"]["conclusion"], conclusion);
+    }
+    assert_eq!(
+        exit_code(&h.run_with("pr-failed", "把检查切换到失败。").await.0),
+        Some(0)
+    );
+    assert_eq!(read()["values"]["conclusion"], "failure");
+    assert_eq!(exit_code(&h.run_with("parser", "/review").await.0), Some(0));
+    assert_eq!(read()["values"]["reviews"][0]["id"], "PRR_1");
+
+    let before_issue = read();
+    let (items, ..) = h.run_with("parser", "/issue").await;
+    assert_eq!(exit_code(&items), Some(0));
+    assert!(
+        serde_json::to_string(&items)
+            .unwrap()
+            .contains("https://github.com/s1-test/demo/issues/2")
+    );
+    assert_eq!(read(), before_issue);
+    assert_eq!(exit_code(&h.run_with("parser", "/merge").await.0), Some(0));
+    assert_eq!(read()["values"]["pull"]["merged"], true);
+    assert_eq!(
+        exit_code(&h.run_with("pr-merged", "查看已合并的测试 PR。").await.0),
+        Some(0)
+    );
+    assert_eq!(exit_code(&h.run("pr-open").await), Some(0));
+    assert_eq!(read()["values"]["pull"]["state"], "open");
+
+    let before_unmarked = read();
+    std::fs::remove_file(repo.join(".s1-fake-sandbox")).unwrap();
+    let (items, ..) = h.run_with("parser", "/review").await;
+    assert_eq!(exit_code(&items), None);
+    assert_eq!(read(), before_unmarked);
+    assert!(
+        !std::fs::read_to_string(&state)
+            .unwrap()
+            .contains("s1-test-github-token")
+    );
+    server.kill().await.unwrap();
 }
 
 fn assert_git_status(h: &Harness, dirty_files: u32) {
