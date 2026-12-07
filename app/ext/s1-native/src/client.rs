@@ -12,6 +12,7 @@ use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
 use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 
+use crate::access::{self, CreatePairingOptions, HostAccessView, IssuedPairingLink};
 use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
 use crate::bridge::ActionResult;
@@ -76,6 +77,33 @@ impl Client {
     }
     pub async fn forget_environment(env_id: String) -> ActionResult {
         live::remote::forget(env_id).await
+    }
+
+    pub async fn host_access(env_id: String) -> HostAccessView {
+        access::snapshot(&env_id).await
+    }
+    pub async fn create_pairing_link(
+        env_id: String,
+        options: CreatePairingOptions,
+    ) -> IssuedPairingLink {
+        access::issue(&env_id, options).await
+    }
+    pub async fn revoke_pairing_link(env_id: String, id: String) -> ActionResult {
+        actions::perform::<s1_protocol::ops::PairRevoke>(
+            &env_id,
+            &s1_protocol::remote::DeviceRef { id },
+        )
+        .await
+    }
+    pub async fn revoke_authorized_client(env_id: String, id: String) -> ActionResult {
+        actions::perform::<s1_protocol::ops::SessionRevoke>(
+            &env_id,
+            &s1_protocol::remote::DeviceRef { id },
+        )
+        .await
+    }
+    pub async fn revoke_other_clients(env_id: String) -> ActionResult {
+        actions::perform::<s1_protocol::ops::OtherSessionsRevoke>(&env_id, &Empty {}).await
     }
 
     pub fn environments() -> Vec<EnvironmentView> {

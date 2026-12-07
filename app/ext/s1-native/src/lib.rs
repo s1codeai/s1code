@@ -1,3 +1,4 @@
+mod access;
 mod acp_registry;
 mod actions;
 mod bridge;

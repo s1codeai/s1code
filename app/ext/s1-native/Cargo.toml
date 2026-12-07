@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 nsh-core = "=0.7.2"
 s1-client-core = { path = "../../../crates/s1-client-core", features = ["remote"] }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 futures = "0.3"
 s1-protocol = { path = "../../../crates/s1-protocol", default-features = false }
 serde_json = "=1.0.154"
