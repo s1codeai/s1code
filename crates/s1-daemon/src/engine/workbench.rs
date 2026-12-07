@@ -63,7 +63,7 @@ impl Engine {
         )))
     }
 
-    pub(super) fn search_root(&self, root: WorkspaceSearchRoot) -> Result<PathBuf, RpcError> {
+    pub(crate) fn search_root(&self, root: WorkspaceSearchRoot) -> Result<PathBuf, RpcError> {
         match root {
             WorkspaceSearchRoot::ThreadId(id) => self.thread_workspace(&id),
             WorkspaceSearchRoot::ProjectId(id) => {

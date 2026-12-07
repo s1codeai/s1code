@@ -197,6 +197,7 @@ async fn observe_head(
             is_repo = found_repo;
         }
         let head = if is_repo {
+            let _reservation = shared.checkout_lock(root).lock_owned().await;
             match thread_status::publish_checkout_branch(shared, root, git).await {
                 Ok(head) => Some(head),
                 Err(error) => {
