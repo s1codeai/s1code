@@ -239,6 +239,10 @@ export function PullRequestPanel(props: Target) {
     const next = loaded()?.nextCursor;
     if (next && !data.loading()) pages.update((current) => [...current, next]);
   }
+  function unavailableText() {
+    if (!isOnline(props.thread.envId)) return t("pr.offline");
+    return data.loading() ? t("pr.loading") : t("pr.loadFailed");
+  }
   return (
     <View class="min-h-0 min-w-0 flex-1" testID="pr-panel">
       <View class="gap-2 border-b border-line-1 px-4 pb-3 pt-3">
@@ -272,8 +276,7 @@ export function PullRequestPanel(props: Target) {
       </Scroll>
       <If when={loaded()} else={
         <View class="min-h-0 flex-1 px-4 py-3">
-          <PanelEmpty text={!isOnline(props.thread.envId) ? t("pr.offline")
-            : data.loading() ? t("pr.loading") : t("pr.loadFailed")} />
+          <PanelEmpty text={unavailableText()} />
         </View>
       }>
         {(panel) => <PanelContent panel={panel()} tab={tab()} />}
