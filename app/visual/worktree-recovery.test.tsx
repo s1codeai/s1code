@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 for (const action of ["Recovery", "Terminal"]) {
   for (const locale of ["en", "zh-CN"]) {
     test(`${action} automatically restores a removed checkout in ${locale}`, async () => {
-      const app = await open("../App.tsx", { width: 1280, height: 920, storage: { locale } });
+      const app = await open("../App.tsx", { width: 1280, height: 920, storage: { locale, "details-card": "1" } });
       await app.press(`id:sidebar >> text:${action} ${locale}`);
       await app.waitFor("id:thread-title", { timeout: 20000 });
       await app.rightClick("id:thread-title");

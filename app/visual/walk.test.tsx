@@ -1,6 +1,6 @@
 import { open, test } from "nsh/test";
 
-const shots = "shots/walk";
+const shots = "app/shots/walk";
 
 type Size = { width: number; height: number };
 

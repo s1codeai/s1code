@@ -15,7 +15,7 @@ for (const locale of ["en", "zh-CN"]) {
         await app.press("id:agent-menu");
         await app.waitFor("id:picker-search");
         await app.wait(300);
-        await app.screenshot(`shots/picker-${locale}-${theme}-${size.tier}.png`);
+        await app.screenshot(`app/shots/picker-${locale}-${theme}-${size.tier}.png`);
       }, 60000);
     }
   }
@@ -26,9 +26,9 @@ test("composer mention", async () => {
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.type("id:composer-input", "Hand this to @tools-rich");
   await app.waitFor("id:mention-model:fake/tools-rich");
-  await app.screenshot(`shots/mention-list.png`);
+  await app.screenshot(`app/shots/mention-list.png`);
   await app.press("id:mention-model:fake/tools-rich");
   await app.type("id:composer-input", "and check ");
   await app.wait(300);
-  await app.screenshot(`shots/mention-chip.png`);
+  await app.screenshot(`app/shots/mention-chip.png`);
 }, 60000);

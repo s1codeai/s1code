@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("Worktrees lists linked checkouts and reports why cleanup keeps them", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 920, storage: { locale: "en" } });
+  const app = await open("../App.tsx", { width: 1280, height: 920, storage: { locale: "en", "details-card": "1" } });
   await app.waitFor("id:sidebar-low-disk", { timeout: 20000 });
   await app.screenshot("app/shots/worktree-low-disk-en.png");
   await app.press("id:nav-new");
@@ -12,7 +12,7 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
   await app.press("id:new-send");
   await app.waitFor("id:approval-once", { timeout: 20000 });
   await app.press("id:approval-once");
-  await app.waitFor("text:s1code/fix-parser · Clean", { timeout: 20000 });
+  await app.waitFor("id:details-checkout >> text:s1code/fix-parser", { timeout: 20000 });
   await app.keyboard.press("mod+k");
   await app.type("id:search-command", "Worktrees");
   await app.waitFor("text:Worktrees");
