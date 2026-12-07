@@ -24,6 +24,10 @@ pub struct GitRunStackedActionParams {
     pub feature_branch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_branch: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirm_default: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_destination: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_paths: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

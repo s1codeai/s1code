@@ -474,6 +474,16 @@ mirror!(
 );
 
 mirror!(
+    GitStackedAction = git_action::GitStackedAction {
+        Commit,
+        Push,
+        CreatePr,
+        CommitPush,
+        CommitPushPr,
+    }
+);
+
+mirror!(
     WorktreeKeepWhen = worktree::WorktreeKeepWhen {
         AnyLocalFiles,
         UncommittedChanges,
