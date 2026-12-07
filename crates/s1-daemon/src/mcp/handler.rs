@@ -49,7 +49,7 @@ impl ServerHandler for Handler {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        let scope = self.pull_request_scope(scope_of(&context)?).await;
+        let scope = self.project_clone_scope(self.github_scope(scope_of(&context)?).await);
         Ok(ListToolsResult::with_all_items(catalog::visible(&scope)))
     }
 
@@ -60,7 +60,8 @@ impl ServerHandler for Handler {
     ) -> Result<CallToolResponse, McpError> {
         let scope = scope_of(&context)?;
         let scope = match tools::ToolName::parse(&request.name) {
-            Some(tool) if tool.pull_request() => self.pull_request_scope(scope).await,
+            Some(tool) if tool.pull_request() || tool.issue() => self.github_scope(scope).await,
+            Some(tools::ToolName::ProjectClone) => self.project_clone_scope(scope),
             _ => scope,
         };
         let (Some(tool), Some(definition)) = (
@@ -89,15 +90,25 @@ impl ServerHandler for Handler {
                 responses: request.input_responses.as_ref(),
             },
         };
-        let outcome =
-            match catalog::normalize_arguments(definition, request.arguments.unwrap_or_default()) {
-                Ok(args) => tools::call(&cx, tool, args).await,
-                Err(message) => Err(CallError::Arguments(message)),
-            };
+        let outcome = match catalog::normalize_arguments(
+            definition,
+            request.arguments.unwrap_or_default(),
+        ) {
+            Ok(args) if tool == tools::ToolName::ProjectClone => tokio::select! {
+                biased;
+                () = context.ct.cancelled() => return Err(McpError::invalid_request("Project clone cancelled", None)),
+                outcome = tools::call(&cx, tool, args) => outcome,
+            },
+            Ok(args) => tools::call(&cx, tool, args).await,
+            Err(message) => Err(CallError::Arguments(message)),
+        };
         let result = match outcome {
             Ok(value) => CallToolResult::structured(value),
             Err(CallError::InputRequired(input)) => return Ok(input.into()),
             Err(CallError::Arguments(message)) => invalid_arguments(definition, &message),
+            Err(CallError::Failed(error)) if tool.issue() => {
+                CallToolResult::error(vec![ContentBlock::text(error.message)])
+            }
             Err(CallError::Failed(error)) => {
                 let payload = serde_json::to_string(&FailurePayload::from(&error))
                     .map_err(|err| McpError::internal_error(err.to_string(), None))?;
@@ -109,7 +120,19 @@ impl ServerHandler for Handler {
 }
 
 impl Handler {
-    async fn pull_request_scope(&self, mut scope: Scope) -> Scope {
+    fn project_clone_scope(&self, mut scope: Scope) -> Scope {
+        if self
+            .engine
+            .store()
+            .thread(&scope.thread_id)
+            .is_ok_and(|thread| Engine::may_clone_for_agent(&thread))
+        {
+            scope.capabilities.insert(Capability::ProjectClone);
+        }
+        scope
+    }
+
+    async fn github_scope(&self, mut scope: Scope) -> Scope {
         if self
             .engine
             .github_repository(&scope.thread_id)
@@ -117,6 +140,7 @@ impl Handler {
             .is_some()
         {
             scope.capabilities.insert(Capability::PullRequests);
+            scope.capabilities.insert(Capability::Issues);
         }
         scope
     }

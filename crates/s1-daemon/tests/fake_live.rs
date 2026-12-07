@@ -341,7 +341,124 @@ async fn publishing_an_unborn_branch_creates_a_private_repo_and_adds_its_remote(
 
 #[cfg(feature = "fake-agent")]
 #[tokio::test]
-async fn mcp_pull_request_push_asks_before_running_hooks_and_reports_skips() {
+async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone() {
+    use s1_protocol::event::TurnTrigger;
+    use s1_protocol::ids::{ProjectId, TurnId};
+    use s1_protocol::ops::ThreadUpdateParams;
+    use serde_json::{Value, json};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let (temp, repo) = sandbox();
+    let (_server, _, forge) = github_fixture(temp.path()).await;
+    let remote = git(&repo, &["remote", "get-url", "origin"]);
+    symlink(remote.trim(), temp.path().join("clone-origin.git")).unwrap();
+    let wrapper = temp.path().join("git");
+    std::fs::write(&wrapper, concat!(
+        "#!/bin/sh\n",
+        "wrapper=$(dirname \"$0\")\n",
+        "PATH=\"${PATH#*:}\" exec git -c \"url.file://$wrapper/clone-origin.git.insteadOf=https://github.com/s1-test/demo\" \"$@\"\n",
+    )).unwrap();
+    std::fs::set_permissions(wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let path = format!(
+        "{}:{}",
+        temp.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let destination = temp.path().join("checkout");
+    let failed = temp.path().join("failed");
+    let missing = temp.path().join("missing");
+    let launcher = common::fake_launcher_with_env(
+        Duration::ZERO,
+        [("S1_FAKE_GITHUB_URL".into(), forge), ("PATH".into(), path)].into(),
+    );
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    let token = h
+        .engine
+        .mcp()
+        .registry
+        .issue(&h.thread, "fake", false, BTreeSet::new())
+        .1;
+    let endpoint = h.engine.mcp().endpoint().unwrap();
+    let client = reqwest::Client::new();
+    let rpc = |method: &'static str, params: Value| {
+        let request = client
+            .post(endpoint)
+            .bearer_auth(&token)
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2025-06-18")
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}));
+        async move {
+            request
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+    let list = rpc("tools/list", json!({})).await;
+    assert!(
+        !list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "s1_project_clone")
+    );
+    let mut mode = ThreadUpdateParams::new(h.thread.clone());
+    mode.permission_mode = Some(PermissionMode::FullAccess);
+    h.engine.update_thread(&mode).await.unwrap();
+    h.engine
+        .store()
+        .start_turn(&h.thread, &TurnId::new(), TurnTrigger::User, now_ms())
+        .unwrap();
+    let list = rpc("tools/list", json!({})).await;
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "s1_project_clone"));
+    assert!(!tools.iter().any(|tool| tool["name"] == "s1_project_create"));
+    let clone = |args: Value| {
+        rpc(
+            "tools/call",
+            json!({"name":"s1_project_clone","arguments":args}),
+        )
+    };
+    let rejected = clone(json!({"remoteUrl":missing,"destinationPath":failed})).await;
+    assert_eq!(rejected["result"]["isError"], true, "{rejected}");
+    assert_eq!(h.engine.env_snapshot(0).unwrap().projects.len(), 1);
+
+    let mut events = h.engine.hub().subscribe_env();
+    let cloned = clone(json!({
+        "provider":"github", "repository":"s1-test/demo", "destinationPath":destination, "protocol":"https"
+    })).await;
+    let result = &cloned["result"]["structuredContent"];
+    assert_eq!(
+        result["repository"]["nameWithOwner"], "s1-test/demo",
+        "{cloned}"
+    );
+    assert_eq!(result["remoteUrl"], "https://github.com/s1-test/demo");
+    let project_id = ProjectId::from_raw(result["projectId"].as_str().unwrap());
+    assert!(destination.join(".git").is_dir());
+    let stored = h.engine.store().project(&project_id).unwrap();
+    assert_eq!(stored.name, "checkout");
+    assert_eq!(stored.workspace_root, result["cwd"].as_str().unwrap());
+    assert!(h.engine.env_snapshot(0).unwrap().projects.contains(&stored));
+    loop {
+        if let Some(EnvEvent::ProjectUpserted { project }) = next(&mut events).await.env_event()
+            && project.project_id == project_id
+        {
+            break;
+        }
+    }
+    let reused = clone(json!({"remoteUrl":remote.trim(),"destinationPath":destination})).await;
+    assert_eq!(reused["result"]["isError"], true, "{reused}");
+    assert_eq!(h.engine.env_snapshot(0).unwrap().projects.len(), 2);
+}
+
+#[cfg(feature = "fake-agent")]
+#[tokio::test]
+async fn mcp_pull_request_push_requires_approval_when_hooks_are_present() {
     use s1_protocol::event::TurnTrigger;
     use s1_protocol::ids::TurnId;
     use serde_json::{Value, json};
@@ -425,6 +542,16 @@ async fn mcp_pull_request_push_asks_before_running_hooks_and_reports_skips() {
         }
     };
     let create = json!({"name":"pull_request_create","arguments":{"title":"Update the parser","body":"Details"}});
+    let blocked = rpc("2025-06-18", "tools/call", create.clone()).await;
+    assert_eq!(blocked["isError"], true, "{blocked}");
+    let failure: Value =
+        serde_json::from_str(blocked["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(failure["code"], "push_hook_approval_unavailable");
+    assert!(failure["message"].as_str().unwrap().contains("cannot ask"));
+    assert!(git(&repo, &["ls-remote", original.trim(), "refs/heads/pr-test"]).is_empty());
+    let forge: Value = serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    assert!(forge["values"]["pull"].is_null());
+    assert!(!ran.exists());
     let question = rpc(modern, "tools/call", create.clone()).await;
     assert_eq!(question["resultType"], "input_required", "{question}");
     assert_eq!(
@@ -468,15 +595,206 @@ async fn mcp_pull_request_push_asks_before_running_hooks_and_reports_skips() {
             "Follow up",
         ],
     );
-    let reused = rpc("2025-06-18", "tools/call", create).await;
-    assert_eq!(reused["structuredContent"]["created"], false, "{reused}");
-    assert!(
-        reused["structuredContent"]["note"]
-            .as_str()
-            .unwrap()
-            .contains("push hooks were not run")
+    let remote_head = git(&repo, &["ls-remote", original.trim(), "refs/heads/pr-test"]);
+    let blocked = rpc("2025-06-18", "tools/call", create).await;
+    assert_eq!(blocked["isError"], true, "{blocked}");
+    assert_eq!(
+        git(&repo, &["ls-remote", original.trim(), "refs/heads/pr-test"]),
+        remote_head
     );
     assert_eq!(std::fs::read_to_string(ran).unwrap(), "ran\n");
+}
+
+#[cfg(feature = "fake-agent")]
+#[tokio::test]
+async fn issue_tools_drive_the_bound_github_repository_and_keep_links_in_the_thread() {
+    use s1_protocol::event::TurnTrigger;
+    use s1_protocol::ids::TurnId;
+    use serde_json::{Value, json};
+
+    let (temp, repo) = sandbox();
+    let (_server, _state, origin) = github_fixture(temp.path()).await;
+    let launcher = common::fake_launcher_with_env(
+        Duration::ZERO,
+        [("S1_FAKE_GITHUB_URL".into(), origin)].into(),
+    );
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    let token = h
+        .engine
+        .mcp()
+        .registry
+        .issue(&h.thread, "fake", false, BTreeSet::new())
+        .1;
+    let endpoint = h.engine.mcp().endpoint().unwrap();
+    let client = reqwest::Client::new();
+    let rpc = |method: &'static str, params: Value| {
+        let mut request = client
+            .post(endpoint)
+            .bearer_auth(&token)
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2025-11-25")
+            .header("Mcp-Method", method);
+        if let Some(name) = params["name"].as_str() {
+            request = request.header("Mcp-Name", name);
+        }
+        async move {
+            let response = request
+                .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))
+                .send()
+                .await
+                .unwrap();
+            assert!(response.status().is_success());
+            let value: Value = response.json().await.unwrap();
+            assert!(value.get("error").is_none(), "{value}");
+            value["result"].clone()
+        }
+    };
+    let names = |answer: Value| {
+        answer["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect::<BTreeSet<_>>()
+    };
+    let plain = names(rpc("tools/list", json!({})).await);
+    git(
+        &repo,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/s1-test/demo.git",
+        ],
+    );
+    let github = names(rpc("tools/list", json!({})).await);
+    for tool in [
+        "list_issues",
+        "read_issue",
+        "create_issue",
+        "comment_on_issue",
+        "set_issue_state",
+        "link_issue",
+        "unlink_issue",
+        "list_thread_issues",
+    ] {
+        assert!(!plain.contains(tool));
+        assert!(github.contains(tool));
+    }
+    h.engine
+        .store()
+        .start_turn(&h.thread, &TurnId::new(), TurnTrigger::User, now_ms())
+        .unwrap();
+
+    let call = |name: &'static str, arguments| {
+        rpc(
+            "tools/call",
+            json!({ "name": name, "arguments": arguments }),
+        )
+    };
+    let created = call(
+        "create_issue",
+        json!({
+            "title":"Reject empty keys", "body":"Reproduced in the parser",
+            "labels":["bug"], "assignees":["s1-test"],
+        }),
+    )
+    .await;
+    assert_eq!(
+        created["structuredContent"]["displayKey"], "#3",
+        "{created}"
+    );
+    let url = created["structuredContent"]["url"].as_str().unwrap();
+    let linked = call("link_issue", json!({"key":"3"})).await;
+    assert_eq!(
+        linked["structuredContent"]["alreadyLinked"], false,
+        "{linked}"
+    );
+    let duplicate = call("link_issue", json!({"url": url})).await;
+    assert_eq!(
+        duplicate["structuredContent"]["alreadyLinked"], true,
+        "{duplicate}"
+    );
+    let listed = call("list_thread_issues", json!({})).await;
+    assert_eq!(
+        listed["structuredContent"]["issues"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(listed["structuredContent"]["issues"][0]["source"], "agent");
+
+    let first = call("list_issues", json!({"limit":1})).await;
+    assert_eq!(
+        first["structuredContent"]["issues"][0]["url"], url,
+        "{first}"
+    );
+    let second = call(
+        "list_issues",
+        json!({"limit":1,"cursors":first["structuredContent"]["nextCursors"]}),
+    )
+    .await;
+    assert_eq!(
+        second["structuredContent"]["issues"][0]["displayKey"], "#2",
+        "{second}"
+    );
+    let comment = call(
+        "comment_on_issue",
+        json!({"key":"3", "body":"Added a failing test."}),
+    )
+    .await;
+    assert_eq!(comment["structuredContent"]["key"], "3", "{comment}");
+    assert!(comment["structuredContent"].get("url").is_none());
+    let invalid = call(
+        "comment_on_issue",
+        json!({"key":"1", "body":"This is a pull request number."}),
+    )
+    .await;
+    assert_eq!(
+        invalid,
+        json!({
+            "isError": true,
+            "content": [{"type": "text", "text": "GitHub resource was not found"}],
+        })
+    );
+    let moved = call("set_issue_state", json!({"key":"3","state":"Not planned"})).await;
+    assert_eq!(moved["structuredContent"]["key"], "3", "{moved}");
+    let read = call("read_issue", json!({"url":url})).await;
+    let detail = &read["structuredContent"];
+    assert_eq!(
+        detail["state"],
+        json!({"category":"closed","name":"Not planned","closeReason":"not-planned"}),
+        "{read}"
+    );
+    assert_eq!(detail["comments"][0]["body"], "Added a failing test.");
+    assert_eq!(detail["labels"], json!(["bug"]));
+    assert_eq!(detail["assignees"], json!(["s1-test"]));
+    assert!(detail["comments"][0].get("created_at").is_none());
+    assert!(detail["comments"][0]["createdAt"].is_string());
+    let refused = call("set_issue_state", json!({"url":url,"state":"Completed"})).await;
+    assert_eq!(
+        refused,
+        json!({
+            "isError": true,
+            "content": [{"type": "text", "text": "GitHub cannot change why a closed issue was closed. Reopen it, then close it again."}],
+        })
+    );
+
+    let unlinked = call("unlink_issue", json!({"url":url})).await;
+    assert_eq!(unlinked["structuredContent"]["wasLinked"], true);
+    let unlinked = call("unlink_issue", json!({"key":"3"})).await;
+    assert_eq!(unlinked["structuredContent"]["wasLinked"], false);
+    assert!(
+        h.engine
+            .store()
+            .thread(&h.thread)
+            .unwrap()
+            .issues
+            .is_empty()
+    );
+    let read = call("read_issue", json!({"key":"3"})).await;
+    assert_eq!(read["structuredContent"]["state"]["name"], "Not planned");
 }
 
 #[tokio::test]
@@ -530,15 +848,38 @@ async fn sandbox_github_commands_and_models_drive_the_same_fixture() {
     assert_eq!(exit_code(&h.run_with("parser", "/review").await.0), Some(0));
     assert_eq!(read()["values"]["reviews"][0]["id"], "PRR_1");
 
-    let before_issue = read();
-    let (items, ..) = h.run_with("parser", "/issue").await;
-    assert_eq!(exit_code(&items), Some(0));
-    assert!(
-        serde_json::to_string(&items)
-            .unwrap()
-            .contains("https://github.com/s1-test/demo/issues/2")
-    );
-    assert_eq!(read(), before_issue);
+    #[cfg(feature = "fake-agent")]
+    {
+        let before_issue = read();
+        let previous_remote = git(&repo, &["remote", "get-url", "origin"]);
+        git(
+            &repo,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://github.com/s1-test/demo.git",
+            ],
+        );
+        let (items, ..) = h.run_with("parser", "/issue").await;
+        git(
+            &repo,
+            &["remote", "set-url", "origin", previous_remote.trim()],
+        );
+        assert_eq!(exit_code(&items), Some(0));
+        assert!(
+            serde_json::to_string(&items)
+                .unwrap()
+                .contains("https://github.com/s1-test/demo/issues/2")
+        );
+        assert_eq!(read(), before_issue);
+        let thread = h.engine.store().thread(&h.thread).unwrap();
+        assert_eq!(thread.issues.len(), 1);
+        assert_eq!(
+            thread.issues[0].url,
+            "https://github.com/s1-test/demo/issues/2"
+        );
+    }
     assert_eq!(exit_code(&h.run_with("parser", "/merge").await.0), Some(0));
     assert_eq!(read()["values"]["pull"]["merged"], true);
     assert_eq!(
@@ -1096,17 +1437,14 @@ async fn sandbox_edits_commit_and_push_are_real_and_unmarked_repositories_are_un
         assert!(items.iter().any(|item| matches!(&item.body,
             ItemBody::AgentMsg { text } if text.contains("scripts/sandbox-repo.sh")
         )));
+        assert!(
+            items
+                .iter()
+                .all(|item| !matches!(item.body, ItemBody::ExecCommand { .. }))
+        );
         assert_eq!(head(&repo), local);
         assert_eq!(head(&origin), local);
         assert_eq!(git(&repo, &["status", "--porcelain"]), status);
-        assert!(
-            h.engine
-                .store()
-                .thread(&h.thread)
-                .unwrap()
-                .git_status
-                .is_none()
-        );
     }
     assert_eq!(
         std::fs::read(repo.join("fixture/modify.txt")).unwrap(),

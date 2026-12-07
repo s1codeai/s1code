@@ -8,6 +8,7 @@ pub mod engine;
 pub mod forge;
 pub mod git;
 mod http;
+mod issues;
 pub mod mcp;
 mod pull_requests;
 pub mod rpc;

@@ -2,12 +2,13 @@ import { signal } from "nsh";
 import { json, persisted } from "../lib/persisted";
 import { currentThreadId } from "../store/selection";
 import { LOCAL } from "../store/session";
-import type { PullRequestView, ThreadRef } from "../store/types";
+import type { PullRequestView, ThreadIssueView, ThreadRef } from "../store/types";
 
 export type WorkbenchPane =
   | { id: "changes"; kind: "changes" }
   | { id: "files"; kind: "files" }
   | { id: `pr:${string}`; kind: "pr"; url: string; number: number; stackAnchor?: string }
+  | { id: `issue:${string}`; kind: "issue"; url: string; displayKey: string }
   | { id: `file:${string}`; kind: "file"; path: string; preview: boolean }
   | { id: `term:${string}`; kind: "terminal"; terminalId: string }
   | { id: `chat:${string}`; kind: "chat"; envId: string; threadId: string };
@@ -89,6 +90,9 @@ function readPane(data: unknown): WorkbenchPane | undefined {
   if (kind === "pr" && isText(pane.url) && typeof pane.number === "number" && Number.isSafeInteger(pane.number) && pane.number > 0) {
     return { id: `pr:${pane.url}`, kind, url: pane.url, number: pane.number,
       stackAnchor: isText(pane.stackAnchor) ? pane.stackAnchor : undefined };
+  }
+  if (kind === "issue" && isText(pane.url) && isText(pane.displayKey)) {
+    return { id: `issue:${pane.url}`, kind, url: pane.url, displayKey: pane.displayKey };
   }
   if (kind === "file" && isText(pane.path) && typeof pane.preview === "boolean") return { id: `file:${pane.path}`, kind, path: pane.path, preview: pane.preview };
   if (kind === "chat" && isText(pane.envId) && isText(pane.threadId)) return { id: `chat:${pane.threadId}`, kind, envId: pane.envId, threadId: pane.threadId };
@@ -189,6 +193,10 @@ export function openWorkbench(kind: "changes" | "files", file?: string) {
 
 export function openPullRequest(thread: ThreadRef, pr: Pick<PullRequestView, "url" | "number">, stackAnchor?: string) {
   openWorkbenchPane({ id: `pr:${pr.url}`, kind: "pr", url: pr.url, number: pr.number, stackAnchor }, thread.threadId);
+}
+
+export function openIssue(thread: ThreadRef, issue: ThreadIssueView) {
+  openWorkbenchPane({ id: `issue:${issue.url}`, kind: "issue", url: issue.url, displayKey: issue.displayKey }, thread.threadId);
 }
 
 function stopOf(pane: WorkbenchPane | null): FileStop | undefined {

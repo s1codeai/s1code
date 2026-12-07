@@ -2639,6 +2639,10 @@ detail.toolOutputImageNumber:
   en: "Tool output image %{index}"
   zh-CN: "工具输出图片 %{index}"
 
+detail.pushHookApprovalUnavailable:
+  en: "Push stopped because this client cannot ask for approval to run the repository's push hooks."
+  zh-CN: "此客户端无法请求批准运行仓库的推送钩子，推送已中止。"
+
 detail.searchResult:
   en: "Search result"
   zh-CN: "搜索结果"
@@ -5248,6 +5252,90 @@ settings.page.sourceControl:
   en: "Source Control"
   zh-CN: "源码托管"
 
+settings.githubApp.name:
+  en: "s1code-app"
+  zh-CN: "s1code-app"
+
+settings.githubApp.signIn:
+  en: "Sign in with GitHub"
+  zh-CN: "使用 GitHub 登录"
+
+settings.githubApp.signOut:
+  en: "Sign out"
+  zh-CN: "退出登录"
+
+settings.githubApp.signedInAs:
+  en: "Signed in as %{account}"
+  zh-CN: "已登录为 %{account}"
+
+settings.githubApp.approve:
+  en: "Approve the app on GitHub to finish signing in."
+  zh-CN: "在 GitHub 上授权应用以完成登录。"
+
+settings.githubApp.rateLimit:
+  en: "A far higher GitHub API rate limit than a personal token or gh login."
+  zh-CN: "使用比个人令牌或 gh 登录更高的 GitHub API 限额。"
+
+settings.githubApp.retry:
+  en: "Try again"
+  zh-CN: "重试"
+
+settings.githubApp.copyCode:
+  en: "Copy code"
+  zh-CN: "复制设备码"
+
+settings.githubApp.openGitHub:
+  en: "Copy code & open GitHub"
+  zh-CN: "复制设备码并打开 GitHub"
+
+settings.githubApp.expires:
+  en: "Waiting for approval · code expires at %{time}"
+  zh-CN: "等待授权 · 设备码于 %{time} 到期"
+
+settings.githubApp.installationScope:
+  en: "Reaches repositories in accounts and organizations that installed the app."
+  zh-CN: "可访问已安装应用的账号和组织中的仓库。"
+
+settings.githubApp.install:
+  en: "Install on an organization"
+  zh-CN: "安装到组织"
+
+settings.githubApp.manage:
+  en: "Manage on GitHub"
+  zh-CN: "在 GitHub 上管理"
+
+settings.githubApp.unsupported:
+  en: "This server is not set up to sign in with s1code-app."
+  zh-CN: "此 Daemon 未配置 s1code-app 登录。"
+
+settings.githubApp.notStarted:
+  en: "No sign-in is in progress. Start again."
+  zh-CN: "当前没有登录流程，请重试。"
+
+settings.githubApp.cancelled:
+  en: "The sign-in was cancelled."
+  zh-CN: "登录已取消。"
+
+settings.githubApp.denied:
+  en: "The sign-in was cancelled on GitHub."
+  zh-CN: "登录已在 GitHub 上取消。"
+
+settings.githubApp.expired:
+  en: "The sign-in code expired. Start again."
+  zh-CN: "设备码已过期，请重试。"
+
+settings.githubApp.failed:
+  en: "Could not complete GitHub sign-in. Try again."
+  zh-CN: "无法完成 GitHub 登录，请重试。"
+
+settings.githubApp.accessTitle:
+  en: "Give s1code-app access to %{owner}"
+  zh-CN: "授予 s1code-app 访问 %{owner} 的权限"
+
+settings.githubApp.accessDetail:
+  en: "Install the app from Source Control settings. Requests for %{repository} use your own login until then."
+  zh-CN: "请在源码托管设置中安装应用。在此之前，对 %{repository} 的请求会使用你的个人登录凭据。"
+
 settings.sourceControl.git:
   en: "Git"
   zh-CN: "Git"
@@ -5679,3 +5767,107 @@ prThread.unauthenticated:
 prThread.offHead:
   en: "The checkout is on a different commit. Your local commits and edits are preserved."
   zh-CN: "检出位于另一提交，本地提交和改动已保留。"
+
+issue.issues:
+  en: "Issues"
+  zh-CN: "议题"
+
+issue.manage:
+  en: "Manage linked issues"
+  zh-CN: "管理关联议题"
+
+issue.open:
+  en: "Open linked issue"
+  zh-CN: "打开关联议题"
+
+issue.link:
+  en: "Link issue"
+  zh-CN: "关联议题"
+
+issue.unlink:
+  en: "Unlink"
+  zh-CN: "解除关联"
+
+issue.url:
+  en: "GitHub issue URL"
+  zh-CN: "GitHub 议题链接"
+
+issue.count:
+  en: "%{count} issues"
+  zh-CN: "%{count} 个议题"
+
+issue.noLink:
+  en: "This issue is no longer linked to the chat."
+  zh-CN: "此议题已与当前对话解除关联。"
+
+issue.loading:
+  en: "Loading issue…"
+  zh-CN: "正在加载议题…"
+
+issue.changeState:
+  en: "Change issue status"
+  zh-CN: "更改议题状态"
+
+issue.completed:
+  en: "Completed"
+  zh-CN: "已完成"
+
+issue.notPlanned:
+  en: "Not planned"
+  zh-CN: "不计划处理"
+
+issue.duplicate:
+  en: "Duplicate"
+  zh-CN: "重复"
+
+issue.assignees:
+  en: "Assignees"
+  zh-CN: "负责人"
+
+issue.labels:
+  en: "Labels"
+  zh-CN: "标签"
+
+issue.linkedPullRequests:
+  en: "Linked pull requests"
+  zh-CN: "关联的拉取请求"
+
+issue.comments:
+  en: "Comments"
+  zh-CN: "评论"
+
+issue.commentsTruncated:
+  en: "Open on GitHub to view the full conversation."
+  zh-CN: "在 GitHub 上打开以查看完整讨论。"
+
+issue.invalidUrl:
+  en: "Enter a GitHub issue URL."
+  zh-CN: "请输入 GitHub 议题链接。"
+
+issue.noTracker:
+  en: "Add a workspace for this GitHub repository to link its issues."
+  zh-CN: "请添加此 GitHub 仓库的工作区，以关联它的议题。"
+
+issue.readOnly:
+  en: "This issue is outside the workspace’s repositories."
+  zh-CN: "此议题不在当前工作区的仓库中。"
+
+issue.unknownState:
+  en: "Refresh the issue to see its current statuses."
+  zh-CN: "请刷新议题以查看当前可用状态。"
+
+issue.closedReason:
+  en: "Reopen the issue before changing its closing reason."
+  zh-CN: "请先重新打开议题，再更改关闭原因。"
+
+issue.rateLimited:
+  en: "GitHub’s request limit was reached. Try again later."
+  zh-CN: "已达到 GitHub 请求上限，请稍后重试。"
+
+issue.notFound:
+  en: "GitHub could not find this issue."
+  zh-CN: "GitHub 未找到此议题。"
+
+issue.failed:
+  en: "GitHub could not complete the issue request."
+  zh-CN: "GitHub 未能完成议题请求。"

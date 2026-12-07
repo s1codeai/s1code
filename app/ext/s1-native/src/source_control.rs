@@ -1,17 +1,20 @@
 use nsh_core::prelude::*;
 use s1_protocol::ops::{
-    Empty, ProjectCreateNew, ProjectCreateNewParams, SourceControlDiscover,
-    SourceControlLookupRepository, SourceControlPublishRepository,
+    Empty, ProjectCreateNew, ProjectCreateNewParams, SourceControlAppAccessGet,
+    SourceControlDiscover, SourceControlLookupRepository, SourceControlPublishRepository,
+    SourceControlSignInCancel, SourceControlSignInStart, SourceControlSignInWait,
+    SourceControlSignOut,
 };
 use s1_protocol::source_control::{
-    SourceControlDiscoveryFields, SourceControlDiscoveryResult, SourceControlDiscoveryStatus,
-    SourceControlProviderKind, SourceControlPublishRepositoryInput, SourceControlRepositoryInfo,
-    SourceControlRepositoryLookupInput,
+    SourceControlAppAccessInput, SourceControlDiscoveryFields, SourceControlDiscoveryResult,
+    SourceControlDiscoveryStatus, SourceControlProviderKind, SourceControlPublishRepositoryInput,
+    SourceControlRepositoryInfo, SourceControlRepositoryLookupInput, SourceControlSignInFailure,
+    SourceControlSignInInput,
 };
 
 use crate::codes::{
-    CloneProtocol, FailureCode, RepositoryPublishStatus, RepositoryVisibility,
-    SourceControlAuthStatus,
+    AppAccessStatus, AppSignInFailure, CloneProtocol, FailureCode, RepositoryPublishStatus,
+    RepositoryVisibility, SourceControlAuthStatus,
 };
 use crate::rpc::{self, Failure, Fallible, fallible};
 
@@ -37,6 +40,8 @@ pub struct SourceControlGitHubView {
     pub account: Option<String>,
     pub host: Option<String>,
     pub environment_variable: Option<String>,
+    pub app_sign_in: bool,
+    pub app_session: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
@@ -65,6 +70,8 @@ impl From<SourceControlDiscoveryResult> for SourceControlDiscoveryView {
                     auth: item.auth.status.into(),
                     account: item.auth.account,
                     host: item.auth.host,
+                    app_sign_in: item.app_sign_in == Some(true),
+                    app_session: item.auth.detail.as_deref() == Some("app-sign-in"),
                     environment_variable: item
                         .auth
                         .detail
@@ -77,6 +84,85 @@ impl From<SourceControlDiscoveryResult> for SourceControlDiscoveryView {
 
 pub async fn discover(env_id: &str) -> SourceControlDiscoveryView {
     rpc::read::<SourceControlDiscover, _>(env_id, &Empty {}, SourceControlDiscoveryView::from).await
+}
+
+#[derive(Clone, Debug, JsObject)]
+pub struct AppDevicePromptView {
+    pub user_code: String,
+    pub verification_uri: String,
+    pub expires_at: f64,
+}
+
+#[derive(Clone, Debug, Default, JsObject)]
+pub struct AppSignInView {
+    pub prompt: Option<AppDevicePromptView>,
+    pub account: Option<String>,
+    pub error: Option<FailureCode>,
+    pub reason: Option<AppSignInFailure>,
+}
+
+impl Fallible for AppSignInView {
+    fn failed(failure: Failure) -> Self {
+        Self {
+            error: Some(failure.code),
+            reason: failure
+                .text("reason")
+                .and_then(SourceControlSignInFailure::parse)
+                .map(Into::into),
+            ..Self::default()
+        }
+    }
+}
+
+fn sign_in_input() -> SourceControlSignInInput {
+    SourceControlSignInInput {
+        provider: SourceControlProviderKind::GitHub,
+        host: "github.com".to_owned(),
+    }
+}
+
+pub async fn start_app_sign_in(env_id: &str) -> AppSignInView {
+    rpc::read::<SourceControlSignInStart, _>(env_id, &sign_in_input(), |prompt| AppSignInView {
+        prompt: Some(AppDevicePromptView {
+            user_code: prompt.user_code,
+            verification_uri: prompt.verification_uri,
+            expires_at: prompt.expires_at as f64,
+        }),
+        ..AppSignInView::default()
+    })
+    .await
+}
+
+pub async fn wait_app_sign_in(env_id: &str) -> AppSignInView {
+    rpc::read::<SourceControlSignInWait, _>(env_id, &sign_in_input(), |result| AppSignInView {
+        account: Some(result.account),
+        ..AppSignInView::default()
+    })
+    .await
+}
+
+pub async fn cancel_app_sign_in(env_id: &str, sign_out: bool) -> crate::bridge::ActionResult {
+    let input = sign_in_input();
+    if sign_out {
+        crate::actions::perform::<SourceControlSignOut>(env_id, &input).await
+    } else {
+        crate::actions::perform::<SourceControlSignInCancel>(env_id, &input).await
+    }
+}
+
+pub async fn app_access(env_id: &str, repository: String) -> Option<AppAccessStatus> {
+    let input = sign_in_input();
+    rpc::call::<SourceControlAppAccessGet>(
+        env_id,
+        &SourceControlAppAccessInput {
+            provider: input.provider,
+            host: input.host,
+            repository,
+        },
+    )
+    .await
+    .ok()
+    .map(|value| value.status.into())
 }
 
 #[derive(Clone, Debug, JsObject)]

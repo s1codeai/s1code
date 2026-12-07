@@ -1,9 +1,11 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
-import { localOnline, settings } from "../../store/session";
+import { localOnline, settings, workspaces } from "../../store/session";
+import { githubAppAccess } from "../../store/settings";
 import { cloneProject, createNamedProject, lookupSourceRepository } from "../../store/threads";
-import type { ActionResult } from "../../store/types";
+import type { ActionResult, ProjectView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { ListItem } from "../../ui/ListItem";
@@ -65,12 +67,29 @@ function repositoryFailure(reason?: string | null) {
   return t("repository.lookupFailed");
 }
 
+async function suggestAppAccess(target: { owner: string; repository: string }) {
+  if (await githubAppAccess(target.repository) !== "notCovered") return;
+  showToast(() => t("settings.githubApp.accessTitle", { owner: target.owner }),
+    () => t("settings.githubApp.accessDetail", { repository: target.repository }));
+}
+
 export function ProjectPromptHost() {
   const remote = signal("");
   const name = signal("");
   const override = signal<string | null>(null);
   const busy = signal(false);
   const error = signal<string | null>(null);
+  const accessChecks = new Map<string, { owner: string; repository: string }>();
+  const afterClone = (projects: ProjectView[]) => {
+    for (const project of projects) {
+      const target = accessChecks.get(project.projectId);
+      const phase = project.cloneStatus?.phase;
+      if (!target || !phase || phase === "running") continue;
+      accessChecks.delete(project.projectId);
+      if (phase === "done") void suggestAppAccess(target);
+    }
+  };
+  watch(workspaces, afterClone);
   const cloning = () => projectPrompt() === "clone";
   const creating = () => projectPrompt() === "new";
   const title = () => {
@@ -111,6 +130,11 @@ export function ProjectPromptHost() {
     if (!result.ok || !result.id) {
       error.set(cloneFailure(result));
       return;
+    }
+    const { host, segments: [owner, name, ...remaining] } = remotePath(url);
+    if (host?.toLowerCase() === "github.com" && owner && name && !remaining.length) {
+      accessChecks.set(result.id, { owner, repository: owner + "/" + name.replace(/\.git$/, "") });
+      afterClone(workspaces());
     }
     busy.set(false);
     close();

@@ -49,7 +49,7 @@ fn case(id: &str) -> Case {
 #[tokio::test]
 async fn every_case_builds_a_claude_request() {
     let cases = cases();
-    assert_eq!(cases.len(), 83);
+    assert_eq!(cases.len(), 84);
     let bases = bases(&cases);
     for case in &cases {
         let base = &bases[&BaseKey::of(case)];
@@ -114,6 +114,7 @@ fn linked_environment_tools_are_listed_only_when_the_beta_is_on() {
             BaseKey {
                 native_subagent: false,
                 links,
+                full_access: false,
             },
         )
         .unwrap()
@@ -134,6 +135,7 @@ fn linked_environment_tools_are_listed_only_when_the_beta_is_on() {
         BaseKey {
             native_subagent: false,
             links: false,
+            full_access: false,
         },
     )
     .unwrap();

@@ -2,7 +2,7 @@ use rmcp::model::{
     ElicitRequest, ElicitRequestParams, ElicitResult, ElicitationAction, ElicitationSchema,
     InputRequest, InputRequiredResult, InputResponses,
 };
-use s1_protocol::pull_request::tools::CreatePullRequestInput;
+use s1_protocol::pull_request::tools::{CreatePullRequestInput, PullRequestForgeFailureCode};
 use s1_protocol::{
     PermissionMode, RpcError, model::ThreadSummary, source_control::SourceControlFailureReason,
 };
@@ -15,7 +15,8 @@ use super::tools::{CallError, Context};
 use crate::git::{OpenedChangeRequest, PushHooks};
 
 const KEY: &str = "push-hooks";
-pub(super) const SKIPPED: &str = "The repository's push hooks were not run, because this client cannot ask a person to approve them.";
+const UNAVAILABLE: &str =
+    "This client cannot ask for approval to run the repository's push hooks. Nothing was pushed.";
 const UNCONFIRMED: &str = "s1code has no approval from the person for this repository's push hooks. Nothing was pushed and no PR was opened. Call again to ask.";
 const DECLINED: &str = "The person declined to run this repository's push hooks. Nothing was pushed and no PR was opened.";
 
@@ -59,7 +60,7 @@ pub(super) async fn create(
     cx: &Context<'_>,
     thread: &ThreadSummary,
     input: &CreatePullRequestInput,
-) -> Result<(OpenedChangeRequest, bool), CallError> {
+) -> Result<OpenedChangeRequest, CallError> {
     let client = &cx.push_approval;
     let registry = &cx.engine.mcp().registry;
     let arguments = Sha256::digest(serde_json::to_vec(input).map_err(ToolError::from)?).into();
@@ -84,7 +85,7 @@ pub(super) async fn create(
         .create_agent_pull_request(&thread.thread_id, input, policy)
         .await;
     let error = match result {
-        Ok(pull) => return Ok((pull, false)),
+        Ok(pull) => return Ok(pull),
         Err(error)
             if error.params.get("reason").and_then(Value::as_str)
                 == Some("push_hooks_unapproved") =>
@@ -94,13 +95,14 @@ pub(super) async fn create(
         Err(error) => return Err(push_failed(error).into()),
     };
     if !client.form {
-        let pull = cx
-            .engine
-            .create_agent_pull_request(&thread.thread_id, input, PushHooks::Off)
-            .await
-            .map_err(push_failed)?;
-        let skipped = pull.pushed;
-        return Ok((pull, skipped));
+        return Err(ToolError {
+            tag: FailureTag::PullRequestForge,
+            code: FailureCode::PullRequestForge(
+                PullRequestForgeFailureCode::PushHookApprovalUnavailable,
+            ),
+            message: UNAVAILABLE.to_owned(),
+        }
+        .into());
     }
     let attempts = approval.map_or(1, |approval| approval.attempts + 1);
     if attempts > 3 {

@@ -114,7 +114,13 @@ impl Forge {
                     | Error::CliUnauthenticated
                     | Error::RateLimited { .. }),
                 ) => return Err(error),
-                Err(Error::Invalid | Error::NotFound | Error::Forbidden | Error::Unreachable) => {
+                Err(
+                    Error::Invalid
+                    | Error::IssueStatusesUnavailable
+                    | Error::NotFound
+                    | Error::Forbidden
+                    | Error::Unreachable,
+                ) => {
                     logs.push(log_detail(check, "GitHub did not return the job log."));
                 }
             }
@@ -150,9 +156,13 @@ impl Forge {
                     | Error::CliUnauthenticated
                     | Error::RateLimited { .. }),
                 ) => return Err(error),
-                Err(Error::Invalid | Error::NotFound | Error::Forbidden | Error::Unreachable) => {
-                    Some("GitHub did not return this job.".into())
-                }
+                Err(
+                    Error::Invalid
+                    | Error::IssueStatusesUnavailable
+                    | Error::NotFound
+                    | Error::Forbidden
+                    | Error::Unreachable,
+                ) => Some("GitHub did not return this job.".into()),
             };
             results.push(rerun_detail(check.name, detail));
         }
@@ -232,7 +242,13 @@ impl Forge {
                 | Error::CliUnauthenticated
                 | Error::RateLimited { .. }),
             ) => return Err(error),
-            Err(Error::Invalid | Error::NotFound | Error::Forbidden | Error::Unreachable) => {
+            Err(
+                Error::Invalid
+                | Error::IssueStatusesUnavailable
+                | Error::NotFound
+                | Error::Forbidden
+                | Error::Unreachable,
+            ) => {
                 return Ok(false);
             }
         };
@@ -278,9 +294,13 @@ impl Forge {
                 | Error::CliUnauthenticated
                 | Error::RateLimited { .. }),
             ) => Err(error),
-            Err(Error::Invalid | Error::NotFound | Error::Forbidden | Error::Unreachable) => {
-                Ok(Some("GitHub did not accept the rerun.".into()))
-            }
+            Err(
+                Error::Invalid
+                | Error::IssueStatusesUnavailable
+                | Error::NotFound
+                | Error::Forbidden
+                | Error::Unreachable,
+            ) => Ok(Some("GitHub did not accept the rerun.".into())),
         }
     }
 }

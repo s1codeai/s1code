@@ -28,14 +28,15 @@ use crate::codes::{
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
+use crate::issues::{self, IssueActionResult, IssueKeyView, IssueLoad};
 use crate::pr_panel::{
     self, PullRequestPanelKey, PullRequestPanelLoad, PullRequestStackLoad, StackPinView,
     StackRebaseResult,
 };
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{
-    self, NewProjectView, PublishRepositoryOptions, PublishRepositoryView, RepositoryLookupView,
-    SourceControlDiscoveryView,
+    self, AppSignInView, NewProjectView, PublishRepositoryOptions, PublishRepositoryView,
+    RepositoryLookupView, SourceControlDiscoveryView,
 };
 use crate::state::local;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
@@ -232,6 +233,25 @@ impl Client {
 
     pub async fn discover_source_control(env_id: String) -> SourceControlDiscoveryView {
         source_control::discover(&env_id).await
+    }
+
+    pub async fn start_github_app_sign_in(env_id: String) -> AppSignInView {
+        source_control::start_app_sign_in(&env_id).await
+    }
+
+    pub async fn wait_github_app_sign_in(env_id: String) -> AppSignInView {
+        source_control::wait_app_sign_in(&env_id).await
+    }
+
+    pub async fn cancel_github_app_sign_in(env_id: String, sign_out: bool) -> ActionResult {
+        source_control::cancel_app_sign_in(&env_id, sign_out).await
+    }
+
+    pub async fn github_app_access(
+        env_id: String,
+        repository: String,
+    ) -> Option<crate::codes::AppAccessStatus> {
+        source_control::app_access(&env_id, repository).await
     }
 
     pub async fn lookup_source_repository(
@@ -738,6 +758,31 @@ impl Client {
             },
         )
         .await
+    }
+
+    pub async fn link_issue(env_id: String, thread_id: String, url: String) -> IssueActionResult {
+        issues::link(&env_id, thread_id, url).await
+    }
+
+    pub async fn unlink_issue(
+        env_id: String,
+        thread_id: String,
+        key: IssueKeyView,
+    ) -> IssueActionResult {
+        issues::unlink(&env_id, thread_id, key).await
+    }
+
+    pub async fn issue_detail(env_id: String, thread_id: String, key: IssueKeyView) -> IssueLoad {
+        issues::load(&env_id, thread_id, key).await
+    }
+
+    pub async fn set_issue_state(
+        env_id: String,
+        thread_id: String,
+        key: IssueKeyView,
+        state: String,
+    ) -> IssueActionResult {
+        issues::set_state(&env_id, thread_id, key, state).await
     }
 
     pub async fn pull_request_panel(

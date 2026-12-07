@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import shlex
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -11,6 +12,9 @@ WEB = f"https://github.com/{REPO}"
 API = f"/repos/{REPO}"
 LOGIN = "s1-test"
 TOKEN = "s1-test-github-token"
+APP_TOKEN = "s1-test-app-token"
+REFRESH_TOKEN = "s1-test-app-refresh"
+REFRESHED_APP_TOKEN = "s1-test-app-token-rotated"
 JOB = 11
 RUN = 10
 SHA = "a" * 40
@@ -42,10 +46,11 @@ def issue():
     return {
         "id": "I_2", "number": 2, "title": "Investigate the parser regression",
         "body": "The sandbox parser accepts an empty key.", "url": f"{WEB}/issues/2",
-        "state": "OPEN", "createdAt": "2026-07-01T00:00:00Z",
+        "state": "OPEN", "stateReason": None, "createdAt": "2026-07-01T00:00:00Z",
         "updatedAt": "2026-07-01T00:00:00Z", "closedAt": None,
         "author": actor(), "assignees": connection(), "labels": connection(),
-        "comments": connection(), "closedByPullRequestsReferences": connection(),
+        "comments": connection(), "closedByPullRequestsReferences": connection(), "timelineItems": connection(),
+        "viewerCanClose": True, "viewerCanReopen": True, "viewerCanSetStatus": True,
     }
 
 
@@ -226,8 +231,31 @@ class Repository:
         if operation in {"PullRequestsByHead", "PullRequestHeads"}:
             matching = pull and pull["headRefName"] == variables.get("head", pull["headRefName"])
             return {"repository": {"pullRequests": connection([pull] if matching else [])}}
-        if operation in {"IssueLinkMetadata", "IssueDetail"}:
-            return {"repository": {"issue": issue() if variables.get("number", 2) == 2 else None}}
+        if operation == "IssueParentRepository":
+            parent = self.values.get("issue_parent")
+            return {"repository": {"parent": {"nameWithOwner": parent} if parent else None}}
+        if operation in {"IssueSearch", "IssueSearchWithStatus"}:
+            return {"search": self.search_issues(variables)}
+        if operation in {"IssueLinkMetadata", "IssueNodeId", "IssueDetail", "IssueDetailWithStatus", "IssueStatuses", "IssueCollections"}:
+            value = self.get_issue(variables.get("number", 2))
+            repository = {"issue": value}
+            if operation in {"IssueDetailWithStatus", "IssueStatuses"}:
+                repository["planningStatuses"] = connection(self.values.get("issue_statuses", []))
+            elif value is not None:
+                repository["issue"] = {
+                    key: field for key, field in value.items() if key not in {"status", "viewerCanSetStatus"}
+                }
+            return {"repository": repository}
+        if operation == "SetIssueStatus":
+            status = next((candidate for candidate in self.values.get("issue_statuses", [])
+                           if candidate["id"] == variables.get("statusId")), None)
+            if status is None:
+                raise FixtureError(422, "Issue status not found")
+            issue_id = variables.get("issueId", "")
+            value = self.require_issue(int(issue_id.split("_")[-1]))
+            self.move_issue(value, status["category"]["state"], status["category"].get("stateReason"))
+            value["status"] = status
+            return {"setIssueStatus": {"clientMutationId": None}}
         if operation == "MergePullRequest":
             mutation = variables.get("input", {})
             if not isinstance(mutation, dict):
@@ -307,6 +335,70 @@ class Repository:
                 matching.append(stack | {"pull_requests": layers})
         return matching
 
+    def get_issue(self, number):
+        return self.values.get("issues", {}).get(str(number), issue() if number == 2 else None)
+
+    def require_issue(self, number):
+        value = self.get_issue(number)
+        if value is None:
+            raise FixtureError(404, "Issue not found")
+        self.values.setdefault("issues", {})[str(number)] = value
+        return value
+
+    def search_issues(self, variables):
+        terms = shlex.split(variables["q"])
+        state = next((term[3:].upper() for term in terms[2:] if term in {"is:open", "is:closed"}), None)
+        words = [term.casefold() for term in terms[terms.index("sort:updated-desc") + 1:]]
+        by_number = {"2": issue()} | self.values.get("issues", {})
+        issues = [value for value in by_number.values()
+                  if (state is None or value["state"] == state)
+                  and all(word in (value["title"] + " " + value["body"]).casefold() for word in words)]
+        issues.sort(key=lambda value: value["updatedAt"], reverse=True)
+        start = int(variables["cursor"] or 0)
+        end = min(start + variables["rows"], len(issues))
+        return connection([{"__typename": "Issue", **item} for item in issues[start:end]]) | {
+            "pageInfo": {"hasNextPage": end < len(issues), "endCursor": str(end)},
+        }
+
+    def move_issue(self, value, state, reason):
+        value.update(state=state, stateReason=reason, updatedAt=now(),
+                     closedAt=now() if state == "CLOSED" else None)
+
+    def issues_rest(self, method, path, body):
+        if method == "POST" and path == f"{API}/issues":
+            values = self.values.setdefault("issues", {})
+            number = max(map(int, ["2", *values])) + 1
+            at = now()
+            value = issue() | {
+                "id": f"I_{number}", "number": number, "url": f"{WEB}/issues/{number}",
+                "title": body["title"], "body": body["body"], "createdAt": at, "updatedAt": at,
+                "labels": connection([{"name": name} for name in body["labels"]]),
+                "assignees": connection([actor(login) for login in body["assignees"]]),
+            }
+            values[str(number)] = value
+            return 201, value | {"html_url": value["url"], "url": f"https://api.github.com{API}/issues/{number}"}
+        parts = path.removeprefix(f"{API}/issues/").split("/")
+        if not parts[0].isdecimal():
+            raise FixtureError(404, "Issue not found")
+        number = int(parts[0])
+        if method == "GET" and len(parts) == 1 and (value := self.get_issue(number)) is not None:
+            return 200, value | {"html_url": value["url"]}
+        if method == "PATCH" and len(parts) == 1:
+            value = self.require_issue(number)
+            state = body["state"].upper()
+            reason = body.get("state_reason", "reopened" if state == "OPEN" else "completed").upper()
+            self.move_issue(value, state, reason)
+            value.pop("status", None)
+            return 200, value
+        if method == "POST" and parts[1:] == ["comments"]:
+            value = self.require_issue(number)
+            comments = value["comments"]["nodes"]
+            comment = {"id": f"IC_{len(comments) + 1}", "author": actor(),
+                       "body": body["body"], "createdAt": now()}
+            value["comments"] = connection(comments + [comment])
+            return 201, comment
+        raise FixtureError(404, "Issue not found")
+
     def merge_stack(self, number, body):
         stacks = self.stacks_for(number)
         if not stacks:
@@ -385,13 +477,8 @@ class Repository:
                 "state": review["state"], "submitted_at": review["submittedAt"],
                 "html_url": review["url"], "user": {"login": review["author"]["login"]},
             }
-        if method == "GET" and path == f"{API}/issues/2":
-            value = issue()
-            return 200, {
-                "node_id": value["id"], "number": value["number"], "title": value["title"],
-                "body": value["body"], "html_url": value["url"], "state": "open",
-                "user": {"login": LOGIN}, "labels": [], "assignees": [],
-            }
+        if path == f"{API}/issues" or path.startswith(f"{API}/issues/"):
+            return self.issues_rest(method, path, body)
         return self.actions(method, path)
 
     def actions(self, method, path):
@@ -437,7 +524,10 @@ class GitHubHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", 0))
             if not 0 <= length <= 1024 * 1024:
                 raise ValueError
-            body = json.loads(self.rfile.read(length)) if length else {}
+            data = self.rfile.read(length) if length else b""
+            if urlsplit(self.path).path.startswith("/login/") and self.headers.get_content_type() == "application/x-www-form-urlencoded":
+                return {key: values[-1] for key, values in parse_qs(data.decode()).items()}
+            body = json.loads(data) if data else {}
             if not isinstance(body, dict):
                 raise ValueError
             return body
@@ -477,6 +567,14 @@ class GitHubHandler(BaseHTTPRequestHandler):
         if key == "POST /_s1/scenario":
             return 200, repo.scenario(payload), None
         auth = self.headers.get("Authorization")
+        flow = repo.values.get("device_flow")
+        if flow is not None:
+            if key in {"POST /login/device/code", "POST /login/oauth/access_token"}:
+                if auth is not None or not payload.get("client_id"):
+                    raise FixtureError(400, "invalid device request")
+                return 200, self.device_flow(flow, key, payload), None
+            if auth in {f"Bearer {APP_TOKEN}", f"Bearer {REFRESHED_APP_TOKEN}"}:
+                return self.app_reply(key, repo)
         if auth != f"Bearer {TOKEN}":
             raise FixtureError(401, "Bad credentials")
         if key == "POST /graphql":
@@ -490,6 +588,42 @@ class GitHubHandler(BaseHTTPRequestHandler):
             return 200, diff, None
         status, body = repo.rest(self.command, url.path, parse_qs(url.query), payload)
         return status, body, None
+
+    def device_flow(self, flow, key, payload):
+        if key == "POST /login/device/code":
+            return {"device_code": "s1-private-device-code", "user_code": "TEST-4321",
+                    "verification_uri": "https://github.com/login/device", "expires_in": 600, "interval": 1}
+        if payload.get("grant_type") == "refresh_token":
+            if payload.get("refresh_token") != REFRESH_TOKEN:
+                return {"error": "bad_refresh_token"}
+            flow["refreshes"] = flow.get("refreshes", 0) + 1
+            return {"access_token": REFRESHED_APP_TOKEN, "expires_in": 3600,
+                    "refresh_token": REFRESH_TOKEN, "refresh_token_expires_in": 86400}
+        if payload.get("grant_type") != "urn:ietf:params:oauth:grant-type:device_code" \
+                or payload.get("device_code") != "s1-private-device-code":
+            return {"error": "incorrect_device_code"}
+        if flow["mode"] != "approved":
+            return {"error": flow["mode"]}
+        return {"access_token": APP_TOKEN, "expires_in": flow.get("expires_in", 3600),
+                "refresh_token": REFRESH_TOKEN, "refresh_token_expires_in": 86400}
+
+    def app_reply(self, key, repo):
+        if key == "GET /user":
+            return 200, {"login": "s1-app-account"}, None
+        if key == "GET /user/installations":
+            return 200, {"installations": [
+                {"id": 1, "repository_selection": "all", "account": {"login": "s1-all"}},
+                {"id": 2, "repository_selection": "selected", "account": {"login": LOGIN}},
+            ]}, None
+        if key == "GET /user/installations/2/repositories":
+            return 200, {"repositories": [{"full_name": "s1-test/app-covered"}]}, None
+        if key == "GET /repos/s1-test/app-covered":
+            return 200, repository_info("s1-test/app-covered"), None
+        if key == f"GET {API}":
+            raise FixtureError(403, "Resource not accessible by integration")
+        if key == "POST /user/repos" or key.endswith("/repos"):
+            raise FixtureError(403, "App cannot create repositories")
+        raise FixtureError(404, "Repository not found")
 
     do_GET = dispatch
     do_POST = dispatch

@@ -29,6 +29,8 @@ export function describePane(pane: WorkbenchPane): PaneLook {
       return { icon: "folder", label: t("workbench.files"), testID: "tab-files" };
     case "pr":
       return { icon: "pull-request", label: t("pr.number", { number: pane.number }), testID: "tab-pr" };
+    case "issue":
+      return { icon: "info", label: pane.displayKey, testID: "tab-issue" };
     case "file":
       return { icon: "file", label: baseName(pane.path), testID: `tab-file-${pane.path}` };
     case "terminal":

@@ -194,6 +194,7 @@ pub struct CustomModelNameView {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SettingsView {
+    pub github_app_configured: bool,
     pub usage_price_overrides: Vec<UsagePriceView>,
     pub default_agent_id: String,
     pub default_permission: PermissionMode,
@@ -446,6 +447,11 @@ fn agent_settings(a: &AgentSettings, settings: &Settings) -> AgentSettingsView {
 
 pub fn settings(s: &Settings) -> SettingsView {
     SettingsView {
+        github_app_configured: s
+            .github_app
+            .client_id
+            .as_ref()
+            .is_some_and(|id| !id.trim().is_empty()),
         usage_price_overrides: s
             .usage_price_overrides
             .iter()

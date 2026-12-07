@@ -22,6 +22,7 @@ import { currentThreadId, startNewThread, unwatchSubagent, watchSubagent } from 
 import { source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
+import { IssueDialogHost } from "../thread/Issues";
 import { FolderPromptHost } from "../newthread/FolderPrompt";
 import { ProjectPromptHost } from "../newthread/ProjectPrompt";
 import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
@@ -143,6 +144,7 @@ export function Shell() {
       <PullRequestThreadHost />
       <ConfirmHost />
       <PullRequestDialogHost />
+      <IssueDialogHost />
       <FolderPromptHost />
       <ProjectPromptHost />
       <ToastHost />

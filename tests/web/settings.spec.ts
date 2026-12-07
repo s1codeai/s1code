@@ -148,6 +148,7 @@ test("source control loads and rescans through the Web connection", async ({ pag
   await first;
   await expect(id("settings-source-control-git")).toBeVisible();
   await expect(id("settings-source-control-github")).toBeVisible();
+  await expect(id("github-app-sign-in")).toBeVisible();
   const rescan = discoveryRequest();
   await id("settings-source-control-scan").click();
   await rescan;

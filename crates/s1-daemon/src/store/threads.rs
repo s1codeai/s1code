@@ -72,6 +72,7 @@ impl Store {
             branch,
             git_status: None,
             pull_requests,
+            issues: Vec::new(),
             context_updated_at: None,
             pending_request: None,
             archived: false,
@@ -197,6 +198,34 @@ impl Store {
             return Ok(None);
         }
         self.thread(id).map(Some)
+    }
+
+    pub(crate) fn update_issues<T>(
+        &self,
+        id: &ThreadId,
+        update: impl FnOnce(&mut ThreadSummary) -> T,
+    ) -> StoreResult<(T, Option<ThreadSummary>)> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let mut thread = tx
+            .query_row(
+                &format!("{THREAD_SELECT} WHERE thread_id = ?1"),
+                [id.as_str()],
+                thread_from_row,
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound("thread"))?;
+        let previous = thread.issues.clone();
+        let result = update(&mut thread);
+        let changed = previous != thread.issues;
+        if changed {
+            tx.execute(
+                "UPDATE threads SET issues = ?2 WHERE thread_id = ?1",
+                params![id.as_str(), serde_json::to_string(&thread.issues)?],
+            )?;
+        }
+        tx.commit()?;
+        Ok((result, changed.then_some(thread)))
     }
 
     pub(crate) fn update_pull_requests<T>(

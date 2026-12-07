@@ -28,6 +28,7 @@ import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../si
 import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
 import { compactReady, compactSupported, compactThread } from "../workbench/compact";
 import { showPullRequests } from "../thread/PullRequests";
+import { showIssues } from "../thread/Issues";
 import { canOpenBranchPicker, openBranchPicker } from "../workbench/BranchPicker";
 import { initializeGit, summaryOf, threadGitInitTarget, type GitInitTarget } from "../workbench/git";
 
@@ -193,6 +194,9 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
     ...(active && isLive() && !active.archived ? [{
       id: "action:pull-requests", label: t("pr.manage"), group, icon: "pull-request" as const,
       run: () => showPullRequests(active),
+    }, {
+      id: "action:issues", label: t("issue.manage"), group, icon: "info" as const,
+      run: () => showIssues(active),
     }] : []),
     ...launcherEntries.map((entry): PaletteCommand => ({
       id: `action:launch-${entry.kind}`,
