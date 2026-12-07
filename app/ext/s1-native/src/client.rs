@@ -35,8 +35,8 @@ use crate::pr_panel::{
 };
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{
-    self, AppSignInView, NewProjectView, PublishRepositoryOptions, PublishRepositoryView,
-    RepositoryLookupView, SourceControlDiscoveryView,
+    self, AppSignInView, NewProjectView, PublishPreviewView, PublishRepositoryOptions,
+    PublishRepositoryView, RepositoryLookupView, SourceControlDiscoveryView,
 };
 use crate::state::local;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
@@ -263,6 +263,13 @@ impl Client {
 
     pub async fn create_named_project(env_id: String, name: String) -> NewProjectView {
         source_control::create_project(&env_id, name).await
+    }
+
+    pub async fn publish_repository_preview(
+        env_id: String,
+        repository: String,
+    ) -> PublishPreviewView {
+        source_control::publish_preview(&env_id, repository).await
     }
 
     pub async fn publish_repository(

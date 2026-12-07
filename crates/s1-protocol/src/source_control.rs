@@ -31,6 +31,18 @@ pub struct SourceControlRepositoryLookupInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceControlPublishPreviewInput {
+    pub repository: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceControlPublishPreview {
+    pub destination: String,
+    pub account: String,
+    pub environment_variable: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlPublishRepositoryInput {
     pub cwd: String,

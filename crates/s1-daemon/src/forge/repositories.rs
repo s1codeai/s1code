@@ -1,6 +1,7 @@
 use reqwest::{Method, Url};
 use s1_protocol::source_control::{
-    SourceControlProviderKind, SourceControlRepositoryInfo, SourceControlRepositoryVisibility,
+    SourceControlProviderKind, SourceControlPublishPreview, SourceControlRepositoryInfo,
+    SourceControlRepositoryVisibility,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -138,18 +139,47 @@ impl Forge {
         info(&repo.host, &data)
     }
 
+    fn publish_destination(
+        &self,
+        input: &str,
+    ) -> Result<(GitHubHost, Option<String>, String), Error> {
+        let default = self.repository_host()?;
+        let input = input.trim();
+        match selector(input, &default) {
+            Some(repo) => Ok((repo.host, Some(repo.owner), repo.name)),
+            None if valid_bare_name(input) => Ok((default, None, input.to_owned())),
+            None => Err(Error::Invalid),
+        }
+    }
+
+    pub(crate) async fn publish_preview(
+        &self,
+        input: &str,
+    ) -> Result<SourceControlPublishPreview, Error> {
+        let (host, owner, name) = self.publish_destination(input)?;
+        let personal = self.personal_credential(&host).await?;
+        let account = self
+            .viewer_login(&host, CredentialChoice::Pinned(&personal))
+            .await?;
+        let repository = Repository::new(
+            host.as_str(),
+            &format!("{}/{name}", owner.as_ref().unwrap_or(&account)),
+        )
+        .ok_or(Error::Invalid)?;
+        Ok(SourceControlPublishPreview {
+            destination: format!("{}/{}", host.as_str(), repository.name_with_owner()),
+            account,
+            environment_variable: super::credentials::environment_token(&host, &self.env)
+                .map(|(name, _)| name.to_owned()),
+        })
+    }
+
     pub(crate) async fn create_repository(
         &self,
         input: &str,
         visibility: SourceControlRepositoryVisibility,
     ) -> Result<SourceControlRepositoryInfo, Error> {
-        let default = self.repository_host()?;
-        let input = input.trim();
-        let (host, owner, name) = match selector(input, &default) {
-            Some(repo) => (repo.host, Some(repo.owner), repo.name),
-            None if valid_bare_name(input) => (default, None, input.to_owned()),
-            None => return Err(Error::Invalid),
-        };
+        let (host, owner, name) = self.publish_destination(input)?;
         let personal = self.personal_credential(&host).await?;
         let organization = match owner {
             Some(owner)
