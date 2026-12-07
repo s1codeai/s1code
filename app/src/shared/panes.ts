@@ -2,11 +2,12 @@ import { signal } from "nsh";
 import { json, persisted } from "../lib/persisted";
 import { currentThreadId } from "../store/selection";
 import { LOCAL } from "../store/session";
-import type { ThreadRef } from "../store/types";
+import type { PullRequestView, ThreadRef } from "../store/types";
 
 export type WorkbenchPane =
   | { id: "changes"; kind: "changes" }
   | { id: "files"; kind: "files" }
+  | { id: `pr:${string}`; kind: "pr"; url: string; number: number }
   | { id: `file:${string}`; kind: "file"; path: string; preview: boolean }
   | { id: `term:${string}`; kind: "terminal"; terminalId: string }
   | { id: `chat:${string}`; kind: "chat"; envId: string; threadId: string };
@@ -85,6 +86,9 @@ function readPane(data: unknown): WorkbenchPane | undefined {
   const { kind } = pane;
   if (kind === "changes") return { id: "changes", kind };
   if (kind === "files") return { id: "files", kind };
+  if (kind === "pr" && isText(pane.url) && typeof pane.number === "number" && Number.isSafeInteger(pane.number) && pane.number > 0) {
+    return { id: `pr:${pane.url}`, kind, url: pane.url, number: pane.number };
+  }
   if (kind === "file" && isText(pane.path) && typeof pane.preview === "boolean") return { id: `file:${pane.path}`, kind, path: pane.path, preview: pane.preview };
   if (kind === "chat" && isText(pane.envId) && isText(pane.threadId)) return { id: `chat:${pane.threadId}`, kind, envId: pane.envId, threadId: pane.threadId };
   return undefined;
@@ -180,6 +184,10 @@ function openWorkbenchPane(pane: WorkbenchPane, targetThreadId?: string | null) 
 export function openWorkbench(kind: "changes" | "files", file?: string) {
   if (file !== undefined) workbenchFile.set(file);
   openWorkbenchPane(kind === "changes" ? { id: "changes", kind: "changes" } : { id: "files", kind: "files" });
+}
+
+export function openPullRequest(thread: ThreadRef, pr: PullRequestView) {
+  openWorkbenchPane({ id: `pr:${pr.url}`, kind: "pr", url: pr.url, number: pr.number }, thread.threadId);
 }
 
 function stopOf(pane: WorkbenchPane | null): FileStop | undefined {

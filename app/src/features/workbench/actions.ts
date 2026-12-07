@@ -13,6 +13,7 @@ import {
   closeWorkbenchPane,
   forgetPane,
   openSideChat,
+  openPullRequest,
   openTerminalPane,
   openWorkbench,
   recentlyFocusedChats,
@@ -42,7 +43,7 @@ export const isSideChat = (thread: ThreadView | undefined) => thread?.creationSo
 export function launcherBlocked(kind: LauncherKind): string | null {
   const thread = currentThread();
   if (!thread) return t("workbench.launcher.noThread");
-  if (kind === "pr") return t("workbench.launcher.prLater");
+  if (kind === "pr" && !thread.pullRequests[0]) return t("pr.noLink");
   if (kind === "side") {
     if (isSideChat(thread)) return t("workbench.launcher.sideInSide");
     if (!thread.hasActivity) return t("workbench.launcher.sideNeedsMessage");
@@ -101,6 +102,11 @@ export function launch(kind: LauncherKind) {
   if (kind === "changes" || kind === "files") openWorkbench(kind);
   else if (kind === "terminal") void newTerminal();
   else if (kind === "side") void newSideChat();
+  else if (kind === "pr") {
+    const thread = currentThread();
+    const pr = thread?.pullRequests[0];
+    if (thread && pr) openPullRequest(thread, pr);
+  }
 }
 
 export function toggleLauncherKind(kind: "terminal") {

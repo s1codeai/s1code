@@ -6,6 +6,7 @@ mod client;
 mod codes;
 mod drafts;
 mod live;
+mod pr_panel;
 mod rpc;
 mod source_control;
 mod state;
