@@ -4734,6 +4734,10 @@ route.lan:
   en: "Local network"
   zh-CN: "局域网"
 
+route.vpn:
+  en: "VPN"
+  zh-CN: "VPN"
+
 route.tailnet:
   en: "Tailscale"
   zh-CN: "Tailscale"
@@ -4774,6 +4778,10 @@ remote.failure.permission:
   en: "Permission denied"
   zh-CN: "没有权限"
 
+remote.failure.refused:
+  en: "The host refused the connection"
+  zh-CN: "主机拒绝了连接"
+
 remote.failure.dns:
   en: "Host name not found"
   zh-CN: "找不到主机名"
@@ -4801,6 +4809,18 @@ remote.failure.invalidResponse:
 failure.unknownEnvironment:
   en: "This environment is no longer paired"
   zh-CN: "该环境已不再配对"
+
+failure.learnedEnvironmentRoute:
+  en: "This route is advertised by the host"
+  zh-CN: "此路由由主机公布"
+
+failure.lastEnvironmentRoute:
+  en: "Keep at least one paired route for this environment"
+  zh-CN: "此环境至少需要保留一条配对路由"
+
+failure.pairingExpired:
+  en: This pairing code has expired or was already used
+  zh-CN: 此配对码已过期或已被使用
 
 failure.invalidPairingLink:
   en: "That is not a valid pairing link"

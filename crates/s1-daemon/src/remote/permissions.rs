@@ -15,10 +15,12 @@ enum Access {
 fn access(op: &str) -> Option<Access> {
     use Scope::*;
     Some(match op {
-        Hello::NAME => Access::Session,
-        PairIssue::NAME | DevicesList::NAME | DeviceRevoke::NAME | DaemonRestart::NAME => {
-            Access::Owner
+        Hello::NAME | EnvironmentDescribe::NAME => Access::Session,
+        AccessGet::NAME | DevicesList::NAME => Access::Scope(AccessRead),
+        PairIssue::NAME | PairRevoke::NAME | SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
+            Access::Scope(AccessWrite)
         }
+        ServeConfigure::NAME | DeviceRevoke::NAME | DaemonRestart::NAME => Access::Owner,
         EnvSubscribe::NAME
         | AgentList::NAME
         | AgentWorkspaceCatalog::NAME
@@ -26,7 +28,14 @@ fn access(op: &str) -> Option<Access> {
         | ThreadSubscribe::NAME
         | ThreadUnsubscribe::NAME
         | ThreadHistory::NAME
-        | ThreadContextGet::NAME => Access::Scope(Read),
+        | ThreadContextGet::NAME
+        | GitSummaryGet::NAME
+        | GitStatusRefresh::NAME
+        | GitRefsList::NAME
+        | ProjectWorktreeRefsGet::NAME
+        | WorktreeList::NAME
+        | WorktreeRefresh::NAME
+        | EditorList::NAME => Access::Scope(Read),
         ProjectCreate::NAME
         | ProjectUpdate::NAME
         | ProjectRemove::NAME
@@ -53,18 +62,14 @@ fn access(op: &str) -> Option<Access> {
         | WorkspaceFileRead::NAME
         | WorkspaceImageRead::NAME
         | ToolOutputImageRead::NAME
-        | EditorList::NAME
-        | ProjectWorktreeRefsGet::NAME
-        | GitSummaryGet::NAME
-        | GitStatusRefresh::NAME
         | GitDiffGet::NAME
-        | GitRefsList::NAME
         | GitCommitsList::NAME
         | GitActionInfoGet::NAME
-        | WorktreeList::NAME
-        | WorktreeRefresh::NAME
         | WorktreeBulkPreview::NAME => Access::Scope(FilesRead),
-        EditorOpen::NAME => Access::Scope(FilesWrite),
+        EditorOpen::NAME
+        | WorktreeSetupCancel::NAME
+        | WorktreeSetupRetry::NAME
+        | WorktreeSetupLocal::NAME => Access::Scope(Operate),
         GitCommitCreate::NAME
         | GitCommitMessageGenerate::NAME
         | GitPull::NAME
@@ -72,9 +77,6 @@ fn access(op: &str) -> Option<Access> {
         | CheckpointRollback::NAME
         | WorktreeRemove::NAME
         | WorktreeRestore::NAME
-        | WorktreeSetupCancel::NAME
-        | WorktreeSetupRetry::NAME
-        | WorktreeSetupLocal::NAME
         | WorktreeBulkRemove::NAME => Access::Scope(SourceControl),
         WorktreeClearCaches::NAME | WorktreeCleanup::NAME => Access::Scope(Maintain),
         TerminalOpen::NAME | TerminalWrite::NAME | TerminalResize::NAME | TerminalClose::NAME => {
@@ -130,6 +132,26 @@ pub(crate) fn redact(settings: &mut Settings) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shell_reads_file_reads_terminal_observation_and_mutations_have_distinct_authority() {
+        for (op, expected) in [
+            (GitSummaryGet::NAME, Scope::Read),
+            (GitRefsList::NAME, Scope::Read),
+            (GitDiffGet::NAME, Scope::FilesRead),
+            (EditorOpen::NAME, Scope::Operate),
+            (WorktreeSetupCancel::NAME, Scope::Operate),
+            (TerminalAttach::NAME, Scope::TerminalRead),
+            (TerminalWrite::NAME, Scope::TerminalOperate),
+            (AccessGet::NAME, Scope::AccessRead),
+            (PairIssue::NAME, Scope::AccessWrite),
+            (SessionRevoke::NAME, Scope::AccessWrite),
+        ] {
+            assert!(
+                matches!(access(op),Some(Access::Scope(s)) if s==expected),
+                "{op}"
+            );
+        }
+    }
     #[test]
     fn every_operation_has_a_remote_policy() {
         for op in NAMES {

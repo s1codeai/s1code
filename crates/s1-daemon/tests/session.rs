@@ -98,7 +98,7 @@ impl Drop for Daemon {
 
 struct Client {
     handle: SessionHandle,
-    updates: mpsc::UnboundedReceiver<Update>,
+    updates: mpsc::Receiver<Update>,
     store: ClientStore,
     link: Link,
     links: Vec<Link>,
@@ -109,7 +109,7 @@ struct Client {
 impl Client {
     fn connect(socket: &Path) -> Self {
         let (handle, inbox) = channel();
-        let (tx, updates) = mpsc::unbounded_channel();
+        let (tx, updates) = mpsc::channel(128);
         let config = SessionConfig {
             socket: socket.to_owned(),
             launch: None,
@@ -119,7 +119,7 @@ impl Client {
         tokio::spawn(run(config, inbox, tx));
         Self::with_updates(handle, updates)
     }
-    fn with_updates(handle: SessionHandle, updates: mpsc::UnboundedReceiver<Update>) -> Self {
+    fn with_updates(handle: SessionHandle, updates: mpsc::Receiver<Update>) -> Self {
         Self {
             handle,
             updates,
@@ -138,6 +138,7 @@ impl Client {
                 .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
                 .expect("session ended");
             match update {
+                Update::Primary(_) => (),
                 Update::Remote(status) => {
                     self.active_route = status.active_route;
                     use s1_client_core::net::remote::Phase;
@@ -729,6 +730,29 @@ async fn failed_thread_subscription_is_reported_and_can_be_retried() {
 
 #[tokio::test]
 async fn isolated_daemons_keep_running_across_a_loopback_cut() {
+    if std::env::var_os("S1_TEST_REMOTE_CHILD").is_none() {
+        let home = tempfile::tempdir().unwrap();
+        let result = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "isolated_daemons_keep_running_across_a_loopback_cut",
+                "--nocapture",
+            ])
+            .env("S1_HOME", home.path())
+            .env_remove("S1_SOCKET")
+            .env("S1_TEST_REMOTE_CHILD", "1")
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        return;
+    }
+
     let local_home = tempfile::Builder::new()
         .prefix("s1a")
         .tempdir_in("/tmp")
@@ -754,7 +778,9 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .unwrap();
     assert_eq!(landing.status(), 200);
     assert_eq!(landing.headers()["referrer-policy"], "no-referrer");
-    assert!(landing.text().await.unwrap().contains("s1code://pair"));
+    let landing = landing.text().await.unwrap();
+    assert!(landing.contains("s1code://pair"));
+    assert!(landing.contains("Continue in browser"));
     let ws = format!("ws://{address}/ws");
     assert!(s1_transport::websocket::connect(&ws).await.is_err());
     use s1_protocol::remote::{Exchange, RPC_TICKET, SessionToken, TOKEN, Ticket};
@@ -778,7 +804,14 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             String::from_utf8(out.stdout).unwrap()
         }
     };
-    let printed = cli(vec!["pair".into()]).await;
+    let printed = cli(vec![
+        "pair".into(),
+        "--label".into(),
+        "Shared viewer".into(),
+        "--ttl".into(),
+        "5m".into(),
+    ])
+    .await;
     let field = |prefix: &str| {
         printed
             .lines()
@@ -799,7 +832,10 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         url
     );
     assert!(!field("Expires: ").is_empty());
-    let exchange = Exchange::bootstrap(code, "Session test".into());
+    let exchange = Exchange::bootstrap(
+        format!("{}-{} {}", &code[..4], &code[4..8], &code[8..]).to_lowercase(),
+        "Session test".into(),
+    );
     let bootstrap = http
         .post(format!("http://{address}{TOKEN}"))
         .form(&exchange);
@@ -843,10 +879,35 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
     let (_reconnected, mut stream) = connect().await;
     let (_second, mut second_stream) = connect().await;
-    let forbidden = _reconnected
+    let delegated = _reconnected
         .request::<s1_protocol::ops::PairIssue>(&s1_protocol::remote::PairOptions::default())
         .await;
-    assert_eq!(forbidden.unwrap_err().code, ErrorCode::LocalOwnerRequired);
+    let delegated = delegated.unwrap();
+    use s1_protocol::ops::{AccessGet, Empty, PairRevoke, SessionRevoke};
+    let snapshot = _reconnected.request::<AccessGet>(&Empty {}).await.unwrap();
+    assert!(snapshot.links.iter().any(|g| g.id == delegated.id));
+    let current = snapshot.clients.iter().find(|c| c.current).unwrap();
+    assert!(current.connected);
+    assert!(
+        _reconnected
+            .request::<SessionRevoke>(&s1_protocol::remote::DeviceRef {
+                id: current.id.clone()
+            })
+            .await
+            .is_err()
+    );
+    _reconnected
+        .request::<PairRevoke>(&s1_protocol::remote::DeviceRef { id: delegated.id })
+        .await
+        .unwrap();
+    assert!(
+        _reconnected
+            .request::<AccessGet>(&Empty {})
+            .await
+            .unwrap()
+            .links
+            .is_empty()
+    );
     let devices = cli(vec!["devices".into(), "list".into()]).await;
     let id = devices.split_whitespace().next().unwrap();
     cli(vec!["devices".into(), "revoke".into(), id.to_owned()]).await;
@@ -925,6 +986,14 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::InsufficientScope);
     assert_eq!(refused.params["required_scope"], "environment:maintain");
+    assert_eq!(
+        reader
+            .request::<AccessGet>(&Empty {})
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InsufficientScope
+    );
     let _local_link = loopback::Loopback::start(&loopback_socket, local_socket.clone());
     let mut local = Client::connect(&loopback_socket);
     let pair = cli(vec!["pair".into()]).await;
@@ -939,17 +1008,28 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let mut saved = s1_client_core::net::remote::confirm(invite, "Viewer".into())
         .await
         .unwrap();
+    assert!(serde_json::to_value(&saved).unwrap()["proof_expires_at"].is_number());
     let (alternate_link, alternate) = loopback::Loopback::tcp(peer_daemon.remote).await;
-    alternate_link.set_online(false).await;
     let alternate_origin = format!("http://{alternate}");
-    saved.routes.push(s1_client_core::net::remote::Route {
-        id: alternate_origin.clone(),
-        origin: alternate_origin.clone(),
-        network: s1_client_core::net::remote::RouteNetwork::Loopback,
-        learned: false,
-    });
+    let grant = cli(vec!["pair".into()]).await;
+    let code = grant
+        .lines()
+        .find_map(|l| l.strip_prefix("Token: "))
+        .unwrap();
+    let invite =
+        s1_client_core::net::remote::preview(&format!("{alternate_origin}/pair#token={code}"))
+            .await
+            .unwrap();
+    saved
+        .keep_pairing(
+            s1_client_core::net::remote::confirm(invite, "Alternate".into())
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+    alternate_link.set_online(false).await;
     let (handle, inbox) = s1_client_core::net::remote_channel();
-    let (tx, rx) = mpsc::unbounded_channel();
+    let (tx, rx) = mpsc::channel(128);
     let (wake, signal) = tokio::sync::watch::channel(s1_client_core::net::remote::Wake::default());
     tokio::spawn(s1_client_core::net::remote::supervise(
         saved, inbox, tx, signal,
@@ -1130,4 +1210,36 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         })
         .await;
     assert_eq!(remote.store.env().projects().count(), 1);
+    remote_link.set_online(true).await;
+    wake.send_modify(|w| w.revision += 1);
+    let preferred = format!("http://{address}");
+    remote
+        .until("preferred route recovered", |c| {
+            c.active_route.as_ref() == Some(&preferred)
+        })
+        .await;
+    let namespace = remote
+        .handle
+        .message_id()
+        .as_str()
+        .rsplit_once('_')
+        .unwrap()
+        .0
+        .to_owned();
+    let before = remote.links.len();
+    wake.send_modify(|w| w.revision += 1);
+    remote
+        .until("healthy lease probed", |c| c.links.len() > before)
+        .await;
+    assert!(remote.links[before..].iter().all(|s| s == &Link::Online));
+    assert_eq!(
+        remote
+            .handle
+            .message_id()
+            .as_str()
+            .rsplit_once('_')
+            .unwrap()
+            .0,
+        namespace
+    );
 }

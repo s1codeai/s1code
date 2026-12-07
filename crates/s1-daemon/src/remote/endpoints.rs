@@ -4,6 +4,17 @@ use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 
+pub(crate) fn loopback(bind: SocketAddr) -> SocketAddr {
+    SocketAddr::new(
+        if bind.is_ipv4() {
+            std::net::Ipv4Addr::LOCALHOST.into()
+        } else {
+            std::net::Ipv6Addr::LOCALHOST.into()
+        },
+        bind.port(),
+    )
+}
+
 pub(super) fn private(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(ip) => {
@@ -15,15 +26,19 @@ pub(super) fn private(ip: IpAddr) -> bool {
     }
 }
 
-fn hardware(path: &Path, depth: u8) -> bool {
+fn hardware(root: &Path, name: &std::ffi::OsStr, depth: u8) -> bool {
+    let path = root.join(name);
     if path.join("device").exists() {
         return true;
     }
     depth > 0
         && std::fs::read_dir(path).is_ok_and(|entries| {
             entries.flatten().any(|entry| {
-                entry.file_name().to_string_lossy().starts_with("lower_")
-                    && hardware(&entry.path(), depth - 1)
+                entry
+                    .file_name()
+                    .to_str()
+                    .and_then(|s| s.strip_prefix("lower_"))
+                    .is_some_and(|name| hardware(root, name.as_ref(), depth - 1))
             })
         })
 }
@@ -52,17 +67,25 @@ fn virtual_interface(name: &str) -> bool {
                 && n.as_bytes()[..3].iter().all(u8::is_ascii_digit)
         })
         || cfg!(target_os = "linux")
-            && (["ve-", "vb-", "vz-"].iter().any(|p| name.starts_with(p)) || isolated_bridge(name))
+            && (["ve-", "vb-", "vz-"].iter().any(|p| name.starts_with(p))
+                || isolated_bridge_in(Path::new("/sys/class/net"), name))
 }
 
-fn isolated_bridge(name: &str) -> bool {
-    let path = Path::new("/sys/class/net").join(name);
+fn isolated_bridge_in(root: &Path, name: &str) -> bool {
+    let path = root.join(name);
     path.join("bridge").exists()
-        && !std::fs::read_dir(path.join("brif"))
-            .is_ok_and(|entries| entries.flatten().any(|entry| hardware(&entry.path(), 3)))
+        && !std::fs::read_dir(path.join("brif")).is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|entry| hardware(root, &entry.file_name(), 3))
+        })
 }
 
-pub(super) fn advertised(bind: SocketAddr) -> std::io::Result<Vec<DirectEndpoint>> {
+pub(super) fn advertised(
+    bind: SocketAddr,
+    dual_stack: bool,
+    cloud: bool,
+) -> std::io::Result<Vec<DirectEndpoint>> {
     if bind.ip().is_loopback() {
         return Ok(Vec::new());
     }
@@ -92,7 +115,10 @@ pub(super) fn advertised(bind: SocketAddr) -> std::io::Result<Vec<DirectEndpoint
             if ip.is_loopback()
                 || !private(ip)
                 || (bind.ip() != ip
-                    && !(bind.ip().is_unspecified() && ip.is_ipv4() && !virtual_interface(&name)))
+                    && !(bind.ip().is_unspecified()
+                        && (bind.is_ipv4() == ip.is_ipv4() || dual_stack)
+                        && !virtual_interface(&name)
+                        && (!cloud || tailscale.contains(&name))))
                 || !seen.insert(ip)
             {
                 return None;
@@ -107,4 +133,26 @@ pub(super) fn advertised(bind: SocketAddr) -> std::io::Result<Vec<DirectEndpoint
             })
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn linux_bridge_follows_port_names_into_the_class_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        for path in [
+            "br0/bridge",
+            "br0/brif/bond0",
+            "bond0/lower_eth0",
+            "eth0/device",
+            "docker0/bridge",
+            "docker0/brif/veth0",
+            "veth0",
+        ] {
+            std::fs::create_dir_all(tmp.path().join(path)).unwrap();
+        }
+        assert!(!isolated_bridge_in(tmp.path(), "br0"));
+        assert!(isolated_bridge_in(tmp.path(), "docker0"));
+    }
 }

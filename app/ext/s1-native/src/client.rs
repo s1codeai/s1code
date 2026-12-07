@@ -12,6 +12,7 @@ use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
 use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 
+use crate::access::{self, CreatePairingOptions, HostAccessView, IssuedPairingLink};
 use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
 use crate::bridge::ActionResult;
@@ -19,6 +20,7 @@ use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
+use crate::live::browser_host::BrowserRequest;
 use crate::live::remote::PairingPreview;
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::state::{LOCAL, known};
@@ -54,19 +56,90 @@ impl Client {
         cfg!(not(target_arch = "wasm32"))
     }
 
+    pub async fn refresh_environments() -> ActionResult {
+        live::remote::reconcile(true).await
+    }
     pub async fn restore_environments(sys: System) -> ActionResult {
         live::configure(sys);
         live::remote::restore().await
     }
     pub async fn pair_environment(raw_link: String, sys: System) -> PairingPreview {
         live::configure(sys);
-        live::remote::preview(raw_link).await
+        live::remote::preview(raw_link, None, None).await
+    }
+    pub fn on_pairing_preview(
+        #[args(preview)] listener: Callback<PairingPreview>,
+        sys: System,
+    ) -> Stop {
+        live::remote::listen_pairing(listener, sys)
+    }
+    pub async fn preview_pairing(
+        address_or_link: String,
+        code: Option<String>,
+        expected_env_id: Option<String>,
+        sys: System,
+    ) -> PairingPreview {
+        live::configure(sys);
+        live::remote::preview(address_or_link, code, expected_env_id).await
+    }
+    pub async fn rename_environment(env_id: String, alias: Option<String>) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::Alias(alias),
+        )
+        .await
+    }
+    pub async fn set_environment_enabled(env_id: String, enabled: bool) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::Enabled(enabled),
+        )
+        .await
+    }
+    pub async fn set_environment_ssh_alias(env_id: String, alias: Option<String>) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::SshAlias(alias),
+        )
+        .await
+    }
+    pub async fn reorder_environment_routes(
+        env_id: String,
+        route_ids: Vec<String>,
+    ) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::Order(route_ids),
+        )
+        .await
+    }
+    pub async fn remove_environment_route(env_id: String, route_id: String) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::RemoveRoute(route_id),
+        )
+        .await
     }
     pub async fn confirm_pairing(attempt_id: String, device_name: String) -> ActionResult {
         live::remote::confirm(attempt_id, device_name).await
     }
     pub fn cancel_pairing(attempt_id: String) {
         live::remote::cancel(&attempt_id)
+    }
+    pub fn install_browser_host(#[args(request)] callback: Callback<BrowserRequest>) {
+        #[cfg(target_arch = "wasm32")]
+        live::browser_host::install(callback);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = callback;
+    }
+    pub fn browser_host_result(id: u32, value: Option<String>) {
+        #[cfg(target_arch = "wasm32")]
+        live::browser_host::result(id, value);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = (id, value);
+    }
+    pub fn wake_connections(online: bool) {
+        live::remote::wake_system(online)
     }
     pub fn set_network_available(online: bool) {
         live::remote::network(online);
@@ -76,6 +149,58 @@ impl Client {
     }
     pub async fn forget_environment(env_id: String) -> ActionResult {
         live::remote::forget(env_id).await
+    }
+
+    pub async fn set_tailscale_serve(
+        env_id: String,
+        enabled: bool,
+        port: Option<u32>,
+    ) -> ActionResult {
+        let port = match port.map(u16::try_from).transpose() {
+            Ok(p) => p,
+            Err(_) => return ActionResult::failed(FailureCode::InvalidParams),
+        };
+        match rpc::call::<s1_protocol::ops::ServeConfigure>(
+            &env_id,
+            &s1_protocol::remote::ServeOptions { enabled, port },
+        )
+        .await
+        {
+            Ok(_) => ActionResult::ok(),
+            Err(e) => {
+                let detail = e.text("reason").map(str::to_owned);
+                ActionResult {
+                    detail,
+                    ..ActionResult::failed(e.code)
+                }
+            }
+        }
+    }
+    pub async fn host_access(env_id: String) -> HostAccessView {
+        access::snapshot(&env_id).await
+    }
+    pub async fn create_pairing_link(
+        env_id: String,
+        options: CreatePairingOptions,
+    ) -> IssuedPairingLink {
+        access::issue(&env_id, options).await
+    }
+    pub async fn revoke_pairing_link(env_id: String, id: String) -> ActionResult {
+        actions::perform::<s1_protocol::ops::PairRevoke>(
+            &env_id,
+            &s1_protocol::remote::DeviceRef { id },
+        )
+        .await
+    }
+    pub async fn revoke_authorized_client(env_id: String, id: String) -> ActionResult {
+        actions::perform::<s1_protocol::ops::SessionRevoke>(
+            &env_id,
+            &s1_protocol::remote::DeviceRef { id },
+        )
+        .await
+    }
+    pub async fn revoke_other_clients(env_id: String) -> ActionResult {
+        actions::perform::<s1_protocol::ops::OtherSessionsRevoke>(&env_id, &Empty {}).await
     }
 
     pub fn environments() -> Vec<EnvironmentView> {

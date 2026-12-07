@@ -1,35 +1,12 @@
+use super::AuthError;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+pub(super) use s1_protocol::remote::token_digest as digest;
+use s1_protocol::remote::{
+    ProofClaims as Claims, ProofHeader as Header, ProofReason, proof_target,
+};
+use subtle::ConstantTimeEq;
 
-use super::AuthError;
-
-pub(super) fn digest(bytes: impl AsRef<[u8]>) -> String {
-    B64.encode(Sha256::digest(bytes))
-}
-
-#[derive(Deserialize, Serialize)]
-struct Jwk {
-    crv: String,
-    kty: String,
-    x: String,
-    y: String,
-}
-#[derive(Deserialize)]
-struct Header {
-    typ: String,
-    alg: String,
-    jwk: Jwk,
-}
-#[derive(Deserialize)]
-struct Claims {
-    htm: String,
-    htu: String,
-    iat: i64,
-    jti: String,
-    ath: Option<String>,
-}
 pub(crate) struct Proof {
     pub key: String,
     pub jti: String,
@@ -43,7 +20,7 @@ pub(super) fn verify(
     token: Option<&str>,
     now: i64,
 ) -> Result<Proof, AuthError> {
-    let invalid = || AuthError::Invalid;
+    let invalid = || AuthError::Proof(ProofReason::Malformed);
     let (signed, sig) = jwt.rsplit_once('.').ok_or_else(invalid)?;
     let (head, body) = signed.split_once('.').ok_or_else(invalid)?;
     let decode = |s: &str| B64.decode(s).map_err(|_| invalid());
@@ -53,12 +30,9 @@ pub(super) fn verify(
         || head.alg != "ES256"
         || head.jwk.kty != "EC"
         || head.jwk.crv != "P-256"
-        || !body.htm.eq_ignore_ascii_case(method)
-        || body.htu != url
-        || body.iat.abs_diff(now / 1000) > 300
+        || head.jwk.private.is_some()
         || body.jti.is_empty()
         || body.jti.len() > 256
-        || token.is_some_and(|s| body.ath.as_ref() != Some(&digest(s)))
     {
         return Err(invalid());
     }
@@ -72,7 +46,27 @@ pub(super) fn verify(
     }
     UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, key)
         .verify(signed.as_bytes(), &decode(sig)?)
-        .map_err(|_| invalid())?;
+        .map_err(|_| AuthError::Proof(ProofReason::Signature))?;
+    if !body.htm.eq_ignore_ascii_case(method) {
+        return Err(AuthError::Proof(ProofReason::Method));
+    }
+    if Some(&body.htu) != proof_target(url).as_ref() {
+        return Err(AuthError::Proof(ProofReason::Target));
+    }
+    if body.iat.abs_diff(now / 1000) > 300 {
+        return Err(AuthError::Proof(ProofReason::Clock));
+    }
+    if let Some(token) = token {
+        let actual = body
+            .ath
+            .as_deref()
+            .and_then(|v| B64.decode(v).ok())
+            .ok_or(AuthError::Proof(ProofReason::TokenHash))?;
+        let expected = decode(&digest(token))?;
+        if actual.len() != 32 || !bool::from(actual.ct_eq(&expected)) {
+            return Err(AuthError::Proof(ProofReason::TokenHash));
+        }
+    }
     Ok(Proof {
         key: digest(serde_json::to_vec(&head.jwk).map_err(|_| invalid())?),
         jti: body.jti,
@@ -112,12 +106,23 @@ mod tests {
         let url = "https://test.invalid/oauth/token";
         let jwt = sign(url, "POST", "", "one");
         let key = verify(&jwt, "POST", url, None, now).unwrap();
+        assert!(
+            verify(
+                &jwt,
+                "POST",
+                &format!("{url}?tracked=public#fragment"),
+                None,
+                now
+            )
+            .is_ok()
+        );
         assert!(verify(&jwt, "GET", url, None, now).is_err());
         assert!(verify(&jwt, "POST", url, None, now + 301_000).is_err());
         assert!(verify(&jwt, "POST", "https://other.invalid/oauth/token", None, now).is_err());
         store
             .grant(
                 "grant",
+                None,
                 &s1_protocol::remote::Grants::standard(),
                 now,
                 now + 300_000,
@@ -176,7 +181,7 @@ mod tests {
                 .renew("token", &renewal, now, now + 90_000_000)
                 .is_err()
         );
-        let device = store.devices().unwrap().remove(0);
+        let device = store.devices(now).unwrap().remove(0);
         store.revoke(&device.id, now).unwrap();
         let revoked = verify(
             &sign(renewal_url, "POST", "", "after-revoke"),

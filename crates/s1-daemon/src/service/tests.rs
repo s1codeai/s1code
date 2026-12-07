@@ -56,7 +56,9 @@ case "$1" in
         [ "$2" = "--wait" ] && [ "$3" = "gui/123/ai.s1code.daemon.service" ] && [ -f registered ] || exit 5
         rm -f registered started
         ;;
-    daemon-reload) ;;
+    daemon-reload|show-environment) ;;
+    show-user) if [ -f no-linger ]; then echo no; else echo yes; fi ;;
+    enable-linger) rm -f no-linger ;;
     enable) touch enabled ;;
     restart) [ -f enabled ] && [ ! -f failed ] && touch started ;;
     reset-failed) rm -f failed ;;
@@ -71,12 +73,14 @@ fn fixture(kind: Manager) -> (TempDir, Service) {
     let dir = tmp.path();
     let path = dir.join("units").join(kind.filename());
     let manager = Controller {
+        loginctl: dir.join("fake-manager"),
         kind,
         program: install_script(dir, "fake-manager", FAKE),
         path: path.clone(),
     };
     fs::write(dir.join("unit-path"), path.to_str().unwrap()).unwrap();
     let unit = Unit {
+        remote_bind: None,
         launch: DaemonLaunch::new(dir.join("bin %/s1-daemon"), dir.join("data & <test> 50%")),
         socket: Some(dir.join("a \"quoted\" ${path} %s.sock")),
         user_home: dir.to_owned(),
@@ -94,9 +98,10 @@ fn launchd() -> Manager {
 #[test]
 fn systemd_unit_preserves_paths_and_limits_crash_restarts() {
     let (_tmp, service) = fixture(Manager::Systemd);
-    let unit = service.unit.render(&service.manager.kind).unwrap();
+    let unit = service.unit.render(&service.manager.kind, "").unwrap();
     assert!(unit.contains("Environment=\"S1_HOME="));
     assert!(unit.contains("data & <test> 50%%\"\n"));
+    assert!(unit.contains("S1_REMOTE_BIND=127.0.0.1:0"));
     assert!(unit.contains("ExecStart=\":/"));
     assert!(unit.contains("bin %%/s1-daemon\" --socket \""));
     assert!(unit.contains(r#"a \"quoted\" ${path} %%s.sock" serve --supervised"#));
@@ -116,7 +121,7 @@ fn systemd_unit_preserves_paths_and_limits_crash_restarts() {
 #[test]
 fn launchd_unit_has_a_throttled_login_job_and_xml_escaped_arguments() {
     let (_tmp, service) = fixture(launchd());
-    let unit = service.unit.render(&service.manager.kind).unwrap();
+    let unit = service.unit.render(&service.manager.kind, "").unwrap();
     assert!(unit.contains("data &amp; &lt;test&gt; 50%</string>"));
     assert!(unit.contains("<string>/bin:/path &amp; tools</string>"));
     assert!(unit.contains("a \"quoted\" ${path} %s.sock</string>"));
@@ -312,5 +317,22 @@ async fn an_installer_updates_its_own_unit_under_an_exclusive_lock() {
         );
         assert!(fs::read_to_string(path).unwrap().contains("updated-daemon"));
         service.apply(ServiceCommand::Uninstall).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn durable_bind_and_linger_survive_service_reinstall() {
+    for kind in [Manager::Systemd, launchd()] {
+        let (tmp, mut service) = fixture(kind);
+        fs::write(tmp.path().join("no-linger"), "").unwrap();
+        service.unit.remote_bind = Some("0.0.0.0:0".parse().unwrap());
+        service.apply(ServiceCommand::Install).await.unwrap();
+        service.unit.remote_bind = None;
+        let status = service.apply(ServiceCommand::Install).await.unwrap();
+        assert_eq!(status.bind, Some("0.0.0.0:0".parse().unwrap()));
+        if matches!(service.manager.kind, Manager::Systemd) {
+            assert_eq!(status.linger, Some(true));
+            assert!(!tmp.path().join("no-linger").exists())
+        }
     }
 }

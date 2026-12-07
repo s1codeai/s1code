@@ -42,6 +42,7 @@ hyper.workspace = true
 hyper-util.workspace = true
 http.workspace = true
 http-body-util.workspace = true
+tower-http = { version="0.6",features=["fs"] }
 bytes.workspace = true
 bzip2 = "0.6"
 flate2 = "1"
@@ -49,6 +50,7 @@ regex = "1"
 tar = "0.4"
 zip = { version = "4.6", default-features = false, features = ["deflate"] }
 qrcode = { version = "0.14", default-features = false }
+subtle = "2"
 ring = "0.17"
 url = "2"
 serde_urlencoded = "0.7"

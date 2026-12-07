@@ -10,6 +10,7 @@ pub(super) const SYSTEMD_UNIT: &str = "s1-daemon.service";
 pub(super) const LAUNCHD_LABEL: &str = "ai.s1code.daemon.service";
 
 pub(super) struct Unit {
+    pub(super) remote_bind: Option<std::net::SocketAddr>,
     pub(super) launch: DaemonLaunch,
     pub(super) socket: Option<PathBuf>,
     pub(super) user_home: PathBuf,
@@ -64,7 +65,31 @@ impl Unit {
         })
     }
 
-    pub(super) fn render(&self, manager: &Manager) -> Result<String> {
+    pub(super) fn installed_bind(
+        manager: &Manager,
+        definition: &str,
+    ) -> Result<std::net::SocketAddr> {
+        let value = definition
+            .lines()
+            .map(str::trim)
+            .find_map(|line| match manager {
+                Manager::Systemd => line
+                    .strip_prefix("Environment=\"S1_REMOTE_BIND=")
+                    .and_then(|v| v.strip_suffix('"')),
+                Manager::Launchd { .. } => line
+                    .strip_prefix("<key>S1_REMOTE_BIND</key><string>")
+                    .and_then(|v| v.strip_suffix("</string>")),
+            });
+        value
+            .unwrap_or("127.0.0.1:0")
+            .parse()
+            .context("invalid service remote bind")
+    }
+
+    pub(super) fn render(&self, manager: &Manager, previous: &str) -> Result<String> {
+        let bind = self
+            .remote_bind
+            .unwrap_or(Self::installed_bind(manager, previous)?);
         let home_env = self.home_env(manager)?;
         let program = path_text(&self.launch.program)?;
         let socket = self.socket.as_deref().map(path_text).transpose()?;
@@ -83,6 +108,7 @@ impl Unit {
                         .unwrap_or_default(),
                     log = log.replace('%', "%%"),
                     home_env = home_env,
+                    bind = bind,
                 )
             }
             Manager::Launchd { .. } => {
@@ -105,6 +131,7 @@ impl Unit {
                         .unwrap_or_default(),
                     log = xml(log),
                     home_env = home_env,
+                    bind = bind,
                 )
             }
         })

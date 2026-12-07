@@ -81,7 +81,7 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 - Data directories separate builds: release `~/.s1code/`, release with `fake-agent` (Demo) `~/.s1code-demo/`, every debug build `~/.s1code-dev/`. Tests point `S1_HOME` at a short temporary directory first; macOS socket paths cap near 104 bytes.
 - The daemon CLI ignores `S1_SOCKET`; pass `--socket` to both `serve` and `chat` for a custom path.
 - `s1-daemon [--home DIR] [--socket PATH] service install|status|uninstall` manages one service per user. Install from the binary you intend to keep. The unit records its absolute path and data home. Status prints the unit path and the installed, loaded, and running states. Use the same data home to update or uninstall it.
-- The macOS LaunchAgent starts at GUI login. The Linux systemd user service starts with the user manager. For startup at boot and continued operation after logout, the administrator can enable lingering with `loginctl enable-linger USER`.
+- The macOS LaunchAgent starts at GUI login. The Linux systemd user service starts with the user manager. Install checks the user manager and enables lingering where logind permits it. Set `S1_REMOTE_BIND` when installing to persist an explicit listener address. Reinstalling without the variable retains the owned unit’s bind. `service status` reports the bind, listener reachability and Linux lingering.
 - `S1_LOG=s1_daemon=debug,s1_claude=debug` sets log levels. `S1_LOG=permission=info` shows auto-allowed approvals.
 - With `fake-agent`, `S1_FAKE_AGENT=1` registers only the Fake agent and `mixed` adds the real ones. Pick a scenario in the model picker or with `chat --model <id>`; messages are ordinary input. `S1_FAKE_START_FAILURE=1` exercises a provider start failure.
 - `chat` creates a thread, sends one message, prints items as `action code + target`, and exits when the turn ends. `--approve once|session|deny` answers approvals.
@@ -101,6 +101,8 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 | Google Chrome | `--target web` | — |
 
 There are three lockfiles. The root `Cargo.lock` serves the workspace. `app/ext/s1-native/Cargo.lock` serves `cargo` commands run inside that crate. `app/.nsh/rust/Cargo.lock` is the one the NSH host workspace builds releases from; it is tracked because regenerating it resolves to the latest versions. CI does not compare versions across them, so `s1-native` pins `nsh-core`, `serde`, and `serde_json` with `=`: check NSH's version before upgrading any of them.
+
+The static daemon archives include the Web site in `web/` beside the binary. macOS packages ship it in `Contents/Resources/web/`. For a standalone daemon, run `./scripts/package-web.sh target/site` and set `S1_WEB_ROOT` to `target/site/s1code` as an absolute path. A QR invitation opens the daemon’s `/pair` page, which offers the installed app and the same-origin Web client.
 
 The client's wasm dependency graph must not contain `wasm-bindgen` (ARCHITECTURE §13.5). Verify with `cargo tree -p s1-client-core --target wasm32-unknown-unknown`.
 

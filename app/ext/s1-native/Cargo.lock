@@ -1118,6 +1118,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
+
+[[package]]
 name = "quinn"
 version = "0.11.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1467,8 +1473,10 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 name = "s1-client-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "futures",
  "reqwest",
+ "ring",
  "s1-protocol",
  "s1-transport",
  "serde",
@@ -1489,6 +1497,7 @@ dependencies = [
  "futures",
  "futures-channel",
  "nsh-core",
+ "qrcode",
  "s1-client-core",
  "s1-protocol",
  "serde",
@@ -1500,11 +1509,14 @@ dependencies = [
 name = "s1-protocol"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "pulldown-cmark",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "ulid",
+ "url",
 ]
 
 [[package]]

@@ -2,6 +2,54 @@ use serde::{Deserialize, Serialize};
 
 use crate::version::ProtocolVersion;
 
+pub fn proof_target(url: &str) -> Option<String> {
+    let mut url = url::Url::parse(url).ok()?;
+    url.set_fragment(None);
+    url.set_query(None);
+    Some(url.into())
+}
+
+pub fn token_digest(bytes: impl AsRef<[u8]>) -> String {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use sha2::{Digest, Sha256};
+    URL_SAFE_NO_PAD.encode(Sha256::digest(bytes))
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ProofJwk {
+    #[serde(rename = "d", default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<String>,
+    pub crv: String,
+    pub kty: String,
+    pub x: String,
+    pub y: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct ProofHeader {
+    pub typ: String,
+    pub alg: String,
+    pub jwk: ProofJwk,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct ProofClaims {
+    pub htm: String,
+    pub htu: String,
+    pub iat: i64,
+    pub jti: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ath: Option<String>,
+}
+
+crate::string_enum! {
+    pub enum ProofReason {
+        Malformed=>"malformed_proof", Method=>"method_mismatch", Target=>"url_mismatch", Signature=>"invalid_signature", TokenHash=>"access_token_hash_mismatch", Replay=>"replay", Clock=>"time_window"
+    }
+}
+
+pub const EXPECTED_ENVIRONMENT: &str = "x-s1-environment";
+pub const PROTOCOL_MAJOR: &str = "x-s1-protocol-major";
 pub const DESCRIPTOR: &str = "/.well-known/s1/environment";
 pub const PAIR: &str = "/pair";
 pub const TOKEN: &str = "/oauth/token";
@@ -13,6 +61,7 @@ pub const BOOTSTRAP: &str = "urn:s1:params:oauth:token-type:environment-bootstra
 crate::string_enum! {
     pub enum Scope{
         Read=>"orchestration:read", Operate=>"orchestration:operate", Settings=>"settings:write", Providers=>"providers:manage",
+        AccessRead=>"access:read", AccessWrite=>"access:write",
         Maintain=>"environment:maintain", Diagnostics=>"diagnostics:read", TerminalRead=>"terminal:read", TerminalOperate=>"terminal:operate",
         SourceControl=>"source-control:write", FilesRead=>"filesystem:read", FilesWrite=>"filesystem:write",
     }
@@ -44,6 +93,17 @@ impl Grants {
             .map(Scope::parse)
             .collect::<Option<Vec<_>>>()?;
         (!scopes.is_empty()).then(|| Self::from_scopes(&scopes))
+    }
+    pub fn scopes(&self) -> &[Scope] {
+        &self.0
+    }
+    pub fn read_only() -> Self {
+        Self::from_scopes(&[
+            Scope::Read,
+            Scope::FilesRead,
+            Scope::Diagnostics,
+            Scope::TerminalRead,
+        ])
     }
     pub fn contains(&self, scope: Scope) -> bool {
         self.0.contains(&scope)
@@ -81,7 +141,24 @@ pub struct Descriptor {
     pub environment_id: String,
     pub label: String,
     pub protocol_version: ProtocolVersion,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ssh_targets: Vec<SshTarget>,
     pub direct_endpoints: Vec<DirectEndpoint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshTarget {
+    pub kind: SshKind,
+    pub host: String,
+    pub username: Option<String>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SshKind {
+    Mdns,
+    Tailscale,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,22 +221,79 @@ pub struct Ticket {
     pub expires_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct PairingGrant {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub https_pending: bool,
     pub code: String,
+    pub id: String,
+    pub host_label: String,
+    pub endpoints: Vec<ShareEndpoint>,
     pub origin: String,
     pub expires_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
     pub id: String,
     pub label: String,
     pub paired_at: i64,
     pub last_seen_at: i64,
     pub revoked_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShareEndpoint {
+    pub origin: String,
+    pub state: ShareState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareState {
+    Loopback,
+    Ready,
+    HttpsPending,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PendingLink {
+    pub id: String,
+    pub label: Option<String>,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub scopes: Vec<Scope>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AuthorizedClient {
+    pub id: String,
+    pub name: String,
+    pub paired_at: i64,
+    pub last_seen_at: i64,
+    pub revoked_at: Option<i64>,
+    pub scopes: Vec<Scope>,
+    pub current: bool,
+    pub connected: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AccessSnapshot {
+    #[serde(default)]
+    pub endpoints: Vec<ShareEndpoint>,
+    #[serde(default)]
+    pub can_configure_serve: bool,
+    pub links: Vec<PendingLink>,
+    pub clients: Vec<AuthorizedClient>,
+    pub scopes: Vec<Scope>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServeOptions {
+    pub enabled: bool,
+    pub port: Option<u16>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,6 +303,10 @@ pub struct DeviceRef {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PairOptions {
+    pub label: Option<String>,
+    pub ttl_seconds: Option<u32>,
+    #[serde(default)]
+    pub read_only: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scopes: Vec<Scope>,
     #[serde(default)]
@@ -181,6 +319,6 @@ crate::string_enum! {
     pub enum TailnetFailure{
         NotInstalled=>"not_installed",NotRunning=>"not_running",MagicDnsMissing=>"magic_dns_missing",
         HttpsDisabled=>"https_disabled",PortOccupied=>"port_occupied",OperatorRequired=>"operator_required",
-        Timeout=>"timeout",CommandFailed=>"command_failed",InvalidStatus=>"invalid_status",Persistence=>"persistence_failed",
+        UnsupportedTarget=>"unsupported_target",Timeout=>"timeout",CommandFailed=>"command_failed",InvalidStatus=>"invalid_status",Persistence=>"persistence_failed",
     }
 }

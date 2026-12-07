@@ -47,6 +47,10 @@ enum Cmd {
     #[command(subcommand, about = "Manage the daemon as a user service")]
     Service(ServiceCommand),
     Pair {
+        #[arg(long)]
+        label: Option<String>,
+        #[arg(long="ttl",value_name="DURATION",value_parser=cli::remote::ttl)]
+        ttl_seconds: Option<u32>,
         #[arg(long = "scope")]
         scopes: Vec<s1_protocol::remote::Scope>,
         #[arg(long)]
@@ -245,9 +249,17 @@ async fn main() -> anyhow::Result<ExitCode> {
                 status.loaded,
                 status.running
             );
+            if let Some(bind) = status.bind {
+                println!("remote bind: {bind}\nreachable: {}", status.reachable);
+            }
+            if let Some(linger) = status.linger {
+                println!("linger: {linger}");
+            }
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Pair {
+            label,
+            ttl_seconds,
             scopes,
             tailscale,
             tailscale_serve_port,
@@ -256,6 +268,9 @@ async fn main() -> anyhow::Result<ExitCode> {
                 socket,
                 s1_protocol::remote::PairOptions {
                     scopes,
+                    label,
+                    ttl_seconds,
+                    read_only: false,
                     tailscale,
                     serve_port: tailscale_serve_port,
                 },

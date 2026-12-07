@@ -69,7 +69,7 @@ pub fn start() -> ActionResult {
         client_version: env!("CARGO_PKG_VERSION").into(),
     };
     let (session, inbox) = net::channel();
-    let (tx, rx) = mpsc::unbounded_channel();
+    let (tx, rx) = mpsc::channel(128);
     let thread = std::thread::Builder::new()
         .name("s1-session".into())
         .spawn(move || {

@@ -47,6 +47,7 @@ pub struct SessionConfig {
 #[derive(Debug)]
 pub enum Update {
     Link(Link),
+    Primary(s1_protocol::ops::HelloResult),
     Remote(super::remote::Status),
     Snapshot(Box<EnvSnapshot>),
     Event(EventFrame),
@@ -77,6 +78,7 @@ pub struct SessionInbox {
     namespace: Arc<std::sync::Mutex<String>>,
     pub(super) generation: Option<Arc<AtomicU64>>,
     rx: mpsc::UnboundedReceiver<Command>,
+    client: mpsc::WeakUnboundedSender<Command>,
 }
 
 pub fn channel() -> (SessionHandle, SessionInbox) {
@@ -87,6 +89,7 @@ pub fn remote_channel() -> (SessionHandle, SessionInbox) {
 }
 fn make_channel(generation: Option<Arc<AtomicU64>>) -> (SessionHandle, SessionInbox) {
     let (tx, rx) = mpsc::unbounded_channel();
+    let client = tx.downgrade();
     let namespace: Arc<std::sync::Mutex<String>> = Arc::default();
     (
         SessionHandle {
@@ -96,6 +99,7 @@ fn make_channel(generation: Option<Arc<AtomicU64>>) -> (SessionHandle, SessionIn
             generation: generation.clone(),
         },
         SessionInbox {
+            client,
             rx,
             generation,
             namespace,
@@ -146,6 +150,14 @@ impl SessionHandle {
 }
 
 impl SessionInbox {
+    pub(super) fn probe_handle(&self) -> Option<SessionHandle> {
+        Some(SessionHandle {
+            tx: self.client.upgrade()?,
+            serial: Arc::default(),
+            namespace: self.namespace.clone(),
+            generation: self.generation.clone(),
+        })
+    }
     pub(super) fn set_namespace(&self, value: String) {
         *self.namespace.lock().unwrap_or_else(|e| e.into_inner()) = value;
     }
@@ -185,20 +197,20 @@ pub(super) enum Outcome {
 pub(super) type Watched = HashMap<ThreadId, Option<u64>>;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn run(
-    config: SessionConfig,
-    mut inbox: SessionInbox,
-    updates: mpsc::UnboundedSender<Update>,
-) {
+pub async fn run(config: SessionConfig, mut inbox: SessionInbox, updates: mpsc::Sender<Update>) {
     let mut watched = Watched::new();
     let mut failures = 0u32;
     loop {
-        if updates.send(Update::Link(Link::Connecting)).is_err() {
+        if updates.send(Update::Link(Link::Connecting)).await.is_err() {
             return;
         }
         let outcome = match async {
             let mut conn = open(&config).await?;
-            greet(&mut conn, &config.client_name, &config.client_version, None).await?;
+            let hello = greet(&mut conn, &config.client_name, &config.client_version, None).await?;
+            updates
+                .send(Update::Primary(hello))
+                .await
+                .map_err(|_| OfflineReason::Disconnected)?;
             Ok(conn)
         }
         .await
@@ -217,7 +229,11 @@ pub async fn run(
             Outcome::Closed => return,
             Outcome::Failed(reason) => reason,
         };
-        if updates.send(Update::Link(Link::Offline(reason))).is_err() {
+        if updates
+            .send(Update::Link(Link::Offline(reason)))
+            .await
+            .is_err()
+        {
             return;
         }
         failures = failures.saturating_add(1);
@@ -271,7 +287,7 @@ pub(super) async fn greet(
     name: &str,
     version: &str,
     expected: Option<&str>,
-) -> Result<(), OfflineReason> {
+) -> Result<s1_protocol::ops::HelloResult, OfflineReason> {
     let hello = HelloParams {
         version: PROTOCOL_VERSION,
         client_name: name.into(),
@@ -299,9 +315,9 @@ pub(super) async fn greet(
         .negotiate(result.version)
         .map_err(|e| OfflineReason::Rejected(e.code))?;
     if expected.is_some() && expected != result.environment_id.as_deref() {
-        return Err(OfflineReason::Rejected(ErrorCode::ProtocolMismatch));
+        return Err(OfflineReason::Rejected(ErrorCode::InvalidParams));
     }
-    Ok(())
+    Ok(result)
 }
 
 pub(super) struct Wire {
@@ -310,6 +326,7 @@ pub(super) struct Wire {
     reader: futures::future::AbortHandle,
     pending: HashMap<String, Pending>,
     next: u64,
+    pub(super) initial: Option<EnvSnapshot>,
     pub(super) reached_online: bool,
     pub(super) online_since: Option<i64>,
     pub(super) generation: Option<Arc<AtomicU64>>,
@@ -362,6 +379,7 @@ impl Wire {
             reader: abort_reader,
             pending: HashMap::new(),
             next: 1,
+            initial: None,
             reached_online: false,
             online_since: None,
             remote_status: None,
@@ -403,10 +421,16 @@ impl Wire {
     pub(super) async fn serve(
         &mut self,
         inbox: &mut SessionInbox,
-        updates: &mpsc::UnboundedSender<Update>,
+        updates: &mpsc::Sender<Update>,
         watched: &mut Watched,
     ) -> Outcome {
-        if !self.send_op::<EnvSubscribe>(&Empty {}, Pending::Env).await {
+        if let Some(snapshot) = self.initial.take() {
+            match self.synchronized(snapshot, updates) {
+                Ok(true) => (),
+                Ok(false) => return Outcome::Closed,
+                Err(e) => return Outcome::Failed(e),
+            }
+        } else if !self.send_op::<EnvSubscribe>(&Empty {}, Pending::Env).await {
             return Outcome::Failed(OfflineReason::Disconnected);
         }
         let resume: Vec<(ThreadId, Option<u64>)> =
@@ -433,7 +457,10 @@ impl Wire {
                     match self.on_message(message, updates, watched) {
                         Ok(true) => {}
                         Ok(false) => return Outcome::Closed,
-                        Err(reason) => return Outcome::Failed(reason),
+                        Err(reason) => {
+                            for cursor in watched.values_mut(){*cursor=None}
+                            return Outcome::Failed(reason)
+                        },
                     }
                 }
             }
@@ -478,7 +505,7 @@ impl Wire {
     fn on_message(
         &mut self,
         message: ServerMessage,
-        updates: &mpsc::UnboundedSender<Update>,
+        updates: &mpsc::Sender<Update>,
         watched: &mut Watched,
     ) -> Result<bool, OfflineReason> {
         match message {
@@ -494,16 +521,38 @@ impl Wire {
                 {
                     *slot = Some(slot.map_or(frame.seq, |s| s.max(frame.seq)));
                 }
-                Ok(updates.send(Update::Event(frame)).is_ok())
+                deliver(updates, Update::Event(frame))
             }
         }
     }
 
+    fn synchronized(
+        &mut self,
+        snapshot: EnvSnapshot,
+        updates: &mpsc::Sender<Update>,
+    ) -> Result<bool, OfflineReason> {
+        if !deliver(updates, Update::Snapshot(Box::new(snapshot)))? {
+            return Ok(false);
+        }
+        if !self.reached_online {
+            if let Some(g) = &self.generation {
+                g.fetch_add(1, Ordering::AcqRel);
+            }
+            self.online_since = Some(super::remote::now());
+            self.reached_online = true;
+            let update = match self.remote_status.clone() {
+                Some(status) => Update::Remote(status),
+                None => Update::Link(Link::Online),
+            };
+            return deliver(updates, update);
+        }
+        Ok(true)
+    }
     fn on_response(
         &mut self,
         pending: Pending,
         response: Response,
-        updates: &mpsc::UnboundedSender<Update>,
+        updates: &mpsc::Sender<Update>,
         watched: &mut Watched,
     ) -> Result<bool, OfflineReason> {
         match pending {
@@ -511,22 +560,7 @@ impl Wire {
                 let snapshot = response
                     .decode::<EnvSubscribe>()
                     .map_err(|e| OfflineReason::Rejected(e.code))?;
-                if updates.send(Update::Snapshot(Box::new(snapshot))).is_err() {
-                    return Ok(false);
-                }
-                if !self.reached_online {
-                    if let Some(g) = &self.generation {
-                        g.fetch_add(1, Ordering::AcqRel);
-                    }
-                    self.online_since = Some(super::remote::now());
-                    self.reached_online = true;
-                    let update = match self.remote_status.clone() {
-                        Some(status) => Update::Remote(status),
-                        None => Update::Link(Link::Online),
-                    };
-                    return Ok(updates.send(update).is_ok());
-                }
-                Ok(true)
+                self.synchronized(snapshot, updates)
             }
             Pending::Subscribe(thread) => match response.decode::<ThreadSubscribe>() {
                 Ok(subscription) => {
@@ -537,13 +571,19 @@ impl Wire {
                         };
                         *slot = Some(slot.map_or(seq, |s| s.max(seq)));
                     }
-                    Ok(updates
-                        .send(Update::Subscribed(thread, subscription))
-                        .is_ok())
+                    deliver(updates, Update::Subscribed(thread, subscription))
                 }
                 Err(error) => {
-                    watched.remove(&thread);
-                    Ok(updates.send(Update::SubscribeFailed(thread, error)).is_ok())
+                    let retryable =
+                        matches!(error.code, ErrorCode::Disconnected | ErrorCode::Internal);
+                    if !retryable {
+                        watched.remove(&thread);
+                    }
+                    let delivered = deliver(updates, Update::SubscribeFailed(thread, error))?;
+                    if retryable {
+                        return Err(OfflineReason::Disconnected);
+                    }
+                    Ok(delivered)
                 }
             },
             Pending::Reply(reply) => {
@@ -552,5 +592,13 @@ impl Wire {
             }
             Pending::Ignore => Ok(true),
         }
+    }
+}
+
+fn deliver(tx: &mpsc::Sender<Update>, update: Update) -> Result<bool, OfflineReason> {
+    match tx.try_send(update) {
+        Ok(()) => Ok(true),
+        Err(mpsc::error::TrySendError::Closed(_)) => Ok(false),
+        Err(mpsc::error::TrySendError::Full(_)) => Err(OfflineReason::Disconnected),
     }
 }

@@ -6,12 +6,28 @@ pub const LOCAL: &str = "local";
 
 #[derive(Default)]
 pub struct State {
+    pub restore_error: Option<crate::codes::FailureCode>,
+    pub primary: Option<s1_protocol::ops::HelloResult>,
     pub slots: BTreeMap<String, Live>,
     serial: u64,
 }
 
 thread_local! {pub static STATE:RefCell<State>=RefCell::new(State::default());}
 
+pub fn is_primary(id: &str) -> bool {
+    STATE.with_borrow(|s| s.primary.as_ref().and_then(|p| p.environment_id.as_deref()) == Some(id))
+}
+pub fn primary(hello: s1_protocol::ops::HelloResult) {
+    if let Some(id) = &hello.environment_id
+        && STATE.with_borrow(|s| s.slots.contains_key(id))
+    {
+        let previous = crate::topics::previous_threads(id);
+        STATE.with_borrow_mut(|s| s.slots.remove(id));
+        crate::topics::publish_reset(id, previous);
+    }
+    STATE.with_borrow_mut(|s| s.primary = Some(hello));
+    crate::topics::post_environments();
+}
 pub fn known(id: &str) -> bool {
     id == LOCAL || STATE.with_borrow(|s| s.slots.contains_key(id))
 }
@@ -35,6 +51,32 @@ mod tests {
     use s1_client_core::Link;
     use s1_protocol::ops::EnvSnapshot;
 
+    #[test]
+    fn the_primary_is_deduplicated_by_hello_identity() {
+        let local = "fae55131-29bc-4927-b737-fff6dd256c77";
+        let peer = "a0c56c0f-bb0b-455c-8587-bd448b2f6afa";
+        for id in [local, peer] {
+            replace(
+                id,
+                Live {
+                    store: ClientStore::default(),
+                    session: None,
+                    remote: None,
+                    generation: 0,
+                    link: Link::Online,
+                },
+            );
+        }
+        primary(s1_protocol::ops::HelloResult {
+            environment_id: Some(local.into()),
+            daemon_name: "Same machine".into(),
+            daemon_version: "test".into(),
+            version: s1_protocol::PROTOCOL_VERSION,
+        });
+        assert!(is_primary(local));
+        assert!(!known(local) && known(peer));
+        STATE.with_borrow_mut(|s| *s = Default::default());
+    }
     #[test]
     fn identical_project_ids_keep_their_own_environment_and_draft() {
         for id in ["fixture-a", "fixture-b"] {

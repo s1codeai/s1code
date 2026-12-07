@@ -132,6 +132,7 @@ impl Manager {
 }
 
 pub(super) struct Controller {
+    pub(super) loginctl: PathBuf,
     pub(super) kind: Manager,
     pub(super) program: PathBuf,
     pub(super) path: PathBuf,
@@ -160,6 +161,41 @@ impl Controller {
             .await?
             .check()
             .with_context(|| format!("{} {}", self.program.display(), args.join(" ")))?;
+        Ok(())
+    }
+
+    pub(super) async fn linger(&self) -> Result<Option<bool>> {
+        if !matches!(self.kind, Manager::Systemd) {
+            return Ok(None);
+        }
+        let id = nix::unistd::Uid::current().to_string();
+        let text = process::run(
+            &self.loginctl,
+            &["show-user", &id, "--property=Linger", "--value"],
+            Duration::from_secs(5),
+        )
+        .await?
+        .check()?;
+        match text.trim() {
+            "yes" => Ok(Some(true)),
+            "no" => Ok(Some(false)),
+            _ => bail!("loginctl did not report Linger"),
+        }
+    }
+    pub(super) async fn ensure_user_manager(&self) -> Result<()> {
+        if !matches!(self.kind, Manager::Systemd) {
+            return Ok(());
+        }
+        let id = nix::unistd::Uid::current().to_string();
+        if self.linger().await.ok().flatten() != Some(true) {
+            process::run(&self.loginctl,&["enable-linger","--no-ask-password",&id],Duration::from_secs(10)).await.and_then(CommandOutput::check)
+                .with_context(||format!("enable lingering with `loginctl enable-linger {id}` to run the daemon after logout"))?;
+            ensure!(
+                self.linger().await? == Some(true),
+                "logind has not enabled lingering for user {id}"
+            );
+        }
+        self.command(&["show-environment"],Duration::from_secs(5)).await?.check().context("the systemd user manager is unavailable; start a user login session before installing")?;
         Ok(())
     }
 
