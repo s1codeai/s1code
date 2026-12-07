@@ -36,7 +36,6 @@ crate::string_enum! {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct SourceControlProviderInfo {
     pub kind: SourceControlProviderKind,
     pub name: String,
@@ -44,7 +43,6 @@ pub struct SourceControlProviderInfo {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct SourceControlProviderAccount {
     pub host: String,
     pub account: String,
@@ -57,32 +55,24 @@ pub struct SourceControlProviderAccount {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "_tag")]
-pub enum DiscoveryValue<T> {
-    Some { value: T },
-    None,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceControlProviderAuth {
     pub status: SourceControlProviderAuthStatus,
-    pub account: DiscoveryValue<String>,
-    pub host: DiscoveryValue<String>,
-    pub detail: DiscoveryValue<String>,
+    pub account: Option<String>,
+    pub host: Option<String>,
+    pub detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub accounts: Option<Vec<SourceControlProviderAccount>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct SourceControlDiscoveryFields {
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub executable: Option<String>,
     pub status: SourceControlDiscoveryStatus,
-    pub version: DiscoveryValue<String>,
+    pub version: Option<String>,
     pub install_hint: String,
-    pub detail: DiscoveryValue<String>,
+    pub detail: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,7 +84,6 @@ pub struct VcsDiscoveryItem {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct SourceControlProviderDiscoveryItem {
     pub kind: SourceControlProviderKind,
     #[serde(flatten)]
@@ -105,7 +94,6 @@ pub struct SourceControlProviderDiscoveryItem {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct SourceControlDiscoveryResult {
     pub version_control_systems: Vec<VcsDiscoveryItem>,
     pub source_control_providers: Vec<SourceControlProviderDiscoveryItem>,
@@ -119,7 +107,7 @@ pub struct SourceControlSignInInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct SourceControlSignInPrompt {
     pub user_code: String,
     pub verification_uri: String,

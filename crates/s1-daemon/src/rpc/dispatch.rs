@@ -67,7 +67,7 @@ fn done(result: Result<(), RpcError>) -> Result<Empty, RpcError> {
 
 fn unsupported<O: Op>(request: &Request) -> Result<Value, RpcError> {
     request.params::<O>()?;
-    Err(RpcError::new(ErrorCode::OperationUnsupported).with("op", O::NAME))
+    Err(RpcError::new(ErrorCode::UnknownOp).with("op", O::NAME))
 }
 
 macro_rules! routes {

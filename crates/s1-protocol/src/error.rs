@@ -8,7 +8,6 @@ string_enum! {
         ProtocolMismatch => "protocol_mismatch",
         HandshakeRequired => "handshake_required",
         UnknownOp => "unknown_op",
-        OperationUnsupported => "operation_unsupported",
         InvalidParams => "invalid_params",
         NotFound => "not_found",
         AlreadyExists => "already_exists",

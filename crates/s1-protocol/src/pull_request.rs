@@ -63,7 +63,6 @@ crate::string_enum! {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct GitStatusPullRequest {
     pub number: NonZeroU32,
     pub title: String,
@@ -92,7 +91,6 @@ pub struct PullRequestIdentity {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PullRequestActor {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_bot: Option<bool>,
@@ -102,7 +100,6 @@ pub struct PullRequestActor {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ThreadPullRequestSnapshot {
     pub state: PullRequestState,
     pub title: String,
@@ -129,7 +126,6 @@ pub struct ThreadPullRequestSnapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ThreadPullRequestLink {
     #[serde(flatten)]
     pub identity: PullRequestIdentity,
@@ -154,7 +150,6 @@ crate::string_enum! {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ThreadPullRequestWatch {
     pub started_at: String,
     pub head_sha: Option<String>,
@@ -221,7 +216,6 @@ pub struct PullRequestStack {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PullRequestStackLayer {
     pub number: NonZeroU32,
     pub head_branch: String,
@@ -235,7 +229,6 @@ pub struct PullRequestStackLayer {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PullRequestRef {
     pub project_id: ProjectId,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -249,7 +242,6 @@ pub struct PullRequestRef {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PullRequestStackHead {
     pub number: NonZeroU32,
     pub head_sha: String,
@@ -269,7 +261,6 @@ crate::string_enum! {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PullRequestActionInput {
     #[serde(flatten)]
     pub reference: PullRequestRef,
@@ -299,7 +290,6 @@ crate::string_enum! {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct GitPreparePullRequestThreadInput {
     #[serde(flatten)]
     pub target: GitPullRequestRefInput,
@@ -309,7 +299,6 @@ pub struct GitPreparePullRequestThreadInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct GitResolvedPullRequest {
     pub number: NonZeroU32,
     pub title: String,
@@ -320,13 +309,11 @@ pub struct GitResolvedPullRequest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct GitResolvePullRequestResult {
     pub pull_request: GitResolvedPullRequest,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct GitPreparePullRequestThreadResult {
     pub pull_request: GitResolvedPullRequest,
     pub branch: String,

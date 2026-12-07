@@ -47,7 +47,6 @@ mirror!(
         ProtocolMismatch,
         HandshakeRequired,
         UnknownOp,
-        OperationUnsupported,
         InvalidParams,
         NotFound,
         AlreadyExists,

@@ -1,3 +1,4 @@
+use s1_protocol::issue::tools::IssueLinkInput;
 use s1_protocol::model::GitStatus;
 use s1_protocol::ops::{GitPreparePullRequestThread, SourceControlSignInStart};
 use s1_protocol::pull_request::tools::{
@@ -36,7 +37,7 @@ fn old_settings_and_git_status_accept_missing_github_fields() {
     assert!(status.pr.is_none());
     let pr = json!({
         "number": 4, "title": "Repair parser", "url": "https://github.com/acme/core/pull/4",
-        "baseRef": "main", "headRef": "fix/parser", "state": "open", "isDraft": true
+        "base_ref": "main", "head_ref": "fix/parser", "state": "open", "is_draft": true
     });
     status.pr = serde_json::from_value(pr.clone()).unwrap();
     assert_eq!(serde_json::to_value(status).unwrap()["pr"], pr);
@@ -45,30 +46,38 @@ fn old_settings_and_git_status_accept_missing_github_fields() {
 #[test]
 fn discovery_and_device_code_keep_accounts_and_tokens_distinct() {
     round_trip::<SourceControlDiscoveryResult>(json!({
-        "versionControlSystems": [{
+        "version_control_systems": [{
             "kind": "git", "implemented": true, "label": "Git", "executable": "git",
-            "status": "available", "version": {"_tag": "Some", "value": "2.52.0"},
-            "installHint": "Install Git", "detail": {"_tag": "None"}
+            "status": "available", "version": "2.52.0",
+            "install_hint": "Install Git", "detail": null
         }],
-        "sourceControlProviders": [{
+        "source_control_providers": [{
             "kind": "github", "label": "GitHub", "executable": "gh", "status": "missing",
-            "version": {"_tag": "None"}, "installHint": "Install GitHub CLI",
-            "detail": {"_tag": "None"}, "appSignIn": true,
-            "auth": {"status": "authenticated", "account": {"_tag": "Some", "value": "octocat"},
-                "host": {"_tag": "Some", "value": "github.com"}, "detail": {"_tag": "None"},
+            "version": null, "install_hint": "Install GitHub CLI",
+            "detail": null, "app_sign_in": true,
+            "auth": {"status": "authenticated", "account": "octocat",
+                "host": "github.com", "detail": null,
                 "accounts": [{"account": "octocat", "host": "github.com", "active": true,
-                    "authenticated": true, "environmentVariable": "GH_TOKEN"}]}
+                    "authenticated": true, "environment_variable": "GH_TOKEN"}]}
         }]
     }));
+    let legacy_option = json!({
+        "version_control_systems": [{
+            "kind": "git", "implemented": true, "label": "Git", "status": "available",
+            "version": {"_tag": "Some", "value": "2.52.0"}, "install_hint": "Install Git", "detail": null
+        }],
+        "source_control_providers": []
+    });
+    assert!(serde_json::from_value::<SourceControlDiscoveryResult>(legacy_option).is_err());
     let input =
         round_trip::<SourceControlSignInInput>(json!({"provider": "github", "host": "github.com"}));
     let request = Request::new::<SourceControlSignInStart>("r_sign_in", &input).unwrap();
     assert_eq!(request.op, "sourceControl.signInStart");
     let mut prompt = json!({
-        "userCode": "WXYZ-1234", "verificationUri": "https://github.com/login/device", "expiresAt": 720_000
+        "user_code": "WXYZ-1234", "verification_uri": "https://github.com/login/device", "expires_at": 720_000
     });
     round_trip::<SourceControlSignInPrompt>(prompt.clone());
-    prompt["refreshToken"] = json!("fixture");
+    prompt["refresh_token"] = json!("fixture");
     assert!(serde_json::from_value::<SourceControlSignInPrompt>(prompt).is_err());
     round_trip::<SourceControlFailureReason>(json!("rate-limited"));
     assert!(serde_json::from_value::<SourceControlFailureReason>(json!("unavailable")).is_err());
@@ -79,12 +88,20 @@ fn pr_link_keeps_watch_cursor_and_distinguishes_null_from_absent() {
     let mut link = json!({
         "host": "github.com", "repository": "acme/core", "number": 4,
         "url": "https://github.com/acme/core/pull/4", "source": "manual",
-        "linkedAt": "2026-12-07T01:00:00Z", "snapshot": null, "stack": null,
+        "linked_at": "2026-12-07T01:00:00Z",
+        "snapshot": {
+            "state": "open", "title": "Fix parser", "head_branch": "fix/parser", "base_branch": "main",
+            "is_draft": false, "updated_at": null, "synced_at": "2026-12-07T01:00:00Z",
+            "author": {"login": "octocat", "name": null, "avatar_url": null}, "closed_at": null, "merged_at": null,
+            "review_decision": null, "checks_state": "pending"
+        },
+        "stack": {"kind": "native", "id": "stack_1", "number": 1, "url": "https://github.com/acme/core/pull/4",
+            "base": "main", "layers": [{"number": 4, "head_branch": "fix/parser", "state": "open", "head_sha": "abc"}]},
         "watch": {
-            "startedAt": "2026-12-07T01:00:00Z", "headSha": "abc", "failedChecks": ["build"],
-            "passed": false, "passedChecks": [], "remarksThrough": "2026-12-07T01:10:00Z",
-            "remarkIds": ["review-1"], "conflicting": false, "wakes": 1,
-            "checksAwaitedSince": null, "until": "merged"
+            "started_at": "2026-12-07T01:00:00Z", "head_sha": "abc", "failed_checks": ["build"],
+            "passed": false, "passed_checks": [], "remarks_through": "2026-12-07T01:10:00Z",
+            "remark_ids": ["review-1"], "conflicting": false, "wakes": 1,
+            "checks_awaited_since": null, "until": "merged"
         }
     });
     let decoded = round_trip::<ThreadPullRequestLink>(link.clone());
@@ -100,6 +117,9 @@ fn tool_targets_are_flat_and_unknown_state_stays_null() {
     round_trip::<WatchPullRequestInput>(json!({
         "environmentId": "env_a", "threadId": "thr_a", "repository": "acme/core", "number": 4,
         "url": "https://forge.example/change/4", "until": "merged"
+    }));
+    round_trip::<IssueLinkInput>(json!({
+        "url": "https://github.com/acme/core/issues/5", "projectId": "prj_a", "threadId": "thr_a"
     }));
     round_trip::<MergePullRequestInput>(
         json!({"number": 4, "expectedHeadSha": "abc", "method": "squash"}),
@@ -126,30 +146,30 @@ fn tool_targets_are_flat_and_unknown_state_stays_null() {
 }
 
 #[test]
-fn checkout_and_issue_keep_their_t3_wire_shapes() {
+fn checkout_and_issue_use_client_wire_shapes() {
     round_trip::<PullRequestActionInput>(json!({
-        "projectId": "prj_a", "repository": "acme/core", "number": 5,
-        "action": "update-branch", "updateMethod": "rebase", "stackNumber": 2,
-        "expectedStackHeads": [{"number": 4, "headSha": "abc"}, {"number": 5, "headSha": "def"}]
+        "project_id": "prj_a", "repository": "acme/core", "number": 5,
+        "action": "update-branch", "update_method": "rebase", "stack_number": 2,
+        "expected_stack_heads": [{"number": 4, "head_sha": "abc"}, {"number": 5, "head_sha": "def"}]
     }));
     let input = round_trip::<GitPreparePullRequestThreadInput>(json!({
-        "cwd": "/repo", "reference": "#4", "mode": "worktree", "threadId": "thr_a"
+        "cwd": "/repo", "reference": "#4", "mode": "worktree", "thread_id": "thr_a"
     }));
     let request = Request::new::<GitPreparePullRequestThread>("r_pr_thread", &input).unwrap();
     assert_eq!(request.op, "git.preparePullRequestThread");
     let result: GitPreparePullRequestThreadResult = serde_json::from_value(json!({
-        "pullRequest": {
+        "pull_request": {
             "number": 4, "title": "Fix parser", "url": "https://github.com/acme/core/pull/4",
-            "baseBranch": "main", "headBranch": "fix/parser", "state": "open"
+            "base_branch": "main", "head_branch": "fix/parser", "state": "open"
         },
-        "branch": "fix/parser", "worktreePath": null
+        "branch": "fix/parser", "worktree_path": null
     }))
     .unwrap();
     assert!(result.is_on_pull_request_head);
 
     round_trip::<ThreadIssueLink>(json!({
         "tracker": "github", "host": "github.com", "scope": "acme/core", "key": "5",
-        "projectId": "prj_a", "url": "https://github.com/acme/core/issues/5",
-        "source": "manual", "linkedAt": "2026-12-07T01:00:00Z", "displayKey": "#5", "title": "Parser bug"
+        "project_id": "prj_a", "url": "https://github.com/acme/core/issues/5",
+        "source": "manual", "linked_at": "2026-12-07T01:00:00Z", "display_key": "#5", "title": "Parser bug"
     }));
 }
