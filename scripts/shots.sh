@@ -183,6 +183,12 @@ PYTHON
       chmod +x "$work/sandbox/.git/hooks/post-checkout"
     fi
     printf '\n#[test]\nfn trims_both_sides() {\n    assert_eq!(parse_line(" a = b "), Some(("a", "b")));\n}\n' >>"$work/sandbox/src/parser.rs" ;;
+  app/visual/git-init.test.tsx)
+    for locale in en zh-CN; do
+      seed "plain-details-$locale" "Plain details $locale"
+      seed "plain-search-$locale" "Plain search $locale"
+      seed "plain-new-$locale" "Plain new $locale"
+    done ;;
   *) seed sandbox "fix parser" ;;
 esac
 mkdir -p "$root/app/shots"

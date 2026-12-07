@@ -1889,6 +1889,74 @@ async fn sandbox_git_scenarios_drive_the_live_status_contract() {
 }
 
 #[tokio::test]
+async fn git_init_refreshes_threads_in_the_plain_sandbox() {
+    use s1_protocol::git_action::VcsInitParams;
+    use s1_protocol::ops::VcsInit;
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let plain = repo.with_file_name("plain");
+    let h = Harness::new(temp, &repo).await;
+    assert_eq!(exit_code(&h.run("git-init-plain").await), Some(0));
+    let project = h
+        .engine
+        .store()
+        .create_project(plain.to_str().unwrap(), "Plain sandbox", None, now_ms())
+        .unwrap();
+    let thread = h
+        .engine
+        .handle(&Request {
+            id: "plain-thread".into(),
+            op: "thread.create".into(),
+            params: serde_json::json!({"project_id": project.project_id, "agent_id": "fake"}),
+        })
+        .await
+        .unwrap();
+    let id = ThreadId::from_raw(thread["thread_id"].as_str().unwrap());
+    assert!(h.engine.store().thread(&id).unwrap().git_status.is_none());
+    let mut events = h.engine.hub().subscribe_env();
+    let request = Request::new::<VcsInit>(
+        "init",
+        &VcsInitParams {
+            cwd: plain.to_str().unwrap().to_owned(),
+        },
+    )
+    .unwrap();
+    h.engine.handle(&request).await.unwrap();
+    let branch = git(&plain, &["symbolic-ref", "--short", "HEAD"]);
+    let summary = h.engine.store().thread(&id).unwrap();
+    assert_eq!(
+        summary.git_status.unwrap().branch.as_deref(),
+        Some(branch.trim())
+    );
+    assert_eq!(git(&plain, &["for-each-ref", "refs/heads"]), "");
+    loop {
+        if let Some(EnvEvent::ThreadUpserted { thread }) = next(&mut events).await.env_event()
+            && thread.thread_id == id
+            && thread.git_status.is_some()
+        {
+            break;
+        }
+    }
+    h.engine.handle(&request).await.unwrap();
+    assert_eq!(git(&plain, &["symbolic-ref", "--short", "HEAD"]), branch);
+    assert!(plain.join("notes.txt").is_file());
+    let scratch = h.engine.ensure_scratch_project().await.unwrap();
+    let request = Request::new::<VcsInit>(
+        "scratch-init",
+        &VcsInitParams {
+            cwd: scratch.workspace_root.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        h.engine.handle(&request).await.unwrap_err().code,
+        ErrorCode::GitInitFailed
+    );
+    assert!(!Path::new(&scratch.workspace_root).join(".git").exists());
+}
+
+#[tokio::test]
 async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
     use s1_protocol::rpc::Request;
 

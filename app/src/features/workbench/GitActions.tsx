@@ -6,7 +6,8 @@ import { Dialog } from "../../ui/Dialog";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { CommandOutput, CommitDialog, GitProgress } from "./CommitDialog";
-import { SplitRow } from "./DetailsParts";
+import { DetailRow, SplitRow } from "./DetailsParts";
+import { initializeGit, threadGitInitTarget } from "./git";
 import { createGitActions, quickActions, type GitActionsState } from "./gitFlow";
 
 function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -36,7 +37,8 @@ export function GitActions(props: { thread: ThreadView }) {
   const pushOutputOpen = signal(false);
   const quick = () => quickActions[git.choice()];
   const hint = () => quick().hint?.();
-  return (
+  const initTarget = () => git.choice() === "initialize" ? threadGitInitTarget(props.thread) : undefined;
+  const repositoryActions = (
     <If when={git.info()?.repo}>
       <View class="w-full" testID="details-git-actions">
         <SplitRow
@@ -71,5 +73,15 @@ export function GitActions(props: { thread: ThreadView }) {
       <CommitDialog git={git} thread={props.thread} />
       <PushOutputDialog git={git} open={pushOutputOpen()} onOpenChange={(next) => pushOutputOpen.set(next)} />
     </If>
+  );
+  return (
+    <>
+      <If when={initTarget()}>
+        {(target) => <DetailRow icon={quick().icon} testID="git-action-initialize"
+          label={initializeGit.busy() ? t("git.action.initializing") : quick().label()}
+          onPress={initializeGit.busy() ? undefined : () => void initializeGit(target())} />}
+      </If>
+      {repositoryActions}
+    </>
   );
 }

@@ -15,6 +15,7 @@ type QuickLook = { icon: IconName; label: () => string; hint?: () => string; pus
 
 export const quickActions: Record<GitQuickAction, QuickLook> = {
   unavailable: { icon: "commit", label: () => t("git.action.commit"), hint: () => t("git.action.unavailable"), pushHint: () => t("git.action.unavailable") },
+  initialize: { icon: "branch", label: () => t("git.action.initialize"), pushHint: () => t("git.action.unavailable") },
   busy: { icon: "commit", label: () => t("git.action.commit"), hint: () => t("git.action.busy"), pushHint: () => t("git.action.busy") },
   detached: { icon: "commit", label: () => t("git.action.commit"), hint: () => t("git.action.detached"), pushHint: () => t("git.menu.detached") },
   commit: { icon: "commit", label: () => t("git.action.commit"), pushHint: () => t("git.action.noCommitsToPush") },

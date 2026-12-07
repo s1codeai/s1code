@@ -1045,6 +1045,9 @@ failure.disconnected:
 failure.gitCommitHookFailed:
   en: "Commit hook failed."
   zh-CN: "提交钩子失败。"
+failure.gitInitFailed:
+  en: "Git initialization failed"
+  zh-CN: "Git 初始化失败"
 failure.checkoutBusy:
   en: "Another operation is using this checkout. Wait for it to finish and try again."
   zh-CN: "另一项操作正在使用此检出目录，请等待完成后重试。"
@@ -3341,6 +3344,9 @@ new.worktree.optionsFailed:
 new.worktree.noCommits:
   en: "Create an initial Git commit to use a worktree. You can start in the current checkout."
   zh-CN: "创建首个 Git 提交后即可使用 Worktree。你可以先在当前检出目录开始。"
+new.git.notRepository:
+  en: "This folder is not a Git repository."
+  zh-CN: "此文件夹还不是 Git 仓库。"
 new.worktree.fetchFailed:
   en: "Couldn't fetch the remote base. Retry or use the local base."
   zh-CN: "无法拉取远端基准。请重试或使用本地基准。"
@@ -3589,6 +3595,12 @@ git.menu.prUnavailable:
   en: "Pull requests need a GitHub connection, which isn't available yet."
   zh-CN: "创建 PR 需要连接 GitHub，目前还不支持。"
 
+git.action.initialize:
+  en: "Initialize Git"
+  zh-CN: "初始化 Git"
+git.action.initializing:
+  en: "Initializing..."
+  zh-CN: "正在初始化…"
 git.action.output:
   en: "Git output"
   zh-CN: "Git 输出"
