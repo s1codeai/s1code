@@ -80,7 +80,7 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r11「路线图条目指向当前路径」**（已采纳，2026-12-07）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 87/149，进行中 4。
+**窗口内总进度**：🔄 进行中 · 已完成 88/149，进行中 3。
 
 ### 执行顺序
 
@@ -90,7 +90,7 @@
 | [M2：收口：编排客户端闭环与 Web 开发链路](#m2收口编排客户端闭环与-web-开发链路) | 关键路径 | 第 1 周（12-01 → 12-07） | M11 | ✅ 已完成 · 已完成 11/11 |
 | [M5：检查点服务：变更、检查点与回退](#m5检查点服务变更检查点与回退) | 关键路径 | 第 1 周（12-01 → 12-07） | M11 | ✅ 已完成 · 已完成 8/8 |
 | [M6：Worktree 生命周期、根目录、提交与推送](#m6worktree-生命周期根目录提交与推送) | 关键路径 | 第 1 周（12-01 → 12-07） | M5 | ✅ 已完成 · 已完成 15/15 |
-| [M16：Git 管理追平 T3](#m16git-管理追平-t3) | 关键路径 | 第 2–5 周（12-08 → 01-04） | M6 | 🔄 进行中 · 已完成 9/21，进行中 1 |
+| [M16：Git 管理追平 T3](#m16git-管理追平-t3) | 关键路径 | 第 2–5 周（12-08 → 01-04） | M6 | 🔄 进行中 · 已完成 10/21 |
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 自动化轨道 | 第 2–5 周（12-08 → 01-04） | M6 | 🔄 进行中 · 已完成 3/9 |
 | [M3a：远程客户端：WebSocket、配对、Noise、Tailscale](#m3a远程客户端websocket配对noisetailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | ⬜ 未开始 · 已完成 0/8 |
 | [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | ⬜ 未开始 · 已完成 0/7 |
@@ -123,7 +123,6 @@
 | 状态 | 条目 | 任务 | 块 |
 | :--- | :--- | :--- | :--- |
 | ⬜ 未开始 | `M3a.H1` | 双 Daemon 测试架与 `/remote` 场景 | `B9` |
-| 🔄 进行中 | `M16.5` | `git.pull` 结果体 | `B1` |
 | ⬜ 未开始 | `M16.4` | 自动 pull | `B1` |
 | ⬜ 未开始 | `M16.11` | 提交写作风格与写作模型 | `B3` |
 | ⬜ 未开始 | `M16.12` | 克隆项目 | `B5` |
@@ -132,6 +131,7 @@
 | ⬜ 未开始 | `M7.2` | PR 与线程关联 | `B6` |
 | ⬜ 未开始 | `M16.13` | 仓库查询、新建项目与发布仓库 | `B5` |
 | ⬜ 未开始 | `M3a.7` | `s1-daemon service` 常驻服务 | `B10` |
+| ⬜ 未开始 | `M3a.2` | 身份密钥、配对与 Noise | `B9` |
 
 ### 并行开发块
 
@@ -139,7 +139,7 @@
 
 | 块 | 进度 | 前置 | 条目 | 范围 |
 | :--- | :--- | :--- | :--- | :--- |
-| `B1` 状态与远端同步 | 🔄 进行中 · 已完成 2/4，进行中 1 | `B0` | ~~`M16.2`~~ ~~`M16.3`~~ `M16.5` `M16.4` | HEAD 监听、后台 fetch、自动 pull 与 `git.pull` 结果体，含对应设置与提示；Daemon 侧集中在 `git/thread_status.rs` 与新的 fetch 模块。 |
+| `B1` 状态与远端同步 | 🔄 进行中 · 已完成 3/4 | `B0` | ~~`M16.2`~~ ~~`M16.3`~~ ~~`M16.5`~~ `M16.4` | HEAD 监听、后台 fetch、自动 pull 与 `git.pull` 结果体，含对应设置与提示；Daemon 侧集中在 `git/thread_status.rs` 与新的 fetch 模块。 |
 | `B2` 分支管理 | 🔄 进行中 · 已完成 2/3 | `B0` | ~~`M16.6`~~ ~~`M16.7`~~ `M16.16` | 分支列表、切换、新建与分支选择器，以及分支命名模式。 |
 | `B3` 提交动作管线 | 🔄 进行中 · 已完成 3/4 | `B0` | ~~`M16.8`~~ ~~`M16.9`~~ ~~`M16.10`~~ `M16.11` | Daemon 侧组合动作、hook 输出进度流、`git init` 与提交写作风格，集中在 `git/actions.rs` 与提交弹层。 |
 | `B4` Worktree 检出选项 | ⬜ 未开始 · 已完成 0/3 | `M16.H1` | `M16.17` `M16.18` `M16.19` | 子模块、稀疏检出与快速检出，集中在 worktree 准备流程；快速检出先做评估。 |
@@ -316,7 +316,7 @@ flowchart LR
 
 ### M16：Git 管理追平 T3
 
-**轨道**：关键路径 · **周次**：第 2–5 周（12-08 → 01-04） · **依赖**：M6 · **进度**：🔄 进行中 · 已完成 9/21，进行中 1
+**轨道**：关键路径 · **周次**：第 2–5 周（12-08 → 01-04） · **依赖**：M6 · **进度**：🔄 进行中 · 已完成 10/21
 
 **目标。** s1code 的 Git 管理能力与 T3 `9d4413a` 对齐（限于 GitHub，保留 token 不落盘等既定偏离）：T3 有的仓库、分支、远端与 GitHub 仓库管理能力全部具备，日常 Git 操作无需回到终端或 T3。
 
@@ -329,7 +329,7 @@ flowchart LR
 | ✅ 已完成 | `M16.2` | **HEAD 监听与分支即时更新**：照 T3 `VcsStatusBroadcaster`：监听有订阅者的检出目录里的 `.git/HEAD`（监听目录以应对改名替换，reftable 仓库监听 `tables.list`），事件后先发布分支再排队完整状态；非仓库目录等待 `.git` 出现；复用 `ThreadUpserted` 下发，不新增流；新增依赖 `notify`<br>[PR](https://github.com/s1codeai/s1code/pull/53) | M | D |
 | ✅ 已完成 | `M16.3` | **后台自动 fetch**：照 T3 `automaticGitFetchInterval`：每个 git common dir 与远端一个轮询器，只在有可见订阅时运行；默认 30 秒，失败按 30 秒到 15 分钟指数退避，0 为关闭；轮次结束的刷新不受后台 fetch 关闭或退避影响；同一检出的远端读写串行；设置页可调间隔，`⌘K` 可搜到<br>[PR](https://github.com/s1codeai/s1code/pull/66)<br>备注：t3/git-m16.3 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M16.4` | **自动 pull**：照 T3 `maybeAutoPull` 与 `defaultAutoPull`：有 upstream、领先为 0、落后大于 0、在默认分支、无工作区改动时 `--ff-only` 快进；全局默认加项目级覆盖，入口在设置 › 工作区与项目右键菜单 | S | P、D、A |
-| 🔄 进行中 | `M16.5` | **`git.pull` 结果体**：照 T3 `vcs.pull`：返回 `{ status: pulled \| skipped_up_to_date, ref_name, upstream_ref }`，提示文案照 T3「Pulled / Already up to date / Updated X from Y」<br>备注：t3/git-m16.5 | S | P、D、N、A |
+| ✅ 已完成 | `M16.5` | **`git.pull` 结果体**：照 T3 `vcs.pull`：返回 `{ status: pulled \| skipped_up_to_date, ref_name, upstream_ref }`，提示文案照 T3「Pulled / Already up to date / Updated X from Y」<br>[PR](https://github.com/s1codeai/s1code/pull/68)<br>备注：t3/git-m16.5 | S | P、D、N、A |
 | ✅ 已完成 | `M16.6` | **分支列表、切换与新建**：照 T3 `vcs.listRefs`、`vcs.switchRef`、`vcs.createRef`：列表支持搜索、游标分页（上限 200）、`ref_kind` 与刷新，每个 ref 带 `current`、`is_default`、`worktree_path`、`upstream_ref`；切远端 ref 时复用已有跟踪分支，否则新建并设 upstream；拒绝以 `-` 开头的名字；切换分支不设超时；按线程或项目寻址，客户端不传路径<br>[PR](https://github.com/s1codeai/s1code/pull/56) | M | P、D |
 | ✅ 已完成 | `M16.7` | **分支选择器**：照 T3 `BranchToolbarBranchSelector` 与 `BranchToolbar.logic.ts`：搜索、分页、「新建并切换」、复制分支名、选到其他 worktree 上的分支时复用该 worktree、运行中禁用、本机检出漂移横幅；逻辑与测试移植到 `s1-client-core`；入口为详情卡分支行、输入框下方状态行、`⌘K`「切换分支」与线程右键菜单；需前后对比截图<br>[PR](https://github.com/s1codeai/s1code/pull/60) | M | C、N、A |
 | ✅ 已完成 | `M16.8` | **Git 动作进度流**：照 T3 `GitActionProgressEvent`：线程级事件按阶段、hook 开始、逐行输出、hook 结束、完成与失败下发；`git.commit` 与 `git.push` 接受 `action_id`，提交弹层实时显示 hook 输出与退出码<br>[PR](https://github.com/s1codeai/s1code/pull/55) | M | P、D、C、N、A |
