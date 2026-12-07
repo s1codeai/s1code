@@ -6,12 +6,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::pull_requests::Repository;
-use super::{Error, Forge, GitHubHost, Priority, RestRequest};
-
-#[derive(Deserialize)]
-struct Viewer {
-    login: String,
-}
+use super::{CredentialChoice, Error, Forge, GitHubHost, Priority, RestRequest};
 
 #[derive(Deserialize)]
 struct RepositoryResponse {
@@ -20,7 +15,7 @@ struct RepositoryResponse {
     ssh_url: String,
 }
 
-fn selector(input: &str, default: &GitHubHost) -> Option<Repository> {
+pub(super) fn selector(input: &str, default: &GitHubHost) -> Option<Repository> {
     if input.contains("://") {
         let url = Url::parse(input).ok()?;
         if !matches!(url.scheme(), "http" | "https")
@@ -92,19 +87,23 @@ impl Forge {
         )
     }
 
-    async fn viewer_login(&self, host: &GitHubHost) -> Result<String, Error> {
+    async fn viewer_login(
+        &self,
+        host: &GitHubHost,
+        credential: CredentialChoice<'_>,
+    ) -> Result<String, Error> {
         let data = self
-            .rest(
+            .rest_using(
                 host,
                 RestRequest {
                     priority: Priority::Interactive,
                     ..RestRequest::get(&["user"])
                 },
+                "application/vnd.github+json",
+                credential,
             )
             .await?;
-        serde_json::from_slice::<Viewer>(&data)
-            .map(|viewer| viewer.login)
-            .map_err(|_| Error::Invalid)
+        super::discovery::viewer_login(&data)
     }
 
     pub(crate) async fn lookup_repository(
@@ -120,7 +119,9 @@ impl Forge {
         let repo = match selector(input, &host) {
             Some(repo) => repo,
             None if valid_bare_name(input) => {
-                let login = self.viewer_login(&host).await?;
+                let login = self
+                    .viewer_login(&host, CredentialChoice::Preferred)
+                    .await?;
                 Repository::new(host.as_str(), &format!("{login}/{input}")).ok_or(Error::Invalid)?
             }
             None => return Err(Error::Invalid),
@@ -149,8 +150,14 @@ impl Forge {
             None if valid_bare_name(input) => (default, None, input.to_owned()),
             None => return Err(Error::Invalid),
         };
+        let personal = self.personal_credential(&host).await?;
         let organization = match owner {
-            Some(owner) if !self.viewer_login(&host).await?.eq_ignore_ascii_case(&owner) => {
+            Some(owner)
+                if !self
+                    .viewer_login(&host, CredentialChoice::Pinned(&personal))
+                    .await?
+                    .eq_ignore_ascii_case(&owner) =>
+            {
                 Some(owner)
             }
             Some(_) | None => None,
@@ -159,13 +166,13 @@ impl Forge {
             Some(org) => &["orgs", org, "repos"][..],
             None => &["user", "repos"][..],
         };
-        let data = self.rest(&host, RestRequest {
+        let data = self.rest_using(&host, RestRequest {
             method: Method::POST,
             path,
             query: &[],
             body: Some(&json!({ "name": name, "private": visibility == SourceControlRepositoryVisibility::Private })),
             priority: Priority::Interactive,
-        }).await?;
+        }, "application/vnd.github+json", CredentialChoice::Pinned(&personal)).await?;
         info(&host, &data)
     }
 }

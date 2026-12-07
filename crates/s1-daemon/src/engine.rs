@@ -87,7 +87,11 @@ impl Engine {
         let worktree_sizes = Arc::new(crate::worktree::cleanup::WorktreeSizes::default());
         let registry_home = launcher.settings().path().and_then(Path::parent);
         let acp_registry = crate::agent::acp_registry::Registry::new(registry_home);
-        let forge = crate::forge::Forge::new(launcher.env().clone(), clock);
+        let forge = crate::forge::Forge::new(
+            launcher.env().clone(),
+            clock,
+            launcher.settings().get().github_app.client_id,
+        );
         #[cfg(feature = "fake-agent")]
         let acp_registry = match std::env::var_os("S1_TEST_ACP_REGISTRY_EXECUTABLE") {
             Some(path) => acp_registry.with_fixture(PathBuf::from(path)),

@@ -53,6 +53,25 @@ mirror!(
 );
 
 mirror!(
+    AppAccessStatus = source_control::SourceControlAppAccessStatus {
+        Covered,
+        NotCovered,
+        SignedOut
+    }
+);
+
+mirror!(
+    AppSignInFailure = source_control::SourceControlSignInFailure {
+        Unsupported,
+        NotStarted,
+        Cancelled,
+        Denied,
+        Expired,
+        Failed,
+    }
+);
+
+mirror!(
     RepositoryVisibility = source_control::SourceControlRepositoryVisibility { Private, Public }
 );
 mirror!(

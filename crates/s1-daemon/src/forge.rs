@@ -1,3 +1,5 @@
+mod app_access;
+mod app_sign_in;
 mod credentials;
 mod discovery;
 mod limits;
@@ -6,6 +8,7 @@ mod repositories;
 #[cfg(test)]
 mod tests;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::{Client, Method, RequestBuilder, StatusCode, Url, header};
@@ -18,7 +21,7 @@ use tokio::sync::Semaphore;
 
 use crate::clock::Clock;
 
-use credentials::Credentials;
+use credentials::{Credentials, Held};
 use limits::{Limits, Resource};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -34,6 +37,32 @@ enum ReadBody {
 struct ResponseBody {
     bytes: Vec<u8>,
     truncated: bool,
+}
+
+#[derive(Clone, Copy)]
+struct RequestPolicy {
+    resource: Resource,
+    priority: Priority,
+    body: ReadBody,
+}
+
+enum CredentialChoice<'a> {
+    Preferred,
+    Pinned(&'a Held),
+}
+
+struct RequestFailure {
+    error: Error,
+    refused_app: bool,
+}
+
+impl From<Error> for RequestFailure {
+    fn from(error: Error) -> Self {
+        Self {
+            error,
+            refused_app: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -194,6 +223,8 @@ pub struct Forge {
     log_storage: Result<Client, Error>,
     env: Env,
     credentials: Credentials,
+    app_sign_in: Arc<app_sign_in::AppSignIn>,
+    app_access: app_access::AppAccess,
     limits: Limits,
     slots: Semaphore,
     clock: Clock,
@@ -204,7 +235,7 @@ pub struct Forge {
 }
 
 impl Forge {
-    pub fn new(env: Env, clock: Clock) -> Self {
+    pub fn new(env: Env, clock: Clock, github_app_client_id: Option<String>) -> Self {
         #[cfg(feature = "fake-agent")]
         let fixture = env.get("S1_FAKE_GITHUB_URL").map(|value| fixture(value));
         Self {
@@ -220,6 +251,8 @@ impl Forge {
                 .build()
                 .map_err(|_| Error::Unreachable),
             credentials: Credentials::new(env.get("PATH").cloned()),
+            app_sign_in: Arc::new(app_sign_in::AppSignIn::new(github_app_client_id)),
+            app_access: app_access::AppAccess::default(),
             env,
             limits: Limits::default(),
             slots: Semaphore::new(8),
@@ -246,17 +279,26 @@ impl Forge {
         input: RestRequest<'_>,
         accept: &str,
     ) -> Result<Vec<u8>, Error> {
-        let priority = input.priority;
+        self.rest_using(host, input, accept, CredentialChoice::Preferred)
+            .await
+    }
+
+    async fn rest_using(
+        &self,
+        host: &GitHubHost,
+        input: RestRequest<'_>,
+        accept: &str,
+        credential: CredentialChoice<'_>,
+    ) -> Result<Vec<u8>, Error> {
+        let policy = RequestPolicy {
+            resource: Resource::Rest,
+            priority: input.priority,
+            body: ReadBody::Standard,
+        };
         let request = self.rest_request(host, input, accept)?;
-        self.send(
-            host,
-            Resource::Rest,
-            priority,
-            request,
-            ReadBody::Standard,
-            |body| Ok(body.bytes),
-        )
-        .await
+        self.send(host, policy, request, credential)
+            .await
+            .map(|body| body.bytes)
     }
 
     fn rest_request(
@@ -296,11 +338,13 @@ impl Forge {
             self.rest_request(host, RestRequest::get(path), "application/vnd.github+json")?;
         self.send(
             host,
-            Resource::Rest,
-            Priority::Interactive,
+            RequestPolicy {
+                resource: Resource::Rest,
+                priority: Priority::Interactive,
+                body: ReadBody::JobLog,
+            },
             request,
-            ReadBody::JobLog,
-            Ok,
+            CredentialChoice::Preferred,
         )
         .await
     }
@@ -317,23 +361,28 @@ impl Forge {
             .post(url)
             .header(header::ACCEPT, "application/json")
             .json(input);
-        self.send(
-            host,
-            resource,
-            priority,
-            request,
-            ReadBody::Standard,
-            |body| {
-                let answer = serde_json::from_slice::<GraphQlAnswer<T>>(&body.bytes)
-                    .map_err(|_| Error::Invalid)?;
-                answer.data.ok_or(Error::Invalid)
-            },
-        )
-        .await
+        let body = self
+            .send(
+                host,
+                RequestPolicy {
+                    resource,
+                    priority,
+                    body: ReadBody::Standard,
+                },
+                request,
+                CredentialChoice::Preferred,
+            )
+            .await?;
+        let answer =
+            serde_json::from_slice::<GraphQlAnswer<T>>(&body.bytes).map_err(|_| Error::Invalid)?;
+        answer.data.ok_or(Error::Invalid)
     }
 
     fn transport(&self, host: &GitHubHost, resource: Resource) -> Result<(&Client, Url), Error> {
-        let url = host.url(resource)?;
+        self.transport_url(host, host.url(resource)?)
+    }
+
+    fn transport_url(&self, _host: &GitHubHost, url: Url) -> Result<(&Client, Url), Error> {
         #[cfg(test)]
         if let Some((address, client)) = self.test_transport.get() {
             let fixture = Url::parse(&format!("http://{address}{}", url.path()))
@@ -343,7 +392,7 @@ impl Forge {
         #[cfg(feature = "fake-agent")]
         if let Some(fixture) = &self.fixture {
             let (origin, client) = fixture.as_ref().map_err(|error| *error)?;
-            if host.as_str() != "github.com" {
+            if _host.as_str() != "github.com" {
                 return Err(Error::Invalid);
             }
             let mut result = origin.clone();
@@ -353,16 +402,62 @@ impl Forge {
         Ok((self.client.as_ref().map_err(|error| *error)?, url))
     }
 
-    async fn send<T>(
+    async fn send(
         &self,
         host: &GitHubHost,
-        resource: Resource,
-        priority: Priority,
+        policy: RequestPolicy,
         request: RequestBuilder,
-        mode: ReadBody,
-        decode: impl FnOnce(ResponseBody) -> Result<T, Error>,
-    ) -> Result<T, Error> {
-        let held = self.credential(host).await?;
+        credential: CredentialChoice<'_>,
+    ) -> Result<ResponseBody, Error> {
+        let held = match credential {
+            CredentialChoice::Pinned(held) => held.clone(),
+            CredentialChoice::Preferred => match self.app_credential(host).await {
+                Ok(Some(app)) => return self.send_prefer_app(host, policy, request, &app).await,
+                Ok(None) => self.personal_credential(host).await?,
+                Err(error) => self.personal_credential(host).await.map_err(|_| error)?,
+            },
+        };
+        self.send_once(host, policy, request, &held)
+            .await
+            .map_err(|failure| failure.error)
+    }
+
+    async fn send_prefer_app(
+        &self,
+        host: &GitHubHost,
+        policy: RequestPolicy,
+        request: RequestBuilder,
+        app: &Held,
+    ) -> Result<ResponseBody, Error> {
+        let retry = request.try_clone();
+        match self.send_once(host, policy, request, app).await {
+            Ok(body) => Ok(body),
+            Err(failure) if failure.refused_app => {
+                let retry = retry.ok_or(failure.error)?;
+                let personal = self
+                    .personal_credential(host)
+                    .await
+                    .map_err(|_| failure.error)?;
+                self.send_once(host, policy, retry, &personal)
+                    .await
+                    .map_err(|failure| failure.error)
+            }
+            Err(failure) => Err(failure.error),
+        }
+    }
+
+    async fn send_once(
+        &self,
+        host: &GitHubHost,
+        policy: RequestPolicy,
+        request: RequestBuilder,
+        held: &Held,
+    ) -> Result<ResponseBody, RequestFailure> {
+        let RequestPolicy {
+            resource,
+            priority,
+            body: mode,
+        } = policy;
         let _slot = self.slots.acquire().await.map_err(|_| Error::Unreachable)?;
         let key = (host.clone(), held.fingerprint());
         let lease = self
@@ -384,15 +479,14 @@ impl Forge {
                 .and_then(|value| value.to_str().ok())
                 .ok_or(Error::Invalid)?;
             if held.appears_in(location.as_bytes()) {
-                return Err(Error::Invalid);
+                return Err(Error::Invalid.into());
             }
             let body = self.download_job_log(location).await?;
             if held.appears_in(&body.bytes) {
-                return Err(Error::Invalid);
+                return Err(Error::Invalid.into());
             }
-            let result = decode(body)?;
             self.limits.success(&key, lease, now);
-            return Ok(result);
+            return Ok(body);
         }
         let response = read_response(&mut reply, mode).await;
         let bytes = response
@@ -406,24 +500,30 @@ impl Forge {
             let retry_at = self
                 .limits
                 .pause(&key, lease, limits::retry_at(&headers, now), now);
-            return Err(Error::RateLimited { retry_at });
+            return Err(Error::RateLimited { retry_at }.into());
         }
         if status == StatusCode::UNAUTHORIZED
             || errors
                 .iter()
                 .any(|e| e.kind.as_deref() == Some("UNAUTHORIZED"))
         {
-            self.credentials.invalidate(host, &held).await;
-            return Err(Error::Authentication);
+            self.app_sign_in.invalidate(held);
+            self.credentials.invalidate(host, held).await;
+            return Err(Error::Authentication.into());
         }
-        check_response(status, &errors)?;
+        check_response(status, &errors).map_err(|error| RequestFailure {
+            error,
+            refused_app: error == Error::NotFound
+                || (error == Error::Forbidden
+                    && (resource == Resource::GraphQl && status.is_success()
+                        || app_access::forbidden_by_integration(bytes, &errors))),
+        })?;
         let body = response?;
         if held.appears_in(&body.bytes) {
-            return Err(Error::Invalid);
+            return Err(Error::Invalid.into());
         }
-        let result = decode(body)?;
         self.limits.success(&key, lease, now);
-        Ok(result)
+        Ok(body)
     }
 
     async fn download_job_log(&self, raw: &str) -> Result<ResponseBody, Error> {
@@ -462,7 +562,7 @@ impl Forge {
         ))
     }
 
-    async fn credential(&self, host: &GitHubHost) -> Result<credentials::Held, Error> {
+    async fn personal_credential(&self, host: &GitHubHost) -> Result<Held, Error> {
         #[cfg(feature = "fake-agent")]
         if self.fixture.is_some() {
             return credentials::Held::parse("s1-test-github-token");

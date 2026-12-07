@@ -5248,6 +5248,90 @@ settings.page.sourceControl:
   en: "Source Control"
   zh-CN: "源码托管"
 
+settings.githubApp.name:
+  en: "s1code-app"
+  zh-CN: "s1code-app"
+
+settings.githubApp.signIn:
+  en: "Sign in with GitHub"
+  zh-CN: "使用 GitHub 登录"
+
+settings.githubApp.signOut:
+  en: "Sign out"
+  zh-CN: "退出登录"
+
+settings.githubApp.signedInAs:
+  en: "Signed in as %{account}"
+  zh-CN: "已登录为 %{account}"
+
+settings.githubApp.approve:
+  en: "Approve the app on GitHub to finish signing in."
+  zh-CN: "在 GitHub 上授权应用以完成登录。"
+
+settings.githubApp.rateLimit:
+  en: "A far higher GitHub API rate limit than a personal token or gh login."
+  zh-CN: "使用比个人令牌或 gh 登录更高的 GitHub API 限额。"
+
+settings.githubApp.retry:
+  en: "Try again"
+  zh-CN: "重试"
+
+settings.githubApp.copyCode:
+  en: "Copy code"
+  zh-CN: "复制设备码"
+
+settings.githubApp.openGitHub:
+  en: "Copy code & open GitHub"
+  zh-CN: "复制设备码并打开 GitHub"
+
+settings.githubApp.expires:
+  en: "Waiting for approval · code expires at %{time}"
+  zh-CN: "等待授权 · 设备码于 %{time} 到期"
+
+settings.githubApp.installationScope:
+  en: "Reaches repositories in accounts and organizations that installed the app."
+  zh-CN: "可访问已安装应用的账号和组织中的仓库。"
+
+settings.githubApp.install:
+  en: "Install on an organization"
+  zh-CN: "安装到组织"
+
+settings.githubApp.manage:
+  en: "Manage on GitHub"
+  zh-CN: "在 GitHub 上管理"
+
+settings.githubApp.unsupported:
+  en: "This server is not set up to sign in with s1code-app."
+  zh-CN: "此 Daemon 未配置 s1code-app 登录。"
+
+settings.githubApp.notStarted:
+  en: "No sign-in is in progress. Start again."
+  zh-CN: "当前没有登录流程，请重试。"
+
+settings.githubApp.cancelled:
+  en: "The sign-in was cancelled."
+  zh-CN: "登录已取消。"
+
+settings.githubApp.denied:
+  en: "The sign-in was cancelled on GitHub."
+  zh-CN: "登录已在 GitHub 上取消。"
+
+settings.githubApp.expired:
+  en: "The sign-in code expired. Start again."
+  zh-CN: "设备码已过期，请重试。"
+
+settings.githubApp.failed:
+  en: "Could not complete GitHub sign-in. Try again."
+  zh-CN: "无法完成 GitHub 登录，请重试。"
+
+settings.githubApp.accessTitle:
+  en: "Give s1code-app access to %{owner}"
+  zh-CN: "授予 s1code-app 访问 %{owner} 的权限"
+
+settings.githubApp.accessDetail:
+  en: "Install the app from Source Control settings. Requests for %{repository} use your own login until then."
+  zh-CN: "请在源码托管设置中安装应用。在此之前，对 %{repository} 的请求会使用你的个人登录凭据。"
+
 settings.sourceControl.git:
   en: "Git"
   zh-CN: "Git"

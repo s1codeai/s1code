@@ -23,7 +23,7 @@ use s1_protocol::ops::{
     PullRequestPanelStackGet, PullRequestStackGet, PullRequestStackRebase,
     SourceControlAppAccessGet, SourceControlDiscover, SourceControlLookupRepository,
     SourceControlPublishRepository, SourceControlSignInCancel, SourceControlSignInStart,
-    SourceControlSignInWait, ThreadLinkPullRequest, ThreadUnlinkPullRequest,
+    SourceControlSignInWait, SourceControlSignOut, ThreadLinkPullRequest, ThreadUnlinkPullRequest,
 };
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
@@ -67,10 +67,6 @@ fn respond<O: Op>(result: Result<O::Output, RpcError>) -> Result<Value, RpcError
 
 fn done(result: Result<(), RpcError>) -> Result<Empty, RpcError> {
     result.map(|()| Empty {})
-}
-
-fn reserved<O: Op>() -> Result<O::Output, RpcError> {
-    Err(RpcError::new(ErrorCode::UnknownOp).with("op", O::NAME))
 }
 
 macro_rules! routes {
@@ -120,14 +116,18 @@ routes! {
         DaemonRestart => |e, _| ready(done(e.request_restart())),
         AgentWorkspaceCatalog => |e, p| e.workspace_catalog(p),
         SettingsUpdate => |e, p| e.update_settings(p),
-        SourceControlSignInStart => |_, _| ready(reserved::<SourceControlSignInStart>()),
-        SourceControlSignInWait => |_, _| ready(reserved::<SourceControlSignInWait>()),
-        SourceControlSignInCancel => |_, _| ready(reserved::<SourceControlSignInCancel>()),
+        SourceControlSignInCancel => |e, p| {
+            e.forge().cancel_app_sign_in(&p.host, false);
+            ready(Ok(Empty {}))
+        },
+        SourceControlSignOut => |e, p| {
+            e.forge().cancel_app_sign_in(&p.host, true);
+            ready(Ok(Empty {}))
+        },
         ThreadLinkPullRequest => |e, p| ready(done(crate::pull_requests::parse_link(&p.url)
             .and_then(|identity| e.link_pull_requests(&p.thread_id, &[identity], s1_protocol::pull_request::ThreadPullRequestLinkSource::Manual))
             .map(|_| ()))),
         ThreadUnlinkPullRequest => |e, p| ready(done(e.unlink_pull_request(&p.thread_id, &p.key).map(|_| ()))),
-        SourceControlAppAccessGet => |_, _| ready(reserved::<SourceControlAppAccessGet>()),
         UsageSummaryGet => |e, p| e.usage_summary(p),
         ProjectCreate => |e, p| ready(e.create_project(p)),
         ProjectUpdate => |e, p| ready(e.update_project(p)),
@@ -177,6 +177,13 @@ routes! {
         SourceControlLookupRepository => |e, p| e.lookup_source_repository(p),
         SourceControlPublishRepository => |e, p| e.publish_repository(p),
         SourceControlDiscover => |e, _| async move { Ok(e.forge().discover().await) },
+        SourceControlSignInStart => |e, p| async move { e.forge().start_app_sign_in(&p.host).await },
+        SourceControlSignInWait => |e, p| async move {
+            e.forge().wait_app_sign_in(&p.host).await.map(|account| {
+                s1_protocol::source_control::SourceControlSignInResult { account }
+            })
+        },
+        SourceControlAppAccessGet => |e, p| async move { Ok(e.forge().check_app_access(p).await) },
         AcpRegistryList => |e, _| e.acp_registry_list(),
         AcpRegistryPrepare => |e, p| e.acp_registry_prepare(p),
         AgentRefresh => |e, _| e.refresh_all_agents(),
@@ -250,6 +257,7 @@ mod tests {
     fn detached_ops_are_engine_routes() {
         assert!(DETACHED.iter().all(|op| ROUTED.contains(op)));
         assert!(DETACHED.contains(&s1_protocol::ops::SourceControlDiscover::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::SourceControlSignInWait::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::GitRunStackedAction::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::ThreadSelectBranch::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::VcsInit::NAME));

@@ -59,12 +59,17 @@ fn panel_merge_keeps_the_confirmed_head_in_snake_case() {
 #[test]
 fn old_settings_and_git_status_accept_missing_github_fields() {
     let settings: Settings = serde_json::from_value(json!({})).unwrap();
-    assert!(settings.github_app_client_id.is_none());
+    assert_eq!(
+        settings.github_app.client_id.as_deref(),
+        Some("Iv23liifBn8pOz93g7qj")
+    );
     let mut wire = serde_json::to_value(settings).unwrap();
     assert!(wire.get("github_app_client_id").is_none());
     wire["github_app_client_id"] = json!("Iv23example");
     round_trip::<Settings>(wire.clone());
     round_trip::<EnvEvent>(json!({"type": "settings_changed", "settings": wire}));
+    wire["github_app_client_id"] = Value::Null;
+    assert!(round_trip::<Settings>(wire).github_app.client_id.is_none());
 
     let mut status: GitStatus = serde_json::from_value(json!({"dirty_files": 1})).unwrap();
     assert!(status.pr.is_none());

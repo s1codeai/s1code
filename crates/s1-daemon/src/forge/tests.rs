@@ -28,6 +28,7 @@ use crate::settings::SettingsStore;
 use crate::store::Store;
 use crate::sync::LockExt;
 
+mod app_fixture;
 mod checkout_fixture;
 mod stack_fixture;
 mod watch_fixture;
@@ -94,7 +95,7 @@ async fn read_fixture_pull_request(forge: &Forge, host: &GitHubHost) -> Value {
 async fn pull_request_review_targets_and_merge_use_the_reviewed_head() {
     let temp = tempfile::tempdir().unwrap();
     let (_server, address, _) = fixture(temp.path()).await;
-    let forge = Forge::new(fake_path(temp.path()), Clock::default());
+    let forge = Forge::new(fake_path(temp.path()), Clock::default(), None);
     assert!(
         forge
             .test_transport
@@ -213,7 +214,7 @@ async fn fixture(base: &Path) -> (Child, std::net::SocketAddr, PathBuf) {
 async fn actions_log_storage_uses_one_anonymous_bounded_download() {
     let temp = tempfile::tempdir().unwrap();
     let (_server, address, state) = fixture(temp.path()).await;
-    let forge = Forge::new(fake_path(temp.path()), Clock::default());
+    let forge = Forge::new(fake_path(temp.path()), Clock::default(), None);
     assert!(
         forge
             .test_transport

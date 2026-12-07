@@ -34,8 +34,8 @@ use crate::pr_panel::{
 };
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{
-    self, NewProjectView, PublishRepositoryOptions, PublishRepositoryView, RepositoryLookupView,
-    SourceControlDiscoveryView,
+    self, AppSignInView, NewProjectView, PublishRepositoryOptions, PublishRepositoryView,
+    RepositoryLookupView, SourceControlDiscoveryView,
 };
 use crate::state::local;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
@@ -232,6 +232,25 @@ impl Client {
 
     pub async fn discover_source_control(env_id: String) -> SourceControlDiscoveryView {
         source_control::discover(&env_id).await
+    }
+
+    pub async fn start_github_app_sign_in(env_id: String) -> AppSignInView {
+        source_control::start_app_sign_in(&env_id).await
+    }
+
+    pub async fn wait_github_app_sign_in(env_id: String) -> AppSignInView {
+        source_control::wait_app_sign_in(&env_id).await
+    }
+
+    pub async fn cancel_github_app_sign_in(env_id: String, sign_out: bool) -> ActionResult {
+        source_control::cancel_app_sign_in(&env_id, sign_out).await
+    }
+
+    pub async fn github_app_access(
+        env_id: String,
+        repository: String,
+    ) -> Option<crate::codes::AppAccessStatus> {
+        source_control::app_access(&env_id, repository).await
     }
 
     pub async fn lookup_source_repository(
