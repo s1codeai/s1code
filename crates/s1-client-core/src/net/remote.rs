@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
 use s1_protocol::remote::{
@@ -113,6 +113,8 @@ fn network(origin: &str) -> RouteNetwork {
 pub struct Route {
     #[serde(default)]
     pub learned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    credential_origin: Option<String>,
     pub id: String,
     pub origin: String,
     pub network: RouteNetwork,
@@ -135,15 +137,83 @@ pub struct Saved {
     pub label: String,
     paired_origin: String,
     pub routes: Vec<Route>,
+    #[serde(flatten)]
+    credential: Credential,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    alternates: BTreeMap<String, Credential>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Credential {
     token: String,
+    #[serde(default)]
+    issuing_network: Option<RouteNetwork>,
 }
 
 impl Saved {
     fn same_credential(&self, other: &Self) -> bool {
-        self.token == other.token
+        self.credential.token == other.credential.token
+    }
+    pub fn keep_pairing(&mut self, previous: Saved) -> Result<(), Failure> {
+        if self.id != previous.id {
+            return Err(Failure::IdentityMismatch);
+        }
+        self.alternates.extend(previous.alternates);
+        self.alternates
+            .insert(previous.paired_origin.clone(), previous.credential);
+        self.alternates.remove(&self.paired_origin);
+        self.routes.extend(
+            previous
+                .routes
+                .into_iter()
+                .filter(|r| !r.learned && r.origin != self.paired_origin)
+                .map(|mut route| {
+                    route
+                        .credential_origin
+                        .get_or_insert_with(|| previous.paired_origin.clone());
+                    route
+                }),
+        );
+        Ok(())
+    }
+    fn credential_at(&self, origin: &str) -> Option<&Credential> {
+        if origin == self.paired_origin {
+            Some(&self.credential)
+        } else {
+            self.alternates.get(origin)
+        }
+    }
+
+    fn credential_for(&self, route: &Route) -> Option<&Credential> {
+        let issuer = route
+            .credential_origin
+            .as_deref()
+            .unwrap_or(&self.paired_origin);
+        let credential = self.credential_at(issuer)?;
+        let issuing_network = credential
+            .issuing_network
+            .or_else(|| {
+                self.routes
+                    .iter()
+                    .find(|r| r.origin == issuer)
+                    .map(|r| r.network)
+            })
+            .unwrap_or_else(|| network(issuer));
+        let eligible = route.origin == issuer
+            || route.origin.starts_with("https:")
+            || route.network == RouteNetwork::Tailnet
+            || (issuer.starts_with("http:")
+                && matches!(issuing_network, RouteNetwork::Lan | RouteNetwork::Public)
+                && network(issuer) != RouteNetwork::Loopback
+                && network(issuer) != RouteNetwork::Tailnet
+                && network(&route.origin) != RouteNetwork::Loopback);
+        (allowed_here(&route.origin) && eligible).then_some(credential)
     }
     pub fn validate(&self) -> Result<(), Failure> {
-        if Uuid::parse_str(&self.id).is_err() || self.token.is_empty() || self.routes.is_empty() {
+        if Uuid::parse_str(&self.id).is_err()
+            || self.credential.token.is_empty()
+            || self.routes.is_empty()
+        {
             return Err(Failure::Storage);
         }
         let mut known = std::collections::HashSet::new();
@@ -370,11 +440,15 @@ pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Fai
     let mut entry = Saved {
         id: desc.environment_id,
         label: desc.label,
-        paired_origin: invitation.origin,
+        paired_origin: invitation.origin.clone(),
         routes: Vec::new(),
-        token: token.access_token,
+        credential: Credential {
+            token: token.access_token,
+            issuing_network: Some(reported_network(&invitation.origin, &desc.direct_endpoints)),
+        },
+        alternates: BTreeMap::new(),
     };
-    entry.routes = routes(&entry, &desc.direct_endpoints);
+    entry.routes = routes(&entry, &desc.direct_endpoints, &entry.paired_origin);
     Ok(entry)
 }
 
@@ -386,75 +460,67 @@ pub async fn register(invite: Invitation, label: String) -> Result<Saved, Failur
     let reported = invite.descriptor.direct_endpoints.clone();
     let mut entry = confirm(invite, label).await?;
     if let Some(previous) = previous {
-        entry.routes.extend(
-            previous
-                .routes
-                .into_iter()
-                .filter(|r| !r.learned && r.origin != entry.paired_origin),
-        );
-        entry.routes = routes(&entry, &reported);
+        entry.keep_pairing(previous)?;
+        entry.routes = routes(&entry, &reported, &entry.paired_origin);
     }
     save(&entry).await?;
     Ok(entry)
 }
 
-fn routes(entry: &Saved, reported: &[DirectEndpoint]) -> Vec<Route> {
-    let mut list = vec![Route {
-        id: entry.paired_origin.clone(),
-        origin: entry.paired_origin.clone(),
-        network: network(&entry.paired_origin),
-        learned: false,
-    }];
-    for saved in entry
+fn reported_network(origin: &str, reported: &[DirectEndpoint]) -> RouteNetwork {
+    let inferred = network(origin);
+    if inferred == RouteNetwork::Loopback {
+        return inferred;
+    }
+    reported
+        .iter()
+        .find(|endpoint| endpoint.http_base_url.trim_end_matches('/') == origin)
+        .map_or(inferred, |endpoint| match endpoint.kind {
+            Network::Tailnet => RouteNetwork::Tailnet,
+            Network::Lan => inferred,
+        })
+}
+
+fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route> {
+    let mut list: Vec<_> = entry
         .routes
         .iter()
-        .filter(|r| !r.learned && r.origin != entry.paired_origin)
-    {
-        if allowed_here(&saved.origin)
-            && !(entry.paired_origin.starts_with("https:")
-                && saved.origin.starts_with("http:")
-                && saved.network != RouteNetwork::Tailnet)
-        {
-            list.push(saved.clone())
-        }
+        .filter(|route| !route.learned)
+        .cloned()
+        .collect();
+    if !list.iter().any(|r| r.origin == entry.paired_origin) {
+        list.insert(
+            0,
+            Route {
+                id: entry.paired_origin.clone(),
+                origin: entry.paired_origin.clone(),
+                network: reported_network(&entry.paired_origin, reported),
+                learned: false,
+                credential_origin: None,
+            },
+        );
     }
-    for route in reported {
-        let reported_network = match route.kind {
-            Network::Lan => RouteNetwork::Lan,
-            Network::Tailnet => RouteNetwork::Tailnet,
-        };
-
-        let Ok(url) = Url::parse(&route.http_base_url) else {
+    for endpoint in reported {
+        let Ok(url) = Url::parse(&endpoint.http_base_url) else {
             continue;
         };
         let Ok(origin) = base(&url) else { continue };
-        if let Some(existing) = list.iter_mut().find(|r| r.id == origin) {
-            existing.network = reported_network;
+        if network(&origin) == RouteNetwork::Loopback || list.iter().any(|r| r.origin == origin) {
             continue;
         }
-        if !allowed_here(&origin)
-            || url.host_str().is_none_or(|host| {
-                host == "localhost"
-                    || host
-                        .trim_matches(['[', ']'])
-                        .parse::<std::net::IpAddr>()
-                        .is_ok_and(|ip| ip.is_loopback())
-            })
-        {
-            continue;
-        }
-        if url.scheme() == "http"
-            && entry.paired_origin.starts_with("https:")
-            && route.kind != Network::Tailnet
-        {
-            continue;
-        }
-        list.push(Route {
+        let route = Route {
+            network: match endpoint.kind {
+                Network::Lan => RouteNetwork::Lan,
+                Network::Tailnet => RouteNetwork::Tailnet,
+            },
             id: origin.clone(),
             origin,
-            network: reported_network,
             learned: true,
-        });
+            credential_origin: Some(issuer.into()),
+        };
+        if entry.credential_for(&route).is_some() {
+            list.push(route)
+        }
     }
     list.sort_by_key(|r| r.network);
     list
@@ -465,11 +531,15 @@ async fn dial(
     entry: &Saved,
     route: &Route,
 ) -> Result<(Connection, String), Failure> {
+    let credential = entry.credential_for(route).ok_or(Failure::Permission)?;
     let ticket: Ticket = response(
         client,
         "POST",
         format!("{}{}", route.origin, remote::RPC_TICKET),
-        vec![("authorization".into(), format!("Bearer {}", entry.token))],
+        vec![(
+            "authorization".into(),
+            format!("Bearer {}", credential.token),
+        )],
         vec![],
     )
     .await?;
@@ -510,7 +580,12 @@ async fn dial(
 async fn open(entry: &Saved) -> Result<(Connection, String, String, Descriptor), Failure> {
     let client = http()?;
     let mut probes = FuturesUnordered::new();
-    for (i, route) in entry.routes.iter().enumerate() {
+    for (i, route) in entry
+        .routes
+        .iter()
+        .enumerate()
+        .filter(|(_, route)| entry.credential_for(route).is_some())
+    {
         let client = &client;
         probes.push(async move {
             let checked = bounded(
@@ -638,7 +713,13 @@ pub async fn supervise(
         let mut quick = false;
         let failure = match opened {
             Ok((conn, nonce, id, desc)) => {
-                let next = routes(&entry, &desc.direct_endpoints);
+                let issuer = entry
+                    .routes
+                    .iter()
+                    .find(|r| r.id == id)
+                    .and_then(|r| r.credential_origin.as_deref())
+                    .unwrap_or(&entry.paired_origin);
+                let next = routes(&entry, &desc.direct_endpoints, issuer);
                 if next != entry.routes || desc.label != entry.label {
                     entry.routes = next;
                     entry.label = desc.label;
@@ -726,22 +807,56 @@ pub async fn supervise(
 mod tests {
     use super::*;
     #[test]
+    fn legacy_catalog_obeys_issuing_transport_before_dial() {
+        let saved: Saved = serde_json::from_value(serde_json::json!({
+            "id":"fae55131-29bc-4927-b737-fff6dd256c77", "label":"Host",
+            "paired_origin":"http://100.65.5.2", "token":"fixture",
+            "routes":[
+                {"id":"http://100.65.5.2","origin":"http://100.65.5.2","network":"tailnet"},
+                {"id":"http://192.168.1.8","origin":"http://192.168.1.8","network":"lan","learned":true}
+            ]
+        })).unwrap();
+        saved.validate().unwrap();
+        assert!(saved.credential_for(&saved.routes[0]).is_some());
+        assert!(saved.credential_for(&saved.routes[1]).is_none());
+    }
+
+    #[test]
     fn routes_respect_credential_origin_and_jitter_ceiling() {
         let e = Saved {
             id: "fae55131-29bc-4927-b737-fff6dd256c77".into(),
             label: "Host".into(),
             paired_origin: "https://host.example".into(),
             routes: vec![],
-            token: "test".into(),
+            credential: Credential {
+                token: "test".into(),
+                issuing_network: None,
+            },
+            alternates: BTreeMap::new(),
         };
         let mut endpoints = vec![DirectEndpoint {
             kind: Network::Lan,
             http_base_url: "http://192.168.1.8".into(),
         }];
-        assert_eq!(routes(&e, &endpoints).len(), 1);
+        assert_eq!(routes(&e, &endpoints, &e.paired_origin).len(), 1);
+        for origin in [
+            "http://127.0.0.1",
+            "http://host.example.ts.net",
+            "http://100.65.5.2",
+        ] {
+            let mut local = e.clone();
+            local.paired_origin = origin.into();
+            let mut reported = endpoints.clone();
+            reported.push(DirectEndpoint {
+                kind: Network::Tailnet,
+                http_base_url: origin.into(),
+            });
+            local.credential.issuing_network = Some(reported_network(origin, &reported));
+            assert_eq!(routes(&local, &reported, origin).len(), 1, "{origin}");
+        }
         endpoints[0].kind = Network::Tailnet;
         endpoints.push(endpoints[0].clone());
-        assert_eq!(routes(&e, &endpoints).len(), 2);
+        assert_eq!(routes(&e, &endpoints, &e.paired_origin).len(), 2);
         assert_eq!(backoff(0, 0), Duration::from_secs(1));
         assert!(backoff(40, u32::MAX) <= Duration::from_secs(300));
         assert_eq!(

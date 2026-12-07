@@ -173,7 +173,7 @@ Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode �
 
 ### 6.5 私钥存放
 
-Daemon 在数据目录内的 `environment-id` 保存环境 UUID，并在 `secrets/environment-ed25519.pk8` 独立保存 Ed25519 签名密钥。密钥文件由权限为 `0600` 的临时文件原子发布，并发初始化复用先发布的密钥。后续 Connect 注册可用它签署挑战。SQLite 中配对码、会话凭据和票据只保存摘要。客户端按环境 UUID 保存已配对的地址和凭据。原生端以权限 `0600` 的文件原子更新；Web 端由 Rust 桥接写入 NSH 的站点存储（浏览器 `localStorage`）。使用框架已有接口让日常 Web 构建继续无需 `wasm-bindgen-cli`。
+Daemon 在数据目录内的 `environment-id` 保存环境 UUID，并在 `secrets/environment-ed25519.pk8` 独立保存 Ed25519 签名密钥。密钥文件由权限为 `0600` 的临时文件原子发布，并发初始化复用先发布的密钥。后续 Connect 注册可用它签署挑战。SQLite 中配对码、会话凭据和票据只保存摘要。客户端按环境 UUID 保存各配对地址的独立凭据。学习到的地址记录凭据来源，每次连接都复核传输策略。通过 HTTPS、回环或 Tailnet 签发的凭据只能用于原地址、HTTPS 或环境公布的 Tailnet 路由。原生端以权限 `0600` 的文件原子更新；Web 端由 Rust 桥接写入 NSH 的站点存储（浏览器 `localStorage`）。使用框架已有接口让日常 Web 构建继续无需 `wasm-bindgen-cli`。
 
 ## 7. 同步协议
 

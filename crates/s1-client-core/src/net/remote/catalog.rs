@@ -105,7 +105,11 @@ mod platform {
                 label: "First".into(),
                 paired_origin: "https://one.invalid".into(),
                 routes: vec![],
-                token: "private".into(),
+                credential: super::super::super::Credential {
+                    token: "private".into(),
+                    issuing_network: None,
+                },
+                alternates: Default::default(),
             };
             write(dir.path(), &row).unwrap();
             row.label = "Renamed".into();

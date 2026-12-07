@@ -940,14 +940,24 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .await
         .unwrap();
     let (alternate_link, alternate) = loopback::Loopback::tcp(peer_daemon.remote).await;
-    alternate_link.set_online(false).await;
     let alternate_origin = format!("http://{alternate}");
-    saved.routes.push(s1_client_core::net::remote::Route {
-        id: alternate_origin.clone(),
-        origin: alternate_origin.clone(),
-        network: s1_client_core::net::remote::RouteNetwork::Loopback,
-        learned: false,
-    });
+    let grant = cli(vec!["pair".into()]).await;
+    let code = grant
+        .lines()
+        .find_map(|l| l.strip_prefix("Token: "))
+        .unwrap();
+    let invite =
+        s1_client_core::net::remote::preview(&format!("{alternate_origin}/pair#token={code}"))
+            .await
+            .unwrap();
+    saved
+        .keep_pairing(
+            s1_client_core::net::remote::confirm(invite, "Alternate".into())
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+    alternate_link.set_online(false).await;
     let (handle, inbox) = s1_client_core::net::remote_channel();
     let (tx, rx) = mpsc::unbounded_channel();
     let (wake, signal) = tokio::sync::watch::channel(s1_client_core::net::remote::Wake::default());
