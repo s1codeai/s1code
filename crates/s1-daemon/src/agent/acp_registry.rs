@@ -66,13 +66,6 @@ fn failure(error: RegistryError, fallback: AcpRegistryFailure) -> AcpRegistryFai
     }
 }
 
-fn https_client() -> Client {
-    Client::builder()
-        .https_only(true)
-        .build()
-        .expect("HTTPS client")
-}
-
 #[derive(Default)]
 struct Cache {
     agents: Option<Arc<Vec<Agent>>>,
@@ -95,7 +88,7 @@ impl Registry {
             root: home
                 .and_then(|home| std::path::absolute(home).ok())
                 .map(|home| home.join("acp-registry")),
-            client: https_client(),
+            client: crate::http::https().build().expect("HTTPS client"),
             cache: Mutex::default(),
             installs: Mutex::default(),
             #[cfg(any(test, feature = "fake-agent"))]
@@ -164,13 +157,8 @@ impl Registry {
     }
 
     async fn fetch(&self) -> Result<(Vec<u8>, Vec<Agent>), RegistryError> {
-        let mut response = self
-            .client
-            .get(INDEX_URL)
-            .timeout(RETRY_AFTER)
-            .send()
-            .await?
-            .error_for_status()?;
+        let request = self.client.get(INDEX_URL).timeout(RETRY_AFTER);
+        let mut response = crate::http::send(request).await?.error_for_status()?;
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await? {
             if (bytes.len() + chunk.len()) as u64 > MAX_INDEX_BYTES {

@@ -4749,3 +4749,86 @@ settings.registry.archiveInvalid:
 settings.registry.installFailed:
   en: "Installation failed."
   zh-CN: "安装失败。"
+settings.page.sourceControl:
+  en: "Source Control"
+  zh-CN: "源码托管"
+
+settings.sourceControl.git:
+  en: "Git"
+  zh-CN: "Git"
+
+settings.sourceControl.github:
+  en: "GitHub"
+  zh-CN: "GitHub"
+
+settings.sourceControl.versionControl:
+  en: "Version Control"
+  zh-CN: "版本控制"
+
+settings.sourceControl.providers:
+  en: "Source control providers"
+  zh-CN: "源码托管服务"
+
+settings.sourceControl.scan:
+  en: "Scan"
+  zh-CN: "扫描"
+
+settings.sourceControl.rescan:
+  en: "Rescan Git and hosting integrations"
+  zh-CN: "重新扫描 Git 和托管服务"
+
+settings.sourceControl.scanning:
+  en: "Scanning Git and hosting integrations…"
+  zh-CN: "正在扫描 Git 和托管服务…"
+
+settings.sourceControl.scanFailed:
+  en: "Could not scan the server environment"
+  zh-CN: "无法扫描 Daemon 环境"
+
+settings.sourceControl.offline:
+  en: "Connect an environment to inspect its version control tools and hosting integrations."
+  zh-CN: "连接环境后即可查看版本控制工具和托管服务。"
+
+settings.sourceControl.version:
+  en: "Version %{version}"
+  zh-CN: "版本 %{version}"
+
+settings.sourceControl.installed:
+  en: "Installed"
+  zh-CN: "已安装"
+
+settings.sourceControl.missing:
+  en: "Not installed"
+  zh-CN: "未安装"
+
+settings.sourceControl.installGit:
+  en: "Install Git from https://git-scm.com/downloads or with your package manager."
+  zh-CN: "从 https://git-scm.com/downloads 安装 Git，或使用包管理器安装。"
+
+settings.sourceControl.installGh:
+  en: "Install the GitHub command-line tool (gh) via https://cli.github.com/ or your package manager (for example brew install gh)."
+  zh-CN: "从 https://cli.github.com/ 安装 GitHub 命令行工具（gh），或通过包管理器安装（例如 brew install gh）。"
+
+settings.sourceControl.signedIn:
+  en: "Signed in"
+  zh-CN: "已登录"
+
+settings.sourceControl.signedOut:
+  en: "Not signed in"
+  zh-CN: "未登录"
+
+settings.sourceControl.authUnknown:
+  en: "Sign-in status unknown"
+  zh-CN: "登录状态未知"
+
+settings.sourceControl.accountOnHost:
+  en: "%{account} on %{host}"
+  zh-CN: "%{account}（%{host}）"
+
+settings.sourceControl.environmentToken:
+  en: "Using %{variable} from the server environment."
+  zh-CN: "正在使用 Daemon 环境中的 %{variable}。"
+
+settings.sourceControl.loginHint:
+  en: "Run gh auth login to authenticate GitHub CLI."
+  zh-CN: "运行 gh auth login 登录 GitHub CLI。"

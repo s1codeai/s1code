@@ -41,6 +41,8 @@ rmcp.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 http.workspace = true
+httpdate = "1"
+
 http-body-util.workspace = true
 bytes.workspace = true
 bzip2 = "0.6"

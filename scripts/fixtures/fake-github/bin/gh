@@ -2,19 +2,33 @@
 set -eu
 
 case "$*" in
-    "auth token"|"auth status")
+    "--version")
+        printf '%s\n' 'gh version 2.81.0 (fixture)'
+        exit 0
+        ;;
+    "auth token"|"auth token --hostname github.com"|"auth token --hostname github.com --user s1-test")
         if [ "${S1_FAKE_GH_LOGGED_OUT:-0}" = 1 ]; then
             printf '%s\n' 'No fake GitHub login' >&2
             exit 1
         fi
+        printf '%s\n' 's1-test-github-token'
+        ;;
+    "auth status")
+        if [ "${S1_FAKE_GH_LOGGED_OUT:-0}" = 1 ]; then
+            printf '%s\n' 'No fake GitHub login' >&2
+            exit 1
+        fi
+        printf '%s\n' 'Logged in to github.com as s1-test' >&2
+        ;;
+    "auth status --json hosts")
+        if [ "${S1_FAKE_GH_LOGGED_OUT:-0}" = 1 ]; then
+            printf '%s\n' '{"hosts":{}}'
+            exit 1
+        fi
+        printf '%s\n' '{"hosts":{"github.com":[{"state":"success","active":true,"host":"github.com","login":"s1-test","tokenSource":"keyring"}]}}'
         ;;
     *)
         printf '%s\n' 'Unsupported fake gh command' >&2
         exit 2
         ;;
-esac
-
-case "$2" in
-    token) printf '%s\n' 's1-test-github-token' ;;
-    status) printf '%s\n' 'Logged in to github.com as s1-test' >&2 ;;
 esac

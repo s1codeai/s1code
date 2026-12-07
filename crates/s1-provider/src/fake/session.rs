@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use s1_protocol::shell::is_compact_command;
@@ -29,6 +30,7 @@ enum Script {
     Compact,
     Parser,
     RevisedPlan,
+    GitHubCommand(github::Action),
     Scenario(&'static Scenario),
 }
 
@@ -44,6 +46,7 @@ async fn play(mut turn: Turn<'_>, script: Script) -> Option<Ended> {
         Script::Compact => turn.compact().await,
         Script::Parser => turn.repair_parser().await,
         Script::RevisedPlan => turn.revised_plan().await,
+        Script::GitHubCommand(action) => turn.github(action, false).await,
         Script::Scenario(scenario) => turn.play(scenario).await,
     };
     let (stop, failure) = match outcome {
@@ -77,6 +80,7 @@ struct Session {
     pace: Duration,
     cwd: PathBuf,
     mcp: Option<McpServerConfig>,
+    github_fixture: Option<SocketAddr>,
     model: Option<String>,
     interaction: InteractionMode,
     proposed: bool,
@@ -100,6 +104,10 @@ impl Session {
             pace,
             cwd: config.cwd,
             mcp: config.mcp,
+            github_fixture: config
+                .env
+                .get("S1_FAKE_GITHUB_URL")
+                .and_then(|url| github::origin(url)),
             model: config.model,
             interaction: config.interaction_mode,
             proposed: false,
@@ -124,10 +132,14 @@ impl Session {
                             (self.context + TURN_TOKENS).min(FAKE_CONTEXT_WINDOW - 4_000);
                     }
                     let selected = self.model.as_deref().and_then(scenarios::select);
-                    let script = match selected {
-                        _ if wake => Script::Wake,
-                        _ if compacting => Script::Compact,
-                        selected => self.script(selected.map(|(scenario, _)| scenario)),
+                    let script = if wake {
+                        Script::Wake
+                    } else if compacting {
+                        Script::Compact
+                    } else if let Some(action) = github::Action::from_prompt(&text) {
+                        Script::GitHubCommand(action)
+                    } else {
+                        self.script(selected.map(|(scenario, _)| scenario))
                     };
                     let variant = selected.and_then(|(_, variant)| variant);
                     let turn = self.turn(&mut commands, variant, &text, &attachments);
@@ -190,6 +202,7 @@ impl Session {
             context: self.context,
             cwd: &self.cwd,
             mcp: self.mcp.as_ref(),
+            github_fixture: self.github_fixture,
             pace: self.pace,
             events: &self.events,
             commands,

@@ -3,6 +3,7 @@ import { signal } from "nsh";
 export type SettingsPage =
   | "general"
   | "providers"
+  | "source-control"
   | "chat"
   | "workspaces"
   | "archived"

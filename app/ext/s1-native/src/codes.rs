@@ -1,8 +1,8 @@
 use nsh_core::prelude::*;
 use s1_client_core::git_actions;
 use s1_protocol::{
-    acp_registry, checkpoint, context, git_action, item, model, permission, settings, task,
-    workbench, worktree,
+    acp_registry, checkpoint, context, git_action, item, model, permission, settings,
+    source_control, task, workbench, worktree,
 };
 
 use crate::bridge::Bridge;
@@ -42,6 +42,14 @@ macro_rules! mirror {
         }
     };
 }
+
+mirror!(
+    SourceControlAuthStatus = source_control::SourceControlProviderAuthStatus {
+        Authenticated,
+        Unauthenticated,
+        Unknown,
+    }
+);
 
 mirror!(
     FailureCode = s1_protocol::ErrorCode {
