@@ -78,8 +78,8 @@ export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
   return result;
 }
 
-export async function addProjectAt(path: string): Promise<ActionResult> {
-  const result = await Client.createProject(LOCAL, path);
+export async function addProjectAt(path: string, envId: string = LOCAL): Promise<ActionResult> {
+  const result = await Client.createProject(envId, path);
   if (result.ok && result.id) setPreferredProject(result.id);
   return result;
 }
@@ -89,8 +89,8 @@ export async function addProject(title: string): Promise<ActionResult | null> {
   return path ? addProjectAt(path) : null;
 }
 
-export async function ensureScratchProject(): Promise<ActionResult> {
-  const result = await Client.ensureScratchProject(LOCAL);
+export async function ensureScratchProject(envId: string = LOCAL): Promise<ActionResult> {
+  const result = await Client.ensureScratchProject(envId);
   if (result.ok && result.id && preferredProject() === NO_WORKSPACE) setPreferredProject(result.id);
   return result;
 }
@@ -113,6 +113,7 @@ function titleFrom(text: string): string {
 }
 
 type ThreadChoice = {
+  envId: string;
   projectId: string;
   agentId: string;
   mode: PermissionMode;
@@ -125,7 +126,7 @@ type ThreadChoice = {
 
 export async function createThreadFromDraft(choice: ThreadChoice, text: string): Promise<ActionResult> {
   if (!text.trim()) return { ok: false, code: "emptyMessage" };
-  const created = await Client.createThreadWithOptions(LOCAL, choice.projectId, choice.agentId, {
+  const created = await Client.createThreadWithOptions(choice.envId, choice.projectId, choice.agentId, {
     permissionMode: choice.mode,
     interactionMode: choice.plan ? "plan" : "default",
     model: choice.model,
@@ -139,8 +140,8 @@ export async function createThreadFromDraft(choice: ThreadChoice, text: string):
   return created;
 }
 
-export async function sendInitialMessage(threadId: string, text: string): Promise<ActionResult> {
-  const sent = await Client.sendInitialMessage(LOCAL, threadId, text);
-  if (sent.ok) openThread(threadId, LOCAL);
+export async function sendInitialMessage(envId: string, threadId: string, text: string): Promise<ActionResult> {
+  const sent = await Client.sendInitialMessage(envId, threadId, text);
+  if (sent.ok) openThread(threadId, envId);
   return sent;
 }

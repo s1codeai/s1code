@@ -20,6 +20,7 @@ import { currentThreadId, startNewThread, unwatchSubagent, watchSubagent } from 
 import { source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { FolderPromptHost } from "../newthread/FolderPrompt";
+import { PairDialogHost } from "../environments/PairDialog";
 import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
 import {
   activeSideChat,
@@ -135,6 +136,7 @@ export function Shell() {
       <SearchPalette />
       <ConfirmHost />
       <FolderPromptHost />
+      <PairDialogHost />
       <ToastHost />
     </View>
   );

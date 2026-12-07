@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 
-test("a restored remote environment synchronizes and disconnects when its owner revokes the device", async ({ page }) => {
+test("pairing through the dialog adds a remote environment that restores after reload and disconnects when revoked", async ({ page }) => {
   const home = mkdtempSync("/tmp/s1-paired-");
   const socket = join(home, "d.sock");
   const binary = resolve("../../target/debug/s1-daemon");
@@ -29,34 +29,29 @@ test("a restored remote environment synchronizes and disconnects when its owner 
     expect(line).toBeDefined();
     const invitation = new URL(line!.slice("Pairing URL: ".length));
 
-    const local = page.waitForEvent("websocket", socket => new URL(socket.url()).pathname === "/s1-dev/socket");
     await page.goto("/");
-    await local;
-    await page.evaluate(async raw => {
-      const link = new URL(raw);
-      const origin = link.origin;
-      const descriptor = await fetch(origin + "/.well-known/s1/environment");
-      if (!descriptor.ok) throw new Error("Could not load the environment descriptor");
-      const { environmentId: id, label } = await descriptor.json();
-      const exchange = await fetch(origin + "/oauth/token", {
-        method: "POST",
-        body: new URLSearchParams({
-          grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
-          subject_token: new URLSearchParams(link.hash.slice(1)).get("token")!,
-          subject_token_type: "urn:s1:params:oauth:token-type:environment-bootstrap",
-          requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
-          client_label: "Browser fixture",
-        }),
-      });
-      if (!exchange.ok) throw new Error("Could not exchange the pairing code");
-      const { access_token: token } = await exchange.json();
-      function loopback(origin: string) {
-        const id = origin;
-        return { id, origin, network: "loopback", learned: false };
-      }
-      const entry = { id, label, paired_origin: origin, routes: [loopback(origin)], token };
-      localStorage.setItem("nsh:dev.s1code.app:remote-environment/" + id, JSON.stringify(entry));
-    }, invitation.href);
+    await page.getByTestId("sidebar").getByRole("button", { name: "New Chat", exact: true }).click();
+    await page.getByTestId("new-project-menu").click();
+    await page.getByTestId("new-add-environment").click();
+    const dialog = page.getByTestId("pair-dialog");
+    const link = dialog.getByTestId("pair-link").locator("input");
+    await expect(link).toBeFocused();
+    await link.fill("not a link");
+    await dialog.getByTestId("pair-continue").click();
+    await expect(dialog.getByTestId("pair-error")).toHaveText("That is not a valid pairing link");
+
+    await link.fill(invitation.href);
+    await dialog.getByTestId("pair-continue").click();
+    await expect(dialog.getByTestId("pair-preview")).toContainText(invitation.origin);
+    await dialog.getByTestId("pair-device-name").locator("input").fill("Browser fixture");
+    await dialog.getByTestId("pair-connect").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText(/^Connected to /)).toBeVisible();
+
+    await page.getByTestId("new-project-menu").click();
+    const remoteItem = page.getByTestId(/^new-env-(?!local$)/);
+    await expect(remoteItem).toHaveCount(1);
+    await page.keyboard.press("Escape");
 
     const synchronized = page.waitForEvent("websocket", ws => new URL(ws.url()).host === invitation.host)
       .then(async ws => {

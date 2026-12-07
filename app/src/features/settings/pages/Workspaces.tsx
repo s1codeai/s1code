@@ -141,7 +141,7 @@ export function WorkspacesPage() {
       <SettingGroup
         trailing={
           <Target entry={addWorkspace}>
-            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={!isLive()} onPress={pickProject} testID="workspace-add" />
+            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={!isLive()} onPress={() => pickProject()} testID="workspace-add" />
           </Target>
         }
       >

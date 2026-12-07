@@ -4713,3 +4713,199 @@ settings.registry.archiveInvalid:
 settings.registry.installFailed:
   en: "Installation failed."
   zh-CN: "安装失败。"
+
+env.remote:
+  en: "Remote environment"
+  zh-CN: "远程环境"
+
+transport.remote:
+  en: "Remote"
+  zh-CN: "远程"
+
+route.loopback:
+  en: "Loopback"
+  zh-CN: "本机回环"
+
+route.lan:
+  en: "Local network"
+  zh-CN: "局域网"
+
+route.tailnet:
+  en: "Tailscale"
+  zh-CN: "Tailscale"
+
+route.public:
+  en: "Internet"
+  zh-CN: "公网"
+
+route.via:
+  en: "Connected via %{network}"
+  zh-CN: "已通过%{network}连接"
+
+route.line:
+  en: "%{network} · %{origin}"
+  zh-CN: "%{network} · %{origin}"
+
+connection.available:
+  en: "Not connected"
+  zh-CN: "未连接"
+
+connection.reconnecting:
+  en: "Reconnecting…"
+  zh-CN: "正在重连…"
+
+connection.reconnectingAfter:
+  en: "Reconnecting: %{reason}"
+  zh-CN: "正在重连：%{reason}"
+
+remote.failure.unreachable:
+  en: "Environment unreachable"
+  zh-CN: "无法连接到该环境"
+
+remote.failure.relay:
+  en: "Relay unavailable"
+  zh-CN: "中继不可用"
+
+remote.failure.permission:
+  en: "Permission denied"
+  zh-CN: "没有权限"
+
+remote.failure.dns:
+  en: "Host name not found"
+  zh-CN: "找不到主机名"
+
+remote.failure.tls:
+  en: "Secure connection failed"
+  zh-CN: "安全连接失败"
+
+remote.failure.timeout:
+  en: "Connection timed out"
+  zh-CN: "连接超时"
+
+remote.failure.clockSkew:
+  en: "Clocks on the two machines differ too much"
+  zh-CN: "两台机器的时间相差过大"
+
+remote.failure.approvalPending:
+  en: "Waiting for approval on the host"
+  zh-CN: "等待宿主机批准"
+
+remote.failure.invalidResponse:
+  en: "Unexpected response from the environment"
+  zh-CN: "环境返回了无法识别的响应"
+
+failure.unknownEnvironment:
+  en: "This environment is no longer paired"
+  zh-CN: "该环境已不再配对"
+
+failure.invalidPairingLink:
+  en: "That is not a valid pairing link"
+  zh-CN: "这不是有效的配对链接"
+
+failure.remoteAuthentication:
+  en: "The pairing code is invalid, expired, or revoked. Create a new one on the host."
+  zh-CN: "配对码无效、已过期或已被撤销，请在宿主机上重新生成。"
+
+failure.environmentMismatch:
+  en: "The environment at this address is a different machine"
+  zh-CN: "该地址上的环境是另一台机器"
+
+failure.environmentStorage:
+  en: "Could not save the environment's credentials"
+  zh-CN: "无法保存该环境的凭据"
+
+failure.insufficientScope:
+  en: "This device is not allowed to do that"
+  zh-CN: "此设备无权执行该操作"
+
+failure.localOwnerRequired:
+  en: "Only the host machine can do that"
+  zh-CN: "只有宿主机本身能执行该操作"
+
+failure.tailnetUnavailable:
+  en: "Tailscale is not available"
+  zh-CN: "Tailscale 不可用"
+
+settings.group.remote:
+  en: "Remote environments"
+  zh-CN: "远程环境"
+
+remote.add:
+  en: "Add environment"
+  zh-CN: "添加环境"
+
+remote.retry:
+  en: "Reconnect"
+  zh-CN: "重新连接"
+
+remote.none:
+  en: "No remote environments"
+  zh-CN: "没有远程环境"
+
+remote.noneHint:
+  en: "Run s1-daemon pair on another machine, then add it here with the link it prints."
+  zh-CN: "在另一台机器上运行 s1-daemon pair，再用它输出的链接在这里添加。"
+
+remote.forget.title:
+  en: "Remove environment?"
+  zh-CN: "移除该环境？"
+
+remote.forget.body:
+  en: "Its threads disappear from this device until you pair it again. Nothing on the remote machine is deleted."
+  zh-CN: "在重新配对前，它的对话不再显示在此设备上。远端机器上的内容不会被删除。"
+
+remote.forget.action:
+  en: "Remove"
+  zh-CN: "移除"
+
+remote.pair.title:
+  en: "Add environment"
+  zh-CN: "添加环境"
+
+remote.pair.confirmTitle:
+  en: "Connect to this environment?"
+  zh-CN: "连接到这个环境？"
+
+remote.pair.continue:
+  en: "Continue"
+  zh-CN: "继续"
+
+remote.pair.back:
+  en: "Back"
+  zh-CN: "返回"
+
+remote.pair.connect:
+  en: "Connect"
+  zh-CN: "连接"
+
+remote.pair.link:
+  en: "Pairing link"
+  zh-CN: "配对链接"
+
+remote.pair.linkPlaceholder:
+  en: "https://host/pair#token=…"
+  zh-CN: "https://host/pair#token=…"
+
+remote.pair.linkHint:
+  en: "Run s1-daemon pair on the other machine and paste the link it prints. Links expire after 5 minutes."
+  zh-CN: "在另一台机器上运行 s1-daemon pair，粘贴它输出的链接。链接 5 分钟后失效。"
+
+remote.pair.deviceName:
+  en: "Device name"
+  zh-CN: "设备名称"
+
+remote.pair.deviceHint:
+  en: "The host lists this device under this name and can revoke it."
+  zh-CN: "宿主机会以此名称列出本设备，并可随时撤销。"
+
+remote.pair.webDevice:
+  en: "s1code in a browser"
+  zh-CN: "浏览器中的 s1code"
+
+remote.pair.appDevice:
+  en: "s1code app"
+  zh-CN: "s1code 应用"
+
+remote.pair.connected:
+  en: "Connected to %{name}"
+  zh-CN: "已连接到 %{name}"

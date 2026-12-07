@@ -14,6 +14,7 @@ import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
+import { openPairDialog } from "../environments/actions";
 import { openProviderSettings } from "../settings/SettingsView";
 import { reportAsync } from "../../shared/feedback";
 import { agentName, threadTitle, workspaceName } from "../../shared/names";
@@ -104,7 +105,8 @@ function appCommands(): PaletteCommand[] {
   const group = t("search.actions");
   return [
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: () => startNewThread() },
-    { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: pickProject },
+    { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: () => pickProject() },
+    { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openPairDialog },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },

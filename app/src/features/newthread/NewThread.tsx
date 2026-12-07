@@ -2,15 +2,17 @@ import { resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { pickerSelection } from "../../store/models";
 import { rememberModel } from "../../store/settings";
-import { agents, environmentOf, LOCAL, NO_WORKSPACE, scratchProject, settings, workspaces, isLive, localOnline } from "../../store/session";
+import { agentsIn, environmentOf, environments, isLive, isOnline, LOCAL, NO_WORKSPACE, projectKey, scratchProjectIn, settings, workspacesIn } from "../../store/session";
 import {
   clearDraftAgent,
   clearDraftWorkspaceSeed,
   draftAgentId,
   draftWorkspaceSeed,
   newDraftRevision,
+  newThreadEnv,
   newThreadSelection,
   preferredProject,
+  setNewThreadEnv,
   setPreferredProject,
 } from "../../store/selection";
 import { ensureScratchProject, projectWorktreeOptions, createThreadFromDraft, sendInitialMessage } from "../../store/threads";
@@ -30,12 +32,14 @@ import { report, reportAsync } from "../../shared/feedback";
 import { MainTitleBar } from "../shell/Chrome";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { pickProject } from "./actions";
+import { openPairDialog } from "../environments/actions";
+import { environmentName } from "../../shared/names";
 
 const draft = signal("");
 const modeChoice = signal<PermissionMode | null>(null);
 const modelChoice = signal<{ revision: number; selection: ModelSelectionView } | null>(null);
 const planChoice = signal(false);
-const pendingInitialMessage = signal<{ threadId: string; text: string } | null>(null);
+const pendingInitialMessage = signal<{ envId: string; threadId: string; text: string } | null>(null);
 const workspaceChoice = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
 
 const starters: { id: string; icon: IconName; label: () => string; prompt: () => string }[] = [
@@ -43,6 +47,14 @@ const starters: { id: string; icon: IconName; label: () => string; prompt: () =>
   { id: "review", icon: "diff", label: () => t("new.starter.review"), prompt: () => t("new.starter.reviewPrompt") },
   { id: "tests", icon: "check-circle", label: () => t("new.starter.tests"), prompt: () => t("new.starter.testsPrompt") },
 ];
+
+function chosenEnv(): string {
+  const env = newThreadEnv();
+  return environmentOf(env) ? env : LOCAL;
+}
+
+const envAgents = () => agentsIn(chosenEnv());
+const envOnline = () => isOnline(chosenEnv());
 
 function chosenMode(): PermissionMode {
   return supportedMode(chosenAgent()?.capabilities.permissionModes ?? [], modeChoice() ?? settings().defaultPermission);
@@ -52,31 +64,31 @@ function chosenModel(): ModelSelectionView | undefined {
   const picked = modelChoice();
   const choice = !draftAgentId() && picked && (picked.revision === newDraftRevision() || draft().trim())
     ? picked.selection : null;
-  return choice && agents().some((agent) => agent.available && agent.agentId === choice.agentId)
-    ? pickerSelection(choice.agentId, undefined, choice)
-    : newThreadSelection(chosenProject()?.defaultAgentId ?? undefined);
+  return choice && envAgents().some((agent) => agent.available && agent.agentId === choice.agentId)
+    ? pickerSelection(choice.agentId, undefined, choice, chosenEnv())
+    : newThreadSelection(chosenProject()?.defaultAgentId ?? undefined, chosenEnv());
 }
 
 function noWorkspace(): boolean {
   const preferred = preferredProject();
-  if (preferred === NO_WORKSPACE || (preferred !== null && preferred === scratchProject()?.projectId)) return true;
-  return workspaces().length === 0;
+  if (preferred === NO_WORKSPACE || (preferred !== null && preferred === scratchProjectIn(chosenEnv())?.projectId)) return true;
+  return workspacesIn(chosenEnv()).length === 0;
 }
 
 function chosenProject(): ProjectView | undefined {
-  if (noWorkspace()) return scratchProject();
-  const list = workspaces();
+  if (noWorkspace()) return scratchProjectIn(chosenEnv());
+  const list = workspacesIn(chosenEnv());
   return list.find((project) => project.projectId === preferredProject()) ?? list[0];
 }
 
 function chooseNoWorkspace() {
   setPreferredProject(NO_WORKSPACE);
-  reportAsync(ensureScratchProject());
+  reportAsync(ensureScratchProject(chosenEnv()));
 }
 
 function chosenAgent(): AgentView | undefined {
   const id = chosenModel()?.agentId;
-  return agents().find((agent) => agent.agentId === id);
+  return envAgents().find((agent) => agent.agentId === id);
 }
 
 function WorkspaceMenu() {
@@ -92,11 +104,11 @@ function WorkspaceMenu() {
           testID="new-project-menu"
           leading={
             <View class="shrink-0 pl-[5px]">
-              <EnvIndicator envId={LOCAL} />
+              <EnvIndicator envId={chosenEnv()} />
             </View>
           }
           label={noWorkspace() ? t("new.noWorkspace") : (chosenProject()?.name ?? t("new.project"))}
-          detail={localOnline() ? undefined : connectionDetail(environmentOf(LOCAL))}
+          detail={envOnline() ? undefined : connectionDetail(environmentOf(chosenEnv()))}
           detailTone="warning"
         />
       }
@@ -110,7 +122,7 @@ function WorkspaceMenu() {
         disabled={!isLive()}
         onSelect={chooseNoWorkspace}
       />
-      <Each of={workspaces()} key={(project) => project.projectId}>
+      <Each of={workspacesIn(chosenEnv())} key={projectKey}>
         {(project) => (
           <MenuItem
             checkable
@@ -120,16 +132,29 @@ function WorkspaceMenu() {
           />
         )}
       </Each>
-      <MenuItem testID="new-add-project" icon="workspace-add" disabled={!isLive()} label={t("new.addProject")} onSelect={pickProject} />
+      <MenuItem
+        testID="new-add-project"
+        icon="workspace-add"
+        disabled={!isLive() || !envOnline()}
+        label={t("new.addProject")}
+        onSelect={() => pickProject(chosenEnv())}
+      />
       <MenuSeparator />
       <MenuNote text={t("envbar.runOn")} />
-      <MenuItem
-        checkable
-        checked
-        leading={<EnvIndicator envId={LOCAL} />}
-        label={t("env.local")}
-        description={localOnline() ? undefined : connectionDetail(environmentOf(LOCAL))}
-      />
+      <Each of={environments()} key={(env) => env.envId}>
+        {(env) => (
+          <MenuItem
+            testID={`new-env-${env().envId}`}
+            checkable
+            checked={chosenEnv() === env().envId}
+            leading={<EnvIndicator envId={env().envId} />}
+            label={environmentName(env())}
+            description={env().connection === "online" ? undefined : connectionDetail(env())}
+            onSelect={() => setNewThreadEnv(env().envId)}
+          />
+        )}
+      </Each>
+      <MenuItem testID="new-add-environment" icon="plus" label={t("remote.add")} onSelect={openPairDialog} />
     </Menu>
   );
 }
@@ -247,16 +272,16 @@ function Compose() {
   };
   const baseChosen = () => workspace().mode !== "worktree" || workspace().baseRef != null;
   const draftReady = () => baseChosen() && draft().trim().length > 0 && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined;
-  const ready = () => isLive() && !sending() && (pendingInitialMessage() !== null || draftReady());
+  const ready = () => isLive() && envOnline() && !sending() && (pendingInitialMessage() !== null || draftReady());
   const stageText = (current: "creating" | "sending") => {
     if (current === "sending") return t("new.worktree.sendingFirst");
     return workspace().mode === "worktree" ? t("new.worktree.creating") : t("new.worktree.creatingThread");
   };
   const target = async (): Promise<string | undefined> => {
     if (!noWorkspace()) return chosenProject()?.projectId;
-    const existing = scratchProject()?.projectId;
+    const existing = scratchProjectIn(chosenEnv())?.projectId;
     if (existing) return existing;
-    const ensured = await ensureScratchProject();
+    const ensured = await ensureScratchProject(chosenEnv());
     if (!ensured.ok) report(ensured);
     return ensured.ok ? (ensured.id ?? undefined) : undefined;
   };
@@ -276,18 +301,20 @@ function Compose() {
         if (!projectId) return;
         const { modelId: model, effort, serviceTier } = choice;
         const plan = planChoice() && agent.capabilities.plan;
+        const envId = chosenEnv();
         const result = await createThreadFromDraft({
+          envId,
           projectId, agentId: agent.agentId, mode: chosenMode(), model, effort, serviceTier, plan, workspace: chosenWorkspace,
         }, text);
         if (!result.ok || !result.id) {
           error.set({ text: failureText(result.code), detail: result.detail, localFallback: result.code === "worktreeFetchFailed" });
           return;
         }
-        pending = { threadId: result.id, text };
+        pending = { envId, threadId: result.id, text };
         pendingInitialMessage.set(pending);
       }
       stage.set("sending");
-      const result = await sendInitialMessage(pending.threadId, pending.text);
+      const result = await sendInitialMessage(pending.envId, pending.threadId, pending.text);
       if (result.ok) {
         pendingInitialMessage.set(null);
         draft.set("");
@@ -309,7 +336,7 @@ function Compose() {
     const optionsOnly = previous?.agentId === selection.agentId && previous.modelId === selection.modelId;
     modelChoice.set({ revision: newDraftRevision(), selection });
     clearDraftAgent();
-    reportAsync(rememberModel(selection, optionsOnly));
+    if (chosenEnv() === LOCAL) reportAsync(rememberModel(selection, optionsOnly));
   };
   return (
     <View class="relative w-full gap-2">
@@ -340,7 +367,8 @@ function Compose() {
         picker={(open) => (
           <ModelPicker
             open={open}
-            catalog={agents()}
+            catalog={envAgents()}
+            resolveSelection={(agentId, modelId, current) => pickerSelection(agentId, modelId, current, chosenEnv())}
             testID="new-agent-menu"
             agentTestID="new-agent"
             selection={chosenModel()}

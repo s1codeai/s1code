@@ -10,12 +10,13 @@ export function threadTitle(thread: Pick<ThreadView, "title">): string {
   return thread.title || t("thread.untitled");
 }
 
-const environmentNames: Record<EnvironmentKind, () => string> = {
+const environmentNames: Record<EnvironmentKind, (env: EnvironmentView | undefined) => string> = {
   local: () => t("env.local"),
+  remote: (env) => env?.label || env?.envId || t("env.remote"),
 };
 
 export function environmentName(env: EnvironmentView | undefined): string {
-  return environmentNames[env?.kind ?? "local"]();
+  return environmentNames[env?.kind ?? "local"](env);
 }
 
 export function workspaceName(project: ProjectView | undefined): string {

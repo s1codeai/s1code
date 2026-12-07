@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { batch, signal } from "nsh";
 import { Client } from "s1-native";
 import type { AgentView, ApprovalView, Connection, EnvironmentView, ProjectView, SettingsView, ThreadRef, ThreadView } from "./types";
 import { connectWeb } from "./web";
@@ -21,10 +21,22 @@ function listeners<A extends unknown[]>() {
   };
 }
 
+function perEnv<T>(initial: T[]) {
+  const store = signal<Record<string, T[]>>({ [LOCAL]: initial });
+  return {
+    of: (envId: string): T[] => store()[envId] ?? [],
+    all: (): T[] => Object.values(store()).flat(),
+    set: (envId: string, next: T[]) => store.set({ ...store(), [envId]: next }),
+    drop: (envId: string) => store.set(Object.fromEntries(Object.entries(store()).filter(([key]) => key !== envId))),
+  };
+}
+
 const environmentsSignal = signal<EnvironmentView[]>(Client.environments());
-const projectsSignal = signal<ProjectView[]>(Client.projects(LOCAL));
-const threadsSignal = signal<ThreadView[]>(Client.threads(LOCAL));
-const agentsSignal = signal<AgentView[]>(Client.agents(LOCAL));
+const projectsByEnv = perEnv<ProjectView>(Client.projects(LOCAL));
+const threadsByEnv = perEnv<ThreadView>(Client.threads(LOCAL));
+const agentsByEnv = perEnv<AgentView>(Client.agents(LOCAL));
+const projectsSignal = projectsByEnv.all;
+const threadsSignal = threadsByEnv.all;
 const settingsSignal = signal<SettingsView>(Client.settings(LOCAL));
 const approvalsSignal = signal<ApprovalView[]>(Client.approvals());
 const sourceSignal = signal<"pending" | "live">("pending");
@@ -44,6 +56,7 @@ export async function connect() {
   sourceSignal.set("live");
   if (Client.canConnect()) await Client.connectLocal();
   else connectWeb();
+  await Client.restoreEnvironments();
 }
 
 export const source = () => sourceSignal();
@@ -56,13 +69,22 @@ export const environmentOf = (envId: string) => environmentsSignal().find((env) 
 export const localEnvironment = () => environmentOf(LOCAL);
 export const isOnline = (envId: string) => environmentOf(envId)?.connection === "online";
 export const localOnline = () => isOnline(LOCAL);
+export const environments = () => environmentsSignal();
+export const remoteEnvironments = () => environmentsSignal().filter((env) => env.kind === "remote");
 
-export const agents = () => agentsSignal();
-export const agentOf = (agentId: string | null | undefined) => agentsSignal().find((agent) => agent.agentId === agentId);
+export const agentsIn = agentsByEnv.of;
+export const agents = () => agentsIn(LOCAL);
+export function agentOf(agentId: string | null | undefined, envId: string = LOCAL) {
+  return agentsIn(envId).find((agent) => agent.agentId === agentId)
+    ?? (envId === LOCAL ? undefined : agents().find((agent) => agent.agentId === agentId));
+}
 
 export const isScratch = (project: ProjectView | undefined) => project?.kind === "scratch";
+export const projectKey = (project: ProjectView) => `${project.envId}/${project.projectId}`;
 export const workspaces = () => projectsSignal().filter((project) => !isScratch(project));
-export const scratchProject = () => projectsSignal().find((project) => isScratch(project));
+export const workspacesIn = (envId: string) => projectsByEnv.of(envId).filter((project) => !isScratch(project));
+export const scratchProjectIn = (envId: string) => projectsByEnv.of(envId).find((project) => isScratch(project));
+export const scratchProject = () => scratchProjectIn(LOCAL);
 
 export const allThreads = () => threadsSignal();
 export const threads = () => threadsSignal().filter((thread) => !thread.archived);
@@ -124,20 +146,57 @@ export function approvalsFor(threadId: string | null): ApprovalView[] {
   return approvalsSignal().filter((approval) => family.has(approval.threadId) && (own === undefined || approval.envId === own.envId));
 }
 
+function receiveThreads(envId: string, next: ThreadView[]) {
+  const previous = threadsSignal();
+  threadsByEnv.set(envId, next);
+  threadsArrived.emit();
+  if (isLive()) threadsChanged.emit(previous, threadsSignal());
+}
+
+const subscriptions = new Map<string, () => void>();
+
+function subscribe(envId: string) {
+  const stops = [
+    Client.onProjects(envId, (next) => projectsByEnv.set(envId, next)),
+    Client.onThreads(envId, (next) => receiveThreads(envId, next)),
+    Client.onAgents(envId, (next) => agentsByEnv.set(envId, next)),
+  ];
+  projectsByEnv.set(envId, Client.projects(envId));
+  agentsByEnv.set(envId, Client.agents(envId));
+  receiveThreads(envId, Client.threads(envId));
+  subscriptions.set(envId, () => {
+    for (const stop of stops) stop();
+  });
+}
+
+function syncSubscriptions(next: EnvironmentView[]) {
+  const wanted = new Set(next.map((env) => env.envId));
+  for (const env of next) if (env.envId !== LOCAL && !subscriptions.has(env.envId)) subscribe(env.envId);
+  for (const [envId, stop] of subscriptions) {
+    if (wanted.has(envId)) continue;
+    stop();
+    subscriptions.delete(envId);
+    batch(() => {
+      projectsByEnv.drop(envId);
+      agentsByEnv.drop(envId);
+      const previous = threadsSignal();
+      threadsByEnv.drop(envId);
+      if (isLive()) threadsChanged.emit(previous, threadsSignal());
+    });
+  }
+}
+
 Client.onEnvironments((next) => {
   const before = localEnvironment()?.connection;
   environmentsSignal.set(next);
+  syncSubscriptions(next);
   const after = localEnvironment()?.connection;
   if (after !== undefined && after !== before) connectionChanged.emit(after);
 });
-Client.onProjects(LOCAL, (next) => projectsSignal.set(next));
-Client.onThreads(LOCAL, (next) => {
-  const previous = threadsSignal();
-  threadsSignal.set(next);
-  threadsArrived.emit();
-  if (isLive()) threadsChanged.emit(previous, next);
-});
-Client.onAgents(LOCAL, (next) => agentsSignal.set(next));
+syncSubscriptions(environmentsSignal());
+Client.onProjects(LOCAL, (next) => projectsByEnv.set(LOCAL, next));
+Client.onThreads(LOCAL, (next) => receiveThreads(LOCAL, next));
+Client.onAgents(LOCAL, (next) => agentsByEnv.set(LOCAL, next));
 Client.onSettings(LOCAL, (next) => settingsSignal.set(next));
 Client.onApprovals((next) => {
   approvalsSignal.set(next);

@@ -31,7 +31,6 @@ const texts: Record<FailureCode, () => string> = {
   hasRunningChildren: () => t("failure.hasRunningChildren"),
   childStopFailed: () => t("failure.childStopFailed"),
   invalidParams: generic,
-  protocolMismatch: generic,
   handshakeRequired: generic,
   unknownOp: generic,
   alreadyExists: generic,
@@ -39,7 +38,15 @@ const texts: Record<FailureCode, () => string> = {
   homeUnknown: generic,
   liveUnavailable: generic,
   sessionStartFailed: generic,
-  unknownEnvironment: generic,
+  unknownEnvironment: () => t("failure.unknownEnvironment"),
+  protocolMismatch: () => t("connection.protocolMismatch"),
+  invalidPairingLink: () => t("failure.invalidPairingLink"),
+  remoteAuthentication: () => t("failure.remoteAuthentication"),
+  environmentMismatch: () => t("failure.environmentMismatch"),
+  environmentStorage: () => t("failure.environmentStorage"),
+  insufficientScope: () => t("failure.insufficientScope"),
+  localOwnerRequired: () => t("failure.localOwnerRequired"),
+  tailnetUnavailable: () => t("failure.tailnetUnavailable"),
 };
 
 export function failureText(code: FailureCode | null | undefined): string {
