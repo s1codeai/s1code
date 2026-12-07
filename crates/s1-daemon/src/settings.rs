@@ -3,11 +3,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
+use s1_protocol::ids::ProjectId;
 use s1_protocol::model::AgentKind;
 use s1_protocol::model_selection::{ModelOptions, ModelSelection};
 use s1_protocol::settings::{
-    AgentModelPatch, AgentSettings, ProviderInstance, ProviderInstanceMutation, Settings,
-    SettingsUpdateParams, SourceControlWritingStylePatch, UsagePrice, valid_provider_instance_id,
+    AgentModelPatch, AgentSettings, GitSettings, ProjectSettingsOverride, ProviderInstance,
+    ProviderInstanceMutation, RepositoryDefaultsUpdate, Settings, SettingsUpdateParams,
+    SourceControlWritingStylePatch, UsagePrice, valid_provider_instance_id,
 };
 use s1_protocol::shell::split_words;
 use s1_protocol::worktree::WorktreeCleanupRules;
@@ -248,17 +250,12 @@ fn apply(
         next.git.default_auto_pull = enabled;
     }
     if let Some(update) = params.project_auto_pull {
-        let entry = next
-            .git
-            .project_settings_overrides
-            .entry(update.project_id.clone())
-            .or_default();
-        entry.default_auto_pull = update.enabled;
-        if *entry == s1_protocol::settings::ProjectSettingsOverride::default() {
-            next.git
-                .project_settings_overrides
-                .remove(&update.project_id);
-        }
+        update_project_override(&mut next.git, update.project_id, |entry| {
+            entry.default_auto_pull = update.enabled;
+        });
+    }
+    if let Some(update) = params.repository_defaults {
+        apply_repository_defaults(&mut next.git, update);
     }
     if let Some(update) = params.branch_naming {
         apply_branch_naming(&mut next.git, update)?;
@@ -277,6 +274,41 @@ fn apply(
         next.worktree_cleanup = cleanup;
     }
     Ok(())
+}
+
+fn update_project_override(
+    settings: &mut GitSettings,
+    project_id: ProjectId,
+    update: impl FnOnce(&mut ProjectSettingsOverride),
+) {
+    let entry = settings
+        .project_settings_overrides
+        .entry(project_id.clone())
+        .or_default();
+    update(entry);
+    if *entry == ProjectSettingsOverride::default() {
+        settings.project_settings_overrides.remove(&project_id);
+    }
+}
+
+fn apply_repository_defaults(settings: &mut GitSettings, update: RepositoryDefaultsUpdate) {
+    if let Some(project_id) = update.project_id {
+        update_project_override(settings, project_id, |entry| {
+            if let Some(method) = update.default_merge_method {
+                entry.default_merge_method = method;
+            }
+            if let Some(remove) = update.remove_agent_credits_on_merge {
+                entry.remove_agent_credits_on_merge = remove;
+            }
+        });
+    } else {
+        if let Some(method) = update.default_merge_method {
+            settings.default_merge_method = method.unwrap_or_default();
+        }
+        if let Some(remove) = update.remove_agent_credits_on_merge {
+            settings.remove_agent_credits_on_merge = remove.unwrap_or_default();
+        }
+    }
 }
 
 fn apply_branch_naming(
@@ -304,22 +336,17 @@ fn apply_branch_naming(
         return Err(invalid("branch_name_instructions"));
     }
     if let Some(project_id) = update.project_id {
-        let entry = settings
-            .project_settings_overrides
-            .entry(project_id.clone())
-            .or_default();
-        if let Some(mode) = update.mode {
-            entry.branch_naming_mode = mode;
-        }
-        if let Some(prefix) = prefix {
-            entry.branch_name_prefix = prefix;
-        }
-        if let Some(instructions) = instructions {
-            entry.branch_name_instructions = instructions;
-        }
-        if *entry == Default::default() {
-            settings.project_settings_overrides.remove(&project_id);
-        }
+        update_project_override(settings, project_id, |entry| {
+            if let Some(mode) = update.mode {
+                entry.branch_naming_mode = mode;
+            }
+            if let Some(prefix) = prefix {
+                entry.branch_name_prefix = prefix;
+            }
+            if let Some(instructions) = instructions {
+                entry.branch_name_instructions = instructions;
+            }
+        });
     } else {
         if let Some(mode) = update.mode {
             settings.branch_naming_mode = mode.unwrap_or_default();

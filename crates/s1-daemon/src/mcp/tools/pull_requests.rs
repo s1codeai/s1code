@@ -8,7 +8,9 @@ use s1_protocol::pull_request::{
 use s1_protocol::{ThreadId, model::ThreadSummary};
 
 use super::{CallError, Context, FailureCode, ToolError, ToolResult};
-use crate::forge::pull_requests::{Repository, StackError, custom_identity, parse_identity};
+use crate::forge::pull_requests::{
+    MergeOptions, Repository, StackError, custom_identity, parse_identity,
+};
 use crate::forge::{Error, Priority};
 use crate::mcp::error::{FailureTag, ensure_local};
 
@@ -454,10 +456,19 @@ pub async fn merge(
     if input.auto == Some(true) {
         return Err(ToolError::invalid("Use an explicit pull request merge."));
     }
-    let (repo, number) = mutation_target(cx, &input.target).await?;
+    let thread = mutation_caller(cx, input.target.environment_id.as_deref())?;
+    let (repo, number) = locate(cx, &thread, &input.target).await?;
     let identity = repo.identity(number);
+    let git = cx.engine.settings().git;
+    let default_method = git
+        .project_default_merge_method(&thread.project_id)
+        .method();
     if input.stack == Some(true) {
-        let state = merge_stack(cx, &repo, number, &input).await?;
+        let method = input
+            .method
+            .or(default_method)
+            .unwrap_or(PullRequestMergeMethod::Merge);
+        let state = merge_stack(cx, &repo, number, &input, method).await?;
         return Ok(MergePullRequestResult {
             identity,
             state: Some(state),
@@ -465,11 +476,16 @@ pub async fn merge(
                 .then(|| "GitHub queued the stack merge.".into()),
         });
     }
+    let options = MergeOptions {
+        method: input.method,
+        default_method,
+        remove_agent_credits: git.project_removes_agent_credits(&thread.project_id),
+    };
     let _changes = cx.engine.pr_watches.changes.lock().await;
     let result = cx
         .engine
         .forge()
-        .merge_pull_request(&repo, number, &input.expected_head_sha, input.method)
+        .merge_pull_request(&repo, number, &input.expected_head_sha, options)
         .await
         .map_err(failure)?;
     cx.engine
@@ -486,6 +502,7 @@ async fn merge_stack(
     repo: &Repository,
     number: NonZeroU32,
     input: &MergePullRequestInput,
+    method: PullRequestMergeMethod,
 ) -> ToolResult<PullRequestState> {
     let stack = cx
         .engine
@@ -521,7 +538,7 @@ async fn merge_stack(
             number,
             stack.number,
             &heads,
-            input.method.unwrap_or(PullRequestMergeMethod::Merge),
+            method,
             Some(&cx.scope.thread_id),
         )
         .await

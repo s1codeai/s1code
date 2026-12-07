@@ -65,6 +65,15 @@ const HOMES: &[Home] = &[
         fix: "search PATH with `crate::agent::path::find_executable` and extend it with `prepend_path`",
     },
     Home {
+        name: "project-settings-overrides",
+        pattern: r"\.project_settings_overrides\s*\.\s*(?:entry|insert|remove)\s*\(",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/settings.rs"],
+        fix: "apply project settings through `settings.update` so inherited fields are preserved",
+    },
+    Home {
         name: "atomic-write",
         pattern: r"\bNamedTempFile::new_in\b",
         scan: &["crates/s1-daemon/src"],

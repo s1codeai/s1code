@@ -126,6 +126,59 @@ async fn thread_event(
 }
 
 #[tokio::test]
+async fn repository_defaults_preserve_explicit_project_values_and_restore_inheritance() {
+    use s1_protocol::settings::DefaultPullRequestMergeMethod::{LastSelected, Squash};
+
+    let h = harness(Duration::ZERO).await;
+    let project = h.project.project_id.clone();
+    let update_json = |fields| {
+        serde_json::from_value(serde_json::json!({ "repository_defaults": fields })).unwrap()
+    };
+    update(
+        &h,
+        update_json(serde_json::json!({
+            "default_merge_method": "squash",
+            "remove_agent_credits_on_merge": true,
+        })),
+    )
+    .await;
+    update(
+        &h,
+        update_json(serde_json::json!({
+            "project_id": project,
+            "default_merge_method": "last-selected",
+            "remove_agent_credits_on_merge": false,
+        })),
+    )
+    .await;
+    let overridden = h.client.request::<SettingsGet>(&Empty {}).await.unwrap();
+    assert_eq!(
+        overridden.git.project_default_merge_method(&project),
+        LastSelected
+    );
+    assert!(!overridden.git.project_removes_agent_credits(&project));
+
+    update(
+        &h,
+        update_json(serde_json::json!({
+            "project_id": project,
+            "default_merge_method": null,
+            "remove_agent_credits_on_merge": null,
+        })),
+    )
+    .await;
+    let inherited = h.client.request::<SettingsGet>(&Empty {}).await.unwrap();
+    assert!(
+        !inherited
+            .git
+            .project_settings_overrides
+            .contains_key(&project)
+    );
+    assert_eq!(inherited.git.project_default_merge_method(&project), Squash);
+    assert!(inherited.git.project_removes_agent_credits(&project));
+}
+
+#[tokio::test]
 async fn custom_provider_routing_and_login_use_the_instance_configuration() {
     use s1_protocol::model::AgentKind;
     use s1_protocol::ops::{ProviderLogin, TerminalAttach, TerminalClose};

@@ -9,6 +9,7 @@ use s1_protocol::pull_request::tools::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::merge_message::remove_agent_credits;
 use super::{
     Error, Forge, GraphQlRequest, Priority, PullRequest, PullRequestMergeMethod, PullRequestState,
     Repository, RestRequest, State,
@@ -16,6 +17,11 @@ use super::{
 
 const MERGE: &str = "mutation MergePullRequest($input: MergePullRequestInput!) {
   mergePullRequest(input: $input) { pullRequest { state isDraft } }
+}";
+const MERGE_MESSAGE: &str = "query PullRequestMergeMessage($owner: String!, $name: String!, $number: Int!, $method: PullRequestMergeMethod!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { isMergeQueueEnabled headRefOid viewerMergeBodyText(mergeType: $method) }
+  }
 }";
 const READY: &str = "mutation MarkPullRequestReadyForReview($pullRequestId: ID!) {
   markPullRequestReadyForReview(input: { pullRequestId: $pullRequestId }) {
@@ -78,6 +84,32 @@ struct NodeId {
     id: String,
 }
 
+#[derive(Default)]
+pub(crate) struct MergeOptions {
+    pub method: Option<PullRequestMergeMethod>,
+    pub default_method: Option<PullRequestMergeMethod>,
+    pub remove_agent_credits: bool,
+}
+
+#[derive(Deserialize)]
+struct MergeMessage {
+    repository: Option<MergeMessageRepository>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MergeMessageRepository {
+    pull_request: Option<MergeMessagePull>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MergeMessagePull {
+    is_merge_queue_enabled: bool,
+    head_ref_oid: String,
+    viewer_merge_body_text: String,
+}
+
 impl Forge {
     pub(crate) async fn action_detail(
         &self,
@@ -102,7 +134,7 @@ impl Forge {
         repo: &Repository,
         number: NonZeroU32,
         expected_head_sha: &str,
-        method: Option<PullRequestMergeMethod>,
+        options: MergeOptions,
     ) -> Result<PullRequestPanelActionResult, Error> {
         if self.native_stack(repo, number).await?.is_some() {
             return Err(Error::Invalid);
@@ -120,7 +152,11 @@ impl Forge {
         {
             return Err(Error::Invalid);
         }
-        let method = method
+        let method = options
+            .method
+            .or(options
+                .default_method
+                .filter(|method| pull.merge_methods.contains(method)))
             .or_else(|| pull.merge_methods.first().copied())
             .ok_or(Error::Forbidden)?;
         if !pull.merge_methods.contains(&method) {
@@ -133,15 +169,58 @@ impl Forge {
             PullRequestMergeMethod::FastForward => return Err(Error::Invalid),
         };
         let id = pull.node.id.ok_or(Error::Invalid)?;
-        let answer: Mutation = self.graphql(
-            &repo.host, Priority::Interactive, &GraphQlRequest {
-                query: MERGE, operation_name: "MergePullRequest",
-                variables: json!({"input": {
-                    "pullRequestId": id, "expectedHeadOid": expected_head_sha, "mergeMethod": merge_method
-                }}),
+        let mut input = json!({
+            "pullRequestId": id, "expectedHeadOid": expected_head_sha, "mergeMethod": merge_method
+        });
+        if options.remove_agent_credits
+            && method == PullRequestMergeMethod::Squash
+            && let Some(body) = self
+                .cleaned_merge_body(repo, number, expected_head_sha)
+                .await?
+        {
+            input["commitBody"] = json!(body);
+        }
+        let answer: Mutation = self
+            .graphql(
+                &repo.host,
+                Priority::Interactive,
+                &GraphQlRequest {
+                    query: MERGE,
+                    operation_name: "MergePullRequest",
+                    variables: json!({"input": input}),
+                },
+            )
+            .await?;
+        acted(answer.merge_pull_request)
+    }
+
+    async fn cleaned_merge_body(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        expected_head_sha: &str,
+    ) -> Result<Option<String>, Error> {
+        let result: MergeMessage = self.graphql(
+            &repo.host,
+            Priority::Interactive,
+            &GraphQlRequest {
+                query: MERGE_MESSAGE,
+                operation_name: "PullRequestMergeMessage",
+                variables: json!({"owner": repo.owner, "name": repo.name, "number": number, "method": "SQUASH"}),
             },
         ).await?;
-        acted(answer.merge_pull_request)
+        let pull = result
+            .repository
+            .and_then(|repo| repo.pull_request)
+            .ok_or(Error::Invalid)?;
+        if pull.head_ref_oid != expected_head_sha {
+            return Err(Error::Invalid);
+        }
+        if pull.is_merge_queue_enabled {
+            return Ok(None);
+        }
+        let body = remove_agent_credits(&pull.viewer_merge_body_text);
+        Ok((body != pull.viewer_merge_body_text).then_some(body))
     }
 
     pub(crate) async fn mark_pull_request_ready(
