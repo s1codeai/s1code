@@ -81,7 +81,7 @@ fn commit_oid(output: &GitOutput) -> Option<&str> {
     found.next().is_none().then_some(oid)
 }
 
-fn command_failure(output: GitOutput) -> RpcError {
+pub(super) fn command_failure(output: GitOutput) -> RpcError {
     if let Some(hook) = &output.commit_hook_failure {
         return RpcError::new(ErrorCode::GitCommitHookFailed)
             .with("hook_name", hook.name.clone())
@@ -124,7 +124,7 @@ impl Git {
         self.index_mutation(self.command(args), None, None).await
     }
 
-    fn hook_command(&self, args: &[&str]) -> GitCommand {
+    pub(super) fn hook_command(&self, args: &[&str]) -> GitCommand {
         self.command(args)
             .without_credential_prompts()
             .env("SSH_ASKPASS", "")
@@ -812,7 +812,7 @@ impl Engine {
     }
 }
 
-fn classify_push_failure(output: GitOutput) -> RpcError {
+pub(super) fn classify_push_failure(output: GitOutput) -> RpcError {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let rejected = stdout.lines().filter(|line| line.starts_with("!\t"));

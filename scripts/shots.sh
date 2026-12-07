@@ -17,7 +17,7 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
-if [[ "$file" = app/visual/pr-links.test.tsx || "$file" = app/visual/pr-panel.test.tsx || "$file" = app/visual/git-pr.test.tsx ]]; then
+if [[ "$file" = app/visual/pr-links.test.tsx || "$file" = app/visual/pr-panel.test.tsx || "$file" = app/visual/git-pr.test.tsx || "$file" = app/visual/project-repository.test.tsx ]]; then
   cp "$root/scripts/fixtures/fake-github/state.json" "$work/github.json"
   python3 - "$root/scripts/fake-github.py" "$work/github.json" "$file" <<'PYTHON'
 import json
@@ -27,7 +27,7 @@ from pathlib import Path
 
 path = Path(sys.argv[2])
 state = json.loads(path.read_text())
-if sys.argv[3].endswith("/git-pr.test.tsx"):
+if sys.argv[3].endswith(("/git-pr.test.tsx", "/project-repository.test.tsx")):
     sys.exit()
 repository = runpy.run_path(sys.argv[1])["Repository"](state["values"])
 panel = sys.argv[3].endswith("/pr-panel.test.tsx")
@@ -49,6 +49,22 @@ PYTHON
   trap 'kill "$github_pid" 2>/dev/null || true; wait "$github_pid" 2>/dev/null || true; cleanup' EXIT
   read -r S1_FAKE_GITHUB_URL <"$work/github-ready"
   export S1_FAKE_GITHUB_URL
+fi
+if [ "$file" = "app/visual/project-repository.test.tsx" ]; then
+  mkdir -p "$work/home"
+  printf '{"add_project_base_directory":"%s/clones"}\n' "$work" > "$work/home/settings.json"
+  export GIT_CONFIG_GLOBAL="$work/git-config"
+  export GIT_CONFIG_NOSYSTEM=1
+  git config --global user.name "S1 Fake Agent"
+  git config --global user.email fake@example.invalid
+  git config --global init.defaultBranch main
+  clone_source="$("$root/scripts/sandbox-repo.sh" "$work")"
+  clone_origin="$(git -C "$clone_source" remote get-url origin)"
+  git config --global "url.file://$clone_origin.insteadOf" git@github.com:s1-test/demo.git
+  for locale in en zh-CN; do
+    git init -q --bare --initial-branch=main "$work/repo-$locale.git"
+    git config --global "url.file://$work/repo-$locale.git.insteadOf" "git@github.com:s1-test/repo-$locale.git"
+  done
 fi
 if [ "$file" = "app/visual/project-clone.test.tsx" ]; then
   export S1_FAKE_CLONE_STALL=1
@@ -125,6 +141,10 @@ case "$file" in
   app/visual/project-clone.test.tsx)
     clone_source="$("$root/scripts/sandbox-repo.sh" "$work")"
     "$daemon" --home "$work/home" --socket "$socket" chat --agent fake --project "$clone_source" --approve once "Clone sandbox" >"$work/seed.log" 2>&1 ;;
+  app/visual/project-repository.test.tsx)
+    for locale in en zh-CN; do
+      SEED_GIT=1 seed "repo-$locale" "Repository $locale"
+    done ;;
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
     seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle"
@@ -278,3 +298,11 @@ esac
 mkdir -p "$root/app/shots"
 cd "$root"
 S1_HOME="$work/home" S1_SOCKET="$socket" nsh test "$file" "${target[@]+"${target[@]}"}"
+if [ "$file" = "app/visual/project-repository.test.tsx" ]; then
+  for locale in en zh-CN; do
+    git --git-dir="$work/repo-$locale.git" rev-parse --verify refs/heads/main >/dev/null
+    suffix="$(printf '%s' "$locale" | tr '[:upper:]' '[:lower:]')"
+    [ "$(git -C "$work/home/projects/parser-$suffix" log -1 --format=%s)" = "Initial commit" ]
+    git -C "$work/clones/demo-$suffix" rev-parse --verify HEAD >/dev/null
+  done
+fi

@@ -32,6 +32,10 @@ pub fn can_push(info: &GitActionInfo) -> bool {
         && (info.ahead > 0 || (!info.has_upstream && info.ahead_of_default > 0))
 }
 
+pub fn can_publish(info: &GitActionInfo) -> bool {
+    info.repo && !info.busy && info.branch.is_some() && !info.has_remote && !info.merging
+}
+
 fn pr_branch(info: &GitActionInfo) -> bool {
     info.can_create_pr && info.has_remote && !info.is_default_branch && info.behind == 0
 }

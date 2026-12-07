@@ -1,7 +1,56 @@
+use crate::project_clone::ProjectCloneProtocol;
 use serde::{Deserialize, Serialize};
 
 crate::string_enum! {
     pub enum SourceControlProviderKind { GitHub => "github" }
+}
+
+crate::string_enum! {
+    pub enum SourceControlRepositoryVisibility { Private => "private", Public => "public" }
+}
+
+crate::string_enum! {
+    pub enum SourceControlPublishStatus { Pushed => "pushed", RemoteAdded => "remote_added" }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceControlRepositoryInfo {
+    pub provider: SourceControlProviderKind,
+    pub name_with_owner: String,
+    pub url: String,
+    pub ssh_url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceControlRepositoryLookupInput {
+    pub provider: SourceControlProviderKind,
+    pub repository: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceControlPublishRepositoryInput {
+    pub cwd: String,
+    pub provider: SourceControlProviderKind,
+    pub repository: String,
+    pub visibility: SourceControlRepositoryVisibility,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<ProjectCloneProtocol>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceControlPublishRepositoryResult {
+    pub repository: SourceControlRepositoryInfo,
+    pub remote_name: String,
+    pub remote_url: String,
+    pub branch: String,
+    pub status: SourceControlPublishStatus,
 }
 
 crate::string_enum! {

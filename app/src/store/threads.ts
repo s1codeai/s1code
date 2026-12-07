@@ -103,6 +103,9 @@ export function cloneProject(remote: string, destination: string, title: string)
   return Client.startProjectClone(LOCAL, remote, destination, title, Date.now());
 }
 
+export const createNamedProject = (name: string) => Client.createNamedProject(LOCAL, name);
+export const lookupSourceRepository = (repository: string) => Client.lookupSourceRepository(LOCAL, repository);
+
 export function cancelProjectClone(project: ProjectView): Promise<ActionResult> {
   return Client.cancelProjectClone(project.envId, project.projectId);
 }

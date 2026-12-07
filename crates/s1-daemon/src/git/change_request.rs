@@ -436,18 +436,6 @@ impl Git {
     }
 }
 
-pub(super) fn forge_error(error: Error) -> RpcError {
-    let code = match error {
-        Error::Invalid => ErrorCode::InvalidParams,
-        Error::NotFound => ErrorCode::NotFound,
-        Error::CliMissing
-        | Error::CliUnauthenticated
-        | Error::Authentication
-        | Error::Forbidden
-        | Error::RateLimited { .. }
-        | Error::Unreachable => ErrorCode::Internal,
-    };
-    RpcError::new(code)
-        .with("reason", error.reason().as_str())
-        .with("operation", "pull_request")
+fn forge_error(error: Error) -> RpcError {
+    error.rpc("pull_request")
 }

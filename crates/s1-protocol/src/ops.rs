@@ -32,7 +32,9 @@ use crate::rpc::Op;
 use crate::settings::{Settings, SettingsUpdateParams};
 use crate::source_control::{
     SourceControlAppAccess, SourceControlAppAccessInput, SourceControlDiscoveryResult,
-    SourceControlSignInInput, SourceControlSignInPrompt, SourceControlSignInResult,
+    SourceControlPublishRepositoryInput, SourceControlPublishRepositoryResult,
+    SourceControlRepositoryInfo, SourceControlRepositoryLookupInput, SourceControlSignInInput,
+    SourceControlSignInPrompt, SourceControlSignInResult,
 };
 use crate::task::InteractionMode;
 use crate::terminal::{
@@ -456,6 +458,8 @@ op_table! {
     ProjectEnsureScratch = "project.ensure_scratch": Empty => ProjectSummary;
     ProjectWorktreeRefsGet = "project.worktree.refs": ProjectRef => ProjectWorktreeRefs;
     ProjectCreateNew = "projects.createNew": ProjectCreateNewParams => ProjectCreateNewResult;
+    SourceControlLookupRepository = "sourceControl.lookupRepository": SourceControlRepositoryLookupInput => SourceControlRepositoryInfo;
+    SourceControlPublishRepository = "sourceControl.publishRepository": SourceControlPublishRepositoryInput => SourceControlPublishRepositoryResult;
     ProjectCloneStart = "projectClone.start": ProjectCloneStartParams => ProjectCloneStartResult;
     ProjectCloneCancel = "projectClone.cancel": ProjectCloneActionParams => ProjectCloneActionResult;
     ProjectCloneRetry = "projectClone.retry": ProjectCloneActionParams => ProjectCloneActionResult;

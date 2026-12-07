@@ -15,6 +15,7 @@ pub mod process;
 mod push_guard;
 pub(crate) mod refs;
 pub(crate) mod repo;
+mod repository_publish;
 mod stacked;
 pub(crate) mod text_generation;
 pub(crate) mod thread_status;

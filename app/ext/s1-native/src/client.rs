@@ -30,7 +30,10 @@ use crate::codes::{
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
 use crate::pr_panel::{self, PullRequestPanelKey, PullRequestPanelLoad};
 use crate::rpc::{self, project_ref, thread_ref};
-use crate::source_control::{self, SourceControlDiscoveryView};
+use crate::source_control::{
+    self, NewProjectView, PublishRepositoryOptions, PublishRepositoryView, RepositoryLookupView,
+    SourceControlDiscoveryView,
+};
 use crate::state::local;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::view::env::{
@@ -226,6 +229,25 @@ impl Client {
 
     pub async fn discover_source_control(env_id: String) -> SourceControlDiscoveryView {
         source_control::discover(&env_id).await
+    }
+
+    pub async fn lookup_source_repository(
+        env_id: String,
+        repository: String,
+    ) -> RepositoryLookupView {
+        source_control::lookup(&env_id, repository).await
+    }
+
+    pub async fn create_named_project(env_id: String, name: String) -> NewProjectView {
+        source_control::create_project(&env_id, name).await
+    }
+
+    pub async fn publish_repository(
+        env_id: String,
+        cwd: String,
+        options: PublishRepositoryOptions,
+    ) -> PublishRepositoryView {
+        source_control::publish(&env_id, cwd, options).await
     }
 
     pub async fn acp_registry_prepare(

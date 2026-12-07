@@ -950,6 +950,26 @@ new.addProject:
   en: "Add project"
   zh-CN: "添加项目"
 
+new.createProject:
+  en: "New project"
+  zh-CN: "新建项目"
+
+new.createProjectSubmit:
+  en: "Create"
+  zh-CN: "创建"
+
+new.projectName:
+  en: "Project name"
+  zh-CN: "项目名称"
+
+new.projectCommitFailed:
+  en: "Project created. The initial commit failed."
+  zh-CN: "项目已创建，但首个提交失败。"
+
+new.projectGitIdentity:
+  en: "Git has no name or email on this machine. Set user.name and user.email, then commit."
+  zh-CN: "此机器上的 Git 尚未配置姓名或邮箱。请设置 user.name 和 user.email 后提交。"
+
 clone.title:
   en: "Clone repository"
   zh-CN: "克隆仓库"
@@ -959,12 +979,12 @@ clone.submit:
   zh-CN: "克隆"
 
 clone.url:
-  en: "Git URL"
-  zh-CN: "Git URL"
+  en: "Repository or Git URL"
+  zh-CN: "仓库或 Git URL"
 
 clone.urlPlaceholder:
-  en: "https://github.com/owner/repo.git"
-  zh-CN: "https://github.com/owner/repo.git"
+  en: "owner/repo or https://github.com/owner/repo.git"
+  zh-CN: "owner/repo 或 https://github.com/owner/repo.git"
 
 clone.destination:
   en: "Destination path"
@@ -975,8 +995,69 @@ clone.pathPlaceholder:
   zh-CN: "~/repo"
 
 clone.invalidUrl:
-  en: "Enter a Git clone URL."
-  zh-CN: "请输入 Git 克隆 URL。"
+  en: "Enter owner/repo or a Git clone URL."
+  zh-CN: "请输入 owner/repo 或 Git 克隆 URL。"
+
+repository.notFound:
+  en: "GitHub could not find that repository."
+  zh-CN: "GitHub 找不到该仓库。"
+repository.lookupFailed:
+  en: "Could not look up the repository."
+  zh-CN: "无法查询该仓库。"
+repository.signIn:
+  en: "Sign in to GitHub on this machine and try again."
+  zh-CN: "请在此机器上登录 GitHub 后重试。"
+repository.publish:
+  en: "Publish repository"
+  zh-CN: "发布仓库"
+repository.publishHint:
+  en: "Create a repository on GitHub and push this branch."
+  zh-CN: "在 GitHub 上创建仓库并推送此分支。"
+repository.publishSubmit:
+  en: "Publish"
+  zh-CN: "发布"
+repository.name:
+  en: "Repository name"
+  zh-CN: "仓库名称"
+repository.namePlaceholder:
+  en: "owner/repo"
+  zh-CN: "owner/repo"
+repository.visibility:
+  en: "Visibility"
+  zh-CN: "可见性"
+repository.private:
+  en: "Private"
+  zh-CN: "私有"
+repository.public:
+  en: "Public"
+  zh-CN: "公开"
+repository.advanced:
+  en: "Advanced"
+  zh-CN: "高级"
+repository.remoteName:
+  en: "Remote name"
+  zh-CN: "远端名称"
+repository.remotePlaceholder:
+  en: "origin"
+  zh-CN: "origin"
+repository.protocol:
+  en: "Git protocol"
+  zh-CN: "Git 协议"
+repository.auto:
+  en: "Auto"
+  zh-CN: "自动"
+repository.published:
+  en: "Repository published."
+  zh-CN: "仓库已发布。"
+repository.remoteAdded:
+  en: "Repository created and remote added. Commit files before pushing."
+  zh-CN: "已创建仓库并添加远端。提交文件后即可推送。"
+repository.createRejected:
+  en: "GitHub could not create that repository. Check the name and whether it is already taken."
+  zh-CN: "GitHub 无法创建该仓库。请检查名称是否有效、是否已被占用。"
+repository.pushFailed:
+  en: "Repository created and %{remote} added. The push failed. Retry from Git actions."
+  zh-CN: "已创建仓库并添加 %{remote}。推送失败，请在 Git 操作中重试。"
 
 clone.destinationNotEmpty:
   en: "Destination path already exists and is not empty."

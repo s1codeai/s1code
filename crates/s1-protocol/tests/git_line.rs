@@ -2,10 +2,12 @@ use s1_protocol::event::{EnvEvent, ThreadEvent};
 use s1_protocol::git_action::{GitRunStackedActionResult, GitStackedAction};
 use s1_protocol::ops::{
     EnvSnapshot, GitRunStackedAction, ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart,
-    ProjectCreateNew, ProjectUpdateParams, VcsInit,
+    ProjectCreateNew, ProjectUpdateParams, SourceControlLookupRepository,
+    SourceControlPublishRepository, VcsInit,
 };
 use s1_protocol::project_clone::{ProjectCloneSnapshot, ProjectCloneStartResult};
 use s1_protocol::settings::{Settings, SettingsUpdateParams, WorktreeSubmodules};
+use s1_protocol::source_control::SourceControlPublishRepositoryResult;
 use s1_protocol::{Op, Request};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -138,6 +140,27 @@ fn clone_operations_and_env_clone_snapshots_round_trip() {
         round_trip::<EnvSnapshot>(env).project_clones[0].stalled,
         Some(true)
     );
+}
+
+#[test]
+fn repository_operations_match_the_source_control_contract() {
+    operation::<SourceControlLookupRepository>(
+        "sourceControl.lookupRepository",
+        json!({
+            "repository": "owner/repo", "provider": "github"
+        }),
+    );
+    operation::<SourceControlPublishRepository>(
+        "sourceControl.publishRepository",
+        json!({
+            "cwd": "/repo", "provider": "github", "repository": "owner/repo", "visibility": "private",
+            "remoteName": "origin", "protocol": "auto"
+        }),
+    );
+    round_trip::<SourceControlPublishRepositoryResult>(json!({
+        "repository": {"provider": "github", "nameWithOwner": "owner/repo", "url": "https://github.com/owner/repo", "sshUrl": "git@github.com:owner/repo.git"},
+        "remoteName": "origin", "remoteUrl": "git@github.com:owner/repo.git", "branch": "main", "status": "remote_added"
+    }));
 }
 
 #[test]

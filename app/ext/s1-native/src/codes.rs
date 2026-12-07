@@ -53,6 +53,17 @@ mirror!(
 );
 
 mirror!(
+    RepositoryVisibility = source_control::SourceControlRepositoryVisibility { Private, Public }
+);
+mirror!(
+    RepositoryPublishStatus = source_control::SourceControlPublishStatus {
+        Pushed,
+        RemoteAdded
+    }
+);
+mirror!(CloneProtocol = project_clone::ProjectCloneProtocol { Auto, Ssh, Https });
+
+mirror!(
     PullRequestState = pull_request::PullRequestState {
         Open,
         Closed,

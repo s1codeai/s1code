@@ -13,7 +13,7 @@ import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
-import { openCloneProject, pickProject } from "../newthread/actions";
+import { openCloneProject, openNewProject, pickProject } from "../newthread/actions";
 import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
 import { gitFetchIntervalEntry } from "../settings/pages/Environment";
@@ -120,6 +120,7 @@ function appCommands(): PaletteCommand[] {
   return [
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: () => startNewThread() },
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: pickProject },
+    { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: openNewProject },
     { id: "action:clone-project", label: t("clone.title"), keywords: [t("new.addProject"), t("clone.url")], group, disabled: !isLive(), icon: "branch", run: openCloneProject },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
     {

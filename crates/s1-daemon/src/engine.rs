@@ -1,6 +1,7 @@
 mod agents;
 mod messages;
 mod project_clones;
+mod project_create;
 mod projects;
 mod threads;
 mod workbench;

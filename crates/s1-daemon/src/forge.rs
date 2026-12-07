@@ -2,6 +2,7 @@ mod credentials;
 mod discovery;
 mod limits;
 pub(crate) mod pull_requests;
+mod repositories;
 #[cfg(test)]
 mod tests;
 
@@ -109,6 +110,23 @@ impl Error {
             Self::Invalid => SourceControlFailureReason::Invalid,
             Self::Unreachable => SourceControlFailureReason::Unreachable,
         }
+    }
+
+    pub(crate) fn rpc(self, operation: &'static str) -> s1_protocol::RpcError {
+        use s1_protocol::ErrorCode;
+        let code = match self {
+            Self::Invalid => ErrorCode::InvalidParams,
+            Self::NotFound => ErrorCode::NotFound,
+            Self::CliMissing
+            | Self::CliUnauthenticated
+            | Self::Authentication
+            | Self::Forbidden
+            | Self::RateLimited { .. }
+            | Self::Unreachable => ErrorCode::Internal,
+        };
+        s1_protocol::RpcError::new(code)
+            .with("reason", self.reason().as_str())
+            .with("operation", operation)
     }
 }
 
