@@ -1,6 +1,7 @@
 import { mount, signal } from "nsh";
 import { Application, isAvailable, Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import { Head } from "nsh/web";
 import { restorePrefs } from "./src/features/settings/prefs";
 import { restoreSeen } from "./src/features/sidebar/view";
 import { setWindowFocused, watchApprovals, watchFinished } from "./src/features/shell/notify";
@@ -16,9 +17,8 @@ const windowOpen = signal(true);
 restoreLocale();
 restoreTheme();
 void restorePrefs();
-void restorePersisted();
 void restoreSeen();
-void restoreDrafts().then(boot);
+void Promise.all([restorePersisted(), restoreDrafts()]).then(boot);
 
 if (isAvailable) {
   Application.setQuitMode("explicit");
@@ -45,6 +45,7 @@ mount(() => (
       if (event.focused) refreshCurrentGitStatus();
     }}
   >
-    {Shell}
+    <Head lang={t("app.lang")} />
+    <Shell />
   </Window>
 ));

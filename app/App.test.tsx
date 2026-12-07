@@ -165,6 +165,41 @@ for (const locale of ["en", "zh-CN"]) {
   });
 }
 
+for (const [locale, reason] of [
+  ["en", "This daemon was started by hand, so restart it where you started it"],
+  ["zh-CN", "这个 Daemon 是手动启动的，请在启动它的地方重启"],
+] as const) {
+  test(`a daemon that cannot restart itself disables Restart and says why in ${locale}`, async () => {
+    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    await app.waitFor("id:sidebar", { timeout: 10000 });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-environment");
+    await app.waitFor(`text:${reason}`);
+    expect(app.enabled("id:env-restart")).toBe(false);
+    await app.waitUntil(() => app.texts().some((text) => /PID \d+/.test(text)));
+  });
+}
+
+test("turning a cleanup rule on saves the number it shows without a toast", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-workspaces");
+  await app.press("id:worktree-cache-idle");
+  await app.waitFor("id:worktree-cache-idle-days");
+  await app.press("id:settings-nav-general");
+  await app.waitFor("id:settings-page-general");
+  await app.press("id:settings-nav-workspaces");
+  await app.waitUntil(() => app.value("id:worktree-cache-idle-days") === "8");
+  expect(app.shows("id:toast")).toBe(false);
+  await app.press("id:worktree-cache-idle");
+  await app.waitFor("id:worktree-cache-idle-days", { state: "gone" });
+  await app.press("id:settings-nav-general");
+  await app.press("id:settings-nav-workspaces");
+  await app.waitFor("id:worktree-cache-idle");
+  expect(app.shows("id:worktree-cache-idle-days")).toBe(false);
+});
+
 test("client preferences persist, reset, and search jumps to a specific row", async () => {
   const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("id:sidebar", { timeout: 10000 });
@@ -259,6 +294,23 @@ test("the sidebar omits cross-thread approval inbox and the workbench resizes an
   await app.waitFor("id:main");
   expect(app.shows("id:workbench-pane")).toBe(true);
   expect(missingKeys(app.texts())).toEqual([]);
+});
+
+test("the right panel and its tabs come back after a reload", async () => {
+  const first = await open("./App.tsx", { ...wide, storage: {} });
+  await first.waitFor("id:review-files", { timeout: 10000 });
+  await first.press("id:review-files");
+  await first.waitFor("id:diff-panel");
+  await first.waitUntil(() => (first.storage()["workbench-by-thread"] ?? "").includes('"open":true'));
+  const reloaded = await open("./App.tsx", { ...wide, storage: first.storage() });
+  await reloaded.waitFor("id:diff-panel", { timeout: 10000 });
+  expect(reloaded.shows("id:tab-changes")).toBe(true);
+  await reloaded.press("id:close-workbench");
+  await reloaded.waitFor("id:workbench", { state: "gone" });
+  await reloaded.waitUntil(() => !(reloaded.storage()["workbench-by-thread"] ?? "").includes('"open":true'));
+  const closed = await open("./App.tsx", { ...wide, storage: reloaded.storage() });
+  await closed.waitFor("text:Worked for", { timeout: 10000 });
+  expect(closed.shows("id:workbench")).toBe(false);
 });
 
 test("the right panel opens tabs from the launcher, previews files, and remembers its tabs", async () => {
@@ -630,7 +682,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:model-delegate");
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
-    await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
+    await app.waitFor("id:conversation >> text:Sandbox approvals", { timeout: 15000 });
+    await app.waitFor(`id:sidebar >> text:${prompt}`);
     await app.rightClick(`id:sidebar >> text:${prompt}`);
     await app.press("id:thread-menu-archive");
     if (app.shows("id:confirm-dialog")) await app.press("id:confirm-accept");

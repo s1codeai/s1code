@@ -1,46 +1,16 @@
 import { expect, test, type WebSocket as PageSocket } from "@playwright/test";
+import { call } from "./daemon";
 
-type Reply = { ok: boolean; result?: { pid: number; restart_unavailable?: string }; error?: { code: string } };
+type Info = { pid: number; restart_unavailable?: string };
 
 const isDaemonSocket = (socket: PageSocket) => new URL(socket.url()).pathname === "/s1-dev/socket";
-
-async function call(origin: string, op: string): Promise<Reply> {
-  const ticket = await fetch(`${origin}/s1-dev/ticket`, { headers: { "X-S1-Dev": "1" } });
-  expect(ticket.status).toBe(200);
-  const url = `${origin.replace("http:", "ws:")}/s1-dev/socket?ticket=${await ticket.text()}`;
-  const socket = new WebSocket(url, { headers: { Origin: origin } } as unknown as string[]);
-  const replies = new Map<string, Reply>();
-  const waiting = new Map<string, (reply: Reply) => void>();
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as Reply & { id?: string };
-    if (!message.id) return;
-    replies.set(message.id, message);
-    waiting.get(message.id)?.(message);
-  });
-  await new Promise((resolve, reject) => {
-    socket.addEventListener("open", resolve, { once: true });
-    socket.addEventListener("error", reject, { once: true });
-  });
-  const request = (id: string, name: string, params: object) =>
-    new Promise<Reply>((resolve) => {
-      waiting.set(id, resolve);
-      socket.send(JSON.stringify({ id, op: name, params }));
-      const early = replies.get(id);
-      if (early) resolve(early);
-    });
-  const hello = await request("hello", "hello", { version: { major: 1, minor: 0 }, client_name: "restart-spec", client_version: "0" });
-  expect(hello.ok).toBe(true);
-  const reply = await request("call", op, {});
-  socket.close();
-  return reply;
-}
 
 test("restarting the supervised daemon brings a new process back and the page reconnects by itself", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   const connected = page.waitForEvent("websocket", isDaemonSocket);
   await page.goto("/");
   await connected;
-  const before = await call(origin, "daemon.info");
+  const before = await call<Info>(origin, "daemon.info");
   expect(before.result?.restart_unavailable).toBeUndefined();
 
   const reconnected = page.waitForEvent("websocket", isDaemonSocket);
@@ -48,7 +18,27 @@ test("restarting the supervised daemon brings a new process back and the page re
   expect(restart.ok).toBe(true);
   await reconnected;
 
-  const after = await call(origin, "daemon.info");
+  const after = await call<Info>(origin, "daemon.info");
   expect(after.result?.pid).toBeGreaterThan(0);
   expect(after.result?.pid).not.toBe(before.result?.pid);
+});
+
+test("Restart daemon in Settings shows the new process once the page is back", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  await page.goto("/");
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-nav-environment").click();
+  const before = await call<Info>(origin, "daemon.info");
+  const status = page.getByTestId("env-status");
+  await expect(status).toContainText(`PID ${before.result?.pid}`);
+  const restart = page.getByTestId("env-restart");
+  await expect(restart).toBeEnabled();
+
+  const reconnected = page.waitForEvent("websocket", isDaemonSocket);
+  await restart.click();
+  await reconnected;
+  await expect(restart).toBeEnabled();
+  const after = await call<Info>(origin, "daemon.info");
+  expect(after.result?.pid).not.toBe(before.result?.pid);
+  await expect(status).toContainText(`PID ${after.result?.pid}`);
 });

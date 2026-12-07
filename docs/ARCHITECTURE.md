@@ -468,6 +468,8 @@ Agent 进程随 Daemon 一起结束（Claude 由看护脚本在 Daemon 退出后
 | `pending` 的权限请求 | 标记 `expired`，界面明确提示 |
 | 队列中的消息 | 保留，Thread 恢复可用后继续发送 |
 
+主动重启走 `daemon.restart`：只有以 `serve --supervised` 启动的 Daemon 接受，否则回 `restart_unsupported`，`daemon.info` 的 `restart_unavailable` 同样给出这个错误码，设置页据此禁用按钮并说明原因。接受后 Daemon 先回复，再关闭所有连接，以退出码 `75` 结束；Web 预览的看护进程（`scripts/web-daemon.mjs`）见到 `75` 就重新拉起，macOS 客户端在重连时自己重新拉起 Daemon（`crates/s1-client-core/src/net/launch.rs` 以 `--supervised` 启动）。客户端重连后重取 `daemon.info`，显示新的 PID。
+
 ---
 
 ## 13. 客户端架构

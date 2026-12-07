@@ -1,4 +1,5 @@
 import { signal } from "nsh";
+import { json, persisted } from "../lib/persisted";
 import { currentThreadId } from "../store/selection";
 import { LOCAL } from "../store/session";
 import type { ThreadRef } from "../store/types";
@@ -26,6 +27,7 @@ type ThreadWorkbenchState = {
 const MAX_FILE_HISTORY = 50;
 const MAX_RECENT_FILES = 8;
 const MAX_CLOSED = 50;
+const MAX_SAVED_THREADS = 50;
 const panesSignal = signal<WorkbenchPane[]>([]);
 const activePaneId = signal<string | null>(null);
 const chatFocus = signal<string[]>([]);
@@ -36,7 +38,10 @@ const workbenchMaximized = signal(false);
 const fileBack = signal<FileStop[]>([]);
 const fileForward = signal<FileStop[]>([]);
 const fileRecent = signal<string[]>([]);
-const workbenchByThread = signal<Map<string, ThreadWorkbenchState>>(new Map());
+const workbenchByThread = persisted("workbench-by-thread", new Map<string, ThreadWorkbenchState>(), {
+  parse: json(readSavedWorkbenches).parse,
+  format: (map) => JSON.stringify([...map].slice(-MAX_SAVED_THREADS).map(([threadId, state]) => [threadId, storable(state)])),
+});
 const closedPanes = signal<{ threadId: string; pane: WorkbenchPane }[]>([]);
 
 export const workbenchPanes = () => panesSignal();
@@ -70,6 +75,49 @@ export const recentFiles = () => fileRecent();
 export const workbenchIsMaximized = () => panelOpen() && workbenchMaximized();
 export const canReopenPane = () => closedPanes().some((entry) => entry.threadId === currentThreadId());
 
+const isText = (value: unknown): value is string => typeof value === "string";
+const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText);
+const isStopList = (value: unknown): value is FileStop[] => Array.isArray(value) && value.every((stop) => stop === null || isText(stop));
+
+function readPane(data: unknown): WorkbenchPane | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const pane: Partial<Record<string, unknown>> = data;
+  const { kind } = pane;
+  if (kind === "changes") return { id: "changes", kind };
+  if (kind === "files") return { id: "files", kind };
+  if (kind === "file" && isText(pane.path) && typeof pane.preview === "boolean") return { id: `file:${pane.path}`, kind, path: pane.path, preview: pane.preview };
+  if (kind === "chat" && isText(pane.envId) && isText(pane.threadId)) return { id: `chat:${pane.threadId}`, kind, envId: pane.envId, threadId: pane.threadId };
+  return undefined;
+}
+
+function readThreadWorkbench(data: unknown): ThreadWorkbenchState | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const saved: Partial<Record<keyof ThreadWorkbenchState, unknown>> = data;
+  if (!Array.isArray(saved.panes)) return undefined;
+  const panes = saved.panes.map(readPane);
+  if (!panes.every((pane) => pane !== undefined)) return undefined;
+  const { activeId, chatFocus: focus, open, maximized, back, forward, recent } = saved;
+  if (!(activeId === null || isText(activeId)) || !isTextList(focus) || typeof open !== "boolean" || typeof maximized !== "boolean") return undefined;
+  if (!isStopList(back) || !isStopList(forward) || !isTextList(recent)) return undefined;
+  return { panes, activeId, chatFocus: focus, open, maximized, back, forward, recent };
+}
+
+function readSavedWorkbenches(data: unknown): Map<string, ThreadWorkbenchState> | undefined {
+  if (!Array.isArray(data)) return undefined;
+  const entries = data.map((entry): [string, ThreadWorkbenchState] | undefined => {
+    if (!Array.isArray(entry) || !isText(entry[0])) return undefined;
+    const state = readThreadWorkbench(entry[1]);
+    return state && [entry[0], state];
+  });
+  return entries.every((entry) => entry !== undefined) ? new Map(entries) : undefined;
+}
+
+function storable(state: ThreadWorkbenchState): ThreadWorkbenchState {
+  const panes = state.panes.filter((pane) => pane.kind !== "terminal");
+  const activeId = panes.some((pane) => pane.id === state.activeId) ? state.activeId : panes[0]?.id ?? null;
+  return { ...state, panes, activeId, open: state.open && panes.length > 0, maximized: state.maximized && panes.length > 0 };
+}
+
 function snapshot(): ThreadWorkbenchState {
   return { panes: panesSignal(), activeId: activePaneId(), chatFocus: chatFocus(), open: panelOpen(), maximized: workbenchMaximized(), back: fileBack(), forward: fileForward(), recent: fileRecent() };
 }
@@ -77,7 +125,11 @@ function snapshot(): ThreadWorkbenchState {
 function saveThreadWorkbench(threadId: string | null = currentThreadId()) {
   if (!threadId) return;
   const state = snapshot();
-  workbenchByThread.update((current) => new Map(current).set(threadId, state));
+  workbenchByThread.update((current) => {
+    const next = new Map(current);
+    next.delete(threadId);
+    return next.set(threadId, state);
+  });
 }
 
 function insertPane(panes: WorkbenchPane[], pane: WorkbenchPane, after: string | null): WorkbenchPane[] {

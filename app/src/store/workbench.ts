@@ -7,6 +7,7 @@ export const gitDiff = (thread: ThreadRef, options: GitDiffOptions) => Client.gi
 export const gitRefs = (thread: ThreadRef) => Client.gitRefs(thread.envId, thread.threadId);
 export const gitCommits = (thread: ThreadRef, base?: string) => Client.gitCommits(thread.envId, thread.threadId, base ?? null);
 
+export const refreshGitStatus = (thread: ThreadRef) => Client.refreshGitStatus(thread.envId, thread.threadId);
 export const gitActionInfo = (thread: ThreadView) => Client.gitActionInfo(thread.envId, thread.threadId);
 export const gitCommit = (thread: ThreadView, options: GitCommitOptions) => Client.gitCommit(thread.envId, thread.threadId, options);
 export const gitCommitMessage = (thread: ThreadView, filePaths: string[]) => Client.gitCommitMessage(thread.envId, thread.threadId, filePaths);

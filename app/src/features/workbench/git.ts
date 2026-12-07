@@ -2,15 +2,17 @@ import { signal } from "nsh";
 import { latest, watch } from "../../lib/reactive";
 import { currentThread } from "../../store/selection";
 import type { ThreadView, GitSummaryView } from "../../store/types";
-import { gitSummary } from "../../store/workbench";
+import { gitSummary, refreshGitStatus } from "../../store/workbench";
 import { threadKey } from "../../store/session";
 
 const summaries = signal<Map<string, GitSummaryView>>(new Map());
 const revisions = signal(0);
+const infoRevisions = signal(0);
 const summaryTurn = latest();
 
 export const summaryOf = (thread: ThreadView | undefined) => (thread ? summaries().get(threadKey(thread)) : undefined);
 export const gitRevision = () => revisions();
+export const gitInfoRevision = () => infoRevisions();
 
 export function refreshGit(thread: ThreadView | undefined = currentThread()) {
   if (!thread) return;
@@ -23,6 +25,13 @@ export function refreshGit(thread: ThreadView | undefined = currentThread()) {
       revisions.update((value) => value + 1);
     })
     .catch(() => {});
+}
+
+export function refreshGitState(thread: ThreadView | undefined = currentThread()) {
+  if (!thread) return;
+  void refreshGitStatus(thread);
+  infoRevisions.update((value) => value + 1);
+  refreshGit(thread);
 }
 
 export function trackGit() {

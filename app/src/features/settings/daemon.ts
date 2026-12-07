@@ -3,6 +3,7 @@ import { daemonInfo, restartDaemon } from "../../store/settings";
 import { isLive, onLocalConnectionChanged } from "../../store/session";
 import type { DaemonInfoView } from "../../store/types";
 import { persist } from "../../shared/feedback";
+import { latest } from "../../lib/reactive";
 
 const info = signal<DaemonInfoView | null>(null);
 const restarting = signal(false);
@@ -10,9 +11,14 @@ const restarting = signal(false);
 export const currentDaemonInfo = () => info();
 export const restartingDaemon = () => restarting();
 
+const newest = latest();
+
 export function loadDaemonInfo() {
   if (!isLive()) return;
-  void daemonInfo().then((next) => info.set(next));
+  const current = newest();
+  void daemonInfo().then((next) => {
+    if (current()) info.set(next);
+  });
 }
 
 export function restartLocalDaemon() {
@@ -25,6 +31,7 @@ export function restartLocalDaemon() {
   function finish() {
     stop();
     restarting.set(false);
+    loadDaemonInfo();
   }
   const pending = restartDaemon();
   pending.then((result) => {

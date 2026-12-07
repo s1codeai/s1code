@@ -21,7 +21,7 @@ import { openInEditor } from "./editors";
 import { flattenTree, gitLetter } from "./fileTree";
 import { collapseAll, dirs, homeSearch, loadFile, openSet, refreshFiles, revealFile, toggleDir, treeSearch, treeSearchOpen, type Search } from "./files";
 import { FileActions, FileBody, FileCrumbs } from "./FileView";
-import { gitRevision } from "./git";
+import { gitRevision, refreshGitState } from "./git";
 import { SelectionMenu } from "./SelectionMenu";
 import { mentionRecord } from "./selection";
 
@@ -179,7 +179,7 @@ function TreePane(props: { thread: ThreadView; active: string | null }) {
               label={t("files.refresh")}
               tip
               testID="files-refresh"
-              onPress={() => refreshFiles(true)}
+              onPress={() => refreshGitState()}
             />
             <IconButton
               icon="collapse-all"

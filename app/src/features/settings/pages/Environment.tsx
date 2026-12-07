@@ -13,6 +13,7 @@ import { Txt } from "../../../ui/Txt";
 import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../daemon";
 import { copyText, reveal } from "../../../shared/feedback";
 import { shortPath } from "../../../shared/names";
+import { failureText } from "../../../shared/failures";
 
 const rows = {
   restart: settingText("settings.env.restart", { aliases: ["settings.env.thisMac"] }),
@@ -75,6 +76,7 @@ export function EnvironmentPage() {
     const daemon = currentDaemonInfo();
     return daemon ? t("settings.env.onlineLine", { state, detail: statusLine(daemon) }) : state;
   };
+  const restartUnavailable = () => currentDaemonInfo()?.restartUnavailable;
   return (
     <View testID="settings-page-environment">
       <SettingsHeader title={t("settings.page.environment")} description={t("settings.environmentHint")} />
@@ -83,10 +85,11 @@ export function EnvironmentPage() {
           <Row
             entry={rows.restart}
             title={t("settings.env.thisMac")}
+            effect={restartUnavailable() ? failureText(restartUnavailable()) : undefined}
             detail={
               <View class="flex-row items-center gap-1.5">
                 <Glyph kind={connectionGlyph()} />
-                <Txt size="small" tone="3" lines={1} shrink>
+                <Txt size="small" tone="3" lines={1} shrink testID="env-status">
                   {connectionLine()}
                 </Txt>
               </View>
@@ -96,7 +99,7 @@ export function EnvironmentPage() {
               variant="outline"
               icon="refresh"
               label={t("settings.env.restart")}
-              disabled={!isLive() || restartingDaemon()}
+              disabled={!isLive() || restartingDaemon() || Boolean(restartUnavailable())}
               busy={restartingDaemon()}
               onPress={restartLocalDaemon}
               testID="env-restart"

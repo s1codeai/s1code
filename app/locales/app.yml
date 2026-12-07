@@ -4,6 +4,10 @@ app.title:
   en: "s1code"
   zh-CN: "s1code"
 
+app.lang:
+  en: "en"
+  zh-CN: "zh-CN"
+
 nav.newChat:
   en: "New Chat"
   zh-CN: "新对话"

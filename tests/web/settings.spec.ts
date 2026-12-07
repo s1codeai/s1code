@@ -174,3 +174,16 @@ test("an ACP Registry provider stays selected when the connection returns", asyn
   await id("settings-result-settings.agent.launchArgs-acp_cline").click();
   await expect(id("settings-row-settings.agent.launchArgs-acp_cline")).toBeFocused();
 });
+
+test("the document language follows the chosen language at startup and when it changes", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN"));
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("setting-locale").click();
+  await page.getByTestId("setting-locale-en").click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await page.getByTestId("setting-locale").click();
+  await page.getByTestId("setting-locale-zh-CN").click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+});

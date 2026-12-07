@@ -10,18 +10,21 @@ test("model search selects a fake scenario for an existing chat", async () => {
   await app.type("id:picker-search", "tools-rich");
   await app.press("id:model-tools-rich");
   await app.waitFor("text:tools-rich");
+  await app.waitFor("id:picker-search", { state: "gone" });
 });
 
-test("the picker applies each model and reasoning choice in place and stays open until dismissed", async () => {
+test("picking a model closes the picker while reasoning choices apply in place", async () => {
   const app = await open("./PickerHarness.tsx", { ...wide, storage: {} });
   await app.waitFor("id:harness-menu-logo");
   await app.press("id:harness-menu");
   await app.press("id:harness-agy-preview");
   expect(app.shows("id:harness-menu >> text:profile")).toBe(true);
   await app.press("id:model-gemini-4-neon-low");
-  await app.waitFor("id:harness-menu >> text:Low");
+  await app.waitFor("id:picker-search", { state: "gone" });
   expect(app.shows("id:harness-menu >> text:Gemini 4 Neon")).toBe(true);
-  expect(app.shows("id:picker-search")).toBe(true);
+  expect(app.shows("id:harness-menu >> text:Low")).toBe(true);
+  await app.press("id:harness-menu");
+  await app.waitFor("id:picker-search");
   expect(app.shows("id:effort-default")).toBe(false);
   expect(app.layout("id:effort-high")!.x > app.layout("id:model-gemini-4-neon-low")!.x).toBe(true);
   await app.press("id:effort-high");
@@ -30,6 +33,19 @@ test("the picker applies each model and reasoning choice in place and stays open
   await app.keyboard.press("escape");
   await app.waitFor("id:picker-search", { state: "gone" });
   expect(app.shows("id:harness-menu >> text:High")).toBe(true);
+});
+
+test("picking a model in a new chat hands the keyboard back to the composer", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:agent-menu", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.press("id:new-agent-fake");
+  await app.type("id:picker-search", "tools-rich");
+  await app.press("id:model-tools-rich");
+  await app.waitFor("id:picker-search", { state: "gone" });
+  await app.type("id:new-input", "after picking");
+  expect(app.value("id:new-input")).toBe("after picking");
 });
 
 test("reasoning and speed are offered before any model is chosen", async () => {

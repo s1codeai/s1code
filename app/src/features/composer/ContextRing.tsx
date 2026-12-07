@@ -30,6 +30,7 @@ function Ring(props: { usage: ContextUsage }) {
       draw={(cx, size) => {
         const center = size.width / 2;
         const radius = center - 1.5;
+        if (radius <= 0) return;
         cx.lineWidth = 2;
         cx.strokeStyle = token("line-2");
         cx.beginPath();

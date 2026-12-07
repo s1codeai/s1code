@@ -47,6 +47,14 @@ function RetentionRule(props: {
     }
     saveSetting(props.save(days));
   };
+  const toggle = (on: boolean) => {
+    draft.set(on);
+    const pending = props.save(on ? unit().fallback : null);
+    pending.then((result) => {
+      if (!result.ok) draft.set(false);
+    }, () => draft.set(false));
+    persist(pending);
+  };
   return (
     <SettingRow title={props.label} description={enabled() ? unit().hint() : undefined}>
       <If when={enabled()} else={<Txt size="small" tone="3">{t("worktree.cleanup.off")}</Txt>}>
@@ -54,10 +62,7 @@ function RetentionRule(props: {
           width="small" label={props.label} value={String(props.value ?? unit().fallback)} placeholder=""
           disabled={props.disabled} autoFocus={draft()} submitOnly onCommit={save} />
       </If>
-      <Switch testID={props.switchTestID} label={props.label} checked={enabled()} disabled={props.disabled} onChange={(on) => {
-        draft.set(on);
-        if (!on && props.value != null) persist(props.save(null));
-      }} />
+      <Switch testID={props.switchTestID} label={props.label} checked={enabled()} disabled={props.disabled} onChange={toggle} />
     </SettingRow>
   );
 }

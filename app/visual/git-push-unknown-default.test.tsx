@@ -1,14 +1,20 @@
 import { open, test } from "nsh/test";
 
-for (const locale of ["en", "zh-CN"]) {
-  test(`push reports an unverifiable default branch in ${locale}`, async () => {
+const texts = {
+  en: { push: "text:Push", confirm: "text:Push to default branch?", unreachable: "text:Git could not reach the remote repository." },
+  "zh-CN": { push: "text:推送", confirm: "text:推送到默认分支？", unreachable: "text:Git 无法访问远端仓库。" },
+};
+
+for (const locale of ["en", "zh-CN"] as const) {
+  test(`pushing the default branch to an unreachable remote confirms first and then names the remote in ${locale}`, async () => {
+    const text = texts[locale];
     const app = await open("../App.tsx", { width: 1280, height: 820, storage: { locale, "details-card": "1" } });
     await app.waitFor("id:git-action-primary", { timeout: 20000 });
     await app.press("id:git-action-menu");
-    await app.press(locale === "en" ? "text:Push" : "text:推送");
-    await app.waitFor(locale === "en"
-      ? "text:Git could not determine the default branch."
-      : "text:Git 无法确定默认分支。");
+    await app.press(text.push);
+    await app.waitFor(text.confirm);
+    await app.press("id:confirm-accept");
+    await app.waitFor(`id:toast >> ${text.unreachable}`, { timeout: 15000 });
     await app.screenshot(`app/shots/git-push-unknown-default-${locale}.png`);
   });
 }

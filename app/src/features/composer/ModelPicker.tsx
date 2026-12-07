@@ -193,7 +193,7 @@ function PermissionMenu(props: { modes: PermissionMode[]; mode: PermissionMode; 
   );
 }
 
-function PickerBody(props: ModelPickerProps) {
+function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
   const focus = signal<string | undefined>(props.agentId);
   const query = signal("");
   const moreOpen = signal(false);
@@ -230,20 +230,24 @@ function PickerBody(props: ModelPickerProps) {
   };
   const commit = (model: string, effort: string) => {
     const id = focus();
-    if (!id || (!sameAgent() && props.agentLockReason)) return;
+    if (!id || (!sameAgent() && props.agentLockReason)) return false;
     props.onChoose(id, model, effort);
+    return true;
+  };
+  const commitAndClose = (model: string, effort: string) => {
+    if (commit(model, effort)) props.onPicked();
   };
   const pick = (choice: ModelChoice) => {
     const current = effort();
     const variant = choice.variants.find((entry) => entry.level === current) ?? choice.variants[0];
     if (variant) {
-      commit(variant.modelId, "");
+      commitAndClose(variant.modelId, "");
       return;
     }
     const supported = effortsFor(agent(), choice.modelId);
     const fallback = defaultEffortOf(agent(), choice.modelId);
     const kept = current === "" || supported.includes(current) ? current : fallback;
-    commit(choice.modelId, supported.length ? kept : "");
+    commitAndClose(choice.modelId, supported.length ? kept : "");
   };
   const levels = () => {
     const choice = chosen();
@@ -307,7 +311,7 @@ function PickerBody(props: ModelPickerProps) {
           </View>
           <Scroll class="min-h-0 flex-1" contentClass="gap-0.5 px-1.5 py-1.5">
             <If when={agent()?.available && choices().length === 0 && !query()}>
-              <PickerRow label={t("picker.useAgent", { agent: agent()?.name ?? "" })} checked={sameAgent()} onPress={() => commit("", "")} />
+              <PickerRow label={t("picker.useAgent", { agent: agent()?.name ?? "" })} checked={sameAgent()} onPress={() => commitAndClose("", "")} />
             </If>
             <Each of={direct()} key={(entry) => entry.modelId}>{row}</Each>
             <If when={fold()}>
@@ -369,7 +373,7 @@ export function ModelPicker(props: ModelPickerProps) {
         />
       }
     >
-      <PickerBody {...props} />
+      <PickerBody {...props} onPicked={() => open.set(false)} />
     </Popover>
   );
 }

@@ -44,7 +44,7 @@ import {
   totals,
   turnId,
 } from "./diff";
-import { refreshGit } from "./git";
+import { refreshGitState } from "./git";
 import { SelectionMenu } from "./SelectionMenu";
 import { diffRecord } from "./selection";
 import { trackSelection } from "./selectionState";
@@ -225,7 +225,7 @@ export function DiffPanel(props: { width: number }) {
     const thread = currentThread();
     if (!thread) return;
     lastKey = "";
-    refreshGit(thread);
+    refreshGitState(thread);
     load(thread);
     loadMenus(thread);
   };

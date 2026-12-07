@@ -9,7 +9,7 @@ import { showToast } from "../../ui/Toast";
 import { askConfirm } from "../../shared/confirm";
 import { failureText } from "../../shared/failures";
 import { shortPath, shortRef } from "../../shared/names";
-import { refreshGit } from "./git";
+import { gitInfoRevision, refreshGit } from "./git";
 
 type QuickLook = { icon: IconName; label: () => string; hint?: () => string; pushHint: () => string };
 
@@ -62,7 +62,7 @@ export function errorText(result: GitActionView): string {
 type CommitTarget = { thread: ThreadView; info: GitActionInfoView; push: boolean };
 
 export function createGitActions(thread: () => ThreadView) {
-  const infoLoad = resource(thread, gitActionInfo);
+  const infoLoad = resource(() => ({ thread: thread(), revision: gitInfoRevision() }), (source) => gitActionInfo(source.thread));
   const info = (): GitActionInfoView | null => infoLoad() ?? null;
   const target = signal<CommitTarget | null>(null);
   const dialogInfo = () => target()?.info;

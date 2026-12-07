@@ -125,7 +125,9 @@ Daemon 从 [LiteLLM](https://github.com/BerriAI/litellm/blob/main/model_prices_a
 
 ### 3.8 Environment
 
-这台 Mac 的 Daemon：在线状态、版本、PID、运行时长、Restart daemon（结束进程，连接会话自动拉起并补齐）；数据目录、设置文件、数据库、日志（存在时）、Socket，可复制、可在 Finder 中显示；登录 shell 的 `PATH`；「Agent 运行时保持唤醒」：有对话处于运行或等待审批时，Daemon 持有 `caffeinate -i -w <pid>`，全部停下后释放。
+这台 Mac 的 Daemon：在线状态、版本、PID、运行时长、Restart daemon；数据目录、设置文件、数据库、日志（存在时）、Socket，可复制、可在 Finder 中显示；登录 shell 的 `PATH`；「Agent 运行时保持唤醒」：有对话处于运行或等待审批时，Daemon 持有 `caffeinate -i -w <pid>`，全部停下后释放。
+
+Restart daemon 发 `daemon.restart`。只有以 `serve --supervised` 启动的 Daemon 接受，否则回 `restart_unsupported`；`daemon.info` 带 `restart_unavailable` 时按钮禁用，行内显示原因（`failure.restartUnsupported`）。接受后 Daemon 先回复、关闭连接，以退出码 `75` 结束：Web 预览由看护进程见到 `75` 重新拉起，macOS 客户端在重连时重新拉起。重连后页面重取 `daemon.info`，PID 随之更新。
 
 ### 3.9 About
 

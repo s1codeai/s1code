@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test } from "@playwright/test";
 
-test("the web client opens a workspace from a typed folder path", async ({ page }) => {
+test("the web client opens a workspace from a typed folder path with the spaces around it trimmed", async ({ page }) => {
   const folder = mkdtempSync(join(tmpdir(), "s1-open-"));
   try {
     await page.goto("/");
@@ -19,7 +19,7 @@ test("the web client opens a workspace from a typed folder path", async ({ page 
     await expect(dialog.getByTestId("folder-prompt-error")).toHaveText("No folder at that path");
     await expect(dialog).toBeVisible();
 
-    await path.fill(folder);
+    await path.fill(`  ${folder}  `);
     await dialog.getByTestId("folder-prompt-open").click();
     await expect(dialog).toBeHidden();
     await expect(sidebar.getByRole("button", { name: basename(folder), exact: true })).toBeVisible();
