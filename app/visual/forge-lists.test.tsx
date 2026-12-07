@@ -13,6 +13,7 @@ for (const scenario of [
       width: scenario.width, height: scenario.height, platform: "macos", reducedMotion: true,
       storage: { locale: scenario.locale, "details-card": "1" },
     });
+    await app.setViewport(scenario.width, scenario.height);
     if (scenario.theme === "dark") await app.setColorScheme("dark");
     await app.waitFor("id:thread-pr-chip", { timeout: 10000 });
     await app.press("id:thread-pr-chip");
@@ -46,7 +47,8 @@ for (const scenario of [
     await app.screenshot(`${shots}-filters-${scenario.locale}.png`);
     await app.press("id:forge-state");
     await app.press(`text:${scenario.state}`);
-    await app.keyboard.press("escape");
+    if (scenario.width < 600) await app.press("id:forge-close-filters");
+    else await app.keyboard.press("escape");
     await app.waitFor("id:forge-state", { state: "gone" });
     await app.waitFor("id:forge-empty-filtered");
     await app.screenshot(`${shots}-filtered-${scenario.locale}.png`);
@@ -76,7 +78,7 @@ test("save a view and retry a failed GitHub search", async () => {
   await app.waitFor("id:forge-empty-results");
   await app.screenshot(`${shots}-empty-en.png`);
   await app.press("id:forge-views");
-  await app.press("text:Parser work");
+  await app.press("id:forge-saved-view >> text:Parser work");
   await app.waitFor(`id:forge-row >> text:${pr}`);
   await app.press("id:forge-open-row");
   await app.waitFor("id:forge-detail");

@@ -212,12 +212,17 @@ export function ForgeFilters(props: {
         </If>
         <FilterInput label={t("issue.labels")} value={props.options.labels.join(",")} testID="forge-label"
           onChange={(value) => props.onChange({ labels: value.split(",").slice(0, 10) })} />
-        <Button label={t("forge.clearFilters")} onPress={() => {
-          props.onChange({ ...defaults(props.kind), query: props.options.query, sort: props.options.sort,
-            projectId: undefined, host: undefined, draft: undefined, review: undefined, checks: undefined,
-            author: undefined, assignee: undefined });
-          open.set(false);
-        }} />
+        <View class="flex-row justify-between gap-2">
+          <Button label={t("forge.clearFilters")} onPress={() => {
+            props.onChange({ ...defaults(props.kind), query: props.options.query, sort: props.options.sort,
+              projectId: undefined, host: undefined, draft: undefined, review: undefined, checks: undefined,
+              author: undefined, assignee: undefined });
+            open.set(false);
+          }} />
+          <If when={isNarrow()}>
+            <Button label={t("common.close")} variant="outline" testID="forge-close-filters" onPress={() => open.set(false)} />
+          </If>
+        </View>
       </Scroll>
     </ForgePopup>
   );
@@ -261,7 +266,7 @@ export function ForgeViews(props: {
         trigger={<MenuTrigger variant="control" label={selected()?.name ?? t("forge.views")} icon="pin" testID="forge-views" />}>
         <If when={views()().length === 0}><MenuNote text={t("forge.noViews")} /></If>
         <Each of={views()()} key={(view) => view.id}>
-          {(view) => <MenuItem label={view().name} checkable checked={view().id === selected()?.id && !modified()}
+          {(view) => <MenuItem label={view().name} testID="forge-saved-view" checkable checked={view().id === selected()?.id && !modified()}
             onSelect={() => { applied.set(view().id); props.onApply(view().options); }} />}
         </Each>
         <MenuSeparator />

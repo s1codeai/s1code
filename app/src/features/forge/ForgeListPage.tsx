@@ -32,7 +32,7 @@ const failedLabels: Record<ForgeListFailureReason, () => string> = {
   notFound: () => t("forge.notFound"),
   rateLimited: () => t("issue.rateLimited"),
   unreachable: () => t("forge.unreachable"),
-  invalid: () => t("forge.error"),
+  invalid: () => t("forge.invalidResponse"),
 };
 
 function rowGlyph(kind: ForgeListKind) {
@@ -152,7 +152,7 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
             <Txt weight="medium" lines={1}>{props.row.title}</Txt>
             <Txt tone="3" size="small" lines={1}>{metadata()}</Txt>
           </View>
-          <If when={!isNarrow() && props.row.additions !== undefined && props.row.deletions !== undefined}>
+          <If when={!isNarrow() && typeof props.row.additions === "number" && typeof props.row.deletions === "number"}>
             <DiffCounts added={props.row.additions ?? 0} removed={props.row.deletions ?? 0} />
           </If>
           <If when={!isNarrow()}><Txt size="small" tone="3" tabular>{age()}</Txt></If>
@@ -219,17 +219,20 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
     if (settled().query.trim()) return "results";
     const filter = settled();
     if (filter.projectId || filter.excludedProjects.length || filter.host || filter.state !== "open"
-      || filter.involvement !== "all" || filter.draft !== undefined || filter.review || filter.checks
+      || filter.involvement !== "all" || typeof filter.draft === "boolean" || filter.review || filter.checks
       || filter.author || filter.assignee || filter.labels.some(Boolean)) return "filtered";
     return "empty";
   };
   const showList = () => localOnline() && Boolean(data()?.rows.length);
   const title = () => listTitle[props.kind]();
+  const refreshControl = () => <IconButton icon="refresh" label={t("forge.refresh")} testID="forge-refresh" tip
+    disabled={!localOnline() || result.loading() || more.busy()} onPress={refresh} />;
   return (
     <View class="relative h-full min-w-0 flex-1 flex-col bg-background" testID={`forge-page-${props.kind}`}>
       <MainTitleBar>
         <IconButton icon="arrow-left" label={t("chrome.back")} onPress={leaveForgePage} testID="forge-back" />
-        <Txt weight="medium" lines={1}>{title()}</Txt>
+        <Txt weight="medium" lines={1} grow>{title()}</Txt>
+        <If when={isNarrow()}>{refreshControl()}</If>
       </MainTitleBar>
       <View class="min-h-0 min-w-0 flex-1 flex-row">
         <View class="min-h-0 min-w-0 flex-1">
@@ -240,7 +243,7 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
               <Icon name="search" size={14} tone="3" />
               <Input value={options().query} onChange={(query) => update({ query: query.slice(0, 200) })}
                 placeholder={props.kind === "pullRequests" ? t("forge.searchPullRequests") : t("forge.searchIssues")}
-                testID="forge-search" onSubmit={() => { settle.cancel(); settled.set(options()); }} />
+                testID="forge-search" autoFocus={props.kind === "pullRequests" && !isNarrow()} onSubmit={() => { settle.cancel(); settled.set(options()); }} />
               <If when={options().query}>
                 <IconButton icon="close" label={t("forge.clearSearch")} onPress={() => update({ query: "" })} size={24} />
               </If>
@@ -251,8 +254,7 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
             <If when={props.kind === "pullRequests"}>
               <ForgeHost host={options().host ?? undefined} hosts={hosts()} onSelect={(host) => update({ host })} />
             </If>
-            <IconButton icon="refresh" label={t("forge.refresh")} testID="forge-refresh" tip
-              disabled={!localOnline() || result.loading() || more.busy()} onPress={refresh} />
+            <If when={!isNarrow()}>{refreshControl()}</If>
           </View>
           <If when={pendingList()} else={
             <If when={showList()} else={<EmptyList kind={props.kind} state={state()} query={settled().query} failure={data()?.failures[0]?.reason}

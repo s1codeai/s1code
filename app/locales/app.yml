@@ -6064,6 +6064,10 @@ forge.error:
   en: "GitHub results unavailable"
   zh-CN: "暂时无法读取 GitHub 列表"
 
+forge.invalidResponse:
+  en: "GitHub returned an unexpected response."
+  zh-CN: "GitHub 返回了异常响应。"
+
 forge.partialError:
   en: "Some results could not be read."
   zh-CN: "部分结果读取失败。"
