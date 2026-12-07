@@ -1,6 +1,6 @@
 use s1_protocol::git_action::{
-    GitActionProgressLabel, GitActionProgressPhase, GitPrStep, GitPushStep,
-    GitRunStackedActionParams, GitStackedAction,
+    GitActionProgressLabel, GitActionProgressPhase, GitPrStep, GitRunStackedActionParams,
+    GitStackedAction,
 };
 use s1_protocol::pull_request::PullRequestIdentity;
 use s1_protocol::pull_request::tools::CreatePullRequestInput;
@@ -39,7 +39,6 @@ pub(crate) struct OpenedChangeRequest {
     pub(crate) identity: PullRequestIdentity,
     pub(crate) created: bool,
     pub(crate) head: String,
-    pub(crate) pushed: bool,
     base: String,
     title: String,
 }
@@ -72,7 +71,6 @@ impl ChangeRequestTarget {
             identity: self.repo.identity(pull.number),
             created,
             head: pull.head_branch().to_owned(),
-            pushed: false,
             base: pull.base_branch().to_owned(),
             title: pull.title,
         }
@@ -229,7 +227,7 @@ impl Engine {
             .git_at(&checkout.root)
             .target_pull_request(&head, input.base.as_deref())
             .await?;
-        let push = if target.needs_push {
+        if target.needs_push {
             let params = GitRunStackedActionParams {
                 action_id: String::new(),
                 cwd: checkout.root.to_string_lossy().into_owned(),
@@ -254,11 +252,9 @@ impl Engine {
                 None,
                 hooks,
             )
-            .await?
-        } else {
-            GitPushStep::SkippedNotRequested
-        };
-        let mut pull = if let Some(pull) = self.existing_change_request(&target).await? {
+            .await?;
+        }
+        let pull = if let Some(pull) = self.existing_change_request(&target).await? {
             pull
         } else {
             let content = ChangeRequestContent {
@@ -268,7 +264,6 @@ impl Engine {
             self.open_change_request(&target, &content, input.draft.unwrap_or(false))
                 .await?
         };
-        pull.pushed = !matches!(push, GitPushStep::SkippedNotRequested);
         self.invalidate_branch_pull_request(&target.repo, &head);
         checkout.refresh(self).await;
         Ok(pull)

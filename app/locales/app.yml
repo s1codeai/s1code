@@ -2639,6 +2639,10 @@ detail.toolOutputImageNumber:
   en: "Tool output image %{index}"
   zh-CN: "工具输出图片 %{index}"
 
+detail.pushHookApprovalUnavailable:
+  en: "Push stopped because this client cannot ask for approval to run the repository's push hooks."
+  zh-CN: "此客户端无法请求批准运行仓库的推送钩子，推送已中止。"
+
 detail.searchResult:
   en: "Search result"
   zh-CN: "搜索结果"
