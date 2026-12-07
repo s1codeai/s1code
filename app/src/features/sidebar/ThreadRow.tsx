@@ -2,7 +2,7 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import { currentThreadId } from "../../store/selection";
-import { agentOf, environmentOf, isLive, rootOf, threadKey } from "../../store/session";
+import { agentOf, environmentOf, isLive, isOnline, LOCAL, rootOf, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
@@ -58,7 +58,7 @@ function ThreadCard(props: { thread: ThreadView }) {
             {shortPath(rootOf(props.thread) ?? "")}
           </Txt>
           <Txt size="small" tone="3" lines={1}>
-            {t("sidebar.threadSource", { agent: agentSource(props.thread), env: environmentName(environmentOf(props.thread.envId)) })}
+            {t("sidebar.threadSource", { agent: agentSource(props.thread), env: environmentName(environmentOf(props.thread.envId), props.thread.envId) })}
           </Txt>
         </View>
       </View>
@@ -179,6 +179,11 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       actions={actions()}
       trailing={
         <View class="flex-row items-center gap-1.5">
+          <If when={props.thread.envId !== LOCAL && !child()}>
+            <View testID={`thread-env-${props.thread.threadId}`} tooltip={<Tip label={t("top.environment", { name: environmentName(environmentOf(props.thread.envId), props.thread.envId) })} placement="right" />}>
+              <Icon name="cloud" size={14} tone={isOnline(props.thread.envId) ? "4" : "warning"} />
+            </View>
+          </If>
           <If when={props.thread.worktreePath}>
             {(path) => <View testID={`thread-worktree-${props.thread.threadId}`} tooltip={<Tip label={t("sidebar.checkoutLocation", { checkout: checkoutLabel(props.thread), path: shortPath(path()) })} placement="right" />}>
               <Icon name="branch" size={14} tone={props.thread.worktreeRecovery ? "2" : "4"} />

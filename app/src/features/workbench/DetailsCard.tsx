@@ -8,7 +8,7 @@ import { Icon } from "../../ui/Icon";
 import { ContextMenu, Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { DiffCounts } from "../thread/FileList";
-import { activeRoute, connectionDetail, networkNames } from "../../shared/connection";
+import { activeRoute, connectionDetail, connectionState, networkNames } from "../../shared/connection";
 import { openSettings } from "../../shared/dialogs";
 import { retry } from "../environments/actions";
 import { EnvIndicator } from "../../shared/EnvIndicator";
@@ -34,7 +34,7 @@ function EnvironmentRow(props: { thread: ThreadView }) {
     return current ? activeRoute(current) : undefined;
   };
   const status = () => {
-    if (!online()) return connectionDetail(env());
+    if (!online()) return connectionState(env());
     const current = route();
     return current ? networkNames[current.network]() : undefined;
   };
@@ -60,6 +60,9 @@ function EnvironmentRow(props: { thread: ThreadView }) {
   return (
     <Menu label={t("envbar.runOn")} align="end" testID="details-location-menu" trigger={trigger}>
       <MenuNote text={t("details.runsOn", { name: label() })} />
+      <If when={!online()}>
+        <MenuNote text={connectionDetail(env())} />
+      </If>
       <If when={route()}>
         {(current) => <MenuNote text={current().origin} />}
       </If>

@@ -8,6 +8,7 @@ import {
   isScratchThread,
   NO_WORKSPACE,
   scratchProject,
+  scratchProjects,
   settings,
   source,
   workspaces,
@@ -206,10 +207,7 @@ const chatsOpen = signal(true);
 
 export function ChatsSection() {
   const scratch = () => scratchProject();
-  const all = () => {
-    const project = scratch();
-    return project ? listed(allThreadsOf(project)) : [];
-  };
+  const all = () => listed(scratchProjects().flatMap(allThreadsOf));
   return (
     <If when={all().length > 0}>
       <View testID="chats-section" class="gap-1">

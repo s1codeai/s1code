@@ -73,6 +73,21 @@ const connectionDetails: Record<Connection, (env: EnvironmentView) => string> = 
   online: (env) => transportNames[env.transport](env),
 };
 
+const connectionStates: Record<Connection, () => string> = {
+  available: () => t("connection.available"),
+  connecting: () => t("connection.connecting"),
+  reconnecting: () => t("connection.reconnecting"),
+  blocked: () => t("connection.blocked"),
+  offline: () => t("connection.offlineShort"),
+  online: () => t("connection.online"),
+};
+
+export function connectionState(env: EnvironmentView | undefined): string {
+  if (!env) return t("connection.offlineShort");
+  if (env.kind === "remote" && !env.enabled) return t("remote.off");
+  return connectionStates[env.connection]();
+}
+
 export function connectionDetail(env: EnvironmentView | undefined): string {
   if (!env) return t("transport.local");
   if (env.kind === "remote" && !env.enabled) return t("remote.off");

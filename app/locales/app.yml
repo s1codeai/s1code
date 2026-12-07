@@ -1307,8 +1307,8 @@ settings.env.thisMac:
   zh-CN: "这台 Mac"
 
 settings.environmentHint:
-  en: "The background daemon that runs your agents."
-  zh-CN: "在后台运行 Agent 的 Daemon。"
+  en: "This Mac’s daemon and the other machines you connect to."
+  zh-CN: "本机的 Daemon，以及你连接的其他机器。"
 
 settings.followQueue:
   en: "Queue"
@@ -4939,8 +4939,8 @@ settings.workspace.onEnvironment:
   zh-CN: "%{env} · %{path}"
 
 env.notice:
-  en: "%{name}: %{state}. Your draft stays here."
-  zh-CN: "%{name}：%{state}。草稿会保留在这里。"
+  en: "%{name} — %{state}. Your draft stays here."
+  zh-CN: "%{name} — %{state}。草稿会保留在这里。"
 
 details.runsOn:
   en: "Runs on %{name}"
@@ -5341,3 +5341,15 @@ sharing.loading:
 sharing.noAccessHint:
   en: "Manage access for this environment from the host itself, or from a device that was granted access management."
   zh-CN: "请在宿主机本身，或在被授予了访问管理权限的设备上管理这个环境的访问。"
+
+connection.blocked:
+  en: "Needs attention"
+  zh-CN: "需要处理"
+
+connection.offlineShort:
+  en: "Offline"
+  zh-CN: "离线"
+
+connection.online:
+  en: "Online"
+  zh-CN: "在线"

@@ -85,6 +85,7 @@ export const workspaces = () => projectsSignal().filter((project) => !isScratch(
 export const workspacesIn = (envId: string) => projectsByEnv.of(envId).filter((project) => !isScratch(project));
 export const scratchProjectIn = (envId: string) => projectsByEnv.of(envId).find((project) => isScratch(project));
 export const scratchProject = () => scratchProjectIn(LOCAL);
+export const scratchProjects = () => projectsSignal().filter((project) => isScratch(project));
 
 export const allThreads = () => threadsSignal();
 export const threads = () => threadsSignal().filter((thread) => !thread.archived);
