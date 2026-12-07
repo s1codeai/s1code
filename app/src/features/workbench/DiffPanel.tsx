@@ -105,7 +105,7 @@ function ScopeMenu(props: { retry: () => void }) {
         </SubMenu>
       </If>
       <If when={scope() !== "turn" && scope() !== "thread" && !commits().length}>
-        <If when={history()?.error} else={<MenuNote text={t(history() ? "diff.scope.noCommits" : "diff.loadingHistory")} />}>
+        <If when={history()?.error} else={<MenuNote text={history() ? t("diff.scope.noCommits") : t("diff.loadingHistory")} />}>
           <MenuItem label={t("diff.retryHistory")} onSelect={props.retry} />
         </If>
       </If>
@@ -239,7 +239,7 @@ function FileTree(props: { files: DiffFile[]; onPick: (path: string) => void; na
 }
 
 function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
-  const label = () => t(props.file.collapsed ? "diff.expandFile" : "diff.collapseFile");
+  const label = () => props.file.collapsed ? t("diff.expandFile") : t("diff.collapseFile");
   const name = () => baseName(props.file.path);
   const folder = () => props.file.path.slice(0, -(name().length + 1));
   return (
@@ -381,7 +381,7 @@ export function DiffPanel(props: { width: number }) {
   const refreshCommand: DiffCommand = {
     id: "diff-refresh",
     icon: () => "refresh",
-    label: () => t(loading() ? "diff.loading" : "diff.refresh"),
+    label: () => loading() ? t("diff.loading") : t("diff.refresh"),
     shortcut: shortcuts.refreshDiff,
     disabled: () => loading() || !currentThread(),
     run: refresh,
@@ -400,13 +400,13 @@ export function DiffPanel(props: { width: number }) {
       label: () => t("diff.ignoreWhitespace"),
       caption: () => t("diff.whitespaceShort"),
       shortcut: shortcuts.diffWhitespace,
-      selected: ignoreWhitespace,
+      selected: () => !fromHunks() && ignoreWhitespace(),
       disabled: fromHunks,
       run: () => whitespaceOverride.set(!ignoreWhitespace()),
     },
     {
       id: "diff-collapse-all",
-      label: () => t(allCollapsed() ? "diff.expandAll" : "diff.collapseAll"),
+      label: () => allCollapsed() ? t("diff.expandAll") : t("diff.collapseAll"),
       icon: () => allCollapsed() ? "chevron-down" : "collapse-all",
       shortcut: shortcuts.diffCollapse,
       disabled: () => files().length === 0,
@@ -414,7 +414,7 @@ export function DiffPanel(props: { width: number }) {
     },
     {
       id: "diff-tree-toggle",
-      label: () => t(tree().tree ? "diff.hideTree" : "diff.showTree"),
+      label: () => tree().tree ? t("diff.hideTree") : t("diff.showTree"),
       menuLabel: () => t("diff.fileTree"),
       icon: () => "file-tree",
       shortcut: shortcuts.diffTree,
@@ -440,7 +440,7 @@ export function DiffPanel(props: { width: number }) {
               <BaseMenu thread={thread()} retry={reloadMenus} />
             </If>
             <View class="flex-1" />
-            <If when={(narrow() || props.width >= 570) && totals().added + totals().removed > 0}>
+            <If when={(narrow() || (props.width >= 536 && !selection())) && totals().added + totals().removed > 0}>
               <View testID="diff-totals">
                 <DiffCounts added={totals().added} removed={totals().removed} />
               </View>
@@ -468,7 +468,7 @@ export function DiffPanel(props: { width: number }) {
         {(diff) => (
           <If when={!diff().error} else={
             <FilePanelError
-              text={t(diff().error === "notARepository" ? "diff.notRepo" : "diff.unavailable")}
+              text={diff().error === "notARepository" ? t("diff.notRepo") : t("diff.unavailable")}
               testID="diff-error"
               retryID="diff-retry"
               retry={diff().error === "notARepository" ? undefined : refresh}
@@ -495,12 +495,12 @@ export function DiffPanel(props: { width: number }) {
                   <Each of={tooLarge()} key={(file) => file.path}>
                     {(file) => {
                       const state = () => largeFiles().get(file().path)?.kind;
-                      const label = () => t(state() === "error" ? "files.retry" : "diff.loadFile");
+                      const label = () => state() === "error" ? t("files.retry") : t("diff.loadFile");
                       return (
                         <View class="h-8 shrink-0 flex-row items-center gap-2 border-b border-line-1 px-3" testID={`diff-large-${file().path}`}>
                           <Txt size="small" tone="2" lines={1} grow>{file().path}</Txt>
                           <Txt size="small" tone={state() === "error" ? "destructive" : "4"}>
-                            {t(state() === "error" ? "diff.unavailable" : state() === "loading" ? "diff.loading" : "diff.tooLarge")}
+                            {state() === "error" ? t("diff.unavailable") : state() === "loading" ? t("diff.loading") : t("diff.tooLarge")}
                           </Txt>
                           <Pressable shape="chip" label={label()} disabled={loading() || state() === "loading"} onPress={() => loadLargeHere(file().path)}>
                             <Txt size="small" tone="2" hoverTone="1">{label()}</Txt>
