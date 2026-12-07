@@ -25,6 +25,8 @@ use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
+use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
+use crate::pr_panel::{self, PullRequestPanelKey, PullRequestPanelLoad};
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{self, SourceControlDiscoveryView};
 use crate::state::local;
@@ -620,6 +622,49 @@ impl Client {
                 thread_id: ThreadId::from_raw(thread_id),
                 url,
             },
+        )
+        .await
+    }
+
+    pub async fn pull_request_panel(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+        tab: PullRequestPanelTab,
+        cursor: Option<String>,
+    ) -> PullRequestPanelLoad {
+        pr_panel::load(&env_id, thread_id, key, tab, cursor).await
+    }
+
+    pub async fn merge_pull_request(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+        method: PullRequestMergeMethod,
+        expected_head_sha: String,
+    ) -> ActionResult {
+        pr_panel::act(
+            &env_id,
+            thread_id,
+            key,
+            s1_protocol::pull_request::panel::PullRequestPanelAction::Merge {
+                method: method.into(),
+                expected_head_sha,
+            },
+        )
+        .await
+    }
+
+    pub async fn mark_pull_request_ready(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+    ) -> ActionResult {
+        pr_panel::act(
+            &env_id,
+            thread_id,
+            key,
+            s1_protocol::pull_request::panel::PullRequestPanelAction::Ready,
         )
         .await
     }

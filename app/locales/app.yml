@@ -2378,10 +2378,6 @@ workbench.launcher.noThread:
   en: "Open a chat first"
   zh-CN: "先打开一个对话"
 
-workbench.launcher.prLater:
-  en: "Arrives with the GitHub integration"
-  zh-CN: "随 GitHub 集成提供"
-
 workbench.launcher.sideInSide:
   en: "Side chats can't start another side chat"
   zh-CN: "侧聊里不能再开侧聊"
@@ -4977,3 +4973,187 @@ pr.url:
 pr.invalidUrl:
   en: "Enter a valid GitHub pull request URL."
   zh-CN: "请输入有效的 GitHub 拉取请求网址。"
+
+pr.openPanel:
+  en: "Open pull request panel"
+  zh-CN: "打开拉取请求面板"
+
+pr.noLink:
+  en: "This thread has no linked pull request."
+  zh-CN: "此对话没有关联的拉取请求。"
+
+pr.description:
+  en: "Description"
+  zh-CN: "描述"
+
+pr.changes:
+  en: "Changes"
+  zh-CN: "改动"
+
+pr.commits:
+  en: "Commits"
+  zh-CN: "提交"
+
+pr.checks:
+  en: "Checks"
+  zh-CN: "检查"
+
+pr.reviews:
+  en: "Reviews"
+  zh-CN: "评审"
+
+pr.addToChat:
+  en: "Add to chat"
+  zh-CN: "加入对话"
+
+pr.copyLink:
+  en: "Copy PR link"
+  zh-CN: "复制拉取请求链接"
+
+pr.refresh:
+  en: "Refresh pull request"
+  zh-CN: "刷新拉取请求"
+
+pr.options:
+  en: "Pull request options"
+  zh-CN: "拉取请求选项"
+
+pr.branches:
+  en: "%{head} into %{base}"
+  zh-CN: "%{head} 合入 %{base}"
+
+pr.markReady:
+  en: "Mark ready"
+  zh-CN: "标记就绪"
+
+pr.merge:
+  en: "Merge"
+  zh-CN: "合并"
+
+pr.confirmMerge:
+  en: "Confirm merge"
+  zh-CN: "确认合并"
+
+pr.mergeMethod:
+  en: "Merge method"
+  zh-CN: "合并方式"
+
+pr.mergeCommit:
+  en: "Create a merge commit"
+  zh-CN: "创建合并提交"
+
+pr.squash:
+  en: "Squash and merge"
+  zh-CN: "压缩并合并"
+
+pr.rebase:
+  en: "Rebase and merge"
+  zh-CN: "变基并合并"
+
+pr.fastForward:
+  en: "Fast-forward merge"
+  zh-CN: "快进合并"
+
+pr.resolveConflicts:
+  en: "Resolve"
+  zh-CN: "解决冲突"
+
+pr.fixChecks:
+  en: "Fix checks"
+  zh-CN: "修复检查"
+
+pr.resolvePrompt:
+  en: "Resolve the merge conflicts for %{url} in this checkout. Explain what changed and run the relevant tests."
+  zh-CN: "请在当前检出中解决 %{url} 的合并冲突，说明改动并运行相关测试。"
+
+pr.fixPrompt:
+  en: "Investigate and fix the failing checks for %{url} in this checkout. Summarize the cause and validate the fix."
+  zh-CN: "请在当前检出中排查并修复 %{url} 的失败检查，说明原因并验证修复。"
+
+pr.loading:
+  en: "Loading pull request…"
+  zh-CN: "正在载入拉取请求…"
+
+pr.offline:
+  en: "Reconnect to view this pull request."
+  zh-CN: "重新连接后可查看此拉取请求。"
+
+pr.loadFailed:
+  en: "Could not load the pull request."
+  zh-CN: "无法载入拉取请求。"
+
+pr.actionFailed:
+  en: "GitHub did not complete the action. Check the current state and try again."
+  zh-CN: "GitHub 未完成操作。请查看当前状态后重试。"
+
+pr.noDescription:
+  en: "No description"
+  zh-CN: "暂无描述"
+
+pr.noChanges:
+  en: "No changes"
+  zh-CN: "暂无改动"
+
+pr.noChecks:
+  en: "No checks"
+  zh-CN: "暂无检查"
+
+pr.noReviews:
+  en: "No reviews"
+  zh-CN: "暂无评审"
+
+pr.unknownAuthor:
+  en: "Unknown author"
+  zh-CN: "未知作者"
+
+pr.pending:
+  en: "Pending"
+  zh-CN: "等待中"
+
+pr.actionRequired:
+  en: "Action required"
+  zh-CN: "需要操作"
+
+pr.passing:
+  en: "Passed"
+  zh-CN: "已通过"
+
+pr.failing:
+  en: "Failed"
+  zh-CN: "未通过"
+
+pr.skipped:
+  en: "Skipped"
+  zh-CN: "已跳过"
+
+pr.neutral:
+  en: "Neutral"
+  zh-CN: "中性"
+
+pr.cancelled:
+  en: "Cancelled"
+  zh-CN: "已取消"
+
+pr.approved:
+  en: "Approved"
+  zh-CN: "已批准"
+
+pr.changesRequested:
+  en: "Changes requested"
+  zh-CN: "要求修改"
+
+pr.dismissed:
+  en: "Dismissed"
+  zh-CN: "已撤销"
+
+pr.commented:
+  en: "Commented"
+  zh-CN: "已评论"
+
+pr.previousPage:
+  en: "Previous page"
+  zh-CN: "上一页"
+
+pr.nextPage:
+  en: "Next page"
+  zh-CN: "下一页"
