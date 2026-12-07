@@ -650,6 +650,31 @@ pub(super) async fn expected_branch(
 }
 
 impl Git {
+    pub(super) async fn integrate_pull(
+        &self,
+        before: &str,
+        oid: &str,
+        ref_name: String,
+        upstream_ref: String,
+    ) -> Result<GitPullResult, RpcError> {
+        let integrate = self.hook_command(&["merge", "--ff-only", "--", oid]);
+        self.index_mutation(integrate, None, None).await?;
+        let after = self
+            .head()
+            .await
+            .ok_or_else(|| failure(GitActionFailure::CommandFailed))?;
+        let status = if before == after {
+            GitPullStatus::SkippedUpToDate
+        } else {
+            GitPullStatus::Pulled
+        };
+        Ok(GitPullResult {
+            status,
+            ref_name,
+            upstream_ref: Some(upstream_ref),
+        })
+    }
+
     async fn commit_paths(
         &self,
         selected: Option<&[String]>,
@@ -758,22 +783,7 @@ impl Engine {
             {
                 return Err(failure(GitActionFailure::PullUnavailable));
             }
-            let integrate = git.hook_command(&["merge", "--ff-only", "--", &oid]);
-            git.index_mutation(integrate, None, None).await?;
-            let after = git
-                .head()
-                .await
-                .ok_or_else(|| failure(GitActionFailure::CommandFailed))?;
-            let status = if head == after {
-                GitPullStatus::SkippedUpToDate
-            } else {
-                GitPullStatus::Pulled
-            };
-            Ok(GitPullResult {
-                status,
-                ref_name: branch,
-                upstream_ref: Some(upstream_ref),
-            })
+            git.integrate_pull(&head, &oid, branch, upstream_ref).await
         }
         .await;
         if let Err(error) = git.mutation(&["update-ref", "-d", &fetched_ref]).await {
