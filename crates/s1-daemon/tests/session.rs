@@ -41,6 +41,7 @@ mod loopback;
 struct Daemon {
     runtime: Option<Runtime>,
     remote: std::net::SocketAddr,
+    engine: Arc<Engine>,
 }
 
 impl Daemon {
@@ -67,19 +68,21 @@ impl Daemon {
             );
             engine.recover().unwrap();
             engine.refresh_agents().await;
-            let address =
-                s1_daemon::remote::listen(engine.clone(), ([127, 0, 0, 1], 0).into(), |uri| {
-                    uri.query() == Some("wsTicket=test-only")
-                })
-                .await
-                .unwrap();
-            ready.send(address).unwrap();
+            let address = s1_daemon::remote::listen(
+                engine.clone(),
+                ([127, 0, 0, 1], 0).into(),
+                db.parent().unwrap(),
+            )
+            .await
+            .unwrap();
+            ready.send((address, engine.clone())).unwrap();
             server::serve(engine, listener).await;
         });
-        let remote = started.recv_timeout(Duration::from_secs(10)).unwrap();
+        let (remote, engine) = started.recv_timeout(Duration::from_secs(10)).unwrap();
         Self {
             runtime: Some(runtime),
             remote,
+            engine,
         }
     }
 }
@@ -728,8 +731,39 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
     let ws = format!("ws://{address}/ws");
     assert!(s1_transport::websocket::connect(&ws).await.is_err());
+    use s1_protocol::remote::{Exchange, RPC_TICKET, SessionToken, TOKEN, Ticket};
+    let engine = &peer_daemon.engine;
+    let origin = engine.remote.get().unwrap();
+    let grant = origin.grant(engine).unwrap();
+    let exchange = Exchange::bootstrap(grant.code, "Session test".into());
+    let bootstrap = http
+        .post(format!("http://{address}{TOKEN}"))
+        .form(&exchange);
+    let token: SessionToken = bootstrap
+        .try_clone()
+        .unwrap()
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(bootstrap.send().await.unwrap().status(), 401);
     let connect = || async {
-        let wire = s1_transport::websocket::connect(&format!("{ws}?wsTicket=test-only"))
+        let ticket: Ticket = http
+            .post(format!("http://{address}{RPC_TICKET}"))
+            .bearer_auth(&token.access_token)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let wire = s1_transport::websocket::connect(&format!("{ws}?wsTicket={}", ticket.ticket))
             .await
             .unwrap();
         let (client, events) = s1_client_core::net::DaemonClient::over(wire);
@@ -743,7 +777,22 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     assert!(http.get(&health).send().await.is_err());
     remote_link.set_online(true).await;
     assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
-    let _reconnected = connect().await;
+    let (_reconnected, mut stream) = connect().await;
+    let (_second, mut second_stream) = connect().await;
+    let device = origin.devices(engine).unwrap().remove(0);
+    origin.revoke(engine, &device.id).unwrap();
+    assert!(stream.recv().await.is_none());
+    assert!(second_stream.recv().await.is_none());
+    assert_eq!(
+        http.post(format!("http://{address}{RPC_TICKET}"))
+            .bearer_auth(&token.access_token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+
     let link = loopback::Loopback::start(&loopback_socket, peer_socket.clone());
     let mut local = Client::connect(&local_socket);
     let mut remote = Client::connect(&loopback_socket);

@@ -35,6 +35,27 @@ pub(crate) fn write_atomic(
     Ok(())
 }
 
+pub(crate) fn read_or_create(
+    path: &Path,
+    generate: impl FnOnce() -> io::Result<Vec<u8>>,
+) -> io::Result<Vec<u8>> {
+    use std::io::Write;
+    match std::fs::read(path) {
+        Ok(bytes) => return Ok(bytes),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error),
+    }
+    let mut file = tempfile::NamedTempFile::new_in(parent_directory(path))?;
+    file.write_all(&generate()?)?;
+    file.as_file().sync_all()?;
+    match file.persist_noclobber(path) {
+        Ok(_) => (),
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => (),
+        Err(error) => return Err(error.error),
+    }
+    std::fs::read(path)
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;

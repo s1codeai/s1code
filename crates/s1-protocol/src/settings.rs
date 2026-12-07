@@ -364,7 +364,13 @@ pub struct UsagePrice {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectSettings {}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect: Option<ConnectSettings>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub model_memory: crate::model_selection::ModelMemory,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

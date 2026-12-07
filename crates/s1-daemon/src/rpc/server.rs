@@ -42,7 +42,24 @@ pub async fn serve(engine: Arc<Engine>, listener: LocalListener) {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Principal {
+    LocalOwner,
+    DebugWeb,
+    PairedClient,
+}
+
 pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
+    handle_as(engine, conn, Principal::LocalOwner, std::future::pending()).await
+}
+
+pub async fn handle_as(
+    engine: Arc<Engine>,
+    conn: Connection,
+    principal: Principal,
+    invalid: impl Future<Output = ()>,
+) {
+    tokio::pin!(invalid);
     let (mut writer, mut reader) = conn.split();
     let (out, mut out_rx) = mpsc::unbounded_channel::<ServerMessage>();
     let writer_task = tokio::spawn(async move {
@@ -58,11 +75,14 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
         engine,
         out,
         greeted: false,
+        principal,
         subscriptions: HashMap::new(),
         lagged: lagged.clone(),
     };
     loop {
         let received = tokio::select! {
+            biased;
+            _ = &mut invalid => break,
             received = reader.recv_json::<Request>() => received,
             _ = lagged.notified() => {
                 tracing::warn!("closing connection whose env subscription lagged");
@@ -71,7 +91,9 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
             Ok(_) = closing.wait_for(|closed| *closed) => break,
         };
         match received {
-            Ok(Some(request)) => client.on_request(request).await,
+            Ok(Some(request)) => {
+                tokio::select! { biased; _ = &mut invalid => break, () = client.on_request(request) => () }
+            }
             Ok(None) => break,
             Err(TransportError::Json(err)) => {
                 tracing::debug!("malformed request: {err}");
@@ -87,6 +109,7 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
         task.abort();
     }
     drop(client);
+    writer_task.abort();
     let _ = writer_task.await;
     drop(closing);
 }
@@ -95,6 +118,7 @@ struct Client {
     engine: Arc<Engine>,
     out: mpsc::UnboundedSender<ServerMessage>,
     greeted: bool,
+    principal: Principal,
     subscriptions: HashMap<StreamId, JoinHandle<()>>,
     lagged: Arc<Notify>,
 }
@@ -128,6 +152,15 @@ impl Client {
             self.reply(
                 &request.id,
                 Err(RpcError::new(ErrorCode::HandshakeRequired)),
+            );
+            return;
+        }
+        if self.principal == Principal::PairedClient
+            && request.op == s1_protocol::ops::DaemonRestart::NAME
+        {
+            self.reply(
+                &request.id,
+                Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
             );
             return;
         }

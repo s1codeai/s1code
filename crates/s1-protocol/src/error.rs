@@ -30,6 +30,7 @@ string_enum! {
         ContextTransferPending => "context_transfer_pending",
         HasRunningChildren => "has_running_children",
         ChildStopFailed => "child_stop_failed",
+        LocalOwnerRequired => "local_owner_required",
         RestartUnsupported => "restart_unsupported",
         Internal => "internal",
     }

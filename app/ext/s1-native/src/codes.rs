@@ -68,6 +68,7 @@ mirror!(
         ContextTransferPending,
         HasRunningChildren,
         ChildStopFailed,
+        LocalOwnerRequired,
         RestartUnsupported,
         Internal,
     } + {

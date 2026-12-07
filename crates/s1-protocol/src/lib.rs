@@ -11,6 +11,7 @@ pub mod model;
 pub mod model_selection;
 pub mod ops;
 pub mod permission;
+pub mod remote;
 pub mod rpc;
 pub mod settings;
 pub mod shell;

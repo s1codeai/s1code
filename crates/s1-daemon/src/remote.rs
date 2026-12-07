@@ -1,63 +1,124 @@
-use std::convert::Infallible;
-use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+mod dpop;
+mod endpoints;
+mod identity;
 
+use crate::engine::Engine;
+use crate::rpc::server::Principal;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
-use http::{Method, Request, Response, StatusCode, Uri};
-use http_body_util::Full;
-use hyper::body::Incoming;
-use hyper::server::conn::http1;
-use hyper::service::service_fn;
+pub(crate) use dpop::Proof;
+use http::{Method, Request, Response, StatusCode, header};
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::{body::Incoming, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
+pub use identity::Identity;
+use s1_protocol::remote::*;
+use serde::{Deserialize, Serialize};
+use std::convert::Infallible;
+use std::io::{self, Write};
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tokio_tungstenite::{
     WebSocketStream,
     tungstenite::{handshake::server::create_response_with_body, protocol::Role},
 };
 
-use crate::engine::Engine;
+const GRANT_MS: i64 = 300_000;
+const SESSION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+const TICKET_MS: i64 = 300_000;
 
-fn private(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(ip) => {
-            ip.is_loopback()
-                || ip.is_private()
-                || (ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]))
-        }
-        IpAddr::V6(ip) => ip.is_loopback() || ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
-    }
+#[derive(Debug, thiserror::Error)]
+pub enum AuthError {
+    #[error("invalid_credential")]
+    Invalid,
+    #[error("invalid_request")]
+    Request,
+    #[error("unknown_device")]
+    Device,
+    #[error("auth_unavailable")]
+    Unavailable,
+    #[error(transparent)]
+    Store(#[from] rusqlite::Error),
+}
+
+pub struct Origin {
+    pub identity: Identity,
+    pub address: SocketAddr,
+    pub endpoints: Vec<DirectEndpoint>,
+    invalidation: watch::Sender<()>,
 }
 
 pub async fn listen(
     engine: Arc<Engine>,
-    bind: SocketAddr,
-    authorize: impl Fn(&Uri) -> bool + Send + Sync + 'static,
-) -> std::io::Result<SocketAddr> {
-    if !private(bind.ip()) && !bind.ip().is_unspecified() {
-        return Err(std::io::ErrorKind::InvalidInput.into());
+    mut bind: SocketAddr,
+    home: &Path,
+) -> io::Result<SocketAddr> {
+    if !endpoints::private(bind.ip()) && !bind.ip().is_unspecified() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let identity = Identity::load(home)?;
+    let port_file = home.join("remote-port");
+    let auto = bind.port() == 0;
+    if auto {
+        match std::fs::read_to_string(&port_file) {
+            Ok(port) => bind.set_port(
+                port.trim()
+                    .parse()
+                    .map_err(|_| io::ErrorKind::InvalidData)?,
+            ),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error),
+        }
     }
     let listener = TcpListener::bind(bind).await?;
     let address = listener.local_addr()?;
-    let authorize = Arc::new(authorize);
+    if auto {
+        crate::atomic_file::write_atomic(&port_file, |file| writeln!(file, "{}", address.port()))?
+    }
+    let origin = Origin {
+        identity,
+        address,
+        endpoints: endpoints::advertised(address)?,
+        invalidation: watch::Sender::new(()),
+    };
+    engine
+        .remote
+        .set(origin)
+        .map_err(|_| io::ErrorKind::AlreadyExists)?;
     tokio::spawn(async move {
-        while let Ok((stream, peer)) = listener.accept().await {
-            if !private(peer.ip()) || !stream.local_addr().is_ok_and(|local| private(local.ip())) {
+        let mut closing = engine.closing();
+        loop {
+            let accepted = tokio::select! {result=listener.accept()=>result, _=closing.wait_for(|closed|*closed)=>break};
+            let Ok((stream, peer)) = accepted else { break };
+            if !endpoints::private(peer.ip())
+                || !stream
+                    .local_addr()
+                    .is_ok_and(|addr| endpoints::private(addr.ip()))
+            {
                 continue;
             }
             let engine = engine.clone();
-            let authorize = authorize.clone();
             tokio::spawn(async move {
                 let handler = service_fn(move |request| {
                     let engine = engine.clone();
-                    let authorize = authorize.clone();
-                    async move { Ok::<_, Infallible>(route(engine, request, &*authorize)) }
+                    async move {
+                        let mut response = route(engine, request).await.unwrap_or_else(failure);
+                        let headers = response.headers_mut();
+                        headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+                        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".parse().unwrap());
+                        Ok::<_, Infallible>(response)
+                    }
                 });
                 if let Err(error) = http1::Builder::new()
                     .serve_connection(TokioIo::new(stream), handler)
                     .with_upgrades()
                     .await
                 {
-                    tracing::debug!(%error, "remote connection closed");
+                    tracing::debug!(%error,"remote connection closed")
                 }
             });
         }
@@ -65,29 +126,217 @@ pub async fn listen(
     Ok(address)
 }
 
-fn empty(status: StatusCode) -> Response<Full<Bytes>> {
-    let mut response = Response::new(Full::new(Bytes::new()));
-    *response.status_mut() = status;
-    response
+impl Origin {
+    pub fn descriptor(&self, engine: &Engine) -> Descriptor {
+        Descriptor {
+            environment_id: self.identity.id.to_string(),
+            label: engine.name().into(),
+            protocol_version: s1_protocol::PROTOCOL_VERSION,
+            direct_endpoints: self.endpoints.clone(),
+        }
+    }
+    pub fn grant(&self, engine: &Engine) -> Result<PairingGrant, AuthError> {
+        const ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+        let mut bytes = [0; 12];
+        getrandom::fill(&mut bytes).map_err(|_| AuthError::Unavailable)?;
+        let code = bytes
+            .iter()
+            .map(|byte| ALPHABET[usize::from(byte & 31)] as char)
+            .collect::<String>();
+        let now = engine.clock().now_ms();
+        engine
+            .store()
+            .grant(&dpop::digest(&code), now, now + GRANT_MS)?;
+        let fallback = if self.address.ip().is_unspecified() {
+            SocketAddr::from(([127, 0, 0, 1], self.address.port()))
+        } else {
+            self.address
+        };
+        let origin = self
+            .endpoints
+            .first()
+            .map(|e| e.http_base_url.trim_end_matches('/').into())
+            .unwrap_or_else(|| format!("http://{fallback}"));
+        Ok(PairingGrant {
+            code,
+            origin,
+            expires_at: now + GRANT_MS,
+        })
+    }
+    pub fn devices(&self, engine: &Engine) -> Result<Vec<Device>, AuthError> {
+        engine.store().devices()
+    }
+    pub fn revoke(&self, engine: &Engine, id: &str) -> Result<(), AuthError> {
+        if !engine.store().revoke(id, engine.clock().now_ms())? {
+            return Err(AuthError::Device);
+        }
+        self.invalidation.send_replace(());
+        Ok(())
+    }
 }
 
-fn route(
-    engine: Arc<Engine>,
-    mut request: Request<Incoming>,
-    authorize: &impl Fn(&Uri) -> bool,
-) -> Response<Full<Bytes>> {
-    if request.method() == Method::GET && request.uri().path() == "/healthz" {
-        return empty(StatusCode::NO_CONTENT);
-    }
-    if request.method() != Method::GET || request.uri().path() != "/ws" {
-        return empty(StatusCode::NOT_FOUND);
-    }
-    if !authorize(request.uri()) {
-        return empty(StatusCode::UNAUTHORIZED);
-    }
-    let Ok(response) = create_response_with_body(&request, || Full::new(Bytes::new())) else {
-        return empty(StatusCode::BAD_REQUEST);
+fn random_token() -> Result<String, AuthError> {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).map_err(|_| AuthError::Unavailable)?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+type Reply = Response<Full<Bytes>>;
+
+fn empty(status: StatusCode) -> Reply {
+    let mut r = Response::new(Full::new(Bytes::new()));
+    *r.status_mut() = status;
+    r
+}
+fn json(value: impl Serialize) -> Result<Reply, AuthError> {
+    let mut r = Response::new(Full::new(Bytes::from(
+        serde_json::to_vec(&value).map_err(|_| AuthError::Unavailable)?,
+    )));
+    r.headers_mut()
+        .insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+    Ok(r)
+}
+fn failure(error: AuthError) -> Reply {
+    let (status, code) = match error {
+        AuthError::Invalid => (StatusCode::UNAUTHORIZED, "invalid_credential"),
+        AuthError::Request => (StatusCode::BAD_REQUEST, "invalid_request"),
+        AuthError::Device => (StatusCode::NOT_FOUND, "unknown_device"),
+        AuthError::Unavailable => (StatusCode::INTERNAL_SERVER_ERROR, "auth_unavailable"),
+        AuthError::Store(error) => {
+            tracing::error!(%error,"remote auth storage failed");
+            (StatusCode::INTERNAL_SERVER_ERROR, "auth_unavailable")
+        }
     };
+    let mut r = json(serde_json::json!({"code":code})).unwrap_or_else(|_| empty(status));
+    *r.status_mut() = status;
+    r
+}
+
+#[derive(Deserialize)]
+struct UpgradeQuery {
+    #[serde(rename = "wsTicket")]
+    ticket: String,
+    dpop: Option<String>,
+}
+
+async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Reply, AuthError> {
+    let origin = engine.remote.get().ok_or(AuthError::Unavailable)?;
+    let path = request.uri().path();
+    let method = request.method();
+    if *method == Method::OPTIONS && [TOKEN, RPC_TICKET, DESCRIPTOR].contains(&path) {
+        let mut r = empty(StatusCode::NO_CONTENT);
+        r.headers_mut().insert(
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            "GET, POST, OPTIONS".parse().unwrap(),
+        );
+        r.headers_mut().insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            "authorization, dpop, content-type".parse().unwrap(),
+        );
+        return Ok(r);
+    }
+    if *method == Method::GET {
+        if path == "/healthz" {
+            return Ok(empty(StatusCode::NO_CONTENT));
+        }
+        if path == DESCRIPTOR {
+            return json(origin.descriptor(&engine));
+        }
+    }
+    let now = engine.clock().now_ms();
+    let host = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .ok_or(AuthError::Request)?;
+    let external =
+        url::Url::parse(&format!("http://{host}{path}")).map_err(|_| AuthError::Request)?;
+    let proof_header = request
+        .headers()
+        .get("dpop")
+        .map(|h| h.to_str().map_err(|_| AuthError::Invalid))
+        .transpose()?;
+    let proof = |jwt: Option<&str>, token: Option<&str>| {
+        jwt.map(|jwt| dpop::verify(jwt, method.as_str(), external.as_str(), token, now))
+            .transpose()
+    };
+    if *method == Method::POST && path == TOKEN {
+        let key = proof(proof_header, None)?;
+        let bytes = Limited::new(request.into_body(), 16 * 1024)
+            .collect()
+            .await
+            .map_err(|_| AuthError::Request)?
+            .to_bytes();
+        let exchange: Exchange =
+            serde_urlencoded::from_bytes(&bytes).map_err(|_| AuthError::Request)?;
+        if exchange.grant_type != EXCHANGE
+            || exchange.subject_token_type != BOOTSTRAP
+            || exchange.requested_token_type != ACCESS_TOKEN
+            || exchange
+                .scope
+                .as_deref()
+                .is_some_and(|s| s != CLIENT_SCOPES)
+        {
+            return Err(AuthError::Request);
+        }
+        let token = random_token()?;
+        engine.store().exchange(
+            &dpop::digest(exchange.subject_token.to_ascii_uppercase()),
+            exchange.client_label.as_deref().unwrap_or("Client"),
+            &dpop::digest(&token),
+            key.as_ref(),
+            now,
+            now + SESSION_MS,
+        )?;
+        return json(SessionToken {
+            access_token: token,
+            issued_token_type: ACCESS_TOKEN.into(),
+            token_type: if key.is_some() {
+                TokenType::Dpop
+            } else {
+                TokenType::Bearer
+            },
+            scope: CLIENT_SCOPES.into(),
+            expires_in: SESSION_MS / 1000,
+        });
+    }
+    if *method == Method::POST && path == RPC_TICKET {
+        let (scheme, token) = request
+            .headers()
+            .get(header::AUTHORIZATION)
+            .and_then(|h| h.to_str().ok())
+            .and_then(|value| value.split_once(' '))
+            .ok_or(AuthError::Invalid)?;
+        let key = proof(proof_header, Some(token))?;
+        if !scheme.eq_ignore_ascii_case(if key.is_some() { "DPoP" } else { "Bearer" }) {
+            return Err(AuthError::Invalid);
+        }
+        let ticket = random_token()?;
+        engine.store().ticket(
+            &dpop::digest(token),
+            &dpop::digest(&ticket),
+            key.as_ref(),
+            now,
+            now + TICKET_MS,
+        )?;
+        let expires_at = time::OffsetDateTime::from_unix_timestamp((now + TICKET_MS) / 1000)
+            .map_err(|_| AuthError::Unavailable)?
+            .format(&time::format_description::well_known::Rfc3339)
+            .map_err(|_| AuthError::Unavailable)?;
+        return json(Ticket { ticket, expires_at });
+    }
+    if *method != Method::GET || path != SOCKET {
+        return Ok(empty(StatusCode::NOT_FOUND));
+    }
+    let query: UpgradeQuery = serde_urlencoded::from_str(request.uri().query().unwrap_or_default())
+        .map_err(|_| AuthError::Invalid)?;
+    let key = proof(proof_header.or(query.dpop.as_deref()), Some(&query.ticket))?;
+    let mut changes = origin.invalidation.subscribe();
+    let session = engine
+        .store()
+        .admit(&dpop::digest(query.ticket), key.as_ref(), now)?;
+    let response = create_response_with_body(&request, || Full::new(Bytes::new()))
+        .map_err(|_| AuthError::Request)?;
     let upgrade = hyper::upgrade::on(&mut request);
     tokio::spawn(async move {
         if let Ok(stream) = upgrade.await {
@@ -97,12 +346,30 @@ fn route(
                 Some(s1_transport::websocket::config()),
             )
             .await;
-            crate::rpc::server::handle_connection(
-                engine,
+            let invalid = async {
+                loop {
+                    if !engine
+                        .store()
+                        .active_session(&session.id, engine.clock().now_ms())
+                        .unwrap_or(false)
+                    {
+                        return;
+                    }
+                    let left = session
+                        .expires
+                        .saturating_sub(engine.clock().now_ms())
+                        .max(0) as u64;
+                    tokio::select! {_=tokio::time::sleep(Duration::from_millis(left))=>return,result=changes.changed()=>if result.is_err(){return}}
+                }
+            };
+            crate::rpc::server::handle_as(
+                engine.clone(),
                 s1_transport::websocket::connection(socket),
+                Principal::PairedClient,
+                invalid,
             )
             .await;
         }
     });
-    response
+    Ok(response)
 }

@@ -40,6 +40,7 @@ pub(crate) fn configured_home(home: &Path) -> Option<&Path> {
 }
 
 pub struct Engine {
+    pub remote: std::sync::OnceLock<crate::remote::Origin>,
     shared: Shared,
     clock: Clock,
     name: String,
@@ -86,6 +87,7 @@ impl Engine {
             None => acp_registry,
         };
         Arc::new_cyclic(|engine| Self {
+            remote: Default::default(),
             shared: Shared {
                 engine: engine.clone(),
                 store,
@@ -137,6 +139,10 @@ impl Engine {
 
     pub(crate) fn runtime_shared(&self) -> &Shared {
         &self.shared
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     pub fn clock(&self) -> Clock {

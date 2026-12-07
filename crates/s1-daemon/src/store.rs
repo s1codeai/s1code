@@ -27,6 +27,7 @@ mod projects;
 mod queue;
 mod receipts;
 mod recovery;
+pub(crate) mod remote;
 mod rollback;
 mod row;
 mod schema;

@@ -328,7 +328,7 @@ async fn serve(
         let port = dev_ws::start(engine.clone(), access).await?;
         println!("S1_DEV_WS_PORT={port}");
     }
-    let remote = s1_daemon::remote::listen(engine.clone(), remote_bind, |_| false).await?;
+    let remote = s1_daemon::remote::listen(engine.clone(), remote_bind, home).await?;
     tracing::info!(%remote, "remote origin listening");
     engine.spawn_agent_refresh();
     engine.start_worktree_cleanup();

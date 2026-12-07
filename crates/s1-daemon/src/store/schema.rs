@@ -294,6 +294,14 @@ const MIGRATIONS: &[(i64, Step)] = &[
                  AND e.thread_id = t.thread_id AND json_extract(e.payload_json, '$.turn_id') = t.turn_id
                  AND json_type(e.payload_json, '$.usage.reported_cost_nanos') = 'integer';")),
     (24, Step::Sql("ALTER TABLE threads ADD COLUMN service_tier TEXT;")),
+    (25, Step::Sql("ALTER TABLE trusted_devices RENAME TO client_devices;
+            ALTER TABLE client_devices DROP COLUMN x25519_pub;
+            ALTER TABLE client_devices ADD COLUMN proof_key TEXT;
+            CREATE UNIQUE INDEX client_proof_key ON client_devices(proof_key) WHERE revoked_at IS NULL;
+            CREATE TABLE pairing_links (digest TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+            CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, device_id TEXT NOT NULL REFERENCES client_devices(device_id), expires_at INTEGER NOT NULL);
+            CREATE TABLE ws_tickets (digest TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES auth_sessions(id) ON DELETE CASCADE, audience TEXT NOT NULL, expires_at INTEGER NOT NULL);
+            CREATE TABLE dpop_proofs (proof_key TEXT NOT NULL, jti TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(proof_key,jti));")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -350,6 +358,10 @@ mod tests {
     #[test]
     fn migrates_checked_in_databases_to_latest() {
         for (version, fixture) in [
+            (
+                24,
+                include_bytes!("../../tests/fixtures/schema-v24.sqlite3").as_slice(),
+            ),
             (
                 7,
                 include_bytes!("../../tests/fixtures/schema-v7.sqlite3").as_slice(),
@@ -536,7 +548,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 18);
+        assert_eq!(tables, 22);
         let effort: i64 = conn
             .query_row(
                 "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",
