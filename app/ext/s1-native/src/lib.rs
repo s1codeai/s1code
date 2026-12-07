@@ -6,6 +6,7 @@ mod codes;
 mod drafts;
 mod live;
 mod rpc;
+mod source_control;
 mod state;
 mod terminal;
 mod topics;

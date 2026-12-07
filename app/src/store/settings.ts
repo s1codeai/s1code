@@ -100,6 +100,7 @@ export const providerLogin = (instanceId: string) => Client.providerLogin(LOCAL,
 export const providerUsesRegistryAgent = (agentId: string) => settings().agents.some((instance) => instance.registryAgentId === agentId);
 
 export const acpRegistrySearch = (query: string) => Client.acpRegistrySearch(query);
+export const discoverSourceControl = () => Client.discoverSourceControl(LOCAL);
 export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean) =>
   Client.acpRegistryPrepare(agent.agentId, agent.version, agent.distribution, install);
 
