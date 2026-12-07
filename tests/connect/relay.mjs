@@ -4,21 +4,21 @@ import { once } from "node:events";
 import http from "node:http";
 import net from "node:net";
 
-const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
-const decode = value => JSON.parse(Buffer.from(value, "base64url"));
-const hash = value => createHash("sha256").update(value).digest("base64url");
+const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const decode = (value) => JSON.parse(Buffer.from(value, "base64url"));
+const hash = (value) => createHash("sha256").update(value).digest("base64url");
 const now = () => Math.floor(Date.now() / 1000);
-const iso = seconds => new Date(seconds * 1000).toISOString();
-const claims = (iss, aud, sub, ttl) => ({iss, aud, sub, iat: now(), exp: now() + ttl, jti: randomUUID()});
+const iso = (seconds) => new Date(seconds * 1000).toISOString();
+const claims = (iss, aud, sub, ttl) => ({ iss, aud, sub, iat: now(), exp: now() + ttl, jti: randomUUID() });
 
 export function jwt(key, typ, payload) {
-  const body = [encode({alg: "EdDSA", typ}), encode(payload)].join(".");
+  const body = [encode({ alg: "EdDSA", typ }), encode(payload)].join(".");
   return body + "." + sign(null, Buffer.from(body), key).toString("base64url");
 }
 function verified(token, key, typ, iss, aud) {
   const [header, body, sig, extra] = token.split(".");
   assert.equal(extra, undefined);
-  assert.deepEqual(decode(header), {alg: "EdDSA", typ});
+  assert.deepEqual(decode(header), { alg: "EdDSA", typ });
   assert.ok(verify(null, Buffer.from(header + "." + body), key, Buffer.from(sig, "base64url")));
   const c = decode(body);
   assert.equal(c.iss, iss);
@@ -32,18 +32,23 @@ async function listen(server) {
   return "http://127.0.0.1:" + server.address().port;
 }
 
-export async function fakeRelay() {
+export async function fakeRelay({ approveDevice = false } = {}) {
   const signer = generateKeyPairSync("ed25519");
-  const publicKey = signer.publicKey.export({format:"pem", type:"spki"}).toString();
+  const publicKey = signer.publicKey.export({ format: "pem", type: "spki" }).toString();
   const user = "fixture-owner";
   const clerk = randomUUID();
   const refresh = randomUUID();
   const devices = new Map();
+  const authorizations = new Map();
   const consumed = new Set();
   const links = new Map();
+  let available = true;
   const ready = new EventTarget();
-  const consume = jti => { assert.ok(jti && !consumed.has(jti)); consumed.add(jti); };
-  const invalidate = link => {
+  const consume = (jti) => {
+    assert.ok(jti && !consumed.has(jti));
+    consumed.add(jti);
+  };
+  const invalidate = (link) => {
     link.connector?.end();
     link.connector = null;
     for (const socket of link.sockets) socket.destroy();
@@ -51,114 +56,240 @@ export async function fakeRelay() {
   };
   const dpop = (request, url, token) => {
     const [header, body, signature] = request.headers.dpop.split(".");
-    const {alg, typ, jwk} = decode(header);
+    const { alg, typ, jwk } = decode(header);
     assert.equal(alg, "ES256");
     assert.equal(typ, "dpop+jwt");
     assert.equal(jwk.d, undefined);
-    const key = createPublicKey({key:jwk, format:"jwk"});
-    assert.ok(verify("sha256", Buffer.from(header + "." + body), {key, dsaEncoding:"ieee-p1363"}, Buffer.from(signature, "base64url")));
+    const key = createPublicKey({ key: jwk, format: "jwk" });
+    assert.ok(
+      verify(
+        "sha256",
+        Buffer.from(header + "." + body),
+        { key, dsaEncoding: "ieee-p1363" },
+        Buffer.from(signature, "base64url"),
+      ),
+    );
     const c = decode(body);
     assert.equal(c.htm, request.method);
     assert.equal(c.htu, url);
     assert.equal(c.ath, token ? hash(token) : undefined);
     assert.ok(Math.abs(now() - c.iat) <= 60);
     consume(c.jti);
-    return hash(JSON.stringify({crv:jwk.crv, kty:jwk.kty, x:jwk.x, y:jwk.y}));
+    return hash(JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y }));
   };
   const provision = async (id, registration) => {
-    const link = {id, registration, lease:randomUUID(), credential:randomUUID(), sockets:new Set()};
-    const edge = net.createServer(socket => {
-      if (!link.connector) return socket.destroy();
+    const link = { id, registration, lease: randomUUID(), credential: randomUUID(), sockets: new Set() };
+    const edge = net.createServer((socket) => {
+      if (!link.connector || !link.ready) return socket.destroy();
       const upstream = net.connect(registration.origin.localHttpPort, "127.0.0.1");
       link.sockets.add(socket);
       socket.on("error", () => upstream.destroy());
       upstream.on("error", () => socket.destroy());
-      socket.on("close", () => { upstream.destroy(); link.sockets.delete(socket); });
+      socket.on("close", () => {
+        upstream.destroy();
+        link.sockets.delete(socket);
+      });
       socket.pipe(upstream).pipe(socket);
     });
     link.edge = edge;
     const url = await listen(edge);
-    link.endpoint = {providerKind:"cloudflare_tunnel", httpBaseUrl:url, wsBaseUrl:url.replace("http:", "ws:")};
+    link.endpoint = {
+      providerKind: "cloudflare_tunnel",
+      httpBaseUrl: url,
+      wsBaseUrl: url.replace("http:", "ws:"),
+    };
     links.set(id, link);
     return link;
   };
-  const runtime = link => ({providerKind:"cloudflare_tunnel", tunnelId:link.id, connectorToken:issuer + "/connector/" + link.lease});
+  const runtime = (link) => ({
+    providerKind: "cloudflare_tunnel",
+    tunnelId: link.id,
+    connectorToken: issuer + "/connector/" + link.lease,
+  });
   const callback = async (link, mint, thumbprint) => {
     const kind = mint ? "mint" : "health";
     const env = "s1-env:" + link.id;
-    const c = {...claims(issuer, env, user, 120), environmentId:link.id, nonce:randomUUID(), scope:["environment:" + (mint ? "connect" : "status")],
-      ...(mint ? {cnf:{jkt:thumbprint}, clientProofKeyThumbprint:thumbprint} : {})};
-    const result = await fetch(link.endpoint.httpBaseUrl + "/api/s1-connect/" + (mint ? "mint-credential" : "health"), {
-      method:"POST", headers:{"content-type":"application/json"}, redirect:"error",
-      body:JSON.stringify({proof:jwt(signer.privateKey, "s1-cloud-" + kind + "+jwt", c)}),
-    });
+    const c = {
+      ...claims(issuer, env, user, 120),
+      environmentId: link.id,
+      nonce: randomUUID(),
+      scope: ["environment:" + (mint ? "connect" : "status")],
+      ...(mint ? { cnf: { jkt: thumbprint }, clientProofKeyThumbprint: thumbprint } : {}),
+    };
+    const result = await fetch(
+      link.endpoint.httpBaseUrl + "/api/s1-connect/" + (mint ? "mint-credential" : "health"),
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        redirect: "error",
+        body: JSON.stringify({ proof: jwt(signer.privateKey, "s1-cloud-" + kind + "+jwt", c) }),
+      },
+    );
     assert.ok(result.ok);
     const data = await result.json();
-    const signed = verified(data.proof, link.registration.environmentPublicKey, "s1-env-" + kind + "+jwt", env, issuer);
+    const signed = verified(
+      data.proof,
+      link.registration.environmentPublicKey,
+      "s1-env-" + kind + "+jwt",
+      env,
+      issuer,
+    );
     assert.equal(signed.requestNonce, c.nonce);
     assert.equal(signed.environmentId, link.id);
     if (mint) {
       assert.equal(signed.clientProofKeyThumbprint, thumbprint);
       assert.equal(signed.credential, data.credential);
       assert.equal(signed.exp, Math.floor(Date.parse(data.expiresAt) / 1000));
-      return {environmentId:link.id, endpoint:link.endpoint, credential:data.credential, expiresAt:data.expiresAt};
+      return {
+        environmentId: link.id,
+        endpoint: link.endpoint,
+        credential: data.credential,
+        expiresAt: data.expiresAt,
+      };
     }
     assert.deepEqual(signed.descriptor, data.descriptor);
     assert.equal(signed.status, data.status);
     assert.equal(signed.checkedAt, data.checkedAt);
-    return {environmentId:link.id, endpoint:link.endpoint, status:data.status, descriptor:data.descriptor, checkedAt:data.checkedAt};
+    return {
+      environmentId: link.id,
+      endpoint: link.endpoint,
+      status: data.status,
+      descriptor: data.descriptor,
+      checkedAt: data.checkedAt,
+    };
   };
   const server = http.createServer(async (req, res) => {
-    const send = (body, status=200) => res.writeHead(status, {"content-type":"application/json"}).end(JSON.stringify(body));
+    const send = (body, status = 200) =>
+      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
     try {
+      res.setHeader("access-control-allow-origin", "*");
+      res.setHeader("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
+      res.setHeader("access-control-allow-headers", "authorization, content-type, dpop");
+      if (req.method === "OPTIONS") {
+        res.writeHead(204).end();
+        return;
+      }
       const path = req.url;
+      if (!available) return send({ code: "internal_error" }, 503);
       const url = issuer + path;
+      if (path.startsWith("/connector-state/")) {
+        const link = [...links.values()].find((l) => path === "/connector-state/" + l.lease);
+        if (!link) return send({}, 403);
+        let raw = "";
+        for await (const chunk of req) raw += chunk;
+        const update = JSON.parse(raw);
+        link.ready = update.ready;
+        ready.dispatchEvent(new Event(update.id));
+        return send({});
+      }
       if (path.startsWith("/connector/")) {
-        const link = [...links.values()].find(link => path === "/connector/" + link.lease);
+        const link = [...links.values()].find((link) => path === "/connector/" + link.lease);
         if (!link) return send({}, 403);
         const origin = "http://127.0.0.1:" + link.registration.origin.localHttpPort;
         link.connector = res;
-        res.writeHead(200, {"x-fake-ingress":JSON.stringify([{hostname:"127.0.0.1", service:origin}, {service:"http_status:404"}])});
+        link.ready = true;
+        res.writeHead(200, {
+          "x-fake-ingress": JSON.stringify([
+            { hostname: "127.0.0.1", service: origin },
+            { service: "http_status:404" },
+          ]),
+        });
         res.flushHeaders();
         ready.dispatchEvent(new Event(link.id));
-        res.on("close", () => { if (link.connector === res) link.connector = null; });
+        res.on("close", () => {
+          if (link.connector !== res) return;
+          link.connector = null;
+          for (const socket of link.sockets) socket.destroy();
+        });
         return;
       }
       let raw = "";
       for await (const chunk of req) raw += chunk;
       const b = raw.startsWith("{") ? JSON.parse(raw) : Object.fromEntries(new URLSearchParams(raw));
+      if (path.startsWith("/oauth/authorize?")) {
+        const params = new URL(url).searchParams;
+        const callback = new URL(params.get("redirect_uri"));
+        assert.equal(callback.hostname, "127.0.0.1");
+        assert.equal(callback.pathname, "/callback");
+        assert.equal(params.get("code_challenge_method"), "S256");
+        const code = randomUUID();
+        authorizations.set(code, {
+          challenge: params.get("code_challenge"),
+          redirect: callback.href,
+          client: params.get("client_id"),
+        });
+        callback.searchParams.set("state", params.get("state"));
+        callback.searchParams.set("code", code);
+        res.writeHead(302, { location: callback.href }).end();
+        return;
+      }
       if (path === "/oauth/device_authorization") {
         const code = randomUUID();
-        devices.set(code, false);
-        return send({device_code:code, user_code:code, verification_uri:issuer + "/activate", expires_in:600, interval:1});
+        devices.set(code, approveDevice);
+        return send({
+          device_code: code,
+          user_code: code,
+          verification_uri: issuer + "/activate",
+          expires_in: 600,
+          interval: 1,
+        });
       }
       if (path === "/oauth/token") {
-        if (b.refresh_token !== refresh) {
-          if (!devices.get(b.device_code)) return send({error:"authorization_pending"}, 400);
+        if (b.grant_type === "authorization_code") {
+          const grant = authorizations.get(b.code);
+          assert.equal(grant?.challenge, hash(b.code_verifier));
+          assert.equal(grant.redirect, b.redirect_uri);
+          assert.equal(grant.client, b.client_id);
+          authorizations.delete(b.code);
+        } else if (b.refresh_token !== refresh) {
+          if (!devices.get(b.device_code)) return send({ error: "authorization_pending" }, 400);
           devices.delete(b.device_code);
         }
-        return send({access_token:clerk, refresh_token:refresh, token_type:"Bearer", expires_in:3600});
+        return send({ access_token: clerk, refresh_token: refresh, token_type: "Bearer", expires_in: 3600 });
       }
       if (path === "/v1/client/dpop-token") {
         assert.equal(b.subject_token, clerk);
-        assert.equal(b.grant_type,"urn:ietf:params:oauth:grant-type:token-exchange");
-        assert.equal(b.subject_token_type,"urn:ietf:params:oauth:token-type:access_token");
-        assert.equal(b.requested_token_type,"urn:ietf:params:oauth:token-type:access_token");
-        assert.equal(b.resource,issuer);
-        assert.ok(["s1-web","s1-native"].includes(b.client_id));
+        assert.equal(b.grant_type, "urn:ietf:params:oauth:grant-type:token-exchange");
+        assert.equal(b.subject_token_type, "urn:ietf:params:oauth:token-type:access_token");
+        assert.equal(b.requested_token_type, "urn:ietf:params:oauth:token-type:access_token");
+        assert.equal(b.resource, issuer);
+        assert.ok(["s1-web", "s1-native"].includes(b.client_id));
         const jkt = dpop(req, url);
-        const token = jwt(signer.privateKey, "s1-relay-dpop-access+jwt", {...claims(issuer, issuer, user, 1800), cnf:{jkt}, scope:b.scope});
-        return send({access_token:token, issued_token_type:b.requested_token_type, token_type:"DPoP", expires_in:1800, scope:b.scope});
+        const token = jwt(signer.privateKey, "s1-relay-dpop-access+jwt", {
+          ...claims(issuer, issuer, user, 1800),
+          cnf: { jkt },
+          scope: b.scope,
+        });
+        return send({
+          access_token: token,
+          issued_token_type: b.requested_token_type,
+          token_type: "DPoP",
+          expires_in: 1800,
+          scope: b.scope,
+        });
       }
       if (path.startsWith("/v1/client/") || path === "/v1/environments") {
         assert.equal(req.headers.authorization, "Bearer " + clerk);
         if (path.endsWith("/environment-link-challenges")) {
-          const c = {...claims(issuer, issuer, user, 300), managedTunnelsEnabled:true, kind:"environment_link_challenge"};
-          return send({challenge:jwt(signer.privateKey, "s1-link-challenge+jwt", c), expiresAt:iso(c.exp)});
+          const c = {
+            ...claims(issuer, issuer, user, 300),
+            managedTunnelsEnabled: true,
+            kind: "environment_link_challenge",
+          };
+          return send({
+            challenge: jwt(signer.privateKey, "s1-link-challenge+jwt", c),
+            expiresAt: iso(c.exp),
+          });
         }
         if (path.endsWith("/environment-links")) {
           const p = decode(b.proof.split(".")[1]);
-          const c = verified(b.proof, p.environmentPublicKey, "s1-env-link+jwt", "s1-env:" + p.environmentId, issuer);
+          const c = verified(
+            b.proof,
+            p.environmentPublicKey,
+            "s1-env-link+jwt",
+            "s1-env:" + p.environmentId,
+            issuer,
+          );
           assert.equal(c.sub, c.environmentId);
           assert.equal(c.descriptor.environmentId, c.sub);
           assert.deepEqual(c.scopes, ["managed_tunnels"]);
@@ -170,32 +301,64 @@ export async function fakeRelay() {
           let link = links.get(c.sub);
           if (link) assert.equal(link.registration.environmentPublicKey, c.environmentPublicKey);
           else link = await provision(c.sub, c);
-          return send({ok:true, environmentId:c.sub, cloudUserId:user, environmentCredential:link.credential, relayIssuer:issuer,
-            cloudMintPublicKey:publicKey, endpoint:link.endpoint, endpointRuntime:runtime(link)});
+          return send({
+            ok: true,
+            environmentId: c.sub,
+            cloudUserId: user,
+            environmentCredential: link.credential,
+            relayIssuer: issuer,
+            cloudMintPublicKey: publicKey,
+            endpoint: link.endpoint,
+            endpointRuntime: runtime(link),
+          });
         }
         if (req.method === "DELETE") {
-          const id = path.split("/").pop();
+          const requestUrl = new URL(url);
+          const expectedUser = requestUrl.searchParams.get("cloudUserId");
+          if (expectedUser !== null && expectedUser !== user) return send({code:"auth_invalid"}, 401);
+          const id = requestUrl.pathname.split("/").pop();
           const l = links.get(id);
-          if (l) { invalidate(l); l.edge.close(); links.delete(id); }
-          return send({ok:true});
+          if (l) {
+            invalidate(l);
+            l.edge.close();
+            links.delete(id);
+          }
+          return send({ ok: true });
         }
-        if (path === "/v1/environments") return send({environments:[...links.values()].map(l => ({
-          environmentId:l.id, label:l.registration.descriptor.label, endpoint:l.endpoint, linkedAt:iso(l.registration.iat)}))});
+        if (path === "/v1/environments")
+          return send({
+            environments: [...links.values()].map((l) => ({
+              environmentId: l.id,
+              label: l.registration.descriptor.label,
+              endpoint: l.endpoint,
+              linkedAt: iso(l.registration.iat),
+            })),
+          });
       }
       const [, , , id, op, registration] = path.split("/");
       const link = links.get(id);
-      if (!link) return send({code:"environment_connect_not_authorized", reason:"environment_link_not_found"}, 403);
+      if (!link)
+        return send(
+          { code: "environment_connect_not_authorized", reason: "environment_link_not_found" },
+          403,
+        );
       if (op === "tunnel") {
         assert.equal(req.headers.authorization, "Bearer " + link.credential);
-        const c = verified(b.proof, link.registration.environmentPublicKey, "s1-env-managed-tunnel-recovery+jwt", "s1-env:" + id, issuer);
+        const c = verified(
+          b.proof,
+          link.registration.environmentPublicKey,
+          "s1-env-managed-tunnel-recovery+jwt",
+          "s1-env:" + id,
+          issuer,
+        );
         assert.equal(c.action, registration ? "register" : "recover");
         assert.equal(c.cloudUserId, user);
         assert.deepEqual(c.origin, b.origin);
         consume(c.jti);
-        if (registration) return send({status:link.invalid ? "recovery_required" : "ready"});
+        if (registration) return send({ status: link.invalid ? "recovery_required" : "ready" });
         link.invalid = false;
         link.registration.origin = c.origin;
-        return send({endpoint:link.endpoint, endpointRuntime:runtime(link)});
+        return send({ endpoint: link.endpoint, endpointRuntime: runtime(link) });
       }
       const token = req.headers.authorization?.slice("DPoP ".length);
       const access = verified(token, signer.publicKey, "s1-relay-dpop-access+jwt", issuer, issuer);
@@ -204,12 +367,45 @@ export async function fakeRelay() {
       assert.ok(access.scope.split(" ").includes("environment:" + op));
       return send(await callback(link, op === "connect", jkt));
     } catch {
-      send({code:"auth_invalid"}, 401);
+      send({ code: "auth_invalid" }, 401);
     }
   });
   const issuer = await listen(server);
-  return {issuer, approveLogin:code => { assert.ok(devices.has(code)); devices.set(code, true); },
-    invalidate:id => { const l = links.get(id); l.invalid = true; invalidate(l); },
-    untilReady:id => links.get(id)?.connector ? Promise.resolve() : once(ready, id),
-    close:() => { for (const l of links.values()) { invalidate(l); l.edge.close(); } server.close(); server.closeAllConnections(); }};
+  return {
+    issuer,
+    setAvailable: (value) => {
+      available = value;
+    },
+    approveLogin: (code) => {
+      assert.ok(devices.has(code));
+      devices.set(code, true);
+    },
+    setReady: async (id, value) => {
+      const link = links.get(id);
+      assert.ok(link.connector);
+      const ack = randomUUID();
+      const acknowledged = once(ready, ack);
+      link.connector.write(JSON.stringify({ id: ack, ready: value }) + "\n");
+      await acknowledged;
+    },
+    exit: (id) => {
+      const link = links.get(id);
+      assert.ok(link.connector);
+      link.connector.end();
+    },
+    invalidate: (id) => {
+      const l = links.get(id);
+      l.invalid = true;
+      invalidate(l);
+    },
+    untilReady: (id) => (links.get(id)?.connector ? Promise.resolve() : once(ready, id)),
+    close: () => {
+      for (const l of links.values()) {
+        invalidate(l);
+        l.edge.close();
+      }
+      server.close();
+      server.closeAllConnections();
+    },
+  };
 }

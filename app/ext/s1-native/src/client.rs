@@ -78,6 +78,9 @@ impl Client {
     pub async fn list_connect_environments() -> ConnectListView {
         connect::list().await
     }
+    pub async fn unlink_discovered_environment(env_id: String) -> ActionResult {
+        connect::unlink_discovered(env_id).await
+    }
     pub async fn check_connect_environment(env_id: String) -> ActionResult {
         connect::check(env_id).await
     }

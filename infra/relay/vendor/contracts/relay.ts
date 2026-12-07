@@ -746,6 +746,7 @@ const RelayClientGroup = HttpApiGroup.make("client")
       },
     ).annotate(OpenApi.Summary, "Create an environment-link challenge"),
     HttpApiEndpoint.delete("unlinkEnvironment", "/v1/client/environment-links/:environmentId", {
+      query: Schema.Struct({ cloudUserId: Schema.optionalKey(TrimmedNonEmptyString) }),
       headers: RelayBearerRequestHeaders,
       params: RelayEnvironmentUnlinkParams,
       success: RelayOkResponse,

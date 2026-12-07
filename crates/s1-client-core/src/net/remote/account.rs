@@ -9,6 +9,9 @@ pub struct Config {
     pub client_id: String,
 }
 
+pub async fn verification_code() -> Result<String, Failure> {
+    super::proof::verification_code().await
+}
 pub fn secure_origin(raw: &str) -> Result<String, Failure> {
     let url = Url::parse(raw).map_err(|_| Failure::InvalidLink)?;
     let origin = super::base(&url)?;
@@ -26,6 +29,8 @@ pub fn secure_origin(raw: &str) -> Result<String, Failure> {
 pub struct Account {
     pub config: Config,
     pub generation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
     pub expires_at: i64,
     access: String,
     refresh: String,
@@ -62,12 +67,19 @@ async fn form(url: String, fields: &[(&str, &str)]) -> Result<(u16, Vec<u8>), Fa
     .await
 }
 
-pub async fn begin(mut config: Config) -> Result<Login, Failure> {
-    config.relay = secure_origin(&config.relay)?;
-    config.clerk = secure_origin(&config.clerk)?;
-    if config.client_id.trim().is_empty() {
-        return Err(Failure::InvalidLink);
+impl Config {
+    fn validate(mut self) -> Result<Self, Failure> {
+        self.relay = secure_origin(&self.relay)?;
+        self.clerk = secure_origin(&self.clerk)?;
+        if self.client_id.trim().is_empty() {
+            return Err(Failure::InvalidLink);
+        }
+        Ok(self)
     }
+}
+
+pub async fn begin(config: Config) -> Result<Login, Failure> {
+    let config = config.validate()?;
     let (status, body) = form(
         format!("{}/oauth/device_authorization", config.clerk),
         &[
@@ -95,9 +107,21 @@ pub async fn begin(mut config: Config) -> Result<Login, Failure> {
 
 #[derive(Deserialize)]
 struct Tokens {
+    id_token: Option<String>,
     access_token: String,
     refresh_token: Option<String>,
     expires_in: u32,
+}
+
+fn identity(token: Option<&str>) -> Option<String> {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    let bytes = URL_SAFE_NO_PAD.decode(token?.split('.').nth(1)?).ok()?;
+    let body: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    ["email", "preferred_username", "sub"]
+        .into_iter()
+        .filter_map(|field| body[field].as_str().map(str::trim))
+        .find(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 impl Login {
@@ -133,14 +157,7 @@ impl Login {
             if status == 200 {
                 let t: Tokens =
                     serde_json::from_slice(&body).map_err(|_| Failure::InvalidResponse)?;
-                let refresh = t.refresh_token.ok_or(Failure::InvalidResponse)?;
-                return Ok(Account {
-                    config: self.config,
-                    generation: super::proof::nonce().await?,
-                    access: t.access_token,
-                    refresh,
-                    expires_at: now() + i64::from(t.expires_in) * 1000,
-                });
+                return account_from(self.config, t).await;
             }
             let error: serde_json::Value =
                 serde_json::from_slice(&body).map_err(|_| Failure::InvalidResponse)?;
@@ -205,6 +222,9 @@ impl Storage {
         old: Option<&Account>,
         new: Option<&Account>,
     ) -> Result<(), Failure> {
+        let leaving = old
+            .filter(|account| new.is_none_or(|next| next.generation != account.generation))
+            .map(|account| account.generation.clone());
         let encode = |v: Option<&Account>| {
             v.map(serde_json::to_string)
                 .transpose()
@@ -250,6 +270,17 @@ impl Storage {
         if !super::web::host()?.replace_account(old, new).await? {
             return Err(Failure::Authentication);
         }
+        if let Some(generation) = leaving {
+            let cleanup = super::connect::clear_session_tokens(&generation);
+            #[cfg(not(target_arch = "wasm32"))]
+            super::super::with_application_home(
+                self.dir.parent().ok_or(Failure::Storage)?.to_owned(),
+                cleanup,
+            )
+            .await?;
+            #[cfg(target_arch = "wasm32")]
+            cleanup.await?;
+        }
         Ok(())
     }
 
@@ -276,6 +307,7 @@ impl Storage {
         }
         let t: Tokens = serde_json::from_slice(&body).map_err(|_| Failure::InvalidResponse)?;
         let mut account = old.clone();
+        account.identity = identity(t.id_token.as_deref()).or(account.identity);
         account.access = t.access_token;
         if let Some(refresh) = t.refresh_token {
             account.refresh = refresh;
@@ -303,5 +335,120 @@ impl Account {
                 token: self.access.clone(),
             }),
         }
+    }
+}
+
+async fn account_from(config: Config, t: Tokens) -> Result<Account, Failure> {
+    Ok(Account {
+        config,
+        generation: super::proof::nonce().await?,
+        identity: identity(t.id_token.as_deref()),
+        access: t.access_token,
+        refresh: t.refresh_token.ok_or(Failure::InvalidResponse)?,
+        expires_at: now() + i64::from(t.expires_in) * 1000,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub struct BrowserLogin {
+    pub authorize: Url,
+    config: Config,
+    redirect: Url,
+    state: String,
+    verifier: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl BrowserLogin {
+    pub async fn begin(config: Config, port: u16, hosted: Option<&str>) -> Result<Self, Failure> {
+        let config = config.validate()?;
+        let redirect = Url::parse(&format!("http://127.0.0.1:{port}/callback"))
+            .map_err(|_| Failure::InvalidLink)?;
+        let verifier = format!(
+            "{}{}",
+            super::proof::nonce().await?,
+            super::proof::nonce().await?
+        );
+        let state = super::proof::nonce().await?;
+        let challenge = s1_protocol::remote::token_digest(verifier.as_bytes());
+        let authorize = if let Some(hosted) = hosted {
+            let mut url = Url::parse(&format!("{}/connect", secure_origin(hosted)?))
+                .map_err(|_| Failure::InvalidLink)?;
+            let fragment = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("state", &state)
+                .append_pair("port", &port.to_string())
+                .append_pair("challenge", &challenge)
+                .finish();
+            url.set_fragment(Some(&fragment));
+            url
+        } else {
+            let mut url = Url::parse(&format!("{}/oauth/authorize", config.clerk))
+                .map_err(|_| Failure::InvalidLink)?;
+            url.query_pairs_mut().extend_pairs([
+                ("client_id", config.client_id.as_str()),
+                ("redirect_uri", redirect.as_str()),
+                ("response_type", "code"),
+                ("scope", "openid profile email offline_access"),
+                ("state", &state),
+                ("code_challenge", &challenge),
+                ("code_challenge_method", "S256"),
+            ]);
+            url
+        };
+        Ok(Self {
+            authorize,
+            redirect,
+            config,
+            state,
+            verifier,
+        })
+    }
+    pub fn callback(&self, target: &str) -> Result<String, Failure> {
+        let mut url = self
+            .redirect
+            .join(target)
+            .map_err(|_| Failure::InvalidLink)?;
+        let pairs = url.query_pairs().into_owned().collect::<Vec<_>>();
+        url.set_query(None);
+        if url != self.redirect {
+            return Err(Failure::InvalidLink);
+        }
+        let single = |name: &str| {
+            let mut matches = pairs.iter().filter(|(k, _)| k == name);
+            matches
+                .next()
+                .filter(|(_, v)| !v.is_empty() && matches.next().is_none())
+                .map(|(_, v)| v.as_str())
+        };
+        if single("state") != Some(&self.state) {
+            return Err(Failure::InvalidLink);
+        }
+        if single("error").is_some() {
+            return Err(Failure::Permission);
+        }
+        single("code")
+            .map(str::to_owned)
+            .ok_or(Failure::InvalidLink)
+    }
+    pub async fn finish(self, code: &str) -> Result<Account, Failure> {
+        let (status, body) = form(
+            format!("{}/oauth/token", self.config.clerk),
+            &[
+                ("client_id", &self.config.client_id),
+                ("grant_type", "authorization_code"),
+                ("redirect_uri", self.redirect.as_str()),
+                ("code_verifier", &self.verifier),
+                ("code", code),
+            ],
+        )
+        .await?;
+        if status != 200 {
+            return Err(Failure::Authentication);
+        }
+        account_from(
+            self.config,
+            serde_json::from_slice(&body).map_err(|_| Failure::InvalidResponse)?,
+        )
+        .await
     }
 }

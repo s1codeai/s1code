@@ -57,13 +57,15 @@ impl Store {
         grants: &Grants,
         now: i64,
         expires: i64,
-        connect_key: Option<&str>,
+        connect: Option<(&str, &str, bool)>,
     ) -> Result<String, AuthError> {
-        let id = Uuid::new_v4().to_string();
+        let id = connect.map_or_else(|| Uuid::new_v4().to_string(), |(id, _, _)| id.to_owned());
+        let connect_key = connect.map(|(_, key, _)| key);
+        let approval = connect.is_some_and(|(_, _, required)| required);
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         prune(&tx, now)?;
-        tx.execute("INSERT INTO pairing_links(id,digest,label,created_at,expires_at,scopes,connect_key) VALUES (?1,?2,?3,?4,?5,?6,?7)", params![id,digest,label,now,expires,grants.encode(),connect_key])?;
+        tx.execute("INSERT INTO pairing_links(id,digest,label,created_at,expires_at,scopes,connect_key,connect_approval) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)", params![id,digest,label,now,expires,grants.encode(),connect_key,approval])?;
         tx.commit()?;
         Ok(id)
     }
@@ -80,11 +82,11 @@ impl Store {
         } = issue;
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let (raw, connect_key): (String, Option<String>) = tx
+        let (raw, connect_key,approval): (String, Option<String>,bool) = tx
             .query_row(
-                "SELECT scopes,connect_key FROM pairing_links WHERE digest=?1 AND expires_at>?2 AND consumed_at IS NULL AND revoked_at IS NULL",
+                "SELECT scopes,connect_key,connect_approval FROM pairing_links WHERE digest=?1 AND expires_at>?2 AND consumed_at IS NULL AND revoked_at IS NULL",
                 params![code, now],
-                |r| Ok((r.get(0)?,r.get(1)?)),
+                |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
             )
             .optional()?
             .ok_or(AuthError::Invalid)?;
@@ -92,8 +94,7 @@ impl Store {
             if proof.map(|p| &p.key) != Some(key) {
                 return Err(AuthError::Invalid);
             }
-            let wait:bool=tx.query_row("SELECT required AND NOT EXISTS(SELECT 1 FROM connect_devices WHERE key=?1 AND state='approved') FROM connect_policy",[key],|r|r.get(0))?;
-            if wait {
+            if approval && !super::connect::trusted(&tx, key)? {
                 record(&tx, proof, now)?;
                 tx.execute("INSERT INTO connect_devices VALUES (?1,?2,?3,'pending') ON CONFLICT(key) DO UPDATE SET state='pending', label=excluded.label, requested_at=excluded.requested_at",params![key,label,now])?;
                 tx.commit()?;

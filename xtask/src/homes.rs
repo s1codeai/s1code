@@ -38,6 +38,24 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "connect-connector-process",
+        pattern: r#""TUNNEL_TOKEN""#,
+        scan: &["crates"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/process.rs"],
+        fix: "start the managed tunnel through the connector process helper",
+    },
+    Home {
+        name: "connect-pairing-alphabet",
+        pattern: r"23456789ABCDEFGHJKLMNPQRSTUVWXYZ",
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/connect.rs"],
+        fix: "derive pairing and verification codes using the protocol alphabet",
+    },
+    Home {
         name: "browser-remote-storage",
         pattern: r"\b(?:indexedDB\.open|crypto\.subtle\.(?:sign|generateKey))\s*\(",
         scan: APP,

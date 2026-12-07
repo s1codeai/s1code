@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import http from "node:http";
+import { createInterface } from "node:readline";
 
 if (process.argv.includes("--version") || process.argv.includes("version")) {
   console.log("cloudflared version 2026.10.4 (fake)");
@@ -12,9 +13,9 @@ let ready = false;
 let ingress = [];
 const metrics = http.createServer((req, res) => {
   if (req.url === "/ready") {
-    res.writeHead(ready ? 200 : 503).end(JSON.stringify({readyConnections: Number(ready)}));
+    res.writeHead(ready ? 200 : 503).end(JSON.stringify({ readyConnections: Number(ready) }));
   } else if (req.url === "/config") {
-    res.end(JSON.stringify({config: {ingress}}));
+    res.end(JSON.stringify({ config: { ingress } }));
   } else {
     res.writeHead(404).end();
   }
@@ -27,7 +28,19 @@ metrics.listen(0, "127.0.0.1", () => {
     ready = true;
     response.on("end", () => process.exit(1));
     response.on("error", () => process.exit(1));
-    response.resume();
+    createInterface({ input: response }).on("line", async (line) => {
+      const change = JSON.parse(line);
+      ready = change.ready;
+      try {
+        const ack = await fetch(new URL("/connector-state/" + lease.pathname.split("/").pop(), lease), {
+          method: "POST",
+          body: JSON.stringify(change),
+        });
+        if (!ack.ok) process.exit(1);
+      } catch {
+        process.exit(1);
+      }
+    });
   });
   registration.on("error", () => process.exit(1));
 });

@@ -785,6 +785,9 @@ export const layerClientApi = HttpApiBuilder.group(
         Effect.fn("relay.api.client.unlinkEnvironment")(function* (args) {
           const { params } = args;
           const { userId } = yield* RelayClientPrincipal;
+          if (args.query.cloudUserId !== undefined && args.query.cloudUserId !== userId) {
+            return yield* relayAuthInvalidError("not_authorized");
+          }
           const unlinked = yield* unlinkEnvironmentRecord({
             userId,
             environmentId: params.environmentId,

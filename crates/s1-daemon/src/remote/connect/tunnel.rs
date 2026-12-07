@@ -26,12 +26,22 @@ async fn generation(engine: &Engine, origin: &Origin, link: Option<Link>) {
         return std::future::pending().await;
     };
     let host = &origin.connect;
-    let program = std::env::var_os("S1_CLOUDFLARED")
-        .map_or_else(|| PathBuf::from("cloudflared"), PathBuf::from);
+    let hint = host.binding.path.with_file_name("connect-http2.json");
+    let mut policy = match tunnel_policy::Policy::load(&hint) {
+        Ok(policy) => policy,
+        Err(error) => {
+            tracing::error!(%error,"could not read connector protocol hint");
+            host.set_status(TunnelStatus::Unavailable);
+            return std::future::pending().await;
+        }
+    };
+    let mut connector_failures = 0u8;
+    let mut last_download = None;
+    let explicit = std::env::var("TUNNEL_TRANSPORT_PROTOCOL").is_ok_and(|p| !p.trim().is_empty());
     let mut attempt = 0u32;
     loop {
-        let start = Instant::now();
-        match register(engine, origin, &link, attempt >= 4).await {
+        let mut stable = false;
+        match register(engine, origin, &link, connector_failures >= 4).await {
             Ok(Some(config)) => {
                 let _gate = host.gate.lock().await;
                 if current(host, &link)
@@ -41,12 +51,30 @@ async fn generation(engine: &Engine, origin: &Origin, link: Option<Link>) {
                 }
             }
             Ok(None) => {
-                if compatible(&program).await {
-                    if let Ok(mut child) =
-                        process::connector(&program, &link.endpoint_runtime.connector_token)
-                    {
+                if let Some(program) = executable(&host.binaries, &mut last_download).await {
+                    if let Ok(mut child) = process::connector(
+                        &program,
+                        &link.endpoint_runtime.connector_token,
+                        !explicit && policy.http2(engine.clock().now_ms()),
+                    ) {
                         if let Some(stderr) = child.stderr.take() {
-                            tokio::select! { _=child.wait()=>(), ()=monitor(host,&link,stderr)=>() }
+                            let decision = tokio::select! {biased; decision=monitor(engine,host,&link,stderr,&mut stable,&mut policy,explicit)=>decision,_=child.wait()=>tunnel_policy::Decision::Continue };
+                            match decision {
+                                tunnel_policy::Decision::RetryHttp2 => {
+                                    if let Err(error) =
+                                        crate::atomic_file::write_atomic(&hint, |file| {
+                                            serde_json::to_writer(file, &engine.clock().now_ms())?;
+                                            Ok(())
+                                        })
+                                    {
+                                        tracing::warn!(%error,"could not save connector protocol hint");
+                                    }
+                                }
+                                tunnel_policy::Decision::Recover => connector_failures = 4,
+                                tunnel_policy::Decision::Continue => {
+                                    connector_failures = connector_failures.saturating_add(1)
+                                }
+                            }
                         }
                         process::kill_group(&mut child).await;
                     }
@@ -79,7 +107,8 @@ async fn generation(engine: &Engine, origin: &Origin, link: Option<Link>) {
         if *host.status.borrow() != TunnelStatus::Unavailable {
             host.set_status(TunnelStatus::Recovering);
         }
-        if start.elapsed() >= Duration::from_secs(30) {
+        if stable {
+            connector_failures = 0;
             attempt = 0;
         }
         tokio::time::sleep(Duration::from_secs((1u64 << attempt.min(6)).min(60))).await;
@@ -95,25 +124,80 @@ fn current(host: &Host, link: &Link) -> bool {
     })
 }
 
-async fn compatible(program: &Path) -> bool {
+async fn executable(dir: &Path, last_download: &mut Option<Instant>) -> Option<PathBuf> {
+    use crate::agent::{acp_registry, path::find_executable};
+    const PIN: (u32, u32, u32) = (2026, 10, 4);
+    const MIN: (u32, u32, u32) = (2026, 10, 3);
+    if let Some(explicit) = std::env::var_os("S1_CLOUDFLARED") {
+        let path = PathBuf::from(explicit);
+        return version(&path).await.filter(|v| *v >= MIN).map(|_| path);
+    }
+    let installed = dir.join("cloudflared-2026.10.4");
+    if version(&installed).await == Some(PIN) {
+        return Some(installed);
+    }
+    if let Some(path) = find_executable("cloudflared", std::env::var("PATH").ok().as_deref())
+        && version(&path).await.is_some_and(|v| v >= MIN)
+    {
+        return Some(path);
+    }
+    let (name, hash) = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => (
+            "darwin-arm64.tgz",
+            "68b6bc4080ac1330234db2a9002d07f98b000537a1bd531a687b660d4160fa7f",
+        ),
+        ("macos", "x86_64") => (
+            "darwin-amd64.tgz",
+            "f11fbef4207d715892331917dafd437f032cf4b7137ed64dea3008338c1c613d",
+        ),
+        ("linux", "aarch64") => (
+            "linux-arm64",
+            "2b7203b4fb0ba28a0c1e12f8855ce2c25f76d266a8d5edafac5540b6812acff6",
+        ),
+        ("linux", "x86_64") => (
+            "linux-amd64",
+            "ae5e8add7884b0531d66bbca4570d1de491ff6da51e4ebe7eb160cdf241d9e42",
+        ),
+        _platform => return None,
+    };
+    if last_download.is_some_and(|t| t.elapsed() < Duration::from_secs(600)) {
+        return None;
+    }
+    *last_download = Some(Instant::now());
+    let install = async {
+        std::fs::create_dir_all(dir)?;
+        let staging=tempfile::tempdir_in(dir)?;
+        let url=format!("https://github.com/cloudflare/cloudflared/releases/download/2026.10.4/cloudflared-{name}");
+        let program=acp_registry::download_pinned_binary(url,hash,"cloudflared",staging.path()).await?;
+        if version(&program).await!=Some(PIN){return Err(io::ErrorKind::InvalidData.into());}
+        std::fs::rename(program,&installed)?;
+        Ok::<_,io::Error>(installed)
+    }.await;
+    match install {
+        Ok(path) => Some(path),
+        Err(error) => {
+            tracing::warn!(kind=?error.kind(),"could not install pinned cloudflared");
+            None
+        }
+    }
+}
+
+async fn version(program: &Path) -> Option<(u32, u32, u32)> {
     let Ok(output) = process::run(program, &["--version"], Duration::from_secs(5))
         .await
         .and_then(|v| v.check())
     else {
-        return false;
+        return None;
     };
-    output
-        .split_whitespace()
-        .find_map(|word| {
-            let mut p = word.split('.');
-            let v = (
-                p.next()?.parse::<u32>().ok()?,
-                p.next()?.parse::<u32>().ok()?,
-                p.next()?.parse::<u32>().ok()?,
-            );
-            p.next().is_none().then_some(v)
-        })
-        .is_some_and(|version| version >= (2026, 10, 3))
+    output.split_whitespace().find_map(|word| {
+        let mut p = word.split('.');
+        let v = (
+            p.next()?.parse::<u32>().ok()?,
+            p.next()?.parse::<u32>().ok()?,
+            p.next()?.parse::<u32>().ok()?,
+        );
+        p.next().is_none().then_some(v)
+    })
 }
 
 async fn register(
@@ -188,19 +272,31 @@ async fn register(
     Ok(Some(next))
 }
 
-async fn monitor(host: &Host, link: &Link, stderr: tokio::process::ChildStderr) {
+async fn monitor(
+    engine: &Engine,
+    host: &Host,
+    link: &Link,
+    stderr: tokio::process::ChildStderr,
+    stable: &mut bool,
+    policy: &mut tunnel_policy::Policy,
+    explicit: bool,
+) -> tunnel_policy::Decision {
     let mut lines = BufReader::new(stderr);
     let mut metrics = None;
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_ready = Instant::now();
+    let mut ready_since: Option<Instant> = None;
     let mut line = Vec::new();
     loop {
         let mut bounded = (&mut lines).take(8192u64.saturating_sub(line.len() as u64));
         tokio::select! {
             result=bounded.read_until(b'\n',&mut line)=>{
-                if !matches!(result,Ok(1..)) || line.len()>=8192{return;}
-                if let Some(tail)=String::from_utf8_lossy(&line).split("Starting metrics server on ").nth(1)
+                if !matches!(result,Ok(1..)) || line.len()>=8192{return tunnel_policy::Decision::Continue;}
+                let output=String::from_utf8_lossy(&line);
+                let decision=policy.observe(&output,engine.clock().now_ms(),explicit);
+                if decision!=tunnel_policy::Decision::Continue{return decision;}
+                if let Some(tail)=output.split("Starting metrics server on ").nth(1)
                     && let Some((addr,_))=tail.split_once("/metrics")
                     && let Ok(addr)=addr.parse::<SocketAddr>() && addr.ip()==std::net::Ipv4Addr::LOCALHOST {metrics=Some(addr);}
                 line.clear();
@@ -209,8 +305,9 @@ async fn monitor(host: &Host, link: &Link, stderr: tokio::process::ChildStderr) 
                 if let Some(addr)=metrics && healthy(host,link,addr).await{
                     host.set_status(TunnelStatus::Online);
                     last_ready=Instant::now();
-                }else if last_ready.elapsed()>=Duration::from_secs(30){return;}
-                else if *host.status.borrow()==TunnelStatus::Online{host.set_status(TunnelStatus::Recovering);}
+                    *stable |= ready_since.get_or_insert(last_ready).elapsed()>=Duration::from_secs(30);
+                }else if last_ready.elapsed()>=Duration::from_secs(30){return tunnel_policy::Decision::Continue;}
+                else {ready_since=None; if *host.status.borrow()==TunnelStatus::Online{host.set_status(TunnelStatus::Recovering);}}
             }
         }
     }

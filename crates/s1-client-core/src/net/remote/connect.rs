@@ -35,6 +35,7 @@ fn failure(status: u16, body: &Value) -> Failure {
         Some("environment_endpoint_unavailable") => endpoint_failure(body),
         Some("environment_endpoint_timed_out") => Failure::Timeout,
         Some("environment_link_limit_exceeded") => Failure::Permission,
+        Some("auth_invalid") if body["dpopFailureReason"] == "time_window" => Failure::ClockSkew,
         Some("auth_invalid") => Failure::Authentication,
         _code => match status {
             401 => Failure::Authentication,
@@ -129,15 +130,16 @@ impl Account {
         }
         Ok(link)
     }
-    pub async fn remove_link(&self, id: &str) -> Result<(), Failure> {
+    pub async fn remove_link(&self, id: &str, expected_user: Option<&str>) -> Result<(), Failure> {
         let id = Uuid::parse_str(id).map_err(|_| Failure::InvalidLink)?;
-        let _: Value = self
-            .account_request(
-                "DELETE",
-                &format!("/v1/client/environment-links/{id}"),
-                vec![],
-            )
-            .await?;
+        let mut path = format!("/v1/client/environment-links/{id}");
+        if let Some(user) = expected_user {
+            let query = serde_urlencoded::to_string([("cloudUserId", user)])
+                .map_err(|_| Failure::InvalidLink)?;
+            path.push('?');
+            path.push_str(&query);
+        }
+        let _: Value = self.account_request("DELETE", &path, vec![]).await?;
         Ok(())
     }
 
@@ -276,5 +278,40 @@ pub(super) async fn probe(
             Err(original)
         }
         (other, _) => other,
+    }
+}
+
+pub(super) async fn clear_session_tokens(generation: &str) -> Result<(), Failure> {
+    loop {
+        let report = load_report().await?;
+        let mut conflict = false;
+        for entry in report.entries {
+            let mut next = entry.clone();
+            let mut changed = false;
+            for credential in
+                std::iter::once(&mut next.credential).chain(next.alternates.values_mut())
+            {
+                if !credential.token.is_empty()
+                    && credential
+                        .connect
+                        .as_ref()
+                        .is_some_and(|c| c.account_generation == generation)
+                {
+                    credential.token.clear();
+                    credential.proof_expires_at = Some(0);
+                    changed = true;
+                }
+            }
+            if changed && !catalog::persist(Some(&entry), &mut next).await? {
+                conflict = true;
+            }
+        }
+        if !conflict {
+            return if report.invalid {
+                Err(Failure::Storage)
+            } else {
+                Ok(())
+            };
+        }
     }
 }

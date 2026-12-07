@@ -1243,3 +1243,77 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         namespace
     );
 }
+
+#[cfg(feature = "fake-agent")]
+#[tokio::test]
+async fn saved_direct_and_connect_routes_fail_over_and_resume_the_preferred_socket() {
+    use s1_client_core::net::{remote, remote_channel, with_application_home};
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        viewer: std::path::PathBuf,
+        connect: String,
+        link: String,
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/connect/peers.mjs");
+    let mut fixture = tokio::process::Command::new("node")
+        .arg(script)
+        .env("S1_CONNECT_TEST_BINARY", env!("CARGO_BIN_EXE_s1-daemon"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let control = fixture.stdin.take().unwrap();
+    let mut lines = BufReader::new(fixture.stdout.take().unwrap()).lines();
+    let line = tokio::time::timeout(Duration::from_secs(30), lines.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let info: Fixture = serde_json::from_str(&line).unwrap();
+    let link = url::Url::parse(&info.link).unwrap();
+    let target = link.socket_addrs(|| None).unwrap()[0];
+    let (direct, address) = loopback::Loopback::tcp(target).await;
+    let direct_origin = format!("http://{address}");
+    let invitation = format!("{direct_origin}/pair#{}", link.fragment().unwrap());
+    with_application_home(info.viewer.clone(), async {
+        let invite = remote::preview(&invitation).await.unwrap();
+        let entry = remote::confirm(invite, "Direct viewer".into())
+            .await
+            .unwrap();
+        let entry = remote::save_pairing(&entry).await.unwrap();
+        let (handle, inbox) = remote_channel();
+        let (updates, rx) = mpsc::channel(128);
+        let (wake, signal) = tokio::sync::watch::channel(remote::Wake::default());
+        let task = tokio::spawn(with_application_home(
+            info.viewer.clone(),
+            remote::supervise(entry, inbox, updates, signal),
+        ));
+        let mut client = Client::with_updates(handle, rx);
+        client
+            .until("direct session ready", |c| {
+                c.active_route.as_ref() == Some(&direct_origin)
+            })
+            .await;
+        direct.set_online(false).await;
+        client
+            .until("managed tunnel session ready", |c| {
+                c.active_route.as_ref() == Some(&info.connect)
+            })
+            .await;
+        direct.set_online(true).await;
+        wake.send_modify(|w| w.revision += 1);
+        client
+            .until("direct route restored", |c| {
+                c.active_route.as_ref() == Some(&direct_origin)
+            })
+            .await;
+        drop((client, wake));
+        task.abort();
+        let _ = task.await;
+    })
+    .await;
+    drop(control);
+    assert!(fixture.wait().await.unwrap().success());
+}

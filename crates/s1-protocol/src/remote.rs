@@ -25,6 +25,11 @@ pub struct ProofJwk {
     pub y: String,
 }
 
+impl ProofJwk {
+    pub fn thumbprint(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_vec(self).map(token_digest)
+    }
+}
 #[derive(Serialize, Deserialize)]
 pub struct ProofHeader {
     pub typ: String,

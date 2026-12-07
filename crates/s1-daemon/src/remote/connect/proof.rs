@@ -34,6 +34,20 @@ pub(super) fn public_key(pem: &str) -> Result<Vec<u8>, AuthError> {
         .ok_or(AuthError::Invalid)
 }
 
+pub(super) fn challenge_time(token: &str) -> Result<i64, AuthError> {
+    #[derive(Deserialize)]
+    struct Issued {
+        iat: i64,
+    }
+    let body = token.split('.').nth(1).ok_or(AuthError::Request)?;
+    let bytes = B64.decode(body).map_err(|_| AuthError::Request)?;
+    let issued: Issued = serde_json::from_slice(&bytes).map_err(|_| AuthError::Request)?;
+    (1..=i64::MAX - 300)
+        .contains(&issued.iat)
+        .then_some(issued.iat)
+        .ok_or(AuthError::Request)
+}
+
 pub(super) fn sign(
     identity: &Identity,
     typ: &str,

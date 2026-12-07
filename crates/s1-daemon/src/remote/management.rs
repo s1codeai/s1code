@@ -119,7 +119,16 @@ pub(crate) async fn admin(
         }
         s1_protocol::ops::ConnectHost::NAME => {
             let action = request.params::<s1_protocol::ops::ConnectHost>()?;
-            serde_json::to_value(origin.connect.control(engine, origin, action).await?)
+            let mut status = origin.connect.control(engine, origin, action).await?;
+            if let Some((_, grants)) = caller {
+                if !grants.contains(Scope::AccessRead) && !grants.contains(Scope::AccessWrite) {
+                    status.devices.clear();
+                }
+                status.can_link = grants.contains(Scope::RelayConfigure);
+                status.can_manage_devices = grants.contains(Scope::AccessWrite);
+                status.can_change_policy = grants.contains(Scope::RelayWrite);
+            }
+            serde_json::to_value(status)
         }
         PairIssue::NAME => {
             let grant = issue(

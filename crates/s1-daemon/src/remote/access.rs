@@ -19,6 +19,14 @@ impl Signer {
         }
         Ok(Self(hmac::Key::new(hmac::HMAC_SHA256, &secret)))
     }
+    pub fn pairing_code(&self, id: &str) -> String {
+        use s1_protocol::connect::PAIRING_ALPHABET as ALPHABET;
+        let signature = hmac::sign(&self.0, format!("connect-pairing:{id}").as_bytes());
+        signature.as_ref()[..24]
+            .iter()
+            .map(|b| char::from(ALPHABET[usize::from(b & 31)]))
+            .collect()
+    }
     pub fn issue(&self, nonce: &str, expires: i64) -> String {
         let claims = format!("v1.{nonce}.{expires}");
         let signature = hmac::sign(&self.0, claims.as_bytes());

@@ -25,6 +25,7 @@ use std::{
 #[derive(Clone, Default, PartialEq, JsObject)]
 pub struct ConnectAccountView {
     pub signed_in: bool,
+    pub identity: Option<String>,
     pub relay: Option<String>,
     pub expires_at: Option<f64>,
     pub error: Option<FailureCode>,
@@ -75,6 +76,7 @@ pub enum ConnectApprovalState {
 
 #[derive(Clone, PartialEq, JsObject)]
 pub struct ConnectDeviceView {
+    pub verification_code: Option<String>,
     pub key: String,
     pub label: Option<String>,
     pub requested_at: f64,
@@ -89,6 +91,9 @@ pub struct ConnectHostView {
     pub relay: Option<String>,
     pub origin: Option<String>,
     pub tunnel: Option<ConnectTunnelState>,
+    pub can_link: bool,
+    pub can_manage_devices: bool,
+    pub can_change_policy: bool,
     pub require_approval: bool,
     pub devices: Vec<ConnectDeviceView>,
     pub error: Option<FailureCode>,
@@ -205,6 +210,7 @@ pub async fn account() -> ConnectAccountView {
     match perform(async { Storage::local()?.read().await }).await {
         Ok(Some(a)) => ConnectAccountView {
             signed_in: true,
+            identity: a.identity,
             relay: Some(a.config.relay),
             expires_at: Some(a.expires_at as f64),
             error: None,
@@ -253,6 +259,24 @@ pub async fn list() -> ConnectListView {
     }
 }
 
+pub async fn unlink_discovered(id: String) -> ActionResult {
+    match perform(async move {
+        Storage::local()?
+            .active()
+            .await?
+            .remove_link(&id, None)
+            .await
+    })
+    .await
+    {
+        Ok(()) => {
+            remote::account_changed();
+            ActionResult::ok()
+        }
+        Err(e) => ActionResult::failed(code(e)),
+    }
+}
+
 pub async fn check(id: String) -> ActionResult {
     match perform(async move { Storage::local()?.active().await?.check(&id).await }).await {
         Ok(()) => ActionResult::ok(),
@@ -279,6 +303,13 @@ pub async fn join(id: String, label: String) -> ActionResult {
     .await;
     match result {
         Ok(saved) => remote::register_connect(saved).await,
+        Err(Failure::ApprovalPending) => match perform(account::verification_code()).await {
+            Ok(detail) => ActionResult {
+                detail: Some(detail),
+                ..ActionResult::failed(FailureCode::ApprovalPending)
+            },
+            Err(e) => ActionResult::failed(code(e)),
+        },
         Err(e) => ActionResult::failed(code(e)),
     }
 }
@@ -290,6 +321,9 @@ fn host_view(status: HostStatus) -> ConnectHostView {
         cloud_user_id: status.cloud_user_id,
         relay: status.relay,
         origin: status.endpoint,
+        can_link: status.can_link,
+        can_manage_devices: status.can_manage_devices,
+        can_change_policy: status.can_change_policy,
         require_approval: status.require_approval,
         error: None,
         tunnel: Some(match status.tunnel {
@@ -304,6 +338,7 @@ fn host_view(status: HostStatus) -> ConnectHostView {
             .devices
             .into_iter()
             .map(|d| ConnectDeviceView {
+                verification_code: s1_protocol::connect::verification_code(&d.key),
                 key: d.key,
                 label: d.label,
                 requested_at: d.requested_at as f64,
@@ -360,13 +395,14 @@ pub async fn unlink_host(env: &str) -> ConnectHostView {
         return host_view(pending);
     };
     let id = pending.environment_id.clone();
+    let user = pending.cloud_user_id.clone();
     let expected = relay.clone();
     match perform(async move {
         let account = Storage::local()?.active().await?;
         if account.config.relay != expected {
             return Err(Failure::Authentication);
         }
-        account.remove_link(&id).await
+        account.remove_link(&id, user.as_deref()).await
     })
     .await
     {

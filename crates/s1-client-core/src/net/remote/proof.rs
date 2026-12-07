@@ -67,16 +67,9 @@ fn key() -> Result<ring::signature::EcdsaKeyPair, Failure> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) async fn sign(method: &str, url: &str, token: Option<&str>) -> Result<String, Failure> {
-    use ring::{rand::SystemRandom, signature::KeyPair};
+    use ring::rand::SystemRandom;
     let key = key()?;
-    let point = key.public_key().as_ref();
-    let jwk = ProofJwk {
-        private: None,
-        kty: "EC".into(),
-        crv: "P-256".into(),
-        x: B64.encode(&point[1..33]),
-        y: B64.encode(&point[33..]),
-    };
+    let jwk = public_jwk(&key);
     let rng = SystemRandom::new();
     let body = input(jwk, nonce().await?, method, url, token)?;
     let signature = key
@@ -108,4 +101,26 @@ pub(super) async fn nonce() -> Result<String, Failure> {
     {
         Ok(super::web::host()?.proof_material().await?.1)
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn public_jwk(key: &ring::signature::EcdsaKeyPair) -> ProofJwk {
+    use ring::signature::KeyPair;
+    let point = key.public_key().as_ref();
+    ProofJwk {
+        private: None,
+        kty: "EC".into(),
+        crv: "P-256".into(),
+        x: B64.encode(&point[1..33]),
+        y: B64.encode(&point[33..]),
+    }
+}
+
+pub(super) async fn verification_code() -> Result<String, Failure> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let jwk = public_jwk(&key()?);
+    #[cfg(target_arch = "wasm32")]
+    let jwk = super::web::host()?.proof_material().await?.0;
+    let key = jwk.thumbprint().map_err(|_| Failure::InvalidResponse)?;
+    s1_protocol::connect::verification_code(&key).ok_or(Failure::InvalidResponse)
 }

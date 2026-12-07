@@ -326,6 +326,7 @@ const MIGRATIONS: &[(i64, Step)] = &[
         ALTER TABLE auth_sessions ALTER COLUMN client_label SET NOT NULL;
         ALTER TABLE auth_sessions ALTER COLUMN last_seen_at SET NOT NULL;")),
     (29, Step::Sql("ALTER TABLE pairing_links ADD COLUMN connect_key TEXT;
+        ALTER TABLE pairing_links ADD COLUMN connect_approval INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE auth_sessions ADD COLUMN connect_key TEXT;
         CREATE TABLE connect_policy (singleton INTEGER PRIMARY KEY CHECK(singleton=1), required INTEGER NOT NULL);
         INSERT INTO connect_policy VALUES(1,0);

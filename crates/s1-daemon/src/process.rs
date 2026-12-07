@@ -67,23 +67,26 @@ impl CommandOutput {
     }
 }
 
-pub(crate) fn connector(program: &Path, token: &str) -> io::Result<Child> {
+pub(crate) fn connector(program: &Path, token: &str, http2: bool) -> io::Result<Child> {
     let mut command = Command::new(program);
     if std::env::var_os("TUNNEL_POST_QUANTUM").is_none() {
         command.env("TUNNEL_POST_QUANTUM", "true");
     }
+    command.args([
+        "tunnel",
+        "--no-autoupdate",
+        "--loglevel",
+        "info",
+        "--output",
+        "default",
+        "--metrics",
+        "127.0.0.1:0",
+    ]);
+    if http2 {
+        command.args(["--protocol", "http2"]);
+    }
     command
-        .args([
-            "tunnel",
-            "--no-autoupdate",
-            "--loglevel",
-            "info",
-            "--output",
-            "default",
-            "--metrics",
-            "127.0.0.1:0",
-            "run",
-        ])
+        .arg("run")
         .env("TUNNEL_TOKEN", token)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

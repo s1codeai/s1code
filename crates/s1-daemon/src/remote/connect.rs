@@ -18,17 +18,112 @@ use tokio::sync::{Mutex, watch};
 
 mod proof;
 mod tunnel;
+mod tunnel_policy;
 
 use s1_protocol::connect::{Link, Runtime};
 
 pub(super) struct Host {
-    path: PathBuf,
+    binding: Binding,
+    binaries: PathBuf,
     addr: SocketAddr,
     change: watch::Sender<Option<Link>>,
     status: watch::Sender<TunnelStatus>,
     revision: watch::Sender<String>,
     pub(super) gate: Mutex<()>,
     http: reqwest::Client,
+}
+
+struct Binding {
+    path: PathBuf,
+    _owner: std::fs::File,
+}
+
+impl Binding {
+    fn open(home: &Path) -> io::Result<Self> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = home.join("secrets/connect-link.json");
+        let owner = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .write(true)
+            .open(path.with_file_name("connect-owner.lock"))?;
+        owner.try_lock().map_err(io::Error::from)?;
+        Ok(Self {
+            path,
+            _owner: owner,
+        })
+    }
+    fn read(&self) -> io::Result<Option<Link>> {
+        match std::fs::read(&self.path) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+    fn write(&self, link: Option<&Link>) -> io::Result<()> {
+        crate::atomic_file::write_atomic(&self.path, |file| {
+            serde_json::to_writer(&mut *file, &link)?;
+            file.sync_all()
+        })
+        .map_err(Into::into)
+    }
+}
+
+pub async fn unlink_offline(
+    home: &Path,
+    account: Option<s1_protocol::connect::RelayBearer>,
+) -> anyhow::Result<TunnelStatus> {
+    if !home.join("secrets").try_exists()? {
+        return Ok(TunnelStatus::Unlinked);
+    }
+    let binding = Binding::open(home)?;
+    let Some(mut link) = binding.read()? else {
+        return Ok(TunnelStatus::Unlinked);
+    };
+    link.disabled = true;
+    binding.write(Some(&link))?;
+    if !link.remote_revoked
+        && let Some(account) = account
+    {
+        let http = http_client()?;
+        withdraw_link(&http, &link, &account).await?;
+        link.remote_revoked = true;
+        binding.write(Some(&link))?;
+    }
+    Ok(if link.remote_revoked {
+        TunnelStatus::Unlinked
+    } else {
+        TunnelStatus::UnlinkPending
+    })
+}
+
+fn http_client() -> io::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(io::Error::other)
+}
+
+async fn withdraw_link(
+    http: &reqwest::Client,
+    link: &Link,
+    account: &s1_protocol::connect::RelayBearer,
+) -> Result<(), RpcError> {
+    if origin_url(&account.relay)? != link.relay_issuer {
+        return Err(invalid());
+    }
+    let _: Value = receive(
+        http.delete(format!(
+            "{}/v1/client/environment-links/{}",
+            link.relay_issuer, link.environment_id
+        ))
+        .query(&[("cloudUserId", &link.cloud_user_id)])
+        .bearer_auth(&account.token),
+    )
+    .await?;
+    Ok(())
 }
 
 fn invalid() -> RpcError {
@@ -39,23 +134,7 @@ fn offline() -> RpcError {
 }
 
 fn origin_url(raw: &str) -> Result<String, RpcError> {
-    let url = url::Url::parse(raw).map_err(|_| invalid())?;
-    let loopback = url.host_str().is_some_and(|h| {
-        h.trim_matches(['[', ']'])
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
-    });
-    if !(url.scheme() == "https" || url.scheme() == "http" && loopback)
-        || url.host().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.path() != "/"
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err(invalid());
-    }
-    Ok(url.origin().ascii_serialization())
+    s1_client_core::net::remote::account::secure_origin(raw).map_err(|_| invalid())
 }
 
 fn timestamp(ms: i64) -> Result<String, AuthError> {
@@ -90,19 +169,12 @@ async fn receive<T: DeserializeOwned>(req: reqwest::RequestBuilder) -> Result<T,
 
 impl Host {
     pub(super) fn load(home: &Path, addr: SocketAddr) -> io::Result<Self> {
-        let path = home.join("secrets/connect-link.json");
-        let link = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice::<Option<Link>>(&bytes)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
-        };
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(15))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(io::Error::other)?;
+        let binding = Binding::open(home)?;
+        let link = binding.read()?;
+        let http = http_client()?;
         Ok(Self {
-            path,
+            binding,
+            binaries: home.join("connect/bin"),
             addr,
             http,
             gate: Mutex::default(),
@@ -113,8 +185,12 @@ impl Host {
     }
 
     pub(super) fn start(&self, engine: Arc<Engine>) -> Result<(), AuthError> {
-        if self.change.borrow().as_ref().is_some_and(|l| l.disabled) {
+        let previous = self.change.borrow().clone();
+        if let Some(link) = previous.filter(|l| l.disabled) {
             engine.store().withdraw_connect(engine.clock().now_ms())?;
+            if link.remote_revoked {
+                self.save(None).map_err(|_| AuthError::Unavailable)?;
+            }
         }
         tokio::spawn(tunnel::supervise(engine, self.change.subscribe()));
         Ok(())
@@ -137,11 +213,9 @@ impl Host {
     }
 
     fn save(&self, link: Option<Link>) -> Result<(), RpcError> {
-        crate::atomic_file::write_atomic(&self.path, |file| {
-            serde_json::to_writer(&mut *file, &link)?;
-            file.sync_all()
-        })
-        .map_err(|_| RpcError::new(ErrorCode::Internal))?;
+        self.binding
+            .write(link.as_ref())
+            .map_err(|_| RpcError::new(ErrorCode::Internal))?;
         self.status.send_replace(TunnelStatus::Starting);
         self.change.send_replace(link);
         self.notify();
@@ -220,7 +294,7 @@ impl Host {
             return Err(ErrorCode::AlreadyExists.into());
         }
         origin_url(relay)?;
-        let now = engine.clock().now_ms() / 1000;
+        let now = proof::challenge_time(challenge).map_err(super::management::rpc_error)?;
         proof::sign(&origin.identity,"s1-env-link+jwt",relay,now,now+300,json!({
             "challenge":challenge,"descriptor":Self::descriptor(engine,origin),
             "environmentPublicKey":proof::pem(&origin.identity),"origin":self.local(),"scopes":["managed_tunnels"],
@@ -248,6 +322,7 @@ impl Host {
         link.endpoint.http_base_url = origin_url(&link.endpoint.http_base_url)?;
         link.relay_issuer = relay.to_owned();
         link.disabled = false;
+        link.remote_revoked = false;
         self.save(Some(link))
     }
 
@@ -269,19 +344,7 @@ impl Host {
             .map_err(super::management::rpc_error)?;
         origin.invalidation.send_replace(());
         if let Some(account) = account {
-            if origin_url(&account.relay)? != link.relay_issuer {
-                return Err(invalid());
-            }
-            let bearer = account.token;
-            let _: Value = receive(
-                self.http
-                    .delete(format!(
-                        "{}/v1/client/environment-links/{}",
-                        link.relay_issuer, link.environment_id
-                    ))
-                    .bearer_auth(bearer),
-            )
-            .await?;
+            withdraw_link(&self.http, &link, &account).await?;
             self.save(None)?;
         }
         Ok(())
@@ -349,6 +412,9 @@ impl Host {
                 .filter(|l| !l.disabled)
                 .map(|l| l.endpoint.http_base_url.clone()),
             cloud_user_id: link.as_ref().map(|l| l.cloud_user_id.clone()),
+            can_link: true,
+            can_manage_devices: true,
+            can_change_policy: true,
             require_approval: store
                 .connect_required()
                 .map_err(super::management::rpc_error)?,
@@ -396,24 +462,32 @@ impl Host {
         let typ;
         if mint {
             let key = c.client_proof_key_thumbprint.ok_or(AuthError::Invalid)?;
-            let grant = origin.grant(
-                engine,
-                &Grants::standard(),
-                &PairOptions {
-                    ttl_seconds: Some(if engine.store().connect_required()? {
-                        600
-                    } else {
-                        120
-                    }),
-                    label: Some("S1 Connect".into()),
-                    ..PairOptions::default()
-                },
-                Some(&key),
-            )?;
-            exp = grant.expires_at / 1000;
+            let wait = engine.store().connect_waiting(&key)?;
+            let pending = if wait {
+                engine.store().pending_connect(&key, ms)?
+            } else {
+                None
+            };
+            let (code, expires) = match pending {
+                Some((id, expires)) => (origin.signer.pairing_code(&id), expires),
+                None => {
+                    let grant = origin.grant(
+                        engine,
+                        &Grants::standard(),
+                        &PairOptions {
+                            ttl_seconds: Some(if wait { 600 } else { 120 }),
+                            label: Some("S1 Connect".into()),
+                            ..PairOptions::default()
+                        },
+                        Some((&key, wait)),
+                    )?;
+                    (grant.code, grant.expires_at)
+                }
+            };
+            exp = expires / 1000;
             typ = "s1-env-mint+jwt";
-            data = json!({"credential":grant.code,"expiresAt":timestamp(grant.expires_at)?});
-            payload = json!({"credential":grant.code,"clientProofKeyThumbprint":key});
+            data = json!({"credential":code,"expiresAt":timestamp(expires)?});
+            payload = json!({"credential":code,"clientProofKeyThumbprint":key});
         } else {
             exp = now + 300;
             typ = "s1-env-health+jwt";

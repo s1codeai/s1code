@@ -4,6 +4,7 @@ mod dpop;
 mod endpoints;
 mod identity;
 mod management;
+pub use connect::unlink_offline;
 pub(crate) use management::admin;
 pub(crate) mod permissions;
 mod site;
@@ -229,15 +230,20 @@ impl Origin {
         engine: &Engine,
         grants: &Grants,
         options: &PairOptions,
-        connect_key: Option<&str>,
+        connect_key: Option<(&str, bool)>,
     ) -> Result<PairingGrant, AuthError> {
-        const ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-        let mut bytes = [0; 12];
-        getrandom::fill(&mut bytes).map_err(|_| AuthError::Unavailable)?;
-        let code = bytes
-            .iter()
-            .map(|byte| ALPHABET[usize::from(byte & 31)] as char)
-            .collect::<String>();
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let code = if connect_key.is_some() {
+            self.signer.pairing_code(&nonce)
+        } else {
+            use s1_protocol::connect::PAIRING_ALPHABET as ALPHABET;
+            let mut bytes = [0; 12];
+            getrandom::fill(&mut bytes).map_err(|_| AuthError::Unavailable)?;
+            bytes
+                .iter()
+                .map(|byte| ALPHABET[usize::from(byte & 31)] as char)
+                .collect::<String>()
+        };
         let now = engine.clock().now_ms();
         let expires_at = now
             + options
@@ -254,7 +260,7 @@ impl Origin {
             grants,
             now,
             expires_at,
-            connect_key,
+            connect_key.map(|(key, required)| (nonce.as_str(), key, required)),
         )?;
         let (origin, endpoints) = self.share_endpoints(engine)?;
         Ok(PairingGrant {

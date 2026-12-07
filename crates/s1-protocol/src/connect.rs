@@ -54,6 +54,9 @@ pub struct HostStatus {
     pub relay: Option<String>,
     pub endpoint: Option<String>,
     pub tunnel: TunnelStatus,
+    pub can_link: bool,
+    pub can_manage_devices: bool,
+    pub can_change_policy: bool,
     pub require_approval: bool,
     pub devices: Vec<ConnectDevice>,
 }
@@ -84,6 +87,8 @@ pub struct Link {
     pub endpoint_runtime: Runtime,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remote_revoked: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -105,3 +110,21 @@ pub struct ListedEnvironment {
 
 pub const HEALTH: &str = "/api/s1-connect/health";
 pub const MINT: &str = "/api/s1-connect/mint-credential";
+
+pub const PAIRING_ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+pub fn verification_code(key: &str) -> Option<String> {
+    const BASE64URL: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    if key.len() != 43 {
+        return None;
+    }
+    let mut code = String::with_capacity(9);
+    for (i, ch) in key.bytes().take(8).enumerate() {
+        let value = BASE64URL.iter().position(|b| *b == ch)?;
+        if i == 4 {
+            code.push('-');
+        }
+        code.push(char::from(PAIRING_ALPHABET[value % PAIRING_ALPHABET.len()]));
+    }
+    Some(code)
+}

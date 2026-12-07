@@ -294,7 +294,7 @@ impl Saved {
     }
     pub fn validate(&self) -> Result<(), Failure> {
         if Uuid::parse_str(&self.id).is_err()
-            || self.credential.token.is_empty()
+            || (self.credential.token.is_empty() && self.credential.connect.is_none())
             || self.routes.is_empty()
         {
             return Err(Failure::Storage);
@@ -650,7 +650,11 @@ async fn redeem(
 }
 
 pub async fn save_pairing(issued: &Saved) -> Result<Saved, Failure> {
+    let transport = issued.credential.connect.as_ref();
     loop {
+        if let Some(transport) = transport {
+            connect::owner(transport).await?;
+        }
         let report = load_report().await?;
         let previous = report.entries.into_iter().find(|e| e.id == issued.id);
         let mut entry = issued.clone();
@@ -658,6 +662,12 @@ pub async fn save_pairing(issued: &Saved) -> Result<Saved, Failure> {
             entry.keep_pairing(old.clone())?;
         }
         if catalog::persist(previous.as_ref(), &mut entry).await? {
+            if let Some(transport) = transport
+                && let Err(error) = connect::owner(transport).await
+            {
+                connect::clear_session_tokens(&transport.account_generation).await?;
+                return Err(error);
+            }
             return Ok(entry);
         }
         if report.invalid && previous.is_none() {
