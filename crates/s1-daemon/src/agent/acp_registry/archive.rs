@@ -48,10 +48,7 @@ pub(super) async fn binary(
     let url = https(&binary.archive).ok_or(RegistryError::Download)?;
     let format = Format::from_path(url.path());
     let archive = root.join(".download");
-    let mut response = client
-        .get(url)
-        .timeout(DOWNLOAD_TIMEOUT)
-        .send()
+    let mut response = crate::http::send(client.get(url).timeout(DOWNLOAD_TIMEOUT))
         .await?
         .error_for_status()?;
     if response

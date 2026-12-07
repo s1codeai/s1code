@@ -395,9 +395,8 @@ impl Pricing {
 }
 
 async fn fetch_rates() -> Option<(SavedRates, Table)> {
-    let client = reqwest::Client::builder()
+    let client = crate::http::direct()
         .timeout(Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::none())
         .user_agent("s1code")
         .build()
         .ok()?;
@@ -405,7 +404,7 @@ async fn fetch_rates() -> Option<(SavedRates, Table)> {
         (RATES_URL, "application/json"),
         (RATES_API_URL, "application/vnd.github.raw+json"),
     ] {
-        let Ok(response) = client.get(url).header("accept", accept).send().await else {
+        let Ok(response) = crate::http::send(client.get(url).header("accept", accept)).await else {
             continue;
         };
         let Ok(response) = response.error_for_status() else {
