@@ -65,6 +65,33 @@ const HOMES: &[Home] = &[
         fix: "replace the file with `crate::atomic_file::write_atomic`",
     },
     Home {
+        name: "thread-upserted",
+        pattern: r"\bEnvEvent::ThreadUpserted\s*\{\s*thread\b",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/rpc/hub.rs"],
+        fix: "publish the thread with `Hub::thread_upserted(&thread)`",
+    },
+    Home {
+        name: "worktree-list",
+        pattern: r#""worktree",\s*"list""#,
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/worktree/registration.rs"],
+        fix: "read registered worktrees with `crate::worktree::registration::registered`",
+    },
+    Home {
+        name: "text-request",
+        pattern: r"\bTextRequest\s*\{",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/git/text_generation.rs"],
+        fix: "generate text through `crate::git::text_generation::TextGenerator`",
+    },
+    Home {
         name: "test-sleep",
         pattern: r"\b(time|thread)::sleep\(",
         scan: &[
@@ -81,7 +108,7 @@ const HOMES: &[Home] = &[
         ],
         extensions: RUST,
         code: Code::Tests,
-        homes: &["crates/s1-daemon/tests/mcp.rs"],
+        homes: &[],
         fix: "wait for the event, channel, or paused-clock advance the test depends on instead of sleeping",
     },
     Home {
