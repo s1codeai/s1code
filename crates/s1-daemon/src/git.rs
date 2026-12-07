@@ -16,6 +16,7 @@ mod pull_request_thread;
 mod push_guard;
 pub(crate) mod refs;
 pub(crate) mod repo;
+mod repository_publish;
 mod stack_rebase;
 mod stacked;
 pub(crate) mod text_generation;

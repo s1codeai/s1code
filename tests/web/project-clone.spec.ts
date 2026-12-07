@@ -22,6 +22,10 @@ test("clones a project through the command palette with the configured destinati
   await id("search-dialog").getByText("Clone repository", { exact: true }).click();
   const remote = id("clone-url").getByRole("textbox");
   const destination = id("clone-destination").getByRole("textbox");
+  await remote.fill("org/repo");
+  await expect(destination).toHaveValue(base + "/github.com/org/repo");
+  await remote.fill("./repo");
+  await expect(destination).toHaveValue(base + "/repo");
   await remote.fill("https://github.com/org/repo.git");
   await expect(destination).toHaveValue(base + "/github.com/org/repo");
   await remote.fill(repository);

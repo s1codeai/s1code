@@ -2,18 +2,25 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { failureText } from "../../shared/failures";
 import { localOnline, settings } from "../../store/session";
-import { cloneProject } from "../../store/threads";
+import { cloneProject, createNamedProject, lookupSourceRepository } from "../../store/threads";
 import type { ActionResult } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { ListItem } from "../../ui/ListItem";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
+import { showToast } from "../../ui/Toast";
 import { newChat } from "../sidebar/actions";
-import { openCloneProject, pickProject, projectPrompt } from "./actions";
+import { openCloneProject, openNewProject, pickProject, projectPrompt } from "./actions";
+
+function isRepositoryShorthand(value: string): boolean {
+  const match = /^([\w.-]+)\/([\w.-]+)$/.exec(value);
+  return match !== null && match.slice(1).every((part) => part !== "." && part !== "..");
+}
 
 function remotePath(value: string): { host?: string; segments: string[] } {
   const text = value.trim();
+  if (isRepositoryShorthand(text)) return { host: "github.com", segments: text.split("/") };
   if (text.includes("://")) {
     try {
       const url = new URL(text);
@@ -52,17 +59,33 @@ function cloneFailure(result: ActionResult): string {
   return failureText(result.code);
 }
 
+function repositoryFailure(reason?: string | null) {
+  if (reason === "not-found") return t("repository.notFound");
+  if (reason === "unauthenticated") return t("repository.signIn");
+  return t("repository.lookupFailed");
+}
+
 export function ProjectPromptHost() {
   const remote = signal("");
+  const name = signal("");
   const override = signal<string | null>(null);
   const busy = signal(false);
   const error = signal<string | null>(null);
   const cloning = () => projectPrompt() === "clone";
+  const creating = () => projectPrompt() === "new";
+  const title = () => {
+    if (cloning()) return t("clone.title");
+    if (creating()) return t("new.createProject");
+    return t("new.addProject");
+  };
   const suggestion = () => cloneLocation(remote());
   const destination = () => override() ?? suggestion().path;
-  const ready = () => localOnline() && !busy() && !!remote().trim() && !!destination().trim();
+  const ready = () => localOnline() && !busy() && (creating()
+    ? !!name().trim() && Array.from(name().trim()).length <= 200
+    : !!remote().trim() && !!destination().trim());
   const clear = () => {
     remote.set("");
+    name.set("");
     override.set(null);
     error.set(null);
   };
@@ -71,21 +94,49 @@ export function ProjectPromptHost() {
     projectPrompt.set(null);
     clear();
   };
+  const clone = async () => {
+    let url = remote().trim();
+    let path = destination().trim();
+    if (isRepositoryShorthand(url)) {
+      const lookup = await lookupSourceRepository(url);
+      if (!lookup.repository) {
+        error.set(repositoryFailure(lookup.reason));
+        return;
+      }
+      url = lookup.repository.sshUrl;
+      path = override() ?? cloneLocation(lookup.repository.url).path;
+    }
+    const title = path.split("/").filter(Boolean).at(-1) ?? suggestion().name;
+    const result = await cloneProject(url, path, title);
+    if (!result.ok || !result.id) {
+      error.set(cloneFailure(result));
+      return;
+    }
+    busy.set(false);
+    close();
+    newChat(result.id);
+  };
+  const create = async () => {
+    const result = await createNamedProject(name().trim());
+    if (!result.projectId) {
+      error.set(failureText(result.error));
+      return;
+    }
+    if (result.commitError) {
+      const reason = result.commitReason;
+      showToast(() => t("new.projectCommitFailed"),
+        () => reason === "git_identity_missing" ? t("new.projectGitIdentity") : failureText(result.commitError));
+    }
+    busy.set(false);
+    close();
+    newChat(result.projectId);
+  };
   const submit = async () => {
     if (!ready()) return;
-    const path = destination().trim();
-    const title = path.split("/").filter(Boolean).at(-1) ?? suggestion().name;
     busy.set(true);
     error.set(null);
     try {
-      const result = await cloneProject(remote().trim(), path, title);
-      if (!result.ok || !result.id) {
-        error.set(cloneFailure(result));
-        return;
-      }
-      busy.set(false);
-      close();
-      newChat(result.id);
+      await (creating() ? create() : clone());
     } catch {
       error.set(failureText(null));
     } finally {
@@ -97,28 +148,41 @@ export function ProjectPromptHost() {
     <Dialog
       testID="project-prompt"
       open={projectPrompt() !== null}
-      title={cloning() ? t("clone.title") : t("new.addProject")}
+      title={title()}
       closeLabel={t("common.close")}
       onOpen={clear}
       onOpenChange={(open) => { if (!open) close(); }}
       actions={
         <>
           <Button label={t("common.cancel")} disabled={busy()} onPress={close} />
-          <If when={cloning()}>
-            <Button testID="clone-submit" label={t("clone.submit")} variant="solid" disabled={!ready()} busy={busy()} onPress={() => void submit()} />
+          <If when={cloning() || creating()}>
+            <Button testID={cloning() ? "clone-submit" : "new-project-submit"} label={creating() ? t("new.createProjectSubmit") : t("clone.submit")}
+              variant="solid" disabled={!ready()} busy={busy()} onPress={() => void submit()} />
           </If>
         </>
       }
     >
-      <If when={cloning()} else={
+      <If when={!cloning() && !creating()}>
         <View class="gap-1">
           <ListItem testID="project-open-folder" icon="folder-open" label={t("new.openFolder")} onPress={() => {
             close();
             pickProject();
           }} />
           <ListItem testID="project-clone-option" icon="branch" label={t("clone.title")} onPress={openCloneProject} />
+          <ListItem testID="project-create-option" icon="workspace-add" label={t("new.createProject")} onPress={openNewProject} />
         </View>
-      }>
+      </If>
+      <If when={creating()}>
+        <View class="gap-1">
+          <Txt size="small" tone="3">{t("new.projectName")}</Txt>
+          <TextField testID="new-project-name" label={t("new.projectName")} placeholder={t("new.projectName")}
+            value={name()} width="full" autoFocus disabled={busy()} submitOnly onEdit={(value) => {
+              name.set(value);
+              error.set(null);
+            }} onCommit={() => void submit()} />
+        </View>
+      </If>
+      <If when={cloning()}>
         <View class="gap-3">
           <View class="gap-1">
             <Txt size="small" tone="3">{t("clone.url")}</Txt>
@@ -136,10 +200,10 @@ export function ProjectPromptHost() {
                 error.set(null);
               }} />
           </View>
-          <If when={error()}>
-            {(message) => <Txt testID="clone-error" size="small" tone="destructive">{message()}</Txt>}
-          </If>
         </View>
+      </If>
+      <If when={error()}>
+        {(message) => <Txt testID={cloning() ? "clone-error" : "new-project-error"} size="small" tone="destructive">{message()}</Txt>}
       </If>
     </Dialog>
   );

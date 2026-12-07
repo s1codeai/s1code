@@ -34,6 +34,9 @@ def connection(nodes=()):
 def pull_state(pull):
     return "merged" if pull["merged"] else pull["state"]
 
+def repository_info(name):
+    return {"full_name": name, "html_url": f"https://github.com/{name}", "ssh_url": f"git@github.com:{name}.git", "default_branch": "main"}
+
 
 def issue():
     return {
@@ -329,6 +332,27 @@ class Repository:
             number = path.split("/")[-2]
             if number.isdecimal():
                 return 200, self.merge_stack(int(number), body)
+        if method == "GET" and path.startswith("/repos/") and len(path.split("/")) == 4:
+            name = path.removeprefix("/repos/")
+            repository = self.values.get("repositories", {}).get(name)
+            if repository is not None:
+                return 200, repository
+            if name == REPO:
+                return 200, repository_info(REPO)
+            raise FixtureError(404, "Repository not found")
+        if method == "POST" and (path == "/user/repos" or path.startswith("/orgs/") and path.endswith("/repos")):
+            owner = LOGIN if path == "/user/repos" else path.split("/")[2]
+            name = body.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise FixtureError(422, "Repository needs a name")
+            full_name = f"{owner}/{name}"
+            repos = self.values.setdefault("repositories", {})
+            if full_name in repos or full_name == REPO:
+                raise FixtureError(422, "Repository already exists")
+            repo = repository_info(full_name)
+            repo["private"] = body.get("private", False)
+            repos[full_name] = repo
+            return 201, repo
         if path == f"{API}/pulls":
             if method == "POST":
                 return 201, self.create(body)

@@ -27,7 +27,7 @@ export const quickActions: Record<GitQuickAction, QuickLook> = {
   push: { icon: "push", label: () => t("git.action.push"), pushHint: () => t("git.action.noCommitsToPush") },
   pull: { icon: "pull", label: () => t("git.action.pull"), pushHint: () => t("git.menu.behind") },
   diverged: { icon: "commit", label: () => t("git.action.syncRef"), hint: () => t("git.action.diverged"), pushHint: () => t("git.menu.behind") },
-  noRemote: { icon: "push", label: () => t("git.action.commit"), hint: () => t("git.action.noRemote"), pushHint: () => t("git.action.noRemote") },
+  noRemote: { icon: "push", label: () => t("repository.publish"), pushHint: () => t("git.action.noRemote") },
   noCommitsToPush: { icon: "push", label: () => t("git.action.push"), hint: () => t("git.action.noCommitsToPush"), pushHint: () => t("git.action.noCommitsToPush") },
   upToDate: { icon: "commit", label: () => t("git.action.commit"), hint: () => t("git.action.upToDate"), pushHint: () => t("git.action.noCommitsToPush") },
 };
