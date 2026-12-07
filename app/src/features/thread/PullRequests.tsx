@@ -1,0 +1,102 @@
+import { openUrl, signal, View } from "nsh";
+import { t } from "nsh/i18n";
+import { failureText } from "../../shared/failures";
+import { isOnline, threadOf } from "../../store/session";
+import { linkPullRequest, unlinkPullRequest } from "../../store/threads";
+import type { FailureCode, PullRequestView, ThreadRef, ThreadView } from "../../store/types";
+import { Button } from "../../ui/Button";
+import { Dialog } from "../../ui/Dialog";
+import { IconButton } from "../../ui/IconButton";
+import { Input } from "../../ui/Input";
+import { Txt } from "../../ui/Txt";
+
+const target = signal<ThreadRef | null>(null);
+
+export function showPullRequests(thread: ThreadRef) {
+  target.set({ envId: thread.envId, threadId: thread.threadId });
+}
+
+export function PullRequestChip(props: { thread: ThreadView }) {
+  const links = () => props.thread.pullRequests;
+  return (
+    <If when={links()[0]}>
+      {(primary) => (
+        <Button icon="pull-request" testID="thread-pr-chip" accessibilityLabel={t("pr.manage")}
+          label={links().length === 1
+            ? t("pr.number", { number: primary().number })
+            : t("pr.chipCount", { count: links().length })}
+          onPress={() => showPullRequests(props.thread)} />
+      )}
+    </If>
+  );
+}
+
+const stateLabels: Record<NonNullable<PullRequestView["state"]>, () => string> = {
+  open: () => t("pr.open"),
+  closed: () => t("pr.closed"),
+  merged: () => t("pr.merged"),
+};
+
+function prState(pr: PullRequestView) {
+  if (pr.state === "open" && pr.isDraft) return t("pr.draft");
+  return pr.state ? stateLabels[pr.state]() : t("pr.unknown");
+}
+
+function ManagePullRequests(props: { thread: ThreadView }) {
+  const url = signal("");
+  const busy = signal(false);
+  const error = signal<FailureCode | null | undefined>(undefined);
+  const writable = () => isOnline(props.thread.envId) && !props.thread.archived;
+  const canLink = () => writable() && !busy() && url().trim() !== "";
+  async function update(pr?: PullRequestView) {
+    if (!writable() || busy() || (!pr && !canLink())) return;
+    busy.set(true);
+    error.set(undefined);
+    try {
+      const result = pr
+        ? await unlinkPullRequest(props.thread, pr)
+        : await linkPullRequest(props.thread, url().trim());
+      if (!result.ok) error.set(result.code ?? null);
+      else if (!pr) url.set("");
+    } catch {
+      error.set(null);
+    } finally {
+      busy.set(false);
+    }
+  }
+  return (
+    <Dialog open title={t("pr.manage")} closeLabel={t("common.close")} testID="thread-pr-dialog"
+      onOpen={() => {}} onOpenChange={(open) => { if (!open) target.set(null); }}
+      actions={<Button label={t("pr.link")} variant="solid" busy={busy()} disabled={!canLink()}
+        testID="thread-pr-link" onPress={() => void update()} />}>
+      <Each of={props.thread.pullRequests} key={(pr) => pr.url}>
+        {(pr) => (
+          <View class="min-w-0 flex-row items-center gap-2 border-b border-line-1 py-2" testID="thread-pr-row">
+            <View class="min-w-0 flex-1 gap-0.5">
+              <Txt lines={1} weight="medium">{pr().title ?? t("pr.number", { number: pr().number })}</Txt>
+              <Txt lines={1} tone="3" size="small">{t("pr.reference", {
+                repository: pr().repository, number: pr().number, state: prState(pr()),
+              })}</Txt>
+            </View>
+            <IconButton icon="external" label={t("pr.openOnGitHub")} onPress={() => void openUrl(pr().url)} />
+            <Button label={t("pr.unlink")} disabled={!writable() || busy()} testID="thread-pr-unlink"
+              onPress={() => void update(pr())} />
+          </View>
+        )}
+      </Each>
+      <View class="rounded-lg border border-line-1 px-2 py-1">
+        <Input value={url()} testID="thread-pr-url" placeholder={t("pr.url")} onChange={url.set}
+          disabled={!writable() || busy()} onSubmit={() => void update()} />
+      </View>
+      <If when={error() !== undefined}><Txt tone="warning">{error() === "invalidParams" ? t("pr.invalidUrl") : failureText(error())}</Txt></If>
+    </Dialog>
+  );
+}
+
+export function PullRequestDialogHost() {
+  const thread = () => {
+    const ref = target();
+    return ref ? threadOf(ref.threadId, ref.envId) : undefined;
+  };
+  return <If when={thread()}>{(live) => <ManagePullRequests thread={live()} />}</If>;
+}

@@ -4921,3 +4921,59 @@ settings.sourceControl.environmentToken:
 settings.sourceControl.loginHint:
   en: "Run gh auth login to authenticate GitHub CLI."
   zh-CN: "运行 gh auth login 登录 GitHub CLI。"
+
+pr.manage:
+  en: "Pull Requests"
+  zh-CN: "拉取请求"
+
+pr.chipCount:
+  en: "%{count} PRs"
+  zh-CN: "%{count} 个拉取请求"
+
+pr.number:
+  en: "#%{number}"
+  zh-CN: "#%{number}"
+
+pr.open:
+  en: "Open"
+  zh-CN: "打开"
+
+pr.closed:
+  en: "Closed"
+  zh-CN: "已关闭"
+
+pr.merged:
+  en: "Merged"
+  zh-CN: "已合并"
+
+pr.draft:
+  en: "Draft"
+  zh-CN: "草稿"
+
+pr.unknown:
+  en: "Linked"
+  zh-CN: "已关联"
+
+pr.reference:
+  en: "%{repository} #%{number} · %{state}"
+  zh-CN: "%{repository} #%{number} · %{state}"
+
+pr.openOnGitHub:
+  en: "Open on GitHub"
+  zh-CN: "在 GitHub 上打开"
+
+pr.unlink:
+  en: "Unlink"
+  zh-CN: "取消关联"
+
+pr.link:
+  en: "Link PR"
+  zh-CN: "关联拉取请求"
+
+pr.url:
+  en: "GitHub pull request URL"
+  zh-CN: "GitHub 拉取请求网址"
+
+pr.invalidUrl:
+  en: "Enter a valid GitHub pull request URL."
+  zh-CN: "请输入有效的 GitHub 拉取请求网址。"

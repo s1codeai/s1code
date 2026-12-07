@@ -183,7 +183,19 @@ impl Runtime {
         if self.conn.is_some() {
             return Ok(());
         }
-        let config = self.session_config(&thread, spec.kind);
+        let mut config = self.session_config(&thread, spec.kind);
+        if config.mcp.is_some() {
+            let has_forge = if let Some(engine) = self.shared.engine.upgrade() {
+                engine.github_repository(&thread.thread_id).await.is_some()
+            } else {
+                false
+            };
+            if !has_forge {
+                config
+                    .instructions
+                    .retain(|instruction| instruction.key != "pull_request_linking");
+            }
+        }
         let Some(start) = self.shared.launcher.start(&thread.agent_id, config) else {
             return Err((
                 RpcError::new(ErrorCode::AgentNotFound).with("agent_id", thread.agent_id.clone()),

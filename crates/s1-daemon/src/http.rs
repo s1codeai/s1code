@@ -8,7 +8,7 @@ pub(crate) fn direct() -> ClientBuilder {
     https().redirect(reqwest::redirect::Policy::none())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "fake-agent"))]
 pub(crate) fn loopback() -> ClientBuilder {
     direct().https_only(false).no_proxy()
 }

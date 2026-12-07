@@ -1,12 +1,17 @@
+use std::num::NonZeroU32;
+
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
     AgentRefresh, Empty, PermissionResolve, PermissionResolveParams, ProjectEnsureScratch,
     ProjectRemove, ProjectUpdate, ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams,
-    QuestionAnswer, QuestionAnswerParams, RunCancel, SettingsUpdate, ThreadMoveToWorktree,
-    ThreadUpdate, ThreadUpdateParams, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
-    WorktreeSetupRetry,
+    QuestionAnswer, QuestionAnswerParams, RunCancel, SettingsUpdate, ThreadLinkPullRequest,
+    ThreadMoveToWorktree, ThreadUnlinkPullRequest, ThreadUpdate, ThreadUpdateParams,
+    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+};
+use s1_protocol::pull_request::{
+    ThreadLinkPullRequestParams, ThreadPullRequestKey, ThreadUnlinkPullRequestParams,
 };
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
@@ -606,6 +611,41 @@ impl Client {
 
     pub async fn refresh_git_status(env_id: String, thread_id: String) {
         workbench::refresh_git_status(&env_id, thread_id).await;
+    }
+
+    pub async fn link_pull_request(env_id: String, thread_id: String, url: String) -> ActionResult {
+        actions::perform::<ThreadLinkPullRequest>(
+            &env_id,
+            &ThreadLinkPullRequestParams {
+                thread_id: ThreadId::from_raw(thread_id),
+                url,
+            },
+        )
+        .await
+    }
+
+    pub async fn unlink_pull_request(
+        env_id: String,
+        thread_id: String,
+        host: String,
+        repository: String,
+        number: u32,
+    ) -> ActionResult {
+        let Some(number) = NonZeroU32::new(number) else {
+            return ActionResult::failed(FailureCode::InvalidParams);
+        };
+        actions::perform::<ThreadUnlinkPullRequest>(
+            &env_id,
+            &ThreadUnlinkPullRequestParams {
+                thread_id: ThreadId::from_raw(thread_id),
+                key: ThreadPullRequestKey {
+                    host,
+                    repository,
+                    number,
+                },
+            },
+        )
+        .await
     }
 
     pub async fn branch_picker_load(

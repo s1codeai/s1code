@@ -9,7 +9,7 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 
 use super::catalog;
 use super::error::FailurePayload;
-use super::registry::Scope;
+use super::registry::{Capability, Scope};
 use super::tools::{self, CallError, Context};
 use crate::engine::Engine;
 
@@ -48,7 +48,7 @@ impl ServerHandler for Handler {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        let scope = scope_of(&context)?;
+        let scope = self.pull_request_scope(scope_of(&context)?).await;
         Ok(ListToolsResult::with_all_items(catalog::visible(&scope)))
     }
 
@@ -58,6 +58,10 @@ impl ServerHandler for Handler {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
         let scope = scope_of(&context)?;
+        let scope = match tools::ToolName::parse(&request.name) {
+            Some(tool) if tool.pull_request() => self.pull_request_scope(scope).await,
+            _ => scope,
+        };
         let (Some(tool), Some(definition)) = (
             catalog::resolve(&request.name, &scope),
             catalog::definition(&request.name),
@@ -87,5 +91,19 @@ impl ServerHandler for Handler {
             }
         };
         Ok(result.into())
+    }
+}
+
+impl Handler {
+    async fn pull_request_scope(&self, mut scope: Scope) -> Scope {
+        if self
+            .engine
+            .github_repository(&scope.thread_id)
+            .await
+            .is_some()
+        {
+            scope.capabilities.insert(Capability::PullRequests);
+        }
+        scope
     }
 }

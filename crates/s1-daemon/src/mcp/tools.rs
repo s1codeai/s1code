@@ -5,6 +5,7 @@ pub mod launch;
 pub mod manage;
 pub mod messaging;
 pub mod projects;
+pub mod pull_requests;
 pub mod queue;
 pub mod search;
 pub mod status;
@@ -61,6 +62,26 @@ s1_protocol::string_enum! {
         ThreadSendAttachments => "s1_thread_send_attachments",
         BackgroundWait => "s1_background_wait",
         WorkflowStop => "s1_workflow_stop",
+        LinkPullRequest => "link_pull_request",
+        LinkPullRequests => "link_pull_requests",
+        UnlinkPullRequest => "unlink_pull_request",
+        UnlinkPullRequests => "unlink_pull_requests",
+        ListThreadPullRequests => "list_thread_pull_requests",
+        ReadPullRequest => "pull_request_read",
+    }
+}
+
+impl ToolName {
+    pub fn pull_request(self) -> bool {
+        matches!(
+            self,
+            Self::LinkPullRequest
+                | Self::LinkPullRequests
+                | Self::UnlinkPullRequest
+                | Self::UnlinkPullRequests
+                | Self::ListThreadPullRequests
+                | Self::ReadPullRequest
+        )
     }
 }
 
@@ -259,6 +280,12 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         }
         ToolName::BackgroundWait => encode(background::background_wait(cx, decode(args)?)),
         ToolName::WorkflowStop => encode(background::workflow_stop(cx, decode(args)?)),
+        ToolName::LinkPullRequest => encode(pull_requests::link(cx, decode(args)?).await),
+        ToolName::LinkPullRequests => encode(pull_requests::link_many(cx, decode(args)?)),
+        ToolName::UnlinkPullRequest => encode(pull_requests::unlink(cx, decode(args)?).await),
+        ToolName::UnlinkPullRequests => encode(pull_requests::unlink_many(cx, decode(args)?)),
+        ToolName::ListThreadPullRequests => encode(pull_requests::list(cx, decode(args)?)),
+        ToolName::ReadPullRequest => encode(pull_requests::read(cx, decode(args)?).await),
     }
 }
 

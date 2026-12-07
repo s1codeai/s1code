@@ -1,0 +1,286 @@
+use s1_protocol::pull_request::tools::*;
+use s1_protocol::pull_request::{
+    GitStatusPullRequest, PullRequestIdentity, ThreadPullRequestLinkSource, visible_pull_requests,
+};
+use s1_protocol::{ThreadId, model::ThreadSummary};
+
+use super::{Context, FailureCode, ToolError, ToolResult};
+use crate::forge::Error;
+use crate::forge::pull_requests::{Repository, custom_identity, parse_identity};
+use crate::mcp::error::{FailureTag, ensure_local};
+
+const CHILD_REPORT: &str =
+    "End your reply with: PR <full URL>, head <SHA>, checks and reviews <state>.";
+const PAGE_SIZE: usize = 50;
+
+fn failure(error: Error) -> ToolError {
+    ToolError {
+        tag: FailureTag::PullRequestForge,
+        code: FailureCode::PullRequestForge(Some(error.reason()).into()),
+        message: error.to_string(),
+    }
+}
+
+fn next(thread: &ThreadSummary) -> Option<String> {
+    thread
+        .parent_thread_id
+        .as_ref()
+        .map(|_| CHILD_REPORT.to_owned())
+}
+
+fn write_thread(cx: &Context<'_>, target: &ThreadTarget) -> ToolResult<ThreadSummary> {
+    ensure_local(target.environment_id.as_deref())?;
+    let id = cx.own_or(target.thread_id.as_ref());
+    Ok(cx.authorize(&id, "The target thread was not found.")?.1)
+}
+
+async fn target(
+    cx: &Context<'_>,
+    thread: &ThreadId,
+    input: &PullRequestTargetInput,
+) -> ToolResult<PullRequestIdentity> {
+    if let Some(url) = input.url.as_deref()
+        && let Some(identity) = parse_identity(url)
+    {
+        return Ok(identity);
+    }
+    let default = cx.engine.github_repository(thread).await;
+    let host = input
+        .host
+        .as_deref()
+        .or_else(|| default.as_ref().map(|repo| repo.host.as_str()))
+        .unwrap_or("github.com");
+    let repo = input
+        .repository
+        .as_deref()
+        .map(|repo| Repository::new(host, repo))
+        .unwrap_or(default)
+        .ok_or_else(|| {
+            ToolError::invalid("Pass a pull request URL or its repository and number.")
+        })?;
+    let number = input.number.ok_or_else(|| {
+        ToolError::invalid("Pass a pull request URL or its repository and number.")
+    })?;
+    match input.url.as_deref() {
+        Some(url) if input.repository.is_some() => {
+            custom_identity(url, &repo, number).ok_or_else(|| {
+                ToolError::invalid("Custom HTTP(S) URLs also need repository and number.")
+            })
+        }
+        Some(_) => Err(ToolError::invalid(
+            "Custom HTTP(S) URLs also need repository and number.",
+        )),
+        None => Ok(repo.identity(number)),
+    }
+}
+
+pub async fn link(
+    cx: &Context<'_>,
+    input: PullRequestTargetInput,
+) -> ToolResult<LinkPullRequestResult> {
+    let thread = write_thread(cx, &input.thread)?;
+    let identity = target(cx, &thread.thread_id, &input).await?;
+    let results = cx.engine.link_pull_requests(
+        &thread.thread_id,
+        std::slice::from_ref(&identity),
+        ThreadPullRequestLinkSource::Agent,
+    )?;
+    Ok(LinkPullRequestResult {
+        identity,
+        already_linked: results.first().copied().unwrap_or_default(),
+        next: next(&thread),
+    })
+}
+
+fn grouped(
+    targets: impl Iterator<Item = PullRequestIdentity>,
+) -> Vec<PullRequestNumbersByRepository> {
+    let mut groups = Vec::<PullRequestNumbersByRepository>::new();
+    for target in targets {
+        let key = target.key;
+        if let Some(group) = groups.iter_mut().find(|g| {
+            g.host.eq_ignore_ascii_case(&key.host)
+                && g.repository.eq_ignore_ascii_case(&key.repository)
+        }) {
+            group.numbers.push(key.number);
+        } else {
+            groups.push(PullRequestNumbersByRepository {
+                host: key.host,
+                repository: key.repository,
+                numbers: vec![key.number],
+            });
+        }
+    }
+    groups
+}
+
+pub fn link_many(
+    cx: &Context<'_>,
+    input: LinkPullRequestsInput,
+) -> ToolResult<LinkPullRequestsResult> {
+    let thread = write_thread(cx, &input.thread)?;
+    if input.urls.is_empty() {
+        return Err(ToolError::invalid("Pass at least one pull request URL."));
+    }
+    let mut valid = Vec::<PullRequestIdentity>::new();
+    let mut invalid = Vec::new();
+    for url in input.urls {
+        match parse_identity(&url) {
+            Some(identity) if !valid.iter().any(|other| other.key.matches(&identity.key)) => {
+                valid.push(identity)
+            }
+            Some(_) => {}
+            None => invalid.push(url),
+        }
+    }
+    let results = cx.engine.link_pull_requests(
+        &thread.thread_id,
+        &valid,
+        ThreadPullRequestLinkSource::Agent,
+    )?;
+    let linked_count = valid.len() as u32;
+    let (already, fresh): (Vec<_>, Vec<_>) = valid
+        .into_iter()
+        .zip(results)
+        .partition(|(_, prior)| *prior);
+    Ok(LinkPullRequestsResult {
+        linked: grouped(fresh.into_iter().map(|(identity, _)| identity)),
+        already_linked: grouped(already.into_iter().map(|(identity, _)| identity)),
+        linked_count,
+        invalid_urls: (!invalid.is_empty()).then_some(invalid),
+        next: next(&thread),
+    })
+}
+
+pub async fn unlink(
+    cx: &Context<'_>,
+    input: PullRequestTargetInput,
+) -> ToolResult<UnlinkPullRequestResult> {
+    let thread = write_thread(cx, &input.thread)?;
+    let key = target(cx, &thread.thread_id, &input).await?.key;
+    let was_linked = cx.engine.unlink_pull_request(&thread.thread_id, &key)?;
+    Ok(UnlinkPullRequestResult { key, was_linked })
+}
+
+pub fn unlink_many(
+    cx: &Context<'_>,
+    input: UnlinkPullRequestsInput,
+) -> ToolResult<UnlinkPullRequestsResult> {
+    let thread = write_thread(cx, &input.thread)?;
+    if input.states.is_empty() {
+        return Err(ToolError::invalid("Pass at least one pull request state."));
+    }
+    let (unlinked, unlinked_count, remaining) = cx
+        .engine
+        .unlink_pull_requests(&thread.thread_id, &input.states)?;
+    Ok(UnlinkPullRequestsResult {
+        unlinked,
+        unlinked_count,
+        remaining,
+    })
+}
+
+pub fn list(
+    cx: &Context<'_>,
+    input: ListThreadPullRequestsInput,
+) -> ToolResult<ListThreadPullRequestsResult> {
+    ensure_local(input.thread.environment_id.as_deref())?;
+    let thread = cx.thread(
+        &cx.own_or(input.thread.thread_id.as_ref()),
+        "The target thread was not found.",
+    )?;
+    let mut entries: Vec<_> = visible_pull_requests(&thread)
+        .into_iter()
+        .filter(|link| {
+            input.states.as_ref().is_none_or(|states| {
+                states.is_empty()
+                    || states.contains(&link.snapshot.as_ref().map_or(
+                        s1_protocol::pull_request::PullRequestState::Open,
+                        |snapshot| snapshot.state,
+                    ))
+            })
+        })
+        .map(|link| {
+            let key = &link.identity.key;
+            let position = format!(
+                "{} {} {} {:010}",
+                link.linked_at, key.host, key.repository, key.number
+            );
+            (position, link)
+        })
+        .filter(|(position, _)| input.cursor.as_ref().is_none_or(|cursor| position > cursor))
+        .collect();
+    entries.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+    let next_cursor = entries
+        .get(PAGE_SIZE)
+        .and_then(|_| entries.get(PAGE_SIZE - 1))
+        .map(|(position, _)| position.clone());
+    let pull_requests = entries
+        .into_iter()
+        .take(PAGE_SIZE)
+        .map(|(_, link)| {
+            let snapshot = link.snapshot;
+            ThreadPullRequestEntry {
+                identity: link.identity,
+                source: link.source,
+                watching: link.watch.is_some(),
+                state: snapshot.as_ref().map(|snapshot| snapshot.state),
+                title: snapshot.as_ref().map(|snapshot| snapshot.title.clone()),
+                head_branch: snapshot
+                    .as_ref()
+                    .map(|snapshot| snapshot.head_branch.clone()),
+                base_branch: snapshot
+                    .as_ref()
+                    .map(|snapshot| snapshot.base_branch.clone()),
+                is_draft: snapshot.map(|snapshot| snapshot.is_draft),
+                stack: None,
+            }
+        })
+        .collect();
+    Ok(ListThreadPullRequestsResult {
+        pull_requests,
+        chains: Vec::new(),
+        next_cursor,
+    })
+}
+
+pub async fn read(
+    cx: &Context<'_>,
+    input: ReadPullRequestInput,
+) -> ToolResult<ReadPullRequestResult> {
+    ensure_local(input.target.environment_id.as_deref())?;
+    let thread = cx.caller()?;
+    let default = cx
+        .engine
+        .github_repository(&thread.thread_id)
+        .await
+        .ok_or_else(|| ToolError::invalid("This thread's project has no GitHub repository."))?;
+    let repo = match input.target.repository.as_deref() {
+        Some(repository) => Repository::new(default.host.as_str(), repository)
+            .ok_or_else(|| ToolError::invalid("Pass a repository as owner/name."))?,
+        None => default,
+    };
+    let branch = thread
+        .git_status
+        .as_ref()
+        .and_then(|status| status.pr.as_deref())
+        .and_then(GitStatusPullRequest::branch_link)
+        .filter(|link| {
+            repo.name_with_owner()
+                .eq_ignore_ascii_case(&link.identity.key.repository)
+                && repo.host.as_str() == link.identity.key.host
+        })
+        .map(|link| link.identity.key.number);
+    let number = match input.target.number.or(branch) {
+        Some(number) => Some(number),
+        None => match thread.branch.as_deref() {
+            Some(branch) => cx.engine.branch_pull_request(&repo, branch).await.map_err(failure)?.map(|pr| pr.number),
+            None => None,
+        },
+    }.ok_or_else(|| ToolError::invalid("This thread's branch has no known PR. Pass number, or open one with pull_request_create."))?;
+    cx.engine
+        .forge()
+        .read_pull_request(&repo, number, &input)
+        .await
+        .map_err(failure)
+}

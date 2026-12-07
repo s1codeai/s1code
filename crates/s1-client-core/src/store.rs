@@ -240,6 +240,7 @@ mod tests {
                     branch: None,
                     local_checkout_branch: None,
                     git_status: None,
+                    pull_requests: Vec::new(),
                     context_updated_at: None,
                     pending_request: None,
                     archived: false,
