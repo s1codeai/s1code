@@ -334,11 +334,8 @@ pub async fn create(
     if input.title.trim().is_empty() {
         return Err(ToolError::invalid("Pass a pull request title.").into());
     }
-    let (pull, skipped) = crate::mcp::push_approval::create(cx, &thread, &input).await?;
+    let pull = crate::mcp::push_approval::create(cx, &thread, &input).await?;
     let mut notes = Vec::new();
-    if skipped {
-        notes.push(crate::mcp::push_approval::SKIPPED);
-    }
     if let Some(labels) = input
         .labels
         .as_deref()

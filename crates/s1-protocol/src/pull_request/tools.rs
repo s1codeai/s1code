@@ -20,6 +20,7 @@ crate::string_enum! {
         NotFound => "PullRequestForgeNotFound",
         Unreachable => "PullRequestForgeUnreachable",
         Invalid => "PullRequestForgeInvalid",
+        PushHookApprovalUnavailable => "push_hook_approval_unavailable",
     }
 }
 

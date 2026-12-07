@@ -341,7 +341,7 @@ async fn publishing_an_unborn_branch_creates_a_private_repo_and_adds_its_remote(
 
 #[cfg(feature = "fake-agent")]
 #[tokio::test]
-async fn mcp_pull_request_push_asks_before_running_hooks_and_reports_skips() {
+async fn mcp_pull_request_push_requires_approval_when_hooks_are_present() {
     use s1_protocol::event::TurnTrigger;
     use s1_protocol::ids::TurnId;
     use serde_json::{Value, json};
@@ -425,6 +425,16 @@ async fn mcp_pull_request_push_asks_before_running_hooks_and_reports_skips() {
         }
     };
     let create = json!({"name":"pull_request_create","arguments":{"title":"Update the parser","body":"Details"}});
+    let blocked = rpc("2025-06-18", "tools/call", create.clone()).await;
+    assert_eq!(blocked["isError"], true, "{blocked}");
+    let failure: Value =
+        serde_json::from_str(blocked["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(failure["code"], "push_hook_approval_unavailable");
+    assert!(failure["message"].as_str().unwrap().contains("cannot ask"));
+    assert!(git(&repo, &["ls-remote", original.trim(), "refs/heads/pr-test"]).is_empty());
+    let forge: Value = serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    assert!(forge["values"]["pull"].is_null());
+    assert!(!ran.exists());
     let question = rpc(modern, "tools/call", create.clone()).await;
     assert_eq!(question["resultType"], "input_required", "{question}");
     assert_eq!(
@@ -468,13 +478,12 @@ async fn mcp_pull_request_push_asks_before_running_hooks_and_reports_skips() {
             "Follow up",
         ],
     );
-    let reused = rpc("2025-06-18", "tools/call", create).await;
-    assert_eq!(reused["structuredContent"]["created"], false, "{reused}");
-    assert!(
-        reused["structuredContent"]["note"]
-            .as_str()
-            .unwrap()
-            .contains("push hooks were not run")
+    let remote_head = git(&repo, &["ls-remote", original.trim(), "refs/heads/pr-test"]);
+    let blocked = rpc("2025-06-18", "tools/call", create).await;
+    assert_eq!(blocked["isError"], true, "{blocked}");
+    assert_eq!(
+        git(&repo, &["ls-remote", original.trim(), "refs/heads/pr-test"]),
+        remote_head
     );
     assert_eq!(std::fs::read_to_string(ran).unwrap(), "ran\n");
 }
