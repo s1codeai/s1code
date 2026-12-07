@@ -2,7 +2,7 @@ import { computed, keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { latest, watch } from "../../lib/reactive";
 import { currentThread, currentTurns } from "../../store/selection";
-import { absolutePath, localOnline, settings, threadKey } from "../../store/session";
+import { localOnline, settings, threadKey } from "../../store/session";
 import { saveDiffSettings } from "../../store/settings";
 import type { DiffLayout, ThreadView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
@@ -260,7 +260,7 @@ function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
         "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow(),
       }}>
         <IconButton icon="copy" size={24} iconSize={14} tip label={t("files.copyPath")}
-          testID={`diff-file-copy-${props.file.path}`} onPress={() => copyText(absolutePath(currentThread(), props.file.path))} />
+          testID={`diff-file-copy-${props.file.path}`} onPress={() => copyText(props.file.path)} />
       </View>
       <Pressable shape="fill" label={label()} onPress={props.onToggle}>
         <View class="flex-1" />
