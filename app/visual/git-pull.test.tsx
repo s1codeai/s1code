@@ -12,9 +12,8 @@ for (const locale of ["en", "zh-CN"]) {
     const action = "id:git-action-primary";
     await app.waitFor(`${action} >> text:${english ? "Pull" : "拉取"}`);
     await app.press(action);
-    await app.waitFor(`id:toast >> text:${english ? "Pulled" : "已拉取"}`);
-    await app.waitFor(`id:toast >> text:${english ? "Updated main from origin/release" : "已从 origin/release 更新 main"}`);
-    await app.waitFor(`${action} >> text:${english ? "Commit" : "提交"}`);
+    await app.waitFor(`${action} >> text:${english ? "Pulled" : "已拉取"}`);
+    await app.waitFor(`${action} >> text:${english ? "Updated main from origin/release" : "已从 origin/release 更新 main"}`);
     await app.screenshot(`app/shots/git-pull-after-${locale}.png`);
   });
 }

@@ -839,9 +839,12 @@ fn stacked_action_view(result: GitRunStackedActionResult) -> GitActionView {
         GitBranchStep::Created { name } => Some(name),
         GitBranchStep::SkippedNotRequested => None,
     };
-    let commit_sha = match result.commit {
-        GitCommitStep::Created { commit_sha, .. } => Some(commit_sha),
-        GitCommitStep::SkippedNotRequested | GitCommitStep::SkippedNoChanges => None,
+    let (commit_sha, message) = match result.commit {
+        GitCommitStep::Created {
+            commit_sha,
+            subject,
+        } => (Some(commit_sha), Some(subject)),
+        GitCommitStep::SkippedNotRequested | GitCommitStep::SkippedNoChanges => (None, None),
     };
     let (branch, upstream_branch) = match result.push {
         GitPushStep::Pushed {
@@ -859,6 +862,7 @@ fn stacked_action_view(result: GitRunStackedActionResult) -> GitActionView {
         ok: true,
         branch,
         commit_sha,
+        message,
         pr,
         upstream_branch,
         ..Default::default()

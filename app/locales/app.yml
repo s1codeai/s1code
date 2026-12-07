@@ -1004,6 +1004,9 @@ repository.notFound:
 repository.lookupFailed:
   en: "Could not look up the repository."
   zh-CN: "无法查询该仓库。"
+repository.personalSignIn:
+  en: "Set GH_TOKEN or sign in with GitHub CLI in this environment and try again."
+  zh-CN: "请在此环境中设置 GH_TOKEN 或使用 GitHub CLI 登录后重试。"
 repository.signIn:
   en: "Sign in to GitHub on this machine and try again."
   zh-CN: "请在此机器上登录 GitHub 后重试。"
@@ -1013,6 +1016,42 @@ repository.publish:
 repository.publishHint:
   en: "Create a repository on GitHub and push this branch."
   zh-CN: "在 GitHub 上创建仓库并推送此分支。"
+repository.reviewPublish:
+  en: "Review publication"
+  zh-CN: "审阅发布信息"
+repository.back:
+  en: "Back"
+  zh-CN: "返回"
+repository.destination:
+  en: "Destination"
+  zh-CN: "发布目标"
+repository.credentials:
+  en: "Personal credentials"
+  zh-CN: "个人凭据"
+repository.tokenAccount:
+  en: "%{account} via %{variable}"
+  zh-CN: "%{account}（通过 %{variable}）"
+repository.cliAccount:
+  en: "%{account} via GitHub CLI"
+  zh-CN: "%{account}（通过 GitHub CLI）"
+repository.publishSummaryHint:
+  en: "GitHub will create this repository and add a remote. If the branch has commits, Git will push it."
+  zh-CN: "GitHub 将创建此仓库并添加远端。如果分支已有提交，Git 将推送该分支。"
+repository.pushFromFolder:
+  en: "Run this command in %{path} when you’re ready to push."
+  zh-CN: "准备好推送后，请在「%{path}」运行此命令。"
+repository.copyPushCommand:
+  en: "Copy push command"
+  zh-CN: "复制推送命令"
+repository.remoteFailed:
+  en: "GitHub created the repository. Add the remote using the URL below, then push your branch."
+  zh-CN: "GitHub 已创建仓库。请用下方地址添加远端，再推送分支。"
+repository.openPublished:
+  en: "Open repository"
+  zh-CN: "打开仓库"
+repository.copyRemoteUrl:
+  en: "Copy remote URL"
+  zh-CN: "复制远端地址"
 repository.publishSubmit:
   en: "Publish"
   zh-CN: "发布"
@@ -1056,8 +1095,8 @@ repository.createRejected:
   en: "GitHub could not create that repository. Check the name and whether it is already taken."
   zh-CN: "GitHub 无法创建该仓库。请检查名称是否有效、是否已被占用。"
 repository.pushFailed:
-  en: "Repository created and %{remote} added. The push failed. Retry from Git actions."
-  zh-CN: "已创建仓库并添加 %{remote}。推送失败，请在 Git 操作中重试。"
+  en: "Repository created and %{remote} added. Check the Git error, then retry the push."
+  zh-CN: "已创建仓库并添加 %{remote}。请查看 Git 错误，然后重试推送。"
 
 clone.destinationNotEmpty:
   en: "Destination path already exists and is not empty."
@@ -3765,6 +3804,48 @@ settings.worktree.startFromRemoteDefault:
 git.action.label:
   en: "Git"
   zh-CN: "Git"
+git.action.loading:
+  en: Loading Git actions…
+  zh-CN: 正在加载 Git 操作…
+git.action.options:
+  en: "Git action options"
+  zh-CN: "Git 操作选项"
+git.action.elapsed:
+  en: "%{seconds}s"
+  zh-CN: "%{seconds} 秒"
+git.action.reviewMessage:
+  en: "Use Commit in Git action options to enter a message."
+  zh-CN: "请在 Git 操作选项中选择提交并输入提交信息。"
+git.action.committed:
+  en: "Committed"
+  zh-CN: "已提交"
+git.action.committedAndPushed:
+  en: "Committed and pushed"
+  zh-CN: "已提交并推送"
+git.action.pushed:
+  en: "Pushed"
+  zh-CN: "已推送"
+git.action.defaultBranch:
+  en: "Default branch"
+  zh-CN: "默认分支"
+git.action.files:
+  en: "Files"
+  zh-CN: "文件"
+git.action.editFiles:
+  en: "Edit"
+  zh-CN: "编辑"
+git.action.doneEditing:
+  en: "Done"
+  zh-CN: "完成"
+git.action.fileScope:
+  en: "The list combines staged and unstaged changes. Included files use their working tree contents."
+  zh-CN: "列表汇总已暂存和未暂存的改动。所选文件按工作树中的内容提交。"
+git.action.excludedFile:
+  en: "Excluded"
+  zh-CN: "已排除"
+git.action.conflictedFile:
+  en: "Conflict"
+  zh-CN: "冲突"
 git.action.commit:
   en: "Commit"
   zh-CN: "提交"
@@ -3819,15 +3900,6 @@ git.action.folder:
 git.action.branch:
   en: "Branch %{branch}"
   zh-CN: "分支 %{branch}"
-git.action.confirmDefault:
-  en: "Commit to default branch?"
-  zh-CN: "提交到默认分支？"
-git.action.confirmBody:
-  en: "This will commit your selected files on \"%{branch}\". You can continue here or commit on a new branch."
-  zh-CN: "所选文件将提交到「%{branch}」。可以继续，也可以在新分支上提交。"
-git.action.commitTo:
-  en: "Commit to %{branch}"
-  zh-CN: "提交到 %{branch}"
 git.action.onNewBranch:
   en: "Commit on new branch"
   zh-CN: "在新分支上提交"
@@ -5180,6 +5252,24 @@ settings.registry.installFailed:
   en: "Installation failed."
   zh-CN: "安装失败。"
 
+branchPicker.current:
+  en: "current"
+  zh-CN: "当前"
+branchPicker.remote:
+  en: "remote"
+  zh-CN: "远端"
+branchPicker.default:
+  en: "default"
+  zh-CN: "默认"
+branchPicker.localRefs:
+  en: "Local branches"
+  zh-CN: "本地分支"
+branchPicker.remoteRefs:
+  en: "Remote branches"
+  zh-CN: "远端分支"
+branchPicker.refresh:
+  en: "Refresh refs"
+  zh-CN: "刷新分支"
 branchPicker.switch:
   en: "Switch branch"
   zh-CN: "切换分支"

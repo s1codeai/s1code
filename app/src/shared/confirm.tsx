@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
-import { Txt } from "../ui/Txt";
+import { MiddleTxt, Txt } from "../ui/Txt";
 
 export type ConfirmRequest = {
   title: string;
@@ -51,15 +51,17 @@ export function ConfirmHost() {
       onOpenChange={(open) => {
         if (!open) settle("cancel");
       }}
+      wrapActions
       actions={
         <>
           <Button buttonRef={(button) => { cancel = button; }} label={t("common.cancel")} onPress={() => settle("cancel")} testID="confirm-cancel" />
           <If when={pending()?.secondary}>
-            {(label) => <Button label={label()} onPress={() => settle("secondary")} testID="confirm-secondary" />}
+            {(label) => <Button label={label()} wrap onPress={() => settle("secondary")} testID="confirm-secondary" />}
           </If>
           <Button
             variant={pending()?.destructive ? "danger" : "solid"}
             label={pending()?.action ?? ""}
+            wrap
             onPress={() => settle("accept")}
             testID="confirm-accept"
           />
@@ -73,7 +75,11 @@ export function ConfirmHost() {
               <Icon name={request().target.icon} size={16} tone="3" />
             </View>
             <View class="min-w-0 flex-1 gap-1">
+              <If when={request().target.icon === "folder"} else={
               <Txt testID="confirm-target" size="title" weight="medium">{request().target.name}</Txt>
+            }>
+              <MiddleTxt testID="confirm-target" size="title" weight="medium" value={request().target.name} />
+            </If>
               <Txt testID="confirm-consequence" tone="3">{request().body}</Txt>
             </View>
           </View>

@@ -38,6 +38,15 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "middle-text",
+        pattern: r"\bfunction\s+MiddleTxt\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/Txt.tsx"],
+        fix: "use MiddleTxt from `app/src/ui/Txt.tsx`",
+    },
+    Home {
         name: "git-process",
         pattern: r#"\bCommand\s*::\s*new\s*\(\s*"(?:git|gh)"\s*\)"#,
         scan: &["crates/s1-daemon/src"],

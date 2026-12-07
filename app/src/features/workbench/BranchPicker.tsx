@@ -1,4 +1,4 @@
-import { resource, signal, View, type JSX } from "nsh";
+import { cleanup, resource, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
@@ -13,14 +13,15 @@ import { IconButton } from "../../ui/IconButton";
 import { Popover } from "../../ui/Popover";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { showToast } from "../../ui/Toast";
-import { Txt } from "../../ui/Txt";
+import { MiddleTxt, Txt } from "../../ui/Txt";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 
-const target = signal<ThreadRef | null>(null);
+type PickerTarget = ThreadRef & { anchor: symbol | null };
+const target = signal<PickerTarget | null>(null);
 const contextTarget = signal<ThreadRef | null>(null);
 const createItem = "create";
 const moreItem = "more";
-const retryItem = "retry";
+const refreshItem = "refresh";
 const prItem = "pull-request";
 const refId = (entry: BranchEntryView) => `ref:${entry.remote ? "remote:" : "local:"}${entry.name}`;
 
@@ -40,7 +41,7 @@ export function canOpenBranchPicker(thread: ThreadView): boolean {
 }
 
 export function openBranchPicker(thread: ThreadView) {
-  if (canOpenBranchPicker(thread)) target.set({ envId: thread.envId, threadId: thread.threadId });
+  if (canOpenBranchPicker(thread)) target.set({ envId: thread.envId, threadId: thread.threadId, anchor: null });
 }
 
 export function requestAnchoredBranchPicker(thread: ThreadView) {
@@ -59,15 +60,21 @@ async function choose(thread: ThreadRef, name: string, create: boolean): Promise
 }
 
 function BranchRow(props: { entry: BranchEntryView }) {
+  const badge = () => {
+    const { current, otherWorktree, remote, defaultBranch } = props.entry;
+    if (current) return t("branchPicker.current");
+    if (otherWorktree) return t("details.checkout.worktree");
+    if (remote) return t("branchPicker.remote");
+    return defaultBranch ? t("branchPicker.default") : undefined;
+  };
   return (
     <ContextMenu
       trigger={<View testID={`branch-picker-ref-${props.entry.name}`} class="h-8 w-full min-w-0 flex-row items-center gap-2">
-        <Icon name="branch" size={14} tone="3" />
-        <Txt lines={1} grow>{props.entry.name}</Txt>
-        <If when={props.entry.otherWorktree}>
-          <Txt size="small" tone="4">{t("details.checkout.worktree")}</Txt>
+        <Icon name="branch" size={16} tone="3" />
+        <MiddleTxt grow value={props.entry.name} />
+        <If when={badge()}>
+          {(label) => <View class="shrink-0 rounded-sm bg-surface-2 px-1.5"><Txt size="kbd" tone="3">{label()}</Txt></View>}
         </If>
-        <If when={props.entry.current}><Icon name="check" size={12} tone="3" /></If>
       </View>}
     >
       <MenuItem testID="branch-picker-copy" icon="copy" label={t("details.copyBranch")} onSelect={() => copyText(props.entry.name)} />
@@ -84,49 +91,66 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => v
       ? JSON.stringify([value.worktreePath, value.branchPickerName, value.gitStatus?.refsRevision, query()])
       : null;
   };
-  const page = resource(key, (_, request) => loadBranchPicker(props.checkout, query(), false, request.refetching || !query().trim()));
+  const page = resource(key, async (snapshot, request) => ({
+    key: snapshot,
+    value: await loadBranchPicker(props.checkout, query(), false, request.refetching || !query().trim()),
+  }));
+  const refs = () => !page.loading() && page()?.key === key() ? page()?.value : undefined;
   const selecting = task(async (name: string, create: boolean) => {
     const active = thread();
     if (active && canOpenBranchPicker(active) && await choose(props.checkout, name, create)) props.close();
   });
   const loadMore = task(async () => {
     const current = key();
+    if (!current) return;
     const next = await loadBranchPicker(props.checkout, query(), true, false);
     if (current !== key() || !next) return;
     if (next.error) showToast(() => failureText(next.error));
-    else page.mutate(next);
+    else page.mutate({ key: current, value: next });
   });
   const busy = () => {
     const active = thread();
     return !active || !canOpenBranchPicker(active) || selecting.busy();
   };
-  const rows = () => key() && !page.loading() ? page()?.entries ?? [] : [];
+  const rows = () => refs()?.entries ?? [];
+  const locals = () => rows().filter((entry) => !entry.remote);
+  const remotes = () => rows().filter((entry) => entry.remote);
   const match = (id: string) => rows().find((entry) => refId(entry) === id);
-  const newRef = () => key() && !page.loading() ? page()?.createCandidate : null;
-  const prReference = () => key() && !page.loading() ? page()?.pullRequestReference : null;
+  const newRef = () => refs()?.createCandidate;
+  const prReference = () => refs()?.pullRequestReference;
   const project = () => projectOf(thread());
   const createLabel = () => t("branchPicker.create", { branch: newRef() ?? "" });
-  const error = () => page.error() || page()?.error;
+  const error = () => page.error() || refs()?.error;
+  const refreshLabel = () => error() ? t("branchPicker.retry") : t("branchPicker.refresh");
   const items = (): CommandItem[] => [
     ...(prReference() && canOpenPullRequestThread(project())
       ? [{ id: prItem, label: t("prThread.open"), disabled: busy() }] : []),
-    ...rows().map((entry) => ({ id: refId(entry), label: entry.name, disabled: busy(), checked: entry.current })),
+    ...locals().map((entry) => ({ id: refId(entry), label: entry.name, group: t("branchPicker.localRefs"), disabled: busy() })),
+    ...remotes().map((entry) => ({ id: refId(entry), label: entry.name, group: t("branchPicker.remoteRefs"), disabled: busy() })),
     ...(newRef() ? [{ id: createItem, label: createLabel(), disabled: busy() }] : []),
-    ...(key() && !page.loading() && page()?.hasMore
+    ...(refs()?.hasMore
       ? [{ id: moreItem, label: t("branchPicker.more"), disabled: loadMore.busy() || selecting.busy() }]
       : []),
-    ...(error() ? [{ id: retryItem, label: t("branchPicker.retry"), disabled: !key() }] : []),
+    ...(key() && !query().trim() && !page.loading() || error()
+      ? [{ id: refreshItem, label: refreshLabel(), disabled: busy() || loadMore.busy() }] : []),
   ];
+  const emptyText = () => {
+    if (!key()) return t("failure.disconnected");
+    return refs()?.invalidQuery ? t("branchPicker.error.invalid") : t("branchPicker.empty");
+  };
   const actionRow = (id: string) => {
     if (id === prItem) return (
       <View class="flex-row items-center gap-2" testID="branch-picker-pull-request">
-        <Icon name="pull-request" size={14} tone="3" />
+        <Icon name="pull-request" size={16} tone="3" />
         <Txt lines={1}>{t("prThread.open")}</Txt>
       </View>
     );
     if (id === createItem) return <Txt testID="branch-picker-create" lines={1}>{createLabel()}</Txt>;
     if (id === moreItem) return <Txt testID="branch-picker-more" lines={1}>{t("branchPicker.more")}</Txt>;
-    return <Txt testID="branch-picker-retry" lines={1}>{t("branchPicker.retry")}</Txt>;
+    return <View class="flex-row items-center gap-2" testID="branch-picker-refresh">
+      <Icon name="refresh" size={16} tone="3" />
+      <Txt lines={1}>{refreshLabel()}</Txt>
+    </View>;
   };
   return (
     <CommandPalette
@@ -140,7 +164,7 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => v
       loading={page.loading()}
       placeholder={t("branchPicker.search")}
       accessibilityLabel={t("branchPicker.switch")}
-      empty={<Txt tone="3">{key() ? t("branchPicker.empty") : t("failure.disconnected")}</Txt>}
+      empty={<Txt tone={refs()?.invalidQuery ? "warning" : "3"}>{emptyText()}</Txt>}
       onOpenChange={(open) => { if (!open) props.close(); }}
       onQueryChange={(value) => query.set(value)}
       renderItem={(item) => (
@@ -149,7 +173,7 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => v
         </If>
       )}
       onSelect={(id) => {
-        if (id === retryItem) page.refetch();
+        if (id === refreshItem) page.refetch();
         else if (id === moreItem) void loadMore();
         else if (id === prItem) {
           const source = project();
@@ -169,32 +193,36 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => v
 }
 
 export function BranchPickerHost() {
-  return <If when={target()}>{(value) => <Picker checkout={value()} close={() => target.set(null)} />}</If>;
+  return <If when={target()?.anchor === null ? target() : null}>
+    {(value) => <Picker checkout={value()} close={() => { if (target() === value()) target.set(null); }} />}
+  </If>;
 }
 
 export function BranchPopover(props: { thread: ThreadView; trigger: JSX.Element; placement: "top" | "bottom"; fromContext?: boolean }) {
-  const active = signal<ThreadRef | null>(null);
+  const anchor = Symbol();
+  const active = () => {
+    const current = target();
+    return current?.anchor === anchor && current.envId === props.thread.envId && current.threadId === props.thread.threadId
+      ? current : null;
+  };
+  const close = () => { if (target()?.anchor === anchor) target.set(null); };
   const open = (value: boolean) => {
-    if (!value) {
-      active.set(null);
-    } else if (canOpenBranchPicker(props.thread)) {
-      active.set({ envId: props.thread.envId, threadId: props.thread.threadId });
+    if (!value) close();
+    else if (canOpenBranchPicker(props.thread)) {
+      target.set({ envId: props.thread.envId, threadId: props.thread.threadId, anchor });
     }
   };
+  cleanup(close);
   watch(() => [props.thread.envId, props.thread.threadId, contextTarget()] as const, ([envId, threadId, requested]) => {
+    if (target()?.anchor === anchor && !active()) close();
     if (props.fromContext && requested?.envId === envId && requested.threadId === threadId) {
       contextTarget.set(null);
       open(true);
     }
   });
   return (
-    <Popover
-      open={active()?.threadId === props.thread.threadId && active()?.envId === props.thread.envId}
-      placement={props.placement}
-      onOpenChange={open}
-      trigger={props.trigger}
-    >
-      <If when={active()}>{(checkout) => <Picker checkout={checkout()} anchored close={() => open(false)} />}</If>
+    <Popover open={active() !== null} placement={props.placement} onOpenChange={open} trigger={props.trigger}>
+      <If when={active()}>{(checkout) => <Picker checkout={checkout()} anchored close={close} />}</If>
     </Popover>
   );
 }
@@ -205,8 +233,8 @@ export function BranchStatus(props: { thread: ThreadView; testID: string }) {
       <View testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
         class="h-6 min-w-0 flex-row items-center gap-1 rounded-sm px-1.5 hover:bg-surface-2"
         classList={{ "opacity-40": !canOpenBranchPicker(props.thread) }}>
-        <Icon name="branch" size={14} tone="3" />
-        <Txt size="small" lines={1} shrink tone="3">{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
+        <Icon name="branch" size={16} tone="3" />
+        <MiddleTxt size="small" shrink tone="3" value={props.thread.branchPickerName ?? t("envbar.detached")} />
         <Icon name="chevron-down" size={12} tone="4" />
       </View>
     } />

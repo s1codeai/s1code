@@ -97,7 +97,7 @@ function CheckoutRow(props: { thread: ThreadView }) {
   const placeLabel = <Txt testID="details-checkout-place" size="small" tone="3" lines={1}>{place()}</Txt>;
   const trigger = (
     <MenuRow testID="details-checkout">
-      <Icon name={isRepo() ? "branch" : "folder"} size={14} tone="3" hoverTone="1" />
+      <Icon name={isRepo() ? "branch" : "folder"} size={16} tone="3" hoverTone="1" />
       <If
         when={branch()}
         else={
@@ -156,6 +156,7 @@ function CheckoutRow(props: { thread: ThreadView }) {
           <View testID="details-checkout">
             <SplitRow
               icon="branch"
+              middle
               label={branch() ?? t("envbar.detached")}
               accessibilityLabel={t("branchPicker.switch")}
               detail={placeLabel}
@@ -166,7 +167,8 @@ function CheckoutRow(props: { thread: ThreadView }) {
               renderControl={(body) => (
                 <BranchPopover thread={props.thread} placement="bottom" trigger={
                   <View testID="details-branch-picker" accessibilityLabel={t("branchPicker.switch")}
-                    class="min-w-0 flex-1" classList={{ "opacity-40": !canOpenBranchPicker(props.thread) }}>
+                    class="min-w-0 flex-1 rounded-l-lg hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus ring-inset ring-offset-1"
+                    classList={{ "opacity-65": !canOpenBranchPicker(props.thread) }}>
                     {body}
                   </View>
                 } />
