@@ -172,7 +172,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
             placeholder={git.dialogInfo()?.canGenerate ? t("git.action.messagePlaceholder") : t("git.action.message")}
             onChange={(value) => git.message.set(value)} />
           <If when={git.dialogInfo()?.canGenerate}>
-            <Button label={t("git.action.generate")} testID="git-commit-generate" disabled={git.busy() || git.dialogInfo()?.unresolvedConflicts || (!git.selected().length && !git.dialogInfo()?.merging)}
+            <Button label={t("git.action.generate")} testID="git-commit-generate" disabled={git.busy() || !git.canGenerateMessage()}
               onPress={() => void git.generate()} />
           </If>
         </View>

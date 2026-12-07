@@ -204,11 +204,17 @@ export function createGitActions(thread: () => ThreadView) {
       || (action === "noRemote" && ready.canPublish);
   };
   const allSelected = () => files().length > 0 && selected().length === files().length;
-  const hasCommitSelection = () => Boolean(dialogInfo() && info()?.canCommit && info()?.branch === dialogInfo()?.branch)
-    && !dialogInfo()?.unresolvedConflicts && result()?.reason !== "index_sync_failed" && result()?.reason !== "commit_result_unknown"
-    && (selected().length > 0 || dialogInfo()?.merging === true)
-    && (message().trim().length > 0 || dialogInfo()?.canGenerate === true);
-  const canSubmit = () => !busy() && hasCommitSelection();
+  const hasCommitSelection = () => {
+    const review = target();
+    const current = info();
+    return Boolean(review && current?.canCommit && current.branch === review.info.branch && isCurrent(review.key))
+      && !current?.unresolvedConflicts && !review?.info.unresolvedConflicts
+      && result()?.reason !== "index_sync_failed" && result()?.reason !== "commit_result_unknown"
+      && (selected().length > 0 || review?.info.merging === true);
+  };
+  const canGenerateMessage = () => hasCommitSelection() && info()?.canGenerate === true;
+  const canCommitSelection = () => hasCommitSelection() && (message().trim().length > 0 || info()?.canGenerate === true);
+  const canSubmit = () => !busy() && canCommitSelection();
 
   const loadFiles = async (action: CommitAction) => {
     const current = checkout();
@@ -232,8 +238,8 @@ export function createGitActions(thread: () => ThreadView) {
 
   const generate = async () => {
     const dialog = target();
-    if (!dialog || !isCurrent(dialog.key) || info()?.branch !== dialog.info.branch) return undefined;
-    if (result()?.reason !== "index_sync_failed" && result()?.reason !== "commit_result_unknown") result.set(null);
+    if (!dialog || !canGenerateMessage()) return undefined;
+    result.set(null);
     const generated = await gitCommitMessage(dialog.thread, dialog.info.merging ? [] : selected());
     if (target() !== dialog) return undefined;
     if (!generated.ok || !generated.message) {
@@ -360,7 +366,7 @@ export function createGitActions(thread: () => ThreadView) {
   const commit = (featureBranch: boolean) => work(async () => {
     const dialog = target();
     const prepared = dialog?.info;
-    if (!dialog || !prepared || !hasCommitSelection()) return;
+    if (!dialog || !prepared || !canCommitSelection()) return;
     await executeCommit(dialog, {
       commitMessage: message().trim() || undefined,
       filePaths: prepared.merging ? undefined : selected(),
@@ -451,6 +457,7 @@ export function createGitActions(thread: () => ThreadView) {
     canPrimary,
     allSelected,
     canSubmit,
+    canGenerateMessage,
     commitOnly: () => work(() => loadFiles("commit")),
     pushOnly: () => work(() => publishOnly("push")),
     createPr: () => work(() => publishOnly("createPr")),
