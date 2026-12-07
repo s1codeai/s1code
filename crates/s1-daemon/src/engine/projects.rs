@@ -50,7 +50,7 @@ impl Engine {
         &self,
         params: ProjectCreateParams,
     ) -> Result<ProjectSummary, RpcError> {
-        let root = canonical_dir(&params.workspace_root, &process_home())?;
+        let root = canonical_dir(&params.workspace_root, std::env::var_os("HOME").as_deref())?;
         let name = params.name.unwrap_or_else(|| {
             Path::new(&root)
                 .file_name()
@@ -166,8 +166,8 @@ pub(super) fn scratch_refused() -> RpcError {
     RpcError::new(ErrorCode::InvalidParams).with("reason", "scratch_project")
 }
 
-fn canonical_dir(path: &str, env: &s1_provider::Env) -> Result<String, RpcError> {
-    let expanded = s1_provider::expand_home(path.trim(), env);
+fn canonical_dir(path: &str, home: Option<&std::ffi::OsStr>) -> Result<String, RpcError> {
+    let expanded = s1_provider::expand_home_in(path, home);
     let canonical =
         std::fs::canonicalize(expanded).map_err(|_| RpcError::not_found("directory", path))?;
     if !canonical.is_dir() {
@@ -176,13 +176,6 @@ fn canonical_dir(path: &str, env: &s1_provider::Env) -> Result<String, RpcError>
         ));
     }
     Ok(canonical.display().to_string())
-}
-
-fn process_home() -> s1_provider::Env {
-    std::env::var("HOME")
-        .into_iter()
-        .map(|home| ("HOME".to_owned(), home))
-        .collect()
 }
 
 #[cfg(test)]
@@ -194,16 +187,32 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir(home.path().join("app")).unwrap();
         let real = std::fs::canonicalize(home.path()).unwrap();
-        let env = [("HOME".to_owned(), home.path().display().to_string())].into();
+        let home_dir = Some(home.path().as_os_str());
         assert_eq!(
-            canonical_dir("~", &env).unwrap(),
+            canonical_dir("~", home_dir).unwrap(),
             real.display().to_string()
         );
         assert_eq!(
-            canonical_dir(" ~/app ", &env).unwrap(),
+            canonical_dir("~/app", home_dir).unwrap(),
             real.join("app").display().to_string()
         );
-        assert!(canonical_dir("~other/app", &env).is_err());
-        assert!(canonical_dir("~/app", &s1_provider::Env::new()).is_err());
+        assert!(canonical_dir("~other/app", home_dir).is_err());
+        assert!(canonical_dir("~/app", None).is_err());
+    }
+
+    #[test]
+    fn canonical_dir_keeps_surrounding_spaces_in_the_name() {
+        let parent = tempfile::tempdir().unwrap();
+        let real = std::fs::canonicalize(parent.path()).unwrap();
+        std::fs::create_dir(real.join("repo")).unwrap();
+        std::fs::create_dir(real.join("repo ")).unwrap();
+        std::fs::create_dir(real.join(" lead")).unwrap();
+        let spaced = format!("{}/repo ", real.display());
+        assert_eq!(canonical_dir(&spaced, None).unwrap(), spaced);
+        let leading = format!("{}/ lead", real.display());
+        assert_eq!(canonical_dir(&leading, None).unwrap(), leading);
+        let missing = format!("{}/app ", real.display());
+        std::fs::create_dir(real.join("app")).unwrap();
+        assert!(canonical_dir(&missing, None).is_err());
     }
 }

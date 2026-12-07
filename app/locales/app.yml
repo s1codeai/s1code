@@ -1110,9 +1110,9 @@ failure.invalidSetting:
   en: "That value isn't valid"
   zh-CN: "这个值无效"
 
-failure.restartFailed:
-  en: "Couldn't restart the daemon"
-  zh-CN: "无法重启 Daemon"
+failure.restartUnsupported:
+  en: "This daemon was started by hand, so restart it where you started it"
+  zh-CN: "这个 Daemon 是手动启动的，请在启动它的地方重启"
 
 settings.about.copy:
   en: "Copy diagnostics"

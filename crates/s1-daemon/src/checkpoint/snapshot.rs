@@ -711,10 +711,12 @@ pub fn parse_numstat(stdout: &[u8]) -> Vec<CheckpointFile> {
     let mut files: Vec<CheckpointFile> = crate::git::porcelain::parse_numstat(stdout)
         .into_iter()
         .filter(|stat| !stat.path.is_empty())
-        .map(|stat| CheckpointFile {
-            path: stat.path,
-            additions: stat.additions,
-            deletions: stat.deletions,
+        .filter_map(|stat| {
+            Some(CheckpointFile {
+                additions: stat.additions?,
+                deletions: stat.deletions?,
+                path: stat.path,
+            })
         })
         .collect();
     files.sort_by(|left, right| left.path.cmp(&right.path));
@@ -767,6 +769,13 @@ pub(crate) mod tests {
             summary,
             [("b.txt", 3, 1), ("image.png", 0, 0), ("new.txt", 0, 0)]
         );
+    }
+
+    #[test]
+    fn numstat_drops_a_record_whose_count_does_not_fit() {
+        let files = parse_numstat(b"4294967296\t0\tbig.txt\x001\t1\tsmall.txt\0");
+        let paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["small.txt"]);
     }
 
     #[tokio::test]

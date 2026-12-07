@@ -4,17 +4,17 @@ use std::sync::Arc;
 
 use s1_protocol::ops::{
     AcpRegistryList, AcpRegistryPrepare, AgentList, AgentRefresh, AgentWorkspaceCatalog,
-    CheckpointRollback, DaemonInfoGet, EditorList, EditorOpen, Empty, GitActionInfoGet,
-    GitCommitCreate, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitPull, GitPush,
-    GitRefsList, GitStatusRefresh, GitSummaryGet, Hello, MessageSend, PermissionResolve,
-    ProjectCreate, ProjectEnsureScratch, ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet,
-    ProviderLogin, ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate,
-    TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet,
-    ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision, ThreadUpdate,
-    ToolOutputImageRead, UsageSummaryGet, WorkspaceEntriesList, WorkspaceFileRead,
-    WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove,
-    WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
-    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
+    GitActionInfoGet, GitCommitCreate, GitCommitMessageGenerate, GitCommitsList, GitDiffGet,
+    GitPull, GitPush, GitRefsList, GitStatusRefresh, GitSummaryGet, Hello, MessageSend,
+    PermissionResolve, ProjectCreate, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
+    ProjectWorktreeRefsGet, ProviderLogin, ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet,
+    SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
+    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
+    ThreadProvision, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, WorkspaceEntriesList,
+    WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview,
+    WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh,
+    WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
@@ -37,6 +37,21 @@ where
     respond::<O>(handler(engine, params).await)
 }
 
+async fn run_blocking<O, F>(
+    engine: &Arc<Engine>,
+    request: &Request,
+    handler: F,
+) -> Result<Value, RpcError>
+where
+    O: Op,
+    O::Params: Send + 'static,
+    F: FnOnce(&Engine, O::Params) -> Result<O::Output, RpcError> + Send + 'static,
+{
+    let params = request.params::<O>()?;
+    let engine = engine.clone();
+    crate::engine::blocking(move || respond::<O>(handler(&engine, params))).await?
+}
+
 fn respond<O: Op>(result: Result<O::Output, RpcError>) -> Result<Value, RpcError> {
     result.and_then(|output| serde_json::to_value(output).map_err(RpcError::internal))
 }
@@ -49,12 +64,18 @@ macro_rules! routes {
     (
         without_params { $($bare:ident => $bare_handler:expr,)+ }
         inline { $($inline:ident => $inline_handler:expr,)+ }
+        blocking { $($blocking:ident => $blocking_handler:expr,)+ }
         detached { $($detached:ident => $detached_handler:expr,)+ }
     ) => {
         #[cfg(test)]
-        const ROUTED: &[&str] = &[$($bare::NAME,)+ $($inline::NAME,)+ $($detached::NAME,)+];
+        const ROUTED: &[&str] = &[
+            $($bare::NAME,)+ $($inline::NAME,)+ $($blocking::NAME,)+ $($detached::NAME,)+
+        ];
 
         const DETACHED: &[&str] = &[$($detached::NAME,)+];
+
+        #[cfg(test)]
+        const BLOCKING: &[&str] = &[$($blocking::NAME,)+];
 
         pub(crate) async fn handle(
             engine: &Arc<Engine>,
@@ -63,6 +84,9 @@ macro_rules! routes {
             match request.op.as_str() {
                 $($bare::NAME => respond::<$bare>(Ok(($bare_handler)(engine))),)+
                 $($inline::NAME => run::<$inline, _, _>(engine, request, $inline_handler).await,)+
+                $($blocking::NAME => {
+                    run_blocking::<$blocking, _>(engine, request, $blocking_handler).await
+                })+
                 $($detached::NAME => {
                     run::<$detached, _, _>(engine, request, $detached_handler).await
                 })+
@@ -80,6 +104,7 @@ routes! {
     }
     inline {
         Hello => |e, p| ready(e.hello(p)),
+        DaemonRestart => |e, _| ready(done(e.request_restart())),
         AgentWorkspaceCatalog => |e, p| e.workspace_catalog(p),
         SettingsUpdate => |e, p| e.update_settings(p),
         UsageSummaryGet => |e, p| e.usage_summary(p),
@@ -98,9 +123,6 @@ routes! {
         CheckpointRollback => |e, p| e.roll_back(p),
         WorkspaceEntriesList => |e, p| e.workspace_entries(p),
         WorkspaceSearchQuery => |e, p| e.search_workspace(p),
-        WorkspaceFileRead => |e, p| ready(e.read_workspace_file(&p)),
-        WorkspaceImageRead => |e, p| ready(e.read_workspace_image(&p)),
-        ToolOutputImageRead => |e, p| e.read_tool_output_image(p),
         EditorList => |e, _| ready(Ok(e.editors())),
         EditorOpen => |e, p| ready(done(e.open_editor(&p))),
         GitSummaryGet => |e, p| async move { e.thread_git(&p.thread_id)?.summary().await },
@@ -117,6 +139,11 @@ routes! {
             ready(done(e.terminals().resize(&p.terminal_id, p.cols, p.rows)))
         },
         TerminalClose => |e, p| ready(done(e.terminals().close(&p.terminal_id))),
+    }
+    blocking {
+        WorkspaceFileRead => |e: &Engine, p| e.read_workspace_file(&p),
+        WorkspaceImageRead => |e: &Engine, p| e.read_workspace_image(&p),
+        ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
     }
     detached {
         AcpRegistryList => |e, _| e.acp_registry_list(),
@@ -162,7 +189,10 @@ pub(crate) fn is_detached(op: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{DETACHED, ROUTED};
+    use s1_protocol::ops::{ToolOutputImageRead, WorkspaceFileRead, WorkspaceImageRead};
+    use s1_protocol::rpc::Op;
+
+    use super::{BLOCKING, DETACHED, ROUTED};
     use crate::rpc::server::SESSION_OPS;
 
     #[test]
@@ -181,5 +211,17 @@ mod tests {
     fn detached_ops_are_engine_routes() {
         assert!(DETACHED.iter().all(|op| ROUTED.contains(op)));
         assert_eq!(DETACHED.len(), 27);
+    }
+
+    #[test]
+    fn file_and_image_reads_encode_off_the_async_workers() {
+        assert_eq!(
+            BLOCKING,
+            [
+                WorkspaceFileRead::NAME,
+                WorkspaceImageRead::NAME,
+                ToolOutputImageRead::NAME
+            ]
+        );
     }
 }

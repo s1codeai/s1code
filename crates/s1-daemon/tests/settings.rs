@@ -10,11 +10,11 @@ use s1_protocol::ids::ClientMsgId;
 use s1_protocol::item::ItemBody;
 use s1_protocol::model::AgentStatus;
 use s1_protocol::ops::{
-    AgentList, AgentRefresh, DaemonInfoGet, Empty, EnvSubscribe, MessageSend, MessageSendParams,
-    ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove, ProjectUpdate,
-    ProjectUpdateParams, SettingsGet, SettingsUpdate, ThreadCreate, ThreadCreateParams,
-    ThreadDelete, ThreadRef, ThreadSubscribe, ThreadSubscribeParams, ThreadUpdate,
-    ThreadUpdateParams,
+    AgentList, AgentRefresh, DaemonInfoGet, DaemonRestart, Empty, EnvSubscribe, MessageSend,
+    MessageSendParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
+    ProjectUpdate, ProjectUpdateParams, SettingsGet, SettingsUpdate, ThreadCreate,
+    ThreadCreateParams, ThreadDelete, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
+    ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::rpc::EventFrame;
@@ -655,6 +655,38 @@ async fn daemon_info_reports_paths_and_process() {
     assert_eq!(info.database_path, "/tmp/s1/s1code.db");
     assert_eq!(info.daemon_version, env!("CARGO_PKG_VERSION"));
     assert!(info.started_at > 0);
+}
+
+#[tokio::test]
+async fn restart_needs_a_supervisor_and_then_closes_every_connection() {
+    let mut h = harness(Duration::ZERO).await;
+    let info = h.client.request::<DaemonInfoGet>(&Empty {}).await.unwrap();
+    assert_eq!(
+        info.restart_unavailable,
+        Some(ErrorCode::RestartUnsupported)
+    );
+    let refused = h
+        .client
+        .request::<DaemonRestart>(&Empty {})
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::RestartUnsupported);
+
+    h.engine.set_supervised(true);
+    let info = h.client.request::<DaemonInfoGet>(&Empty {}).await.unwrap();
+    assert_eq!(info.restart_unavailable, None);
+    let engine = h.engine.clone();
+    let requested = tokio::spawn(async move { engine.restart_requested().await });
+    h.client.request::<DaemonRestart>(&Empty {}).await.unwrap();
+    requested.await.unwrap();
+    h.engine.close_connections().await;
+    while h.events.recv().await.is_some() {}
+    let after = h
+        .client
+        .request::<DaemonInfoGet>(&Empty {})
+        .await
+        .unwrap_err();
+    assert_eq!(after.code, ErrorCode::Disconnected);
 }
 
 async fn second_message_turn(follow_up: FollowUp) -> bool {

@@ -317,6 +317,8 @@ pub struct DaemonInfo {
     pub log_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart_unavailable: Option<crate::ErrorCode>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -378,6 +380,7 @@ pub struct ThreadProvisionParams {
 op_table! {
     Hello = "hello": HelloParams => HelloResult;
     DaemonInfoGet = "daemon.info": Empty => DaemonInfo;
+    DaemonRestart = "daemon.restart": Empty => Empty;
     EnvSubscribe = "env.subscribe": Empty => EnvSnapshot;
 
     SettingsGet = "settings.get": Empty => Settings;

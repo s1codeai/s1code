@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -21,12 +22,17 @@ pub enum ReadError {
 }
 
 pub fn expand_home(path: &str, env: &Env) -> String {
-    match env.get("HOME").filter(|h| !h.is_empty()) {
-        Some(home) if path == "~" => home.clone(),
-        Some(home) if path.starts_with("~/") => {
-            format!("{}/{}", home.trim_end_matches('/'), &path[2..])
-        }
-        _ => path.to_owned(),
+    expand_home_in(path, env.get("HOME").map(OsStr::new))
+        .to_string_lossy()
+        .into_owned()
+}
+
+pub fn expand_home_in(path: &str, home: Option<&OsStr>) -> PathBuf {
+    let home = home.filter(|home| !home.is_empty()).map(Path::new);
+    match (home, path.strip_prefix("~/")) {
+        (Some(home), _) if path == "~" => home.to_owned(),
+        (Some(home), Some(rest)) => home.join(rest.trim_start_matches('/')),
+        _ => PathBuf::from(path),
     }
 }
 
@@ -393,6 +399,20 @@ mod tests {
         assert_eq!(expand_home("~/bin/x", &env), "/Users/me/bin/x");
         assert_eq!(expand_home("~other/x", &env), "~other/x");
         assert_eq!(expand_home("/opt/x", &env), "/opt/x");
+        assert_eq!(expand_home("~/", &env), "/Users/me/");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn expands_against_a_home_that_is_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let home = OsStr::from_bytes(b"/Users/m\xffe");
+        assert_eq!(
+            expand_home_in("~/repo", Some(home)),
+            Path::new(home).join("repo")
+        );
+        assert_eq!(expand_home_in("~", Some(home)), Path::new(home));
+        assert_eq!(expand_home_in("~/repo", None), Path::new("~/repo"));
     }
 
     #[test]

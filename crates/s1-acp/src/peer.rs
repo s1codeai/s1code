@@ -19,6 +19,12 @@ pub(crate) enum Framing {
     Lenient,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Retention {
+    All,
+    Latest(fn(&Value) -> bool),
+}
+
 pub(crate) enum Incoming {
     Frame(Value),
     BridgeReply(Option<Value>),
@@ -30,6 +36,7 @@ pub(crate) struct Peer<W, R> {
     framing: Framing,
     serial: u64,
     pub notifications: VecDeque<Value>,
+    retention: Retention,
     bridge: Option<AcpBridge>,
     bridge_replies: JoinSet<Option<Value>>,
 }
@@ -46,8 +53,25 @@ where
             framing,
             serial: 0,
             notifications: VecDeque::new(),
+            retention: Retention::All,
             bridge: None,
             bridge_replies: JoinSet::new(),
+        }
+    }
+
+    pub fn retain(mut self, retention: Retention) -> Self {
+        self.retention = retention;
+        self
+    }
+
+    fn keep(&mut self, notification: Value) {
+        match self.retention {
+            Retention::All => self.notifications.push_back(notification),
+            Retention::Latest(wanted) if wanted(&notification) => {
+                self.notifications.clear();
+                self.notifications.push_back(notification);
+            }
+            Retention::Latest(_) => {}
         }
     }
 
@@ -125,7 +149,7 @@ where
                 if frame.get("id").is_some() {
                     self.unsupported(&frame).await?;
                 } else {
-                    self.notifications.push_back(frame);
+                    self.keep(frame);
                 }
             } else if frame["id"] == id {
                 return Ok(match frame.get("error") {

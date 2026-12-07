@@ -7,13 +7,13 @@ mod workbench;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use s1_protocol::RpcError;
 use s1_protocol::ids::{RequestId, ThreadId};
 use s1_protocol::model::{Timestamp, now_ms};
 use s1_protocol::ops::{DaemonInfo, EnvSnapshot, HelloParams, HelloResult};
 use s1_protocol::rpc::Request;
 use s1_protocol::settings::Settings;
 use s1_protocol::version::PROTOCOL_VERSION;
+use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 
 use crate::agent::launcher::Launcher;
@@ -24,6 +24,8 @@ use crate::store::{RecoveryReport, Store};
 use crate::sync::LockExt;
 
 const AGENT_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
+const CONNECTION_CLOSE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+pub const RESTART_EXIT_STATUS: u8 = 75;
 
 #[derive(Clone, Debug, Default)]
 pub struct DaemonPaths {
@@ -43,6 +45,9 @@ pub struct Engine {
     name: String,
     started_at: Timestamp,
     paths: Mutex<DaemonPaths>,
+    supervised: std::sync::atomic::AtomicBool,
+    restart: tokio::sync::Notify,
+    closing: tokio::sync::watch::Sender<bool>,
     health_interval_changed: tokio::sync::Notify,
     settings_updates: Mutex<()>,
     acp_registry: crate::agent::acp_registry::Registry,
@@ -97,6 +102,9 @@ impl Engine {
             name: name.to_owned(),
             started_at: now_ms(),
             paths: Mutex::new(DaemonPaths::default()),
+            supervised: std::sync::atomic::AtomicBool::new(false),
+            restart: tokio::sync::Notify::new(),
+            closing: tokio::sync::watch::Sender::new(false),
             health_interval_changed: tokio::sync::Notify::new(),
             settings_updates: Mutex::default(),
             acp_registry,
@@ -140,6 +148,40 @@ impl Engine {
         *self.paths.locked() = paths;
     }
 
+    pub fn set_supervised(&self, supervised: bool) {
+        self.supervised
+            .store(supervised, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn restart_unavailable(&self) -> Option<ErrorCode> {
+        (!self.supervised.load(std::sync::atomic::Ordering::Relaxed))
+            .then_some(ErrorCode::RestartUnsupported)
+    }
+
+    pub(crate) fn request_restart(&self) -> Result<(), RpcError> {
+        if let Some(code) = self.restart_unavailable() {
+            return Err(RpcError::new(code));
+        }
+        self.restart.notify_one();
+        Ok(())
+    }
+
+    pub async fn restart_requested(&self) {
+        self.restart.notified().await;
+    }
+
+    pub(crate) fn closing(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.closing.subscribe()
+    }
+
+    pub async fn close_connections(&self) {
+        self.closing.send_replace(true);
+        let drained = tokio::time::timeout(CONNECTION_CLOSE_GRACE, self.closing.closed()).await;
+        if drained.is_err() {
+            tracing::warn!("connections did not close in time");
+        }
+    }
+
     pub fn settings(&self) -> Settings {
         self.shared.launcher.settings().get()
     }
@@ -165,6 +207,7 @@ impl Engine {
             database_path: text(&paths.database),
             log_path: paths.log.as_deref().map(text),
             shell_path: self.shared.launcher.env().get("PATH").cloned(),
+            restart_unavailable: self.restart_unavailable(),
         }
     }
 
@@ -323,7 +366,7 @@ impl Engine {
     }
 }
 
-async fn blocking<T, F>(work: F) -> Result<T, RpcError>
+pub(crate) async fn blocking<T, F>(work: F) -> Result<T, RpcError>
 where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,

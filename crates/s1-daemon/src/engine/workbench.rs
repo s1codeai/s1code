@@ -130,12 +130,11 @@ impl Engine {
         crate::workbench::files::read_image(&root, &params.path)
     }
 
-    pub(crate) async fn read_tool_output_image(
+    pub(crate) fn read_tool_output_image(
         &self,
-        params: ToolOutputImageParams,
+        params: &ToolOutputImageParams,
     ) -> Result<WorkspaceImageContent, RpcError> {
-        let store = self.shared.store.clone();
-        blocking(move || crate::workbench::tool_images::read(&store, &params)).await?
+        crate::workbench::tool_images::read(&self.shared.store, params)
     }
 
     pub(crate) fn editors(&self) -> Vec<EditorInfo> {

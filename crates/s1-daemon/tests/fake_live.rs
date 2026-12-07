@@ -98,9 +98,19 @@ impl Harness {
     }
 
     async fn run_with(&self, model: &str, text: &str) -> (Vec<Item>, Usage, Vec<ThreadEvent>) {
+        self.run_message(model, NewMessage::text(text)).await
+    }
+
+    async fn run_message(
+        &self,
+        model: &str,
+        message: NewMessage,
+    ) -> (Vec<Item>, Usage, Vec<ThreadEvent>) {
         let mut events = self.engine.hub().subscribe_thread(&self.thread);
         self.select(model).await;
-        self.send(text);
+        self.engine
+            .send_message(&self.thread, &ClientMsgId::new(), message)
+            .unwrap();
         let mut observed = Vec::new();
         let (turn, usage) = loop {
             if let Some((_, event)) = next(&mut events).await.thread_event() {
@@ -1620,6 +1630,39 @@ async fn fake_attach_demo_uploads_a_file_then_echoes_the_saved_attachment_and_me
         if text.contains("No attachments or file mentions.")))
     );
     assert_eq!(h.engine.store().runs(&h.thread).unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn fake_attach_echoes_a_file_picked_from_the_mention_popup_and_a_selected_file() {
+    use s1_protocol::context::{ContextRecord, MessageContext};
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let message = NewMessage {
+        context: Some(MessageContext::new(vec![ContextRecord::Mention {
+            version: 1,
+            context_id: "mention_parser".into(),
+            label: "parser.rs".into(),
+            path: "src/parser.rs".into(),
+        }])),
+        ..NewMessage::text(
+            "Read [README.md](./README.md) and [parser.rs](s1-context://v1/mention/mention_parser)",
+        )
+    };
+    let (items, _, _) = h.run_message("attach", message).await;
+    let reply = items
+        .iter()
+        .find_map(|item| match &item.body {
+            ItemBody::AgentMsg { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        !reply.contains("No attachments or file mentions."),
+        "{reply}"
+    );
+    assert!(reply.contains("- @README.md"), "{reply}");
+    assert!(reply.contains("- @src/parser.rs"), "{reply}");
 }
 
 #[tokio::test]

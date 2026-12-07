@@ -4,12 +4,13 @@ mod cli;
 use cli::dev_ws;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use s1_daemon::agent::launcher::Launcher;
-use s1_daemon::engine::{DaemonPaths, Engine};
+use s1_daemon::engine::{DaemonPaths, Engine, RESTART_EXIT_STATUS};
 use s1_daemon::rpc::server;
 use s1_daemon::settings::SettingsStore;
 use s1_daemon::store::Store;
@@ -37,6 +38,8 @@ enum Cmd {
         #[cfg(all(debug_assertions, feature = "dev-ws"))]
         #[arg(long)]
         dev_ws: bool,
+        #[arg(long)]
+        supervised: bool,
     },
     Agents,
     Chat {
@@ -175,10 +178,11 @@ fn launcher(home: &Path, env: s1_provider::Env, web_fake_only: bool) -> anyhow::
 }
 
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
     if matches!(cli.command, Cmd::AcpMcpStdio) {
-        return Ok(s1_acp::mcp::run_stdio_bridge().await?);
+        s1_acp::mcp::run_stdio_bridge().await?;
+        return Ok(ExitCode::SUCCESS);
     }
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -188,7 +192,7 @@ async fn main() -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .init();
     #[cfg(all(debug_assertions, feature = "dev-ws"))]
-    let access = if matches!(cli.command, Cmd::Serve { dev_ws: true }) {
+    let access = if matches!(cli.command, Cmd::Serve { dev_ws: true, .. }) {
         anyhow::ensure!(
             cli.home.is_some(),
             "--dev-ws requires an explicit data directory"
@@ -200,11 +204,12 @@ async fn main() -> anyhow::Result<()> {
     let home = home_dir(cli.home)?;
     let socket = cli.socket.unwrap_or_else(|| default_socket_path(&home));
     match cli.command {
-        Cmd::AcpMcpStdio => Ok(()),
-        Cmd::Serve { .. } => {
+        Cmd::AcpMcpStdio => Ok(ExitCode::SUCCESS),
+        Cmd::Serve { supervised, .. } => {
             serve(
                 &home,
                 &socket,
+                supervised,
                 #[cfg(all(debug_assertions, feature = "dev-ws"))]
                 access,
             )
@@ -222,7 +227,7 @@ async fn main() -> anyhow::Result<()> {
                     info.name
                 );
             }
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         Cmd::Chat {
             agent,
@@ -243,7 +248,8 @@ async fn main() -> anyhow::Result<()> {
                     prompt: &prompt,
                 },
             )
-            .await
+            .await?;
+            Ok(ExitCode::SUCCESS)
         }
     }
 }
@@ -251,8 +257,9 @@ async fn main() -> anyhow::Result<()> {
 async fn serve(
     home: &Path,
     socket: &Path,
+    supervised: bool,
     #[cfg(all(debug_assertions, feature = "dev-ws"))] access: Option<dev_ws::Access>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<ExitCode> {
     std::fs::create_dir_all(home)?;
     let listener = LocalListener::bind(socket).await?;
     let database = home.join("s1code.db");
@@ -264,6 +271,7 @@ async fn serve(
     let launcher = Arc::new(launcher(home, child_env(), fake_only)?);
     let name = std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into());
     let engine = Engine::new(store, launcher, &name);
+    engine.set_supervised(supervised);
     let log = home.join("logs").join("daemon.log");
     engine.set_paths(DaemonPaths {
         home: home.to_owned(),
@@ -301,13 +309,28 @@ async fn serve(
     engine.start_worktree_cleanup();
     s1_daemon::awake::spawn(engine.clone());
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    tokio::select! {
-        _ = server::serve(engine.clone(), listener) => {}
-        _ = tokio::signal::ctrl_c() => tracing::info!("shutting down"),
-        _ = terminate.recv() => tracing::info!("terminated"),
-    }
+    let restart = tokio::select! {
+        _ = server::serve(engine.clone(), listener) => false,
+        _ = tokio::signal::ctrl_c() => {
+            tracing::info!("shutting down");
+            false
+        }
+        _ = terminate.recv() => {
+            tracing::info!("terminated");
+            false
+        }
+        () = engine.restart_requested() => {
+            tracing::info!("restarting");
+            true
+        }
+    };
+    engine.close_connections().await;
     engine.shutdown().await;
-    Ok(())
+    Ok(if restart {
+        ExitCode::from(RESTART_EXIT_STATUS)
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 #[cfg(all(test, not(feature = "fake-agent")))]

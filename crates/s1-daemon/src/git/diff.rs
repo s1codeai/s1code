@@ -270,8 +270,8 @@ fn merge_stats(statuses: &[NameStatus], numstats: &[NumStat]) -> Vec<GitDiffFile
                 path: entry.path.clone(),
                 old_path: entry.old_path.clone(),
                 status: entry.status,
-                additions: count.map_or(0, |c| c.additions),
-                deletions: count.map_or(0, |c| c.deletions),
+                additions: count.and_then(|c| c.additions).unwrap_or(0),
+                deletions: count.and_then(|c| c.deletions).unwrap_or(0),
                 binary: count.is_some_and(|c| c.binary),
                 too_large: false,
             }
@@ -450,6 +450,16 @@ mod tests {
         );
         assert_eq!(parsed[3].old_path.as_deref(), Some("old.rs"));
         assert_eq!(parsed[3].path, "new.rs");
+    }
+
+    #[test]
+    fn a_count_that_does_not_fit_keeps_the_file_with_zero_lines() {
+        let files = merge_stats(
+            &parse_name_status(b"M\0big.txt\0"),
+            &parse_numstat(b"4294967296\t3\tbig.txt\0"),
+        );
+        assert_eq!(files.len(), 1);
+        assert_eq!((files[0].additions, files[0].deletions), (0, 3));
     }
 
     #[test]

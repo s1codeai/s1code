@@ -163,9 +163,37 @@ impl Turn<'_> {
                 .filter(|s| s.starts_with('@') || s.starts_with("s1-context://"))
                 .map(|s| format!("- {s}")),
         );
+        lines.extend(
+            linked_files(self.prompt)
+                .chain(mentioned_paths(self.prompt))
+                .map(|path| format!("- @{path}")),
+        );
         if lines.len() == 1 {
             lines.push("No attachments or file mentions.".into());
         }
         self.message(&lines.join("\n")).await
     }
+}
+
+fn linked_files(prompt: &str) -> impl Iterator<Item = &str> {
+    prompt
+        .split("](./")
+        .skip(1)
+        .filter_map(|rest| rest.split_once(')').map(|(path, _)| path))
+        .filter(|path| !path.is_empty() && !path.contains(char::is_whitespace))
+}
+
+fn mentioned_paths(prompt: &str) -> impl Iterator<Item = &str> {
+    let mut in_mention = false;
+    prompt.lines().filter_map(move |line| {
+        if line.starts_with("<context ") {
+            in_mention = line.starts_with("<context kind=\"mention\"") && !line.ends_with("/>");
+            return None;
+        }
+        if line == "</context>" {
+            in_mention = false;
+            return None;
+        }
+        line.strip_prefix("path: ").filter(|_| in_mention)
+    })
 }

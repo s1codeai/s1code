@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncWrite};
 use tokio::process::Command;
 
-use crate::peer::{Framing, Peer};
+use crate::peer::{Framing, Peer, Retention};
 use crate::profile::{AcpProfile, ProbeHistory, ProbeStrategy};
 use crate::protocol::{error_message, initialize, is_v2, parse_session_meta, session_capability};
 
@@ -110,7 +110,8 @@ async fn probe_acp_handshake(
     let Ok((mut child, io)) = spawn_piped(&mut cmd) else {
         return ProviderStatus::default();
     };
-    let mut peer = Peer::new(io, None, Framing::Lenient);
+    let mut peer =
+        Peer::new(io, None, Framing::Lenient).retain(Retention::Latest(advertises_options));
     let result =
         tokio::time::timeout(PROBE_TIMEOUT, discover(&mut peer, &work, version.clone())).await;
     let _ = child.kill().await;
@@ -217,17 +218,22 @@ where
     })
 }
 
+fn advertises_options(frame: &Value) -> bool {
+    let update = &frame["params"]["update"];
+    frame["method"] == "session/update"
+        && update["sessionUpdate"] == "config_option_update"
+        && update["configOptions"].is_array()
+        && frame["params"]["sessionId"].is_string()
+}
+
 fn advertised_options<W, R>(peer: &Peer<W, R>, session: Option<&str>) -> Option<Value> {
-    let (notified, options) = peer.notifications.iter().rev().find_map(|frame| {
-        let params = &frame["params"];
-        let update = &params["update"];
-        let advertises = frame["method"] == "session/update"
-            && update["sessionUpdate"] == "config_option_update"
-            && update["configOptions"].is_array();
-        let notified = params["sessionId"].as_str().filter(|_| advertises)?;
-        Some((notified, &update["configOptions"]))
-    })?;
-    (Some(notified) == session).then(|| options.clone())
+    let frame = peer
+        .notifications
+        .iter()
+        .rev()
+        .find(|frame| advertises_options(frame))?;
+    (frame["params"]["sessionId"].as_str() == session)
+        .then(|| frame["params"]["update"]["configOptions"].clone())
 }
 
 fn auth_required(error: &Value) -> bool {
@@ -274,6 +280,80 @@ fn advertised_account(hello: &Value) -> ProviderAccount {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn model_options(model: &str) -> Value {
+        json!([{
+            "id": "model",
+            "category": "model",
+            "type": "select",
+            "currentValue": model,
+            "options": [{"value": model, "name": model}],
+        }])
+    }
+
+    fn session_update(update: Value) -> Value {
+        json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": update}})
+    }
+
+    async fn scripted_agent(io: tokio::io::DuplexStream) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let (read, mut write) = tokio::io::split(io);
+        let mut lines = tokio::io::BufReader::new(read).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let mut frames = Vec::new();
+            let result = match request["method"].as_str() {
+                Some("initialize") => {
+                    json!({"protocolVersion": 1, "agentInfo": {"version": "1.0"}})
+                }
+                Some("session/new") => {
+                    frames.push(session_update(json!({
+                        "sessionUpdate": "config_option_update",
+                        "configOptions": model_options("old"),
+                    })));
+                    frames.extend((0..64).map(|n| {
+                        session_update(json!({
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": n.to_string()},
+                        }))
+                    }));
+                    frames.push(session_update(json!({
+                        "sessionUpdate": "config_option_update",
+                        "configOptions": model_options("new"),
+                    })));
+                    frames.push(session_update(
+                        json!({"sessionUpdate": "available_commands_update"}),
+                    ));
+                    json!({"sessionId": "s1"})
+                }
+                _ => json!({}),
+            };
+            frames.push(json!({"jsonrpc": "2.0", "id": request["id"], "result": result}));
+            for frame in frames {
+                write
+                    .write_all(format!("{frame}\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_keeps_only_the_latest_advertised_options() {
+        let (client, agent) = tokio::io::duplex(1 << 20);
+        let agent = tokio::spawn(scripted_agent(agent));
+        let (read, write) = tokio::io::split(client);
+        let io = s1_provider::JsonLines::new(write, tokio::io::BufReader::new(read));
+        let mut peer =
+            Peer::new(io, None, Framing::Lenient).retain(Retention::Latest(advertises_options));
+        let work = tempfile::tempdir().unwrap();
+        let status = discover(&mut peer, work.path(), None).await.unwrap();
+        let models: Vec<_> = status.models.iter().map(|m| m.model_id.as_str()).collect();
+        assert_eq!(models, ["new"]);
+        assert_eq!(peer.notifications.len(), 1);
+        drop(peer);
+        agent.await.unwrap();
+    }
 
     #[test]
     fn only_authentication_failure_uses_the_advertised_auth_method() {

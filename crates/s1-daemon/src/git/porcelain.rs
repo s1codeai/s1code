@@ -156,9 +156,17 @@ pub(super) fn parse_log(out: &str) -> Vec<GitCommit> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NumStat {
     pub(crate) path: String,
-    pub(crate) additions: u32,
-    pub(crate) deletions: u32,
+    pub(crate) additions: Option<u32>,
+    pub(crate) deletions: Option<u32>,
     pub(crate) binary: bool,
+}
+
+fn count(value: &str) -> Option<u32> {
+    if value == "-" {
+        Some(0)
+    } else {
+        value.parse().ok()
+    }
 }
 
 pub(crate) fn parse_numstat(out: &[u8]) -> Vec<NumStat> {
@@ -183,8 +191,8 @@ pub(crate) fn parse_numstat(out: &[u8]) -> Vec<NumStat> {
         let binary = added == "-" && deleted == "-";
         list.push(NumStat {
             path,
-            additions: added.parse().unwrap_or(0),
-            deletions: deleted.parse().unwrap_or(0),
+            additions: count(added),
+            deletions: count(deleted),
             binary,
         });
     }
@@ -200,10 +208,19 @@ mod tests {
         let out = b"3\t1\tsrc/a.rs\0-\t-\timg.png\x000\t0\t\0old name.txt\0new name.txt\0";
         let parsed = parse_numstat(out);
         assert_eq!(parsed.len(), 3);
-        assert_eq!(parsed[0].additions, 3);
-        assert_eq!(parsed[0].deletions, 1);
+        assert_eq!(parsed[0].additions, Some(3));
+        assert_eq!(parsed[0].deletions, Some(1));
         assert!(parsed[1].binary);
+        assert_eq!(parsed[1].additions, Some(0));
         assert_eq!(parsed[2].path, "new name.txt");
+    }
+
+    #[test]
+    fn numstat_reports_a_count_that_does_not_fit_as_unknown() {
+        let parsed = parse_numstat(b"4294967296\t2\tbig.txt\0");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].additions, None);
+        assert_eq!(parsed[0].deletions, Some(2));
     }
 
     #[test]

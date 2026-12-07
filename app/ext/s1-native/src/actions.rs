@@ -2,10 +2,10 @@ use s1_protocol::Op;
 use s1_protocol::context::MessageContext;
 use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId};
 use s1_protocol::ops::{
-    DaemonInfoGet, Empty, MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams,
-    ProjectUpdate, ProjectUpdateParams, SettingsUpdate, ThreadCreate, ThreadCreateParams,
-    ThreadDelete, ThreadFork, ThreadProvision, ThreadProvisionParams, ThreadUpdate,
-    ThreadUpdateParams, WorkspaceStrategy,
+    DaemonInfoGet, DaemonRestart, Empty, MessageSend, MessageSendParams, ProjectCreate,
+    ProjectCreateParams, ProjectUpdate, ProjectUpdateParams, SettingsUpdate, ThreadCreate,
+    ThreadCreateParams, ThreadDelete, ThreadFork, ThreadProvision, ThreadProvisionParams,
+    ThreadUpdate, ThreadUpdateParams, WorkspaceStrategy,
 };
 use s1_protocol::settings::SettingsUpdateParams;
 use s1_protocol::workbench::ThreadForkParams;
@@ -217,19 +217,9 @@ pub async fn daemon_info(env_id: &str) -> Option<DaemonInfoView> {
 }
 
 pub async fn restart_daemon(env_id: &str) -> ActionResult {
-    if let Err(failure) = rpc::environment(env_id) {
-        return failed(failure);
-    }
-    let Ok(info) = rpc::call::<DaemonInfoGet>(env_id, &Empty {}).await else {
-        return ActionResult::failed(FailureCode::Disconnected);
-    };
-    let status = std::process::Command::new("kill")
-        .arg("-TERM")
-        .arg(info.pid.to_string())
-        .status();
-    match status {
-        Ok(s) if s.success() => ActionResult::ok(),
-        _ => ActionResult::failed(FailureCode::RestartFailed),
+    match rpc::call::<DaemonRestart>(env_id, &Empty {}).await {
+        Ok(_) => ActionResult::ok(),
+        Err(failure) => failed(failure),
     }
 }
 

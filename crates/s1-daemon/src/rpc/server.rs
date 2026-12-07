@@ -53,6 +53,7 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
         }
     });
     let lagged = Arc::new(Notify::new());
+    let mut closing = engine.closing();
     let mut client = Client {
         engine,
         out,
@@ -67,6 +68,7 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
                 tracing::warn!("closing connection whose env subscription lagged");
                 break;
             }
+            Ok(_) = closing.wait_for(|closed| *closed) => break,
         };
         match received {
             Ok(Some(request)) => client.on_request(request).await,
@@ -86,6 +88,7 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
     }
     drop(client);
     let _ = writer_task.await;
+    drop(closing);
 }
 
 struct Client {
