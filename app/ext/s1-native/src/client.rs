@@ -21,6 +21,7 @@ use crate::codes::{
     RegistryDistribution, RegistryFailure,
 };
 use crate::rpc::{self, project_ref, thread_ref};
+use crate::source_control::{self, SourceControlDiscoveryView};
 use crate::state::local;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::view::env::{
@@ -202,6 +203,10 @@ impl Client {
 
     pub async fn acp_registry_search(query: String) -> RegistryCatalogView {
         acp_registry::search(&query).await
+    }
+
+    pub async fn discover_source_control(env_id: String) -> SourceControlDiscoveryView {
+        source_control::discover(&env_id).await
     }
 
     pub async fn acp_registry_prepare(

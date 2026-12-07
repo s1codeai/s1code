@@ -39,12 +39,21 @@ const DRIVERS: &[&str] = &[
 const HOMES: &[Home] = &[
     Home {
         name: "git-process",
-        pattern: r#"\bCommand\s*::\s*new\s*\(\s*"git"\s*\)"#,
+        pattern: r#"\bCommand\s*::\s*new\s*\(\s*"(?:git|gh)"\s*\)"#,
         scan: &["crates/s1-daemon/src"],
         extensions: RUST,
         code: Code::All,
         homes: &["crates/s1-daemon/src/git/process.rs"],
-        fix: "start git through `crate::git::process::GitCommand`",
+        fix: "start git or gh through `crate::git::process::GitCommand`",
+    },
+    Home {
+        name: "outbound-http",
+        pattern: r"\bClient\s*::\s*builder\s*\(|\.\s*send\s*\(\s*\)",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/http.rs"],
+        fix: "build clients and send HTTP requests through `crate::http`",
     },
     Home {
         name: "path-search",

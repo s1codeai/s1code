@@ -29,6 +29,7 @@ pub(super) struct Turn<'a> {
     pub(super) context: u64,
     pub(super) cwd: &'a Path,
     pub(super) mcp: Option<&'a McpServerConfig>,
+    pub(super) github_fixture: Option<std::net::SocketAddr>,
     pub(super) pace: Duration,
     pub(super) events: &'a EventSink,
     pub(super) commands: &'a mut mpsc::UnboundedReceiver<DriverCommand>,

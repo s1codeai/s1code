@@ -41,6 +41,7 @@ tokio::task_local! {
 }
 
 static PERMITS: Semaphore = Semaphore::const_new(CONCURRENCY);
+static GH_PERMITS: Semaphore = Semaphore::const_new(4);
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitProcessError {
@@ -72,7 +73,6 @@ fn exit_detail(code: i32, stderr: &str) -> String {
     }
 }
 
-#[derive(Debug)]
 pub struct GitOutput {
     pub code: i32,
     pub stdout: Vec<u8>,
@@ -86,6 +86,16 @@ pub struct GitOutput {
 pub(crate) struct CommitHookFailure {
     pub(crate) name: String,
     pub(crate) exit_code: i32,
+}
+
+impl std::fmt::Debug for GitOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitOutput")
+            .field("code", &self.code)
+            .field("stdout_truncated", &self.stdout_truncated)
+            .field("stderr_truncated", &self.stderr_truncated)
+            .finish_non_exhaustive()
+    }
 }
 
 impl GitOutput {
@@ -123,6 +133,7 @@ fn exit_error(code: i32, stderr: &[u8]) -> GitProcessError {
 
 #[must_use]
 pub struct GitCommand {
+    tool: Tool,
     cwd: PathBuf,
     args: Vec<OsString>,
     env: Vec<(OsString, OsString)>,
@@ -134,9 +145,16 @@ pub struct GitCommand {
     keep_record: Option<fn(&[u8]) -> bool>,
 }
 
+#[derive(Clone, Copy)]
+enum Tool {
+    Git,
+    Gh,
+}
+
 impl GitCommand {
     pub fn new(cwd: &Path) -> Self {
         Self {
+            tool: Tool::Git,
             cwd: cwd.to_path_buf(),
             args: Vec::new(),
             env: Vec::new(),
@@ -147,6 +165,16 @@ impl GitCommand {
             truncation_marker: false,
             keep_record: None,
         }
+    }
+
+    pub(crate) fn gh(cwd: &Path) -> Self {
+        Self {
+            tool: Tool::Gh,
+            ..Self::new(cwd)
+        }
+        .allow_non_zero_exit()
+        .env("GH_DEBUG", "")
+        .env("GH_PROMPT_DISABLED", "1")
     }
 
     pub fn keep_records(mut self, keep: fn(&[u8]) -> bool) -> Self {
@@ -217,7 +245,10 @@ impl GitCommand {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new("git");
+        let mut command = Command::new(match self.tool {
+            Tool::Git => "git",
+            Tool::Gh => "gh",
+        });
         command
             .args(&self.args)
             .current_dir(&self.cwd)
@@ -236,6 +267,13 @@ impl GitCommand {
         for (key, value) in &self.env {
             command.env(key, value);
         }
+        if matches!(self.tool, Tool::Git) {
+            self.apply_config_env(&mut command);
+        }
+        command
+    }
+
+    fn apply_config_env(&self, command: &mut Command) {
         let inherited = self
             .env
             .iter()
@@ -246,7 +284,6 @@ impl GitCommand {
         for (key, value) in server_config_env(inherited.as_deref()) {
             command.env(key, value);
         }
-        command
     }
 
     pub async fn run(self) -> Result<GitOutput, GitProcessError> {
@@ -257,7 +294,12 @@ impl GitCommand {
         self,
         reporter: Option<Reporter<'_>>,
     ) -> Result<GitOutput, GitProcessError> {
-        let _permit = PERMITS.acquire().await;
+        let _permit = match self.tool {
+            Tool::Git => &PERMITS,
+            Tool::Gh => &GH_PERMITS,
+        }
+        .acquire()
+        .await;
         let mut cancellation = SETUP_CANCEL.try_with(Clone::clone).ok();
         if cancellation.as_ref().is_some_and(|token| *token.borrow()) {
             return Err(GitProcessError::Cancelled);
