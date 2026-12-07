@@ -12,11 +12,11 @@ use s1_protocol::ops::{
     ProjectWorktreeRefsGet, ProviderLogin, ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet,
     SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
     ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
-    ThreadProvision, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsInit,
-    WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery,
-    WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
-    WorktreeRefresh, WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
-    WorktreeSetupRetry,
+    ThreadProvision, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit,
+    VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
+    WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup,
+    WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
+    WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestStackGet,
@@ -148,6 +148,9 @@ routes! {
         GitSummaryGet => |e, p| async move { e.thread_git(&p.thread_id)?.summary().await },
         GitDiffGet => |e, p| async move { e.git_diff(&p).await },
         GitRefsList => |e, p| async move { e.thread_git(&p.thread_id)?.refs().await },
+        VcsListRefs => |_, _| ready(reserved::<VcsListRefs>()),
+        VcsSwitchRef => |_, _| ready(reserved::<VcsSwitchRef>()),
+        VcsCreateRef => |_, _| ready(reserved::<VcsCreateRef>()),
         GitCommitsList => |e, p| async move {
             e.thread_git(&p.thread_id)?.commits(p.base.as_deref()).await
         },
