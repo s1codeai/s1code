@@ -19,8 +19,7 @@ impl Runtime {
         if thread.worktree_setup.is_some() {
             return;
         }
-        if thread.worktree_path.is_some()
-            && (thread.worktree_removed || !path.join(".git").exists())
+        if checkout_missing(&thread, &path)
             && let Some(engine) = self.shared.engine.upgrade()
             && engine
                 .restore_reserved_worktree(
@@ -84,11 +83,7 @@ impl Runtime {
             }
             return;
         }
-        self.emit(ThreadEvent::TurnStarted {
-            turn_id: turn_id.clone(),
-            trigger: TurnTrigger::User,
-            at,
-        });
+        self.announce_turn(&turn_id, at);
         let wake = matches!(&next, Next::Queued(entry) if entry.client_msg_id.as_ref().is_some_and(|id| id.as_str().starts_with(crate::mcp::wake::WAKE_CLIENT_PREFIX)));
         let (mut text, attachments) = match next {
             Next::Queued(entry) => {

@@ -46,8 +46,7 @@ impl Store {
         let scratch = ProjectKind::Scratch.as_str();
         let existing = tx
             .query_row(
-                "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
-                 FROM projects WHERE kind = ?1 ORDER BY created_at LIMIT 1",
+                &format!("{PROJECT_SELECT} WHERE kind = ?1 ORDER BY created_at LIMIT 1"),
                 [scratch],
                 project_from_row,
             )
@@ -63,8 +62,7 @@ impl Store {
             params![id.as_str(), name, workspace_root, at, scratch],
         )?;
         let project = tx.query_row(
-            "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
-             FROM projects WHERE workspace_root = ?1",
+            &format!("{PROJECT_SELECT} WHERE workspace_root = ?1"),
             [workspace_root],
             project_from_row,
         )?;
@@ -72,24 +70,11 @@ impl Store {
         Ok((project, true))
     }
 
-    pub fn project_by_root(&self, workspace_root: &str) -> StoreResult<Option<ProjectSummary>> {
-        Ok(self
-            .conn
+    pub fn project(&self, id: &ProjectId) -> StoreResult<ProjectSummary> {
+        self.conn
             .locked()
             .query_row(
-                "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
-                 FROM projects WHERE workspace_root = ?1",
-                [workspace_root],
-                project_from_row,
-            )
-            .optional()?)
-    }
-
-    pub fn project(&self, id: &ProjectId) -> StoreResult<ProjectSummary> {
-        self.conn.locked()
-            .query_row(
-                "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
-                 FROM projects WHERE project_id = ?1",
+                &format!("{PROJECT_SELECT} WHERE project_id = ?1"),
                 [id.as_str()],
                 project_from_row,
             )
@@ -98,9 +83,12 @@ impl Store {
     }
 
     pub fn projects(&self) -> StoreResult<Vec<ProjectSummary>> {
-        let conn = self.conn.locked();
-        row::list(&conn, "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
-             FROM projects ORDER BY created_at", [], project_from_row)
+        row::list(
+            &self.conn.locked(),
+            &format!("{PROJECT_SELECT} ORDER BY created_at"),
+            [],
+            project_from_row,
+        )
     }
 
     pub fn update_project(
@@ -130,13 +118,11 @@ impl Store {
         if setup_busy(&tx, "project_id", id.as_str())? {
             return Err(StoreError::ThreadBusy);
         }
-        let threads: Vec<ThreadId> = {
-            row::ids(
-                &tx,
-                "SELECT thread_id FROM threads WHERE project_id = ?1",
-                [id.as_str()],
-            )?
-        };
+        let threads: Vec<ThreadId> = row::ids(
+            &tx,
+            "SELECT thread_id FROM threads WHERE project_id = ?1",
+            [id.as_str()],
+        )?;
         checkpoints::queue_cleanups(&tx, "t.project_id = ?1", id.as_str())?;
         let changed = tx.execute("DELETE FROM projects WHERE project_id = ?1", [id.as_str()])?;
         if changed == 0 {

@@ -61,9 +61,9 @@ impl Runtime {
             }
         };
         let placed = self.store().inherit_checkout(&child.thread_id, &parent);
-        self.shared.hub.publish_env(&EnvEvent::ThreadUpserted {
-            thread: Box::new(placed.unwrap_or(child.clone())),
-        });
+        self.shared
+            .hub
+            .thread_upserted(placed.as_ref().unwrap_or(&child));
         self.subagents
             .insert(key.to_owned(), child.thread_id.clone());
         Some(child.thread_id)
@@ -228,11 +228,7 @@ impl Runtime {
             tracing::error!(thread = %self.thread_id, "mirrored turn insert failed: {err}");
             return;
         }
-        self.emit(ThreadEvent::TurnStarted {
-            turn_id: turn_id.clone(),
-            trigger: TurnTrigger::User,
-            at,
-        });
+        self.announce_turn(&turn_id, at);
         self.turn = Some(turn_id);
         self.output_window = None;
         self.mirroring = true;

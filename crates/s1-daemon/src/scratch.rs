@@ -38,11 +38,10 @@ impl From<ScratchError> for RpcError {
 }
 
 pub fn root(home: &Path) -> PathBuf {
-    if home.as_os_str().is_empty() {
-        std::env::temp_dir().join("s1code-scratch")
-    } else {
-        home.join("scratch")
-    }
+    crate::engine::configured_home(home).map_or_else(
+        || std::env::temp_dir().join("s1code-scratch"),
+        |home| home.join("scratch"),
+    )
 }
 
 pub struct Ensured {

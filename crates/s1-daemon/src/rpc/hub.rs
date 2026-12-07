@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use s1_protocol::event::{EnvEvent, ThreadEvent};
 use s1_protocol::ids::ThreadId;
+use s1_protocol::model::ThreadSummary;
 use s1_protocol::rpc::EventFrame;
 use tokio::sync::broadcast;
 
@@ -45,6 +46,12 @@ impl Hub {
         let seq = self.env_seq.fetch_add(1, Ordering::SeqCst) + 1;
         let _ = self.env.send(EventFrame::env(seq, event));
         seq
+    }
+
+    pub fn thread_upserted(&self, thread: &ThreadSummary) {
+        self.publish_env(&EnvEvent::ThreadUpserted {
+            thread: Box::new(thread.clone()),
+        });
     }
 
     pub fn subscribe_env(&self) -> broadcast::Receiver<EventFrame> {

@@ -30,7 +30,6 @@ pub struct SettingsStore {
 pub struct Change {
     pub settings: Settings,
     pub relaunch: Vec<String>,
-    pub models: bool,
     pub maintenance: bool,
     pub cleanup: bool,
 }
@@ -163,16 +162,13 @@ impl SettingsStore {
                 "settings file could not be read or backed up",
             ));
         }
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        std::fs::create_dir_all(parent).map_err(RpcError::internal)?;
-        let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(RpcError::internal)?;
-        serde_json::to_writer_pretty(tmp.as_file_mut(), settings).map_err(RpcError::internal)?;
-        tmp.write_all(b"\n").map_err(RpcError::internal)?;
-        tmp.persist(path).map_err(RpcError::internal)?;
-        Ok(())
+        std::fs::create_dir_all(crate::atomic_file::parent_directory(path))
+            .map_err(RpcError::internal)?;
+        crate::atomic_file::write_atomic(path, |file| {
+            serde_json::to_writer_pretty(&mut *file, settings)?;
+            file.write_all(b"\n")
+        })
+        .map_err(RpcError::internal)
     }
 }
 
@@ -327,25 +323,21 @@ fn diff(before: &Settings, next: Settings, known_agent: &impl Fn(&str) -> bool) 
                 .cloned(),
         )
         .collect();
-    let mut relaunch = Vec::new();
-    let mut models = false;
-    for id in ids {
-        let old = before.agent_or_default(&id);
-        let new = next.agent_or_default(&id);
-        if old.launch_differs(&new) || instance_changed(before, &next, &id, known_agent) {
-            relaunch.push(id.clone());
-        }
-        if models_differ(&old, &new) {
-            models = true;
-        }
-    }
+    let relaunch = ids
+        .into_iter()
+        .filter(|id| {
+            before
+                .agent_or_default(id)
+                .launch_differs(&next.agent_or_default(id))
+                || instance_changed(before, &next, id, known_agent)
+        })
+        .collect();
     Change {
         maintenance: before.maintenance != next.maintenance,
         cleanup: before.worktree_cleanup != next.worktree_cleanup
             || before.worktrees_directory != next.worktrees_directory,
         settings: next,
         relaunch,
-        models,
     }
 }
 
@@ -371,15 +363,6 @@ fn instance_changed(
                 })
         }
     }
-}
-
-fn models_differ(old: &AgentSettings, new: &AgentSettings) -> bool {
-    old.custom_models != new.custom_models
-        || old.hidden_models != new.hidden_models
-        || old.more_models != new.more_models
-        || old.favorite_models != new.favorite_models
-        || old.model_order != new.model_order
-        || old.custom_model_names != new.custom_model_names
 }
 
 fn mutate_provider(
@@ -631,7 +614,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(change.relaunch, vec!["codex".to_owned()]);
-        assert!(change.models);
         assert!(change.maintenance);
         let saved = change.settings.agent("codex").unwrap();
         assert_eq!(saved.binary(), Some("/opt/codex"));
@@ -650,7 +632,10 @@ mod tests {
             )
             .unwrap();
         assert!(again.relaunch.is_empty());
-        assert!(again.models);
+        assert_eq!(
+            again.settings.agent("codex").unwrap().hidden_models,
+            vec!["gpt-y".to_owned()]
+        );
         assert!(!again.maintenance);
     }
 

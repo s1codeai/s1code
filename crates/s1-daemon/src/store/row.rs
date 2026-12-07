@@ -24,9 +24,7 @@ pub(super) fn ids<T: From<String>, P: Params>(
     sql: &str,
     params: P,
 ) -> StoreResult<Vec<T>> {
-    list(conn, sql, params, |row| {
-        row.get::<_, String>(0).map(T::from)
-    })
+    list(conn, sql, params, |row| row.id(0))
 }
 
 pub(super) fn json_list<T: DeserializeOwned, P: Params>(
@@ -34,18 +32,14 @@ pub(super) fn json_list<T: DeserializeOwned, P: Params>(
     sql: &str,
     params: P,
 ) -> StoreResult<Vec<T>> {
-    let texts: Vec<String> = list(conn, sql, params, |row| row.get(0))?;
+    let mut stmt = conn.prepare(sql)?;
+    let texts = stmt.query_map(params, |row| row.get::<_, String>(0))?;
     texts
-        .iter()
-        .map(|text| Ok(serde_json::from_str(text)?))
+        .map(|text| Ok(serde_json::from_str(&text?)?))
         .collect()
 }
 
-pub(super) fn parse_column<T>(
-    index: usize,
-    value: &str,
-    parse: fn(&str) -> Option<T>,
-) -> rusqlite::Result<T> {
+fn parse_column<T>(index: usize, value: &str, parse: fn(&str) -> Option<T>) -> rusqlite::Result<T> {
     parse(value).ok_or_else(|| {
         rusqlite::Error::FromSqlConversionFailure(
             index,
@@ -55,22 +49,67 @@ pub(super) fn parse_column<T>(
     })
 }
 
-pub(super) fn parsed<T>(
-    row: &Row<'_>,
-    index: usize,
-    parse: fn(&str) -> Option<T>,
-) -> rusqlite::Result<T> {
-    let value: String = row.get(index)?;
-    parse_column(index, &value, parse)
+fn json_column<T: DeserializeOwned>(index: usize, text: &str) -> rusqlite::Result<T> {
+    serde_json::from_str(text)
+        .map_err(|err| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, err.into()))
 }
 
-pub(super) fn json_column<T: DeserializeOwned>(
-    index: usize,
-    text: Option<String>,
-) -> rusqlite::Result<Option<T>> {
-    text.map(|text| {
-        serde_json::from_str(&text)
-            .map_err(|err| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, err.into()))
-    })
-    .transpose()
+pub(super) trait RowExt {
+    fn id<T: From<String>>(&self, index: usize) -> rusqlite::Result<T>;
+    fn id_opt<T: From<String>>(&self, index: usize) -> rusqlite::Result<Option<T>>;
+    fn parsed<T>(&self, index: usize, parse: fn(&str) -> Option<T>) -> rusqlite::Result<T>;
+    fn parsed_opt<T>(
+        &self,
+        index: usize,
+        parse: fn(&str) -> Option<T>,
+    ) -> rusqlite::Result<Option<T>>;
+    fn json<T: DeserializeOwned>(&self, index: usize) -> rusqlite::Result<T>;
+    fn json_opt<T: DeserializeOwned>(&self, index: usize) -> rusqlite::Result<Option<T>>;
+    fn unsigned(&self, index: usize) -> rusqlite::Result<u64>;
+}
+
+impl RowExt for Row<'_> {
+    fn id<T: From<String>>(&self, index: usize) -> rusqlite::Result<T> {
+        self.get::<_, String>(index).map(T::from)
+    }
+
+    fn id_opt<T: From<String>>(&self, index: usize) -> rusqlite::Result<Option<T>> {
+        Ok(self.get::<_, Option<String>>(index)?.map(T::from))
+    }
+
+    fn parsed<T>(&self, index: usize, parse: fn(&str) -> Option<T>) -> rusqlite::Result<T> {
+        parse_column(index, &self.get::<_, String>(index)?, parse)
+    }
+
+    fn parsed_opt<T>(
+        &self,
+        index: usize,
+        parse: fn(&str) -> Option<T>,
+    ) -> rusqlite::Result<Option<T>> {
+        self.get::<_, Option<String>>(index)?
+            .map(|value| parse_column(index, &value, parse))
+            .transpose()
+    }
+
+    fn json<T: DeserializeOwned>(&self, index: usize) -> rusqlite::Result<T> {
+        json_column(index, &self.get::<_, String>(index)?)
+    }
+
+    fn json_opt<T: DeserializeOwned>(&self, index: usize) -> rusqlite::Result<Option<T>> {
+        self.get::<_, Option<String>>(index)?
+            .map(|text| json_column(index, &text))
+            .transpose()
+    }
+
+    fn unsigned(&self, index: usize) -> rusqlite::Result<u64> {
+        Ok(from_db(self.get::<_, i64>(index)?))
+    }
+}
+
+pub(super) fn to_db(value: u64) -> i64 {
+    value as i64
+}
+
+pub(super) fn from_db(value: i64) -> u64 {
+    value as u64
 }

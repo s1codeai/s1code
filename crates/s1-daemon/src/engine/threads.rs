@@ -63,14 +63,7 @@ impl Engine {
         thread_id: &ThreadId,
     ) -> Result<s1_protocol::worktree::ThreadDeleted, RpcError> {
         let thread = self.store().thread(thread_id)?;
-        if thread.worktree_setup.is_some_and(|stage| {
-            thread.worktree_path.is_some()
-                || !matches!(
-                    stage,
-                    s1_protocol::worktree::WorktreeSetup::Failed
-                        | s1_protocol::worktree::WorktreeSetup::Cancelled
-                )
-        }) {
+        if crate::store::setup_in_progress(&thread) {
             return Err(ErrorCode::ThreadBusy.into());
         }
         for side in self.side_chats(thread_id)? {
@@ -93,9 +86,7 @@ impl Engine {
         });
         for child in children {
             if let Ok(thread) = self.store().thread(&child) {
-                self.hub().publish_env(&EnvEvent::ThreadUpserted {
-                    thread: Box::new(thread),
-                });
+                self.hub().thread_upserted(&thread);
             }
         }
         let worktree_path = match thread.worktree_path {
@@ -152,9 +143,7 @@ impl Engine {
             Actor::User,
             at,
         ))?;
-        self.hub().publish_env(&EnvEvent::ThreadUpserted {
-            thread: Box::new(thread.clone()),
-        });
+        self.hub().thread_upserted(&thread);
         Ok(thread)
     }
 
@@ -228,9 +217,7 @@ impl Engine {
                 self.request_worktree_cleanup();
             }
         }
-        self.hub().publish_env(&EnvEvent::ThreadUpserted {
-            thread: Box::new(thread.clone()),
-        });
+        self.hub().thread_upserted(&thread);
         if let Some(archived) = params.archived {
             self.cascade_archive(&params.thread_id, archived)?;
         }
@@ -262,9 +249,7 @@ impl Engine {
                 self.terminals.close_thread(&side.thread_id);
                 self.reload(&side.thread_id);
             }
-            self.hub().publish_env(&EnvEvent::ThreadUpserted {
-                thread: Box::new(side),
-            });
+            self.hub().thread_upserted(&side);
         }
         Ok(())
     }
@@ -381,9 +366,7 @@ impl Engine {
         } else {
             thread
         };
-        self.hub().publish_env(&EnvEvent::ThreadUpserted {
-            thread: Box::new(thread.clone()),
-        });
+        self.hub().thread_upserted(&thread);
         Ok(thread)
     }
 }

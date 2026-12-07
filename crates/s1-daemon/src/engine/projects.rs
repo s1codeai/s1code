@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::ThreadId;
@@ -50,7 +50,7 @@ impl Engine {
         &self,
         params: ProjectCreateParams,
     ) -> Result<ProjectSummary, RpcError> {
-        let root = canonical_dir(&params.workspace_root)?;
+        let root = canonical_dir(&params.workspace_root, &process_home())?;
         let name = params.name.unwrap_or_else(|| {
             Path::new(&root)
                 .file_name()
@@ -166,21 +166,8 @@ pub(super) fn scratch_refused() -> RpcError {
     RpcError::new(ErrorCode::InvalidParams).with("reason", "scratch_project")
 }
 
-fn expand_home(path: &str, home: Option<&Path>) -> PathBuf {
-    let rest = match path.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => rest.trim_start_matches('/'),
-        _ => return PathBuf::from(path),
-    };
-    match home {
-        Some(home) if rest.is_empty() => home.to_path_buf(),
-        Some(home) => home.join(rest),
-        None => PathBuf::from(path),
-    }
-}
-
-fn canonical_dir(path: &str) -> Result<String, RpcError> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let expanded = expand_home(path.trim(), home.as_deref());
+fn canonical_dir(path: &str, env: &s1_provider::Env) -> Result<String, RpcError> {
+    let expanded = s1_provider::expand_home(path.trim(), env);
     let canonical =
         std::fs::canonicalize(expanded).map_err(|_| RpcError::not_found("directory", path))?;
     if !canonical.is_dir() {
@@ -191,21 +178,32 @@ fn canonical_dir(path: &str) -> Result<String, RpcError> {
     Ok(canonical.display().to_string())
 }
 
+fn process_home() -> s1_provider::Env {
+    std::env::var("HOME")
+        .into_iter()
+        .map(|home| ("HOME".to_owned(), home))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::expand_home;
-    use std::path::{Path, PathBuf};
+    use super::canonical_dir;
 
     #[test]
-    fn expand_home_resolves_tilde_paths_only() {
-        let home = Some(Path::new("/Users/me"));
-        assert_eq!(expand_home("~", home), PathBuf::from("/Users/me"));
+    fn canonical_dir_expands_tilde_paths_only() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("app")).unwrap();
+        let real = std::fs::canonicalize(home.path()).unwrap();
+        let env = [("HOME".to_owned(), home.path().display().to_string())].into();
         assert_eq!(
-            expand_home("~/code/app", home),
-            PathBuf::from("/Users/me/code/app")
+            canonical_dir("~", &env).unwrap(),
+            real.display().to_string()
         );
-        assert_eq!(expand_home("/srv/app", home), PathBuf::from("/srv/app"));
-        assert_eq!(expand_home("~other/app", home), PathBuf::from("~other/app"));
-        assert_eq!(expand_home("~/app", None), PathBuf::from("~/app"));
+        assert_eq!(
+            canonical_dir(" ~/app ", &env).unwrap(),
+            real.join("app").display().to_string()
+        );
+        assert!(canonical_dir("~other/app", &env).is_err());
+        assert!(canonical_dir("~/app", &s1_provider::Env::new()).is_err());
     }
 }

@@ -77,22 +77,16 @@ impl Store {
         thread: &ThreadId,
         turn: &TurnId,
     ) -> StoreResult<Vec<Item>> {
-        let conn = self.conn.locked();
-        let mut stmt = conn.prepare(
+        let items: Vec<Item> = row::json_list(
+            &self.conn.locked(),
             "SELECT payload_json FROM thread_items WHERE thread_id = ?1 AND turn_id = ?2
              ORDER BY first_seq",
+            params![thread.as_str(), turn.as_str()],
         )?;
-        let rows = stmt.query_map(params![thread.as_str(), turn.as_str()], |r| {
-            r.get::<_, String>(0)
-        })?;
-        let mut items = Vec::new();
-        for json in rows {
-            let item: Item = serde_json::from_str(&json?)?;
-            if !item.status.is_terminal() {
-                items.push(item);
-            }
-        }
-        Ok(items)
+        Ok(items
+            .into_iter()
+            .filter(|item| !item.status.is_terminal())
+            .collect())
     }
 
     pub(super) fn open_turn(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {
@@ -103,9 +97,8 @@ impl Store {
                 "SELECT turn_id FROM turns WHERE thread_id = ?1 AND ended_at IS NULL
                  ORDER BY started_at DESC LIMIT 1",
                 [thread.as_str()],
-                |r| r.get::<_, String>(0),
+                |r| r.id(0),
             )
-            .optional()?
-            .map(TurnId::from_raw))
+            .optional()?)
     }
 }

@@ -33,7 +33,7 @@ impl Store {
             .query_row(
                 "SELECT detail_json, status FROM pending_permissions WHERE request_id = ?1",
                 [request.as_str()],
-                |r| Ok((r.get(0)?, parsed(r, 1, PermissionStatus::parse)?)),
+                |r| Ok((r.get(0)?, r.parsed(1, PermissionStatus::parse)?)),
             )
             .optional()?
             .ok_or(StoreError::NotFound("permission"))?;

@@ -375,10 +375,7 @@ impl Pricing {
             if let Some((saved, _)) = &fetched
                 && let Ok(bytes) = serde_json::to_vec(saved)
             {
-                let temporary = path.with_extension("json.tmp");
-                if tokio::fs::write(&temporary, bytes).await.is_ok() {
-                    let _ = tokio::fs::rename(&temporary, &path).await;
-                }
+                let _ = tokio::task::spawn_blocking(move || save_rates(&path, &bytes)).await;
             }
             let mut state = cache.lock().await;
             state.refresh = None;
@@ -431,10 +428,30 @@ async fn fetch_rates() -> Option<(SavedRates, Table)> {
     None
 }
 
+fn save_rates(path: &Path, bytes: &[u8]) {
+    let _ = crate::atomic_file::write_atomic(path, |file| std::io::Write::write_all(file, bytes));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn saved_rates_are_private_and_leave_no_temporary_file() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("usage-model-rates.json");
+        save_rates(&path, b"{}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"{}");
+        assert!(!home.path().join("usage-model-rates.json.tmp").exists());
+        assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
 
     #[test]
     fn price_uses_provider_aliases_cache_tiers_and_explicit_overrides() {

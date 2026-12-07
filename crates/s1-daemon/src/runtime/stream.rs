@@ -64,9 +64,7 @@ impl Runtime {
         report.updated_at = now_ms();
         match self.store().set_context_report(&self.thread_id, &report) {
             Ok(thread) => {
-                self.shared.hub.publish_env(&EnvEvent::ThreadUpserted {
-                    thread: Box::new(thread),
-                });
+                self.shared.hub.thread_upserted(&thread);
             }
             Err(error) => tracing::warn!(%error, "failed to record context usage"),
         }
@@ -85,9 +83,7 @@ impl Runtime {
     pub(super) fn on_git_status(&self, status: Option<&s1_protocol::model::GitStatus>) {
         match self.store().set_git_status(&self.thread_id, status) {
             Ok(Some(thread)) => {
-                self.shared.hub.publish_env(&EnvEvent::ThreadUpserted {
-                    thread: Box::new(thread),
-                });
+                self.shared.hub.thread_upserted(&thread);
             }
             Ok(None) => {}
             Err(error) => tracing::warn!(%error, "failed to record workspace Git status"),

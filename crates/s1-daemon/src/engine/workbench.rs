@@ -85,8 +85,7 @@ impl Engine {
     ) -> Result<Option<GitStatus>, RpcError> {
         let path = self.shared.checkout_path(&thread_id)?;
         let thread = self.store().thread(&thread_id)?;
-        if (thread.worktree_removed
-            || thread.worktree_path.is_some() && !path.join(".git").exists())
+        if (thread.worktree_removed || crate::runtime::checkout_missing(&thread, &path))
             && let Ok(_guard) = self.checkout_lock(&path).try_lock_owned()
             && let Err(error) = self.reconcile_worktree(&thread_id).await
         {

@@ -4,7 +4,8 @@ use s1_protocol::ids::{ThreadId, TurnId};
 
 use s1_protocol::event::ThreadEvent;
 
-use super::{Store, StoreError, StoreResult, append_in, parsed};
+use super::row::{self, RowExt};
+use super::{Store, StoreError, StoreResult, append_in};
 
 use crate::sync::LockExt;
 
@@ -14,10 +15,10 @@ const SELECT: &str =
 fn checkpoint_from_row(r: &Row<'_>) -> rusqlite::Result<(Checkpoint, String)> {
     Ok((
         Checkpoint {
-            thread_id: ThreadId::from_raw(r.get::<_, String>(0)?),
+            thread_id: r.id(0)?,
             ordinal: r.get(1)?,
-            turn_id: r.get::<_, Option<String>>(2)?.map(TurnId::from_raw),
-            status: parsed(r, 3, CheckpointStatus::parse)?,
+            turn_id: r.id_opt(2)?,
+            status: r.parsed(3, CheckpointStatus::parse)?,
             files: Vec::new(),
             captured_at: r.get(5)?,
         },
@@ -76,6 +77,12 @@ fn with_files((mut checkpoint, files): (Checkpoint, String)) -> StoreResult<Chec
     Ok(checkpoint)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadyCheckpoint {
+    Replace,
+    Keep,
+}
+
 impl Store {
     pub fn record_checkpoint(&self, checkpoint: &Checkpoint) -> StoreResult<()> {
         upsert(&self.conn.locked(), checkpoint)
@@ -86,7 +93,7 @@ impl Store {
         checkpoint: &Checkpoint,
         at: s1_protocol::model::Timestamp,
     ) -> StoreResult<Option<(u64, ThreadEvent)>> {
-        self.save_checkpoint_event(checkpoint, at, false)
+        self.save_checkpoint_event(checkpoint, at, ReadyCheckpoint::Replace)
     }
 
     pub fn abandon_checkpoint(
@@ -94,20 +101,20 @@ impl Store {
         checkpoint: &Checkpoint,
         at: s1_protocol::model::Timestamp,
     ) -> StoreResult<Option<(u64, ThreadEvent)>> {
-        self.save_checkpoint_event(checkpoint, at, true)
+        self.save_checkpoint_event(checkpoint, at, ReadyCheckpoint::Keep)
     }
 
     fn save_checkpoint_event(
         &self,
         checkpoint: &Checkpoint,
         at: s1_protocol::model::Timestamp,
-        keep_ready: bool,
+        ready: ReadyCheckpoint,
     ) -> StoreResult<Option<(u64, ThreadEvent)>> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         let query = format!("{SELECT} WHERE thread_id = ?1 AND ordinal = ?2");
         let key = params![checkpoint.thread_id.as_str(), checkpoint.ordinal];
-        if keep_ready
+        if ready == ReadyCheckpoint::Keep
             && tx
                 .query_row(&query, key, checkpoint_from_row)
                 .optional()?
@@ -141,26 +148,25 @@ impl Store {
     }
 
     pub fn checkpoints(&self, thread: &ThreadId) -> StoreResult<Vec<Checkpoint>> {
-        let rows: Vec<(Checkpoint, String)> = {
-            let conn = self.conn.locked();
-            let mut stmt =
-                conn.prepare(&format!("{SELECT} WHERE thread_id = ?1 ORDER BY ordinal"))?;
-            stmt.query_map([thread.as_str()], checkpoint_from_row)?
-                .collect::<Result<_, _>>()?
-        };
+        let rows = row::list(
+            &self.conn.locked(),
+            &format!("{SELECT} WHERE thread_id = ?1 ORDER BY ordinal"),
+            [thread.as_str()],
+            checkpoint_from_row,
+        )?;
         rows.into_iter().map(with_files).collect()
     }
 
     pub fn checkpoint_cleanups(&self) -> StoreResult<Vec<CheckpointCleanup>> {
         let conn = self.conn.locked();
-        super::row::list(
+        row::list(
             &conn,
             "SELECT thread_id, worktree_path, workspace_root FROM checkpoint_cleanups
              ORDER BY thread_id",
             [],
             |r| {
                 Ok(CheckpointCleanup {
-                    thread_id: ThreadId::from_raw(r.get::<_, String>(0)?),
+                    thread_id: r.id(0)?,
                     worktree_path: r.get(1)?,
                     workspace_root: r.get(2)?,
                 })
@@ -186,15 +192,15 @@ impl Store {
                        AND o.rolled_back_at IS NULL)
                  FROM turns t WHERE t.turn_id = ?1",
                 [turn.as_str()],
-                |r| Ok((ThreadId::from_raw(r.get::<_, String>(0)?), r.get(1)?)),
+                |r| Ok((r.id(0)?, r.get(1)?)),
             )
             .optional()?
             .ok_or(StoreError::NotFound("turn"))
     }
 
     pub fn turns_missing_checkpoints(&self) -> StoreResult<Vec<TurnId>> {
-        let conn = self.conn.locked();
-        let mut stmt = conn.prepare(
+        row::ids(
+            &self.conn.locked(),
             "SELECT t.turn_id FROM turns t
              WHERE t.ended_at IS NOT NULL
                AND t.rolled_back_at IS NULL
@@ -203,10 +209,7 @@ impl Store {
                AND EXISTS (SELECT 1 FROM checkpoints c WHERE c.thread_id = t.thread_id)
                AND NOT EXISTS (SELECT 1 FROM checkpoints c
                                WHERE c.thread_id = t.thread_id AND c.turn_id = t.turn_id)",
-        )?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        Ok(rows
-            .map(|r| r.map(TurnId::from_raw))
-            .collect::<Result<_, _>>()?)
+            [],
+        )
     }
 }

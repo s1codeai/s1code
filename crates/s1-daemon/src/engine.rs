@@ -33,6 +33,10 @@ pub struct DaemonPaths {
     pub log: Option<PathBuf>,
 }
 
+pub(crate) fn configured_home(home: &Path) -> Option<&Path> {
+    (!home.as_os_str().is_empty()).then_some(home)
+}
+
 pub struct Engine {
     shared: Shared,
     clock: Clock,
@@ -260,7 +264,7 @@ impl Engine {
             let (thread_id, _) = self.store().turn_ordinal(&turn)?;
             let thread = self.store().thread(&thread_id)?;
             let project = self.store().project(&thread.project_id)?;
-            let cwd = PathBuf::from(thread.worktree_path.unwrap_or(project.workspace_root));
+            let cwd = crate::runtime::checkout_of(&thread, &project.workspace_root);
             self.shared
                 .checkpoints
                 .spawn_capture(self.shared.store.clone(), turn, cwd);

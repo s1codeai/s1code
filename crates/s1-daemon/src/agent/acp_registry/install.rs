@@ -11,32 +11,7 @@ use tokio::process::Command;
 
 use super::RegistryError;
 use super::index::{Distribution, Package, identifier};
-
-pub(super) async fn executable(path: &Path) -> bool {
-    let Ok(metadata) = fs::metadata(path).await else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    metadata.is_file()
-}
-
-pub(super) async fn find_runner(name: &str, env: &Env) -> Option<PathBuf> {
-    for directory in std::env::split_paths(env.get("PATH")?) {
-        if !directory.is_absolute() {
-            continue;
-        }
-        let path = directory.join(name);
-        if executable(&path).await {
-            return Some(path);
-        }
-    }
-    None
-}
+use crate::agent::path::prepend_path;
 
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
@@ -119,11 +94,10 @@ pub(super) async fn package(
     let bin = root.join("bin");
     let mut command = Command::new(manager);
     command.env_clear().envs(env).current_dir(root);
-    if let (Some(manager_bin), Some(path)) = (manager.parent(), env.get("PATH")) {
-        let paths = std::iter::once(manager_bin.to_owned()).chain(std::env::split_paths(path));
-        if let Ok(path) = std::env::join_paths(paths) {
-            command.env("PATH", path);
-        }
+    if let (Some(manager_bin), Some(path)) = (manager.parent(), env.get("PATH"))
+        && let Some(path) = prepend_path(manager_bin, path)
+    {
+        command.env("PATH", path);
     }
     let (name, version) = package_parts(distribution, package).ok_or(RegistryError::Catalog)?;
     let unscoped = name.rsplit('/').next().unwrap_or(name);

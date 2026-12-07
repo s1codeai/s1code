@@ -10,7 +10,8 @@ use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::worktree::WorktreeSetup;
 use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeCleanupTrigger, WorktreeRecovery};
 
-use super::{Store, StoreResult, json_column};
+use super::row::{self, RowExt};
+use super::{Store, StoreResult};
 
 pub(crate) struct DeletedWorktree {
     pub path: String,
@@ -85,35 +86,32 @@ impl Store {
             .map(|status| serde_json::to_string(&status))
             .transpose()?;
         let conn = self.conn.locked();
-        let mut statement = conn.prepare(
+        let ids: Vec<ThreadId> = row::ids(
+            &conn,
             "UPDATE threads SET worktree_recovery = ?2, worktree_removed = ?3, git_status = NULL
              WHERE worktree_path = ?1 AND (worktree_recovery IS NOT ?2 OR worktree_removed IS NOT ?3)
              RETURNING thread_id",
+            rusqlite::params![path, value, status.is_some()],
         )?;
-        let ids = statement
-            .query_map(rusqlite::params![path, value, status.is_some()], |row| {
-                row.get::<_, String>(0).map(ThreadId::from_raw)
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        drop(statement);
         drop(conn);
         ids.iter().map(|id| self.thread(id)).collect()
     }
 
     pub(crate) fn deleted_worktrees(&self) -> StoreResult<Vec<DeletedWorktree>> {
         let conn = self.conn.locked();
-        let mut statement = conn.prepare(
+        row::list(
+            &conn,
             "SELECT path, project_id, thread_id, title FROM deleted_worktrees ORDER BY path",
-        )?;
-        let rows = statement.query_map([], |row| {
-            Ok(DeletedWorktree {
-                path: row.get(0)?,
-                project_id: ProjectId::from_raw(row.get::<_, String>(1)?),
-                thread_id: ThreadId::from_raw(row.get::<_, String>(2)?),
-                title: row.get(3)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+            [],
+            |row| {
+                Ok(DeletedWorktree {
+                    path: row.get(0)?,
+                    project_id: row.id(1)?,
+                    thread_id: row.id(2)?,
+                    title: row.get(3)?,
+                })
+            },
+        )
     }
 
     pub(crate) fn worktree_removed(&self, paths: &[String]) -> StoreResult<Vec<ThreadSummary>> {
@@ -121,16 +119,14 @@ impl Store {
         let tx = conn.transaction()?;
         let mut ids = Vec::new();
         for path in paths {
-            let mut statement = tx.prepare(
+            ids.extend(row::ids::<ThreadId, _>(
+                &tx,
                 "UPDATE threads SET worktree_removed = 1, git_status = NULL, name_worktree_branch = 0,
                     worktree_recovery = '\"restorable\"'
                  WHERE worktree_path = ?1 AND (worktree_removed = 0 OR worktree_recovery IS NOT '\"restorable\"')
                  RETURNING thread_id",
-            )?;
-            let rows = statement.query_map([path], |row| {
-                row.get::<_, String>(0).map(ThreadId::from_raw)
-            })?;
-            ids.extend(rows.collect::<Result<Vec<_>, _>>()?);
+                [path],
+            )?);
             tx.execute("DELETE FROM deleted_worktrees WHERE path = ?1", [path])?;
             tx.execute(
                 "UPDATE provisioned_worktrees SET removal_incomplete = 0 WHERE path = ?1",
@@ -143,30 +139,29 @@ impl Store {
     }
 
     pub(crate) fn last_worktree_cleanup(&self) -> StoreResult<Option<WorktreeCleanupReport>> {
-        let conn = self.conn.locked();
-        let payload = conn
+        Ok(self
+            .conn
+            .locked()
             .query_row(
                 "SELECT payload FROM worktree_cleanup_report WHERE id = 1",
                 [],
-                |row| row.get::<_, String>(0),
+                |row| row.json(0),
             )
-            .optional()?;
-        Ok(json_column(0, payload)?)
+            .optional()?)
     }
 
     pub(crate) fn last_automatic_worktree_cleanup(
         &self,
     ) -> StoreResult<Option<WorktreeCleanupReport>> {
-        let payload = self
+        Ok(self
             .conn
             .locked()
             .query_row(
                 "SELECT payload FROM worktree_automatic_report WHERE id = 1",
                 [],
-                |row| row.get::<_, String>(0),
+                |row| row.json(0),
             )
-            .optional()?;
-        Ok(json_column(0, payload)?)
+            .optional()?)
     }
 
     pub(crate) fn save_worktree_cleanup(&self, report: &WorktreeCleanupReport) -> StoreResult<()> {
@@ -305,24 +300,25 @@ impl Store {
 
     pub(crate) fn worktree_claims(&self) -> StoreResult<Vec<WorktreeClaim>> {
         let conn = self.conn.locked();
-        let mut statement = conn.prepare(
+        row::list(
+            &conn,
             "SELECT path, repository, branch, lock_reason, interrupted, branch_oid, rollback_failed, rename_to FROM worktree_claims ORDER BY path",
-        )?;
-        let rows = statement.query_map([], |row| {
-            Ok(WorktreeClaim {
-                repository: PathBuf::from(row.get::<_, String>(1)?),
-                tree: Worktree {
-                    path: PathBuf::from(row.get::<_, String>(0)?),
-                    branch: row.get(2)?,
-                    lock_reason: row.get(3)?,
-                },
-                interrupted: row.get(4)?,
-                branch_oid: row.get(5)?,
-                rollback_failed: row.get(6)?,
-                rename_to: row.get(7)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+            [],
+            |row| {
+                Ok(WorktreeClaim {
+                    repository: PathBuf::from(row.get::<_, String>(1)?),
+                    tree: Worktree {
+                        path: PathBuf::from(row.get::<_, String>(0)?),
+                        branch: row.get(2)?,
+                        lock_reason: row.get(3)?,
+                    },
+                    interrupted: row.get(4)?,
+                    branch_oid: row.get(5)?,
+                    rollback_failed: row.get(6)?,
+                    rename_to: row.get(7)?,
+                })
+            },
+        )
     }
 
     pub(crate) fn finish_worktree_claim(&self, tree: &Worktree) -> StoreResult<()> {

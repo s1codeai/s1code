@@ -3,7 +3,8 @@ use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::model::{Actor, Timestamp};
 use s1_protocol::task::{TransferKind, TransferStatus};
 
-use super::{Store, StoreResult, parse_column};
+use super::row::{self, RowExt};
+use super::{Store, StoreResult};
 
 use crate::sync::LockExt;
 
@@ -52,13 +53,13 @@ const COLUMNS: &str =
 fn read_transfer(row: &Row<'_>) -> rusqlite::Result<ContextTransfer> {
     Ok(ContextTransfer {
         transfer_id: row.get(0)?,
-        kind: parse_column(1, &row.get::<_, String>(1)?, TransferKind::parse)?,
-        source_thread_id: ThreadId::from_raw(row.get::<_, String>(2)?),
-        target_thread_id: ThreadId::from_raw(row.get::<_, String>(3)?),
-        source_run_id: row.get::<_, Option<String>>(4)?.map(TurnId::from_raw),
-        status: parse_column(5, &row.get::<_, String>(5)?, TransferStatus::parse)?,
+        kind: row.parsed(1, TransferKind::parse)?,
+        source_thread_id: row.id(2)?,
+        target_thread_id: row.id(3)?,
+        source_run_id: row.id_opt(4)?,
+        status: row.parsed(5, TransferStatus::parse)?,
         error: row.get(6)?,
-        created_by: parse_column(7, &row.get::<_, String>(7)?, Actor::parse)?,
+        created_by: row.parsed(7, Actor::parse)?,
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
     })
@@ -90,7 +91,7 @@ impl Store {
         thread: &ThreadId,
     ) -> StoreResult<Vec<ContextTransfer>> {
         let conn = self.conn.locked();
-        super::row::list(
+        row::list(
             &conn,
             &format!(
                 "SELECT {COLUMNS} FROM context_transfers WHERE {filter} ORDER BY created_at, rowid"

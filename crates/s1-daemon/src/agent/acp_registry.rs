@@ -14,12 +14,13 @@ use s1_protocol::acp_registry::{
     AcpRegistryTarget,
 };
 use s1_provider::Env;
+
+use crate::agent::path::{find_executable, is_executable_file};
 use tokio::fs;
 use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex;
 
 use index::{Agent, Distribution, MAX_INDEX_BYTES, identifier};
-use install::{executable, find_runner};
 
 const INDEX_URL: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 const FRESH_FOR: Duration = Duration::from_secs(300);
@@ -214,7 +215,7 @@ impl Registry {
         if let Some(executable) = &self.fixture_executable {
             return Some(executable.clone());
         }
-        find_runner(name, env).await
+        find_executable(name, env.get("PATH").map(String::as_str))
     }
 
     pub(crate) async fn list(&self, env: &Env) -> AcpRegistryResult<AcpRegistryCatalog> {
@@ -389,16 +390,15 @@ async fn atomic_write(path: PathBuf, bytes: Vec<u8>) -> Result<(), RegistryError
     tokio::task::spawn_blocking(move || {
         let parent = path.parent().ok_or(RegistryError::Catalog)?;
         std::fs::create_dir_all(parent)?;
-        let mut file = tempfile::NamedTempFile::new_in(parent)?;
-        file.write_all(&bytes)?;
-        file.persist(path).map_err(|error| error.error)?;
+        crate::atomic_file::write_atomic(&path, |file| file.write_all(&bytes))
+            .map_err(io::Error::from)?;
         Ok(())
     })
     .await?
 }
 
 async fn verify_executable(root: &Path, path: &Path) -> Option<()> {
-    if !executable(path).await {
+    if !is_executable_file(path) {
         return None;
     }
     let resolved = fs::canonicalize(path).await.ok()?;

@@ -4,103 +4,30 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use s1_protocol::model::{
-    AgentInfo, AgentKind, AgentStatus, ModelInfo, ProviderAuth, ProviderAuthStatus,
-    ProviderCatalog, ProviderHealth, ProviderState, ProviderStatusMessage, Timestamp, UsageLimits,
-    now_ms,
+    AgentInfo, AgentKind, AgentStatus, ProviderAuthStatus, ProviderCatalog, ProviderState,
+    UsageLimits,
 };
 use s1_protocol::settings::{AgentSettings, Settings};
 use s1_provider::{
-    AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, LaunchCommand, Provider,
-    ProviderStatus, SessionConfig, StartError, expand_home,
+    AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, LaunchCommand, Provider, SessionConfig,
+    StartError, expand_home,
 };
 
 use s1_protocol::shell::split_words;
 
+use crate::agent::path::{agent_home, prepend_path};
 use crate::settings::SettingsStore;
 use crate::sync::LockExt;
+
+mod models;
+mod probe;
+
+use models::{merge_models, union_efforts};
+use probe::{StatusCache, merge_limits, provider_health};
 
 pub type Start = BoxFuture<Result<DriverHandle, StartError>>;
 
 type Limits = Arc<Mutex<HashMap<String, UsageLimits>>>;
-#[derive(Clone)]
-struct Probe {
-    status: ProviderStatus,
-    checked_at: Timestamp,
-    shadow_home_invalid: bool,
-    location: ProbeLocation,
-}
-
-#[derive(Clone, Default)]
-struct ProbeLocation {
-    executable: Option<String>,
-    config_dir: Option<String>,
-}
-
-impl ProbeLocation {
-    async fn read(kind: AgentKind, command: &LaunchCommand) -> Self {
-        let program = Path::new(&command.program);
-        let candidates = if command.program.contains(std::path::MAIN_SEPARATOR) {
-            vec![program.to_owned()]
-        } else {
-            command
-                .env
-                .get("PATH")
-                .into_iter()
-                .flat_map(std::env::split_paths)
-                .map(|path| path.join(program))
-                .collect()
-        };
-        let mut executable = None;
-        for candidate in candidates {
-            if tokio::fs::metadata(&candidate)
-                .await
-                .is_ok_and(|file| is_executable(&file))
-            {
-                executable = std::path::absolute(candidate)
-                    .ok()
-                    .map(|path| path.to_string_lossy().into_owned());
-                break;
-            }
-        }
-        let config_dir = match kind {
-            AgentKind::Claude => Some(("CLAUDE_CONFIG_DIR", "~/.claude")),
-            AgentKind::Codex => Some(("CODEX_HOME", "~/.codex")),
-            AgentKind::Dsh => Some(("DSH_HOME", "~/.dsh")),
-            AgentKind::Pi => Some(("PI_CODING_AGENT_DIR", "~/.pi/agent")),
-            AgentKind::Opencode => Some(("XDG_DATA_HOME", "~/.local/share")),
-            AgentKind::Acp | AgentKind::Agy | AgentKind::Fake => None,
-        }
-        .map(|(variable, fallback)| {
-            expand_home(
-                command.env.get(variable).map_or(fallback, String::as_str),
-                &command.env,
-            )
-        });
-        Self {
-            executable,
-            config_dir,
-        }
-    }
-}
-
-#[cfg(unix)]
-fn is_executable(file: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    file.is_file() && file.permissions().mode() & 0o111 != 0
-}
-
-#[cfg(not(unix))]
-fn is_executable(file: &std::fs::Metadata) -> bool {
-    file.is_file()
-}
-
-#[derive(Default)]
-struct StatusCache {
-    results: HashMap<String, Probe>,
-    retained: HashMap<String, Vec<ModelInfo>>,
-    pending: HashMap<String, u64>,
-    generation: u64,
-}
 
 type ProviderFactory = fn() -> Arc<dyn Provider>;
 
@@ -138,128 +65,6 @@ pub struct Launcher {
     limits: Limits,
     catalogs: Catalogs,
     settings: Arc<SettingsStore>,
-}
-
-fn provider_health(
-    kind: AgentKind,
-    enabled: bool,
-    result: Option<&Probe>,
-) -> Option<ProviderHealth> {
-    use ProviderState::*;
-    use ProviderStatusMessage::*;
-    let installed = result.is_some_and(|probe| probe.status.installed);
-    let auth = result
-        .map(|Probe { status, .. }| ProviderAuth {
-            status: match status.authenticated {
-                Some(true) => ProviderAuthStatus::Authenticated,
-                Some(false) => ProviderAuthStatus::Unauthenticated,
-                None => ProviderAuthStatus::Unknown,
-            },
-            kind: status.account.kind.clone(),
-            label: status.account.label.clone(),
-            email: status.account.email.clone(),
-        })
-        .unwrap_or_default();
-    let (state, message) = if !enabled {
-        (Disabled, None)
-    } else if result?.shadow_home_invalid {
-        (Error, Some(ShadowHomeInvalid))
-    } else if !installed {
-        (Error, Some(CliMissing))
-    } else if result.is_some_and(|probe| probe.status.version_unsupported) {
-        (Error, Some(VersionUnsupported))
-    } else if auth.status == ProviderAuthStatus::Unauthenticated {
-        (Warning, Some(SignInRequired))
-    } else if kind == AgentKind::Agy && auth.status == ProviderAuthStatus::Unknown {
-        (Warning, Some(SignInUnchecked))
-    } else if auth.status == ProviderAuthStatus::Unknown
-        && result.is_some_and(|probe| probe.status.models.is_empty())
-    {
-        (Warning, Some(CheckIncomplete))
-    } else {
-        (Ready, None)
-    };
-    Some(ProviderHealth {
-        state,
-        installed,
-        executable: result.and_then(|probe| probe.location.executable.clone()),
-        config_dir: result.and_then(|probe| probe.location.config_dir.clone()),
-        auth,
-        message,
-    })
-}
-
-fn merge_limits(limits: &Limits, agent_id: &str, fresh: UsageLimits) -> bool {
-    let mut map = limits.locked();
-    let entry = map.entry(agent_id.to_owned()).or_default();
-    let before = entry.clone();
-    entry.merge(fresh);
-    let windows_changed = entry.windows != before.windows || entry.plan != before.plan;
-    windows_changed || before.updated_at == 0
-}
-
-fn merge_models(
-    catalog: &[ModelInfo],
-    settings: &AgentSettings,
-    efforts: &[String],
-    kind: AgentKind,
-) -> Vec<ModelInfo> {
-    let mut list: Vec<ModelInfo> = catalog
-        .iter()
-        .map(|m| ModelInfo {
-            hidden: settings.hidden_models.contains(&m.model_id),
-            more: settings.more_models.contains(&m.model_id)
-                && !settings.hidden_models.contains(&m.model_id),
-            legacy: m.legacy || crate::agent::model_age::legacy(kind, &m.model_id),
-            custom: false,
-            ..m.clone()
-        })
-        .collect();
-    for id in &settings.custom_models {
-        if list.iter().any(|m| &m.model_id == id) {
-            continue;
-        }
-        list.push(ModelInfo {
-            efforts: efforts.to_vec(),
-            custom: true,
-            hidden: settings.hidden_models.contains(id),
-            more: settings.more_models.contains(id) && !settings.hidden_models.contains(id),
-            ..ModelInfo::new(id, settings.custom_model_names.get(id).unwrap_or(id))
-        });
-    }
-    list.sort_by_key(|model| {
-        let group = if model.hidden {
-            3
-        } else if model.more {
-            2
-        } else if settings.favorite_models.contains(&model.model_id) {
-            0
-        } else {
-            1
-        };
-        let index = settings
-            .model_order
-            .iter()
-            .position(|id| id == &model.model_id)
-            .unwrap_or(usize::MAX);
-        (group, index)
-    });
-    list
-}
-
-fn union_efforts(provider: Vec<String>, catalog: &[ModelInfo]) -> Vec<String> {
-    if !provider.is_empty() {
-        return provider;
-    }
-    let mut all: Vec<String> = Vec::new();
-    for model in catalog {
-        for effort in &model.efforts {
-            if !all.contains(effort) {
-                all.push(effort.clone());
-            }
-        }
-    }
-    all
 }
 
 impl Launcher {
@@ -400,9 +205,7 @@ impl Launcher {
             command.env.extend(agent.env);
             if let Some(bin) = Path::new(&launch.executable).parent()
                 && let Some(path) = command.env.get("PATH")
-                && let Ok(path) = std::env::join_paths(
-                    std::iter::once(bin.to_owned()).chain(std::env::split_paths(path)),
-                )
+                && let Some(path) = prepend_path(bin, path)
             {
                 command
                     .env
@@ -415,11 +218,7 @@ impl Launcher {
             .and_then(|instance| instance.config.shadow_home_path.as_deref())
         {
             let shadow = std::path::absolute(expand_home(shadow, &command.env))?;
-            let shared = command
-                .env
-                .get("CODEX_HOME")
-                .map(|path| expand_home(path, &command.env))
-                .unwrap_or_else(|| expand_home("~/.codex", &command.env));
+            let shared = agent_home(AgentKind::Codex, &command.env).unwrap_or_default();
             let _guard = self.homes.locked();
             crate::agent::codex_home::prepare(Path::new(&shared), &shadow)?;
             let marketplace = shadow.join(".tmp/bundled-marketplaces/openai-bundled");
@@ -616,88 +415,6 @@ impl Launcher {
             .collect()
     }
 
-    pub fn refresh(&self) -> BoxFuture<bool> {
-        self.refresh_only(None)
-    }
-
-    pub fn refresh_only(&self, only: Option<Vec<String>>) -> BoxFuture<bool> {
-        let mut cache = self.statuses.locked();
-        let settings = self.settings.get();
-        cache.generation += 1;
-        let generation = cache.generation;
-        let probes: Vec<_> = self
-            .specs(&settings)
-            .into_iter()
-            .filter(|spec| only.as_ref().is_none_or(|ids| ids.contains(&spec.id)))
-            .filter(|spec| settings.agent_or_default(&spec.id).enabled)
-            .filter_map(|spec| {
-                let provider = self.provider(&spec)?;
-                let command = self.command(&spec, &settings);
-                let shadow_home = settings
-                    .provider_instances
-                    .get(&spec.id)
-                    .is_some_and(|instance| instance.config.shadow_home_path.is_some());
-                cache.pending.insert(spec.id.clone(), generation);
-                let kind = spec.kind;
-                Some((spec.id, async move {
-                    match command {
-                        Ok(command) => {
-                            let location = ProbeLocation::read(kind, &command).await;
-                            (provider.probe(command).await, false, location)
-                        }
-                        Err(error) => {
-                            tracing::warn!(%error, "cannot prepare provider command");
-                            (
-                                ProviderStatus::default(),
-                                shadow_home,
-                                ProbeLocation::default(),
-                            )
-                        }
-                    }
-                }))
-            })
-            .collect();
-        drop(cache);
-        let statuses = self.statuses.clone();
-        let limits = self.limits.clone();
-        Box::pin(async move {
-            let handles: Vec<_> = probes
-                .into_iter()
-                .map(|(id, probe)| (id, tokio::spawn(probe)))
-                .collect();
-            let mut changed = false;
-            for (id, handle) in handles {
-                let result = handle.await;
-                let mut cache = statuses.locked();
-                if cache.pending.get(&id) != Some(&generation) {
-                    continue;
-                }
-                cache.pending.remove(&id);
-                let Ok((mut status, shadow_error, location)) = result else {
-                    continue;
-                };
-                if let Some(fresh) = status.limits.take() {
-                    changed |= merge_limits(&limits, &id, fresh);
-                }
-                if cache.results.get(&id).is_none_or(|old| {
-                    old.status != status || old.shadow_home_invalid != shadow_error
-                }) {
-                    changed = true;
-                }
-                cache.results.insert(
-                    id,
-                    Probe {
-                        status,
-                        checked_at: now_ms(),
-                        shadow_home_invalid: shadow_error,
-                        location,
-                    },
-                );
-            }
-            changed
-        })
-    }
-
     pub fn shutdown(&self) -> BoxFuture<()> {
         let managed = self.managed.locked();
         let providers: Vec<Arc<dyn Provider>> = self
@@ -717,8 +434,11 @@ impl Launcher {
 
 #[cfg(test)]
 mod tests {
+    use super::probe::{Probe, ProbeLocation};
     use super::*;
+    use s1_protocol::model::{ModelInfo, ProviderStatusMessage};
     use s1_protocol::settings::SettingsUpdateParams;
+    use s1_provider::ProviderStatus;
 
     type Calls = Arc<Mutex<Vec<(String, Vec<String>, Env)>>>;
 

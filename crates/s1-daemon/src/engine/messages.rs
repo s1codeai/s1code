@@ -43,8 +43,7 @@ impl Engine {
         let thread = self.store().thread(thread_id)?;
         if guard.is_some()
             && thread.worktree_setup.is_none()
-            && thread.worktree_path.is_some()
-            && (thread.worktree_removed || !path.join(".git").exists())
+            && crate::runtime::checkout_missing(&thread, &path)
         {
             if let Some(item_id) = self.store().accepted_item(thread_id, client_msg_id)? {
                 return Ok((

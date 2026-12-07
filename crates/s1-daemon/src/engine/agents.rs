@@ -242,7 +242,7 @@ impl Engine {
     }
 
     async fn usage_rates(&self, home: &Path) -> Arc<crate::usage::pricing::Table> {
-        if home.as_os_str().is_empty() || self.only_fake_agents() {
+        if crate::engine::configured_home(home).is_none() || self.only_fake_agents() {
             Arc::new(crate::usage::pricing::Table::default())
         } else {
             self.usage_pricing.rates(home).await

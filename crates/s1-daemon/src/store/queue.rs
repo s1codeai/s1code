@@ -8,6 +8,7 @@ use s1_protocol::model::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::row::{self, RowExt};
 use super::{Store, StoreResult, append_in, bump_thread, insert_event, next_seq, upsert_item};
 
 use crate::sync::LockExt;
@@ -72,10 +73,10 @@ pub(super) fn pending_initial(
         .query_row(
             &format!("SELECT {COLUMNS} FROM thread_queue WHERE thread_id=?1 AND client_msg_id=?2"),
             params![thread.as_str(), ClientMsgId::initial(thread).as_str()],
-            read_entry,
+            QueueRow::read,
         )
         .optional()?;
-    row.map(entry_of)
+    row.map(QueueRow::into_entry)
         .transpose()
         .map(|entry| entry.map(|entry| entry.pending_item()))
 }
@@ -136,36 +137,45 @@ impl NewMessage {
 
 const COLUMNS: &str = "queue_id, thread_id, client_msg_id, payload_json, created_at";
 
-fn read_entry(row: &Row<'_>) -> rusqlite::Result<(String, String, Option<String>, String, i64)> {
-    Ok((
-        row.get(0)?,
-        row.get(1)?,
-        row.get(2)?,
-        row.get(3)?,
-        row.get(4)?,
-    ))
+struct QueueRow {
+    queue_id: String,
+    thread_id: ThreadId,
+    client_msg_id: Option<ClientMsgId>,
+    payload_json: String,
+    created_at: Timestamp,
 }
 
-fn entry_of(row: (String, String, Option<String>, String, i64)) -> StoreResult<QueuedMessage> {
-    let (queue_id, thread_id, client_msg_id, json, created_at) = row;
-    let payload: QueuePayload = serde_json::from_str(&json)?;
-    Ok(QueuedMessage {
-        turn_id: payload
-            .turn_id
-            .unwrap_or_else(|| TurnId::from_raw(queue_id.clone())),
-        queue_id,
-        thread_id: ThreadId::from_raw(thread_id),
-        client_msg_id: client_msg_id.map(ClientMsgId::from_raw),
-        item_id: payload.item_id,
-        text: payload.text,
-        delegated_from: payload.delegated_from,
-        fresh_context: payload.fresh_context,
-        output_schema: payload.output_schema,
-        own_turn: payload.own_turn,
-        attachments: payload.attachments,
-        context: payload.context,
-        created_at,
-    })
+impl QueueRow {
+    fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            queue_id: row.get(0)?,
+            thread_id: row.id(1)?,
+            client_msg_id: row.id_opt(2)?,
+            payload_json: row.get(3)?,
+            created_at: row.get(4)?,
+        })
+    }
+
+    fn into_entry(self) -> StoreResult<QueuedMessage> {
+        let payload: QueuePayload = serde_json::from_str(&self.payload_json)?;
+        Ok(QueuedMessage {
+            turn_id: payload
+                .turn_id
+                .unwrap_or_else(|| TurnId::from_raw(self.queue_id.clone())),
+            queue_id: self.queue_id,
+            thread_id: self.thread_id,
+            client_msg_id: self.client_msg_id,
+            item_id: payload.item_id,
+            text: payload.text,
+            delegated_from: payload.delegated_from,
+            fresh_context: payload.fresh_context,
+            output_schema: payload.output_schema,
+            own_turn: payload.own_turn,
+            attachments: payload.attachments,
+            context: payload.context,
+            created_at: self.created_at,
+        })
+    }
 }
 
 fn payload_of(entry: &QueuedMessage) -> QueuePayload {
@@ -302,15 +312,15 @@ impl Store {
     }
 
     pub fn queued(&self, thread: &ThreadId) -> StoreResult<Vec<QueuedMessage>> {
-        let rows: Vec<_> = {
-            let conn = self.conn.locked();
-            let mut stmt = conn.prepare(&format!(
+        let rows = row::list(
+            &self.conn.locked(),
+            &format!(
                 "SELECT {COLUMNS} FROM thread_queue WHERE thread_id = ?1 ORDER BY position, rowid"
-            ))?;
-            stmt.query_map([thread.as_str()], read_entry)?
-                .collect::<Result<_, _>>()?
-        };
-        rows.into_iter().map(entry_of).collect()
+            ),
+            [thread.as_str()],
+            QueueRow::read,
+        )?;
+        rows.into_iter().map(QueueRow::into_entry).collect()
     }
 
     pub fn next_queued(&self, thread: &ThreadId) -> StoreResult<Option<QueuedMessage>> {
@@ -390,14 +400,14 @@ impl Store {
             .query_row(
                 "SELECT thread_id FROM thread_queue WHERE queue_id=?1",
                 [queue_id],
-                |row| row.get::<_, String>(0),
+                |row| row.id::<ThreadId>(0),
             )
             .optional()?;
         let Some(thread) = thread else {
             return Ok(false);
         };
         Ok(self
-            .mutate_queue(&ThreadId::from_raw(thread), QueueMutation::Remove(queue_id))?
+            .mutate_queue(&thread, QueueMutation::Remove(queue_id))?
             .0
             != 0)
     }
@@ -435,12 +445,11 @@ impl Store {
     }
 
     pub fn queue_len(&self, thread: &ThreadId) -> StoreResult<u64> {
-        let n: i64 = self.conn.locked().query_row(
+        Ok(self.conn.locked().query_row(
             "SELECT count(*) FROM thread_queue WHERE thread_id = ?1",
             [thread.as_str()],
-            |r| r.get(0),
-        )?;
-        Ok(n as u64)
+            |r| r.unsigned(0),
+        )?)
     }
 
     pub fn deliver_queued(

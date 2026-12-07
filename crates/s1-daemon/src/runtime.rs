@@ -18,7 +18,8 @@ use s1_protocol::item::{
     PlanEntry, Question, SystemCode,
 };
 use s1_protocol::model::{
-    Actor, AgentKind, CreationSource, PendingPermission, ThreadStatus, ThreadSummary, now_ms,
+    Actor, AgentKind, CreationSource, PendingPermission, ThreadStatus, ThreadSummary, Timestamp,
+    now_ms,
 };
 use s1_protocol::ops::ThreadUpdateParams;
 use s1_protocol::permission::{Decision, PermissionMode, SessionScope, Verdict, command_is_delete};
@@ -118,6 +119,14 @@ impl Shared {
             }
         }
     }
+}
+
+pub(crate) fn checkout_of(thread: &ThreadSummary, project_root: &str) -> PathBuf {
+    PathBuf::from(thread.worktree_path.as_deref().unwrap_or(project_root))
+}
+
+pub(crate) fn checkout_missing(thread: &ThreadSummary, path: &Path) -> bool {
+    thread.worktree_path.is_some() && (thread.worktree_removed || !path.join(".git").exists())
 }
 
 pub type Runtimes = std::sync::Mutex<HashMap<ThreadId, RuntimeHandle>>;
@@ -337,7 +346,7 @@ impl Runtime {
         if let Ok(thread) = self.shared.store.thread(&self.thread_id)
             && let Ok(project) = self.shared.store.project(&thread.project_id)
         {
-            self.cwd = PathBuf::from(thread.worktree_path.unwrap_or(project.workspace_root));
+            self.cwd = checkout_of(&thread, &project.workspace_root);
         }
         loop {
             if self.turn.is_none() {
@@ -395,6 +404,14 @@ impl Runtime {
         }
     }
 
+    fn announce_turn(&self, turn_id: &TurnId, at: Timestamp) {
+        self.emit(ThreadEvent::TurnStarted {
+            turn_id: turn_id.clone(),
+            trigger: TurnTrigger::User,
+            at,
+        });
+    }
+
     fn publish(
         &self,
         thread: &ThreadId,
@@ -411,9 +428,7 @@ impl Runtime {
     fn set_status(&self, status: ThreadStatus) {
         match self.store().set_status(&self.thread_id, status, now_ms()) {
             Ok(thread) => {
-                self.shared.hub.publish_env(&EnvEvent::ThreadUpserted {
-                    thread: Box::new(thread),
-                });
+                self.shared.hub.thread_upserted(&thread);
                 self.shared.mcp.notices.status_changed();
             }
             Err(err) => tracing::error!(thread = %self.thread_id, "status update failed: {err}"),

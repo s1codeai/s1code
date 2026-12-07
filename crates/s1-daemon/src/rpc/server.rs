@@ -53,7 +53,7 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
         }
     });
     let lagged = Arc::new(Notify::new());
-    let mut session = Session {
+    let mut client = Client {
         engine,
         out,
         greeted: false,
@@ -69,7 +69,7 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
             }
         };
         match received {
-            Ok(Some(request)) => session.on_request(request).await,
+            Ok(Some(request)) => client.on_request(request).await,
             Ok(None) => break,
             Err(TransportError::Json(err)) => {
                 tracing::debug!("malformed request: {err}");
@@ -81,14 +81,14 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
             }
         }
     }
-    for (_, task) in session.subscriptions.drain() {
+    for (_, task) in client.subscriptions.drain() {
         task.abort();
     }
-    drop(session);
+    drop(client);
     let _ = writer_task.await;
 }
 
-struct Session {
+struct Client {
     engine: Arc<Engine>,
     out: mpsc::UnboundedSender<ServerMessage>,
     greeted: bool,
@@ -103,7 +103,7 @@ fn response(id: &str, result: Result<serde_json::Value, RpcError>) -> ServerMess
     })
 }
 
-impl Session {
+impl Client {
     fn track(&mut self, stream: StreamId, task: JoinHandle<()>) {
         if let Some(old) = self.subscriptions.insert(stream, task) {
             old.abort();

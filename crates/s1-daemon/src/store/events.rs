@@ -1,5 +1,15 @@
 use super::*;
 
+fn projected_items<P: rusqlite::Params>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
+) -> StoreResult<Vec<Item>> {
+    let mut items: Vec<Item> = row::json_list(conn, sql, params)?;
+    items.iter_mut().for_each(tool_images::project_item);
+    Ok(items)
+}
+
 impl Store {
     pub fn append(
         &self,
@@ -33,14 +43,11 @@ impl Store {
         let event = ThreadEvent::for_item(item.clone());
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let seq = next_seq(&tx, thread)?;
-        insert_event(&tx, thread, seq, &event, at)?;
-        upsert_item(&tx, thread, item, seq)?;
+        let seq = append_in(&tx, thread, &event, Some(item), at)?;
         tx.execute(
             "DELETE FROM thread_events WHERE thread_id = ?1 AND item_id = ?2 AND event_type = 'agent_delta'",
             params![thread.as_str(), item.item_id.as_str()],
         )?;
-        bump_thread(&tx, thread, seq, at)?;
         tx.commit()?;
         Ok(seq)
     }
@@ -53,7 +60,7 @@ impl Store {
     ) -> StoreResult<usize> {
         Ok(self.conn.locked().execute(
             "DELETE FROM thread_events WHERE thread_id = ?1 AND item_id = ?2 AND event_type = 'item' AND seq < ?3",
-            params![thread.as_str(), item_id.as_str(), keep_seq as i64],
+            params![thread.as_str(), item_id.as_str(), row::to_db(keep_seq)],
         )?)
     }
 
@@ -63,17 +70,15 @@ impl Store {
         after_seq: u64,
         limit: u32,
     ) -> StoreResult<Vec<(u64, ThreadEvent)>> {
-        let conn = self.conn.locked();
-        let mut stmt = conn.prepare(
+        let rows: Vec<(u64, String)> = row::list(
+            &self.conn.locked(),
             "SELECT seq, payload_json FROM thread_events
              WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
+            params![thread.as_str(), row::to_db(after_seq), limit],
+            |r| Ok((r.unsigned(0)?, r.get(1)?)),
         )?;
-        let rows = stmt.query_map(params![thread.as_str(), after_seq as i64, limit], |r| {
-            Ok((r.get::<_, i64>(0)? as u64, r.get::<_, String>(1)?))
-        })?;
         let mut out = Vec::new();
-        for row in rows {
-            let (seq, json) = row?;
+        for (seq, json) in rows {
             let mut event = serde_json::from_str(&json)?;
             if let ThreadEvent::Item { item } = &mut event {
                 tool_images::project_item(item);
@@ -84,45 +89,36 @@ impl Store {
     }
 
     pub fn event_count_after(&self, thread: &ThreadId, after_seq: u64) -> StoreResult<u64> {
-        let count: i64 = self.conn.locked().query_row(
+        Ok(self.conn.locked().query_row(
             "SELECT count(*) FROM thread_events WHERE thread_id = ?1 AND seq > ?2",
-            params![thread.as_str(), after_seq as i64],
-            |r| r.get(0),
-        )?;
-        Ok(count as u64)
+            params![thread.as_str(), row::to_db(after_seq)],
+            |r| r.unsigned(0),
+        )?)
     }
 
     pub fn snapshot(&self, thread: &ThreadId, limit: u32) -> StoreResult<(u64, Vec<Item>, bool)> {
         let conn = self.conn.locked();
-        let last_seq: i64 = conn
+        let last_seq = conn
             .query_row(
                 "SELECT last_seq FROM threads WHERE thread_id = ?1",
                 [thread.as_str()],
-                |r| r.get(0),
+                |r| r.unsigned(0),
             )
             .optional()?
             .ok_or(StoreError::NotFound("thread"))?;
-        let mut stmt = conn.prepare(
+        let mut items = projected_items(
+            &conn,
             "SELECT payload_json FROM thread_items WHERE thread_id = ?1
              ORDER BY first_seq DESC LIMIT ?2",
+            params![thread.as_str(), limit + 1],
         )?;
-        let rows = stmt.query_map(params![thread.as_str(), limit + 1], |r| {
-            r.get::<_, String>(0)
-        })?;
-        let mut items = rows
-            .map(|r| {
-                let mut item = serde_json::from_str(&r?)?;
-                tool_images::project_item(&mut item);
-                Ok(item)
-            })
-            .collect::<StoreResult<Vec<Item>>>()?;
         if let Some(pending) = queue::pending_initial(&conn, thread)? {
             items.insert(0, pending);
         }
         let has_more = items.len() > limit as usize;
         items.truncate(limit as usize);
         items.reverse();
-        Ok((last_seq as u64, items, has_more))
+        Ok((last_seq, items, has_more))
     }
 
     pub fn history(
@@ -148,20 +144,12 @@ impl Store {
             }
             None => return Err(StoreError::NotFound("item")),
         };
-        let mut stmt = conn.prepare(
+        let mut items = projected_items(
+            &conn,
             "SELECT payload_json FROM thread_items WHERE thread_id = ?1 AND first_seq < ?2
              ORDER BY first_seq DESC LIMIT ?3",
+            params![thread.as_str(), anchor, limit + 1],
         )?;
-        let rows = stmt.query_map(params![thread.as_str(), anchor, limit + 1], |r| {
-            r.get::<_, String>(0)
-        })?;
-        let mut items = rows
-            .map(|r| {
-                let mut item = serde_json::from_str(&r?)?;
-                tool_images::project_item(&mut item);
-                Ok(item)
-            })
-            .collect::<StoreResult<Vec<Item>>>()?;
         let has_more = items.len() > limit as usize;
         items.truncate(limit as usize);
         items.reverse();
@@ -182,9 +170,8 @@ impl Store {
     }
 
     pub fn timeline(&self, thread: &ThreadId) -> StoreResult<Vec<Item>> {
-        let conn = self.conn.locked();
         row::json_list(
-            &conn,
+            &self.conn.locked(),
             "SELECT payload_json FROM thread_items WHERE thread_id = ?1 ORDER BY first_seq ASC",
             params![thread.as_str()],
         )
@@ -196,7 +183,7 @@ impl Store {
             &conn,
             "SELECT seq, event_type FROM thread_events WHERE thread_id = ?1 ORDER BY seq",
             [thread.as_str()],
-            |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, String>(1)?)),
+            |r| Ok((r.unsigned(0)?, r.get::<_, String>(1)?)),
         )
     }
 }

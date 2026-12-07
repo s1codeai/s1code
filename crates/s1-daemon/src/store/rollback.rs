@@ -5,6 +5,7 @@ use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody};
 use s1_protocol::model::Timestamp;
 
+use super::row::{self, RowExt};
 use super::{Store, StoreResult, append_in};
 
 use crate::sync::LockExt;
@@ -21,14 +22,14 @@ pub struct LiveTurn {
 impl Store {
     pub fn live_turns(&self, thread: &ThreadId) -> StoreResult<Vec<LiveTurn>> {
         let conn = self.conn.locked();
-        super::row::list(
+        row::list(
             &conn,
             "SELECT turn_id, agent_id, native_turn_id, fresh_context, ended_at IS NOT NULL
              FROM turns WHERE thread_id = ?1 AND rolled_back_at IS NULL ORDER BY rowid",
             [thread.as_str()],
             |r| {
                 Ok(LiveTurn {
-                    turn_id: TurnId::from_raw(r.get::<_, String>(0)?),
+                    turn_id: r.id(0)?,
                     agent_id: r.get(1)?,
                     native_turn_id: r.get(2)?,
                     fresh_context: r.get(3)?,
@@ -69,7 +70,7 @@ impl Store {
 
     pub fn other_workspaces(&self, thread: &ThreadId) -> StoreResult<Vec<String>> {
         let conn = self.conn.locked();
-        super::row::list(
+        row::list(
             &conn,
             "SELECT COALESCE(t.worktree_path, p.workspace_root)
              FROM threads t JOIN projects p ON p.project_id = t.project_id
@@ -144,16 +145,12 @@ impl Store {
                 [thread.as_str()],
             )?,
         };
-        let dropped: Vec<TurnId> = {
-            let mut stmt = tx.prepare(
-                "SELECT turn_id FROM turns WHERE thread_id = ?1 AND rolled_back_at IS NULL
-                 ORDER BY rowid LIMIT -1 OFFSET ?2",
-            )?;
-            let rows = stmt.query_map(params![thread.as_str(), keep], |r| {
-                r.get::<_, String>(0).map(TurnId::from_raw)
-            })?;
-            rows.collect::<Result<_, _>>()?
-        };
+        let dropped: Vec<TurnId> = row::ids(
+            &tx,
+            "SELECT turn_id FROM turns WHERE thread_id = ?1 AND rolled_back_at IS NULL
+             ORDER BY rowid LIMIT -1 OFFSET ?2",
+            params![thread.as_str(), keep],
+        )?;
         for turn in &dropped {
             tx.execute(
                 "UPDATE turns SET rolled_back_at = ?2 WHERE turn_id = ?1",

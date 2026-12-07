@@ -122,7 +122,7 @@ fn agent_registry(config: Option<&Path>, web_fake_only: bool) -> anyhow::Result<
         AgentRegistry::empty()
     } else {
         config
-            .map(|path| AgentRegistry::load_with_fake(path))
+            .map(AgentRegistry::load_with_fake)
             .transpose()?
             .unwrap_or_else(AgentRegistry::builtin)
     };

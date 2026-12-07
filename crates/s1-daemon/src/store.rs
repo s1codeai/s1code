@@ -13,11 +13,12 @@ use s1_protocol::model::{
 use s1_protocol::ops::{ThreadUpdateParams, TurnSummary};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
+use s1_protocol::worktree::WorktreeSetup;
 use s1_protocol::{ErrorCode, RpcError};
 
 use crate::sync::LockExt;
 use crate::workbench::tool_images;
-use row::{json_column, parse_column, parsed};
+use row::RowExt;
 
 mod checkpoints;
 mod events;
@@ -193,55 +194,53 @@ const THREAD_SELECT: &str =
          ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup
     FROM threads";
 
+const PROJECT_SELECT: &str =
+    "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
+    FROM projects";
+
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
     Ok(ProjectSummary {
-        project_id: ProjectId::from_raw(r.get::<_, String>(0)?),
+        project_id: r.id(0)?,
         name: r.get(1)?,
         workspace_root: r.get(2)?,
         default_agent_id: r.get(3)?,
         created_at: r.get(4)?,
         updated_at: r.get(5)?,
-        kind: parse_column(6, &r.get::<_, String>(6)?, ProjectKind::parse)?,
+        kind: r.parsed(6, ProjectKind::parse)?,
     })
 }
 
 fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
     Ok(ThreadSummary {
-        thread_id: ThreadId::from_raw(r.get::<_, String>(0)?),
-        project_id: ProjectId::from_raw(r.get::<_, String>(1)?),
-        parent_thread_id: r.get::<_, Option<String>>(2)?.map(ThreadId::from_raw),
+        thread_id: r.id(0)?,
+        project_id: r.id(1)?,
+        parent_thread_id: r.id_opt(2)?,
         title: r.get(3)?,
         agent_id: r.get(4)?,
         model_id: r.get(5)?,
-        permission_mode: parsed(r, 6, PermissionMode::parse)?,
-        interaction_mode: parsed(r, 7, InteractionMode::parse)?,
-        status: parsed(r, 8, ThreadStatus::parse)?,
-        last_seq: r.get::<_, i64>(9)? as u64,
+        permission_mode: r.parsed(6, PermissionMode::parse)?,
+        interaction_mode: r.parsed(7, InteractionMode::parse)?,
+        status: r.parsed(8, ThreadStatus::parse)?,
+        last_seq: r.unsigned(9)?,
         worktree_path: r.get(10)?,
         worktree_removed: r.get(31)?,
-        worktree_recovery: json_column(32, r.get(32)?)?,
-        worktree_setup: r
-            .get::<_, Option<String>>(33)?
-            .map(|value| parse_column(33, &value, s1_protocol::worktree::WorktreeSetup::parse))
-            .transpose()?,
+        worktree_recovery: r.json_opt(32)?,
+        worktree_setup: r.parsed_opt(33, s1_protocol::worktree::WorktreeSetup::parse)?,
         branch: r.get(11)?,
-        git_status: json_column(27, r.get(27)?)?,
-        delegation_result: json_column(28, r.get(28)?)?,
+        git_status: r.json_opt(27)?,
+        delegation_result: r.json_opt(28)?,
         context_updated_at: r.get(29)?,
-        pending_request: json_column(30, r.get(30)?)?,
+        pending_request: r.json_opt(30)?,
         archived: r.get::<_, Option<i64>>(12)?.is_some(),
         created_at: r.get(13)?,
         updated_at: r.get(14)?,
         effort: r.get(15)?,
-        created_by: parse_column(16, &r.get::<_, String>(16)?, Actor::parse)?,
-        creation_source: parse_column(17, &r.get::<_, String>(17)?, CreationSource::parse)?,
+        created_by: r.parsed(16, Actor::parse)?,
+        creation_source: r.parsed(17, CreationSource::parse)?,
         organization: Organization {
             pinned_at: r.get(18)?,
             pin_order_key: r.get(19)?,
-            settled_override: r
-                .get::<_, Option<String>>(20)?
-                .map(|text| parse_column(20, &text, SettledOverride::parse))
-                .transpose()?,
+            settled_override: r.parsed_opt(20, SettledOverride::parse)?,
             settled_at: r.get(21)?,
             unsettled_at: r.get(22)?,
             snoozed_until: r.get(23)?,
@@ -249,6 +248,13 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
             last_snooze_wake_at: r.get(25)?,
             last_visited_at: r.get(26)?,
         },
+    })
+}
+
+pub(crate) fn setup_in_progress(thread: &ThreadSummary) -> bool {
+    thread.worktree_setup.is_some_and(|stage| {
+        thread.worktree_path.is_some()
+            || !matches!(stage, WorktreeSetup::Failed | WorktreeSetup::Cancelled)
     })
 }
 
@@ -279,15 +285,15 @@ pub(super) fn append_in(
 }
 
 pub(super) fn next_seq(tx: &rusqlite::Transaction<'_>, thread: &ThreadId) -> StoreResult<u64> {
-    let last: i64 = tx
+    let last = tx
         .query_row(
             "SELECT last_seq FROM threads WHERE thread_id = ?1",
             [thread.as_str()],
-            |r| r.get(0),
+            |r| r.unsigned(0),
         )
         .optional()?
         .ok_or(StoreError::NotFound("thread"))?;
-    Ok(last as u64 + 1)
+    Ok(last + 1)
 }
 
 pub(super) fn insert_event(
@@ -302,7 +308,7 @@ pub(super) fn insert_event(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             thread.as_str(),
-            seq as i64,
+            row::to_db(seq),
             event.event_type(),
             event.item_id().map(|i| i.as_str()),
             serde_json::to_string(tool_images::project_event(event).as_ref())?,
@@ -329,7 +335,7 @@ pub(super) fn upsert_item(
             item.turn_id.as_str(),
             item.kind(),
             serde_json::to_string(item)?,
-            seq as i64
+            row::to_db(seq)
         ],
     )?;
     Ok(())
@@ -343,7 +349,7 @@ pub(super) fn bump_thread(
 ) -> StoreResult<()> {
     tx.execute(
         "UPDATE threads SET last_seq = ?2, updated_at = ?3 WHERE thread_id = ?1",
-        params![thread.as_str(), seq as i64, at],
+        params![thread.as_str(), row::to_db(seq), at],
     )?;
     Ok(())
 }
@@ -660,6 +666,41 @@ mod tests {
     }
 
     #[test]
+    fn sql_enum_literals_match_their_enums() {
+        use s1_protocol::checkpoint::CheckpointStatus;
+        use s1_protocol::item::DelegationStatus;
+        use s1_protocol::task::{CompletionDelivery, CompletionWake, TransferStatus};
+        let pairs = [
+            ("waiting_approval", ThreadStatus::WaitingApproval.as_str()),
+            ("running", ThreadStatus::Running.as_str()),
+            ("pending", PermissionStatus::PENDING),
+            ("failed", WorktreeSetup::Failed.as_str()),
+            ("cancelled", WorktreeSetup::Cancelled.as_str()),
+            ("creating", WorktreeSetup::Creating.as_str()),
+            ("fetching_base", WorktreeSetup::FetchingBase.as_str()),
+            ("queued", DelegationStatus::Queued.as_str()),
+            ("starting", DelegationStatus::Starting.as_str()),
+            ("running", DelegationStatus::Running.as_str()),
+            ("waiting", DelegationStatus::Waiting.as_str()),
+            ("completed", DelegationStatus::Completed.as_str()),
+            ("failed", DelegationStatus::Failed.as_str()),
+            ("interrupted", DelegationStatus::Interrupted.as_str()),
+            ("cancelled", DelegationStatus::Cancelled.as_str()),
+            ("pending", CompletionDelivery::Pending.as_str()),
+            ("always", CompletionWake::Always.as_str()),
+            ("pending", TransferStatus::Pending.as_str()),
+            ("ready", CheckpointStatus::Ready.as_str()),
+        ];
+        for (literal, value) in pairs {
+            assert_eq!(literal, value);
+        }
+        assert_eq!(
+            serde_json::to_value([ItemStatus::Pending, ItemStatus::Running]).unwrap(),
+            serde_json::json!(["pending", "running"])
+        );
+    }
+
+    #[test]
     fn projects_are_unique_by_root() {
         let store = Store::open_in_memory().unwrap();
         store.create_project("/a", "a", None, 1).unwrap();
@@ -667,8 +708,9 @@ mod tests {
             store.create_project("/a", "again", None, 2),
             Err(StoreError::AlreadyExists)
         ));
-        assert_eq!(store.project_by_root("/a").unwrap().unwrap().name, "a");
-        assert_eq!(store.projects().unwrap().len(), 1);
+        let projects = store.projects().unwrap();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(projects[0].name, "a");
     }
 
     #[test]

@@ -158,27 +158,24 @@ impl Store {
     }
 
     pub fn runs(&self, thread: &ThreadId) -> StoreResult<Vec<RunRow>> {
-        let conn = self.conn.locked();
-        let mut stmt = conn.prepare(
+        row::list(
+            &self.conn.locked(),
             "SELECT turn_id, stop_reason, started_at, ended_at, fresh_context, output_schema,
                  output_json FROM turns
              WHERE thread_id = ?1 AND rolled_back_at IS NULL ORDER BY started_at ASC, rowid ASC",
-        )?;
-        let rows = stmt.query_map(params![thread.as_str()], |r| {
-            Ok(RunRow {
-                turn_id: TurnId::from_raw(r.get::<_, String>(0)?),
-                stop_reason: r
-                    .get::<_, Option<String>>(1)?
-                    .map(|reason| parse_column(1, &reason, StopReason::parse))
-                    .transpose()?,
-                started_at: r.get(2)?,
-                ended_at: r.get(3)?,
-                fresh_context: r.get(4)?,
-                output_schema: json_column(5, r.get(5)?)?,
-                output: json_column(6, r.get(6)?)?,
-            })
-        })?;
-        rows.map(|r| Ok(r?)).collect()
+            params![thread.as_str()],
+            |r| {
+                Ok(RunRow {
+                    turn_id: r.id(0)?,
+                    stop_reason: r.parsed_opt(1, StopReason::parse)?,
+                    started_at: r.get(2)?,
+                    ended_at: r.get(3)?,
+                    fresh_context: r.get(4)?,
+                    output_schema: r.json_opt(5)?,
+                    output: r.json_opt(6)?,
+                })
+            },
+        )
     }
 
     pub fn turns_for(&self, thread: &ThreadId, items: &[Item]) -> StoreResult<Vec<TurnSummary>> {
@@ -197,46 +194,33 @@ impl Store {
         let mut out = Vec::new();
         for id in ids {
             let row = stmt
-                .query_row(params![thread.as_str(), id], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        parsed(r, 1, TurnTrigger::parse)?,
-                        r.get::<_, i64>(2)?,
-                        r.get::<_, Option<i64>>(3)?,
-                        r.get::<_, Option<i64>>(4)?,
-                        r.get::<_, Option<i64>>(5)?,
-                        r.get::<_, Option<i64>>(6)?,
-                        r.get::<_, Option<i64>>(7)?,
-                        r.get::<_, Option<String>>(8)?,
-                    ))
-                })
+                .query_row(params![thread.as_str(), id], turn_summary_from_row)
                 .optional()?;
-            if let Some((
-                turn_id,
-                trigger,
-                started_at,
-                ended_at,
-                context_tokens,
-                context_window,
-                output_tokens,
-                stream_ms,
-                files,
-            )) = row
-            {
-                out.push(TurnSummary {
-                    turn_id: TurnId::from_raw(turn_id),
-                    trigger,
-                    started_at,
-                    ended_at,
-                    context_tokens: context_tokens.map(|v| v.max(0) as u64),
-                    context_window: context_window.map(|v| v.max(0) as u64),
-                    output_tokens: output_tokens.map(|v| v.max(0) as u64),
-                    stream_ms: stream_ms.map(|v| v.max(0) as u64),
-                    checkpoint_files: files.map(|json| serde_json::from_str(&json)).transpose()?,
-                });
+            if let Some((mut summary, files)) = row {
+                summary.checkpoint_files =
+                    files.map(|json| serde_json::from_str(&json)).transpose()?;
+                out.push(summary);
             }
         }
         out.sort_by_key(|t| t.started_at);
         Ok(out)
     }
+}
+
+fn turn_summary_from_row(r: &Row<'_>) -> rusqlite::Result<(TurnSummary, Option<String>)> {
+    let count = |index| -> rusqlite::Result<Option<u64>> {
+        Ok(r.get::<_, Option<i64>>(index)?.map(|v| v.max(0) as u64))
+    };
+    let summary = TurnSummary {
+        turn_id: r.id(0)?,
+        trigger: r.parsed(1, TurnTrigger::parse)?,
+        started_at: r.get(2)?,
+        ended_at: r.get(3)?,
+        context_tokens: count(4)?,
+        context_window: count(5)?,
+        output_tokens: count(6)?,
+        stream_ms: count(7)?,
+        checkpoint_files: None,
+    };
+    Ok((summary, r.get(8)?))
 }

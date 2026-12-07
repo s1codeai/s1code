@@ -4,6 +4,8 @@ use std::process::Stdio;
 use s1_protocol::workbench::{EditorInfo, EditorKind};
 use s1_protocol::{ErrorCode, RpcError};
 
+use crate::agent::path::find_executable;
+
 struct Spec {
     kind: EditorKind,
     apps: &'static [&'static str],
@@ -97,11 +99,9 @@ impl Locator {
 
     fn cli(&self, names: &[&str]) -> Option<PathBuf> {
         let path = self.path_env.as_deref()?;
-        names.iter().find_map(|name| {
-            std::env::split_paths(path)
-                .map(|dir| dir.join(name))
-                .find(|candidate| candidate.is_file())
-        })
+        names
+            .iter()
+            .find_map(|name| find_executable(name, Some(path)))
     }
 
     pub fn detect(&self, kind: EditorKind) -> Option<Detected> {
@@ -283,11 +283,21 @@ mod tests {
     }
 
     #[test]
-    fn detection_finds_apps_in_home_applications_and_clis_on_path() {
+    fn detection_finds_apps_in_home_applications_and_executable_clis_on_path() {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(home.path().join("Applications/Zed.app")).unwrap();
         let bin = tempfile::tempdir().unwrap();
         std::fs::write(bin.path().join("subl"), "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(bin.path().join("cursor"), "").unwrap();
+            std::fs::set_permissions(
+                bin.path().join("subl"),
+                std::fs::Permissions::from_mode(0o755),
+            )
+            .unwrap();
+        }
         let path = bin.path().display().to_string();
         let locator = Locator {
             app_dirs: vec![home.path().join("Applications")],

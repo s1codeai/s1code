@@ -136,31 +136,31 @@ struct Output {
     live: broadcast::Sender<Chunk>,
 }
 
-struct Shared {
-    output: Mutex<Output>,
-}
+type SharedOutput = Arc<Mutex<Output>>;
 
-impl Shared {
-    fn append(&self, text: &str) {
-        if text.is_empty() {
-            return;
-        }
-        let mut output = self.output.locked();
-        let end = output.ring.push(text);
-        let _ = output.live.send(Chunk::Data {
+impl Output {
+    fn append(&mut self, text: &str) {
+        let end = self.ring.push(text);
+        let _ = self.live.send(Chunk::Data {
             end,
             data: Arc::from(text),
         });
     }
 
-    fn exit(&self, code: i32) {
-        let mut output = self.output.locked();
-        output.exited = Some(code);
-        let _ = output.live.send(Chunk::Exit(code));
+    fn exit(&mut self, code: i32) {
+        self.exited = Some(code);
+        let _ = self.live.send(Chunk::Exit(code));
     }
 }
 
-pub struct Session {
+fn append(output: &Mutex<Output>, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    output.locked().append(text);
+}
+
+pub struct Terminal {
     id: TerminalId,
     thread_id: ThreadId,
     cwd: String,
@@ -168,22 +168,22 @@ pub struct Session {
     master: Mutex<Box<dyn MasterPty + Send>>,
     writer: Mutex<Box<dyn Write + Send>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
-    shared: Arc<Shared>,
+    output: SharedOutput,
 }
 
-impl Session {
+impl Terminal {
     fn summary(&self, process: Option<String>) -> TerminalSummary {
         TerminalSummary {
             terminal_id: self.id.clone(),
             thread_id: self.thread_id.clone(),
             cwd: self.cwd.clone(),
             process,
-            exited: self.shared.output.locked().exited,
+            exited: self.output.locked().exited,
         }
     }
 
     fn foreground(&self) -> Option<String> {
-        if self.shared.output.locked().exited.is_some() {
+        if self.output.locked().exited.is_some() {
             return None;
         }
         let leader = self.master.locked().process_group_leader()?;
@@ -197,7 +197,7 @@ impl Session {
     }
 
     fn kill(&self) {
-        if self.shared.output.locked().exited.is_some() {
+        if self.output.locked().exited.is_some() {
             return;
         }
         if let Some(leader) = self.master.locked().process_group_leader()
@@ -233,7 +233,7 @@ fn process_name(pid: i32) -> Option<String> {
 
 #[derive(Default)]
 pub struct Terminals {
-    sessions: Mutex<HashMap<TerminalId, Arc<Session>>>,
+    sessions: Mutex<HashMap<TerminalId, Arc<Terminal>>>,
 }
 
 impl Terminals {
@@ -300,14 +300,12 @@ impl Terminals {
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().map_err(RpcError::internal)?;
         let writer = pair.master.take_writer().map_err(RpcError::internal)?;
-        let shared = Arc::new(Shared {
-            output: Mutex::new(Output {
-                ring: Ring::new(REPLAY_BYTES),
-                exited: None,
-                live: broadcast::channel(LIVE_CAPACITY).0,
-            }),
-        });
-        let session = Arc::new(Session {
+        let output = Arc::new(Mutex::new(Output {
+            ring: Ring::new(REPLAY_BYTES),
+            exited: None,
+            live: broadcast::channel(LIVE_CAPACITY).0,
+        }));
+        let session = Arc::new(Terminal {
             id: TerminalId::new(),
             thread_id,
             cwd: cwd.display().to_string(),
@@ -315,15 +313,15 @@ impl Terminals {
             master: Mutex::new(pair.master),
             writer: Mutex::new(writer),
             killer: Mutex::new(child.clone_killer()),
-            shared: shared.clone(),
+            output: output.clone(),
         });
         let (drained_tx, drained_rx) = std::sync::mpsc::channel::<()>();
-        let reading = shared.clone();
+        let reading = output.clone();
         std::thread::Builder::new()
             .name("s1-terminal-read".into())
             .spawn(move || pump(reader, &reading, drained_tx))
             .map_err(RpcError::internal)?;
-        let waiting = shared;
+        let waiting = output;
         std::thread::Builder::new()
             .name("s1-terminal-wait".into())
             .spawn(move || {
@@ -332,7 +330,7 @@ impl Terminals {
                     .map(|status| i32::try_from(status.exit_code()).unwrap_or(i32::MAX))
                     .unwrap_or(-1);
                 let _ = drained_rx.recv_timeout(DRAIN_GRACE);
-                waiting.exit(code);
+                waiting.locked().exit(code);
             })
             .map_err(RpcError::internal)?;
         let summary = session.summary(None);
@@ -340,7 +338,7 @@ impl Terminals {
         Ok(summary)
     }
 
-    fn get(&self, id: &TerminalId) -> Result<Arc<Session>, RpcError> {
+    fn get(&self, id: &TerminalId) -> Result<Arc<Terminal>, RpcError> {
         self.sessions
             .locked()
             .get(id)
@@ -349,7 +347,7 @@ impl Terminals {
     }
 
     pub fn list(&self, thread_id: &ThreadId) -> Vec<TerminalSummary> {
-        let mut sessions: Vec<Arc<Session>> = self
+        let mut sessions: Vec<Arc<Terminal>> = self
             .sessions
             .locked()
             .values()
@@ -362,7 +360,7 @@ impl Terminals {
 
     pub fn write(&self, id: &TerminalId, data: &str) -> Result<(), RpcError> {
         let session = self.get(id)?;
-        if session.shared.output.locked().exited.is_some() {
+        if session.output.locked().exited.is_some() {
             return Err(RpcError::invalid_params("terminal exited"));
         }
         let mut writer = session.writer.locked();
@@ -374,7 +372,7 @@ impl Terminals {
 
     pub fn resize(&self, id: &TerminalId, cols: u16, rows: u16) -> Result<(), RpcError> {
         let session = self.get(id)?;
-        if session.shared.output.locked().exited.is_some() {
+        if session.output.locked().exited.is_some() {
             return Ok(());
         }
         session
@@ -410,7 +408,7 @@ impl Terminals {
     }
 
     pub fn close_thread(&self, thread_id: &ThreadId) {
-        let removed: Vec<Arc<Session>> = {
+        let removed: Vec<Arc<Terminal>> = {
             let mut sessions = self.sessions.locked();
             let ids: Vec<TerminalId> = sessions
                 .values()
@@ -425,7 +423,7 @@ impl Terminals {
     }
 
     pub fn close_all(&self) {
-        let removed: Vec<Arc<Session>> = self.sessions.locked().drain().map(|(_, s)| s).collect();
+        let removed: Vec<Arc<Terminal>> = self.sessions.locked().drain().map(|(_, s)| s).collect();
         for session in removed {
             session.kill();
         }
@@ -440,7 +438,7 @@ impl Terminals {
         let session = self.get(id)?;
         let process = session.foreground();
         let (attachment, live, exited) = {
-            let output = session.shared.output.locked();
+            let output = session.output.locked();
             let live = output.live.subscribe();
             let (start, data, reset) = output.ring.since(after);
             let attachment = TerminalAttachment {
@@ -458,34 +456,38 @@ impl Terminals {
             (attachment, live, output.exited)
         };
         let cursor = attachment.end();
-        let shared = session.shared.clone();
+        let output = session.output.clone();
         let id = id.clone();
         let task = async move {
             if exited.is_none() {
-                forward(shared, id, live, cursor, out).await;
+                forward(output, id, live, cursor, out).await;
             }
         };
         Ok((attachment, task))
     }
 }
 
-fn pump(mut reader: Box<dyn Read + Send>, shared: &Shared, drained: std::sync::mpsc::Sender<()>) {
+fn pump(
+    mut reader: Box<dyn Read + Send>,
+    output: &Mutex<Output>,
+    drained: std::sync::mpsc::Sender<()>,
+) {
     let mut decoder = Utf8Stream::default();
     let mut buf = vec![0u8; READ_CHUNK];
     loop {
         match reader.read(&mut buf) {
             Ok(0) => break,
-            Ok(n) => shared.append(&decoder.push(&buf[..n])),
+            Ok(n) => append(output, &decoder.push(&buf[..n])),
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         }
     }
-    shared.append(&decoder.finish());
+    append(output, &decoder.finish());
     let _ = drained.send(());
 }
 
 async fn forward(
-    shared: Arc<Shared>,
+    output: SharedOutput,
     id: TerminalId,
     mut live: broadcast::Receiver<Chunk>,
     mut cursor: u64,
@@ -520,9 +522,9 @@ async fn forward(
             }
             Err(broadcast::error::RecvError::Lagged(_)) => {
                 let (data, end, exited) = {
-                    let output = shared.output.locked();
-                    let (_, data, _) = output.ring.since(Some(cursor));
-                    (data, output.ring.end(), output.exited)
+                    let current = output.locked();
+                    let (_, data, _) = current.ring.since(Some(cursor));
+                    (data, current.ring.end(), current.exited)
                 };
                 if end > cursor {
                     cursor = end;

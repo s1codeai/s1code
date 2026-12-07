@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::clock::Clock;
+use crate::engine::configured_home;
 use crate::sync::LockExt;
 
 pub const PENDING_SEGMENT: &str = "pending";
@@ -34,11 +35,10 @@ const IMAGE_EXTENSIONS: [&str; 12] = [
 type HmacSha256 = Hmac<Sha256>;
 
 pub fn dir(home: &Path) -> PathBuf {
-    if home.as_os_str().is_empty() {
-        std::env::temp_dir().join("s1code-attachments")
-    } else {
-        home.join("attachments")
-    }
+    configured_home(home).map_or_else(
+        || std::env::temp_dir().join("s1code-attachments"),
+        |home| home.join("attachments"),
+    )
 }
 
 fn image_extension_for_mime(mime_type: &str) -> Option<&'static str> {
@@ -300,9 +300,9 @@ fn random_key() -> [u8; 32] {
 }
 
 fn load_key(home: &Path) -> [u8; 32] {
-    if home.as_os_str().is_empty() {
+    let Some(home) = configured_home(home) else {
         return random_key();
-    }
+    };
     let path = home.join("secrets").join("asset-access-signing-key");
     if let Ok(bytes) = std::fs::read(&path)
         && let Ok(key) = <[u8; 32]>::try_from(bytes.as_slice())
