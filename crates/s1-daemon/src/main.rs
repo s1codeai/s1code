@@ -322,7 +322,7 @@ async fn serve(
     #[cfg(not(all(debug_assertions, feature = "dev-ws")))]
     let fake_only = false;
     let launcher = Arc::new(launcher(home, child_env(), fake_only)?);
-    let name = std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into());
+    let name = s1_daemon::environment_label::resolve().await;
     let engine = Engine::new(store, launcher, &name);
     engine.set_supervised(supervised);
     let log = home.join("logs").join("daemon.log");

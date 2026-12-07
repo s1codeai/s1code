@@ -12,7 +12,9 @@ use tokio::process::{Child, Command};
 use capture::{ExchangeError, Limits, exchange};
 
 pub(crate) const BUSCTL: &str = "busctl";
+pub(crate) const HOSTNAMECTL: &str = "hostnamectl";
 pub(crate) const LAUNCHCTL: &str = "/bin/launchctl";
+pub(crate) const SCUTIL: &str = "scutil";
 pub(crate) const TAILSCALE: &str = "tailscale";
 pub(crate) const SYSTEMCTL: &str = "systemctl";
 const OUTPUT_LIMIT: usize = 64 * 1024;

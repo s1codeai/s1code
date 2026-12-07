@@ -5,6 +5,7 @@ pub mod awake;
 pub mod checkpoint;
 pub mod clock;
 pub mod engine;
+pub mod environment_label;
 pub mod git;
 pub mod mcp;
 mod process;

@@ -61,7 +61,7 @@ time.workspace = true
 jsonschema.workspace = true
 unicode-normalization.workspace = true
 portable-pty.workspace = true
-nix = { workspace = true, features = ["dir", "net"] }
+nix = { workspace = true, features = ["dir", "hostname", "net"] }
 memchr = "2"
 tempfile.workspace = true
 

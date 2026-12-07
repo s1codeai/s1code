@@ -70,13 +70,13 @@ const HOMES: &[Home] = &[
         fix: "invoke Tailscale through the bounded crate::process gateway",
     },
     Home {
-        name: "service-manager-command",
-        pattern: r#""(?:[^"\s]*/)?(?:busctl|launchctl|systemctl)""#,
+        name: "system-command",
+        pattern: r#""(?:[^"\s]*/)?(?:busctl|hostnamectl|launchctl|scutil|systemctl)""#,
         scan: &["crates/s1-daemon/src"],
         extensions: RUST,
         code: Code::All,
         homes: &["crates/s1-daemon/src/process.rs"],
-        fix: "invoke service managers through the bounded crate::process gateway",
+        fix: "invoke system commands through the bounded crate::process gateway",
     },
     Home {
         name: "path-search",
