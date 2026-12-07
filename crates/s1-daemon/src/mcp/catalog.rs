@@ -128,13 +128,71 @@ mod tests {
 
     #[test]
     fn every_implemented_tool_has_a_definition() {
-        assert_eq!(definitions().len(), 33);
-        for tool in ToolName::ALL {
-            assert!(
-                definitions().iter().any(|d| d.name == tool.as_str()),
-                "{tool:?}"
+        assert!(
+            ToolName::ALL
+                .iter()
+                .all(|tool| definition(tool.as_str()).is_some())
+        );
+        let names: std::collections::BTreeSet<_> = definitions()
+            .iter()
+            .map(|tool| tool.name.as_ref())
+            .collect();
+        assert_eq!(names.len(), definitions().len());
+        assert_eq!(definitions().len(), 57);
+    }
+
+    #[test]
+    fn github_catalog_keeps_target_and_response_shapes_until_tools_are_mounted() {
+        let scope = scope(&[Capability::Orchestration]);
+        for name in [
+            "link_pull_request",
+            "unlink_pull_request",
+            "watch_pull_request",
+            "unwatch_pull_request",
+        ] {
+            let tool = definition(name).unwrap();
+            let properties = &tool.input_schema["properties"];
+            assert_eq!(
+                properties["url"]["description"],
+                "Custom HTTP(S) URLs also need repository and number."
             );
+            assert!(!properties["repository"].is_null());
+            assert!(!properties["number"].is_null());
+            assert!(!tool.description.as_deref().unwrap().contains("settle"));
+            assert_eq!(resolve(name, &scope), None);
         }
+        let merge = definition("pull_request_merge")
+            .unwrap()
+            .output_schema
+            .as_ref()
+            .unwrap();
+        assert_eq!(merge["properties"]["state"]["anyOf"][1]["type"], "null");
+        assert!(
+            merge["required"]
+                .as_array()
+                .unwrap()
+                .contains(&Value::from("state"))
+        );
+        let issue = definition("link_issue").unwrap();
+        assert!(!issue.input_schema["properties"]["projectId"].is_null());
+        assert_eq!(resolve("link_issue", &scope), None);
+    }
+
+    #[test]
+    fn background_wait_exposes_the_t3_always_load_metadata() {
+        let scope = scope(&[Capability::Orchestration, Capability::BackgroundWait]);
+        let tool = visible(&scope)
+            .into_iter()
+            .find(|tool| tool.name == "s1_background_wait")
+            .unwrap();
+        assert_eq!(tool.meta.unwrap().0["anthropic/alwaysLoad"], true);
+        assert_eq!(tool.input_schema["properties"]["taskIds"]["type"], "array");
+        assert!(
+            tool.input_schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&Value::from("taskIds"))
+        );
     }
 
     #[test]

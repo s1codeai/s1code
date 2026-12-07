@@ -8,6 +8,35 @@ use super::{
     ThreadPullRequestLinkSource,
 };
 use crate::ThreadId;
+use crate::source_control::SourceControlFailureReason;
+
+crate::string_enum! {
+    pub enum PullRequestForgeFailureCode {
+        Unspecified => "PullRequestForgeError",
+        ToolMissing => "PullRequestForgeToolMissing",
+        Unauthenticated => "PullRequestForgeUnauthenticated",
+        Forbidden => "PullRequestForgeForbidden",
+        RateLimited => "PullRequestForgeRateLimited",
+        NotFound => "PullRequestForgeNotFound",
+        Unreachable => "PullRequestForgeUnreachable",
+        Invalid => "PullRequestForgeInvalid",
+    }
+}
+
+impl From<Option<SourceControlFailureReason>> for PullRequestForgeFailureCode {
+    fn from(reason: Option<SourceControlFailureReason>) -> Self {
+        match reason {
+            None => Self::Unspecified,
+            Some(SourceControlFailureReason::MissingTool) => Self::ToolMissing,
+            Some(SourceControlFailureReason::Unauthenticated) => Self::Unauthenticated,
+            Some(SourceControlFailureReason::Forbidden) => Self::Forbidden,
+            Some(SourceControlFailureReason::RateLimited) => Self::RateLimited,
+            Some(SourceControlFailureReason::NotFound) => Self::NotFound,
+            Some(SourceControlFailureReason::Unreachable) => Self::Unreachable,
+            Some(SourceControlFailureReason::Invalid) => Self::Invalid,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

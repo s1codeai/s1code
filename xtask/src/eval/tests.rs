@@ -126,8 +126,20 @@ fn linked_environment_tools_are_listed_only_when_the_beta_is_on() {
     let off = deferred(false);
     assert!(on.contains(&"mcp__s1code__s1_thread_handoff".to_owned()));
     assert!(!off.contains(&"mcp__s1code__s1_thread_handoff".to_owned()));
-    assert!(off.contains(&"mcp__s1code__s1_background_wait".to_owned()));
+    assert!(!off.contains(&"mcp__s1code__s1_background_wait".to_owned()));
     assert!(off.contains(&"WebFetch".to_owned()));
+    let base = Base::build(
+        &template,
+        Model::ClaudeSonnet55,
+        BaseKey {
+            native_subagent: false,
+            links: false,
+        },
+    )
+    .unwrap();
+    assert!(base.native_tools.iter().any(|tool| {
+        tool.name == "mcp__s1code__s1_background_wait" && tool.defer_loading == Some(false)
+    }));
 }
 
 struct Scripted {
