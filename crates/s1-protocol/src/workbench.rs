@@ -162,7 +162,7 @@ pub struct VcsRef {
     pub worktree_path: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VcsListRefsResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_at_repository_root: Option<bool>,
@@ -199,6 +199,19 @@ pub struct VcsCreateRefParams {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VcsCreateRefResult {
     pub ref_name: String,
+}
+
+string_enum! {
+    pub enum VcsRefFailure {
+        BranchAlreadyExists => "branch_already_exists",
+        BranchCheckedOutInWorktree => "branch_checked_out_in_worktree",
+        CheckoutWouldOverwriteChanges => "checkout_would_overwrite_changes",
+        CommandFailed => "command_failed",
+        ConfigLocked => "config_locked",
+        InvalidRefName => "invalid_ref_name",
+        RefNameConflict => "ref_name_conflict",
+        RefNotFound => "ref_not_found",
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

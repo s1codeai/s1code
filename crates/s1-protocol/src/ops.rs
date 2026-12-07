@@ -19,8 +19,16 @@ use crate::project_clone::{
     ProjectCloneActionParams, ProjectCloneActionResult, ProjectCloneSnapshot,
     ProjectCloneStartParams, ProjectCloneStartResult,
 };
+use crate::pull_request::{
+    GitPreparePullRequestThreadInput, GitPreparePullRequestThreadResult, GitPullRequestRefInput,
+    GitResolvePullRequestResult, PullRequestRef, PullRequestStack,
+};
 use crate::rpc::Op;
 use crate::settings::{Settings, SettingsUpdateParams};
+use crate::source_control::{
+    SourceControlAppAccess, SourceControlAppAccessInput, SourceControlDiscoveryResult,
+    SourceControlSignInInput, SourceControlSignInPrompt, SourceControlSignInResult,
+};
 use crate::task::InteractionMode;
 use crate::terminal::{
     ProviderLoginParams, TerminalAttachParams, TerminalAttachment, TerminalOpenParams, TerminalRef,
@@ -421,6 +429,11 @@ op_table! {
 
     SettingsGet = "settings.get": Empty => Settings;
     SettingsUpdate = "settings.update": SettingsUpdateParams => Settings;
+    SourceControlDiscover = "server.discoverSourceControl": Empty => SourceControlDiscoveryResult;
+    SourceControlSignInStart = "sourceControl.signInStart": SourceControlSignInInput => SourceControlSignInPrompt;
+    SourceControlSignInWait = "sourceControl.signInWait": SourceControlSignInInput => SourceControlSignInResult;
+    SourceControlSignInCancel = "sourceControl.signInCancel": SourceControlSignInInput => Empty;
+    SourceControlAppAccessGet = "sourceControl.appAccess": SourceControlAppAccessInput => SourceControlAppAccess;
     UsageSummaryGet = "usage.summary": UsageSummaryParams => UsageSummary;
 
     AgentList = "agent.list": Empty => Vec<AgentInfo>;
@@ -479,6 +492,9 @@ op_table! {
     VcsCreateRef = "vcs.createRef": VcsCreateRefParams => VcsCreateRefResult;
     GitRunStackedAction = "git.runStackedAction": GitRunStackedActionParams => GitRunStackedActionResult;
     VcsInit = "vcs.init": VcsInitParams => Empty;
+    GitResolvePullRequest = "git.resolvePullRequest": GitPullRequestRefInput => GitResolvePullRequestResult;
+    GitPreparePullRequestThread = "git.preparePullRequestThread": GitPreparePullRequestThreadInput => GitPreparePullRequestThreadResult;
+    PullRequestStackGet = "pullRequests.stack": PullRequestRef => Option<PullRequestStack>;
 
     WorktreeList = "worktree.list": Empty => crate::worktree::WorktreeList;
     WorktreeRefresh = "worktree.refresh": Empty => crate::worktree::WorktreeList;

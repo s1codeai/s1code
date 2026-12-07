@@ -54,6 +54,7 @@ pub struct Engine {
     usage_scanner: Arc<Mutex<crate::usage::logs::Scanner>>,
     usage_pricing: crate::usage::pricing::Pricing,
     terminals: Arc<crate::workbench::terminal::Terminals>,
+    pub(crate) ref_snapshots: crate::git::refs::RefSnapshots,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
     pub(crate) manual_worktree_cleanup:
         Mutex<Option<tokio::sync::mpsc::Sender<crate::worktree::cleanup::CleanupRequest>>>,
@@ -112,6 +113,7 @@ impl Engine {
             usage_scanner: Arc::default(),
             usage_pricing: crate::usage::pricing::Pricing::default(),
             terminals: Arc::default(),
+            ref_snapshots: Default::default(),
             worktree_cleanup_requested,
             manual_worktree_cleanup: Mutex::default(),
             worktree_sizes,
