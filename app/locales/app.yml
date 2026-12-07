@@ -4754,8 +4754,8 @@ settings.sourceControl.offline:
   zh-CN: "连接环境后即可查看版本控制工具和托管服务。"
 
 settings.sourceControl.version:
-  en: "Version {version}"
-  zh-CN: "版本 {version}"
+  en: "Version %{version}"
+  zh-CN: "版本 %{version}"
 
 settings.sourceControl.installed:
   en: "Installed"
@@ -4786,12 +4786,12 @@ settings.sourceControl.authUnknown:
   zh-CN: "登录状态未知"
 
 settings.sourceControl.accountOnHost:
-  en: "{account} on {host}"
-  zh-CN: "{account}（{host}）"
+  en: "%{account} on %{host}"
+  zh-CN: "%{account}（%{host}）"
 
 settings.sourceControl.environmentToken:
-  en: "Using {variable} from the server environment."
-  zh-CN: "正在使用 Daemon 环境中的 {variable}。"
+  en: "Using %{variable} from the server environment."
+  zh-CN: "正在使用 Daemon 环境中的 %{variable}。"
 
 settings.sourceControl.loginHint:
   en: "Run gh auth login to authenticate GitHub CLI."

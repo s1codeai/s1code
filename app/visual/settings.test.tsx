@@ -20,6 +20,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:settings-nav-source-control");
     await app.waitFor("id:settings-source-control-git");
     await app.waitFor("id:settings-source-control-github");
+    expect(app.texts().some((text) => /(?:Version|版本) \d+\.\d+/.test(text))).toBe(true);
     for (const theme of ["light", "dark"] as const) {
       await app.setColorScheme(theme);
       await app.screenshot(`app/shots/m7-1-source-control-after-${locale}-${theme}.png`);
