@@ -115,6 +115,7 @@ export function ProjectPromptHost() {
   };
   const clone = async () => {
     let url = remote().trim();
+    const chosen = override()?.trim() || null;
     let path = destination().trim();
     if (isRepositoryShorthand(url)) {
       const lookup = await lookupSourceRepository(url);
@@ -123,7 +124,7 @@ export function ProjectPromptHost() {
         return;
       }
       url = lookup.repository.sshUrl;
-      path = override() ?? cloneLocation(lookup.repository.url).path;
+      path = chosen ?? cloneLocation(lookup.repository.url).path;
     }
     const title = path.split("/").filter(Boolean).at(-1) ?? suggestion().name;
     const result = await cloneProject(url, path, title);

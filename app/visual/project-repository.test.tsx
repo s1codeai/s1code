@@ -44,5 +44,19 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:project-prompt", { state: "gone" });
     await app.waitFor(`text:demo-${suffix}`);
     await app.waitFor("id:clone-progress", { state: "gone", timeout: 20000 });
+
+    await app.press("id:nav-search");
+    await app.waitFor("id:search-dialog");
+    await app.type("id:search-command", locale === "en" ? "Clone repository" : "克隆仓库");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:clone-url");
+    await app.type("id:clone-url", "s1-test/demo");
+    await app.waitUntil(() => app.value(destination)?.endsWith("/demo") ?? false);
+    await app.clear(destination);
+    await app.type(destination, `${path}-palette-${suffix}`);
+    await app.press("id:clone-submit");
+    await app.waitFor("id:project-prompt", { state: "gone" });
+    await app.waitFor(`text:demo-palette-${suffix}`);
+    await app.waitFor("id:clone-progress", { state: "gone", timeout: 20000 });
   }, 65000);
 }
