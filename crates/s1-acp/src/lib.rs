@@ -14,7 +14,7 @@ use s1_provider::{
     BoxFuture, DriverHandle, LaunchCommand, Provider, ProviderStatus, SessionConfig, StartError,
 };
 
-pub use profile::{AcpProfile, ProbeHistory, ProbeStrategy};
+pub use profile::{AcpProfile, ClientPolicy, ProbeHistory, ProbeStrategy};
 
 #[derive(Clone, Debug)]
 pub struct AcpProvider {

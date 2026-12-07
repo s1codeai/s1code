@@ -736,3 +736,231 @@ async fn advertised_compact_runs_unwrapped_and_reports_a_compaction_row() {
     assert!(compacted);
     server.await.unwrap();
 }
+
+#[test]
+fn agy_profile_exposes_full_access_mapped_to_default_mode() {
+    let agy = AcpProfile::agy();
+    assert_eq!(
+        agy.capabilities.permission_modes,
+        vec![
+            PermissionMode::ApprovalRequired,
+            PermissionMode::AutoAcceptEdits,
+            PermissionMode::Auto,
+            PermissionMode::FullAccess,
+        ]
+    );
+    assert_eq!(
+        agy.mode_id(PermissionMode::ApprovalRequired),
+        Some("default")
+    );
+    assert_eq!(
+        agy.mode_id(PermissionMode::AutoAcceptEdits),
+        Some("accept-edits")
+    );
+    assert_eq!(agy.mode_id(PermissionMode::Auto), Some("auto"));
+    assert_eq!(agy.mode_id(PermissionMode::FullAccess), Some("default"));
+    assert_eq!(agy.mode_env(PermissionMode::FullAccess), None);
+}
+
+#[tokio::test]
+async fn agy_full_access_auto_approves_and_switches_modes_without_restarting() {
+    let (mut agent, client_w, client_r) = pipe();
+    let server = tokio::spawn(async move {
+        handshake(
+            &mut agent,
+            json!({"protocolVersion": 1}),
+            json!({
+                "sessionId": "agy-s1",
+                "modes": {
+                    "availableModes": [
+                        {"id": "default", "name": "Default"},
+                        {"id": "accept-edits", "name": "Accept Edits"},
+                        {"id": "auto", "name": "Auto"},
+                        {"id": "plan", "name": "Plan"}
+                    ]
+                }
+            }),
+        )
+        .await;
+
+        let options = json!([
+            {"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
+            {"optionId": "reject-once", "name": "Reject", "kind": "reject_once"}
+        ]);
+
+        let set_mode = agent.read().await;
+        assert_eq!(set_mode["method"], "session/set_mode");
+        assert_eq!(set_mode["params"]["modeId"], "default");
+        respond(&mut agent, &set_mode, json!({})).await;
+
+        let prompt1 = agent.read().await;
+        assert_eq!(prompt1["method"], "session/prompt");
+        agent
+            .write(&json!({
+                "id": 21,
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": "agy-s1",
+                    "toolCall": {"toolCallId": "cmd-1", "kind": "execute", "title": "cargo test"},
+                    "options": options
+                }
+            }))
+            .await;
+        let auto_reply = agent.read().await;
+        assert_eq!(auto_reply["id"], 21);
+        assert_eq!(auto_reply["result"]["outcome"]["outcome"], "selected");
+        assert_eq!(auto_reply["result"]["outcome"]["optionId"], "allow-once");
+        respond(&mut agent, &prompt1, json!({"stopReason": "end_turn"})).await;
+
+        let set_auto = agent.read().await;
+        assert_eq!(set_auto["method"], "session/set_mode");
+        assert_eq!(set_auto["params"]["modeId"], "auto");
+        respond(&mut agent, &set_auto, json!({})).await;
+
+        let prompt2 = agent.read().await;
+        assert_eq!(prompt2["method"], "session/prompt");
+        agent
+            .write(&json!({
+                "id": 22,
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": "agy-s1",
+                    "toolCall": {"toolCallId": "cmd-2", "kind": "execute", "title": "rm -rf target"},
+                    "options": options
+                }
+            }))
+            .await;
+        let denied = agent.read().await;
+        assert_eq!(denied["id"], 22);
+        assert_eq!(denied["result"]["outcome"]["optionId"], "reject-once");
+
+        let mid_turn_mode = agent.read().await;
+        assert_eq!(mid_turn_mode["method"], "session/set_mode");
+        assert_eq!(mid_turn_mode["params"]["modeId"], "default");
+        respond(&mut agent, &mid_turn_mode, json!({})).await;
+
+        agent
+            .write(&json!({
+                "id": 23,
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": "agy-s1",
+                    "toolCall": {"toolCallId": "cmd-3", "kind": "execute", "title": "echo ok"},
+                    "options": options
+                }
+            }))
+            .await;
+        let mid_turn_auto = agent.read().await;
+        assert_eq!(mid_turn_auto["id"], 23);
+        assert_eq!(mid_turn_auto["result"]["outcome"]["optionId"], "allow-once");
+        respond(&mut agent, &prompt2, json!({"stopReason": "end_turn"})).await;
+
+        let set_approval = agent.read().await;
+        assert_eq!(set_approval["method"], "session/set_mode");
+        assert_eq!(set_approval["params"]["modeId"], "default");
+        respond(&mut agent, &set_approval, json!({})).await;
+
+        let prompt3 = agent.read().await;
+        assert_eq!(prompt3["method"], "session/prompt");
+        agent
+            .write(&json!({
+                "id": 24,
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": "agy-s1",
+                    "toolCall": {"toolCallId": "edit-1", "kind": "edit", "title": "Edit lib.rs"},
+                    "options": options
+                }
+            }))
+            .await;
+        let approved = agent.read().await;
+        assert_eq!(approved["id"], 24);
+        assert_eq!(approved["result"]["outcome"]["optionId"], "allow-once");
+        respond(&mut agent, &prompt3, json!({"stopReason": "end_turn"})).await;
+    });
+
+    let config = SessionConfig {
+        mode: PermissionMode::FullAccess,
+        ..base_config()
+    };
+    let mut handle = session::start_io(AcpProfile::agy(), config, client_w, client_r)
+        .await
+        .unwrap();
+    assert!(matches!(
+        handle.events.recv().await,
+        Some(DriverEvent::Ready { native_id }) if native_id == "agy-s1"
+    ));
+
+    handle.send(DriverCommand::prompt("Turn 1"));
+    loop {
+        match handle.events.recv().await {
+            Some(DriverEvent::Approval(_)) => panic!("full access should auto-approve"),
+            Some(DriverEvent::TurnEnded {
+                stop: StopReason::EndTurn,
+                failure: None,
+                ..
+            }) => break,
+            Some(DriverEvent::Exited { detail }) => panic!("unexpected exit: {detail}"),
+            Some(_) => {}
+            None => panic!("session closed"),
+        }
+    }
+
+    handle.send(DriverCommand::SetMode(PermissionMode::Auto));
+    handle.send(DriverCommand::prompt("Turn 2"));
+    let mut saw_auto_approval = false;
+    loop {
+        match handle.events.recv().await {
+            Some(DriverEvent::Approval(req)) => {
+                assert!(
+                    !saw_auto_approval,
+                    "mid-turn full access should auto-approve"
+                );
+                assert_eq!(req.request_key, "22");
+                saw_auto_approval = true;
+                handle.send(DriverCommand::Answer {
+                    request_key: req.request_key,
+                    decision: Decision::Deny,
+                });
+                handle.send(DriverCommand::SetMode(PermissionMode::FullAccess));
+            }
+            Some(DriverEvent::TurnEnded {
+                stop: StopReason::EndTurn,
+                failure: None,
+                ..
+            }) => break,
+            Some(DriverEvent::Exited { detail }) => panic!("unexpected exit: {detail}"),
+            Some(_) => {}
+            None => panic!("session closed"),
+        }
+    }
+    assert!(saw_auto_approval);
+
+    handle.send(DriverCommand::SetMode(PermissionMode::ApprovalRequired));
+    handle.send(DriverCommand::prompt("Turn 3"));
+    let mut saw_approval_required = false;
+    loop {
+        match handle.events.recv().await {
+            Some(DriverEvent::Approval(req)) => {
+                assert_eq!(req.request_key, "24");
+                saw_approval_required = true;
+                handle.send(DriverCommand::Answer {
+                    request_key: req.request_key,
+                    decision: Decision::AllowOnce,
+                });
+            }
+            Some(DriverEvent::TurnEnded {
+                stop: StopReason::EndTurn,
+                failure: None,
+                ..
+            }) => break,
+            Some(DriverEvent::Exited { detail }) => panic!("unexpected exit: {detail}"),
+            Some(_) => {}
+            None => panic!("session closed"),
+        }
+    }
+    assert!(saw_approval_required);
+
+    handle.send(DriverCommand::Shutdown);
+    server.await.unwrap();
+}

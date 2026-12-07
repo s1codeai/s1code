@@ -21,7 +21,7 @@ use crate::client_policy::{ChangedPaths, Disposition, disposition, permission_to
 use crate::mcp::{AcpBridge, session_server};
 use crate::normalize::{Meter, compaction_row};
 use crate::peer::{Framing, Incoming, Peer};
-use crate::profile::AcpProfile;
+use crate::profile::{AcpProfile, ClientPolicy};
 use crate::protocol::{
     SessionMeta, auto_outcome, error_message, initialize, is_v2, outcome, parse_session_meta,
     session_capability,
@@ -578,9 +578,13 @@ where
                 ChangedPaths::of_tool_call(&Value::Object(known.clone()))
             })
             .merge(ChangedPaths::of_tool_call(&tool));
-        if self.profile.enforce_client_policy
-            && disposition(self.mode, &self.config.cwd, kind, &changed) == Disposition::Allow
-        {
+        let auto_approve = match self.profile.client_policy {
+            ClientPolicy::AllModes => {
+                disposition(self.mode, &self.config.cwd, kind, &changed) == Disposition::Allow
+            }
+            ClientPolicy::FullAccessOnly => self.mode == PermissionMode::FullAccess,
+        };
+        if auto_approve {
             return self
                 .peer
                 .send(json!({"id": frame["id"], "result": {

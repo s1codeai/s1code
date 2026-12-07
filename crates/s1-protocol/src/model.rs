@@ -382,7 +382,7 @@ impl Capabilities {
                 ..Self::default()
             },
             AgentKind::Agy => Self {
-                permission_modes: vec![ApprovalRequired, AutoAcceptEdits, Auto],
+                permission_modes: native.permission_modes,
                 compact: true,
                 ..Self::default()
             },
@@ -684,7 +684,6 @@ mod tests {
             (
                 AgentKind::Agy,
                 Capabilities {
-                    permission_modes: vec![ApprovalRequired, AutoAcceptEdits, Auto],
                     compact: true,
                     ..acp.clone()
                 },
