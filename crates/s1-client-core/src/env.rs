@@ -196,8 +196,8 @@ impl EnvState {
                 change.worktrees = true;
             }
             EnvEvent::SettingsChanged { settings } => {
-                change.settings = self.settings != settings;
-                self.settings = settings;
+                change.settings = self.settings != *settings;
+                self.settings = *settings;
             }
         }
         change
@@ -317,7 +317,7 @@ mod tests {
         let changed = env.apply(
             6,
             EnvEvent::SettingsChanged {
-                settings: settings.clone(),
+                settings: Box::new(settings.clone()),
             },
         );
         assert!(changed.settings);
@@ -327,7 +327,12 @@ mod tests {
             env.settings().previous_worktrees_directories,
             ["/old-worktrees"]
         );
-        let same = env.apply(7, EnvEvent::SettingsChanged { settings });
+        let same = env.apply(
+            7,
+            EnvEvent::SettingsChanged {
+                settings: Box::new(settings),
+            },
+        );
         assert!(!same.settings);
     }
 
@@ -363,7 +368,7 @@ mod tests {
             !env.apply(
                 3,
                 EnvEvent::SettingsChanged {
-                    settings: Settings::default()
+                    settings: Box::default()
                 }
             )
             .settings
@@ -372,7 +377,7 @@ mod tests {
             env.apply(
                 5,
                 EnvEvent::SettingsChanged {
-                    settings: Settings::default()
+                    settings: Box::default()
                 }
             )
             .settings
@@ -389,13 +394,13 @@ mod tests {
         env.apply(
             1,
             EnvEvent::SettingsChanged {
-                settings: Settings {
+                settings: Box::new(Settings {
                     worktree_launch: WorktreeLaunchSettings {
                         mode: Some(ThreadEnvMode::Worktree),
                         start_from_origin: Some(false),
                     },
                     ..Default::default()
-                },
+                }),
             },
         );
         for (seq, id, path, archived) in [

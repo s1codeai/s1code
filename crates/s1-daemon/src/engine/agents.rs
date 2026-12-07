@@ -24,7 +24,7 @@ impl Engine {
 
     fn apply_settings_change(self: &Arc<Self>, change: crate::settings::Change) {
         self.hub().publish_env(&EnvEvent::SettingsChanged {
-            settings: change.settings.clone(),
+            settings: Box::new(change.settings.clone()),
         });
         let threads = self.store().threads().unwrap_or_default();
         for (id, handle) in self.live_runtimes() {
@@ -178,7 +178,7 @@ impl Engine {
         let settings = change.settings.clone();
         if memory_only {
             self.hub().publish_env(&EnvEvent::SettingsChanged {
-                settings: settings.clone(),
+                settings: Box::new(settings.clone()),
             });
         } else {
             self.apply_settings_change(change);
