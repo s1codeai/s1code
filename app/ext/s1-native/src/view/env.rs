@@ -8,10 +8,11 @@ use s1_protocol::{LimitWindow, ServiceTier, UsageLimits};
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
-    AgentKind, AgentStatus, BranchNamingMode, Connection, DefaultPullRequestMergeMethod, DiffLayout,
-    EnvironmentKind, FailureCode, FollowUp, LimitWindowKind, OfflineReason, PermissionMode,
-    ProjectClonePhase, ProjectCloneStage, ProjectKind, ProviderAuthStatus, ProviderState,
-    ProviderStatusMessage, SourceControlWritingStyleMode, Transport, WorktreeSubmodules,
+    AgentKind, AgentStatus, BranchNamingMode, Connection, DefaultPullRequestMergeMethod,
+    DiffLayout, EnvironmentKind, FailureCode, FollowUp, LimitWindowKind, OfflineReason,
+    PermissionMode, ProjectClonePhase, ProjectCloneStage, ProjectKind, ProviderAuthStatus,
+    ProviderState, ProviderStatusMessage, SourceControlWritingStyleMode, Transport,
+    WorktreeSubmodules,
 };
 use crate::worktree::WorktreeCleanupRulesView;
 
@@ -249,6 +250,7 @@ view_from!(DiffSettings => DiffSettingsView {
     proactive_panels,
 });
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ProjectRepositoryDefaultsView {
     pub project_id: String,
     pub default_merge_method: Option<DefaultPullRequestMergeMethod>,
