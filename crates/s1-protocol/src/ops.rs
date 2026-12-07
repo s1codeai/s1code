@@ -43,9 +43,10 @@ use crate::version::ProtocolVersion;
 use crate::workbench::{
     EditorInfo, EditorOpenParams, GitActionInfo, GitCommit, GitCommitMessage,
     GitCommitMessageParams, GitCommitsParams, GitDiff, GitDiffParams, GitRefs, GitSummary,
-    ProjectWorktreeRefs, ThreadForkParams, VcsCreateRefParams, VcsCreateRefResult,
-    VcsListRefsParams, VcsListRefsResult, VcsSwitchRefParams, VcsSwitchRefResult, WorkspaceEntries,
-    WorkspaceEntriesParams, WorkspaceSearch, WorkspaceSearchParams,
+    ProjectWorktreeRefs, ThreadForkParams, ThreadSelectBranchParams, VcsCreateRefParams,
+    VcsCreateRefResult, VcsListRefsParams, VcsListRefsResult, VcsSwitchRefParams,
+    VcsSwitchRefResult, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearch,
+    WorkspaceSearchParams,
 };
 use crate::worktree::{
     ThreadDeleted, ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBulkEntry,
@@ -495,6 +496,7 @@ op_table! {
     VcsListRefs = "vcs.listRefs": VcsListRefsParams => VcsListRefsResult;
     VcsSwitchRef = "vcs.switchRef": VcsSwitchRefParams => VcsSwitchRefResult;
     VcsCreateRef = "vcs.createRef": VcsCreateRefParams => VcsCreateRefResult;
+    ThreadSelectBranch = "thread.select_branch": ThreadSelectBranchParams => VcsSwitchRefResult;
     GitRunStackedAction = "git.runStackedAction": GitRunStackedActionParams => GitRunStackedActionResult;
     VcsInit = "vcs.init": VcsInitParams => Empty;
     GitResolvePullRequest = "git.resolvePullRequest": GitPullRequestRefInput => GitResolvePullRequestResult;

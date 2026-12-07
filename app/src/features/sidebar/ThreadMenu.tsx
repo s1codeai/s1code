@@ -10,6 +10,8 @@ import { startRename, type RenamePlace } from "../../shared/rename";
 import { showPullRequests } from "../thread/PullRequests";
 import { archiveAction, deleteWithConfirm, pinAction } from "./actions";
 import { isFolded, isUnread, markSeen, markUnread, toggleFolded } from "./view";
+import { canOpenBranchPicker, requestAnchoredBranchPicker } from "../workbench/BranchPicker";
+import { revealThread } from "../shell/navigation";
 
 export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; foldable?: boolean }) {
   return (
@@ -31,6 +33,13 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
       <If when={isLive() && !props.thread.archived && (props.thread.gitStatus?.branch ?? props.thread.branch)}>
         <MenuItem testID="thread-menu-new-on-branch" icon="branch" label={t("new.worktree.newOnBranch")}
           onSelect={() => startNewThreadOnBranch(props.thread)} />
+      </If>
+      <If when={props.thread.branchPickerAvailable}>
+        <MenuItem testID="thread-menu-switch-branch" icon="branch" label={t("branchPicker.switch")}
+          disabled={!canOpenBranchPicker(props.thread)} onSelect={() => {
+            revealThread(props.thread);
+            requestAnchoredBranchPicker(props.thread);
+          }} />
       </If>
       <If when={isLive() && hasLocalCheckout(props.thread)}>
         <MenuItem testID="thread-menu-move-worktree" icon="branch" label={t("worktree.move")}
