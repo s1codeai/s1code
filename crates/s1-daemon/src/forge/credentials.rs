@@ -24,7 +24,7 @@ pub(super) struct Held {
 }
 
 impl Held {
-    fn parse(token: &str) -> Result<Self, Error> {
+    pub(super) fn parse(token: &str) -> Result<Self, Error> {
         let token = token.trim();
         if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
             return Err(Error::CliUnauthenticated);

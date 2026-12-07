@@ -225,6 +225,8 @@ pub struct ThreadSummary {
     pub local_checkout_branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_status: Option<GitStatus>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pull_requests: Vec<crate::pull_request::ThreadPullRequestLink>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_updated_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -21,7 +21,8 @@ use s1_protocol::ops::{
 use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestStackGet,
     SourceControlAppAccessGet, SourceControlDiscover, SourceControlSignInCancel,
-    SourceControlSignInStart, SourceControlSignInWait,
+    SourceControlSignInStart, SourceControlSignInWait, ThreadLinkPullRequest,
+    ThreadUnlinkPullRequest,
 };
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
@@ -121,6 +122,10 @@ routes! {
         SourceControlSignInStart => |_, _| ready(reserved::<SourceControlSignInStart>()),
         SourceControlSignInWait => |_, _| ready(reserved::<SourceControlSignInWait>()),
         SourceControlSignInCancel => |_, _| ready(reserved::<SourceControlSignInCancel>()),
+        ThreadLinkPullRequest => |e, p| ready(done(crate::pull_requests::parse_link(&p.url)
+            .and_then(|identity| e.link_pull_requests(&p.thread_id, &[identity], s1_protocol::pull_request::ThreadPullRequestLinkSource::Manual))
+            .map(|_| ()))),
+        ThreadUnlinkPullRequest => |e, p| ready(done(e.unlink_pull_request(&p.thread_id, &p.key).map(|_| ()))),
         SourceControlAppAccessGet => |_, _| ready(reserved::<SourceControlAppAccessGet>()),
         UsageSummaryGet => |e, p| e.usage_summary(p),
         ProjectCreate => |e, p| ready(e.create_project(p)),
