@@ -354,6 +354,21 @@ pub fn pairing_links(origin: &str, code: &str) -> Result<(Url, Url), Failure> {
     Ok((invitation, app))
 }
 
+pub fn incoming_pairing(raw: &str) -> Option<(String, Option<String>)> {
+    let mut url = Url::parse(raw).ok()?;
+    if url.scheme() == "s1code" {
+        parse(raw).ok()?;
+        return Some((raw.to_owned(), None));
+    }
+    if !matches!(url.path(), "/" | "/pair") {
+        return None;
+    }
+    let origin = base(&url).ok()?;
+    url.set_path(remote::PAIR);
+    parse(url.as_str()).ok()?;
+    Some((url.into(), Some(format!("{origin}/"))))
+}
+
 fn parse(raw: &str) -> Result<(String, String), Failure> {
     let mut url = Url::parse(raw.trim()).map_err(|_| Failure::InvalidLink)?;
     if url.scheme() == "s1code" && url.host_str() == Some("pair") {
@@ -1340,6 +1355,18 @@ pub async fn supervise(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn app_and_same_origin_browser_invites_reach_the_same_preview() {
+        let (link, app) = pairing_links("https://host.invalid", "T3-CODE").unwrap();
+        let (cold, clean) = incoming_pairing(app.as_str()).unwrap();
+        assert_eq!(parse(&cold).unwrap(), parse(link.as_str()).unwrap());
+        assert!(clean.is_none());
+        let (web, clean) = incoming_pairing("https://host.invalid/#token=T3-CODE").unwrap();
+        assert_eq!(parse(&web).unwrap(), parse(link.as_str()).unwrap());
+        assert_eq!(clean.as_deref(), Some("https://host.invalid/"));
+        assert!(incoming_pairing("https://host.invalid/").is_none());
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_silent_peer_has_separate_snapshot_and_live_deadlines() {
         let (client, _peer) = tokio::io::duplex(4096);

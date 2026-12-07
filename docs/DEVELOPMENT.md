@@ -102,6 +102,8 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 
 There are three lockfiles. The root `Cargo.lock` serves the workspace. `app/ext/s1-native/Cargo.lock` serves `cargo` commands run inside that crate. `app/.nsh/rust/Cargo.lock` is the one the NSH host workspace builds releases from; it is tracked because regenerating it resolves to the latest versions. CI does not compare versions across them, so `s1-native` pins `nsh-core`, `serde`, and `serde_json` with `=`: check NSH's version before upgrading any of them.
 
+The static daemon archives include the Web site in `web/` beside the binary. macOS packages ship it in `Contents/Resources/web/`. For a standalone daemon, run `./scripts/package-web.sh target/site` and set `S1_WEB_ROOT` to `target/site/s1code` as an absolute path. A QR invitation opens the daemon’s `/pair` page, which offers the installed app and the same-origin Web client.
+
 The client's wasm dependency graph must not contain `wasm-bindgen` (ARCHITECTURE §13.5). Verify with `cargo tree -p s1-client-core --target wasm32-unknown-unknown`.
 
 ### 5.2 The Daily Preview

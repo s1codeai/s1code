@@ -755,7 +755,9 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .unwrap();
     assert_eq!(landing.status(), 200);
     assert_eq!(landing.headers()["referrer-policy"], "no-referrer");
-    assert!(landing.text().await.unwrap().contains("s1code://pair"));
+    let landing = landing.text().await.unwrap();
+    assert!(landing.contains("s1code://pair"));
+    assert!(landing.contains("Continue in browser"));
     let ws = format!("ws://{address}/ws");
     assert!(s1_transport::websocket::connect(&ws).await.is_err());
     use s1_protocol::remote::{Exchange, RPC_TICKET, SessionToken, TOKEN, Ticket};

@@ -64,6 +64,12 @@ impl Client {
         live::configure(sys);
         live::remote::preview(raw_link, None, None).await
     }
+    pub fn on_pairing_preview(
+        #[args(preview)] listener: Callback<PairingPreview>,
+        sys: System,
+    ) -> Stop {
+        live::remote::listen_pairing(listener, sys)
+    }
     pub async fn preview_pairing(
         address_or_link: String,
         code: Option<String>,

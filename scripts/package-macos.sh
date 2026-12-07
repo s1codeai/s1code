@@ -39,6 +39,8 @@ CARGO_TARGET_DIR="$build" S1_MACOS_PACKAGE="$flavor" nsh package app --out "$sta
 bundle="$stage/$name.app"
 daemon="$bundle/Contents/MacOS/s1-daemon"
 install -m 755 "$build/release/s1-daemon" "$daemon"
+CARGO_TARGET_DIR="$build" ./scripts/package-web.sh "$stage/site"
+mv "$stage/site/s1code" "$bundle/Contents/Resources/web"
 codesign --force --sign - "$daemon"
 codesign --force --sign - --preserve-metadata=entitlements,flags "$bundle"
 codesign --verify --deep --strict "$bundle"

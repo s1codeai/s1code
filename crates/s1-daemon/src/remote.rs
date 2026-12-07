@@ -3,6 +3,7 @@ mod dpop;
 mod endpoints;
 mod identity;
 pub(crate) mod permissions;
+mod site;
 mod tailscale;
 
 use crate::engine::Engine;
@@ -58,6 +59,7 @@ pub enum AuthError {
 }
 
 pub struct Origin {
+    site: site::Site,
     signer: access::Signer,
     serve: tailscale::Serve,
     ssh_targets: std::sync::RwLock<Vec<SshTarget>>,
@@ -97,6 +99,7 @@ pub async fn listen(
         crate::atomic_file::write_atomic(&port_file, |file| writeln!(file, "{}", address.port()))?
     }
     let origin = Origin {
+        site: site::Site::locate(home),
         ssh_targets: Default::default(),
         signer: access::Signer::load(home)?,
         serve: tailscale::Serve::load(home)?,
@@ -150,9 +153,15 @@ pub async fn listen(
                     let engine = engine.clone();
                     let permit = permit.clone();
                     async move {
+                        if site::Site::serves(&request)
+                            && let Some(origin) = engine.remote.get()
+                        {
+                            return Ok::<_, Infallible>(origin.site.respond(request).await);
+                        }
                         let mut response = route(engine, request, peer, permit)
                             .await
-                            .unwrap_or_else(failure);
+                            .unwrap_or_else(failure)
+                            .map(site::box_body);
                         let headers = response.headers_mut();
                         headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
                         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".parse().unwrap());
@@ -350,9 +359,13 @@ async fn route(
     }
     if *method == Method::GET {
         if path == PAIR {
-            let mut response = Response::new(Full::new(Bytes::from_static(include_bytes!(
-                "remote/pair.html"
-            ))));
+            let html = include_str!("remote/pair.html");
+            let page = if origin.site.available() {
+                html.replace("id=\"browser\" hidden", "id=\"browser\"")
+            } else {
+                html.to_owned()
+            };
+            let mut response = Response::new(Full::new(Bytes::from(page)));
             response.headers_mut().insert(
                 header::CONTENT_TYPE,
                 header::HeaderValue::from_static("text/html; charset=utf-8"),

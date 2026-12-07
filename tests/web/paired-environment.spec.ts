@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 
@@ -9,6 +9,8 @@ test("pairing through the dialog adds a remote environment that restores after r
   const socket = join(home, "d.sock");
   const binary = resolve("../../target/debug/s1-daemon");
   const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "1", S1_LOG: "info", S1_REMOTE_BIND: "127.0.0.1:0" };
+  mkdirSync(join(home, "web"));
+  writeFileSync(join(home, "web/index.html"), "<!doctype html><title>s1code fixture</title>");
   const peer = spawn(binary, ["--socket", socket, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
   const exited = once(peer, "exit");
   const command = (...args: string[]) => execFileSync(binary, ["--socket", socket, ...args], { env, encoding: "utf8" });
@@ -29,6 +31,16 @@ test("pairing through the dialog adds a remote environment that restores after r
     expect(line).toBeDefined();
     const invitation = new URL(line!.slice("Pairing URL: ".length));
 
+    const landing = await page.context().newPage();
+    await landing.goto(invitation.href);
+    const openApp = landing.getByRole("link", {name: "Open s1code"});
+    expect(new URL(await openApp.getAttribute("href") ?? "").searchParams.get("pairingUrl")).toBe(invitation.href);
+    expect(new URL(landing.url()).hash).toBe("");
+    const browser = landing.getByRole("link", {name: "Continue in browser"});
+    await browser.click();
+    expect(new URL(landing.url()).origin).toBe(invitation.origin);
+    expect(new URL(landing.url()).hash).toBe(invitation.hash);
+    await landing.close();
     await page.goto("/");
     await page.getByTestId("sidebar").getByRole("button", { name: "New Chat", exact: true }).click();
     await page.getByTestId("new-project-menu").click();

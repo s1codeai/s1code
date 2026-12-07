@@ -157,7 +157,7 @@ Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode �
 
 ### 6.2 身份与配对
 
-环境的持久身份是随机 UUID。主机上的配对命令经 Unix 套接字申请 12 位一次性配对码，默认五分钟有效。配对链接将码放在 `/pair#token=…` 的片段中，应用链接用 `s1code://pair?pairingUrl=…` 包装它。
+环境的持久身份是随机 UUID。主机上的配对命令经 Unix 套接字申请 12 位一次性配对码，默认五分钟有效。配对链接将码放在 `/pair#token=…` 的片段中，应用链接用 `s1code://pair?pairingUrl=…` 包装它。`NSH` 转交冷启动和运行时的应用链接。扫码页面提供应用入口；随 Daemon 安装 Web 静态资源后也可进入同源 Web 客户端。两条路径均在确认前预览环境描述，浏览器接收凭据后清除地址片段。
 
 客户端在 `/oauth/token` 将配对码换成有效期 30 天的会话；消费配对码与保存会话在同一个 SQLite 事务内完成。Bearer 凭据随会话到期。原生和 Web 客户端在兑换前准备 ES256 证明，主机支持续签且签名可用时获得绑定 DPoP 公钥的一小时访问令牌；持有该密钥的客户端可在 30 天会话窗口内续签令牌并延长窗口。客户端先用会话换取五分钟有效的专用 WebSocket 票据。DPoP 检查签名、请求方法、目标 URL、时间、令牌摘要及已使用的证明编号。撤销设备会关闭该设备的现有连接，并使其所有会话与票据失效。本机所有者可管理配对链接和会话。远程会话通过 `access:read` 查看授权快照，通过 `access:write` 撤销授权或在自己的权限范围内签发新链接。撤销其他会话保留当前连接，管理主机的 Tailscale 映射仍由本机所有者执行。`pair --scope` 可重复指定工作台权限。兑换请求可以进一步缩小权限，已签发会话在每个 RPC 入口校验所需权限。缺少 `providers:manage` 的客户端读取设置或订阅环境时不会收到供应商配置。
 
@@ -496,7 +496,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 
 | 能力 | 做法 |
 | :--- | :--- |
-| `s1://` 链接 | 规划：在 `nsh.json` 声明 `schemes`，点链接直接拉起配对（尚未声明） |
+| `s1code://pair` 链接 | `nsh.json` 声明应用协议，冷启动和运行时打开事件进入配对预览 |
 | 审批通知 | 窗口不在前台时，新出现的审批用 `Notifications.show` 发系统通知（id 为 `approval:<requestId>`），审批消失时收回；点通知打开窗口并跳到对应 Thread |
 | 关窗不退出 | 启动时 `Application.setQuitMode("explicit")`，窗口的 `open` 受控；Dock 的 `reopen` 重新打开窗口。托盘留到打包时再做 |
 | 单实例 | 规划：在 `nsh.json` 声明 `singleInstance`（尚未声明） |

@@ -5,7 +5,8 @@
 <title>Pair with s1code</title>
 <style>body { font: 1rem system-ui, sans-serif; max-width: 34rem; margin: 12vh auto; padding: 1rem; } a { font-weight: 600; }</style>
 <h1>Pair with s1code</h1>
-<p>Open s1code on this device or paste this page’s URL into the app.</p>
+<p>Choose how to open this invitation.</p>
+<a id="browser" hidden>Continue in browser</a>
 <a id="open">Open s1code</a>
 <script>
 const link = document.getElementById("open");
@@ -14,12 +15,17 @@ if (new URLSearchParams(invitation.hash.slice(1)).get("token")) {
   const app = new URL("s1code://pair");
   app.searchParams.set("pairingUrl", invitation.href);
   link.href = app.href;
+  const browser = new URL("/", invitation);
+  browser.hash = invitation.hash;
+  document.getElementById("browser").href = browser.href;
+  history.replaceState(null, "", invitation.pathname);
 }
 if (navigator.language.toLowerCase().startsWith("zh")) {
   document.documentElement.lang = "zh-CN";
   document.title = "配对 s1code";
   document.querySelector("h1").textContent = document.title;
-  document.querySelector("p").textContent = "在此设备上打开 s1code，或将本页网址粘贴到应用中。";
+  document.querySelector("p").textContent = "选择打开此邀请的方式。";
+  document.getElementById("browser").textContent = "在浏览器中继续";
   link.textContent = "打开 s1code";
 }
 </script>
