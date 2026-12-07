@@ -51,6 +51,8 @@ pub struct ProjectSummary {
     pub kind: ProjectKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_sparse_patterns_path: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

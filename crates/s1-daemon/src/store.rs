@@ -212,6 +212,7 @@ fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
         name: r.get(1)?,
         workspace_root: r.get(2)?,
         default_agent_id: r.get(3)?,
+        worktree_sparse_patterns_path: None,
         created_at: r.get(4)?,
         updated_at: r.get(5)?,
         kind: r.parsed(6, ProjectKind::parse)?,

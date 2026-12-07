@@ -366,6 +366,7 @@ mod tests {
             permissions: Vec::new(),
             agents: Vec::new(),
             settings: Default::default(),
+            project_clones: vec![],
             worktree_cleanup: None,
             worktree_disk_pressure: None,
         });

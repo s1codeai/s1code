@@ -265,6 +265,7 @@ impl Printer {
             | ThreadEvent::QueuedMessageRemoved { .. }
             | ThreadEvent::Permission { .. }
             | ThreadEvent::Checkpoint { .. }
+            | ThreadEvent::GitActionProgress { .. }
             | ThreadEvent::RolledBack { .. } => {}
         }
     }

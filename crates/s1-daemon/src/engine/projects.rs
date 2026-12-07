@@ -73,6 +73,10 @@ impl Engine {
         &self,
         params: ProjectUpdateParams,
     ) -> Result<ProjectSummary, RpcError> {
+        if params.worktree_sparse_patterns_path.is_some() {
+            return Err(RpcError::new(ErrorCode::InvalidParams)
+                .with("field", "worktree_sparse_patterns_path"));
+        }
         let name = params.name.as_deref().map(str::trim);
         if name.is_some_and(str::is_empty) {
             return Err(RpcError::invalid_params("name is empty"));
