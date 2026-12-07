@@ -120,6 +120,9 @@ pub enum ThreadEvent {
     RolledBack {
         turn_ids: Vec<TurnId>,
     },
+    GitActionProgress {
+        progress: Box<crate::git_action::GitActionProgressEvent>,
+    },
 }
 
 impl ThreadEvent {
@@ -139,6 +142,7 @@ impl ThreadEvent {
             Self::System { .. } => "system",
             Self::Checkpoint { .. } => "checkpoint",
             Self::RolledBack { .. } => "rolled_back",
+            Self::GitActionProgress { .. } => "git_action_progress",
         }
     }
 
@@ -187,6 +191,9 @@ pub enum EnvEvent {
     },
     ProjectRemoved {
         project_id: ProjectId,
+    },
+    ProjectClonesChanged {
+        clones: Vec<crate::project_clone::ProjectCloneSnapshot>,
     },
     ThreadUpserted {
         thread: Box<ThreadSummary>,
