@@ -6,7 +6,7 @@ const limit = 100;
 
 export const emptyHistory: History = { entries: [], index: -1 };
 
-export function samePlace(a: Place, b: Place): boolean {
+function samePlace(a: Place, b: Place): boolean {
   if (a.kind === "new" || b.kind === "new") return a.kind === b.kind;
   return a.envId === b.envId && a.threadId === b.threadId;
 }

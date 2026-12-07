@@ -9,7 +9,7 @@ import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { SettingCard, SettingsHeader } from "../../../ui/Setting";
 import { persist } from "../../../shared/feedback";
-import { workspaceName } from "../../../shared/names";
+import { threadTitle, workspaceName } from "../../../shared/names";
 import { deleteWithConfirm } from "../../sidebar/actions";
 import { prefs } from "../prefs";
 
@@ -31,7 +31,7 @@ function ArchivedRow(props: { thread: ThreadView }) {
     return name ? t("settings.archived.meta", { workspace: name, when }) : when;
   };
   return (
-    <Row entry={archivedEntry(props.thread)} title={props.thread.title || t("thread.untitled")} description={meta()} testID={`archived-${props.thread.threadId}`}>
+    <Row entry={archivedEntry(props.thread)} title={threadTitle(props.thread)} description={meta()} testID={`archived-${props.thread.threadId}`}>
       <Button
         variant="outline"
         label={t("settings.archived.restore")}

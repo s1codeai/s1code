@@ -34,10 +34,10 @@ export function contextOf(thread: ThreadView | undefined): ContextGauge | null {
   return { used: usage.used, window: usage.max, report: null };
 }
 
-export function refreshContext(thread: ThreadView | undefined = currentThread()) {
+function refreshContext(thread: ThreadView | undefined = currentThread()) {
   if (!thread) return;
   const key = keyOf(thread);
-  threadContext(thread.threadId, thread.envId)
+  threadContext(thread)
     .then((view) => {
       if (view.error) return;
       reports.update((current) => new Map(current).set(key, view));

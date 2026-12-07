@@ -32,7 +32,7 @@ import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
 import { OptionsMenu } from "./OptionsMenu";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
-import { childrenOf, passesFilter, sidebarView, sortThreads, visibleLimit, withChildren } from "./view";
+import { childrenOf, listed, sidebarView, sortThreads, visibleLimit, withChildren } from "./view";
 import { shortcuts } from "../../shared/shortcuts";
 
 const sectionOpen = signal(true);
@@ -130,7 +130,7 @@ function Threads(props: { id: string; all: ThreadView[]; indent?: boolean }) {
 function Workspace(props: { project: ProjectView }) {
   const id = () => props.project.projectId;
   const open = () => !collapsed().has(id());
-  const all = () => allThreadsOf(props.project).filter((thread) => !thread.pinned && passesFilter(thread));
+  const all = () => listed(allThreadsOf(props.project));
   const row = () => (
     <ListItem
       testID={`workspace-${id()}`}
@@ -191,7 +191,7 @@ export function ChatsSection() {
   const scratch = () => scratchProject();
   const all = () => {
     const project = scratch();
-    return project ? allThreadsOf(project).filter((thread) => !thread.pinned && passesFilter(thread)) : [];
+    return project ? listed(allThreadsOf(project)) : [];
   };
   return (
     <If when={all().length > 0}>
@@ -222,7 +222,7 @@ export function ChatsSection() {
 }
 
 function FlatList() {
-  const all = () => allThreads().filter((thread) => !thread.pinned && !isScratchThread(thread) && passesFilter(thread));
+  const all = () => listed(allThreads().filter((thread) => !isScratchThread(thread)));
   const roots = () => sortThreads(all().filter((thread) => !thread.parentThreadId));
   return (
     <If when={roots().length > 0} else={<EmptyRow label={t("sidebar.noChats")} />}>

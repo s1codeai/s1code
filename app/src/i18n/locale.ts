@@ -18,9 +18,9 @@ function apply(next: LocaleChoice) {
   setLocale(next === "system" ? null : next);
 }
 
-export function chooseLocale(next: LocaleChoice) {
+export function chooseLocale(next: LocaleChoice): Promise<void> {
   apply(next);
-  writeStored(storageKey, next).catch((error) => console.log(`[s1] locale save failed ${String(error)}`));
+  return writeStored(storageKey, next);
 }
 
 export async function restoreLocale() {

@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { currentThread } from "../../store/selection";
-import { isLive } from "../../store/session";
+import { isLive, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
@@ -13,7 +13,7 @@ import { EnvIndicator } from "../../shared/EnvIndicator";
 import { detailsOpen, toggleDetails } from "../../shared/layout";
 import { isRenaming, startRename } from "../../shared/rename";
 import { toggleWorkbench, workbenchOpen } from "../../shared/panes";
-import { finishThreadRename, threadKey } from "../sidebar/actions";
+import { finishThreadRename } from "../sidebar/actions";
 import { ThreadMenu } from "../sidebar/ThreadMenu";
 import { threadTitle } from "../../shared/names";
 import { shortcuts } from "../../shared/shortcuts";

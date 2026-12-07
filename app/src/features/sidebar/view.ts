@@ -188,3 +188,5 @@ export function passesFilter(thread: ThreadView): boolean {
   if (thread.archived && !viewState().archived) return false;
   return !viewState().hidden.includes(rowState(thread));
 }
+
+export const listed = (threads: ThreadView[]) => threads.filter((thread) => !thread.pinned && passesFilter(thread));

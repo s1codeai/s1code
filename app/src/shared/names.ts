@@ -6,7 +6,7 @@ export function agentName(agentId: string): string {
   return agentOf(agentId)?.name ?? agentId;
 }
 
-export function threadTitle(thread: ThreadView): string {
+export function threadTitle(thread: Pick<ThreadView, "title">): string {
   return thread.title || t("thread.untitled");
 }
 

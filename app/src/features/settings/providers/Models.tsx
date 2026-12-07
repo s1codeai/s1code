@@ -11,10 +11,10 @@ import type { SelectOption } from "../../../ui/Select";
 import { SettingCard, SettingGroup, SettingRow } from "../../../ui/Setting";
 import { SearchField, TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
-import { persist } from "../../../shared/feedback";
+import { persist, saveSetting } from "../../../shared/feedback";
 import { forProvider } from "./selection";
-import { saveSetting } from "../save";
-import { configuredModel, effortLabel, effortsFor, tierLabel, visibleModels } from "../common";
+import { configuredModel, effortsFor, visibleModels } from "../../../store/models";
+import { effortLabel, tierLabel } from "../../../shared/models";
 
 const FAST = "fast";
 
@@ -79,7 +79,7 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
     if (props.model.hidden) return "off";
     return props.model.more ? "more" : "main";
   };
-  const changeTier = (tier: ModelTier) => saveSetting(saveAgentSettings(props.agent.agentId, {
+  const changeTier = (tier: ModelTier) => persist(saveAgentSettings(props.agent.agentId, {
     modelTiers: { [props.model.modelId]: tier },
   }));
   const favorite = () => config().favoriteModels.includes(props.model.modelId);
@@ -93,7 +93,7 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
     editing.set(false);
     const modelId = props.model.modelId;
     const other = config().customModelNames.filter((entry) => entry.modelId !== modelId);
-    persist(saveAgentSettings(props.agent.agentId, { customModelNames: [...other, { modelId, name }] }));
+    saveSetting(saveAgentSettings(props.agent.agentId, { customModelNames: [...other, { modelId, name }] }));
   };
   const removeCustom = () =>
     saveSetting(
@@ -165,7 +165,7 @@ export function ProviderModelList(props: { agent: AgentView }) {
     const pinned = agentSettings(props.agent.agentId).favoriteModels;
     return props.agent.models.filter((model) => model.legacy && !model.hidden && !model.more && !pinned.includes(model.modelId));
   };
-  const newestOnly = () => persist(saveAgentSettings(props.agent.agentId, {
+  const newestOnly = () => saveSetting(saveAgentSettings(props.agent.agentId, {
     modelTiers: Object.fromEntries(older().map((model) => [model.modelId, "more"])),
   }));
   const add = () => {
@@ -223,7 +223,7 @@ export function ProviderDefaults(props: { agent: AgentView; basic?: boolean; chi
           value={config().defaultModel}
           disabled={!isLive()}
           options={modelOptions(props.agent, config().defaultModel)}
-          onChange={(value) => saveSetting(saveAgentSettings(id(), { defaultModel: value }))}
+          save={(value) => saveAgentSettings(id(), { defaultModel: value })}
         />
         <If when={effortsFor(props.agent, currentModel()).length > 0}>
           <SelectRow
@@ -232,7 +232,7 @@ export function ProviderDefaults(props: { agent: AgentView; basic?: boolean; chi
             value={config().defaultEffort}
             disabled={!isLive()}
             options={effortOptions(props.agent, currentModel())}
-            onChange={(value) => saveSetting(saveAgentSettings(id(), { defaultEffort: value }))}
+            save={(value) => saveAgentSettings(id(), { defaultEffort: value })}
           />
         </If>
         <If when={!props.basic && isClaude()}>
@@ -242,7 +242,7 @@ export function ProviderDefaults(props: { agent: AgentView; basic?: boolean; chi
             testID={`agent-${id()}-fast`}
             checked={config().serviceTier === FAST}
             disabled={!isLive()}
-            onChange={(checked) => saveSetting(saveAgentSettings(id(), { serviceTier: checked ? FAST : "" }))}
+            save={(checked) => saveAgentSettings(id(), { serviceTier: checked ? FAST : "" })}
           />
         </If>
         <If when={!props.basic && !isClaude() && tierList().length > 0}>
@@ -256,7 +256,7 @@ export function ProviderDefaults(props: { agent: AgentView; basic?: boolean; chi
               { value: "", label: t("settings.model.standard") },
               ...tierList().map((tier) => ({ value: tier.id, label: tierLabel(tier.id, tier.name) })),
             ]}
-            onChange={(value) => saveSetting(saveAgentSettings(id(), { serviceTier: value }))}
+            save={(value) => saveAgentSettings(id(), { serviceTier: value })}
           />
         </If>
         {props.children}

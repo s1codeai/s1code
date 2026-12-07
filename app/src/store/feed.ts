@@ -2,9 +2,8 @@ import { batch, signal, untracked, type Signal } from "nsh";
 import { Client } from "s1-native";
 import { task } from "../lib/reactive";
 import { threadOf } from "./session";
-import type { ItemUpdate, ItemView, TurnView } from "./types";
+import type { ItemUpdate, ItemView, ThreadRef, TurnView } from "./types";
 
-export type ThreadRef = { envId: string; threadId: string };
 export type ThreadFeed = ReturnType<typeof threadFeed>;
 
 type ItemEntry = { value: Signal<ItemView | undefined>; stop: () => void };

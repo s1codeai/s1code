@@ -6,7 +6,7 @@ import { chooseTheme, themeChoice } from "../../../ui/appearance";
 import { Segmented } from "../../../ui/Segmented";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { formatClock } from "../../../i18n/format";
-import { saveSetting } from "../save";
+import { persist } from "../../../shared/feedback";
 import { prefs, setPref, type Prefs } from "../prefs";
 
 const sample = new Date(2026, 11, 1, 15, 8).getTime();
@@ -32,7 +32,7 @@ function PrefSwitch(props: { entry: SettingEntry; hint: string; testID: string; 
       description={props.hint}
       testID={props.testID}
       checked={prefs()[props.pref]}
-      onChange={(checked) => saveSetting(setPref(props.pref, checked))}
+      save={(checked) => setPref(props.pref, checked)}
     />
   );
 }
@@ -52,7 +52,7 @@ export function GeneralPage() {
             { value: "zh-CN", label: t("language.zh") },
             { value: "system", label: t("language.system") },
           ]}
-          onChange={chooseLocale}
+          save={chooseLocale}
         />
         <Row entry={rows.theme} description={t("settings.themeHint")}>
           <Segmented
@@ -64,7 +64,7 @@ export function GeneralPage() {
               { value: "light", label: t("theme.light"), testID: "theme-light" },
               { value: "dark", label: t("theme.dark"), testID: "theme-dark" },
             ]}
-            onChange={chooseTheme}
+            onChange={(choice) => persist(chooseTheme(choice))}
           />
         </Row>
         <SelectRow
@@ -77,7 +77,7 @@ export function GeneralPage() {
             { value: "12h", label: t("settings.time12", { sample: formatClock(sample, "12h", sample) }) },
             { value: "24h", label: t("settings.time24", { sample: formatClock(sample, "24h", sample) }) },
           ]}
-          onChange={(value) => saveSetting(setPref("timeFormat", value))}
+          save={(value) => setPref("timeFormat", value)}
         />
       </SettingGroup>
       <SettingGroup label={t("settings.group.notifications")}>

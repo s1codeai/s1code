@@ -5,7 +5,7 @@ import { Kbd } from "../../../ui/Kbd";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { prefs } from "../prefs";
 import { Row, settingText, type SettingEntry } from "../rows";
-import { shortcuts } from "../../../shared/shortcuts";
+import { sendShortcuts, shortcuts } from "../../../shared/shortcuts";
 
 function Keys(props: { keys: string[] }) {
   return (
@@ -15,7 +15,7 @@ function Keys(props: { keys: string[] }) {
   );
 }
 
-const send = () => (prefs().sendKey === "enter" ? "enter" : "mod+enter");
+const send = () => sendShortcuts[prefs().sendKey];
 const newline = () => (prefs().sendKey === "enter" ? "shift+enter" : "enter");
 
 type Shortcut = [SettingEntry, string | (() => string)];

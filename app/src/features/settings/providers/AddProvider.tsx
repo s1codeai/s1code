@@ -2,7 +2,7 @@ import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../../lib/reactive";
 import { saveProvider } from "../../../store/settings";
-import { agents, isOnline, LOCAL } from "../../../store/session";
+import { agents, localOnline } from "../../../store/session";
 import type { AgentKind, RegistryAgentView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
@@ -25,7 +25,6 @@ import { accountIdentity } from "./status";
 
 type Stage = "choose" | "account" | "check";
 
-const online = () => isOnline(LOCAL);
 
 function AccountOption(props: { label: string; detail: string; selected: boolean; onPress: () => void; testID: string }) {
   return (
@@ -64,7 +63,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
     return "";
   };
   const commandMissing = () => kind() === "acp" && !registry() && !draft().runtime.binaryPath.trim();
-  const readyToSave = () => online() && !saving() && !error() && !!draft().name.trim() && !commandMissing();
+  const readyToSave = () => localOnline() && !saving() && !error() && !!draft().name.trim() && !commandMissing();
   const finish = (created: Created) => {
     if (props.inline) props.begin();
     instance.set(created);
@@ -73,7 +72,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
   };
   const savedAttempt = () => {
     const pending = attempted();
-    if (!pending || !online()) return null;
+    if (!pending || !localOnline()) return null;
     return agents().some((agent) => agent.agentId === pending.id && agent.kind === pending.kind && agent.name === pending.name) ? pending : null;
   };
   watch(savedAttempt, (saved) => {

@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import type { ThreadView } from "../../store/types";
+import type { DelegationStatus, ThreadStatus, ThreadView } from "../../store/types";
 import type { Tone } from "../../ui/styles";
 
 export type CrewState = "running" | "waiting" | "failed" | "done" | "stopped" | "idle";
@@ -17,39 +17,34 @@ export const crewLooks: Record<CrewState, CrewLook> = {
   idle: { dot: "bg-dot", tone: "4", label: () => t("crew.state.idle"), count: (count) => t("crew.count.idle", { count }) },
 };
 
+const delegationStates: Record<DelegationStatus, CrewState> = {
+  completed: "done",
+  failed: "failed",
+  interrupted: "failed",
+  cancelled: "stopped",
+  waiting: "waiting",
+  queued: "running",
+  starting: "running",
+  running: "running",
+};
+
+const threadStates: Record<ThreadStatus, CrewState> = {
+  completed: "done",
+  failed: "failed",
+  interrupted: "failed",
+  cancelled: "stopped",
+  idle: "idle",
+  running: "idle",
+  waitingApproval: "idle",
+};
+
 export type CrewRow = { thread: ThreadView; depth: number; rails: boolean[]; last: boolean };
 
 export function crewState(thread: ThreadView, waiting: boolean): CrewState {
   if (waiting || thread.status === "waitingApproval") return "waiting";
   if (thread.busy || thread.status === "running") return "running";
-  switch (thread.delegationResult?.status) {
-    case "completed":
-      return "done";
-    case "failed":
-    case "interrupted":
-      return "failed";
-    case "cancelled":
-      return "stopped";
-    case "waiting":
-      return "waiting";
-    case "queued":
-    case "starting":
-    case "running":
-      return "running";
-    default:
-      break;
-  }
-  switch (thread.status) {
-    case "completed":
-      return "done";
-    case "failed":
-    case "interrupted":
-      return "failed";
-    case "cancelled":
-      return "stopped";
-    default:
-      return "idle";
-  }
+  const delegated = thread.delegationResult?.status;
+  return delegated ? delegationStates[delegated] : threadStates[thread.status];
 }
 
 function isCrewMember(thread: ThreadView, parent: ThreadView): boolean {

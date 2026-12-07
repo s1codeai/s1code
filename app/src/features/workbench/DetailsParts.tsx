@@ -21,7 +21,7 @@ export function MoreNote(props: { count: number }) {
   );
 }
 
-export function RowChevron() {
+function RowChevron() {
   return (
     <View class="h-8 w-7 shrink-0 items-center justify-center">
       <Icon name="chevron-down" size={12} tone="4" />

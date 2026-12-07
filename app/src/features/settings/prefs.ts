@@ -37,7 +37,7 @@ function pick<T>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
 }
 
-export function parsePrefs(raw: string | null): Prefs {
+function parsePrefs(raw: string | null): Prefs {
   if (!raw) return defaultPrefs;
   let data: Record<string, unknown>;
   try {

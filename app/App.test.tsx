@@ -176,6 +176,7 @@ test("client preferences persist, reset, and search jumps to a specific row", as
   await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").sendKey === "mod-enter");
   await app.press("id:settings-row-settings.sendKey-reset");
   await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").sendKey === "enter");
+  expect(app.shows("id:toast")).toBe(false);
   await app.press("id:settings-nav-shortcuts");
   await app.waitFor("id:settings-page-shortcuts");
   await app.type("id:settings-search", "keep awake");

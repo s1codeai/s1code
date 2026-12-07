@@ -16,7 +16,17 @@ const defaultOptions: Options = { layout: "unified", ignoreWhitespace: true, wra
 
 function readOptions(data: unknown): Options | undefined {
   if (!data || typeof data !== "object") return undefined;
-  return { ...defaultOptions, ...data };
+  const saved: Partial<Record<keyof Options, unknown>> = data;
+  const flagOr = (key: "ignoreWhitespace" | "wrap" | "tree") => {
+    const value = saved[key];
+    return typeof value === "boolean" ? value : defaultOptions[key];
+  };
+  return {
+    layout: saved.layout === "split" || saved.layout === "unified" ? saved.layout : defaultOptions.layout,
+    ignoreWhitespace: flagOr("ignoreWhitespace"),
+    wrap: flagOr("wrap"),
+    tree: flagOr("tree"),
+  };
 }
 
 export const scope = signal<DiffScope>("base");
@@ -102,7 +112,7 @@ export function load(thread: ThreadView) {
     return;
   }
   loading.set(true);
-  gitDiff(thread.threadId, request(thread), thread.envId)
+  gitDiff(thread, request(thread))
     .then((view) => {
       if (!fresh()) return;
       loading.set(false);
@@ -118,7 +128,7 @@ export function load(thread: ThreadView) {
 
 function loadLarge(thread: ThreadView, path: string) {
   const fresh = currentDiff;
-  gitDiff(thread.threadId, request(thread, path), thread.envId)
+  gitDiff(thread, request(thread, path))
     .then((view) => {
       if (fresh() && !view.error && view.patch.length > 0) extra.update((current) => new Map(current).set(path, view.patch));
     })
@@ -126,8 +136,8 @@ function loadLarge(thread: ThreadView, path: string) {
 }
 
 export function loadMenus(thread: ThreadView) {
-  gitRefs(thread.threadId, thread.envId).then((view) => refs.set(view)).catch(() => {});
-  gitCommits(thread.threadId, baseFor(thread), thread.envId).then((view) => commits.set(view.commits)).catch(() => {});
+  gitRefs(thread).then((view) => refs.set(view)).catch(() => {});
+  gitCommits(thread, baseFor(thread)).then((view) => commits.set(view.commits)).catch(() => {});
 }
 
 function diffKey(thread: ThreadView): string {

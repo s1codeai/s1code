@@ -9,7 +9,7 @@ import { SearchField } from "../../ui/TextField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { isOnline, LOCAL } from "../../store/session";
+import { localOnline } from "../../store/session";
 import { shortcuts } from "../../shared/shortcuts";
 import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettingsFocus, type SettingsPage } from "../../shared/dialogs";
 import { AboutPage, aboutRows } from "./pages/About";
@@ -242,7 +242,7 @@ function Content() {
 }
 
 export function SettingsView() {
-  const online = computed(() => isOnline(LOCAL));
+  const online = computed(() => localOnline());
   effect(() => {
     if (online()) loadDaemonInfo();
   });

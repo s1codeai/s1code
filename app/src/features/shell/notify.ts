@@ -62,7 +62,7 @@ export function watchApprovals(reveal: () => void) {
   }
 }
 
-export function finishedThreads(previous: ThreadView[], next: ThreadView[]): ThreadView[] {
+function finishedThreads(previous: ThreadView[], next: ThreadView[]): ThreadView[] {
   const busy = new Set(previous.filter((thread) => thread.busy).map((thread) => thread.threadId));
   return next.filter((thread) => busy.has(thread.threadId) && finished.has(thread.status) && !thread.parentThreadId);
 }

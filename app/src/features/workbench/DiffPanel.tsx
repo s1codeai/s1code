@@ -126,7 +126,7 @@ function BaseMenu(props: { thread: ThreadView }) {
 
 function OptionsMenu(props: { onCollapseAll: () => void; onExpandAll: () => void; onRefresh: () => void }) {
   return (
-    <Menu label={t("diff.options")} align="end" width="narrow" testID="diff-options" trigger={<MenuIconTrigger icon="more" size={28} iconSize={14} testID="diff-options-trigger" />}>
+    <Menu label={t("diff.options")} align="end" width="narrow" testID="diff-options" trigger={<MenuIconTrigger icon="more" iconSize={14} testID="diff-options-trigger" />}>
       <MenuNote text={t("diff.layout")} />
       <MenuItem label={t("diff.unified")} checkable checked={options().layout === "unified"} onSelect={() => setOptions({ layout: "unified" })} />
       <MenuItem label={t("diff.split")} checkable checked={options().layout === "split"} testID="diff-layout-split" onSelect={() => setOptions({ layout: "split" })} />

@@ -1,6 +1,8 @@
 import { View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { translate } from "../../i18n/locale";
+import { persist } from "../../shared/feedback";
+import type { ActionResult } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { Select, type SelectOption } from "../../ui/Select";
 import { SettingRow, type SettingRowProps } from "../../ui/Setting";
@@ -30,7 +32,9 @@ export function settingText(
   };
 }
 
-type RowReset = { visible: boolean; disabled?: boolean; action: () => void };
+type Saving = Promise<ActionResult | void>;
+
+type RowReset = { visible: boolean; disabled?: boolean; save: () => Saving };
 
 export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable"> & {
   entry: SettingEntry;
@@ -74,7 +78,7 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
                 disabled={reset().disabled}
                 onPress={() => {
                   view?.focus();
-                  reset().action();
+                  persist(reset().save());
                 }}
               />
             )}
@@ -87,7 +91,7 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
 
 type ControlRow = { entry: SettingEntry; label?: string; description?: string; effect?: string; reset?: RowReset; disabled?: boolean };
 
-export function SwitchRow(props: ControlRow & { testID: string; checked: boolean; onChange: (checked: boolean) => void }) {
+export function SwitchRow(props: ControlRow & { testID: string; checked: boolean; save: (checked: boolean) => Saving }) {
   return (
     <Row entry={props.entry} description={props.description} effect={props.effect} reset={props.reset}>
       <Switch
@@ -95,13 +99,13 @@ export function SwitchRow(props: ControlRow & { testID: string; checked: boolean
         label={props.label ?? props.entry.label()}
         checked={props.checked}
         disabled={props.disabled}
-        onChange={props.onChange}
+        onChange={(checked) => persist(props.save(checked))}
       />
     </Row>
   );
 }
 
-export function SelectRow<V extends string>(props: ControlRow & { testID: string; value: V; options: SelectOption<V>[]; onChange: (value: V) => void }) {
+export function SelectRow<V extends string>(props: ControlRow & { testID: string; value: V; options: SelectOption<V>[]; save: (value: V) => Saving }) {
   return (
     <Row entry={props.entry} description={props.description} effect={props.effect} reset={props.reset}>
       <Select
@@ -110,7 +114,7 @@ export function SelectRow<V extends string>(props: ControlRow & { testID: string
         label={props.label ?? props.entry.label()}
         value={props.value}
         options={props.options}
-        onChange={props.onChange}
+        onChange={(value) => persist(props.save(value))}
       />
     </Row>
   );

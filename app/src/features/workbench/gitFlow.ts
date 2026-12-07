@@ -93,9 +93,7 @@ export function createGitActions(thread: () => ThreadView) {
     const current = thread();
     const options = info();
     if (!options) return;
-    const diff = options.merging ? null : await gitDiff(
-      current.threadId, { scope: "uncommitted", ignoreWhitespace: false }, current.envId,
-    );
+    const diff = options.merging ? null : await gitDiff(current, { scope: "uncommitted", ignoreWhitespace: false });
     if (diff?.error) {
       showToast(() => failureText(diff.error));
       return;

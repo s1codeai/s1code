@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { Row, settingText, SwitchRow, type SettingEntry } from "../rows";
 import { formatDuration } from "../../../i18n/format";
 import { saveMaintenance } from "../../../store/settings";
-import { localEnvironment, settings, isLive, isOnline, LOCAL } from "../../../store/session";
+import { localEnvironment, settings, isLive, localOnline } from "../../../store/session";
 import type { DaemonInfoView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Glyph, type GlyphKind } from "../../../ui/Glyph";
@@ -11,7 +11,6 @@ import { IconButton } from "../../../ui/IconButton";
 import { SettingBlock, SettingCard, SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../daemon";
-import { saveSetting } from "../save";
 import { copyText, reveal } from "../../../shared/feedback";
 import { shortPath } from "../../../shared/names";
 
@@ -67,13 +66,12 @@ function statusLine(daemon: DaemonInfoView): string {
 }
 
 export function EnvironmentPage() {
-  const online = () => isOnline(LOCAL);
   const connectionGlyph = (): GlyphKind => {
-    if (online()) return "success";
+    if (localOnline()) return "success";
     return localEnvironment()?.connection === "connecting" ? "spin" : "destructive";
   };
   const connectionLine = () => {
-    const state = online() ? t("settings.env.online") : t("settings.env.offline");
+    const state = localOnline() ? t("settings.env.online") : t("settings.env.offline");
     const daemon = currentDaemonInfo();
     return daemon ? t("settings.env.onlineLine", { state, detail: statusLine(daemon) }) : state;
   };
@@ -142,7 +140,7 @@ export function EnvironmentPage() {
           testID="setting-keep-awake"
           checked={settings().keepAwake}
           disabled={!isLive()}
-          onChange={(checked) => saveSetting(saveMaintenance({ keepAwake: checked }))}
+          save={(checked) => saveMaintenance({ keepAwake: checked })}
         />
       </SettingGroup>
     </View>

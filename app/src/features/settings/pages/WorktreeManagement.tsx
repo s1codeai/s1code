@@ -2,7 +2,7 @@ import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { latest, task } from "../../../lib/reactive";
 import { storageSize, tn } from "../../../i18n/format";
-import { isOnline, LOCAL, settings, isLive } from "../../../store/session";
+import { settings, isLive, localOnline } from "../../../store/session";
 import { openThread } from "../../../store/selection";
 import {
   clearWorktreeCaches,
@@ -30,7 +30,7 @@ import { showToast } from "../../../ui/Toast";
 import { askConfirm } from "../../../shared/confirm";
 import { reveal } from "../../../shared/feedback";
 import { focusedWorktree, setSettingsOpen } from "../../../shared/dialogs";
-import { shortRef } from "../../../shared/names";
+import { shortRef, threadTitle } from "../../../shared/names";
 import { protectionText } from "../worktreeProtection";
 import { cleanupEntry, CleanupRules } from "./CleanupRules";
 import { BudgetReport, CacheReport, CleanupReport, outcomes, StorageOverview } from "./WorktreeReports";
@@ -80,7 +80,7 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
           <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: shortRef(ref()) })}</Txt>}</If>
           <If when={counts(entry())}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
           <Each of={entry().threads} key={(thread) => thread.threadId}>
-            {(thread) => <Button wrap label={thread().title || t("thread.untitled")} onPress={() => {
+            {(thread) => <Button wrap label={threadTitle(thread())} onPress={() => {
               openThread(thread().threadId);
               setSettingsOpen(false);
             }} />}
@@ -138,7 +138,7 @@ export function WorktreeManagement() {
   effect(() => {
     worktreeCleanupReport();
     const directory = settings().worktreesDirectory;
-    if (isOnline(LOCAL) && typeof directory === "string") void refresh();
+    if (localOnline() && typeof directory === "string") void refresh();
     else {
       listRequest();
       listStatus.set("error");

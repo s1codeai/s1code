@@ -1,6 +1,7 @@
 import { signal } from "nsh";
 import { currentThreadId } from "../store/selection";
 import { LOCAL } from "../store/session";
+import type { ThreadRef } from "../store/types";
 
 export type WorkbenchPane =
   | { id: "changes"; kind: "changes" }
@@ -49,7 +50,7 @@ export const activeWorkbenchPane = (): WorkbenchPane | null => {
   return panesSignal().find((pane) => pane.id === id) ?? null;
 };
 
-export const activeSideChat = (): { envId: string; threadId: string } | null => {
+export const activeSideChat = (): ThreadRef | null => {
   const pane = activeWorkbenchPane();
   return pane?.kind === "chat" ? { envId: pane.envId, threadId: pane.threadId } : null;
 };
@@ -73,7 +74,7 @@ function snapshot(): ThreadWorkbenchState {
   return { panes: panesSignal(), activeId: activePaneId(), chatFocus: chatFocus(), open: panelOpen(), maximized: workbenchMaximized(), back: fileBack(), forward: fileForward(), recent: fileRecent() };
 }
 
-function persist(threadId: string | null = currentThreadId()) {
+function saveThreadWorkbench(threadId: string | null = currentThreadId()) {
   if (!threadId) return;
   const state = snapshot();
   workbenchByThread.update((current) => new Map(current).set(threadId, state));
@@ -121,7 +122,7 @@ function openWorkbenchPane(pane: WorkbenchPane, targetThreadId?: string | null) 
   panesSignal.set(insertPane(panesSignal(), pane, activePaneId()));
   focusPane(pane.id);
   panelOpen.set(true);
-  persist(owner);
+  saveThreadWorkbench(owner);
 }
 
 export function openWorkbench(kind: "changes" | "files", file?: string) {
@@ -164,7 +165,7 @@ function showFile(path: string, pinned: boolean) {
   panesSignal.set(placeFile(panesSignal(), activePaneId(), path, pinned));
   activePaneId.set(`file:${path}`);
   panelOpen.set(true);
-  persist();
+  saveThreadWorkbench();
 }
 
 function showFilesHome() {
@@ -180,7 +181,7 @@ function showFilesHome() {
   }
   activePaneId.set(home.id);
   panelOpen.set(true);
-  persist();
+  saveThreadWorkbench();
 }
 
 function showStop(stop: FileStop) {
@@ -224,7 +225,7 @@ export function pinPane(id: string) {
   const panes = panesSignal();
   if (!panes.some((pane) => pane.id === id && pane.kind === "file" && pane.preview)) return;
   panesSignal.set(panes.map((pane) => (pane.id === id && pane.kind === "file" ? { ...pane, preview: false } : pane)));
-  persist();
+  saveThreadWorkbench();
 }
 
 export function openTerminalPane(terminalId: string) {
@@ -236,7 +237,7 @@ export function replaceTerminalPane(oldId: string, newId: string) {
   const to: WorkbenchPane = { id: `term:${newId}`, kind: "terminal", terminalId: newId };
   panesSignal.set(panesSignal().map((pane) => (pane.id === from ? to : pane)));
   if (activePaneId() === from) activePaneId.set(to.id);
-  persist();
+  saveThreadWorkbench();
 }
 
 export function openSideChat(threadId: string, envId: string = LOCAL, parentThreadId?: string | null) {
@@ -247,7 +248,7 @@ export function selectWorkbenchPane(id: string) {
   if (!panesSignal().some((pane) => pane.id === id)) return;
   focusPane(id);
   panelOpen.set(true);
-  persist();
+  saveThreadWorkbench();
 }
 
 function remember(panes: WorkbenchPane[]) {
@@ -272,7 +273,7 @@ function removePanes(ids: Set<string>) {
     activePaneId.set(null);
     panelOpen.set(false);
     workbenchMaximized.set(false);
-    persist();
+    saveThreadWorkbench();
     return;
   }
   let nextActive = active;
@@ -283,7 +284,7 @@ function removePanes(ids: Set<string>) {
   }
   panesSignal.set(next);
   focusPane(nextActive);
-  persist();
+  saveThreadWorkbench();
 }
 
 export function closeWorkbenchPane(id?: string) {
@@ -323,7 +324,7 @@ export function forgetPane(id: string) {
 export function hideWorkbench() {
   panelOpen.set(false);
   workbenchMaximized.set(false);
-  persist();
+  saveThreadWorkbench();
 }
 
 function showWorkbench() {
@@ -332,7 +333,7 @@ function showWorkbench() {
   const first = panes[0];
   if (first && !panes.some((pane) => pane.id === activePaneId())) focusPane(first.id);
   panelOpen.set(true);
-  persist();
+  saveThreadWorkbench();
 }
 
 export function toggleWorkbench() {
@@ -358,7 +359,7 @@ export function toggleActiveKind(kind: WorkbenchPane["kind"], open: () => void) 
 export function toggleWorkbenchMaximized() {
   if (!panelOpen()) showWorkbench();
   workbenchMaximized.update((current) => !current);
-  persist();
+  saveThreadWorkbench();
 }
 
 export function restoreWorkbenchForThread(threadId: string | null) {

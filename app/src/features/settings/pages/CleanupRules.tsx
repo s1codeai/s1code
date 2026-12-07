@@ -2,7 +2,7 @@ import { effect, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { settings, isLive } from "../../../store/session";
 import { saveWorktreeCleanup } from "../../../store/worktrees";
-import type { WorktreeKeepWhen } from "../../../store/types";
+import type { ActionResult, WorktreeKeepWhen } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { Select } from "../../../ui/Select";
@@ -11,7 +11,7 @@ import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { showToast } from "../../../ui/Toast";
-import { persist } from "../../../shared/feedback";
+import { persist, saveSetting } from "../../../shared/feedback";
 import { settingText, Target } from "../rows";
 
 export const cleanupEntry = settingText("worktree.cleanup.label", {
@@ -33,7 +33,7 @@ function RetentionRule(props: {
   switchTestID?: string;
   value?: number | null;
   disabled: boolean;
-  save: (value: number | null) => void;
+  save: (value: number | null) => Promise<ActionResult>;
 }) {
   const draft = signal(false);
   const unit = () => retentionUnits[props.unit];
@@ -45,7 +45,7 @@ function RetentionRule(props: {
       showToast(unit().invalid);
       return;
     }
-    props.save(days);
+    saveSetting(props.save(days));
   };
   return (
     <SettingRow title={props.label} description={enabled() ? unit().hint() : undefined}>
@@ -56,7 +56,7 @@ function RetentionRule(props: {
       </If>
       <Switch testID={props.switchTestID} label={props.label} checked={enabled()} disabled={props.disabled} onChange={(on) => {
         draft.set(on);
-        if (!on && props.value != null) props.save(null);
+        if (!on && props.value != null) persist(props.save(null));
       }} />
     </SettingRow>
   );
@@ -79,15 +79,15 @@ export function CleanupRules(props: { busy: boolean; run: () => void }) {
       </SettingRow>
       <RetentionRule label={t("worktree.cleanup.afterDays")} unit="days" fieldTestID="worktree-cleanup-after-days"
         switchTestID="worktree-cleanup-enable-inactive" minimum={1} value={rules().afterDays}
-        disabled={disabled()} save={(afterDays) => persist(saveWorktreeCleanup({ afterDays }))} />
+        disabled={disabled()} save={(afterDays) => saveWorktreeCleanup({ afterDays })} />
       <RetentionRule label={t("worktree.cache.idleRule")} unit="days" fieldTestID="worktree-cache-idle-days"
         switchTestID="worktree-cache-idle" minimum={1}
         value={rules().cacheAfterDays} disabled={disabled()}
-        save={(cacheAfterDays) => persist(saveWorktreeCleanup({ cacheAfterDays }))} />
+        save={(cacheAfterDays) => saveWorktreeCleanup({ cacheAfterDays })} />
       <RetentionRule label={t("worktree.budget.rule")} unit="budget" fieldTestID="worktree-budget-days"
         switchTestID="worktree-budget" minimum={1}
         value={rules().storageBudgetGb} disabled={disabled()}
-        save={(storageBudgetGb) => persist(saveWorktreeCleanup({ storageBudgetGb }))} />
+        save={(storageBudgetGb) => saveWorktreeCleanup({ storageBudgetGb })} />
       <SettingRow title={t("worktree.cleanup.advanced")}>
         <IconButton icon={advanced() ? "chevron-down" : "chevron-right"} testID="worktree-cleanup-advanced"
           label={t("worktree.cleanup.advanced")} selected={advanced()} onPress={() => advanced.update((open) => !open)} />
@@ -95,7 +95,7 @@ export function CleanupRules(props: { busy: boolean; run: () => void }) {
       <If when={advanced()}>
         <RetentionRule label={t("worktree.cleanup.afterSettledDays")} unit="days" fieldTestID="worktree-cleanup-settled-days"
           minimum={0} value={rules().settledAfterDays}
-          disabled={disabled()} save={(settledAfterDays) => persist(saveWorktreeCleanup({ settledAfterDays }))} />
+          disabled={disabled()} save={(settledAfterDays) => saveWorktreeCleanup({ settledAfterDays })} />
       <SettingRow title={t("worktree.cleanup.onUnchanged")} description={t("worktree.cleanup.unchangedHint")}>
         <Switch label={t("worktree.cleanup.onUnchanged")} disabled={disabled()}
           checked={rules().unchanged} onChange={(unchanged) => persist(saveWorktreeCleanup({ unchanged }))} />

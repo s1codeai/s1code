@@ -18,8 +18,10 @@ export function mentionLabel(token: string, fallback: string): string {
   return /^\[([^[\]\n]*)\]\(s1-context:/.exec(token)?.[1] ?? fallback;
 }
 
+export const threadToken = (label: string, threadId: string) => `[${label}](${CONTEXT_HREF}${threadId})`;
+
 export function mentionText(attrs: MentionAttrs): string {
-  if (attrs.id.startsWith(THREAD_ID)) return `[${attrs.label}](${CONTEXT_HREF}${attrs.id.slice(THREAD_ID.length)})`;
+  if (attrs.id.startsWith(THREAD_ID)) return threadToken(attrs.label, attrs.id.slice(THREAD_ID.length));
   return attrs.id;
 }
 

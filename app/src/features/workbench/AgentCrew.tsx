@@ -9,7 +9,7 @@ import { HoverCard } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { breath, Txt } from "../../ui/Txt";
-import { modelName } from "../settings/common";
+import { modelName } from "../../store/models";
 import { agentName } from "../../shared/names";
 import { crewExpanded, toggleCrewExpanded } from "../../shared/layout";
 import { openSideChat } from "../../shared/panes";

@@ -9,13 +9,6 @@ export const flag: Codec<boolean> = {
   format: (value) => (value ? "1" : "0"),
 };
 
-export function oneOf<T extends string>(values: readonly T[]): Codec<T> {
-  return {
-    parse: (raw) => values.find((value) => value === raw),
-    format: (value) => value,
-  };
-}
-
 export function number(fit: (value: number) => number): Codec<number> {
   return {
     parse: (raw) => (Number.isFinite(Number(raw)) ? fit(Number(raw)) : undefined),
@@ -43,13 +36,16 @@ const restorers: { key: string; restore(raw: string): void }[] = [];
 
 export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persisted<T> {
   const state = signal(initial);
+  let changed = false;
   const write = (value: T) => {
+    changed = true;
     state.set(value);
     writeStored(key, codec.format(value)).catch(() => {});
   };
   restorers.push({
     key,
     restore(raw) {
+      if (changed) return;
       const saved = codec.parse(raw);
       if (saved !== undefined) state.set(saved);
     },
@@ -58,6 +54,7 @@ export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persiste
     set: write,
     update: (change: (value: T) => T) => write(change(untracked(state))),
     reset() {
+      changed = true;
       state.set(initial);
       Storage.removeItem(key).catch(() => {});
     },

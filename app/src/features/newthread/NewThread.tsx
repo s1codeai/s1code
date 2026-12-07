@@ -1,7 +1,7 @@
 import { resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { agentSettings } from "../../store/settings";
-import { agents, environmentOf, LOCAL, NO_WORKSPACE, scratchProject, settings, workspaces, isOnline, isLive } from "../../store/session";
+import { agents, environmentOf, LOCAL, NO_WORKSPACE, scratchProject, settings, workspaces, isLive, localOnline } from "../../store/session";
 import {
   clearDraftAgent,
   clearDraftWorkspaceSeed,
@@ -97,7 +97,7 @@ function WorkspaceMenu() {
             </View>
           }
           label={noWorkspace() ? t("new.noWorkspace") : (chosenProject()?.name ?? t("new.project"))}
-          detail={isOnline(LOCAL) ? undefined : connectionDetail(environmentOf(LOCAL))}
+          detail={localOnline() ? undefined : connectionDetail(environmentOf(LOCAL))}
           detailTone="warning"
         />
       }
@@ -129,7 +129,7 @@ function WorkspaceMenu() {
         checked
         leading={<EnvIndicator envId={LOCAL} />}
         label={t("env.local")}
-        description={isOnline(LOCAL) ? undefined : connectionDetail(environmentOf(LOCAL))}
+        description={localOnline() ? undefined : connectionDetail(environmentOf(LOCAL))}
       />
     </Menu>
   );

@@ -13,10 +13,11 @@ import { Popover } from "../../ui/Popover";
 import { RichEditor, focus, insertContent } from "../../ui/RichEditor";
 import { composerInset } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
-import { modelName } from "../settings/common";
+import { modelName } from "../../store/models";
 import { prefs } from "../settings/prefs";
 import { draftFocusRequested, draftReferenceOffsets, takeDraftFocus } from "../../shared/drafts";
 import { openSettings } from "../../shared/dialogs";
+import { sendShortcuts } from "../../shared/shortcuts";
 import { createComposerEditor } from "./editor";
 import { MentionList } from "./MentionPanel";
 import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
@@ -49,7 +50,7 @@ function SendButton(props: { busy: boolean; disabled: boolean; testID: string; s
           size={24}
           iconSize={14}
           label={t("composer.send")}
-          tooltip={<Tip label={t("composer.send")} shortcut={prefs().sendKey === "mod-enter" ? "mod+enter" : "enter"} placement="top" />}
+          tooltip={<Tip label={t("composer.send")} shortcut={sendShortcuts[prefs().sendKey]} placement="top" />}
           disabled={props.disabled}
           onPress={props.onSend}
           testID={props.testID}
@@ -61,7 +62,7 @@ function SendButton(props: { busy: boolean; disabled: boolean; testID: string; s
   );
 }
 
-export type PlanControl = { active: boolean; onChange: (plan: boolean) => void };
+type PlanControl = { active: boolean; onChange: (plan: boolean) => void };
 
 export function ComposerBar(props: {
   project?: ProjectView;

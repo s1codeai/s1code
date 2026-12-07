@@ -149,7 +149,7 @@ function editObject(item: ItemView, expanded: boolean): string {
   return path(item.newPath ?? item.path);
 }
 
-export function planSummary(item: ItemView): string {
+function planSummary(item: ItemView): string {
   const done = item.entries.filter((entry) => entry.status === "completed").length;
   const total = item.entries.length;
   const current = item.entries.find(entry => entry.status === "inProgress") ??

@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { refreshProvider } from "../../../store/settings";
-import { agentOf, isOnline, LOCAL } from "../../../store/session";
+import { agentOf, localOnline } from "../../../store/session";
 import { startNewThread } from "../../../store/selection";
 import type { AgentKind } from "../../../store/types";
 import { Button } from "../../../ui/Button";
@@ -36,7 +36,7 @@ export function SetupCheck(props: { instance: Created; done: () => void }) {
   const agent = () => agentOf(props.instance.id);
   const waiting = () => {
     const current = agent();
-    return !isOnline(LOCAL) || !current || providerChecking(current);
+    return !localOnline() || !current || providerChecking(current);
   };
   const installed = () => !!agent()?.health?.installed;
   const signedIn = () => agent()?.health?.authStatus === "authenticated";

@@ -16,7 +16,7 @@ export function refreshGit(thread: ThreadView | undefined = currentThread()) {
   if (!thread) return;
   const fresh = summaryTurn();
   const key = threadKey(thread);
-  gitSummary(thread.threadId, thread.envId)
+  gitSummary(thread)
     .then((view) => {
       if (!fresh() && summaries().has(key)) return;
       summaries.update((current) => new Map(current).set(key, view));

@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { Client } from "s1-native";
-import type { AgentView, ApprovalView, Connection, EnvironmentView, ProjectView, SettingsView, ThreadView } from "./types";
+import type { AgentView, ApprovalView, Connection, EnvironmentView, ProjectView, SettingsView, ThreadRef, ThreadView } from "./types";
 import { connectWeb } from "./web";
 
 export const LOCAL = "local";
@@ -55,6 +55,7 @@ export const approvals = () => approvalsSignal();
 export const environmentOf = (envId: string) => environmentsSignal().find((env) => env.envId === envId);
 export const localEnvironment = () => environmentOf(LOCAL);
 export const isOnline = (envId: string) => environmentOf(envId)?.connection === "online";
+export const localOnline = () => isOnline(LOCAL);
 
 export const agents = () => agentsSignal();
 export const agentOf = (agentId: string | null | undefined) => agentsSignal().find((agent) => agent.agentId === agentId);
@@ -87,7 +88,7 @@ export function absolutePath(thread: ThreadView | undefined, path: string): stri
 
 export const threadKey = (thread: ThreadView) => `${thread.envId}/${thread.threadId}`;
 
-export const hasApproval = (thread: { threadId: string; envId: string }) =>
+export const hasApproval = (thread: ThreadRef) =>
   approvalsSignal().some((approval) => approval.threadId === thread.threadId && approval.envId === thread.envId);
 
 export function isScratchThread(thread: ThreadView | undefined): boolean {

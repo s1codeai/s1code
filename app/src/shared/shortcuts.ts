@@ -17,3 +17,5 @@ export const shortcuts = {
   close: "escape",
   refreshDiff: "mod+r",
 } as const;
+
+export const sendShortcuts = { enter: "enter", "mod-enter": "mod+enter" } as const;

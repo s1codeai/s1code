@@ -1,7 +1,8 @@
 import { Client } from "s1-native";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setPreferredProject, startNewThread } from "./selection";
+import { EFFORT_LEVELS, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE } from "./session";
-import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, PermissionMode, ProjectView, ThreadView, WorkspaceRequest } from "./types";
+import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, PermissionMode, ProjectView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export const composerDrafts = {
   restore: (json: string) => Client.draftsRestore(json),
@@ -39,7 +40,7 @@ export const resolveApproval = (approval: ApprovalView, decision: Decision) =>
 export const workspaceImageRead = (envId: string, threadId: string, path: string) => Client.workspaceImageRead(envId, threadId, path);
 export const toolOutputImageRead = (envId: string, threadId: string, itemId: string, index: number) =>
   Client.toolOutputImageRead(envId, threadId, itemId, index);
-export const workspaceFileRead = (threadId: string, path: string, envId: string = LOCAL) => Client.workspaceFileRead(envId, threadId, path);
+export const workspaceFileRead = (thread: ThreadRef, path: string) => Client.workspaceFileRead(thread.envId, thread.threadId, path);
 
 export function sendMessage(
   envId: string,
@@ -94,13 +95,13 @@ export async function ensureScratchProject(): Promise<ActionResult> {
   return result;
 }
 
-const EFFORT_SUFFIX = / \((?:none|minimal|low|medium|high|xhigh|max|ultra)\)$/i;
+const EFFORT_SUFFIX = new RegExp(` \\((?:${EFFORT_LEVELS.join("|")})\\)$`, "i");
 
 function readableTokens(text: string): string {
   return plainContextText(text)
     .replace(/\[([^[\]\n]{0,512})\]\(\.\/[^)\s]+\)/g, "$1")
     .replace(/model:([^\s/]+)\/(\S+)/g, (token: string, agentId: string, modelId: string) => {
-      const name = agentOf(agentId)?.models.find((model) => model.modelId === modelId)?.name;
+      const name = modelOf(agentOf(agentId), modelId)?.name;
       return name ? name.replace(EFFORT_SUFFIX, "") : token;
     })
     .replace(/\s+/g, " ");

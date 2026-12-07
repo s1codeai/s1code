@@ -25,7 +25,7 @@ const reasonTexts: Record<RollbackReason, () => string> = {
   unexpectedFailure: () => t("rewind.failure.unexpected"),
 };
 
-export function rewindFailure(view: RollbackView): string {
+function rewindFailure(view: RollbackView): string {
   if (view.backup) return t("rewind.failure.stranded", { backup: view.backup });
   if (view.reason) return reasonTexts[view.reason]();
   return view.error === "threadBusy" ? t("rewind.busy") : failureText(view.error);
@@ -55,7 +55,7 @@ export async function rewindTo(thread: ThreadView, turnId: string, preview: stri
   });
   if (choice === "cancel") return false;
   mark(thread.threadId, true);
-  const view = await rollbackCheckpoint(thread.threadId, turnId, choice === "secondary", thread.envId).catch(
+  const view = await rollbackCheckpoint(thread, turnId, choice === "secondary").catch(
     (): RollbackView => ({ prompt: null, reason: null, backup: null, error: "internal" }),
   );
   mark(thread.threadId, false);

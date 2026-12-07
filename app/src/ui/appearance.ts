@@ -13,9 +13,9 @@ function apply(next: ThemeChoice) {
   setColorScheme(next);
 }
 
-export function chooseTheme(next: ThemeChoice) {
+export function chooseTheme(next: ThemeChoice): Promise<void> {
   apply(next);
-  writeStored(storageKey, next).catch((error) => console.log(`[s1] theme save failed ${String(error)}`));
+  return writeStored(storageKey, next);
 }
 
 export async function restoreTheme() {

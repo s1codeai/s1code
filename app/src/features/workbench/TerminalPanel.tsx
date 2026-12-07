@@ -3,11 +3,11 @@ import { t } from "nsh/i18n";
 import type { MenuItem as NativeMenuItem } from "nsh/desktop";
 import { latest, task } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { openTerminal, terminalAttach, terminalResize, terminalWrite } from "../../store/terminal";
+import { openTerminal, terminalFeed, terminalResize, terminalWrite } from "../../store/terminal";
 import type { TerminalView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
-import { Terminal, type TerminalRef } from "../../ui/Terminal";
+import { Terminal } from "../../ui/Terminal";
 import { Txt } from "../../ui/Txt";
 import { copyText, report } from "../../shared/feedback";
 import { SelectionMenu, selectionActions } from "./SelectionMenu";
@@ -19,8 +19,6 @@ type Exit = { code: number | null };
 export function TerminalPanel(props: { threadId: string; terminalId: string; terminalNumber: number; onReopen?: (terminal: TerminalView) => void }) {
   const replaced = signal<{ from: string; to: string } | null>(null);
   const exit = signal<Exit | null>(null);
-  const ready = signal(false);
-  let view: TerminalRef | undefined;
   const selection = signal<SelectionRecord | null>(null);
   const actionSelection = signal<SelectionRecord | null>(null);
   const contextSelection = signal<SelectionRecord | null>(null);
@@ -52,7 +50,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
     }
     actionPress = null;
     actionSelection.set(null);
-    view?.text().then((snapshot) => {
+    feed.view()?.text().then((snapshot) => {
       if (!fresh()) return;
       const record = terminalRecord(terminalId(), props.terminalNumber, text, snapshot, start);
       selection.set(record);
@@ -77,7 +75,6 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
       actionSelection.set(selection());
     });
   };
-  let buffered: string[] = [];
   let size: { cols: number; rows: number } | null = null;
 
   const terminalId = () => {
@@ -85,37 +82,19 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
     return swap && swap.from === props.terminalId ? swap.to : props.terminalId;
   };
 
-  const show = (data: string, reset: boolean) => {
-    if (!view) {
-      if (reset) buffered = [];
-      buffered.push(data);
-      return;
-    }
-    if (reset) {
-      resetSelection();
-      view.reset();
-    }
-    if (data) view.write(data);
-  };
-
-  effect(() => {
-    const id = terminalId();
-    exit.set(null);
-    if (size) void terminalResize(id, size.cols, size.rows);
-    return terminalAttach(id, show, (code) => exit.set({ code }));
+  const feed = terminalFeed(terminalId, {
+    onExit: (code) => exit.set({ code }),
+    onReset: resetSelection,
+    onAttach(id) {
+      exit.set(null);
+      if (size) void terminalResize(id, size.cols, size.rows);
+    },
   });
 
   effect(() => {
-    if (ready() && exit() === null) view?.focus();
+    const view = feed.view();
+    if (view && exit() === null) view.focus();
   });
-
-  const attachView = (ref: TerminalRef) => {
-    view = ref;
-    const queued = buffered;
-    buffered = [];
-    for (const data of queued) ref.write(data);
-    ready.set(true);
-  };
 
   const send = (data: string) => {
     if (exit() !== null) return;
@@ -128,7 +107,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
   };
 
   const copyAll = () => {
-    view?.text().then(copyText).catch(() => copyText(""));
+    feed.view()?.text().then(copyText).catch(() => copyText(""));
   };
 
   const paste = () => {
@@ -141,7 +120,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
 
   const clear = () => {
     resetSelection();
-    view?.reset();
+    feed.view()?.reset();
     send("\u000c");
   };
 
@@ -163,7 +142,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
       return;
     }
     resetSelection();
-    view?.reset();
+    feed.view()?.reset();
     replaced.set({ from: props.terminalId, to: opened.terminalId });
     props.onReopen?.(opened);
   });
@@ -183,7 +162,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
             } : undefined}
             onSelectionChange={({ text, start }) => select(text, start)}
           >
-            <Terminal label={t("terminal.label")} testID="terminal-view" terminalRef={attachView} onData={send} onResize={resize} />
+            <Terminal label={t("terminal.label")} testID="terminal-view" terminalRef={feed.ref} onData={send} onResize={resize} />
           </View>
         }
       >

@@ -7,7 +7,7 @@ import { Segmented } from "../../../ui/Segmented";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { permissionHint, permissionLabel } from "../../composer/Composer";
 import { supportedMode } from "../../composer/permission";
-import { saveSetting } from "../save";
+import { persist } from "../../../shared/feedback";
 import { defaultPrefs, prefs, setPref } from "../prefs";
 
 const rows = {
@@ -34,7 +34,7 @@ export function ChatPage() {
           disabled={!isLive()}
           value={defaultAgent()}
           options={enabled().map((agent) => ({ value: agent.agentId, label: agent.name }))}
-          onChange={(value) => saveSetting(saveChatDefaults({ agentId: value }))}
+          save={(value) => saveChatDefaults({ agentId: value })}
         />
         <SelectRow
           entry={rows.defaultPermission}
@@ -47,7 +47,7 @@ export function ChatPage() {
             label: permissionLabel(mode),
             description: permissionHint(mode),
           }))}
-          onChange={(value) => saveSetting(saveChatDefaults({ permission: value }))}
+          save={(value) => saveChatDefaults({ permission: value })}
         />
       </SettingGroup>
       <SettingGroup>
@@ -61,13 +61,13 @@ export function ChatPage() {
             { value: "worktree", label: t("new.worktree.new") },
           ]}
           disabled={!isLive()}
-          onChange={(mode) => saveSetting(saveWorktreeLaunch({ mode }))}
+          save={(mode) => saveWorktreeLaunch({ mode })}
         />
       </SettingGroup>
       <SettingGroup label={t("settings.group.composer")}>
         <Row
           entry={rows.sendKey}
-          reset={{ visible: prefs().sendKey !== defaultPrefs.sendKey, action: () => saveSetting(setPref("sendKey", defaultPrefs.sendKey)) }}
+          reset={{ visible: prefs().sendKey !== defaultPrefs.sendKey, save: () => setPref("sendKey", defaultPrefs.sendKey) }}
           description={t("settings.sendKeyHint")}
         >
           <Segmented
@@ -78,7 +78,7 @@ export function ChatPage() {
               { value: "enter", label: t("settings.sendEnter"), testID: "send-enter" },
               { value: "mod-enter", label: t("settings.sendModEnter"), testID: "send-mod-enter" },
             ]}
-            onChange={(value) => saveSetting(setPref("sendKey", value))}
+            onChange={(value) => persist(setPref("sendKey", value))}
           />
         </Row>
         <SelectRow
@@ -87,7 +87,7 @@ export function ChatPage() {
           reset={{
             visible: settings().followUp !== settings().defaultFollowUp,
             disabled: !isLive(),
-            action: () => saveSetting(saveChatDefaults({ followUp: settings().defaultFollowUp })),
+            save: () => saveChatDefaults({ followUp: settings().defaultFollowUp }),
           }}
           description={t("settings.followUpHint")}
           testID="setting-follow-up"
@@ -97,7 +97,7 @@ export function ChatPage() {
             { value: "queue", label: t("settings.followQueue"), description: t("settings.followQueueHint") },
             { value: "steer", label: t("settings.followSteer"), description: t("settings.followSteerHint") },
           ]}
-          onChange={(value) => saveSetting(saveChatDefaults({ followUp: value }))}
+          save={(value) => saveChatDefaults({ followUp: value })}
         />
       </SettingGroup>
     </View>

@@ -19,11 +19,19 @@ function settingFailure(code: FailureCode | null | undefined): string {
   return code === "invalidParams" ? t("failure.invalidSetting") : failureText(code);
 }
 
-export function persist(pending: Promise<ActionResult | void>, onSaved?: () => void) {
+function settle(pending: Promise<ActionResult | void>, wording: FailureWording, onSaved: () => void) {
   pending.then((result) => {
-    if (result && !result.ok) report(result, settingFailure);
-    else onSaved?.();
+    if (result && !result.ok) report(result, wording);
+    else onSaved();
   }).catch(() => showToast(() => failureText(null)));
+}
+
+export function persist(pending: Promise<ActionResult | void>, wording: FailureWording = settingFailure) {
+  settle(pending, wording, () => {});
+}
+
+export function saveSetting(pending: Promise<ActionResult | void>, wording: FailureWording = settingFailure) {
+  settle(pending, wording, () => showToast(() => t("settings.saved")));
 }
 
 export function copyText(text: string) {

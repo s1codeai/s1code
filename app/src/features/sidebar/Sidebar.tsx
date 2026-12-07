@@ -1,6 +1,6 @@
 import { effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
-import { LOCAL, allThreads, source, isOnline } from "../../store/session";
+import { allThreads, source, localOnline } from "../../store/session";
 import { currentThread, currentThreadId } from "../../store/selection";
 import { storageSize } from "../../i18n/format";
 import { worktreeDiskPressure } from "../../store/worktrees";
@@ -66,7 +66,7 @@ export function Sidebar() {
           }}
         />
       </View>
-      <If when={isOnline(LOCAL) ? worktreeDiskPressure() : null}>
+      <If when={localOnline() ? worktreeDiskPressure() : null}>
         {(pressure) => <ListItem testID="sidebar-low-disk" icon="alert-circle"
           label={t("sidebar.lowDisk", { free: storageSize(pressure().freeBytes) })}
           onPress={() => {

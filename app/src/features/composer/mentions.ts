@@ -1,3 +1,4 @@
+import { threadToken } from "./richDraft";
 import { defaultVariant, modelChoices } from "./modelChoices";
 
 export type MentionAgent = {
@@ -75,7 +76,7 @@ export function threadSuggestions(threads: MentionThread[], query: string, curre
       key: `thread:${thread.threadId}`,
       label: thread.title,
       detail: thread.workspace ?? "",
-      token: `[${contextLabel(thread.title)}](s1-context://v1/thread/${thread.threadId})`,
+      token: threadToken(contextLabel(thread.title), thread.threadId),
     }));
 }
 

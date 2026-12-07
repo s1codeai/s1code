@@ -25,7 +25,7 @@ function SidebarToggle(props: { testID: string }) {
   );
 }
 
-export function WindowControls() {
+function WindowControls() {
   return (
     <View testID="window-controls" class="shrink-0 flex-row items-center gap-0.5">
       <SidebarToggle testID="toggle-sidebar" />

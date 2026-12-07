@@ -1,11 +1,10 @@
+import { LOCAL } from "../../store/session";
+import type { ThreadRef } from "../../store/types";
 import { relativePath, safeDecode } from "./paths";
 
-export type ThreadTarget = { envId: string; threadId: string };
 export type FileLinkTarget = { path: string; line?: number };
 
-const LOCAL = "local";
-
-export function threadTarget(url: string): ThreadTarget | null {
+export function threadTarget(url: string): ThreadRef | null {
   const [scheme, rest] = url.split("://", 2);
   if (rest === undefined) return null;
   const parts = rest.split("/").map(safeDecode);
@@ -82,7 +81,7 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-export function linkKind(url: string, root: string | undefined): LinkKind | null {
+function linkKind(url: string, root: string | undefined): LinkKind | null {
   if (threadTarget(url)) return "thread";
   if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith("file://")) return null;
   return fileTarget(url, root) ? "file" : null;

@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { LOCAL, isLive } from "../../store/session";
+import { LOCAL, isLive, threadKey } from "../../store/session";
 import { startNewThreadOnBranch } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
@@ -7,7 +7,7 @@ import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "./wor
 import { copyText } from "../../shared/feedback";
 import { focusWorktreeSettings } from "../../shared/dialogs";
 import { startRename, type RenamePlace } from "../../shared/rename";
-import { archiveAction, deleteWithConfirm, pinAction, threadKey } from "./actions";
+import { archiveAction, deleteWithConfirm, pinAction } from "./actions";
 import { isFolded, isUnread, markSeen, markUnread, toggleFolded } from "./view";
 
 export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; foldable?: boolean }) {
@@ -54,7 +54,7 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
   );
 }
 
-export function ThreadRemoveItems(props: { thread: ThreadView }) {
+function ThreadRemoveItems(props: { thread: ThreadView }) {
   return (
     <>
       <MenuItem

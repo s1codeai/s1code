@@ -46,7 +46,6 @@ export function archiveAction(thread: ThreadView): { icon: IconName; label: stri
   };
 }
 
-export const threadKey = (thread: ThreadView) => `${thread.envId}/${thread.threadId}`;
 
 export function finishThreadRename(thread: ThreadView, value: string | null) {
   endRename();

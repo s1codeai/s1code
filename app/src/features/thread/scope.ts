@@ -1,7 +1,7 @@
 import { context } from "nsh";
-import { mainFeed, sideFeed, type ThreadFeed, type ThreadRef } from "../../store/feed";
+import { mainFeed, sideFeed, type ThreadFeed } from "../../store/feed";
 import { answerQuestion, cancelRun, implementPlan, sendMessage, updateModel, updatePermission } from "../../store/threads";
-import type { ActionResult, AnswerView, ItemView, PermissionMode, ThreadView, TurnView } from "../../store/types";
+import type { ActionResult, AnswerView, ItemView, PermissionMode, ThreadRef, ThreadView, TurnView } from "../../store/types";
 
 export type ThreadScope = {
   role: "main" | "side";

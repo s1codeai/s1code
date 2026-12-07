@@ -58,7 +58,7 @@ export function UsagePrices() {
     error.set(false);
     draft.set(priceDraft(price));
   }
-  const persist = task(async (model: string, price: Record<Rate, number | null> | null) => {
+  const savePrice = task(async (model: string, price: Record<Rate, number | null> | null) => {
     error.set(false);
     try {
       const result = await updateSettings({ usage_price_overrides: { [model]: price } });
@@ -68,11 +68,11 @@ export function UsagePrices() {
       error.set(true);
     }
   });
-  const busy = persist.busy;
+  const busy = savePrice.busy;
   function save() {
     const current = draft();
     const parsed = current && parse(current);
-    if (parsed) void persist(parsed.model, parsed.price);
+    if (parsed) void savePrice(parsed.model, parsed.price);
   }
   return (
     <SettingGroup
@@ -134,7 +134,7 @@ export function UsagePrices() {
               </Each>
               <View class="flex-row flex-wrap justify-end gap-1.5">
                 <If when={form().locked}>
-                  <Button label={t("usage.price.remove")} testID="usage-price-remove" disabled={busy()} onPress={() => void persist(form().model, null)} />
+                  <Button label={t("usage.price.remove")} testID="usage-price-remove" disabled={busy()} onPress={() => void savePrice(form().model, null)} />
                 </If>
                 <Button label={t("usage.price.cancel")} disabled={busy()} onPress={() => draft.set(null)} />
                 <Button label={t("usage.price.save")} variant="solid" testID="usage-price-save" disabled={busy() || parse(form()) === null} onPress={save} />

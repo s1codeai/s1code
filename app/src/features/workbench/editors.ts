@@ -52,5 +52,5 @@ export function openInEditor(thread: ThreadView, kind?: EditorKind, path?: strin
   void loadEditors();
   const chosen: EditorKind = kind ?? preferredEditor()?.kind ?? "finder";
   if (remember) preferred.set(chosen);
-  editorOpen(thread.threadId, chosen, path, undefined, thread.envId).then(report).catch(() => {});
+  editorOpen(thread, chosen, path).then(report).catch(() => {});
 }

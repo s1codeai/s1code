@@ -1,13 +1,14 @@
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
 import { projectOf, agentOf, threadOf } from "../../store/session";
+import { modelOf } from "../../store/models";
 import type { MentionHint } from "../../ui/Mention";
 import { familyName } from "../composer/modelChoices";
 import { agentName, workspaceName } from "../../shared/names";
 
 export function modelReference(agentId: string, modelId: string): { label: string; agentKind: string; hint: MentionHint } | undefined {
   const agent = agentOf(agentId);
-  const model = agent?.models.find((candidate) => candidate.modelId === modelId);
+  const model = modelOf(agent, modelId);
   if (!agent || !model) return undefined;
   const label = familyName(agent.models, model.modelId) ?? model.name;
   return { label, agentKind: agent.kind, hint: { label, detail: agent.name } };

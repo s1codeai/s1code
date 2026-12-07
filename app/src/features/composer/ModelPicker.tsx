@@ -13,7 +13,8 @@ import { Segmented } from "../../ui/Segmented";
 import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { configuredModel, effortLabel, effortsFor, modelName, tierLabel, visibleModels } from "../settings/common";
+import { configuredModel, defaultEffortOf, effortsFor, modelName, modelOf, visibleModels } from "../../store/models";
+import { effortLabel, tierLabel } from "../../shared/models";
 import { persist } from "../../shared/feedback";
 import { familyName, modelChoices, type ModelChoice } from "./modelChoices";
 import { permissionHint, permissionLabel, permissionModes } from "./permission";
@@ -36,17 +37,17 @@ export type ModelPickerProps = {
 
 const featuredScenarios = new Set(["import-stream", "parser-guardrails", "report-polish", "diagnostic-refactor", "compatibility-spike"]);
 
-export function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
+function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
   if (!model) return agent?.name ?? agentId ?? t("new.noAgents");
   return familyName(agent?.models ?? [], model) ?? modelName(agent, model);
 }
 
-export function effectiveModel(agent: AgentView | undefined, explicit: string): string {
+function effectiveModel(agent: AgentView | undefined, explicit: string): string {
   if (explicit || !agent) return explicit;
   return configuredModel(agent, agentSettings(agent.agentId).defaultModel);
 }
 
-export function effectiveEffort(agent: AgentView | undefined, model: string, explicit: string): string {
+function effectiveEffort(agent: AgentView | undefined, model: string, explicit: string): string {
   const variant = modelChoices(agent?.models ?? [])
     .flatMap((choice) => choice.variants)
     .find((entry) => entry.modelId === model);
@@ -54,7 +55,7 @@ export function effectiveEffort(agent: AgentView | undefined, model: string, exp
   const supported = effortsFor(agent, model);
   if (!supported.length) return "";
   if (explicit && supported.includes(explicit)) return explicit;
-  return agent?.models.find((entry) => entry.modelId === model)?.defaultEffort ?? "";
+  return defaultEffortOf(agent, model);
 }
 
 function reasoningLabel(level: string, model: ModelView | undefined): string {
@@ -68,7 +69,7 @@ function reasoningLabel(level: string, model: ModelView | undefined): string {
 function fastTier(agent: AgentView | undefined, model: string): boolean {
   if (!agent) return false;
   const tier = agentSettings(agent.agentId).serviceTier;
-  return !!tier && !!agent.models.find((entry) => entry.modelId === model)?.serviceTiers.some((entry) => entry.id === tier);
+  return !!tier && !!modelOf(agent, model)?.serviceTiers.some((entry) => entry.id === tier);
 }
 
 function Rail(props: { catalog: AgentView[]; prefix: string; focus: string | undefined; lockReason?: string; switchingContext?: boolean; current: string | undefined; onFocus: (id: string) => void }) {
@@ -205,7 +206,7 @@ function PickerBody(props: ModelPickerProps) {
   const needle = () => query().trim().toLowerCase();
   const choices = () => needle() ? all() : [...main(), ...more()];
   const chosen = () => choices().find((choice) => choice.modelId === model() || choice.variants.some((variant) => variant.modelId === model()));
-  const chosenModel = () => agent()?.models.find((entry) => entry.modelId === model());
+  const chosenModel = () => modelOf(agent(), model());
   const effort = () => effectiveEffort(agent(), model(), sameAgent() ? props.effort : agentSettings(focus() ?? "").defaultEffort);
   const fold = () => !needle() && more().length > 0;
   const direct = () => {
@@ -240,7 +241,7 @@ function PickerBody(props: ModelPickerProps) {
       return;
     }
     const supported = effortsFor(agent(), choice.modelId);
-    const fallback = agent()?.models.find((entry) => entry.modelId === choice.modelId)?.defaultEffort ?? "";
+    const fallback = defaultEffortOf(agent(), choice.modelId);
     const kept = current === "" || supported.includes(current) ? current : fallback;
     commit(choice.modelId, supported.length ? kept : "");
   };
@@ -349,7 +350,7 @@ export function ModelPicker(props: ModelPickerProps) {
   const agent = () => props.catalog.find((entry) => entry.agentId === props.agentId);
   const model = () => effectiveModel(agent(), props.model);
   const effort = () => effectiveEffort(agent(), model(), props.effort);
-  const selected = () => agent()?.models.find((entry) => entry.modelId === model());
+  const selected = () => modelOf(agent(), model());
   return (
     <Popover
       open={open()}

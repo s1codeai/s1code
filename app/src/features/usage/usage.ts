@@ -325,7 +325,7 @@ export type UsageSeries = TrendSeries & { buckets: UsageBucketView[] };
 export type UsageBreakdown = "agent" | "model";
 export type UsageRow = { usage: AgentTotals; info: AgentView | undefined; hue: UsageHue; share: number };
 
-export function usageHue(id: string, kind?: string): UsageHue {
+function usageHue(id: string, kind?: string): UsageHue {
   const key = kind ?? id;
   return key === "claude" || key === "codex" || key === "agy" ? key : "other";
 }

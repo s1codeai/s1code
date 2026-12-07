@@ -40,7 +40,7 @@ function createSearch(): Search {
     searching.set(true);
     debounce.after(120, () => {
       const fresh = request();
-      workspaceSearch(thread.threadId, needle, 200, thread.envId)
+      workspaceSearch(thread, needle, 200)
         .then((view) => {
           if (!fresh()) return;
           searching.set(false);
@@ -63,7 +63,7 @@ export function openSet(thread: ThreadView): Set<string> {
 
 function loadDir(thread: ThreadView, dir: string) {
   dirs.update((current) => new Map(current).set(dir, { entries: current.get(dir)?.entries ?? null, loading: true, error: null, truncated: false }));
-  workspaceEntries(thread.threadId, dir, thread.envId)
+  workspaceEntries(thread, dir)
     .then((view) => {
       if (loadedFor !== threadKey(thread)) return;
       dirs.update((current) =>
@@ -142,7 +142,7 @@ export function loadFile(path: () => string | null): FileDoc {
   };
   const file = resource(request, ({ thread, target }) => {
     range.set(null);
-    return workspaceFileRead(thread.threadId, target, thread.envId);
+    return workspaceFileRead(thread, target);
   });
   const view = () => file() ?? null;
   const selection = () => {

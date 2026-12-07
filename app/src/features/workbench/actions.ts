@@ -50,7 +50,7 @@ export function launcherBlocked(kind: LauncherKind): string | null {
   return null;
 }
 
-export async function newTerminal() {
+async function newTerminal() {
   const thread = currentThread();
   if (!thread || launcherBlocked("terminal")) return;
   const summary = await openTerminal(thread.threadId);
@@ -62,7 +62,7 @@ export async function newTerminal() {
 }
 
 async function createSideChat(thread: ThreadView): Promise<string | undefined> {
-  const result = await forkThread(thread.threadId, undefined, thread.envId);
+  const result = await forkThread(thread);
   if (!result.ok || !result.id) {
     report(result);
     return undefined;
