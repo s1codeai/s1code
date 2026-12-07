@@ -20,6 +20,7 @@ use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
+use crate::live::browser_host::BrowserRequest;
 use crate::live::remote::PairingPreview;
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::state::{LOCAL, known};
@@ -68,6 +69,18 @@ impl Client {
     }
     pub fn cancel_pairing(attempt_id: String) {
         live::remote::cancel(&attempt_id)
+    }
+    pub fn install_browser_host(#[args(request)] callback: Callback<BrowserRequest>) {
+        #[cfg(target_arch = "wasm32")]
+        live::browser_host::install(callback);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = callback;
+    }
+    pub fn browser_host_result(id: u32, value: Option<String>) {
+        #[cfg(target_arch = "wasm32")]
+        live::browser_host::result(id, value);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = (id, value);
     }
     pub fn set_network_available(online: bool) {
         live::remote::network(online);

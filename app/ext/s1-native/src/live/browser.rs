@@ -24,6 +24,8 @@ use tokio::{
 const PREFIX: &str = "remote-environment/";
 struct Browser(System);
 
+use super::browser_host::{self, BrowserOperation};
+
 pub fn initialize(system: System) {
     remote::web::initialize(Rc::new(Browser(system)));
 }
@@ -59,6 +61,29 @@ impl Host for Browser {
                 return Err(Failure::Unsupported);
             }
             Ok((response.status(), response.body))
+        }
+        .boxed_local()
+    }
+    fn proof_material(
+        &self,
+    ) -> LocalBoxFuture<'static, Result<(s1_protocol::remote::ProofJwk, String), Failure>> {
+        async {
+            let json = browser_host::call(
+                BrowserOperation::ProofMaterial,
+                String::new(),
+                String::new(),
+                None,
+            )
+            .await?;
+            serde_json::from_str(&json).map_err(|_| Failure::Storage)
+        }
+        .boxed_local()
+    }
+    fn sign(&self, input: String) -> LocalBoxFuture<'static, Result<Vec<u8>, Failure>> {
+        async move {
+            let json =
+                browser_host::call(BrowserOperation::Sign, String::new(), input, None).await?;
+            serde_json::from_str(&json).map_err(|_| Failure::Storage)
         }
         .boxed_local()
     }
@@ -144,37 +169,68 @@ impl Host for Browser {
             .or_else(|| self.0.base_url.as_deref().map(str::to_owned))
             .is_some_and(|url| url.starts_with("https:"))
     }
-    fn load(&self) -> Result<Vec<Saved>, Failure> {
-        let mut rows = Vec::new();
-        for key in Storage::get_all_keys()
-            .iter()
-            .filter(|k| k.starts_with(PREFIX))
-        {
-            let value = Storage::get_item(key).ok_or(Failure::Storage)?;
-            let saved: Saved = serde_json::from_str(&value).map_err(|_| Failure::Storage)?;
-            if key.strip_prefix(PREFIX) != Some(saved.id.as_str()) {
-                return Err(Failure::Storage);
+    fn load(&self) -> LocalBoxFuture<'static, Result<remote::Catalog, Failure>> {
+        async {
+            let mut catalog = remote::Catalog::default();
+            for key in Storage::get_all_keys()
+                .into_iter()
+                .filter(|k| k.starts_with(PREFIX))
+            {
+                let value = Storage::get_item(&key).ok_or(Failure::Storage)?;
+                let Ok(saved) = serde_json::from_str::<Saved>(&value) else {
+                    catalog.invalid = true;
+                    continue;
+                };
+                if key.strip_prefix(PREFIX) != Some(saved.id.as_str()) {
+                    catalog.invalid = true;
+                    continue;
+                }
+                browser_host::call(BrowserOperation::MigrateCatalog, saved.id, value, None).await?;
+                Storage::remove_item(&key);
             }
-            rows.push(saved);
+            let rows = browser_host::call(
+                BrowserOperation::ReadCatalog,
+                String::new(),
+                String::new(),
+                None,
+            )
+            .await?;
+            for raw in serde_json::from_str::<Vec<String>>(&rows).map_err(|_| Failure::Storage)? {
+                match serde_json::from_str::<Saved>(&raw) {
+                    Ok(row) => catalog.entries.push(row),
+                    Err(_) => catalog.invalid = true,
+                }
+            }
+            Ok(catalog)
         }
-        rows.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(rows)
+        .boxed_local()
     }
-    fn save(&self, entry: &Saved) -> Result<(), Failure> {
-        Storage::set_item(
-            format!("{PREFIX}{}", entry.id),
-            serde_json::to_string(entry).map_err(|_| Failure::Storage)?,
-        )
-        .map_err(|_| Failure::Storage)
+    fn write(
+        &self,
+        row: &Saved,
+        previous: Option<u64>,
+    ) -> LocalBoxFuture<'static, Result<bool, Failure>> {
+        let value = serde_json::to_string(row);
+        let key = row.id.clone();
+        async move {
+            let changed = browser_host::call(
+                BrowserOperation::WriteCatalog,
+                key,
+                value.map_err(|_| Failure::Storage)?,
+                previous.map(|r| r as f64),
+            )
+            .await?;
+            serde_json::from_str(&changed).map_err(|_| Failure::Storage)
+        }
+        .boxed_local()
     }
-    fn remove(&self, id: &str) -> Result<(), Failure> {
-        let key = format!("{PREFIX}{id}");
-        Storage::remove_item(&key);
-        if Storage::get_item(&key).is_some() {
-            Err(Failure::Storage)
-        } else {
+    fn remove(&self, id: &str) -> LocalBoxFuture<'static, Result<(), Failure>> {
+        let id = id.to_owned();
+        async move {
+            browser_host::call(BrowserOperation::RemoveRow, id, String::new(), None).await?;
             Ok(())
         }
+        .boxed_local()
     }
 }
 

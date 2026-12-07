@@ -2,6 +2,45 @@ use serde::{Deserialize, Serialize};
 
 use crate::version::ProtocolVersion;
 
+pub fn proof_target(url: &str) -> Option<String> {
+    let mut url = url::Url::parse(url).ok()?;
+    url.set_fragment(None);
+    url.set_query(None);
+    Some(url.into())
+}
+
+pub fn token_digest(bytes: impl AsRef<[u8]>) -> String {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use sha2::{Digest, Sha256};
+    URL_SAFE_NO_PAD.encode(Sha256::digest(bytes))
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProofJwk {
+    pub crv: String,
+    pub kty: String,
+    pub x: String,
+    pub y: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct ProofHeader {
+    pub typ: String,
+    pub alg: String,
+    pub jwk: ProofJwk,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct ProofClaims {
+    pub htm: String,
+    pub htu: String,
+    pub iat: i64,
+    pub jti: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ath: Option<String>,
+}
+
 pub const DESCRIPTOR: &str = "/.well-known/s1/environment";
 pub const PAIR: &str = "/pair";
 pub const TOKEN: &str = "/oauth/token";

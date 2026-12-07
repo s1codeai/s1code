@@ -964,6 +964,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let mut saved = s1_client_core::net::remote::confirm(invite, "Viewer".into())
         .await
         .unwrap();
+    assert!(serde_json::to_value(&saved).unwrap()["proof_expires_at"].is_number());
     let (alternate_link, alternate) = loopback::Loopback::tcp(peer_daemon.remote).await;
     let alternate_origin = format!("http://{alternate}");
     let grant = cli(vec!["pair".into()]).await;

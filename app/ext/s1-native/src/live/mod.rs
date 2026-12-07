@@ -1,5 +1,6 @@
 #[cfg(target_arch = "wasm32")]
 mod browser;
+pub mod browser_host;
 
 pub fn configure(system: nsh_core::prelude::System) {
     #[cfg(target_arch = "wasm32")]

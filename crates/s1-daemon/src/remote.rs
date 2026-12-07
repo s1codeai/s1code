@@ -40,6 +40,10 @@ const TICKET_MS: i64 = 300_000;
 pub enum AuthError {
     #[error("invalid_scope")]
     Scope,
+    #[error("invalid_dpop_proof")]
+    Proof,
+    #[error("clock_skew")]
+    Clock,
     #[error("invalid_credential")]
     Invalid,
     #[error("invalid_request")]
@@ -119,7 +123,8 @@ pub async fn listen(
                 let handler = service_fn(move |request| {
                     let engine = engine.clone();
                     async move {
-                        let mut response = route(engine, request).await.unwrap_or_else(failure);
+                        let mut response =
+                            route(engine, request, peer).await.unwrap_or_else(failure);
                         let headers = response.headers_mut();
                         headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
                         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".parse().unwrap());
@@ -253,6 +258,8 @@ fn json(value: impl Serialize) -> Result<Reply, AuthError> {
 }
 fn failure(error: AuthError) -> Reply {
     let (status, code) = match error {
+        AuthError::Proof => (StatusCode::UNAUTHORIZED, "invalid_dpop_proof"),
+        AuthError::Clock => (StatusCode::UNAUTHORIZED, "clock_skew"),
         AuthError::Invalid => (StatusCode::UNAUTHORIZED, "invalid_credential"),
         AuthError::Request => (StatusCode::BAD_REQUEST, "invalid_request"),
         AuthError::Scope => (StatusCode::BAD_REQUEST, "invalid_scope"),
@@ -265,6 +272,12 @@ fn failure(error: AuthError) -> Reply {
     };
     let mut r = json(serde_json::json!({"code":code})).unwrap_or_else(|_| empty(status));
     *r.status_mut() = status;
+    if matches!(code, "invalid_dpop_proof" | "clock_skew") {
+        r.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            header::HeaderValue::from_static("DPoP error=\"invalid_dpop_proof\""),
+        );
+    }
     r
 }
 
@@ -275,7 +288,11 @@ struct UpgradeQuery {
     dpop: Option<String>,
 }
 
-async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Reply, AuthError> {
+async fn route(
+    engine: Arc<Engine>,
+    mut request: Request<Incoming>,
+    peer: SocketAddr,
+) -> Result<Reply, AuthError> {
     let origin = engine.remote.get().ok_or(AuthError::Unavailable)?;
     let path = request.uri().path();
     let method = request.method();
@@ -328,10 +345,15 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .ok_or(AuthError::Request)?;
-    let scheme = if request
-        .headers()
-        .get("x-forwarded-proto")
-        .is_some_and(|proto| proto == "https")
+    let served = origin.serve.endpoint();
+    let scheme = if peer.ip().is_loopback()
+        && served
+            .as_ref()
+            .is_some_and(|ep| ep.http_base_url.trim_end_matches('/') == format!("https://{host}"))
+        && request
+            .headers()
+            .get("x-forwarded-proto")
+            .is_some_and(|proto| proto == "https")
     {
         "https"
     } else {
@@ -525,9 +547,11 @@ pub(crate) async fn admin(
                 tracing::error!(%err,"remote administration failed");
                 RpcError::new(ErrorCode::Internal)
             }
-            AuthError::Invalid | AuthError::Request | AuthError::Scope => {
-                RpcError::new(ErrorCode::InvalidParams)
-            }
+            AuthError::Invalid
+            | AuthError::Request
+            | AuthError::Scope
+            | AuthError::Proof
+            | AuthError::Clock => RpcError::new(ErrorCode::InvalidParams),
             AuthError::Unavailable => RpcError::new(ErrorCode::Disconnected),
         }
     }

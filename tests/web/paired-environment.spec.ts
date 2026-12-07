@@ -53,6 +53,25 @@ test("pairing through the dialog adds a remote environment that restores after r
     await expect(remoteItem).toHaveCount(1);
     await page.keyboard.press("Escape");
 
+    await page.evaluate(async () => {
+      const open = indexedDB.open("s1code:remote", 1);
+      const db = await new Promise<IDBDatabase>((resolve,reject) => { open.onsuccess=()=>resolve(open.result); open.onerror=()=>reject(open.error); });
+      const tx=db.transaction(["environments","keys"],"readwrite");
+      const done=new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);});
+      const key=tx.objectStore("keys").get("direct");
+      key.onsuccess=()=>{if (key.result?.privateKey?.extractable !== false) tx.abort();};
+      const cursor=tx.objectStore("environments").openCursor();
+      cursor.onsuccess=()=>{
+        if (!cursor.result) {tx.abort(); return;}
+        const row=cursor.result.value;
+        const saved=JSON.parse(row.value);
+        if (!saved.proof_expires_at) {tx.abort(); return;}
+        saved.proof_expires_at=1;
+        cursor.result.update({...row,value:JSON.stringify(saved)});
+      };
+      await done;
+      db.close();
+    });
     const synchronized = page.waitForEvent("websocket", ws => new URL(ws.url()).host === invitation.host)
       .then(async ws => {
         await ws.waitForEvent("framereceived", frame => frame.payload.toString().includes('"projects"'));
@@ -60,6 +79,7 @@ test("pairing through the dialog adds a remote environment that restores after r
       });
     await page.reload();
     const remote = await synchronized;
+    expect(new URL(remote.url()).searchParams.has("dpop")).toBe(true);
     const device = command("devices", "list").split("\n").find(line => line.includes("Browser fixture"));
     expect(device).toContain("\tpaired\t");
     const closed = remote.waitForEvent("close");

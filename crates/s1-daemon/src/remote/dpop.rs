@@ -1,35 +1,10 @@
+use super::AuthError;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+pub(super) use s1_protocol::remote::token_digest as digest;
+use s1_protocol::remote::{ProofClaims as Claims, ProofHeader as Header, proof_target};
+use subtle::ConstantTimeEq;
 
-use super::AuthError;
-
-pub(super) fn digest(bytes: impl AsRef<[u8]>) -> String {
-    B64.encode(Sha256::digest(bytes))
-}
-
-#[derive(Deserialize, Serialize)]
-struct Jwk {
-    crv: String,
-    kty: String,
-    x: String,
-    y: String,
-}
-#[derive(Deserialize)]
-struct Header {
-    typ: String,
-    alg: String,
-    jwk: Jwk,
-}
-#[derive(Deserialize)]
-struct Claims {
-    htm: String,
-    htu: String,
-    iat: i64,
-    jti: String,
-    ath: Option<String>,
-}
 pub(crate) struct Proof {
     pub key: String,
     pub jti: String,
@@ -43,7 +18,7 @@ pub(super) fn verify(
     token: Option<&str>,
     now: i64,
 ) -> Result<Proof, AuthError> {
-    let invalid = || AuthError::Invalid;
+    let invalid = || AuthError::Proof;
     let (signed, sig) = jwt.rsplit_once('.').ok_or_else(invalid)?;
     let (head, body) = signed.split_once('.').ok_or_else(invalid)?;
     let decode = |s: &str| B64.decode(s).map_err(|_| invalid());
@@ -54,11 +29,9 @@ pub(super) fn verify(
         || head.jwk.kty != "EC"
         || head.jwk.crv != "P-256"
         || !body.htm.eq_ignore_ascii_case(method)
-        || body.htu != url
-        || body.iat.abs_diff(now / 1000) > 300
+        || Some(&body.htu) != proof_target(url).as_ref()
         || body.jti.is_empty()
         || body.jti.len() > 256
-        || token.is_some_and(|s| body.ath.as_ref() != Some(&digest(s)))
     {
         return Err(invalid());
     }
@@ -73,6 +46,16 @@ pub(super) fn verify(
     UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, key)
         .verify(signed.as_bytes(), &decode(sig)?)
         .map_err(|_| invalid())?;
+    if body.iat.abs_diff(now / 1000) > 300 {
+        return Err(AuthError::Clock);
+    }
+    if let Some(token) = token {
+        let actual = decode(body.ath.as_deref().ok_or_else(invalid)?)?;
+        let expected = decode(&digest(token))?;
+        if actual.len() != 32 || !bool::from(actual.ct_eq(&expected)) {
+            return Err(invalid());
+        }
+    }
     Ok(Proof {
         key: digest(serde_json::to_vec(&head.jwk).map_err(|_| invalid())?),
         jti: body.jti,

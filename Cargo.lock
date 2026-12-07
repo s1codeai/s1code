@@ -2556,8 +2556,10 @@ dependencies = [
 name = "s1-client-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "futures",
  "reqwest",
+ "ring",
  "s1-protocol",
  "s1-transport",
  "serde",
@@ -2627,6 +2629,7 @@ dependencies = [
  "serde_json",
  "serde_urlencoded",
  "sha2 0.10.9",
+ "subtle",
  "tar",
  "tempfile",
  "thiserror 2.0.21",
@@ -2679,11 +2682,14 @@ dependencies = [
 name = "s1-protocol"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "pulldown-cmark",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
  "ulid",
+ "url",
 ]
 
 [[package]]

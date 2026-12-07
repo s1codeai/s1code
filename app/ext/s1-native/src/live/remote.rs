@@ -148,15 +148,19 @@ pub async fn restore() -> ActionResult {
     if RESTORED.get() {
         return ActionResult::ok();
     }
-    match perform(remote::load()).await {
-        Ok(entries) => {
-            for entry in entries {
+    match perform(remote::load_report()).await {
+        Ok(report) => {
+            let mut invalid = report.invalid;
+            for entry in report.entries {
                 if crate::state::known(&entry.id) {
                     continue;
                 }
-                if let Err(error) = start(entry) {
-                    return ActionResult::failed(code(error));
+                if start(entry).is_err() {
+                    invalid = true;
                 }
+            }
+            if invalid {
+                return ActionResult::failed(FailureCode::EnvironmentStorage);
             }
             RESTORED.set(true);
             ActionResult::ok()

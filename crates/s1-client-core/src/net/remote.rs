@@ -19,7 +19,8 @@ use super::session::{Outcome, SessionInbox, Update, Watched, Wire};
 use crate::OfflineReason;
 
 mod catalog;
-pub use catalog::{load, remove, save};
+mod proof;
+pub use catalog::{Catalog, load, load_report, remove};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Phase {
@@ -133,6 +134,8 @@ pub struct Status {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Saved {
+    #[serde(default)]
+    revision: u64,
     pub id: String,
     pub label: String,
     paired_origin: String,
@@ -145,15 +148,14 @@ pub struct Saved {
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Credential {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    proof_expires_at: Option<i64>,
     token: String,
     #[serde(default)]
     issuing_network: Option<RouteNetwork>,
 }
 
 impl Saved {
-    fn same_credential(&self, other: &Self) -> bool {
-        self.credential.token == other.credential.token
-    }
     pub fn keep_pairing(&mut self, previous: Saved) -> Result<(), Failure> {
         if self.id != previous.id {
             return Err(Failure::IdentityMismatch);
@@ -436,28 +438,38 @@ pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Fai
     PROTOCOL_VERSION
         .negotiate(desc.protocol_version)
         .map_err(|_| Failure::Unsupported)?;
+    let target = format!("{}{}", invitation.origin, remote::TOKEN);
+    let proof = if desc.capabilities.access_token_renewal {
+        proof::sign("POST", &target, None).await.ok()
+    } else {
+        None
+    };
+    let bound = proof.is_some();
+    let mut headers = vec![(
+        "content-type".into(),
+        "application/x-www-form-urlencoded".into(),
+    )];
+    if let Some(proof) = proof {
+        headers.push(("dpop".into(), proof));
+    }
     let body = serde_urlencoded::to_string(Exchange::bootstrap(invitation.code, label))
         .map_err(|_| Failure::InvalidLink)?;
-    let token: SessionToken = response(
-        &client,
-        "POST",
-        format!("{}{}", invitation.origin, remote::TOKEN),
-        vec![(
-            "content-type".into(),
-            "application/x-www-form-urlencoded".into(),
-        )],
-        body.into_bytes(),
-    )
-    .await?;
-    if token.token_type != remote::TokenType::Bearer {
+    let token: SessionToken = response(&client, "POST", target, headers, body.into_bytes()).await?;
+    if (token.token_type == remote::TokenType::Dpop) != bound
+        || token.issued_token_type != remote::ACCESS_TOKEN
+        || token.expires_in <= 0
+    {
         return Err(Failure::Unsupported);
     }
     let mut entry = Saved {
+        revision: 0,
         id: desc.environment_id,
         label: desc.label,
         paired_origin: invitation.origin.clone(),
         routes: Vec::new(),
         credential: Credential {
+            proof_expires_at: bound
+                .then(|| now().saturating_add(token.expires_in.saturating_mul(1000))),
             token: token.access_token,
             issuing_network: Some(reported_network(&invitation.origin, &desc.direct_endpoints)),
         },
@@ -468,18 +480,25 @@ pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Fai
 }
 
 pub async fn register(invite: Invitation, label: String) -> Result<Saved, Failure> {
-    let previous = load()
-        .await?
-        .into_iter()
-        .find(|entry| entry.id == invite.descriptor.environment_id);
-    let reported = invite.descriptor.direct_endpoints.clone();
-    let mut entry = confirm(invite, label).await?;
-    if let Some(previous) = previous {
-        entry.keep_pairing(previous)?;
-        entry.routes = routes(&entry, &reported, &entry.paired_origin);
+    let entry = confirm(invite, label).await?;
+    save_pairing(&entry).await
+}
+
+pub async fn save_pairing(issued: &Saved) -> Result<Saved, Failure> {
+    loop {
+        let previous = load_report()
+            .await?
+            .entries
+            .into_iter()
+            .find(|e| e.id == issued.id);
+        let mut entry = issued.clone();
+        if let Some(old) = &previous {
+            entry.keep_pairing(old.clone())?;
+        }
+        if catalog::persist(previous.as_ref(), &mut entry).await? {
+            return Ok(entry);
+        }
     }
-    save(&entry).await?;
-    Ok(entry)
 }
 
 fn reported_network(origin: &str, reported: &[DirectEndpoint]) -> RouteNetwork {
@@ -547,17 +566,23 @@ async fn dial(
     route: &Route,
 ) -> Result<(Connection, String), Failure> {
     let credential = entry.credential_for(route).ok_or(Failure::Permission)?;
-    let ticket: Ticket = response(
-        client,
-        "POST",
-        format!("{}{}", route.origin, remote::RPC_TICKET),
-        vec![(
-            "authorization".into(),
-            format!("Bearer {}", credential.token),
-        )],
-        vec![],
-    )
-    .await?;
+    let bound = credential.proof_expires_at.is_some();
+    let target = format!("{}{}", route.origin, remote::RPC_TICKET);
+    let mut headers = vec![(
+        "authorization".into(),
+        format!(
+            "{} {}",
+            if bound { "DPoP" } else { "Bearer" },
+            credential.token
+        ),
+    )];
+    if bound {
+        headers.push((
+            "dpop".into(),
+            proof::sign("POST", &target, Some(&credential.token)).await?,
+        ));
+    }
+    let ticket: Ticket = response(client, "POST", target, headers, vec![]).await?;
     use sha2::{Digest, Sha256};
     let namespace = format!("{:x}", Sha256::digest(ticket.ticket.as_bytes()));
     let mut url = Url::parse(&route.origin).map_err(|_| Failure::InvalidLink)?;
@@ -566,6 +591,15 @@ async fn dial(
     url.set_path(remote::SOCKET);
     url.query_pairs_mut()
         .append_pair("wsTicket", &ticket.ticket);
+    if bound {
+        let signed = proof::sign(
+            "GET",
+            &format!("{}{}", route.origin, remote::SOCKET),
+            Some(&ticket.ticket),
+        )
+        .await?;
+        url.query_pairs_mut().append_pair("dpop", &signed);
+    }
     bounded(
         async {
             #[cfg(not(target_arch = "wasm32"))]
@@ -592,11 +626,67 @@ async fn dial(
     .await
 }
 
-async fn open(entry: &Saved) -> Result<(Connection, String, String, Descriptor), Failure> {
+async fn renew(client: &Http, entry: &mut Saved, route: &Route) -> Result<(), Failure> {
+    let credential = entry.credential_for(route).ok_or(Failure::Permission)?;
+    if !credential
+        .proof_expires_at
+        .is_some_and(|t| t <= now() + 60_000)
+    {
+        return Ok(());
+    }
+    let target = format!("{}{}", route.origin, remote::TOKEN);
+    let signed = proof::sign("POST", &target, None).await?;
+    let body = Exchange {
+        grant_type: remote::EXCHANGE.into(),
+        subject_token: credential.token.clone(),
+        subject_token_type: remote::ACCESS_TOKEN.into(),
+        requested_token_type: remote::ACCESS_TOKEN.into(),
+        client_label: None,
+        scope: None,
+    };
+    let token: SessionToken = response(
+        client,
+        "POST",
+        target,
+        vec![
+            ("dpop".into(), signed),
+            (
+                "content-type".into(),
+                "application/x-www-form-urlencoded".into(),
+            ),
+        ],
+        serde_urlencoded::to_string(body)
+            .map_err(|_| Failure::InvalidResponse)?
+            .into_bytes(),
+    )
+    .await?;
+    if token.token_type != remote::TokenType::Dpop
+        || token.issued_token_type != remote::ACCESS_TOKEN
+        || token.expires_in <= 0
+    {
+        return Err(Failure::InvalidResponse);
+    }
+    let previous = entry.clone();
+    let issuer = route
+        .credential_origin
+        .as_deref()
+        .unwrap_or(&entry.paired_origin);
+    let credential = if issuer == entry.paired_origin {
+        &mut entry.credential
+    } else {
+        entry.alternates.get_mut(issuer).ok_or(Failure::Storage)?
+    };
+    credential.token = token.access_token;
+    credential.proof_expires_at = Some(now().saturating_add(token.expires_in.saturating_mul(1000)));
+    catalog::persist(Some(&previous), entry).await?;
+    Ok(())
+}
+
+async fn open(entry: &mut Saved) -> Result<(Connection, String, String, Descriptor), Failure> {
     let client = http()?;
+    let candidates = entry.routes.clone();
     let mut probes = FuturesUnordered::new();
-    for (i, route) in entry
-        .routes
+    for (i, route) in candidates
         .iter()
         .enumerate()
         .filter(|(_, route)| entry.credential_for(route).is_some())
@@ -621,7 +711,11 @@ async fn open(entry: &Saved) -> Result<(Connection, String, String, Descriptor),
             let Some((i, desc)) = ready.pop_first() else {
                 continue;
             };
-            let route: &Route = &entry.routes[i];
+            let route: &Route = &candidates[i];
+            if let Err(error) = renew(&client, entry, route).await {
+                failure = error;
+                continue;
+            }
             match dial(&client, entry, route).await {
                 Ok((conn, nonce)) => return Ok((conn, nonce, route.id.clone(), desc)),
                 Err(Failure::Unsupported) => return Err(Failure::Unsupported),
@@ -723,8 +817,7 @@ pub async fn supervise(
         if updates.send(Update::Remote(status.clone())).is_err() {
             return;
         }
-        let opened =
-            tokio::select! {r=open(&entry)=>r,r=wake.changed()=>{if r.is_err(){return}continue}};
+        let opened = tokio::select! {r=open(&mut entry)=>r,r=wake.changed()=>{if r.is_err(){return}continue}};
         let mut quick = false;
         let failure = match opened {
             Ok((conn, nonce, id, desc)) => {
@@ -736,9 +829,10 @@ pub async fn supervise(
                     .unwrap_or(&entry.paired_origin);
                 let next = routes(&entry, &desc.direct_endpoints, issuer);
                 if next != entry.routes || desc.label != entry.label {
+                    let previous = entry.clone();
                     entry.routes = next;
                     entry.label = desc.label;
-                    if catalog::refresh(&entry).await.is_err() {
+                    if catalog::persist(Some(&previous), &mut entry).await.is_err() {
                         status.phase = Phase::Blocked;
                         status.failure = Some(Failure::Storage);
                         if updates.send(Update::Remote(status.clone())).is_err()
@@ -839,11 +933,13 @@ mod tests {
     #[test]
     fn routes_respect_credential_origin_and_jitter_ceiling() {
         let e = Saved {
+            revision: 0,
             id: "fae55131-29bc-4927-b737-fff6dd256c77".into(),
             label: "Host".into(),
             paired_origin: "https://host.example".into(),
             routes: vec![],
             credential: Credential {
+                proof_expires_at: None,
                 token: "test".into(),
                 issuing_network: None,
             },
