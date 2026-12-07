@@ -399,7 +399,7 @@ pub struct GitSettings {
     pub branch_name_instructions: String,
 }
 
-const DEFAULT_BRANCH_NAME_PREFIX: &str = "t3";
+const DEFAULT_BRANCH_NAME_PREFIX: &str = "s1code";
 
 fn default_branch_name_prefix() -> String {
     DEFAULT_BRANCH_NAME_PREFIX.to_owned()
@@ -585,7 +585,7 @@ mod tests {
         );
         assert!(!settings.git.default_auto_pull);
         assert_eq!(settings.git.branch_naming_mode, BranchNamingMode::Static);
-        assert_eq!(settings.git.branch_name_prefix, "t3");
+        assert_eq!(settings.git.branch_name_prefix, "s1code");
         assert!(settings.git.branch_name_instructions.is_empty());
         assert_eq!(
             settings.agent_or_default("claude"),
