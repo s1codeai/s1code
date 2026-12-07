@@ -2,13 +2,13 @@ use nsh_core::prelude::*;
 use s1_client_core::{Link, OfflineReason as Offline};
 use s1_protocol::model::{AgentInfo, ModelInfo, ProjectSummary};
 use s1_protocol::ops::DaemonInfo;
-use s1_protocol::settings::{AgentSettings, Settings};
+use s1_protocol::settings::{AgentSettings, DEFAULT_BRANCH_NAME_PREFIX, Settings};
 use s1_protocol::{LimitWindow, ServiceTier, UsageLimits};
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
-    AgentKind, AgentStatus, Connection, EnvironmentKind, FailureCode, FollowUp, LimitWindowKind,
-    OfflineReason, PermissionMode, ProjectKind, ProviderAuthStatus, ProviderState,
+    AgentKind, AgentStatus, BranchNamingMode, Connection, EnvironmentKind, FailureCode, FollowUp,
+    LimitWindowKind, OfflineReason, PermissionMode, ProjectKind, ProviderAuthStatus, ProviderState,
     ProviderStatusMessage, SourceControlWritingStyleMode, Transport,
 };
 use crate::worktree::WorktreeCleanupRulesView;
@@ -202,6 +202,11 @@ pub struct SettingsView {
     pub automatic_git_fetch_seconds: f64,
     pub default_auto_pull: bool,
     pub project_auto_pull_overrides: Vec<ProjectAutoPullOverrideView>,
+    pub branch_naming_mode: BranchNamingMode,
+    pub branch_name_prefix: String,
+    pub branch_name_instructions: String,
+    pub default_branch_name_prefix: String,
+    pub project_branch_naming_overrides: Vec<ProjectBranchNamingOverrideView>,
     pub worktrees_directory: String,
     pub worktree_cleanup: WorktreeCleanupRulesView,
     pub default_to_worktree: bool,
@@ -217,6 +222,14 @@ pub struct SettingsView {
 pub struct ProjectAutoPullOverrideView {
     pub project_id: String,
     pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProjectBranchNamingOverrideView {
+    pub project_id: String,
+    pub mode: Option<BranchNamingMode>,
+    pub prefix: Option<String>,
+    pub instructions: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -425,6 +438,21 @@ pub fn settings(s: &Settings) -> SettingsView {
                     project_id: project_id.to_string(),
                     enabled: patch.default_auto_pull?,
                 })
+            })
+            .collect(),
+        branch_naming_mode: s.git.branch_naming_mode.into(),
+        branch_name_prefix: s.git.branch_name_prefix.clone(),
+        branch_name_instructions: s.git.branch_name_instructions.clone(),
+        default_branch_name_prefix: DEFAULT_BRANCH_NAME_PREFIX.to_owned(),
+        project_branch_naming_overrides: s
+            .git
+            .project_settings_overrides
+            .iter()
+            .map(|(id, overrides)| ProjectBranchNamingOverrideView {
+                project_id: id.to_string(),
+                mode: overrides.branch_naming_mode.map(Into::into),
+                prefix: overrides.branch_name_prefix.clone(),
+                instructions: overrides.branch_name_instructions.clone(),
             })
             .collect(),
         worktrees_directory: s.worktrees_directory.clone(),

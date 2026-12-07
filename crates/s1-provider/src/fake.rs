@@ -122,7 +122,12 @@ impl Provider for FakeProvider {
 
     fn generate(&self, request: TextRequest) -> BoxFuture<Result<serde_json::Value, TextError>> {
         if request.schema["properties"]["branch"].is_object() {
-            return Box::pin(async { Ok(serde_json::json!({ "branch": "fix-parser" })) });
+            let branch = if request.prompt.contains("Use a semantic prefix and slash") {
+                "fix/parser"
+            } else {
+                "fix-parser"
+            };
+            return Box::pin(async move { Ok(serde_json::json!({ "branch": branch })) });
         }
         if request.schema["properties"]["message"].is_object() {
             return Box::pin(async {

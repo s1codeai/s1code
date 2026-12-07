@@ -31,11 +31,45 @@ impl TextGenerator {
         })
     }
 
-    pub(super) fn for_selection(launcher: &Launcher, selection: ModelSelection) -> Option<Self> {
+    fn for_selection(launcher: &Launcher, selection: ModelSelection) -> Option<Self> {
         let mut generator = Self::for_agent(launcher, &selection.agent_id)?;
         generator.model = selection.model_id;
         generator.effort = selection.options.effort;
         Some(generator)
+    }
+
+    pub(crate) fn resolve<'a>(
+        launcher: &Launcher,
+        selections: impl IntoIterator<Item = &'a ModelSelection>,
+        fallback_agent: Option<&str>,
+    ) -> Option<Self> {
+        let mut selections = selections.into_iter().peekable();
+        if selections.peek().is_some() {
+            let agents = launcher.agents();
+            for selection in selections {
+                let Some(agent) = agents.iter().find(|agent| {
+                    agent.agent_id == selection.agent_id
+                        && agent.enabled
+                        && agent.available
+                        && agent.text_model.is_some()
+                }) else {
+                    continue;
+                };
+                let model = agent
+                    .models
+                    .iter()
+                    .find(|model| model.model_id == selection.model_id);
+                if model.is_none() && agent.text_model.as_ref() != Some(&selection.model_id) {
+                    continue;
+                }
+                let mut selection = selection.clone();
+                selection.options = selection.options.normalized(model);
+                if let Some(generator) = Self::for_selection(launcher, selection) {
+                    return Some(generator);
+                }
+            }
+        }
+        fallback_agent.and_then(|agent| Self::for_agent(launcher, agent))
     }
 
     pub(crate) async fn generate(
@@ -67,10 +101,6 @@ impl TextGenerator {
         let request = self.generate(cwd, prompt, single_field_schema(field));
         field_within(request, field, timeout).await
     }
-}
-
-pub(crate) fn can_generate(launcher: &Launcher, agent_id: &str) -> bool {
-    TextGenerator::for_agent(launcher, agent_id).is_some()
 }
 
 fn single_field_schema(field: &str) -> Value {

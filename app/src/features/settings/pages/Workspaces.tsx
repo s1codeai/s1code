@@ -20,6 +20,7 @@ import { shortPath } from "../../../shared/names";
 import { InlineInput } from "../../../ui/InlineInput";
 import { finishWorkspaceRename, removeWorkspace } from "../../sidebar/actions";
 import { WorktreeManagement, worktreeRows } from "./WorktreeManagement";
+import { BranchNaming, branchNamingEntry } from "./BranchNaming";
 
 const addWorkspace = settingText("settings.workspace.add");
 const workspaceEntry = (project: ProjectView) => settingText("settings.workspace.agent", {
@@ -33,7 +34,7 @@ const location = settingText("settings.worktree.location", { aliases: ["settings
 const startFromOrigin = settingText("new.worktree.startFromOrigin", { aliases: ["settings.worktree.startFromRemoteDefault"] });
 export const autoPullEntry = settingText("settings.autoPull", { keywords: ["Git"] });
 
-export const workspacesRows = () => [autoPullEntry, addWorkspace, ...workspaces().map(workspaceEntry), location, startFromOrigin, ...worktreeRows()];
+export const workspacesRows = () => [autoPullEntry, branchNamingEntry, addWorkspace, ...workspaces().map(workspaceEntry), location, startFromOrigin, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
   const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
@@ -149,6 +150,7 @@ export function WorkspacesPage() {
           save={(checked) => updateSettings({ default_auto_pull: checked })}
         />
       </SettingGroup>
+      <BranchNaming />
       <SettingGroup
         trailing={
           <Target entry={addWorkspace}>

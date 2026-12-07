@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use s1_protocol::ids::ThreadId;
+use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::{ProjectSummary, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
@@ -106,6 +106,7 @@ pub(crate) enum PreparedWorkspace {
     New {
         repository: PathBuf,
         tree: Worktree,
+        naming: BranchName,
     },
 }
 
@@ -126,23 +127,28 @@ impl PreparedWorkspace {
             at,
             path.map(|path| path.to_string_lossy().into_owned()),
             branch.map(str::to_owned),
-            if matches!(self, Self::New { tree, .. } if branch_name::is_temporary(&tree.branch)) {
-                BranchName::Temporary
-            } else {
-                BranchName::Final
+            match self {
+                Self::New { naming, .. } => *naming,
+                Self::Root(_) | Self::Existing { .. } => BranchName::Final,
             },
             None,
         )
     }
 
     pub(crate) async fn release(self, engine: &Engine) {
-        if let Self::New { repository, tree } = self {
+        if let Self::New {
+            repository, tree, ..
+        } = self
+        {
             engine.release_worktree_claim(&repository, &tree).await;
         }
     }
 
     pub(crate) async fn rollback(self, engine: &Engine) {
-        if let Self::New { repository, tree } = self {
+        if let Self::New {
+            repository, tree, ..
+        } = self
+        {
             let _repo = match repo::common_dir(&repository).await {
                 Ok(common) => Some(engine.checkout_lock(&common).lock_owned().await),
                 Err(_) => None,
@@ -286,32 +292,22 @@ impl Engine {
                 start_from_origin,
                 ..
             } => {
-                let (tree, _) = self
-                    .prepare_worktree_from_base(
-                        root,
-                        base_ref,
-                        branch,
-                        start_from_origin.unwrap_or_else(|| self.worktree_start_from_origin()),
-                    )
+                let base = Self::resolve_worktree_base(
+                    root,
+                    base_ref,
+                    start_from_origin.unwrap_or_else(|| self.worktree_start_from_origin()),
+                )
+                .await?;
+                let (tree, naming) = self
+                    .add_worktree(root, &base, &project.project_id, branch, None)
                     .await?;
                 Ok(PreparedWorkspace::New {
                     repository: root.to_owned(),
                     tree,
+                    naming,
                 })
             }
         }
-    }
-
-    pub(crate) async fn prepare_worktree_from_base(
-        &self,
-        root: &Path,
-        base_ref: &WorktreeBaseRef,
-        branch: Option<&str>,
-        start_from_origin: bool,
-    ) -> Result<(Worktree, bool), WorkspaceError> {
-        let base = Self::resolve_worktree_base(root, base_ref, start_from_origin).await?;
-        let tree = self.add_worktree(root, &base, branch, None).await?;
-        Ok((tree, base.remote))
     }
 
     pub(super) async fn resolve_worktree_base(
@@ -381,11 +377,13 @@ impl Engine {
         &self,
         root: &Path,
         base: &WorktreeBase,
+        project: &ProjectId,
         branch: Option<&str>,
         setup: Option<&ThreadId>,
-    ) -> Result<Worktree, WorkspaceError> {
+    ) -> Result<(Worktree, BranchName), WorkspaceError> {
         let _repo = self.checkout_lock(&base.common).lock_owned().await;
         let existing = repo::local_branches(root).await;
+        let unnamed = branch.is_none();
         let branch = match branch {
             Some(branch) => {
                 if existing.iter().any(|name| name == branch) {
@@ -406,9 +404,16 @@ impl Engine {
                 }
             }
             None => {
-                let branch = branch_name::temporary();
-                branch_name::flatten_if_blocked(&branch, &existing).unwrap_or(branch)
+                let settings = self.settings();
+                let naming = settings.git.branch_naming(project);
+                branch_name::temporary_for(naming.mode, naming.prefix, &existing)
+                    .ok_or(WorkspaceError::BranchExists)?
             }
+        };
+        let naming = if unnamed || branch_name::is_temporary(&branch) {
+            BranchName::Temporary
+        } else {
+            BranchName::Final
         };
         let directory = directory::resolve(
             &self.settings().worktrees_directory,
@@ -419,7 +424,7 @@ impl Engine {
             .ok_or(DirectoryError::Unavailable)?;
         let tree = Worktree::new(path, branch);
         self.store()
-            .claim_setup_checkout(setup, root, &tree, &base.oid, &base.oid)?;
+            .claim_setup_checkout(setup, root, &tree, &base.oid, &base.oid, naming)?;
         if let Some(id) = setup {
             self.publish_setup(id)?;
             registration::create_claimed_branch(root, &tree, &base.oid)
@@ -428,7 +433,7 @@ impl Engine {
             registration::checkout_branch(root, &tree, base.tracking.as_deref())
                 .await
                 .map_err(WorkspaceError::Create)?;
-            return Ok(tree);
+            return Ok((tree, naming));
         }
         if let Err(error) =
             registration::add(root, &tree, &base.oid, base.tracking.as_deref()).await
@@ -436,7 +441,7 @@ impl Engine {
             self.rollback_worktree_claim(root, &tree).await;
             return Err(WorkspaceError::Create(error));
         }
-        Ok(tree)
+        Ok((tree, naming))
     }
 }
 

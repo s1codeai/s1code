@@ -204,7 +204,14 @@ impl Store {
         base_oid: &str,
         branch_oid: &str,
     ) -> StoreResult<()> {
-        self.claim_setup_checkout(None, repository, tree, base_oid, branch_oid)
+        self.claim_setup_checkout(
+            None,
+            repository,
+            tree,
+            base_oid,
+            branch_oid,
+            super::BranchName::Final,
+        )
     }
 
     pub(crate) fn setup_strategy(&self, id: &ThreadId) -> StoreResult<WorkspaceStrategy> {
@@ -270,13 +277,14 @@ impl Store {
         tree: &Worktree,
         base_oid: &str,
         branch_oid: &str,
+        naming: super::BranchName,
     ) -> StoreResult<()> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         if let Some(id) = thread {
             let changed = tx.execute(
                 "UPDATE threads SET worktree_setup = 'creating', worktree_path = ?2, branch = ?3, name_worktree_branch = ?4 WHERE thread_id = ?1 AND worktree_setup = 'fetching_base'",
-                rusqlite::params![id.as_str(), tree.path.to_string_lossy(), tree.branch, crate::git::branch_name::is_temporary(&tree.branch)],
+                rusqlite::params![id.as_str(), tree.path.to_string_lossy(), tree.branch, naming == super::BranchName::Temporary],
             )?;
             if changed == 0 {
                 return Err(super::StoreError::AlreadyResolved);

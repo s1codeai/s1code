@@ -18,6 +18,7 @@ import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
 import { gitFetchIntervalEntry } from "../settings/pages/Environment";
 import { autoPullEntry } from "../settings/pages/Workspaces";
+import { branchNamingEntry } from "../settings/pages/BranchNaming";
 import { openSetting } from "../settings/navigation";
 import { reportAsync } from "../../shared/feedback";
 import { agentName, threadTitle, workspaceName } from "../../shared/names";
@@ -121,6 +122,14 @@ function appCommands(): PaletteCommand[] {
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: () => startNewThread() },
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: pickProject },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
+    {
+      id: "setting:branch-naming", label: branchNamingEntry.label(), group, icon: "branch",
+      keywords: [t("settings.branchNamingPrefix"), t("settings.branchNamingInstructions")],
+      run: () => {
+        setSettingsOpen(true);
+        openSetting("workspaces", branchNamingEntry.id);
+      },
+    },
     {
       id: "setting:auto-pull", label: autoPullEntry.label(), group, icon: "pull",
       keywords: ["Git"],

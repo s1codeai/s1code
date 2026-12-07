@@ -1,4 +1,54 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { call } from "./daemon";
+
+test("Worktree branch naming preserves each project override across reloads", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");
+  const workspace = snapshot.result?.projects.find(({ name }) => name === "repo");
+  if (!workspace) throw new Error("missing workspace");
+  const id = (key: string) => page.getByTestId(key);
+  const openNaming = async () => {
+    await id("nav-search").click();
+    await id("search-command").getByRole("textbox").fill("Worktree branch naming");
+    await id("search-dialog").getByText("Worktree branch naming", { exact: true }).click();
+  };
+  const chooseWorkspace = async () => {
+    await id("setting-branch-naming-scope").click();
+    await id(`setting-branch-naming-scope-${workspace.project_id}`).click();
+  };
+  const mode = id("setting-branch-naming-mode");
+  const prefix = id("setting-branch-name-prefix").locator("input");
+  const instructions = id("setting-branch-name-instructions").getByRole("textbox");
+  const detail = "Use the issue ID.\nKeep its original case.";
+  try {
+    await page.goto("/");
+    await openNaming();
+    await expect(prefix).toHaveValue("s1code");
+    await prefix.fill("Team/");
+    await prefix.press("Enter");
+    await expect(prefix).toHaveValue("Team/");
+    await chooseWorkspace();
+    await expect(mode).toContainText("Use default (Static prefix)");
+    await mode.click();
+    await id("setting-branch-naming-mode-custom").click();
+    await instructions.fill(detail);
+    await instructions.press("Tab");
+    await expect(instructions).toHaveValue(detail);
+
+    await page.reload();
+    await openNaming();
+    await expect(prefix).toHaveValue("Team/");
+    await chooseWorkspace();
+    await expect(mode).toContainText("Custom instructions");
+    await expect(instructions).toHaveValue(detail);
+    await mode.click();
+    await id("setting-branch-naming-mode-default").click();
+    await expect(prefix).toHaveValue("Team/");
+  } finally {
+    await call(origin, "settings.update", { branch_naming: { project_id: workspace.project_id, mode: null, instructions: null } });
+    await call(origin, "settings.update", { branch_naming: { prefix: null } });
+  }
+});
 
 test("global search opens the Git fetch interval setting and saves changes", async ({ page }) => {
   const id = (key: string) => page.getByTestId(key);

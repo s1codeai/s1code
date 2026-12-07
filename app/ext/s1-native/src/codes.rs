@@ -205,6 +205,14 @@ mirror!(InteractionMode = task::InteractionMode { Plan, Default });
 mirror!(FollowUp = settings::FollowUp { Queue, Steer });
 
 mirror!(
+    BranchNamingMode = settings::BranchNamingMode {
+        Static,
+        Semantic,
+        Custom,
+    }
+);
+
+mirror!(
     SourceControlWritingStyleMode = settings::SourceControlWritingStyleMode {
         RepoConventions,
         ConventionalCommits,

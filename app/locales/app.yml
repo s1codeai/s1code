@@ -1696,6 +1696,66 @@ settings.timeRelative:
   en: "Relative · 3m"
   zh-CN: "相对时间 · 3 分钟"
 
+settings.branchNaming:
+  en: "Worktree branch naming"
+  zh-CN: "Worktree 分支命名"
+
+settings.branchNamingScope:
+  en: "Branch naming scope"
+  zh-CN: "分支命名范围"
+
+settings.branchNamingDefaults:
+  en: "Workspace defaults"
+  zh-CN: "工作区默认设置"
+
+settings.branchNamingInherited:
+  en: "Use default (%{mode})"
+  zh-CN: "使用默认值（%{mode}）"
+
+settings.branchNamingStatic:
+  en: "Static prefix"
+  zh-CN: "固定前缀"
+
+settings.branchNamingSemantic:
+  en: "Semantic prefix"
+  zh-CN: "语义前缀"
+
+settings.branchNamingCustom:
+  en: "Custom instructions"
+  zh-CN: "自定义指令"
+
+settings.branchNamingHint:
+  en: "Choose how new worktree branches are named from your first message."
+  zh-CN: "选择如何根据首条消息为新 Worktree 分支命名。"
+
+settings.branchNamingSemanticHint:
+  en: "The model chooses a prefix that describes the work, such as feat/add-search, fix/login-timeout, or refactor/auth."
+  zh-CN: "模型会选择描述任务的前缀，例如 feat/add-search、fix/login-timeout 或 refactor/auth。"
+
+settings.branchNamingPrefix:
+  en: "Branch prefix"
+  zh-CN: "分支前缀"
+
+settings.branchNamingPrefixHint:
+  en: "For example, s1code or s1code/ produces s1code/add-search. Leave empty for no prefix."
+  zh-CN: "例如，s1code 或 s1code/ 会生成 s1code/add-search。留空时使用无前缀的名称。"
+
+settings.branchNamingNoPrefix:
+  en: "No prefix"
+  zh-CN: "无前缀"
+
+settings.branchNamingInstructions:
+  en: "Branch naming instructions"
+  zh-CN: "分支命名指令"
+
+settings.branchNamingCustomHint:
+  en: "These instructions are added to the naming prompt. The model returns the complete branch name."
+  zh-CN: "命名指令会加入提示词，由模型返回完整的分支名。"
+
+settings.branchNamingInstructionsPlaceholder:
+  en: "Use the issue ID and a short description."
+  zh-CN: "使用议题编号和简短描述。"
+
 settings.autoPull:
   en: "Automatically pull"
   zh-CN: "自动拉取"
