@@ -137,7 +137,16 @@ impl Turn<'_> {
                 let output = match (&reply.issue, &reply.pull) {
                     (Some(issue), _) => issue.url.as_str(),
                     (None, Some(pull)) => pull.url.as_str(),
-                    (None, None) => "The fixture returned no pull request.",
+                    (None, None) => {
+                        return self
+                            .command(
+                                &cwd,
+                                action.label(),
+                                "The fixture returned no pull request.",
+                                1,
+                            )
+                            .await;
+                    }
                 };
                 self.command(&cwd, action.label(), output, 0).await?;
                 status.pr = reply.pull;

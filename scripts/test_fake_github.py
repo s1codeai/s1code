@@ -9,7 +9,7 @@ import tempfile
 import threading
 import unittest
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 SCRIPTS = Path(__file__).resolve().parent
 FIXTURES = SCRIPTS / "fixtures" / "fake-github"
@@ -17,6 +17,7 @@ API = "/repos/s1-test/demo"
 PULL = f"{API}/pulls/1"
 TOKEN = "s1-test-github-token"
 HEAD = "c" * 40
+HTTP = build_opener(ProxyHandler({}))
 
 
 class FakeGitHubTest(unittest.TestCase):
@@ -43,7 +44,7 @@ class FakeGitHubTest(unittest.TestCase):
         request = Request(origin + path, data=data, method=method)
         if token is not None:
             request.add_header("Authorization", f"Bearer {token}")
-        with urlopen(request, timeout=5) as response:
+        with HTTP.open(request, timeout=5) as response:
             return response.read().decode() if response.headers.get_content_type() == "text/plain" else json.load(response)
 
     def graphql(self, origin, name, **variables):
