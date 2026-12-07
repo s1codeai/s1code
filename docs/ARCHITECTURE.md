@@ -575,5 +575,6 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | OpenCode 版本 | 支持 1.x 与 2.x | 只支持 2.x 及以上 | 不维护旧 API |
 | `dsh` 权限 | 不设 `DSH_PERMISSION_MODE` | 按档位设置，换档时空闲重启并恢复会话 | 让「每次询问」名副其实 |
 | pi 版本 | 跟随最新 | 保留 0.73.x 兼容 | 本机常见版本 |
+| MCP 克隆项目 | 克隆后由调用方另行登记 | `s1_project_clone` 在克隆成功后登记项目并返回 `projectId`，MCP 项目增改工具不移植 | 开发者于 2026-12-07 决定 |
 | 项目管家（M14，待定） | Labs Workflows 做仓库分诊 | 规则巡检加提议卡，不搬 Workflows 引擎 | 开发者尚未拍板 |
 

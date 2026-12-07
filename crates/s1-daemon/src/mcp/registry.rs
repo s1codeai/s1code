@@ -18,6 +18,7 @@ pub enum Capability {
     Worktree,
     BackgroundWait,
     PullRequests,
+    ProjectClone,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

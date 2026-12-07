@@ -8,6 +8,7 @@
 | :--- | ---: | :--- |
 | `cases/orchestration.ndjson` | 56 | T3 `cases/orchestration.ndjson` |
 | `cases/threads-vs-tasks.ndjson` | 27 | T3 `cases/threads-vs-tasks.ndjson` |
+| `cases/project-clone.ndjson` | 1 | s1code 的克隆与登记契约 |
 | `templates/claude.json.gz` | — | T3 `templates/claude.json.gz`：一轮真实 Claude Code 请求的裁剪抓包（harness 系统提示与原生工具） |
 | `templates/codex.json.gz` | — | T3 `templates/codex.json.gz`：Codex 的同类抓包，留给日后移植 Codex 路径，执行器目前不读 |
 
@@ -56,7 +57,7 @@ cargo xtask mcp-tool-use --model claude-opus-5-5 --out target/mcp-tool-use/opus
 
 ## 移植范围
 
-照 T3 `run.ts` 移植、限于这 83 个用例用到的部分：
+照 T3 `run.ts` 移植、限于用例用到的部分：
 
 - 用例字段：`id`、`area`、`kind`、`pattern`、`experience`、`rule`、`privacy`、`setup`、`prompt`、`promptContext`、`expect`、`maxSteps`、`source`、`notes`；`setup` 的 `role`（top / delegated-child / native-subagent）、`harness`、`linkedEnvironments`、`delegateRole`、`context`、`priorTurns`（含 `result` 与 `resultFile`）、`world`、`mocks`、`shellMocks`。未知字段直接报错，避免检查被悄悄忽略。
 - mock 形式：普通结果、`"default"`、`$sequence`、`$byArgs`、`$peerFailure`、`$error`。

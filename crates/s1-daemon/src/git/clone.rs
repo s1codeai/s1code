@@ -7,6 +7,7 @@ use regex::Regex;
 use reqwest::Url;
 use s1_protocol::git_action::{GitActionProgressKind, GitActionProgressStream};
 use s1_protocol::project_clone::{ProjectCloneProtocol, ProjectCloneStage};
+use s1_protocol::source_control::SourceControlRepositoryInfo;
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::{
@@ -30,6 +31,19 @@ enum Fallback {
 }
 
 impl CloneRemote {
+    pub(crate) fn from_repository(
+        repository: &SourceControlRepositoryInfo,
+        protocol: Option<ProjectCloneProtocol>,
+    ) -> Result<Self, RpcError> {
+        let url = match protocol {
+            Some(ProjectCloneProtocol::Https) => &repository.url,
+            None | Some(ProjectCloneProtocol::Auto | ProjectCloneProtocol::Ssh) => {
+                &repository.ssh_url
+            }
+        };
+        Self::parse(url, protocol)
+    }
+
     pub(crate) fn parse(
         input: &str,
         protocol: Option<ProjectCloneProtocol>,
@@ -72,12 +86,12 @@ impl CloneRemote {
         checkout: &CloneDestination,
         path_env: Option<&str>,
         on_output: &(dyn Fn(&str) + Send + Sync),
-    ) -> Result<(), CloneFailure> {
+    ) -> Result<&str, CloneFailure> {
         let primary = checkout
             .run(&self.raw, &self.visible, path_env, false, on_output)
             .await?;
         if primary.success() {
-            return Ok(());
+            return Ok(self.public_url());
         }
         match &self.fallback {
             Some(Fallback::Https(url))
@@ -94,6 +108,7 @@ impl CloneRemote {
                     .run(url, url, path_env, false, on_output)
                     .await?
                     .success_or_failure()
+                    .map(|()| url.as_str())
             }
             Some(Fallback::Ssh(url))
                 if auth_failure(&primary) == Some(GitActionFailure::AuthenticationFailed) =>
@@ -103,8 +118,11 @@ impl CloneRemote {
                     .run(url, url, path_env, true, on_output)
                     .await?
                     .success_or_failure()
+                    .map(|()| url.as_str())
             }
-            Some(Fallback::Https(_) | Fallback::Ssh(_)) | None => primary.success_or_failure(),
+            Some(Fallback::Https(_) | Fallback::Ssh(_)) | None => {
+                primary.success_or_failure().map(|()| self.public_url())
+            }
         }
     }
 
