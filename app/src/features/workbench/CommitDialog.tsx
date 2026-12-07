@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { rootOf } from "../../store/session";
-import type { GitActionView, ThreadView } from "../../store/types";
+import type { GitActionProgressLabel, GitActionProgressView, GitActionView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
 import { Dialog } from "../../ui/Dialog";
@@ -16,6 +16,45 @@ export function CommandOutput(props: { result: GitActionView }) {
       <If when={props.result.stdout}>{(text) => <Txt size="code" tone="3">{text()}</Txt>}</If>
       <If when={props.result.stderr}>{(text) => <Txt size="code" tone="3">{text()}</Txt>}</If>
     </>
+  );
+}
+
+const phaseLabels: Record<GitActionProgressLabel, () => string> = {
+  preparingFeatureBranch: () => t("git.progress.preparingBranch"),
+  generatingCommitMessage: () => t("git.progress.generatingCommit"),
+  committing: () => t("git.progress.committing"),
+  pushing: () => t("git.progress.pushing"),
+};
+
+export function GitProgress(props: { actions: GitActionProgressView[] }) {
+  return (
+    <If when={props.actions.length > 0}>
+      <View class="gap-2" testID="git-action-progress">
+        <Each of={props.actions} key={(action) => action.actionId}>
+          {(action) => (
+            <View class="min-w-0 gap-1">
+              <If when={action().running ? action().label : null}>
+                {(label) => <Txt size="small" tone="2">{phaseLabels[label()]()}</Txt>}
+              </If>
+              <Each of={action().hooks}>
+                {(hook) => {
+                  const status = () => {
+                    const { name, running, exitCode } = hook();
+                    if (running) return t("git.progress.runningHook", { name });
+                    if (exitCode == null) return t("git.progress.finishedHook", { name });
+                    return t("git.progress.hookExitCode", { name, code: exitCode });
+                  };
+                  return <Txt size="small" tone={(hook().exitCode ?? 0) === 0 ? "3" : "warning"}>{status()}</Txt>;
+                }}
+              </Each>
+              <If when={action().lines.length > 0}>
+                <Txt size="code" tone="3" testID="git-hook-output">{action().lines.join("\n")}</Txt>
+              </If>
+            </View>
+          )}
+        </Each>
+      </View>
+    </If>
   );
 }
 
@@ -72,6 +111,7 @@ export function CommitDialog(props: { git: GitActionsState; thread: ThreadView }
       <If when={git.retryBranch()}>
         <Txt>{t("git.action.commitSucceeded")}</Txt>
       </If>
+      <GitProgress actions={git.progress()} />
       <If when={git.dialogInfo()?.unresolvedConflicts}>
         <Txt tone="warning">{t("git.action.error.unresolvedConflicts")}</Txt>
       </If>
@@ -113,7 +153,9 @@ export function CommitDialog(props: { git: GitActionsState; thread: ThreadView }
         {(failure) => (
           <View class="gap-1">
             <Txt tone="warning">{errorText(failure())}</Txt>
-            <CommandOutput result={failure()} />
+            <If when={!git.progress().some((action) => action.lines.length > 0)}>
+              <CommandOutput result={failure()} />
+            </If>
           </View>
         )}
       </If>

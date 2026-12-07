@@ -1742,6 +1742,7 @@ async fn git_status_after_a_turn_tracks_the_checkout_divergence() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
     git(&repo, &["branch", "--set-upstream-to=origin/main", "main"]);
+    git(&repo, &["remote", "set-head", "origin", "main"]);
     git(
         &repo,
         &[
@@ -1771,6 +1772,11 @@ async fn git_status_after_a_turn_tracks_the_checkout_divergence() {
                     assert_eq!(status["behind"], 0);
                     assert_eq!(status["branch"], "main");
                     assert_eq!(status["dirty_files"], 7);
+                    assert!(status["working_tree"]["insertions"].as_u64().unwrap() > 0);
+                    assert_eq!(
+                        status["branch_changes"]["base_ref"],
+                        "refs/remotes/origin/main"
+                    );
                     break;
                 }
             }
@@ -2491,7 +2497,11 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
     use s1_client_core::net::DaemonClient;
-    use s1_protocol::ops::{GitPush, MessageSend, MessageSendParams};
+    use s1_protocol::git_action::GitActionProgressKind;
+    use s1_protocol::ops::{
+        GitPush, MessageSend, MessageSendParams, ThreadSubscribe, ThreadSubscribeParams,
+        ThreadSubscription,
+    };
     use s1_protocol::rpc::Request;
     use s1_protocol::workbench::GitPushParams;
     use s1_transport::Connection;
@@ -2536,7 +2546,7 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
     std::fs::write(
         &hook,
-        "#!/bin/sh\nprintf 'ready\\n' > .git/hook-ready\nread -r release < .git/hook-release\n",
+        "#!/bin/sh\nprintf 'Checking https://user:fake-secret@example.invalid/repo\\n' >&2\nprintf 'ready\\n' > .git/hook-ready\nread -r release < .git/hook-release\n",
     )
     .unwrap();
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -2561,7 +2571,7 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     client.hello("push-with-sends").await.unwrap();
     let params = GitPushParams {
         thread_id: h.thread.clone(),
-        action_id: None,
+        action_id: Some("gated-push".into()),
         expected_branch: Some("hook-gate".into()),
         confirm_default: false,
         confirm_destination: None,
@@ -2570,6 +2580,32 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     let push_client = client.clone();
     let push = tokio::spawn(async move { push_client.request::<GitPush>(&params).await });
     let entered = tokio::time::timeout(Duration::from_secs(10), ready.next_line()).await;
+    let progress = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut started = false;
+        loop {
+            if let Some((_, ThreadEvent::GitActionProgress { progress })) =
+                local_events.recv().await.unwrap().thread_event()
+            {
+                assert_eq!(progress.action_id, "gated-push");
+                match progress.progress {
+                    GitActionProgressKind::HookStarted { hook_name } => {
+                        assert_eq!(hook_name, "pre-push");
+                        started = true;
+                    }
+                    GitActionProgressKind::HookOutput {
+                        hook_name, text, ..
+                    } if text.starts_with("Checking ") => {
+                        break (started, hook_name, text);
+                    }
+                    other => assert!(!matches!(
+                        other,
+                        GitActionProgressKind::ActionFinished { .. }
+                    )),
+                }
+            }
+        }
+    })
+    .await;
     let sends = tokio::time::timeout(Duration::from_secs(5), async {
         for thread in [&h.thread, &other] {
             client
@@ -2601,11 +2637,42 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     .await;
     release.write_all(b"go\n").unwrap();
     assert_eq!(entered.unwrap().unwrap().as_deref(), Some("ready"));
+    let (hook_started, hook_name, text) = progress.unwrap();
+    assert!(hook_started);
+    assert_eq!(hook_name.as_deref(), Some("pre-push"));
+    assert!(!text.contains("fake-secret"));
     sends.unwrap();
     started.unwrap();
-    assert_eq!(
-        push.await.unwrap().unwrap().status,
-        s1_protocol::workbench::GitPushStatus::Pushed
+    let result = push.await.unwrap().unwrap();
+    assert_eq!(result.status, s1_protocol::workbench::GitPushStatus::Pushed);
+    assert!(!result.stderr.contains("fake-secret"));
+    let snapshot = client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: h.thread.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    let ThreadSubscription::Snapshot {
+        git_action_progress,
+        ..
+    } = snapshot
+    else {
+        panic!("fresh subscriber needs a snapshot");
+    };
+    assert!(git_action_progress.iter().any(|event| matches!(
+        &event.progress,
+        GitActionProgressKind::HookFinished { hook_name, exit_code: Some(0), .. }
+            if hook_name == "pre-push"
+    )));
+    assert!(git_action_progress.iter().any(|event| matches!(
+        &event.progress,
+        GitActionProgressKind::ActionFinished { .. }
+    )));
+    assert!(
+        !serde_json::to_string(&git_action_progress)
+            .unwrap()
+            .contains("fake-secret")
     );
 }
 

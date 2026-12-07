@@ -1,9 +1,9 @@
 import { resource, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { task } from "../../lib/reactive";
+import { task, watch } from "../../lib/reactive";
 import { rootOf } from "../../store/session";
-import type { ThreadView, GitActionInfoView, GitActionView, GitDiffFileView, GitQuickAction } from "../../store/types";
-import { gitActionInfo, gitCommit, gitCommitMessage, gitDiff, gitPull, gitPush } from "../../store/workbench";
+import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitDiffFileView, GitQuickAction } from "../../store/types";
+import { gitActionInfo, gitCommit, gitCommitMessage, gitDiff, gitProgress, gitPull, gitPush, newGitActionId, onGitProgress } from "../../store/workbench";
 import type { IconName } from "../../ui/icons";
 import { showToast } from "../../ui/Toast";
 import { askConfirm } from "../../shared/confirm";
@@ -74,9 +74,26 @@ export function createGitActions(thread: () => ThreadView) {
   const retryBranch = signal<string | null>(null);
   const lastPush = signal<{ threadId: string; output: GitActionView } | null>(null);
   const output = () => (lastPush()?.threadId === thread().threadId ? lastPush()?.output : undefined);
+  const actionIds = signal<string[]>([]);
+  const progressRows = signal<GitActionProgressView[]>([]);
+  const progressThread = () => target()?.thread ?? thread();
+  watch(() => [progressThread().envId, progressThread().threadId] as const, ([envId, threadId]) => {
+    const ref = { envId, threadId };
+    const stop = onGitProgress(ref, (next) => progressRows.set(next));
+    progressRows.set(gitProgress(ref));
+    return stop;
+  });
+  const progress = () => progressRows().filter((entry) => actionIds().includes(entry.actionId));
+
+  function startProgress() {
+    const id = newGitActionId();
+    if (id) actionIds.update((ids) => [...ids, id]);
+    return id ?? undefined;
+  }
 
   const work = task(async (action: () => Promise<unknown>) => {
     result.set(null);
+    actionIds.set([]);
     await action();
   });
   const busy = work.busy;
@@ -126,7 +143,7 @@ export function createGitActions(thread: () => ThreadView) {
   };
 
   const push = async (changed: ThreadView, branch: string | null | undefined, confirmed: boolean, destination?: string) => {
-    const outcome = await gitPush(changed, branch, confirmed, destination);
+    const outcome = await gitPush(changed, branch, confirmed, destination, startProgress());
     lastPush.set({ threadId: changed.threadId, output: outcome });
     refreshAfterMutation(changed);
     return outcome;
@@ -179,6 +196,7 @@ export function createGitActions(thread: () => ThreadView) {
     const subject = message().trim() || await generate();
     if (!subject) return;
     const outcome = await gitCommit(committed, {
+      actionId: startProgress(),
       message: subject,
       filePaths: selected(),
       expectedBranch: prepared.branch,
@@ -239,6 +257,7 @@ export function createGitActions(thread: () => ThreadView) {
     confirmation,
     retryBranch,
     output,
+    progress,
     busy,
     choice,
     canCommit,

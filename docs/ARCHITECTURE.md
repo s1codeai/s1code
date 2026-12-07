@@ -232,7 +232,7 @@ sequenceDiagram
 | 流 | 订阅 | 内容 |
 | :--- | :--- | :--- |
 | 环境流 | `env.subscribe` | 先给左栏与设置所需的整份环境快照（`EnvSnapshot`，见 `crates/s1-protocol/src/ops.rs`），之后推增量，游标 `env_seq` |
-| Thread 流 | `thread.subscribe { thread_id, after_seq? }` | 条目级事件，游标 `seq` |
+| Thread 流 | `thread.subscribe { thread_id, after_seq? }` | 条目与 Git 动作进度，游标 `seq` |
 
 左栏的状态点、审批数量、子任务完成提示全部来自环境流，不要求客户端订阅每个 Thread。
 
@@ -240,6 +240,7 @@ Thread 流的订阅规则：
 
 - 带 `after_seq` 且落后不多：补发缺失事件，然后转实时。
 - 不带 `after_seq`，或落后超过阈值：返回最近 N 个条目的快照与 `snapshot_seq`，然后从该 `seq` 尾随。
+- Git 动作以 `action_id` 关联进度。Git 进程出口先脱敏，再把有限的近期输出随线程快照恢复。进度事件不改变线程的活动时间。
 - 更早的历史用 `thread.history { before_item, limit }` 向上分页。与快照一样，每一页都会附带其条目所属轮次的摘要，使更早的轮次也能像近期轮次一样折叠为 `Worked for`。
 
 #### 工作区与仓库读取

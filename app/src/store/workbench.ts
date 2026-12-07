@@ -12,8 +12,12 @@ export const gitActionInfo = (thread: ThreadView) => Client.gitActionInfo(thread
 export const gitCommit = (thread: ThreadView, options: GitCommitOptions) => Client.gitCommit(thread.envId, thread.threadId, options);
 export const gitCommitMessage = (thread: ThreadView, filePaths: string[]) => Client.gitCommitMessage(thread.envId, thread.threadId, filePaths);
 export const gitPull = (thread: ThreadView) => Client.gitPull(thread.envId, thread.threadId);
-export const gitPush = (thread: ThreadView, expectedBranch: string | null | undefined, confirmDefault: boolean, confirmedDestination?: string) =>
-  Client.gitPush(thread.envId, thread.threadId, expectedBranch ?? null, confirmDefault, confirmedDestination ?? null);
+export const gitPush = (thread: ThreadView, expectedBranch: string | null | undefined, confirmDefault: boolean, confirmedDestination?: string, actionId?: string) =>
+  Client.gitPush(thread.envId, thread.threadId, expectedBranch ?? null, confirmDefault, confirmedDestination ?? null, actionId ?? null);
+export const newGitActionId = () => Client.newGitActionId();
+export const gitProgress = (thread: ThreadRef) => Client.gitProgress(thread.envId, thread.threadId);
+export const onGitProgress = (thread: ThreadRef, listener: Parameters<typeof Client.onGitProgress>[2]) =>
+  Client.onGitProgress(thread.envId, thread.threadId, listener);
 
 export const workspaceEntries = (thread: ThreadRef, dir: string) => Client.workspaceEntries(thread.envId, thread.threadId, dir);
 export const workspaceSearch = (thread: ThreadRef, query: string, limit: number) =>

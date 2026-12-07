@@ -1,6 +1,10 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use s1_protocol::git_action::{
+    GitActionProgressLabel, GitActionProgressPhase, GitBranchStep, GitCommitStep, GitPushStep,
+    GitRunStackedActionResult, GitStackedAction,
+};
 use s1_protocol::ids::ThreadId;
 use s1_protocol::workbench::{
     DiffScope, GitActionInfo, GitCommitMessage, GitCommitMessageParams, GitCommitParams,
@@ -13,8 +17,10 @@ use tokio::sync::OwnedMutexGuard;
 use crate::checkpoint::snapshot::TempIndex;
 use crate::engine::Engine;
 use crate::git::{
-    Git, RemoteLookup, branch_name,
-    process::{GitCommand, GitOutput},
+    Git, RemoteLookup,
+    action_progress::ActionProgress,
+    branch_name,
+    process::{GitCommand, GitOutput, Reporter},
     repo,
     text_generation::{self, TextGenerator},
     thread_status,
@@ -79,8 +85,8 @@ fn command_failure(output: GitOutput) -> RpcError {
     };
     failure(reason)
         .with("exit_code", output.code)
-        .with("stdout", output.stdout_text())
-        .with("stderr", stderr)
+        .with("stdout", output.public_stdout())
+        .with("stderr", output.public_stderr())
 }
 
 struct PushTarget {
@@ -101,7 +107,7 @@ impl PushTarget {
 
 impl Git {
     async fn mutation(&self, args: &[&str]) -> Result<GitOutput, RpcError> {
-        self.index_mutation(self.command(args), None).await
+        self.index_mutation(self.command(args), None, None).await
     }
 
     fn hook_command(&self, args: &[&str]) -> GitCommand {
@@ -116,6 +122,7 @@ impl Git {
         &self,
         mut command: GitCommand,
         index: Option<&TempIndex>,
+        reporter: Option<Reporter<'_>>,
     ) -> Result<GitOutput, RpcError> {
         if let Some(index) = index {
             command = command.env("GIT_INDEX_FILE", &index.0);
@@ -123,7 +130,7 @@ impl Git {
         let output = command
             .max_output_bytes(1_000_000)
             .allow_non_zero_exit()
-            .run()
+            .run_with_progress(reporter)
             .await
             .map_err(|error| {
                 tracing::warn!("git action failed: {error}");
@@ -271,7 +278,7 @@ impl Git {
             "--",
         ];
         stage.extend(paths.iter().map(String::as_str));
-        self.index_mutation(self.command(&stage), Some(&index))
+        self.index_mutation(self.command(&stage), Some(&index), None)
             .await?;
         Ok(index)
     }
@@ -289,6 +296,7 @@ impl Git {
         message: &str,
         paths: &[String],
         index: Option<&TempIndex>,
+        progress: Option<&ActionProgress<'_>>,
     ) -> Result<(GitOutput, String), RpcError> {
         let mut args = vec![
             "--literal-pathspecs",
@@ -303,7 +311,24 @@ impl Git {
             args.extend(paths.iter().map(String::as_str));
         }
         self.require_branch(branch).await?;
-        let output = self.index_mutation(self.hook_command(&args), index).await?;
+        if let Some(progress) = progress {
+            progress.phase(
+                GitActionProgressPhase::Commit,
+                GitActionProgressLabel::Committing,
+            );
+        }
+        let report = |event| {
+            if let Some(progress) = progress {
+                progress.emit(event);
+            }
+        };
+        let output = self
+            .index_mutation(
+                self.hook_command(&args),
+                index,
+                progress.map(|_| &report as Reporter<'_>),
+            )
+            .await?;
         let commit = commit_oid(&output)
             .map(str::to_owned)
             .or(self
@@ -472,10 +497,11 @@ impl Engine {
             } else {
                 ["read-tree", "--empty"]
             };
-            git.index_mutation(git.command(&read), Some(&index)).await?;
+            git.index_mutation(git.command(&read), Some(&index), None)
+                .await?;
             let mut stage = vec!["--literal-pathspecs", "add", "-A", "--"];
             stage.extend(paths.iter().map(String::as_str));
-            git.index_mutation(git.command(&stage), Some(&index))
+            git.index_mutation(git.command(&stage), Some(&index), None)
                 .await?;
             Some(index)
         };
@@ -509,12 +535,58 @@ impl Engine {
         &self,
         params: GitCommitParams,
     ) -> Result<GitCommitResult, RpcError> {
+        let root = self.thread_workspace(&params.thread_id)?;
+        let mut phases = Vec::new();
+        if params.feature_branch {
+            phases.push(GitActionProgressPhase::Branch);
+        }
+        phases.push(GitActionProgressPhase::Commit);
+        let progress = ActionProgress::start(
+            self,
+            &params.thread_id,
+            &root,
+            params.action_id.as_deref(),
+            GitStackedAction::Commit,
+            phases,
+        )?;
+        let result = self.commit_at(&params, &root, progress.as_ref()).await;
+        if let Some(progress) = progress {
+            progress.finish(&result, |commit| GitRunStackedActionResult {
+                action: GitStackedAction::Commit,
+                branch: if params.feature_branch {
+                    GitBranchStep::Created {
+                        name: commit.branch.clone(),
+                    }
+                } else {
+                    GitBranchStep::SkippedNotRequested
+                },
+                commit: GitCommitStep::Created {
+                    commit_sha: commit.commit_sha.clone(),
+                    subject: params
+                        .message
+                        .trim()
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                        .to_owned(),
+                },
+                push: GitPushStep::SkippedNotRequested,
+            });
+        }
+        result
+    }
+
+    async fn commit_at(
+        &self,
+        params: &GitCommitParams,
+        root: &Path,
+        progress: Option<&ActionProgress<'_>>,
+    ) -> Result<GitCommitResult, RpcError> {
         let message = params.message.trim();
         if message.is_empty() || message.len() > 10_000 || message.contains('\0') {
             return Err(failure(GitActionFailure::InvalidCommitMessage));
         }
-        let root = self.thread_workspace(&params.thread_id)?;
-        let git = self.git_at(&root);
+        let git = self.git_at(root);
         let default = if !params.confirm_default && !params.feature_branch {
             Some(
                 git.default_branch(RemoteLookup::AskRemote)
@@ -528,12 +600,12 @@ impl Engine {
         if current != root || self.thread_workspace(&params.thread_id)? != root {
             return Err(failure(GitActionFailure::BranchChanged));
         }
-        self.assert_checkout_idle(&root, None).await?;
-        let original = expected_branch(&root, params.expected_branch.as_ref()).await?;
+        self.assert_checkout_idle(root, None).await?;
+        let original = expected_branch(root, params.expected_branch.as_ref()).await?;
         if default.is_some_and(|base| base.name == original) {
             return Err(failure(GitActionFailure::DefaultBranchConfirmation));
         }
-        let paths = git.commit_paths(&params).await?;
+        let paths = git.commit_paths(params).await?;
         let old_head = git.head().await;
         let index = if paths.is_empty() {
             None
@@ -543,17 +615,23 @@ impl Engine {
         let mut branch = original.clone();
         let result = async {
             if params.feature_branch {
-                let (target, _repo) = self.feature_branch(&git, &root, &original, message).await?;
+                if let Some(progress) = progress {
+                    progress.phase(
+                        GitActionProgressPhase::Branch,
+                        GitActionProgressLabel::PreparingFeatureBranch,
+                    );
+                }
+                let (target, _repo) = self.feature_branch(&git, root, &original, message).await?;
                 branch = target;
                 git.mutation(&["switch", "-c", &branch]).await?;
             }
-            git.selected_commit(&branch, message, &paths, index.as_ref())
+            git.selected_commit(&branch, message, &paths, index.as_ref(), progress)
                 .await
         }
         .await;
         let result = match result {
             Err(error) if branch != original && !keeps_feature_branch(&error) => {
-                let common = repo::common_dir(&root)
+                let common = repo::common_dir(root)
                     .await
                     .map_err(|_| ErrorCode::NotARepository)?;
                 let _repo = self.checkout_lock(&common).lock_owned().await;
@@ -569,8 +647,8 @@ impl Engine {
         Ok(GitCommitResult {
             branch,
             commit_sha,
-            stdout: output.stdout_text(),
-            stderr: output.stderr_text(),
+            stdout: output.public_stdout(),
+            stderr: output.public_stderr(),
         })
     }
 
@@ -673,7 +751,7 @@ impl Engine {
         let refspec = format!("{merge}:{fetched_ref}");
         let fetch = git.hook_command(&["fetch", "--no-write-fetch-head", "--", &remote, &refspec]);
         let result = async {
-            git.index_mutation(fetch, None).await?;
+            git.index_mutation(fetch, None, None).await?;
             let oid = repo::resolve_commit(&root, &fetched_ref)
                 .await
                 .map_err(|_| failure(GitActionFailure::PullUnavailable))?;
@@ -696,7 +774,7 @@ impl Engine {
                 return Err(failure(GitActionFailure::PullUnavailable));
             }
             let integrate = git.hook_command(&["merge", "--ff-only", "--", &oid]);
-            git.index_mutation(integrate, None).await.map(|_| ())
+            git.index_mutation(integrate, None, None).await.map(|_| ())
         }
         .await;
         if let Err(error) = git.mutation(&["update-ref", "-d", &fetched_ref]).await {
@@ -749,8 +827,8 @@ fn classify_push_failure(output: GitOutput) -> RpcError {
     };
     failure(reason)
         .with("exit_code", output.code)
-        .with("stdout", stdout.into_owned())
-        .with("stderr", stderr.into_owned())
+        .with("stdout", output.public_stdout())
+        .with("stderr", output.public_stderr())
 }
 
 struct PushPlan {
@@ -766,13 +844,49 @@ impl Engine {
         &self,
         params: GitPushParams,
     ) -> Result<GitPushResult, RpcError> {
+        let root = self.thread_workspace(&params.thread_id)?;
+        let progress = ActionProgress::start(
+            self,
+            &params.thread_id,
+            &root,
+            params.action_id.as_deref(),
+            GitStackedAction::Push,
+            vec![GitActionProgressPhase::Push],
+        )?;
+        let result = self.push_at(&params, progress.as_ref()).await;
+        if let Some(progress) = progress {
+            progress.finish(&result, |push| GitRunStackedActionResult {
+                action: GitStackedAction::Push,
+                branch: GitBranchStep::SkippedNotRequested,
+                commit: GitCommitStep::SkippedNotRequested,
+                push: match push.status {
+                    GitPushStatus::Pushed => GitPushStep::Pushed {
+                        branch: push.branch.clone(),
+                        upstream_branch: push.upstream_branch.clone(),
+                        set_upstream: push.set_upstream,
+                    },
+                    GitPushStatus::SkippedUpToDate => GitPushStep::SkippedUpToDate {
+                        branch: push.branch.clone(),
+                        upstream_branch: push.upstream_branch.clone(),
+                    },
+                },
+            });
+        }
+        result
+    }
+
+    async fn push_at(
+        &self,
+        params: &GitPushParams,
+        progress: Option<&ActionProgress<'_>>,
+    ) -> Result<GitPushResult, RpcError> {
         let (root, guard) = self.reserve_thread(&params.thread_id).await?;
         self.thread_workspace(&params.thread_id)?;
         let git = self.git_at(&root);
         self.assert_checkout_idle(&root, None).await?;
         let branch = expected_branch(&root, params.expected_branch.as_ref()).await?;
         drop(guard);
-        let plan = self.plan_push(&git, &root, &branch, &params).await?;
+        let plan = self.plan_push(&git, &root, &branch, params).await?;
         let (current, guard) = self.reserve_thread(&params.thread_id).await?;
         if current != root || repo::current_branch(&root).await.as_deref() != Some(&branch) {
             return Err(failure(GitActionFailure::BranchChanged));
@@ -784,10 +898,21 @@ impl Engine {
             .map_err(|_| failure(GitActionFailure::BranchChanged))?;
         let refspec = format!("{reference}:{}", plan.destination);
         drop(guard);
+        if let Some(progress) = progress {
+            progress.phase(
+                GitActionProgressPhase::Push,
+                GitActionProgressLabel::Pushing,
+            );
+        }
+        let report = |event| {
+            if let Some(progress) = progress {
+                progress.emit(event);
+            }
+        };
         let output = git
             .hook_command(&["push", "--porcelain", "--", &plan.target.remote, &refspec])
             .allow_non_zero_exit()
-            .run()
+            .run_with_progress(progress.map(|_| &report as Reporter<'_>))
             .await
             .map_err(|error| {
                 tracing::warn!("git push failed: {error}");
@@ -815,8 +940,8 @@ impl Engine {
             upstream_branch: (plan.target.configured || set_upstream)
                 .then_some(plan.upstream_branch),
             set_upstream,
-            stdout,
-            stderr: output.stderr_text(),
+            stdout: output.public_stdout(),
+            stderr: output.public_stderr(),
         })
     }
 
