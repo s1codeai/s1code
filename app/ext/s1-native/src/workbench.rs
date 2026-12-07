@@ -1,28 +1,31 @@
 use nsh_core::prelude::*;
-use s1_client_core::git_actions;
+use s1_client_core::{GitActionProgressState, git_actions};
 use s1_protocol::checkpoint::{CheckpointRollbackParams, RollbackFailure};
 use s1_protocol::context::{ContextFile, ContextReport, ContextSlice, ContextTool};
+use s1_protocol::git_action::{
+    GitBranchStep, GitCommitStep, GitPushStep, GitRunStackedActionParams, GitRunStackedActionResult,
+};
 use s1_protocol::ids::{ProjectId, ThreadId, TurnId};
 use s1_protocol::model::{ProviderSkill, WorkspaceCatalog, WorkspaceCatalogParams};
 use s1_protocol::ops::{
     AgentWorkspaceCatalog, CheckpointRollback, EditorList, EditorOpen, Empty, GitActionInfoGet,
-    GitCommitCreate, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitPull, GitPush,
-    GitRefsList, GitStatusRefresh, GitSummaryGet, ProjectRef, ProjectWorktreeRefsGet,
+    GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitPull, GitRefsList,
+    GitRunStackedAction, GitStatusRefresh, GitSummaryGet, ProjectRef, ProjectWorktreeRefsGet,
     ThreadContextGet, UsageBucket, UsageDay, UsageSummary, UsageSummaryGet, UsageSummaryParams,
     WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::workbench::{
-    DiffStat, EditorInfo, EditorOpenParams, GitCommit, GitCommitMessageParams, GitCommitParams,
-    GitCommitsParams, GitDiff, GitDiffFile, GitDiffParams, GitPushParams, GitRef, GitRefs,
-    GitSummary, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceEntry, WorkspaceSearch,
-    WorkspaceSearchHit, WorkspaceSearchKind, WorkspaceSearchParams, WorkspaceSearchRoot,
+    DiffStat, EditorInfo, EditorOpenParams, GitCommit, GitCommitMessageParams, GitCommitsParams,
+    GitDiff, GitDiffFile, GitDiffParams, GitRef, GitRefs, GitSummary, WorkspaceEntries,
+    WorkspaceEntriesParams, WorkspaceEntry, WorkspaceSearch, WorkspaceSearchHit,
+    WorkspaceSearchKind, WorkspaceSearchParams, WorkspaceSearchRoot,
 };
 
 use crate::actions;
 use crate::bridge::{ActionResult, Bridge, view_from};
 use crate::codes::{
-    ContextKind, DiffScope, EditorKind, EntryKind, FailureCode, GitFileStatus, GitQuickAction,
-    RollbackReason, SkillScope,
+    ContextKind, DiffScope, EditorKind, EntryKind, FailureCode, GitActionProgressLabel,
+    GitFileStatus, GitQuickAction, GitStackedAction, RollbackReason, SkillScope,
 };
 use crate::drafts;
 use crate::rpc::{self, Failure, Fallible, fallible, thread_ref};
@@ -380,16 +383,58 @@ pub struct GitActionInfoView {
 }
 
 #[derive(Debug, Clone, JsObject)]
-pub struct GitCommitOptions {
-    pub message: String,
-    pub file_paths: Vec<String>,
+pub struct GitStackedActionOptions {
+    pub action_id: String,
+    pub cwd: String,
+    pub project_id: String,
+    pub action: GitStackedAction,
+    pub commit_message: Option<String>,
+    pub file_paths: Option<Vec<String>>,
     pub expected_branch: Option<String>,
     pub confirm_default: bool,
+    pub confirm_destination: Option<String>,
     pub feature_branch: bool,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitHookProgressView {
+    pub name: String,
+    pub running: bool,
+    pub exit_code: Option<i32>,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitActionProgressView {
+    pub action_id: String,
+    pub label: Option<GitActionProgressLabel>,
+    pub lines: Vec<String>,
+    pub hooks: Vec<GitHookProgressView>,
+    pub running: bool,
+}
+
+impl From<&GitActionProgressState> for GitActionProgressView {
+    fn from(value: &GitActionProgressState) -> Self {
+        Self {
+            action_id: value.action_id.clone(),
+            label: value.label.map(Into::into),
+            lines: value.lines.iter().cloned().collect(),
+            hooks: value
+                .hooks
+                .iter()
+                .map(|hook| GitHookProgressView {
+                    name: hook.name.clone(),
+                    running: hook.running,
+                    exit_code: hook.exit_code,
+                })
+                .collect(),
+            running: value.running,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, JsObject)]
 pub struct GitActionView {
+    pub hook_name: Option<String>,
     pub remote_ref: Option<String>,
     pub upstream_branch: Option<String>,
     pub ok: bool,
@@ -397,6 +442,7 @@ pub struct GitActionView {
     pub reason: Option<String>,
     pub branch: Option<String>,
     pub commit_sha: Option<String>,
+    pub committed_branch: Option<String>,
     pub message: Option<String>,
     pub stdout: String,
     pub stderr: String,
@@ -408,9 +454,11 @@ impl Fallible for GitActionView {
         Self {
             code: Some(failure.code),
             reason: text("reason"),
+            hook_name: text("hook_name"),
             remote_ref: text("remote_ref"),
             branch: text("branch"),
             commit_sha: text("commit_sha"),
+            committed_branch: text("committed_branch"),
             stdout: text("stdout").unwrap_or_default(),
             stderr: text("stderr").unwrap_or_default(),
             ..Self::default()
@@ -716,29 +764,55 @@ pub async fn git_action_info(env_id: &str, thread_id: String) -> Option<GitActio
     })
 }
 
-pub async fn git_commit(
+pub async fn git_run_stacked_action(
     env_id: &str,
     thread_id: String,
-    options: GitCommitOptions,
+    options: GitStackedActionOptions,
 ) -> GitActionView {
-    let params = GitCommitParams {
-        thread_id: ThreadId::from_raw(thread_id),
-        action_id: None,
-        message: options.message,
+    let params = GitRunStackedActionParams {
+        action_id: options.action_id,
+        cwd: options.cwd,
+        project_id: Some(ProjectId::from_raw(options.project_id)),
+        thread_id: Some(ThreadId::from_raw(thread_id)),
+        action: options.action.into(),
+        commit_message: options.commit_message,
         file_paths: options.file_paths,
         expected_branch: options.expected_branch,
         confirm_default: options.confirm_default,
-        feature_branch: options.feature_branch,
+        confirm_destination: options.confirm_destination,
+        feature_branch: options.feature_branch.then_some(true),
     };
-    rpc::read::<GitCommitCreate, _>(env_id, &params, |result| GitActionView {
+    rpc::read::<GitRunStackedAction, _>(env_id, &params, stacked_action_view).await
+}
+
+fn stacked_action_view(result: GitRunStackedActionResult) -> GitActionView {
+    let branch = match result.branch {
+        GitBranchStep::Created { name } => Some(name),
+        GitBranchStep::SkippedNotRequested => None,
+    };
+    let commit_sha = match result.commit {
+        GitCommitStep::Created { commit_sha, .. } => Some(commit_sha),
+        GitCommitStep::SkippedNotRequested | GitCommitStep::SkippedNoChanges => None,
+    };
+    let (branch, upstream_branch) = match result.push {
+        GitPushStep::Pushed {
+            branch,
+            upstream_branch,
+            ..
+        }
+        | GitPushStep::SkippedUpToDate {
+            branch,
+            upstream_branch,
+        } => (Some(branch), upstream_branch),
+        GitPushStep::SkippedNotRequested => (branch, None),
+    };
+    GitActionView {
         ok: true,
-        branch: Some(result.branch),
-        commit_sha: Some(result.commit_sha),
-        stdout: result.stdout,
-        stderr: result.stderr,
+        branch,
+        commit_sha,
+        upstream_branch,
         ..Default::default()
-    })
-    .await
+    }
 }
 
 pub async fn git_commit_message(
@@ -761,31 +835,6 @@ pub async fn git_commit_message(
 pub async fn git_pull(env_id: &str, thread_id: String) -> GitActionView {
     rpc::read::<GitPull, _>(env_id, &thread_ref(thread_id), |_| GitActionView {
         ok: true,
-        ..Default::default()
-    })
-    .await
-}
-
-pub async fn git_push(
-    env_id: &str,
-    thread_id: String,
-    expected_branch: Option<String>,
-    confirm_default: bool,
-    confirm_destination: Option<String>,
-) -> GitActionView {
-    let params = GitPushParams {
-        thread_id: ThreadId::from_raw(thread_id),
-        action_id: None,
-        expected_branch,
-        confirm_default,
-        confirm_destination,
-    };
-    rpc::read::<GitPush, _>(env_id, &params, |result| GitActionView {
-        ok: true,
-        branch: Some(result.branch),
-        upstream_branch: result.upstream_branch,
-        stdout: result.stdout,
-        stderr: result.stderr,
         ..Default::default()
     })
     .await

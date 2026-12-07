@@ -177,6 +177,16 @@ status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/56"
 date = "2026-12-07"
 
+[items."M16.8"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/55"
+date = "2026-12-07"
+
+[items."M16.9"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/58"
+date = "2026-12-07"
+
 [items."M16.H1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/42"

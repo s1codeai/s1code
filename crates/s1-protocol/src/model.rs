@@ -150,6 +150,23 @@ pub struct GitStatus {
     pub pr: Option<Box<crate::pull_request::GitStatusPullRequest>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refs_revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_tree: Option<GitLineChanges>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_changes: Option<GitBranchChanges>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitLineChanges {
+    pub insertions: u32,
+    pub deletions: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitBranchChanges {
+    pub base_ref: Option<String>,
+    #[serde(flatten)]
+    pub lines: GitLineChanges,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

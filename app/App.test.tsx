@@ -693,6 +693,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.type("id:picker-search", "delegate");
+    await app.waitFor("id:model-delegate", { timeout: 10000 });
     await app.press("id:model-delegate");
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");

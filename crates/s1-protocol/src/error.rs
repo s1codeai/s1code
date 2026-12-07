@@ -13,6 +13,7 @@ string_enum! {
         AlreadyExists => "already_exists",
         ThreadBusy => "thread_busy",
         CheckoutBusy => "checkout_busy",
+        GitCommitHookFailed => "git_commit_hook_failed",
         WorktreeUnavailable => "worktree_unavailable",
         WorktreeFetchFailed => "worktree_fetch_failed",
         WorktreeCreateFailed => "worktree_create_failed",

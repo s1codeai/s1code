@@ -1,9 +1,9 @@
 import { resource, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { task } from "../../lib/reactive";
+import { task, watch } from "../../lib/reactive";
 import { rootOf } from "../../store/session";
-import type { ThreadView, GitActionInfoView, GitActionView, GitDiffFileView, GitQuickAction } from "../../store/types";
-import { gitActionInfo, gitCommit, gitCommitMessage, gitDiff, gitPull, gitPush } from "../../store/workbench";
+import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitDiffFileView, GitQuickAction, GitStackedActionOptions } from "../../store/types";
+import { gitActionInfo, gitCommitMessage, gitDiff, gitProgress, gitPull, gitRunStackedAction, newGitActionId, onGitProgress } from "../../store/workbench";
 import type { IconName } from "../../ui/icons";
 import { showToast } from "../../ui/Toast";
 import { askConfirm } from "../../shared/confirm";
@@ -72,11 +72,30 @@ export function createGitActions(thread: () => ThreadView) {
   const result = signal<GitActionView | null>(null);
   const confirmation = signal(false);
   const retryBranch = signal<string | null>(null);
-  const lastPush = signal<{ threadId: string; output: GitActionView } | null>(null);
-  const output = () => (lastPush()?.threadId === thread().threadId ? lastPush()?.output : undefined);
+  const lastPush = signal<{ threadId: string; actionId: string; output: GitActionView } | null>(null);
+  const currentPush = () => lastPush()?.threadId === thread().threadId ? lastPush() : null;
+  const output = () => currentPush()?.output;
+  const actionIds = signal<string[]>([]);
+  const progressRows = signal<GitActionProgressView[]>([]);
+  const progressThread = () => target()?.thread ?? thread();
+  watch(() => [progressThread().envId, progressThread().threadId] as const, ([envId, threadId]) => {
+    const ref = { envId, threadId };
+    const stop = onGitProgress(ref, (next) => progressRows.set(next));
+    progressRows.set(gitProgress(ref));
+    return stop;
+  });
+  const progress = () => progressRows().filter((entry) => actionIds().includes(entry.actionId));
+  const pushProgress = () => progressRows().filter((entry) => currentPush()?.actionId === entry.actionId);
+
+  function startProgress() {
+    const id = newGitActionId();
+    if (id) actionIds.update((ids) => [...ids, id]);
+    return id ?? undefined;
+  }
 
   const work = task(async (action: () => Promise<unknown>) => {
     result.set(null);
+    actionIds.set([]);
     await action();
   });
   const busy = work.busy;
@@ -125,12 +144,24 @@ export function createGitActions(thread: () => ThreadView) {
     refreshGit(changed);
   };
 
-  const push = async (changed: ThreadView, branch: string | null | undefined, confirmed: boolean, destination?: string) => {
-    const outcome = await gitPush(changed, branch, confirmed, destination);
-    lastPush.set({ threadId: changed.threadId, output: outcome });
+  const runAction = async (changed: ThreadView, options: Omit<GitStackedActionOptions, "cwd" | "projectId" | "actionId">) => {
+    const actionId = startProgress() ?? "";
+    const outcome = await gitRunStackedAction(changed, { ...options, actionId });
+    if (options.action === "push" || (options.action === "commitPush" && (outcome.ok || outcome.committedBranch))) {
+      lastPush.set({ threadId: changed.threadId, actionId, output: outcome });
+    }
     refreshAfterMutation(changed);
     return outcome;
   };
+
+  const push = (changed: ThreadView, branch: string | null | undefined, confirmed: boolean, destination?: string) =>
+    runAction(changed, {
+      action: "push",
+      expectedBranch: branch,
+      confirmDefault: confirmed,
+      confirmDestination: destination,
+      featureBranch: false,
+    });
 
   const confirmPush = (changed: ThreadView, branch: string) => askConfirm({
     title: t("git.action.confirmPush"),
@@ -146,14 +177,15 @@ export function createGitActions(thread: () => ThreadView) {
     action: t("git.action.pushDestinationAction"),
   });
 
-  const pushWithConfirmation = async (changed: ThreadView, branch: string | null | undefined, confirmed: boolean) => {
-    const outcome = await push(changed, branch, confirmed);
+  const confirmPushOutcome = async (changed: ThreadView, branch: string | null | undefined, confirmed: boolean, outcome: GitActionView) => {
     if (outcome.reason === "push_destination_differs" && outcome.remoteRef) {
       if (!await confirmDestination(branch, outcome.remoteRef)) return outcome;
       return push(changed, branch, confirmed, outcome.remoteRef);
     }
     return outcome;
   };
+  const pushWithConfirmation = async (changed: ThreadView, branch: string | null | undefined, confirmed: boolean) =>
+    confirmPushOutcome(changed, branch, confirmed, await push(changed, branch, confirmed));
 
   const pushOnly = async () => {
     const current = info();
@@ -176,24 +208,23 @@ export function createGitActions(thread: () => ThreadView) {
       confirmation.set(true);
       return;
     }
-    const subject = message().trim() || await generate();
-    if (!subject) return;
-    const outcome = await gitCommit(committed, {
-      message: subject,
-      filePaths: selected(),
+    const outcome = await runAction(committed, {
+      action: dialog.push ? "commitPush" : "commit",
+      commitMessage: message().trim() || undefined,
+      filePaths: prepared.merging ? undefined : selected(),
       expectedBranch: prepared.branch,
       confirmDefault: confirmation(),
       featureBranch,
     });
-    refreshAfterMutation(committed);
     if (!outcome.ok) {
-      result.set(outcome);
-      return;
-    }
-    if (dialog.push && outcome.branch) {
-      const pushed = await pushWithConfirmation(committed, outcome.branch, confirmation());
+      const branch = outcome.committedBranch;
+      if (!branch) {
+        result.set(outcome);
+        return;
+      }
+      const pushed = await confirmPushOutcome(committed, branch, confirmation(), outcome);
       if (!pushed.ok) {
-        retryBranch.set(outcome.branch);
+        retryBranch.set(branch);
         result.set(pushed);
         return;
       }
@@ -239,6 +270,8 @@ export function createGitActions(thread: () => ThreadView) {
     confirmation,
     retryBranch,
     output,
+    progress,
+    pushProgress,
     busy,
     choice,
     canCommit,

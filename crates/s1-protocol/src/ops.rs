@@ -4,7 +4,9 @@ use crate::acp_registry::{AcpRegistryCatalog, AcpRegistryPrepareParams, AcpRegis
 use crate::checkpoint::{CheckpointRollbackParams, CheckpointRollbackResult};
 use crate::context::ThreadContext;
 use crate::event::TurnTrigger;
-use crate::git_action::{GitRunStackedActionParams, GitRunStackedActionResult, VcsInitParams};
+use crate::git_action::{
+    GitActionProgressEvent, GitRunStackedActionParams, GitRunStackedActionResult, VcsInitParams,
+};
 use crate::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
 use crate::macros::op_table;
@@ -35,11 +37,10 @@ use crate::terminal::{
 use crate::version::ProtocolVersion;
 use crate::workbench::{
     EditorInfo, EditorOpenParams, GitActionInfo, GitCommit, GitCommitMessage,
-    GitCommitMessageParams, GitCommitParams, GitCommitResult, GitCommitsParams, GitDiff,
-    GitDiffParams, GitPushParams, GitPushResult, GitRefs, GitSummary, ProjectWorktreeRefs,
-    ThreadForkParams, VcsCreateRefParams, VcsCreateRefResult, VcsListRefsParams, VcsListRefsResult,
-    VcsSwitchRefParams, VcsSwitchRefResult, WorkspaceEntries, WorkspaceEntriesParams,
-    WorkspaceSearch, WorkspaceSearchParams,
+    GitCommitMessageParams, GitCommitsParams, GitDiff, GitDiffParams, GitRefs, GitSummary,
+    ProjectWorktreeRefs, ThreadForkParams, VcsCreateRefParams, VcsCreateRefResult,
+    VcsListRefsParams, VcsListRefsResult, VcsSwitchRefParams, VcsSwitchRefResult, WorkspaceEntries,
+    WorkspaceEntriesParams, WorkspaceSearch, WorkspaceSearchParams,
 };
 use crate::worktree::{
     ThreadDeleted, ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBulkEntry,
@@ -118,6 +119,8 @@ pub enum ThreadSubscription {
         items: Vec<Item>,
         turns: Vec<TurnSummary>,
         has_more: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        git_action_progress: Vec<GitActionProgressEvent>,
     },
 }
 
@@ -482,10 +485,8 @@ op_table! {
     GitRefsList = "git.refs": ThreadRef => GitRefs;
     GitCommitsList = "git.commits": GitCommitsParams => Vec<GitCommit>;
     GitActionInfoGet = "git.action.info": ThreadRef => GitActionInfo;
-    GitCommitCreate = "git.commit": GitCommitParams => GitCommitResult;
     GitCommitMessageGenerate = "git.commit.message": GitCommitMessageParams => GitCommitMessage;
     GitPull = "git.pull": ThreadRef => Empty;
-    GitPush = "git.push": GitPushParams => GitPushResult;
     VcsListRefs = "vcs.listRefs": VcsListRefsParams => VcsListRefsResult;
     VcsSwitchRef = "vcs.switchRef": VcsSwitchRefParams => VcsSwitchRefResult;
     VcsCreateRef = "vcs.createRef": VcsCreateRefParams => VcsCreateRefResult;

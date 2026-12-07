@@ -29,10 +29,10 @@ use crate::view::env::{
 use crate::view::item::{AnswerView, ItemUpdate, ItemView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
-    self, ContextReportView, EditorsView, GitActionInfoView, GitActionView, GitCommitOptions,
-    GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView, RollbackView,
-    UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView,
-    WorktreeOptionsView,
+    self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
+    GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitStackedActionOptions,
+    GitSummaryView, RollbackView, UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView,
+    WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workspace::{self, FileTextView};
 use crate::worktree::{
@@ -671,12 +671,28 @@ impl Client {
         workbench::git_action_info(&env_id, thread_id).await
     }
 
-    pub async fn git_commit(
+    pub fn new_git_action_id() -> Option<String> {
+        live::session().map(|session| live::client_msg_id(&session).into_string())
+    }
+
+    pub fn git_progress(env_id: String, thread_id: String) -> Vec<GitActionProgressView> {
+        topics::git_progress_list(&env_id, &thread_id)
+    }
+
+    pub fn on_git_progress(
         env_id: String,
         thread_id: String,
-        options: GitCommitOptions,
+        #[args(progress)] listener: Callback<Vec<GitActionProgressView>>,
+    ) -> Stop {
+        topics::listen_git_progress((env_id, thread_id), listener)
+    }
+
+    pub async fn git_run_stacked_action(
+        env_id: String,
+        thread_id: String,
+        options: GitStackedActionOptions,
     ) -> GitActionView {
-        workbench::git_commit(&env_id, thread_id, options).await
+        workbench::git_run_stacked_action(&env_id, thread_id, options).await
     }
 
     pub async fn git_commit_message(
@@ -689,23 +705,6 @@ impl Client {
 
     pub async fn git_pull(env_id: String, thread_id: String) -> GitActionView {
         workbench::git_pull(&env_id, thread_id).await
-    }
-
-    pub async fn git_push(
-        env_id: String,
-        thread_id: String,
-        expected_branch: Option<String>,
-        confirm_default: bool,
-        confirm_destination: Option<String>,
-    ) -> GitActionView {
-        workbench::git_push(
-            &env_id,
-            thread_id,
-            expected_branch,
-            confirm_default,
-            confirm_destination,
-        )
-        .await
     }
 
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {
