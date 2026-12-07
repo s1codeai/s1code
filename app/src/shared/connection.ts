@@ -15,7 +15,7 @@ export const activeRoute = (env: EnvironmentView): RouteView | undefined =>
 
 const transportNames: Record<Transport, (env: EnvironmentView) => string> = {
   local: () => t("transport.local"),
-  connect: () => t("transport.connect"),
+  connect: () => t("route.via", { network: t("route.connect") }),
   webSocket: (env) => {
     const route = activeRoute(env);
     return route ? t("route.via", { network: networkNames[route.network]() }) : t("transport.remote");

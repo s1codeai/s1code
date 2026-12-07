@@ -14,7 +14,29 @@ import {
   setTailscaleServe,
 } from "../../../store/environments";
 import { environmentOf, environments, LOCAL } from "../../../store/session";
-import type { ActionResult, AuthorizedClientView, EndpointState, IssuedPairingLink, PairingEndpointView, PairingLinkView } from "../../../store/types";
+import type {
+  ActionResult,
+  AuthorizedClientView,
+  ConnectApprovalState,
+  ConnectDeviceView,
+  ConnectHostView,
+  ConnectTunnelState,
+  EndpointState,
+  IssuedPairingLink,
+  PairingEndpointView,
+  PairingLinkView,
+} from "../../../store/types";
+import {
+  approveConnectDevice,
+  connectHost,
+  denyConnectDevice,
+  linkConnectHost,
+  revokeConnectDevice,
+  setConnectApproval,
+  unlinkConnectHost,
+  waitConnectHost,
+} from "../../../store/connect";
+import { watch } from "../../../lib/reactive";
 import { Button } from "../../../ui/Button";
 import { Select } from "../../../ui/Select";
 import { SettingBlock, SettingGroup, SettingsHeader } from "../../../ui/Setting";
@@ -30,9 +52,11 @@ const rows = {
   create: settingText("sharing.create", { aliases: ["sharing.links"], keywords: ["pair", "qr", "invite", "code"] }),
   clients: settingText("sharing.clients", { keywords: ["device", "revoke", "session"] }),
   revokeOthers: settingText("sharing.revokeOthers"),
+  connect: settingText("connect.title", { scope: "host", keywords: ["relay", "tunnel", "cloudflare"] }),
+  approval: settingText("connect.requireApproval"),
 };
 
-export const sharingRows = () => [rows.target, rows.endpoints, rows.tailscale, rows.create, rows.clients, rows.revokeOthers];
+export const sharingRows = () => [rows.target, rows.endpoints, rows.tailscale, rows.create, rows.clients, rows.revokeOthers, rows.connect, rows.approval];
 
 type Access = "standard" | "readOnly";
 
@@ -214,6 +238,118 @@ function ClientRow(props: { envId: string; client: AuthorizedClientView }) {
   );
 }
 
+const tunnelStates: Record<ConnectTunnelState, () => string> = {
+  unlinked: () => t("connect.tunnel.unlinked"),
+  starting: () => t("connect.tunnel.starting"),
+  online: () => t("connect.tunnel.online"),
+  recovering: () => t("connect.tunnel.recovering"),
+  unavailable: () => t("connect.tunnel.unavailable"),
+  unlinkPending: () => t("connect.tunnel.unlinkPending"),
+};
+
+const approvalStates: Record<ConnectApprovalState, () => string> = {
+  pending: () => t("connect.device.pending"),
+  approved: () => t("connect.device.approved"),
+  denied: () => t("connect.device.denied"),
+};
+
+function ConnectDeviceRow(props: { envId: string; device: ConnectDeviceView; manage: boolean; apply: (pending: Promise<ConnectHostView>) => void }) {
+  const name = () => props.device.label ?? t("connect.device.unnamed");
+  return (
+    <Row
+      entry={settingText("connect.devices", { scope: props.device.key, label: name() })}
+      title={name()}
+      description={[
+        approvalStates[props.device.state](),
+        props.device.verificationCode ? t("connect.device.code", { code: props.device.verificationCode }) : null,
+        formatAge(props.device.requestedAt, Date.now()),
+      ].filter((part) => part !== null).join(" · ")}
+      testID={`connect-device-${props.device.key}`}
+    >
+      <If when={props.manage && props.device.state === "pending"}>
+        <Button label={t("connect.device.deny")} onPress={() => props.apply(denyConnectDevice(props.envId, props.device.key))} testID={`connect-device-deny-${props.device.key}`} />
+        <Button variant="solid" label={t("connect.device.approve")} onPress={() => props.apply(approveConnectDevice(props.envId, props.device.key))} testID={`connect-device-approve-${props.device.key}`} />
+      </If>
+      <If when={props.manage && props.device.state === "approved"}>
+        <Button label={t("sharing.revoke")} onPress={() => props.apply(revokeConnectDevice(props.envId, props.device.key))} testID={`connect-device-revoke-${props.device.key}`} />
+      </If>
+    </Row>
+  );
+}
+
+function ConnectHostGroup(props: { envId: string }) {
+  const view = signal<ConnectHostView | null>(null);
+  const failure = signal<string | null>(null);
+  watch(() => ({ envId: props.envId, connection: environmentOf(props.envId)?.connection }), ({ envId }) => {
+    const follow = { live: true };
+    view.set(null);
+    const run = async () => {
+      let current = await connectHost(envId);
+      while (follow.live) {
+        view.set(current);
+        if (current.error || !current.revision) return;
+        current = await waitConnectHost(envId, current.revision);
+      }
+    };
+    run().catch(() => {
+      if (follow.live) failure.set(failureText(null));
+    });
+    return () => {
+      follow.live = false;
+    };
+  });
+  const apply = (pending: Promise<ConnectHostView>) => {
+    failure.set(null);
+    pending.then((next) => {
+      if (next.error) failure.set(failureText(next.error));
+      else view.set(next);
+    }).catch(() => failure.set(failureText(null)));
+  };
+  const linked = () => {
+    const tunnel = view()?.tunnel;
+    return tunnel !== undefined && tunnel !== null && tunnel !== "unlinked";
+  };
+  return (
+    <SettingGroup label={t("connect.title")} testID="sharing-connect">
+      <If when={view()} else={<Row entry={rows.connect} title={t("sharing.loading")} />}>
+        {(current) => (
+          <If when={!current().error} else={<Row entry={rows.connect} title={failureText(current().error)} description={t("connect.hostHint")} testID="sharing-connect-error" />}>
+            <Row
+              entry={rows.connect}
+              title={tunnelStates[current().tunnel ?? "unlinked"]()}
+              description={current().origin ?? (linked() ? undefined : t("connect.linkHint"))}
+              detail={<If when={failure()}>{(message) => <Txt size="small" tone="destructive">{message()}</Txt>}</If>}
+              testID="sharing-connect-state"
+            >
+              <If when={current().canLink}>
+                <If when={linked()} else={
+                  <Button variant="outline" label={t("connect.link")} onPress={() => apply(linkConnectHost(props.envId))} testID="sharing-connect-link" />
+                }>
+                  <Button label={t("connect.unlinkHost")} onPress={() => apply(unlinkConnectHost(props.envId))} testID="sharing-connect-unlink" />
+                </If>
+              </If>
+            </Row>
+            <If when={linked()}>
+              <Row entry={rows.approval} description={t("connect.requireApprovalHint")}>
+                <Switch
+                  testID="sharing-connect-approval"
+                  label={rows.approval.label()}
+                  checked={current().requireApproval}
+                  disabled={!current().canChangePolicy}
+                  onChange={(checked) => apply(setConnectApproval(props.envId, checked))}
+                />
+              </Row>
+              <Each of={current().devices} key={(device) => device.key}>
+                {(device) => <ConnectDeviceRow envId={props.envId} device={device()} manage={current().canManageDevices} apply={apply} />}
+              </Each>
+            </If>
+          </If>
+        )}
+      </If>
+    </SettingGroup>
+  );
+}
+
 export function SharingPage() {
   const access = resource(() => ({ envId: targetEnv(), revision: revision(), online: environmentOf(targetEnv())?.connection }), ({ envId }) => hostAccess(envId));
   const current = () => (access.loading() ? undefined : access());
@@ -272,6 +408,7 @@ export function SharingPage() {
                 {(link) => <LinkRow envId={targetEnv()} link={link()} />}
               </Each>
             </SettingGroup>
+            <ConnectHostGroup envId={targetEnv()} />
             <SettingGroup
               label={t("sharing.clients")}
               testID="sharing-clients"

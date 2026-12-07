@@ -5377,3 +5377,175 @@ remote.failure.tunnelPending:
 remote.failure.tunnelNotEnabled:
   en: "The host tunnel is disabled"
   zh-CN: "主机隧道已停用"
+
+connect.title:
+  en: "S1 Connect"
+  zh-CN: "S1 Connect"
+
+connect.hint:
+  en: "Reach your machines from anywhere through relay.s1code.dev, without Tailscale or opening ports."
+  zh-CN: "通过 relay.s1code.dev 从任何地方连接你的机器，无需 Tailscale，也不用开放端口。"
+
+connect.notConfigured:
+  en: "S1 Connect is not set up in this build yet."
+  zh-CN: "此版本尚未配置 S1 Connect。"
+
+connect.signIn:
+  en: "Sign in"
+  zh-CN: "登录"
+
+connect.signOut:
+  en: "Sign out"
+  zh-CN: "退出登录"
+
+connect.refresh:
+  en: "Refresh"
+  zh-CN: "刷新"
+
+connect.signInTitle:
+  en: "Sign in to S1 Connect"
+  zh-CN: "登录 S1 Connect"
+
+connect.signInHint:
+  en: "Open the sign-in page and confirm this code. This window finishes on its own."
+  zh-CN: "打开登录页面并确认这个代码，完成后此窗口会自动关闭。"
+
+connect.openSignIn:
+  en: "Open sign-in page"
+  zh-CN: "打开登录页面"
+
+connect.codeExpires:
+  en: "The code expires in %{duration}."
+  zh-CN: "代码将在 %{duration}后失效。"
+
+connect.signedInVia:
+  en: "Signed in via %{relay}"
+  zh-CN: "已通过 %{relay} 登录"
+
+connect.none:
+  en: "No machines on this account yet"
+  zh-CN: "这个账号下还没有机器"
+
+connect.noneHint:
+  en: "Link a machine in its Settings › Sharing & access › S1 Connect, or run s1-daemon connect link on it."
+  zh-CN: "在那台机器的 设置 › 共享与访问 › S1 Connect 中关联，或在它上面运行 s1-daemon connect link。"
+
+connect.thisMachine:
+  en: "This machine"
+  zh-CN: "本机"
+
+connect.added:
+  en: "Added"
+  zh-CN: "已添加"
+
+connect.connect:
+  en: "Connect"
+  zh-CN: "连接"
+
+connect.checkAgain:
+  en: "Check again"
+  zh-CN: "再次检查"
+
+connect.awaiting:
+  en: "Waiting for approval on the host"
+  zh-CN: "等待宿主机批准"
+
+connect.awaitingCode:
+  en: "Waiting for approval on the host. Confirm the code %{code} matches there."
+  zh-CN: "等待宿主机批准，请确认宿主机上显示的代码为 %{code}。"
+
+connect.unlink:
+  en: "Unlink from account"
+  zh-CN: "从账号解除关联"
+
+connect.unlinkTitle:
+  en: "Unlink this machine?"
+  zh-CN: "解除这台机器的关联？"
+
+connect.unlinkBody:
+  en: "It disappears from your S1 Connect account and stops accepting relay connections until it is linked again."
+  zh-CN: "它会从你的 S1 Connect 账号中移除，在重新关联前不再接受中继连接。"
+
+connect.unlinkHost:
+  en: "Unlink"
+  zh-CN: "解除关联"
+
+connect.link:
+  en: "Link to S1 Connect"
+  zh-CN: "关联到 S1 Connect"
+
+connect.linkHint:
+  en: "Linking lets your signed-in devices reach this environment through the relay."
+  zh-CN: "关联后，你已登录的设备可以通过中继访问这个环境。"
+
+connect.hostHint:
+  en: "Sign in to S1 Connect in Settings › Environments on the host, or manage it from a device with access management."
+  zh-CN: "请在宿主机的 设置 › 环境 中登录 S1 Connect，或在具有访问管理权限的设备上管理。"
+
+connect.requireApproval:
+  en: "Require approval for new devices"
+  zh-CN: "新设备需要批准"
+
+connect.requireApprovalHint:
+  en: "Devices signed in to your account must be approved here before they connect."
+  zh-CN: "登录了你账号的设备，需要先在这里批准才能连接。"
+
+connect.devices:
+  en: "Devices"
+  zh-CN: "设备"
+
+connect.device.pending:
+  en: "Waiting for approval"
+  zh-CN: "等待批准"
+
+connect.device.approved:
+  en: "Approved"
+  zh-CN: "已批准"
+
+connect.device.denied:
+  en: "Denied"
+  zh-CN: "已拒绝"
+
+connect.device.approve:
+  en: "Approve"
+  zh-CN: "批准"
+
+connect.device.deny:
+  en: "Deny"
+  zh-CN: "拒绝"
+
+connect.device.unnamed:
+  en: "Unnamed device"
+  zh-CN: "未命名设备"
+
+connect.device.code:
+  en: "code %{code}"
+  zh-CN: "代码 %{code}"
+
+connect.tunnel.unlinked:
+  en: "Not linked"
+  zh-CN: "未关联"
+
+connect.tunnel.starting:
+  en: "Starting the tunnel…"
+  zh-CN: "正在启动隧道…"
+
+connect.tunnel.online:
+  en: "Linked and reachable"
+  zh-CN: "已关联，可以访问"
+
+connect.tunnel.recovering:
+  en: "Tunnel recovering…"
+  zh-CN: "隧道正在恢复…"
+
+connect.tunnel.unavailable:
+  en: "Tunnel unavailable"
+  zh-CN: "隧道不可用"
+
+connect.tunnel.unlinkPending:
+  en: "Unlinking…"
+  zh-CN: "正在解除关联…"
+
+route.connect:
+  en: "S1 Connect"
+  zh-CN: "S1 Connect"

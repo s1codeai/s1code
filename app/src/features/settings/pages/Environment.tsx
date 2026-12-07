@@ -35,6 +35,7 @@ import { isRenaming, startRename } from "../../../shared/rename";
 import { InlineInput } from "../../../ui/InlineInput";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { TextField } from "../../../ui/TextField";
+import { ConnectSection, connectRows } from "../../environments/ConnectSection";
 
 const rows = {
   restart: settingText("settings.env.restart", { aliases: ["settings.env.thisMac"] }),
@@ -58,6 +59,7 @@ export const environmentRows = () => {
     rows.restart,
     rows.addRemote,
     ...remoteEnvironments().map(remoteEntry),
+    ...connectRows,
     ...(daemon ? [
       rows.dataDir,
       rows.database,
@@ -140,7 +142,7 @@ function RouteLine(props: { env: EnvironmentView; route: RouteView; index: numbe
     <View testID={`env-route-${props.route.id}`} class="min-h-7 flex-row items-center gap-2">
       <View class="min-w-0 flex-1">
         <Txt size="code" tone={props.route.inUse ? "1" : "2"} lines={1} shrink>
-          {t("route.line", { network: networkNames[props.route.network](), origin: props.route.origin })}
+          {t("route.line", { network: props.route.connect ? t("route.connect") : networkNames[props.route.network](), origin: props.route.origin })}
         </Txt>
         <If when={flags()}>
           {(text) => <Txt size="small" tone={props.route.signInRefused ? "warning" : "3"} lines={1} shrink>{text()}</Txt>}
@@ -361,6 +363,7 @@ export function EnvironmentPage() {
           </Each>
         </If>
       </SettingGroup>
+      <ConnectSection />
       <If when={currentDaemonInfo()}>
         {(daemon) => (
           <>

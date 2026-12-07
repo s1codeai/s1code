@@ -1,4 +1,5 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -6,15 +7,16 @@ import { expect } from "@playwright/test";
 
 export type Peer = {
   command: (...args: string[]) => string;
+  run: (...args: string[]) => Promise<string>;
   invitation: () => URL;
   stop: () => Promise<void>;
 };
 
-export async function startPeer(): Promise<Peer> {
+export async function startPeer(extra: Record<string, string> = {}): Promise<Peer> {
   const home = mkdtempSync("/tmp/s1-paired-");
   const socket = join(home, "d.sock");
   const binary = resolve("../../target/debug/s1-daemon");
-  const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "1", S1_LOG: "info", S1_REMOTE_BIND: "127.0.0.1:0" };
+  const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "1", S1_LOG: "info", S1_REMOTE_BIND: "127.0.0.1:0", ...extra };
   mkdirSync(join(home, "web"));
   writeFileSync(join(home, "web/index.html"), "<!doctype html><title>s1code fixture</title>");
   const peer = spawn(binary, ["--socket", socket, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -41,12 +43,13 @@ export async function startPeer(): Promise<Peer> {
     throw error;
   }
   const command = (...args: string[]) => execFileSync(binary, ["--socket", socket, ...args], { env, encoding: "utf8" });
+  const run = async (...args: string[]) => (await promisify(execFile)(binary, ["--socket", socket, ...args], { env, encoding: "utf8" })).stdout;
   const invitation = () => {
     const line = command("pair").split("\n").find((entry) => entry.startsWith("Pairing URL: "));
     expect(line).toBeDefined();
     return new URL(line!.slice("Pairing URL: ".length));
   };
-  return { command, invitation, stop };
+  return { command, run, invitation, stop };
 }
 
 export type Reply<T = Record<string, unknown>> = { ok: boolean; result?: T; error?: { code: string } };

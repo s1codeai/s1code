@@ -23,6 +23,8 @@ export type PairRequest = {
 
 export const pairRequest = signal<PairRequest | null>(null);
 
+export const defaultDeviceName = () => (platform.os === "web" ? t("remote.pair.webDevice") : t("remote.pair.appDevice"));
+
 export function openPairDialog() {
   pairRequest.set({});
 }

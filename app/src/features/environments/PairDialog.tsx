@@ -1,4 +1,4 @@
-import { platform, signal, View } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
@@ -10,11 +10,10 @@ import { Icon } from "../../ui/Icon";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { showToast } from "../../ui/Toast";
-import { pairRequest, receivePairingLinks } from "./actions";
+import { defaultDeviceName, pairRequest, receivePairingLinks } from "./actions";
 
 type Preview = PairingPreview & { attemptId: string };
 
-const defaultDeviceName = () => (platform.os === "web" ? t("remote.pair.webDevice") : t("remote.pair.appDevice"));
 const looksLikeLink = (value: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(value.trim()) && value.includes("#");
 
 export function PairDialogHost() {
