@@ -213,7 +213,7 @@ pub enum EnvEvent {
         agents: Vec<AgentInfo>,
     },
     SettingsChanged {
-        settings: Settings,
+        settings: Box<Settings>,
     },
     WorktreeCleanupUpdated {
         report: crate::worktree::WorktreeCleanupReport,

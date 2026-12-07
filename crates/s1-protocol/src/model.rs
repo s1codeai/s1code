@@ -146,6 +146,8 @@ pub struct GitStatus {
     pub is_default_ref: bool,
     #[serde(default)]
     pub ahead_of_default: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refs_revision: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

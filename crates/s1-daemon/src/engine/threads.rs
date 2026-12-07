@@ -205,7 +205,7 @@ impl Engine {
         {
             Ok(change) => {
                 self.hub().publish_env(&EnvEvent::SettingsChanged {
-                    settings: change.settings,
+                    settings: Box::new(change.settings),
                 });
             }
             Err(error) => tracing::warn!(?error, "could not remember thread model selection"),
