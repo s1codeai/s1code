@@ -28,6 +28,8 @@ use crate::settings::SettingsStore;
 use crate::store::Store;
 use crate::sync::LockExt;
 
+mod watch_fixture;
+
 const TOKEN: &str = "s1-test-github-token";
 
 async fn open_fixture_pull(forge: &Forge, host: &GitHubHost, draft: bool) {
@@ -203,6 +205,79 @@ async fn fixture(base: &Path) -> (Child, std::net::SocketAddr, PathBuf) {
         .unwrap();
     let address = origin.strip_prefix("http://").unwrap().parse().unwrap();
     (server, address, state)
+}
+
+#[tokio::test]
+async fn actions_log_storage_uses_one_anonymous_bounded_download() {
+    let temp = tempfile::tempdir().unwrap();
+    let (_server, address, state) = fixture(temp.path()).await;
+    let forge = Forge::new(fake_path(temp.path()), Clock::default());
+    assert!(
+        forge
+            .test_transport
+            .set((address, crate::http::loopback().build().unwrap()))
+            .is_ok()
+    );
+    let host = GitHubHost::parse("github.com").unwrap();
+    let job = ["repos", "s1-test", "demo", "actions", "jobs", "11", "logs"];
+    let setup = |location: &str, second_status: u16, body: &str| {
+        let mut stored: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+        stored["routes"] = json!({
+            "GET /repos/s1-test/demo/actions/jobs/11/logs": {
+                "status": 302, "headers": {
+                    "Location": location, "Set-Cookie": "fixture-cookie=secret; Secure",
+                },
+            },
+            "GET /_s1/job-log/one": {
+                "status": second_status, "body": body,
+                "headers": { "Location": "https://productionresultssa10.blob.core.windows.net/_s1/job-log/two" },
+            },
+            "GET /_s1/job-log/two": { "status": 200, "body": "Second download" },
+        });
+        fs::write(&state, serde_json::to_vec(&stored).unwrap()).unwrap();
+    };
+    let downloads = || {
+        let stored: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+        stored["values"]["log_downloads"].as_u64().unwrap_or(0)
+    };
+    let allowed = "https://productionresultssa10.blob.core.windows.net/_s1/job-log/one?sig=private";
+    setup(allowed, 200, "Build completed\n");
+    assert_eq!(
+        forge.job_log(&host, &job).await.unwrap().bytes,
+        b"Build completed\n"
+    );
+    assert_eq!(downloads(), 1);
+    for denied in [
+        "http://productionresultssa10.blob.core.windows.net/_s1/job-log/one",
+        "https://unrelated.blob.core.windows.net/_s1/job-log/one",
+        "https://productionresultssa10.blob.core.windows.net.invalid/_s1/job-log/one",
+        "https://results-receiver.actions.githubusercontent.com:8443/_s1/job-log/one",
+    ] {
+        setup(denied, 200, "Undesired request");
+        assert!(matches!(
+            forge.job_log(&host, &job).await,
+            Err(Error::Invalid)
+        ));
+        assert_eq!(downloads(), 1);
+    }
+    setup(allowed, 302, "");
+    assert!(matches!(
+        forge.job_log(&host, &job).await,
+        Err(Error::Invalid)
+    ));
+    assert_eq!(downloads(), 2);
+    setup(allowed, 200, allowed);
+    assert!(matches!(
+        forge.job_log(&host, &job).await,
+        Err(Error::Invalid)
+    ));
+    assert_eq!(downloads(), 3);
+    let beyond_limit = "a".repeat(MAX_JOB_LOG + 1);
+    setup(allowed, 200, &beyond_limit);
+    let bounded = forge.job_log(&host, &job).await.unwrap();
+    assert!(bounded.truncated);
+    assert_eq!(bounded.bytes.len(), MAX_JOB_LOG);
+    assert_eq!(downloads(), 4);
 }
 
 fn override_viewer(state: &Path, route: Option<Value>) {

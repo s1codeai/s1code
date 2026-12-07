@@ -314,6 +314,7 @@ impl Engine {
         self.hub().thread_upserted(&thread);
         if let Some(archived) = params.archived {
             self.cascade_archive(&params.thread_id, archived)?;
+            self.pr_watches.refresh();
         }
         Ok(thread)
     }

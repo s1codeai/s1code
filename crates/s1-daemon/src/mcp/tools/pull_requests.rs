@@ -7,8 +7,8 @@ use s1_protocol::pull_request::{
 use s1_protocol::{ThreadId, model::ThreadSummary};
 
 use super::{Context, FailureCode, ToolError, ToolResult};
-use crate::forge::Error;
 use crate::forge::pull_requests::{Repository, custom_identity, parse_identity};
+use crate::forge::{Error, Priority};
 use crate::mcp::error::{FailureTag, ensure_local};
 
 const CHILD_REPORT: &str =
@@ -326,13 +326,15 @@ pub async fn merge(
     }
     let (repo, number) = mutation_target(cx, &input.target).await?;
     let identity = repo.identity(number);
+    let _changes = cx.engine.pr_watches.changes.lock().await;
     let result = cx
         .engine
         .forge()
         .merge_pull_request(&repo, number, &input.expected_head_sha, input.method)
         .await
         .map_err(failure)?;
-    cx.engine.publish_pull_request_action(&identity.key, result);
+    cx.engine
+        .publish_pull_request_action(&identity.key, result, Some(&cx.scope.thread_id));
     Ok(MergePullRequestResult {
         identity,
         state: Some(result.state),
@@ -403,4 +405,115 @@ pub async fn review(
         .await
         .map_err(failure)?;
     Ok(repo.identity(number))
+}
+
+pub async fn watch(
+    cx: &Context<'_>,
+    input: WatchPullRequestInput,
+) -> ToolResult<WatchPullRequestResult> {
+    let thread = write_thread(cx, &input.target.thread)?;
+    if cx.store().task_for_child(&thread.thread_id)?.is_some() {
+        return Err(ToolError::new(
+            FailureCode::CapabilityDenied,
+            "A delegated child cannot watch a pull request. Have the parent watch it.",
+        ));
+    }
+    let identity = target(cx, &thread.thread_id, &input.target).await?;
+    let _changes = cx.engine.pr_watches.changes.lock().await;
+    let current = cx.thread(&thread.thread_id, "The target thread was not found.")?;
+    let active = current
+        .pull_requests
+        .iter()
+        .any(|link| link.identity.key.matches(&identity.key) && link.watch.is_some());
+    let read = if active {
+        None
+    } else {
+        let repo =
+            Repository::new(&identity.key.host, &identity.key.repository).ok_or_else(|| {
+                ToolError::invalid("This pull request identifies an invalid GitHub repository.")
+            })?;
+        match cx
+            .engine
+            .forge()
+            .watch_observation(&repo, identity.key.number, Priority::Interactive)
+            .await
+        {
+            Ok(read) => Some(read),
+            Err(Error::RateLimited { .. } | Error::Unreachable) => None,
+            Err(error) => return Err(failure(error)),
+        }
+    };
+    Ok(cx.engine.set_pull_request_watch(
+        &thread.thread_id,
+        identity,
+        true,
+        input.until,
+        read.as_ref(),
+    )?)
+}
+
+pub async fn unwatch(
+    cx: &Context<'_>,
+    input: PullRequestTargetInput,
+) -> ToolResult<WatchPullRequestResult> {
+    let thread = write_thread(cx, &input.thread)?;
+    let identity = target(cx, &thread.thread_id, &input).await?;
+    let _changes = cx.engine.pr_watches.changes.lock().await;
+    Ok(cx
+        .engine
+        .set_pull_request_watch(&thread.thread_id, identity, false, None, None)?)
+}
+
+pub async fn ci_logs(cx: &Context<'_>, input: CheckLogsInput) -> ToolResult<CheckLogsResult> {
+    ensure_local(input.target.target.environment_id.as_deref())?;
+    let thread = cx.caller()?;
+    let (repo, number) = locate(cx, &thread, &input.target.target).await?;
+    let forge = cx.engine.forge();
+    let checks = forge
+        .selected_checks(&repo, number, input.target.check.as_deref())
+        .await
+        .map_err(failure)?;
+    let lines = input.tail_lines.map_or(200, |lines| lines.get() as usize);
+    let checks = forge
+        .check_logs(&repo, checks, lines)
+        .await
+        .map_err(failure)?;
+    Ok(CheckLogsResult {
+        identity: repo.identity(number),
+        checks,
+    })
+}
+
+pub async fn ci_rerun(cx: &Context<'_>, input: RerunChecksInput) -> ToolResult<RerunChecksResult> {
+    let (repo, number) = mutation_target(cx, &input.target).await?;
+    let forge = cx.engine.forge();
+    let checks = forge
+        .selected_checks(&repo, number, input.check.as_deref())
+        .await
+        .map_err(failure)?;
+    let checks = forge.rerun_checks(&repo, checks).await.map_err(failure)?;
+    let identity = repo.identity(number);
+    if checks.iter().any(|check| check.rerun) {
+        let updated = cx
+            .store()
+            .update_pull_requests(&cx.scope.thread_id, |thread| {
+                for link in &mut thread.pull_requests {
+                    if link.identity.key.matches(&identity.key)
+                        && let Some(watch) = &mut link.watch
+                    {
+                        watch.checks_pending = Some(true);
+                        watch.passed = false;
+                    }
+                }
+            });
+        match updated {
+            Ok(((), Some(thread))) => cx.engine.hub().thread_upserted(&thread),
+            Ok(((), None)) => {}
+            Err(error) => {
+                tracing::warn!(%error, "could not reopen checks for the watched pull request")
+            }
+        }
+        cx.engine.pr_watches.refresh();
+    }
+    Ok(RerunChecksResult { identity, checks })
 }

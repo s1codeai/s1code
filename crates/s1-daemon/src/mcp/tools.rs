@@ -71,6 +71,10 @@ s1_protocol::string_enum! {
         MergePullRequest => "pull_request_merge",
         RespondToPullRequest => "pull_request_respond",
         ReviewPullRequest => "pull_request_review",
+        WatchPullRequest => "watch_pull_request",
+        UnwatchPullRequest => "unwatch_pull_request",
+        CiLogs => "ci_logs",
+        CiRerun => "ci_rerun",
     }
 }
 
@@ -87,6 +91,10 @@ impl ToolName {
                 | Self::MergePullRequest
                 | Self::RespondToPullRequest
                 | Self::ReviewPullRequest
+                | Self::WatchPullRequest
+                | Self::UnwatchPullRequest
+                | Self::CiLogs
+                | Self::CiRerun
         )
     }
 }
@@ -295,6 +303,10 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::MergePullRequest => encode(pull_requests::merge(cx, decode(args)?).await),
         ToolName::RespondToPullRequest => encode(pull_requests::respond(cx, decode(args)?).await),
         ToolName::ReviewPullRequest => encode(pull_requests::review(cx, decode(args)?).await),
+        ToolName::WatchPullRequest => encode(pull_requests::watch(cx, decode(args)?).await),
+        ToolName::UnwatchPullRequest => encode(pull_requests::unwatch(cx, decode(args)?).await),
+        ToolName::CiLogs => encode(pull_requests::ci_logs(cx, decode(args)?).await),
+        ToolName::CiRerun => encode(pull_requests::ci_rerun(cx, decode(args)?).await),
     }
 }
 

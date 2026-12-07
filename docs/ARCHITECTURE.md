@@ -559,9 +559,12 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 
 默认照搬 T3 Code（`pingdotgg/t3code`，对照基线 `b1f4a74`，2026-12-05）的契约与行为，对照时直接读它的源码。下表是开发者拍板的全部偏离；不在表里的差异都算缺陷。新增偏离先由开发者决定，再记到这里。
 
+GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留在 Daemon 内存。HTTP 客户端禁止自动跟随重定向。`ci_logs` 读取作业日志时可处理一次 `302`：校验 `Location` 的 HTTPS 协议和 GitHub Actions 日志存储域名白名单后，经统一出网模块发起一次没有 `Authorization` 或 Cookie 的 GET。签名地址只在内存使用，错误、日志及事件不携带该地址。下载限制响应体大小，工具只返回有界的日志尾部。域名范围依据 [GitHub Actions 日志存储公告](https://github.blog/changelog/2023-01-31-github-actions-job-summary-updates/)。
+
 | 范围 | T3 | s1code | 理由 |
 | :--- | :--- | :--- | :--- |
 | `git` 进程出口 | 约定走 `VcsProcess` | lint 强制单一出口 | 机械保证环境策略不被绕过 |
+| GitHub Actions 日志 | HTTP 客户端下载重定向后的作业日志 | `ci_logs` 校验并单独发起一次匿名下载 | 限定凭证与短时签名地址的使用范围 |
 | 检查点暂存失败 | `--ignore-errors` | 只排除未提交的嵌套仓库重试一次 | 不发布缺文件的快照 |
 | 分离 HEAD 上提交 | 允许 | 要求先检出分支 | 避免产生会被 `gc` 回收的提交 |
 | Worktree 管理 | 只有清理规则 | 另有设置内管理列表、逐个与批量移除、存储概览 | 开发者要求看得见、管得了 |
