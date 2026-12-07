@@ -4,6 +4,7 @@ use crate::acp_registry::{AcpRegistryCatalog, AcpRegistryPrepareParams, AcpRegis
 use crate::checkpoint::{CheckpointRollbackParams, CheckpointRollbackResult};
 use crate::context::ThreadContext;
 use crate::event::TurnTrigger;
+use crate::git_action::{GitRunStackedActionParams, GitRunStackedActionResult, VcsInitParams};
 use crate::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
 use crate::macros::op_table;
@@ -12,6 +13,10 @@ use crate::model::{
     WorkspaceCatalog, WorkspaceCatalogParams,
 };
 use crate::permission::{Decision, PermissionMode};
+use crate::project_clone::{
+    ProjectCloneActionParams, ProjectCloneActionResult, ProjectCloneSnapshot,
+    ProjectCloneStartParams, ProjectCloneStartResult,
+};
 use crate::pull_request::{
     GitPreparePullRequestThreadInput, GitPreparePullRequestThreadResult, GitPullRequestRefInput,
     GitResolvePullRequestResult, PullRequestRef, PullRequestStack,
@@ -67,6 +72,8 @@ pub struct EnvSnapshot {
     pub agents: Vec<AgentInfo>,
     #[serde(default)]
     pub settings: Settings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub project_clones: Vec<ProjectCloneSnapshot>,
     #[serde(default)]
     pub worktree_cleanup: Option<Box<crate::worktree::WorktreeCleanupReport>>,
     #[serde(default)]
@@ -313,6 +320,26 @@ pub struct ProjectUpdateParams {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_agent_id: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::settings::deserialize_nullable_update"
+    )]
+    pub worktree_sparse_patterns_path: Option<Option<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectCreateNewParams {
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectCreateNewResult {
+    pub project_id: ProjectId,
+    pub workspace_root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_error: Option<crate::RpcError>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -418,6 +445,10 @@ op_table! {
     ProjectRemove = "project.remove": ProjectRef => Empty;
     ProjectEnsureScratch = "project.ensure_scratch": Empty => ProjectSummary;
     ProjectWorktreeRefsGet = "project.worktree.refs": ProjectRef => ProjectWorktreeRefs;
+    ProjectCreateNew = "projects.createNew": ProjectCreateNewParams => ProjectCreateNewResult;
+    ProjectCloneStart = "projectClone.start": ProjectCloneStartParams => ProjectCloneStartResult;
+    ProjectCloneCancel = "projectClone.cancel": ProjectCloneActionParams => ProjectCloneActionResult;
+    ProjectCloneRetry = "projectClone.retry": ProjectCloneActionParams => ProjectCloneActionResult;
 
     ThreadCreate = "thread.create": ThreadCreateParams => ThreadSummary;
     ThreadProvision = "thread.provision": ThreadProvisionParams => ThreadSummary;
@@ -454,6 +485,8 @@ op_table! {
     GitCommitMessageGenerate = "git.commit.message": GitCommitMessageParams => GitCommitMessage;
     GitPull = "git.pull": ThreadRef => Empty;
     GitPush = "git.push": GitPushParams => GitPushResult;
+    GitRunStackedAction = "git.runStackedAction": GitRunStackedActionParams => GitRunStackedActionResult;
+    VcsInit = "vcs.init": VcsInitParams => Empty;
     GitResolvePullRequest = "git.resolvePullRequest": GitPullRequestRefInput => GitResolvePullRequestResult;
     GitPreparePullRequestThread = "git.preparePullRequestThread": GitPreparePullRequestThreadInput => GitPreparePullRequestThreadResult;
     PullRequestStackGet = "pullRequests.stack": PullRequestRef => Option<PullRequestStack>;

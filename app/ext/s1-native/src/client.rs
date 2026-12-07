@@ -521,6 +521,7 @@ impl Client {
             project_id: ProjectId::from_raw(project_id),
             name: None,
             default_agent_id: Some(agent_id),
+            worktree_sparse_patterns_path: None,
         };
         actions::perform::<ProjectUpdate>(&env_id, &params).await
     }

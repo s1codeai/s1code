@@ -2561,6 +2561,7 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     client.hello("push-with-sends").await.unwrap();
     let params = GitPushParams {
         thread_id: h.thread.clone(),
+        action_id: None,
         expected_branch: Some("hook-gate".into()),
         confirm_default: false,
         confirm_destination: None,

@@ -723,6 +723,7 @@ pub async fn git_commit(
 ) -> GitActionView {
     let params = GitCommitParams {
         thread_id: ThreadId::from_raw(thread_id),
+        action_id: None,
         message: options.message,
         file_paths: options.file_paths,
         expected_branch: options.expected_branch,
@@ -774,6 +775,7 @@ pub async fn git_push(
 ) -> GitActionView {
     let params = GitPushParams {
         thread_id: ThreadId::from_raw(thread_id),
+        action_id: None,
         expected_branch,
         confirm_default,
         confirm_destination,
