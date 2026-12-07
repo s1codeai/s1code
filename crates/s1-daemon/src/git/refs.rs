@@ -815,6 +815,19 @@ impl Engine {
         if self.thread_workspace(id)? != source || git.ref_common_dir().await? != common {
             return Err(ErrorCode::CheckoutBusy.into());
         }
+        if let Some(worktree) = next
+            && (self
+                .store()
+                .worktree_claims()?
+                .iter()
+                .any(|claim| claim.tree.path == worktree)
+                || self
+                    .store()
+                    .worktree_provision(worktree)?
+                    .is_some_and(|provision| provision.removal_incomplete))
+        {
+            return Err(ErrorCode::CheckoutBusy.into());
+        }
         self.assert_checkout_idle(&source, None).await?;
         if source != target {
             self.assert_checkout_idle(target, None).await?;
