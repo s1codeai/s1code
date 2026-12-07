@@ -711,6 +711,11 @@ impl Client {
         workbench::git_action_info(&env_id, thread_id).await
     }
 
+    pub async fn vcs_init(env_id: String, cwd: String) -> ActionResult {
+        let params = s1_protocol::git_action::VcsInitParams { cwd };
+        actions::perform::<s1_protocol::ops::VcsInit>(&env_id, &params).await
+    }
+
     pub fn new_git_action_id() -> Option<String> {
         live::session().map(|session| live::client_msg_id(&session).into_string())
     }

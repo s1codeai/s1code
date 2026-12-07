@@ -70,6 +70,7 @@ mirror!(
         ThreadBusy,
         CheckoutBusy,
         GitCommitHookFailed,
+        GitInitFailed,
         WorktreeUnavailable,
         WorktreeFetchFailed,
         WorktreeCreateFailed,
@@ -467,6 +468,7 @@ pub enum OfflineReason {
 mirror!(
     GitQuickAction = git_actions::GitQuickAction {
         Unavailable,
+        Initialize,
         Busy,
         Detached,
         Commit,

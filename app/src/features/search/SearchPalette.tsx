@@ -5,7 +5,7 @@ import { detailsOpen, toggleDetails } from "../../shared/layout";
 import { focusWorktreeSettings, openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
 import { toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
-import { currentThread, currentThreadId, startNewThread } from "../../store/selection";
+import { currentThread, currentThreadId, isComposingNew, startNewThread } from "../../store/selection";
 import { LOCAL, agents, isLive, projectOf, source, threads, workspaces } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
@@ -14,6 +14,7 @@ import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
+import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
 import { reportAsync } from "../../shared/feedback";
 import { agentName, threadTitle, workspaceName } from "../../shared/names";
@@ -22,6 +23,7 @@ import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../si
 import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
 import { compactReady, compactSupported, compactThread } from "../workbench/compact";
 import { showPullRequests } from "../thread/PullRequests";
+import { initializeGit, summaryOf, threadGitInitTarget, type GitInitTarget } from "../workbench/git";
 
 type PaletteCommand = CommandItem & { icon: IconName; thread?: ThreadView; run: () => void };
 
@@ -149,12 +151,27 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
   ];
 }
 
-function paletteCommands(): PaletteCommand[] {
+function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | undefined): PaletteCommand[] {
+  const summary = summaryOf(active);
+  if (active && (summary?.repo !== false || summary.error || active.gitStatus)) return [];
+  const target = active ? threadGitInitTarget(active) : draft;
+  return target ? [{
+    id: "action:git-initialize",
+    label: t("git.action.initialize"),
+    group: t("search.workbench"),
+    icon: "branch",
+    disabled: initializeGit.busy(),
+    run: () => void initializeGit(target),
+  }] : [];
+}
+
+function paletteCommands(draft: GitInitTarget | undefined): PaletteCommand[] {
   const active = currentThread();
   return [
     ...chatCommands(),
     ...workspaceCommands(),
     ...worktreeCommands(active),
+    ...gitCommands(active, draft),
     ...appCommands(),
     ...workbenchCommands(active),
     ...providerCommands(),
@@ -181,7 +198,8 @@ function Row(props: { command: PaletteCommand }) {
 }
 
 export function SearchPalette() {
-  const commands = computed(paletteCommands);
+  const draft = createNewThreadGitOptions(() => searchOpen() && isComposingNew());
+  const commands = computed(() => paletteCommands(draft.initTarget()));
   const find = (id: string) => commands().find((command) => command.id === id);
   return (
     <CommandPalette
