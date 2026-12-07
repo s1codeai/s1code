@@ -1,4 +1,5 @@
 mod access;
+pub(crate) mod connect;
 mod dpop;
 mod endpoints;
 mod identity;
@@ -48,6 +49,8 @@ pub enum AuthError {
     Proof(ProofReason),
     #[error("invalid_credential")]
     Invalid,
+    #[error("approval_pending")]
+    ApprovalPending,
     #[error("invalid_request")]
     Request,
     #[error("unknown_device")]
@@ -60,6 +63,7 @@ pub enum AuthError {
 
 pub struct Origin {
     site: site::Site,
+    connect: connect::Host,
     signer: access::Signer,
     serve: tailscale::Serve,
     ssh_targets: std::sync::RwLock<Vec<SshTarget>>,
@@ -98,7 +102,9 @@ pub async fn listen(
     if auto {
         crate::atomic_file::write_atomic(&port_file, |file| writeln!(file, "{}", address.port()))?
     }
+    let tunnel = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
     let origin = Origin {
+        connect: connect::Host::load(home, tunnel.local_addr()?)?,
         site: site::Site::locate(home),
         ssh_targets: Default::default(),
         signer: access::Signer::load(home)?,
@@ -133,11 +139,19 @@ pub async fn listen(
             tokio::select! {_=tokio::time::sleep(Duration::from_secs(60))=>(),_=closed.wait_for(|v|*v)=>return}
         }
     });
-    tokio::spawn(accept_connections(engine, listener));
+    engine
+        .remote
+        .get()
+        .ok_or(io::ErrorKind::NotConnected)?
+        .connect
+        .start(engine.clone())
+        .map_err(io::Error::other)?;
+    tokio::spawn(accept_connections(engine.clone(), tunnel, true));
+    tokio::spawn(accept_connections(engine, listener, false));
     Ok(address)
 }
 
-async fn accept_connections(engine: Arc<Engine>, listener: TcpListener) {
+async fn accept_connections(engine: Arc<Engine>, listener: TcpListener, tunnel: bool) {
     let mut closing = engine.closing();
     let connections = Arc::new(tokio::sync::Semaphore::new(128));
     loop {
@@ -157,12 +171,13 @@ async fn accept_connections(engine: Arc<Engine>, listener: TcpListener) {
                 let engine = engine.clone();
                 let permit = permit.clone();
                 async move {
-                    if site::Site::serves(&request)
+                    if !tunnel
+                        && site::Site::serves(&request)
                         && let Some(origin) = engine.remote.get()
                     {
                         return Ok::<_, Infallible>(origin.site.respond(request).await);
                     }
-                    let mut response = route(engine, request, peer, permit)
+                    let mut response = route(engine, request, peer, permit, tunnel)
                         .await
                         .unwrap_or_else(failure)
                         .map(site::box_body);
@@ -214,6 +229,7 @@ impl Origin {
         engine: &Engine,
         grants: &Grants,
         options: &PairOptions,
+        connect_key: Option<&str>,
     ) -> Result<PairingGrant, AuthError> {
         const ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
         let mut bytes = [0; 12];
@@ -232,9 +248,14 @@ impl Origin {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty());
-        let id = engine
-            .store()
-            .grant(&dpop::digest(&code), label, grants, now, expires_at)?;
+        let id = engine.store().grant(
+            &dpop::digest(&code),
+            label,
+            grants,
+            now,
+            expires_at,
+            connect_key,
+        )?;
         let (origin, endpoints) = self.share_endpoints(engine)?;
         Ok(PairingGrant {
             https_pending: false,
@@ -335,6 +356,7 @@ fn failure(error: AuthError) -> Reply {
         AuthError::Proof(ProofReason::Clock) => (StatusCode::UNAUTHORIZED, "clock_skew"),
         AuthError::Proof(_) => (StatusCode::UNAUTHORIZED, "invalid_dpop_proof"),
         AuthError::Invalid => (StatusCode::UNAUTHORIZED, "invalid_credential"),
+        AuthError::ApprovalPending => (StatusCode::FORBIDDEN, "approval_pending"),
         AuthError::Request => (StatusCode::BAD_REQUEST, "invalid_request"),
         AuthError::Scope => (StatusCode::BAD_REQUEST, "invalid_scope"),
         AuthError::Device => (StatusCode::NOT_FOUND, "unknown_device"),
@@ -592,10 +614,27 @@ async fn route(
     request: Request<Incoming>,
     peer: SocketAddr,
     permit: Arc<tokio::sync::OwnedSemaphorePermit>,
+    tunnel: bool,
 ) -> Result<Reply, AuthError> {
     let origin = engine.remote.get().ok_or(AuthError::Unavailable)?;
     let path = request.uri().path();
     let method = request.method();
+    let tunnel_base = if tunnel {
+        use s1_protocol::connect::{HEALTH, MINT};
+        if *method == Method::POST && [HEALTH, MINT].contains(&path) {
+            let mint = path == MINT;
+            return origin
+                .connect
+                .callback(&engine, origin, request.into_body(), mint)
+                .await;
+        }
+        if ![TOKEN, RPC_TICKET, DESCRIPTOR, SOCKET].contains(&path) {
+            return Ok(empty(StatusCode::NOT_FOUND));
+        }
+        Some(origin.connect.endpoint().ok_or(AuthError::Invalid)?)
+    } else {
+        None
+    };
     if let Some(reply) = public(&engine, origin, method, path)? {
         return Ok(reply);
     }
@@ -619,8 +658,8 @@ async fn route(
     } else {
         "http"
     };
-    let external =
-        url::Url::parse(&format!("{scheme}://{host}{path}")).map_err(|_| AuthError::Request)?;
+    let base = tunnel_base.unwrap_or_else(|| format!("{scheme}://{host}"));
+    let external = url::Url::parse(&format!("{base}{path}")).map_err(|_| AuthError::Request)?;
     let proof_header = request
         .headers()
         .get("dpop")

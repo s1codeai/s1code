@@ -61,7 +61,7 @@ pub const BOOTSTRAP: &str = "urn:s1:params:oauth:token-type:environment-bootstra
 crate::string_enum! {
     pub enum Scope{
         Read=>"orchestration:read", Operate=>"orchestration:operate", Settings=>"settings:write", Providers=>"providers:manage",
-        AccessRead=>"access:read", AccessWrite=>"access:write",
+        RelayRead=>"relay:read", RelayWrite=>"relay:write",RelayConfigure=>"relay:configure",AccessRead=>"access:read", AccessWrite=>"access:write",
         Maintain=>"environment:maintain", Diagnostics=>"diagnostics:read", TerminalRead=>"terminal:read", TerminalOperate=>"terminal:operate",
         SourceControl=>"source-control:write", FilesRead=>"filesystem:read", FilesWrite=>"filesystem:write",
     }
@@ -76,7 +76,13 @@ impl std::str::FromStr for Scope {
 pub struct Grants(Vec<Scope>);
 impl Grants {
     pub fn standard() -> Self {
-        Self(Scope::ALL.to_vec())
+        Self(
+            Scope::ALL
+                .iter()
+                .copied()
+                .filter(|s| *s != Scope::RelayConfigure)
+                .collect(),
+        )
     }
     pub fn from_scopes(scopes: &[Scope]) -> Self {
         Self(

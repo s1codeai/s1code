@@ -13,6 +13,12 @@ pub trait Host {
         headers: Vec<(String, String)>,
         body: Vec<u8>,
     ) -> LocalBoxFuture<'static, Result<(u16, Vec<u8>), Failure>>;
+    fn account(&self) -> LocalBoxFuture<'static, Result<Option<String>, Failure>>;
+    fn replace_account(
+        &self,
+        old: Option<String>,
+        new: Option<String>,
+    ) -> LocalBoxFuture<'static, Result<bool, Failure>>;
     fn proof_material(
         &self,
     ) -> LocalBoxFuture<'static, Result<(s1_protocol::remote::ProofJwk, String), Failure>>;

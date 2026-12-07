@@ -64,6 +64,33 @@ impl Host for Browser {
         }
         .boxed_local()
     }
+    fn account(&self) -> LocalBoxFuture<'static, Result<Option<String>, Failure>> {
+        async {
+            let value = browser_host::call(
+                BrowserOperation::ReadAccount,
+                String::new(),
+                String::new(),
+                None,
+            )
+            .await?;
+            serde_json::from_str(&value).map_err(|_| Failure::Storage)
+        }
+        .boxed_local()
+    }
+    fn replace_account(
+        &self,
+        old: Option<String>,
+        new: Option<String>,
+    ) -> LocalBoxFuture<'static, Result<bool, Failure>> {
+        async move {
+            let pair = serde_json::to_string(&(old, new)).map_err(|_| Failure::Storage)?;
+            let value =
+                browser_host::call(BrowserOperation::ReplaceAccount, String::new(), pair, None)
+                    .await?;
+            serde_json::from_str(&value).map_err(|_| Failure::Storage)
+        }
+        .boxed_local()
+    }
     fn proof_material(
         &self,
     ) -> LocalBoxFuture<'static, Result<(s1_protocol::remote::ProofJwk, String), Failure>> {

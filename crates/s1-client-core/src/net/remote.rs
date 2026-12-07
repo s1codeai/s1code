@@ -22,6 +22,7 @@ pub mod web;
 use super::session::{Outcome, SessionInbox, Update, Watched, Wire};
 use crate::OfflineReason;
 
+pub mod account;
 mod catalog;
 mod proof;
 pub use catalog::{Catalog, load, load_report, remove};
@@ -448,14 +449,13 @@ fn network_error(error: &(dyn std::error::Error + 'static)) -> Failure {
     Failure::EndpointUnavailable
 }
 
-async fn response<T: serde::de::DeserializeOwned>(
+async fn fetch(
     client: &Http,
     method: &str,
     url: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
-) -> Result<T, Failure> {
-    let authenticated_ticket = method == "POST" && url.ends_with(remote::RPC_TICKET);
+) -> Result<(u16, Vec<u8>), Failure> {
     let work = async {
         #[cfg(not(target_arch = "wasm32"))]
         let (status, bytes) = {
@@ -488,27 +488,37 @@ async fn response<T: serde::de::DeserializeOwned>(
         };
         #[cfg(target_arch = "wasm32")]
         let (status, bytes) = client.http(method, &url, headers, body).await?;
-        let code = (status != 200)
-            .then(|| serde_json::from_slice::<serde_json::Value>(&bytes))
-            .and_then(Result::ok)
-            .and_then(|v| v["code"].as_str().map(str::to_owned));
-        match status {
-            401 if code.as_deref() == Some("clock_skew") => Err(Failure::ClockSkew),
-            401 if code.as_deref() == Some("invalid_dpop_proof") => Err(Failure::InvalidResponse),
-            401 => Err(Failure::Authentication),
-            403 => Err(Failure::Permission),
-            400 if code.as_deref() == Some("invalid_scope") => Err(Failure::Permission),
-            426 if authenticated_ticket && code.as_deref() == Some("protocol_mismatch") => {
-                Err(Failure::Unsupported)
-            }
-            409 if code.as_deref() == Some("environment_mismatch") => {
-                Err(Failure::IdentityMismatch)
-            }
-            200 => serde_json::from_slice(&bytes).map_err(|_| Failure::InvalidResponse),
-            _status => Err(Failure::EndpointUnavailable),
-        }
+        Ok((status, bytes))
     };
     bounded(work, Duration::from_secs(10)).await
+}
+
+async fn response<T: serde::de::DeserializeOwned>(
+    client: &Http,
+    method: &str,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+) -> Result<T, Failure> {
+    let authenticated_ticket = method == "POST" && url.ends_with(remote::RPC_TICKET);
+    let (status, bytes) = fetch(client, method, url, headers, body).await?;
+    let code = (status != 200)
+        .then(|| serde_json::from_slice::<serde_json::Value>(&bytes))
+        .and_then(Result::ok)
+        .and_then(|v| v["code"].as_str().map(str::to_owned));
+    match status {
+        401 if code.as_deref() == Some("clock_skew") => Err(Failure::ClockSkew),
+        401 if code.as_deref() == Some("invalid_dpop_proof") => Err(Failure::InvalidResponse),
+        401 => Err(Failure::Authentication),
+        403 => Err(Failure::Permission),
+        400 if code.as_deref() == Some("invalid_scope") => Err(Failure::Permission),
+        426 if authenticated_ticket && code.as_deref() == Some("protocol_mismatch") => {
+            Err(Failure::Unsupported)
+        }
+        409 if code.as_deref() == Some("environment_mismatch") => Err(Failure::IdentityMismatch),
+        200 => serde_json::from_slice(&bytes).map_err(|_| Failure::InvalidResponse),
+        _status => Err(Failure::EndpointUnavailable),
+    }
 }
 
 async fn bounded<T>(

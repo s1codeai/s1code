@@ -57,12 +57,13 @@ impl Store {
         grants: &Grants,
         now: i64,
         expires: i64,
+        connect_key: Option<&str>,
     ) -> Result<String, AuthError> {
         let id = Uuid::new_v4().to_string();
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         prune(&tx, now)?;
-        tx.execute("INSERT INTO pairing_links(id,digest,label,created_at,expires_at,scopes) VALUES (?1,?2,?3,?4,?5,?6)", params![id,digest,label,now,expires,grants.encode()])?;
+        tx.execute("INSERT INTO pairing_links(id,digest,label,created_at,expires_at,scopes,connect_key) VALUES (?1,?2,?3,?4,?5,?6,?7)", params![id,digest,label,now,expires,grants.encode(),connect_key])?;
         tx.commit()?;
         Ok(id)
     }
@@ -79,14 +80,30 @@ impl Store {
         } = issue;
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let raw = tx
+        let (raw, connect_key): (String, Option<String>) = tx
             .query_row(
-                "UPDATE pairing_links SET consumed_at=?2 WHERE digest=?1 AND expires_at>?2 AND consumed_at IS NULL AND revoked_at IS NULL RETURNING scopes",
+                "SELECT scopes,connect_key FROM pairing_links WHERE digest=?1 AND expires_at>?2 AND consumed_at IS NULL AND revoked_at IS NULL",
                 params![code, now],
-                |r| r.get::<_, String>(0),
+                |r| Ok((r.get(0)?,r.get(1)?)),
             )
             .optional()?
             .ok_or(AuthError::Invalid)?;
+        if let Some(key) = &connect_key {
+            if proof.map(|p| &p.key) != Some(key) {
+                return Err(AuthError::Invalid);
+            }
+            let wait:bool=tx.query_row("SELECT required AND NOT EXISTS(SELECT 1 FROM connect_devices WHERE key=?1 AND state='approved') FROM connect_policy",[key],|r|r.get(0))?;
+            if wait {
+                record(&tx, proof, now)?;
+                tx.execute("INSERT INTO connect_devices VALUES (?1,?2,?3,'pending') ON CONFLICT(key) DO UPDATE SET state='pending', label=excluded.label, requested_at=excluded.requested_at",params![key,label,now])?;
+                tx.commit()?;
+                return Err(AuthError::ApprovalPending);
+            }
+        }
+        tx.execute(
+            "UPDATE pairing_links SET consumed_at=?2 WHERE digest=?1",
+            params![code, now],
+        )?;
         let allowed = stored(raw)?;
         let grants = match requested {
             Some(text) => Grants::parse(text)
@@ -118,8 +135,8 @@ impl Store {
         };
 
         tx.execute(
-            "INSERT INTO auth_sessions(id,digest,device_id,expires_at,scopes,issued_at,client_label,last_seen_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?6)",
-            params![Uuid::new_v4().to_string(), token, id, expires,grants.encode(),now,label],
+            "INSERT INTO auth_sessions(id,digest,device_id,expires_at,scopes,issued_at,client_label,last_seen_at,connect_key) VALUES (?1,?2,?3,?4,?5,?6,?7,?6,?8)",
+            params![Uuid::new_v4().to_string(), token, id, if connect_key.is_some(){expires.min(now+3_600_000)}else{expires},grants.encode(),now,label,connect_key],
         )?;
         tx.commit()?;
         Ok(grants)
@@ -135,7 +152,7 @@ impl Store {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         let raw=tx.query_row(
-            "UPDATE auth_sessions SET expires_at=MAX(expires_at,?4) WHERE digest=?1 AND expires_at>?2 AND revoked_at IS NULL AND device_id IN
+            "UPDATE auth_sessions SET expires_at=MAX(expires_at,?4) WHERE digest=?1 AND connect_key IS NULL AND expires_at>?2 AND revoked_at IS NULL AND device_id IN
              (SELECT device_id FROM client_devices WHERE proof_key=?3 AND revoked_at IS NULL) RETURNING scopes",
             params![digest,now,proof.key,expires],|row|row.get::<_,String>(0)
         ).optional()?.ok_or(AuthError::Invalid)?;
@@ -343,7 +360,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let grants = Grants::standard();
         for (label, now) in [("Desktop", 10), ("Alternate", 20)] {
-            store.grant(label, None, &grants, now, 3000).unwrap();
+            store.grant(label, None, &grants, now, 3000, None).unwrap();
             let proof = Proof {
                 key: "shared".into(),
                 jti: label.into(),
@@ -372,7 +389,7 @@ mod tests {
     fn expired_grants_and_expired_sessions_cannot_admit_a_socket() {
         let store = Store::open_in_memory().unwrap();
         let grant = Grants::standard();
-        store.grant("once", None, &grant, 0, 300_000).unwrap();
+        store.grant("once", None, &grant, 0, 300_000, None).unwrap();
         let issue = |now| Issue {
             code: "once",
             label: "Test",
@@ -386,7 +403,9 @@ mod tests {
             store.exchange(issue(300_000)),
             Err(AuthError::Invalid)
         ));
-        store.grant("once", None, &grant, 300_000, 600_000).unwrap();
+        store
+            .grant("once", None, &grant, 300_000, 600_000, None)
+            .unwrap();
         assert_eq!(store.exchange(issue(300_001)).unwrap(), grant);
         assert!(matches!(
             store.exchange(issue(300_002)),

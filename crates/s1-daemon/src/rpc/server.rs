@@ -21,6 +21,9 @@ const CATCHUP_LIMIT: u64 = 2000;
 #[cfg(test)]
 pub(crate) const SESSION_OPS: &[&str] = &[
     s1_protocol::ops::EnvironmentDescribe::NAME,
+    s1_protocol::ops::ConnectProof::NAME,
+    s1_protocol::ops::ConnectInstall::NAME,
+    s1_protocol::ops::ConnectHost::NAME,
     s1_protocol::ops::PairIssue::NAME,
     s1_protocol::ops::AccessGet::NAME,
     s1_protocol::ops::ServeConfigure::NAME,
@@ -193,7 +196,10 @@ impl Client {
             }
         };
         match request.op.as_str() {
-            s1_protocol::ops::PairIssue::NAME
+            s1_protocol::ops::ConnectProof::NAME
+            | s1_protocol::ops::ConnectInstall::NAME
+            | s1_protocol::ops::ConnectHost::NAME
+            | s1_protocol::ops::PairIssue::NAME
             | s1_protocol::ops::AccessGet::NAME
             | s1_protocol::ops::ServeConfigure::NAME
             | s1_protocol::ops::PairRevoke::NAME

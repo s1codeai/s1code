@@ -10,6 +10,7 @@ enum Access {
     Owner,
     Scope(Scope),
     Settings,
+    Connect,
 }
 
 fn access(op: &str) -> Option<Access> {
@@ -20,6 +21,8 @@ fn access(op: &str) -> Option<Access> {
         PairIssue::NAME | PairRevoke::NAME | SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
             Access::Scope(AccessWrite)
         }
+        ConnectInstall::NAME | ConnectProof::NAME => Access::Scope(RelayConfigure),
+        ConnectHost::NAME => Access::Connect,
         ServeConfigure::NAME | DeviceRevoke::NAME | DaemonRestart::NAME => Access::Owner,
         EnvSubscribe::NAME
         | AgentList::NAME
@@ -102,6 +105,19 @@ pub(crate) fn authorize(grants: &Grants, request: &Request) -> Result<(), RpcErr
         Some(Access::Owner) => Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
         Some(Access::Session) => Ok(()),
         Some(Access::Scope(scope)) => need(scope),
+        Some(Access::Connect) => {
+            use s1_protocol::connect::HostAction as A;
+            match request.params::<ConnectHost>()? {
+                A::Status => need(Scope::RelayRead),
+                A::Link { .. } | A::Unlink { account: Some(_) } => {
+                    Err(ErrorCode::LocalOwnerRequired.into())
+                }
+                A::Unlink { account: None } | A::ConfirmUnlink { .. } | A::Policy { .. } => {
+                    need(Scope::RelayWrite)
+                }
+                A::Approve { .. } | A::Deny { .. } | A::Revoke { .. } => need(Scope::AccessWrite),
+            }
+        }
         Some(Access::Settings) => {
             let patch = request.params::<SettingsUpdate>()?;
             let provider = !patch.agents.is_empty()

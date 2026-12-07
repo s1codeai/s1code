@@ -60,6 +60,8 @@ enum Cmd {
     },
     #[command(subcommand)]
     Devices(cli::remote::Devices),
+    #[command(subcommand)]
+    Connect(cli::connect::Command),
     Agents,
     Chat {
         #[arg(long)]
@@ -276,6 +278,10 @@ async fn main() -> anyhow::Result<ExitCode> {
                 },
             )
             .await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Connect(action) => {
+            cli::connect::run(&home, socket, action).await?;
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Devices(action) => {

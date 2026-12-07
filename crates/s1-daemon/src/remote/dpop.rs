@@ -126,6 +126,7 @@ mod tests {
                 &s1_protocol::remote::Grants::standard(),
                 now,
                 now + 300_000,
+                None,
             )
             .unwrap();
         store

@@ -29,7 +29,7 @@ pub(crate) fn ttl(raw: &str) -> Result<u32, String> {
         .ok_or_else(|| "expected a positive duration".into())
 }
 
-async fn client(socket: &Path) -> anyhow::Result<DaemonClient> {
+pub(super) async fn client(socket: &Path) -> anyhow::Result<DaemonClient> {
     let (client, _events) = DaemonClient::connect(socket).await?;
     client.hello("s1-daemon-cli").await?;
     Ok(client)

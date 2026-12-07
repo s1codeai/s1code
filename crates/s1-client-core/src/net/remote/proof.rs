@@ -67,10 +67,7 @@ fn key() -> Result<ring::signature::EcdsaKeyPair, Failure> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) async fn sign(method: &str, url: &str, token: Option<&str>) -> Result<String, Failure> {
-    use ring::{
-        rand::{SecureRandom, SystemRandom},
-        signature::KeyPair,
-    };
+    use ring::{rand::SystemRandom, signature::KeyPair};
     let key = key()?;
     let point = key.public_key().as_ref();
     let jwk = ProofJwk {
@@ -81,9 +78,7 @@ pub(super) async fn sign(method: &str, url: &str, token: Option<&str>) -> Result
         y: B64.encode(&point[33..]),
     };
     let rng = SystemRandom::new();
-    let mut nonce = [0; 16];
-    rng.fill(&mut nonce).map_err(|_| Failure::Storage)?;
-    let body = input(jwk, B64.encode(nonce), method, url, token)?;
+    let body = input(jwk, nonce().await?, method, url, token)?;
     let signature = key
         .sign(&rng, body.as_bytes())
         .map_err(|_| Failure::Storage)?;
@@ -97,4 +92,20 @@ pub(super) async fn sign(method: &str, url: &str, token: Option<&str>) -> Result
     let body = input(jwk, nonce, method, url, token)?;
     let signature = host.sign(body.clone()).await?;
     Ok(format!("{body}.{}", B64.encode(signature)))
+}
+
+pub(super) async fn nonce() -> Result<String, Failure> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use ring::rand::{SecureRandom, SystemRandom};
+        let mut id = [0; 16];
+        SystemRandom::new()
+            .fill(&mut id)
+            .map_err(|_| Failure::Storage)?;
+        Ok(B64.encode(id))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        Ok(super::web::host()?.proof_material().await?.1)
+    }
 }

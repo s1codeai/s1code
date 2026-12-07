@@ -7,7 +7,7 @@ use s1_protocol::{
     },
 };
 
-fn rpc_error(error: AuthError) -> RpcError {
+pub(super) fn rpc_error(error: AuthError) -> RpcError {
     match error {
         AuthError::Device => RpcError::new(ErrorCode::NotFound),
         AuthError::Store(err) => {
@@ -15,9 +15,10 @@ fn rpc_error(error: AuthError) -> RpcError {
             RpcError::new(ErrorCode::Internal)
         }
         AuthError::Scope => RpcError::new(ErrorCode::InsufficientScope),
-        AuthError::Invalid | AuthError::Request | AuthError::Proof(_) => {
-            RpcError::new(ErrorCode::InvalidParams)
-        }
+        AuthError::ApprovalPending
+        | AuthError::Invalid
+        | AuthError::Request
+        | AuthError::Proof(_) => RpcError::new(ErrorCode::InvalidParams),
         AuthError::Unavailable => RpcError::new(ErrorCode::Disconnected),
     }
 }
@@ -71,7 +72,9 @@ async fn issue(
     } else {
         None
     };
-    let mut grant = origin.grant(engine, &grants, options).map_err(rpc_error)?;
+    let mut grant = origin
+        .grant(engine, &grants, options, None)
+        .map_err(rpc_error)?;
     if let Some((url, ready)) = served {
         grant.endpoints.retain(|e| e.origin != url);
         grant.endpoints.insert(
@@ -98,6 +101,26 @@ pub(crate) async fn admin(
     use s1_protocol::ops::ServeConfigure;
     let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
     match request.op.as_str() {
+        s1_protocol::ops::ConnectProof::NAME => {
+            let p = request.params::<s1_protocol::ops::ConnectProof>()?;
+            serde_json::to_value(origin.connect.link_proof(
+                engine,
+                origin,
+                &p.relay,
+                &p.challenge,
+            )?)
+        }
+        s1_protocol::ops::ConnectInstall::NAME => {
+            let config = request.params::<s1_protocol::ops::ConnectInstall>()?;
+            let relay = config.relay_issuer.clone();
+            let _gate = origin.connect.gate.lock().await;
+            origin.connect.install(origin, &relay, config)?;
+            serde_json::to_value(Empty {})
+        }
+        s1_protocol::ops::ConnectHost::NAME => {
+            let action = request.params::<s1_protocol::ops::ConnectHost>()?;
+            serde_json::to_value(origin.connect.control(engine, origin, action).await?)
+        }
         PairIssue::NAME => {
             let grant = issue(
                 engine,

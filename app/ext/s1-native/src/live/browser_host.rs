@@ -2,6 +2,8 @@ use nsh_core::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
 pub enum BrowserOperation {
+    ReadAccount,
+    ReplaceAccount,
     ProofMaterial,
     Sign,
     ReadCatalog,
