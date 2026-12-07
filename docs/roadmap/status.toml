@@ -177,6 +177,11 @@ status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/53"
 date = "2026-12-07"
 
+[items."M16.3"]
+status = "doing"
+note = "t3/git-m16.3"
+date = "2026-12-07"
+
 [items."M16.6"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/56"

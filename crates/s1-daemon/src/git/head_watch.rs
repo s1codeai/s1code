@@ -145,6 +145,7 @@ async fn watch_checkout(shared: Shared, root: PathBuf, changed: Arc<Notify>) {
             }
         }
         () = refresh_status(&shared, &root, &git, observations) => {}
+        () = super::background_fetch::run(&shared, &root, &git) => {}
     }
 }
 
@@ -157,7 +158,8 @@ async fn refresh_status(
     while observations.changed().await.is_ok() {
         let head = observations.borrow_and_update().clone();
         if let Some(head) = head
-            && let Err(error) = thread_status::refresh_checkout(shared, root, git, &head).await
+            && let Err(error) =
+                thread_status::refresh_checkout(shared, root, git, &head, None).await
         {
             tracing::warn!(path = %root.display(), %error, "could not refresh watched Git status");
         }

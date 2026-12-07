@@ -578,6 +578,8 @@ pub struct SettingsUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintenance: Option<Maintenance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automatic_git_fetch_interval: Option<GitFetchInterval>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktrees_directory: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_launch: Option<WorktreeLaunchSettings>,

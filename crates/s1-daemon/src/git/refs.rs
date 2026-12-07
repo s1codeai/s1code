@@ -134,7 +134,7 @@ impl RefSnapshots {
         );
     }
 
-    fn invalidate(&self, common: &Path) {
+    pub(super) fn invalidate(&self, common: &Path) {
         self.0.locked().remove(common);
     }
 }
@@ -223,7 +223,7 @@ enum SwitchTarget {
 }
 
 impl Git {
-    async fn ref_worktree_root(&self) -> Result<Option<PathBuf>, RpcError> {
+    pub(super) async fn ref_worktree_root(&self) -> Result<Option<PathBuf>, RpcError> {
         let args = ["rev-parse", "--show-toplevel"];
         let result = self.command(&args).allow_non_zero_exit().run().await;
         match result {
@@ -244,7 +244,7 @@ impl Git {
         }
     }
 
-    async fn ref_common_dir(&self) -> Result<PathBuf, RpcError> {
+    pub(super) async fn ref_common_dir(&self) -> Result<PathBuf, RpcError> {
         let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
         let dir = self.line(&args).await.ok_or_else(|| git_failed(&args))?;
         Path::new(&dir)
@@ -769,7 +769,7 @@ impl Engine {
             Ok(head) => {
                 tokio::spawn(async move {
                     if let Err(error) =
-                        thread_status::refresh_checkout(&shared, &git.root, &git, &head).await
+                        thread_status::refresh_checkout(&shared, &git.root, &git, &head, None).await
                     {
                         tracing::warn!(%error, "could not refresh Git status after switching refs");
                     }

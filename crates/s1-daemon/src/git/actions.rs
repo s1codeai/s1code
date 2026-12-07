@@ -673,7 +673,15 @@ impl Git {
 
 impl Engine {
     pub(crate) async fn pull_checkout(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
+        let remote_root = self.thread_workspace(thread_id)?;
+        let _remote = self
+            .runtime_shared()
+            .reserve_remote_checkout(&remote_root)
+            .await;
         let (root, guard) = self.reserve_thread(thread_id).await?;
+        if root != remote_root {
+            return Err(failure(GitActionFailure::BranchChanged));
+        }
         self.thread_workspace(thread_id)?;
         let git = self.git_at(&root);
         self.assert_checkout_idle(&root, None).await?;
@@ -815,6 +823,7 @@ impl Engine {
             );
         }
         let root = &checkout.root;
+        let _remote = self.runtime_shared().reserve_remote_checkout(root).await;
         let git = self.git_at(root);
         let guard = checkout.reserve(self).await?;
         let branch = expected_branch(root, Some(expected)).await?;
