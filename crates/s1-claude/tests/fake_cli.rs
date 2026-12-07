@@ -61,6 +61,14 @@ impl Harness {
         }
     }
 
+    fn gate(&self, config: &mut SessionConfig) -> Lifelines {
+        let path = self.dir.path().join("gate");
+        config
+            .env
+            .insert("FAKE_CLAUDE_GATE".into(), path.display().to_string());
+        Lifelines::bind(&path)
+    }
+
     fn log(&self, name: &str) -> Vec<Value> {
         self.raw_log(name)
             .iter()
@@ -272,34 +280,57 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
 #[tokio::test(flavor = "multi_thread")]
 async fn prompt_during_an_interrupt_is_rejected_not_dropped() {
     let harness = Harness::new();
-    let mut handle = ClaudeProvider::new()
-        .start(harness.config(None))
-        .await
-        .expect("start");
+    let mut config = harness.config(None);
+    let gate = harness.gate(&mut config);
+    let mut handle = ClaudeProvider::new().start(config).await.expect("start");
     next(&mut handle).await;
-    handle.send(DriverCommand::Prompt {
-        wake: false,
-        text: "wait".into(),
-        attachments: Vec::new(),
-    });
+    handle.send(DriverCommand::prompt("wait"));
     until(
         &mut handle,
         |e| matches!(e, DriverEvent::Text { delta, .. } if delta == "working"),
     )
     .await;
     handle.send(DriverCommand::Interrupt);
-    handle.send(DriverCommand::Prompt {
-        wake: false,
-        text: "late".into(),
-        attachments: Vec::new(),
-    });
+    let held = gate.next().await;
+    handle.send(DriverCommand::prompt("late"));
+    let events = until(
+        &mut handle,
+        |e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "late"),
+    )
+    .await;
+    assert!(!events.iter().any(turn_ended), "{events:?}");
+    drop(held);
     let events = until(&mut handle, turn_ended).await;
     assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "late")),
+        matches!(
+            events.last(),
+            Some(DriverEvent::TurnEnded {
+                stop: StopReason::Cancelled,
+                ..
+            })
+        ),
         "{events:?}"
     );
+
+    handle.send(DriverCommand::prompt("hello"));
+    let events = until(&mut handle, turn_ended).await;
+    assert!(
+        matches!(
+            events.last(),
+            Some(DriverEvent::TurnEnded {
+                stop: StopReason::EndTurn,
+                ..
+            })
+        ),
+        "{events:?}"
+    );
+    let prompts: Vec<Value> = harness
+        .log("stdin.jsonl")
+        .into_iter()
+        .filter(|m| m["type"] == "user")
+        .map(|m| m["message"]["content"].clone())
+        .collect();
+    assert_eq!(prompts, ["wait", "hello"]);
     shutdown(handle).await;
 }
 

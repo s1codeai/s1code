@@ -11,12 +11,12 @@ use s1_protocol::ops::{
     ProjectEnsureScratch, ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet, ProviderLogin,
     ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, TerminalClose,
     TerminalList, TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet, ThreadCreate,
-    ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision, ThreadUpdate,
-    ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef,
-    WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery,
-    WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
-    WorktreeRefresh, WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
-    WorktreeSetupRetry,
+    ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision, ThreadSelectBranch,
+    ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit, VcsListRefs,
+    VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
+    WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup,
+    WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
+    WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestStackGet,
@@ -188,6 +188,7 @@ routes! {
         VcsInit => |e, p| async move { done(e.vcs_init(p).await) },
         VcsSwitchRef => |e, p| e.vcs_switch_ref(p),
         VcsCreateRef => |e, p| e.vcs_create_ref(p),
+        ThreadSelectBranch => |e, p| e.select_thread_branch(p),
         TerminalOpen => |e, p| e.open_terminal(p),
         WorktreeList => |e, _| e.managed_worktrees(),
         WorktreeRefresh => |e, _| async move {
@@ -238,8 +239,9 @@ mod tests {
         assert!(DETACHED.iter().all(|op| ROUTED.contains(op)));
         assert!(DETACHED.contains(&s1_protocol::ops::SourceControlDiscover::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::GitRunStackedAction::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::ThreadSelectBranch::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::VcsInit::NAME));
-        assert_eq!(DETACHED.len(), 30);
+        assert_eq!(DETACHED.len(), 31);
     }
 
     #[test]

@@ -146,6 +146,7 @@ impl Runtime {
             Ok(None) => {}
             Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
         }
+        self.remember_local_branch().await;
         self.checkpoint_baseline(&turn_id).await;
         if !self.driver(DriverCommand::Prompt {
             text,
@@ -479,6 +480,21 @@ impl Runtime {
             self.reset_driver()
         })
         .await
+    }
+}
+
+impl Runtime {
+    async fn remember_local_branch(&self) {
+        if let Ok(thread) = self.store().thread(&self.thread_id)
+            && thread.worktree_path.is_none()
+            && let Ok(path) = self.shared.checkout_path(&self.thread_id)
+            && let Some(branch) = crate::git::repo::current_branch(&path).await
+            && let Err(error) = self
+                .store()
+                .remember_local_checkout_branch(&self.thread_id, Some(&branch))
+        {
+            tracing::warn!(thread = %self.thread_id, %error, "could not remember the thread's checkout branch");
+        }
     }
 }
 

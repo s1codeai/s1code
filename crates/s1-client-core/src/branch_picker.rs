@@ -1,0 +1,265 @@
+use std::path::Path;
+
+use s1_protocol::ids::ThreadId;
+use s1_protocol::model::ThreadSummary;
+use s1_protocol::workbench::{
+    ThreadSelectBranchParams, VcsCreateRefParams, VcsListRefsParams, VcsListRefsResult, VcsRef,
+    WorkspaceSearchRoot,
+};
+
+const PAGE_SIZE: u32 = 40;
+
+pub fn displayed_branch(thread: &ThreadSummary) -> Option<&str> {
+    match &thread.git_status {
+        Some(status) => status.branch.as_deref(),
+        None => thread.branch.as_deref(),
+    }
+}
+
+pub fn available(thread: &ThreadSummary) -> bool {
+    !thread.archived
+        && !thread.worktree_removed
+        && thread.worktree_setup.is_none()
+        && (thread.git_status.is_some() || thread.branch.is_some())
+}
+
+pub fn can_pick(thread: &ThreadSummary) -> bool {
+    available(thread) && !thread.status.is_busy()
+}
+
+pub fn local_checkout_drift(thread: &ThreadSummary) -> Option<(&str, &str)> {
+    if thread.archived || thread.worktree_path.is_some() {
+        return None;
+    }
+    let previous = thread.local_checkout_branch.as_deref()?;
+    let current = thread.git_status.as_ref()?.branch.as_deref()?;
+    (previous != current).then_some((previous, current))
+}
+
+pub fn target_worktree<'a>(
+    project_checkout: &Path,
+    active_worktree: Option<&'a Path>,
+    occupied: Option<&'a Path>,
+    default_branch: bool,
+) -> Option<&'a Path> {
+    match occupied {
+        Some(checkout) => (checkout != project_checkout).then_some(checkout),
+        None if default_branch => None,
+        None => active_worktree,
+    }
+}
+
+pub fn sanitize_new_ref(query: &str) -> String {
+    query
+        .split(|ch: char| ch.is_ascii_whitespace())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+pub fn select(thread: &ThreadSummary, ref_name: String) -> Option<ThreadSelectBranchParams> {
+    can_pick(thread).then(|| ThreadSelectBranchParams {
+        thread_id: thread.thread_id.clone(),
+        ref_name,
+    })
+}
+
+pub fn create(thread: &ThreadSummary, query: &str) -> Option<VcsCreateRefParams> {
+    let ref_name = sanitize_new_ref(query);
+    (can_pick(thread) && !ref_name.is_empty() && !ref_name.starts_with('-')).then(|| {
+        VcsCreateRefParams {
+            checkout: WorkspaceSearchRoot::ThreadId(thread.thread_id.clone()),
+            ref_name,
+            switch_ref: Some(true),
+        }
+    })
+}
+
+#[derive(Default)]
+pub struct BranchPicker {
+    thread: Option<ThreadId>,
+    query: String,
+    refs: Vec<VcsRef>,
+    next_cursor: Option<u32>,
+    generation: u64,
+}
+
+impl BranchPicker {
+    pub fn begin(
+        &mut self,
+        thread: &ThreadId,
+        query: &str,
+        more: bool,
+        refresh: bool,
+    ) -> Option<(u64, VcsListRefsParams)> {
+        let query = query.trim_ascii();
+        let search = sanitize_new_ref(query);
+        let cursor = if more {
+            if self.thread.as_ref() != Some(thread) || self.query != query {
+                return None;
+            }
+            Some(self.next_cursor?)
+        } else {
+            self.thread = Some(thread.clone());
+            self.query = query.to_owned();
+            self.refs.clear();
+            self.next_cursor = None;
+            None
+        };
+        self.generation += 1;
+        Some((
+            self.generation,
+            VcsListRefsParams {
+                checkout: WorkspaceSearchRoot::ThreadId(thread.clone()),
+                query: (!search.is_empty()).then_some(search),
+                cursor,
+                include_matching_remote_refs: None,
+                ref_kind: None,
+                refresh: refresh.then_some(true),
+                limit: Some(PAGE_SIZE),
+            },
+        ))
+    }
+
+    pub fn complete(&mut self, generation: u64, page: VcsListRefsResult) -> bool {
+        if generation != self.generation {
+            return false;
+        }
+        for entry in page.refs {
+            if !self.refs.iter().any(|seen| {
+                seen.name == entry.name
+                    && (seen.is_remote == Some(true)) == (entry.is_remote == Some(true))
+            }) {
+                self.refs.push(entry);
+            }
+        }
+        self.next_cursor = page.next_cursor;
+        true
+    }
+
+    pub fn refs(&self) -> &[VcsRef] {
+        &self.refs
+    }
+
+    pub fn has_more(&self) -> bool {
+        self.next_cursor.is_some()
+    }
+
+    pub fn create_candidate(&self) -> Option<String> {
+        let name = sanitize_new_ref(&self.query);
+        (!name.is_empty()
+            && !name.starts_with('-')
+            && !self
+                .refs
+                .iter()
+                .any(|entry| entry.is_remote != Some(true) && entry.name == name))
+        .then_some(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn thread() -> ThreadSummary {
+        serde_json::from_value(serde_json::json!({
+            "thread_id":"thr_1", "project_id":"prj_1", "title":"test", "agent_id":"codex",
+            "permission_mode":"approval-required", "status":"idle", "last_seq":0,
+            "branch":"last", "local_checkout_branch":"last", "created_at":0,"updated_at":0
+        }))
+        .unwrap()
+    }
+
+    fn entry(name: &str) -> VcsRef {
+        VcsRef {
+            name: name.into(),
+            is_remote: Some(false),
+            remote_name: None,
+            upstream_ref: None,
+            current: false,
+            is_default: false,
+            worktree_path: None,
+        }
+    }
+
+    #[test]
+    fn live_detached_head_overrides_the_thread_branch_and_local_drift_requires_named_refs() {
+        let mut thread = thread();
+        assert_eq!(displayed_branch(&thread), Some("last"));
+        thread.git_status = Some(Default::default());
+        assert_eq!(displayed_branch(&thread), None);
+        assert_eq!(local_checkout_drift(&thread), None);
+        thread.git_status.as_mut().unwrap().branch = Some("current".into());
+        assert_eq!(local_checkout_drift(&thread), Some(("last", "current")));
+        thread.worktree_path = Some("/tree".into());
+        assert_eq!(local_checkout_drift(&thread), None);
+    }
+
+    #[test]
+    fn ref_selection_is_id_addressed_and_disabled_for_running_threads() {
+        let mut thread = thread();
+        let select = select(&thread, "feature/on-worktree".into()).unwrap();
+        assert_eq!(select.thread_id, thread.thread_id);
+        assert_eq!(select.ref_name, "feature/on-worktree");
+        assert_eq!(
+            create(&thread, "  feature  one\t two ").unwrap().ref_name,
+            "feature-one-two"
+        );
+        assert!(create(&thread, "-f").is_none());
+        assert_eq!(sanitize_new_ref("topic\u{a0}one"), "topic\u{a0}one");
+        thread.status = s1_protocol::model::ThreadStatus::Running;
+        assert!(super::select(&thread, "main".into()).is_none());
+        assert!(create(&thread, "new").is_none());
+    }
+
+    #[test]
+    fn pagination_keeps_unique_refs_and_rejects_old_search_results() {
+        let thread = ThreadId::from("thr_1");
+        let mut picker = BranchPicker::default();
+        let (old, _) = picker.begin(&thread, "old", false, true).unwrap();
+        let (new, params) = picker.begin(&thread, "new", false, false).unwrap();
+        assert_eq!(params.query.as_deref(), Some("new"));
+        assert!(!picker.complete(old, VcsListRefsResult::default()));
+        assert_eq!(picker.create_candidate().as_deref(), Some("new"));
+        assert!(picker.complete(
+            new,
+            VcsListRefsResult {
+                refs: vec![entry("new")],
+                next_cursor: Some(40),
+                ..Default::default()
+            }
+        ));
+        assert!(picker.create_candidate().is_none());
+        let (more, params) = picker.begin(&thread, "new", true, false).unwrap();
+        assert_eq!(params.cursor, Some(40));
+        assert!(picker.complete(
+            more,
+            VcsListRefsResult {
+                refs: vec![entry("new"), entry("new/another")],
+                ..Default::default()
+            }
+        ));
+        assert_eq!(picker.refs().len(), 2);
+        assert!(!picker.has_more());
+    }
+
+    #[test]
+    fn reuses_a_branch_checkout_and_returns_to_the_project_for_the_default() {
+        let project = Path::new("/repo");
+        let current = Path::new("/tree/current");
+        let other = Path::new("/tree/other");
+        assert_eq!(
+            target_worktree(project, Some(current), Some(other), true),
+            Some(other)
+        );
+        assert_eq!(
+            target_worktree(project, Some(current), Some(project), false),
+            None
+        );
+        assert_eq!(target_worktree(project, Some(current), None, true), None);
+        assert_eq!(
+            target_worktree(project, Some(current), None, false),
+            Some(current)
+        );
+    }
+}

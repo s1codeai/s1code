@@ -219,6 +219,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[GitHub(GitHubAction::Merge)],
     ),
     scenario(
+        "git-fetch-auth-failure",
+        "Toggle an authentication failure for background fetches in the marked sandbox",
+        &[Sandbox(Op::FetchAuthFailure)],
+    ),
+    scenario(
         "delegate",
         "Run two real delegated tasks",
         &[Orchestration(Flow::Delegate)],
