@@ -279,14 +279,21 @@ impl Launcher {
         Some(provider.start(config))
     }
 
-    pub fn text_generator(&self, agent_id: &str) -> Option<(Arc<dyn Provider>, LaunchCommand)> {
+    pub fn text_generator(
+        &self,
+        agent_id: &str,
+    ) -> Option<(AgentKind, Arc<dyn Provider>, LaunchCommand)> {
         let settings = self.settings.get();
         let spec = self.spec_with_settings(agent_id, &settings)?;
-        Some((self.provider(&spec)?, self.command(&spec, &settings).ok()?))
+        Some((
+            spec.kind,
+            self.provider(&spec)?,
+            self.command(&spec, &settings).ok()?,
+        ))
     }
 
     pub async fn workspace_catalog(&self, agent_id: &str, cwd: &Path) -> Option<ProviderCatalog> {
-        let (provider, command) = self.text_generator(agent_id)?;
+        let (_, provider, command) = self.text_generator(agent_id)?;
         let cell = {
             let mut catalogs = self.catalogs.locked();
             let key = (agent_id.to_owned(), cwd.to_path_buf());
@@ -383,6 +390,10 @@ impl Launcher {
                     .unwrap_or_default();
                 let efforts = union_efforts(provider_efforts, catalog);
                 AgentInfo {
+                    text_model: provider
+                        .as_ref()
+                        .and_then(|p| p.text_model())
+                        .map(str::to_owned),
                     capabilities: provider.map(|p| p.capabilities()).unwrap_or_default(),
                     agent_id: spec.id.clone(),
                     name: spec.name.clone(),
@@ -655,9 +666,9 @@ mod tests {
                 || Arc::new(s1_codex::CodexProvider::new()),
             );
 
-        let (default, command) = launcher.text_generator("codex").unwrap();
-        let (work, work_command) = launcher.text_generator("codex-work").unwrap();
-        let (again, _) = launcher.text_generator("codex-work").unwrap();
+        let (_, default, command) = launcher.text_generator("codex").unwrap();
+        let (_, work, work_command) = launcher.text_generator("codex-work").unwrap();
+        let (_, again, _) = launcher.text_generator("codex-work").unwrap();
         assert!(!Arc::ptr_eq(&default, &work));
         assert!(Arc::ptr_eq(&work, &again));
         assert_eq!(command.program, "codex");

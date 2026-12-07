@@ -25,15 +25,16 @@ export type ModelPickerProps = {
   open?: Signal<boolean>;
   catalog: AgentView[];
   selection?: ModelSelectionView;
-  permission: PermissionMode;
+  permission?: PermissionMode;
   permissionCeiling?: PermissionMode;
   agentLockReason?: string;
   switchingContext?: boolean;
   testID: string;
   agentTestID: string;
+  triggerLabel?: string;
   resolveSelection?: typeof pickerSelection;
   onChoose: (selection: ModelSelectionView) => void;
-  onPermission: (mode: PermissionMode) => void;
+  onPermission?: (mode: PermissionMode) => void;
 };
 
 const featuredScenarios = new Set(["import-stream", "parser-guardrails", "report-polish", "diagnostic-refactor", "compatibility-spike"]);
@@ -347,7 +348,7 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
   const modes = () => agent()?.capabilities.permissionModes ?? [];
   const currentModes = () => catalog().find((entry) => entry.agentId === currentId())?.capabilities.permissionModes ?? [];
   const permission = () => supportedMode(modes().filter((mode) => !props.permissionCeiling
-    || permissionModes.indexOf(mode) <= permissionModes.indexOf(props.permissionCeiling)), props.permission);
+    || permissionModes.indexOf(mode) <= permissionModes.indexOf(props.permissionCeiling)), props.permission ?? "approvalRequired");
   return (
     <View class="flex-col" classList={{ "w-[616px] h-[372px]": !isNarrow(), "w-[340px] h-[440px]": isNarrow() }}>
       <View class="min-h-0 flex-1 flex-row">
@@ -404,19 +405,21 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
             defaultEffort={chosenModel()?.defaultEffort ?? ""} model={chosenModel()} onChoose={chooseEffort} />
         </Scroll>
       </View>
-      <View class="h-11 shrink-0 flex-row items-center gap-2 border-t border-line-1 px-2">
-        <SpeedToggle model={chosenModel()} tier={shown()?.serviceTier ?? ""} onChoose={chooseTier} />
-        <View class="flex-1" />
-        <If when={modes().length > 0} else={
-          <Pressable shape="chip" label={t("composer.permission")} disabled testID="permission-menu"
-            tooltip={<Tip label={t("picker.noPermission")} placement="top" />} onPress={() => {}}>
-            <Icon name="shield" size={14} tone="3" />
-            <Txt size="small" tone="3">{t("composer.permission")}</Txt>
-          </Pressable>
-        }>
-          <PermissionMenu modes={modes()} currentModes={currentModes()} mode={permission()} ceiling={props.permissionCeiling} onChoose={props.onPermission} />
-        </If>
-      </View>
+      <If when={!!props.onPermission}>
+        <View class="h-11 shrink-0 flex-row items-center gap-2 border-t border-line-1 px-2">
+          <SpeedToggle model={chosenModel()} tier={shown()?.serviceTier ?? ""} onChoose={chooseTier} />
+          <View class="flex-1" />
+          <If when={modes().length > 0} else={
+            <Pressable shape="chip" label={t("composer.permission")} disabled testID="permission-menu"
+              tooltip={<Tip label={t("picker.noPermission")} placement="top" />} onPress={() => {}}>
+              <Icon name="shield" size={14} tone="3" />
+              <Txt size="small" tone="3">{t("composer.permission")}</Txt>
+            </Pressable>
+          }>
+            <PermissionMenu modes={modes()} currentModes={currentModes()} mode={permission()} ceiling={props.permissionCeiling} onChoose={(mode) => props.onPermission?.(mode)} />
+          </If>
+        </View>
+      </If>
     </View>
   );
 }
@@ -433,17 +436,17 @@ export function ModelPicker(props: ModelPickerProps) {
     <Popover
       open={open()}
       onOpenChange={(next) => open.set(next)}
-      placement="top"
+      placement={props.onPermission ? "top" : "bottom"}
       align="end"
       trigger={
         <MenuTrigger
           variant="picker"
           testID={props.testID}
-          leading={<If when={agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
-          label={pickerName(agent(), props.selection?.agentId, model())}
-          detail={effort() ? reasoningLabel(effort(), selected()) : undefined}
+          leading={<If when={props.triggerLabel ? undefined : agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
+          label={props.triggerLabel ?? pickerName(agent(), props.selection?.agentId, model())}
+          detail={!props.triggerLabel && effort() ? reasoningLabel(effort(), selected()) : undefined}
           detailTestID={`${props.testID}-effort`}
-          detailIcon={current()?.serviceTier && current()?.serviceTier !== "default" ? "zap" : undefined}
+          detailIcon={props.onPermission && current()?.serviceTier && current()?.serviceTier !== "default" ? "zap" : undefined}
         />
       }
     >

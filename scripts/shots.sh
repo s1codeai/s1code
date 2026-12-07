@@ -39,7 +39,7 @@ PYTHON
   export S1_FAKE_GITHUB_URL
 fi
 case "$file" in
-  app/App.test.tsx|app/visual/settings.test.tsx)
+  app/App.test.tsx|app/visual/settings.test.tsx|app/visual/commit-writing.test.tsx)
     export S1_TEST_ACP_REGISTRY_EXECUTABLE="$root/crates/s1-daemon/tests/fixtures/acp-registry/agent.py"
     export GH_CONFIG_DIR="$work/gh"
     unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN

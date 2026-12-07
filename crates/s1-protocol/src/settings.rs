@@ -463,6 +463,14 @@ pub struct SourceControlWritingStyle {
     pub custom_instructions: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceControlWritingStylePatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<SourceControlWritingStyleMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_instructions: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsagePrice {
     pub input: u64,
@@ -503,6 +511,8 @@ pub struct Settings {
     pub source_control_writing_style: SourceControlWritingStyle,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_control_writer_model_selection: Option<ModelSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_generation_model_selection: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub add_project_base_directory: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -596,13 +606,19 @@ pub struct SettingsUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_cleanup: Option<crate::worktree::WorktreeCleanupRules>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_control_writing_style: Option<SourceControlWritingStyle>,
+    pub source_control_writing_style: Option<SourceControlWritingStylePatch>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "deserialize_nullable_update"
     )]
     pub source_control_writer_model_selection: Option<Option<ModelSelection>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub text_generation_model_selection: Option<Option<ModelSelection>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub add_project_base_directory: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

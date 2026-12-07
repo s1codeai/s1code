@@ -205,6 +205,14 @@ mirror!(InteractionMode = task::InteractionMode { Plan, Default });
 mirror!(FollowUp = settings::FollowUp { Queue, Steer });
 
 mirror!(
+    SourceControlWritingStyleMode = settings::SourceControlWritingStyleMode {
+        RepoConventions,
+        ConventionalCommits,
+        Custom,
+    }
+);
+
+mirror!(
     AgentStatus = model::AgentStatus {
         Checking,
         Disabled,

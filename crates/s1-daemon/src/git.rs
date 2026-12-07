@@ -3,6 +3,7 @@ pub(crate) mod actions;
 mod auto_pull;
 pub(crate) mod background_fetch;
 pub(crate) mod branch_name;
+mod commit_writing;
 mod diff;
 pub(crate) mod head_watch;
 mod init;

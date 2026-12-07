@@ -139,7 +139,14 @@ function appCommands(): PaletteCommand[] {
     },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
-    { id: "action:source-control", label: t("settings.page.sourceControl"), group, icon: "branch", run: openSourceControlSettings },
+    {
+      id: "action:source-control",
+      label: t("settings.page.sourceControl"),
+      keywords: [t("settings.commit.style"), t("settings.commit.writerModel"), t("settings.commit.textModel")],
+      group,
+      icon: "branch",
+      run: openSourceControlSettings,
+    },
     { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => focusWorktreeSettings() },
   ];
 }

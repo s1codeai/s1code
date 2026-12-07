@@ -9,7 +9,7 @@ use crate::bridge::{Bridge, view_from};
 use crate::codes::{
     AgentKind, AgentStatus, Connection, EnvironmentKind, FailureCode, FollowUp, LimitWindowKind,
     OfflineReason, PermissionMode, ProjectKind, ProviderAuthStatus, ProviderState,
-    ProviderStatusMessage, Transport,
+    ProviderStatusMessage, SourceControlWritingStyleMode, Transport,
 };
 use crate::worktree::WorktreeCleanupRulesView;
 
@@ -101,6 +101,7 @@ pub struct AgentView {
     pub agent_id: String,
     pub name: String,
     pub available: bool,
+    pub text_model: Option<String>,
     pub status: AgentStatus,
     pub probe_pending: bool,
     pub version: Option<String>,
@@ -205,6 +206,10 @@ pub struct SettingsView {
     pub worktree_cleanup: WorktreeCleanupRulesView,
     pub default_to_worktree: bool,
     pub new_worktrees_start_from_origin: bool,
+    pub source_control_writing_mode: SourceControlWritingStyleMode,
+    pub source_control_custom_instructions: String,
+    pub source_control_writer_model_selection: Option<ModelSelectionView>,
+    pub text_generation_model_selection: Option<ModelSelectionView>,
     pub agents: Vec<AgentSettingsView>,
 }
 
@@ -317,6 +322,7 @@ pub fn agent(a: &AgentInfo) -> AgentView {
         agent_id: a.agent_id.clone(),
         name: a.name.clone(),
         available: a.available,
+        text_model: a.text_model.clone(),
         status: a.status.into(),
         probe_pending: a.probe_pending,
         version: a.version.clone(),
@@ -426,6 +432,16 @@ pub fn settings(s: &Settings) -> SettingsView {
         default_to_worktree: s.worktree_launch.mode
             == Some(s1_protocol::settings::ThreadEnvMode::Worktree),
         new_worktrees_start_from_origin: s.worktree_launch.start_from_origin.unwrap_or(true),
+        source_control_writing_mode: s.source_control_writing_style.mode.into(),
+        source_control_custom_instructions: s
+            .source_control_writing_style
+            .custom_instructions
+            .clone(),
+        source_control_writer_model_selection: s
+            .source_control_writer_model_selection
+            .clone()
+            .map(Into::into),
+        text_generation_model_selection: s.text_generation_model_selection.clone().map(Into::into),
         agents: s
             .agents
             .iter()
