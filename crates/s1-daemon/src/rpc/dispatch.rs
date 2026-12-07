@@ -20,9 +20,10 @@ use s1_protocol::ops::{
 };
 use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestPanelAct, PullRequestPanelGet,
-    PullRequestStackGet, SourceControlAppAccessGet, SourceControlDiscover,
-    SourceControlSignInCancel, SourceControlSignInStart, SourceControlSignInWait,
-    ThreadLinkPullRequest, ThreadUnlinkPullRequest,
+    PullRequestPanelStackGet, PullRequestStackGet, PullRequestStackRebase,
+    SourceControlAppAccessGet, SourceControlDiscover, SourceControlLookupRepository,
+    SourceControlPublishRepository, SourceControlSignInCancel, SourceControlSignInStart,
+    SourceControlSignInWait, ThreadLinkPullRequest, ThreadUnlinkPullRequest,
 };
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
@@ -133,7 +134,6 @@ routes! {
         ProjectRemove => |e, p| async move { done(e.remove_project(p).await) },
         ProjectEnsureScratch => |e, _| e.ensure_scratch_project(),
         ProjectWorktreeRefsGet => |e, p| e.project_worktree_refs(p),
-        ProjectCreateNew => |_, _| ready(reserved::<ProjectCreateNew>()),
         ProjectCloneStart => |e, p| e.start_project_clone(p),
         ProjectCloneCancel => |e, p| e.cancel_project_clone(p),
         ProjectCloneRetry => |e, p| e.retry_project_clone(p),
@@ -157,9 +157,6 @@ routes! {
             e.thread_git(&p.thread_id)?.commits(p.base.as_deref()).await
         },
         GitActionInfoGet => |e, p| async move { e.git_action_info(&p.thread_id).await },
-        GitResolvePullRequest => |_, _| ready(reserved::<GitResolvePullRequest>()),
-        GitPreparePullRequestThread => |_, _| ready(reserved::<GitPreparePullRequestThread>()),
-        PullRequestStackGet => |_, _| ready(reserved::<PullRequestStackGet>()),
         WorktreeSetupCancel => |e, p| ready(done(e.cancel_setup(&p.thread_id))),
         TerminalList => |e, p| e.list_terminals(p),
         TerminalWrite => |e, p| async move { done(e.write_terminal(p).await) },
@@ -174,6 +171,11 @@ routes! {
         ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
     }
     detached {
+        GitResolvePullRequest => |e, p| e.resolve_pull_request(p),
+        GitPreparePullRequestThread => |e, p| e.prepare_pull_request_thread(p),
+        ProjectCreateNew => |e, p| e.create_named_project(p),
+        SourceControlLookupRepository => |e, p| e.lookup_source_repository(p),
+        SourceControlPublishRepository => |e, p| e.publish_repository(p),
         SourceControlDiscover => |e, _| async move { Ok(e.forge().discover().await) },
         AcpRegistryList => |e, _| e.acp_registry_list(),
         AcpRegistryPrepare => |e, p| e.acp_registry_prepare(p),
@@ -189,6 +191,9 @@ routes! {
         GitStatusRefresh => |e, p| e.refresh_git_status(p.thread_id),
         PullRequestPanelGet => |e, p| e.pull_request_panel(p),
         PullRequestPanelAct => |e, p| e.act_on_pull_request(p),
+        PullRequestStackGet => |e, p| e.native_pull_request_stack(p),
+        PullRequestPanelStackGet => |e, p| e.pull_request_panel_stack(p),
+        PullRequestStackRebase => |e, p| e.rebase_pull_request_stack(p),
         GitRunStackedAction => |e, p| e.run_stacked_action(p),
         GitCommitMessageGenerate => |e, p| e.generate_commit_message(p),
         GitPull => |e, p| async move { e.pull_checkout(&p.thread_id).await },
@@ -250,6 +255,10 @@ mod tests {
         assert!(DETACHED.contains(&s1_protocol::ops::VcsInit::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelGet::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelAct::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelStackGet::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::PullRequestStackRebase::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::GitResolvePullRequest::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::GitPreparePullRequestThread::NAME));
     }
 
     #[test]

@@ -182,9 +182,29 @@ status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/73"
 date = "2026-12-07"
 
+[items."M16.13"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
+date = "2026-12-07"
+
+[items."M16.14"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
+date = "2026-12-07"
+
 [items."M16.16"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/73"
+date = "2026-12-07"
+
+[items."M16.17"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
+date = "2026-12-07"
+
+[items."M16.18"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
 date = "2026-12-07"
 
 [items."M16.2"]
@@ -481,6 +501,11 @@ status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/65"
 date = "2026-12-07"
 
+[items."M7.3"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
+date = "2026-12-07"
+
 [items."M7.4"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/73"
@@ -489,6 +514,11 @@ date = "2026-12-07"
 [items."M7.5"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/71"
+date = "2026-12-07"
+
+[items."M7.7"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
 date = "2026-12-07"
 
 [items."M7.H1"]

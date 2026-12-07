@@ -190,6 +190,9 @@ impl Engine {
             let Some(admin) = registration::stale_admin_directory(path, &common) else {
                 return Ok(result);
             };
+            if registration::has_submodule_metadata(&admin) {
+                return Ok(kept(path, Some(&candidate), Submodules));
+            }
             if self
                 .store()
                 .worktree_provision(path)?
@@ -427,8 +430,10 @@ impl Engine {
             return refuse(second.removal(path, ChangedSinceCheck));
         }
         let keep = intent.keep_rules(&second.settings.worktree_cleanup);
-        if inspect_repositories(path).await.is_some()
-            || inspect_files(path, &keep).await.is_some()
+        if inspect_files(path, &identity.registration.admin, &keep)
+            .await
+            .is_some()
+            || inspect_repositories(path).await.is_some()
             || operation_in_progress(&identity.registration.admin)
         {
             return refuse(second.removal(path, ChangedSinceCheck));

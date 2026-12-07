@@ -508,11 +508,23 @@ pub enum SourceControlWritingStyleMode {
     Custom,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SourceControlWritingStyle {
     pub mode: SourceControlWritingStyleMode,
     pub custom_instructions: String,
+    #[serde(skip_serializing_if = "is_true")]
+    pub follow_change_request_templates: bool,
+}
+
+impl Default for SourceControlWritingStyle {
+    fn default() -> Self {
+        Self {
+            mode: SourceControlWritingStyleMode::default(),
+            custom_instructions: String::new(),
+            follow_change_request_templates: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -521,6 +533,8 @@ pub struct SourceControlWritingStylePatch {
     pub mode: Option<SourceControlWritingStyleMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_instructions: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_change_request_templates: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

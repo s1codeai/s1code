@@ -6,9 +6,10 @@ use std::time::Duration;
 use s1_protocol::event::EnvEvent;
 use s1_protocol::model::ProjectSummary;
 use s1_protocol::project_clone::{
-    ProjectCloneActionParams, ProjectCloneActionResult, ProjectClonePhase, ProjectCloneSnapshot,
-    ProjectCloneStage, ProjectCloneStartParams, ProjectCloneStartResult,
+    ProjectCloneActionParams, ProjectCloneActionResult, ProjectClonePhase, ProjectCloneProtocol,
+    ProjectCloneSnapshot, ProjectCloneStage, ProjectCloneStartParams, ProjectCloneStartResult,
 };
+use s1_protocol::source_control::{SourceControlProviderKind, SourceControlRepositoryLookupInput};
 use s1_protocol::{ErrorCode, ProjectId, RpcError};
 use tokio::sync::{OwnedMutexGuard, watch};
 
@@ -149,8 +150,8 @@ impl Engine {
         self: &Arc<Self>,
         params: ProjectCloneStartParams,
     ) -> Result<ProjectCloneStartResult, RpcError> {
+        let remote = self.resolve_clone_remote(&params).await?;
         let _action = self.project_clones.action.lock().await;
-        let remote = CloneRemote::parse(&params.remote_url, params.protocol)?;
         let root = destination_path(&params.destination_path)?;
         let cwd = root.to_string_lossy().into_owned();
         let requested_id = params.project_id;
@@ -209,6 +210,30 @@ impl Engine {
             cwd,
             remote_url: remote.public_url().to_owned(),
         })
+    }
+
+    async fn resolve_clone_remote(
+        &self,
+        params: &ProjectCloneStartParams,
+    ) -> Result<CloneRemote, RpcError> {
+        let text = params.remote_url.trim();
+        if crate::forge::pull_requests::Repository::new("github.com", text).is_none() {
+            return CloneRemote::parse(text, params.protocol);
+        }
+        let repository = self
+            .lookup_source_repository(SourceControlRepositoryLookupInput {
+                provider: SourceControlProviderKind::GitHub,
+                repository: text.to_owned(),
+                cwd: None,
+            })
+            .await?;
+        let url = match params.protocol {
+            Some(ProjectCloneProtocol::Https) => repository.url,
+            None | Some(ProjectCloneProtocol::Auto | ProjectCloneProtocol::Ssh) => {
+                repository.ssh_url
+            }
+        };
+        CloneRemote::parse(&url, params.protocol)
     }
 
     fn register_clone_project(

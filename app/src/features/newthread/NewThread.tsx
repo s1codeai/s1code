@@ -17,6 +17,7 @@ import {
 import { ensureScratchProject, createThreadFromDraft, sendInitialMessage } from "../../store/threads";
 import type { AgentView, ModelSelectionView, PermissionMode, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
+import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
 import { composerInset } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
@@ -299,6 +300,18 @@ function Compose() {
         </Txt>
       </View>
       <If when={chosenProject()}>{(project) => <CloneProgress project={project()} />}</If>
+      <If when={workspace().pullRequestCheckout}>
+        {(checkout) => (
+          <View class="min-w-0 flex-row items-center gap-2 px-4 pb-1" testID="pr-thread-draft">
+            <Icon name="pull-request" size={14} tone="3" />
+            <Txt size="small" tone="2" lines={1} shrink>
+              {t("prThread.draft", {
+                number: checkout().pullRequest.number, title: checkout().pullRequest.title, branch: checkout().branch,
+              })}
+            </Txt>
+          </View>
+        )}
+      </If>
       <ComposerBar
         project={chosenProject()}
         files={!noWorkspace()}

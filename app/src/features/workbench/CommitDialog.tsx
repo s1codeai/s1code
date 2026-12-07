@@ -24,6 +24,8 @@ const phaseLabels: Record<GitActionProgressLabel, () => string> = {
   generatingCommitMessage: () => t("git.progress.generatingCommit"),
   committing: () => t("git.progress.committing"),
   pushing: () => t("git.progress.pushing"),
+  generatingPrContent: () => t("git.progress.generatingPr"),
+  creatingPr: () => t("git.progress.creatingPr"),
 };
 
 export function GitProgress(props: { actions: GitActionProgressView[] }) {
@@ -59,28 +61,29 @@ export function GitProgress(props: { actions: GitActionProgressView[] }) {
 }
 
 function commitLabel(git: GitActionsState): string {
-  return git.target()?.push ? t("git.action.commitPush") : t("git.action.commit");
+  if (git.target()?.action === "commitPushPr") return t("git.action.commitPushPr");
+  return git.target()?.action === "commitPush" ? t("git.action.commitPush") : t("git.action.commit");
 }
 
 function confirmTitle(git: GitActionsState): string {
-  return git.target()?.push ? t("git.action.confirmCommitPush") : t("git.action.confirmDefault");
+  return git.target()?.action === "commitPush" ? t("git.action.confirmCommitPush") : t("git.action.confirmDefault");
 }
 
 function dialogTitle(git: GitActionsState): string {
-  if (git.retryBranch()) return t("git.action.push");
+  if (git.retryBranch()) return git.target()?.action === "commitPushPr" ? t("git.action.createPr") : t("git.action.push");
   return git.confirmation() ? confirmTitle(git) : commitLabel(git);
 }
 
 function confirmLabel(git: GitActionsState): string {
-  if (git.retryBranch()) return t("git.action.retryPush");
+  if (git.retryBranch()) return git.target()?.action === "commitPushPr" ? t("git.action.retryPr") : t("git.action.retryPush");
   if (!git.confirmation()) return commitLabel(git);
   const branch = git.dialogInfo()?.branch ?? "";
-  return git.target()?.push ? t("git.action.commitPushTo", { branch }) : t("git.action.commitTo", { branch });
+  return git.target()?.action === "commitPush" ? t("git.action.commitPushTo", { branch }) : t("git.action.commitTo", { branch });
 }
 
 function confirmBody(git: GitActionsState): string {
   const branch = git.dialogInfo()?.branch ?? "";
-  return git.target()?.push ? t("git.action.confirmCommitPushBody", { branch }) : t("git.action.confirmBody", { branch });
+  return git.target()?.action === "commitPush" ? t("git.action.confirmCommitPushBody", { branch }) : t("git.action.confirmBody", { branch });
 }
 
 export function CommitDialog(props: { git: GitActionsState; thread: ThreadView }) {
@@ -112,7 +115,7 @@ export function CommitDialog(props: { git: GitActionsState; thread: ThreadView }
         <Txt>{confirmBody(git)}</Txt>
       </If>
       <If when={git.retryBranch()}>
-        <Txt>{t("git.action.commitSucceeded")}</Txt>
+        <Txt>{git.target()?.action === "commitPushPr" ? t("git.action.commitSucceededPr") : t("git.action.commitSucceeded")}</Txt>
       </If>
       <GitProgress actions={git.progress()} />
       <If when={git.dialogInfo()?.unresolvedConflicts}>

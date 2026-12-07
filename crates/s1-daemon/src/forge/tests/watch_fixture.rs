@@ -154,10 +154,7 @@ async fn fake_ci_failure_wakes_once_and_changes_while_offline_survive_restart() 
         subagent: false,
         capabilities: [Capability::PullRequests].into(),
     };
-    let context = tools::Context {
-        engine: &engine,
-        scope: &scope,
-    };
+    let context = tools::Context::new(&engine, &scope);
     let args = json!({"number": 1, "tailLines": 1})
         .as_object()
         .unwrap()

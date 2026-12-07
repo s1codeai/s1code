@@ -53,12 +53,25 @@ mirror!(
 );
 
 mirror!(
+    RepositoryVisibility = source_control::SourceControlRepositoryVisibility { Private, Public }
+);
+mirror!(
+    RepositoryPublishStatus = source_control::SourceControlPublishStatus {
+        Pushed,
+        RemoteAdded
+    }
+);
+mirror!(CloneProtocol = project_clone::ProjectCloneProtocol { Auto, Ssh, Https });
+
+mirror!(
     PullRequestState = pull_request::PullRequestState {
         Open,
         Closed,
         Merged
     }
 );
+
+mirror!(PullRequestPanelStackKind = panel::PullRequestPanelStackKind { Native, Derived });
 
 mirror!(
     PullRequestMergeMethod = pull_request::PullRequestMergeMethod {
@@ -118,6 +131,7 @@ mirror!(
         WorktreeUnavailable,
         WorktreeFetchFailed,
         WorktreeCreateFailed,
+        WorktreeSparsePatternsUnavailable,
         WorktreeNoCommits,
         AlreadyResolved,
         PermissionExpired,
@@ -399,6 +413,7 @@ mirror!(
         AgentAuthRequired,
         SideChatContext,
         BranchNotRenamed,
+        WorktreeSubmodulesFailed,
     }
 );
 
@@ -563,6 +578,8 @@ mirror!(
         Detached,
         Commit,
         CommitPush,
+        CommitPushPr,
+        CreatePr,
         Push,
         Pull,
         Diverged,
@@ -585,6 +602,8 @@ mirror!(
         GeneratingCommitMessage,
         Committing,
         Pushing,
+        GeneratingPrContent,
+        CreatingPr,
     }
 );
 
@@ -606,13 +625,22 @@ mirror!(
     }
 );
 mirror!(
+    WorktreeSubmodules = settings::WorktreeSubmodules {
+        Recursive,
+        TopLevel,
+        None,
+    }
+);
+mirror!(
     WorktreeSetup = worktree::WorktreeSetup {
         FetchingBase,
         Creating,
+        Submodules,
         Naming,
         Cancelling,
         Cancelled,
-        Failed
+        Failed,
+        SparsePatternsUnavailable,
     }
 );
 mirror!(
@@ -631,6 +659,7 @@ mirror!(
         NotLinked,
         External,
         NestedRepository,
+        Submodules,
         Dirty,
         IgnoredFiles,
         Running,

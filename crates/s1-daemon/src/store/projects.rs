@@ -120,15 +120,17 @@ impl Store {
         id: &ProjectId,
         name: Option<&str>,
         default_agent_id: Option<&str>,
+        sparse_patterns: Option<Option<&str>>,
         at: Timestamp,
     ) -> StoreResult<ProjectSummary> {
         let changed = self.conn.locked().execute(
             "UPDATE projects SET
                 name = COALESCE(?2, name),
                 default_agent_id = NULLIF(COALESCE(?3, default_agent_id), ''),
+                worktree_sparse_patterns_path = CASE WHEN ?5 THEN ?6 ELSE worktree_sparse_patterns_path END,
                 updated_at = ?4
              WHERE project_id = ?1",
-            params![id.as_str(), name, default_agent_id, at],
+            params![id.as_str(), name, default_agent_id, at, sparse_patterns.is_some(), sparse_patterns.flatten()],
         )?;
         if changed == 0 {
             return Err(StoreError::NotFound("project"));

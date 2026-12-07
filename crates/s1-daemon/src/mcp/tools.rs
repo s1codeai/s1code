@@ -68,6 +68,8 @@ s1_protocol::string_enum! {
         UnlinkPullRequests => "unlink_pull_requests",
         ListThreadPullRequests => "list_thread_pull_requests",
         ReadPullRequest => "pull_request_read",
+        CreatePullRequest => "pull_request_create",
+        UpdatePullRequest => "pull_request_update",
         MergePullRequest => "pull_request_merge",
         RespondToPullRequest => "pull_request_respond",
         ReviewPullRequest => "pull_request_review",
@@ -88,6 +90,8 @@ impl ToolName {
                 | Self::UnlinkPullRequests
                 | Self::ListThreadPullRequests
                 | Self::ReadPullRequest
+                | Self::CreatePullRequest
+                | Self::UpdatePullRequest
                 | Self::MergePullRequest
                 | Self::RespondToPullRequest
                 | Self::ReviewPullRequest
@@ -102,6 +106,7 @@ impl ToolName {
 pub struct Context<'a> {
     pub engine: &'a Arc<Engine>,
     pub scope: &'a Scope,
+    pub(super) push_approval: super::push_approval::ClientInput<'a>,
 }
 
 impl Context<'_> {
@@ -200,6 +205,16 @@ impl Context<'_> {
     }
 }
 
+impl<'a> Context<'a> {
+    pub fn new(engine: &'a Arc<Engine>, scope: &'a Scope) -> Self {
+        Self {
+            engine,
+            scope,
+            push_approval: Default::default(),
+        }
+    }
+}
+
 pub fn delegated_from(sender: &ThreadSummary) -> DelegatedFrom {
     DelegatedFrom {
         parent_thread_id: sender.thread_id.clone(),
@@ -253,6 +268,7 @@ pub fn parse_thread_link(text: &str) -> Option<ThreadId> {
 pub enum CallError {
     Arguments(String),
     Failed(ToolError),
+    InputRequired(rmcp::model::InputRequiredResult),
 }
 
 impl From<ToolError> for CallError {
@@ -300,6 +316,8 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::UnlinkPullRequests => encode(pull_requests::unlink_many(cx, decode(args)?)),
         ToolName::ListThreadPullRequests => encode(pull_requests::list(cx, decode(args)?)),
         ToolName::ReadPullRequest => encode(pull_requests::read(cx, decode(args)?).await),
+        ToolName::CreatePullRequest => encode(Ok(pull_requests::create(cx, decode(args)?).await?)),
+        ToolName::UpdatePullRequest => encode(pull_requests::update(cx, decode(args)?).await),
         ToolName::MergePullRequest => encode(pull_requests::merge(cx, decode(args)?).await),
         ToolName::RespondToPullRequest => encode(pull_requests::respond(cx, decode(args)?).await),
         ToolName::ReviewPullRequest => encode(pull_requests::review(cx, decode(args)?).await),

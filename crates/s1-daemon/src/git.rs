@@ -3,18 +3,27 @@ pub(crate) mod actions;
 mod auto_pull;
 pub(crate) mod background_fetch;
 pub(crate) mod branch_name;
+mod change_request;
 pub(crate) mod clone;
 mod commit_writing;
 mod diff;
 pub(crate) mod head_watch;
 mod init;
 pub(crate) mod porcelain;
+mod pr_template;
 pub mod process;
+mod pull_request_thread;
+mod push_guard;
 pub(crate) mod refs;
 pub(crate) mod repo;
+mod repository_publish;
+mod stack_rebase;
 mod stacked;
 pub(crate) mod text_generation;
 pub(crate) mod thread_status;
+
+pub(crate) use change_request::OpenedChangeRequest;
+pub(crate) use push_guard::PushHooks;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -97,24 +106,59 @@ impl Git {
     pub(crate) async fn github_repository(
         &self,
     ) -> Option<crate::forge::pull_requests::Repository> {
-        let remotes = self.line(&["remote", "-v"]).await?;
-        let fetch = |line: &str| {
-            let (remote, entry) = line.split_once('\t')?;
-            let url = entry.strip_suffix(" (fetch)")?;
-            Some((
-                remote.to_owned(),
-                crate::forge::pull_requests::Repository::from_remote(url)?,
-            ))
-        };
-        remotes
-            .lines()
-            .filter_map(fetch)
+        self.github_remotes()
+            .await
+            .into_iter()
             .min_by_key(|(name, _)| match name.as_str() {
                 "origin" => 0,
                 "upstream" => 1,
                 _ => 2,
             })
             .map(|(_, repo)| repo)
+    }
+
+    async fn github_remotes(&self) -> Vec<(String, crate::forge::pull_requests::Repository)> {
+        use crate::forge::pull_requests::Repository;
+
+        let Some(effective) = self.line(&["remote", "-v"]).await else {
+            return Vec::new();
+        };
+        let fetch_urls: Vec<_> = effective
+            .lines()
+            .filter_map(|line| {
+                let (name, entry) = line.split_once('\t')?;
+                Some((name, entry.strip_suffix(" (fetch)")?))
+            })
+            .collect();
+        let mut remotes: Vec<_> = fetch_urls
+            .iter()
+            .filter_map(|(name, url)| Some(((*name).to_owned(), Repository::from_remote(url)?)))
+            .collect();
+        if remotes.len() == fetch_urls.len() {
+            return remotes;
+        }
+        let Some(raw) = self
+            .line(&["config", "--null", "--get-regexp", "^remote\\..*\\.url$"])
+            .await
+        else {
+            return remotes;
+        };
+        let mut seen: std::collections::HashSet<_> =
+            remotes.iter().map(|(name, _)| name.clone()).collect();
+        remotes.extend(raw.split('\0').filter_map(|entry| {
+            let (key, url) = entry.split_once('\n')?;
+            let remote = key.strip_prefix("remote.")?.strip_suffix(".url")?;
+            if !seen.insert(remote.to_owned()) {
+                return None;
+            }
+            Some((remote.to_owned(), Repository::from_remote(url)?))
+        }));
+        remotes
+    }
+
+    pub(crate) async fn prepared_pull_request(&self, branch: &str) -> Option<String> {
+        let key = format!("branch.{branch}.s1codePullRequest");
+        self.line(&["config", "--local", "--get", &key]).await
     }
 
     pub fn new(root: &Path, path_env: Option<&str>) -> Self {
@@ -146,15 +190,23 @@ impl Git {
     }
 
     async fn listing(&self, args: &[&str], separator: u8) -> Result<Vec<u8>, RpcError> {
-        let command = self
-            .command(args)
+        self.run_listing(args, separator, self.command(args)).await
+    }
+
+    async fn run_listing(
+        &self,
+        args: &[&str],
+        separator: u8,
+        command: GitCommand,
+    ) -> Result<Vec<u8>, RpcError> {
+        let command = command
             .max_output_bytes(LISTING_MAX_OUTPUT_BYTES)
             .timeout(LISTING_TIMEOUT);
         Ok(whole_records(self.run(args, command).await?, separator))
     }
 
-    async fn patch(&self, args: &[&str]) -> Result<(String, bool), RpcError> {
-        let command = self.command(args).max_output_bytes(PATCH_MAX_OUTPUT_BYTES);
+    async fn patch(&self, args: &[&str], command: GitCommand) -> Result<(String, bool), RpcError> {
+        let command = command.max_output_bytes(PATCH_MAX_OUTPUT_BYTES);
         let output = self.run(args, command).await?;
         let mut text = lossy(&output.stdout);
         if output.stdout_truncated {
@@ -476,13 +528,17 @@ impl Git {
             .map(|u| u.file)
             .collect();
         let head = self.head_or_empty().await?;
-        let (tracked, ..) = self.tracked(&[head], false, Patches::Skip, None).await?;
+        let (tracked, ..) = self
+            .tracked(&[head], false, Patches::Skip, None, None)
+            .await?;
         let uncommitted = stat(tracked.iter().chain(&untracked));
         let base_ref = self.default_base().await;
         let against_base = match &base_ref {
             Some(base) => {
                 let from = self.merge_base(base).await?;
-                let (tracked, ..) = self.tracked(&[from], false, Patches::Skip, None).await?;
+                let (tracked, ..) = self
+                    .tracked(&[from], false, Patches::Skip, None, None)
+                    .await?;
                 stat(tracked.iter().chain(&untracked))
             }
             None => DiffStat::default(),

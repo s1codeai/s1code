@@ -370,6 +370,55 @@ pub struct GitPullRequestRefInput {
     pub reference: String,
 }
 
+pub fn checkout_reference(input: &str) -> Option<String> {
+    let input = input.trim();
+    if reference_url_number(input).is_some() {
+        return Some(input.to_owned());
+    }
+    let tokens = crate::shell::effective_words(input)?;
+    let value = match tokens.as_slice() {
+        [_, pr, checkout, reference]
+            if crate::shell::program(&tokens) == Some("gh")
+                && pr == "pr"
+                && checkout == "checkout" =>
+        {
+            reference.as_str()
+        }
+        [value] if value == input => input,
+        _ => return None,
+    };
+    let number = value.strip_prefix('#').unwrap_or(value);
+    if number.bytes().all(|byte| byte.is_ascii_digit())
+        && let Ok(number) = number.parse::<NonZeroU32>()
+    {
+        return Some(number.get().to_string());
+    }
+    reference_url_number(value).map(|_| value.to_owned())
+}
+
+fn reference_url_number(value: &str) -> Option<NonZeroU32> {
+    let (host, path) = value
+        .strip_prefix("https://")
+        .or_else(|| value.strip_prefix("http://"))?
+        .split_once('/')?;
+    if host.is_empty() || value.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let mut parts = path.split(['?', '#']).next()?.split('/');
+    let owner = parts.next()?;
+    let repo = parts.next()?;
+    if owner.is_empty() || repo.is_empty() || parts.next()? != "pull" {
+        return None;
+    }
+    let number = parts.next()?;
+    number
+        .bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then_some(number)?
+        .parse()
+        .ok()
+}
+
 crate::string_enum! {
     pub enum GitPreparePullRequestThreadMode { Local => "local", Worktree => "worktree" }
 }

@@ -214,6 +214,272 @@ fn exit_code(items: &[Item]) -> Option<i32> {
 }
 
 #[tokio::test]
+async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
+    use s1_protocol::Request;
+    use s1_protocol::ops::{ProjectCreateNew, ProjectCreateNewParams, ProjectCreateNewResult};
+    use std::os::unix::fs::PermissionsExt;
+
+    let (temp, repo) = sandbox();
+    let tool = temp.path().join("git");
+    std::fs::write(&tool, "#!/bin/sh\nif [ \"$3\" = commit ]; then\n  printf 'Author identity unknown\\n' >&2\n  exit 128\nfi\nPATH=\"${PATH#*:}\" exec git \"$@\"\n").unwrap();
+    std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let path = format!(
+        "{}:{}",
+        temp.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let launcher = common::fake_launcher_with_env(Duration::ZERO, [("PATH".into(), path)].into());
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    let request = Request::new::<ProjectCreateNew>(
+        "create",
+        &ProjectCreateNewParams {
+            name: "Café & Crème".into(),
+        },
+    )
+    .unwrap();
+    let first: ProjectCreateNewResult =
+        serde_json::from_value(h.engine.handle(&request).await.unwrap()).unwrap();
+    let second: ProjectCreateNewResult =
+        serde_json::from_value(h.engine.handle(&request).await.unwrap()).unwrap();
+    let root = Path::new(&first.workspace_root);
+    assert_eq!(root.file_name().unwrap(), "cafe-creme");
+    assert!(second.workspace_root.ends_with("/cafe-creme-2"));
+    assert!(root.join(".git").is_dir());
+    assert!(root.join("assets/icon.svg").is_file());
+    assert!(
+        std::fs::read_to_string(root.join("README.md"))
+            .unwrap()
+            .contains("# Café & Crème")
+    );
+    assert_eq!(
+        first.commit_error.unwrap().params["reason"],
+        "git_identity_missing"
+    );
+    assert_eq!(
+        h.engine
+            .store()
+            .project(&first.project_id)
+            .unwrap()
+            .workspace_root,
+        first.workspace_root
+    );
+}
+
+#[cfg(feature = "fake-agent")]
+#[tokio::test]
+async fn publishing_an_unborn_branch_creates_a_private_repo_and_adds_its_remote() {
+    use s1_protocol::Request;
+    use s1_protocol::ops::{SourceControlLookupRepository, SourceControlPublishRepository};
+    use s1_protocol::source_control::{
+        SourceControlProviderKind, SourceControlPublishRepositoryInput,
+        SourceControlPublishRepositoryResult, SourceControlPublishStatus,
+        SourceControlRepositoryLookupInput, SourceControlRepositoryVisibility,
+    };
+    let (temp, repo) = sandbox();
+    let (_server, state, origin) = github_fixture(temp.path()).await;
+    let empty = temp.path().join("empty");
+    std::fs::create_dir(&empty).unwrap();
+    git(&empty, &["init", "--initial-branch=main"]);
+    git(&empty, &["remote", "add", "origin", repo.to_str().unwrap()]);
+    let launcher = common::fake_launcher_with_env(
+        Duration::ZERO,
+        [("S1_FAKE_GITHUB_URL".into(), origin)].into(),
+    );
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    let provider = SourceControlProviderKind::GitHub;
+    let lookup = Request::new::<SourceControlLookupRepository>(
+        "lookup",
+        &SourceControlRepositoryLookupInput {
+            provider,
+            repository: "s1-test/demo".into(),
+            cwd: None,
+        },
+    )
+    .unwrap();
+    let found = h.engine.handle(&lookup).await.unwrap();
+    assert_eq!(found["sshUrl"], "git@github.com:s1-test/demo.git");
+    let request = Request::new::<SourceControlPublishRepository>(
+        "publish",
+        &SourceControlPublishRepositoryInput {
+            cwd: empty.to_str().unwrap().to_owned(),
+            provider,
+            repository: "team/parser".into(),
+            visibility: SourceControlRepositoryVisibility::Private,
+            remote_name: None,
+            protocol: None,
+        },
+    )
+    .unwrap();
+    let published: SourceControlPublishRepositoryResult =
+        serde_json::from_value(h.engine.handle(&request).await.unwrap()).unwrap();
+    assert_eq!(published.status, SourceControlPublishStatus::RemoteAdded);
+    assert_eq!(published.branch, "main");
+    assert_ne!(published.remote_name, "origin");
+    assert_eq!(
+        git(
+            &empty,
+            &[
+                "config",
+                "--get",
+                &format!("remote.{}.url", published.remote_name)
+            ]
+        )
+        .trim(),
+        "git@github.com:team/parser.git"
+    );
+    assert_eq!(
+        git(&empty, &["remote", "get-url", "origin"]).trim(),
+        repo.to_str().unwrap()
+    );
+    let fixture: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(state).unwrap()).unwrap();
+    assert_eq!(
+        fixture["values"]["repositories"]["team/parser"]["private"],
+        true
+    );
+}
+
+#[cfg(feature = "fake-agent")]
+#[tokio::test]
+async fn mcp_pull_request_push_asks_before_running_hooks_and_reports_skips() {
+    use s1_protocol::event::TurnTrigger;
+    use s1_protocol::ids::TurnId;
+    use serde_json::{Value, json};
+    use std::os::unix::fs::PermissionsExt;
+
+    let (temp, repo) = sandbox();
+    let (_server, state, origin) = github_fixture(temp.path()).await;
+    git(&repo, &["remote", "set-head", "origin", "main"]);
+    let original = git(&repo, &["remote", "get-url", "origin"]);
+    let github = "https://github.com/s1-test/demo.git";
+    git(&repo, &["remote", "set-url", "origin", github]);
+    git(
+        &repo,
+        &[
+            "config",
+            &format!("url.{}.pushInsteadOf", original.trim()),
+            github,
+        ],
+    );
+    git(&repo, &["switch", "-c", "pr-test"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Update the parser",
+        ],
+    );
+    git(&repo, &["config", "core.hooksPath", ".git/hooks"]);
+    let hook = repo.join(".git/hooks/pre-push");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nprintf 'ran\\n' >> .git/push-hook-ran\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let ran = repo.join(".git/push-hook-ran");
+    let launcher = common::fake_launcher_with_env(
+        Duration::ZERO,
+        [("S1_FAKE_GITHUB_URL".into(), origin)].into(),
+    );
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    h.engine
+        .store()
+        .start_turn(&h.thread, &TurnId::new(), TurnTrigger::User, now_ms())
+        .unwrap();
+    let token = h
+        .engine
+        .mcp()
+        .registry
+        .issue(&h.thread, "fake", false, BTreeSet::new())
+        .1;
+    let endpoint = h.engine.mcp().endpoint().unwrap();
+    let client = reqwest::Client::new();
+    let modern = "2026-07-28";
+    let rpc = |version: &'static str, method: &'static str, mut params: Value| {
+        if version == modern {
+            params["_meta"] = json!({
+                "io.modelcontextprotocol/protocolVersion": modern,
+                "io.modelcontextprotocol/clientCapabilities": {"elicitation":{"form":{}}},
+            });
+        }
+        let req = client
+            .post(endpoint)
+            .bearer_auth(&token)
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", version)
+            .header("Mcp-Method", method)
+            .header("Mcp-Name", params["name"].as_str().unwrap())
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}));
+        async move {
+            let response = req.send().await.unwrap();
+            let status = response.status();
+            let body = response.text().await.unwrap();
+            assert!(status.is_success(), "{status} {body}");
+            let value: Value = serde_json::from_str(&body).unwrap_or_else(|_| panic!("{body}"));
+            assert!(value.get("error").is_none(), "{value}");
+            value["result"].clone()
+        }
+    };
+    let create = json!({"name":"pull_request_create","arguments":{"title":"Update the parser","body":"Details"}});
+    let question = rpc(modern, "tools/call", create.clone()).await;
+    assert_eq!(question["resultType"], "input_required", "{question}");
+    assert_eq!(
+        question["inputRequests"]["push-hooks"]["method"],
+        "elicitation/create"
+    );
+    assert!(!ran.exists());
+    let answer = |question: &Value, action: &str| {
+        let mut request = create.clone();
+        request["requestState"] = question["requestState"].clone();
+        request["inputResponses"] =
+            json!({"push-hooks":{"action": action, "content": {"approved": true}}});
+        request
+    };
+    let denied = rpc(modern, "tools/call", answer(&question, "decline")).await;
+    assert_eq!(denied["isError"], true);
+    assert!(!ran.exists());
+    let question = rpc(modern, "tools/call", create.clone()).await;
+    let created = rpc(modern, "tools/call", answer(&question, "accept")).await;
+    assert_eq!(created["structuredContent"]["created"], true, "{created}");
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "ran\n");
+    let updated = rpc(
+        modern,
+        "tools/call",
+        json!({"name":"pull_request_update","arguments":{"number":1,"title":"Refine the parser"}}),
+    )
+    .await;
+    assert_eq!(updated["structuredContent"]["number"], 1, "{updated}");
+    let forge: Value = serde_json::from_str(&std::fs::read_to_string(state).unwrap()).unwrap();
+    assert_eq!(forge["values"]["pull"]["title"], "Refine the parser");
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Follow up",
+        ],
+    );
+    let reused = rpc("2025-06-18", "tools/call", create).await;
+    assert_eq!(reused["structuredContent"]["created"], false, "{reused}");
+    assert!(
+        reused["structuredContent"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("push hooks were not run")
+    );
+    assert_eq!(std::fs::read_to_string(ran).unwrap(), "ran\n");
+}
+
+#[tokio::test]
 async fn sandbox_github_commands_and_models_drive_the_same_fixture() {
     let (temp, repo) = sandbox();
     let (mut server, state, origin) = github_fixture(temp.path()).await;
@@ -2494,11 +2760,6 @@ async fn git_stacked_commit_creates_a_branch_and_skips_a_clean_checkout() {
     request.params["actionId"] = "detached".into();
     let error = h.engine.handle(&request).await.unwrap_err();
     assert_eq!(error.params["reason"], "detached_head");
-    request.params["action"] = "create_pr".into();
-    assert_eq!(
-        h.engine.handle(&request).await.unwrap_err().params["field"],
-        "action"
-    );
 }
 
 #[tokio::test]

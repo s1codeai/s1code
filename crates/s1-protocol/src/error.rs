@@ -18,6 +18,7 @@ string_enum! {
         WorktreeUnavailable => "worktree_unavailable",
         WorktreeFetchFailed => "worktree_fetch_failed",
         WorktreeCreateFailed => "worktree_create_failed",
+        WorktreeSparsePatternsUnavailable => "worktree_sparse_patterns_unavailable",
         WorktreeNoCommits => "worktree_no_commits",
 
         AlreadyResolved => "already_resolved",

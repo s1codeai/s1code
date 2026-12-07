@@ -28,9 +28,15 @@ use crate::codes::{
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
-use crate::pr_panel::{self, PullRequestPanelKey, PullRequestPanelLoad};
+use crate::pr_panel::{
+    self, PullRequestPanelKey, PullRequestPanelLoad, PullRequestStackLoad, StackPinView,
+    StackRebaseResult,
+};
 use crate::rpc::{self, project_ref, thread_ref};
-use crate::source_control::{self, SourceControlDiscoveryView};
+use crate::source_control::{
+    self, NewProjectView, PublishRepositoryOptions, PublishRepositoryView, RepositoryLookupView,
+    SourceControlDiscoveryView,
+};
 use crate::state::local;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::view::env::{
@@ -228,6 +234,25 @@ impl Client {
         source_control::discover(&env_id).await
     }
 
+    pub async fn lookup_source_repository(
+        env_id: String,
+        repository: String,
+    ) -> RepositoryLookupView {
+        source_control::lookup(&env_id, repository).await
+    }
+
+    pub async fn create_named_project(env_id: String, name: String) -> NewProjectView {
+        source_control::create_project(&env_id, name).await
+    }
+
+    pub async fn publish_repository(
+        env_id: String,
+        cwd: String,
+        options: PublishRepositoryOptions,
+    ) -> PublishRepositoryView {
+        source_control::publish(&env_id, cwd, options).await
+    }
+
     pub async fn acp_registry_prepare(
         agent_id: String,
         version: String,
@@ -423,6 +448,27 @@ impl Client {
         actions::created(actions::create_thread(&env_id, project_id, agent_id, options).await)
     }
 
+    pub async fn resolve_pull_request(
+        env_id: String,
+        cwd: String,
+        reference: String,
+    ) -> crate::pr_thread::PullRequestResolutionView {
+        crate::pr_thread::resolve(&env_id, cwd, reference).await
+    }
+
+    pub fn pull_request_reference(reference: String) -> Option<String> {
+        s1_protocol::pull_request::checkout_reference(&reference)
+    }
+
+    pub async fn prepare_pull_request_thread(
+        env_id: String,
+        cwd: String,
+        reference: String,
+        mode: crate::pr_thread::PullRequestCheckoutMode,
+    ) -> crate::pr_thread::PullRequestPreparationView {
+        crate::pr_thread::prepare(&env_id, cwd, reference, mode).await
+    }
+
     pub async fn resolve_permission(
         env_id: String,
         request_id: String,
@@ -607,6 +653,20 @@ impl Client {
         actions::perform::<ProjectRemove>(&env_id, &project_ref(project_id)).await
     }
 
+    pub async fn set_project_sparse_patterns(
+        env_id: String,
+        project_id: String,
+        path: Option<String>,
+    ) -> ActionResult {
+        let params = ProjectUpdateParams {
+            project_id: ProjectId::from_raw(project_id),
+            name: None,
+            default_agent_id: None,
+            worktree_sparse_patterns_path: Some(path),
+        };
+        actions::perform::<ProjectUpdate>(&env_id, &params).await
+    }
+
     pub async fn load_older(env_id: String, thread_id: String) -> ActionResult {
         if !local(&env_id) {
             return ActionResult::failed(FailureCode::UnknownEnvironment);
@@ -696,17 +756,43 @@ impl Client {
         key: PullRequestPanelKey,
         method: PullRequestMergeMethod,
         expected_head_sha: String,
+        pin: Option<StackPinView>,
     ) -> ActionResult {
-        pr_panel::act(
-            &env_id,
-            thread_id,
-            key,
-            s1_protocol::pull_request::panel::PullRequestPanelAction::Merge {
+        use s1_protocol::pull_request::panel::PullRequestPanelAction;
+        let action = if let Some(pin) = pin {
+            let Some((stack_number, expected_stack_heads)) = pin.into_pin() else {
+                return ActionResult::failed(FailureCode::InvalidParams);
+            };
+            PullRequestPanelAction::MergeStack {
                 method: method.into(),
                 expected_head_sha,
-            },
-        )
-        .await
+                stack_number,
+                expected_stack_heads,
+            }
+        } else {
+            PullRequestPanelAction::Merge {
+                method: method.into(),
+                expected_head_sha,
+            }
+        };
+        pr_panel::act(&env_id, thread_id, key, action).await
+    }
+
+    pub async fn pull_request_stack(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+    ) -> PullRequestStackLoad {
+        pr_panel::load_stack(&env_id, thread_id, key).await
+    }
+
+    pub async fn rebase_pull_request_stack(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+        pin: StackPinView,
+    ) -> StackRebaseResult {
+        pr_panel::rebase_stack(&env_id, thread_id, key, pin).await
     }
 
     pub async fn mark_pull_request_ready(

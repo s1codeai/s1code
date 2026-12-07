@@ -24,6 +24,7 @@ use crate::forge::{
 use crate::git::Git;
 use crate::sync::LockExt;
 
+mod stack;
 pub(crate) mod watch;
 mod watch_state;
 
@@ -36,27 +37,54 @@ type CacheEntry = Arc<tokio::sync::Mutex<Option<CacheValue>>>;
 pub(crate) struct BranchCache(Mutex<HashMap<CacheKey, CacheEntry>>);
 
 impl Engine {
-    fn panel_repository(
+    async fn panel_repository(
         &self,
         target: &PullRequestPanelTarget,
         write: bool,
     ) -> Result<Repository, RpcError> {
         let thread = self.store().thread(&target.thread_id)?;
-        let associated = visible_pull_requests(&thread)
-            .iter()
-            .any(|link| link.identity.key.matches(&target.key));
-        if !associated || (write && thread.archived) {
+        let links = visible_pull_requests(&thread);
+        if (write && thread.archived)
+            || !links
+                .iter()
+                .any(|link| stack::same_repository(&link.identity.key, &target.key))
+        {
             return Err(RpcError::not_found("pull_request", target.key.number));
         }
-        Repository::new(&target.key.host, &target.key.repository)
-            .ok_or_else(|| ErrorCode::InvalidParams.into())
+        let repo = Repository::new(&target.key.host, &target.key.repository)
+            .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams))?;
+        if links
+            .iter()
+            .any(|link| link.identity.key.matches(&target.key))
+        {
+            return Ok(repo);
+        }
+        let related = self
+            .forge()
+            .native_stack(&repo, target.key.number)
+            .await
+            .map_err(pull_request_error)?
+            .is_some_and(|stack| {
+                links.iter().any(|link| {
+                    stack::same_repository(&link.identity.key, &target.key)
+                        && stack
+                            .layers
+                            .iter()
+                            .any(|layer| layer.number == link.identity.key.number)
+                })
+            });
+        if related {
+            Ok(repo)
+        } else {
+            Err(RpcError::not_found("pull_request", target.key.number))
+        }
     }
 
     pub(crate) async fn pull_request_panel(
         &self,
         request: PullRequestPanelRequest,
     ) -> Result<Box<PullRequestPanel>, RpcError> {
-        let repo = self.panel_repository(&request.target, false)?;
+        let repo = self.panel_repository(&request.target, false).await?;
         self.forge()
             .pull_request_panel(
                 &repo,
@@ -73,7 +101,7 @@ impl Engine {
         &self,
         request: PullRequestPanelActionRequest,
     ) -> Result<PullRequestPanelActionResult, RpcError> {
-        let repo = self.panel_repository(&request.target, true)?;
+        let repo = self.panel_repository(&request.target, true).await?;
         let number = request.target.key.number;
         let result = match request.action {
             PullRequestPanelAction::Merge {
@@ -86,6 +114,32 @@ impl Engine {
             }
             PullRequestPanelAction::Ready => {
                 self.forge().mark_pull_request_ready(&repo, number).await
+            }
+            PullRequestPanelAction::MergeStack {
+                method,
+                expected_head_sha,
+                stack_number,
+                expected_stack_heads,
+            } => {
+                if !expected_stack_heads
+                    .iter()
+                    .any(|head| head.number == number && head.head_sha == expected_head_sha)
+                {
+                    return Err(stack::stack_error(
+                        crate::forge::pull_requests::StackError::Changed,
+                    ));
+                }
+                return self
+                    .merge_watched_stack(
+                        &repo,
+                        number,
+                        stack_number,
+                        &expected_stack_heads,
+                        method,
+                        None,
+                    )
+                    .await
+                    .map_err(stack::stack_error);
             }
         }
         .map_err(pull_request_error)?;
@@ -198,6 +252,14 @@ impl Engine {
         let result = self.forge().branch_pull_request(repo, branch).await;
         *value = Some((Instant::now(), result.clone()));
         result
+    }
+
+    pub(crate) fn invalidate_branch_pull_request(&self, repo: &Repository, branch: &str) {
+        self.pull_requests.0.locked().remove(&(
+            repo.host.as_str().to_owned(),
+            repo.name_with_owner(),
+            branch.to_owned(),
+        ));
     }
 
     pub(crate) fn link_pull_requests(

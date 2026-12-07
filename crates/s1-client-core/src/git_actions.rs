@@ -9,6 +9,8 @@ pub enum GitQuickAction {
     Detached,
     Commit,
     CommitPush,
+    CommitPushPr,
+    CreatePr,
     Push,
     Pull,
     Diverged,
@@ -30,6 +32,23 @@ pub fn can_push(info: &GitActionInfo) -> bool {
         && (info.ahead > 0 || (!info.has_upstream && info.ahead_of_default > 0))
 }
 
+pub fn can_publish(info: &GitActionInfo) -> bool {
+    info.repo && !info.busy && info.branch.is_some() && !info.has_remote && !info.merging
+}
+
+fn pr_branch(info: &GitActionInfo) -> bool {
+    info.can_create_pr && info.has_remote && !info.is_default_branch && info.behind == 0
+}
+
+pub fn can_create_pr(info: &GitActionInfo) -> bool {
+    pr_branch(info)
+        && info.repo
+        && !info.busy
+        && info.branch.is_some()
+        && !info.merging
+        && (info.ahead > 0 || info.ahead_of_default > 0)
+}
+
 pub fn resolve_quick_action(info: &GitActionInfo) -> GitQuickAction {
     use GitQuickAction::*;
     if info.busy {
@@ -44,12 +63,17 @@ pub fn resolve_quick_action(info: &GitActionInfo) -> GitQuickAction {
     if info.dirty_files > 0 || info.merging {
         return if info.behind > 0 || !info.has_remote || info.merging {
             Commit
+        } else if pr_branch(info) {
+            CommitPushPr
         } else {
             CommitPush
         };
     }
     if !info.has_remote {
         return NoRemote;
+    }
+    if can_create_pr(info) {
+        return CreatePr;
     }
     if !info.has_upstream {
         return if info.ahead > 0 || info.ahead_of_default > 0 {
@@ -150,5 +174,25 @@ mod tests {
         assert_eq!(resolve_quick_action(&info), GitQuickAction::Busy);
         assert!(!can_commit(&info));
         assert!(!can_push(&info));
+    }
+
+    #[test]
+    fn github_feature_branches_offer_pull_request_actions() {
+        use GitQuickAction::*;
+        let mut info = GitActionInfo {
+            repo: true,
+            branch: Some("topic".into()),
+            can_create_pr: true,
+            has_remote: true,
+            has_upstream: true,
+            ahead_of_default: 1,
+            dirty_files: 1,
+            ..Default::default()
+        };
+        assert_eq!(resolve_quick_action(&info), CommitPushPr);
+        info.dirty_files = 0;
+        assert_eq!(resolve_quick_action(&info), CreatePr);
+        info.can_create_pr = false;
+        assert_eq!(resolve_quick_action(&info), UpToDate);
     }
 }

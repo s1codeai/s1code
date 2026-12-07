@@ -16,6 +16,7 @@ const texts: Record<FailureCode, () => string> = {
   disconnected: () => t("failure.disconnected"),
   worktreeFetchFailed: () => t("new.worktree.fetchFailed"),
   worktreeCreateFailed: () => t("new.worktree.createFailed"),
+  worktreeSparsePatternsUnavailable: () => t("worktree.setup.sparsePatternsUnavailable"),
   worktreeNoCommits: () => t("new.worktree.noCommits"),
   worktreeUnavailable: () => t("thread.worktreeUnavailable"),
   checkoutBusy: () => t("failure.checkoutBusy"),

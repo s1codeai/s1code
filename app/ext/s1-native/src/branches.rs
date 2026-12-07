@@ -40,6 +40,7 @@ pub struct BranchPickerView {
     pub entries: Vec<BranchEntryView>,
     pub has_more: bool,
     pub create_candidate: Option<String>,
+    pub pull_request_reference: Option<String>,
     pub error: Option<FailureCode>,
 }
 
@@ -78,6 +79,7 @@ pub async fn load(
                 entries: picker.refs().iter().map(BranchEntryView::from).collect(),
                 has_more: picker.has_more(),
                 create_candidate: repo.then(|| picker.create_candidate()).flatten(),
+                pull_request_reference: repo.then(|| picker.pull_request_reference()).flatten(),
                 error: None,
             })
         }),

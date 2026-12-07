@@ -9,14 +9,15 @@ import { Select } from "../../../ui/Select";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { ModelPicker } from "../../composer/ModelPicker";
-import { Row, settingText, type SettingEntry } from "../rows";
+import { Row, SwitchRow, settingText, type SettingEntry } from "../rows";
 
 const style = settingText("settings.commit.style", {
   aliases: ["settings.commit.repository", "settings.commit.conventional", "settings.commit.custom"],
 });
 const writerModel = settingText("settings.commit.writerModel");
 const textModel = settingText("settings.commit.textModel");
-export const commitWritingRows = () => [style, writerModel, textModel];
+const templates = settingText("settings.commit.followPrTemplates");
+export const commitWritingRows = () => [style, templates, writerModel, textModel];
 
 const wireModes: Record<SourceControlWritingStyleMode, string> = {
   repoConventions: "repo_conventions",
@@ -125,6 +126,14 @@ export function CommitWriting() {
           onChange={(value) => persist(updateSettings({ source_control_writing_style: { mode: wireModes[value] } }))}
         />
       </Row>
+      <SwitchRow
+        entry={templates}
+        testID="setting-follow-pr-templates"
+        description={t("settings.commit.followPrTemplatesHint")}
+        checked={settings().followChangeRequestTemplates}
+        disabled={!isLive()}
+        save={(value) => updateSettings({ source_control_writing_style: { follow_change_request_templates: value } })}
+      />
       <TextModelRow
         entry={writerModel}
         description={t("settings.commit.writerModelHint")}

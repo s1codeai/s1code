@@ -21,7 +21,8 @@ use crate::project_clone::{
 };
 use crate::pull_request::panel::{
     PullRequestPanel, PullRequestPanelActionRequest, PullRequestPanelActionResult,
-    PullRequestPanelRequest,
+    PullRequestPanelRequest, PullRequestPanelStack, PullRequestPanelTarget,
+    PullRequestStackRebaseRequest,
 };
 use crate::pull_request::{
     GitPreparePullRequestThreadInput, GitPreparePullRequestThreadResult, GitPullRequestRefInput,
@@ -32,7 +33,9 @@ use crate::rpc::Op;
 use crate::settings::{Settings, SettingsUpdateParams};
 use crate::source_control::{
     SourceControlAppAccess, SourceControlAppAccessInput, SourceControlDiscoveryResult,
-    SourceControlSignInInput, SourceControlSignInPrompt, SourceControlSignInResult,
+    SourceControlPublishRepositoryInput, SourceControlPublishRepositoryResult,
+    SourceControlRepositoryInfo, SourceControlRepositoryLookupInput, SourceControlSignInInput,
+    SourceControlSignInPrompt, SourceControlSignInResult,
 };
 use crate::task::InteractionMode;
 use crate::terminal::{
@@ -233,6 +236,12 @@ pub enum WorkspaceStrategy {
     ExistingWorktree {
         worktree_path: String,
         branch: Option<String>,
+    },
+    #[serde(rename_all = "snake_case")]
+    PullRequest {
+        branch: String,
+        worktree_path: Option<String>,
+        pull_request: Box<crate::pull_request::GitResolvedPullRequest>,
     },
     Worktree {
         base_ref: crate::worktree::WorktreeBaseRef,
@@ -456,6 +465,8 @@ op_table! {
     ProjectEnsureScratch = "project.ensure_scratch": Empty => ProjectSummary;
     ProjectWorktreeRefsGet = "project.worktree.refs": ProjectRef => ProjectWorktreeRefs;
     ProjectCreateNew = "projects.createNew": ProjectCreateNewParams => ProjectCreateNewResult;
+    SourceControlLookupRepository = "sourceControl.lookupRepository": SourceControlRepositoryLookupInput => SourceControlRepositoryInfo;
+    SourceControlPublishRepository = "sourceControl.publishRepository": SourceControlPublishRepositoryInput => SourceControlPublishRepositoryResult;
     ProjectCloneStart = "projectClone.start": ProjectCloneStartParams => ProjectCloneStartResult;
     ProjectCloneCancel = "projectClone.cancel": ProjectCloneActionParams => ProjectCloneActionResult;
     ProjectCloneRetry = "projectClone.retry": ProjectCloneActionParams => ProjectCloneActionResult;
@@ -506,6 +517,8 @@ op_table! {
     ThreadUnlinkPullRequest = "thread.pull_request.unlink": ThreadUnlinkPullRequestParams => Empty;
     PullRequestPanelGet = "pull_request.panel": PullRequestPanelRequest => Box<PullRequestPanel>;
     PullRequestPanelAct = "pull_request.act": PullRequestPanelActionRequest => PullRequestPanelActionResult;
+    PullRequestPanelStackGet = "pull_request.panel_stack": PullRequestPanelTarget => Option<PullRequestPanelStack>;
+    PullRequestStackRebase = "pull_request.stack_rebase": PullRequestStackRebaseRequest => u32;
 
     WorktreeList = "worktree.list": Empty => crate::worktree::WorktreeList;
     WorktreeRefresh = "worktree.refresh": Empty => crate::worktree::WorktreeList;

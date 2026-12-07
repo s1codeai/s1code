@@ -13,9 +13,22 @@ pub(crate) enum BranchName {
     Temporary,
 }
 
+pub(crate) enum ThreadInitialization<'a> {
+    Ordinary,
+    Provisioning(&'a s1_protocol::ops::WorkspaceStrategy, Option<&'a str>),
+    PullRequest(&'a s1_protocol::pull_request::ThreadPullRequestLink),
+}
+
 impl Store {
     pub fn create_thread(&self, new: NewThread, at: Timestamp) -> StoreResult<ThreadSummary> {
-        self.create_thread_at(new, at, None, None, BranchName::Final, None)
+        self.create_thread_at(
+            new,
+            at,
+            None,
+            None,
+            BranchName::Final,
+            ThreadInitialization::Ordinary,
+        )
     }
 
     pub(crate) fn create_thread_at(
@@ -25,9 +38,15 @@ impl Store {
         worktree_path: Option<String>,
         branch: Option<String>,
         branch_name: BranchName,
-        setup: Option<(&s1_protocol::ops::WorkspaceStrategy, Option<&str>)>,
+        initialization: ThreadInitialization<'_>,
     ) -> StoreResult<ThreadSummary> {
-        let (strategy, initial) = setup.unzip();
+        let (strategy, initial, pull_requests) = match initialization {
+            ThreadInitialization::Ordinary => (None, None, Vec::new()),
+            ThreadInitialization::Provisioning(strategy, initial) => {
+                (Some(strategy), initial, Vec::new())
+            }
+            ThreadInitialization::PullRequest(link) => (None, None, vec![link.clone()]),
+        };
         let mut thread = ThreadSummary {
             thread_id: ThreadId::new(),
             project_id: new.project_id,
@@ -52,7 +71,7 @@ impl Store {
             worktree_setup: strategy.map(|_| s1_protocol::worktree::WorktreeSetup::FetchingBase),
             branch,
             git_status: None,
-            pull_requests: Vec::new(),
+            pull_requests,
             context_updated_at: None,
             pending_request: None,
             archived: false,
@@ -64,8 +83,8 @@ impl Store {
         tx.execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
                 permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier, local_checkout_branch)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier, local_checkout_branch, pull_requests)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -87,9 +106,10 @@ impl Store {
                 strategy.map(serde_json::to_string).transpose()?,
                 thread.service_tier,
                 thread.local_checkout_branch,
+                (!thread.pull_requests.is_empty()).then(|| serde_json::to_string(&thread.pull_requests)).transpose()?,
             ],
         )?;
-        if let Some(text) = initial.flatten().filter(|text| !text.trim().is_empty()) {
+        if let Some(text) = initial.filter(|text| !text.trim().is_empty()) {
             let key = s1_protocol::ids::ClientMsgId::initial(&thread.thread_id);
             if let Enqueued::New(entry) =
                 Self::enqueue_in(&tx, &thread.thread_id, &key, NewMessage::text(text), at)?

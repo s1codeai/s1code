@@ -45,7 +45,7 @@ impl Engine {
             None,
             None,
             BranchName::Final,
-            Some((&strategy, initial)),
+            crate::store::ThreadInitialization::Provisioning(&strategy, initial),
         )?;
         let task = self.start_setup(&thread.thread_id, strategy)?;
         Ok((thread, task))
@@ -124,6 +124,8 @@ impl Engine {
         };
         let stage = if cancelled && checkout == SetupCheckout::Detached {
             WorktreeSetup::Cancelled
+        } else if matches!(&failure, WorkspaceError::SparsePatternsUnavailable(_)) {
+            WorktreeSetup::SparsePatternsUnavailable
         } else {
             WorktreeSetup::Failed
         };
@@ -322,10 +324,12 @@ impl Engine {
         resume: SetupResume,
     ) -> Result<(), RpcError> {
         let _guard = self.reserve_request(&format!("worktree-setup:{id}")).await;
-        if !matches!(
-            self.store().thread(id)?.worktree_setup,
-            Some(WorktreeSetup::Failed | WorktreeSetup::Cancelled)
-        ) {
+        if !self
+            .store()
+            .thread(id)?
+            .worktree_setup
+            .is_some_and(WorktreeSetup::is_stopped)
+        {
             return Err(ErrorCode::AlreadyResolved.into());
         }
         if self.undo_setup(id).await? == SetupCheckout::Kept {
@@ -351,7 +355,7 @@ impl Engine {
             let Some(stage) = thread.worktree_setup else {
                 continue;
             };
-            if matches!(stage, WorktreeSetup::Failed | WorktreeSetup::Cancelled) {
+            if stage.is_stopped() {
                 continue;
             }
             let id = &thread.thread_id;

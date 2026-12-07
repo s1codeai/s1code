@@ -13,6 +13,8 @@ use serde_json::Value;
 use tokio::sync::OwnedMutexGuard;
 
 use super::Patches;
+use super::change_request::ChangeRequestTarget;
+use super::push_guard::PushHooks;
 use crate::checkpoint::snapshot::TempIndex;
 use crate::engine::Engine;
 use crate::git::{
@@ -50,6 +52,12 @@ s1_protocol::string_enum! {
         NothingToCommit => "nothing_to_commit",
         PullUnavailable => "pull_unavailable",
         PushDestinationDiffers => "push_destination_differs",
+        PushHooksUnapproved => "push_hooks_unapproved",
+        PushHooksUnavailable => "push_hooks_unavailable",
+        PullRequestUnavailable => "pull_request_unavailable",
+        PullRequestBaseBranch => "pull_request_base_branch",
+        PullRequestGenerationFailed => "pull_request_generation_failed",
+        PullRequestPushDestinationChanged => "pull_request_push_destination_changed",
         PushRejectedByRemote => "push_rejected_by_remote",
         PushRejectedNonFastForward => "push_rejected_non_fast_forward",
         RemoteUnreachable => "remote_unreachable",
@@ -73,7 +81,7 @@ fn commit_oid(output: &GitOutput) -> Option<&str> {
     found.next().is_none().then_some(oid)
 }
 
-fn command_failure(output: GitOutput) -> RpcError {
+pub(super) fn command_failure(output: GitOutput) -> RpcError {
     if let Some(hook) = &output.commit_hook_failure {
         return RpcError::new(ErrorCode::GitCommitHookFailed)
             .with("hook_name", hook.name.clone())
@@ -95,11 +103,11 @@ fn command_failure(output: GitOutput) -> RpcError {
         .with("stderr", output.public_stderr())
 }
 
-struct PushTarget {
-    remote: String,
-    branch: String,
+pub(super) struct PushTarget {
+    pub(super) remote: String,
+    pub(super) branch: String,
     default: Option<String>,
-    configured: bool,
+    pub(super) configured: bool,
     set_tracking: bool,
 }
 
@@ -116,7 +124,7 @@ impl Git {
         self.index_mutation(self.command(args), None, None).await
     }
 
-    fn hook_command(&self, args: &[&str]) -> GitCommand {
+    pub(super) fn hook_command(&self, args: &[&str]) -> GitCommand {
         self.command(args)
             .without_credential_prompts()
             .env("SSH_ASKPASS", "")
@@ -151,7 +159,9 @@ impl Git {
 
     async fn changed_paths(&self, selected: Option<&[String]>) -> Result<Vec<String>, RpcError> {
         let head = self.head_or_empty().await?;
-        let (mut files, ..) = self.tracked(&[head], false, Patches::Skip, None).await?;
+        let (mut files, ..) = self
+            .tracked(&[head], false, Patches::Skip, None, None)
+            .await?;
         files.extend(
             self.untracked(Patches::Skip)
                 .await?
@@ -199,7 +209,7 @@ impl Git {
             .or_else(|| (remotes.len() == 1).then(|| remotes[0].clone()))
     }
 
-    async fn push_target(&self, branch: &str) -> Result<PushTarget, RpcError> {
+    pub(super) async fn push_target(&self, branch: &str) -> Result<PushTarget, RpcError> {
         let remote = self
             .push_remote(branch)
             .await
@@ -443,6 +453,12 @@ impl Engine {
         let can_generate =
             commit_writing::generator(self.launcher(), &self.settings(), Some(&thread.agent_id))
                 .is_some();
+        let pr_open = thread
+            .git_status
+            .as_ref()
+            .filter(|saved| saved.branch == status.branch)
+            .and_then(|saved| saved.pr.as_deref())
+            .is_some_and(|pr| pr.state == s1_protocol::pull_request::PullRequestState::Open);
         Ok(GitActionInfo {
             repo: true,
             branch: status.branch,
@@ -454,6 +470,10 @@ impl Engine {
             is_default_branch: status.is_default_ref,
             ahead_of_default: status.ahead_of_default,
             can_generate,
+            can_create_pr: has_remote
+                && can_generate
+                && !pr_open
+                && git.github_repository().await.is_some(),
             merging: git.merge_in_progress().await,
             unresolved_conflicts: git.unresolved_conflicts().await?,
             busy: thread.status.is_busy(),
@@ -794,7 +814,7 @@ impl Engine {
     }
 }
 
-fn classify_push_failure(output: GitOutput) -> RpcError {
+pub(super) fn classify_push_failure(output: GitOutput) -> RpcError {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let rejected = stdout.lines().filter(|line| line.starts_with("!\t"));
@@ -861,14 +881,20 @@ struct PushPlan {
     upstream_branch: String,
 }
 
+pub(super) struct PushSource<'a> {
+    pub branch: &'a str,
+    pub oid: Option<&'a str>,
+    pub pr: Option<&'a ChangeRequestTarget>,
+}
+
 impl Engine {
     pub(super) async fn push_at(
         &self,
         checkout: &ActionCheckout,
         params: &GitRunStackedActionParams,
-        expected: &str,
-        committed_oid: Option<&str>,
+        source: PushSource<'_>,
         progress: Option<&ActionProgress<'_>>,
+        hooks: PushHooks<'_>,
     ) -> Result<GitPushStep, RpcError> {
         if let Some(progress) = progress {
             progress.phase(
@@ -880,29 +906,37 @@ impl Engine {
         let _remote = self.runtime_shared().reserve_remote_checkout(root).await;
         let git = self.git_at(root);
         let guard = checkout.reserve(self).await?;
-        let branch = expected_branch(root, Some(expected)).await?;
+        let branch = expected_branch(root, Some(source.branch)).await?;
         drop(guard);
         let plan = self.plan_push(&git, root, &branch, params).await?;
+        if let Some(pr) = source.pr {
+            pr.validate_destination(&git, &plan.target).await?;
+        }
         let guard = checkout.reserve(self).await?;
         git.require_branch(&branch).await?;
         let reference = format!("refs/heads/{branch}");
         let oid = repo::resolve_commit(root, &reference)
             .await
             .map_err(|_| failure(GitActionFailure::BranchChanged))?;
-        if committed_oid.is_some_and(|expected| expected != oid) {
+        if source.oid.is_some_and(|expected| expected != oid) {
             return Err(failure(GitActionFailure::BranchChanged));
         }
-        let source = committed_oid.unwrap_or(&reference);
+        let source = source.oid.unwrap_or(&reference);
         let refspec = format!("{source}:{}", plan.destination);
+        let command = git
+            .hook_command(&["push", "--porcelain", "--", &plan.target.remote, &refspec])
+            .allow_non_zero_exit();
+        let (command, _hooks) = git
+            .guard_push(command, hooks, &[&plan.target.remote, &refspec])
+            .await
+            .map_err(|error| error.with("branch", branch.clone()))?;
         drop(guard);
         let report = |event| {
             if let Some(progress) = progress {
                 progress.emit(event);
             }
         };
-        let output = git
-            .hook_command(&["push", "--porcelain", "--", &plan.target.remote, &refspec])
-            .allow_non_zero_exit()
+        let output = command
             .run_with_progress(progress.map(|_| &report as Reporter<'_>))
             .await
             .map_err(|error| {
@@ -914,7 +948,7 @@ impl Engine {
             return Err(classify_push_failure(output));
         }
         let set_upstream = self
-            .record_push(&git, root, &branch, &reference, &oid, &plan)
+            .record_push(&git, root, &branch, &oid, &plan, hooks)
             .await;
         checkout.refresh(self).await;
         let stdout = output.stdout_text();
@@ -986,9 +1020,9 @@ impl Engine {
         git: &Git,
         root: &Path,
         branch: &str,
-        reference: &str,
         oid: &str,
         plan: &PushPlan,
+        hooks: PushHooks<'_>,
     ) -> bool {
         let guard = self.checkout_lock(root).lock_owned().await;
         if let Err(error) = self
@@ -1003,11 +1037,15 @@ impl Engine {
             None => None,
         };
         let same_branch = repo::current_branch(root).await.as_deref() == Some(branch)
-            && repo::resolve_commit(root, reference).await.as_deref().ok() == Some(oid);
+            && repo::resolve_commit(root, &format!("refs/heads/{branch}"))
+                .await
+                .as_deref()
+                .ok()
+                == Some(oid);
         if same_branch
             && plan.target.branch != branch
             && let Err(error) = git
-                .mutation(&["config", &plan.publish_key, &plan.remote_ref])
+                .record_push_config(&["config", &plan.publish_key, &plan.remote_ref], hooks)
                 .await
         {
             tracing::warn!(?error, "could not persist the confirmed push destination");
@@ -1015,18 +1053,37 @@ impl Engine {
         let set_upstream = plan.target.set_tracking
             && same_branch
             && git
-                .mutation(&[
-                    "branch",
-                    "--set-upstream-to",
-                    &plan.upstream_branch,
-                    "--",
-                    branch,
-                ])
+                .record_push_config(
+                    &[
+                        "branch",
+                        "--set-upstream-to",
+                        &plan.upstream_branch,
+                        "--",
+                        branch,
+                    ],
+                    hooks,
+                )
                 .await
                 .is_ok();
         drop(_repo);
         drop(guard);
         set_upstream
+    }
+}
+
+impl Git {
+    async fn record_push_config(
+        &self,
+        args: &[&str],
+        hooks: PushHooks<'_>,
+    ) -> Result<GitOutput, RpcError> {
+        let policy = if matches!(hooks, PushHooks::All) {
+            PushHooks::All
+        } else {
+            PushHooks::Off
+        };
+        let (command, _directory) = self.guard_push(self.command(args), policy, &[]).await?;
+        self.index_mutation(command, None, None).await
     }
 }
 

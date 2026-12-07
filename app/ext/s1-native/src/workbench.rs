@@ -373,6 +373,8 @@ pub struct EditorsView {
 pub struct GitActionInfoView {
     pub can_commit: bool,
     pub can_push: bool,
+    pub can_create_pr: bool,
+    pub can_publish: bool,
     pub repo: bool,
     pub action: GitQuickAction,
     pub branch: Option<String>,
@@ -435,6 +437,7 @@ impl From<&GitActionProgressState> for GitActionProgressView {
 #[derive(Debug, Clone, Default, JsObject)]
 pub struct GitActionView {
     pub pull: Option<GitPullResultView>,
+    pub pr: Option<GitPrResultView>,
     pub hook_name: Option<String>,
     pub remote_ref: Option<String>,
     pub upstream_branch: Option<String>,
@@ -447,6 +450,14 @@ pub struct GitActionView {
     pub message: Option<String>,
     pub stdout: String,
     pub stderr: String,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitPrResultView {
+    pub url: String,
+    pub number: u32,
+    pub title: String,
+    pub created: bool,
 }
 
 #[derive(Debug, Clone, JsObject)]
@@ -771,6 +782,8 @@ pub async fn git_action_info(env_id: &str, thread_id: String) -> Option<GitActio
         action: git_actions::resolve_quick_action(&info).into(),
         can_commit: git_actions::can_commit(&info),
         can_push: git_actions::can_push(&info),
+        can_create_pr: git_actions::can_create_pr(&info),
+        can_publish: git_actions::can_publish(&info),
         repo: info.repo,
         branch: info.branch,
         is_default_branch: info.is_default_branch,
@@ -802,6 +815,26 @@ pub async fn git_run_stacked_action(
 }
 
 fn stacked_action_view(result: GitRunStackedActionResult) -> GitActionView {
+    use s1_protocol::git_action::GitPrStep;
+    let pr = match result.pr {
+        GitPrStep::Created {
+            url, number, title, ..
+        } => Some(GitPrResultView {
+            url,
+            number: number.get(),
+            title,
+            created: true,
+        }),
+        GitPrStep::OpenedExisting {
+            url, number, title, ..
+        } => Some(GitPrResultView {
+            url,
+            number: number.get(),
+            title,
+            created: false,
+        }),
+        GitPrStep::SkippedNotRequested => None,
+    };
     let branch = match result.branch {
         GitBranchStep::Created { name } => Some(name),
         GitBranchStep::SkippedNotRequested => None,
@@ -826,6 +859,7 @@ fn stacked_action_view(result: GitRunStackedActionResult) -> GitActionView {
         ok: true,
         branch,
         commit_sha,
+        pr,
         upstream_branch,
         ..Default::default()
     }

@@ -8,6 +8,7 @@ const protections: Record<WorktreeProtection, () => string> = {
   notLinked: () => t("worktree.protection.notLinked"),
   external: () => t("worktree.protection.external"),
   nestedRepository: () => t("worktree.protection.nestedRepository"),
+  submodules: () => t("worktree.protection.submodules"),
   dirty: () => t("worktree.protection.dirty"),
   ignoredFiles: () => t("worktree.protection.ignoredFiles"),
   running: () => t("worktree.protection.running"),

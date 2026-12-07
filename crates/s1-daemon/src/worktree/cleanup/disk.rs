@@ -391,6 +391,14 @@ fn unlink_contents(
     if depth > 256 {
         return Err(Errno::EOVERFLOW);
     }
+    if depth != 0
+        && !matches!(
+            fstatat(directory, ".git", AtFlags::AT_SYMLINK_NOFOLLOW),
+            Err(Errno::ENOENT)
+        )
+    {
+        return Err(Errno::EXDEV);
+    }
     if ["HEAD", "objects", "refs"].iter().all(|name| {
         !matches!(
             fstatat(directory, *name, AtFlags::AT_SYMLINK_NOFOLLOW),

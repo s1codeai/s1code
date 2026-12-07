@@ -2,12 +2,13 @@ use s1_protocol::pull_request::tools::*;
 use std::num::NonZeroU32;
 
 use s1_protocol::pull_request::{
-    GitStatusPullRequest, PullRequestIdentity, ThreadPullRequestLinkSource, visible_pull_requests,
+    GitStatusPullRequest, PullRequestIdentity, PullRequestMergeMethod, PullRequestStackHead,
+    PullRequestState, ThreadPullRequestLinkSource, visible_pull_requests,
 };
 use s1_protocol::{ThreadId, model::ThreadSummary};
 
-use super::{Context, FailureCode, ToolError, ToolResult};
-use crate::forge::pull_requests::{Repository, custom_identity, parse_identity};
+use super::{CallError, Context, FailureCode, ToolError, ToolResult};
+use crate::forge::pull_requests::{Repository, StackError, custom_identity, parse_identity};
 use crate::forge::{Error, Priority};
 use crate::mcp::error::{FailureTag, ensure_local};
 
@@ -300,11 +301,8 @@ async fn locate(
     Ok((repo, number))
 }
 
-async fn mutation_target(
-    cx: &Context<'_>,
-    target: &ThreadPullRequestInput,
-) -> ToolResult<(Repository, NonZeroU32)> {
-    ensure_local(target.environment_id.as_deref())?;
+fn mutation_caller(cx: &Context<'_>, environment: Option<&str>) -> ToolResult<ThreadSummary> {
+    ensure_local(environment)?;
     let thread = cx.live_caller()?;
     if thread.interaction_mode == s1_protocol::task::InteractionMode::Plan {
         return Err(ToolError::new(
@@ -312,20 +310,164 @@ async fn mutation_target(
             "Plan mode cannot change a pull request.",
         ));
     }
+    Ok(thread)
+}
+
+async fn mutation_target(
+    cx: &Context<'_>,
+    target: &ThreadPullRequestInput,
+) -> ToolResult<(Repository, NonZeroU32)> {
+    let thread = mutation_caller(cx, target.environment_id.as_deref())?;
     locate(cx, &thread, target).await
+}
+
+pub async fn create(
+    cx: &Context<'_>,
+    input: CreatePullRequestInput,
+) -> Result<CreatePullRequestResult, CallError> {
+    let thread = mutation_caller(cx, input.environment_id.as_deref())?;
+    if input.private == Some(true) {
+        return Err(
+            ToolError::invalid("This environment has no private change-request remote.").into(),
+        );
+    }
+    if input.title.trim().is_empty() {
+        return Err(ToolError::invalid("Pass a pull request title.").into());
+    }
+    let (pull, skipped) = crate::mcp::push_approval::create(cx, &thread, &input).await?;
+    let mut notes = Vec::new();
+    if skipped {
+        notes.push(crate::mcp::push_approval::SKIPPED);
+    }
+    if let Some(labels) = input
+        .labels
+        .as_deref()
+        .filter(|labels| !labels.is_empty() && pull.created)
+        && let Some(repo) = Repository::new(&pull.identity.key.host, &pull.identity.key.repository)
+        && cx
+            .engine
+            .forge()
+            .add_pull_request_labels(&repo, pull.identity.key.number, labels)
+            .await
+            .is_err()
+    {
+        notes.push("Its labels could not be added. Add them with pull_request_update, which says why if it fails.");
+    }
+    cx.engine
+        .link_pull_requests(
+            &thread.thread_id,
+            std::slice::from_ref(&pull.identity),
+            ThreadPullRequestLinkSource::Created,
+        )
+        .map_err(ToolError::from)?;
+    Ok(CreatePullRequestResult {
+        identity: pull.identity,
+        head_branch: pull.head,
+        created: pull.created,
+        note: (!notes.is_empty()).then(|| notes.join(" ")),
+        next: next(&thread),
+    })
+}
+
+pub async fn update(
+    cx: &Context<'_>,
+    input: UpdatePullRequestInput,
+) -> ToolResult<PullRequestIdentity> {
+    let title = input.title.as_deref();
+    if title.is_some_and(|title| title.trim().is_empty()) {
+        return Err(ToolError::invalid("Pass a non-empty title."));
+    }
+    let body = input.body.as_deref();
+    let add = input.add_labels.as_deref().unwrap_or_default();
+    let remove = input.remove_labels.as_deref().unwrap_or_default();
+    let reviewers = input.request_reviewers.as_deref().unwrap_or_default();
+    if [add, remove, reviewers]
+        .into_iter()
+        .any(|items| items.len() > 25 || items.iter().any(|item| item.trim().is_empty()))
+    {
+        return Err(ToolError::invalid(
+            "Pass at most 25 non-empty entries per list.",
+        ));
+    }
+    if title.is_none()
+        && body.is_none()
+        && input.state.is_none()
+        && input.ready.is_none()
+        && add.is_empty()
+        && remove.is_empty()
+        && reviewers.is_empty()
+    {
+        return Err(ToolError::invalid("Pass at least one pull request change."));
+    }
+    let (repo, number) = mutation_target(cx, &input.target).await?;
+    let forge = cx.engine.forge();
+    if title.is_some() || body.is_some() {
+        forge
+            .edit_pull_request(&repo, number, title, body, None)
+            .await
+            .map_err(failure)?;
+    }
+    if !add.is_empty() {
+        forge
+            .add_pull_request_labels(&repo, number, add)
+            .await
+            .map_err(failure)?;
+    }
+    for label in remove {
+        forge
+            .remove_pull_request_label(&repo, number, label)
+            .await
+            .map_err(failure)?;
+    }
+    if !reviewers.is_empty() {
+        forge
+            .request_pull_request_reviewers(&repo, number, reviewers)
+            .await
+            .map_err(failure)?;
+    }
+    let identity = repo.identity(number);
+    if let Some(ready) = input.ready {
+        if ready {
+            let result = forge
+                .mark_pull_request_ready(&repo, number)
+                .await
+                .map_err(failure)?;
+            cx.engine
+                .publish_pull_request_action(&identity.key, result, Some(&cx.scope.thread_id));
+        } else {
+            forge
+                .draft_pull_request(&repo, number)
+                .await
+                .map_err(failure)?;
+        }
+    }
+    if let Some(state) = input.state {
+        forge
+            .edit_pull_request(&repo, number, None, None, Some(state))
+            .await
+            .map_err(failure)?;
+    }
+    Ok(identity)
 }
 
 pub async fn merge(
     cx: &Context<'_>,
     input: MergePullRequestInput,
 ) -> ToolResult<MergePullRequestResult> {
-    if input.auto == Some(true) || input.stack == Some(true) {
-        return Err(ToolError::invalid(
-            "Pass a single pull request for an explicit merge.",
-        ));
+    if input.auto == Some(true) {
+        return Err(ToolError::invalid("Use an explicit pull request merge."));
     }
     let (repo, number) = mutation_target(cx, &input.target).await?;
     let identity = repo.identity(number);
+    if input.stack == Some(true) {
+        let state = merge_stack(cx, &repo, number, &input).await?;
+        return Ok(MergePullRequestResult {
+            identity,
+            state: Some(state),
+            note: (state == PullRequestState::Open)
+                .then(|| "GitHub queued the stack merge.".into()),
+        });
+    }
     let _changes = cx.engine.pr_watches.changes.lock().await;
     let result = cx
         .engine
@@ -340,6 +482,57 @@ pub async fn merge(
         state: Some(result.state),
         note: None,
     })
+}
+
+async fn merge_stack(
+    cx: &Context<'_>,
+    repo: &Repository,
+    number: NonZeroU32,
+    input: &MergePullRequestInput,
+) -> ToolResult<PullRequestState> {
+    let stack = cx
+        .engine
+        .forge()
+        .native_stack(repo, number)
+        .await
+        .map_err(failure)?;
+    let index = stack
+        .as_ref()
+        .and_then(|stack| stack.layers.iter().position(|layer| layer.number == number));
+    let (Some(stack), Some(index)) = (stack, index) else {
+        return Err(ToolError::invalid(
+            "This pull request is outside a native stack. Merge it without stack.",
+        ));
+    };
+    let heads = stack.layers[..=index]
+        .iter()
+        .filter(|layer| layer.state != PullRequestState::Merged)
+        .map(|layer| {
+            let head_sha = if layer.number == number {
+                input.expected_head_sha.clone()
+            } else {
+                layer.head_sha.clone().ok_or_else(|| {
+                    ToolError::invalid(format!("GitHub did not report a head for PR #{}. Refresh the stack before merging.", layer.number))
+                })?
+            };
+            Ok(PullRequestStackHead { number: layer.number, head_sha })
+        })
+        .collect::<ToolResult<Vec<_>>>()?;
+    cx.engine
+        .merge_watched_stack(
+            repo,
+            number,
+            stack.number,
+            &heads,
+            input.method.unwrap_or(PullRequestMergeMethod::Merge),
+            Some(&cx.scope.thread_id),
+        )
+        .await
+        .map(|result| result.state)
+        .map_err(|error| match error {
+            StackError::Forge(error) => failure(error),
+            other => ToolError::invalid(other.to_string()),
+        })
 }
 
 pub async fn respond(

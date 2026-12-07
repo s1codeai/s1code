@@ -8,7 +8,7 @@ use s1_protocol::pull_request::tools::{
 };
 use s1_protocol::pull_request::{
     GitPreparePullRequestThreadInput, GitPreparePullRequestThreadResult, PullRequestActionInput,
-    ThreadPullRequestLink,
+    ThreadPullRequestLink, checkout_reference,
 };
 use s1_protocol::source_control::{
     SourceControlDiscoveryResult, SourceControlFailureReason, SourceControlSignInInput,
@@ -23,6 +23,29 @@ fn round_trip<T: DeserializeOwned + Serialize>(wire: Value) -> T {
     let value = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(serde_json::to_value(&value).unwrap(), wire);
     value
+}
+
+#[test]
+fn recognizes_pull_request_checkout_references_instead_of_running_commands() {
+    let url = "https://github.com/acme/demo/pull/42/files?diff=split&w=1";
+    for (input, expected) in [
+        ("#42".to_owned(), "42"),
+        ("gh pr checkout 42".to_owned(), "42"),
+        ("rtk gh pr checkout #42".to_owned(), "42"),
+        (url.to_owned(), url),
+        (format!("gh pr checkout '{url}'"), url),
+    ] {
+        assert_eq!(checkout_reference(&input).as_deref(), Some(expected));
+    }
+    for invalid in [
+        "#0",
+        "#+42",
+        "gh pr checkout 42; echo hi",
+        "gh pr checkout 42 --force",
+        "https://github.com/acme/demo/issues/42",
+    ] {
+        assert!(checkout_reference(invalid).is_none(), "{invalid}");
+    }
 }
 
 #[test]

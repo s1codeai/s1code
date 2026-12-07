@@ -73,15 +73,18 @@ impl Engine {
         &self,
         params: ProjectUpdateParams,
     ) -> Result<ProjectSummary, RpcError> {
-        if params.worktree_sparse_patterns_path.is_some() {
-            return Err(RpcError::new(ErrorCode::InvalidParams)
-                .with("field", "worktree_sparse_patterns_path"));
-        }
+        let sparse = match params.worktree_sparse_patterns_path.as_ref() {
+            Some(Some(path)) => Some(crate::worktree::sparse::settings_path(path)?),
+            Some(None) => Some(None),
+            None => None,
+        };
         let name = params.name.as_deref().map(str::trim);
         if name.is_some_and(str::is_empty) {
             return Err(RpcError::invalid_params("name is empty"));
         }
-        if name.is_some() && self.store().project(&params.project_id)?.is_scratch() {
+        if (name.is_some() || sparse.is_some())
+            && self.store().project(&params.project_id)?.is_scratch()
+        {
             return Err(scratch_refused());
         }
         if let Some(agent) = params.default_agent_id.as_deref().filter(|a| !a.is_empty())
@@ -93,6 +96,7 @@ impl Engine {
             &params.project_id,
             name,
             params.default_agent_id.as_deref(),
+            sparse.as_ref().map(|value| value.as_deref()),
             now_ms(),
         )?;
         self.hub().publish_env(&EnvEvent::ProjectUpserted {

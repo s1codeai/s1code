@@ -950,6 +950,26 @@ new.addProject:
   en: "Add project"
   zh-CN: "添加项目"
 
+new.createProject:
+  en: "New project"
+  zh-CN: "新建项目"
+
+new.createProjectSubmit:
+  en: "Create"
+  zh-CN: "创建"
+
+new.projectName:
+  en: "Project name"
+  zh-CN: "项目名称"
+
+new.projectCommitFailed:
+  en: "Project created. The initial commit failed."
+  zh-CN: "项目已创建，但首个提交失败。"
+
+new.projectGitIdentity:
+  en: "Git has no name or email on this machine. Set user.name and user.email, then commit."
+  zh-CN: "此机器上的 Git 尚未配置姓名或邮箱。请设置 user.name 和 user.email 后提交。"
+
 clone.title:
   en: "Clone repository"
   zh-CN: "克隆仓库"
@@ -959,12 +979,12 @@ clone.submit:
   zh-CN: "克隆"
 
 clone.url:
-  en: "Git URL"
-  zh-CN: "Git URL"
+  en: "Repository or Git URL"
+  zh-CN: "仓库或 Git URL"
 
 clone.urlPlaceholder:
-  en: "https://github.com/owner/repo.git"
-  zh-CN: "https://github.com/owner/repo.git"
+  en: "owner/repo or https://github.com/owner/repo.git"
+  zh-CN: "owner/repo 或 https://github.com/owner/repo.git"
 
 clone.destination:
   en: "Destination path"
@@ -975,8 +995,69 @@ clone.pathPlaceholder:
   zh-CN: "~/repo"
 
 clone.invalidUrl:
-  en: "Enter a Git clone URL."
-  zh-CN: "请输入 Git 克隆 URL。"
+  en: "Enter owner/repo or a Git clone URL."
+  zh-CN: "请输入 owner/repo 或 Git 克隆 URL。"
+
+repository.notFound:
+  en: "GitHub could not find that repository."
+  zh-CN: "GitHub 找不到该仓库。"
+repository.lookupFailed:
+  en: "Could not look up the repository."
+  zh-CN: "无法查询该仓库。"
+repository.signIn:
+  en: "Sign in to GitHub on this machine and try again."
+  zh-CN: "请在此机器上登录 GitHub 后重试。"
+repository.publish:
+  en: "Publish repository"
+  zh-CN: "发布仓库"
+repository.publishHint:
+  en: "Create a repository on GitHub and push this branch."
+  zh-CN: "在 GitHub 上创建仓库并推送此分支。"
+repository.publishSubmit:
+  en: "Publish"
+  zh-CN: "发布"
+repository.name:
+  en: "Repository name"
+  zh-CN: "仓库名称"
+repository.namePlaceholder:
+  en: "owner/repo"
+  zh-CN: "owner/repo"
+repository.visibility:
+  en: "Visibility"
+  zh-CN: "可见性"
+repository.private:
+  en: "Private"
+  zh-CN: "私有"
+repository.public:
+  en: "Public"
+  zh-CN: "公开"
+repository.advanced:
+  en: "Advanced"
+  zh-CN: "高级"
+repository.remoteName:
+  en: "Remote name"
+  zh-CN: "远端名称"
+repository.remotePlaceholder:
+  en: "origin"
+  zh-CN: "origin"
+repository.protocol:
+  en: "Git protocol"
+  zh-CN: "Git 协议"
+repository.auto:
+  en: "Auto"
+  zh-CN: "自动"
+repository.published:
+  en: "Repository published."
+  zh-CN: "仓库已发布。"
+repository.remoteAdded:
+  en: "Repository created and remote added. Commit files before pushing."
+  zh-CN: "已创建仓库并添加远端。提交文件后即可推送。"
+repository.createRejected:
+  en: "GitHub could not create that repository. Check the name and whether it is already taken."
+  zh-CN: "GitHub 无法创建该仓库。请检查名称是否有效、是否已被占用。"
+repository.pushFailed:
+  en: "Repository created and %{remote} added. The push failed. Retry from Git actions."
+  zh-CN: "已创建仓库并添加 %{remote}。推送失败，请在 Git 操作中重试。"
 
 clone.destinationNotEmpty:
   en: "Destination path already exists and is not empty."
@@ -1915,6 +1996,18 @@ settings.workspace.removeBody.other:
 settings.workspace.removeTitle:
   en: "Remove this workspace?"
   zh-CN: "移除这个工作区？"
+
+settings.workspace.sparsePatterns:
+  en: "Sparse checkout pattern file"
+  zh-CN: "稀疏检出模式文件"
+
+settings.workspace.sparsePatternsHint:
+  en: "Repository-relative path to a Git sparse-checkout pattern file in the starting commit. Leave empty to check out all files."
+  zh-CN: "填写起始提交中 Git 稀疏检出模式文件的仓库相对路径。留空时检出所有文件。"
+
+settings.workspace.sparsePatternsPlaceholder:
+  en: ".s1/sparse"
+  zh-CN: ".s1/sparse"
 
 settings.workspace.rename:
   en: "Rename"
@@ -3548,6 +3641,21 @@ rewind.failure.stranded:
 settings.worktree.location:
   en: "Worktree location"
   zh-CN: "Worktree 存放位置"
+settings.worktree.submodules:
+  en: "Submodules"
+  zh-CN: "子模块"
+settings.worktree.submodulesHint:
+  en: "How new worktrees populate Git submodules."
+  zh-CN: "选择新建 Worktree 时如何初始化 Git 子模块。"
+settings.worktree.submodulesRecursive:
+  en: "Recursive"
+  zh-CN: "递归初始化"
+settings.worktree.submodulesTopLevel:
+  en: "Top level only"
+  zh-CN: "仅顶层"
+settings.worktree.submodulesSkip:
+  en: "Skip"
+  zh-CN: "跳过"
 settings.worktree.locationHint:
   en: "Folder where new worktrees are created, such as ~/worktrees. Existing worktrees stay where they are. Leave empty to use the s1code data folder."
   zh-CN: "新建 Worktree 存放的文件夹，例如 ~/worktrees。现有 Worktree 保持原位置。留空时使用 s1code 数据目录。"
@@ -3566,6 +3674,9 @@ settings.worktree.invalidLocation:
 system.branchNotRenamed:
   en: "Branch not renamed"
   zh-CN: "分支未重命名"
+system.worktreeSubmodulesFailed:
+  en: "Some Git submodules could not be checked out."
+  zh-CN: "部分 Git 子模块无法检出。"
 new.worktree.current:
   en: "Current checkout"
   zh-CN: "当前检出"
@@ -3800,6 +3911,12 @@ git.progress.committing:
 git.progress.pushing:
   en: "Pushing..."
   zh-CN: "正在推送…"
+git.progress.generatingPr:
+  en: "Writing pull request..."
+  zh-CN: "正在撰写拉取请求…"
+git.progress.creatingPr:
+  en: "Creating pull request..."
+  zh-CN: "正在创建拉取请求…"
 git.progress.runningHook:
   en: "Running %{name} hook..."
   zh-CN: "正在运行 %{name} 钩子…"
@@ -3812,6 +3929,9 @@ git.progress.hookExitCode:
 git.action.commitPush:
   en: "Commit & push"
   zh-CN: "提交并推送"
+git.action.commitPushPr:
+  en: "Commit, push & create PR"
+  zh-CN: "提交、推送并创建 PR"
 git.action.commitPushTo:
   en: "Commit & push to %{branch}"
   zh-CN: "提交并推送到 %{branch}"
@@ -3848,6 +3968,33 @@ git.action.commitSucceeded:
 git.action.createPr:
   en: "Create PR"
   zh-CN: "创建 PR"
+git.action.prCreated:
+  en: "Pull request created"
+  zh-CN: "已创建拉取请求"
+git.action.prExisting:
+  en: "Opened existing pull request"
+  zh-CN: "已打开现有拉取请求"
+git.action.retryPr:
+  en: "Retry creating PR"
+  zh-CN: "重试创建 PR"
+git.action.commitSucceededPr:
+  en: "The commit was created. Retry to open its pull request."
+  zh-CN: "提交已创建，可重试打开对应的拉取请求。"
+git.action.error.prGeneration:
+  en: "Could not write the pull request title and description."
+  zh-CN: "无法生成拉取请求的标题和描述。"
+settings.commit.followPrTemplates:
+  en: "Follow pull request templates"
+  zh-CN: "遵循拉取请求模板"
+settings.commit.followPrTemplatesHint:
+  en: "Use the repository's pull request template when it has one."
+  zh-CN: "仓库有拉取请求模板时使用该模板。"
+git.action.error.prBaseBranch:
+  en: "Choose a branch other than the pull request base."
+  zh-CN: "请选择与拉取请求目标分支不同的分支。"
+git.action.error.prDestination:
+  en: "Could not verify the branch's push destination. Check the upstream and try again."
+  zh-CN: "无法验证分支的推送目标。请检查上游后重试。"
 
 git.menu.cleanTree:
   en: "Worktree is clean. Make changes before committing."
@@ -3862,8 +4009,8 @@ git.menu.behind:
   zh-CN: "分支落后于上游。推送前请先拉取或变基。"
 
 git.menu.prUnavailable:
-  en: "Pull requests need a GitHub connection, which isn't available yet."
-  zh-CN: "创建 PR 需要连接 GitHub，目前还不支持。"
+  en: "Creating a PR needs a GitHub remote and a branch with commits to propose."
+  zh-CN: "创建 PR 需要 GitHub 远端和有待合并提交的分支。"
 
 git.action.initialize:
   en: "Initialize Git"
@@ -4096,6 +4243,9 @@ worktree.protection.external:
 worktree.protection.nestedRepository:
   en: "Contains a nested Git repository"
   zh-CN: "包含嵌套的 Git 仓库"
+worktree.protection.submodules:
+  en: "Contains initialized Git submodules"
+  zh-CN: "包含已初始化的 Git 子模块"
 worktree.protection.notLinked:
   en: "Not a linked worktree"
   zh-CN: "不是关联的 Worktree"
@@ -4255,12 +4405,18 @@ worktree.setup.fetching:
 worktree.setup.naming:
   en: "Naming branch…"
   zh-CN: "正在命名分支…"
+worktree.setup.submodules:
+  en: "Initializing submodules…"
+  zh-CN: "正在初始化子模块…"
 worktree.setup.cancelling:
   en: "Canceling worktree setup…"
   zh-CN: "正在取消创建 Worktree…"
 worktree.setup.cancelled:
   en: "Worktree setup canceled."
   zh-CN: "已取消创建 Worktree。"
+worktree.setup.sparsePatternsUnavailable:
+  en: "The sparse checkout pattern file could not be read from the starting commit."
+  zh-CN: "无法从起始提交读取稀疏检出模式文件。"
 worktree.setup.failed:
   en: "Worktree setup failed."
   zh-CN: "Worktree 创建失败。"
@@ -5288,6 +5444,54 @@ pr.confirmMerge:
   en: "Confirm merge"
   zh-CN: "确认合并"
 
+pr.nativeStack:
+  en: "Pull request stack · %{base}"
+  zh-CN: "拉取请求栈 · %{base}"
+
+pr.derivedStack:
+  en: "Branch dependencies · %{base}"
+  zh-CN: "分支依赖 · %{base}"
+
+pr.stackLayer:
+  en: "#%{number} %{title}"
+  zh-CN: "#%{number} %{title}"
+
+pr.mergeStack:
+  en: "Merge through this PR"
+  zh-CN: "合并至此拉取请求"
+
+pr.rebaseStack:
+  en: "Rebase stack"
+  zh-CN: "变基拉取请求栈"
+
+pr.confirmStackRebase:
+  en: "Confirm rebase"
+  zh-CN: "确认变基"
+
+pr.stackStale:
+  en: "Refresh to update this stack."
+  zh-CN: "刷新后即可更新此栈。"
+
+pr.stackChanged:
+  en: "The stack changed. Review its layers and try again."
+  zh-CN: "拉取请求栈已变化，请检查各层后重试。"
+
+pr.stackPermission:
+  en: "Rebasing requires write access to all stack branches and a matching Git remote."
+  zh-CN: "变基需要所有栈分支的写权限和匹配的 Git 远端。"
+
+pr.stackConflict:
+  en: "Rebase conflicted at #%{number}. Layers updated: %{count}."
+  zh-CN: "变基在 #%{number} 遇到冲突，已更新 %{count} 层。"
+
+pr.stackGitError:
+  en: "Rebase stopped at #%{number}. Layers updated: %{count}."
+  zh-CN: "变基在 #%{number} 停止，已更新 %{count} 层。"
+
+pr.stackRebased:
+  en: "Stack rebased. Layers updated: %{count}."
+  zh-CN: "栈已变基，已更新 %{count} 层。"
+
 pr.mergeMethod:
   en: "Merge method"
   zh-CN: "合并方式"
@@ -5411,3 +5615,67 @@ pr.previousPage:
 pr.nextPage:
   en: "Next page"
   zh-CN: "下一页"
+
+prThread.open:
+  en: "New chat from pull request"
+  zh-CN: "从拉取请求新建对话"
+
+prThread.title:
+  en: "Open pull request in chat"
+  zh-CN: "在对话中打开拉取请求"
+
+prThread.placeholder:
+  en: "PR URL, gh pr checkout command, or #42"
+  zh-CN: "拉取请求网址、gh pr checkout 命令或 #42"
+
+prThread.local:
+  en: "Local checkout"
+  zh-CN: "本地检出"
+
+prThread.worktree:
+  en: "Open in Worktree"
+  zh-CN: "在 Worktree 中打开"
+
+prThread.preview:
+  en: "#%{number} · %{title}"
+  zh-CN: "#%{number} · %{title}"
+
+prThread.draft:
+  en: "#%{number} · %{title} · %{branch}"
+  zh-CN: "#%{number} · %{title} · %{branch}"
+
+prThread.resolving:
+  en: "Looking up pull request…"
+  zh-CN: "正在查找拉取请求…"
+
+prThread.invalid:
+  en: "Enter a GitHub pull request URL, checkout command, or #42."
+  zh-CN: "请输入 GitHub 拉取请求网址、检出命令或 #42。"
+
+prThread.wrongRepository:
+  en: "Choose a workspace with a remote for this pull request’s repository."
+  zh-CN: "请选择包含该拉取请求仓库远端的工作区。"
+
+prThread.trackedChanges:
+  en: "Commit or stash tracked changes before checking out here, or use a worktree."
+  zh-CN: "请先提交或暂存已跟踪的改动，或使用 Worktree 检出。"
+
+prThread.branchInUse:
+  en: "This branch is already checked out. Use the local checkout or switch branches first."
+  zh-CN: "该分支已被检出。请使用本地检出，或先切换分支。"
+
+prThread.headUnavailable:
+  en: "Could not fetch the pull request head from the configured Git remote."
+  zh-CN: "无法从已配置的 Git 远端获取拉取请求的 HEAD。"
+
+prThread.missingTool:
+  en: "Install GitHub CLI to look up this pull request."
+  zh-CN: "请安装 GitHub CLI 后查找此拉取请求。"
+
+prThread.unauthenticated:
+  en: "Sign in to GitHub CLI to look up this pull request."
+  zh-CN: "请登录 GitHub CLI 后查找此拉取请求。"
+
+prThread.offHead:
+  en: "The checkout is on a different commit. Your local commits and edits are preserved."
+  zh-CN: "检出位于另一提交，本地提交和改动已保留。"

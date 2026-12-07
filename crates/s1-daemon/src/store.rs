@@ -39,8 +39,8 @@ pub(crate) mod worktree;
 pub(crate) use queue::QueueMutation;
 pub use queue::{Enqueued, NewMessage, Placement, QueuedMessage};
 pub use tasks::{DelegatedTask, TaskUpdate};
-pub(crate) use threads::BranchName;
 pub use threads::UpdatedAt;
+pub(crate) use threads::{BranchName, ThreadInitialization};
 pub use transfers::ContextTransfer;
 
 #[derive(Debug, thiserror::Error)]
@@ -203,7 +203,7 @@ const THREAD_SELECT: &str =
     FROM threads";
 
 const PROJECT_SELECT: &str =
-    "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
+    "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind, worktree_sparse_patterns_path
     FROM projects";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
@@ -212,7 +212,7 @@ fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
         name: r.get(1)?,
         workspace_root: r.get(2)?,
         default_agent_id: r.get(3)?,
-        worktree_sparse_patterns_path: None,
+        worktree_sparse_patterns_path: r.get(7)?,
         created_at: r.get(4)?,
         updated_at: r.get(5)?,
         kind: r.parsed(6, ProjectKind::parse)?,
@@ -234,7 +234,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         worktree_path: r.get(10)?,
         worktree_removed: r.get(31)?,
         worktree_recovery: r.json_opt(32)?,
-        worktree_setup: r.parsed_opt(33, s1_protocol::worktree::WorktreeSetup::parse)?,
+        worktree_setup: r.parsed_opt(33, WorktreeSetup::parse)?,
         branch: r.get(11)?,
         local_checkout_branch: r.get(35)?,
         git_status: r.json_opt(27)?,
@@ -264,16 +264,15 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
 }
 
 pub(crate) fn setup_in_progress(thread: &ThreadSummary) -> bool {
-    thread.worktree_setup.is_some_and(|stage| {
-        thread.worktree_path.is_some()
-            || !matches!(stage, WorktreeSetup::Failed | WorktreeSetup::Cancelled)
-    })
+    thread
+        .worktree_setup
+        .is_some_and(|stage| thread.worktree_path.is_some() || !stage.is_stopped())
 }
 
 fn setup_busy(tx: &rusqlite::Transaction<'_>, column: &str, id: &str) -> StoreResult<bool> {
     Ok(tx.query_row(
         &format!(
-            "SELECT EXISTS(SELECT 1 FROM threads WHERE {column}=?1 AND worktree_setup IS NOT NULL AND (worktree_path IS NOT NULL OR worktree_setup NOT IN ('failed','cancelled')))"
+            "SELECT EXISTS(SELECT 1 FROM threads WHERE {column}=?1 AND worktree_setup IS NOT NULL AND (worktree_path IS NOT NULL OR worktree_setup NOT IN ('failed','cancelled','sparse_patterns_unavailable')))"
         ),
         [id],
         |row| row.get::<_, bool>(0),
@@ -657,12 +656,12 @@ mod tests {
     fn projects_rename_and_remove_with_threads() {
         let (store, thread) = setup();
         let renamed = store
-            .update_project(&thread.project_id, Some("renamed"), Some("codex"), 5)
+            .update_project(&thread.project_id, Some("renamed"), Some("codex"), None, 5)
             .unwrap();
         assert_eq!(renamed.name, "renamed");
         assert_eq!(renamed.default_agent_id.as_deref(), Some("codex"));
         let cleared = store
-            .update_project(&thread.project_id, None, Some(""), 6)
+            .update_project(&thread.project_id, None, Some(""), None, 6)
             .unwrap();
         assert_eq!(cleared.name, "renamed");
         assert_eq!(cleared.default_agent_id, None);
