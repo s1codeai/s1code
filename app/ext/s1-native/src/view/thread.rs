@@ -31,6 +31,7 @@ pub struct WorkspaceRequest {
     pub branch: Option<String>,
     pub base_ref: Option<GitRefView>,
     pub start_from_origin: Option<bool>,
+    pub pull_request_checkout: Option<crate::pr_thread::PullRequestCheckoutView>,
 }
 
 fn exact_base(base: GitRefView) -> WorktreeBaseRef {
@@ -45,16 +46,22 @@ fn exact_base(base: GitRefView) -> WorktreeBaseRef {
     })
 }
 
-impl From<WorkspaceRequest> for WorkspaceStrategy {
-    fn from(workspace: WorkspaceRequest) -> Self {
+impl TryFrom<WorkspaceRequest> for WorkspaceStrategy {
+    type Error = crate::codes::FailureCode;
+
+    fn try_from(workspace: WorkspaceRequest) -> Result<Self, Self::Error> {
         let WorkspaceRequest {
             mode,
             path,
             branch,
             base_ref,
             start_from_origin,
+            pull_request_checkout,
         } = workspace;
-        match mode {
+        if let Some(checkout) = pull_request_checkout {
+            return checkout.try_into();
+        }
+        Ok(match mode {
             WorkspaceMode::Root => Self::Root { branch },
             WorkspaceMode::Worktree => Self::Worktree {
                 base_ref: base_ref.map_or_else(|| "".into(), exact_base),
@@ -65,7 +72,7 @@ impl From<WorkspaceRequest> for WorkspaceStrategy {
                 worktree_path: path.unwrap_or_default(),
                 branch,
             },
-        }
+        })
     }
 }
 

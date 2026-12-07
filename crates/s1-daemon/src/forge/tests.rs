@@ -28,6 +28,7 @@ use crate::settings::SettingsStore;
 use crate::store::Store;
 use crate::sync::LockExt;
 
+mod checkout_fixture;
 mod watch_fixture;
 
 const TOKEN: &str = "s1-test-github-token";

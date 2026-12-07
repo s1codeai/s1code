@@ -10,6 +10,7 @@ import { Composer } from "../composer/Composer";
 import { NewThread } from "../newthread/NewThread";
 import { SearchPalette, toggleSearch } from "../search/SearchPalette";
 import { BranchPickerHost } from "../workbench/BranchPicker";
+import { PullRequestThreadHost } from "../newthread/PullRequestThreadDialog";
 import { SettingsView } from "../settings/SettingsView";
 import { closeSettings } from "../settings/navigation";
 import { Sidebar } from "../sidebar/Sidebar";
@@ -139,6 +140,7 @@ export function Shell() {
       </If>
       <SearchPalette />
       <BranchPickerHost />
+      <PullRequestThreadHost />
       <ConfirmHost />
       <PullRequestDialogHost />
       <FolderPromptHost />

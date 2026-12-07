@@ -234,6 +234,12 @@ pub enum WorkspaceStrategy {
         worktree_path: String,
         branch: Option<String>,
     },
+    #[serde(rename_all = "snake_case")]
+    PullRequest {
+        branch: String,
+        worktree_path: Option<String>,
+        pull_request: Box<crate::pull_request::GitResolvedPullRequest>,
+    },
     Worktree {
         base_ref: crate::worktree::WorktreeBaseRef,
         branch: Option<String>,

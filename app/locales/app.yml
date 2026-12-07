@@ -5411,3 +5411,67 @@ pr.previousPage:
 pr.nextPage:
   en: "Next page"
   zh-CN: "下一页"
+
+prThread.open:
+  en: "New chat from pull request"
+  zh-CN: "从拉取请求新建对话"
+
+prThread.title:
+  en: "Open pull request in chat"
+  zh-CN: "在对话中打开拉取请求"
+
+prThread.placeholder:
+  en: "PR URL, gh pr checkout command, or #42"
+  zh-CN: "拉取请求网址、gh pr checkout 命令或 #42"
+
+prThread.local:
+  en: "Local checkout"
+  zh-CN: "本地检出"
+
+prThread.worktree:
+  en: "Open in Worktree"
+  zh-CN: "在 Worktree 中打开"
+
+prThread.preview:
+  en: "#%{number} · %{title}"
+  zh-CN: "#%{number} · %{title}"
+
+prThread.draft:
+  en: "#%{number} · %{title} · %{branch}"
+  zh-CN: "#%{number} · %{title} · %{branch}"
+
+prThread.resolving:
+  en: "Looking up pull request…"
+  zh-CN: "正在查找拉取请求…"
+
+prThread.invalid:
+  en: "Enter a GitHub pull request URL, checkout command, or #42."
+  zh-CN: "请输入 GitHub 拉取请求网址、检出命令或 #42。"
+
+prThread.wrongRepository:
+  en: "Choose a workspace with a remote for this pull request’s repository."
+  zh-CN: "请选择包含该拉取请求仓库远端的工作区。"
+
+prThread.trackedChanges:
+  en: "Commit or stash tracked changes before checking out here, or use a worktree."
+  zh-CN: "请先提交或暂存已跟踪的改动，或使用 Worktree 检出。"
+
+prThread.branchInUse:
+  en: "This branch is already checked out. Use the local checkout or switch branches first."
+  zh-CN: "该分支已被检出。请使用本地检出，或先切换分支。"
+
+prThread.headUnavailable:
+  en: "Could not fetch the pull request head from the configured Git remote."
+  zh-CN: "无法从已配置的 Git 远端获取拉取请求的 HEAD。"
+
+prThread.missingTool:
+  en: "Install GitHub CLI to look up this pull request."
+  zh-CN: "请安装 GitHub CLI 后查找此拉取请求。"
+
+prThread.unauthenticated:
+  en: "Sign in to GitHub CLI to look up this pull request."
+  zh-CN: "请登录 GitHub CLI 后查找此拉取请求。"
+
+prThread.offHead:
+  en: "The checkout is on a different commit. Your local commits and edits are preserved."
+  zh-CN: "检出位于另一提交，本地提交和改动已保留。"

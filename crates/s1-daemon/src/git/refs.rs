@@ -509,16 +509,16 @@ fn ref_failure(stderr: &str) -> VcsRefFailure {
     VcsRefFailure::CommandFailed
 }
 
-struct RefLease {
-    git: Git,
-    common: PathBuf,
+pub(super) struct RefLease {
+    pub(super) git: Git,
+    pub(super) common: PathBuf,
     common_lock: Option<Arc<tokio::sync::Mutex<()>>>,
     _directory: OwnedMutexGuard<()>,
     _worktree: Option<OwnedMutexGuard<()>>,
 }
 
 impl RefLease {
-    async fn lock_common(&self) -> Option<OwnedMutexGuard<()>> {
+    pub(super) async fn lock_common(&self) -> Option<OwnedMutexGuard<()>> {
         match &self.common_lock {
             Some(lock) => Some(lock.clone().lock_owned().await),
             None => None,
@@ -639,7 +639,7 @@ impl Engine {
         })
     }
 
-    async fn reserve_ref_checkout(
+    pub(super) async fn reserve_ref_checkout(
         &self,
         checkout: &WorkspaceSearchRoot,
     ) -> Result<RefLease, RpcError> {
@@ -751,7 +751,7 @@ impl Engine {
         })
     }
 
-    async fn finish_ref_switch(&self, lease: RefLease) {
+    pub(super) async fn finish_ref_switch(&self, lease: RefLease) {
         let RefLease {
             git,
             _directory,

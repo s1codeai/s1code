@@ -105,7 +105,10 @@ pub async fn create_thread(
     options: ThreadOptions,
 ) -> Result<String, Failure> {
     let params = ThreadCreateParams {
-        workspace_strategy: options.workspace.map(Into::into),
+        workspace_strategy: options
+            .workspace
+            .map(WorkspaceStrategy::try_from)
+            .transpose()?,
         project_id: ProjectId::from_raw(project_id),
         agent_id,
         title: optional(options.title),

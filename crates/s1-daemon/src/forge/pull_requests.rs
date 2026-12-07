@@ -9,9 +9,10 @@ use s1_protocol::pull_request::tools::{
     ReadPullRequestInput, ReadPullRequestResult, ReadPullRequestReviewThread,
 };
 use s1_protocol::pull_request::{
-    GitStatusPullRequest, PullRequestActor, PullRequestCheck, PullRequestCheckStatus,
-    PullRequestChecksState, PullRequestIdentity, PullRequestMergeMethod, PullRequestMergeability,
-    PullRequestReviewDecision, PullRequestState, ThreadPullRequestKey, ThreadPullRequestSnapshot,
+    GitResolvedPullRequest, GitStatusPullRequest, PullRequestActor, PullRequestCheck,
+    PullRequestCheckStatus, PullRequestChecksState, PullRequestIdentity, PullRequestMergeMethod,
+    PullRequestMergeability, PullRequestReviewDecision, PullRequestState, ThreadPullRequestKey,
+    ThreadPullRequestSnapshot,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -38,9 +39,11 @@ const CORE_QUERY: &str = "query PullRequestCore($owner: String!, $name: String!,
   viewer { login }
   repository(owner: $owner, name: $name) {
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerPermission
+    defaultBranchRef { name }
     pullRequest(number: $number) {
       id number title url body state isDraft baseRefName headRefName headRefOid updatedAt closedAt mergedAt
       viewerCanUpdate viewerDidAuthor
+      isCrossRepository headRepositoryOwner { login }
       author { login avatarUrl ... on User { name } }
       additions deletions changedFiles mergeable reviewDecision autoMergeRequest { mergeMethod }
       baseRef { compare(headRef: $headRef) { behindBy } }
@@ -213,6 +216,8 @@ struct Node {
     is_draft: bool,
     viewer_can_update: Option<bool>,
     viewer_did_author: Option<bool>,
+    is_cross_repository: Option<bool>,
+    head_repository_owner: Option<Actor>,
     base_ref_name: String,
     head_ref_name: String,
     updated_at: Option<String>,
@@ -287,6 +292,12 @@ struct DetailRepo {
     squash_merge_allowed: Option<bool>,
     rebase_merge_allowed: Option<bool>,
     viewer_permission: Option<String>,
+    default_branch_ref: Option<DefaultRef>,
+}
+
+#[derive(Deserialize)]
+struct DefaultRef {
+    name: String,
 }
 
 impl DetailRepo {
@@ -500,9 +511,34 @@ pub(crate) struct PullRequest {
     node: Node,
     merge_methods: Vec<PullRequestMergeMethod>,
     viewer: Option<String>,
+    default_branch: Option<String>,
+}
+
+pub(crate) struct CheckoutPullRequest {
+    pub(crate) pull_request: GitResolvedPullRequest,
+    pub(crate) head_sha: String,
+    pub(crate) fork: bool,
+    pub(crate) fork_owner: Option<String>,
+    pub(crate) default_branch: Option<String>,
 }
 
 impl PullRequest {
+    pub(crate) fn checkout(self) -> Result<CheckoutPullRequest, Error> {
+        Ok(CheckoutPullRequest {
+            head_sha: self.node.head_ref_oid.ok_or(Error::Invalid)?,
+            fork: self.node.is_cross_repository.unwrap_or(false),
+            fork_owner: self.node.head_repository_owner.map(|owner| owner.login),
+            default_branch: self.default_branch,
+            pull_request: GitResolvedPullRequest {
+                number: self.status.number,
+                title: self.status.title,
+                url: self.status.url,
+                base_branch: self.status.base_ref,
+                head_branch: self.status.head_ref,
+                state: self.status.state,
+            },
+        })
+    }
     fn can_mark_ready(&self) -> bool {
         self.status.state == PullRequestState::Open
             && self.snapshot.is_draft
@@ -605,6 +641,7 @@ impl Node {
             node: self,
             merge_methods,
             viewer: None,
+            default_branch: None,
         }
     }
 }
@@ -709,6 +746,9 @@ impl Forge {
             .ok_or(Error::NotFound)?;
         let mut pull = node.detail(repo, timestamp(self.clock.now_ms()), merge_methods);
         pull.viewer = answer.viewer.map(|viewer| viewer.login);
+        pull.default_branch = repository
+            .default_branch_ref
+            .map(|reference| reference.name);
         Ok(pull)
     }
 

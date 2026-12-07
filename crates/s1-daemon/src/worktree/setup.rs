@@ -45,7 +45,7 @@ impl Engine {
             None,
             None,
             BranchName::Final,
-            Some((&strategy, initial)),
+            crate::store::ThreadInitialization::Provisioning(&strategy, initial),
         )?;
         let task = self.start_setup(&thread.thread_id, strategy)?;
         Ok((thread, task))

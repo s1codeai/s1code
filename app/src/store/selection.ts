@@ -3,7 +3,7 @@ import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
 import { threadModel } from "./models";
 import { agents, allThreads, connect, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProject, settings, workspaces } from "./session";
-import type { ModelSelectionView, ThreadView, WorkspaceRequest } from "./types";
+import type { ModelSelectionView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
 
 const composingNew = signal(false);
 const preferredProjectSignal = signal<string | null>(null);
@@ -72,6 +72,21 @@ export function startNewThreadOnBranch(thread: ThreadView) {
         path: thread.worktreePath,
         branch: thread.gitStatus?.branch ?? thread.branch,
         startFromOrigin: false,
+      },
+    });
+  });
+}
+
+export function startNewThreadFromPullRequest(projectId: string, checkout: PullRequestCheckoutView) {
+  batch(() => {
+    startNewThread(projectId);
+    workspaceSeed.set({
+      projectId,
+      request: {
+        mode: checkout.worktreePath ? "existingWorktree" : "root",
+        path: checkout.worktreePath,
+        branch: checkout.branch,
+        pullRequestCheckout: checkout,
       },
     });
   });
