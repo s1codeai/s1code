@@ -80,6 +80,7 @@ mirror!(
         PermissionNotPending,
         SessionStartFailed,
         InvalidPairingLink,
+        PairingExpired,
         RemoteAuthentication,
         EnvironmentMismatch,
         EnvironmentStorage,

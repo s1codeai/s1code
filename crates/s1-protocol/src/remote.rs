@@ -132,7 +132,24 @@ pub struct Descriptor {
     pub environment_id: String,
     pub label: String,
     pub protocol_version: ProtocolVersion,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ssh_targets: Vec<SshTarget>,
     pub direct_endpoints: Vec<DirectEndpoint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshTarget {
+    pub kind: SshKind,
+    pub host: String,
+    pub username: Option<String>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SshKind {
+    Mdns,
+    Tailscale,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

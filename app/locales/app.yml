@@ -4798,6 +4798,10 @@ failure.unknownEnvironment:
   en: "This environment is no longer paired"
   zh-CN: "该环境已不再配对"
 
+failure.pairingExpired:
+  en: This pairing code has expired or was already used
+  zh-CN: 此配对码已过期或已被使用
+
 failure.invalidPairingLink:
   en: "That is not a valid pairing link"
   zh-CN: "这不是有效的配对链接"

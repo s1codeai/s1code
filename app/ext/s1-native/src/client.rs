@@ -62,7 +62,54 @@ impl Client {
     }
     pub async fn pair_environment(raw_link: String, sys: System) -> PairingPreview {
         live::configure(sys);
-        live::remote::preview(raw_link).await
+        live::remote::preview(raw_link, None, None).await
+    }
+    pub async fn preview_pairing(
+        address_or_link: String,
+        code: Option<String>,
+        expected_env_id: Option<String>,
+        sys: System,
+    ) -> PairingPreview {
+        live::configure(sys);
+        live::remote::preview(address_or_link, code, expected_env_id).await
+    }
+    pub async fn rename_environment(env_id: String, alias: Option<String>) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::Alias(alias),
+        )
+        .await
+    }
+    pub async fn set_environment_enabled(env_id: String, enabled: bool) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::Enabled(enabled),
+        )
+        .await
+    }
+    pub async fn set_environment_ssh_alias(env_id: String, alias: Option<String>) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::SshAlias(alias),
+        )
+        .await
+    }
+    pub async fn reorder_environment_routes(
+        env_id: String,
+        route_ids: Vec<String>,
+    ) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::Order(route_ids),
+        )
+        .await
+    }
+    pub async fn remove_environment_route(env_id: String, route_id: String) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::RemoveRoute(route_id),
+        )
+        .await
     }
     pub async fn confirm_pairing(attempt_id: String, device_name: String) -> ActionResult {
         live::remote::confirm(attempt_id, device_name).await

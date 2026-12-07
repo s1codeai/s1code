@@ -59,6 +59,7 @@ pub enum AuthError {
 pub struct Origin {
     signer: access::Signer,
     serve: tailscale::Serve,
+    ssh_targets: std::sync::RwLock<Vec<SshTarget>>,
     pub identity: Identity,
     pub address: SocketAddr,
     pub endpoints: Vec<DirectEndpoint>,
@@ -94,6 +95,7 @@ pub async fn listen(
         crate::atomic_file::write_atomic(&port_file, |file| writeln!(file, "{}", address.port()))?
     }
     let origin = Origin {
+        ssh_targets: Default::default(),
         signer: access::Signer::load(home)?,
         serve: tailscale::Serve::load(home)?,
         identity,
@@ -106,6 +108,18 @@ pub async fn listen(
         .remote
         .set(origin)
         .map_err(|_| io::ErrorKind::AlreadyExists)?;
+    let host = engine.clone();
+    tokio::spawn(async move {
+        let mut closed = host.closing();
+        loop {
+            let Some(origin) = host.remote.get() else {
+                return;
+            };
+            let targets = tailscale::ssh_targets().await;
+            *crate::sync::RwLockExt::write_locked(&origin.ssh_targets) = targets;
+            tokio::select! {_=tokio::time::sleep(Duration::from_secs(60))=>(),_=closed.wait_for(|v|*v)=>return}
+        }
+    });
     tokio::spawn(async move {
         let mut closing = engine.closing();
         loop {
@@ -155,6 +169,8 @@ impl Origin {
             environment_id: self.identity.id.to_string(),
             label: engine.name().into(),
             protocol_version: s1_protocol::PROTOCOL_VERSION,
+            server_version: Some(env!("CARGO_PKG_VERSION").into()),
+            ssh_targets: crate::sync::RwLockExt::read_locked(&self.ssh_targets).clone(),
             direct_endpoints,
         }
     }

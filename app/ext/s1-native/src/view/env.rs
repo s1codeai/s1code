@@ -15,6 +15,12 @@ use crate::worktree::WorktreeCleanupRulesView;
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct EnvironmentView {
+    pub alias: Option<String>,
+    pub advertised_label: String,
+    pub enabled: bool,
+    pub server_version: Option<String>,
+    pub ssh_alias: Option<String>,
+    pub ssh_targets: Vec<SshTargetView>,
     pub env_id: String,
     pub label: String,
     pub routes: Vec<RouteView>,
@@ -32,9 +38,22 @@ pub struct EnvironmentView {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct RouteView {
+    pub learned: bool,
+    pub in_use: bool,
     pub id: String,
     pub origin: String,
     pub network: RouteNetwork,
+}
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SshTargetView {
+    pub kind: SshKind,
+    pub host: String,
+    pub username: Option<String>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum SshKind {
+    Mdns,
+    Tailscale,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum RouteNetwork {
@@ -113,6 +132,23 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
     });
     EnvironmentView {
         env_id: id.into(),
+        alias: status.preferences.alias.clone(),
+        advertised_label: status.advertised_label.clone(),
+        enabled: status.preferences.enabled,
+        server_version: status.server_version.clone(),
+        ssh_alias: status.preferences.ssh_alias.clone(),
+        ssh_targets: status
+            .ssh_targets
+            .iter()
+            .map(|t| SshTargetView {
+                kind: match t.kind {
+                    s1_protocol::remote::SshKind::Mdns => SshKind::Mdns,
+                    s1_protocol::remote::SshKind::Tailscale => SshKind::Tailscale,
+                },
+                host: t.host.clone(),
+                username: t.username.clone(),
+            })
+            .collect(),
         kind: EnvironmentKind::Remote,
         transport: Transport::WebSocket,
         label: entry.label.clone(),
@@ -129,6 +165,8 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
             .iter()
             .map(|r| RouteView {
                 id: r.id.clone(),
+                learned: r.learned,
+                in_use: status.active_route.as_ref() == Some(&r.id),
                 origin: r.origin.clone(),
                 network: match r.network {
                     s1_client_core::net::remote::RouteNetwork::Loopback => RouteNetwork::Loopback,
@@ -370,6 +408,12 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
     };
     EnvironmentView {
         env_id: env_id.to_owned(),
+        alias: None,
+        advertised_label: env_id.into(),
+        enabled: true,
+        server_version: None,
+        ssh_alias: None,
+        ssh_targets: vec![],
         kind: EnvironmentKind::Local,
         label: env_id.into(),
         routes: vec![],

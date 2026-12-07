@@ -23,6 +23,8 @@ struct Status {
 }
 #[derive(Deserialize)]
 struct Node {
+    #[serde(default, rename = "TailscaleIPs")]
+    addresses: Vec<IpAddr>,
     #[serde(rename = "DNSName")]
     dns_name: Option<String>,
     #[serde(rename = "CapMap")]
@@ -272,6 +274,78 @@ async fn output(
             | process::ProcessError::Signalled
             | process::ProcessError::Encoding(_) => TailnetFailure::CommandFailed,
         })
+}
+
+pub(super) async fn ssh_targets() -> Vec<s1_protocol::remote::SshTarget> {
+    use s1_protocol::remote::{SshKind, SshTarget};
+    async fn listens(ip: IpAddr) -> bool {
+        tokio::time::timeout(
+            Duration::from_millis(300),
+            TcpStream::connect(SocketAddr::new(ip, 22)),
+        )
+        .await
+        .is_ok_and(|r| r.is_ok())
+    }
+    let (v4, v6) = tokio::join!(
+        listens(std::net::Ipv4Addr::LOCALHOST.into()),
+        listens(std::net::Ipv6Addr::LOCALHOST.into())
+    );
+    let username = nix::unistd::User::from_uid(nix::unistd::Uid::current())
+        .ok()
+        .flatten()
+        .map(|u| u.name);
+    let mut targets = Vec::new();
+    let executable = Path::new(process::TAILSCALE);
+    if let Ok(raw) = output(executable, &["status", "--json"], STATUS_TIMEOUT).await
+        && let Ok(status) = serde_json::from_str::<Status>(&raw)
+        && status.backend_state.as_deref() == Some("Running")
+        && let Some(node) = status.node
+        && let Some(dns) = node
+            .dns_name
+            .as_deref()
+            .map(|s| s.trim_end_matches('.'))
+            .filter(|s| {
+                !s.is_empty()
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+            })
+    {
+        let mut available = v4 || v6;
+        for ip in node.addresses {
+            if available {
+                break;
+            }
+            available = listens(ip).await
+        }
+        if !available && let Ok(raw) = output(executable, &["debug", "prefs"], STATUS_TIMEOUT).await
+        {
+            available = serde_json::from_str::<serde_json::Value>(&raw)
+                .ok()
+                .and_then(|v| v["RunSSH"].as_bool())
+                == Some(true);
+        }
+        if available {
+            targets.push(SshTarget {
+                kind: SshKind::Tailscale,
+                host: dns.into(),
+                username: username.clone(),
+            });
+        }
+    }
+    if (v4 || v6)
+        && let Ok(host) = nix::unistd::gethostname()
+        && let Some(short) = host
+            .to_str()
+            .and_then(|s| s.split('.').next())
+            .filter(|s| !s.is_empty())
+    {
+        targets.push(SshTarget {
+            kind: SshKind::Mdns,
+            host: format!("{short}.local"),
+            username,
+        });
+    }
+    targets
 }
 
 async fn origin(executable: &Path, port: u16) -> Result<String, TailnetFailure> {

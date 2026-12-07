@@ -123,6 +123,10 @@ pub struct Route {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
+    pub preferences: Preferences,
+    pub advertised_label: String,
+    pub server_version: Option<String>,
+    pub ssh_targets: Vec<remote::SshTarget>,
     pub label: String,
     pub phase: Phase,
     pub attempt: u32,
@@ -132,10 +136,35 @@ pub struct Status {
     pub routes: Vec<Route>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferences {
+    pub alias: Option<String>,
+    pub enabled: bool,
+    pub ssh_alias: Option<String>,
+    pub route_order: Vec<String>,
+}
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            alias: None,
+            enabled: true,
+            ssh_alias: None,
+            route_order: Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Saved {
     #[serde(default)]
     revision: u64,
+    #[serde(default)]
+    pub preferences: Preferences,
+    #[serde(default)]
+    server_version: Option<String>,
+    #[serde(default)]
+    ssh_targets: Vec<remote::SshTarget>,
     pub id: String,
     pub label: String,
     paired_origin: String,
@@ -160,6 +189,15 @@ impl Saved {
         if self.id != previous.id {
             return Err(Failure::IdentityMismatch);
         }
+        self.preferences = previous.preferences;
+        self.preferences.enabled = true;
+        self.routes.retain(|r| {
+            !r.learned
+                || !previous
+                    .routes
+                    .iter()
+                    .any(|p| !p.learned && p.origin == r.origin)
+        });
         self.alternates.extend(previous.alternates);
         self.alternates
             .insert(previous.paired_origin.clone(), previous.credential);
@@ -235,7 +273,15 @@ impl Saved {
     }
     pub fn status(&self) -> Status {
         Status {
-            label: self.label.clone(),
+            preferences: self.preferences.clone(),
+            advertised_label: self.label.clone(),
+            server_version: self.server_version.clone(),
+            ssh_targets: self.ssh_targets.clone(),
+            label: self
+                .preferences
+                .alias
+                .clone()
+                .unwrap_or_else(|| self.label.clone()),
             phase: Phase::Available,
             attempt: 0,
             retry_at: None,
@@ -463,6 +509,9 @@ pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Fai
     }
     let mut entry = Saved {
         revision: 0,
+        preferences: Default::default(),
+        server_version: desc.server_version.clone(),
+        ssh_targets: desc.ssh_targets.clone(),
         id: desc.environment_id,
         label: desc.label,
         paired_origin: invitation.origin.clone(),
@@ -477,11 +526,6 @@ pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Fai
     };
     entry.routes = routes(&entry, &desc.direct_endpoints, &entry.paired_origin);
     Ok(entry)
-}
-
-pub async fn register(invite: Invitation, label: String) -> Result<Saved, Failure> {
-    let entry = confirm(invite, label).await?;
-    save_pairing(&entry).await
 }
 
 pub async fn save_pairing(issued: &Saved) -> Result<Saved, Failure> {
@@ -499,6 +543,126 @@ pub async fn save_pairing(issued: &Saved) -> Result<Saved, Failure> {
             return Ok(entry);
         }
     }
+}
+
+pub enum CatalogEdit {
+    Alias(Option<String>),
+    Enabled(bool),
+    SshAlias(Option<String>),
+    Order(Vec<String>),
+    RemoveRoute(String),
+}
+
+impl Saved {
+    fn apply(&mut self, edit: &CatalogEdit) -> Result<(), Failure> {
+        match edit {
+            CatalogEdit::Alias(alias) => {
+                self.preferences.alias = alias
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            }
+            CatalogEdit::Enabled(enabled) => self.preferences.enabled = *enabled,
+            CatalogEdit::SshAlias(alias) => {
+                let value = alias.as_deref().map(str::trim).filter(|s| !s.is_empty());
+                if value.is_some_and(|s| {
+                    s.starts_with('-')
+                        || s.len() > 255
+                        || s.chars().any(|c| {
+                            c.is_control() || c.is_whitespace() || matches!(c, '/' | '?' | '#')
+                        })
+                }) {
+                    return Err(Failure::InvalidLink);
+                }
+                self.preferences.ssh_alias = value.map(str::to_owned);
+            }
+            CatalogEdit::Order(order) => {
+                let ids: std::collections::HashSet<_> = order.iter().collect();
+                if order.len() != self.routes.len()
+                    || ids.len() != order.len()
+                    || self.routes.iter().any(|r| !ids.contains(&r.id))
+                {
+                    return Err(Failure::InvalidLink);
+                }
+                self.preferences.route_order = order.clone();
+                self.routes
+                    .sort_by_key(|r| order.iter().position(|id| id == &r.id));
+            }
+            CatalogEdit::RemoveRoute(id) => {
+                let route = self
+                    .routes
+                    .iter()
+                    .find(|r| &r.id == id)
+                    .ok_or(Failure::InvalidLink)?;
+                if route.learned {
+                    return Err(Failure::Permission);
+                }
+                let next = self
+                    .routes
+                    .iter()
+                    .find(|r| {
+                        !r.learned
+                            && &r.id != id
+                            && self.credential_for(r).is_some()
+                            && r.credential_origin
+                                .as_deref()
+                                .unwrap_or(&self.paired_origin)
+                                != id
+                    })
+                    .ok_or(Failure::Permission)?
+                    .clone();
+                let old_primary = self.paired_origin.clone();
+                self.routes.retain(|r| {
+                    &r.id != id && r.credential_origin.as_deref().unwrap_or(&old_primary) != id
+                });
+                if id == &old_primary {
+                    let issuer = next.credential_origin.as_deref().unwrap_or(&next.origin);
+                    self.credential = self.alternates.remove(issuer).ok_or(Failure::Storage)?;
+                    self.paired_origin = issuer.into();
+                }
+                self.alternates.remove(id);
+                self.preferences
+                    .route_order
+                    .retain(|s| self.routes.iter().any(|r| &r.id == s));
+            }
+        }
+        Ok(())
+    }
+}
+pub async fn edit(id: &str, edit: CatalogEdit) -> Result<Saved, Failure> {
+    loop {
+        let previous = load_report()
+            .await?
+            .entries
+            .into_iter()
+            .find(|e| e.id == id)
+            .ok_or(Failure::InvalidLink)?;
+        let mut next = previous.clone();
+        next.apply(&edit)?;
+        if catalog::persist(Some(&previous), &mut next).await? {
+            return Ok(next);
+        }
+    }
+}
+
+pub async fn preview_code(host: &str, code: &str) -> Result<Invitation, Failure> {
+    let host = host.trim();
+    let origin = if host.contains("://") {
+        host.to_owned()
+    } else {
+        format!("http://{host}")
+    };
+    let url = Url::parse(&origin).map_err(|_| Failure::InvalidLink)?;
+    if url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || code.trim().is_empty()
+    {
+        return Err(Failure::InvalidLink);
+    }
+    let (link, _app) = pairing_links(&origin, code)?;
+    preview(link.as_str()).await
 }
 
 fn reported_network(origin: &str, reported: &[DirectEndpoint]) -> RouteNetwork {
@@ -556,7 +720,17 @@ fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route
             list.push(route)
         }
     }
-    list.sort_by_key(|r| r.network);
+    list.sort_by_key(|r| {
+        (
+            entry
+                .preferences
+                .route_order
+                .iter()
+                .position(|id| id == &r.id)
+                .unwrap_or(usize::MAX),
+            r.network,
+        )
+    });
     list
 }
 
@@ -844,7 +1018,10 @@ pub async fn supervise(
                     }
                 }
                 status.routes = entry.routes.clone();
-                status.label = entry.label.clone();
+                status.label = entry.status().label;
+                status.advertised_label = entry.label.clone();
+                status.server_version = desc.server_version;
+                status.ssh_targets = desc.ssh_targets;
                 let mut wire = Wire::new(conn);
                 wire.generation = inbox.generation.clone();
                 inbox.set_namespace(nonce);
@@ -916,6 +1093,48 @@ pub async fn supervise(
 mod tests {
     use super::*;
     #[test]
+    fn editing_routes_preserves_preference_and_separate_credentials() {
+        let make = |origin: &str, token: &str| {
+            serde_json::from_value::<Saved>(serde_json::json!({
+            "id":"fae55131-29bc-4927-b737-fff6dd256c77","label":"Advertised","paired_origin":origin,"token":token,
+            "routes":[{"id":origin,"origin":origin,"network":"public"}]
+        })).unwrap()
+        };
+        let mut entry = make("https://one.invalid", "first");
+        entry
+            .keep_pairing(make("https://two.invalid", "second"))
+            .unwrap();
+        entry
+            .apply(&CatalogEdit::Alias(Some(" Local alias ".into())))
+            .unwrap();
+        entry
+            .apply(&CatalogEdit::Order(vec![
+                "https://two.invalid".into(),
+                "https://one.invalid".into(),
+            ]))
+            .unwrap();
+        assert_eq!(entry.status().label, "Local alias");
+        assert_eq!(entry.status().advertised_label, "Advertised");
+        assert_eq!(
+            entry.credential_for(&entry.routes[0]).unwrap().token,
+            "second"
+        );
+        entry
+            .apply(&CatalogEdit::RemoveRoute("https://one.invalid".into()))
+            .unwrap();
+        entry.validate().unwrap();
+        assert_eq!(
+            entry.credential_for(&entry.routes[0]).unwrap().token,
+            "second"
+        );
+        assert!(
+            entry
+                .apply(&CatalogEdit::RemoveRoute("https://two.invalid".into()))
+                .is_err()
+        );
+    }
+
+    #[test]
     fn legacy_catalog_obeys_issuing_transport_before_dial() {
         let saved: Saved = serde_json::from_value(serde_json::json!({
             "id":"fae55131-29bc-4927-b737-fff6dd256c77", "label":"Host",
@@ -934,6 +1153,9 @@ mod tests {
     fn routes_respect_credential_origin_and_jitter_ceiling() {
         let e = Saved {
             revision: 0,
+            preferences: Default::default(),
+            server_version: None,
+            ssh_targets: vec![],
             id: "fae55131-29bc-4927-b737-fff6dd256c77".into(),
             label: "Host".into(),
             paired_origin: "https://host.example".into(),

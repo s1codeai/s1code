@@ -40,6 +40,7 @@ const texts: Record<FailureCode, () => string> = {
   sessionStartFailed: generic,
   unknownEnvironment: () => t("failure.unknownEnvironment"),
   protocolMismatch: () => t("connection.protocolMismatch"),
+  pairingExpired: () => t("failure.pairingExpired"),
   invalidPairingLink: () => t("failure.invalidPairingLink"),
   remoteAuthentication: () => t("failure.remoteAuthentication"),
   environmentMismatch: () => t("failure.environmentMismatch"),

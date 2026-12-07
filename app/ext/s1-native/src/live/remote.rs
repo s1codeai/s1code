@@ -24,6 +24,7 @@ pub struct Entry {
     pub label: String,
     pub status: Status,
     wake: watch::Sender<remote::Wake>,
+    ready: watch::Sender<Option<Result<(), Failure>>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -35,8 +36,15 @@ pub struct PairingPreview {
     pub code: Option<FailureCode>,
 }
 
+#[derive(Clone)]
+enum Attempt {
+    Preview(Invitation),
+    Issued(Saved),
+    Registered(String),
+}
+
 thread_local! {
-    static INVITES:RefCell<HashMap<String,Invitation>>=RefCell::new(HashMap::new());
+    static INVITES:RefCell<HashMap<String,Attempt>>=RefCell::new(HashMap::new());
     static EDIT:Rc<futures::lock::Mutex<()>>=Rc::new(futures::lock::Mutex::new(()));
     static ONLINE:Cell<bool>=const{Cell::new(true)};
     static NEXT:Cell<u64>=const{Cell::new(0)};
@@ -100,7 +108,7 @@ async fn perform<T>(f: impl Future<Output = Result<T, Failure>>) -> Result<T, Fa
     f.await
 }
 
-fn start(saved: Saved) -> Result<(), Failure> {
+fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, Failure> {
     saved.validate()?;
     let id = saved.id.clone();
     let (tx, rx) = mpsc::unbounded_channel();
@@ -109,31 +117,48 @@ fn start(saved: Saved) -> Result<(), Failure> {
         ..Default::default()
     });
     let (session, inbox) = net::remote_channel();
+    let (ready, ack) = watch::channel(None);
     let entry = Entry {
-        label: saved.label.clone(),
+        ready,
+        label: saved.status().label,
         status: saved.status(),
         wake,
     };
-    let run = remote::supervise(saved, inbox, tx, signal);
-    #[cfg(not(target_arch = "wasm32"))]
-    worker()?.spawn(run);
-    #[cfg(target_arch = "wasm32")]
-    spawn(run);
+    let enabled = saved.preferences.enabled;
+    let session = if enabled {
+        let run = remote::supervise(saved, inbox, tx, signal);
+        #[cfg(not(target_arch = "wasm32"))]
+        worker()?.spawn(run);
+        #[cfg(target_arch = "wasm32")]
+        spawn(run);
+        Some(Session::Network(session))
+    } else {
+        None
+    };
+    let store = if enabled {
+        super::with_live(&id, |l| std::mem::take(&mut l.store)).unwrap_or_default()
+    } else {
+        ClientStore::default()
+    };
     let generation = super::install(
         &id,
         Live {
             remote: Some(entry),
             generation: 0,
-            link: Link::Connecting,
-            store: ClientStore::default(),
-            session: Some(Session::Network(session)),
+            link: if enabled {
+                Link::Connecting
+            } else {
+                Link::Offline(OfflineReason::Disconnected)
+            },
+            store,
+            session,
         },
     );
     for thread in topics::watched_threads(&id) {
         super::watch(&id, &thread)
     }
     spawn(pump(id, generation, rx));
-    Ok(())
+    Ok(ack)
 }
 
 pub fn start_restore() {
@@ -169,8 +194,29 @@ pub async fn restore() -> ActionResult {
     }
 }
 
-pub async fn preview(link: String) -> PairingPreview {
-    match perform(async move { remote::preview(&link).await }).await {
+pub async fn preview(
+    link: String,
+    pairing_code: Option<String>,
+    expected: Option<String>,
+) -> PairingPreview {
+    let preview = perform(async move {
+        match pairing_code {
+            Some(code) => remote::preview_code(&link, &code).await,
+            None => remote::preview(&link).await,
+        }
+    })
+    .await;
+    match preview {
+        Ok(invite)
+            if expected
+                .as_ref()
+                .is_some_and(|id| id != &invite.descriptor.environment_id) =>
+        {
+            PairingPreview {
+                code: Some(FailureCode::EnvironmentMismatch),
+                ..Default::default()
+            }
+        }
         Ok(invite) => {
             let id = NEXT.with(|next| {
                 let id = next.get() + 1;
@@ -184,7 +230,7 @@ pub async fn preview(link: String) -> PairingPreview {
                 origin: Some(invite.origin().to_owned()),
                 code: None,
             };
-            INVITES.with_borrow_mut(|invites| invites.insert(id, invite));
+            INVITES.with_borrow_mut(|invites| invites.insert(id, Attempt::Preview(invite)));
             result
         }
         Err(err) => PairingPreview {
@@ -200,17 +246,77 @@ pub fn cancel(id: &str) {
 pub async fn confirm(id: String, label: String) -> ActionResult {
     let edit = EDIT.with(Clone::clone);
     let _guard = edit.lock().await;
-    let Some(invite) = INVITES.with_borrow_mut(|invites| invites.remove(&id)) else {
-        return ActionResult::failed(FailureCode::InvalidPairingLink);
+    let attempt = INVITES.with_borrow(|invites| invites.get(&id).cloned());
+    let issued = match attempt {
+        Some(Attempt::Preview(invite)) => match perform(remote::confirm(invite, label)).await {
+            Ok(issued) => {
+                INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued.clone())));
+                Some(issued)
+            }
+            Err(Failure::Authentication) => {
+                cancel(&id);
+                return ActionResult::failed(FailureCode::PairingExpired);
+            }
+            Err(e) => return ActionResult::failed(code(e)),
+        },
+        Some(Attempt::Issued(issued)) => Some(issued),
+        Some(Attempt::Registered(_)) => None,
+        None => return ActionResult::failed(FailureCode::PairingExpired),
     };
-    let result = perform(remote::register(invite, label)).await;
-    match result.and_then(|entry| {
-        let id = entry.id.clone();
-        start(entry)?;
-        Ok(id)
-    }) {
-        Ok(id) => ActionResult::with_id(id),
-        Err(err) => ActionResult::failed(code(err)),
+    let (env, ready) = if let Some(issued) = issued {
+        let saved = match perform(async move { remote::save_pairing(&issued).await }).await {
+            Ok(s) => s,
+            Err(e) => return ActionResult::failed(code(e)),
+        };
+        let env = saved.id.clone();
+        let ready = match start(saved) {
+            Ok(rx) => rx,
+            Err(e) => return ActionResult::failed(code(e)),
+        };
+        INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Registered(env.clone())));
+        (env, ready)
+    } else {
+        let Some(Attempt::Registered(env)) = INVITES.with_borrow(|m| m.get(&id).cloned()) else {
+            return ActionResult::failed(FailureCode::PairingExpired);
+        };
+        let Some(ready) = super::with_live(&env, |l| {
+            l.remote.as_ref().map(|e| {
+                if e.status.phase != Phase::Connected {
+                    e.ready.send_replace(None);
+                    e.wake
+                        .send_modify(|w| w.revision = w.revision.wrapping_add(1));
+                }
+                e.ready.subscribe()
+            })
+        })
+        .flatten() else {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        };
+        (env, ready)
+    };
+    drop(_guard);
+    let mut ready = ready;
+    let result = ready.wait_for(Option::is_some).await.ok().and_then(|v| *v);
+    match result {
+        Some(Ok(())) => {
+            cancel(&id);
+            ActionResult::with_id(env)
+        }
+        Some(Err(e)) => ActionResult::failed(code(e)),
+        None => ActionResult::failed(FailureCode::Disconnected),
+    }
+}
+
+pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
+    if env == LOCAL || !crate::state::known(&env) {
+        return ActionResult::failed(FailureCode::UnknownEnvironment);
+    }
+    let lock = EDIT.with(Clone::clone);
+    let _guard = lock.lock().await;
+    let saved = perform(async move { remote::edit(&env, edit).await }).await;
+    match saved.and_then(start) {
+        Ok(_) => ActionResult::ok(),
+        Err(e) => ActionResult::failed(code(e)),
     }
 }
 
@@ -290,6 +396,11 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::UnboundedRec
                         };
                         links |= remote.status != status;
                         remote.label = status.label.clone();
+                        if status.phase == Phase::Connected {
+                            remote.ready.send_replace(Some(Ok(())));
+                        } else if let Some(error) = status.failure {
+                            remote.ready.send_replace(Some(Err(error)));
+                        }
                         remote.status = status;
                         continue;
                     }

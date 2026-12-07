@@ -102,6 +102,9 @@ mod platform {
             let dir = tempfile::tempdir().unwrap();
             let mut row = Saved {
                 revision: 0,
+                preferences: Default::default(),
+                server_version: None,
+                ssh_targets: vec![],
                 id: "00000000-0000-4000-a000-000000000001".into(),
                 label: "First".into(),
                 paired_origin: "https://one.invalid".into(),

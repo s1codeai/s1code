@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "build": 1,
   "icon": "assets/logo/app-icon-macos.png",
+  "schemes": ["s1code"],
   "theme": "theme.json",
   "locales": ["en", "zh-CN"],
   "dependencies": {
