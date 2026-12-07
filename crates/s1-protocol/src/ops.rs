@@ -388,6 +388,10 @@ op_table! {
     Hello = "hello": HelloParams => HelloResult;
     DaemonInfoGet = "daemon.info": Empty => DaemonInfo;
     PairIssue = "remote.pair": crate::remote::PairOptions => crate::remote::PairingGrant;
+    AccessGet = "remote.access": Empty => crate::remote::AccessSnapshot;
+    PairRevoke = "remote.link.revoke": crate::remote::DeviceRef => Empty;
+    SessionRevoke = "remote.session.revoke": crate::remote::DeviceRef => Empty;
+    OtherSessionsRevoke = "remote.sessions.revokeOthers": Empty => Empty;
     DevicesList = "remote.devices": Empty => Vec<crate::remote::Device>;
     DeviceRevoke = "remote.revoke": crate::remote::DeviceRef => Empty;
     DaemonRestart = "daemon.restart": Empty => Empty;

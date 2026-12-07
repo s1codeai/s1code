@@ -304,6 +304,22 @@ const MIGRATIONS: &[(i64, Step)] = &[
             CREATE TABLE dpop_proofs (proof_key TEXT NOT NULL, jti TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(proof_key,jti));")),
     (26, Step::Sql("ALTER TABLE pairing_links ADD COLUMN scopes TEXT;
                     ALTER TABLE auth_sessions ADD COLUMN scopes TEXT;")),
+    (27, Step::Sql("UPDATE pairing_links SET scopes='orchestration:read orchestration:operate settings:write providers:manage environment:maintain diagnostics:read terminal:read terminal:operate source-control:write filesystem:read filesystem:write' WHERE scopes IS NULL;
+        UPDATE auth_sessions SET scopes='orchestration:read orchestration:operate settings:write providers:manage environment:maintain diagnostics:read terminal:read terminal:operate source-control:write filesystem:read filesystem:write' WHERE scopes IS NULL;
+        ALTER TABLE pairing_links ALTER COLUMN scopes SET NOT NULL;
+        ALTER TABLE auth_sessions ALTER COLUMN scopes SET NOT NULL;
+        ALTER TABLE pairing_links ADD COLUMN id TEXT;
+        UPDATE pairing_links SET id=lower(hex(randomblob(16)));
+        ALTER TABLE pairing_links ALTER COLUMN id SET NOT NULL;
+        CREATE UNIQUE INDEX pairing_link_id ON pairing_links(id);
+        ALTER TABLE pairing_links ADD COLUMN label TEXT;
+        ALTER TABLE pairing_links ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+        UPDATE pairing_links SET created_at=expires_at-300000;
+        ALTER TABLE pairing_links ADD COLUMN consumed_at INTEGER;
+        ALTER TABLE pairing_links ADD COLUMN revoked_at INTEGER;
+        ALTER TABLE auth_sessions ADD COLUMN issued_at INTEGER NOT NULL DEFAULT 0;
+        UPDATE auth_sessions SET issued_at=(SELECT paired_at FROM client_devices WHERE device_id=auth_sessions.device_id);
+        ALTER TABLE auth_sessions ADD COLUMN revoked_at INTEGER;")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -360,6 +376,10 @@ mod tests {
     #[test]
     fn migrates_checked_in_databases_to_latest() {
         for (version, fixture) in [
+            (
+                26,
+                include_bytes!("../../tests/fixtures/schema-v26.sqlite3").as_slice(),
+            ),
             (
                 25,
                 include_bytes!("../../tests/fixtures/schema-v25.sqlite3").as_slice(),
@@ -420,6 +440,22 @@ mod tests {
             assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
             assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
             assert_eq!(columns(&conn).unwrap(), "TEXT");
+            if version == 26 {
+                let scopes: String = conn
+                    .query_row(
+                        "SELECT scopes FROM pairing_links WHERE digest='fixture-grant'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                let grants = s1_protocol::remote::Grants::parse(&scopes).unwrap();
+                assert!(grants.contains(s1_protocol::remote::Scope::Operate));
+                assert!(!grants.contains(s1_protocol::remote::Scope::AccessWrite));
+                assert!(
+                    conn.execute("UPDATE pairing_links SET scopes=NULL", [])
+                        .is_err()
+                );
+            }
             let report: String = conn
                 .query_row(
                     "SELECT type FROM pragma_table_info('threads') WHERE name = 'context_report'",

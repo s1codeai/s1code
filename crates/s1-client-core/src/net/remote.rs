@@ -268,6 +268,21 @@ fn base(url: &Url) -> Result<String, Failure> {
     Ok(url.origin().ascii_serialization())
 }
 
+pub fn pairing_links(origin: &str, code: &str) -> Result<(Url, Url), Failure> {
+    let base_url = Url::parse(origin).map_err(|_| Failure::InvalidLink)?;
+    let mut invitation = Url::parse(&base(&base_url)?).map_err(|_| Failure::InvalidLink)?;
+    invitation.set_path(remote::PAIR);
+    invitation.set_fragment(Some(
+        &url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("token", code)
+            .finish(),
+    ));
+    let mut app = Url::parse("s1code://pair").map_err(|_| Failure::InvalidLink)?;
+    app.query_pairs_mut()
+        .append_pair("pairingUrl", invitation.as_str());
+    Ok((invitation, app))
+}
+
 fn parse(raw: &str) -> Result<(String, String), Failure> {
     let mut url = Url::parse(raw.trim()).map_err(|_| Failure::InvalidLink)?;
     if url.scheme() == "s1code" && url.host_str() == Some("pair") {

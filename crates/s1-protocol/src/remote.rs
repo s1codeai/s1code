@@ -13,6 +13,7 @@ pub const BOOTSTRAP: &str = "urn:s1:params:oauth:token-type:environment-bootstra
 crate::string_enum! {
     pub enum Scope{
         Read=>"orchestration:read", Operate=>"orchestration:operate", Settings=>"settings:write", Providers=>"providers:manage",
+        AccessRead=>"access:read", AccessWrite=>"access:write",
         Maintain=>"environment:maintain", Diagnostics=>"diagnostics:read", TerminalRead=>"terminal:read", TerminalOperate=>"terminal:operate",
         SourceControl=>"source-control:write", FilesRead=>"filesystem:read", FilesWrite=>"filesystem:write",
     }
@@ -44,6 +45,17 @@ impl Grants {
             .map(Scope::parse)
             .collect::<Option<Vec<_>>>()?;
         (!scopes.is_empty()).then(|| Self::from_scopes(&scopes))
+    }
+    pub fn scopes(&self) -> &[Scope] {
+        &self.0
+    }
+    pub fn read_only() -> Self {
+        Self::from_scopes(&[
+            Scope::Read,
+            Scope::FilesRead,
+            Scope::Diagnostics,
+            Scope::TerminalRead,
+        ])
     }
     pub fn contains(&self, scope: Scope) -> bool {
         self.0.contains(&scope)
@@ -144,11 +156,14 @@ pub struct Ticket {
     pub expires_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct PairingGrant {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub https_pending: bool,
     pub code: String,
+    pub id: String,
+    pub host_label: String,
+    pub endpoints: Vec<ShareEndpoint>,
     pub origin: String,
     pub expires_at: i64,
 }
@@ -163,12 +178,58 @@ pub struct Device {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShareEndpoint {
+    pub origin: String,
+    pub state: ShareState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareState {
+    Loopback,
+    Ready,
+    HttpsPending,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PendingLink {
+    pub id: String,
+    pub label: Option<String>,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub scopes: Vec<Scope>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AuthorizedClient {
+    pub id: String,
+    pub name: String,
+    pub paired_at: i64,
+    pub last_seen_at: i64,
+    pub revoked_at: Option<i64>,
+    pub scopes: Vec<Scope>,
+    pub current: bool,
+    pub connected: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AccessSnapshot {
+    pub links: Vec<PendingLink>,
+    pub clients: Vec<AuthorizedClient>,
+    pub scopes: Vec<Scope>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceRef {
     pub id: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PairOptions {
+    pub label: Option<String>,
+    pub ttl_seconds: Option<u32>,
+    #[serde(default)]
+    pub read_only: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scopes: Vec<Scope>,
     #[serde(default)]

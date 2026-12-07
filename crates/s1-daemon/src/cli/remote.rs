@@ -4,7 +4,6 @@ use s1_client_core::net::DaemonClient;
 use s1_protocol::ops::{DeviceRevoke, DevicesList, Empty, PairIssue};
 use s1_protocol::remote::DeviceRef;
 use std::path::Path;
-use url::Url;
 
 #[derive(Subcommand)]
 pub(crate) enum Devices {
@@ -35,7 +34,12 @@ pub(crate) async fn pair(
     if grant.https_pending {
         eprintln!("Waiting for the Tailscale HTTPS endpoint to serve this environment.");
     }
-    let mut url = Url::parse(&grant.origin)?.join(s1_protocol::remote::PAIR)?;
+    println!(
+        "Environment: {}\nOrigin: {}",
+        grant.host_label.escape_default(),
+        grant.origin
+    );
+    let (url, app) = s1_client_core::net::remote::pairing_links(&grant.origin, &grant.code)?;
     if url.host_str().is_some_and(|host| {
         host.trim_matches(['[', ']'])
             .parse::<std::net::IpAddr>()
@@ -45,10 +49,6 @@ pub(crate) async fn pair(
             "This URL connects on this host. For other devices, use a private network listener or pair --tailscale."
         );
     }
-    url.set_fragment(Some(&format!("token={}", grant.code)));
-    let mut app = Url::parse("s1code://pair")?;
-    app.query_pairs_mut()
-        .append_pair("pairingUrl", url.as_str());
     let qr = QrCode::new(url.as_str())?
         .render::<unicode::Dense1x2>()
         .build();

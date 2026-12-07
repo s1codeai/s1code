@@ -7,6 +7,7 @@ mod tailscale;
 
 use crate::engine::Engine;
 use crate::rpc::server::Principal;
+use crate::sync::LockExt;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 pub(crate) use dpop::Proof;
@@ -58,6 +59,7 @@ pub struct Origin {
     pub address: SocketAddr,
     pub endpoints: Vec<DirectEndpoint>,
     invalidation: watch::Sender<()>,
+    sockets: std::sync::Mutex<std::collections::HashMap<String, usize>>,
 }
 
 pub async fn listen(
@@ -94,6 +96,7 @@ pub async fn listen(
         address,
         endpoints: endpoints::advertised(address)?,
         invalidation: watch::Sender::new(()),
+        sockets: Default::default(),
     };
     engine
         .remote
@@ -150,7 +153,12 @@ impl Origin {
             direct_endpoints,
         }
     }
-    pub fn grant(&self, engine: &Engine, grants: &Grants) -> Result<PairingGrant, AuthError> {
+    fn grant(
+        &self,
+        engine: &Engine,
+        grants: &Grants,
+        options: &PairOptions,
+    ) -> Result<PairingGrant, AuthError> {
         const ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
         let mut bytes = [0; 12];
         getrandom::fill(&mut bytes).map_err(|_| AuthError::Unavailable)?;
@@ -159,9 +167,18 @@ impl Origin {
             .map(|byte| ALPHABET[usize::from(byte & 31)] as char)
             .collect::<String>();
         let now = engine.clock().now_ms();
-        engine
+        let expires_at = now
+            + options
+                .ttl_seconds
+                .map_or(GRANT_MS, |n| i64::from(n) * 1000);
+        let label = options
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let id = engine
             .store()
-            .grant(&dpop::digest(&code), grants, now, now + GRANT_MS)?;
+            .grant(&dpop::digest(&code), label, grants, now, expires_at)?;
         let fallback = if self.address.ip().is_unspecified() {
             SocketAddr::from(([127, 0, 0, 1], self.address.port()))
         } else {
@@ -172,11 +189,33 @@ impl Origin {
             .first()
             .map(|e| e.http_base_url.trim_end_matches('/').into())
             .unwrap_or_else(|| format!("http://{fallback}"));
+        let mut endpoints: Vec<_> = self
+            .descriptor(engine)
+            .direct_endpoints
+            .into_iter()
+            .map(|e| ShareEndpoint {
+                origin: e.http_base_url.trim_end_matches('/').to_owned(),
+                state: ShareState::Ready,
+            })
+            .collect();
+        if endpoints.iter().all(|e| e.origin != origin) {
+            endpoints.push(ShareEndpoint {
+                origin: origin.clone(),
+                state: if fallback.ip().is_loopback() {
+                    ShareState::Loopback
+                } else {
+                    ShareState::Ready
+                },
+            });
+        }
         Ok(PairingGrant {
             https_pending: false,
             code,
             origin,
-            expires_at: now + GRANT_MS,
+            host_label: engine.name().into(),
+            id,
+            expires_at,
+            endpoints,
         })
     }
     pub fn devices(&self, engine: &Engine) -> Result<Vec<Device>, AuthError> {
@@ -331,7 +370,14 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
                     nonce
                 };
                 let grants = engine.store().exchange(crate::store::remote::Issue {
-                    code: &dpop::digest(exchange.subject_token.to_ascii_uppercase()),
+                    code: &dpop::digest(
+                        exchange
+                            .subject_token
+                            .chars()
+                            .filter(|c| !c.is_whitespace() && *c != '-')
+                            .collect::<String>()
+                            .to_ascii_uppercase(),
+                    ),
                     label: exchange.client_label.as_deref().unwrap_or("Client"),
                     digest: &origin.signer.lookup(&token, now)?,
                     proof: key.as_ref(),
@@ -430,13 +476,31 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
                     tokio::select! {_=tokio::time::sleep(remaining)=>(),changed=changes.changed()=>if changed.is_err(){return}}
                 }
             };
+            let Some(origin) = engine.remote.get() else {
+                return;
+            };
+            *origin
+                .sockets
+                .locked()
+                .entry(session.id.clone())
+                .or_default() += 1;
             crate::rpc::server::handle_as(
                 engine.clone(),
                 s1_transport::websocket::connection(socket),
-                Principal::PairedClient(session.grants),
+                Principal::PairedClient {
+                    grants: session.grants,
+                    session: session.id.clone(),
+                },
                 invalid,
             )
             .await;
+            let mut sockets = origin.sockets.locked();
+            if let Some(count) = sockets.get_mut(&session.id) {
+                *count -= 1;
+                if *count == 0 {
+                    sockets.remove(&session.id);
+                }
+            }
         }
     });
     Ok(response)
@@ -445,10 +509,14 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
 pub(crate) async fn admin(
     engine: &Engine,
     request: &s1_protocol::Request,
+    caller: Option<(&str, &Grants)>,
 ) -> Result<serde_json::Value, s1_protocol::RpcError> {
     use s1_protocol::{
         ErrorCode, Op, RpcError,
-        ops::{DeviceRevoke, DevicesList, Empty, PairIssue},
+        ops::{
+            AccessGet, DeviceRevoke, DevicesList, Empty, OtherSessionsRevoke, PairIssue,
+            PairRevoke, SessionRevoke,
+        },
     };
     fn rpc_error(error: AuthError) -> RpcError {
         match error {
@@ -471,6 +539,34 @@ pub(crate) async fn admin(
             {
                 return Err(RpcError::new(ErrorCode::InvalidParams));
             }
+            if options.ttl_seconds == Some(0)
+                || options.label.as_ref().is_some_and(|s| s.len() > 256)
+            {
+                return Err(ErrorCode::InvalidParams.into());
+            }
+            if options.tailscale && caller.is_some() {
+                return Err(ErrorCode::LocalOwnerRequired.into());
+            }
+            let default = if options.read_only {
+                Grants::read_only()
+            } else {
+                Grants::standard()
+            };
+            let grants = if options.scopes.is_empty() {
+                match caller {
+                    Some((_, held)) => held
+                        .intersect(&default)
+                        .ok_or(ErrorCode::InsufficientScope)?,
+                    None => default,
+                }
+            } else {
+                if caller.is_some_and(|(_, held)| {
+                    options.scopes.iter().any(|scope| !held.contains(*scope))
+                }) {
+                    return Err(ErrorCode::InsufficientScope.into());
+                }
+                Grants::from_scopes(&options.scopes)
+            };
             let served = if options.tailscale {
                 Some(
                     origin
@@ -489,17 +585,64 @@ pub(crate) async fn admin(
             } else {
                 None
             };
-            let grants = if options.scopes.is_empty() {
-                Grants::standard()
-            } else {
-                Grants::from_scopes(&options.scopes)
-            };
-            let mut grant = origin.grant(engine, &grants).map_err(rpc_error)?;
+            let mut grant = origin.grant(engine, &grants, &options).map_err(rpc_error)?;
             if let Some((url, ready)) = served {
+                grant.endpoints.retain(|e| e.origin != url);
+                grant.endpoints.insert(
+                    0,
+                    ShareEndpoint {
+                        origin: url.clone(),
+                        state: if ready {
+                            ShareState::Ready
+                        } else {
+                            ShareState::HttpsPending
+                        },
+                    },
+                );
                 grant.origin = url;
                 grant.https_pending = !ready;
             }
             serde_json::to_value(grant)
+        }
+        AccessGet::NAME => {
+            request.params::<AccessGet>()?;
+            let local = Grants::standard();
+            let (current, grants) = caller.map_or((None, &local), |(id, g)| (Some(id), g));
+            let mut snapshot = engine
+                .store()
+                .access_snapshot(current, grants, engine.clock().now_ms())
+                .map_err(rpc_error)?;
+            let sockets = origin.sockets.locked();
+            for client in &mut snapshot.clients {
+                client.connected = sockets.contains_key(&client.id);
+            }
+            serde_json::to_value(snapshot)
+        }
+        PairRevoke::NAME => {
+            let p = request.params::<PairRevoke>()?;
+            engine
+                .store()
+                .revoke_link(&p.id, engine.clock().now_ms())
+                .map_err(rpc_error)?;
+            serde_json::to_value(Empty {})
+        }
+        SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
+            let target = if request.op == SessionRevoke::NAME {
+                Some(request.params::<SessionRevoke>()?.id)
+            } else {
+                request.params::<OtherSessionsRevoke>()?;
+                None
+            };
+            engine
+                .store()
+                .revoke_sessions(
+                    caller.map(|(id, _)| id),
+                    target.as_deref(),
+                    engine.clock().now_ms(),
+                )
+                .map_err(rpc_error)?;
+            origin.invalidation.send_replace(());
+            serde_json::to_value(Empty {})
         }
         DevicesList::NAME => {
             request.params::<DevicesList>()?;

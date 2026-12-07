@@ -843,10 +843,35 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
     let (_reconnected, mut stream) = connect().await;
     let (_second, mut second_stream) = connect().await;
-    let forbidden = _reconnected
+    let delegated = _reconnected
         .request::<s1_protocol::ops::PairIssue>(&s1_protocol::remote::PairOptions::default())
         .await;
-    assert_eq!(forbidden.unwrap_err().code, ErrorCode::LocalOwnerRequired);
+    let delegated = delegated.unwrap();
+    use s1_protocol::ops::{AccessGet, Empty, PairRevoke, SessionRevoke};
+    let snapshot = _reconnected.request::<AccessGet>(&Empty {}).await.unwrap();
+    assert!(snapshot.links.iter().any(|g| g.id == delegated.id));
+    let current = snapshot.clients.iter().find(|c| c.current).unwrap();
+    assert!(current.connected);
+    assert!(
+        _reconnected
+            .request::<SessionRevoke>(&s1_protocol::remote::DeviceRef {
+                id: current.id.clone()
+            })
+            .await
+            .is_err()
+    );
+    _reconnected
+        .request::<PairRevoke>(&s1_protocol::remote::DeviceRef { id: delegated.id })
+        .await
+        .unwrap();
+    assert!(
+        _reconnected
+            .request::<AccessGet>(&Empty {})
+            .await
+            .unwrap()
+            .links
+            .is_empty()
+    );
     let devices = cli(vec!["devices".into(), "list".into()]).await;
     let id = devices.split_whitespace().next().unwrap();
     cli(vec!["devices".into(), "revoke".into(), id.to_owned()]).await;

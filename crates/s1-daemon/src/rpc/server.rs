@@ -20,6 +20,10 @@ const CATCHUP_LIMIT: u64 = 2000;
 #[cfg(test)]
 pub(crate) const SESSION_OPS: &[&str] = &[
     s1_protocol::ops::PairIssue::NAME,
+    s1_protocol::ops::AccessGet::NAME,
+    s1_protocol::ops::PairRevoke::NAME,
+    s1_protocol::ops::SessionRevoke::NAME,
+    s1_protocol::ops::OtherSessionsRevoke::NAME,
     s1_protocol::ops::DevicesList::NAME,
     s1_protocol::ops::DeviceRevoke::NAME,
     EnvSubscribe::NAME,
@@ -49,7 +53,10 @@ pub async fn serve(engine: Arc<Engine>, listener: LocalListener) {
 pub enum Principal {
     LocalOwner,
     DebugWeb,
-    PairedClient(s1_protocol::remote::Grants),
+    PairedClient {
+        grants: s1_protocol::remote::Grants,
+        session: String,
+    },
 }
 
 pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
@@ -162,7 +169,7 @@ impl Client {
         }
         let redact = match &self.principal {
             Principal::LocalOwner | Principal::DebugWeb => false,
-            Principal::PairedClient(grants) => {
+            Principal::PairedClient { grants, .. } => {
                 if let Err(error) = crate::remote::permissions::authorize(grants, &request) {
                     self.reply(&request.id, Err(error));
                     return;
@@ -172,12 +179,20 @@ impl Client {
         };
         match request.op.as_str() {
             s1_protocol::ops::PairIssue::NAME
+            | s1_protocol::ops::AccessGet::NAME
+            | s1_protocol::ops::PairRevoke::NAME
+            | s1_protocol::ops::SessionRevoke::NAME
+            | s1_protocol::ops::OtherSessionsRevoke::NAME
             | s1_protocol::ops::DevicesList::NAME
             | s1_protocol::ops::DeviceRevoke::NAME => {
-                let result = if self.principal == Principal::LocalOwner {
-                    crate::remote::admin(&self.engine, &request).await
-                } else {
-                    Err(RpcError::new(ErrorCode::LocalOwnerRequired))
+                let result = match &self.principal {
+                    Principal::LocalOwner => {
+                        crate::remote::admin(&self.engine, &request, None).await
+                    }
+                    Principal::PairedClient { session, grants } => {
+                        crate::remote::admin(&self.engine, &request, Some((session, grants))).await
+                    }
+                    Principal::DebugWeb => Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
                 };
                 self.reply(&request.id, result);
             }
