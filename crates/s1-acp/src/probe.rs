@@ -32,7 +32,7 @@ pub async fn probe(profile: &AcpProfile, command: LaunchCommand) -> ProviderStat
     match &profile.probe {
         ProbeStrategy::ModelsCommand { args } => probe_models_command(command, args).await,
         ProbeStrategy::AcpHandshake { history } => {
-            probe_acp_handshake(profile, command, *history).await
+            probe_acp_handshake(profile, command, *history, false).await
         }
     }
 }
@@ -90,10 +90,11 @@ pub fn write_dsh_temp_patch(root: &Path) -> io::Result<PathBuf> {
     Ok(patch_path)
 }
 
-async fn probe_acp_handshake(
+pub(crate) async fn probe_acp_handshake(
     profile: &AcpProfile,
     command: LaunchCommand,
     history: ProbeHistory,
+    verify_login: bool,
 ) -> ProviderStatus {
     let Ok(dir) = tempfile::tempdir() else {
         return ProviderStatus::default();
@@ -112,8 +113,11 @@ async fn probe_acp_handshake(
     };
     let mut peer =
         Peer::new(io, None, Framing::Lenient).retain(Retention::Latest(advertises_options));
-    let result =
-        tokio::time::timeout(PROBE_TIMEOUT, discover(&mut peer, &work, version.clone())).await;
+    let result = tokio::time::timeout(
+        PROBE_TIMEOUT,
+        discover(&mut peer, &work, version.clone(), verify_login),
+    )
+    .await;
     let _ = child.kill().await;
     match result {
         Ok(Some(status)) => status,
@@ -164,6 +168,7 @@ async fn discover<W, R>(
     peer: &mut Peer<W, R>,
     work: &Path,
     version: Option<String>,
+    verify_login: bool,
 ) -> Option<ProviderStatus>
 where
     W: AsyncWrite + Unpin + Send,
@@ -200,7 +205,7 @@ where
                 session["configOptions"] = options;
             }
             (
-                None,
+                (verify_login && sid.is_some()).then_some(true),
                 ProviderAccount::default(),
                 parse_session_meta(&session).models,
             )
@@ -347,7 +352,7 @@ mod tests {
         let mut peer =
             Peer::new(io, None, Framing::Lenient).retain(Retention::Latest(advertises_options));
         let work = tempfile::tempdir().unwrap();
-        let status = discover(&mut peer, work.path(), None).await.unwrap();
+        let status = discover(&mut peer, work.path(), None, false).await.unwrap();
         let models: Vec<_> = status.models.iter().map(|m| m.model_id.as_str()).collect();
         assert_eq!(models, ["new"]);
         assert_eq!(peer.notifications.len(), 1);

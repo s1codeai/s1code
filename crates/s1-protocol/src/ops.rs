@@ -390,6 +390,15 @@ pub struct ThreadProvisionParams {
     pub initial_message: Option<String>,
 }
 
+use crate::onboarding as welcome;
+
+pub enum AgentWorkspaceCatalog {}
+impl Op for AgentWorkspaceCatalog {
+    const NAME: &'static str = AgentCatalog::NAME;
+    type Params = WorkspaceCatalogParams;
+    type Output = WorkspaceCatalog;
+}
+
 op_table! {
     Hello = "hello": HelloParams => HelloResult;
     DaemonInfoGet = "daemon.info": Empty => DaemonInfo;
@@ -415,7 +424,17 @@ op_table! {
 
     AgentList = "agent.list": Empty => Vec<AgentInfo>;
     AgentRefresh = "agent.refresh": Empty => Vec<AgentInfo>;
-    AgentWorkspaceCatalog = "agent.workspaceCatalog": WorkspaceCatalogParams => WorkspaceCatalog;
+    AgentCatalog = "agent.workspaceCatalog": welcome::CatalogQuery => welcome::CatalogResult;
+    AgentSessionImport = "agent.sessionImport": welcome::ImportParams => welcome::ImportResult;
+    ProviderInstallStart = "provider.install.start": ProviderRefreshParams => welcome::InstallState;
+    ProviderInstallState = "provider.install.state": welcome::StateQuery => welcome::InstallState;
+    ProviderInstallCancel = "provider.install.cancel": welcome::InstallCancel => welcome::InstallState;
+    ProviderSetupTerminal = "provider.setup.terminal": welcome::SetupTerminal => TerminalSummary;
+    ProviderAuthStart = "provider.auth.start": welcome::AuthStart => welcome::AuthState;
+    ProviderAuthState = "provider.auth.state": welcome::StateQuery => welcome::AuthState;
+    ProviderAuthRespond = "provider.auth.respond": welcome::AuthRespond => welcome::AuthState;
+    ProviderAuthComplete = "provider.auth.complete": welcome::AuthComplete => welcome::AuthState;
+    ProviderAuthCancel = "provider.auth.cancel": welcome::AuthFlow => welcome::AuthState;
     ProviderRefresh = "provider.refresh": ProviderRefreshParams => Vec<AgentInfo>;
     ProviderLogin = "provider.login": ProviderLoginParams => TerminalSummary;
     AcpRegistryList = "acpRegistry.list": Empty => AcpRegistryResult<AcpRegistryCatalog>;

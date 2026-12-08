@@ -60,6 +60,19 @@ const HOMES: &[Home] = &[
         fix: "use the shared browser sign-in attempt in client-core",
     },
     Home {
+        name: "provider-install-command",
+        pattern: r"curl -fsSL https://(?:claude\.ai|chatgpt\.com/codex|antigravity\.google/cli)/install\.sh",
+        scan: &["crates", "app/src", "app/ext/s1-native/src"],
+        extensions: &["rs", "tsx", "ts"],
+        code: Code::All,
+        homes: &[
+            "crates/s1-claude/src/setup.rs",
+            "crates/s1-codex/src/setup.rs",
+            "crates/s1-acp/src/agy/setup.rs",
+        ],
+        fix: "use the vendor installer supplied by the provider setup service",
+    },
+    Home {
         name: "connect-connector-process",
         pattern: r#""TUNNEL_TOKEN""#,
         scan: &["crates"],

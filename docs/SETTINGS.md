@@ -156,6 +156,8 @@ s1code、Daemon、协议与各提供方的版本；Copy diagnostics 把版本、
 - 设置变化经环境流的 `settings_changed` 广播给所有客户端，环境快照里也带 `settings`。
 - 更新参数里的空字符串表示清除：对话的 `model_id`、`effort`、`service_tier`，工作区的默认提供方。
 - 文件写坏时 Daemon 用默认值启动，并把原文件另存为 `settings.json.invalid`。
+- 欢迎页的完成时间由客户端偏好保存。安装与登录操作在所选环境的 `Daemon` 运行，客户端重连后可按实例重取状态。登录链接、设备码和输入交互只返回给发起登录的会话。
+- 历史扫描由 `agent.workspaceCatalog` 读取已启用实例的目录。项目创建与历史导入可以分别重试，导入按原生会话去重，同时保存对话内容和恢复标识。
 - `provider.refresh` 检查指定实例。`provider.login` 用实例的环境打开认证终端，输出、输入和关闭走终端流。
 
 ```json

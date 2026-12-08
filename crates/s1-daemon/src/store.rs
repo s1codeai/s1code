@@ -23,6 +23,7 @@ use row::RowExt;
 mod checkpoints;
 mod connect;
 mod events;
+mod history;
 mod permissions;
 mod projects;
 mod queue;

@@ -3,18 +3,21 @@ use std::path::Path;
 use std::sync::Arc;
 
 use s1_protocol::ops::{
-    AcpRegistryList, AcpRegistryPrepare, AgentList, AgentRefresh, AgentWorkspaceCatalog,
+    AcpRegistryList, AcpRegistryPrepare, AgentCatalog, AgentList, AgentRefresh, AgentSessionImport,
     CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
     GitActionInfoGet, GitCommitCreate, GitCommitMessageGenerate, GitCommitsList, GitDiffGet,
     GitPull, GitPush, GitRefsList, GitStatusRefresh, GitSummaryGet, Hello, MessageSend,
     PermissionResolve, ProjectCreate, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
-    ProjectWorktreeRefsGet, ProviderLogin, ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet,
-    SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
-    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
-    ThreadProvision, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, WorkspaceEntriesList,
-    WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview,
-    WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh,
-    WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete, ProviderAuthRespond,
+    ProviderAuthStart, ProviderAuthState, ProviderInstallCancel, ProviderInstallStart,
+    ProviderInstallState, ProviderLogin, ProviderRefresh, ProviderSetupTerminal, QuestionAnswer,
+    RunCancel, SettingsGet, SettingsUpdate, TerminalClose, TerminalList, TerminalOpen,
+    TerminalResize, TerminalWrite, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork,
+    ThreadMoveToWorktree, ThreadProvision, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet,
+    WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery,
+    WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
+    WorktreeRefresh, WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
+    WorktreeSetupRetry,
 };
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
@@ -105,7 +108,6 @@ routes! {
     inline {
         Hello => |e, p| ready(e.hello(p)),
         DaemonRestart => |e, _| ready(done(e.request_restart())),
-        AgentWorkspaceCatalog => |e, p| e.workspace_catalog(p),
         SettingsUpdate => |e, p| e.update_settings(p),
         UsageSummaryGet => |e, p| e.usage_summary(p),
         ProjectCreate => |e, p| ready(e.create_project(p)),
@@ -146,6 +148,17 @@ routes! {
         ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
     }
     detached {
+        AgentCatalog => |e, p| e.agent_catalog(p),
+        AgentSessionImport => |e, p| e.import_sessions(p),
+        ProviderInstallStart => |e, p| ready(e.start_install(&p.instance_id)),
+        ProviderInstallState => |e, p| e.install_state(p),
+        ProviderInstallCancel => |e, p| e.cancel_install(p),
+        ProviderSetupTerminal => |e, p| e.welcome_terminal(p),
+        ProviderAuthStart => |e, p| ready(e.start_auth(p)),
+        ProviderAuthState => |e, p| e.auth_state(p),
+        ProviderAuthRespond => |e, p| ready(e.respond_auth(p)),
+        ProviderAuthComplete => |e, p| ready(e.complete_auth(p)),
+        ProviderAuthCancel => |e, p| e.cancel_auth(p),
         AcpRegistryList => |e, _| e.acp_registry_list(),
         AcpRegistryPrepare => |e, p| e.acp_registry_prepare(p),
         AgentRefresh => |e, _| e.refresh_all_agents(),
@@ -210,7 +223,7 @@ mod tests {
     #[test]
     fn detached_ops_are_engine_routes() {
         assert!(DETACHED.iter().all(|op| ROUTED.contains(op)));
-        assert_eq!(DETACHED.len(), 27);
+        assert_eq!(DETACHED.len(), 38);
     }
 
     #[test]

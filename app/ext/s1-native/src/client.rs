@@ -49,11 +49,188 @@ use crate::connect::{
 };
 use s1_protocol::connect::HostAction;
 
+use crate::codes::{CallbackMode, TerminalStep};
+use crate::onboarding::{
+    self, AuthView, FirstRunView, InstallView, SessionImportView, SessionScanView,
+};
+use s1_protocol::onboarding as setup;
+use s1_protocol::ops::{
+    AgentSessionImport, ProviderAuthCancel, ProviderAuthComplete, ProviderAuthRespond,
+    ProviderAuthStart, ProviderAuthState, ProviderInstallCancel, ProviderInstallStart,
+    ProviderInstallState, ProviderSetupTerminal,
+};
+
 #[module]
 pub struct Client;
 
 #[module]
 impl Client {
+    pub fn first_run_workspace(catalog_ready: bool) -> FirstRunView {
+        onboarding::first_run(catalog_ready)
+    }
+    pub async fn agent_session_scan(env_id: String) -> SessionScanView {
+        onboarding::scan(&env_id).await
+    }
+    pub async fn agent_session_import(
+        env_id: String,
+        project_id: String,
+        expected_workspace_root: String,
+    ) -> SessionImportView {
+        rpc::read::<AgentSessionImport, _>(
+            &env_id,
+            &setup::ImportParams {
+                project_id: ProjectId::from_raw(project_id),
+                expected_workspace_root,
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn provider_install_state(
+        env_id: String,
+        instance_id: String,
+        after_revision: Option<u32>,
+    ) -> InstallView {
+        rpc::read::<ProviderInstallState, _>(
+            &env_id,
+            &setup::StateQuery {
+                instance_id,
+                after_revision,
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn start_provider_install(env_id: String, instance_id: String) -> InstallView {
+        rpc::read::<ProviderInstallStart, _>(
+            &env_id,
+            &ProviderRefreshParams { instance_id },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn cancel_provider_install(
+        env_id: String,
+        instance_id: String,
+        operation_id: String,
+    ) -> InstallView {
+        rpc::read::<ProviderInstallCancel, _>(
+            &env_id,
+            &setup::InstallCancel {
+                instance_id,
+                operation_id,
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn provider_setup_terminal(
+        env_id: String,
+        instance_id: String,
+        step: TerminalStep,
+    ) -> TerminalView {
+        rpc::read::<ProviderSetupTerminal, _>(
+            &env_id,
+            &setup::SetupTerminal {
+                terminal: s1_protocol::terminal::ProviderLoginParams {
+                    instance_id,
+                    cols: 80,
+                    rows: 20,
+                },
+                step: step.into(),
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn provider_auth_state(
+        env_id: String,
+        instance_id: String,
+        after_revision: Option<u32>,
+    ) -> AuthView {
+        rpc::read::<ProviderAuthState, _>(
+            &env_id,
+            &setup::StateQuery {
+                instance_id,
+                after_revision,
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn start_provider_auth(
+        env_id: String,
+        instance_id: String,
+        callback_mode: CallbackMode,
+        method_id: Option<String>,
+    ) -> AuthView {
+        rpc::read::<ProviderAuthStart, _>(
+            &env_id,
+            &setup::AuthStart {
+                instance_id,
+                method_id,
+                callback_mode: callback_mode.into(),
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn cancel_provider_auth(
+        env_id: String,
+        instance_id: String,
+        flow_id: String,
+    ) -> AuthView {
+        rpc::read::<ProviderAuthCancel, _>(
+            &env_id,
+            &setup::AuthFlow {
+                instance_id,
+                flow_id,
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn respond_provider_auth(
+        env_id: String,
+        instance_id: String,
+        flow_id: String,
+        interaction_id: String,
+        field: String,
+        value: String,
+    ) -> AuthView {
+        rpc::read::<ProviderAuthRespond, _>(
+            &env_id,
+            &setup::AuthRespond {
+                flow: setup::AuthFlow {
+                    instance_id,
+                    flow_id,
+                },
+                interaction_id,
+                values: [(field, value)].into(),
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn complete_provider_auth(
+        env_id: String,
+        instance_id: String,
+        flow_id: String,
+        callback_url: String,
+    ) -> AuthView {
+        rpc::read::<ProviderAuthComplete, _>(
+            &env_id,
+            &setup::AuthComplete {
+                flow: setup::AuthFlow {
+                    instance_id,
+                    flow_id,
+                },
+                callback_url,
+            },
+            Into::into,
+        )
+        .await
+    }
     pub async fn connect_account(sys: System) -> ConnectAccountView {
         live::configure(sys);
         connect::account().await

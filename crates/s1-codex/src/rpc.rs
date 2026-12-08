@@ -98,6 +98,7 @@ pub struct AppServer {
     terminated: watch::Receiver<Option<String>>,
     stderr: Arc<Mutex<String>>,
     default_model: OnceCell<Option<String>>,
+    pub(crate) login_completed: tokio::sync::broadcast::Sender<Value>,
 }
 
 impl AppServer {
@@ -134,6 +135,7 @@ impl AppServer {
             terminated: term_rx,
             stderr: tail.clone(),
             default_model: OnceCell::new(),
+            login_completed: tokio::sync::broadcast::channel(8).0,
         });
         tokio::spawn(wait_child(child, pid, exit_tx));
         tokio::spawn(drain_stderr(pipes.stderr, tail, drained_tx));
@@ -429,6 +431,10 @@ impl AppServer {
     }
 
     fn on_notification(&self, method: &str, params: Value) {
+        if method == "account/login/completed" {
+            let _ = self.login_completed.send(params);
+            return;
+        }
         let thread_id = notification_thread(method, &params);
         let route = {
             let mut state = self.lock();

@@ -14,6 +14,8 @@ use tokio::task::JoinHandle;
 
 use crate::engine::Engine;
 
+tokio::task_local! { pub(crate) static SETUP_OWNER: String; }
+
 const SNAPSHOT_ITEMS: u32 = 50;
 static DETACHED: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
 const CATCHUP_LIMIT: u64 = 2000;
@@ -334,6 +336,11 @@ impl Client {
     }
 
     fn detach(&self, request: Request) {
+        let owner = match &self.principal {
+            Principal::PairedClient { session, .. } => format!("paired/{session}"),
+            Principal::LocalOwner => "local".to_owned(),
+            Principal::DebugWeb => "debug-web".to_owned(),
+        };
         let Some(permits) = admit_operation(self.operations.clone(), &DETACHED) else {
             self.lagged.notify_one();
             return;
@@ -345,7 +352,7 @@ impl Client {
             if out.strong_count() == 0 {
                 return;
             }
-            let result = engine.handle(&request).await;
+            let result = SETUP_OWNER.scope(owner, engine.handle(&request)).await;
             if let Some(out) = out.upgrade() {
                 let _ = out.send(response(&request.id, result)).await;
             }

@@ -162,6 +162,10 @@ pub enum Command {
         reply: oneshot::Sender<Result<(), RpcError>>,
     },
     Configure,
+    ReleaseForAuth {
+        instances: Vec<String>,
+        reply: oneshot::Sender<Result<(), RpcError>>,
+    },
     Reload,
     Mirror {
         parent: ThreadId,
@@ -237,6 +241,11 @@ impl RuntimeHandle {
         params: s1_protocol::checkpoint::CheckpointRollbackParams,
     ) -> Result<s1_protocol::checkpoint::CheckpointRollbackResult, RpcError> {
         self.ask(|reply| Command::Rollback { params, reply }).await
+    }
+
+    pub(crate) async fn release_for_auth(&self, instances: Vec<String>) -> Result<(), RpcError> {
+        self.ask(|reply| Command::ReleaseForAuth { instances, reply })
+            .await
     }
 
     pub async fn shutdown(&self) {
@@ -473,6 +482,19 @@ impl Runtime {
                 if let Some(options) = self.turn_options() {
                     self.driver(DriverCommand::Configure(options));
                 }
+            }
+            Command::ReleaseForAuth { instances, reply } => {
+                if self
+                    .conn
+                    .as_ref()
+                    .is_some_and(|conn| instances.contains(&conn.agent_id))
+                {
+                    self.shutdown();
+                    if let Some(turn) = self.turn_id() {
+                        self.finish_turn(&turn, StopReason::Cancelled, Usage::default());
+                    }
+                }
+                let _ = reply.send(Ok(()));
             }
             Command::Reload => {
                 if self.turn.is_some() {

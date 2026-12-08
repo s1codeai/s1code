@@ -10,6 +10,7 @@ pub mod item;
 mod macros;
 pub mod model;
 pub mod model_selection;
+pub mod onboarding;
 pub mod ops;
 pub mod permission;
 pub mod remote;

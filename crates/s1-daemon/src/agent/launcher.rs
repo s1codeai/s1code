@@ -175,6 +175,17 @@ impl Launcher {
         for (key, value) in &settings.env {
             env.insert(key.clone(), value.clone());
         }
+        if matches!(
+            spec.kind,
+            AgentKind::Claude | AgentKind::Agy | AgentKind::Codex
+        ) && let Some(home) = env.get("HOME")
+            && let Some(path) = s1_provider::shell_env::merge_path_entries(
+                env.get("PATH").map(String::as_str),
+                Some(&Path::new(home).join(".local/bin").to_string_lossy()),
+            )
+        {
+            env.insert("PATH".into(), path);
+        }
         let program = settings
             .binary()
             .map(|p| expand_home(p, &env))
@@ -183,7 +194,11 @@ impl Launcher {
         LaunchCommand { program, args, env }
     }
 
-    fn command(&self, spec: &AgentSpec, settings: &Settings) -> std::io::Result<LaunchCommand> {
+    pub(crate) fn command(
+        &self,
+        spec: &AgentSpec,
+        settings: &Settings,
+    ) -> std::io::Result<LaunchCommand> {
         let agent = settings.agent_or_default(&spec.id);
         let mut command = self.effective(spec, &agent);
         if let Some(registry) = settings
@@ -332,7 +347,7 @@ impl Launcher {
         merge_limits(&self.limits, agent_id, fresh)
     }
 
-    fn specs(&self, settings: &Settings) -> Vec<AgentSpec> {
+    pub(crate) fn specs(&self, settings: &Settings) -> Vec<AgentSpec> {
         self.registry
             .specs()
             .iter()

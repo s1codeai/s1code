@@ -29,7 +29,8 @@ export function json<T>(read: (data: unknown) => T | undefined, invalid?: T): Co
   };
 }
 
-export const readStored = (key: string): Promise<string | null> => Storage.getItem(key).catch(() => null);
+export const loadStored = (key: string): Promise<string | null> => Storage.getItem(key);
+export const readStored = (key: string): Promise<string | null> => loadStored(key).catch(() => null);
 export const writeStored = (key: string, value: string): Promise<void> => Storage.setItem(key, value);
 
 const restorers: { key: string; restore(raw: string): void }[] = [];

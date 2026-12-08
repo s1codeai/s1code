@@ -39,6 +39,8 @@ const projectsSignal = projectsByEnv.all;
 const threadsSignal = threadsByEnv.all;
 const settingsSignal = signal<SettingsView>(Client.settings(LOCAL));
 const approvalsSignal = signal<ApprovalView[]>(Client.approvals());
+const catalogReadySignal = signal(false);
+export const catalogReady = () => catalogReadySignal();
 const sourceSignal = signal<"pending" | "live">("pending");
 const seenApprovals = new Set<string>();
 
@@ -57,7 +59,8 @@ export async function connect() {
   const native = Client.canConnect();
   const expectsPrimary = native || connectWeb();
   if (native) await Client.connectLocal();
-  await Client.restoreEnvironments(expectsPrimary);
+  const restored = await Client.restoreEnvironments(expectsPrimary);
+  catalogReadySignal.set(restored.ok);
 }
 
 export const source = () => sourceSignal();

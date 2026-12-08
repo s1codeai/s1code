@@ -478,7 +478,7 @@ fn timestamp(row: &Value) -> Option<Timestamp> {
     parse_timestamp(row["timestamp"].as_str()?)
 }
 
-fn parse_timestamp(value: &str) -> Option<Timestamp> {
+pub(crate) fn parse_timestamp(value: &str) -> Option<Timestamp> {
     let at = OffsetDateTime::parse(value, &Rfc3339).ok()?;
     i64::try_from(at.unix_timestamp_nanos() / 1_000_000).ok()
 }

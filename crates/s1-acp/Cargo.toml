@@ -5,6 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+url = "2"
 http.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client"] }

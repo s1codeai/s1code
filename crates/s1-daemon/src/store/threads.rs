@@ -27,64 +27,14 @@ impl Store {
         setup: Option<(&s1_protocol::ops::WorkspaceStrategy, Option<&str>)>,
     ) -> StoreResult<ThreadSummary> {
         let (strategy, initial) = setup.unzip();
-        let mut thread = ThreadSummary {
-            thread_id: ThreadId::new(),
-            project_id: new.project_id,
-            parent_thread_id: new.parent_thread_id,
-            delegation_result: None,
-            title: new.title,
-            agent_id: new.agent_id,
-            model_id: new.model_id,
-            effort: new.effort,
-            service_tier: new.service_tier,
-            permission_mode: new.permission_mode,
-            interaction_mode: new.interaction_mode,
-            created_by: new.created_by,
-            creation_source: new.creation_source,
-            organization: Organization::default(),
-            status: ThreadStatus::Idle,
-            last_seq: 0,
-            worktree_path,
-            worktree_removed: false,
-            worktree_recovery: None,
-            worktree_setup: strategy.map(|_| s1_protocol::worktree::WorktreeSetup::FetchingBase),
-            branch,
-            git_status: None,
-            context_updated_at: None,
-            pending_request: None,
-            archived: false,
-            created_at: at,
-            updated_at: at,
-        };
+        let mut thread = new.summary(ThreadId::new(), at);
+        thread.worktree_path = worktree_path;
+        thread.branch = branch;
+        thread.worktree_setup =
+            strategy.map(|_| s1_protocol::worktree::WorktreeSetup::FetchingBase);
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        tx.execute(
-            "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
-                permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
-            params![
-                thread.thread_id.as_str(),
-                thread.project_id.as_str(),
-                thread.parent_thread_id.as_ref().map(|t| t.as_str()),
-                thread.title,
-                thread.agent_id,
-                thread.model_id,
-                thread.permission_mode.as_str(),
-                thread.interaction_mode.as_str(),
-                thread.status.as_str(),
-                at,
-                thread.effort,
-                thread.created_by.as_str(),
-                thread.creation_source.as_str(),
-                thread.worktree_path,
-                thread.branch,
-                branch_name == BranchName::Temporary,
-                thread.worktree_setup.map(|stage| stage.as_str()),
-                strategy.map(serde_json::to_string).transpose()?,
-                thread.service_tier,
-            ],
-        )?;
+        insert_thread(&tx, &thread, branch_name, strategy)?;
         if let Some(text) = initial.flatten().filter(|text| !text.trim().is_empty()) {
             let key = s1_protocol::ids::ClientMsgId::initial(&thread.thread_id);
             if let Enqueued::New(entry) =
@@ -420,4 +370,73 @@ impl Store {
             }
         }
     }
+}
+
+impl NewThread {
+    pub(crate) fn summary(self, id: ThreadId, at: Timestamp) -> ThreadSummary {
+        ThreadSummary {
+            thread_id: id,
+            project_id: self.project_id,
+            parent_thread_id: self.parent_thread_id,
+            delegation_result: None,
+            title: self.title,
+            agent_id: self.agent_id,
+            model_id: self.model_id,
+            effort: self.effort,
+            service_tier: self.service_tier,
+            permission_mode: self.permission_mode,
+            interaction_mode: self.interaction_mode,
+            created_by: self.created_by,
+            creation_source: self.creation_source,
+            organization: Organization::default(),
+            status: ThreadStatus::Idle,
+            last_seq: 0,
+            worktree_path: None,
+            worktree_removed: false,
+            worktree_recovery: None,
+            worktree_setup: None,
+            branch: None,
+            git_status: None,
+            context_updated_at: None,
+            pending_request: None,
+            archived: false,
+            created_at: at,
+            updated_at: at,
+        }
+    }
+}
+pub(super) fn insert_thread(
+    tx: &rusqlite::Transaction<'_>,
+    thread: &ThreadSummary,
+    branch_name: BranchName,
+    strategy: Option<&s1_protocol::ops::WorkspaceStrategy>,
+) -> StoreResult<()> {
+    tx.execute(
+            "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
+                permission_mode, interaction_mode, status, created_at, updated_at, effort,
+                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+            params![
+                thread.thread_id.as_str(),
+                thread.project_id.as_str(),
+                thread.parent_thread_id.as_ref().map(|t| t.as_str()),
+                thread.title,
+                thread.agent_id,
+                thread.model_id,
+                thread.permission_mode.as_str(),
+                thread.interaction_mode.as_str(),
+                thread.status.as_str(),
+                thread.created_at,
+                thread.effort,
+                thread.created_by.as_str(),
+                thread.creation_source.as_str(),
+                thread.worktree_path,
+                thread.branch,
+                branch_name == BranchName::Temporary,
+                thread.worktree_setup.map(|stage| stage.as_str()),
+                strategy.map(serde_json::to_string).transpose()?,
+                thread.service_tier,
+            ],
+        )?;
+    Ok(())
 }

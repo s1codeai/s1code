@@ -7,6 +7,7 @@ mod codes;
 mod connect;
 mod drafts;
 mod live;
+mod onboarding;
 mod rpc;
 mod state;
 mod terminal;

@@ -9,6 +9,7 @@ mod process;
 mod provider;
 mod result;
 mod session;
+pub mod setup;
 mod subagent;
 mod tail;
 mod tasks;

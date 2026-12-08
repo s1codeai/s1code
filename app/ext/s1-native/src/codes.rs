@@ -6,6 +6,9 @@ use s1_protocol::{
 
 use crate::bridge::Bridge;
 
+use s1_client_core::onboarding as first_run;
+use s1_protocol::onboarding;
+
 macro_rules! mirror {
     ($(#[$meta:meta])* $name:ident = $module:ident::$source:ident { $($(#[$attr:meta])* $variant:ident),+ $(,)? }) => {
         mirror!($(#[$meta])* $name = $module::$source { $($(#[$attr])* $variant),+ } + {});
@@ -98,6 +101,52 @@ mirror!(
         UnknownThread,
     }
 );
+
+mirror!(
+    FirstRunDecision = first_run::FirstRunDecision {
+        Pending,
+        App,
+        Wizard
+    }
+);
+mirror!(
+    AuthPhase = onboarding::AuthPhase {
+        Idle,
+        Starting,
+        Waiting,
+        Verifying,
+        Succeeded,
+        Failed,
+        Cancelled
+    }
+);
+mirror!(
+    InstallPhase = onboarding::InstallPhase {
+        Idle,
+        Downloading,
+        Extracting,
+        Verifying,
+        Succeeded,
+        Failed,
+        Cancelled
+    }
+);
+mirror!(
+    SetupFailure = onboarding::SetupFailure {
+        InstallFailed,
+        SignInFailed,
+        VerificationFailed,
+        DeviceCodeDisabled,
+        TimedOut
+    }
+);
+mirror!(
+    TerminalStep = onboarding::TerminalStep {
+        TerminalInstall,
+        TerminalSignIn
+    }
+);
+mirror!(CallbackMode = onboarding::CallbackMode { Server, Client });
 
 mirror!(RegistryDistribution = acp_registry::AcpRegistryDistribution { Binary, Npx, Uvx });
 

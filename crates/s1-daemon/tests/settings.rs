@@ -24,6 +24,8 @@ use s1_transport::Connection;
 use tokio::sync::mpsc;
 
 mod common;
+#[path = "settings/onboarding.rs"]
+mod onboarding;
 
 struct Harness {
     engine: Arc<Engine>,

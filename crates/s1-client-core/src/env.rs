@@ -51,6 +51,7 @@ impl EnvChange {
 
 #[derive(Clone, Debug, Default)]
 pub struct EnvState {
+    pub(crate) hydrated: bool,
     pub env_seq: u64,
     projects: BTreeMap<ProjectId, ProjectSummary>,
     threads: BTreeMap<ThreadId, ThreadSummary>,
@@ -64,6 +65,7 @@ pub struct EnvState {
 impl EnvState {
     pub fn from_snapshot(snapshot: EnvSnapshot) -> Self {
         Self {
+            hydrated: true,
             env_seq: snapshot.env_seq,
             projects: snapshot
                 .projects

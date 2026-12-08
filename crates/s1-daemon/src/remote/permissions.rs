@@ -41,6 +41,7 @@ fn access(op: &str) -> Option<Access> {
         | WorktreeRefresh::NAME
         | EditorList::NAME => Access::Scope(Read),
         ProjectCreate::NAME
+        | AgentSessionImport::NAME
         | ProjectUpdate::NAME
         | ProjectRemove::NAME
         | ProjectEnsureScratch::NAME
@@ -56,6 +57,14 @@ fn access(op: &str) -> Option<Access> {
         | QuestionAnswer::NAME => Access::Scope(Operate),
         DaemonInfoGet::NAME | UsageSummaryGet::NAME => Access::Scope(Diagnostics),
         AgentRefresh::NAME
+        | ProviderInstallStart::NAME
+        | ProviderInstallState::NAME
+        | ProviderInstallCancel::NAME
+        | ProviderAuthStart::NAME
+        | ProviderAuthState::NAME
+        | ProviderAuthRespond::NAME
+        | ProviderAuthComplete::NAME
+        | ProviderAuthCancel::NAME
         | ProviderRefresh::NAME
         | ProviderLogin::NAME
         | AcpRegistryList::NAME
@@ -83,9 +92,11 @@ fn access(op: &str) -> Option<Access> {
         | WorktreeRestore::NAME
         | WorktreeBulkRemove::NAME => Access::Scope(SourceControl),
         WorktreeClearCaches::NAME | WorktreeCleanup::NAME => Access::Scope(Maintain),
-        TerminalOpen::NAME | TerminalWrite::NAME | TerminalResize::NAME | TerminalClose::NAME => {
-            Access::Scope(TerminalOperate)
-        }
+        ProviderSetupTerminal::NAME
+        | TerminalOpen::NAME
+        | TerminalWrite::NAME
+        | TerminalResize::NAME
+        | TerminalClose::NAME => Access::Scope(TerminalOperate),
         TerminalList::NAME | TerminalAttach::NAME | TerminalDetach::NAME => {
             Access::Scope(TerminalRead)
         }

@@ -1,5 +1,7 @@
 mod agents;
+mod history;
 mod messages;
+mod onboarding;
 mod projects;
 mod threads;
 mod workbench;
@@ -51,6 +53,8 @@ pub struct Engine {
     closing: tokio::sync::watch::Sender<bool>,
     health_interval_changed: tokio::sync::Notify,
     settings_updates: Mutex<()>,
+    setup: onboarding::Setup,
+    history_import: Mutex<()>,
     acp_registry: crate::agent::acp_registry::Registry,
     usage_scanner: Arc<Mutex<crate::usage::logs::Scanner>>,
     usage_pricing: crate::usage::pricing::Pricing,
@@ -109,6 +113,8 @@ impl Engine {
             closing: tokio::sync::watch::Sender::new(false),
             health_interval_changed: tokio::sync::Notify::new(),
             settings_updates: Mutex::default(),
+            setup: Default::default(),
+            history_import: Default::default(),
             acp_registry,
             usage_scanner: Arc::default(),
             usage_pricing: crate::usage::pricing::Pricing::default(),
