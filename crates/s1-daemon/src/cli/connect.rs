@@ -139,8 +139,9 @@ pub(crate) async fn run(home: &Path, socket: &Path, args: Args) -> anyhow::Resul
         }
         Command::List => {
             let primary = s1_client_core::net::remote::local_environment_id()?;
-            let envs = storage.active().await?.discover(primary.as_deref()).await?;
-            println!("{}", serde_json::to_string(&envs)?);
+            let mut listing = storage.active().await?.listing().await?;
+            listing.adopt_compatible(primary.as_deref()).await?;
+            println!("{}", serde_json::to_string(&listing.environments)?);
             return Ok(());
         }
         Command::Join { environment, label } => {

@@ -84,6 +84,12 @@ struct ReportedHost {
     orchestration_protocol_version: Option<u16>,
 }
 
+pub struct Discovery {
+    account: Account,
+    pub environments: Vec<ListedEnvironment>,
+    pub catalog: Catalog,
+}
+
 impl Account {
     pub(super) async fn account_request<T: serde::de::DeserializeOwned>(
         &self,
@@ -117,23 +123,39 @@ impl Account {
         }
         Ok(list.environments)
     }
-    pub async fn discover(&self, primary: Option<&str>) -> Result<Vec<ListedEnvironment>, Failure> {
-        let mut environments = self.environments().await?;
-        let stored = load_report().await?;
-        if stored.invalid {
+    pub async fn listing(self) -> Result<Discovery, Failure> {
+        let environments = self.environments().await?;
+        let catalog = load_report().await?;
+        if catalog.invalid {
             return Err(Failure::Storage);
         }
+        self.require_current().await?;
+        Ok(Discovery {
+            account: self,
+            environments,
+            catalog,
+        })
+    }
+}
+
+impl Discovery {
+    pub async fn adopt_compatible(&mut self, primary: Option<&str>) -> Result<(), Failure> {
         let mut checks = FuturesUnordered::new();
-        for env in &mut environments {
+        for env in &mut self.environments {
             if env.endpoint.provider_kind != "cloudflare_tunnel" {
                 continue;
             }
             let saved = primary == Some(env.environment_id.as_str())
-                || stored.entries.iter().any(|e| e.id == env.environment_id);
-            let removed = stored.removed.contains_key(&env.environment_id);
+                || self
+                    .catalog
+                    .entries
+                    .iter()
+                    .any(|e| e.id == env.environment_id);
+            let removed = self.catalog.removed.contains_key(&env.environment_id);
+            let account = &self.account;
             checks.push(async move {
                 let origin = secure_origin(&env.endpoint.http_base_url)?;
-                match self.status(&env.environment_id).await {
+                match account.status(&env.environment_id).await {
                     Ok(Some(reported)) => env.label = reported.label,
                     Ok(None) => (),
                     Err(
@@ -143,7 +165,7 @@ impl Account {
                     Err(_unavailable) => (),
                 }
                 if !saved && !removed {
-                    self.adopt(env, origin).await?;
+                    account.adopt(env, origin).await?;
                 }
                 Ok::<_, Failure>(())
             });
@@ -151,10 +173,11 @@ impl Account {
         while let Some(result) = checks.next().await {
             result?;
         }
-        drop(checks);
-        Ok(environments)
+        Ok(())
     }
+}
 
+impl Account {
     pub(super) async fn adopt(
         &self,
         env: &ListedEnvironment,

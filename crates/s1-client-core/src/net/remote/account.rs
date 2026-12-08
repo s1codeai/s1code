@@ -396,6 +396,18 @@ impl Storage {
 }
 
 impl Account {
+    pub async fn require_current(&self) -> Result<(), Failure> {
+        if Storage::local()?
+            .read()
+            .await?
+            .is_some_and(|a| a.generation == self.generation)
+        {
+            Ok(())
+        } else {
+            Err(Failure::Authentication)
+        }
+    }
+
     pub(super) fn bearer(&self) -> &str {
         &self.access
     }

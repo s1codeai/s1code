@@ -12,7 +12,7 @@ use futures::{
 };
 use nsh_core::prelude::*;
 use s1_client_core::net::remote::{
-    Failure,
+    Discovery, Failure,
     account::{self, Account, Config, Storage},
 };
 use s1_protocol::{
@@ -278,53 +278,70 @@ pub async fn list() -> ConnectListView {
             Some(id) => Some(id),
             None => s1_client_core::net::remote::local_environment_id()?,
         };
-        let items = if pending_primary && primary.is_none() {
-            account.environments().await?
-        } else {
-            account.discover(primary.as_deref()).await?
-        };
-        Ok((items, primary))
+        Ok((account.listing().await?, primary))
     })
     .await;
     match result {
-        Ok((items, primary)) => {
-            let refreshed = remote::reconcile(true).await;
-            if let Some(error) = refreshed.code {
-                return ConnectListView::failed(error.into());
-            }
-            let mut environments: Vec<_> = items
-                .into_iter()
-                .map(|e| {
-                    let current_host = primary.as_deref() == Some(&e.environment_id)
-                        || crate::state::is_primary(&e.environment_id);
-                    let pinned = crate::state::STATE.with_borrow(|s| {
-                        if current_host {
-                            s.local_pinned
-                        } else {
-                            s.slots
-                                .get(&e.environment_id)
-                                .and_then(|l| l.remote.as_ref())
-                                .is_some_and(|r| r.pinned)
-                        }
-                    });
-                    ConnectEnvironmentView {
-                        pinned,
-                        current_host,
-                        paired: crate::state::known(&e.environment_id),
-                        env_id: e.environment_id,
-                        label: e.label,
-                        origin: e.endpoint.http_base_url,
-                        linked_at: e.linked_at,
+        Ok((mut listing, primary)) => {
+            let view = discovery_view(&listing, primary.as_deref());
+            spawn(async move {
+                if (!pending_primary || primary.is_some())
+                    && let Err(error) =
+                        perform(async move { listing.adopt_compatible(primary.as_deref()).await })
+                            .await
+                {
+                    if error != Failure::Authentication {
+                        eprintln!("Connect adoption failed: {error:?}");
                     }
-                })
-                .collect();
-            s1_client_core::net::remote::order_pinned_first(&mut environments, |row| row.pinned);
-            ConnectListView {
-                environments,
-                error: None,
-            }
+                    return;
+                }
+                if let Some(error) = remote::reconcile(true).await.code {
+                    eprintln!("Connect reconcile failed: {error:?}");
+                }
+            });
+            view
         }
         Err(e) => ConnectListView::failed(code(e).into()),
+    }
+}
+
+fn discovery_view(listing: &Discovery, primary: Option<&str>) -> ConnectListView {
+    let mut environments = crate::state::STATE.with_borrow(|state| {
+        listing
+            .environments
+            .iter()
+            .map(|env| {
+                let id = env.environment_id.as_str();
+                let local = state
+                    .primary
+                    .as_ref()
+                    .filter(|p| p.environment_id.as_deref() == Some(id));
+                let current_host = local.is_some() || primary == Some(id);
+                let saved = listing.catalog.entries.iter().find(|row| row.id == id);
+                ConnectEnvironmentView {
+                    pinned: if current_host {
+                        listing.catalog.local_pin.is_some_and(|(pinned, _)| pinned)
+                    } else {
+                        saved.is_some_and(|row| row.preferences.pinned)
+                    },
+                    current_host,
+                    paired: !current_host && saved.is_some(),
+                    env_id: env.environment_id.clone(),
+                    label: local
+                        .map(|p| &p.daemon_name)
+                        .or_else(|| saved.map(|r| &r.label))
+                        .unwrap_or(&env.label)
+                        .clone(),
+                    origin: env.endpoint.http_base_url.clone(),
+                    linked_at: env.linked_at.clone(),
+                }
+            })
+            .collect::<Vec<_>>()
+    });
+    s1_client_core::net::remote::order_pinned_first(&mut environments, |row| row.pinned);
+    ConnectListView {
+        environments,
+        error: None,
     }
 }
 
@@ -374,13 +391,7 @@ pub async fn join(id: String, label: String) -> ActionResult {
     let result = perform(async move {
         let account = Storage::local()?.active().await?;
         let saved = account.connect(&id, label).await?;
-        if !Storage::local()?
-            .read()
-            .await?
-            .is_some_and(|a| a.generation == account.generation)
-        {
-            return Err(Failure::Authentication);
-        }
+        account.require_current().await?;
         Ok(saved)
     })
     .await;

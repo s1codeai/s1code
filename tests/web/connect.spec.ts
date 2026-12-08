@@ -5,8 +5,19 @@ import { startPeer } from "./daemon";
 
 const connector = fileURLToPath(new URL("../connect/cloudflared.mjs", import.meta.url));
 
-test("signing in to S1 Connect discovers a linked machine and connects to it through the relay", async ({ page }) => {
-  const relay = await fakeRelay({ approveDevice: true });
+test("S1 Connect lists a machine while compatibility and connection requests are pending", async ({ page }) => {
+  const checking = Promise.withResolvers<void>();
+  const allowStatus = Promise.withResolvers<void>();
+  const connecting = Promise.withResolvers<void>();
+  const allowConnect = Promise.withResolvers<void>();
+  const relay = await fakeRelay({
+    approveDevice: true,
+    reportStatus: async (status) => {
+      checking.resolve();
+      await allowStatus.promise;
+      return status;
+    },
+  });
   const peer = await startPeer({
     S1_CLOUDFLARED: connector,
     S1CODE_RELAY_URL: relay.issuer,
@@ -17,6 +28,11 @@ test("signing in to S1 Connect discovers a linked machine and connects to it thr
     await peer.run("connect", "login", "--headless");
     const linked = JSON.parse(await peer.run("connect", "link")) as { environment_id: string };
     await relay.untilReady(linked.environment_id);
+    await page.route(`${relay.issuer}/v1/environments/${linked.environment_id}/connect`, async (route) => {
+      connecting.resolve();
+      await allowConnect.promise;
+      await route.continue();
+    });
 
     await page.addInitScript((config) => {
       localStorage.setItem("nsh:dev.s1code.app:connect-config", config);
@@ -28,9 +44,25 @@ test("signing in to S1 Connect discovers a linked machine and connects to it thr
     await page.getByTestId("connect-sidebar-sign-in").click();
     await expect(page.getByTestId("connect-account-trigger")).toBeVisible();
     await expect(page.getByTestId("connect-setup")).toBeVisible();
+    await checking.promise;
     await expect(page.getByTestId(`connect-setup-env-${linked.environment_id}`)).toBeVisible();
     await page.getByTestId("connect-setup-done").click();
     await expect(page.getByTestId("connect-setup")).toBeHidden();
+    allowStatus.resolve();
+    await connecting.promise;
+    await page.getByTestId("connect-account-trigger").click();
+    await page.getByTestId("connect-account-open").click();
+    const registered = page.getByTestId(`connect-registered-${linked.environment_id}`);
+    await expect(registered).toBeVisible();
+    await Promise.all([
+      page.waitForResponse(`${relay.issuer}/v1/environments`),
+      page.getByTestId("connect-account-refresh").click(),
+    ]);
+    await expect(registered).toBeVisible();
+    allowConnect.resolve();
+    const dialog = page.getByTestId("connect-account-dialog");
+    await dialog.getByTestId("dialog-close").click();
+    await expect(dialog).toBeHidden();
     await expect(page.getByTestId(`env-remote-status-${linked.environment_id}`)).toHaveText("Connected via S1 Connect");
     await expect(page.getByTestId(`connect-env-${linked.environment_id}`)).toHaveCount(0);
 
@@ -46,6 +78,8 @@ test("signing in to S1 Connect discovers a linked machine and connects to it thr
     await page.getByTestId("connect-sign-out").click();
     await expect(page.getByTestId("connect-sidebar-sign-in")).toBeVisible();
   } finally {
+    allowStatus.resolve();
+    allowConnect.resolve();
     await peer.stop();
     relay.close();
   }

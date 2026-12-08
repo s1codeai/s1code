@@ -25,6 +25,7 @@ use crate::OfflineReason;
 pub mod account;
 mod catalog;
 mod connect;
+pub use connect::Discovery;
 pub mod host_requests;
 mod proof;
 pub use catalog::{Catalog, CatalogCleanup, CatalogRow, load, load_report, pin_local, remove};
