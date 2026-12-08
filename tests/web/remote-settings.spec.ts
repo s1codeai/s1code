@@ -52,11 +52,11 @@ test("remote environments can be renamed, switched off and shared from Settings"
     await page.getByTestId("sharing-create").click();
     await page.getByTestId("sharing-label").locator("input").fill("Phone");
     await page.getByTestId("sharing-create-link").click();
+    const pending = page.getByTestId(/^sharing-link-(?!revoke)/).filter({ hasText: "Phone" });
+    await expect(pending).toHaveCount(1);
     await expect(page.getByTestId("sharing-issued")).toContainText("Each link works once");
     await expect(page.getByTestId("sharing-issued-endpoint").first()).toBeVisible();
     await page.getByTestId("sharing-create-close").click();
-    const pending = page.getByTestId(/^sharing-link-(?!revoke)/).filter({ hasText: "Phone" });
-    await expect(pending).toHaveCount(1);
     await pending.getByRole("button", { name: "Revoke" }).click();
     await expect(pending).toHaveCount(0);
   } finally {

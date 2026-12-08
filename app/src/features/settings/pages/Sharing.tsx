@@ -122,18 +122,11 @@ function EndpointShare(props: { endpoint: PairingEndpointView; code: string | nu
   );
 }
 
-function CreateLinkDialog(props: { envId: string; canServe: boolean; open: boolean; onClose: () => void }) {
+function CreateLinkDialog(props: { envId: string; canServe: boolean; onClose: () => void }) {
   const label = signal("");
   const access = signal<Access>("standard");
   const error = signal<string | null>(null);
   const link = signal<IssuedPairingLink | null>(null);
-  const close = () => {
-    label.set("");
-    access.set("standard");
-    error.set(null);
-    link.set(null);
-    props.onClose();
-  };
   const create = task(async () => {
     error.set(null);
     try {
@@ -156,16 +149,16 @@ function CreateLinkDialog(props: { envId: string; canServe: boolean; open: boole
   return (
     <Dialog
       testID="sharing-create-dialog"
-      open={props.open}
+      open
       title={t("sharing.createTitle")}
       closeLabel={t("common.close")}
       onOpen={() => {}}
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open) props.onClose();
       }}
       actions={
-        <If when={link() === null} else={<Button variant="solid" label={t("common.close")} onPress={close} testID="sharing-create-close" />}>
-          <Button label={t("common.cancel")} onPress={close} />
+        <If when={link() === null} else={<Button variant="solid" label={t("common.close")} onPress={props.onClose} testID="sharing-create-close" />}>
+          <Button label={t("common.cancel")} onPress={props.onClose} />
           <Button variant="solid" label={t("sharing.create")} busy={create.busy()} disabled={create.busy()} onPress={() => void create()} testID="sharing-create-link" />
         </If>
       }
@@ -461,7 +454,7 @@ export function showSharingFor(envId: string) {
 export function SharingPage() {
   const access = resource(() => ({ envId: targetEnv(), revision: revision(), online: environmentOf(targetEnv())?.connection }), ({ envId }) => hostAccess(envId));
   const host = useConnectHost(targetEnv);
-  const creating = signal(false);
+  const creating = signal<{ envId: string; canServe: boolean } | null>(null);
   const current = () => (access.loading() ? undefined : access());
   const tailnetServed = () => current()?.endpoints.some((endpoint) => isTailnet(endpoint.origin)) ?? false;
   const activeClients = () => (current()?.clients ?? []).filter((client) => client.revokedAt == null);
@@ -539,7 +532,7 @@ export function SharingPage() {
                     </Target>
                   </If>
                   <Target entry={rows.create}>
-                    <Button variant="outline" icon="plus" label={rows.create.label()} onPress={() => creating.set(true)} testID="sharing-create" />
+                    <Button variant="outline" icon="plus" label={rows.create.label()} onPress={() => creating.set({ envId: targetEnv(), canServe: view().canConfigureServe })} testID="sharing-create" />
                   </Target>
                 </View>
               }
@@ -554,9 +547,11 @@ export function SharingPage() {
               </If>
             </SettingGroup>
             <ConnectDevices envId={targetEnv()} host={host} />
-            <CreateLinkDialog envId={targetEnv()} canServe={view().canConfigureServe} open={creating()} onClose={() => creating.set(false)} />
           </If>
         )}
+      </If>
+      <If when={creating()}>
+        {(target) => <CreateLinkDialog envId={target().envId} canServe={target().canServe} onClose={() => creating.set(null)} />}
       </If>
     </View>
   );
