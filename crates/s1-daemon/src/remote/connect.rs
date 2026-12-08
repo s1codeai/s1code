@@ -167,15 +167,28 @@ fn timestamp(ms: i64) -> Result<String, AuthError> {
 async fn receive<T: DeserializeOwned>(req: reqwest::RequestBuilder) -> Result<T, RpcError> {
     let response = crate::http::send(req).await.map_err(|_| offline())?;
     if !response.status().is_success() {
-        return Err(match response.status().as_u16() {
-            401 | 403 => ErrorCode::InsufficientScope,
-            404 => ErrorCode::NotFound,
-            _status => ErrorCode::Disconnected,
-        }
-        .into());
+        let status = response.status().as_u16();
+        let body = read_body(response).await.unwrap_or_default();
+        return Err(refusal(status, &body).into());
     }
     let body = read_body(response).await?;
     serde_json::from_slice(&body).map_err(|_| invalid())
+}
+
+fn refusal(status: u16, body: &[u8]) -> ErrorCode {
+    #[derive(Deserialize)]
+    struct Refusal {
+        code: Option<String>,
+    }
+    let code = serde_json::from_slice::<Refusal>(body)
+        .ok()
+        .and_then(|r| r.code);
+    match (status, code.as_deref()) {
+        (403, Some("environment_link_limit_exceeded")) => ErrorCode::TunnelLimit,
+        (401 | 403, _code) => ErrorCode::InsufficientScope,
+        (404, _code) => ErrorCode::NotFound,
+        (_status, _code) => ErrorCode::Disconnected,
+    }
 }
 
 async fn read_body(mut response: reqwest::Response) -> Result<Vec<u8>, RpcError> {
@@ -564,5 +577,23 @@ impl Origin {
             ()=expiry=>self.connect.notify(),
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relay_refusals_keep_the_tunnel_limit_apart_from_permission() {
+        let limit = br#"{"_tag":"RelayEnvironmentLinkLimitExceededError","code":"environment_link_limit_exceeded","maxTunnels":10,"traceId":"t"}"#;
+        assert_eq!(refusal(403, limit), ErrorCode::TunnelLimit);
+        assert_eq!(
+            refusal(403, br#"{"code":"auth_invalid"}"#),
+            ErrorCode::InsufficientScope
+        );
+        assert_eq!(refusal(401, b"not json"), ErrorCode::InsufficientScope);
+        assert_eq!(refusal(404, b""), ErrorCode::NotFound);
+        assert_eq!(refusal(502, b""), ErrorCode::Disconnected);
     }
 }

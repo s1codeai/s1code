@@ -2,7 +2,6 @@ import { resource, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { json, persisted } from "../../lib/persisted";
 import { task, watch } from "../../lib/reactive";
-import { failureText } from "../../shared/failures";
 import { connectHost, linkConnectHost, listConnectEnvironments, setConnectApproval } from "../../store/connect";
 import { environmentOf, LOCAL } from "../../store/session";
 import { Button } from "../../ui/Button";
@@ -12,7 +11,9 @@ import { SettingCard, SettingRow } from "../../ui/Setting";
 import { Switch } from "../../ui/Switch";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
+import { openAccount } from "./Account";
 import { dismissFreshSignIn, freshSignIn } from "./accountState";
+import { type LinkFailure, LinkFailureNotice } from "./TunnelUsage";
 
 type Step = "publish" | "devices";
 
@@ -24,7 +25,7 @@ export function ConnectSetupDialog() {
   const publish = signal(true);
   const approval = signal(false);
   const hide = signal(false);
-  const failure = signal<string | null>(null);
+  const failure = signal<LinkFailure | null>(null);
   watch(freshSignIn, (name) => {
     if (name === null || optedOut().includes(name)) {
       step.set(null);
@@ -50,13 +51,13 @@ export function ConnectSetupDialog() {
     if (publish()) {
       const linked = await linkConnectHost(LOCAL);
       if (linked.error) {
-        failure.set(failureText(linked.error));
+        failure.set({ code: linked.error });
         return;
       }
       if (approval()) {
         const policy = await setConnectApproval(LOCAL, true);
         if (policy.error) {
-          failure.set(failureText(policy.error));
+          failure.set({ code: policy.error });
           return;
         }
       }
@@ -112,9 +113,7 @@ export function ConnectSetupDialog() {
             </If>
           </SettingCard>
         </If>
-        <If when={failure()}>
-          {(message) => <Txt size="small" tone="destructive" testID="connect-setup-error">{message()}</Txt>}
-        </If>
+        <LinkFailureNotice failure={failure()} onManage={openAccount} testID="connect-setup-error" />
       </View>
     </Dialog>
   );

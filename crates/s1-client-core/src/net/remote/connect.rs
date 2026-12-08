@@ -43,7 +43,7 @@ fn failure(status: u16, body: &Value) -> Failure {
         ) => Failure::RelayError,
         Some("environment_endpoint_unavailable") => endpoint_failure(body),
         Some("environment_endpoint_timed_out") => Failure::Timeout,
-        Some("environment_link_limit_exceeded") => Failure::Permission,
+        Some("environment_link_limit_exceeded") => Failure::TunnelLimit,
         Some("auth_invalid") if body["dpopFailureReason"] == "time_window" => Failure::ClockSkew,
         Some("auth_invalid") => Failure::Authentication,
         _code => match status {
@@ -425,5 +425,17 @@ impl Saved {
             }
         }
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_account_is_reported_as_the_tunnel_limit() {
+        let body = json!({"code":"environment_link_limit_exceeded","maxTunnels":10,"traceId":"t"});
+        assert_eq!(failure(403, &body), Failure::TunnelLimit);
+        assert_eq!(failure(403, &json!({})), Failure::Permission);
     }
 }

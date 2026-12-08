@@ -169,6 +169,7 @@ pub enum RemoteFailure {
     NotLinked,
     TunnelPending,
     TunnelNotEnabled,
+    TunnelLimit,
 }
 
 fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<RecoveryStep> {
@@ -177,7 +178,7 @@ fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<Recove
         Some(Failure::Authentication | Failure::IdentityMismatch | Failure::InvalidLink) => {
             vec![RecoveryStep::PairAgain]
         }
-        Some(Failure::Permission) => vec![RecoveryStep::CheckPermissions],
+        Some(Failure::Permission | Failure::TunnelLimit) => vec![RecoveryStep::CheckPermissions],
         Some(Failure::Unsupported) => vec![RecoveryStep::UpdateClient],
         Some(Failure::ClockSkew) => vec![RecoveryStep::CheckClock],
         Some(Failure::Storage) => vec![RecoveryStep::CheckStorage, RecoveryStep::Retry],
@@ -917,6 +918,7 @@ fn failure_view(f: s1_client_core::net::remote::Failure) -> RemoteFailure {
         Failure::NotLinked => RemoteFailure::NotLinked,
         Failure::TunnelPending => RemoteFailure::TunnelPending,
         Failure::TunnelNotEnabled => RemoteFailure::TunnelNotEnabled,
+        Failure::TunnelLimit => RemoteFailure::TunnelLimit,
     }
 }
 

@@ -84,6 +84,8 @@ pub enum Failure {
     TunnelPending,
     #[error("tunnel_not_enabled")]
     TunnelNotEnabled,
+    #[error("tunnel_limit")]
+    TunnelLimit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

@@ -63,7 +63,8 @@ test("S1 Connect lists a machine while compatibility and connection requests are
     const dialog = page.getByTestId("connect-account-dialog");
     await dialog.getByTestId("dialog-close").click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByTestId(`env-remote-status-${linked.environment_id}`)).toHaveText("Connected via S1 Connect");
+    await page.getByTestId("env-show-list").click();
+    await expect(page.getByTestId(`env-remote-status-${linked.environment_id}`)).toHaveText("Connected · S1 Connect");
     await expect(page.getByTestId(`connect-env-${linked.environment_id}`)).toHaveCount(0);
 
     await page.getByRole("button", { name: "Sharing & access", exact: true }).click();

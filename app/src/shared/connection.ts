@@ -55,6 +55,7 @@ const remoteFailureTexts: Record<RemoteFailure, () => string> = {
   notLinked: () => t("remote.failure.notLinked"),
   tunnelPending: () => t("remote.failure.tunnelPending"),
   tunnelNotEnabled: () => t("remote.failure.tunnelNotEnabled"),
+  tunnelLimit: () => t("remote.failure.tunnelLimit"),
   unknown: () => t("connection.offline"),
 };
 

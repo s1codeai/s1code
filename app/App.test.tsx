@@ -193,11 +193,67 @@ for (const [locale, reason] of [
     await app.waitFor("id:sidebar", { timeout: 10000 });
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-environment");
+    await app.waitFor("id:env-map");
     await app.waitFor(`text:${reason}`);
     expect(app.enabled("id:env-restart")).toBe(false);
     await app.waitUntil(() => app.texts().some((text) => /PID \d+/.test(text)));
   });
 }
+
+test("the environment map shows route states and opens the selected environment details", async () => {
+  const app = await open("./EnvironmentHarness.tsx", { ...wide, storage: { locale: "en" } });
+  await app.waitFor("id:env-map");
+  const routes = [
+    ["studio-tailnet-in-use", "In use"],
+    ["studio-lan-standby", "Standby"],
+    ["studio-internet-refused", "Sign-in refused"],
+    ["build-build-lan-trying", "Connecting"],
+    ["unlinked-relay-down", "Not connected"],
+    ["lab-lab-lan-idle", "Not in use"],
+    ["spare-offer-offered", "Not added"],
+  ];
+  for (const [id, label] of routes) await app.waitFor(`id:env-map-wire-${id} >> text:${label}`);
+  await app.waitFor("id:connect-env-status-spare");
+  expect(app.texts()).toContain("Not added · Relay online");
+  expect(app.accessibility("id:env-show-map")?.selected).toBe(true);
+  await app.press("id:env-map-node-build");
+  const details = "id:env-map-details";
+  await app.waitFor(`${details} >> id:env-diagnosis-build`);
+  await app.waitFor(`${details} >> id:env-route-build-lan`);
+  await app.waitFor(`${details} >> text:/retrying in \\d+s · attempt 3/`);
+  expect(app.shows(`${details} >> id:env-remote-retry-build`)).toBe(true);
+  expect(app.shows(`${details} >> id:env-route-add-build`)).toBe(true);
+  expect(app.layout(details)!.x).toBeGreaterThan(app.layout("id:env-map")!.x);
+  await app.press("id:env-show-list");
+  await app.waitFor("id:env-list");
+  await app.waitFor("id:env-map", { state: "gone" });
+  await app.press("id:env-show-map");
+  await app.waitFor(`${details} >> id:env-diagnosis-build`);
+  await app.setViewport(480, 900);
+  await app.waitFor("id:env-list");
+  expect(app.shows("id:env-show-map")).toBe(false);
+  await app.setViewport(wide.width, wide.height);
+  await app.waitFor(`${details} >> id:env-diagnosis-build`);
+});
+
+test("an unlinked relay-only environment offers removal without a reconnect spinner", async () => {
+  const app = await open("./EnvironmentHarness.tsx", { width: 480, height: 900, storage: { locale: "en" } });
+  const row = "id:env-remote-unlinked";
+  const status = `${row} >> id:env-remote-status-unlinked`;
+  const remove = `${row} >> id:env-remote-remove-unlinked-unlinked`;
+  await app.waitFor(status);
+  expect(app.texts()).toContain("This environment is no longer linked to the account");
+  expect(app.shows("id:env-show-map")).toBe(false);
+  expect(app.shows(`${row} >> id:env-status-glyph-spin`)).toBe(false);
+  expect(app.shows(`${row} >> id:env-status-glyph-destructive`)).toBe(true);
+  expect(app.shows(remove)).toBe(true);
+  await app.press(remove);
+  await app.waitFor("id:confirm-dialog >> text:Remove Old workstation from this device?");
+  expect(app.texts().some((text) => text.includes("It’s no longer on your S1 Connect account."))).toBe(true);
+  await app.press("id:confirm-cancel");
+  await app.waitFor("id:confirm-dialog", { state: "gone" });
+  expect(app.shows(row)).toBe(true);
+});
 
 test("turning a cleanup rule on saves the number it shows without a toast", async () => {
   const app = await open("./App.tsx", { ...wide, storage: {} });

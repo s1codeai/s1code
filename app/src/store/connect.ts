@@ -22,6 +22,7 @@ export const finishConnectSignIn = (attemptId: number): Promise<ActionResult> =>
 export const cancelConnectSignIn = (attemptId: number) => Client.cancelConnectSignIn(attemptId);
 export const signOutConnect = (): Promise<ActionResult> => Client.signOutConnect();
 export const listConnectEnvironments = (): Promise<ConnectListView> => Client.listConnectEnvironments();
+export const checkConnectEnvironment = (envId: string): Promise<ActionResult> => Client.checkConnectEnvironment(envId);
 export const connectEnvironment = (envId: string, deviceName: string): Promise<ActionResult> => Client.connectEnvironment(envId, deviceName);
 export const unlinkDiscoveredEnvironment = (envId: string): Promise<ActionResult> => Client.unlinkDiscoveredEnvironment(envId);
 export const connectHost = (envId: string): Promise<ConnectHostView> => Client.connectHost(envId);

@@ -60,6 +60,7 @@ const texts: Record<FailureCode, () => string> = {
   notLinked: () => t("remote.failure.notLinked"),
   tunnelPending: () => t("remote.failure.tunnelPending"),
   tunnelNotEnabled: () => t("remote.failure.tunnelNotEnabled"),
+  tunnelLimit: () => t("remote.failure.tunnelLimit"),
   remoteEndpointUnavailable: () => t("remote.failure.unreachable"),
   remoteAuthentication: () => t("failure.remoteAuthentication"),
   environmentMismatch: () => t("failure.environmentMismatch"),

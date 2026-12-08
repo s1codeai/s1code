@@ -16,7 +16,10 @@ use s1_client_core::net::remote::{
     account::{self, Account, Config, Storage},
 };
 use s1_protocol::{
-    connect::{Approval, HostAction, HostStatus, TunnelStatus},
+    connect::{
+        Approval, HostAction, HostStatus, MANAGED_TUNNEL_LIMIT, MANAGED_TUNNEL_PROVIDER,
+        TunnelStatus,
+    },
     ops::{ConnectHost, ConnectInstall, ConnectProof, ConnectWait},
 };
 use std::{
@@ -64,6 +67,8 @@ pub struct ConnectSignInView {
 #[derive(Clone, Default, PartialEq, JsObject)]
 pub struct ConnectListView {
     pub environments: Vec<ConnectEnvironmentView>,
+    pub tunnels_in_use: u32,
+    pub tunnel_limit: u32,
     pub error: Option<FailureCode>,
 }
 
@@ -76,6 +81,7 @@ pub struct ConnectEnvironmentView {
     pub linked_at: String,
     pub paired: bool,
     pub current_host: bool,
+    pub managed_tunnel: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, PropEnum)]
@@ -350,13 +356,17 @@ fn discovery_view(listing: &Discovery, primary: Option<&str>) -> ConnectListView
                         .clone(),
                     origin: env.endpoint.http_base_url.clone(),
                     linked_at: env.linked_at.clone(),
+                    managed_tunnel: env.endpoint.provider_kind == MANAGED_TUNNEL_PROVIDER,
                 }
             })
             .collect::<Vec<_>>()
     });
     s1_client_core::net::remote::order_pinned_first(&mut environments, |row| row.pinned);
+    let tunnels_in_use = environments.iter().filter(|env| env.managed_tunnel).count();
     ConnectListView {
         environments,
+        tunnels_in_use: u32::try_from(tunnels_in_use).unwrap_or(u32::MAX),
+        tunnel_limit: MANAGED_TUNNEL_LIMIT,
         error: None,
     }
 }

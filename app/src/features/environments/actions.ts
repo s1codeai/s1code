@@ -14,6 +14,7 @@ import {
   setEnvironmentSshAlias,
 } from "../../store/environments";
 import type { EnvironmentView, PairingPreview, RouteView } from "../../store/types";
+import { isUnlinked } from "./presentation";
 
 export type PairRequest = {
   route?: { envId: string; name: string };
@@ -110,10 +111,12 @@ export function togglePinned(env: EnvironmentView) {
 export async function forget(env: EnvironmentView) {
   const name = environmentName(env);
   const relay = env.routes.some((route) => route.connect);
+  const unlinked = isUnlinked(env) && relay && env.routes.every((route) => route.connect);
+  const body = relay ? t("remote.forget.relayBody") : t("remote.forget.body");
   const accepted = await askConfirm({
     title: t("remote.forget.title", { name }),
     target: { icon: "cloud", name },
-    body: relay ? t("remote.forget.relayBody") : t("remote.forget.body"),
+    body: unlinked ? t("remote.forget.unlinkedBody") : body,
     action: t("remote.forget.action"),
     destructive: true,
   });

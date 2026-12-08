@@ -227,7 +227,7 @@ function Content() {
   const section = () => sections.find((entry) => entry.page === settingsPage());
   const wide = () => {
     const page = settingsPage();
-    return !(searching() && !isNarrow()) && (page === "providers" || page === "usage") ? page : undefined;
+    return !(searching() && !isNarrow()) && (page === "providers" || page === "usage" || page === "environment") ? page : undefined;
   };
   effect(() => {
     if (section()?.page === "providers") providerPage();
@@ -246,7 +246,7 @@ function Content() {
         <View
           testID="settings-content"
           class="w-full"
-          classList={{ "max-w-[800px]": wide() === "providers", "max-w-[880px]": wide() === "usage", "max-w-[680px]": wide() === undefined, "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
+          classList={{ "max-w-[800px]": wide() === "providers", "max-w-[880px]": wide() === "usage", "max-w-[1080px]": wide() === "environment", "max-w-[680px]": wide() === undefined, "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
         >
           <If when={!isNarrow() && searching()} else={<Page />}>
             <SettingResults />
