@@ -682,24 +682,19 @@ fn agent_observation(env: &str, id: &str) -> core::AgentObservation {
     let connection = handshake(env);
     STATE.with_borrow(|state| {
         let live = state.slots.get(env);
-        core::AgentObservation {
-            epoch: connection.epoch,
-            online: connection.online,
-            enabled: live.is_some_and(|live| {
-                live.remote
-                    .as_ref()
-                    .is_none_or(|remote| remote.status.preferences.enabled)
-            }),
-            state: live
-                .and_then(|live| {
-                    live.store
-                        .env()
-                        .agents()
-                        .iter()
-                        .find(|row| row.agent_id == id)
-                })
-                .and_then(|row| row.update.clone()),
-        }
+        let enabled = live.is_some_and(|live| {
+            live.remote
+                .as_ref()
+                .is_none_or(|remote| remote.status.preferences.enabled)
+        });
+        let agent = live.and_then(|live| {
+            live.store
+                .env()
+                .agents()
+                .iter()
+                .find(|row| row.agent_id == id)
+        });
+        core::AgentObservation::from_snapshot(connection.epoch, connection.online, enabled, agent)
     })
 }
 

@@ -620,3 +620,21 @@ fn updates_show_live_daemon_progress_after_a_previous_run_finishes() {
         Some(Progress::Downloading)
     );
 }
+
+#[tokio::test]
+async fn updates_stop_waiting_when_the_agent_is_removed_from_a_live_snapshot() {
+    let agent = agent("test", "install", true);
+    let before = AgentObservation::from_snapshot(1, true, true, Some(&agent));
+    let offline = AgentObservation::from_snapshot(1, false, true, None);
+    assert!(offline.enabled);
+    let changes = stream::iter([
+        offline,
+        AgentObservation::from_snapshot(1, true, true, None),
+    ]);
+    assert_eq!(
+        wait_for_agent(changes, &before).await,
+        Err(Problem::Agent(
+            s1_protocol::update::AgentUpdateFailure::Interrupted
+        ))
+    );
+}

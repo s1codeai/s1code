@@ -368,6 +368,22 @@ pub struct AgentObservation {
     pub state: Option<AgentUpdateState>,
 }
 
+impl AgentObservation {
+    pub fn from_snapshot(
+        epoch: u64,
+        online: bool,
+        enabled: bool,
+        agent: Option<&s1_protocol::model::AgentInfo>,
+    ) -> Self {
+        Self {
+            epoch,
+            online,
+            enabled: enabled && (!online || agent.is_some()),
+            state: agent.and_then(|row| row.update.clone()),
+        }
+    }
+}
+
 fn agent_result(update: &AgentUpdateState) -> Option<Result<bool, Problem>> {
     match update.status {
         AgentUpdateStatus::Succeeded => Some(Ok(true)),
