@@ -138,7 +138,7 @@ export function UpdateDialogHost() {
       <If when={updates().loadingRelease}>
         <Txt size="small" tone="3" testID="updates-checking">{t("updates.checking")}</Txt>
       </If>
-      <If when={!updates().loadingRelease && updates().releaseFailure}>
+      <If when={updates().loadingRelease ? undefined : updates().releaseFailure}>
         {(failure) => <Txt size="small" tone="destructive">{t("updates.checkFailed", { reason: updateFailure(failure()) })}</Txt>}
       </If>
       <If when={appTarget()}>

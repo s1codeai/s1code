@@ -1,5 +1,5 @@
 use crate::{
-    bridge::{Bridge, view_from},
+    bridge::Bridge,
     codes::FailureCode,
     rpc::{self, Fallible},
 };
@@ -27,6 +27,7 @@ pub struct PairingLinkView {
     pub created_at: f64,
     pub expires_at: f64,
     pub scopes: Vec<String>,
+    pub read_only: bool,
 }
 
 #[derive(Clone, PartialEq, JsObject)]
@@ -39,6 +40,7 @@ pub struct AuthorizedClientView {
     pub current: bool,
     pub connected: bool,
     pub revoked_at: Option<f64>,
+    pub read_only: bool,
 }
 
 impl Bridge<String> for Scope {
@@ -46,8 +48,46 @@ impl Bridge<String> for Scope {
         self.as_str().into()
     }
 }
-view_from!(PendingLink => PairingLinkView { id, label, created_at, expires_at, scopes });
-view_from!(AuthorizedClient => AuthorizedClientView { id, name, paired_at, last_seen_at, scopes, current, connected, revoked_at });
+fn read_only(scopes: &[Scope]) -> bool {
+    !scopes.contains(&Scope::Operate)
+}
+impl From<PendingLink> for PairingLinkView {
+    fn from(link: PendingLink) -> Self {
+        Self {
+            read_only: read_only(&link.scopes),
+            id: link.id,
+            label: link.label,
+            created_at: link.created_at.bridge(),
+            expires_at: link.expires_at.bridge(),
+            scopes: link.scopes.bridge(),
+        }
+    }
+}
+impl Bridge<PairingLinkView> for PendingLink {
+    fn bridge(self) -> PairingLinkView {
+        self.into()
+    }
+}
+impl From<AuthorizedClient> for AuthorizedClientView {
+    fn from(client: AuthorizedClient) -> Self {
+        Self {
+            read_only: read_only(&client.scopes),
+            id: client.id,
+            name: client.name,
+            paired_at: client.paired_at.bridge(),
+            last_seen_at: client.last_seen_at.bridge(),
+            scopes: client.scopes.bridge(),
+            current: client.current,
+            connected: client.connected,
+            revoked_at: client.revoked_at.bridge(),
+        }
+    }
+}
+impl Bridge<AuthorizedClientView> for AuthorizedClient {
+    fn bridge(self) -> AuthorizedClientView {
+        self.into()
+    }
+}
 
 #[derive(Clone, PartialEq, PropEnum)]
 pub enum EndpointState {

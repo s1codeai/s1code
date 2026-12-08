@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { SidebarHeader } from "../shell/Chrome";
 import type { IconName } from "../../ui/icons";
 import { IconButton } from "../../ui/IconButton";
-import { isCompact, isNarrow } from "../../ui/layout";
+import { isCompact, isNarrow, settingsColumnWidth } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { SearchField } from "../../ui/TextField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
@@ -39,7 +39,6 @@ import {
   updateSearch,
 } from "./navigation";
 import { settingText, type SettingEntry, type SettingsLocale } from "./rows";
-import { AccountButton } from "../environments/Account";
 
 type Section = {
   page: SettingsPage;
@@ -175,7 +174,6 @@ function Nav(props: { compact?: boolean }) {
           <SettingResults compact />
         </If>
       </Scroll>
-      <AccountButton />
     </View>
   );
 }
@@ -185,7 +183,7 @@ function SettingResults(props: { compact?: boolean }) {
   return (
     <View testID="settings-results">
       <SettingsHeader title={t("settings.results")} />
-      <View classList={{ "pt-2": props.compact === true, "pt-6": props.compact !== true }}>
+      <View classList={{ "pt-2": props.compact === true, "pt-5": props.compact !== true }}>
         <SettingCard>
           <If when={results().length > 0} else={<SettingRow title={t("settings.noResults")} />}>
             <Each of={results()} key={({ section, row }) => `${section.page}:${row.id}`}>
@@ -225,10 +223,6 @@ function Page() {
 function Content() {
   let scroll: ScrollRef | undefined;
   const section = () => sections.find((entry) => entry.page === settingsPage());
-  const wide = () => {
-    const page = settingsPage();
-    return !(searching() && !isNarrow()) && (page === "providers" || page === "usage" || page === "environment") ? page : undefined;
-  };
   effect(() => {
     if (section()?.page === "providers") providerPage();
     searching();
@@ -246,7 +240,8 @@ function Content() {
         <View
           testID="settings-content"
           class="w-full"
-          classList={{ "max-w-[800px]": wide() === "providers", "max-w-[880px]": wide() === "usage", "max-w-[1080px]": wide() === "environment", "max-w-[680px]": wide() === undefined, "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
+          style={{ maxWidth: settingsColumnWidth }}
+          classList={{ "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
         >
           <If when={!isNarrow() && searching()} else={<Page />}>
             <SettingResults />

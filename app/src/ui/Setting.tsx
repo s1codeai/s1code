@@ -2,13 +2,18 @@ import { View, type JSX, type ViewRef } from "nsh";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 
-export function SettingsHeader(props: { title?: string; description?: string }) {
+export function SettingsHeader(props: { title?: string; description?: string; trailing?: JSX.Element }) {
   return (
-    <View class="gap-0.5 px-2 pb-1">
-      <If when={props.title}>
-        {(title) => <Txt size="heading" weight="medium">{title()}</Txt>}
+    <View class="flex-row flex-wrap items-start gap-x-3 gap-y-2 px-3">
+      <View class="min-w-[180px] flex-1">
+        <If when={props.title}>
+          {(title) => <View class="h-7 justify-center"><Txt size="heading" weight="medium" lines={1}>{title()}</Txt></View>}
+        </If>
+        <If when={props.description}>{(text) => <Txt tone="3" lines={isNarrow() ? undefined : 1}>{text()}</Txt>}</If>
+      </View>
+      <If when={props.trailing}>
+        <View class="min-h-7 shrink-0 flex-row items-center gap-1.5">{props.trailing}</View>
       </If>
-      <If when={props.description}>{(text) => <Txt tone="3">{text()}</Txt>}</If>
     </View>
   );
 }
@@ -16,19 +21,14 @@ export function SettingsHeader(props: { title?: string; description?: string }) 
 export function SettingGroup(props: { label?: string; trailing?: JSX.Element; testID?: string; children: JSX.Element }) {
   return (
     <View testID={props.testID} class="w-full">
-      <View class="min-h-[18px] flex-row items-center gap-2 px-2 pt-6 pb-2">
-        <If when={props.label}>
-          {(label) => (
-            <Txt size="small" tone="3" grow lines={1}>
-              {label()}
-            </Txt>
-          )}
-        </If>
-        <If when={!props.label}>
-          <View class="flex-1" />
-        </If>
-        {props.trailing}
-      </View>
+      <If when={props.label || props.trailing} else={<View class="h-5" />}>
+        <View class="min-h-7 flex-row items-end gap-2 px-3 pt-6 pb-2">
+          <Txt size="small" tone="3" grow lines={1}>{props.label ?? ""}</Txt>
+          <If when={props.trailing}>
+            <View class="-my-1 shrink-0 flex-row items-center gap-1.5">{props.trailing}</View>
+          </If>
+        </View>
+      </If>
       <SettingCard>{props.children}</SettingCard>
     </View>
   );
@@ -49,7 +49,6 @@ export type SettingRowProps = {
   leading?: JSX.Element;
   top?: boolean;
   dense?: boolean;
-  clamp?: boolean;
   editor?: JSX.Element;
   body?: JSX.Element;
   rowRef?: (view: ViewRef) => void;
@@ -79,12 +78,12 @@ export function SettingRow(props: SettingRowProps) {
       >
         {props.leading}
         <View class="min-w-0 flex-1 gap-0.5" classList={{ "min-w-[160px]": isNarrow() }}>
-          <If when={props.editor} else={<Txt>{props.title}</Txt>}>
+          <If when={props.editor} else={<Txt lines={isNarrow() ? undefined : 1}>{props.title}</Txt>}>
             {(editor) => editor()}
           </If>
           <If when={props.description}>
             {(text) => (
-              <Txt size="small" tone="3" lines={props.clamp ? 1 : undefined} fade={props.clamp}>
+              <Txt size="small" tone="3" lines={isNarrow() ? undefined : 1}>
                 {text()}
               </Txt>
             )}
@@ -115,8 +114,8 @@ export function SettingHeroRow(props: { title: string; description: string; lead
     <View class="mx-3 flex-row items-center gap-3 border-t border-line-1 py-3.5">
       {props.leading}
       <View class="min-w-0 flex-1 gap-0.5">
-        <Txt weight="medium">{props.title}</Txt>
-        <Txt size="small" tone="3">
+        <Txt weight="medium" lines={1}>{props.title}</Txt>
+        <Txt size="small" tone="3" lines={1}>
           {props.description}
         </Txt>
       </View>

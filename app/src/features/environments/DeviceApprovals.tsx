@@ -2,7 +2,6 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
-import { setSettingsOpen } from "../../shared/dialogs";
 import { environmentName } from "../../shared/names";
 import { approveConnectDevice, connectHost, denyConnectDevice, waitConnectHost } from "../../store/connect";
 import { environmentOf, environments } from "../../store/session";
@@ -10,8 +9,7 @@ import type { ConnectDeviceView, ConnectHostView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { raised } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
-import { openSetting } from "../settings/navigation";
-import { showSharingFor } from "../settings/pages/Sharing";
+import { openSharing } from "./sharing";
 
 type Request = { envId: string; device: ConnectDeviceView };
 
@@ -65,9 +63,7 @@ export function DeviceApprovalHost() {
   };
   const review = (request: Request) => {
     dismissed.update((current) => new Set([...current, `${request.envId}:${request.device.key}`]));
-    showSharingFor(request.envId);
-    openSetting("sharing");
-    setSettingsOpen(true);
+    openSharing(request.envId);
   };
   return (
     <If when={first()}>

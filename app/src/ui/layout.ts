@@ -12,6 +12,7 @@ export const isCompact = () => widthClass() === "compact";
 export const isWide = () => widthClass() === "wide";
 
 export const columnWidth = 760;
+export const settingsColumnWidth = 760;
 export const composerInset = 8 + 1;
 export const composerOverhang = 13;
 

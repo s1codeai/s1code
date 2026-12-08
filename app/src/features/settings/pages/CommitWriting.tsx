@@ -101,20 +101,18 @@ export function CommitWriting() {
           disabled: !isLive(),
           save: () => updateSettings({ source_control_writing_style: { mode: "repo_conventions", custom_instructions: "" } }),
         }}
-        body={
-          <If when={mode() === "custom"}>
-            <TextField
-              testID="setting-commit-custom-instructions"
-              width="full"
-              multiline
-              label={t("settings.commit.custom")}
-              placeholder={t("settings.commit.customPlaceholder")}
-              value={instructions()}
-              disabled={!isLive()}
-              onCommit={(value) => persist(updateSettings({ source_control_writing_style: { custom_instructions: value } }))}
-            />
-          </If>
-        }
+        body={mode() === "custom" ? (
+          <TextField
+            testID="setting-commit-custom-instructions"
+            width="full"
+            multiline
+            label={t("settings.commit.custom")}
+            placeholder={t("settings.commit.customPlaceholder")}
+            value={instructions()}
+            disabled={!isLive()}
+            onCommit={(value) => persist(updateSettings({ source_control_writing_style: { custom_instructions: value } }))}
+          />
+        ) : undefined}
       >
         <Select<SourceControlWritingStyleMode>
           testID="setting-commit-style"

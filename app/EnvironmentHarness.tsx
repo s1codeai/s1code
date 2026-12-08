@@ -54,7 +54,7 @@ restoreTheme();
 export default mount(() => (
   <Window id="environment-harness" title={t("app.title")}>
     <Scroll class="h-full bg-background" contentClass="items-center">
-      <View class="w-full max-w-[1080px] p-6">
+      <View class="w-full max-w-[760px] p-6">
         <EnvironmentsSection
           local={local}
           remote={remote}

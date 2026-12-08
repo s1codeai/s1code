@@ -36,8 +36,10 @@ test("remote environments can be renamed, switched off and shared from Settings"
     await expect(page.getByTestId("env-rename-dialog")).toBeHidden();
     await expect(row).toContainText("Build box");
 
+    await page.getByTestId(`env-remote-menu-${envId}`).click();
     await page.getByTestId(`env-remote-pin-${envId}`).click();
     await expect(page.getByTestId("env-pinned-group")).toContainText("Build box");
+    await page.getByTestId(`env-remote-menu-${envId}`).click();
     await page.getByTestId(`env-remote-pin-${envId}`).click();
     await expect(page.getByTestId("env-pinned-group")).toHaveCount(0);
 
@@ -46,7 +48,7 @@ test("remote environments can be renamed, switched off and shared from Settings"
     await page.getByTestId(`env-remote-switch-${envId}`).click();
     await expect(status).toHaveText(/^Connected · /);
 
-    await page.getByRole("button", { name: "Sharing & access", exact: true }).click();
+    await page.getByTestId("settings-nav-sharing").click();
     await page.getByTestId("sharing-target").click();
     await page.getByRole("menuitemradio", { name: "Build box" }).click();
     await expect(page.getByTestId("sharing-clients")).toContainText("Browser fixture (this device)");

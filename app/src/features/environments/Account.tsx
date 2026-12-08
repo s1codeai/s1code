@@ -1,6 +1,6 @@
 import { openUrl, resource, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatAge, formatDuration } from "../../i18n/format";
+import { formatAge, formatDuration, joinParts, tn } from "../../i18n/format";
 import { askConfirm } from "../../shared/confirm";
 import { connectConfigured } from "../../shared/connectConfig";
 import { copyText, reportAsync } from "../../shared/feedback";
@@ -8,12 +8,12 @@ import { failureText } from "../../shared/failures";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { approveConnectHostRequest, listConnectEnvironments, listConnectHostRequests, rejectConnectHostRequest, unlinkDiscoveredEnvironment } from "../../store/connect";
-import type { ActionResult, ConnectEnvironmentView, ConnectHostRequestView } from "../../store/types";
+import type { ActionResult, ConnectEnvironmentView, ConnectHostRequestView, ConnectListView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
+import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { ListItem } from "../../ui/ListItem";
-import { Menu, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { SettingCard, SettingRow } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
 import { account, accountName, cancelSignIn, signedIn, signIn, signInAttempt, signInError, signOut } from "./accountState";
@@ -52,48 +52,47 @@ function useAccountPolling() {
 function Avatar() {
   const initial = () => accountName().trim().charAt(0).toUpperCase() || "S";
   return (
-    <View class="size-5 shrink-0 items-center justify-center rounded-full bg-surface-3">
-      <Txt size="small" weight="medium" tone="2">{initial()}</Txt>
+    <View class="size-7 shrink-0 items-center justify-center rounded-full bg-surface-3">
+      <Txt weight="medium" tone="2">{initial()}</Txt>
     </View>
   );
 }
 
-export function AccountButton() {
+export function ConnectCard(props: { list?: ConnectListView }) {
+  const summary = () => {
+    const list = props.list;
+    if (!list || list.error) return t("connect.title");
+    return joinParts([
+      t("connect.title"),
+      tn("connect.machines", list.environments.length),
+      list.tunnelLimit > 0 ? t("connect.tunnels.usage", { used: list.tunnelsInUse, limit: list.tunnelLimit }) : null,
+    ].filter((part) => part !== null));
+  };
   return (
     <If when={connectConfigured()}>
-      <View class="gap-1 pt-1">
-        <If
-          when={signedIn()}
-          else={
-            <ListItem
-              testID="connect-sidebar-sign-in"
-              icon="cloud"
-              label={t("connect.signInTo")}
-              tone="2"
-              disabled={signIn.busy()}
-              onPress={() => void signIn()}
-            />
-          }
-        >
-          <Menu
-            label={t("connect.account")}
-            placement="top"
-            testID="connect-account-menu"
-            trigger={
-              <View testID="connect-account-trigger" class="h-8 w-full flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2 aria-expanded:bg-surface-3">
-                <Avatar />
-                <Txt grow lines={1} tone="2">{accountName()}</Txt>
-              </View>
+      <View class="pt-5" testID="connect-card">
+        <SettingCard>
+          <If
+            when={signedIn()}
+            else={
+              <SettingRow
+                title={t("connect.title")}
+                description={signInError() ?? t("connect.pitch")}
+                leading={<View class="size-7 shrink-0 items-center justify-center rounded-full bg-surface-3"><Icon name="cloud" size={16} tone="2" /></View>}
+              >
+                <Button variant="solid" label={t("connect.signIn")} busy={signIn.busy()} disabled={signIn.busy()} onPress={() => void signIn()} testID="connect-account-sign-in" />
+              </SettingRow>
             }
           >
-            <MenuItem icon="cloud" label={t("connect.accountPage")} onSelect={openAccount} testID="connect-account-open" />
-            <MenuSeparator />
-            <MenuItem label={t("connect.signOut")} onSelect={signOut} testID="connect-sign-out" />
-          </Menu>
-        </If>
-        <If when={signInError()}>
-          {(message) => <Txt size="small" tone="destructive" testID="connect-error">{message()}</Txt>}
-        </If>
+            <SettingRow title={accountName()} description={summary()} leading={<Avatar />} testID="connect-account">
+              <Button variant="outline" label={t("connect.accountPage")} onPress={openAccount} testID="connect-account-open" />
+              <Menu label={t("connect.account")} align="end" width="narrow" testID="connect-account-menu"
+                trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} label={t("connect.account")} testID="connect-account-trigger" />}>
+                <MenuItem label={t("connect.signOut")} onSelect={signOut} testID="connect-sign-out" />
+              </Menu>
+            </SettingRow>
+          </If>
+        </SettingCard>
       </View>
     </If>
   );
