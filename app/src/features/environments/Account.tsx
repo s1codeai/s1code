@@ -13,7 +13,7 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
+import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { SettingCard, SettingRow } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
 import { account, accountName, cancelSignIn, signedIn, signIn, signInAttempt, signInError, signOut } from "./accountState";
@@ -62,7 +62,8 @@ export function ConnectCard(props: { list?: ConnectListView }) {
   const summary = () => {
     const list = props.list;
     const named = account()?.identity ? t("connect.title") : null;
-    if (!list || list.error) return named ?? undefined;
+    if (list?.error) return failureText(list.error);
+    if (!list) return named ?? undefined;
     return [
       named,
       tn("connect.machines", list.environments.length),
@@ -89,6 +90,8 @@ export function ConnectCard(props: { list?: ConnectListView }) {
               <Button variant="outline" label={t("connect.accountPage")} onPress={openAccount} testID="connect-account-open" />
               <Menu label={t("connect.account")} align="end" width="narrow" testID="connect-account-menu"
                 trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} label={t("connect.account")} testID="connect-account-trigger" />}>
+                <MenuItem icon="refresh" label={t("connect.refresh")} onSelect={refreshCloudEnvironments} testID="connect-card-refresh" />
+                <MenuSeparator />
                 <MenuItem label={t("connect.signOut")} onSelect={signOut} testID="connect-sign-out" />
               </Menu>
             </SettingRow>

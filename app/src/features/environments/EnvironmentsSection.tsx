@@ -6,15 +6,17 @@ import { pending } from "../../lib/timers";
 import { environmentName } from "../../shared/names";
 import { LOCAL } from "../../store/session";
 import type { ConnectEnvironmentView, EnvironmentView } from "../../store/types";
+import { Glyph } from "../../ui/Glyph";
 import { IconButton } from "../../ui/IconButton";
 import { Segmented } from "../../ui/Segmented";
-import { SettingCard, SettingGroup, SettingsHeader } from "../../ui/Setting";
+import { SettingCard, SettingGroup, SettingRow, SettingsHeader } from "../../ui/Setting";
+import { Txt } from "../../ui/Txt";
 import { targetRow } from "../settings/navigation";
 import { Row, settingText } from "../settings/rows";
 import { CloudRow } from "./CloudRow";
 import { RemoteActions, RemoteBody, RemoveUnlinked } from "./EnvironmentDetails";
 import { EnvironmentsMap } from "./map/EnvironmentsMap";
-import type { RelayAvailability } from "./map/relayAvailability";
+import { relayStatus, type RelayAvailability } from "./map/relayAvailability";
 import { FleetUpdateButton, MachineUpdateButton, UpdateSubtitle } from "../updates/SettingsUpdates";
 import { RemoteStatus } from "./RemoteStatus";
 
@@ -59,7 +61,17 @@ function RemoteRow(props: { env: EnvironmentView; details?: boolean }) {
 }
 
 function OfferedDetails(props: { env: ConnectEnvironmentView; availability?: RelayAvailability }) {
-  return <CloudRow env={props.env} availability={props.availability} />;
+  const status = () => relayStatus(props.availability, true);
+  return (
+    <SettingRow
+      title={props.env.label}
+      description={status().reason ?? undefined}
+      leading={<Glyph kind={status().glyph} />}
+      testID={`env-offered-${props.env.envId}`}
+    >
+      <Txt size="small" tone="3" lines={1}>{status().text}</Txt>
+    </SettingRow>
+  );
 }
 
 export function EnvironmentsSection(props: {

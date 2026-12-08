@@ -2,12 +2,13 @@ use crate::{
     bridge::Bridge,
     codes::FailureCode,
     rpc::{self, Fallible},
+    view::env::RouteNetwork,
 };
 use nsh_core::prelude::*;
 use qrcode::{QrCode, render::svg};
 use s1_protocol::{
     ops::{AccessGet, Empty, PairIssue},
-    remote::{AuthorizedClient, PairOptions, PendingLink, Scope, ShareState},
+    remote::{AuthorizedClient, Grants, PairOptions, PendingLink, Scope, ShareState},
 };
 
 #[derive(Clone, Default, PartialEq, JsObject)]
@@ -27,7 +28,14 @@ pub struct PairingLinkView {
     pub created_at: f64,
     pub expires_at: f64,
     pub scopes: Vec<String>,
-    pub read_only: bool,
+    pub access: AccessLevel,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum AccessLevel {
+    ReadOnly,
+    Standard,
+    Custom,
 }
 
 #[derive(Clone, PartialEq, JsObject)]
@@ -40,7 +48,7 @@ pub struct AuthorizedClientView {
     pub current: bool,
     pub connected: bool,
     pub revoked_at: Option<f64>,
-    pub read_only: bool,
+    pub access: AccessLevel,
 }
 
 impl Bridge<String> for Scope {
@@ -48,13 +56,24 @@ impl Bridge<String> for Scope {
         self.as_str().into()
     }
 }
-fn read_only(scopes: &[Scope]) -> bool {
-    !scopes.contains(&Scope::Operate)
+fn access_level(scopes: &[Scope]) -> AccessLevel {
+    let read_only = Grants::read_only();
+    if scopes.iter().all(|scope| read_only.contains(*scope)) {
+        return AccessLevel::ReadOnly;
+    }
+    if Grants::standard()
+        .scopes()
+        .iter()
+        .all(|scope| scopes.contains(scope))
+    {
+        return AccessLevel::Standard;
+    }
+    AccessLevel::Custom
 }
 impl From<PendingLink> for PairingLinkView {
     fn from(link: PendingLink) -> Self {
         Self {
-            read_only: read_only(&link.scopes),
+            access: access_level(&link.scopes),
             id: link.id,
             label: link.label,
             created_at: link.created_at.bridge(),
@@ -71,7 +90,7 @@ impl Bridge<PairingLinkView> for PendingLink {
 impl From<AuthorizedClient> for AuthorizedClientView {
     fn from(client: AuthorizedClient) -> Self {
         Self {
-            read_only: read_only(&client.scopes),
+            access: access_level(&client.scopes),
             id: client.id,
             name: client.name,
             paired_at: client.paired_at.bridge(),
@@ -108,6 +127,7 @@ impl From<ShareState> for EndpointState {
 pub struct ShareEndpointView {
     pub origin: String,
     pub state: EndpointState,
+    pub network: RouteNetwork,
 }
 #[derive(Clone, PartialEq, JsObject)]
 pub struct PairingEndpointView {
@@ -145,6 +165,7 @@ pub async fn snapshot(env: &str) -> HostAccessView {
                 .endpoints
                 .into_iter()
                 .map(|e| ShareEndpointView {
+                    network: s1_client_core::net::remote::network(&e.origin).into(),
                     origin: e.origin,
                     state: e.state.into(),
                 })

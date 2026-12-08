@@ -5868,6 +5868,10 @@ sharing.access.readOnlyHint:
   en: "View threads without changing anything"
   zh-CN: "只能查看对话，不能做任何修改"
 
+sharing.access.custom:
+  en: "Custom"
+  zh-CN: "自定义"
+
 sharing.expiresIn:
   en: "Expires in %{duration}. Each link works once."
   zh-CN: "%{duration}后失效，每个链接只能使用一次。"
@@ -5929,8 +5933,8 @@ sharing.revoked:
   zh-CN: "已撤销"
 
 sharing.revokeOthers:
-  en: "Revoke others"
-  zh-CN: "撤销其他设备"
+  en: "Revoke other paired devices"
+  zh-CN: "撤销其他已配对设备"
 
 sharing.revokeTitle:
   en: "Revoke this device?"
@@ -6241,12 +6245,12 @@ connect.host.signedOut:
   zh-CN: "登录后，你的其他设备即可连回这台机器"
 
 connect.device.waiting:
-  en: "Wants to connect · code %{code}"
-  zh-CN: "请求连接 · 验证码 %{code}"
+  en: "Wants to connect; approve only if the code matches"
+  zh-CN: "请求连接，核对验证码一致后再批准"
 
 connect.device.trusted:
-  en: "S1 Connect · added %{age}"
-  zh-CN: "S1 Connect · 已添加 · %{age}"
+  en: "added %{age}"
+  zh-CN: "%{age}添加"
 
 connect.revokeTitle:
   en: "Revoke this device?"

@@ -7,7 +7,7 @@ import { LOCAL, localEnvironment, remoteEnvironments, settings, isLive, localOnl
 import type { DaemonInfoView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Glyph, type GlyphKind } from "../../../ui/Glyph";
-import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
+import { Menu, MenuIconTrigger } from "../../../ui/Menu";
 import { SettingGroup } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../daemon";
@@ -17,8 +17,8 @@ import { shortPath } from "../../../shared/names";
 import { failureText } from "../../../shared/failures";
 import { ConnectCard } from "../../environments/Account";
 import { openPairDialog } from "../../environments/actions";
-import { openSharing } from "../../environments/sharing";
 import { useCloudEnvironments } from "../../environments/CloudRows";
+import { MachineMenuItems } from "../../environments/EnvironmentDetails";
 import { EnvironmentsSection, remoteEntry } from "../../environments/EnvironmentsSection";
 import { MachineUpdateButton, UpdateSubtitle } from "../../updates/SettingsUpdates";
 import { useRelayAvailability } from "../../environments/map/relayAvailability";
@@ -92,7 +92,7 @@ function LocalDetails() {
             </Txt>
           </View>
           <If when={restartUnavailable()}>
-            {(reason) => <Txt size="small" tone="3" lines={1}>{failureText(reason())}</Txt>}
+            {(reason) => <Txt size="small" tone="3" lines={2}>{failureText(reason())}</Txt>}
           </If>
           <UpdateSubtitle envId={LOCAL} version={!currentDaemonInfo()} />
         </View>
@@ -108,10 +108,14 @@ function LocalDetails() {
         onPress={restartLocalDaemon}
         testID="env-restart"
       />
-      <Menu label={t("remote.more")} align="end" width="narrow"
-        trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} label={t("remote.more")} testID="env-local-menu" />}>
-        <MenuItem icon="shield" label={t("settings.page.sharing")} disabled={!localOnline()} onSelect={() => openSharing(LOCAL)} testID="env-local-sharing" />
-      </Menu>
+      <If when={localEnvironment()}>
+        {(env) => (
+          <Menu label={t("remote.more")} align="end" width="narrow"
+            trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} label={t("remote.more")} testID="env-local-menu" />}>
+            <MachineMenuItems env={env()} />
+          </Menu>
+        )}
+      </If>
     </Row>
   );
 }
@@ -152,7 +156,7 @@ export function EnvironmentPage() {
         relayAvailability={relayAvailability()}
         localDetails={() => <LocalDetails />}
         account={<ConnectCard list={cloud.loaded()} />}
-        onAdd={openPairDialog}
+        onAdd={cloud.settled() ? openPairDialog : undefined}
         add={
           <Target entry={rows.addRemote}>
             <Button variant="outline" icon="plus" label={rows.addRemote.label()} onPress={openPairDialog} testID="env-remote-add" />

@@ -279,10 +279,11 @@ test("compact settings keep the search focused and return to the originating res
   await expect(general).toBeFocused();
   await shortcuts.press("ArrowUp");
   await expect(general).toBeFocused();
-  await id("settings-nav-providers").press("Enter");
+  const providers = id("settings-nav-providers");
+  await providers.press("Enter");
   await expect(id("settings-page-providers")).toBeVisible();
   await id("settings-narrow-back").click();
-  await expect(agents).toBeFocused();
+  await expect(providers).toBeFocused();
 });
 
 test("commit writing is reachable from the palette and preserves custom instructions across reconnect", async ({ page }) => {

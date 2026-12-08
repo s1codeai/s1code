@@ -172,14 +172,22 @@ export function RemoteActions(props: { env: EnvironmentView; children?: JSX.Elem
       {props.children}
       <Menu label={t("remote.more")} align="end" width="narrow"
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} label={t("remote.more")} testID={`env-remote-menu-${props.env.envId}`} />}>
-        <MenuItem icon={props.env.pinned ? "unpin" : "pin"} label={props.env.pinned ? t("env.unpin") : t("env.pin")} onSelect={() => togglePinned(props.env)} testID={`env-remote-pin-${props.env.envId}`} />
-        <MenuItem icon="rename" label={t("env.rename.action")} onSelect={() => openRenameDialog(props.env.envId)} testID={`env-remote-rename-${props.env.envId}`} />
-        <MenuItem icon="shield" label={t("settings.page.sharing")} disabled={props.env.connection !== "online"} onSelect={() => openSharing(props.env.envId)} testID={`env-remote-sharing-${props.env.envId}`} />
+        <MachineMenuItems env={props.env} />
         <MenuItem icon="plus" label={t("remote.route.add")} onSelect={() => openAddRoute(props.env)} />
         <MenuItem icon="copy" label={t("remote.copyDiagnostics")} onSelect={() => copyDiagnostics(props.env)} />
         <MenuSeparator />
         <MenuItem icon="trash" label={t("remote.forget.menu")} onSelect={() => void forget(props.env)} testID={`env-remote-forget-${props.env.envId}`} />
       </Menu>
+    </>
+  );
+}
+
+export function MachineMenuItems(props: { env: EnvironmentView }) {
+  return (
+    <>
+      <MenuItem icon={props.env.pinned ? "unpin" : "pin"} label={props.env.pinned ? t("env.unpin") : t("env.pin")} onSelect={() => togglePinned(props.env)} testID={`env-remote-pin-${props.env.envId}`} />
+      <MenuItem icon="rename" label={t("env.rename.action")} onSelect={() => openRenameDialog(props.env.envId)} testID={`env-remote-rename-${props.env.envId}`} />
+      <MenuItem icon="shield" label={t("settings.page.sharing")} disabled={props.env.connection !== "online"} onSelect={() => openSharing(props.env.envId)} testID={`env-remote-sharing-${props.env.envId}`} />
     </>
   );
 }

@@ -18,5 +18,6 @@ export function useCloudEnvironments() {
     const saved = new Set(environments().map((env) => env.envId));
     return (loaded()?.environments ?? []).filter((env) => !env.currentHost && !env.paired && !saved.has(env.envId));
   };
-  return { loaded, notAdded };
+  const settled = () => !signedIn() || (loaded() !== undefined && !loaded()?.error);
+  return { loaded, notAdded, settled };
 }
