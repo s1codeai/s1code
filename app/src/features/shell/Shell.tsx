@@ -24,6 +24,7 @@ import { PairDialogHost } from "../environments/PairDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
 import { ConnectSetupDialog } from "../environments/ConnectSetup";
 import { RenameDialog } from "../environments/RenameDialog";
+import { trackFirstRun, WelcomePage, welcomeVisible } from "../welcome/Welcome";
 import { DeviceApprovalHost } from "../environments/DeviceApprovals";
 import { refreshAccount } from "../environments/accountState";
 import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
@@ -89,6 +90,7 @@ export function Shell() {
   trackGit();
   trackContext();
   watch(currentThreadId, restoreWorkbenchForThread);
+  trackFirstRun();
   watch(localOnline, (online) => {
     if (online) void refreshAccount();
   });
@@ -139,7 +141,9 @@ export function Shell() {
       }}
     >
       <If when={!settingsOpen()} else={<SettingsView />}>
-        <Workspace />
+        <If when={welcomeVisible()} else={<Workspace />}>
+          <WelcomePage />
+        </If>
       </If>
       <SearchPalette />
       <ConfirmHost />

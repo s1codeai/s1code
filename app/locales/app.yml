@@ -5737,3 +5737,219 @@ connect.browserHint:
 connect.openAgain:
   en: "Open again"
   zh-CN: "重新打开"
+
+welcome.headline:
+  en: "Set up your agents."
+  zh-CN: "设置你的智能体。"
+
+welcome.headlineHint:
+  en: "Install, sign in, paste a code."
+  zh-CN: "安装、登录、粘贴代码。"
+
+welcome.headlineReady.one:
+  en: "You're set. %{count} agent ready."
+  zh-CN: "准备好了，%{count} 个智能体可用。"
+
+welcome.headlineReady.other:
+  en: "You're set. %{count} agents ready."
+  zh-CN: "准备好了，%{count} 个智能体可用。"
+
+welcome.agents:
+  en: "Agents"
+  zh-CN: "智能体"
+
+welcome.projects:
+  en: "Projects"
+  zh-CN: "项目"
+
+welcome.projectsLater:
+  en: "Projects · after your first agent is ready"
+  zh-CN: "项目 · 第一个智能体就绪后可导入"
+
+welcome.agent.checking:
+  en: "Checking…"
+  zh-CN: "正在检查…"
+
+welcome.agent.disabled:
+  en: "Turned off"
+  zh-CN: "已关闭"
+
+welcome.agent.notInstalled:
+  en: "Not installed"
+  zh-CN: "未安装"
+
+welcome.agent.signIn:
+  en: "Needs sign-in"
+  zh-CN: "需要登录"
+
+welcome.agent.ready:
+  en: "Ready"
+  zh-CN: "可用"
+
+welcome.agent.turnOn:
+  en: "Turn on"
+  zh-CN: "开启"
+
+welcome.agent.install:
+  en: "Install"
+  zh-CN: "安装"
+
+welcome.agent.signInAction:
+  en: "Sign in"
+  zh-CN: "登录"
+
+welcome.install.starting:
+  en: "Starting…"
+  zh-CN: "正在开始…"
+
+welcome.install.downloading:
+  en: "Downloading…"
+  zh-CN: "正在下载…"
+
+welcome.install.extracting:
+  en: "Unpacking…"
+  zh-CN: "正在解压…"
+
+welcome.install.verifying:
+  en: "Checking the install…"
+  zh-CN: "正在检查安装…"
+
+welcome.install.done:
+  en: "Installed"
+  zh-CN: "已安装"
+
+welcome.install.failed:
+  en: "Install failed"
+  zh-CN: "安装失败"
+
+welcome.install.cancelled:
+  en: "Cancelled"
+  zh-CN: "已取消"
+
+welcome.auth.starting:
+  en: "Starting sign-in…"
+  zh-CN: "正在开始登录…"
+
+welcome.auth.waiting:
+  en: "Finish signing in on the page that opened."
+  zh-CN: "请在打开的页面中完成登录。"
+
+welcome.auth.verifying:
+  en: "Checking your sign-in…"
+  zh-CN: "正在检查登录…"
+
+welcome.auth.done:
+  en: "Signed in"
+  zh-CN: "已登录"
+
+welcome.auth.failed:
+  en: "Sign-in failed"
+  zh-CN: "登录失败"
+
+welcome.auth.open:
+  en: "Open page"
+  zh-CN: "打开页面"
+
+welcome.auth.paste:
+  en: "Paste the code"
+  zh-CN: "粘贴代码"
+
+welcome.auth.submit:
+  en: "Continue"
+  zh-CN: "继续"
+
+welcome.failure.install:
+  en: "The installer did not finish. Try again or install it from its website."
+  zh-CN: "安装程序没有完成。请重试，或从官网安装。"
+
+welcome.failure.signIn:
+  en: "Sign-in did not finish. Try again."
+  zh-CN: "登录没有完成，请重试。"
+
+welcome.failure.verification:
+  en: "The agent still reports that it is signed out."
+  zh-CN: "智能体仍然显示未登录。"
+
+welcome.failure.deviceCode:
+  en: "Turn on device code sign-in in your ChatGPT security settings, then try again."
+  zh-CN: "请先在 ChatGPT 安全设置中开启设备码登录，然后重试。"
+
+welcome.failure.timedOut:
+  en: "This took too long. Try again."
+  zh-CN: "等待时间太长，请重试。"
+
+welcome.projects.prompt:
+  en: "Bring in your projects and their past chats."
+  zh-CN: "导入你的项目和过去的对话。"
+
+welcome.projects.find:
+  en: "Find my projects"
+  zh-CN: "查找我的项目"
+
+welcome.projects.none:
+  en: "No new projects found in your agents' history."
+  zh-CN: "没有在智能体历史中找到新的项目。"
+
+welcome.projects.truncated:
+  en: "Scan limit reached. Some projects or chats may be missing."
+  zh-CN: "已达到扫描上限，部分项目或对话可能没有列出。"
+
+welcome.projects.threads.one:
+  en: "%{count} chat"
+  zh-CN: "%{count} 个对话"
+
+welcome.projects.threads.other:
+  en: "%{count} chats"
+  zh-CN: "%{count} 个对话"
+
+welcome.start:
+  en: "Start"
+  zh-CN: "开始"
+
+welcome.startWithout:
+  en: "Start without an agent"
+  zh-CN: "不设置智能体，直接开始"
+
+welcome.importAndStart.one:
+  en: "Import %{count} project and start"
+  zh-CN: "导入 %{count} 个项目并开始"
+
+welcome.importAndStart.other:
+  en: "Import %{count} projects and start"
+  zh-CN: "导入 %{count} 个项目并开始"
+
+welcome.importing:
+  en: "Importing…"
+  zh-CN: "正在导入…"
+
+welcome.starting:
+  en: "Starting…"
+  zh-CN: "正在开始…"
+
+welcome.finishFailed:
+  en: "Your settings could not be saved. Try again."
+  zh-CN: "设置无法保存，请重试。"
+
+welcome.imported.one:
+  en: "Imported %{count} chat"
+  zh-CN: "已导入 %{count} 个对话"
+
+welcome.imported.other:
+  en: "Imported %{count} chats"
+  zh-CN: "已导入 %{count} 个对话"
+
+welcome.importPartial:
+  en: "Some history was not imported"
+  zh-CN: "部分历史没有导入"
+
+welcome.reopenTitle:
+  en: "Welcome setup"
+  zh-CN: "欢迎设置"
+
+welcome.reopenHint:
+  en: "See your agents and import projects."
+  zh-CN: "查看你的智能体并导入项目。"
+
+welcome.reopen:
+  en: "Open"
+  zh-CN: "打开"

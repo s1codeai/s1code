@@ -12,5 +12,10 @@ for (const locale of ["en", "zh-CN"]) {
       await app.waitFor(`id:settings-page-${page}`);
       await app.screenshot(`${shots}-${page}-${locale}.png`);
     }
+    await app.press("id:settings-nav-about");
+    await app.press("id:about-open-welcome");
+    await app.waitFor("id:welcome");
+    await app.waitFor("id:welcome-agents");
+    await app.screenshot(`${shots}-welcome-${locale}.png`);
   }, 120000);
 }
