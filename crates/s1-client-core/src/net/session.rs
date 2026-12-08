@@ -10,10 +10,16 @@ use std::time::Duration;
 
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
-    Empty, EnvSnapshot, EnvSubscribe, Hello, HelloParams, ThreadRef, ThreadSubscribe,
-    ThreadSubscribeParams, ThreadSubscription, ThreadUnsubscribe,
+    DaemonReleaseGet, DaemonRestart, DaemonUpdate, Empty, EnvSnapshot, EnvSubscribe, Hello,
+    HelloParams, ThreadRef, ThreadSubscribe, ThreadSubscribeParams, ThreadSubscription,
+    ThreadUnsubscribe,
 };
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
+use s1_protocol::update::{
+    DaemonRelease, DaemonReleaseQuery, DaemonUpdateAccepted, DaemonUpdateParams,
+    ProtocolMismatchData,
+};
+#[cfg(not(target_arch = "wasm32"))]
 use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::{ErrorCode, RpcError};
 #[cfg(not(target_arch = "wasm32"))]
@@ -48,6 +54,7 @@ pub struct SessionConfig {
 pub enum Update {
     Link(Link),
     Primary(s1_protocol::ops::HelloResult),
+    PrimaryMismatch(ProtocolMismatchData),
     Remote(super::remote::Status),
     Snapshot(Box<EnvSnapshot>),
     Event(EventFrame),
@@ -64,6 +71,12 @@ enum Command {
         params: Value,
         reply: oneshot::Sender<Result<Value, RpcError>>,
     },
+    Maintenance(MaintenanceCall),
+}
+
+pub(super) struct MaintenanceCall {
+    pub(super) request: Request,
+    pub(super) reply: oneshot::Sender<Result<Value, RpcError>>,
 }
 
 #[derive(Clone)]
@@ -147,6 +160,36 @@ impl SessionHandle {
             .map_err(|_| RpcError::new(ErrorCode::Disconnected))??;
         serde_json::from_value(value).map_err(RpcError::internal)
     }
+
+    async fn maintenance<O: Op>(&self, params: &O::Params) -> Result<O::Output, RpcError> {
+        let request = Request::new::<O>("maintenance", params).map_err(RpcError::internal)?;
+        let (reply, receive) = oneshot::channel();
+        self.tx
+            .send(Command::Maintenance(MaintenanceCall { request, reply }))
+            .map_err(|_| ErrorCode::Disconnected)?;
+        let result = receive.await.map_err(|_| ErrorCode::Disconnected)??;
+        serde_json::from_value(result).map_err(RpcError::internal)
+    }
+
+    pub async fn maintenance_release(
+        &self,
+        params: &DaemonReleaseQuery,
+    ) -> Result<Option<DaemonRelease>, RpcError> {
+        self.maintenance::<DaemonReleaseGet>(params).await
+    }
+
+    pub async fn maintenance_update(
+        &self,
+        params: &DaemonUpdateParams,
+    ) -> Result<DaemonUpdateAccepted, RpcError> {
+        self.maintenance::<DaemonUpdate>(params).await
+    }
+
+    pub async fn maintenance_restart(&self) -> Result<(), RpcError> {
+        self.maintenance::<DaemonRestart>(&Empty {})
+            .await
+            .map(|_| ())
+    }
 }
 
 impl SessionInbox {
@@ -165,6 +208,18 @@ impl SessionInbox {
         let command = self.rx.recv().await;
         self.apply_offline(command, watched)
     }
+
+    pub(super) async fn maintenance(&mut self, watched: &mut Watched) -> Option<MaintenanceCall> {
+        loop {
+            let command = self.rx.recv().await;
+            if let Some(Command::Maintenance(call)) = command {
+                return Some(call);
+            }
+            if self.apply_offline(command, watched) {
+                return None;
+            }
+        }
+    }
     fn apply_offline(&mut self, command: Option<Command>, watched: &mut Watched) -> bool {
         match command {
             None => return true,
@@ -174,7 +229,9 @@ impl SessionInbox {
             Some(Command::Unwatch(thread)) => {
                 watched.remove(&thread);
             }
-            Some(Command::Call { reply, .. }) => {
+            Some(
+                Command::Call { reply, .. } | Command::Maintenance(MaintenanceCall { reply, .. }),
+            ) => {
                 let _ = reply.send(Err(RpcError::new(ErrorCode::Disconnected)));
             }
         }
@@ -204,24 +261,17 @@ pub async fn run(config: SessionConfig, mut inbox: SessionInbox, updates: mpsc::
         if updates.send(Update::Link(Link::Connecting)).await.is_err() {
             return;
         }
-        let outcome = match async {
-            let mut conn = open(&config).await?;
-            let hello = greet(&mut conn, &config.client_name, &config.client_version, None).await?;
-            updates
-                .send(Update::Primary(hello))
-                .await
-                .map_err(|_| OfflineReason::Disconnected)?;
-            Ok(conn)
-        }
-        .await
-        {
+        let outcome = match open(&config).await {
             Ok(conn) => {
-                let mut wire = Wire::new(conn);
-                let outcome = wire.serve(&mut inbox, &updates, &mut watched).await;
-                if wire.reached_online {
-                    failures = 0;
-                }
-                outcome
+                run_local(
+                    conn,
+                    &config,
+                    &mut inbox,
+                    &updates,
+                    &mut watched,
+                    &mut failures,
+                )
+                .await
             }
             Err(reason) => Outcome::Failed(reason),
         };
@@ -240,6 +290,73 @@ pub async fn run(config: SessionConfig, mut inbox: SessionInbox, updates: mpsc::
         if !wait(backoff(failures), &mut inbox, &mut watched).await {
             return;
         }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn run_local(
+    mut conn: Connection,
+    config: &SessionConfig,
+    inbox: &mut SessionInbox,
+    updates: &mpsc::Sender<Update>,
+    watched: &mut Watched,
+    failures: &mut u32,
+) -> Outcome {
+    match greet(
+        &mut conn,
+        &config.client_name,
+        &config.client_version,
+        None,
+        PROTOCOL_VERSION,
+    )
+    .await
+    {
+        Ok(hello) => {
+            if updates.send(Update::Primary(hello)).await.is_err() {
+                return Outcome::Closed;
+            }
+            let mut wire = Wire::new(conn);
+            let result = wire.serve(inbox, updates, watched).await;
+            if wire.reached_online {
+                *failures = 0;
+            }
+            result
+        }
+        Err(error) if error.code == ErrorCode::ProtocolMismatch => {
+            let Ok(data) = ProtocolMismatchData::from_error(error) else {
+                return Outcome::Failed(OfflineReason::Rejected(ErrorCode::ProtocolMismatch));
+            };
+            let can_restart = data.protocol_version.major < PROTOCOL_VERSION.major
+                && data.update.installation
+                    == Some(s1_protocol::update::DaemonInstallation::AppBundled);
+            if updates.send(Update::PrimaryMismatch(data)).await.is_err()
+                || updates
+                    .send(Update::Link(Link::Offline(OfflineReason::Rejected(
+                        ErrorCode::ProtocolMismatch,
+                    ))))
+                    .await
+                    .is_err()
+            {
+                return Outcome::Closed;
+            }
+            loop {
+                tokio::select! {
+                    _reply = conn.recv_json::<ServerMessage>() => return Outcome::Failed(OfflineReason::Disconnected),
+                    command = inbox.maintenance(watched) => {
+                        let Some(call) = command else { return Outcome::Closed; };
+                        let result = if can_restart && call.request.op == DaemonRestart::NAME {
+                            tokio::time::timeout(START_TIMEOUT, exchange(&mut conn, &call.request)).await
+                                .map_err(|_| RpcError::new(ErrorCode::Disconnected))
+                                .and_then(|reply| reply.and_then(Response::into_result))
+                        } else {
+                            Err(ErrorCode::HandshakeRequired.into())
+                        };
+                        let _ = call.reply.send(result);
+                    }
+                }
+            }
+        }
+        Err(error) => Outcome::Failed(offline(error)),
     }
 }
 
@@ -287,37 +404,49 @@ pub(super) async fn greet(
     name: &str,
     version: &str,
     expected: Option<&str>,
-) -> Result<s1_protocol::ops::HelloResult, OfflineReason> {
+    protocol: s1_protocol::ProtocolVersion,
+) -> Result<s1_protocol::ops::HelloResult, RpcError> {
     let hello = HelloParams {
-        version: PROTOCOL_VERSION,
+        version: protocol,
         client_name: name.into(),
         client_version: version.into(),
     };
-    let request =
-        Request::new::<Hello>("hello", &hello).map_err(|_| OfflineReason::Disconnected)?;
-    conn.send_json(&request)
+    let request = Request::new::<Hello>("hello", &hello).map_err(RpcError::internal)?;
+    let result = exchange(conn, &request).await?.decode::<Hello>()?;
+    protocol.negotiate(result.version)?;
+    if expected.is_some() && expected != result.environment_id.as_deref() {
+        return Err(ErrorCode::InvalidParams.into());
+    }
+    Ok(result)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn offline(error: RpcError) -> OfflineReason {
+    if error.code == ErrorCode::Disconnected {
+        OfflineReason::Disconnected
+    } else {
+        OfflineReason::Rejected(error.code)
+    }
+}
+
+pub(super) async fn exchange(
+    conn: &mut Connection,
+    request: &Request,
+) -> Result<Response, RpcError> {
+    conn.send_json(request)
         .await
-        .map_err(|_| OfflineReason::Disconnected)?;
+        .map_err(|_| ErrorCode::Disconnected)?;
     let Some(ServerMessage::Response(reply)) = conn
         .recv_json()
         .await
-        .map_err(|_| OfflineReason::Disconnected)?
+        .map_err(|_| ErrorCode::Disconnected)?
     else {
-        return Err(OfflineReason::Disconnected);
+        return Err(ErrorCode::Disconnected.into());
     };
     if reply.id != request.id {
-        return Err(OfflineReason::Disconnected);
+        return Err(ErrorCode::Disconnected.into());
     }
-    let result = reply
-        .decode::<Hello>()
-        .map_err(|e| OfflineReason::Rejected(e.code))?;
-    PROTOCOL_VERSION
-        .negotiate(result.version)
-        .map_err(|e| OfflineReason::Rejected(e.code))?;
-    if expected.is_some() && expected != result.environment_id.as_deref() {
-        return Err(OfflineReason::Rejected(ErrorCode::InvalidParams));
-    }
-    Ok(result)
+    Ok(reply)
 }
 
 pub(super) struct Wire {
@@ -471,6 +600,10 @@ impl Wire {
 
     async fn on_command(&mut self, command: Command, watched: &mut Watched) -> bool {
         match command {
+            Command::Maintenance(MaintenanceCall { reply, .. }) => {
+                let _ = reply.send(Err(ErrorCode::Disconnected.into()));
+                true
+            }
             Command::Watch(thread, after) => {
                 if watched.contains_key(&thread) {
                     return true;

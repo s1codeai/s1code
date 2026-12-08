@@ -1267,6 +1267,14 @@ connection.protocolMismatch:
   en: "Incompatible protocol versions. Update the older client or daemon on its machine."
   zh-CN: "协议版本不兼容。请在相应机器上更新版本较旧的客户端或 Daemon。"
 
+connection.daemonUpdateRequired:
+  en: "This machine needs a daemon update."
+  zh-CN: "此机器需要更新 Daemon。"
+
+connection.clientUpdateRequired:
+  en: "Update this app to connect to this machine."
+  zh-CN: "请更新此应用以连接此机器。"
+
 notify.approval:
   en: "%{agent} needs your approval"
   zh-CN: "%{agent} 需要你的审批"

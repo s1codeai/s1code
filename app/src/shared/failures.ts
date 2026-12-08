@@ -45,6 +45,8 @@ const texts: Record<FailureCode, () => string> = {
   sessionStartFailed: generic,
   unknownEnvironment: () => t("failure.unknownEnvironment"),
   protocolMismatch: () => t("connection.protocolMismatch"),
+  daemonUpdateRequired: () => t("connection.daemonUpdateRequired"),
+  clientUpdateRequired: () => t("connection.clientUpdateRequired"),
   learnedEnvironmentRoute: () => t("failure.learnedEnvironmentRoute"),
   lastEnvironmentRoute: () => t("failure.lastEnvironmentRoute"),
   pairingExpired: () => t("failure.pairingExpired"),

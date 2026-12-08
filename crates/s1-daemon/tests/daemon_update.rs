@@ -10,8 +10,8 @@ use s1_daemon::rpc::server::{self, Principal};
 use s1_daemon::service::update::VERSION;
 use s1_daemon::store::Store;
 use s1_protocol::ops::{
-    DaemonInfoGet, DaemonReleaseGet, DaemonUpdate, Empty, EnvSubscribe, Hello, HelloParams,
-    HelloResult,
+    DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonUpdate, Empty, EnvSubscribe, Hello,
+    HelloParams, HelloResult,
 };
 use s1_protocol::remote::Grants;
 use s1_protocol::rpc::{Request, Response};
@@ -308,8 +308,31 @@ async fn service_update_negotiation_failure_leaves_only_authorized_recovery_oper
                 minor: 0,
             };
             let mismatch = request::<Hello>(&mut connection, hello(wrong)).await;
-            assert_eq!(mismatch.error.unwrap().code, ErrorCode::ProtocolMismatch);
+            let mismatch = mismatch.error.unwrap();
+            assert_eq!(mismatch.code, ErrorCode::ProtocolMismatch);
+            assert_eq!(mismatch.params["daemon_version"], VERSION);
+            assert_eq!(mismatch.params["protocol_version"], json!(PROTOCOL_VERSION));
+            assert_eq!(
+                mismatch.params["update"]["installation"],
+                json!(installation)
+            );
+            assert_eq!(
+                mismatch.params["update"]["daemon_update_denied"].as_bool(),
+                (expected == ErrorCode::InsufficientScope).then_some(true)
+            );
+            assert_eq!(
+                mismatch.params["update"]["agent_update_denied"],
+                mismatch.params["update"]["daemon_update_denied"]
+            );
             assert!(request::<DaemonInfoGet>(&mut connection, Empty {}).await.ok);
+            assert_eq!(
+                request::<DaemonRestart>(&mut connection, Empty {})
+                    .await
+                    .error
+                    .unwrap()
+                    .code,
+                ErrorCode::HandshakeRequired
+            );
             let bad_release = send(
                 &mut connection,
                 Request {
@@ -343,6 +366,22 @@ async fn service_update_negotiation_failure_leaves_only_authorized_recovery_oper
             drop(connection);
             task.await.unwrap();
         }
+        let (client, server) = tokio::net::UnixStream::pair().unwrap();
+        let task = tokio::spawn(server::handle_connection(engine, Connection::new(server)));
+        let mut connection = Connection::new(client);
+        let wrong = ProtocolVersion {
+            major: PROTOCOL_VERSION.major + 1,
+            minor: 0,
+        };
+        assert!(!request::<Hello>(&mut connection, hello(wrong)).await.ok);
+        let restart = request::<DaemonRestart>(&mut connection, Empty {}).await;
+        if supervised {
+            assert!(restart.ok);
+        } else {
+            assert_eq!(restart.error.unwrap().code, ErrorCode::RestartUnsupported);
+        }
+        drop(connection);
+        task.await.unwrap();
     }
 }
 

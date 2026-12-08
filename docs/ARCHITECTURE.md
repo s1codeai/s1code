@@ -202,7 +202,8 @@ Daemon 在数据目录内的 `environment-id` 保存环境 UUID，并在 `secret
 { "stream": "thread:thr_01J", "seq": 143, "event": { } }
 ```
 
-- 连接建立后先交换 `hello`，协商协议版本。主版本不一致时，在同一已认证连接上只开放 `daemon.info`、`daemon.release` 和 `daemon.update`，继续检查各项权限。远程工作台在申请 WebSocket 票据时也检查主版本。若此时收到 `protocol_mismatch`，连接尚未建立，界面提示在对应机器上更新较旧的一端。
+- 连接建立后先交换 `hello`，协商协议版本。普通远程连接的票据请求与 WebSocket 升级遇到主版本不一致时返回 `426`。客户端可以用 `x-s1-maintenance: true` 申请绑定维护模式的票据，再以 `maintenance=true` 升级连接。直连与 Connect 共用这个入口。维护连接完成 `hello` 尝试后只开放 `daemon.info`、`daemon.release` 和 `daemon.update`，继续检查传输凭据与各项权限。Unix socket 的本机所有者在主版本不兼容时还可调用 `daemon.restart`。
+- 维护入口的请求头、升级查询参数和票据格式、`hello` 的 `protocol_mismatch` 参数（`daemon_version`、`protocol_version`、按会话权限裁剪的 `update`）、三个恢复 RPC 的请求与响应及 `hello.update_outcome` 的线格式跨主版本冻结。客户端用这些字段为较旧的 Daemon 计划更新，重启后通过正常会话取得快照、恢复订阅，并核验更新 ID、提交状态和版本。远端主版本较新时，界面提示更新当前应用。
 - 错误只带 `code` 与 `params`，不带句子。
 
 ### 7.2 两条事件流

@@ -152,6 +152,8 @@ pub enum RemoteFailure {
     InvalidLink,
     Authentication,
     Unsupported,
+    DaemonUpdateRequired,
+    ClientUpdateRequired,
     IdentityMismatch,
     EndpointUnavailable,
     Storage,
@@ -202,7 +204,7 @@ fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<Recove
             RecoveryStep::CheckNetwork,
             RecoveryStep::Retry,
         ],
-        None => vec![],
+        None | Some(Failure::DaemonUpdateRequired | Failure::ClientUpdateRequired) => vec![],
     }
 }
 pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> EnvironmentView {
@@ -903,6 +905,8 @@ fn failure_view(f: s1_client_core::net::remote::Failure) -> RemoteFailure {
         Failure::Permission => RemoteFailure::Permission,
         Failure::Authentication => RemoteFailure::Authentication,
         Failure::Unsupported => RemoteFailure::Unsupported,
+        Failure::DaemonUpdateRequired => RemoteFailure::DaemonUpdateRequired,
+        Failure::ClientUpdateRequired => RemoteFailure::ClientUpdateRequired,
         Failure::IdentityMismatch => RemoteFailure::IdentityMismatch,
         Failure::EndpointUnavailable => RemoteFailure::EndpointUnavailable,
         Failure::Storage => RemoteFailure::Storage,

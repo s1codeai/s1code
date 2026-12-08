@@ -43,6 +43,7 @@ fn machine<'a>(id: &'a str, hello: &'a HelloResult) -> Machine<'a> {
         version: None,
         connection: Connection::Connected,
         hello: Some(hello),
+        maintenance: None,
         agent_updates: true,
         daemon_updates: true,
         bundled_here: false,
@@ -329,9 +330,28 @@ struct Script {
     trace: RefCell<Vec<String>>,
     run: RefCell<Run>,
     restart: bool,
+    #[cfg(feature = "net")]
+    recovery: Option<Recovery>,
+}
+
+#[cfg(feature = "net")]
+struct Recovery {
+    maintenance: crate::net::DaemonClient,
+    normal: crate::net::DaemonClient,
+    protocol: s1_protocol::ProtocolVersion,
 }
 
 impl Script {
+    fn new(plan: &Plan, restart: bool) -> Self {
+        Self {
+            trace: RefCell::default(),
+            run: RefCell::new(Run::new(plan, 0)),
+            restart,
+            #[cfg(feature = "net")]
+            recovery: None,
+        }
+    }
+
     fn record(&self, operation: String) {
         self.trace.borrow_mut().push(operation);
     }
@@ -377,6 +397,14 @@ impl UpdateHost for Script {
             "{} {env}",
             if params.stage_only { "stage" } else { "update" }
         ));
+        #[cfg(feature = "net")]
+        if let Some(recovery) = &self.recovery {
+            return recovery
+                .maintenance
+                .request::<s1_protocol::ops::DaemonUpdate>(&params)
+                .await
+                .map_err(Problem::from);
+        }
         if env == "failed" && !params.stage_only {
             return Err(Problem::Rpc(ErrorCode::UpdateFailed));
         }
@@ -393,6 +421,14 @@ impl UpdateHost for Script {
     }
 
     fn handshake(&self, _env: &str) -> Handshake {
+        #[cfg(feature = "net")]
+        if self.recovery.is_some() {
+            return Handshake {
+                epoch: 0,
+                online: false,
+                hello: None,
+            };
+        }
         connection(1, true, "1.0.0", None)
     }
 
@@ -404,6 +440,29 @@ impl UpdateHost for Script {
         id: Option<&str>,
     ) -> Result<(), Problem> {
         self.record(format!("reconnect {env}"));
+        #[cfg(feature = "net")]
+        if let Some(recovery) = &self.recovery {
+            use s1_protocol::ops::{Hello, HelloParams};
+            let hello = recovery
+                .normal
+                .request::<Hello>(&HelloParams {
+                    version: recovery.protocol,
+                    client_name: "test".into(),
+                    client_version: target.into(),
+                })
+                .await
+                .map_err(Problem::from)?;
+            recovery
+                .protocol
+                .negotiate(hello.version)
+                .map_err(Problem::from)?;
+            let scripted = stream::iter([Handshake {
+                epoch: 1,
+                online: true,
+                hello: Some(hello),
+            }]);
+            return wait_for_restart(scripted, future::pending(), epoch, target, id).await;
+        }
         let scripted = stream::iter([connection(
             2,
             true,
@@ -433,6 +492,131 @@ impl UpdateHost for Script {
     }
 }
 
+#[cfg(feature = "net")]
+#[tokio::test(start_paused = true)]
+async fn older_daemon_updates_over_maintenance_then_commits_on_normal_hello() {
+    use crate::net::{DaemonClient, remote::maintenance::handshake};
+    use s1_protocol::ops::{DaemonReleaseGet, DaemonUpdate, Hello};
+    use s1_protocol::update::{DaemonReleaseQuery, ProtocolMismatchData};
+    use s1_protocol::{Op, ProtocolVersion, Request, Response, ServerMessage};
+    use s1_transport::Connection as Transport;
+
+    let older = ProtocolVersion { major: 1, minor: 0 };
+    let protocol = ProtocolVersion { major: 2, minor: 0 };
+    let (client, old_server) = tokio::io::duplex(4096);
+    let (normal, new_server) = tokio::io::duplex(4096);
+    let daemon = async {
+        let mut old_server = Transport::new(old_server);
+        let request: Request = old_server.recv_json().await.unwrap().unwrap();
+        assert_eq!(request.op, Hello::NAME);
+        let version = request.params::<Hello>().unwrap().version;
+        let error = ProtocolMismatchData {
+            daemon_version: "1.0.0".into(),
+            protocol_version: older,
+            update: hello("1.0.0").update,
+        }
+        .add_to_error(older.negotiate(version).unwrap_err())
+        .unwrap();
+        old_server
+            .send_json(&ServerMessage::Response(Response::failure(
+                request.id, error,
+            )))
+            .await
+            .unwrap();
+        let request: Request = old_server.recv_json().await.unwrap().unwrap();
+        assert_eq!(request.op, DaemonReleaseGet::NAME);
+        let release = DaemonRelease {
+            version: "3.0.0".into(),
+            channel: ReleaseChannel::Stable,
+        };
+        old_server
+            .send_json(&ServerMessage::Response(Response::from_result(
+                request.id,
+                Ok(Some(release)),
+            )))
+            .await
+            .unwrap();
+        for stage in [true, false] {
+            let request: Request = old_server.recv_json().await.unwrap().unwrap();
+            assert_eq!(request.op, DaemonUpdate::NAME);
+            let params = request.params::<DaemonUpdate>().unwrap();
+            assert_eq!(params.target_version, "1.2.0");
+            assert_eq!(params.stage_only, stage);
+            let result = DaemonUpdateAccepted {
+                target_version: params.target_version,
+                staged_only: stage,
+                update_id: (!stage).then(|| "recovery".into()),
+            };
+            old_server
+                .send_json(&ServerMessage::Response(Response::from_result(
+                    request.id,
+                    Ok(result),
+                )))
+                .await
+                .unwrap();
+        }
+        drop(old_server);
+        let mut new_server = Transport::new(new_server);
+        let request: Request = new_server.recv_json().await.unwrap().unwrap();
+        assert_eq!(request.op, Hello::NAME);
+        let mut ready = hello("1.2.0");
+        ready.version = protocol
+            .negotiate(request.params::<Hello>().unwrap().version)
+            .unwrap();
+        ready.update_outcome = Some(outcome("recovery", UpdateOutcomeStatus::Committed));
+        new_server
+            .send_json(&ServerMessage::Response(Response::from_result(
+                request.id,
+                Ok(ready),
+            )))
+            .await
+            .unwrap();
+    };
+    let controller = async {
+        let mut client = Transport::new(client);
+        let info = handshake(&mut client, "host", protocol).await.unwrap();
+        let (maintenance, _events) = DaemonClient::over(client);
+        let release = maintenance
+            .request::<DaemonReleaseGet>(&DaemonReleaseQuery {
+                channel: ReleaseChannel::Stable,
+            })
+            .await
+            .unwrap();
+        let prior = hello("1.0.0");
+        let mut old = machine("old", &prior);
+        old.connection =
+            Connection::incompatible(protocol.major, info.protocol_version.major).unwrap();
+        old.hello = None;
+        old.maintenance = Some(&info);
+        let stale = [agent("fake", "install", true)];
+        old.agents = &stale;
+        let mut newer = machine("newer", &prior);
+        newer.connection = Connection::incompatible(protocol.major, 3).unwrap();
+        let fleet = plan("1.2.0", None, release.as_ref(), &[old, newer]);
+        assert_eq!(fleet.machines[0].daemon.as_ref().unwrap().version, "1.2.0");
+        assert!(fleet.machines[0].agents.is_empty());
+        assert_eq!(fleet.machines[1].skip, Some(Skip::ClientUpdateRequired));
+        let (normal, _events) = DaemonClient::over(Transport::new(normal));
+        let mut host = Script::new(&fleet, true);
+        host.recovery = Some(Recovery {
+            maintenance,
+            normal,
+            protocol,
+        });
+        execute(&host, &fleet).await;
+        assert_eq!(
+            *host.trace.borrow(),
+            ["stage old", "update old", "reconnect old"]
+        );
+        assert!(host.run.borrow().machines[0].daemon_updated);
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(daemon, controller);
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn updates_stage_during_agents_then_finish_daemons_and_restart_bundle_last() {
     let daemon = hello("1.0.0");
@@ -449,11 +633,7 @@ async fn updates_stage_during_agents_then_finish_daemons_and_restart_bundle_last
         None,
         &[local, remote, machine("failed", &daemon)],
     );
-    let host = Script {
-        trace: RefCell::default(),
-        run: RefCell::new(Run::new(&plan, 0)),
-        restart: true,
-    };
+    let host = Script::new(&plan, true);
     execute(&host, &plan).await;
     assert_eq!(
         *host.trace.borrow(),
@@ -531,11 +711,7 @@ async fn updates_app_downloads_with_fleet_and_later_defers_installation() {
     };
     let plan = plan("1.1.0", Some(app), None, &[machine("remote", &daemon)]);
     for restart in [false, true] {
-        let host = Script {
-            trace: RefCell::default(),
-            run: RefCell::new(Run::new(&plan, 0)),
-            restart,
-        };
+        let host = Script::new(&plan, restart);
         execute(&host, &plan).await;
         let trace = host.trace.borrow();
         assert!(trace.iter().any(|event| event == "download app"));

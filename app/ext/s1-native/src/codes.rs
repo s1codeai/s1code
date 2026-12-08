@@ -273,6 +273,8 @@ mirror!(
         EnvironmentStorage,
         UnknownEnvironment,
         UnknownThread,
+        DaemonUpdateRequired,
+        ClientUpdateRequired,
     }
 );
 
@@ -897,7 +899,8 @@ mirror!(
         AlreadyUpdating,
         ManualUpdate,
         UpdateOnThatMachine,
-        OtherChannel
+        OtherChannel,
+        ClientUpdateRequired
     }
 );
 mirror!(

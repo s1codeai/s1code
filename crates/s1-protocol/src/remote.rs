@@ -55,6 +55,8 @@ crate::string_enum! {
 
 pub const EXPECTED_ENVIRONMENT: &str = "x-s1-environment";
 pub const PROTOCOL_MAJOR: &str = "x-s1-protocol-major";
+pub const MAINTENANCE: &str = "x-s1-maintenance";
+pub const MAINTENANCE_VALUE: &str = "true";
 pub const DESCRIPTOR: &str = "/.well-known/s1/environment";
 pub const PAIR: &str = "/pair";
 pub const TOKEN: &str = "/oauth/token";
@@ -232,6 +234,20 @@ pub enum TokenType {
 pub struct Ticket {
     pub ticket: String,
     pub expires_at: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeQuery {
+    pub ws_ticket: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dpop: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol_major: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maintenance: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

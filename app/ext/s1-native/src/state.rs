@@ -12,6 +12,7 @@ pub struct State {
     pub restore_error: Option<crate::codes::FailureCode>,
     pub primary_epoch: u64,
     pub primary: Option<s1_protocol::ops::HelloResult>,
+    pub primary_mismatch: Option<s1_protocol::update::ProtocolMismatchData>,
     pub slots: BTreeMap<String, Live>,
     serial: u64,
 }
@@ -32,6 +33,7 @@ pub fn primary(hello: s1_protocol::ops::HelloResult) {
     STATE.with_borrow_mut(|s| {
         s.primary_epoch += 1;
         s.primary = Some(hello);
+        s.primary_mismatch = None;
     });
     crate::topics::post_environments();
 }

@@ -59,6 +59,8 @@ pub fn code(failure: Failure) -> FailureCode {
         Failure::Authentication => FailureCode::RemoteAuthentication,
         Failure::IdentityMismatch => FailureCode::EnvironmentMismatch,
         Failure::Unsupported => FailureCode::ProtocolMismatch,
+        Failure::DaemonUpdateRequired => FailureCode::DaemonUpdateRequired,
+        Failure::ClientUpdateRequired => FailureCode::ClientUpdateRequired,
         Failure::Storage => FailureCode::EnvironmentStorage,
         Failure::ClockSkew => FailureCode::RemoteClockSkew,
         Failure::Dns => FailureCode::RemoteDns,
@@ -527,6 +529,7 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
             && let Some(hello) = batch.iter().rev().find_map(|u| match u {
                 Update::Primary(hello) => Some(hello),
                 Update::Remote(_)
+                | Update::PrimaryMismatch(_)
                 | Update::Link(_)
                 | Update::Snapshot(_)
                 | Update::Subscribed(..)
@@ -547,7 +550,15 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
             let mut online = false;
             for update in batch {
                 let next = match update {
-                    Update::Primary(_) => continue,
+                    Update::Primary(_) => {
+                        links |= state.primary_mismatch.take().is_some();
+                        continue;
+                    }
+                    Update::PrimaryMismatch(data) => {
+                        links |= state.primary_mismatch.as_ref() != Some(&data);
+                        state.primary_mismatch = Some(data);
+                        continue;
+                    }
                     Update::Remote(status) => {
                         let remote = live.remote.as_mut()?;
                         online |= status.phase == Phase::Connected
@@ -561,7 +572,11 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                         };
                         links |= remote.status != status;
                         remote.label = status.label.clone();
-                        if status.phase == Phase::Connected {
+                        if status.phase == Phase::Connected
+                            || status.maintenance.as_ref().is_some_and(|data| {
+                                data.update.self_update && !data.update.daemon_update_denied
+                            })
+                        {
                             remote.ready.send_replace(Some(Ok(())));
                         } else if let Some(error) = status.failure {
                             remote.ready.send_replace(Some(Err(error)));

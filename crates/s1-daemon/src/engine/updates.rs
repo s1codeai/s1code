@@ -35,7 +35,7 @@ impl Engine {
         }
     }
 
-    pub(super) fn update_capabilities(&self) -> UpdateCapabilities {
+    pub(crate) fn update_capabilities(&self) -> UpdateCapabilities {
         let installation = self.installation();
         let supported =
             installation == DaemonInstallation::Service && update::signing_key().is_some();

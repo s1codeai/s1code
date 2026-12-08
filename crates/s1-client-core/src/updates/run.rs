@@ -468,6 +468,16 @@ fn params(target: &DaemonTarget, stage_only: bool) -> DaemonUpdateParams {
     }
 }
 
+pub(crate) fn accepted_update_id<'a>(
+    accepted: &'a DaemonUpdateAccepted,
+    target: &str,
+) -> Option<&'a str> {
+    accepted
+        .update_id
+        .as_deref()
+        .filter(|id| !id.is_empty() && !accepted.staged_only && accepted.target_version == target)
+}
+
 async fn update_daemon(
     host: &impl UpdateHost,
     id: &str,
@@ -486,11 +496,8 @@ async fn update_daemon(
             }
             host.event(Event::Progress(id, Progress::Downloading));
             let accepted = host.daemon(id, params(target, false)).await?;
-            let update_id = accepted
-                .update_id
-                .as_deref()
-                .filter(|_| !accepted.staged_only && accepted.target_version == target.version)
-                .ok_or(Problem::InvalidReply)?;
+            let update_id =
+                accepted_update_id(&accepted, &target.version).ok_or(Problem::InvalidReply)?;
             host.event(Event::Progress(id, Progress::Restarting));
             host.wait(id, before.epoch, &target.version, Some(update_id))
                 .await

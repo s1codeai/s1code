@@ -38,6 +38,9 @@ export function environmentStatus(env: EnvironmentView | undefined): Status {
   if (!env) return muted(t("connection.offlineShort"));
   if (isUnlinked(env)) return failed(failureDetail("notLinked"));
   if (!env.enabled) return muted(t("env.status.off"));
+  if (env.phase === "blocked" && (env.failure === "daemonUpdateRequired" || env.failure === "clientUpdateRequired")) {
+    return { text: failureDetail(env.failure), glyph: "warning", tone: "warning" };
+  }
   if (env.phase !== "connected" && env.failure === "approvalPending") {
     return { text: t("remote.failure.approvalPending"), glyph: "warning", tone: "warning" };
   }

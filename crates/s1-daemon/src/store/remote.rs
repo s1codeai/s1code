@@ -170,6 +170,7 @@ impl Store {
         proof: Option<&Proof>,
         now: i64,
         expires: i64,
+        maintenance: bool,
     ) -> Result<(), AuthError> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
@@ -185,8 +186,8 @@ impl Store {
         record(&tx, proof, now)?;
         tx.execute("DELETE FROM ws_tickets WHERE expires_at<=?1", [now])?;
         tx.execute(
-            "INSERT INTO ws_tickets VALUES (?1,?2,'rpc',?3)",
-            params![ticket, id, expires],
+            "INSERT INTO ws_tickets VALUES (?1,?2,?3,?4)",
+            params![ticket, id, ticket_audience(maintenance), expires],
         )?;
         tx.commit()?;
         Ok(())
@@ -197,13 +198,14 @@ impl Store {
         ticket: &str,
         proof: Option<&Proof>,
         now: i64,
+        maintenance: bool,
     ) -> Result<Session, AuthError> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         let (id, device, scopes) = tx.query_row(
             "SELECT s.id,s.device_id,s.scopes FROM ws_tickets t JOIN auth_sessions s ON s.id=t.session_id
-             JOIN client_devices d ON d.device_id=s.device_id WHERE t.digest=?1 AND t.audience='rpc' AND t.expires_at>?2 AND s.expires_at>?2 AND s.revoked_at IS NULL AND d.revoked_at IS NULL AND d.proof_key IS ?3",
-            params![ticket,now,proof.map(|p|&p.key)],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
+             JOIN client_devices d ON d.device_id=s.device_id WHERE t.digest=?1 AND t.audience=?4 AND t.expires_at>?2 AND s.expires_at>?2 AND s.revoked_at IS NULL AND d.revoked_at IS NULL AND d.proof_key IS ?3",
+            params![ticket,now,proof.map(|p|&p.key),ticket_audience(maintenance)],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
         ).optional()?.ok_or(AuthError::Invalid)?;
         let session = Session {
             id,
@@ -353,6 +355,14 @@ impl Store {
     }
 }
 
+fn ticket_audience(maintenance: bool) -> &'static str {
+    if maintenance {
+        "rpc-maintenance"
+    } else {
+        "rpc"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,10 +423,17 @@ mod tests {
             Err(AuthError::Invalid)
         ));
         store
-            .ticket("access", "ticket", None, 2_591_999_999, 2_592_300_000)
+            .ticket(
+                "access",
+                "ticket",
+                None,
+                2_591_999_999,
+                2_592_300_000,
+                false,
+            )
             .unwrap();
         assert!(matches!(
-            store.admit("ticket", None, 2_592_000_000),
+            store.admit("ticket", None, 2_592_000_000, false),
             Err(AuthError::Invalid)
         ));
     }
