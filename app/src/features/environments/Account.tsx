@@ -137,7 +137,7 @@ export function SignInDialog() {
             {(code) => (
               <View class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-1 px-2.5 py-2">
                 <Txt testID="connect-code" size="title" weight="medium" grow>{code()}</Txt>
-                <Button label={t("sharing.copyCode")} icon="copy" onPress={() => copyText(code())} />
+                <Button label={t("connect.copyCode")} icon="copy" onPress={() => copyText(code())} />
               </View>
             )}
           </If>

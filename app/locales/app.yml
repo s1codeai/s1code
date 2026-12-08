@@ -1910,8 +1910,8 @@ settings.status.signedOut:
   zh-CN: "未登录"
 
 settings.themeHint:
-  en: "App appearance; Follow system tracks your OS"
-  zh-CN: "应用界面外观，跟随系统时随系统自动切换"
+  en: "Follow system switches with your OS appearance"
+  zh-CN: "选择跟随系统时，随系统外观自动切换"
 
 settings.time12:
   en: "12-hour · %{sample}"
@@ -3938,7 +3938,7 @@ new.worktree.currentWorktree:
   en: "Current worktree"
   zh-CN: "当前 Worktree"
 settings.worktree.defaultWorkspace:
-  en: "Default workspace"
+  en: "Default run location"
   zh-CN: "默认运行位置"
 settings.worktree.defaultWorkspaceHint:
   en: "Start new chats in your checkout or an isolated worktree"
@@ -5882,7 +5882,7 @@ sharing.copyLink:
 
 sharing.copyCode:
   en: "Copy code"
-  zh-CN: "复制代码"
+  zh-CN: "复制配对码"
 
 sharing.showQr:
   en: "Show QR code"
@@ -6511,6 +6511,10 @@ connect.machines.one:
 connect.machines.other:
   en: "%{count} machines"
   zh-CN: "%{count} 台机器"
+
+connect.copyCode:
+  en: "Copy code"
+  zh-CN: "复制验证码"
 
 welcome.headline:
   en: "Set up your agents."
