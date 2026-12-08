@@ -468,6 +468,7 @@ async fn maintenance_waits_for_work_from_an_alias_and_queues_new_work() {
         ..target.command
     };
     let existing = fixture.maintenance.work("work-codex", Some(&alias)).await;
+    let held_revision = existing.revision();
     let update = fixture.run(request);
     tokio::pin!(update);
     pending(update.as_mut()).await;
@@ -481,7 +482,7 @@ async fn maintenance_waits_for_work_from_an_alias_and_queues_new_work() {
     assert!(!fixture.path("installs").exists());
     drop(existing);
     assert_eq!(update.await, Ok(AgentUpdateStatus::Succeeded));
-    drop(new_work.await);
+    assert_ne!(new_work.await.revision(), held_revision);
 }
 
 #[tokio::test]

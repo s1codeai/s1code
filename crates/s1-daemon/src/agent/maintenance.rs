@@ -22,8 +22,14 @@ pub(crate) use runner::{Request, Target};
 
 const CAPABILITY_TTL: Duration = Duration::from_secs(3600);
 
-type Gate = Arc<RwLock<()>>;
-pub(crate) type Work = Vec<OwnedRwLockReadGuard<()>>;
+type Gate = Arc<RwLock<u64>>;
+pub(crate) struct Work(Vec<OwnedRwLockReadGuard<u64>>);
+
+impl Work {
+    pub(crate) fn revision(&self) -> u64 {
+        self.0.iter().map(|guard| **guard).max().unwrap_or_default()
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Maintenance {
@@ -31,6 +37,7 @@ pub(crate) struct Maintenance {
     latest: Cache,
     endpoints: Endpoints,
     gates: Mutex<HashMap<WorkKey, Gate>>,
+    revision: std::sync::atomic::AtomicU64,
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     states: Mutex<HashMap<String, AgentUpdateState>>,
     #[cfg(any(test, feature = "fake-agent"))]
@@ -112,7 +119,7 @@ impl Maintenance {
         for gate in self.gates(agent_id, binary.as_ref()) {
             permits.push(gate.read_owned().await);
         }
-        permits
+        Work(permits)
     }
 
     async fn exclusive(
@@ -120,7 +127,7 @@ impl Maintenance {
         agent_id: &str,
         binary: Option<&Binary>,
         siblings: impl Iterator<Item = String>,
-    ) -> Vec<OwnedRwLockWriteGuard<()>> {
+    ) -> Vec<OwnedRwLockWriteGuard<u64>> {
         let gates = {
             let mut gates = self.gates.locked();
             let mut keys = Self::keys(agent_id, binary);

@@ -146,7 +146,7 @@ impl Maintenance {
                     .then_some(sibling)
             })
             .collect::<Vec<_>>();
-        let _installation = self
+        let mut installation = self
             .exclusive(
                 id,
                 request.previous.binary.as_ref(),
@@ -202,6 +202,13 @@ impl Maintenance {
             return Err(InstallationChanged);
         }
         let launch = update_command(&fresh, found.as_ref()).ok_or(NotUpdatable)?;
+        let revision = self
+            .revision
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        for gate in &mut installation {
+            **gate = revision;
+        }
         let result = self.execute(id, &launch, publish).await;
         launcher.recycle_providers(
             std::iter::once(id).chain(sharing.iter().map(String::as_str)),
