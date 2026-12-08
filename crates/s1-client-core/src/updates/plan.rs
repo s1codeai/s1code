@@ -89,9 +89,11 @@ pub struct Machine<'a> {
 
 impl Machine<'_> {
     fn update(&self) -> Option<&UpdateCapabilities> {
-        self.maintenance
-            .map(|data| &data.update)
-            .or_else(|| self.hello.map(|hello| &hello.update))
+        if self.connection == Connection::DaemonUpdateRequired {
+            self.maintenance.map(|data| &data.update)
+        } else {
+            self.hello.map(|hello| &hello.update)
+        }
     }
 }
 
@@ -314,7 +316,8 @@ fn daemon(
     if (!recovery && !machine.daemon_updates) || update.daemon_update_denied {
         return Err(Skip::NoPermission);
     }
-    if observed_daemon_progress(machine.daemon_update).is_some_and(Progress::active) {
+    let observed = machine.daemon_update.filter(|_| !recovery);
+    if observed_daemon_progress(observed).is_some_and(Progress::active) {
         return Err(Skip::AlreadyUpdating);
     }
     if bundled {
@@ -339,7 +342,7 @@ fn daemon(
         version: target.to_owned(),
         channel: release_channel,
         staging: update.staging
-            && !machine.daemon_update.is_some_and(|update| {
+            && !observed.is_some_and(|update| {
                 update.phase == DaemonUpdatePhase::Staged && update.target_version == target
             }),
     }))

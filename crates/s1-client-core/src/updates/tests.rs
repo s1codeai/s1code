@@ -590,6 +590,13 @@ async fn older_daemon_updates_over_maintenance_then_commits_on_normal_hello() {
         old.maintenance = Some(&info);
         let stale = [agent("fake", "install", true)];
         old.agents = &stale;
+        let previous_download = DaemonUpdateState {
+            target_version: "1.2.0".into(),
+            phase: DaemonUpdatePhase::Downloading,
+            progress_percent: Some(10),
+            failure: None,
+        };
+        old.daemon_update = Some(&previous_download);
         let mut newer = machine("newer", &prior);
         newer.connection = Connection::incompatible(protocol.major, 3).unwrap();
         let fleet = plan("1.2.0", None, release.as_ref(), &[old, newer]);

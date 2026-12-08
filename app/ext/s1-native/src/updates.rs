@@ -384,6 +384,13 @@ fn connection_error(live: &Live) -> Option<FailureCode> {
         })
 }
 
+fn live_daemon_update(live: &Live) -> Option<&s1_protocol::update::DaemonUpdateState> {
+    live.store
+        .env()
+        .daemon_update()
+        .filter(|_| live.link == Link::Online)
+}
+
 fn machine_view(
     machine: core::MachinePlan,
     target: &str,
@@ -391,7 +398,7 @@ fn machine_view(
     run: Option<&Run>,
 ) -> UpdateMachineView {
     let env = live.map(|live| live.store.env());
-    let observed = env.and_then(s1_client_core::EnvState::daemon_update);
+    let observed = live.and_then(live_daemon_update);
     let row = run.and_then(|run| {
         run.machines
             .iter()
@@ -486,10 +493,7 @@ pub fn view() -> UpdatesView {
                     .machines
                     .iter()
                     .map(|row| {
-                        let observed = state
-                            .slots
-                            .get(&row.id)
-                            .and_then(|live| live.store.env().daemon_update());
+                        let observed = state.slots.get(&row.id).and_then(live_daemon_update);
                         UpdateRunMachineView {
                             env_id: row.id.clone(),
                             label: row.label.clone(),
