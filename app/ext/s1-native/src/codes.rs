@@ -243,6 +243,7 @@ mirror!(
         ChildStopFailed,
         InsufficientScope,
         TailnetUnavailable,
+        TunnelLimit,
         LocalOwnerRequired,
         RestartUnsupported,
         Internal,

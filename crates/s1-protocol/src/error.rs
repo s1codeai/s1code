@@ -35,6 +35,7 @@ string_enum! {
         ChildStopFailed => "child_stop_failed",
         InsufficientScope => "insufficient_scope",
         TailnetUnavailable => "tailnet_unavailable",
+        TunnelLimit => "tunnel_limit",
         LocalOwnerRequired => "local_owner_required",
         RestartUnsupported => "restart_unsupported",
         Internal => "internal",

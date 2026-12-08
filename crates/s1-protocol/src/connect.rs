@@ -114,6 +114,9 @@ pub const BUILT_IN_RELAY: &str = "https://relay-dev-owner.s1code.dev";
 pub const BUILT_IN_CLERK: &str = "https://unbiased-raptor-7301.clerk.accounts.dev";
 pub const BUILT_IN_CLIENT_ID: &str = "BWKQg36ZPUOToRK4";
 
+pub const MANAGED_TUNNEL_LIMIT: u32 = 10;
+pub const MANAGED_TUNNEL_PROVIDER: &str = "cloudflare_tunnel";
+
 pub const HEALTH: &str = "/api/s1-connect/health";
 pub const MINT: &str = "/api/s1-connect/mint-credential";
 

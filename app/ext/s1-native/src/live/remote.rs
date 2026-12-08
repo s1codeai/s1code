@@ -74,6 +74,7 @@ pub fn code(failure: Failure) -> FailureCode {
         Failure::NotLinked => FailureCode::NotLinked,
         Failure::TunnelPending => FailureCode::TunnelPending,
         Failure::TunnelNotEnabled => FailureCode::TunnelNotEnabled,
+        Failure::TunnelLimit => FailureCode::TunnelLimit,
         Failure::Unknown => FailureCode::Disconnected,
     }
 }
