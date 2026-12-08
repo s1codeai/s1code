@@ -337,6 +337,15 @@ async fn retains_an_old_runtime_while_its_executable_is_running() {
         .await
         .unwrap();
     assert!(old.is_dir());
+    fixture
+        .prune()
+        .run(&fixture.root, async { Ok(Vec::new()) })
+        .await
+        .unwrap();
+    assert!(
+        old.is_dir(),
+        "a daemon started after process discovery must retain its runtime"
+    );
 
     drop(input);
     assert!(

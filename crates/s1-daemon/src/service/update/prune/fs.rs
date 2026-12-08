@@ -22,12 +22,22 @@ pub(super) fn open_dir(parent: &File, name: &OsStr) -> io::Result<File> {
 }
 
 pub(super) fn open_file(parent: &File, name: &str) -> io::Result<File> {
-    let flags = OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
+    open_regular(parent, name, OFlag::O_RDONLY)
+}
+
+fn open_regular(parent: &File, name: &str, access: OFlag) -> io::Result<File> {
+    let flags = access | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
     let file = File::from(openat(parent, name, flags, Mode::empty())?);
     if !file.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(file)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn guard_executable(parent: &File, name: &OsStr) -> io::Result<Option<File>> {
+    let dir = open_dir(parent, name)?;
+    present(open_regular(&dir, "s1-daemon", OFlag::O_WRONLY))
 }
 
 pub(super) fn entries(dir: &File) -> io::Result<Vec<OsString>> {

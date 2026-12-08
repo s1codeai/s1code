@@ -169,20 +169,34 @@ impl<'a> Prune<'a> {
             if references.iter().any(|program| program.starts_with(&path)) {
                 continue;
             }
-            if let Err(error) = self.remove_candidate(&dir, collection, name) {
+            if let Err(error) = self
+                .remove_candidate(&dir, collection, name, root_path)
+                .await
+            {
                 tracing::warn!(%error, path = %path.display(), "could not prune daemon runtime entry");
             }
         }
         Ok(())
     }
 
-    fn remove_candidate(&self, dir: &File, collection: Collection, name: &str) -> Result<()> {
+    async fn remove_candidate(
+        &self,
+        dir: &File,
+        collection: Collection,
+        name: &str,
+        root_path: &Path,
+    ) -> Result<()> {
         let Some(state) = self.settled_state()? else {
             return Ok(());
         };
         if !self.eligible(dir, collection, name, &state)? {
             return Ok(());
         }
+        #[cfg(target_os = "linux")]
+        let _executable = match collection {
+            Collection::Versions => fs::guard_executable(dir, OsStr::new(name))?,
+            Collection::Backups => None,
+        };
         let target = if name.starts_with(PRUNED_PREFIX) {
             name.to_owned()
         } else {
@@ -190,11 +204,41 @@ impl<'a> Prune<'a> {
             fs::move_aside(dir, OsStr::new(name), OsStr::new(&target))?;
             target
         };
-        if self.settled_state()?.is_some() {
-            (self.remove)(dir, OsStr::new(&target))?;
-            dir.sync_all()?;
+        let removable = self.can_unlink(root_path, collection, &target).await;
+        if !matches!(removable, Ok(true)) {
+            if name != target {
+                fs::move_aside(dir, OsStr::new(&target), OsStr::new(name))?;
+            }
+            return removable.map(|_| ());
         }
+        (self.remove)(dir, OsStr::new(&target))?;
+        dir.sync_all()?;
         Ok(())
+    }
+
+    async fn can_unlink(&self, root: &Path, collection: Collection, target: &str) -> Result<bool> {
+        let original = target
+            .strip_prefix(PRUNED_PREFIX)
+            .context("invalid prune target")?;
+        #[cfg(target_os = "macos")]
+        if matches!(collection, Collection::Versions) {
+            let versions = root.join(VERSIONS_DIR);
+            let paths = [versions.join(original), versions.join(target)];
+            if runtime_references(root)
+                .await?
+                .iter()
+                .any(|program| paths.iter().any(|path| program.starts_with(path)))
+            {
+                return Ok(false);
+            }
+        }
+        let state = self
+            .settled_state()
+            .with_context(|| root.display().to_string())?;
+        Ok(state.is_some_and(|state| match collection {
+            Collection::Versions => !keep_version(&state, original),
+            Collection::Backups => true,
+        }))
     }
 
     fn eligible(
