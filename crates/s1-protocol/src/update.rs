@@ -262,10 +262,7 @@ mod tests {
     use crate::ops::{
         DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonUpdate, Hello, HelloResult,
     };
-    use crate::remote::{
-        EXPECTED_ENVIRONMENT, MAINTENANCE, MAINTENANCE_VALUE, PROTOCOL_MAJOR, RPC_TICKET, SOCKET,
-        Ticket, UpgradeQuery,
-    };
+    use crate::remote::{Ticket, UpgradeQuery};
     use crate::{ErrorCode, Op, ProtocolVersion, RpcError};
     use serde_json::{Value, json};
 
@@ -277,14 +274,6 @@ mod tests {
 
     #[test]
     fn maintenance_transport_and_recovery_rpc_shapes_are_frozen() {
-        assert_eq!(
-            (MAINTENANCE, MAINTENANCE_VALUE),
-            ("x-s1-maintenance", "true")
-        );
-        assert_eq!(RPC_TICKET, "/api/auth/websocket-ticket/rpc");
-        assert_eq!(SOCKET, "/ws");
-        assert_eq!(PROTOCOL_MAJOR, "x-s1-protocol-major");
-        assert_eq!(EXPECTED_ENVIRONMENT, "x-s1-environment");
         assert_eq!(Hello::NAME, "hello");
         round_trip::<<Hello as Op>::Params>(json!({
             "version":{"major":2,"minor":0},"client_name":"s1code","client_version":"2.1.0"

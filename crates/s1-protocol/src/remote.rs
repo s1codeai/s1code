@@ -351,3 +351,20 @@ crate::string_enum! {
         UnsupportedTarget=>"unsupported_target",Timeout=>"timeout",CommandFailed=>"command_failed",InvalidStatus=>"invalid_status",Persistence=>"persistence_failed",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maintenance_endpoints_and_headers_are_frozen() {
+        assert_eq!(
+            (MAINTENANCE, MAINTENANCE_VALUE),
+            ("x-s1-maintenance", "true")
+        );
+        assert_eq!(RPC_TICKET, "/api/auth/websocket-ticket/rpc");
+        assert_eq!(SOCKET, "/ws");
+        assert_eq!(PROTOCOL_MAJOR, "x-s1-protocol-major");
+        assert_eq!(EXPECTED_ENVIRONMENT, "x-s1-environment");
+    }
+}
