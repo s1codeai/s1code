@@ -13,6 +13,8 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   expect(app.shows("id:web-composer-update")).toBe(false);
   await app.press("id:sidebar-updates");
   await app.waitFor("id:update-plan-local >> text:0.0.9 → 0.2.0");
+  await app.waitFor("id:update-plan-running-local >> text:1");
+  await app.waitFor("id:updates-interruption >> text:1 running thread will be interrupted.");
   await app.press("id:updates-confirm");
   await app.waitFor("id:updates-dialog", { state: "gone" });
   await app.waitFor("id:web-composer-update");

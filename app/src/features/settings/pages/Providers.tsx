@@ -322,7 +322,7 @@ function Overview() {
         <FleetUpdateButton agents />
         <Button variant="solid" icon="plus" label={t("settings.model.add")} onPress={addProvider} testID="provider-add" />
       </View>
-      <AgentMaintenanceRows grouped />
+      <AgentMaintenanceRows />
       <Each of={populated()} key={(group) => group.id}>
         {(group) => (
           <View testID={`providers-group-${group().id}`}>

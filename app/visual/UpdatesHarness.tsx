@@ -1,16 +1,56 @@
-import { mount, View } from "nsh";
+import { mount, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Window } from "nsh/desktop";
 import { webOpened, webReceived, webClosed } from "../src/store/web";
-import { UpdateDialogHost } from "../src/features/updates/dialog";
+import { UpdateDialogHost, UpdatePlan } from "../src/features/updates/dialog";
 import { SidebarUpdate, UpdateResults } from "../src/features/updates/SidebarUpdate";
-import { ComposerUpdateStatus, MachineUpdateButton, UpdateSubtitle } from "../src/features/updates/SettingsUpdates";
+import { AgentUpdateRow, ComposerUpdateStatus, MachineUpdateButton, UpdateSubtitle } from "../src/features/updates/SettingsUpdates";
 import { restoreLocale } from "../src/i18n/locale";
+import { readStored } from "../src/lib/persisted";
 import { LOCAL } from "../src/store/session";
+import type { AgentMaintenanceView, UpdateMachineView } from "../src/store/types";
 import { Button } from "../src/ui/Button";
+import { Dialog } from "../src/ui/Dialog";
+import { SettingGroup } from "../src/ui/Setting";
 import { ToastHost } from "../src/ui/Toast";
 
 restoreLocale();
+const visualFixture = signal<string | null>(null);
+void readStored("updatesVisualFixture").then(visualFixture.set);
+
+const exampleAgents: AgentMaintenanceView[] = [
+  { agentId: "codex", name: "Codex", oneClick: false, status: "queued", progress: "Waiting for the package manager" },
+  { agentId: "claude", name: "Claude Code", oneClick: false, status: "running", progress: "Validating the downloaded package" },
+  { agentId: "opencode", name: "OpenCode", oneClick: true, status: "failed", latest: "1.2.0", current: "1.1.0",
+    progress: "Stale progress line", output: "The update command exited with code 7", failure: { kind: "commandFailed", exitCode: 7 } },
+];
+
+const agentOnly: UpdateMachineView = {
+  envId: "agent-only", label: "Build machine", agents: exampleAgents, running: 4, mismatch: false, updateAvailable: false, retry: false,
+};
+
+const restart: UpdateMachineView = {
+  ...agentOnly, envId: LOCAL, label: "Fixture", agents: [], running: 2, current: "0.0.9", target: "0.2.0", action: "update", updateAvailable: true,
+};
+
+function VisualFixture() {
+  const plan = signal(visualFixture() === "plan");
+  return (
+    <View class="mx-auto w-full max-w-[680px] p-4">
+      <If when={visualFixture() === "progress"}>
+        <SettingGroup label={t("updates.group")}>
+          <Each of={exampleAgents} key={(agent) => agent.agentId}>
+            {(agent) => <AgentUpdateRow machine={agentOnly} agent={agent()} showMachine />}
+          </Each>
+        </SettingGroup>
+      </If>
+      <Dialog testID="updates-fixture-dialog" open={plan()} size="wide" title={t("updates.everything")} dismissLabel={t("common.cancel")}
+        onOpenChange={plan.set} actions={<Button label={t("updates.confirm")} variant="solid" />}>
+        <UpdatePlan rows={[restart, agentOnly]} />
+      </Dialog>
+    </View>
+  );
+}
 
 type Request = { id: string; op: string; params: { stage_only?: boolean; target_version?: string } };
 
@@ -34,7 +74,23 @@ function connect() {
         });
         break;
       case "env.subscribe":
-        reply({ env_seq: 1, projects: [], threads: [], permissions: [], agents: [] });
+        reply({
+          env_seq: 1,
+          projects: [],
+          threads: committed ? [] : [{
+            thread_id: "thread-running",
+            project_id: "scratch",
+            title: "Check the parser",
+            agent_id: "fake",
+            permission_mode: "approval-required",
+            status: "running",
+            last_seq: 0,
+            created_at: 0,
+            updated_at: 0,
+          }],
+          permissions: [],
+          agents: [],
+        });
         break;
       case "daemon.release":
         reply({ version: "0.2.0", channel: "stable" });
@@ -58,6 +114,12 @@ function connect() {
 
 mount(() => (
   <Window id="updates-harness" title={t("updates.everything")}>
+    <If when={visualFixture()} else={<WebFixture />}><VisualFixture /></If>
+  </Window>
+));
+
+function WebFixture() {
+  return (
     <View class="gap-2 p-4">
       <Button label={t("updates.check")} testID="web-connect-daemon" onPress={connect} />
       <Button label={t("updates.restart")} testID="web-finish-restart" onPress={() => {
@@ -74,5 +136,5 @@ mount(() => (
       <UpdateResults />
       <ToastHost />
     </View>
-  </Window>
-));
+  );
+}

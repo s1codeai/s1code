@@ -1,4 +1,4 @@
-import { computed, signal, View, type ViewRef } from "nsh";
+import { computed, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { joinParts, tn } from "../../i18n/format";
@@ -28,6 +28,13 @@ const titles: Record<UpdateSelection, () => string> = {
   agent: () => t("updates.updateAgent"),
 };
 
+const planColumns = {
+  machine: { label: () => t("updates.machine"), width: "min-w-0 flex-1" },
+  version: { label: () => t("settings.about.product"), width: "w-[126px] shrink-0" },
+  agents: { label: () => t("updates.agents"), width: "min-w-0 flex-1" },
+  running: { label: () => t("updates.running"), width: "w-16 shrink-0" },
+};
+
 function scope(machine: UpdateMachineView, selected: Request) {
   const withDaemon = selected.selection !== "agents" && selected.selection !== "agent";
   const withAgents = selected.selection !== "daemons" && selected.selection !== "machine";
@@ -39,6 +46,18 @@ function scope(machine: UpdateMachineView, selected: Request) {
   };
 }
 
+function PlanCell(props: { column: Exclude<keyof typeof planColumns, "machine">; testID?: string; children: JSX.Element }) {
+  const column = planColumns[props.column];
+  return (
+    <View testID={props.testID} class={isNarrow() ? "min-w-0 flex-row items-start gap-2" : column.width}>
+      <If when={isNarrow()}>
+        <View class="w-20 shrink-0"><Txt size="small" tone="3">{column.label()}</Txt></View>
+      </If>
+      <View class="min-w-0 flex-1">{props.children}</View>
+    </View>
+  );
+}
+
 function PlanRow(props: { row: UpdateMachineView }) {
   const label = () => props.row.action === "restartBundled"
     ? t("updates.thisApp") : updateMachineName(props.row.envId, props.row.label);
@@ -47,11 +66,30 @@ function PlanRow(props: { row: UpdateMachineView }) {
   }) : "—";
   const agents = () => joinParts(props.row.agents.filter((agent) => agent.oneClick).map((agent) => agent.name)) || "—";
   return (
-    <View class="min-w-0 gap-1 py-1.5" classList={{ "flex-row items-start gap-2": !isNarrow() }} testID={`update-plan-${props.row.envId}`}>
-      <View class="min-w-0 flex-1"><Txt weight="medium" shrink>{label()}</Txt></View>
-      <View class="w-[126px] shrink-0"><Txt size="small" tone="2">{version()}</Txt></View>
-      <View class="min-w-0 flex-1"><Txt size="small" tone="2" shrink>{agents()}</Txt></View>
-      <View class="w-16 shrink-0"><Txt size="small" tone={props.row.action && props.row.running > 0 ? "warning" : "3"} tabular>{props.row.action ? props.row.running : "—"}</Txt></View>
+    <View class="min-w-0 gap-1 py-1.5" classList={{ "flex-row items-start gap-2": !isNarrow(), "border-t border-line-1": isNarrow() }} testID={`update-plan-${props.row.envId}`}>
+      <View classList={{ "min-w-0 flex-1": !isNarrow() }}><Txt weight="medium" shrink>{label()}</Txt></View>
+      <PlanCell column="version"><Txt size="small" tone="2">{version()}</Txt></PlanCell>
+      <PlanCell column="agents"><Txt size="small" tone="2" shrink>{agents()}</Txt></PlanCell>
+      <PlanCell column="running" testID={`update-plan-running-${props.row.envId}`}>
+        <Txt size="small" tone={props.row.action && props.row.running > 0 ? "warning" : "3"} tabular>
+          {props.row.action ? props.row.running : "—"}
+        </Txt>
+      </PlanCell>
+    </View>
+  );
+}
+
+export function UpdatePlan(props: { rows: UpdateMachineView[] }) {
+  return (
+    <View class="gap-1">
+      <If when={!isNarrow()}>
+        <View class="flex-row items-center gap-2" testID="update-plan-header">
+          <Each of={Object.values(planColumns)}>
+            {(column) => <View class={column().width}><Txt size="small" tone="3">{column().label()}</Txt></View>}
+          </Each>
+        </View>
+      </If>
+      <Each of={props.rows} key={(row) => row.envId}>{(row) => <PlanRow row={row()} />}</Each>
     </View>
   );
 }
@@ -106,17 +144,7 @@ export function UpdateDialogHost() {
       <If when={rows().length > 0} else={
         <If when={!updates().loadingRelease && !appTarget()}><Txt tone="3" testID="updates-current">{t("updates.current")}</Txt></If>
       }>
-        <View class="gap-1">
-          <If when={!isNarrow()}>
-            <View class="flex-row items-center gap-2">
-              <View class="min-w-0 flex-1"><Txt size="small" tone="3">{t("updates.machine")}</Txt></View>
-              <View class="w-[126px] shrink-0"><Txt size="small" tone="3">{t("settings.about.product")}</Txt></View>
-              <View class="min-w-0 flex-1"><Txt size="small" tone="3">{t("updates.agents")}</Txt></View>
-              <View class="w-16 shrink-0"><Txt size="small" tone="3">{t("updates.running")}</Txt></View>
-            </View>
-          </If>
-          <Each of={rows()} key={(row) => row.envId}>{(row) => <PlanRow row={row()} />}</Each>
-        </View>
+        <UpdatePlan rows={rows()} />
       </If>
       <If when={skipped().length > 0}>
         <View class="items-start gap-1">
