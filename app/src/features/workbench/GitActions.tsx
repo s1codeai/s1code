@@ -17,7 +17,7 @@ function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenCh
   return (
     <Dialog open={props.open && props.git.output() != null} title={t("git.action.output")} closeLabel={t("common.close")}
       testID="git-push-output-dialog" onOpen={() => {}} onOpenChange={props.onOpenChange}
-      actions={<Button label={t("common.close")} onPress={() => props.onOpenChange(false)} />}>
+      actions={<Button variant="solid" label={t("common.close")} onPress={() => props.onOpenChange(false)} />}>
       <If when={props.git.output()}>
         {(output) => (
           <>

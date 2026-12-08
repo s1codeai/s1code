@@ -9,7 +9,7 @@ import type { IssueFailure, ThreadIssueView, ThreadRef, ThreadView } from "../..
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
-import { Input } from "../../ui/Input";
+import { TextField } from "../../ui/TextField";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 
@@ -84,13 +84,20 @@ function ManageIssues(props: { thread: ThreadView }) {
     }
   });
   return (
-    <Dialog open title={t("issue.manage")} closeLabel={t("common.close")} testID="thread-issue-dialog"
+    <Dialog open title={t("issue.manage")} description={t("issue.manageDescription")} closeLabel={t("common.close")} testID="thread-issue-dialog"
       onOpen={() => {}} onOpenChange={(open) => { if (!open) target.set(null); }}
-      actions={<Button variant="solid" label={t("issue.link")} testID="thread-issue-link"
-        busy={update.busy()} disabled={!writable() || update.busy() || !url().trim()} onPress={() => void update()} />}>
+      actions={
+        <>
+          <Button variant="outline" label={t("common.cancel")} disabled={update.busy()} onPress={() => target.set(null)} />
+          <Button variant="solid" label={t("issue.link")} testID="thread-issue-link"
+            busy={update.busy()} disabled={!writable() || update.busy() || !url().trim()} onPress={() => void update()} />
+        </>
+      }>
+      <If when={props.thread.issues.length > 0}>
+        <View class="overflow-hidden rounded-lg border border-line-1">
       <Each of={props.thread.issues} key={(issue) => issue.url}>
-        {(issue) => (
-          <View class="min-w-0 flex-row items-center gap-2 border-b border-line-1 py-2" testID="thread-issue-row">
+        {(issue, index) => (
+          <View class="min-w-0 flex-row items-center gap-2 py-2 pl-3 pr-1.5" classList={{ "border-t border-line-1": index() > 0 }} testID="thread-issue-row">
             <Pressable shape="fill" label={t("issue.open")} onPress={() => {
               openThread(props.thread.threadId, props.thread.envId);
               openIssue(props.thread, issue());
@@ -106,11 +113,11 @@ function ManageIssues(props: { thread: ThreadView }) {
           </View>
         )}
       </Each>
-      <View class="rounded-lg border border-line-1 px-2 py-1">
-        <Input value={url()} testID="thread-issue-url" placeholder={t("issue.url")} onChange={url.set}
-          disabled={!writable() || update.busy()} onSubmit={() => void update()} />
-      </View>
-      <If when={error()}>{(reason) => <Txt tone="warning">{issueError(reason())}</Txt>}</If>
+        </View>
+      </If>
+      <TextField value={url()} testID="thread-issue-url" label={t("issue.url")} placeholder={t("issue.url")} width="full" autoFocus
+        disabled={!writable() || update.busy()} submitOnly onEdit={url.set} onCommit={() => void update()} />
+      <If when={error()}>{(reason) => <Txt size="small" tone="destructive">{issueError(reason())}</Txt>}</If>
     </Dialog>
   );
 }

@@ -2,8 +2,9 @@ import { Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import type { ForgeListKind, ForgeListOptions, ForgeListSort, ForgeRepositoryView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Dialog } from "../../ui/Dialog";
+import { Dialog, DialogField } from "../../ui/Dialog";
 import { Input } from "../../ui/Input";
+import { TextField } from "../../ui/TextField";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { Popover } from "../../ui/Popover";
 import { Sheet } from "../../ui/Sheet";
@@ -290,10 +291,14 @@ export function ForgeViews(props: {
       <Dialog open={editing() !== null} title={editing() === "new" ? t("forge.saveView") : t("forge.renameView")}
         onOpen={() => {}} onOpenChange={(value) => { if (!value) editing.set(null); }}
         closeLabel={t("common.close")} testID="forge-view-dialog"
-        actions={<Button label={t("forge.save")} variant="solid" disabled={!name().trim()} onPress={save} testID="forge-save-view" />}>
-        <View class="rounded-md border border-line-1 px-2 py-1">
-          <Input value={name()} onChange={name.set} placeholder={t("forge.viewName")} onSubmit={save} testID="forge-view-name" />
-        </View>
+        actions={<>
+          <Button variant="outline" label={t("common.cancel")} onPress={() => editing.set(null)} />
+          <Button label={t("forge.save")} variant="solid" disabled={!name().trim()} onPress={save} testID="forge-save-view" />
+        </>}>
+        <DialogField label={t("forge.viewName")}>
+          <TextField value={name()} label={t("forge.viewName")} placeholder={t("forge.viewName")} width="full" autoFocus submitOnly
+            onEdit={name.set} onCommit={save} testID="forge-view-name" />
+        </DialogField>
       </Dialog>
     </>
   );

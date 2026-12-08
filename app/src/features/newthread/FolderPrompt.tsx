@@ -37,6 +37,7 @@ export function FolderPromptHost() {
       testID="folder-prompt"
       open={folderPromptOpen()}
       title={t("sidebar.openWorkspace")}
+      description={t("sidebar.openWorkspaceDescription")}
       closeLabel={t("common.close")}
       onOpen={() => {}}
       onOpenChange={(open) => {
@@ -44,7 +45,7 @@ export function FolderPromptHost() {
       }}
       actions={
         <>
-          <Button label={t("common.cancel")} disabled={busy()} onPress={close} testID="folder-prompt-cancel" />
+          <Button variant="outline" label={t("common.cancel")} disabled={busy()} onPress={close} testID="folder-prompt-cancel" />
           <Button
             variant="solid"
             label={t("new.openFolder")}

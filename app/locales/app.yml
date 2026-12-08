@@ -1013,30 +1013,72 @@ repository.signIn:
 repository.publish:
   en: "Publish repository"
   zh-CN: "发布仓库"
-repository.publishHint:
-  en: "Create a repository on GitHub and push this branch."
-  zh-CN: "在 GitHub 上创建仓库并推送此分支。"
-repository.reviewPublish:
-  en: "Review publication"
-  zh-CN: "审阅发布信息"
+repository.publishDescription:
+  en: "Pick where to host it, then point us at a repo to push to."
+  zh-CN: "选择托管位置，然后指定要推送到的仓库。"
+repository.github:
+  en: "GitHub"
+  zh-CN: "GitHub"
+repository.githubHost:
+  en: "github.com/"
+  zh-CN: "github.com/"
+repository.publishSteps:
+  en: "Publish progress"
+  zh-CN: "发布进度"
+repository.stepProvider:
+  en: "Provider"
+  zh-CN: "提供方"
+repository.stepRepository:
+  en: "Repository"
+  zh-CN: "仓库"
+repository.stepSummary:
+  en: "Summary"
+  zh-CN: "摘要"
+repository.checkingAccount:
+  en: "Checking your account…"
+  zh-CN: "正在检查账号…"
+repository.setupRequired:
+  en: "Setup required"
+  zh-CN: "需要设置"
+repository.next:
+  en: "Next"
+  zh-CN: "下一步"
+repository.done:
+  en: "Done"
+  zh-CN: "完成"
+repository.privateHint:
+  en: "Only invited people"
+  zh-CN: "仅受邀者可见"
+repository.publicHint:
+  en: "Anyone on the web"
+  zh-CN: "互联网上的任何人可见"
+repository.publishing:
+  en: "Publishing repository to GitHub…"
+  zh-CN: "正在发布仓库到 GitHub…"
+repository.publishingShort:
+  en: "Publishing…"
+  zh-CN: "正在发布…"
+repository.publishFailed:
+  en: "Publish failed"
+  zh-CN: "发布失败"
+repository.publishedTitle:
+  en: "Repository published"
+  zh-CN: "仓库已发布"
+repository.createdTitle:
+  en: "Repository created"
+  zh-CN: "仓库已创建"
+repository.publishedDetail:
+  en: "%{branch} is now live on GitHub."
+  zh-CN: "%{branch} 已发布到 GitHub。"
 repository.back:
   en: "Back"
   zh-CN: "返回"
-repository.destination:
-  en: "Destination"
-  zh-CN: "发布目标"
-repository.credentials:
-  en: "Personal credentials"
-  zh-CN: "个人凭据"
 repository.tokenAccount:
   en: "%{account} via %{variable}"
   zh-CN: "%{account}（通过 %{variable}）"
 repository.cliAccount:
   en: "%{account} via GitHub CLI"
   zh-CN: "%{account}（通过 GitHub CLI）"
-repository.publishSummaryHint:
-  en: "GitHub will create this repository and add a remote. If the branch has commits, Git will push it."
-  zh-CN: "GitHub 将创建此仓库并添加远端。如果分支已有提交，Git 将推送该分支。"
 repository.pushFromFolder:
   en: "Run this command in %{path} when you’re ready to push."
   zh-CN: "准备好推送后，请在「%{path}」运行此命令。"
@@ -1055,9 +1097,6 @@ repository.copyRemoteUrl:
 repository.publishSubmit:
   en: "Publish"
   zh-CN: "发布"
-repository.name:
-  en: "Repository name"
-  zh-CN: "仓库名称"
 repository.namePlaceholder:
   en: "owner/repo"
   zh-CN: "owner/repo"
@@ -1085,9 +1124,6 @@ repository.protocol:
 repository.auto:
   en: "Auto"
   zh-CN: "自动"
-repository.published:
-  en: "Repository published."
-  zh-CN: "仓库已发布。"
 repository.remoteAdded:
   en: "Repository created and remote added. Commit files before pushing."
   zh-CN: "已创建仓库并添加远端。提交文件后即可推送。"
@@ -3949,9 +3985,6 @@ git.action.editFiles:
 git.action.doneEditing:
   en: "Done"
   zh-CN: "完成"
-git.action.fileScope:
-  en: "The list combines staged and unstaged changes. Included files use their working tree contents."
-  zh-CN: "列表汇总已暂存和未暂存的改动。所选文件按工作树中的内容提交。"
 git.action.excludedFile:
   en: "Excluded"
   zh-CN: "已排除"
@@ -4006,12 +4039,24 @@ git.action.noCommitsToPush:
 git.action.upToDate:
   en: "Branch is up to date. No action needed."
   zh-CN: "分支已是最新，无需操作。"
-git.action.folder:
-  en: "Folder %{path}"
-  zh-CN: "文件夹 %{path}"
-git.action.branch:
-  en: "Branch %{branch}"
-  zh-CN: "分支 %{branch}"
+git.action.folderLabel:
+  en: "Folder"
+  zh-CN: "文件夹"
+git.action.branchLabel:
+  en: "Branch"
+  zh-CN: "分支"
+git.action.noFiles:
+  en: "none"
+  zh-CN: "无"
+git.action.commitTitle:
+  en: "Commit changes"
+  zh-CN: "提交更改"
+git.action.commitDescription:
+  en: "Review and confirm your commit. Leave the message empty to auto-generate one."
+  zh-CN: "检查并确认你的提交。留空则将自动生成提交信息。"
+git.action.commitDescriptionManual:
+  en: "Review and confirm your commit."
+  zh-CN: "检查并确认你的提交。"
 git.action.onNewBranch:
   en: "Commit on new branch"
   zh-CN: "在新分支上提交"
@@ -4344,6 +4389,9 @@ worktree.bulk.open:
 worktree.bulk.title:
   en: "Review worktrees before removal"
   zh-CN: "移除前检查 Worktree"
+worktree.bulk.description:
+  en: "Worktrees with uncommitted work or a running chat are kept. Check the list before removing."
+  zh-CN: "有未提交改动或正在运行对话的 Worktree 会被保留。移除前请检查列表。"
 worktree.bulk.report:
   en: "Worktree removal results"
   zh-CN: "Worktree 移除结果"
@@ -5713,6 +5761,9 @@ settings.sourceControl.loginHint:
 pr.manage:
   en: "Manage linked pull requests"
   zh-CN: "管理关联拉取请求"
+pr.manageDescription:
+  en: "Attach a GitHub pull request to this thread by its URL."
+  zh-CN: "通过 URL 将 GitHub 拉取请求关联到此对话。"
 
 pr.chipCount:
   en: "%{count} PRs"
@@ -6006,6 +6057,12 @@ prThread.title:
   en: "Open pull request in chat"
   zh-CN: "在对话中打开拉取请求"
 
+prThread.description:
+  en: "Resolve a GitHub pull request, then start the chat in the main checkout or in a dedicated worktree."
+  zh-CN: "解析 GitHub 拉取请求，然后在主检出或独立 Worktree 中开始对话。"
+prThread.field:
+  en: "Pull request"
+  zh-CN: "拉取请求"
 prThread.placeholder:
   en: "PR URL, gh pr checkout command, or #42"
   zh-CN: "拉取请求网址、gh pr checkout 命令或 #42"
@@ -6069,6 +6126,9 @@ issue.issues:
 issue.manage:
   en: "Manage linked issues"
   zh-CN: "管理关联议题"
+issue.manageDescription:
+  en: "Attach a GitHub issue to this thread by its URL."
+  zh-CN: "通过 URL 将 GitHub 议题关联到此对话。"
 
 issue.open:
   en: "Open linked issue"
@@ -6545,3 +6605,19 @@ settings.repository.projectSettings:
 settings.gitFetchTurnOff:
   en: "Turn off"
   zh-CN: "关闭"
+
+clone.description:
+  en: "Clone a Git repository into a folder on this machine."
+  zh-CN: "把 Git 仓库克隆到本机的一个文件夹。"
+
+new.createProjectDescription:
+  en: "Start an empty project with its own Git repository."
+  zh-CN: "新建一个带独立 Git 仓库的空项目。"
+
+new.addProjectDescription:
+  en: "Open a folder, clone a repository, or start a new project."
+  zh-CN: "打开文件夹、克隆仓库或新建项目。"
+
+sidebar.openWorkspaceDescription:
+  en: "Enter the path of a folder on this machine."
+  zh-CN: "输入本机上文件夹的路径。"

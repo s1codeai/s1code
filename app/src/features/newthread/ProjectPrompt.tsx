@@ -7,7 +7,7 @@ import { githubAppAccess } from "../../store/settings";
 import { cloneProject, createNamedProject, lookupSourceRepository } from "../../store/threads";
 import type { ActionResult, ProjectView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Dialog } from "../../ui/Dialog";
+import { Dialog, DialogField } from "../../ui/Dialog";
 import { ListItem } from "../../ui/ListItem";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
@@ -97,6 +97,11 @@ export function ProjectPromptHost() {
     if (creating()) return t("new.createProject");
     return t("new.addProject");
   };
+  const description = () => {
+    if (cloning()) return t("clone.description");
+    if (creating()) return t("new.createProjectDescription");
+    return t("new.addProjectDescription");
+  };
   const suggestion = () => cloneLocation(remote());
   const destination = () => override() ?? suggestion().path;
   const ready = () => localOnline() && !busy() && (creating()
@@ -174,12 +179,13 @@ export function ProjectPromptHost() {
       testID="project-prompt"
       open={projectPrompt() !== null}
       title={title()}
+      description={description()}
       closeLabel={t("common.close")}
       onOpen={clear}
       onOpenChange={(open) => { if (!open) close(); }}
       actions={
         <>
-          <Button label={t("common.cancel")} disabled={busy()} onPress={close} />
+          <Button variant="outline" label={t("common.cancel")} disabled={busy()} onPress={close} />
           <If when={cloning() || creating()}>
             <Button testID={cloning() ? "clone-submit" : "new-project-submit"} label={creating() ? t("new.createProjectSubmit") : t("clone.submit")}
               variant="solid" disabled={!ready()} busy={busy()} onPress={() => void submit()} />
@@ -198,33 +204,30 @@ export function ProjectPromptHost() {
         </View>
       </If>
       <If when={creating()}>
-        <View class="gap-1">
-          <Txt size="small" tone="3">{t("new.projectName")}</Txt>
+        <DialogField label={t("new.projectName")}>
           <TextField testID="new-project-name" label={t("new.projectName")} placeholder={t("new.projectName")}
             value={name()} width="full" autoFocus disabled={busy()} submitOnly onEdit={(value) => {
               name.set(value);
               error.set(null);
             }} onCommit={() => void submit()} />
-        </View>
+        </DialogField>
       </If>
       <If when={cloning()}>
-        <View class="gap-3">
-          <View class="gap-1">
-            <Txt size="small" tone="3">{t("clone.url")}</Txt>
+        <View class="gap-4">
+          <DialogField label={t("clone.url")}>
             <TextField testID="clone-url" label={t("clone.url")} placeholder={t("clone.urlPlaceholder")}
               value={remote()} width="full" autoFocus disabled={busy()} onEdit={(value) => {
                 remote.set(value);
                 error.set(null);
               }} />
-          </View>
-          <View class="gap-1">
-            <Txt size="small" tone="3">{t("clone.destination")}</Txt>
+          </DialogField>
+          <DialogField label={t("clone.destination")}>
             <TextField testID="clone-destination" label={t("clone.destination")} placeholder={t("clone.pathPlaceholder")}
               value={destination()} width="full" disabled={busy()} onEdit={(value) => {
                 override.set(value);
                 error.set(null);
               }} />
-          </View>
+          </DialogField>
         </View>
       </If>
       <If when={error()}>

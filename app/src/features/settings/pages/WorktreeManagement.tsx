@@ -236,10 +236,11 @@ export function WorktreeManagement() {
       </View>
       <If when={focusedWorktree() ? listed()?.storage : null}>{(storage) => <StorageOverview storage={storage()} />}</If>
       <Dialog open={bulk() !== null} title={bulk()?.results ? t("worktree.bulk.report") : t("worktree.bulk.title")}
+        description={bulk()?.results ? undefined : t("worktree.bulk.description")}
         closeLabel={t("common.close")} testID="worktree-bulk-dialog" onOpen={() => {}}
         onOpenChange={(open) => { if (!open && !busy()) bulk.set(null); }}
         actions={<>
-          <Button label={bulk()?.results ? t("common.close") : t("common.cancel")}
+          <Button variant={bulk()?.results ? "solid" : "outline"} label={bulk()?.results ? t("common.close") : t("common.cancel")}
             disabled={busy()} onPress={() => bulk.set(null)} />
           <If when={!bulk()?.results}>
             <Button variant="danger" testID="worktree-bulk-confirm" label={t("worktree.remove")}
@@ -248,17 +249,25 @@ export function WorktreeManagement() {
           </If>
         </>}>
         <If when={bulk()?.results} else={<>
-          <If when={!bulk()?.entries.length}><Txt>{t("worktree.empty")}</Txt></If>
-          <Each of={bulk()?.entries ?? []} key={(entry) => entry.path}>
-            {(entry) => <SettingRow title={entry().branch ?? t("worktree.branchUnknown")} description={entry().path}
-              detail={<Txt size="small">{entry().ticket ? t("worktree.bulk.willRemove")
-                : protectionText(entry().reason) || t("worktree.bulk.willKeep")}</Txt>} />}
-          </Each>
+          <If when={!bulk()?.entries.length}><Txt tone="3">{t("worktree.empty")}</Txt></If>
+          <If when={bulk()?.entries.length}>
+            <View class="overflow-hidden rounded-lg border border-line-1">
+              <Each of={bulk()?.entries ?? []} key={(entry) => entry.path}>
+                {(entry) => <SettingRow title={entry().branch ?? t("worktree.branchUnknown")} description={entry().path}
+                  detail={<Txt size="small" tone={entry().ticket ? "destructive" : "3"}>{entry().ticket ? t("worktree.bulk.willRemove")
+                    : protectionText(entry().reason) || t("worktree.bulk.willKeep")}</Txt>} />}
+              </Each>
+            </View>
+          </If>
         </>}>
-          {(results) => <Each of={results()} key={(entry) => entry.path}>
-            {(entry) => <SettingRow title={entry().path}
-              description={entry().detail || protectionText(entry().reason) || outcomes[entry().outcome]()} />}
-          </Each>}
+          {(results) => (
+            <View class="overflow-hidden rounded-lg border border-line-1">
+              <Each of={results()} key={(entry) => entry.path}>
+                {(entry) => <SettingRow title={entry().path}
+                  description={entry().detail || protectionText(entry().reason) || outcomes[entry().outcome]()} />}
+              </Each>
+            </View>
+          )}
         </If>
       </Dialog>
       <If when={cacheReport()}>{(report) => <CacheReport report={report()} />}</If>

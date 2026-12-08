@@ -54,9 +54,9 @@ export function ConfirmHost() {
       wrapActions
       actions={
         <>
-          <Button buttonRef={(button) => { cancel = button; }} label={t("common.cancel")} onPress={() => settle("cancel")} testID="confirm-cancel" />
+          <Button variant="outline" buttonRef={(button) => { cancel = button; }} label={t("common.cancel")} onPress={() => settle("cancel")} testID="confirm-cancel" />
           <If when={pending()?.secondary}>
-            {(label) => <Button label={label()} wrap onPress={() => settle("secondary")} testID="confirm-secondary" />}
+            {(label) => <Button variant="outline" label={label()} wrap onPress={() => settle("secondary")} testID="confirm-secondary" />}
           </If>
           <Button
             variant={pending()?.destructive ? "danger" : "solid"}
@@ -70,7 +70,7 @@ export function ConfirmHost() {
     >
       <If when={pending()}>
         {(request) => (
-          <View class="flex-row items-start gap-2">
+          <View class="flex-row items-start gap-2.5 rounded-xl border border-line-1 bg-surface-1 p-3">
             <View class="h-5 w-4 shrink-0 items-center justify-center">
               <Icon name={request().target.icon} size={16} tone="3" />
             </View>

@@ -1,5 +1,29 @@
 import { open, test } from "nsh/test";
 
+for (const variant of [{ name: "dark", width: 1280, height: 820, colorScheme: "dark" as const }]) {
+  test(`the publish wizard in ${variant.name}`, async () => {
+    const app = await open("../App.tsx", {
+      width: variant.width, height: variant.height, platform: "macos", reducedMotion: true, colorScheme: variant.colorScheme,
+      storage: { locale: "en", "details-card": "1" },
+    });
+    await app.waitFor("text:Repository en", { timeout: 15000 });
+    await app.press("text:Repository en >> nth=0");
+    await app.waitFor("id:git-action-primary", { timeout: 15000 });
+    await app.waitUntil(() => app.enabled("id:git-action-primary"));
+    await app.press("id:git-action-primary");
+    await app.waitUntil(() => app.enabled("id:publish-repository-next"));
+    await app.screenshot(`app/shots/repository-provider-${variant.name}.png`);
+    await app.press("id:publish-repository-next");
+    await app.waitFor("id:publish-repository-name");
+    await app.press("id:publish-advanced");
+    await app.waitFor("id:publish-protocol");
+    await app.screenshot(`app/shots/repository-publish-${variant.name}.png`);
+    await app.press("id:publish-repository-back");
+    await app.waitFor("id:publish-provider-github");
+  }, 40000);
+}
+
+
 for (const locale of ["en", "zh-CN"]) {
   test(`creating and publishing a project in ${locale}`, async () => {
     const app = await open("../App.tsx", {
@@ -11,16 +35,18 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:git-action-primary", { timeout: 15000 });
     await app.waitUntil(() => app.enabled("id:git-action-primary"));
     await app.press("id:git-action-primary");
+    await app.waitFor("id:publish-provider-github");
+    await app.waitUntil(() => app.enabled("id:publish-repository-next"));
+    await app.screenshot(`app/shots/repository-provider-after-${locale}.png`);
+    await app.press("id:publish-repository-next");
     await app.waitFor("id:publish-repository-name");
-    await app.hover("id:publish-repository-name");
+    await app.waitUntil(() => app.value("id:publish-repository-name")?.endsWith(`/repo-${locale}`) ?? false);
+    await app.hover("id:publish-visibility-public");
     await app.screenshot(`app/shots/repository-publish-after-${locale}.png`);
-    await app.press("id:publish-repository-review");
-    await app.waitFor("id:publish-repository-summary");
-    await app.waitFor("id:publish-repository-destination");
-    await app.screenshot(`app/shots/repository-summary-after-${locale}.png`);
     await app.press("id:publish-repository-submit");
     await app.waitFor("id:publish-repository-result", { timeout: 15000 });
-    await app.press("id:publish-repository-dialog >> id:dialog-close");
+    await app.screenshot(`app/shots/repository-summary-after-${locale}.png`);
+    await app.press("id:publish-repository-done");
     await app.waitFor("id:publish-repository-dialog", { state: "gone" });
 
     await app.press("id:nav-add-project");

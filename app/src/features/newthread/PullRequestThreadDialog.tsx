@@ -8,9 +8,9 @@ import { isOnline, isScratch, LOCAL } from "../../store/session";
 import { preparePullRequestThread, pullRequestReference, resolvePullRequest } from "../../store/threads";
 import type { ProjectView, PullRequestCheckoutMode, PullRequestThreadFailure } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Dialog } from "../../ui/Dialog";
+import { Dialog, DialogField } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
-import { Input } from "../../ui/Input";
+import { TextField } from "../../ui/TextField";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestTone } from "../thread/PullRequests";
@@ -85,27 +85,28 @@ function CheckoutDialog(props: { intent: Intent }) {
     return null;
   };
   return (
-    <Dialog open title={t("prThread.title")} closeLabel={t("common.close")} testID="pr-thread-dialog"
+    <Dialog open title={t("prThread.title")} description={t("prThread.description")} closeLabel={t("common.close")} testID="pr-thread-dialog"
       onOpen={() => {}} onOpenChange={(open) => { if (!open && !choose.busy()) target.set(null); }}
       actions={
         <>
-          <Button label={t("common.cancel")} disabled={choose.busy()} onPress={() => target.set(null)} />
-          <Button label={t("prThread.local")} testID="pr-thread-local" disabled={!ready()} busy={modeInProgress() === "local"}
+          <Button variant="outline" label={t("common.cancel")} disabled={choose.busy()} onPress={() => target.set(null)} />
+          <Button variant="outline" label={t("prThread.local")} testID="pr-thread-local" disabled={!ready()} busy={modeInProgress() === "local"}
             onPress={() => void choose("local")} />
           <Button label={t("prThread.worktree")} variant="solid" testID="pr-thread-worktree" disabled={!ready()}
             busy={modeInProgress() === "worktree"} onPress={() => void choose("worktree")} />
         </>
       }>
-      <View class="rounded-lg border border-line-1 px-2 py-1.5">
-        <Input value={reference()} onChange={(value) => { reference.set(value); touched.set(false); error.set(null); }}
-          placeholder={t("prThread.placeholder")} disabled={choose.busy()} testID="pr-thread-reference" onSubmit={() => {
+      <DialogField label={t("prThread.field")}>
+        <TextField value={reference()} label={t("prThread.field")} width="full" autoFocus submitOnly
+          onEdit={(value) => { reference.set(value); touched.set(false); error.set(null); }}
+          placeholder={t("prThread.placeholder")} disabled={choose.busy()} testID="pr-thread-reference" onCommit={() => {
             if (ready()) void choose("worktree");
             else { debounce.cancel(); settled.set(parsed()); touched.set(true); }
           }} />
-      </View>
+      </DialogField>
       <If when={pull()}>
         {(pr) => (
-          <View class="min-w-0 flex-row items-center gap-2 py-2" testID="pr-thread-preview">
+          <View class="min-w-0 flex-row items-start gap-2.5 rounded-xl border border-line-1 bg-surface-1 p-3" testID="pr-thread-preview">
             <Icon name="pull-request" size={16} tone={pullRequestTone({ state: pr().state, isDraft: false })} />
             <View class="min-w-0 flex-1 gap-0.5">
               <Txt lines={2} weight="medium">{t("prThread.preview", { number: pr().number, title: pr().title })}</Txt>
@@ -118,7 +119,7 @@ function CheckoutDialog(props: { intent: Intent }) {
         )}
       </If>
       <If when={parsed() && !matches()}><Txt size="small" tone="3">{t("prThread.resolving")}</Txt></If>
-      <If when={message()}>{(error) => <Txt tone="warning" testID="pr-thread-error">{error()}</Txt>}</If>
+      <If when={message()}>{(error) => <Txt size="small" tone="destructive" testID="pr-thread-error">{error()}</Txt>}</If>
     </Dialog>
   );
 }
