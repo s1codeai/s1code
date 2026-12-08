@@ -1,7 +1,8 @@
-import { type JSX, type ViewRef } from "nsh";
+import { View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
+import { Kbd } from "./Kbd";
 import { isNarrow } from "./layout";
 import { classes, focusRing } from "./styles";
 import { Txt } from "./Txt";
@@ -13,6 +14,7 @@ export type ButtonProps = {
   variant?: ButtonVariant;
   icon?: IconName;
   trailing?: JSX.Element;
+  keys?: string;
   wrap?: boolean;
   disabled?: boolean;
   selected?: boolean;
@@ -57,6 +59,9 @@ export function Button(props: ButtonProps) {
         {props.label}
       </Txt>
       {props.trailing}
+      <If when={isNarrow() ? undefined : props.keys}>
+        {(keys) => <View class="-mr-1 pl-0.5"><Kbd keys={keys()} tone={filled() ? "on-ink" : "default"} /></View>}
+      </If>
     </BaseButton>
   );
 }

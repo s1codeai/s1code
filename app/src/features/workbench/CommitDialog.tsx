@@ -1,9 +1,10 @@
-import { Scroll, signal, View, type JSX } from "nsh";
+import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { GitActionProgressLabel, GitActionProgressView, GitActionView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
-import { Dialog, DialogField, DialogNotice } from "../../ui/Dialog";
+import { Dialog, DialogNotice } from "../../ui/Dialog";
+import { Icon } from "../../ui/Icon";
 import { TextField } from "../../ui/TextField";
 import { MiddleTxt, Txt } from "../../ui/Txt";
 import { shortPath } from "../../shared/names";
@@ -70,24 +71,8 @@ function confirmLabel(git: GitActionsState): string {
   return t("git.action.commit");
 }
 
-function dialogDescription(git: GitActionsState): string | undefined {
-  if (git.retryBranch()) return git.target()?.action === "commitPushPr" ? t("git.action.commitSucceededPr") : t("git.action.commitSucceeded");
-  return git.dialogInfo()?.canGenerate ? t("git.action.commitDescription") : t("git.action.commitDescriptionManual");
-}
-
-function InfoLine(props: { label: string; value: string; trailing?: JSX.Element }) {
-  return (
-    <View class="min-w-0 flex-row items-center gap-2">
-      <View class="w-14 shrink-0"><Txt tone="3">{props.label}</Txt></View>
-      <MiddleTxt weight="medium" grow value={props.value} />
-      {props.trailing}
-    </View>
-  );
-}
-
 export function CommitDialog(props: { git: GitActionsState }) {
   const git = props.git;
-  const editing = signal(false);
   const isSelected = (path: string) => git.selected().includes(path);
   const totals = () => git.files().filter((file) => isSelected(file.path)).reduce(
     (sum, file) => ({ additions: sum.additions + file.additions, deletions: sum.deletions + file.deletions }),
@@ -96,64 +81,89 @@ export function CommitDialog(props: { git: GitActionsState }) {
   const hookFailureShown = (failure: GitActionView) => failure.code === "gitCommitHookFailed"
     && git.progress().some((action) => action.hooks.some((hook) =>
       hook.name === failure.hookName && hook.exitCode != null && hook.exitCode !== 0));
-  const fileEditable = () => git.files().length > 0 && !git.dialogInfo()?.merging && !git.dialogInfo()?.unresolvedConflicts;
+  const fileEditable = () => !git.dialogInfo()?.merging && !git.dialogInfo()?.unresolvedConflicts;
+  const canBranch = () => !git.retryBranch() && Boolean(git.dialogInfo()?.isDefaultBranch) && !git.dialogInfo()?.merging;
+  const primary = () => {
+    if (git.retryBranch()) {
+      if (!git.busy()) void git.retry();
+    } else if (git.canSubmit()) void git.commit(false);
+  };
+  const onBranch = () => {
+    if (canBranch() && git.canSubmit()) void git.commit(true);
+  };
   return (
-    <Dialog open={git.target() !== null} title={dialogTitle(git)} description={dialogDescription(git)} footer="bare"
-      closeLabel={t("common.close")} testID="git-commit-dialog" onOpen={() => editing.set(false)}
-      onOpenChange={(next) => { if (!next && !git.busy()) git.target.set(null); }}
+    <Dialog open={git.target() !== null} title={dialogTitle(git)} busy={git.busy()}
+      dismissLabel={t("common.cancel")} testID="git-commit-dialog"
+      onOpenChange={(next) => { if (!next) git.target.set(null); }}
+      onSubmit={primary} onAlternate={onBranch}
+      meta={
+        <View class="min-w-0 shrink flex-row items-center gap-1.5" testID="git-commit-branch">
+          <Icon name="branch" size={14} tone="3" />
+          <MiddleTxt tone="2" value={git.retryBranch() ?? git.dialogInfo()?.branch ?? ""} />
+          <If when={git.dialogInfo()?.isDefaultBranch && !git.retryBranch()}>
+            <Txt size="small" tone="warning">{t("git.action.defaultBranch")}</Txt>
+          </If>
+        </View>
+      }
       actions={
         <>
-          <Button variant="outline" label={t("common.cancel")} disabled={git.busy()} onPress={() => git.target.set(null)} />
-          <If when={!git.retryBranch() && git.dialogInfo()?.isDefaultBranch && !git.dialogInfo()?.merging}>
-            <Button variant="outline" testID="git-commit-on-branch" label={t("git.action.onNewBranch")} disabled={!git.canSubmit()}
-              onPress={() => void git.commit(true)} />
+          <If when={canBranch()}>
+            <Button variant="outline" testID="git-commit-on-branch" label={t("git.action.onNewBranch")} keys="mod+shift+enter"
+              disabled={!git.canSubmit()} onPress={onBranch} />
           </If>
-          <Button variant="solid" testID="git-commit-confirm"
+          <Button variant="solid" testID="git-commit-confirm" keys="mod+enter"
             label={confirmLabel(git)}
             disabled={git.retryBranch() ? git.busy() : !git.canSubmit()} busy={git.busy()}
-            onPress={() => void (git.retryBranch() ? git.retry() : git.commit(false))} />
+            onPress={primary} />
         </>
       }
     >
-      <View class="gap-3 rounded-xl border border-line-1 bg-surface-1 p-3">
-        <View class="gap-1">
-          <If when={git.target()?.cwd}>{(root) => <InfoLine label={t("git.action.folderLabel")} value={shortPath(root())} />}</If>
-          <InfoLine label={t("git.action.branchLabel")} value={git.retryBranch() ?? git.dialogInfo()?.branch ?? ""} trailing={
-            <If when={git.dialogInfo()?.isDefaultBranch && !git.retryBranch()}>
-              <Txt tone="warning">{t("git.action.defaultBranch")}</Txt>
+      <If when={git.retryBranch()} else={
+        <>
+          <View class="min-w-0 rounded-(--radius-box) border border-line-2 bg-raised">
+            <View class="min-w-0 flex-row">
+              <TextField testID="git-commit-message" value={git.message()} disabled={git.busy()} multiline width="full" variant="bare" autoFocus
+                label={t("git.action.message")}
+                placeholder={git.dialogInfo()?.canGenerate ? t("git.action.messagePlaceholder") : t("git.action.message")}
+                onEdit={(value) => git.message.set(value)} />
+            </View>
+            <If when={git.dialogInfo()?.canGenerate}>
+              <View class="flex-row justify-end px-1 pb-1">
+                <Button icon="zap" label={t("git.action.generate")} testID="git-commit-generate" disabled={git.busy() || !git.canGenerateMessage()}
+                  onPress={() => void git.generate()} />
+              </View>
             </If>
-          } />
-        </View>
-        <If when={!git.retryBranch()}>
-          <View class="gap-1.5">
-            <View class="min-h-6 flex-row items-center gap-2">
-              <If when={editing()}>
+          </View>
+          <View class="min-w-0 gap-1">
+            <View class="min-h-6 flex-row items-center gap-2 px-2">
+              <If when={fileEditable() && git.files().length > 1}>
                 <Checkbox label={t("git.action.includeAll")} checked={git.allSelected()} indeterminate={git.selected().length > 0 && !git.allSelected()} disabled={git.busy()}
-                  onChange={(checked) => git.selected.set(checked ? git.files().map((file) => file.path) : [])} />
+                  testID="git-include-all" onChange={(checked) => git.selected.set(checked ? git.files().map((file) => file.path) : [])} />
               </If>
-              <Txt tone="3">{t("git.action.files")}</Txt>
-              <If when={!git.allSelected() && !editing()}>
-                <Txt tone="3">{t("git.action.selected", { selected: git.selected().length, total: git.files().length })}</Txt>
+              <Txt size="small" tone="3">
+                {git.files().length === 0 ? t("git.action.noChanges")
+                  : t("git.action.fileCount", { selected: git.selected().length, total: git.files().length })}
+              </Txt>
+              <If when={git.target()?.cwd} else={<View class="flex-1" />}>
+                {(root) => <MiddleTxt size="small" tone="4" grow value={shortPath(root())} testID="git-commit-folder" />}
               </If>
-              <View class="flex-1" />
-              <If when={fileEditable()}>
-                <Button testID="git-commit-edit-files" label={editing() ? t("git.action.doneEditing") : t("git.action.editFiles")}
-                  disabled={git.busy()} onPress={() => editing.set(!editing())} />
+              <If when={git.files().length > 0}>
+                <DiffCounts added={totals().additions} removed={totals().deletions} showZero />
               </If>
             </View>
-            <If when={git.files().length > 0} else={<Txt weight="medium">{t("git.action.noFiles")}</Txt>}>
-              <Scroll class="max-h-[176px] rounded-lg border border-line-1 bg-raised" contentClass="gap-0.5 p-1">
+            <If when={git.files().length > 0}>
+              <Scroll class="max-h-[196px]" contentClass="gap-px">
                 <Each of={git.files()} key={(file) => file.path}>
                   {(file) => (
-                    <View class="min-h-7 min-w-0 flex-row items-center gap-2 rounded-md px-2 hover:bg-surface-2">
-                      <If when={editing()}>
+                    <View class="min-h-7 min-w-0 flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2">
+                      <If when={fileEditable()}>
                         <Checkbox label={t("git.action.includeFile", { path: file().path })}
                           checked={isSelected(file().path)} disabled={git.busy()}
                           testID={`git-include-${file().path}`} onChange={(checked) => git.toggle(file().path, checked)} />
                       </If>
                       <MiddleTxt size="code" grow tone={isSelected(file().path) ? "1" : "4"} value={file().path} />
                       <If when={file().status === "conflicted"} else={
-                        <If when={isSelected(file().path)} else={<Txt size="small" tone="4">{t("git.action.excludedFile")}</Txt>}>
+                        <If when={isSelected(file().path)}>
                           <DiffCounts added={file().additions} removed={file().deletions} showZero />
                         </If>
                       }>
@@ -163,30 +173,18 @@ export function CommitDialog(props: { git: GitActionsState }) {
                   )}
                 </Each>
               </Scroll>
-              <View class="flex-row justify-end px-2"><DiffCounts added={totals().additions} removed={totals().deletions} showZero /></View>
             </If>
           </View>
-        </If>
-      </View>
+        </>
+      }>
+        <Txt tone="2">{git.target()?.action === "commitPushPr" ? t("git.action.commitSucceededPr") : t("git.action.commitSucceeded")}</Txt>
+      </If>
       <GitProgress actions={git.progress()} />
       <If when={git.dialogInfo()?.unresolvedConflicts}>
         <DialogNotice tone="error"><Txt size="small" tone="destructive">{t("git.action.error.unresolvedConflicts")}</Txt></DialogNotice>
       </If>
       <If when={git.dialogInfo()?.merging && !git.dialogInfo()?.unresolvedConflicts}>
         <DialogNotice tone="neutral"><Txt size="small" tone="2">{t("git.action.mergeFullIndex")}</Txt></DialogNotice>
-      </If>
-      <If when={!git.retryBranch()}>
-        <DialogField label={git.dialogInfo()?.canGenerate ? t("git.action.messageOptional") : t("git.action.message")} trailing={
-          <If when={git.dialogInfo()?.canGenerate}>
-            <Button icon="zap" label={t("git.action.generate")} testID="git-commit-generate" disabled={git.busy() || !git.canGenerateMessage()}
-              onPress={() => void git.generate()} />
-          </If>
-        }>
-          <TextField testID="git-commit-message" value={git.message()} disabled={git.busy()} multiline width="full"
-            label={t("git.action.message")}
-            placeholder={git.dialogInfo()?.canGenerate ? t("git.action.messagePlaceholder") : t("git.action.message")}
-            onEdit={(value) => git.message.set(value)} />
-        </DialogField>
       </If>
       <If when={git.result()}>
         {(failure) => (
