@@ -5628,10 +5628,6 @@ remote.diag.hop:
   en: "failed at %{hop}"
   zh-CN: "卡在%{hop}"
 
-remote.diag.retryIn:
-  en: "next try in %{duration}"
-  zh-CN: "%{duration}后重试"
-
 remote.diag.step:
   en: "· %{step}"
   zh-CN: "· %{step}"
@@ -6343,6 +6339,106 @@ remote.forget.menu:
 remote.forget.relayBody:
   en: "It stays on your S1 Connect account. Unlink it in Manage S1 Connect to remove it from your account."
   zh-CN: "它仍会保留在你的 S1 Connect 账号中。如需从账号移除，请在「管理 S1 Connect」中解除关联。"
+
+env.status.off:
+  en: "Off"
+  zh-CN: "已关闭"
+
+env.status.connected:
+  en: "Connected"
+  zh-CN: "已连接"
+
+env.status.failed:
+  en: "Connection failed"
+  zh-CN: "连接失败"
+
+env.status.failedWithReason:
+  en: "Connection failed: %{reason}"
+  zh-CN: "连接失败：%{reason}"
+
+env.status.retryIn:
+  en: "retrying in %{seconds}s"
+  zh-CN: "%{seconds} 秒后重试"
+
+env.status.retrying:
+  en: "retrying"
+  zh-CN: "正在重试"
+
+env.status.attempt:
+  en: "attempt %{attempt}"
+  zh-CN: "第 %{attempt} 次尝试"
+
+env.map.view:
+  en: "Environment view"
+  zh-CN: "环境视图"
+
+env.map.mode:
+  en: "Map"
+  zh-CN: "连接图"
+
+env.map.list:
+  en: "List"
+  zh-CN: "列表"
+
+env.map.thisApp:
+  en: "This app"
+  zh-CN: "此应用"
+
+env.map.standby:
+  en: "Standby"
+  zh-CN: "待命"
+
+env.map.trying:
+  en: "Connecting"
+  zh-CN: "正在连接"
+
+env.map.refused:
+  en: "Sign-in refused"
+  zh-CN: "登录被拒绝"
+
+env.map.idle:
+  en: "Not in use"
+  zh-CN: "未使用"
+
+env.map.relayChecking:
+  en: "Checking relay status…"
+  zh-CN: "正在检查中继状态…"
+
+env.map.relayOnline:
+  en: "Relay online"
+  zh-CN: "中继在线"
+
+env.map.relayOffline:
+  en: "Relay offline"
+  zh-CN: "中继离线"
+
+env.map.relayError:
+  en: "Relay status unavailable"
+  zh-CN: "无法获取中继状态"
+
+env.map.offered:
+  en: "Not added"
+  zh-CN: "未添加"
+
+env.map.accountStatus:
+  en: "%{state} · %{relay}"
+  zh-CN: "%{state} · %{relay}"
+
+env.map.foldOffline:
+  en: "%{count} offline environments"
+  zh-CN: "%{count} 个离线环境"
+
+env.map.foldOff:
+  en: "%{count} switched-off environments"
+  zh-CN: "%{count} 个已关闭的环境"
+
+env.map.foldOffered:
+  en: "%{count} machines to add"
+  zh-CN: "%{count} 台待添加的机器"
+
+remote.forget.unlinkedBody:
+  en: "This clears its pairing, credentials and cached chats on this device. It’s no longer on your S1 Connect account."
+  zh-CN: "这会清除此设备上保存的配对信息、凭据和缓存对话。该环境已从你的 S1 Connect 账号移除。"
 
 env.pin:
   en: "Pin"
