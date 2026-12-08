@@ -5,8 +5,8 @@ import { askConfirm } from "../../shared/confirm";
 import { connectConfigured } from "../../shared/connectConfig";
 import { copyText, reportAsync } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
-import { listConnectEnvironments, unlinkDiscoveredEnvironment } from "../../store/connect";
-import type { ConnectEnvironmentView } from "../../store/types";
+import { approveConnectHostRequest, listConnectEnvironments, listConnectHostRequests, rejectConnectHostRequest, unlinkDiscoveredEnvironment } from "../../store/connect";
+import type { ActionResult, ConnectEnvironmentView, ConnectHostRequestView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { IconButton } from "../../ui/IconButton";
@@ -139,6 +139,71 @@ function RegisteredRow(props: { env: ConnectEnvironmentView }) {
   );
 }
 
+function HostRequestRow(props: { request: ConnectHostRequestView; busy: boolean; decide: (pending: Promise<ActionResult>) => void }) {
+  const observed = () => [[props.request.city, props.request.country].filter(Boolean).join(", "), props.request.asOrganization]
+    .filter(Boolean).join(" · ");
+  const requested = () => {
+    const at = Date.parse(props.request.createdAt);
+    return Number.isFinite(at) ? formatAge(at, Date.now()) : props.request.createdAt;
+  };
+  return (
+    <SettingRow
+      testID={`connect-host-request-${props.request.requestId}`}
+      title={props.request.hostName}
+      top
+      detail={
+        <View class="gap-0.5">
+          <Txt size="small" tone="3">{t("connect.hostRequest.reported", { platform: props.request.platform, arch: props.request.arch, version: props.request.version })}</Txt>
+          <If when={observed()}>{(where) => <Txt size="small" tone="3">{t("connect.hostRequest.seenFrom", { place: where() })}</Txt>}</If>
+          <Txt size="small" tone="3">{t("connect.hostRequest.requested", { age: requested() })}</Txt>
+          <If when={props.request.code} else={<Txt size="small" tone="destructive">{t("connect.hostRequest.keyMismatch")}</Txt>}>
+            {(code) => (
+              <>
+                <Txt size="code" tone="1" testID={`connect-host-request-code-${props.request.requestId}`}>{code()}</Txt>
+                <Txt size="small" tone="3">{props.request.status === "pending" ? t("connect.hostRequest.checkCode") : t("connect.hostRequest.waiting")}</Txt>
+              </>
+            )}
+          </If>
+        </View>
+      }
+    >
+      <Button label={t("connect.hostRequest.reject")} disabled={props.busy} onPress={() => props.decide(rejectConnectHostRequest(props.request))} testID={`connect-host-request-reject-${props.request.requestId}`} />
+      <If when={props.request.status === "pending" && props.request.code}>
+        <Button variant="solid" label={t("connect.hostRequest.add")} disabled={props.busy} onPress={() => props.decide(approveConnectHostRequest(props.request))} testID={`connect-host-request-add-${props.request.requestId}`} />
+      </If>
+    </SettingRow>
+  );
+}
+
+function HostRequests() {
+  const requests = resource(() => (accountOpen() && signedIn() ? listRevision() : null), (revision) =>
+    revision === null ? Promise.resolve(null) : listConnectHostRequests());
+  const busy = signal(false);
+  const loaded = () => (requests.loading() ? undefined : requests() ?? undefined);
+  const visible = () => (loaded()?.requests ?? []).filter((request) => request.status === "pending" || request.status === "approved");
+  const decide = (pending: Promise<ActionResult>) => {
+    busy.set(true);
+    reportAsync(pending.then((result) => {
+      listRevision.update((value) => value + 1);
+      return result;
+    })).finally(() => busy.set(false));
+  };
+  return (
+    <If when={visible().length > 0 || loaded()?.error}>
+      <View class="gap-1" testID="connect-host-requests">
+        <Txt size="small" tone="3">{t("connect.hostRequest.title")}</Txt>
+        <SettingCard>
+          <If when={!loaded()?.error} else={<SettingRow title={failureText(loaded()?.error)} />}>
+            <Each of={visible()} key={(request) => request.requestId}>
+              {(request) => <HostRequestRow request={request()} busy={busy()} decide={decide} />}
+            </Each>
+          </If>
+        </SettingCard>
+      </View>
+    </If>
+  );
+}
+
 export function AccountDialog() {
   const list = resource(() => (accountOpen() && signedIn() ? listRevision() : null), (revision) =>
     revision === null ? Promise.resolve(null) : listConnectEnvironments());
@@ -161,6 +226,7 @@ export function AccountDialog() {
         <If when={account()?.relay}>
           {(relay) => <Txt size="small" tone="4">{t("connect.signedInVia", { relay: relay() })}</Txt>}
         </If>
+        <HostRequests />
         <SettingCard>
           <If when={loaded()} else={<SettingRow title={t("sharing.loading")} />}>
             {(view) => (

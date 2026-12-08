@@ -5633,3 +5633,39 @@ sharing.offline:
 sharing.thisMachine:
   en: "This machine"
   zh-CN: "本机"
+
+connect.hostRequest.title:
+  en: "Machines waiting to join"
+  zh-CN: "等待加入的机器"
+
+connect.hostRequest.reported:
+  en: "Reported: %{platform} %{arch}, s1code %{version}"
+  zh-CN: "上报：%{platform} %{arch}，s1code %{version}"
+
+connect.hostRequest.seenFrom:
+  en: "Seen from %{place}"
+  zh-CN: "来自 %{place}"
+
+connect.hostRequest.requested:
+  en: "Requested %{age}"
+  zh-CN: "请求于%{age}"
+
+connect.hostRequest.keyMismatch:
+  en: "This request's key does not match. Reject it."
+  zh-CN: "这个请求的密钥不匹配，请拒绝。"
+
+connect.hostRequest.checkCode:
+  en: "Add it only if the machine shows this code."
+  zh-CN: "只有那台机器显示这个代码时才添加。"
+
+connect.hostRequest.waiting:
+  en: "Waiting for the machine to connect"
+  zh-CN: "等待那台机器连接"
+
+connect.hostRequest.reject:
+  en: "Reject"
+  zh-CN: "拒绝"
+
+connect.hostRequest.add:
+  en: "Add machine"
+  zh-CN: "添加机器"
