@@ -345,6 +345,84 @@ status = "dropped"
 note = "未单独写 spike 报告；M2.H0 与 M2.T10 已直接落地 Web 开发链路（PR 13）。"
 date = "2026-12-04"
 
+[items."M3a.1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
+[items."M3a.2"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+note = "按 2026-12-07 的 B+ 决定照 T3 实现：配对链接、带范围的会话与 DPoP 绑定密钥；Noise 以后作为附加层再做。"
+date = "2026-12-08"
+
+[items."M3a.3"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
+[items."M3a.4"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
+[items."M3a.5"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
+[items."M3a.6"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
+[items."M3a.7"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
+[items."M3a.H1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
+[items."M4a.1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
+[items."M4a.2"]
+status = "doing"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+note = "已部署 dev-owner 阶段（relay-dev-owner.s1code.dev）；正式 relay.s1code.dev 未部署。"
+date = "2026-12-08"
+
+[items."M4a.3"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
+[items."M4a.4"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+note = "按 B+ 决定照 T3 由中继代理签发 DPoP 绑定会话，取代自定义 ConnectTransport 握手。"
+date = "2026-12-08"
+
+[items."M4a.5"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
+[items."M4a.6"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
+[items."M4a.H1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/77"
+date = "2026-12-08"
+
 [items."M5.1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/29"
