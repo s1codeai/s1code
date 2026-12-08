@@ -106,7 +106,9 @@ async fn trial_crash_is_reported_and_rolls_back() {
         reason,
         RollbackReason::CandidateExited { exit_code: Some(7) }
     );
+    fs::remove_file(&update.database).unwrap();
     service.rollback(reason.clone()).unwrap();
+    assert_eq!(fs::read(&update.database).unwrap(), b"main");
     assert_eq!(
         service.state.outcome,
         Some(update.outcome(UpdateOutcomeStatus::RolledBack, Some(reason)))
@@ -159,4 +161,41 @@ fn refused_targets_do_not_record_pending_state() {
         Failure::InsufficientDisk
     );
     assert!(State::read(&service.root, FROM).unwrap().pending.is_none());
+}
+
+#[test]
+fn installing_from_a_macos_bundle_preserves_the_served_web_client() {
+    let temp = tempfile::tempdir().unwrap();
+    let contents = temp.path().join("s1code.app/Contents");
+    let macos = contents.join("MacOS");
+    let web = contents.join("Resources/web");
+    fs::create_dir_all(&macos).unwrap();
+    fs::create_dir_all(&web).unwrap();
+    let source = install_script(&macos, "s1-daemon", "#!/bin/sh\nexit 0\n");
+    fs::write(web.join("index.html"), b"bundled client").unwrap();
+    let home = temp.path().join("home");
+    install_launcher(&home, &source).unwrap();
+    let program = executable(&home.join("runtime"), VERSION).unwrap();
+    assert_eq!(
+        fs::read(program.with_file_name("web").join("index.html")).unwrap(),
+        b"bundled client"
+    );
+}
+
+#[test]
+fn recovery_revalidates_the_database_after_the_data_home_moves() {
+    let (temp, mut service) = setup("#!/bin/sh\nexit 0\n");
+    let update = pending(&mut service);
+    snapshot(&service.backups, &update, service.free).unwrap();
+    fs::write(&update.database, b"original home").unwrap();
+    service.home = temp.path().join("moved-home");
+    fs::create_dir(&service.home).unwrap();
+    fs::write(Store::path(&service.home), b"moved home").unwrap();
+    assert!(
+        service
+            .rollback(RollbackReason::RollbackInterrupted)
+            .is_err()
+    );
+    assert_eq!(fs::read(&update.database).unwrap(), b"original home");
+    assert!(State::read(&service.root, FROM).unwrap().pending.is_some());
 }

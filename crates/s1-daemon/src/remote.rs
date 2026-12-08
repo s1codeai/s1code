@@ -8,6 +8,7 @@ pub use connect::{enrollment, unlink_offline};
 pub(crate) use management::admin;
 pub(crate) mod permissions;
 mod site;
+pub(crate) use site::bundled_web;
 mod tailscale;
 
 use crate::engine::Engine;
