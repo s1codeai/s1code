@@ -4,10 +4,10 @@ use super::{
 use crate::net::session::{MaintenanceCall, SessionInbox, Watched, exchange, greet};
 use s1_protocol::ops::{DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::update::{DaemonUpdateAccepted, ProtocolMismatchData};
-use s1_protocol::{ErrorCode, Op, PROTOCOL_VERSION, ProtocolVersion, RpcError};
+use s1_protocol::{ErrorCode, Op, PROTOCOL_VERSION, ProtocolVersion, Request, RpcError};
 use s1_transport::Connection;
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
 pub(super) async fn diagnose<'a>(
     client: &Http,
@@ -118,23 +118,52 @@ pub(super) async fn wait(
         if call.reply.is_closed() {
             continue;
         }
-        let result = request(entry, route, &call).await;
-        let restarting = result.as_ref().is_ok_and(|(restarting, _)| *restarting);
-        let _ = call.reply.send(result.map(|(_, value)| value));
-        if restarting {
-            return Next::Restarting;
+        let MaintenanceCall {
+            request: rpc,
+            reply,
+        } = call;
+        if let Some(next) = complete(wake.clone(), request(entry, route, &rpc), reply).await {
+            return next;
         }
     }
+}
+
+async fn complete(
+    mut lifecycle: watch::Receiver<Wake>,
+    response: impl Future<Output = Result<(bool, serde_json::Value), RpcError>>,
+    reply: oneshot::Sender<Result<serde_json::Value, RpcError>>,
+) -> Option<Next> {
+    let result = tokio::select! {
+        biased;
+        state = lifecycle.wait_for(|state| !state.online) => {
+            return Some(if state.is_ok() { Next::Wake } else { Next::Closed });
+        }
+        result = response => result,
+    };
+    let next = match &result {
+        Ok((true, _)) => Some(Next::Restarting),
+        Err(error)
+            if matches!(
+                error.code,
+                ErrorCode::Disconnected | ErrorCode::ProtocolMismatch
+            ) =>
+        {
+            Some(Next::Wake)
+        }
+        Ok((false, _)) | Err(_) => None,
+    };
+    let _ = reply.send(result.map(|(_, value)| value));
+    next
 }
 
 async fn request(
     entry: &mut Saved,
     route: &Route,
-    call: &MaintenanceCall,
+    rpc: &Request,
 ) -> Result<(bool, serde_json::Value), RpcError> {
-    let params = if call.request.op == DaemonUpdate::NAME {
-        Some(call.request.params::<DaemonUpdate>()?)
-    } else if call.request.op == DaemonReleaseGet::NAME {
+    let params = if rpc.op == DaemonUpdate::NAME {
+        Some(rpc.params::<DaemonUpdate>()?)
+    } else if rpc.op == DaemonReleaseGet::NAME {
         None
     } else {
         return Err(ErrorCode::HandshakeRequired.into());
@@ -146,7 +175,7 @@ async fn request(
         return Err(ErrorCode::InsufficientScope.into());
     }
     let response = tokio::select! {
-        reply = exchange(&mut conn, &call.request) => reply?,
+        reply = exchange(&mut conn, rpc) => reply?,
         () = super::delay(crate::updates::RECONNECT_TIMEOUT) => return Err(ErrorCode::Disconnected.into()),
     };
     let value = response.into_result()?;
@@ -173,4 +202,40 @@ fn rpc_error(error: Failure) -> RpcError {
         ErrorCode::Disconnected
     };
     RpcError::new(code).with("reason", error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::future;
+
+    #[tokio::test(start_paused = true)]
+    async fn removing_a_machine_closes_an_inflight_maintenance_request() {
+        let (owner, wake) = watch::channel(Wake::default());
+        let (reply, received) = oneshot::channel();
+        let response = async {
+            drop(owner);
+            future::pending().await
+        };
+        let result = tokio::time::timeout(Duration::from_secs(1), complete(wake, response, reply))
+            .await
+            .unwrap();
+        assert!(matches!(result, Some(Next::Closed)));
+        assert!(received.await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_changed_endpoint_returns_to_normal_discovery() {
+        let (_owner, wake) = watch::channel(Wake::default());
+        let (reply, received) = oneshot::channel();
+        let response = future::ready(Err(ErrorCode::Disconnected.into()));
+        assert!(matches!(
+            complete(wake, response, reply).await,
+            Some(Next::Wake)
+        ));
+        assert_eq!(
+            received.await.unwrap().unwrap_err().code,
+            ErrorCode::Disconnected
+        );
+    }
 }
