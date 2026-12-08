@@ -122,6 +122,45 @@ impl Maintenance {
         Ok((local, machine))
     }
 
+    async fn verify_relinked(
+        &self,
+        id: &str,
+        selected: &Target,
+        request: Request,
+        binary: Option<Binary>,
+    ) -> Result<AgentUpdateStatus, AgentUpdateFailure> {
+        let mut expected = request.previous;
+        if !binary
+            .as_ref()
+            .zip(expected.binary.as_ref())
+            .is_some_and(|(now, previous)| now.resolved == previous.resolved)
+        {
+            return Err(AgentUpdateFailure::InstallationChanged);
+        }
+        expected.binary = binary;
+        let owner = self
+            .detect(
+                id,
+                selected.kind,
+                &selected.command,
+                request.version.as_ref(),
+                selected.custom,
+            )
+            .await;
+        if owner != expected {
+            return Err(AgentUpdateFailure::InstallationChanged);
+        }
+        let current = self.installed_version(id, selected).await;
+        let latest = self.latest(selected.kind, &owner, true).await;
+        if super::status(current.as_ref(), latest.version.as_ref())
+            == s1_protocol::update::VersionStatus::Current
+        {
+            Ok(AgentUpdateStatus::Unchanged)
+        } else {
+            Err(AgentUpdateFailure::InstallationChanged)
+        }
+    }
+
     pub(crate) async fn run(
         &self,
         id: &str,
@@ -157,8 +196,12 @@ impl Maintenance {
             .maintenance_target(id)
             .filter(|target| target.kind == request.kind)
             .ok_or(InstallationChanged)?;
-        if Binary::find(&selected.command) != request.previous.binary {
-            return Err(InstallationChanged);
+        let binary = Binary::find(&selected.command);
+        if binary != request.previous.binary {
+            if !launcher.settings().get().maintenance.agent_update_checks() {
+                return Err(InstallationChanged);
+            }
+            return self.verify_relinked(id, &selected, request, binary).await;
         }
 
         let before = self.installed_version(id, &selected).await;
