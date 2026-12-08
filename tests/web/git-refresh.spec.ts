@@ -256,13 +256,14 @@ test("the commit graph refreshes from Git refs before and after a daemon reconne
     git(root, "update-ref", "HEAD", next, previous);
     return message;
   };
+  const row = (message: string) => graph.getByRole("button", { name: `Commit details for ${message}`, exact: true });
   const before = advance("Update the graph from outside s1code");
-  await expect(graph.getByText(before, { exact: true })).toBeVisible();
+  await expect(row(before)).toBeVisible();
 
   const reconnected = page.waitForEvent("websocket", (socket) => new URL(socket.url()).pathname === "/s1-dev/socket");
   expect((await call(origin, "daemon.restart")).ok).toBe(true);
   await reconnected;
-  await expect(graph.getByText(before, { exact: true })).toBeVisible();
+  await expect(row(before)).toBeVisible();
   const after = advance("Update the graph after reconnect");
-  await expect(graph.getByText(after, { exact: true })).toBeVisible();
+  await expect(row(after)).toBeVisible();
 });

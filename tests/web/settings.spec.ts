@@ -88,7 +88,7 @@ test("Worktree branch naming preserves each project override across reloads", as
     await prefix.press("Enter");
     await expect(prefix).toHaveValue("Team/");
     await chooseWorkspace();
-    await expect(mode).toContainText("Use default (Static prefix)");
+    await expect(mode).toContainText("Inherit (Static prefix)");
     await mode.click();
     await id("setting-branch-naming-mode-custom").click();
     await instructions.fill(detail);

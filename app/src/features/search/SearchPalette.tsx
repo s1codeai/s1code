@@ -133,17 +133,21 @@ function appCommands(): PaletteCommand[] {
     { id: "action:browse-prs", label: t("forge.pullRequests"), group, icon: "pull-request", run: () => openForgePage("pullRequests") },
     { id: "action:browse-issues", label: t("forge.issues"), group, icon: "info", run: () => openForgePage("issues") },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
-    ...(query().trim() ? [diffSettingsPage, ...diffSettingsRows()] : []).map((entry): PaletteCommand => ({
-      id: `setting:${entry.id}`, label: entry.label(), group, icon: "diff",
-      keywords: (["en", "zh-CN"] as const).flatMap(entry.terms),
-      run: () => {
-        setSettingsOpen(true);
-        openSetting("diffs", entry === diffSettingsPage ? undefined : entry.id);
-      },
-    })),
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
   ];
+}
+
+function diffSettings(): PaletteCommand[] {
+  const group = t("settings.page.diffs");
+  return (query().trim() ? [diffSettingsPage, ...diffSettingsRows()] : []).map((entry) => ({
+    id: `setting:${entry.id}`, label: entry.label(), group, icon: "diff",
+    keywords: (["en", "zh-CN"] as const).flatMap(entry.terms),
+    run: () => {
+      setSettingsOpen(true);
+      openSetting("diffs", entry === diffSettingsPage ? undefined : entry.id);
+    },
+  }));
 }
 
 function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
@@ -246,7 +250,7 @@ function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | unde
 function paletteCommands(draft: GitInitTarget | undefined): PaletteCommand[] {
   const active = currentThread();
   return [
-    ...appCommands(), ...gitSettings(), ...gitCommands(active, draft),
+    ...appCommands(), ...gitSettings(), ...gitCommands(active, draft), ...diffSettings(),
     ...chatCommands(), ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(),
   ];
 }
