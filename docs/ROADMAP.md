@@ -78,9 +78,9 @@
 
 ## 里程碑与进度
 
-> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r12「M4b 照 T3 一键更新重排」**（已采纳，2026-12-08）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
+> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r13「M4b 补兼容恢复、运行文件清理与安装包」**（已采纳，2026-12-08）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 118/151，进行中 8。
+**窗口内总进度**：⛔ 受阻 · 已完成 118/153，进行中 9，受阻 2。
 
 ### 执行顺序
 
@@ -94,7 +94,7 @@
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 自动化轨道 | 第 2–5 周（12-08 → 01-04） | M6 | ✅ 已完成 · 已完成 9/9 |
 | [M3a：远程客户端：WebSocket、配对、Noise、Tailscale](#m3a远程客户端websocket配对noisetailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | ✅ 已完成 · 已完成 8/8 |
 | [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | 🔄 进行中 · 已完成 6/7，进行中 1 |
-| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | 🔄 进行中 · 已完成 0/8，进行中 4 |
+| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | ⛔ 受阻 · 已完成 0/10，进行中 5，受阻 2 |
 | [M12：右侧工作台：详情卡、五类面板与工具视图](#m12右侧工作台详情卡五类面板与工具视图) | 界面轨道 | 第 1 周（12-01 → 12-07） | M2、M11 | ✅ 已完成 · 已完成 10/10 |
 | [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 1–6 周（12-01 → 01-11） | M11 | 🔄 进行中 · 已完成 13/15，进行中 1 |
 | [M13：用量监控](#m13用量监控) | 接入轨道 | 第 5–7 周（12-29 → 01-18） | M8 | 🔄 进行中 · 已完成 3/6，进行中 2 |
@@ -418,7 +418,7 @@ flowchart LR
 
 ### M4b：打包、常驻与一键更新
 
-**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：🔄 进行中 · 已完成 0/8，进行中 4
+**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：⛔ 受阻 · 已完成 0/10，进行中 5，受阻 2
 
 **目标。** s1code 以签名的 macOS 应用发布并自动升级；客户端照 T3 一键更新所有已连接机器上的 Agent CLI、Daemon 与本机应用，Daemon 失败自动回滚。
 
@@ -426,14 +426,16 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M4b.1` | **签名的 macOS 应用**：Developer ID 签名与公证的 macOS 应用，`nsh package` 产物经 CI 发布到 GitHub Releases | M | CI、scripts |
-| ⬜ 未开始 | `M4b.2` | **应用自更新与通道**：`nsh-updater` 的 `github` 源加公钥：`stable` 与 `nightly` 两个通道、签名 `latest.json`、增量补丁与 `.nshpkg` 代码包；关于页切换通道、查看更新说明；应用升级后按包内版本重启本机 Daemon | M | CI、N、A |
+| ⛔ 受阻 | `M4b.1` | **签名的 macOS 应用**：Developer ID 签名与公证的 macOS 应用，`nsh package` 产物经 CI 发布到 GitHub Releases<br>备注：等待 Apple Developer Program 审核 | M | CI、scripts |
+| ⛔ 受阻 | `M4b.2` | **应用自更新与通道**：`nsh-updater` 的 `github` 源加公钥：`stable` 与 `nightly` 两个通道、签名 `latest.json`、增量补丁与 `.nshpkg` 代码包；关于页切换通道、查看更新说明；应用升级后按包内版本重启本机 Daemon<br>备注：依赖 M4b.1 的 Developer ID | M | CI、N、A |
 | ⬜ 未开始 | `M4b.3` | **Keychain 存储私钥**：Keychain 存储私钥 | S | N |
 | 🔄 进行中 | `M4b.4` | **Daemon launcher 与远程自更新**：照 T3 `serviceLauncher`、`selfUpdate`：GitHub Release 归档下载与 `SHA256SUMS`、签名校验，预检，数据库快照，试运行 `prepared` 握手，持久提交与回滚；`server.update`（含 `stage_only` 与进度事件）与握手结果里的 `update_outcome`<br>备注：t3/remote-updates-installer | L | P、D、C |
-| 🔄 进行中 | `M4b.5` | **一键更新入口与版本兼容**：照 T3 `SidebarUpdatePill`、`UpdateEverythingDialog`、`SidebarUpdateCapsule`：侧栏更新入口、逐机确认框、逐机进度、失败重试、本机应用倒计时与「稍后」；设置里环境、Agent、关于三页的更新动作；版本落后提示<br>备注：t3/remote-updates-installer | L | C、N、A |
+| 🔄 进行中 | `M4b.5` | **一键更新入口与版本兼容**：照 T3 `SidebarUpdatePill`、`UpdateEverythingDialog`、`SidebarUpdateCapsule`：侧栏更新入口、逐机确认框、逐机进度、失败重试、本机应用倒计时与「稍后」；设置里环境、Agent、关于三页的更新动作；版本落后提示<br>备注：t3/remote-updates-installer；维护连接在 t3/update-compat | L | C、N、A |
 | 🔄 进行中 | `M4b.6` | **Agent CLI 一键升级**：照 T3 `maintenanceResolver`、`providerMaintenanceRunner`：按安装方式升级各驱动的 CLI，手动兜底；`agent.update` 与 Agent 快照里的版本提示与升级状态；设置开关关闭最新版本检查<br>备注：t3/remote-updates-installer | L | P、D、C、A |
 | 🔄 进行中 | `M4b.7` | **Daemon 发布流水线**：打 tag 时 CI 产出 Linux 静态与 macOS 的 `s1-daemon` 归档、`SHA256SUMS` 与签名并发布 GitHub Release；版本号带 `stable` 与 `nightly` 通道<br>备注：t3/remote-updates-installer | M | CI、scripts |
 | ⬜ 未开始 | `M4b.8` | **重启后继续线程**：照 T3 `RestartContinuation`：Daemon 更新、崩溃或重启后，自动继续受支持的运行中线程；归档、已停止或等待审批的线程不继续，同一轮连续恢复最多 3 次 | M | D、A |
+| 🔄 进行中 | `M4b.9` | **旧版本运行文件清理**：照 T3 `pinnedRuntime` 的清理：launcher 在提交、回滚落定与启动时清理旧运行文件、废弃暂存与已落定的数据库快照，保留当前与上一个版本及被引用的版本；`service status` 报告占用<br>备注：t3/update-prune | M | D |
+| ⬜ 未开始 | `M4b.10` | **安装包与首次启动**：开发者 2026-12-08 定为更新做完之后再做：签名公证的 DMG、应用即安装器的首次启动体验、远端机器一行安装脚本（结尾给出配对链接）与正式的手动更新命令；依赖 M4b.1 的 Developer ID | L | CI、scripts、N、A |
 
 **范围调整（2026-12-06）。** 开发者确认多端以 Mac 为主，移动端与其他桌面维持在 `LATER.7`；远程开发需要远端 Daemon 可远程更新，因此 M4b 从窗口之后提前，并吸收远程更新。
 
@@ -447,9 +449,15 @@ flowchart LR
 
 **本机 Daemon。** 本机 Daemon 由应用从包内启动；应用升级后若本机 Daemon 版本与应用不一致，按包内版本重启，对应 T3 的桌面托管后端。
 
-**版本兼容。** 握手交换协议版本；客户端比 Daemon 新时提示更新 Daemon；主版本不兼容时只允许调用更新相关请求。
+**版本兼容（照 T3 `packages/client-runtime/src/connection/compatibility.ts` 的 `updateOutdatedHost`）。** 握手交换协议版本；客户端比 Daemon 新时提示更新 Daemon。主版本不兼容且 Daemon 较旧时，客户端显式发起维护连接：Daemon 在票据与升级握手上放行并记入票据，握手失败的错误数据带回 Daemon 版本与更新能力，该连接只能调用 `daemon.info`、`daemon.release`、`daemon.update`（本机所有者另可 `daemon.restart`），远程权限照常校验；这些请求、维护标记、握手错误数据与 `update_outcome` 的线上形状冻结，后续主版本不得改动。Daemon 较新时提示更新本应用。
 
-**验收。** 假发布源与沙盒 launcher：正常升级、预检失败、试运行未就绪回滚并恢复快照、升级期间断线重连、版本不兼容提示；校验和或签名被篡改的归档被拒；假安装器下各安装方式的 Agent CLI 升级与手动兜底；双 Daemon 测试架上从客户端一键更新本机与远端。
+**旧版本运行文件（照 T3 `apps/server/src/cloud/pinnedRuntime.ts` 的清理）。** launcher 在提交或回滚落定后、以及启动时清理 `runtime/versions/` 下的旧运行文件、废弃暂存目录与已落定更新的数据库快照：保留当前版本、上一个已提交版本、持久状态引用的版本与一小时内完成或暂存的目录；持锁复核后先改名为 `.pruned-*` 再删除，被中断的清理下次补完；`service status` 报告运行文件占用。
+
+**手动更新命令（2026-12-08）。** 不能自行更新的机器只显示「需要手动更新」，不提供复制命令；正式安装命令随 M4b.10 的签名安装包一起上线。
+
+**发布签名（2026-12-08）。** Ed25519 发布密钥已生成并配置到 GitHub（secret `S1_RELEASE_SIGNING_KEY`、variable `S1_RELEASE_PUBLIC_KEY`）。
+
+**验收。** 假发布源与沙盒 launcher：正常升级、预检失败、试运行未就绪回滚并恢复快照、升级期间断线重连、主版本不兼容时经维护连接一键更新、连续两次升级后只剩应保留的运行文件；校验和或签名被篡改的归档被拒；假安装器下各安装方式的 Agent CLI 升级与手动兜底；双 Daemon 测试架上从客户端一键更新本机与远端。
 
 **风险。** 签名私钥保管（离线根密钥加发布密钥，照 `nsh certify`）；macOS 签名与公证依赖开发者的 Apple Developer 账号（2026-12-08 已申请，待审核）。
 
@@ -708,6 +716,17 @@ flowchart LR
 
 每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。
 
+#### r13「M4b 补兼容恢复、运行文件清理与安装包」（2026-12-08，已采纳，自 r12 分叉）
+
+M4b 补齐主版本不兼容时的维护连接一键更新、旧版本运行文件清理，并把安装包与首次启动列为 M4b.10；记录手动更新命令暂缓与发布签名已配置。
+
+| 类型 | 对象 | 原因 |
+| :--- | :--- | :--- |
+| 调整范围 | `M4b` | 开发者 2026-12-08 要求主版本不兼容时也能一键修复、旧版本运行文件必须清理；手动更新命令暂缓到安装包上线 |
+| 调整范围 | `M4b.5` | 版本兼容改为照 T3 `updateOutdatedHost` 的维护连接，并冻结恢复请求的线上形状 |
+| 新增 | `M4b.9` | 每次自更新都会留下一份运行文件，开发者要求清理 |
+| 新增 | `M4b.10` | 开发者确认安装包在更新功能之后做，纳入路线图跟踪 |
+
 #### r12「M4b 照 T3 一键更新重排」（2026-12-08，已采纳，自 r11 分叉）
 
 照 T3 一键更新重排 M4b：客户端编排各机 Agent CLI、Daemon 与本机应用的升级，新增 Agent CLI 一键升级、Daemon 发布流水线与重启后继续线程，发布源改为 GitHub Releases。
@@ -723,25 +742,9 @@ flowchart LR
 | 新增 | `M4b.7` | Daemon 自更新需要钉定版本的 GitHub Release 归档 |
 | 新增 | `M4b.8` | 照 T3：更新会直接中断运行中线程，重启后继续线程是配套能力 |
 
-#### r11「路线图条目指向当前路径」（2026-12-07，已采纳，自 r10 分叉）
-
-同步代码重组与移除研究文档目录后的路线图路径引用：将已移动或重命名的源码路径更新为当前位置，移除已删除研究文档与原型目录的引用，并在需要出处处改指当前实现代码或架构与前端文档；不改动任何条目范围、顺序与状态。
-
-| 类型 | 对象 | 原因 |
-| :--- | :--- | :--- |
-| 调整范围 | `M16` | 块 `B1` 中的 `git/status.rs` 已重命名为 `git/thread_status.rs` |
-| 调整范围 | `M11` | 移除已删除的 `crates/s1-client-core/fixtures/<场景>.jsonl`，改指 `crates/s1-provider/src/fake/scenarios.rs`、`crates/s1-provider/src/fake/development/` 与 `docs/ARCHITECTURE.md` §13.4 |
-| 调整范围 | `M5` | 移除已删除的 `docs/research/t3-checkpoints.md`，改指 `docs/ARCHITECTURE.md` §7.2 及 `crates/s1-daemon/src/checkpoint.rs`、`crates/s1-daemon/src/checkpoint/` |
-| 调整范围 | `M5.1` | 将已移除的 `mcp/worktree.rs` 更新为当前路径 `crates/s1-daemon/src/git/repo.rs`、`crates/s1-daemon/src/worktree/registration.rs` 与 `crates/s1-daemon/src/git/process.rs` |
-| 调整范围 | `M6` | 将已移除的 `crates/s1-daemon/src/mcp/worktree.rs:199` 更新为 `crates/s1-daemon/src/worktree/registration.rs` 的 `managed_path` |
-| 调整范围 | `M12` | 移除已删除的 `docs/research/workbench-panels.md`，改指 `docs/FRONTEND.md` §3.2 |
-| 调整范围 | `M12.1` | 移除已在 PR 24 删除的 `docs/prototype/` 引用 |
-| 调整范围 | `M8` | 将已拆分的 `crates/s1-acp/src/agy_children.rs` 更新为 `crates/s1-acp/src/agy/` |
-| 调整范围 | `M14` | 移除已删除的 `docs/research/orca-bots.md` 引用 |
-| 调整范围 | `M15` | 移除已删除的 `docs/research/orca-bots.md` 引用 |
-
 更早的修订只列标题，逐项调整见 `docs/roadmap/revisions/` 或可视化页面：
 
+- r11「路线图条目指向当前路径」（2026-12-07）
 - r10「Providers 设置与添加流程重做」（2026-12-06）
 - r9「Git 管理追平 T3」（2026-12-06）
 - r8「按 12-06 实际交付校准 Provider、用量与设置」（2026-12-06）
