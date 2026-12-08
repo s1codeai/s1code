@@ -178,7 +178,6 @@ pub struct UpdateMachineView {
     pub started_at: Option<f64>,
     pub failure: Option<UpdateFailureView>,
     pub retry: bool,
-    pub manual_command: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
@@ -331,16 +330,6 @@ fn handshake(env: &str) -> Handshake {
     })
 }
 
-fn manual_command(machine: &core::MachinePlan, target: &str) -> Option<String> {
-    if machine.skip != Some(core::Skip::ManualUpdate) {
-        return None;
-    }
-    let version = target.trim_start_matches('v');
-    Some(format!(
-        "cargo install --locked --git https://github.com/s1codeai/s1code --tag v{version} s1-daemon"
-    ))
-}
-
 fn connection_error(live: &Live) -> Option<FailureCode> {
     live.remote
         .as_ref()
@@ -419,7 +408,6 @@ fn machine_view(
             })
         })
         .collect();
-    let manual_command = manual_command(&machine, target);
     UpdateMachineView {
         env_id: machine.id,
         label: machine.label,
@@ -443,7 +431,6 @@ fn machine_view(
         started_at: row.map(|row| row.started_at as f64),
         failure: failure.map(Into::into),
         retry,
-        manual_command,
     }
 }
 

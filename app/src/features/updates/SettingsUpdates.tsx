@@ -55,11 +55,7 @@ export function MachineUpdateButton(props: { envId: string }) {
     <If when={updateMachine(props.envId)}>
       {(machine) => (
         <If when={machine().retry} else={
-          <If when={machine().action} else={
-            <If when={machine().manualCommand}>
-              {(command) => <Button variant="outline" icon="copy" label={t("updates.copyCommand")} onPress={() => copyText(command())} testID={`copy-update-${props.envId}`} />}
-            </If>
-          }>
+          <If when={machine().action}>
             <Button variant="outline" icon="arrow-down" label={machine().action === "restartBundled" ? t("updates.restart") : t("updates.confirm")}
               disabled={updateBusy()} onPress={() => openUpdates("machine", props.envId)} testID={`update-machine-${props.envId}`} />
           </If>
