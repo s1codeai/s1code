@@ -531,3 +531,15 @@ async fn updates_app_downloads_with_fleet_and_later_defers_installation() {
         );
     }
 }
+
+#[test]
+fn updates_preserve_typed_daemon_rpc_failures() {
+    let failure = s1_protocol::update::DaemonUpdateFailure::InsufficientDisk;
+    let err = s1_protocol::RpcError::new(ErrorCode::UpdateFailed)
+        .with("failure", serde_json::to_value(&failure).unwrap());
+    assert_eq!(Problem::from(err), Problem::Daemon(failure));
+    assert_eq!(
+        Problem::from(s1_protocol::RpcError::new(ErrorCode::InsufficientScope)),
+        Problem::Rpc(ErrorCode::InsufficientScope)
+    );
+}

@@ -30,6 +30,19 @@ pub enum Problem {
     Timeout,
 }
 
+impl From<s1_protocol::RpcError> for Problem {
+    fn from(mut error: s1_protocol::RpcError) -> Self {
+        if matches!(
+            error.code,
+            ErrorCode::UpdateFailed | ErrorCode::UpdateUnsupported
+        ) && let Some(failure) = error.params.remove("failure")
+        {
+            return serde_json::from_value(failure).map_or(Self::InvalidReply, Self::Daemon);
+        }
+        Self::Rpc(error.code)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Progress {
     Agents,

@@ -524,15 +524,14 @@ pub fn changed() {
     topics::post_updates();
 }
 
-async fn request<O: Op>(env: &str, params: &O::Params) -> Result<O::Output, ErrorCode> {
+async fn request<O: Op>(env: &str, params: &O::Params) -> Result<O::Output, s1_protocol::RpcError> {
     if !STATE.with_borrow(|state| connected(state, env)) {
-        return Err(ErrorCode::Disconnected);
+        return Err(ErrorCode::Disconnected.into());
     }
     crate::live::session(env)
         .ok_or(ErrorCode::Disconnected)?
         .request::<O>(params)
         .await
-        .map_err(|error| error.code)
 }
 
 pub fn check(refresh_agents: bool) {
@@ -569,7 +568,14 @@ pub fn check(refresh_agents: bool) {
             let reply = if primary.online {
                 match request::<DaemonReleaseGet>(LOCAL, &query).await {
                     Ok(release) => release,
-                    Err(ErrorCode::UpdateUnsupported | ErrorCode::UnknownOp) => None,
+                    Err(error)
+                        if matches!(
+                            error.code,
+                            ErrorCode::UpdateUnsupported | ErrorCode::UnknownOp
+                        ) =>
+                    {
+                        None
+                    }
                     Err(code) => {
                         eprintln!("daemon release lookup failed: {code:?}");
                         None
@@ -722,6 +728,7 @@ impl core::UpdateHost for Host {
             },
         )
         .await
+        .map_err(|error| error.code)
     }
 
     fn agent_observation(&self, env: &str, id: &str) -> core::AgentObservation {
@@ -744,21 +751,14 @@ impl core::UpdateHost for Host {
     ) -> Result<DaemonUpdateAccepted, Problem> {
         request::<DaemonUpdate>(env, &params)
             .await
-            .map_err(|error| {
-                crate::state::with_store(env, |store| {
-                    store
-                        .env()
-                        .daemon_update()
-                        .filter(|update| update.target_version == params.target_version)
-                        .and_then(|update| update.failure.clone())
-                })
-                .flatten()
-                .map_or(Problem::Rpc(error), Problem::Daemon)
-            })
+            .map_err(Problem::from)
     }
 
     async fn restart(&self, env: &str) -> Result<(), ErrorCode> {
-        request::<DaemonRestart>(env, &Empty {}).await.map(|_| ())
+        request::<DaemonRestart>(env, &Empty {})
+            .await
+            .map(|_| ())
+            .map_err(|error| error.code)
     }
 
     fn handshake(&self, env: &str) -> Handshake {
