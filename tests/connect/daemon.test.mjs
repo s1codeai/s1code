@@ -12,7 +12,8 @@ const base64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64url
 function device() {
   const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const jwk = keys.publicKey.export({ format: "jwk" });
-  return (url, token, method = "POST") => {
+  const thumbprint = hash(JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y }));
+  const prove = (url, token, method = "POST") => {
     const claims = {
       htu: url,
       htm: method,
@@ -29,6 +30,7 @@ function device() {
       )
     );
   };
+  return Object.assign(prove, { thumbprint });
 }
 
 test(
@@ -78,7 +80,7 @@ test(
           authorization: "DPoP " + access.access_token,
           "content-type": "application/json",
         },
-        body: "{}",
+        body: op === "connect" ? JSON.stringify({ clientKeyThumbprint: key.thumbprint }) : "{}",
       });
       assert.equal(res.status, 200);
       return res.json();

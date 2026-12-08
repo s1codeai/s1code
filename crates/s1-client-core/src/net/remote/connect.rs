@@ -188,6 +188,11 @@ impl Account {
         {
             return Err(Failure::InvalidResponse);
         }
+        let body = if op == "connect" {
+            json_body(serde_json::json!({ "clientKeyThumbprint": proof::thumbprint().await? }))?
+        } else {
+            b"{}".to_vec()
+        };
         let url = format!("{relay}/v1/environments/{id}/{op}");
         let proof = proof::sign("POST", &url, Some(&token.access_token)).await?;
         request(
@@ -201,7 +206,7 @@ impl Account {
                 ),
                 ("content-type".into(), "application/json".into()),
             ],
-            b"{}".to_vec(),
+            body,
         )
         .await
     }

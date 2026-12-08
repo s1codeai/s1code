@@ -158,6 +158,7 @@ export async function fakeRelay({ approveDevice = false } = {}) {
       checkedAt: data.checkedAt,
     };
   };
+  const devBrowsers = new Set();
   const server = http.createServer(async (req, res) => {
     const send = (body, status = 200) =>
       res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -223,7 +224,19 @@ export async function fakeRelay({ approveDevice = false } = {}) {
         res.writeHead(302, { location: callback.href }).end();
         return;
       }
-      if (path === "/oauth/device_authorization") {
+      const [route, search = ""] = path.split("?");
+      if (route === "/v1/dev_browser") {
+        const token = randomUUID();
+        devBrowsers.add(token);
+        return send({ id: token, token });
+      }
+      if (
+        (route === "/oauth/device_authorization" || route === "/oauth/token") &&
+        req.headers.origin &&
+        !devBrowsers.has(new URLSearchParams(search).get("__clerk_db_jwt"))
+      )
+        return send({ errors: [{ code: "dev_browser_unauthenticated" }] }, 401);
+      if (route === "/oauth/device_authorization") {
         const code = randomUUID();
         devices.set(code, approveDevice);
         return send({
@@ -234,7 +247,7 @@ export async function fakeRelay({ approveDevice = false } = {}) {
           interval: 1,
         });
       }
-      if (path === "/oauth/token") {
+      if (route === "/oauth/token") {
         if (b.grant_type === "authorization_code") {
           const grant = authorizations.get(b.code);
           assert.equal(grant?.challenge, hash(b.code_verifier));
@@ -365,6 +378,7 @@ export async function fakeRelay({ approveDevice = false } = {}) {
       const jkt = dpop(req, url, token);
       assert.equal(access.cnf.jkt, jkt);
       assert.ok(access.scope.split(" ").includes("environment:" + op));
+      if (op === "connect") assert.equal(b.clientProofKeyThumbprint ?? b.clientKeyThumbprint, jkt);
       return send(await callback(link, op === "connect", jkt));
     } catch {
       send({ code: "auth_invalid" }, 401);

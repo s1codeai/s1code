@@ -52,8 +52,9 @@ pub struct Login {
     config: Config,
 }
 
-async fn form(url: String, fields: &[(&str, &str)]) -> Result<(u16, Vec<u8>), Failure> {
-    let body = serde_urlencoded::to_string(fields).map_err(|_| Failure::InvalidResponse)?;
+static DEV_BROWSER: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+async fn post_form(url: String, body: &str) -> Result<(u16, Vec<u8>), Failure> {
     fetch(
         &http()?,
         "POST",
@@ -62,9 +63,67 @@ async fn form(url: String, fields: &[(&str, &str)]) -> Result<(u16, Vec<u8>), Fa
             "content-type".into(),
             "application/x-www-form-urlencoded".into(),
         )],
-        body.into_bytes(),
+        body.as_bytes().to_vec(),
     )
     .await
+}
+
+fn dev_browser_token(origin: &str) -> Option<String> {
+    let cached = DEV_BROWSER.lock().ok()?;
+    cached
+        .as_ref()
+        .filter(|(owner, _)| owner == origin)
+        .map(|(_, token)| token.clone())
+}
+
+fn dev_browser_required(status: u16, body: &[u8]) -> bool {
+    status == 401
+        && serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|value| {
+            value["errors"][0]["code"].as_str() == Some("dev_browser_unauthenticated")
+        })
+}
+
+async fn open_dev_browser(origin: &str) -> Result<String, Failure> {
+    #[derive(Deserialize)]
+    struct DevBrowser {
+        token: String,
+    }
+    let (status, body) = fetch(
+        &http()?,
+        "POST",
+        format!("{origin}/v1/dev_browser"),
+        vec![],
+        vec![],
+    )
+    .await?;
+    if status != 200 {
+        return Err(Failure::Authentication);
+    }
+    let opened: DevBrowser = serde_json::from_slice(&body).map_err(|_| Failure::InvalidResponse)?;
+    if let Ok(mut cached) = DEV_BROWSER.lock() {
+        *cached = Some((origin.to_owned(), opened.token.clone()));
+    }
+    Ok(opened.token)
+}
+
+async fn form(url: String, fields: &[(&str, &str)]) -> Result<(u16, Vec<u8>), Failure> {
+    let body = serde_urlencoded::to_string(fields).map_err(|_| Failure::InvalidResponse)?;
+    let target = Url::parse(&url).map_err(|_| Failure::InvalidLink)?;
+    let origin = super::base(&target)?;
+    let with_token = |token: &str| {
+        let mut target = target.clone();
+        target
+            .query_pairs_mut()
+            .append_pair("__clerk_db_jwt", token);
+        target.to_string()
+    };
+    let cached = dev_browser_token(&origin);
+    let (status, data) = post_form(cached.as_deref().map_or(url, with_token), &body).await?;
+    if !dev_browser_required(status, &data) {
+        return Ok((status, data));
+    }
+    let token = open_dev_browser(&origin).await?;
+    post_form(with_token(&token), &body).await
 }
 
 impl Config {

@@ -116,11 +116,14 @@ fn public_jwk(key: &ring::signature::EcdsaKeyPair) -> ProofJwk {
     }
 }
 
-pub(super) async fn verification_code() -> Result<String, Failure> {
+pub(super) async fn thumbprint() -> Result<String, Failure> {
     #[cfg(not(target_arch = "wasm32"))]
     let jwk = public_jwk(&key()?);
     #[cfg(target_arch = "wasm32")]
     let jwk = super::web::host()?.proof_material().await?.0;
-    let key = jwk.thumbprint().map_err(|_| Failure::InvalidResponse)?;
-    s1_protocol::connect::verification_code(&key).ok_or(Failure::InvalidResponse)
+    jwk.thumbprint().map_err(|_| Failure::InvalidResponse)
+}
+
+pub(super) async fn verification_code() -> Result<String, Failure> {
+    s1_protocol::connect::verification_code(&thumbprint().await?).ok_or(Failure::InvalidResponse)
 }
