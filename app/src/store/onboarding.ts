@@ -1,7 +1,9 @@
 import { Client } from "s1-native";
-import { loadStored, writeStored } from "../lib/persisted";
+import { completeOnboarding, prefs, prefsHydration } from "../features/settings/prefs";
 import { allThreads, catalogReady, environments, scratchProjects, workspaces } from "./session";
-import type { ActionResult, AgentKind, CallbackMode, TerminalStep, WelcomeImportSelection } from "./types";
+import type { ActionResult, AgentKind, CallbackMode, TerminalStep, FirstRunView } from "./types";
+
+export { completeOnboarding };
 
 export function firstRunWorkspace() {
   environments();
@@ -47,18 +49,17 @@ export async function createWelcomeProject(envId: string, path: string): Promise
 export const agentSessionImport = (envId: string, projectId: string, expectedWorkspaceRoot: string) =>
   Client.agentSessionImport(envId, projectId, expectedWorkspaceRoot);
 
-const selectionKey = (envId: string) => `welcome-import-selection:${envId}`;
-export const saveImportSelection = (envId: string, selection: WelcomeImportSelection | null) =>
-  writeStored(selectionKey(envId), JSON.stringify(selection));
-
-export async function readImportSelection(envId: string): Promise<WelcomeImportSelection | null> {
-  const raw = await loadStored(selectionKey(envId));
-  if (raw === null) return null;
-  const value = JSON.parse(raw);
-  if (value === null) return null;
-  const strings = (list: unknown) => Array.isArray(list) && list.every((key) => typeof key === "string");
-  if (!strings(value.keys) || !strings(value.knownKeys) || typeof value.optedOut !== "boolean") {
-    throw new Error("Invalid Welcome import selection");
-  }
-  return { keys: value.keys, knownKeys: value.knownKeys, optedOut: value.optedOut };
+export function firstRunDecision(): FirstRunView {
+  if (prefsHydration() !== "ready") return { decision: "pending", persistCompletion: false };
+  if (prefs().onboarding_completed_at) return { decision: "app", persistCompletion: false };
+  return firstRunWorkspace();
 }
+
+
+export async function resolveFirstRun() {
+  const gate = firstRunDecision();
+  if (gate.persistCompletion) await completeOnboarding();
+  return gate.decision;
+}
+
+export { readImportSelection, saveImportSelection } from "./welcomeSelection";

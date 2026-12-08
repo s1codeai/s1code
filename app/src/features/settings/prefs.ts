@@ -1,5 +1,3 @@
-import { firstRunWorkspace } from "../../store/onboarding";
-import type { FirstRunView } from "../../store/types";
 import { signal } from "nsh";
 import { loadStored, writeStored } from "../../lib/persisted";
 
@@ -83,12 +81,6 @@ export function restorePrefs(): Promise<boolean> {
   return restoring;
 }
 
-export function firstRunDecision(): FirstRunView {
-  if (hydration() !== "ready") return { decision: "pending", persistCompletion: false };
-  if (prefs().onboarding_completed_at) return { decision: "app", persistCompletion: false };
-  return firstRunWorkspace();
-}
-
 let completing: Promise<void> | undefined;
 export function completeOnboarding(): Promise<void> {
   if (!completing) completing = persistCompletion().finally(() => { completing = undefined; });
@@ -105,10 +97,4 @@ async function persistCompletion() {
     if (prefs().onboarding_completed_at === at) state.update((current) => ({ ...current, onboarding_completed_at: null }));
     throw error;
   }
-}
-
-export async function resolveFirstRun() {
-  const gate = firstRunDecision();
-  if (gate.persistCompletion) await completeOnboarding();
-  return gate.decision;
 }
