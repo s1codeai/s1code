@@ -51,7 +51,7 @@ function PlanRow(props: { row: UpdateMachineView }) {
       <View class="min-w-0 flex-1"><Txt weight="medium" shrink>{label()}</Txt></View>
       <View class="w-[126px] shrink-0"><Txt size="small" tone="2">{version()}</Txt></View>
       <View class="min-w-0 flex-1"><Txt size="small" tone="2" shrink>{agents()}</Txt></View>
-      <View class="w-16 shrink-0"><Txt size="small" tone="3" tabular>{props.row.running}</Txt></View>
+      <View class="w-16 shrink-0"><Txt size="small" tone={props.row.action && props.row.running > 0 ? "warning" : "3"} tabular>{props.row.action ? props.row.running : "—"}</Txt></View>
     </View>
   );
 }

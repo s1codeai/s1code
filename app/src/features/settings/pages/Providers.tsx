@@ -44,6 +44,7 @@ import { ProviderDefaults, ProviderModelList, providerModelListRows, providerMod
 const rows = {
   add: settingText("settings.provider.add"),
   healthInterval: settingText("settings.healthInterval", { aliases: ["settings.group.health"] }),
+  agentUpdateChecks: settingText("settings.agentUpdateChecks", { aliases: ["updates.everything"] }),
 };
 
 function providerRows(agent: AgentView) {
@@ -75,6 +76,7 @@ export const providersRows = () => [
   }),
   { ...rows.add, open: addProvider },
   { ...rows.healthInterval, open: showProviders },
+  { ...rows.agentUpdateChecks, open: showProviders },
 ];
 
 const groups = [
@@ -320,7 +322,7 @@ function Overview() {
         <FleetUpdateButton agents />
         <Button variant="solid" icon="plus" label={t("settings.model.add")} onPress={addProvider} testID="provider-add" />
       </View>
-      <AgentMaintenanceRows />
+      <AgentMaintenanceRows grouped />
       <Each of={populated()} key={(group) => group.id}>
         {(group) => (
           <View testID={`providers-group-${group().id}`}>
@@ -346,6 +348,14 @@ function HealthInterval() {
         disabled={!localOnline()}
         options={[0, 1, 5, 15, 30, 60].map((n) => ({ value: String(n), label: n === 0 ? t("settings.healthIntervalOff") : t("settings.minutes", { n }) }))}
         save={(value) => saveMaintenance({ healthCheckMinutes: Number(value) })}
+      />
+      <SwitchRow
+        entry={rows.agentUpdateChecks}
+        description={t("settings.agentUpdateChecksHint")}
+        testID="setting-agent-update-checks"
+        checked={settings().agentUpdateChecks}
+        disabled={!localOnline()}
+        save={(checked) => saveMaintenance({ agentUpdateChecks: checked })}
       />
     </SettingGroup>
   );

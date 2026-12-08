@@ -1653,6 +1653,14 @@ settings.healthInterval:
   en: "Check interval"
   zh-CN: "检查间隔"
 
+settings.agentUpdateChecks:
+  en: "Check for agent updates"
+  zh-CN: "检查智能体更新"
+
+settings.agentUpdateChecksHint:
+  en: "Look up newer agent CLI versions during health checks"
+  zh-CN: "健康检查时查询智能体 CLI 的新版本"
+
 settings.healthIntervalOff:
   en: "Off"
   zh-CN: "关闭"
@@ -7979,6 +7987,10 @@ updates.agents:
 updates.running:
   en: "Running"
   zh-CN: "运行中"
+
+updates.group:
+  en: "Updates"
+  zh-CN: "更新"
 
 updates.current:
   en: "Nothing to update."

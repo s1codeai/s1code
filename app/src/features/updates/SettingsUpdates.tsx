@@ -8,6 +8,7 @@ import { Button } from "../../ui/Button";
 import { DialogNotice } from "../../ui/Dialog";
 import { Glyph } from "../../ui/Glyph";
 import { Txt } from "../../ui/Txt";
+import { SettingGroup } from "../../ui/Setting";
 import { openUpdates } from "./dialog";
 import { agentStatusText, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
 
@@ -98,7 +99,7 @@ function AgentUpdateRow(props: { machine: UpdateMachineView; agent: AgentMainten
         </If>
       </View>
       <If when={props.agent.failure}>{(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}</If>
-      <If when={props.agent.progress}>{(progress) => <Txt size="small" tone="3" lines={2}>{progress()}</Txt>}</If>
+      <If when={updating() ? props.agent.progress : undefined}>{(progress) => <Txt size="small" tone="3" lines={2}>{progress()}</Txt>}</If>
       <If when={props.agent.output}>
         {(output) => (
           <View class="items-start gap-1">
@@ -111,20 +112,25 @@ function AgentUpdateRow(props: { machine: UpdateMachineView; agent: AgentMainten
   );
 }
 
-export function AgentMaintenanceRows(props: { localAgent?: string }) {
+export function AgentMaintenanceRows(props: { localAgent?: string; grouped?: boolean }) {
   const rows = () => updates().machines.flatMap((machine) => {
     const localAgent = props.localAgent;
     if (localAgent && machine.envId !== LOCAL) return [];
     const candidates = localAgent ? machine.agents.filter((agent) => agent.agentId === localAgent) : machine.agents;
     return candidates.map((agent) => ({ machine, agent }));
   });
+  const list = () => (
+    <View class="gap-1 px-2 py-2" testID="settings-agent-updates">
+      <Each of={rows()} key={({ machine, agent }) => `${machine.envId}/${agent.agentId}`}>{(row) => (
+        <AgentUpdateRow machine={row().machine} agent={row().agent} showMachine={!props.localAgent} />
+      )}</Each>
+    </View>
+  );
   return (
     <If when={rows().length > 0}>
-      <View class="gap-1 px-2 py-2" testID="settings-agent-updates">
-        <Each of={rows()} key={({ machine, agent }) => `${machine.envId}/${agent.agentId}`}>{(row) => (
-          <AgentUpdateRow machine={row().machine} agent={row().agent} showMachine={!props.localAgent} />
-        )}</Each>
-      </View>
+      <If when={props.grouped} else={list()}>
+        <SettingGroup label={t("updates.group")}>{list()}</SettingGroup>
+      </If>
     </If>
   );
 }
