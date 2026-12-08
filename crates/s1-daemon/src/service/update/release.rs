@@ -198,6 +198,14 @@ async fn bounded(
 
 impl ReleaseSource for GitHub {
     async fn latest(&self, track: ReleaseChannel) -> Result<Option<String>, Failure> {
+        #[cfg(feature = "fake-agent")]
+        if let Ok(version) = std::env::var("S1_TEST_RELEASE_VERSION") {
+            if version.is_empty() {
+                return Ok(None);
+            }
+            let found = channel(&version).ok_or(Failure::ReleaseNotFound)?;
+            return Ok((found == track).then_some(version));
+        }
         match track {
             ReleaseChannel::Stable => {
                 let url = format!("https://github.com/{REPOSITORY}/releases/latest");
