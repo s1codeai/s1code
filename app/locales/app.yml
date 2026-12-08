@@ -4867,16 +4867,16 @@ remote.none:
   zh-CN: "没有远程环境"
 
 remote.noneHint:
-  en: "Click Add environment to pair another environment, or connect one from S1 Connect."
-  zh-CN: "点击「添加环境」与另一个环境配对，或通过 S1 Connect 连接。"
+  en: "Click Add environment to pair one, or add one through S1 Connect."
+  zh-CN: "点击「添加环境」配对远程环境，或通过 S1 Connect 添加。"
 
 remote.forget.title:
   en: "Remove %{name} from this device?"
   zh-CN: "从此设备移除 %{name}？"
 
 remote.forget.body:
-  en: "This forgets its pairing, credentials and cached threads here. Switch it off instead to keep it saved."
-  zh-CN: "这会忘记它在此设备上的配对、凭据和缓存的对话。若想保留，可以改为关闭它。"
+  en: "This clears its pairing, credentials and cached chats on this device. Turn it off instead to keep it saved."
+  zh-CN: "这会清除此设备上保存的配对信息、凭据和缓存对话。如需保留，改为关闭即可。"
 
 remote.forget.action:
   en: "Remove from this device"
@@ -5307,8 +5307,8 @@ sharing.revokeCurrentBody:
   zh-CN: "这是你正在使用的设备，它会立即断开，之后必须重新配对。"
 
 sharing.noClients:
-  en: "No pairing links or client sessions."
-  zh-CN: "没有配对链接或客户端会话。"
+  en: "No pairing links or authorized devices"
+  zh-CN: "暂无配对链接或已授权设备"
 
 sharing.loading:
   en: "Loading…"
@@ -5415,8 +5415,8 @@ connect.awaitingCode:
   zh-CN: "等待宿主机批准，请确认宿主机上显示的代码为 %{code}。"
 
 connect.hostHint:
-  en: "Run s1-daemon connect link on the host, or manage it from a device with access management."
-  zh-CN: "在主机上运行 s1-daemon connect link，或在有访问管理权限的设备上管理它。"
+  en: "Run s1-daemon connect link on the host, or manage this from a device with access management."
+  zh-CN: "在主机上运行 s1-daemon connect link，或在具有访问管理权限的设备上管理。"
 
 connect.requireApproval:
   en: "Require approval for new devices"
@@ -5475,40 +5475,40 @@ connect.accountPage:
   zh-CN: "管理 S1 Connect"
 
 connect.accountHint:
-  en: "Environments registered to your account. Connections on this device are managed in Settings."
-  zh-CN: "注册在你账号下的环境。本设备上的连接在设置中管理。"
+  en: "Environments linked to your account. Manage connections on this device in Settings."
+  zh-CN: "已关联到你账号的环境。本设备上的连接请在设置中管理。"
 
 connect.thisMachineNamed:
   en: "%{name} (this machine)"
   zh-CN: "%{name}（本机）"
 
 connect.linkedAt:
-  en: "Linked %{age}"
-  zh-CN: "关联于%{age}"
+  en: "Linked · %{age}"
+  zh-CN: "已关联 · %{age}"
 
 connect.deregister:
-  en: "Deregister"
-  zh-CN: "注销登记"
+  en: "Unlink"
+  zh-CN: "解除关联"
 
 connect.deregisterTitle:
-  en: "Deregister this machine?"
-  zh-CN: "注销登记这台机器？"
+  en: "Unlink this environment?"
+  zh-CN: "解除此环境的关联？"
 
 connect.deregisterBody:
-  en: "It is removed from this account, its S1 Connect access is revoked and its tunnel is removed. Local connections on your devices are not changed."
-  zh-CN: "它会从此账号中移除，S1 Connect 访问权限会被撤销，隧道也会被删除。你设备上的本地连接不受影响。"
+  en: "This removes it from your account, revokes its S1 Connect access and removes its tunnel. Local connections on your devices aren't affected."
+  zh-CN: "此环境将从当前账号移除，S1 Connect 访问权限会被撤销，隧道也会删除。设备上的本地连接不受影响。"
 
 connect.setup.title:
   en: "Set up S1 Connect"
   zh-CN: "设置 S1 Connect"
 
 connect.setup.hint:
-  en: "Publish this environment and connect the rest, all in one place."
-  zh-CN: "在这里发布这个环境，并连接你的其他机器。"
+  en: "Link this environment and connect your others, all in one place."
+  zh-CN: "在这里关联此环境，并连接其他环境。"
 
 connect.setup.publish:
-  en: "Publish this environment"
-  zh-CN: "发布此环境"
+  en: "Link this environment"
+  zh-CN: "关联此环境"
 
 connect.setup.publishHint:
   en: "Your signed-in devices can reach it through S1 Connect."
@@ -5535,8 +5535,8 @@ connect.setup.enabled:
   zh-CN: "已开启 S1 Connect"
 
 connect.setup.noOthers:
-  en: "No other environments are published to your account yet."
-  zh-CN: "你的账号下还没有其他已发布的环境。"
+  en: "No other environments linked to your account yet"
+  zh-CN: "账号下还没有其他已关联的环境"
 
 connect.adding:
   en: "Adding…"
@@ -5552,11 +5552,11 @@ connect.notAdded:
 
 connect.approval.title:
   en: "A device wants to connect to %{env}"
-  zh-CN: "有设备想连接 %{env}"
+  zh-CN: "有设备请求连接到 %{env}"
 
 connect.approval.body:
   en: "%{device}. Approve only if it shows code %{code}."
-  zh-CN: "%{device}。只有它显示代码 %{code} 时才批准。"
+  zh-CN: "%{device}。请确认该设备显示验证码 %{code} 后再批准。"
 
 connect.approval.review:
   en: "Review"
@@ -5583,20 +5583,20 @@ connect.device.waiting:
   zh-CN: "等待批准 · %{code}"
 
 connect.device.trusted:
-  en: "%{code} · Trusted %{age}"
-  zh-CN: "%{code} · %{age}信任"
+  en: "%{code} · Trusted · %{age}"
+  zh-CN: "%{code} · 已信任 · %{age}"
 
 connect.device.none:
-  en: "No device has connected through S1 Connect yet."
-  zh-CN: "还没有设备通过 S1 Connect 连接。"
+  en: "No devices have connected through S1 Connect yet"
+  zh-CN: "还没有设备通过 S1 Connect 连接"
 
 connect.revokeTitle:
   en: "Revoke this device?"
-  zh-CN: "撤销这台设备？"
+  zh-CN: "撤销此设备的访问权限？"
 
 connect.revokeBody:
-  en: "Approval for new devices is off, so a revoked device that is still signed in can connect again on its own."
-  zh-CN: "新设备审批目前是关闭的，被撤销但仍登录着的设备可以自行重新连接。"
+  en: "New device approval is off, so a revoked device that stays signed in can reconnect on its own."
+  zh-CN: "当前未开启新设备批准，已撤销但仍保持登录的设备可自行重新连接。"
 
 sharing.createTitle:
   en: "Create pairing link"
@@ -5604,7 +5604,7 @@ sharing.createTitle:
 
 sharing.showingFor:
   en: "Showing access for"
-  zh-CN: "查看访问权限："
+  zh-CN: "当前环境"
 
 sharing.offline:
   en: "Offline"
@@ -5620,27 +5620,27 @@ connect.hostRequest.title:
 
 connect.hostRequest.reported:
   en: "Reported: %{platform} %{arch}, s1code %{version}"
-  zh-CN: "上报：%{platform} %{arch}，s1code %{version}"
+  zh-CN: "对方上报：%{platform} %{arch}，s1code %{version}"
 
 connect.hostRequest.seenFrom:
   en: "Seen from %{place}"
   zh-CN: "来自 %{place}"
 
 connect.hostRequest.requested:
-  en: "Requested %{age}"
-  zh-CN: "请求于%{age}"
+  en: "Requested · %{age}"
+  zh-CN: "发起请求 · %{age}"
 
 connect.hostRequest.keyMismatch:
   en: "This request's key does not match. Reject it."
   zh-CN: "这个请求的密钥不匹配，请拒绝。"
 
 connect.hostRequest.checkCode:
-  en: "Add it only if the machine shows this code."
-  zh-CN: "只有那台机器显示这个代码时才添加。"
+  en: "Add only if the machine shows this code."
+  zh-CN: "请确认该机器显示此验证码后再添加。"
 
 connect.hostRequest.waiting:
   en: "Waiting for the machine to connect"
-  zh-CN: "等待那台机器连接"
+  zh-CN: "等待该机器连接"
 
 connect.hostRequest.reject:
   en: "Reject"
@@ -5655,8 +5655,8 @@ remote.forget.menu:
   zh-CN: "从此设备移除…"
 
 remote.forget.relayBody:
-  en: "It stays on your S1 Connect account. Deregister it in Manage S1 Connect to remove it from the account."
-  zh-CN: "它仍会留在你的 S1 Connect 账号中。如需从账号移除，请在「管理 S1 Connect」中注销登记。"
+  en: "It stays on your S1 Connect account. Unlink it in Manage S1 Connect to remove it from your account."
+  zh-CN: "它仍会保留在你的 S1 Connect 账号中。如需从账号移除，请在「管理 S1 Connect」中解除关联。"
 
 env.pin:
   en: "Pin"
@@ -5675,11 +5675,11 @@ env.unpinNamed:
   zh-CN: "取消置顶 %{name}"
 
 env.switchOnNamed:
-  en: "Switch on %{name}"
+  en: "Turn on %{name}"
   zh-CN: "开启 %{name}"
 
 env.switchOffNamed:
-  en: "Switch off %{name}"
+  en: "Turn off %{name}"
   zh-CN: "关闭 %{name}"
 
 env.pinned:
@@ -5707,8 +5707,8 @@ env.rename.placeholder:
   zh-CN: "机器名称"
 
 env.rename.hint:
-  en: "Every device shows this name. Leave it empty to use the machine name."
-  zh-CN: "所有设备都会显示这个名称。留空则使用机器名称。"
+  en: "Shown on all devices. Leave blank to use the machine name."
+  zh-CN: "所有设备都会显示此名称，留空则使用机器名称。"
 
 env.rename.save:
   en: "Save"
@@ -5716,7 +5716,7 @@ env.rename.save:
 
 env.rename.tooLong:
   en: "Use %{max} characters or fewer."
-  zh-CN: "请不超过 %{max} 个字符。"
+  zh-CN: "最多输入 %{max} 个字符。"
 
 env.rename.notConnected:
   en: "Connect to this environment to rename it."
@@ -5727,11 +5727,11 @@ env.rename.hostTooOld:
   zh-CN: "请先更新此环境上的 s1code 再重命名。"
 
 env.rename.noSettingsWrite:
-  en: "Your session on this environment cannot change its settings."
-  zh-CN: "你在此环境上的会话无权修改它的设置。"
+  en: "Your session on this environment can't change its settings."
+  zh-CN: "当前会话无权修改此环境的设置。"
 
 connect.browserHint:
-  en: "Finish signing in in your browser. This window closes on its own."
+  en: "Complete sign-in in your browser. This window closes automatically."
   zh-CN: "请在浏览器中完成登录，完成后此窗口会自动关闭。"
 
 connect.openAgain:
@@ -5743,8 +5743,8 @@ welcome.headline:
   zh-CN: "设置你的智能体。"
 
 welcome.headlineHint:
-  en: "Install, sign in, paste a code."
-  zh-CN: "安装、登录、粘贴代码。"
+  en: "Install, sign in, or paste a sign-in code."
+  zh-CN: "安装、登录，或粘贴授权码。"
 
 welcome.headlineReady.one:
   en: "You're set. %{count} agent ready."
@@ -5764,7 +5764,7 @@ welcome.projects:
 
 welcome.projectsLater:
   en: "Projects · after your first agent is ready"
-  zh-CN: "项目 · 第一个智能体就绪后可导入"
+  zh-CN: "项目 · 第一个智能体可用后可导入"
 
 welcome.agent.checking:
   en: "Checking…"
@@ -5800,7 +5800,7 @@ welcome.agent.signInAction:
 
 welcome.install.starting:
   en: "Starting…"
-  zh-CN: "正在开始…"
+  zh-CN: "正在准备…"
 
 welcome.install.downloading:
   en: "Downloading…"
@@ -5811,8 +5811,8 @@ welcome.install.extracting:
   zh-CN: "正在解压…"
 
 welcome.install.verifying:
-  en: "Checking the install…"
-  zh-CN: "正在检查安装…"
+  en: "Verifying install…"
+  zh-CN: "正在验证安装…"
 
 welcome.install.done:
   en: "Installed"
@@ -5823,20 +5823,20 @@ welcome.install.failed:
   zh-CN: "安装失败"
 
 welcome.install.cancelled:
-  en: "Cancelled"
+  en: "Canceled"
   zh-CN: "已取消"
 
 welcome.auth.starting:
   en: "Starting sign-in…"
-  zh-CN: "正在开始登录…"
+  zh-CN: "正在启动登录…"
 
 welcome.auth.waiting:
   en: "Finish signing in on the page that opened."
   zh-CN: "请在打开的页面中完成登录。"
 
 welcome.auth.verifying:
-  en: "Checking your sign-in…"
-  zh-CN: "正在检查登录…"
+  en: "Verifying sign-in…"
+  zh-CN: "正在验证登录…"
 
 welcome.auth.done:
   en: "Signed in"
@@ -5851,20 +5851,20 @@ welcome.auth.open:
   zh-CN: "打开页面"
 
 welcome.auth.paste:
-  en: "Paste the code"
-  zh-CN: "粘贴代码"
+  en: "Paste sign-in code"
+  zh-CN: "粘贴授权码"
 
 welcome.auth.submit:
   en: "Continue"
   zh-CN: "继续"
 
 welcome.failure.install:
-  en: "The installer did not finish. Try again or install it from its website."
-  zh-CN: "安装程序没有完成。请重试，或从官网安装。"
+  en: "Installation didn't finish. Try again, or install it from the official website."
+  zh-CN: "安装未完成。请重试，或从官网安装。"
 
 welcome.failure.signIn:
-  en: "Sign-in did not finish. Try again."
-  zh-CN: "登录没有完成，请重试。"
+  en: "Sign-in didn't finish. Try again."
+  zh-CN: "登录未完成，请重试。"
 
 welcome.failure.verification:
   en: "The agent still reports that it is signed out."
@@ -5875,12 +5875,12 @@ welcome.failure.deviceCode:
   zh-CN: "请先在 ChatGPT 安全设置中开启设备码登录，然后重试。"
 
 welcome.failure.timedOut:
-  en: "This took too long. Try again."
-  zh-CN: "等待时间太长，请重试。"
+  en: "Timed out. Try again."
+  zh-CN: "等待超时，请重试。"
 
 welcome.projects.prompt:
   en: "Bring in your projects and their past chats."
-  zh-CN: "导入你的项目和过去的对话。"
+  zh-CN: "导入你的项目和历史对话。"
 
 welcome.projects.find:
   en: "Find my projects"
@@ -5924,7 +5924,7 @@ welcome.importing:
 
 welcome.starting:
   en: "Starting…"
-  zh-CN: "正在开始…"
+  zh-CN: "正在启动…"
 
 welcome.finishFailed:
   en: "Your settings could not be saved. Try again."
@@ -5939,16 +5939,16 @@ welcome.imported.other:
   zh-CN: "已导入 %{count} 个对话"
 
 welcome.importPartial:
-  en: "Some history was not imported"
-  zh-CN: "部分历史没有导入"
+  en: "Some history couldn't be imported"
+  zh-CN: "部分历史记录未能导入"
 
 welcome.reopenTitle:
   en: "Welcome setup"
-  zh-CN: "欢迎设置"
+  zh-CN: "初始设置"
 
 welcome.reopenHint:
-  en: "See your agents and import projects."
-  zh-CN: "查看你的智能体并导入项目。"
+  en: "Set up agents and import projects."
+  zh-CN: "设置智能体并导入项目。"
 
 welcome.reopen:
   en: "Open"
