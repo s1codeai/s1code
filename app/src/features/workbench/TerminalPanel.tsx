@@ -16,7 +16,7 @@ import { trackSelection } from "./selectionState";
 
 type Exit = { code: number | null };
 
-export function TerminalPanel(props: { threadId: string; terminalId: string; terminalNumber: number; onReopen?: (terminal: TerminalView) => void }) {
+export function TerminalPanel(props: { envId: string; threadId: string; terminalId: string; terminalNumber: number; onReopen?: (terminal: TerminalView) => void }) {
   const replaced = signal<{ from: string; to: string } | null>(null);
   const exit = signal<Exit | null>(null);
   const selection = signal<SelectionRecord | null>(null);
@@ -87,9 +87,9 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
     onReset: resetSelection,
     onAttach(id) {
       exit.set(null);
-      if (size) void terminalResize(id, size.cols, size.rows);
+      if (size) void terminalResize(id, size.cols, size.rows, props.envId);
     },
-  });
+  }, props.envId);
 
   effect(() => {
     const view = feed.view();
@@ -98,12 +98,12 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
 
   const send = (data: string) => {
     if (exit() !== null) return;
-    void terminalWrite(terminalId(), data);
+    void terminalWrite(terminalId(), data, props.envId);
   };
 
   const resize = (cols: number, rows: number) => {
     size = { cols, rows };
-    if (exit() === null) void terminalResize(terminalId(), cols, rows);
+    if (exit() === null) void terminalResize(terminalId(), cols, rows, props.envId);
   };
 
   const copyAll = () => {
@@ -136,7 +136,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; ter
   };
 
   const reopen = task(async () => {
-    const opened = await openTerminal(props.threadId);
+    const opened = await openTerminal(props.threadId, props.envId);
     if (opened.error) {
       report({ ok: false, code: opened.error });
       return;

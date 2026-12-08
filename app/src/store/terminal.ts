@@ -8,7 +8,7 @@ const DEFAULT_COLS = 120;
 const DEFAULT_ROWS = 30;
 
 export const terminalOpen = (threadId: string, cols: number, rows: number, envId: string = LOCAL) => Client.terminalOpen(envId, threadId, cols, rows);
-export const openTerminal = (threadId: string) => terminalOpen(threadId, DEFAULT_COLS, DEFAULT_ROWS);
+export const openTerminal = (threadId: string, envId: string = LOCAL) => terminalOpen(threadId, DEFAULT_COLS, DEFAULT_ROWS, envId);
 export const terminalList = (threadId: string, envId: string = LOCAL) => Client.terminalList(envId, threadId);
 export const terminalWrite = (id: string, data: string, envId: string = LOCAL) => Client.terminalWrite(envId, id, data);
 export const terminalResize = (id: string, cols: number, rows: number, envId: string = LOCAL) => Client.terminalResize(envId, id, cols, rows);
@@ -24,9 +24,11 @@ function terminalAttach(
     if (chunk.kind === "exit") onExit(chunk.code ?? null);
     else onData(chunk.data, chunk.kind === "reset");
   });
-  const off = onLocalConnectionChanged((connection) => {
-    if (connection === "online") void Client.terminalAttach(envId, id);
-  });
+  const off = envId === LOCAL
+    ? onLocalConnectionChanged((connection) => {
+      if (connection === "online") void Client.terminalAttach(envId, id);
+    })
+    : () => {};
   void Client.terminalAttach(envId, id);
   return () => {
     off();
@@ -47,7 +49,7 @@ export type TerminalFeed = {
   view: () => TerminalRef | undefined;
 };
 
-export function terminalFeed(id: () => string, options: TerminalFeedOptions): TerminalFeed {
+export function terminalFeed(id: () => string, options: TerminalFeedOptions, envId: string = LOCAL): TerminalFeed {
   const view = signal<TerminalRef | undefined>(undefined);
   let buffered: string[] = [];
   let attached: TerminalRef | undefined;
@@ -67,10 +69,10 @@ export function terminalFeed(id: () => string, options: TerminalFeedOptions): Te
 
   watch(id, (current) => {
     options.onAttach?.(current);
-    const stop = terminalAttach(current, show, options.onExit);
+    const stop = terminalAttach(current, show, options.onExit, envId);
     return () => {
       stop();
-      if (options.closeOnDispose) void terminalClose(current);
+      if (options.closeOnDispose) void terminalClose(current, envId);
     };
   });
 

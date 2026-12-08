@@ -15,7 +15,7 @@
 | 界面风格 | 文字优先的极简风格 | 见 FRONTEND.md §1 |
 | 国际化 | 从第一行界面代码起走 i18n；默认语言 `en`，随附 `zh-CN` | 文案与代码分离，英文同时是最终回退语言 |
 | 开发内环 | NSH Web 目标连接隔离的 Fake Daemon；原生专属改动在 macOS 验证 | Web 目标迭代最快，但与原生差异最大，不能只看 Web |
-| 远程认证 | 客户端与远程 Daemon 之间统一 Noise_IK | 一条握手路径，不再为 Tailscale 单独做签名挑战 |
+| 远程认证 | 配对码交换会话与 WebSocket 票据 | 对齐 `T3 Code` 的认证和撤销行为 |
 | 编排 | 完全照搬 T3 Code 的实现模式：33 个工具、本机 HTTP `/mcp`、唤醒与权限规则、peer link | T3 已经用真实使用与 eval 验证过；见 [ORCHESTRATION.md](./ORCHESTRATION.md) |
 | 并行写入 | 照 T3：子任务默认在父 checkout 里运行，需要隔离时用 `isolation: "worktree"` | 串行会把并行调研也拖成串行 |
 | 子任务唤醒 | 照 T3：异步子任务一到终态就唤醒父 Thread，同时已终态的合并为一条 | 父 Agent 能先处理早到的结果 |
@@ -32,7 +32,7 @@
 3. **接入照搬 T3 Code**：Claude Code 与 Codex 用各自的原生协议直连用户已安装的 CLI，做法与 T3 Code 一致；驱动层把两家的消息归一化成同一套条目模型，上层不区分来源。
 4. **本地与远程同构**：本机与远程开发机走同一套协议、状态机与同步机制。
 5. **编排照搬 T3**：所有线程默认挂载编排工具（Claude 下按需加载），子会话过程隔离，事件唤醒而非轮询，手动开启新上下文。
-6. **安全默认**：客户端连接不暴露裸 HTTP 端口；Daemon 只在本机回环地址提供 `/mcp` 给自己的 Agent（每会话 Bearer token），Daemon 之间照 T3 走 HTTPS 或 Tailscale 上的 OAuth；远程流量端到端加密，中继看不到明文；私钥不出 Rust。
+6. **安全默认**：本机编排的 `/mcp` 使用独立回环监听器和按会话签发的凭据。远程会话校验票据与授权范围。直连和 `S1 Connect` 的信任边界见 §6。
 
 | 阶段 | 范围 |
 | :--- | :--- |
@@ -46,9 +46,9 @@
 
 - **客户端**：桌面端启动时拉起并托管本机 `s1-daemon`（已在运行则复用），同时可连接任意多个远程 Daemon（称为环境）。关闭窗口不中断任何任务。
 - **`s1-daemon`**：单二进制，负责 Agent 进程生命周期、归一化、本机编排调度（§8）、权限裁决与 SQLite 持久化。
-- **`s1-relay`**：极简中继，只按 `daemon_id` 转发密文帧。
+- **`S1 Connect`**：中继处理账号和环境授权。会话流量经过独立的 `Cloudflare Tunnel`。
 
-图中标「设计」的节点（Tailscale、`s1-relay`）尚未实现，设计见 §6（多环境 peer link 见 §8 与 [ORCHESTRATION.md](./ORCHESTRATION.md) §9）。
+远程传输见 §6。多环境 peer link 的规划见 §8 与 [多 Agent 编排 §9](./ORCHESTRATION.md)。
 
 ```mermaid
 flowchart LR
@@ -60,10 +60,11 @@ flowchart LR
         N --- C
     end
 
-    subgraph Net["传输（统一 Transport + Noise_IK）"]
+    subgraph Net["传输（本地套接字与远程 WebSocket）"]
         L["Local<br/>Unix Socket"]
-        TS["Tailscale（设计）<br/>WebSocket"]
-        R["s1-relay（设计）<br/>WSS 密文转发"]
+        TS["Tailscale Serve<br/>HTTPS / WebSocket"]
+        R["S1 Connect<br/>Cloudflare Tunnel"]
+        W["Worker<br/>发现与签名授权"]
     end
 
     subgraph Host["开发机（Linux / macOS）"]
@@ -81,6 +82,8 @@ flowchart LR
     C <--> L
     C <--> TS
     C <--> R
+    C <-->|"DPoP"| W
+    W <-->|"签名回调"| R
     L <--> D
     TS <--> D
     R <--> D
@@ -92,16 +95,16 @@ flowchart LR
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `crates/s1-wire` | 帧格式与路由头。中继只依赖它，不随业务协议变化 |
+| `crates/s1-wire` | 客户端与 Daemon 共用的帧格式和会话头 |
 | `crates/s1-protocol` | RPC 信封、归一化事件与条目、DTO、错误码、版本协商 |
-| `crates/s1-transport` | 帧连接与本机 Unix Socket 的监听与连接；§6 设计的 `Transport` 抽象、远程传输、配对与 Noise_IK 将落在这里 |
+| `crates/s1-transport` | 本机 Unix 套接字与远程 WebSocket 字节流上的帧连接 |
 | `crates/s1-provider` | 驱动的公共接口（`Provider` trait、会话配置、上报事件、下发命令、状态）、Agent 注册表、登录 shell 环境探测、输出截断与行级 Diff。Daemon 集成测试通过开发依赖启用 `fake-agent`，用 `FakeProvider` 离线验证会话 |
 | `crates/s1-acp` | 通用 ACP 驱动：JSON-RPC stdio 握手（一次握手协商 v1 或 v2）、能力协商、`configOptions`、权限、HTTP `mcpServers` 与声明式配置（内置 `agy`、`dsh` 与自定义 `kind = "acp"`） |
 | `crates/s1-claude` | Claude Code 驱动：照 T3 的方式启动 `claude`，stream-json 收发，归一化与审批 |
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
 | `crates/s1-pi` | pi 原生驱动：`pi --mode rpc` 严格 JSONL、`--extension` 桥接 `/mcp` 与审批、`--no-session` 被动探测 |
 | `crates/s1-opencode` | OpenCode 原生驱动：托管带随机密码的 `opencode serve`（v2 API）、HTTP + SSE 归一化、`/mcp` 与指令注入 |
-| `crates/s1-daemon` | 无头 Daemon（`serve` / `agents` / `chat` CLI；`pair` / `devices` 规划见 §6）、SQLite、编排器与 `/mcp` |
+| `crates/s1-daemon` | 无头 Daemon（`serve`、`service`、`agents`、`chat`、`pair` 和 `devices`）、SQLite、编排器与 `/mcp` |
 | `crates/s1-client-core` | 客户端核心：连接管理、同步、把事件折叠成界面可读的状态。不依赖 NSH，可用 `cargo test` 独立测试 |
 | `app/` | NSH mixed 工程。`App.tsx` 是入口，`theme.json` 是设计令牌，`locales/` 是文案 |
 | `app/src/lib` | 响应式写法的唯一归属：`watch`、`task`、定时与帧、持久化信号。只依赖 `nsh`，其余各层都可引用 |
@@ -134,8 +137,8 @@ Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode �
 | 界面行为层 | `nsh/base` | 虚拟列表、Markdown、Diff、输入、弹层等的行为，不带外观 |
 | Agent 接入 | 自写的 stream-json 与 JSON-RPC 行协议层 | 照 T3 Code 的报文与流程实现，不依赖任何 Agent SDK，见 §9 |
 | MCP 编排桥 | `rmcp` | 官方 Rust MCP SDK，`/mcp` 上的 Streamable HTTP（`crates/s1-daemon/src/mcp/server.rs`） |
-| 异步与网络 | `tokio`；远程传输用 `axum`、`tokio-tungstenite`（设计） | Daemon、中继与客户端原生端共用 |
-| 加密 | `snow`、`x25519-dalek`（设计） | Noise 握手与静态密钥；不使用 Ed25519 签名 |
+| 异步与网络 | `tokio`、`hyper`、`tokio-tungstenite` | Daemon 与原生客户端共用 |
+| 加密 | `ring` | DPoP 的 ES256 验证与环境的 Ed25519 挑战签名 |
 | 持久化 | `rusqlite`（bundled，WAL） | 单文件、无外部依赖 |
 | 序列化与配置 | `serde`、`serde_json`、`toml`、`ulid` | — |
 
@@ -143,70 +146,45 @@ Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode �
 
 ## 6. 远程连接、配对与加密
 
-> 本节除本机 Unix Socket 连接（`crates/s1-transport/src/local.rs`）外都是设计，尚未实现。
-
 ### 6.1 传输
 
-所有业务通信跑在统一的双向帧流 `Transport` 上：
+本机客户端使用私有的 Unix 套接字。远程客户端通过独立的 HTTP 服务交换凭据，再用有效的 `rpc` 票据升级 `/ws`。升级后，WebSocket 二进制消息承载连续的字节流，读写双方沿用本机连接的 `FrameCodec`、协议协商、快照和事件序号。WebSocket 消息边界可以落在帧内。开发预览的 `--dev-ws` 与 Agent 的 `/mcp` 继续使用各自的监听器与认证。
 
-| 实现 | 通道 | 用途 |
-| :--- | :--- | :--- |
-| `LocalTransport` | Unix Domain Socket（`~/.s1code/run/daemon.sock`），按文件权限鉴权 | 桌面端连接自己托管的本机 Daemon |
-| `TailscaleTransport` | `ws://<host>.ts.net:<port>/ws` | Tailscale 内直连 |
-| `RelayTransport` | 双方主动出站连 `wss://<relay>/v1/tunnel` | 无 Tailscale 时穿透 |
+远程监听器默认绑定回环地址。首次使用系统分配的端口并将端口写入数据目录，重启时重新绑定。显式设置 `--remote-bind` 或 `S1_REMOTE_BIND` 可开放私网地址；服务检查 TCP 连接两端的地址。通配绑定只公布可达的私网接口，忽略容器和隔离网桥。客户端可匿名读取 `/.well-known/s1/environment`，按环境身份识别路由。
 
-Tailscale 与 Relay 之上都再跑一层 **`Noise_IK_25519_ChaChaPoly_BLAKE2s`**。认证只有这一条路径：Daemon 用白名单校验对端静态公钥。握手失败与不在白名单返回同一个错误，不泄露设备是否已配对。
+主机可通过 `s1-daemon pair --tailscale` 使用 MagicDNS 的 HTTPS 地址。它检查 `tailscale status --json`、证书能力、已响应的环境身份和 Serve 根路径的现有占用者，再使用 `tailscale serve --bg` 建立持久映射，默认端口为 `443`。证书尚在配置时，配对命令提示等待；环境描述只公布已验证的地址。客户端并行探测已保存的路由，为首选路由保留最多 500 毫秒的优先时间，通过可用路由重新协商协议、获取快照并恢复线程和终端订阅。会话就绪以收到首份环境快照为准；快照同步有独立的超时。在线客户端通过当前会话探测存活并重新获取端点，首选路由完成身份核对和快照同步后才切换。休眠唤醒和网络变化会提前触发探测。
 
-Phase 2 新增直连 HTTPS 或局域网传输时，只在 `s1-transport` 增加实现，业务协议与客户端不变。
-
-**仅供 Web 目标开发使用的本机 WebSocket**：`scripts/dev.sh`（日常预览）与 `scripts/web.sh`（自动化测试）通过同一个回环地址提供 NSH 页面与 Daemon 连接，参考 [T3 Code 的同源开发代理](https://github.com/pingdotgg/t3code/blob/main/apps/web/vite.config.ts#L1740-L1767)。代理校验 `Host` 和 WebSocket 的 `Origin`，消费短时一次性 ticket，再用进程内共享的独立凭证访问 Daemon 自己的回环端口。Daemon 的 `--dev-ws` 通过脚本在 debug 构建启用，验证凭证和 `Origin` 后按文本帧收发 JSON，复用原生客户端的 RPC 处理和状态归约。`dev.sh` 的数据目录与沙盒按 worktree 常驻在 `.s1dev/`，`web.sh` 每次用临时目录。
+以后计划在已认证的 WebSocket 字节流和 RPC 编帧之间加入 `Noise`。经过 Relay 和 Cloudflare 的应用数据届时为密文，现有配对、会话与权限检查继续生效。
 
 ### 6.2 身份与配对
 
-每个 Daemon 与每台客户端设备各有一对长期 X25519 静态密钥，`daemon_id` / `device_id` 取公钥指纹。
+环境的持久身份是随机 UUID。主机上的配对命令经 Unix 套接字申请 12 位一次性配对码，默认五分钟有效。配对链接将码放在 `/pair#token=…` 的片段中，应用链接用 `s1code://pair?pairingUrl=…` 包装它。`NSH` 转交冷启动和运行时的应用链接。扫码页面提供应用入口；随 Daemon 安装 Web 静态资源后也可进入同源 Web 客户端。两条路径均在确认前预览环境描述，浏览器接收凭据后清除地址片段。
 
-1. 远端运行 `s1-daemon pair`，输出 10 分钟内有效、只能用一次的链接：
-   ```text
-   s1://pair?v=1&did=<daemon_id>&pk=<x25519_pub>&ep=ts:devbox.tailnet.ts.net:7420&relay=wss://relay.example.com&code=<one_time_secret>
-   ```
-2. 客户端粘贴链接，或由系统通过 `s1://` 协议直接拉起应用。视图层只把字符串交给 `pairEnvironment`，解析与握手全在 Rust。
-3. 配对握手使用 `Noise_IKpsk2`，把一次性 `code` 作为预共享密钥混入。猜错 `code` 握手直接失败，Daemon 对失败次数限速。
-4. 客户端展示对端指纹，由用户与远端终端显示的指纹核对后确认。
-5. Daemon 把设备公钥写入 `trusted_devices`，此后的重连用普通的 Noise_IK，一个来回建立会话。
+客户端在 `/oauth/token` 将配对码换成有效期 30 天的会话；消费配对码与保存会话在同一个 SQLite 事务内完成。Bearer 凭据随会话到期。原生和 Web 客户端在兑换前准备 ES256 证明，主机支持续签且签名可用时获得绑定 DPoP 公钥的一小时访问令牌；持有该密钥的客户端可在 30 天会话窗口内续签令牌并延长窗口。客户端先用会话换取五分钟有效的专用 WebSocket 票据。DPoP 检查签名、请求方法、目标 URL、时间、令牌摘要及已使用的证明编号。撤销设备会关闭该设备的现有连接，并使其所有会话与票据失效。本机所有者可管理配对链接和会话。远程会话通过 `access:read` 查看授权快照，通过 `access:write` 撤销授权或在自己的权限范围内签发新链接。撤销其他会话保留当前连接，管理主机的 Tailscale 映射仍由本机所有者执行。`pair --scope` 可重复指定工作台权限。兑换请求可以进一步缩小权限，已签发会话在每个 RPC 入口校验所需权限。缺少 `providers:manage` 的客户端读取设置或订阅环境时不会收到供应商配置。
 
-```mermaid
-sequenceDiagram
-    participant App as 客户端（s1-client-core）
-    participant Net as Tailscale 或 s1-relay
-    participant Daemon as s1-daemon
+### 6.3 S1 Connect
 
-    App->>Net: Noise_IKpsk2 首包（psk = 一次性 code）
-    Net->>Daemon: 透传密文
-    Daemon->>Daemon: 校验 code 未过期、未使用
-    Daemon-->>App: 握手完成 + Daemon 名称
-    App->>App: 展示指纹，用户确认
-    App->>Daemon: PairConfirm { device_name }
-    Daemon->>Daemon: 写入 trusted_devices
-    Daemon-->>App: PairAccepted
-```
+`S1 Connect` 让同一账号的客户端发现开发机并建立会话。控制面是 `infra/relay` 中的 `Cloudflare Worker`。`Clerk` 负责登录，`PostgreSQL` 保存关联、环境凭据摘要和防重放记录。原生客户端和本机交互式 CLI 用系统浏览器授权，经 `PKCE` 和 `state` 校验的回环回调取得账号。Web 客户端、SSH、非交互式 CLI 和 `--headless` 使用设备码。账号登录、主机关联、隧道就绪和客户端取得首份快照是四个独立状态。
 
-设备吊销：远端执行 `s1-daemon devices revoke <device_id>`，立即断开该设备并拒绝后续握手。
+关联时，Daemon 用持久的 `Ed25519` 身份签署中继挑战，将环境 ID、公钥、授权范围和自己的回环源绑定在同一份证明中。中继验证签名、有效期和一次性编号后分配隧道。主机保存中继签发者、公钥和环境凭据。远程管理端在本端向中继出示账号令牌，主机只接收关联证明的挑战和安装配置。配对会话申请关联需要 `relay:configure`。本机所有者通过 Unix 套接字操作。
 
-### 6.3 中继
+无头主机可用 `s1-daemon connect --for <email>` 发起关联。中继按邮箱摘要将请求交给拥有该已验证邮箱的账号。签入设备从主机公钥独立计算指纹和核对码，批准时提交匹配的指纹。主机用环境密钥轮询审批结果；中继只允许领取一次，再走现有关联流程。请求保存在主机本地，Daemon 重启后继续处理。
 
-- Daemon 向中继注册时先做一次 `Noise_XX` 握手，中继由此确认对方确实持有 `daemon_id` 对应的静态私钥，才接受注册。抢注他人的 `daemon_id` 因此不可行。
-- 中继只看到路由头（`daemon_id`、`session_id`）与密文。
-- 每连接帧大小上限 16 MiB（容纳 10 MiB 工作区图片的 Base64 响应），发送队列有界，写满即断开，由客户端重连补帧。可选 `relay_access_key` 准入。
+`cloudflared` 将专用回环监听器连接到 `Cloudflare Tunnel`。连接器令牌经进程环境传递。主机核对连接数和边缘下发的主机名、源地址后才报告在线。进程退出或长期未就绪会触发退避重启。主机用自己的签名和环境凭据登记或恢复隧道。解除关联先在本机停用回调、撤销 Connect 授权并关闭对应会话。中继不可达或用户已退出时，本机保留待解除状态，重新认证后可重试。CLI 在 Daemon 停止时通过同一份独占锁记录撤销，启动过程中先收回旧授权再开放连接。主机执行 `connect logout` 同时解除发布并清除本机账号，应用退出账号只清除客户端授权。独立直连配对仍能使用。
+
+客户端将账号凭据换成绑定自身 `ES256` 公钥的中继访问令牌。中继向主机发出签名的健康检查或签发请求，主机检查账号、受众、权限、有效期、`jti` 和随机数。中继核对环境签名和请求随机数后，向客户端交付绑定同一证明密钥的一次性配对码。客户端在环境的 `/oauth/token` 兑换一小时的 Connect 会话，再申请 WebSocket 票据。续接使用新的中继签发。设备审批默认关闭。开启后，陌生密钥须经管理员批准。两端可以比对由公钥指纹导出的核对码。拒绝使待用凭据失效，撤销设备会关闭使用该证明密钥的会话，同时使绑定该密钥的待用 Connect 凭据失效。客户端沿用 §6.1 的多路由监督器恢复订阅，独立保存各路由的授权来源。登录后自动加入账号下兼容的远程环境。本设备移除的环境会在之后的发现中跳过，手动配对可重新加入。退出账号时移除中继路由并清空移除记录，同一环境的独立直连路由保留。
+
+中继可以读取账号与环境标识、公钥、端点以及暂时经手的配对凭据。`Cloudflare` 边缘终止客户端的 `TLS`，可以读取经过隧道的应用数据。端到端 `Noise` 留待后续阶段。回归测试使用签名中继、托管连接器替身和两台隔离 Daemon，替身中继按真实中继的规则校验请求体中的证明密钥指纹，并模拟 `Clerk` 开发实例对浏览器来源的限制。
+
+部署由 `infra/relay/alchemy.run.ts` 描述，状态存放在 `Cloudflare` 账号中的 `Alchemy` 状态库。数据库沿用已有的 `Neon` 分支和 `Hyperdrive` 配置，迁移以单独的迁移角色执行，运行时角色只有读写数据的权限。`Clerk` 开发实例拒绝不带开发浏览器令牌的浏览器来源请求，客户端遇到这个错误时先领取令牌再重试，原生客户端不受影响。正式实例上线前需要重新确认浏览器来源的登录路径。
 
 ### 6.4 Daemon 之间
 
-照 T3 的 peer link（[ORCHESTRATION.md](./ORCHESTRATION.md) §9）：一台 Daemon 以 OAuth MCP 客户端身份登录另一台的 `/mcp`，只接受 HTTPS，明文 HTTP 只允许本机与 Tailscale 地址。云端 Daemon 在 NAT 后面时，`s1-relay` 承担 T3 Connect 的角色，转发 `/mcp` 的 HTTPS 流量。客户端与 Daemon 之间仍按 §6.1 到 §6.3。
+`S1 Connect` 的隧道入口仅承载环境描述、会话兑换、WebSocket 票据、`/ws`，以及签名的 `/api/s1-connect/health` 和 `/api/s1-connect/mint-credential`。客户端携带的路径无法把请求转发到本机的其他监听器。`/mcp` 由各自的 Daemon 单独提供。将来建立跨 Daemon 的 peer link 时，需要为远端 `MCP` 单独选择可达地址并进行 OAuth 授权。见 [多 Agent 编排 §9](./ORCHESTRATION.md)。
 
 ### 6.5 私钥存放
 
-私钥只存在于 Rust 侧。MVP 阶段存 `~/.s1code/keys/`（权限 `0600`）；打包发布前在 macOS 与 iOS 上改存系统 Keychain。NSH 自带的 `Storage` 是明文键值存储，不用于密钥。
-
----
+Daemon 在数据目录内的 `environment-id` 保存环境 UUID，并在 `secrets/environment-ed25519.pk8` 独立保存 Ed25519 签名密钥。密钥文件由权限为 `0600` 的临时文件原子发布，并发初始化复用先发布的密钥。Connect 注册和回调都使用该密钥签名。SQLite 中配对码、会话凭据和票据只保存摘要。客户端按环境 UUID 保存各配对地址的独立凭据。学习到的地址记录凭据来源，每次连接都复核传输策略。通过 HTTPS、回环或 Tailnet 签发的凭据只能用于原地址、HTTPS 或环境公布的 Tailnet 路由。原生端以权限 `0600` 的文件原子更新；Web 端通过宿主回调执行 `IndexedDB` 事务，逐条迁移旧站点存储。密钥以不可导出的 `CryptoKey` 保存在浏览器，签名由 `Web Crypto` 完成。证明内容、续签和路由策略由 Rust 负责。
 
 ## 7. 同步协议
 
@@ -439,7 +417,8 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 | 表 | 职责 |
 | :--- | :--- |
-| `trusted_devices` | 已配对的客户端设备（§6.2，设计） |
+| `client_devices`、`auth_sessions` | 已配对的设备、绑定的证明密钥、会话权限和撤销状态 |
+| `pairing_links`、`ws_tickets`、`dpop_proofs` | 一次性配对授权、限定用途的短期票据和证明重放记录 |
 | `projects` | 工作区；`kind = scratch` 的一行是内置的「无工作区」项目 |
 | `threads` | Thread 元数据与原生会话 id |
 | `thread_events` | 只追加的事件日志 |
@@ -504,7 +483,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 - 网络 I/O 跑在引擎自带的 tokio 线程（`background`）或自有线程上，数据经跨线程通道交给引擎线程上的 `spawn` 任务，由它更新状态并 `post` 给 TSX。Spike A 实测通道一跳平均 0.02–0.05 ms，60 批/秒下宿主保持 56–61 fps。
 - 不做定时的 16 ms 合并：引擎线程上的任务每次醒来先把通道里积压的更新全部取出，合并成一个 `FrameChange` 再推送。同一条目在一批里只追加文字时推合并后的片段，有其他变化时推整条。
 - 连接会话跑在独立线程的单线程 tokio 运行时上（`enable_all`），不依赖 NSH 自带运行时的驱动配置；它把响应与事件按到达顺序处理，订阅的快照一定先于该 Thread 的后续事件交给引擎线程。
-- 会调用 `spawn` 的同步模块函数必须带 `&mut ModuleCx` 参数（TSX 侧因此返回 Promise）；不带的话运行时 panic `no reactive runtime`，编译器同样拦不住。
+- 会直接或间接调用 `spawn` 的同步模块函数须接收 `&mut ModuleCx`。这样 `NSH` 会把调用排入引擎队列，在响应式运行时内按顺序执行。返回 `()` 的函数在 `TSX` 侧仍返回 `void`，有返回值的函数返回 `Promise`。
 
 ### 13.4 开发场景
 
@@ -513,7 +492,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 ### 13.5 开发内环
 
 - Web 目标迭代最快，但它是 NSH 里与原生差异最大的目标（布局由 Taffy 计算后绝对定位、文字由浏览器度量、原生组件为空），日常开发停在 Web；只有窗口、焦点、快捷键、输入法与打包相关改动才做原生核对。命令见 [DEV-WORKFLOW.md](./DEV-WORKFLOW.md)。
-- 浏览器端的 Rust 编译为单线程 wasm，没有 `background`，不能用 tokio 网络、Unix Socket 与子进程。`s1-native` 把联网部分放在 `cfg(not(target_arch = "wasm32"))` 之后，Web 开发环境连接隔离 Daemon，走 §6.1 的开发用 WebSocket。
+- 浏览器端的 Rust 编译为单线程 wasm。远程会话复用原生端的配对、选路、退避和帧同步逻辑，通过 NSH 提供的 HTTP、WebSocket 和计时器访问浏览器。Web 开发环境的本机入口继续走 §6.1 的开发用 WebSocket。
 - 客户端的 wasm 依赖图里不能出现 `wasm-bindgen`，否则 NSH 要求装同版本的 `wasm-bindgen-cli`。`s1-protocol` 的 id 生成（`ulid` 在 wasm 上会带入 `web-time` → `wasm-bindgen`）因此放在默认 feature `ids` 后面，客户端侧以 `default-features = false` 引用。
 
 ### 13.6 自建组件层
@@ -532,7 +511,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 
 | 能力 | 做法 |
 | :--- | :--- |
-| `s1://` 链接 | 规划：在 `nsh.json` 声明 `schemes`，点链接直接拉起配对（尚未声明） |
+| `s1code://pair` 链接 | `nsh.json` 声明应用协议，冷启动和运行时打开事件进入配对预览 |
 | 审批通知 | 窗口不在前台时，新出现的审批用 `Notifications.show` 发系统通知（id 为 `approval:<requestId>`），审批消失时收回；点通知打开窗口并跳到对应 Thread |
 | 关窗不退出 | 启动时 `Application.setQuitMode("explicit")`，窗口的 `open` 受控；Dock 的 `reopen` 重新打开窗口。托盘留到打包时再做 |
 | 单实例 | 规划：在 `nsh.json` 声明 `singleInstance`（尚未声明） |
@@ -563,6 +542,9 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 
 | 范围 | T3 | s1code | 理由 |
 | :--- | :--- | :--- | :--- |
+| `Connect` 应用登录 | Web 与桌面外壳使用 `Clerk` 会话模板，CLI 浏览器授权经托管页转到 `Clerk` | 原生应用直接打开 `Clerk /oauth/authorize`，使用 `PKCE` 和回环回调。Web 客户端保留设备授权 | 两端共用 Rust 账号生命周期，浏览器签名和存储沿用宿主适配器 |
+| 本机配对管理 | CLI 发现活动实例后访问数据库 | CLI 经 Unix 套接字向当前 Daemon 申请配对码、列举或撤销设备 | 本机权限与运行实例在同一处校验 |
+| 客户端凭据存放 | 桌面安全存储与浏览器 `IndexedDB` | 原生用权限为 `0600` 的文件，Web 通过宿主适配器访问 `IndexedDB` | 两端由 Rust 管理凭据，沿用 NSH 的无绑定生成器构建流程 |
 | `git` 进程出口 | 约定走 `VcsProcess` | lint 强制单一出口 | 机械保证环境策略不被绕过 |
 | GitHub App 会话 | 登录保存在设置，退出时清除设置里的会话 | 会话只驻留 Daemon 内存，通过 `sourceControl.signOut` 清除 | 遵守 r11 M7 的凭证驻留约定 |
 | 发布 GitHub 仓库 | 使用常规 Forge 凭证优先级 | 使用个人凭据 | `s1code-app` 没有创建仓库所需的管理权限 |
@@ -579,6 +561,9 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | OpenCode 版本 | 支持 1.x 与 2.x | 只支持 2.x 及以上 | 不维护旧 API |
 | `dsh` 权限 | 不设 `DSH_PERMISSION_MODE` | 按档位设置，换档时空闲重启并恢复会话 | 让「每次询问」名副其实 |
 | pi 版本 | 跟随最新 | 保留 0.73.x 兼容 | 本机常见版本 |
+| Connect 解除关联 | 所有者解除关联时，隧道仍有连接则删除失败，要等连接记录消失后重试 | 所有者解除关联时先断开隧道连接再删除 | 关联已撤销，残留连接都已失效，解除关联一次完成（待开发者确认） |
+| 无头主机加入 | 批准后授予请求中的托管隧道与活动发布等能力 | 只授予托管隧道，由现有隧道监督器准备 `cloudflared`；主机仍有待撤销的旧关联时先完成撤销 | s1code 没有活动发布与移动端通知（待开发者确认） |
+| 欢迎页 | 含手机配对一栏；Agent 安装失败时回退到托管运行时下载 | 不含手机一栏；安装只用厂商官方脚本，失败时提示去官网安装；任何已有对话都会跳过首次启动 | 没有移动端应用；不维护托管运行时（待开发者确认） |
 | MCP 克隆项目 | 克隆后由调用方另行登记 | `s1_project_clone` 在克隆成功后登记项目并返回 `projectId`，MCP 项目增改工具不移植 | 开发者于 2026-12-07 决定 |
 | 跨工作区拉取请求与议题 | 支持多个托管平台与跟踪器，左栏提供入口 | GitHub 列表通过 `⌘K` 或工作台的「查看全部」打开 | 开发者于 2026-12-08 决定 |
 | 对话框外观与按键 | 居中，有副标题、右上角关闭图标和底部灰条 | 靠上显示并压暗背景，去掉副标题、关闭图标和灰条；单行输入框回车提交，`⌘↵` 执行主操作、`⇧⌘↵` 执行次操作；忙碌时 `Esc` 和遮罩不关闭 | 开发者于 2026-12-08 采用键盘优先的对话框设计 |

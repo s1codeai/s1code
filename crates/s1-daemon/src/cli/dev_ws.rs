@@ -91,9 +91,11 @@ async fn forward(socket: TcpStream, engine: Arc<Engine>, access: Access) -> anyh
     )
     .await??;
     let (dev, rpc) = tokio::io::duplex(64 * 1024);
-    tokio::spawn(s1_daemon::rpc::server::handle_connection(
+    tokio::spawn(s1_daemon::rpc::server::handle_as(
         engine,
         Connection::new(rpc),
+        s1_daemon::rpc::server::Principal::DebugWeb,
+        std::future::pending(),
     ));
     let (mut writer, mut reader) = Connection::new(dev).split();
     let (mut outgoing, mut incoming) = websocket.split();

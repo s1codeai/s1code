@@ -118,17 +118,18 @@ export function saveProvider(
 export const removeProvider = (instanceId: string) =>
   updateSettings({ provider_instance_mutation: { operation: "remove", instance_id: instanceId } });
 export const refreshProvider = (instanceId: string) => Client.refreshProvider(LOCAL, instanceId);
-export const providerLogin = (instanceId: string) => Client.providerLogin(LOCAL, instanceId);
+export const providerLogin = (instanceId: string, envId: string = LOCAL) => Client.providerLogin(envId, instanceId);
 export const providerUsesRegistryAgent = (agentId: string) => settings().agents.some((instance) => instance.registryAgentId === agentId);
 
-export const acpRegistrySearch = (query: string) => Client.acpRegistrySearch(query);
+export const acpRegistrySearch = (query: string, envId: string = LOCAL) => Client.acpRegistrySearchIn(envId, query);
+export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean, envId: string = LOCAL) =>
+  Client.acpRegistryPrepareIn(envId, agent.agentId, agent.version, agent.distribution, install);
+export const connectDefaults = () => Client.connectDefaults();
 export const discoverSourceControl = () => Client.discoverSourceControl(LOCAL);
 export const startGitHubAppSignIn = () => Client.startGithubAppSignIn(LOCAL);
 export const waitGitHubAppSignIn = () => Client.waitGithubAppSignIn(LOCAL);
 export const cancelGitHubAppSignIn = (signOut: boolean) => Client.cancelGithubAppSignIn(LOCAL, signOut);
 export const githubAppAccess = (repository: string) => Client.githubAppAccess(LOCAL, repository);
-export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean) =>
-  Client.acpRegistryPrepare(agent.agentId, agent.version, agent.distribution, install);
 
 export function saveChatDefaults(change: { agentId?: string; permission?: PermissionMode; followUp?: FollowUp }): Promise<ActionResult> {
   const current = settings();

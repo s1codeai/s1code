@@ -19,6 +19,7 @@ use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
 use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 
+use crate::access::{self, CreatePairingOptions, HostAccessView, IssuedPairingLink};
 use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
 use crate::branches::{self, BranchActionView, BranchPickerView};
@@ -32,6 +33,8 @@ use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
 use crate::forge_list::{self, ForgeListOptions, ForgeListView, ForgeTargetView, ForgeThreadView};
 use crate::git_history::{self, GitHistoryView, HistoryLanesView};
 use crate::issues::{self, IssueActionResult, IssueKeyView, IssueLoad};
+use crate::live::browser_host::BrowserRequest;
+use crate::live::remote::{IncomingPairing, PairingPreview};
 use crate::pr_panel::{
     self, PullRequestPanelKey, PullRequestPanelLoad, PullRequestStackLoad, StackPinView,
     StackRebaseResult,
@@ -41,7 +44,7 @@ use crate::source_control::{
     self, AppSignInView, NewProjectView, PublishPreviewView, PublishRepositoryOptions,
     PublishRepositoryView, RepositoryLookupView, SourceControlDiscoveryView,
 };
-use crate::state::local;
+use crate::state::{LOCAL, known};
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::view::env::{
     AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectView, SettingsView,
@@ -61,11 +64,264 @@ use crate::worktree::{
 };
 use crate::{drafts, live, topics};
 
+use crate::connect::host_requests::{self, ConnectHostRequestView, ConnectHostRequestsView};
+use crate::connect::{
+    self, ConnectAccountView, ConnectHostView, ConnectListView, ConnectSignInView,
+};
+use s1_protocol::connect::HostAction;
+
+use crate::codes::{CallbackMode, TerminalStep};
+use crate::onboarding::{
+    self, AuthView, FirstRunView, InstallView, SessionImportView, SessionScanView,
+};
+use s1_protocol::onboarding as setup;
+use s1_protocol::ops::{
+    AgentSessionImport, ProviderAuthCancel, ProviderAuthComplete, ProviderAuthRespond,
+    ProviderAuthStart, ProviderAuthState, ProviderInstallCancel, ProviderInstallStart,
+    ProviderInstallState, ProviderSetupTerminal,
+};
+
 #[module]
 pub struct Client;
 
 #[module]
 impl Client {
+    pub fn first_run_workspace(catalog_ready: bool) -> FirstRunView {
+        onboarding::first_run(catalog_ready)
+    }
+    pub async fn agent_session_scan(env_id: String) -> SessionScanView {
+        onboarding::scan(&env_id).await
+    }
+    pub async fn agent_session_import(
+        env_id: String,
+        project_id: String,
+        expected_workspace_root: String,
+    ) -> SessionImportView {
+        rpc::read::<AgentSessionImport, _>(
+            &env_id,
+            &setup::ImportParams {
+                project_id: ProjectId::from_raw(project_id),
+                expected_workspace_root,
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn provider_install_state(
+        env_id: String,
+        instance_id: String,
+        after_revision: Option<u32>,
+    ) -> InstallView {
+        rpc::read::<ProviderInstallState, _>(
+            &env_id,
+            &setup::StateQuery {
+                instance_id,
+                after_revision,
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn start_provider_install(env_id: String, instance_id: String) -> InstallView {
+        rpc::read::<ProviderInstallStart, _>(
+            &env_id,
+            &ProviderRefreshParams { instance_id },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn cancel_provider_install(
+        env_id: String,
+        instance_id: String,
+        operation_id: String,
+    ) -> InstallView {
+        rpc::read::<ProviderInstallCancel, _>(
+            &env_id,
+            &setup::InstallCancel {
+                instance_id,
+                operation_id,
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn provider_setup_terminal(
+        env_id: String,
+        instance_id: String,
+        step: TerminalStep,
+    ) -> TerminalView {
+        rpc::read::<ProviderSetupTerminal, _>(
+            &env_id,
+            &setup::SetupTerminal {
+                terminal: s1_protocol::terminal::ProviderLoginParams {
+                    instance_id,
+                    cols: 80,
+                    rows: 20,
+                },
+                step: step.into(),
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn provider_auth_state(
+        env_id: String,
+        instance_id: String,
+        after_revision: Option<u32>,
+    ) -> AuthView {
+        rpc::read::<ProviderAuthState, _>(
+            &env_id,
+            &setup::StateQuery {
+                instance_id,
+                after_revision,
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn start_provider_auth(
+        env_id: String,
+        instance_id: String,
+        callback_mode: CallbackMode,
+        method_id: Option<String>,
+    ) -> AuthView {
+        rpc::read::<ProviderAuthStart, _>(
+            &env_id,
+            &setup::AuthStart {
+                instance_id,
+                method_id,
+                callback_mode: callback_mode.into(),
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn cancel_provider_auth(
+        env_id: String,
+        instance_id: String,
+        flow_id: String,
+    ) -> AuthView {
+        rpc::read::<ProviderAuthCancel, _>(
+            &env_id,
+            &setup::AuthFlow {
+                instance_id,
+                flow_id,
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn respond_provider_auth(
+        env_id: String,
+        instance_id: String,
+        flow_id: String,
+        interaction_id: String,
+        field: String,
+        value: String,
+    ) -> AuthView {
+        rpc::read::<ProviderAuthRespond, _>(
+            &env_id,
+            &setup::AuthRespond {
+                flow: setup::AuthFlow {
+                    instance_id,
+                    flow_id,
+                },
+                interaction_id,
+                values: [(field, value)].into(),
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub async fn complete_provider_auth(
+        env_id: String,
+        instance_id: String,
+        flow_id: String,
+        callback_url: String,
+    ) -> AuthView {
+        rpc::read::<ProviderAuthComplete, _>(
+            &env_id,
+            &setup::AuthComplete {
+                flow: setup::AuthFlow {
+                    instance_id,
+                    flow_id,
+                },
+                callback_url,
+            },
+            Into::into,
+        )
+        .await
+    }
+    pub fn connect_defaults() -> connect::ConnectConfigView {
+        connect::built_in_config()
+    }
+    pub async fn connect_account(sys: System) -> ConnectAccountView {
+        live::configure(sys);
+        connect::account().await
+    }
+    pub async fn begin_connect_sign_in(
+        relay: String,
+        clerk: String,
+        client_id: String,
+        sys: System,
+    ) -> ConnectSignInView {
+        live::configure(sys);
+        connect::begin(relay, clerk, client_id).await
+    }
+    pub async fn finish_connect_sign_in(attempt_id: u32) -> ActionResult {
+        connect::finish(attempt_id).await
+    }
+    pub fn cancel_connect_sign_in(attempt_id: u32) {
+        connect::cancel(attempt_id)
+    }
+    pub async fn sign_out_connect() -> ActionResult {
+        connect::sign_out().await
+    }
+    pub async fn list_connect_environments() -> ConnectListView {
+        connect::list().await
+    }
+    pub async fn list_connect_host_requests() -> ConnectHostRequestsView {
+        host_requests::list().await
+    }
+    pub async fn approve_connect_host_request(request: ConnectHostRequestView) -> ActionResult {
+        host_requests::decide(request, true).await
+    }
+    pub async fn reject_connect_host_request(request: ConnectHostRequestView) -> ActionResult {
+        host_requests::decide(request, false).await
+    }
+    pub async fn unlink_discovered_environment(env_id: String) -> ActionResult {
+        connect::unlink_discovered(env_id).await
+    }
+    pub async fn check_connect_environment(env_id: String) -> ActionResult {
+        connect::check(env_id).await
+    }
+    pub async fn connect_environment(env_id: String, device_name: String) -> ActionResult {
+        connect::join(env_id, device_name).await
+    }
+    pub async fn connect_host(env_id: String) -> ConnectHostView {
+        connect::host(&env_id, HostAction::Status).await
+    }
+    pub async fn wait_connect_host(env_id: String, revision: String) -> ConnectHostView {
+        connect::wait(&env_id, revision).await
+    }
+    pub async fn link_connect_host(env_id: String) -> ConnectHostView {
+        connect::link_host(&env_id).await
+    }
+    pub async fn unlink_connect_host(env_id: String) -> ConnectHostView {
+        connect::unlink_host(&env_id).await
+    }
+    pub async fn set_connect_approval(env_id: String, required: bool) -> ConnectHostView {
+        connect::host(&env_id, HostAction::Policy { required }).await
+    }
+    pub async fn approve_connect_device(env_id: String, key: String) -> ConnectHostView {
+        connect::host(&env_id, HostAction::Approve { key }).await
+    }
+    pub async fn deny_connect_device(env_id: String, key: String) -> ConnectHostView {
+        connect::host(&env_id, HostAction::Deny { key }).await
+    }
+    pub async fn revoke_connect_device(env_id: String, key: String) -> ConnectHostView {
+        connect::host(&env_id, HostAction::Revoke { key }).await
+    }
     pub fn plain_context_text(text: String) -> String {
         s1_protocol::context::plain_context_text(&text).into_owned()
     }
@@ -74,11 +330,178 @@ impl Client {
         cfg!(not(target_arch = "wasm32"))
     }
 
+    pub async fn refresh_environments() -> ActionResult {
+        live::remote::reconcile(true).await
+    }
+    pub async fn restore_environments(expects_primary: Option<bool>, sys: System) -> ActionResult {
+        live::configure(sys);
+        crate::state::STATE.with_borrow_mut(|s| {
+            s.discovery_ready = true;
+            s.primary_expected = expects_primary.unwrap_or(cfg!(not(target_arch = "wasm32")))
+        });
+        connect::refresh_discovery();
+        live::remote::restore().await
+    }
+    pub async fn pair_environment(raw_link: String, sys: System) -> PairingPreview {
+        live::configure(sys);
+        live::remote::preview(raw_link, None, None).await
+    }
+    pub async fn open_pairing_url(raw: String, sys: System) -> Option<IncomingPairing> {
+        live::configure(sys);
+        live::remote::open_incoming(raw).await
+    }
+    pub async fn preview_pairing(
+        address_or_link: String,
+        code: Option<String>,
+        expected_env_id: Option<String>,
+        sys: System,
+    ) -> PairingPreview {
+        live::configure(sys);
+        live::remote::preview(address_or_link, code, expected_env_id).await
+    }
+    pub async fn rename_environment(env_id: String, name: String) -> ActionResult {
+        let session = match rpc::session(&env_id) {
+            Ok(session) => session,
+            Err(error) => return actions::failed(error),
+        };
+        let access = crate::state::rename_access(&env_id);
+        actions::done_without_detail(
+            access
+                .rename(name, async |patch| {
+                    session.request::<SettingsUpdate>(&patch).await
+                })
+                .await,
+        )
+    }
+    pub async fn set_environment_pinned(env_id: String, pinned: bool) -> ActionResult {
+        live::remote::set_pinned(env_id, pinned).await
+    }
+    pub async fn set_environment_enabled(env_id: String, enabled: bool) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::Enabled(enabled),
+        )
+        .await
+    }
+    pub async fn set_environment_ssh_alias(env_id: String, alias: Option<String>) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::SshAlias(alias),
+        )
+        .await
+    }
+    pub async fn reorder_environment_routes(
+        env_id: String,
+        route_ids: Vec<String>,
+    ) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::Order(route_ids),
+        )
+        .await
+    }
+    pub async fn remove_environment_route(env_id: String, route_id: String) -> ActionResult {
+        live::remote::edit(
+            env_id,
+            s1_client_core::net::remote::CatalogEdit::RemoveRoute(route_id),
+        )
+        .await
+    }
+    pub async fn confirm_pairing(attempt_id: String, device_name: String) -> ActionResult {
+        live::remote::confirm(attempt_id, device_name).await
+    }
+    pub fn cancel_pairing(attempt_id: String) {
+        live::remote::cancel(&attempt_id)
+    }
+    pub fn install_browser_host(#[args(request)] callback: Callback<BrowserRequest>) {
+        #[cfg(target_arch = "wasm32")]
+        live::browser_host::install(callback);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = callback;
+    }
+    pub fn browser_host_result(id: u32, value: Option<String>) {
+        #[cfg(target_arch = "wasm32")]
+        live::browser_host::result(id, value);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = (id, value);
+    }
+    pub fn wake_connections(online: bool, _cx: &mut ModuleCx) {
+        live::remote::wake_system(online);
+        if online {
+            connect::refresh_discovery();
+        }
+    }
+    pub fn set_network_available(online: bool, _cx: &mut ModuleCx) {
+        live::remote::network(online);
+    }
+    pub fn retry_environment(env_id: String) -> ActionResult {
+        live::remote::retry(&env_id)
+    }
+    pub async fn forget_environment(env_id: String) -> ActionResult {
+        live::remote::forget(env_id).await
+    }
+
+    pub async fn set_tailscale_serve(
+        env_id: String,
+        enabled: bool,
+        port: Option<u32>,
+    ) -> ActionResult {
+        let port = match port.map(u16::try_from).transpose() {
+            Ok(p) => p,
+            Err(_) => return ActionResult::failed(FailureCode::InvalidParams),
+        };
+        match rpc::call::<s1_protocol::ops::ServeConfigure>(
+            &env_id,
+            &s1_protocol::remote::ServeOptions { enabled, port },
+        )
+        .await
+        {
+            Ok(_) => ActionResult::ok(),
+            Err(e) => {
+                let detail = e.text("reason").map(str::to_owned);
+                ActionResult {
+                    detail,
+                    ..ActionResult::failed(e.code)
+                }
+            }
+        }
+    }
+    pub async fn host_access(env_id: String) -> HostAccessView {
+        access::snapshot(&env_id).await
+    }
+    pub async fn create_pairing_link(
+        env_id: String,
+        options: CreatePairingOptions,
+    ) -> IssuedPairingLink {
+        access::issue(&env_id, options).await
+    }
+    pub async fn revoke_pairing_link(env_id: String, id: String) -> ActionResult {
+        actions::perform::<s1_protocol::ops::PairRevoke>(
+            &env_id,
+            &s1_protocol::remote::DeviceRef { id },
+        )
+        .await
+    }
+    pub async fn revoke_authorized_client(env_id: String, id: String) -> ActionResult {
+        actions::perform::<s1_protocol::ops::SessionRevoke>(
+            &env_id,
+            &s1_protocol::remote::DeviceRef { id },
+        )
+        .await
+    }
+    pub async fn revoke_other_clients(env_id: String) -> ActionResult {
+        actions::perform::<s1_protocol::ops::OtherSessionsRevoke>(&env_id, &Empty {}).await
+    }
+
     pub fn environments() -> Vec<EnvironmentView> {
         topics::environment_list()
     }
 
-    pub fn on_environments(#[args(environments)] listener: Callback<Vec<EnvironmentView>>) -> Stop {
+    pub fn on_environments(
+        #[args(environments)] listener: Callback<Vec<EnvironmentView>>,
+        sys: System,
+    ) -> Stop {
+        live::configure(sys);
         topics::listen(|s| &mut s.environments, (), listener)
     }
 
@@ -125,8 +548,17 @@ impl Client {
         model_id: Option<String>,
         current: Option<ModelSelectionView>,
     ) -> ModelSelectionView {
+        Self::picker_selection_in(LOCAL.into(), agent_id, model_id, current)
+    }
+
+    pub fn picker_selection_in(
+        env_id: String,
+        agent_id: String,
+        model_id: Option<String>,
+        current: Option<ModelSelectionView>,
+    ) -> ModelSelectionView {
         let current = current.map(s1_protocol::model_selection::ModelSelection::from);
-        crate::state::with_store(|store| {
+        crate::state::with_store(&env_id, |store| {
             let env = store.env();
             let agent = env
                 .agents()
@@ -163,8 +595,17 @@ impl Client {
         forced_agent: Option<String>,
         carried: Option<ModelSelectionView>,
     ) -> Option<ModelSelectionView> {
+        Self::new_thread_selection_in(LOCAL.into(), project_agent, forced_agent, carried)
+    }
+
+    pub fn new_thread_selection_in(
+        env_id: String,
+        project_agent: Option<String>,
+        forced_agent: Option<String>,
+        carried: Option<ModelSelectionView>,
+    ) -> Option<ModelSelectionView> {
         let carried = carried.map(Into::into);
-        crate::state::with_store(|store| {
+        crate::state::with_store(&env_id, |store| {
             let env = store.env();
             s1_client_core::model_picker::new_thread_selection(
                 env.settings(),
@@ -231,7 +672,7 @@ impl Client {
     }
 
     pub async fn acp_registry_search(query: String) -> RegistryCatalogView {
-        acp_registry::search(&query).await
+        acp_registry::search(LOCAL, &query).await
     }
 
     pub async fn discover_source_control(env_id: String) -> SourceControlDiscoveryView {
@@ -289,7 +730,21 @@ impl Client {
         distribution: RegistryDistribution,
         install: bool,
     ) -> Option<RegistryFailure> {
-        acp_registry::prepare(agent_id, version, distribution, install).await
+        acp_registry::prepare(LOCAL, agent_id, version, distribution, install).await
+    }
+
+    pub async fn acp_registry_prepare_in(
+        env_id: String,
+        agent_id: String,
+        version: String,
+        distribution: RegistryDistribution,
+        install: bool,
+    ) -> Option<RegistryFailure> {
+        acp_registry::prepare(&env_id, agent_id, version, distribution, install).await
+    }
+
+    pub async fn acp_registry_search_in(env_id: String, query: String) -> RegistryCatalogView {
+        acp_registry::search(&env_id, &query).await
     }
 
     pub async fn refresh_agents(env_id: String) -> ActionResult {
@@ -348,7 +803,7 @@ impl Client {
     }
 
     pub fn has_older(env_id: String, thread_id: String) -> bool {
-        local(&env_id) && live::has_more(&thread_id)
+        live::has_more(&env_id, &thread_id)
     }
 
     pub fn item(env_id: String, item_id: String) -> Option<ItemView> {
@@ -375,26 +830,35 @@ impl Client {
         topics::listen(|s| &mut s.turns, (env_id, thread_id), listener)
     }
 
-    pub fn web_opened(namespace: String, #[args(frame)] send: Callback<String>) {
+    pub fn web_opened(
+        namespace: String,
+        #[args(frame)] send: Callback<String>,
+        sys: System,
+        _cx: &mut ModuleCx,
+    ) {
+        live::configure(sys);
+        live::remote::start_restore();
         #[cfg(target_arch = "wasm32")]
         live::opened(namespace, send);
         #[cfg(not(target_arch = "wasm32"))]
         let _ = (namespace, send);
     }
 
-    pub fn web_received(frame: String) {
+    pub fn web_received(frame: String, _cx: &mut ModuleCx) {
         #[cfg(target_arch = "wasm32")]
         live::receive(&frame);
         #[cfg(not(target_arch = "wasm32"))]
         let _ = frame;
     }
 
-    pub fn web_closed() {
+    pub fn web_closed(_cx: &mut ModuleCx) {
         #[cfg(target_arch = "wasm32")]
         live::closed();
     }
 
-    pub fn connect_local(_cx: &mut ModuleCx) -> ActionResult {
+    pub fn connect_local(sys: System, _cx: &mut ModuleCx) -> ActionResult {
+        live::configure(sys);
+        live::remote::start_restore();
         #[cfg(not(target_arch = "wasm32"))]
         return live::start();
         #[cfg(target_arch = "wasm32")]
@@ -419,7 +883,7 @@ impl Client {
         title: String,
         created_at: f64,
     ) -> ActionResult {
-        let Some(session) = live::session() else {
+        let Some(session) = live::session(&env_id) else {
             return ActionResult::failed(FailureCode::Disconnected);
         };
         let input = ProjectCloneStartParams {
@@ -534,6 +998,10 @@ impl Client {
 
     pub fn drafts_snapshot() -> String {
         drafts::snapshot()
+    }
+
+    pub fn draft_key(env_id: String, thread_id: String) -> String {
+        drafts::key(&env_id, &thread_id)
     }
 
     pub fn draft_text(thread_id: String) -> String {
@@ -698,11 +1166,11 @@ impl Client {
     }
 
     pub async fn load_older(env_id: String, thread_id: String) -> ActionResult {
-        if !local(&env_id) {
+        if !known(&env_id) {
             return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
-        match live::session() {
-            Some(session) => live::load_older(session, thread_id).await,
+        match live::session(&env_id) {
+            Some(session) => live::load_older(&env_id, session, thread_id).await,
             None => ActionResult::ok(),
         }
     }
@@ -841,11 +1309,8 @@ impl Client {
         current: Option<PullRequestMergeMethod>,
         last_selected: PullRequestMergeMethod,
     ) -> Option<PullRequestMergeMethod> {
-        if !local(&env_id) {
-            return None;
-        }
         let methods = allowed.into_iter().map(Into::into).collect::<Vec<_>>();
-        crate::state::with_store(|store| {
+        crate::state::with_store(&env_id, |store| {
             store
                 .env()
                 .preferred_pull_request_merge_method(
@@ -1053,8 +1518,8 @@ impl Client {
         actions::perform::<s1_protocol::ops::VcsInit>(&env_id, &params).await
     }
 
-    pub fn new_git_action_id() -> Option<String> {
-        live::session().map(|session| live::client_msg_id(&session).into_string())
+    pub fn new_git_action_id(env_id: String) -> Option<String> {
+        live::session(&env_id).map(|session| live::client_msg_id(&session).into_string())
     }
 
     pub fn git_progress(env_id: String, thread_id: String) -> Vec<GitActionProgressView> {
@@ -1250,11 +1715,11 @@ impl Client {
         terminal_id: String,
         #[args(chunk)] listener: Callback<TerminalChunk>,
     ) -> Stop {
-        if !local(&env_id) {
+        if !known(&env_id) {
             return Stop::new(|| {});
         }
-        let id = terminal::subscribe(terminal_id.clone(), listener);
-        Stop::new(move || terminal::unsubscribe(&terminal_id, id))
+        let id = terminal::subscribe(&env_id, terminal_id.clone(), listener);
+        Stop::new(move || terminal::unsubscribe(&env_id, &terminal_id, id))
     }
 
     pub async fn terminal_attach(env_id: String, terminal_id: String) -> ActionResult {
@@ -1284,6 +1749,22 @@ mod tests {
 
     fn id() -> String {
         "id".to_owned()
+    }
+
+    #[test]
+    fn browser_connection_events_run_in_order_on_the_reactive_graph() {
+        use nsh_core::element::{FunctionKind, Module};
+
+        for name in [
+            "webOpened",
+            "webReceived",
+            "webClosed",
+            "wakeConnections",
+            "setNetworkAvailable",
+        ] {
+            let event = Client::FUNCTIONS.iter().find(|f| f.name == name).unwrap();
+            assert_eq!(event.call.kind(), FunctionKind::Op, "{name}");
+        }
     }
 
     #[test]

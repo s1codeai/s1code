@@ -167,6 +167,14 @@ impl Runtime {
             .store()
             .thread(&self.thread_id)
             .map_err(|e| (e.into(), SystemCode::AgentError))?;
+        if self
+            .shared
+            .engine
+            .upgrade()
+            .is_some_and(|engine| engine.auth_in_progress(&thread.agent_id))
+        {
+            return Err((RpcError::new(ErrorCode::ThreadBusy), SystemCode::AgentError));
+        }
         self.enter_workspace(&thread)?;
         let Some(spec) = self.shared.launcher.spec(&thread.agent_id) else {
             return Err((

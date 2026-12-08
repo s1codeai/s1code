@@ -1,4 +1,9 @@
+use std::future::Future;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::{TcpListener, TcpStream};
 
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, oneshot};
@@ -16,7 +21,40 @@ pub struct Loopback {
 
 impl Loopback {
     pub fn start(socket: &Path, upstream: PathBuf) -> Self {
-        let listener = UnixListener::bind(socket).unwrap();
+        let listener = Arc::new(UnixListener::bind(socket).unwrap());
+        Self::forward(
+            move || {
+                let listener = listener.clone();
+                async move { listener.accept().await.map(|(s, _)| s) }
+            },
+            move || UnixStream::connect(upstream.clone()),
+        )
+    }
+
+    pub async fn tcp(upstream: SocketAddr) -> (Self, SocketAddr) {
+        let listener = Arc::new(TcpListener::bind(("127.0.0.1", 0)).await.unwrap());
+        let address = listener.local_addr().unwrap();
+        (
+            Self::forward(
+                move || {
+                    let listener = listener.clone();
+                    async move { listener.accept().await.map(|(s, _)| s) }
+                },
+                move || TcpStream::connect(upstream),
+            ),
+            address,
+        )
+    }
+
+    fn forward<S, A, C>(
+        accept: impl Fn() -> A + Send + 'static,
+        connect: impl Fn() -> C + Send + 'static,
+    ) -> Self
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+        A: Future<Output = std::io::Result<S>> + Send,
+        C: Future<Output = std::io::Result<S>> + Send + 'static,
+    {
         let (changes, mut commands) = mpsc::channel::<LinkChange>(1);
         let forwarder = tokio::spawn(async move {
             let mut connections = JoinSet::new();
@@ -32,12 +70,12 @@ impl Loopback {
                         }
                         change.applied.send(()).ok();
                     }
-                    connection = listener.accept() => {
-                        let (mut downstream, _) = connection.unwrap();
+                    connection = accept() => {
+                        let mut downstream = connection.unwrap();
                         if online {
-                            let upstream = upstream.clone();
+                            let upstream = connect();
                             connections.spawn(async move {
-                                if let Ok(mut upstream) = UnixStream::connect(upstream).await {
+                                if let Ok(mut upstream) = upstream.await {
                                     let _ = tokio::io::copy_bidirectional(&mut upstream, &mut downstream).await;
                                 }
                             });

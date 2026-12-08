@@ -1,0 +1,614 @@
+use super::Engine;
+use crate::agent::path::{agent_home, find_executable};
+use crate::sync::LockExt;
+use s1_protocol::onboarding::*;
+use s1_protocol::terminal::TerminalSummary;
+use s1_protocol::{AgentKind, ErrorCode, RpcError, now_ms};
+use s1_provider::{
+    Env, LaunchCommand,
+    setup::{AuthContext, SetupChild},
+};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::{mpsc, watch};
+
+const AUTH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+struct Driver {
+    kind: AgentKind,
+    launch: LaunchCommand,
+    script: Option<&'static str>,
+    methods: &'static [&'static str],
+}
+
+impl Driver {
+    fn get(engine: &Engine, id: &str) -> Result<Self, RpcError> {
+        let launcher = engine.launcher();
+        let spec = launcher.spec(id).ok_or(ErrorCode::AgentNotFound)?;
+        let settings = engine.settings();
+        let launch = launcher
+            .command(&spec, &settings)
+            .map_err(RpcError::internal)?;
+        let (script, methods) = match spec.kind {
+            AgentKind::Claude => (Some(s1_claude::setup::INSTALL), s1_claude::setup::METHODS),
+            AgentKind::Codex => (Some(s1_codex::setup::INSTALL), s1_codex::setup::METHODS),
+            AgentKind::Agy => (Some(s1_acp::agy_setup::INSTALL), s1_acp::agy_setup::METHODS),
+            AgentKind::Acp
+            | AgentKind::Dsh
+            | AgentKind::Fake
+            | AgentKind::Pi
+            | AgentKind::Opencode => (None, &[][..]),
+        };
+        let script = script.filter(|_| {
+            launch.program == spec.kind.as_str() && settings.agent_or_default(id).binary().is_none()
+        });
+        Ok(Self {
+            kind: spec.kind,
+            launch,
+            script,
+            methods,
+        })
+    }
+
+    fn installer(&self) -> Result<LaunchCommand, RpcError> {
+        let script = self.script.ok_or(ErrorCode::InvalidParams)?;
+        Ok(LaunchCommand {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into()],
+            env: self.launch.env.clone(),
+        })
+    }
+
+    async fn installed(&self) -> Option<(String, String)> {
+        let path = find_executable(
+            &self.launch.program,
+            self.launch.env.get("PATH").map(String::as_str),
+        )?;
+        let version = s1_provider::cli_version(&self.launch).await?;
+        Some((path.to_string_lossy().into_owned(), version))
+    }
+
+    async fn install(&self, state: &watch::Sender<InstallState>) -> Option<(String, String)> {
+        if let Some(found) = self.installed().await {
+            return Some(found);
+        }
+        state.send_modify(|s| {
+            s.revision += 1;
+            s.phase = InstallPhase::Downloading;
+        });
+        let launch = self.installer().ok()?;
+        let mut cmd =
+            s1_provider::setup::command(&launch, std::path::Path::new(launch.env.get("HOME")?));
+        let mut child = SetupChild::spawn(&mut cmd).ok()?;
+        if !child.0.wait().await.ok()?.success() {
+            return None;
+        }
+        state.send_modify(|s| {
+            s.revision += 1;
+            s.phase = InstallPhase::Verifying;
+        });
+        self.installed().await
+    }
+
+    fn credential_home(&self) -> String {
+        agent_home(self.kind, &self.launch.env)
+            .or_else(|| self.launch.env.get("HOME").cloned())
+            .unwrap_or_default()
+    }
+
+    async fn authenticate(
+        &self,
+        method: &str,
+        mode: CallbackMode,
+        cx: &mut AuthContext,
+    ) -> Option<()> {
+        let cwd = tempfile::tempdir().ok()?;
+        match self.kind {
+            AgentKind::Claude => {
+                s1_claude::setup::authenticate(&self.launch, method, mode, cwd.path(), cx).await
+            }
+            AgentKind::Codex => s1_codex::setup::authenticate(&self.launch, method, mode, cx).await,
+            AgentKind::Agy => s1_acp::agy_setup::authenticate(&self.launch, cwd.path(), cx).await,
+            AgentKind::Pi
+            | AgentKind::Opencode
+            | AgentKind::Acp
+            | AgentKind::Dsh
+            | AgentKind::Fake => None,
+        }
+    }
+}
+
+struct Install {
+    state: watch::Sender<InstallState>,
+    running: Option<(Env, watch::Sender<bool>)>,
+}
+
+struct Auth {
+    owner: Option<String>,
+    state: watch::Sender<AuthState>,
+    running: Option<AuthJob>,
+}
+
+struct AuthJob {
+    affected: Vec<String>,
+    binding: (AgentKind, String),
+    cancel: watch::Sender<bool>,
+    input: Option<mpsc::Sender<String>>,
+}
+
+#[derive(Default)]
+pub(super) struct Setup {
+    installs: Mutex<HashMap<AgentKind, Install>>,
+    auth: Mutex<HashMap<String, Auth>>,
+}
+
+fn owner() -> String {
+    crate::rpc::server::SETUP_OWNER
+        .try_with(Clone::clone)
+        .unwrap_or_else(|_| "local".into())
+}
+
+async fn updated<T: Clone>(
+    mut state: watch::Receiver<T>,
+    after: Option<u32>,
+    revision: impl Fn(&T) -> u32,
+) -> T {
+    if Some(revision(&state.borrow_and_update())) == after {
+        let _ = tokio::time::timeout(Duration::from_secs(20), state.changed()).await;
+    }
+    state.borrow().clone()
+}
+
+impl Setup {
+    pub(super) fn invalidate_auth(&self, ids: &[String]) {
+        let mut flows = self.auth.locked();
+        for id in ids {
+            if let Some(slot) = flows.get(id)
+                && let Some(job) = &slot.running
+            {
+                job.cancel.send_replace(true);
+            } else {
+                flows.remove(id);
+            }
+        }
+    }
+    fn install<'a>(map: &'a mut HashMap<AgentKind, Install>, driver: &Driver) -> &'a mut Install {
+        map.entry(driver.kind).or_insert_with(|| Install {
+            state: watch::channel(InstallState {
+                failure: None,
+                driver: driver.kind,
+                operation_id: None,
+                phase: InstallPhase::Idle,
+                revision: 0,
+                version: None,
+                executable_path: None,
+                install_command: driver.script.map(str::to_owned),
+            })
+            .0,
+            running: None,
+        })
+    }
+    fn auth<'a>(map: &'a mut HashMap<String, Auth>, id: &str, driver: &Driver) -> &'a mut Auth {
+        map.entry(id.into()).or_insert_with(|| Auth {
+            owner: None,
+            state: watch::channel(AuthState {
+                failure: None,
+                instance_id: id.into(),
+                flow_id: None,
+                phase: AuthPhase::Idle,
+                revision: 0,
+                methods: driver.methods.iter().map(|v| v.to_string()).collect(),
+                authorization_url: None,
+                interaction: None,
+                expires_at: None,
+            })
+            .0,
+            running: None,
+        })
+    }
+}
+
+impl Engine {
+    pub(crate) async fn install_state(&self, p: StateQuery) -> Result<InstallState, RpcError> {
+        let driver = Driver::get(self, &p.instance_id)?;
+        let rx = Setup::install(&mut self.setup.installs.locked(), &driver)
+            .state
+            .subscribe();
+        let mut state = updated(rx, p.after_revision, |s| s.revision).await;
+        state.install_command = driver.script.map(str::to_owned);
+        Ok(state)
+    }
+
+    pub(crate) fn start_install(self: &Arc<Self>, id: &str) -> Result<InstallState, RpcError> {
+        let driver = Driver::get(self, id)?;
+        driver.installer()?;
+        let mut map = self.setup.installs.locked();
+        let slot = Setup::install(&mut map, &driver);
+        if let Some((env, _)) = &slot.running {
+            return if env == &driver.launch.env {
+                Ok(slot.state.borrow().clone())
+            } else {
+                Err(ErrorCode::ThreadBusy.into())
+            };
+        }
+        let (cancel, mut cancelled) = watch::channel(false);
+        slot.running = Some((driver.launch.env.clone(), cancel));
+        let state = slot.state.clone();
+        state.send_modify(|s| {
+            s.failure = None;
+            s.operation_id = Some(uuid::Uuid::new_v4().to_string());
+            s.phase = InstallPhase::Verifying;
+            s.revision += 1;
+            s.version = None;
+            s.executable_path = None;
+            s.install_command = driver.script.map(str::to_owned);
+        });
+        let initial = state.borrow().clone();
+        let engine = self.clone();
+        let instance = id.to_owned();
+        tokio::spawn(async move {
+            let (phase, result, failure) = tokio::select! {
+                biased;
+                _=cancelled.changed()=>(InstallPhase::Cancelled,None,None),
+                outcome=tokio::time::timeout(INSTALL_TIMEOUT,driver.install(&state))=>match outcome{
+                    Ok(Some(executable))=>(InstallPhase::Succeeded,Some(executable),None),
+                    Ok(None)=> {
+                        let failure=if state.borrow().phase==InstallPhase::Verifying{SetupFailure::VerificationFailed}else{SetupFailure::InstallFailed};
+                        (InstallPhase::Failed,None,Some(failure))
+                    }
+                    Err(_)=>(InstallPhase::Failed,None,Some(SetupFailure::TimedOut))
+                }
+            };
+            {
+                let mut map = engine.setup.installs.locked();
+                state.send_modify(|s| {
+                    s.revision += 1;
+                    s.phase = phase;
+                    s.failure = failure;
+                    if let Some((path, version)) = result {
+                        s.executable_path = Some(path);
+                        s.version = Some(version);
+                    }
+                });
+                if let Some(slot) = map.get_mut(&driver.kind) {
+                    slot.running = None;
+                }
+            }
+            engine.run_provider_checks(Some(vec![instance])).await;
+        });
+        Ok(initial)
+    }
+
+    pub(crate) async fn cancel_install(&self, p: InstallCancel) -> Result<InstallState, RpcError> {
+        let driver = Driver::get(self, &p.instance_id)?;
+        let mut rx = {
+            let mut map = self.setup.installs.locked();
+            let slot = Setup::install(&mut map, &driver);
+            if slot.state.borrow().operation_id.as_deref() != Some(&p.operation_id) {
+                return Err(ErrorCode::InvalidParams.into());
+            }
+            if let Some((_, stop)) = &slot.running {
+                stop.send_replace(true);
+            }
+            slot.state.subscribe()
+        };
+        let s = rx
+            .wait_for(|s| {
+                s.operation_id.as_deref() != Some(&p.operation_id)
+                    || matches!(
+                        s.phase,
+                        InstallPhase::Succeeded | InstallPhase::Failed | InstallPhase::Cancelled
+                    )
+            })
+            .await
+            .map_err(RpcError::internal)?;
+        if s.operation_id.as_ref() != Some(&p.operation_id) {
+            return Err(ErrorCode::AlreadyResolved.into());
+        }
+        Ok(s.clone())
+    }
+
+    pub(crate) async fn welcome_terminal(
+        &self,
+        p: SetupTerminal,
+    ) -> Result<TerminalSummary, RpcError> {
+        let id = &p.terminal.instance_id;
+        let (env, input) = match p.step {
+            TerminalStep::TerminalInstall => {
+                let driver = Driver::get(self, id)?;
+                (
+                    driver.launch.env,
+                    driver.script.ok_or(ErrorCode::InvalidParams)?.to_owned(),
+                )
+            }
+            TerminalStep::TerminalSignIn => {
+                let launch = self.launcher().login(id)?;
+                let input = std::iter::once(launch.program)
+                    .chain(launch.args)
+                    .map(|arg| {
+                        if arg.contains(char::is_control) {
+                            return Err(ErrorCode::InvalidParams);
+                        }
+                        Ok(
+                            if !arg.is_empty()
+                                && arg
+                                    .bytes()
+                                    .all(|c| c.is_ascii_alphanumeric() || b"/-_.".contains(&c))
+                            {
+                                arg
+                            } else {
+                                format!("'{}'", arg.replace('\'', "'\"'\"'"))
+                            },
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()?
+                    .join(" ");
+                (launch.env, input)
+            }
+        };
+        let cwd = env
+            .get("HOME")
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(|| self.home());
+        let terminals = self.terminals().clone();
+        super::blocking(move || {
+            let term = terminals.open(
+                s1_protocol::ThreadId::new(),
+                &cwd,
+                &env,
+                p.terminal.cols,
+                p.terminal.rows,
+            )?;
+            if let Err(err) = terminals.write(&term.terminal_id, &input) {
+                terminals.close(&term.terminal_id)?;
+                return Err(err);
+            }
+            Ok(term)
+        })
+        .await?
+    }
+
+    pub(crate) async fn auth_state(&self, p: StateQuery) -> Result<AuthState, RpcError> {
+        let driver = Driver::get(self, &p.instance_id)?;
+        let rx = Setup::auth(&mut self.setup.auth.locked(), &p.instance_id, &driver)
+            .state
+            .subscribe();
+        updated(rx, p.after_revision, |s| s.revision).await;
+        let mut map = self.setup.auth.locked();
+        let slot = Setup::auth(&mut map, &p.instance_id, &driver);
+        let mut state = slot.state.borrow().clone();
+        if slot.owner.as_ref().is_some_and(|o| o != &owner()) {
+            state.flow_id = None;
+            state.authorization_url = None;
+            state.interaction = None;
+            state.expires_at = None;
+        }
+        state.methods = driver.methods.iter().map(|m| m.to_string()).collect();
+        Ok(state)
+    }
+
+    pub(crate) fn auth_in_progress(&self, instance: &str) -> bool {
+        self.setup.auth.locked().values().any(|slot| {
+            slot.running
+                .as_ref()
+                .is_some_and(|job| job.affected.iter().any(|id| id == instance))
+        })
+    }
+
+    fn sharing_auth(&self, driver: &Driver, id: &str) -> Vec<String> {
+        let settings = self.settings();
+        let home = driver.credential_home();
+        self.launcher()
+            .specs(&settings)
+            .into_iter()
+            .filter(|spec| spec.kind == driver.kind)
+            .filter(|spec| {
+                spec.id == id
+                    || Driver::get(self, &spec.id)
+                        .is_ok_and(|other| other.credential_home() == home)
+            })
+            .map(|s| s.id)
+            .collect()
+    }
+
+    async fn release_for_auth(&self, instances: &[String]) -> Option<()> {
+        let threads = self.store().threads().ok()?;
+        for (id, handle) in self.live_runtimes() {
+            if threads
+                .iter()
+                .any(|t| t.thread_id == id && instances.contains(&t.agent_id))
+            {
+                handle.release_for_auth(instances.to_vec()).await.ok()?;
+            }
+        }
+        Some(())
+    }
+
+    pub(crate) fn start_auth(self: &Arc<Self>, p: AuthStart) -> Result<AuthState, RpcError> {
+        let driver = Driver::get(self, &p.instance_id)?;
+        let method = p
+            .method_id
+            .as_deref()
+            .or_else(|| driver.methods.first().copied())
+            .filter(|m| driver.methods.contains(m))
+            .ok_or(ErrorCode::InvalidParams)?
+            .to_owned();
+        let mut map = self.setup.auth.locked();
+        if let Some(slot) = map.get(&p.instance_id)
+            && slot.running.is_some()
+            && slot.owner.as_ref() == Some(&owner())
+        {
+            return Ok(slot.state.borrow().clone());
+        }
+        let affected = self.sharing_auth(&driver, &p.instance_id);
+        let binding = (driver.kind, driver.credential_home());
+        if map
+            .values()
+            .any(|a| a.running.as_ref().is_some_and(|r| r.binding == binding))
+        {
+            return Err(ErrorCode::ThreadBusy.into());
+        }
+        let slot = Setup::auth(&mut map, &p.instance_id, &driver);
+        if slot.running.is_some() {
+            return Err(ErrorCode::ThreadBusy.into());
+        }
+        let (input, rx) = mpsc::channel(1);
+        let (cancel, mut cancelled) = watch::channel(false);
+        slot.owner = Some(owner());
+        slot.running = Some(AuthJob {
+            affected: affected.clone(),
+            binding,
+            cancel,
+            input: Some(input),
+        });
+        slot.state.send_modify(|s| {
+            s.revision += 1;
+            s.phase = AuthPhase::Starting;
+            s.failure = None;
+            s.flow_id = Some(uuid::Uuid::new_v4().to_string());
+            s.interaction = None;
+            s.authorization_url = None;
+            s.expires_at = Some(now_ms() + AUTH_TIMEOUT.as_millis() as i64);
+            s.methods = driver.methods.iter().map(|v| v.to_string()).collect();
+        });
+        let initial = slot.state.borrow().clone();
+        let mut cx = AuthContext {
+            state: slot.state.clone(),
+            input: rx,
+        };
+        let engine = self.clone();
+        tokio::spawn(async move {
+            let work = async {
+                engine.release_for_auth(&affected).await?;
+                driver
+                    .authenticate(&method, p.callback_mode, &mut cx)
+                    .await?;
+                engine.run_provider_checks(Some(affected.clone())).await;
+                Some(())
+            };
+            let (phase, failure) = tokio::select! {
+                biased;
+                _=cancelled.changed()=>(AuthPhase::Cancelled,None),
+                outcome=tokio::time::timeout(AUTH_TIMEOUT,work)=>match outcome{
+                    Ok(Some(()))=>(AuthPhase::Succeeded,None),
+                    Ok(None)=>{
+                        let s=cx.state.borrow();
+                        let failure=s.failure.unwrap_or(if s.phase==AuthPhase::Verifying{SetupFailure::VerificationFailed}else{SetupFailure::SignInFailed});
+                        (AuthPhase::Failed,Some(failure))
+                    }
+                    Err(_)=>(AuthPhase::Failed,Some(SetupFailure::TimedOut))
+                }
+            };
+            {
+                let mut map = engine.setup.auth.locked();
+                cx.state.send_modify(|s| {
+                    s.revision += 1;
+                    s.phase = phase;
+                    s.failure = failure;
+                    s.interaction = None;
+                    s.authorization_url = None;
+                    s.expires_at = None;
+                });
+                if let Some(slot) = map.get_mut(&p.instance_id) {
+                    slot.running = None;
+                }
+            }
+            if phase != AuthPhase::Succeeded {
+                engine.run_provider_checks(Some(affected)).await;
+            }
+        });
+        Ok(initial)
+    }
+
+    fn with_auth<T>(
+        &self,
+        flow: &AuthFlow,
+        f: impl FnOnce(&mut AuthJob, &watch::Sender<AuthState>) -> Result<T, RpcError>,
+    ) -> Result<T, RpcError> {
+        let mut map = self.setup.auth.locked();
+        let slot = map
+            .get_mut(&flow.instance_id)
+            .ok_or(ErrorCode::InvalidParams)?;
+        let job = slot.running.as_mut().ok_or(ErrorCode::AlreadyResolved)?;
+        if slot.owner.as_ref() != Some(&owner())
+            || slot.state.borrow().flow_id.as_deref() != Some(&flow.flow_id)
+            || slot.state.borrow().expires_at.is_none_or(|t| t <= now_ms())
+        {
+            return Err(ErrorCode::InvalidParams.into());
+        }
+        f(job, &slot.state)
+    }
+
+    pub(crate) fn respond_auth(&self, p: AuthRespond) -> Result<AuthState, RpcError> {
+        self.with_auth(&p.flow, |job, state| {
+            let value = {
+                let s = state.borrow();
+                let Some(Interaction::Credentials { id, field, .. }) = &s.interaction else {
+                    return Err(ErrorCode::InvalidParams.into());
+                };
+                if id != &p.interaction_id || p.values.len() != 1 {
+                    return Err(ErrorCode::InvalidParams.into());
+                }
+                p.values.get(field).ok_or(ErrorCode::InvalidParams)?.trim()
+            };
+            submit(job, state, value)
+        })
+    }
+    pub(crate) fn complete_auth(&self, p: AuthComplete) -> Result<AuthState, RpcError> {
+        self.with_auth(&p.flow, |job, state| {
+            if !matches!(
+                state.borrow().interaction,
+                Some(Interaction::Browser {
+                    accepts_callback: true,
+                    ..
+                })
+            ) {
+                return Err(ErrorCode::InvalidParams.into());
+            }
+            submit(job, state, p.callback_url.trim())
+        })
+    }
+    pub(crate) async fn cancel_auth(&self, flow: AuthFlow) -> Result<AuthState, RpcError> {
+        let mut rx = self.with_auth(&flow, |job, state| {
+            job.cancel.send_replace(true);
+            Ok(state.subscribe())
+        })?;
+        let s = rx
+            .wait_for(|s| {
+                s.flow_id.as_ref() != Some(&flow.flow_id)
+                    || matches!(
+                        s.phase,
+                        AuthPhase::Cancelled | AuthPhase::Failed | AuthPhase::Succeeded
+                    )
+            })
+            .await
+            .map_err(RpcError::internal)?;
+        if s.flow_id.as_ref() != Some(&flow.flow_id) {
+            return Err(ErrorCode::AlreadyResolved.into());
+        }
+        Ok(s.clone())
+    }
+}
+
+fn submit(
+    job: &mut AuthJob,
+    state: &watch::Sender<AuthState>,
+    value: &str,
+) -> Result<AuthState, RpcError> {
+    if value.is_empty() || value.len() > 4096 || value.contains(char::is_whitespace) {
+        return Err(ErrorCode::InvalidParams.into());
+    }
+    let input = job.input.take().ok_or(ErrorCode::AlreadyResolved)?;
+    input
+        .try_send(value.into())
+        .map_err(|_| ErrorCode::AlreadyResolved)?;
+    state.send_modify(|s| {
+        s.revision += 1;
+        s.phase = AuthPhase::Verifying;
+        s.interaction = None;
+    });
+    Ok(state.borrow().clone())
+}

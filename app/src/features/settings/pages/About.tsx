@@ -9,6 +9,8 @@ import { Txt } from "../../../ui/Txt";
 import { providerSummary } from "../providers/status";
 import { copyText } from "../../../shared/feedback";
 import { currentDaemonInfo } from "../daemon";
+import { closeSettings } from "../navigation";
+import { openWelcome } from "../../welcome/Welcome";
 
 function Value(props: { text: string }) {
   return (
@@ -32,6 +34,7 @@ function diagnostics(): string {
 }
 
 const copy = settingText("settings.about.copy");
+const setup = settingText("welcome.reopenTitle", { keywords: ["welcome", "onboarding", "install", "import"] });
 const product = settingText("settings.about.product", { aliases: ["settings.group.versions"] });
 const daemonVersion = settingText("settings.about.daemon");
 const protocol = settingText("settings.about.protocol");
@@ -39,6 +42,7 @@ const agentVersion = (id: string, name: string) => settingText("settings.group.v
 
 export const aboutRows = () => [
   copy,
+  setup,
   product,
   ...(currentDaemonInfo() ? [daemonVersion, protocol] : []),
   ...agents().map((agent) => agentVersion(agent.agentId, agent.name)),
@@ -57,6 +61,14 @@ export function AboutPage() {
           </SettingHeroRow>
         </SettingCard>
       </View>
+      <SettingGroup>
+        <Row entry={setup} description={t("welcome.reopenHint")}>
+          <Button variant="outline" label={t("welcome.reopen")} onPress={() => {
+            closeSettings();
+            openWelcome();
+          }} testID="about-open-welcome" />
+        </Row>
+      </SettingGroup>
       <SettingGroup label={t("settings.group.versions")}>
         <Row dense entry={product}>
           <Value text={appVersion()} />

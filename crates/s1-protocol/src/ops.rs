@@ -70,6 +70,14 @@ pub struct HelloParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HelloResult {
+    #[serde(default)]
+    pub capabilities: crate::remote::Capabilities,
+    #[serde(default)]
+    pub settings_write: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_id: Option<String>,
     pub version: ProtocolVersion,
     pub daemon_name: String,
     pub daemon_version: String,
@@ -437,9 +445,31 @@ pub struct ThreadProvisionParams {
     pub initial_message: Option<String>,
 }
 
+use crate::onboarding as welcome;
+
+pub enum AgentWorkspaceCatalog {}
+impl Op for AgentWorkspaceCatalog {
+    const NAME: &'static str = AgentCatalog::NAME;
+    type Params = WorkspaceCatalogParams;
+    type Output = WorkspaceCatalog;
+}
+
 op_table! {
     Hello = "hello": HelloParams => HelloResult;
     DaemonInfoGet = "daemon.info": Empty => DaemonInfo;
+    EnvironmentDescribe = "remote.descriptor": Empty => crate::remote::Descriptor;
+    ConnectWait = "connect.wait": String => Empty;
+    ConnectProof = "connect.proof": crate::connect::LinkChallenge => String;
+    ConnectInstall = "connect.install": crate::connect::Link => Empty;
+    ConnectHost = "connect.host": crate::connect::HostAction => crate::connect::HostStatus;
+    PairIssue = "remote.pair": crate::remote::PairOptions => crate::remote::PairingGrant;
+    ServeConfigure = "remote.serve.configure": crate::remote::ServeOptions => Empty;
+    AccessGet = "remote.access": Empty => crate::remote::AccessSnapshot;
+    PairRevoke = "remote.link.revoke": crate::remote::DeviceRef => Empty;
+    SessionRevoke = "remote.session.revoke": crate::remote::DeviceRef => Empty;
+    OtherSessionsRevoke = "remote.sessions.revokeOthers": Empty => Empty;
+    DevicesList = "remote.devices": Empty => Vec<crate::remote::Device>;
+    DeviceRevoke = "remote.revoke": crate::remote::DeviceRef => Empty;
     DaemonRestart = "daemon.restart": Empty => Empty;
     EnvSubscribe = "env.subscribe": Empty => EnvSnapshot;
 
@@ -458,7 +488,17 @@ op_table! {
 
     AgentList = "agent.list": Empty => Vec<AgentInfo>;
     AgentRefresh = "agent.refresh": Empty => Vec<AgentInfo>;
-    AgentWorkspaceCatalog = "agent.workspaceCatalog": WorkspaceCatalogParams => WorkspaceCatalog;
+    AgentCatalog = "agent.workspaceCatalog": welcome::CatalogQuery => welcome::CatalogResult;
+    AgentSessionImport = "agent.sessionImport": welcome::ImportParams => welcome::ImportResult;
+    ProviderInstallStart = "provider.install.start": ProviderRefreshParams => welcome::InstallState;
+    ProviderInstallState = "provider.install.state": welcome::StateQuery => welcome::InstallState;
+    ProviderInstallCancel = "provider.install.cancel": welcome::InstallCancel => welcome::InstallState;
+    ProviderSetupTerminal = "provider.setup.terminal": welcome::SetupTerminal => TerminalSummary;
+    ProviderAuthStart = "provider.auth.start": welcome::AuthStart => welcome::AuthState;
+    ProviderAuthState = "provider.auth.state": welcome::StateQuery => welcome::AuthState;
+    ProviderAuthRespond = "provider.auth.respond": welcome::AuthRespond => welcome::AuthState;
+    ProviderAuthComplete = "provider.auth.complete": welcome::AuthComplete => welcome::AuthState;
+    ProviderAuthCancel = "provider.auth.cancel": welcome::AuthFlow => welcome::AuthState;
     ProviderRefresh = "provider.refresh": ProviderRefreshParams => Vec<AgentInfo>;
     ProviderLogin = "provider.login": ProviderLoginParams => TerminalSummary;
     AcpRegistryList = "acpRegistry.list": Empty => AcpRegistryResult<AcpRegistryCatalog>;

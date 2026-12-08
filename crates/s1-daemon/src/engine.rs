@@ -1,5 +1,7 @@
 mod agents;
+mod history;
 mod messages;
+mod onboarding;
 mod project_clones;
 mod project_create;
 mod projects;
@@ -42,6 +44,7 @@ pub(crate) fn configured_home(home: &Path) -> Option<&Path> {
 }
 
 pub struct Engine {
+    pub remote: std::sync::OnceLock<crate::remote::Origin>,
     shared: Shared,
     clock: Clock,
     name: String,
@@ -52,6 +55,8 @@ pub struct Engine {
     closing: tokio::sync::watch::Sender<bool>,
     health_interval_changed: tokio::sync::Notify,
     settings_updates: Mutex<()>,
+    setup: onboarding::Setup,
+    history_import: Mutex<()>,
     forge: crate::forge::Forge,
     pub(crate) pull_requests: crate::pull_requests::BranchCache,
     pub(crate) project_clones: project_clones::ProjectClones,
@@ -101,6 +106,7 @@ impl Engine {
             launcher.settings().get().git.automatic_git_fetch_interval,
         ));
         Arc::new_cyclic(|engine| Self {
+            remote: Default::default(),
             shared: Shared {
                 engine: engine.clone(),
                 store,
@@ -124,6 +130,8 @@ impl Engine {
             closing: tokio::sync::watch::Sender::new(false),
             health_interval_changed: tokio::sync::Notify::new(),
             settings_updates: Mutex::default(),
+            setup: Default::default(),
+            history_import: Default::default(),
             forge,
             pull_requests: Default::default(),
             project_clones: Default::default(),
@@ -159,6 +167,10 @@ impl Engine {
 
     pub(crate) fn runtime_shared(&self) -> &Shared {
         &self.shared
+    }
+
+    pub fn name(&self) -> String {
+        self.settings().environment_label(&self.name).to_owned()
     }
 
     pub fn clock(&self) -> Clock {
@@ -216,7 +228,7 @@ impl Engine {
         let paths = self.paths.locked().clone();
         let text = |p: &Path| p.display().to_string();
         DaemonInfo {
-            daemon_name: self.name.clone(),
+            daemon_name: self.name(),
             daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
             protocol: PROTOCOL_VERSION,
             pid: std::process::id(),
@@ -363,8 +375,15 @@ impl Engine {
 
     pub fn hello(&self, params: HelloParams) -> Result<HelloResult, RpcError> {
         Ok(HelloResult {
+            machine_label: Some(self.name.clone()),
+            capabilities: crate::remote::CAPABILITIES,
+            settings_write: true,
+            environment_id: self
+                .remote
+                .get()
+                .map(|origin| origin.identity.id.to_string()),
             version: PROTOCOL_VERSION.negotiate(params.version)?,
-            daemon_name: self.name.clone(),
+            daemon_name: self.name(),
             daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
         })
     }

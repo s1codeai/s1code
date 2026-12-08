@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { agentOf, isScratch } from "../store/session";
+import { agentOf, isScratch, LOCAL } from "../store/session";
 import type { EnvironmentKind, EnvironmentView, ProjectView, ThreadView } from "../store/types";
 
 export function agentName(agentId: string): string {
@@ -10,12 +10,14 @@ export function threadTitle(thread: Pick<ThreadView, "title">): string {
   return thread.title || t("thread.untitled");
 }
 
-const environmentNames: Record<EnvironmentKind, () => string> = {
+const environmentNames: Record<EnvironmentKind, (env: EnvironmentView | undefined) => string> = {
   local: () => t("env.local"),
+  remote: (env) => env?.label || env?.advertisedLabel || t("env.remote"),
 };
 
-export function environmentName(env: EnvironmentView | undefined): string {
-  return environmentNames[env?.kind ?? "local"]();
+export function environmentName(env: EnvironmentView | undefined, envId?: string): string {
+  if (!env && envId !== undefined && envId !== LOCAL) return t("env.remote");
+  return environmentNames[env?.kind ?? "local"](env);
 }
 
 export function workspaceName(project: ProjectView | undefined): string {

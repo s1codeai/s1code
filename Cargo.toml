@@ -43,6 +43,7 @@ serde_json = "1.0.154"
 similar = "3.2.1"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 tokio-util = { version = "0.7.20", features = ["codec", "compat"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }

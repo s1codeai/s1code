@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]
 pub(super) enum Flow {
+    Remote,
     Delegate,
     Worktree,
     Inbox,
@@ -293,6 +294,12 @@ impl<'session> Turn<'session> {
                 .await;
         }
         match flow {
+            Flow::Remote => {
+                self.inbox_approval().await?;
+                self.mcp_call("delegate_task",json!({
+                    "mode":"wait","title":"Remote connection review","target":{"model":"profile"},"task":"Report the active capabilities."
+                })).await
+            }
             Flow::SidebarReview => {
                 self.mcp_call("delegate_task", json!({
                     "mode":"wait", "role":"test", "title":"Verify sidebar interactions",

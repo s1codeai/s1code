@@ -39,6 +39,7 @@ impl Engine {
                 handle.send(Command::Reload);
             }
         }
+        self.setup.invalidate_auth(&change.relaunch);
         for id in &change.relaunch {
             self.shared.launcher.forget(id);
         }
@@ -62,7 +63,7 @@ impl Engine {
         self.shared.launcher.agents()
     }
 
-    async fn run_provider_checks(&self, ids: Option<Vec<String>>) {
+    pub(super) async fn run_provider_checks(&self, ids: Option<Vec<String>>) {
         let probes = self.launcher().refresh_only(ids);
         self.publish_agents();
         probes.await;

@@ -19,8 +19,15 @@ pub enum TransportError {
     Closed,
 }
 
+#[cfg(target_arch = "wasm32")]
+pub trait Io: AsyncRead + AsyncWrite + Unpin + 'static {}
+#[cfg(target_arch = "wasm32")]
+impl<T: AsyncRead + AsyncWrite + Unpin + 'static> Io for T {}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub trait Io: AsyncRead + AsyncWrite + Send + Unpin + 'static {}
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<T: AsyncRead + AsyncWrite + Send + Unpin + 'static> Io for T {}
 
 type BoxedIo = Box<dyn Io>;

@@ -72,7 +72,7 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
   );
 }
 
-function LoginTerminal(props: { id: string; onExit: (code: number | null) => void }) {
+export function LoginTerminal(props: { id: string; onExit: (code: number | null) => void }) {
   const feed = terminalFeed(() => props.id, { onExit: (code) => props.onExit(code), closeOnDispose: true });
   watch(feed.view, (view) => view?.focus());
   return (

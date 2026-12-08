@@ -1,5 +1,11 @@
 use std::collections::HashMap;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
 use s1_protocol::ids::ThreadId;
@@ -10,18 +16,26 @@ use s1_protocol::ops::{
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
 use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::{ErrorCode, RpcError};
-use s1_transport::{Connection, ConnectionWriter, TransportError, connect_local};
+#[cfg(not(target_arch = "wasm32"))]
+use s1_transport::connect_local;
+use s1_transport::{Connection, ConnectionWriter, TransportError};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::time::Instant;
 
+#[cfg(not(target_arch = "wasm32"))]
 use super::launch::{DaemonLaunch, spawn_daemon};
 use crate::link::{Link, OfflineReason};
 
+#[cfg(not(target_arch = "wasm32"))]
 const START_TIMEOUT: Duration = Duration::from_secs(10);
+#[cfg(not(target_arch = "wasm32"))]
 const POLL: Duration = Duration::from_millis(100);
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_BACKOFF: Duration = Duration::from_secs(5);
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Debug)]
 pub struct SessionConfig {
     pub socket: PathBuf,
@@ -33,6 +47,8 @@ pub struct SessionConfig {
 #[derive(Debug)]
 pub enum Update {
     Link(Link),
+    Primary(s1_protocol::ops::HelloResult),
+    Remote(super::remote::Status),
     Snapshot(Box<EnvSnapshot>),
     Event(EventFrame),
     Subscribed(ThreadId, ThreadSubscription),
@@ -43,6 +59,7 @@ enum Command {
     Watch(ThreadId, Option<u64>),
     Unwatch(ThreadId),
     Call {
+        generation: u64,
         op: &'static str,
         params: Value,
         reply: oneshot::Sender<Result<Value, RpcError>>,
@@ -51,19 +68,54 @@ enum Command {
 
 #[derive(Clone)]
 pub struct SessionHandle {
+    namespace: Arc<std::sync::Mutex<String>>,
+    serial: Arc<AtomicU64>,
+    generation: Option<Arc<AtomicU64>>,
     tx: mpsc::UnboundedSender<Command>,
 }
 
 pub struct SessionInbox {
+    namespace: Arc<std::sync::Mutex<String>>,
+    pub(super) generation: Option<Arc<AtomicU64>>,
     rx: mpsc::UnboundedReceiver<Command>,
+    client: mpsc::WeakUnboundedSender<Command>,
 }
 
 pub fn channel() -> (SessionHandle, SessionInbox) {
+    make_channel(None)
+}
+pub fn remote_channel() -> (SessionHandle, SessionInbox) {
+    make_channel(Some(Arc::default()))
+}
+fn make_channel(generation: Option<Arc<AtomicU64>>) -> (SessionHandle, SessionInbox) {
     let (tx, rx) = mpsc::unbounded_channel();
-    (SessionHandle { tx }, SessionInbox { rx })
+    let client = tx.downgrade();
+    let namespace: Arc<std::sync::Mutex<String>> = Arc::default();
+    (
+        SessionHandle {
+            namespace: namespace.clone(),
+            serial: Arc::default(),
+            tx,
+            generation: generation.clone(),
+        },
+        SessionInbox {
+            client,
+            rx,
+            generation,
+            namespace,
+        },
+    )
 }
 
 impl SessionHandle {
+    pub fn message_id(&self) -> s1_protocol::ClientMsgId {
+        let nonce = self.namespace.lock().unwrap_or_else(|e| e.into_inner());
+        s1_protocol::ClientMsgId::from_raw(format!(
+            "cm_{}_{}",
+            nonce,
+            self.serial.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
     pub fn watch(&self, thread: ThreadId, after_seq: Option<u64>) {
         let _ = self.tx.send(Command::Watch(thread, after_seq));
     }
@@ -73,10 +125,18 @@ impl SessionHandle {
     }
 
     pub async fn request<O: Op>(&self, params: &O::Params) -> Result<O::Output, RpcError> {
+        let generation = self
+            .generation
+            .as_ref()
+            .map_or(1, |g| g.load(Ordering::Acquire));
+        if generation.is_multiple_of(2) {
+            return Err(RpcError::new(ErrorCode::Disconnected));
+        }
         let params = serde_json::to_value(params).map_err(RpcError::internal)?;
         let (reply, rx) = oneshot::channel();
         self.tx
             .send(Command::Call {
+                generation,
                 op: O::NAME,
                 params,
                 reply,
@@ -89,38 +149,75 @@ impl SessionHandle {
     }
 }
 
+impl SessionInbox {
+    pub(super) fn probe_handle(&self) -> Option<SessionHandle> {
+        Some(SessionHandle {
+            tx: self.client.upgrade()?,
+            serial: Arc::default(),
+            namespace: self.namespace.clone(),
+            generation: self.generation.clone(),
+        })
+    }
+    pub(super) fn set_namespace(&self, value: String) {
+        *self.namespace.lock().unwrap_or_else(|e| e.into_inner()) = value;
+    }
+    pub(super) async fn disconnected(&mut self, watched: &mut Watched) -> bool {
+        let command = self.rx.recv().await;
+        self.apply_offline(command, watched)
+    }
+    fn apply_offline(&mut self, command: Option<Command>, watched: &mut Watched) -> bool {
+        match command {
+            None => return true,
+            Some(Command::Watch(thread, after)) => {
+                watched.entry(thread).or_insert(after);
+            }
+            Some(Command::Unwatch(thread)) => {
+                watched.remove(&thread);
+            }
+            Some(Command::Call { reply, .. }) => {
+                let _ = reply.send(Err(RpcError::new(ErrorCode::Disconnected)));
+            }
+        }
+        false
+    }
+}
+
 enum Pending {
-    Hello,
     Env,
     Subscribe(ThreadId),
     Reply(oneshot::Sender<Result<Value, RpcError>>),
     Ignore,
 }
 
-enum Outcome {
+pub(super) enum Outcome {
     Closed,
     Failed(OfflineReason),
 }
 
-type Watched = HashMap<ThreadId, Option<u64>>;
+pub(super) type Watched = HashMap<ThreadId, Option<u64>>;
 
-pub async fn run(
-    config: SessionConfig,
-    mut inbox: SessionInbox,
-    updates: mpsc::UnboundedSender<Update>,
-) {
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn run(config: SessionConfig, mut inbox: SessionInbox, updates: mpsc::Sender<Update>) {
     let mut watched = Watched::new();
     let mut failures = 0u32;
     loop {
-        if updates.send(Update::Link(Link::Connecting)).is_err() {
+        if updates.send(Update::Link(Link::Connecting)).await.is_err() {
             return;
         }
-        let outcome = match open(&config).await {
+        let outcome = match async {
+            let mut conn = open(&config).await?;
+            let hello = greet(&mut conn, &config.client_name, &config.client_version, None).await?;
+            updates
+                .send(Update::Primary(hello))
+                .await
+                .map_err(|_| OfflineReason::Disconnected)?;
+            Ok(conn)
+        }
+        .await
+        {
             Ok(conn) => {
                 let mut wire = Wire::new(conn);
-                let outcome = wire
-                    .serve(&config, &mut inbox, &updates, &mut watched)
-                    .await;
+                let outcome = wire.serve(&mut inbox, &updates, &mut watched).await;
                 if wire.reached_online {
                     failures = 0;
                 }
@@ -132,7 +229,11 @@ pub async fn run(
             Outcome::Closed => return,
             Outcome::Failed(reason) => reason,
         };
-        if updates.send(Update::Link(Link::Offline(reason))).is_err() {
+        if updates
+            .send(Update::Link(Link::Offline(reason)))
+            .await
+            .is_err()
+        {
             return;
         }
         failures = failures.saturating_add(1);
@@ -142,32 +243,24 @@ pub async fn run(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn backoff(failures: u32) -> Duration {
     let factor = 1u32 << failures.min(5);
     (Duration::from_millis(150) * factor).min(MAX_BACKOFF)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn wait(delay: Duration, inbox: &mut SessionInbox, watched: &mut Watched) -> bool {
     let deadline = Instant::now() + delay;
     loop {
         tokio::select! {
             _ = tokio::time::sleep_until(deadline) => return true,
-            command = inbox.rx.recv() => match command {
-                None => return false,
-                Some(Command::Watch(thread, after)) => {
-                    watched.entry(thread).or_insert(after);
-                }
-                Some(Command::Unwatch(thread)) => {
-                    watched.remove(&thread);
-                }
-                Some(Command::Call { reply, .. }) => {
-                    let _ = reply.send(Err(RpcError::new(ErrorCode::Disconnected)));
-                }
-            },
+            closed=inbox.disconnected(watched)=>if closed{return false},
         }
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn open(config: &SessionConfig) -> Result<Connection, OfflineReason> {
     if let Ok(conn) = connect_local(&config.socket).await {
         return Ok(conn);
@@ -189,46 +282,110 @@ async fn open(config: &SessionConfig) -> Result<Connection, OfflineReason> {
     Err(OfflineReason::DaemonStartTimeout)
 }
 
-struct Wire {
+pub(super) async fn greet(
+    conn: &mut Connection,
+    name: &str,
+    version: &str,
+    expected: Option<&str>,
+) -> Result<s1_protocol::ops::HelloResult, OfflineReason> {
+    let hello = HelloParams {
+        version: PROTOCOL_VERSION,
+        client_name: name.into(),
+        client_version: version.into(),
+    };
+    let request =
+        Request::new::<Hello>("hello", &hello).map_err(|_| OfflineReason::Disconnected)?;
+    conn.send_json(&request)
+        .await
+        .map_err(|_| OfflineReason::Disconnected)?;
+    let Some(ServerMessage::Response(reply)) = conn
+        .recv_json()
+        .await
+        .map_err(|_| OfflineReason::Disconnected)?
+    else {
+        return Err(OfflineReason::Disconnected);
+    };
+    if reply.id != request.id {
+        return Err(OfflineReason::Disconnected);
+    }
+    let result = reply
+        .decode::<Hello>()
+        .map_err(|e| OfflineReason::Rejected(e.code))?;
+    PROTOCOL_VERSION
+        .negotiate(result.version)
+        .map_err(|e| OfflineReason::Rejected(e.code))?;
+    if expected.is_some() && expected != result.environment_id.as_deref() {
+        return Err(OfflineReason::Rejected(ErrorCode::InvalidParams));
+    }
+    Ok(result)
+}
+
+pub(super) struct Wire {
     writer: ConnectionWriter,
-    inbound: mpsc::UnboundedReceiver<ServerMessage>,
-    reader: tokio::task::JoinHandle<()>,
+    inbound: mpsc::Receiver<ServerMessage>,
+    reader: futures::future::AbortHandle,
     pending: HashMap<String, Pending>,
     next: u64,
-    reached_online: bool,
+    pub(super) initial: Option<EnvSnapshot>,
+    pub(super) reached_online: bool,
+    pub(super) online_since: Option<i64>,
+    pub(super) generation: Option<Arc<AtomicU64>>,
+    pub(super) descriptor_changed: Arc<tokio::sync::Notify>,
+    pub(super) remote_status: Option<super::remote::Status>,
 }
 
 impl Drop for Wire {
     fn drop(&mut self) {
+        if let Some(g) = &self.generation
+            && self.reached_online
+        {
+            g.fetch_add(1, Ordering::AcqRel);
+        }
         self.reader.abort();
     }
 }
 
 impl Wire {
-    fn new(conn: Connection) -> Self {
+    pub(super) fn new(conn: Connection) -> Self {
         let (writer, mut reader) = conn.split();
-        let (tx, inbound) = mpsc::unbounded_channel();
-        let reader = tokio::spawn(async move {
-            loop {
-                match reader.recv_json::<ServerMessage>().await {
-                    Ok(Some(message)) => {
-                        if tx.send(message).is_err() {
-                            break;
+        let (tx, inbound) = mpsc::channel(128);
+        let (abort_reader, cancel) = futures::future::AbortHandle::new_pair();
+        let task = async move {
+            let _ = futures::future::Abortable::new(
+                async move {
+                    loop {
+                        match reader.recv_json::<ServerMessage>().await {
+                            Ok(Some(message)) => {
+                                if tx.send(message).await.is_err() {
+                                    break;
+                                }
+                            }
+                            Ok(None) => break,
+                            Err(TransportError::Json(_)) => continue,
+                            Err(_) => break,
                         }
                     }
-                    Ok(None) => break,
-                    Err(TransportError::Json(_)) => continue,
-                    Err(_) => break,
-                }
-            }
-        });
+                },
+                cancel,
+            )
+            .await;
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        tokio::spawn(task);
+        #[cfg(target_arch = "wasm32")]
+        super::remote::web::spawn(Box::pin(task));
         Self {
             writer,
             inbound,
-            reader,
+            reader: abort_reader,
             pending: HashMap::new(),
             next: 1,
+            initial: None,
             reached_online: false,
+            online_since: None,
+            descriptor_changed: Default::default(),
+            remote_status: None,
+            generation: None,
         }
     }
 
@@ -263,21 +420,19 @@ impl Wire {
             .await
     }
 
-    async fn serve(
+    pub(super) async fn serve(
         &mut self,
-        config: &SessionConfig,
         inbox: &mut SessionInbox,
-        updates: &mpsc::UnboundedSender<Update>,
+        updates: &mpsc::Sender<Update>,
         watched: &mut Watched,
     ) -> Outcome {
-        let hello = HelloParams {
-            version: PROTOCOL_VERSION,
-            client_name: config.client_name.clone(),
-            client_version: config.client_version.clone(),
-        };
-        if !self.send_op::<Hello>(&hello, Pending::Hello).await
-            || !self.send_op::<EnvSubscribe>(&Empty {}, Pending::Env).await
-        {
+        if let Some(snapshot) = self.initial.take() {
+            match self.synchronized(snapshot, updates) {
+                Ok(true) => (),
+                Ok(false) => return Outcome::Closed,
+                Err(e) => return Outcome::Failed(e),
+            }
+        } else if !self.send_op::<EnvSubscribe>(&Empty {}, Pending::Env).await {
             return Outcome::Failed(OfflineReason::Disconnected);
         }
         let resume: Vec<(ThreadId, Option<u64>)> =
@@ -304,7 +459,10 @@ impl Wire {
                     match self.on_message(message, updates, watched) {
                         Ok(true) => {}
                         Ok(false) => return Outcome::Closed,
-                        Err(reason) => return Outcome::Failed(reason),
+                        Err(reason) => {
+                            for cursor in watched.values_mut(){*cursor=None}
+                            return Outcome::Failed(reason)
+                        },
                     }
                 }
             }
@@ -327,7 +485,20 @@ impl Wire {
                 self.send_op::<ThreadUnsubscribe>(&ThreadRef { thread_id: thread }, Pending::Ignore)
                     .await
             }
-            Command::Call { op, params, reply } => {
+            Command::Call {
+                generation,
+                op,
+                params,
+                reply,
+            } => {
+                if self
+                    .generation
+                    .as_ref()
+                    .is_some_and(|g| g.load(Ordering::Acquire) != generation)
+                {
+                    let _ = reply.send(Err(ErrorCode::Disconnected.into()));
+                    return true;
+                }
                 self.send(op, params, Pending::Reply(reply)).await
             }
         }
@@ -336,7 +507,7 @@ impl Wire {
     fn on_message(
         &mut self,
         message: ServerMessage,
-        updates: &mpsc::UnboundedSender<Update>,
+        updates: &mpsc::Sender<Update>,
         watched: &mut Watched,
     ) -> Result<bool, OfflineReason> {
         match message {
@@ -347,40 +518,57 @@ impl Wire {
                 self.on_response(pending, response, updates, watched)
             }
             ServerMessage::Event(frame) => {
+                if self.remote_status.is_some()
+                    && frame.stream == StreamId::Env
+                    && frame.event["type"] == "settings_changed"
+                {
+                    self.descriptor_changed.notify_one();
+                }
                 if let StreamId::Thread(thread) = &frame.stream
                     && let Some(slot) = watched.get_mut(thread)
                 {
                     *slot = Some(slot.map_or(frame.seq, |s| s.max(frame.seq)));
                 }
-                Ok(updates.send(Update::Event(frame)).is_ok())
+                deliver(updates, Update::Event(frame))
             }
         }
     }
 
+    fn synchronized(
+        &mut self,
+        snapshot: EnvSnapshot,
+        updates: &mpsc::Sender<Update>,
+    ) -> Result<bool, OfflineReason> {
+        if !deliver(updates, Update::Snapshot(Box::new(snapshot)))? {
+            return Ok(false);
+        }
+        if !self.reached_online {
+            if let Some(g) = &self.generation {
+                g.fetch_add(1, Ordering::AcqRel);
+            }
+            self.online_since = Some(super::remote::now());
+            self.reached_online = true;
+            let update = match self.remote_status.clone() {
+                Some(status) => Update::Remote(status),
+                None => Update::Link(Link::Online),
+            };
+            return deliver(updates, update);
+        }
+        Ok(true)
+    }
     fn on_response(
         &mut self,
         pending: Pending,
         response: Response,
-        updates: &mpsc::UnboundedSender<Update>,
+        updates: &mpsc::Sender<Update>,
         watched: &mut Watched,
     ) -> Result<bool, OfflineReason> {
         match pending {
-            Pending::Hello => response
-                .decode::<Hello>()
-                .map(|_| true)
-                .map_err(|e| OfflineReason::Rejected(e.code)),
             Pending::Env => {
                 let snapshot = response
                     .decode::<EnvSubscribe>()
                     .map_err(|e| OfflineReason::Rejected(e.code))?;
-                if updates.send(Update::Snapshot(Box::new(snapshot))).is_err() {
-                    return Ok(false);
-                }
-                if !self.reached_online {
-                    self.reached_online = true;
-                    return Ok(updates.send(Update::Link(Link::Online)).is_ok());
-                }
-                Ok(true)
+                self.synchronized(snapshot, updates)
             }
             Pending::Subscribe(thread) => match response.decode::<ThreadSubscribe>() {
                 Ok(subscription) => {
@@ -391,13 +579,19 @@ impl Wire {
                         };
                         *slot = Some(slot.map_or(seq, |s| s.max(seq)));
                     }
-                    Ok(updates
-                        .send(Update::Subscribed(thread, subscription))
-                        .is_ok())
+                    deliver(updates, Update::Subscribed(thread, subscription))
                 }
                 Err(error) => {
-                    watched.remove(&thread);
-                    Ok(updates.send(Update::SubscribeFailed(thread, error)).is_ok())
+                    let retryable =
+                        matches!(error.code, ErrorCode::Disconnected | ErrorCode::Internal);
+                    if !retryable {
+                        watched.remove(&thread);
+                    }
+                    let delivered = deliver(updates, Update::SubscribeFailed(thread, error))?;
+                    if retryable {
+                        return Err(OfflineReason::Disconnected);
+                    }
+                    Ok(delivered)
                 }
             },
             Pending::Reply(reply) => {
@@ -406,5 +600,13 @@ impl Wire {
             }
             Pending::Ignore => Ok(true),
         }
+    }
+}
+
+fn deliver(tx: &mpsc::Sender<Update>, update: Update) -> Result<bool, OfflineReason> {
+    match tx.try_send(update) {
+        Ok(()) => Ok(true),
+        Err(mpsc::error::TrySendError::Closed(_)) => Ok(false),
+        Err(mpsc::error::TrySendError::Full(_)) => Err(OfflineReason::Disconnected),
     }
 }

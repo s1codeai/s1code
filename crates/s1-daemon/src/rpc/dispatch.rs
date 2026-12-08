@@ -3,20 +3,22 @@ use std::path::Path;
 use std::sync::Arc;
 
 use s1_protocol::ops::{
-    AcpRegistryList, AcpRegistryPrepare, AgentList, AgentRefresh, AgentWorkspaceCatalog,
+    AcpRegistryList, AcpRegistryPrepare, AgentCatalog, AgentList, AgentRefresh, AgentSessionImport,
     CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
     GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitHistoryGet, GitPull,
     GitRefsList, GitRunStackedAction, GitStatusRefresh, GitSummaryGet, Hello, MessageSend,
     PermissionResolve, ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectCreate,
     ProjectCreateNew, ProjectEnsureScratch, ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet,
-    ProviderLogin, ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate,
-    TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet,
-    ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision,
-    ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit,
-    VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
-    WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup,
-    WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
-    WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    ProviderAuthCancel, ProviderAuthComplete, ProviderAuthRespond, ProviderAuthStart,
+    ProviderAuthState, ProviderInstallCancel, ProviderInstallStart, ProviderInstallState,
+    ProviderLogin, ProviderRefresh, ProviderSetupTerminal, QuestionAnswer, RunCancel, SettingsGet,
+    SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
+    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
+    ThreadProvision, ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet,
+    VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead,
+    WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove,
+    WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
+    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::ops::{ForgeIssueGet, ForgeList, ForgePullRequestGet};
 use s1_protocol::ops::{
@@ -117,7 +119,6 @@ routes! {
     inline {
         Hello => |e, p| ready(e.hello(p)),
         DaemonRestart => |e, _| ready(done(e.request_restart())),
-        AgentWorkspaceCatalog => |e, p| e.workspace_catalog(p),
         SettingsUpdate => |e, p| e.update_settings(p),
         SourceControlSignInCancel => |e, p| {
             e.forge().cancel_app_sign_in(&p.host, false);
@@ -175,6 +176,17 @@ routes! {
         ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
     }
     detached {
+        AgentCatalog => |e, p| e.agent_catalog(p),
+        AgentSessionImport => |e, p| e.import_sessions(p),
+        ProviderInstallStart => |e, p| ready(e.start_install(&p.instance_id)),
+        ProviderInstallState => |e, p| e.install_state(p),
+        ProviderInstallCancel => |e, p| e.cancel_install(p),
+        ProviderSetupTerminal => |e, p| e.welcome_terminal(p),
+        ProviderAuthStart => |e, p| ready(e.start_auth(p)),
+        ProviderAuthState => |e, p| e.auth_state(p),
+        ProviderAuthRespond => |e, p| ready(e.respond_auth(p)),
+        ProviderAuthComplete => |e, p| ready(e.complete_auth(p)),
+        ProviderAuthCancel => |e, p| e.cancel_auth(p),
         ThreadLinkIssue => |e, p| async move { done(e.link_thread_issue(p).await.map_err(RpcError::from)) },
         ThreadUnlinkIssue => |e, p| async move { done(e.unlink_issue(&p.thread_id, &p.key).map(|_| ()).map_err(RpcError::from)) },
         ThreadIssueGet => |e, p| async move { e.thread_issue_detail(p).await.map_err(RpcError::from) },

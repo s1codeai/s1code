@@ -1,15 +1,15 @@
 import { Client } from "s1-native";
-import { agents, settings } from "./session";
+import { agentsIn, LOCAL, settings } from "./session";
 import type { AgentView, ModelSelectionView, ModelView, ThreadView } from "./types";
 
 export function threadModel(thread: ThreadView): ModelSelectionView {
   return { agentId: thread.agentId, modelId: thread.modelId ?? "", effort: thread.effort ?? "", serviceTier: thread.serviceTier ?? "" };
 }
 
-export function pickerSelection(agentId: string, modelId?: string, current?: ModelSelectionView): ModelSelectionView {
-  agents();
+export function pickerSelection(agentId: string, modelId?: string, current?: ModelSelectionView, envId: string = LOCAL): ModelSelectionView {
+  agentsIn(envId);
   settings();
-  return Client.pickerSelection(agentId, modelId, current);
+  return Client.pickerSelectionIn(envId, agentId, modelId, current);
 }
 
 export const EFFORT_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;

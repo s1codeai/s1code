@@ -6,7 +6,7 @@ import { focusWorktreeSettings, openUsageSettings, searchOpen, setSearchOpen, se
 import { openWorkbench, toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, isComposingNew, newThreadProject, startNewThread } from "../../store/selection";
-import { LOCAL, agents, isLive, projectOf, source, threads, workspaces } from "../../store/session";
+import { LOCAL, agents, environmentOf, isLive, projectKey, projectOf, source, threads, workspaces } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
@@ -14,6 +14,7 @@ import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { openCloneProject, openNewProject, pickProject } from "../newthread/actions";
+import { openPairDialog } from "../environments/actions";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
@@ -26,7 +27,7 @@ import { openSetting } from "../settings/navigation";
 import type { SettingsPage } from "../../shared/dialogs";
 import type { SettingEntry } from "../settings/rows";
 import { reportAsync } from "../../shared/feedback";
-import { agentName, threadTitle, workspaceName } from "../../shared/names";
+import { agentName, environmentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
 import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
@@ -64,13 +65,15 @@ function chatCommands(): PaletteCommand[] {
 
 function workspaceCommands(): PaletteCommand[] {
   return workspaces().map((project) => ({
-    id: `workspace:${project.projectId}`,
-    label: t("sidebar.newChatIn", { name: project.name }),
+    id: `workspace:${projectKey(project)}`,
+    label: project.envId === LOCAL
+      ? t("sidebar.newChatIn", { name: project.name })
+      : t("sidebar.newChatInOn", { name: project.name, env: environmentName(environmentOf(project.envId)) }),
     keywords: [project.name, project.workspaceRoot],
     group: t("search.workspaces"),
     disabled: source() === "pending",
     icon: "folder",
-    run: () => startNewThread(project.projectId),
+    run: () => startNewThread(project.projectId, undefined, project.envId),
   }));
 }
 
@@ -128,8 +131,9 @@ function appCommands(): PaletteCommand[] {
   const group = t("search.actions");
   return [
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: () => startNewThread() },
-    { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: pickProject },
+    { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: () => pickProject() },
     { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: openNewProject },
+    { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openPairDialog },
     { id: "action:browse-prs", label: t("forge.pullRequests"), group, icon: "pull-request", run: () => openForgePage("pullRequests") },
     { id: "action:browse-issues", label: t("forge.issues"), group, icon: "info", run: () => openForgePage("issues") },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },

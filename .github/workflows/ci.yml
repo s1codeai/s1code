@@ -64,8 +64,111 @@ jobs:
         with:
           node-version: 26
       - run: cargo build --locked -p s1-daemon --features dev-ws,fake-agent
-      - run: node --test scripts/web-daemon.test.mjs scripts/dev-instance.test.mjs
+      - run: cargo test --locked -p s1-daemon --features dev-ws,fake-agent --test session saved_direct_and_connect_routes
+      - run: node --test scripts/web-daemon.test.mjs scripts/dev-instance.test.mjs tests/connect/*.test.mjs
       - run: python3 -m unittest discover -s scripts -p test_fake_github.py
+
+  web-assets:
+    name: Package direct Web client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NSH_VERSION: 0.7.2
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-directories: app/target
+      - &nsh-cache
+        id: nsh-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nsh
+            ~/.cache/nsh/typescript-*
+          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
+      - &nsh-install
+        name: Install NSH
+        if: steps.nsh-cache.outputs.cache-hit != 'true'
+        run: |
+          for attempt in 1 2 3 4; do
+            if curl -fsSL --retry 3 https://nsh.dev/install.sh | NSH_VERSION="v$NSH_VERSION" sh; then
+              exit 0
+            fi
+            sleep $((attempt * 15))
+          done
+          exit 1
+      - &nsh-path
+        run: echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - run: |
+          ./scripts/package-web.sh "$RUNNER_TEMP/site"
+          tar -czf "$RUNNER_TEMP/s1-web.tar.gz" -C "$RUNNER_TEMP/site/s1code" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s1-web
+          path: ${{ runner.temp }}/s1-web.tar.gz
+
+  daemon-musl:
+    needs: web-assets
+    name: Static daemon (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    env:
+      TARGET: ${{ matrix.target }}
+      TARGET_CC: musl-gcc
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build daemon with musl
+        run: |
+          cargo tree --locked --color never --target "$TARGET" -p s1-daemon -e normal,build --prefix none > "$RUNNER_TEMP/daemon-deps"
+          if grep -E '^openssl(-sys)? v' "$RUNNER_TEMP/daemon-deps"; then
+            exit 1
+          fi
+          cargo build --locked --release --target "$TARGET" -p s1-daemon
+      - uses: actions/download-artifact@v4
+        with:
+          name: s1-web
+          path: ${{ runner.temp }}
+      - name: Verify and archive static daemon
+        run: |
+          binary="target/$TARGET/release/s1-daemon"
+          readelf -lW "$binary" > "$RUNNER_TEMP/segments"
+          readelf -dW "$binary" > "$RUNNER_TEMP/dynamic"
+          if grep -w INTERP "$RUNNER_TEMP/segments" || grep -F '(NEEDED)' "$RUNNER_TEMP/dynamic"; then
+            exit 1
+          fi
+          "$binary" --version
+          "$binary" --help
+          mkdir -p "target/$TARGET/release/web"
+          tar -xzf "$RUNNER_TEMP/s1-web.tar.gz" -C "target/$TARGET/release/web"
+          tar -czf "s1-daemon-$TARGET.tar.gz" -C "target/$TARGET/release" s1-daemon web
+          sha256sum "s1-daemon-$TARGET.tar.gz" > "s1-daemon-$TARGET.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s1-daemon-${{ matrix.target }}
+          path: s1-daemon-${{ matrix.target }}.tar.gz*
+          if-no-files-found: error
 
   app:
     name: App
@@ -81,24 +184,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - id: nsh-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.nsh
-            ~/.cache/nsh/typescript-*
-          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
-      - name: Install NSH
-        if: steps.nsh-cache.outputs.cache-hit != 'true'
-        run: |
-          for attempt in 1 2 3 4; do
-            if curl -fsSL --retry 3 https://nsh.dev/install.sh | NSH_VERSION="v$NSH_VERSION" sh; then
-              exit 0
-            fi
-            sleep $((attempt * 15))
-          done
-          exit 1
-      - run: echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - *nsh-cache
+      - *nsh-install
+      - *nsh-path
       - uses: Swatinem/rust-cache@v2
       - uses: actions/cache@v4
         with:
@@ -127,7 +215,7 @@ jobs:
   check:
     name: Check
     if: always()
-    needs: [changes, rust, app]
+    needs: [changes, rust, daemon-musl, app]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -138,6 +226,7 @@ jobs:
           echo "$RESULTS" | jq -e '
             .changes.result == "success"
             and .rust.result == "success"
+            and .["daemon-musl"].result == "success"
             and (.app.result == "success"
               or (.app.result == "skipped" and .changes.outputs.app == "false"))
           ' > /dev/null

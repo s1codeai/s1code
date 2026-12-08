@@ -4,7 +4,7 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
-import { folderFailure, folderPromptOpen, openFolderPath } from "./actions";
+import { folderFailure, folderPromptEnv, openFolderPath } from "./actions";
 
 export function FolderPromptHost() {
   const path = signal("");
@@ -12,7 +12,7 @@ export function FolderPromptHost() {
   const busy = signal(false);
   const close = () => {
     if (busy()) return;
-    folderPromptOpen.set(false);
+    folderPromptEnv.set(null);
     path.set("");
     error.set(null);
   };
@@ -35,7 +35,7 @@ export function FolderPromptHost() {
   return (
     <Dialog
       testID="folder-prompt"
-      open={folderPromptOpen()}
+      open={folderPromptEnv() !== null}
       title={t("sidebar.openWorkspace")}
       busy={busy()}
       dismissLabel={t("common.cancel")}

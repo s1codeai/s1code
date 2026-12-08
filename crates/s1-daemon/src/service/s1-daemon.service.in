@@ -1,0 +1,20 @@
+[Unit]
+Description=s1code daemon
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+WorkingDirectory=%h
+{home_env}
+Environment="S1_REMOTE_BIND={bind}"
+ExecStart={program}{socket} serve --supervised
+KillMode=mixed
+OOMPolicy=continue
+Restart=always
+RestartSec=5
+StandardOutput=append:{log}
+StandardError=append:{log}
+
+[Install]
+WantedBy=default.target

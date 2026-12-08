@@ -14,11 +14,27 @@ use tokio::task::JoinHandle;
 
 use crate::engine::Engine;
 
+tokio::task_local! { pub(crate) static SETUP_OWNER: String; }
+
 const SNAPSHOT_ITEMS: u32 = 50;
+static DETACHED: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
 const CATCHUP_LIMIT: u64 = 2000;
 
 #[cfg(test)]
 pub(crate) const SESSION_OPS: &[&str] = &[
+    s1_protocol::ops::EnvironmentDescribe::NAME,
+    s1_protocol::ops::ConnectWait::NAME,
+    s1_protocol::ops::ConnectProof::NAME,
+    s1_protocol::ops::ConnectInstall::NAME,
+    s1_protocol::ops::ConnectHost::NAME,
+    s1_protocol::ops::PairIssue::NAME,
+    s1_protocol::ops::AccessGet::NAME,
+    s1_protocol::ops::ServeConfigure::NAME,
+    s1_protocol::ops::PairRevoke::NAME,
+    s1_protocol::ops::SessionRevoke::NAME,
+    s1_protocol::ops::OtherSessionsRevoke::NAME,
+    s1_protocol::ops::DevicesList::NAME,
+    s1_protocol::ops::DeviceRevoke::NAME,
     EnvSubscribe::NAME,
     ThreadSubscribe::NAME,
     ThreadUnsubscribe::NAME,
@@ -42,9 +58,29 @@ pub async fn serve(engine: Arc<Engine>, listener: LocalListener) {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub enum Principal {
+    LocalOwner,
+    DebugWeb,
+    PairedClient {
+        grants: s1_protocol::remote::Grants,
+        session: String,
+    },
+}
+
 pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
+    handle_as(engine, conn, Principal::LocalOwner, std::future::pending()).await
+}
+
+pub async fn handle_as(
+    engine: Arc<Engine>,
+    conn: Connection,
+    principal: Principal,
+    invalid: impl Future<Output = ()>,
+) {
+    tokio::pin!(invalid);
     let (mut writer, mut reader) = conn.split();
-    let (out, mut out_rx) = mpsc::unbounded_channel::<ServerMessage>();
+    let (out, mut out_rx) = mpsc::channel::<ServerMessage>(128);
     let writer_task = tokio::spawn(async move {
         while let Some(message) = out_rx.recv().await {
             if writer.send_json(&message).await.is_err() {
@@ -57,21 +93,27 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
     let mut client = Client {
         engine,
         out,
+        operations: Arc::new(tokio::sync::Semaphore::new(16)),
         greeted: false,
+        principal,
         subscriptions: HashMap::new(),
         lagged: lagged.clone(),
     };
     loop {
         let received = tokio::select! {
-            received = reader.recv_json::<Request>() => received,
+            biased;
+            _ = &mut invalid => break,
             _ = lagged.notified() => {
                 tracing::warn!("closing connection whose env subscription lagged");
                 break;
             }
             Ok(_) = closing.wait_for(|closed| *closed) => break,
+            received = reader.recv_json::<Request>() => received,
         };
         match received {
-            Ok(Some(request)) => client.on_request(request).await,
+            Ok(Some(request)) => {
+                tokio::select! { biased; _ = &mut invalid => break, () = client.on_request(request) => () }
+            }
             Ok(None) => break,
             Err(TransportError::Json(err)) => {
                 tracing::debug!("malformed request: {err}");
@@ -87,16 +129,29 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
         task.abort();
     }
     drop(client);
+    writer_task.abort();
     let _ = writer_task.await;
     drop(closing);
 }
 
 struct Client {
     engine: Arc<Engine>,
-    out: mpsc::UnboundedSender<ServerMessage>,
+    out: mpsc::Sender<ServerMessage>,
+    operations: Arc<tokio::sync::Semaphore>,
     greeted: bool,
+    principal: Principal,
     subscriptions: HashMap<StreamId, JoinHandle<()>>,
     lagged: Arc<Notify>,
+}
+
+fn admit_operation(
+    client: Arc<tokio::sync::Semaphore>,
+    daemon: &tokio::sync::Semaphore,
+) -> Option<(
+    tokio::sync::OwnedSemaphorePermit,
+    tokio::sync::SemaphorePermit<'_>,
+)> {
+    Some((client.try_acquire_owned().ok()?, daemon.try_acquire().ok()?))
 }
 
 fn response(id: &str, result: Result<serde_json::Value, RpcError>) -> ServerMessage {
@@ -120,7 +175,9 @@ impl Client {
     }
 
     fn reply(&self, id: &str, result: Result<serde_json::Value, RpcError>) {
-        let _ = self.out.send(response(id, result));
+        if self.out.try_send(response(id, result)).is_err() {
+            self.lagged.notify_one();
+        }
     }
 
     async fn on_request(&mut self, request: Request) {
@@ -131,13 +188,66 @@ impl Client {
             );
             return;
         }
+        let redact = match &self.principal {
+            Principal::LocalOwner | Principal::DebugWeb => false,
+            Principal::PairedClient { grants, .. } => {
+                if let Err(error) = crate::remote::permissions::authorize(grants, &request) {
+                    self.reply(&request.id, Err(error));
+                    return;
+                }
+                !grants.contains(s1_protocol::remote::Scope::Providers)
+            }
+        };
         match request.op.as_str() {
-            Hello::NAME => {
-                let result = self.engine.handle(&request).await;
-                self.greeted = result.is_ok();
+            s1_protocol::ops::ConnectWait::NAME => self.wait_connect(request),
+            s1_protocol::ops::ConnectProof::NAME
+            | s1_protocol::ops::ConnectInstall::NAME
+            | s1_protocol::ops::ConnectHost::NAME
+            | s1_protocol::ops::PairIssue::NAME
+            | s1_protocol::ops::AccessGet::NAME
+            | s1_protocol::ops::ServeConfigure::NAME
+            | s1_protocol::ops::PairRevoke::NAME
+            | s1_protocol::ops::SessionRevoke::NAME
+            | s1_protocol::ops::OtherSessionsRevoke::NAME
+            | s1_protocol::ops::DevicesList::NAME
+            | s1_protocol::ops::DeviceRevoke::NAME => {
+                let result = match &self.principal {
+                    Principal::LocalOwner => {
+                        crate::remote::admin(&self.engine, &request, None).await
+                    }
+                    Principal::PairedClient { session, grants } => {
+                        crate::remote::admin(&self.engine, &request, Some((session, grants))).await
+                    }
+                    Principal::DebugWeb => Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
+                };
                 self.reply(&request.id, result);
             }
-            EnvSubscribe::NAME => self.subscribe_env(&request),
+            s1_protocol::ops::EnvironmentDescribe::NAME => {
+                let result = request
+                    .params::<s1_protocol::ops::EnvironmentDescribe>()
+                    .and_then(|_| {
+                        let origin = self.engine.remote.get().ok_or(ErrorCode::Disconnected)?;
+                        serde_json::to_value(
+                            origin
+                                .descriptor(&self.engine)
+                                .map_err(RpcError::internal)?,
+                        )
+                        .map_err(RpcError::internal)
+                    });
+                self.reply(&request.id, result);
+            }
+            Hello::NAME => self.hello(&request),
+            EnvSubscribe::NAME => self.subscribe_env(&request, redact),
+            s1_protocol::ops::SettingsGet::NAME | s1_protocol::ops::SettingsUpdate::NAME
+                if redact =>
+            {
+                let settings = self.engine.handle(&request).await.and_then(|value| {
+                    let mut settings = serde_json::from_value(value).map_err(RpcError::internal)?;
+                    crate::remote::permissions::redact(&mut settings);
+                    serde_json::to_value(settings).map_err(RpcError::internal)
+                });
+                self.reply(&request.id, settings);
+            }
             ThreadSubscribe::NAME => self.subscribe_thread(&request),
             ThreadUnsubscribe::NAME => {
                 let result = request.params::<ThreadUnsubscribe>().map(|p| {
@@ -146,24 +256,7 @@ impl Client {
                 });
                 self.reply(&request.id, result);
             }
-            TerminalAttach::NAME => {
-                let attached = request.params::<TerminalAttach>().and_then(|p| {
-                    let (attachment, forward) = self.engine.terminals().attach(
-                        &p.terminal_id,
-                        p.after,
-                        self.out.clone(),
-                    )?;
-                    let value = serde_json::to_value(attachment).map_err(RpcError::internal)?;
-                    Ok((value, StreamId::Terminal(p.terminal_id), forward))
-                });
-                match attached {
-                    Ok((value, stream, forward)) => {
-                        self.reply(&request.id, Ok(value));
-                        self.track(stream, tokio::spawn(forward));
-                    }
-                    Err(err) => self.reply(&request.id, Err(err)),
-                }
-            }
+            TerminalAttach::NAME => self.terminal_attach(&request),
             TerminalDetach::NAME => {
                 let result = request.params::<TerminalDetach>().map(|p| {
                     self.untrack(&StreamId::Terminal(p.terminal_id));
@@ -171,37 +264,8 @@ impl Client {
                 });
                 self.reply(&request.id, result);
             }
-            ThreadHistory::NAME => {
-                let result = request.params::<ThreadHistory>().and_then(|p| {
-                    let (items, has_more) = self.engine.store().history(
-                        &p.thread_id,
-                        &p.before_item,
-                        p.limit.min(200),
-                    )?;
-                    let turns = self
-                        .engine
-                        .store()
-                        .turns_for(&p.thread_id, &items)
-                        .unwrap_or_default();
-                    serde_json::to_value(HistoryPage {
-                        items,
-                        turns,
-                        has_more,
-                    })
-                    .map_err(RpcError::internal)
-                });
-                self.reply(&request.id, result);
-            }
-            op if crate::rpc::dispatch::is_detached(op) => {
-                let engine = self.engine.clone();
-                let out = self.out.downgrade();
-                tokio::spawn(async move {
-                    let result = engine.handle(&request).await;
-                    if let Some(out) = out.upgrade() {
-                        let _ = out.send(response(&request.id, result));
-                    }
-                });
-            }
+            ThreadHistory::NAME => self.thread_history(&request),
+            op if crate::rpc::dispatch::is_detached(op) => self.detach(request),
             _ => {
                 let result = self.engine.handle(&request).await;
                 self.reply(&request.id, result);
@@ -209,13 +273,116 @@ impl Client {
         }
     }
 
-    fn subscribe_env(&mut self, request: &Request) {
+    fn terminal_attach(&mut self, request: &Request) {
+        let attached = request.params::<TerminalAttach>().and_then(|p| {
+            let (attachment, forward) =
+                self.engine
+                    .terminals()
+                    .attach(&p.terminal_id, p.after, self.out.clone())?;
+            let value = serde_json::to_value(attachment).map_err(RpcError::internal)?;
+            Ok((value, StreamId::Terminal(p.terminal_id), forward))
+        });
+        match attached {
+            Ok((value, stream, forward)) => {
+                self.reply(&request.id, Ok(value));
+                self.track(stream, tokio::spawn(forward));
+            }
+            Err(err) => self.reply(&request.id, Err(err)),
+        }
+    }
+
+    fn thread_history(&self, request: &Request) {
+        let result = request.params::<ThreadHistory>().and_then(|p| {
+            let (items, has_more) =
+                self.engine
+                    .store()
+                    .history(&p.thread_id, &p.before_item, p.limit.min(200))?;
+            let turns = self
+                .engine
+                .store()
+                .turns_for(&p.thread_id, &items)
+                .unwrap_or_default();
+            serde_json::to_value(HistoryPage {
+                items,
+                turns,
+                has_more,
+            })
+            .map_err(RpcError::internal)
+        });
+        self.reply(&request.id, result);
+    }
+
+    fn wait_connect(&self, request: Request) {
+        if self.principal == Principal::DebugWeb {
+            self.reply(&request.id, Err(ErrorCode::LocalOwnerRequired.into()));
+            return;
+        }
+        let out = self.out.clone();
+        let engine = self.engine.clone();
+        let Some(permits) = admit_operation(self.operations.clone(), &DETACHED) else {
+            self.reply(&request.id, Err(ErrorCode::Disconnected.into()));
+            return;
+        };
+        tokio::spawn(async move {
+            let _permits = permits;
+            let wait = async {
+                let previous = request.params::<s1_protocol::ops::ConnectWait>()?;
+                let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
+                origin.wait_connect(&engine, &previous).await?;
+                Ok(serde_json::json!({}))
+            };
+            tokio::select! {_=out.closed()=>(),result=wait=>{let _=out.send(response(&request.id,result)).await;}}
+        });
+    }
+
+    fn detach(&self, request: Request) {
+        let owner = match &self.principal {
+            Principal::PairedClient { session, .. } => format!("paired/{session}"),
+            Principal::LocalOwner => "local".to_owned(),
+            Principal::DebugWeb => "debug-web".to_owned(),
+        };
+        let Some(permits) = admit_operation(self.operations.clone(), &DETACHED) else {
+            self.lagged.notify_one();
+            return;
+        };
+        let engine = self.engine.clone();
+        let out = self.out.downgrade();
+        tokio::spawn(async move {
+            let _permits = permits;
+            if out.strong_count() == 0 {
+                return;
+            }
+            let result = SETUP_OWNER.scope(owner, engine.handle(&request)).await;
+            if let Some(out) = out.upgrade() {
+                let _ = out.send(response(&request.id, result)).await;
+            }
+        });
+    }
+
+    fn hello(&mut self, request: &Request) {
+        let result = request
+            .params::<Hello>()
+            .and_then(|p| self.engine.hello(p))
+            .and_then(|mut hello| {
+                if let Principal::PairedClient { grants, .. } = &self.principal {
+                    hello.settings_write = grants.contains(s1_protocol::remote::Scope::Settings);
+                }
+                serde_json::to_value(hello).map_err(RpcError::internal)
+            });
+        self.greeted = result.is_ok();
+        self.reply(&request.id, result);
+    }
+
+    fn subscribe_env(&mut self, request: &Request, redact: bool) {
         let mut live = self.engine.hub().subscribe_env();
         let env_seq = self.engine.hub().env_seq();
-        let snapshot = match self.engine.env_snapshot(env_seq) {
+        let mut snapshot = match self.engine.env_snapshot(env_seq) {
             Ok(snapshot) => snapshot,
             Err(err) => return self.reply(&request.id, Err(err)),
         };
+        if redact {
+            crate::remote::permissions::redact(&mut snapshot.settings);
+        }
         self.reply(
             &request.id,
             serde_json::to_value(snapshot).map_err(RpcError::internal),
@@ -225,8 +392,21 @@ impl Client {
         let task = tokio::spawn(async move {
             loop {
                 match live.recv().await {
-                    Ok(frame) if frame.seq > env_seq => {
-                        if out.send(ServerMessage::Event(frame)).is_err() {
+                    Ok(mut frame) if frame.seq > env_seq => {
+                        if redact {
+                            let Some(event) = frame.env_event() else {
+                                lagged.notify_one();
+                                break;
+                            };
+                            if let s1_protocol::EnvEvent::SettingsChanged { mut settings } = event {
+                                crate::remote::permissions::redact(&mut settings);
+                                frame = EventFrame::env(
+                                    frame.seq,
+                                    &s1_protocol::EnvEvent::SettingsChanged { settings },
+                                );
+                            }
+                        }
+                        if out.send(ServerMessage::Event(frame)).await.is_err() {
                             break;
                         }
                     }
@@ -321,27 +501,27 @@ async fn forward_thread(
     mut live: broadcast::Receiver<EventFrame>,
     mut cursor: u64,
     replay: bool,
-    out: mpsc::UnboundedSender<ServerMessage>,
+    out: mpsc::Sender<ServerMessage>,
 ) {
-    if replay && !send_stored(&store, &thread, &mut cursor, &out) {
+    if replay && !send_stored(&store, &thread, &mut cursor, &out).await {
         return;
     }
     loop {
         match live.recv().await {
             Ok(frame) if frame.seq > cursor.saturating_add(1) => {
-                if !send_stored(&store, &thread, &mut cursor, &out) {
+                if !send_stored(&store, &thread, &mut cursor, &out).await {
                     return;
                 }
             }
             Ok(frame) if frame.seq > cursor => {
                 cursor = frame.seq;
-                if out.send(ServerMessage::Event(frame)).is_err() {
+                if out.send(ServerMessage::Event(frame)).await.is_err() {
                     return;
                 }
             }
             Ok(_) => {}
             Err(broadcast::error::RecvError::Lagged(_)) => {
-                if !send_stored(&store, &thread, &mut cursor, &out) {
+                if !send_stored(&store, &thread, &mut cursor, &out).await {
                     return;
                 }
             }
@@ -350,11 +530,11 @@ async fn forward_thread(
     }
 }
 
-fn send_stored(
+async fn send_stored(
     store: &crate::store::Store,
     thread: &ThreadId,
     cursor: &mut u64,
-    out: &mpsc::UnboundedSender<ServerMessage>,
+    out: &mpsc::Sender<ServerMessage>,
 ) -> bool {
     loop {
         let batch = match store.events_after(thread, *cursor, 500) {
@@ -375,10 +555,27 @@ fn send_stored(
                     seq,
                     &event,
                 )))
+                .await
                 .is_err()
             {
                 return false;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use super::*;
+    #[test]
+    fn detached_operations_release_both_budgets_on_rejection_and_completion() {
+        let client = Arc::new(tokio::sync::Semaphore::new(2));
+        let global = tokio::sync::Semaphore::new(1);
+        let running = admit_operation(client.clone(), &global).unwrap();
+        assert!(admit_operation(client.clone(), &global).is_none());
+        assert_eq!(client.available_permits(), 1);
+        drop(running);
+        assert_eq!(client.available_permits(), 2);
+        assert_eq!(global.available_permits(), 1);
     }
 }

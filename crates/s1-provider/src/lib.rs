@@ -11,6 +11,7 @@ pub mod output;
 pub mod process;
 pub mod question;
 pub mod registry;
+pub mod setup;
 pub mod shell_env;
 pub mod stdio;
 #[cfg(any(test, feature = "testing"))]

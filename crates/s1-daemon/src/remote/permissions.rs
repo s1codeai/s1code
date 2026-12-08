@@ -1,0 +1,254 @@
+use s1_protocol::{
+    ErrorCode, Op, Request, RpcError,
+    ops::*,
+    remote::{Grants, Scope},
+    settings::Settings,
+};
+
+enum Access {
+    Session,
+    Owner,
+    Scope(Scope),
+    Settings,
+    Connect,
+}
+
+fn access(op: &str) -> Option<Access> {
+    use Scope::*;
+    Some(match op {
+        Hello::NAME | EnvironmentDescribe::NAME => Access::Session,
+        AccessGet::NAME | DevicesList::NAME => Access::Scope(AccessRead),
+        PairIssue::NAME | PairRevoke::NAME | SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
+            Access::Scope(AccessWrite)
+        }
+        ConnectInstall::NAME | ConnectProof::NAME => Access::Scope(RelayConfigure),
+        ConnectWait::NAME => Access::Scope(RelayRead),
+        ConnectHost::NAME => Access::Connect,
+        ServeConfigure::NAME | DeviceRevoke::NAME | DaemonRestart::NAME => Access::Owner,
+        EnvSubscribe::NAME
+        | AgentList::NAME
+        | AgentWorkspaceCatalog::NAME
+        | SettingsGet::NAME
+        | ThreadSubscribe::NAME
+        | ThreadUnsubscribe::NAME
+        | ThreadHistory::NAME
+        | ThreadContextGet::NAME
+        | GitSummaryGet::NAME
+        | GitStatusRefresh::NAME
+        | GitRefsList::NAME
+        | ProjectWorktreeRefsGet::NAME
+        | WorktreeList::NAME
+        | WorktreeRefresh::NAME
+        | EditorList::NAME => Access::Scope(Read),
+        ProjectCreate::NAME
+        | AgentSessionImport::NAME
+        | ProjectUpdate::NAME
+        | ProjectRemove::NAME
+        | ProjectEnsureScratch::NAME
+        | ThreadCreate::NAME
+        | ThreadProvision::NAME
+        | ThreadFork::NAME
+        | ThreadUpdate::NAME
+        | ThreadDelete::NAME
+        | ThreadMoveToWorktree::NAME
+        | MessageSend::NAME
+        | RunCancel::NAME
+        | PermissionResolve::NAME
+        | QuestionAnswer::NAME => Access::Scope(Operate),
+        DaemonInfoGet::NAME | UsageSummaryGet::NAME => Access::Scope(Diagnostics),
+        AgentRefresh::NAME
+        | ProviderInstallStart::NAME
+        | ProviderInstallState::NAME
+        | ProviderInstallCancel::NAME
+        | ProviderAuthStart::NAME
+        | ProviderAuthState::NAME
+        | ProviderAuthRespond::NAME
+        | ProviderAuthComplete::NAME
+        | ProviderAuthCancel::NAME
+        | ProviderRefresh::NAME
+        | ProviderLogin::NAME
+        | AcpRegistryList::NAME
+        | AcpRegistryPrepare::NAME => Access::Scope(Providers),
+        SettingsUpdate::NAME => Access::Settings,
+        WorkspaceEntriesList::NAME
+        | WorkspaceSearchQuery::NAME
+        | WorkspaceFileRead::NAME
+        | WorkspaceImageRead::NAME
+        | ToolOutputImageRead::NAME
+        | GitDiffGet::NAME
+        | GitCommitsList::NAME
+        | GitActionInfoGet::NAME
+        | WorktreeBulkPreview::NAME => Access::Scope(FilesRead),
+        EditorOpen::NAME
+        | WorktreeSetupCancel::NAME
+        | WorktreeSetupRetry::NAME
+        | WorktreeSetupLocal::NAME => Access::Scope(Operate),
+        GitCommitMessageGenerate::NAME
+        | GitPull::NAME
+        | CheckpointRollback::NAME
+        | WorktreeRemove::NAME
+        | WorktreeRestore::NAME
+        | WorktreeBulkRemove::NAME => Access::Scope(SourceControl),
+        WorktreeClearCaches::NAME | WorktreeCleanup::NAME => Access::Scope(Maintain),
+        ProviderSetupTerminal::NAME
+        | TerminalOpen::NAME
+        | TerminalWrite::NAME
+        | TerminalResize::NAME
+        | TerminalClose::NAME => Access::Scope(TerminalOperate),
+        TerminalList::NAME | TerminalAttach::NAME | TerminalDetach::NAME => {
+            Access::Scope(TerminalRead)
+        }
+        _unknown => return source_control_access(op),
+    })
+}
+
+fn source_control_access(op: &str) -> Option<Access> {
+    use Scope::*;
+    Some(match op {
+        GitHistoryGet::NAME
+        | VcsListRefs::NAME
+        | GitResolvePullRequest::NAME
+        | PullRequestStackGet::NAME
+        | PullRequestPanelGet::NAME
+        | PullRequestPanelStackGet::NAME
+        | ThreadIssueGet::NAME
+        | ForgeList::NAME
+        | ForgePullRequestGet::NAME
+        | ForgeIssueGet::NAME
+        | SourceControlDiscover::NAME
+        | SourceControlAppAccessGet::NAME
+        | SourceControlLookupRepository::NAME
+        | SourceControlPublishPreviewGet::NAME => Access::Scope(Read),
+        ProjectCreateNew::NAME
+        | ThreadLinkPullRequest::NAME
+        | ThreadUnlinkPullRequest::NAME
+        | ThreadLinkIssue::NAME
+        | ThreadUnlinkIssue::NAME => Access::Scope(Operate),
+        SourceControlSignInStart::NAME
+        | SourceControlSignInWait::NAME
+        | SourceControlSignInCancel::NAME
+        | SourceControlSignOut::NAME => Access::Scope(Settings),
+        GitRunStackedAction::NAME
+        | GitPreparePullRequestThread::NAME
+        | VcsCreateRef::NAME
+        | VcsSwitchRef::NAME
+        | VcsInit::NAME
+        | ThreadSelectBranch::NAME
+        | ProjectCloneStart::NAME
+        | ProjectCloneCancel::NAME
+        | ProjectCloneRetry::NAME
+        | SourceControlPublishRepository::NAME
+        | PullRequestPanelAct::NAME
+        | PullRequestStackRebase::NAME
+        | ThreadIssueSetState::NAME => Access::Scope(SourceControl),
+        _unknown => return None,
+    })
+}
+
+pub(crate) fn authorize(grants: &Grants, request: &Request) -> Result<(), RpcError> {
+    let need = |scope: Scope| {
+        if grants.contains(scope) {
+            Ok(())
+        } else {
+            Err(RpcError::new(ErrorCode::InsufficientScope).with("required_scope", scope.as_str()))
+        }
+    };
+    match access(&request.op) {
+        None => Err(RpcError::new(ErrorCode::UnknownOp)),
+        Some(Access::Owner) => Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
+        Some(Access::Session) => Ok(()),
+        Some(Access::Scope(scope)) => need(scope),
+        Some(Access::Connect) => {
+            use s1_protocol::connect::HostAction as A;
+            match request.params::<ConnectHost>()? {
+                A::Status => need(Scope::RelayRead),
+                A::Link { .. } | A::Unlink { account: Some(_) } => {
+                    Err(ErrorCode::LocalOwnerRequired.into())
+                }
+                A::Unlink { account: None } | A::ConfirmUnlink { .. } | A::Policy { .. } => {
+                    need(Scope::RelayWrite)
+                }
+                A::Approve { .. } | A::Deny { .. } | A::Revoke { .. } => need(Scope::AccessWrite),
+            }
+        }
+        Some(Access::Settings) => {
+            let patch = request.params::<SettingsUpdate>()?;
+            let provider = !patch.agents.is_empty()
+                || patch.agent_model_patch.is_some()
+                || patch.provider_instance_mutation.is_some();
+            if provider {
+                need(Scope::Providers)?
+            }
+            let settings = s1_protocol::settings::SettingsUpdateParams {
+                agents: Vec::new(),
+                agent_model_patch: None,
+                provider_instance_mutation: None,
+                ..patch
+            };
+            if !provider || settings != Default::default() {
+                need(Scope::Settings)?
+            }
+            Ok(())
+        }
+    }
+}
+
+pub(crate) fn redact(settings: &mut Settings) {
+    settings.agents.clear();
+    settings.provider_instances.clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shell_reads_file_reads_terminal_observation_and_mutations_have_distinct_authority() {
+        for (op, expected) in [
+            (GitSummaryGet::NAME, Scope::Read),
+            (GitRefsList::NAME, Scope::Read),
+            (GitDiffGet::NAME, Scope::FilesRead),
+            (EditorOpen::NAME, Scope::Operate),
+            (WorktreeSetupCancel::NAME, Scope::Operate),
+            (TerminalAttach::NAME, Scope::TerminalRead),
+            (TerminalWrite::NAME, Scope::TerminalOperate),
+            (AccessGet::NAME, Scope::AccessRead),
+            (PairIssue::NAME, Scope::AccessWrite),
+            (SessionRevoke::NAME, Scope::AccessWrite),
+        ] {
+            assert!(
+                matches!(access(op),Some(Access::Scope(s)) if s==expected),
+                "{op}"
+            );
+        }
+    }
+    #[test]
+    fn every_operation_has_a_remote_policy() {
+        for op in NAMES {
+            assert!(access(op).is_some(), "{op}");
+        }
+        let grants = Grants::parse("orchestration:read").unwrap();
+        assert!(
+            authorize(
+                &grants,
+                &Request::new::<EnvSubscribe>("1", &Empty {}).unwrap()
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            authorize(
+                &grants,
+                &Request::new::<WorktreeCleanup>("2", &Empty {}).unwrap()
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::InsufficientScope
+        );
+        assert!(
+            authorize(
+                &Grants::standard(),
+                &Request::new::<DaemonRestart>("3", &Empty {}).unwrap()
+            )
+            .is_err()
+        );
+    }
+}

@@ -215,7 +215,7 @@ pub fn threads(env_id: &str, kind: ForgeListKind, target: ForgeTargetView) -> Ve
     let Some(target) = target.target() else {
         return Vec::new();
     };
-    with_store(|store| {
+    with_store(env_id, |store| {
         linked_threads(store.env().threads(), target, kind.into())
             .into_iter()
             .map(|thread| ForgeThreadView {

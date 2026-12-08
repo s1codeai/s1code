@@ -1,0 +1,56 @@
+{
+  "cloudMintPublicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA1JG1NrwqhwxYq3MkonJ0hSwMOvueuxgTDZewi+MNCk4=\n-----END PUBLIC KEY-----\n",
+  "environmentId": "5d0db7fc-6df9-4930-b79a-b3c34490b749",
+  "environmentPublicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAsoJJ0l0D0RWOG0GE95EdZcM+KQnms9wDvGKfoBCl5fU=\n-----END PUBLIC KEY-----",
+  "relayIssuer": "http://127.0.0.1:61878",
+  "linkProof": "eyJhbGciOiJFZERTQSIsInR5cCI6InMxLWVudi1saW5rK2p3dCJ9.eyJhdWQiOiJodHRwOi8vMTI3LjAuMC4xOjYxODc4IiwiY2hhbGxlbmdlIjoiZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkluTXhMV3hwYm1zdFkyaGhiR3hsYm1kbEsycDNkQ0o5LmV5SnBjM01pT2lKb2RIUndPaTh2TVRJM0xqQXVNQzR4T2pZeE9EYzRJaXdpWVhWa0lqb2lhSFIwY0Rvdkx6RXlOeTR3TGpBdU1UbzJNVGczT0NJc0luTjFZaUk2SW1acGVIUjFjbVV0YjNkdVpYSWlMQ0pwWVhRaU9qRTNPVFkyTlRjeE56UXNJbVY0Y0NJNk1UYzVOalkxTnpRM05Dd2lhblJwSWpvaVlqSTBOekEwTmpZdE9XWmxaQzAwWVRsbExUa3lZalF0TWpOaU9HVmhOemc0TjJSa0lpd2liV0Z1WVdkbFpGUjFibTVsYkhORmJtRmliR1ZrSWpwMGNuVmxMQ0pyYVc1a0lqb2laVzUyYVhKdmJtMWxiblJmYkdsdWExOWphR0ZzYkdWdVoyVWlmUS5hejRSNjU5akZCRUNDb3lLbVNOSms0ODFzWlpXYUx1bWJhck84ZWo4bUNiZU0zUzU5a1FoTEk1RmpDWnVOb3oyYlpEYW1GOVNYNDVyMXBQUEdSU2tCQSIsImRlc2NyaXB0b3IiOnsiY2FwYWJpbGl0aWVzIjp7ImFjY2Vzc1Rva2VuUmVuZXdhbCI6dHJ1ZSwicmVwb3NpdG9yeUlkZW50aXR5IjpmYWxzZX0sImVudmlyb25tZW50SWQiOiI1ZDBkYjdmYy02ZGY5LTQ5MzAtYjc5YS1iM2MzNDQ5MGI3NDkiLCJsYWJlbCI6ImEx55qETWFjIG1pbmkiLCJwbGF0Zm9ybSI6eyJhcmNoIjoiYXJtNjQiLCJvcyI6ImRhcndpbiJ9LCJzZXJ2ZXJWZXJzaW9uIjoiMC4xLjAifSwiZW5kcG9pbnQiOnsiaHR0cEJhc2VVcmwiOiJodHRwOi8vMTI3LjAuMC4xOjYxODg3IiwicHJvdmlkZXJLaW5kIjoiY2xvdWRmbGFyZV90dW5uZWwiLCJ3c0Jhc2VVcmwiOiJ3czovLzEyNy4wLjAuMTo2MTg4NyJ9LCJlbnZpcm9ubWVudElkIjoiNWQwZGI3ZmMtNmRmOS00OTMwLWI3OWEtYjNjMzQ0OTBiNzQ5IiwiZW52aXJvbm1lbnRQdWJsaWNLZXkiOiItLS0tLUJFR0lOIFBVQkxJQyBLRVktLS0tLVxuTUNvd0JRWURLMlZ3QXlFQXNvSkowbDBEMFJXT0cwR0U5NUVkWmNNK0tRbm1zOXdEdkdLZm9CQ2w1ZlU9XG4tLS0tLUVORCBQVUJMSUMgS0VZLS0tLS0iLCJleHAiOjE3OTY2NTc0NzQsImlhdCI6MTc5NjY1NzE3NCwiaXNzIjoiczEtZW52OjVkMGRiN2ZjLTZkZjktNDkzMC1iNzlhLWIzYzM0NDkwYjc0OSIsImp0aSI6ImFiMjZlM2RmLTQ3ZjQtNGExMS05MmJlLTM1MTZmN2NhZGJhZiIsIm9yaWdpbiI6eyJsb2NhbEh0dHBIb3N0IjoiMTI3LjAuMC4xIiwibG9jYWxIdHRwUG9ydCI6NjE4ODd9LCJzY29wZXMiOlsibWFuYWdlZF90dW5uZWxzIl0sInN1YiI6IjVkMGRiN2ZjLTZkZjktNDkzMC1iNzlhLWIzYzM0NDkwYjc0OSJ9.JuJ6NVLTrNu41jIa6bHdRi6XTvsDqK8Ao401dZPofPw-ZcuDKvc6tw9MdmrcLllG__ePHcJLCrVSDiTk6oY-Dg",
+  "challenge": "eyJhbGciOiJFZERTQSIsInR5cCI6InMxLWxpbmstY2hhbGxlbmdlK2p3dCJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxODc4IiwiYXVkIjoiaHR0cDovLzEyNy4wLjAuMTo2MTg3OCIsInN1YiI6ImZpeHR1cmUtb3duZXIiLCJpYXQiOjE3OTY2NTcxNzQsImV4cCI6MTc5NjY1NzQ3NCwianRpIjoiYjI0NzA0NjYtOWZlZC00YTllLTkyYjQtMjNiOGVhNzg4N2RkIiwibWFuYWdlZFR1bm5lbHNFbmFibGVkIjp0cnVlLCJraW5kIjoiZW52aXJvbm1lbnRfbGlua19jaGFsbGVuZ2UifQ.az4R659jFBECCoyKmSNJk481sZZWaLumbarO8ej8mCbeM3S59kQhLI5FjCZuNoz2bZDamF9SX45r1pPPGRSkBA",
+  "health": {
+    "request": "eyJhbGciOiJFZERTQSIsInR5cCI6InMxLWNsb3VkLWhlYWx0aCtqd3QifQ.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxODc4IiwiYXVkIjoiczEtZW52OjVkMGRiN2ZjLTZkZjktNDkzMC1iNzlhLWIzYzM0NDkwYjc0OSIsInN1YiI6ImZpeHR1cmUtb3duZXIiLCJpYXQiOjE3OTY2NTcxNzUsImV4cCI6MTc5NjY1NzI5NSwianRpIjoiYTQ3YzhhNzgtYWNhOC00YzM3LThjMzUtOWZmYzE3YzM0YzNlIiwiZW52aXJvbm1lbnRJZCI6IjVkMGRiN2ZjLTZkZjktNDkzMC1iNzlhLWIzYzM0NDkwYjc0OSIsIm5vbmNlIjoiMTBkZjZkOGUtZWZkZS00ODQ4LThkYmItNDliYjM5MDQ5Y2M4Iiwic2NvcGUiOlsiZW52aXJvbm1lbnQ6c3RhdHVzIl19.XzNFh9vbUMTbWNG98chdMk_4lJWITX4Qtgp-xdYadIP8DdTq_hzegfxEbPvaDzHa64RvHTIpb1ub6EjJzRVDBg",
+    "response": {
+      "checkedAt": "2026-12-07T15:26:15.094Z",
+      "descriptor": {
+        "capabilities": {
+          "accessTokenRenewal": true,
+          "repositoryIdentity": false
+        },
+        "environmentId": "5d0db7fc-6df9-4930-b79a-b3c34490b749",
+        "label": "a1\u7684Mac mini",
+        "platform": {
+          "arch": "arm64",
+          "os": "darwin"
+        },
+        "serverVersion": "0.1.0"
+      },
+      "environmentId": "5d0db7fc-6df9-4930-b79a-b3c34490b749",
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6InMxLWVudi1oZWFsdGgrand0In0.eyJhdWQiOiJodHRwOi8vMTI3LjAuMC4xOjYxODc4IiwiY2hlY2tlZEF0IjoiMjAyNi0xMi0wN1QxNToyNjoxNS4wOTRaIiwiZGVzY3JpcHRvciI6eyJjYXBhYmlsaXRpZXMiOnsiYWNjZXNzVG9rZW5SZW5ld2FsIjp0cnVlLCJyZXBvc2l0b3J5SWRlbnRpdHkiOmZhbHNlfSwiZW52aXJvbm1lbnRJZCI6IjVkMGRiN2ZjLTZkZjktNDkzMC1iNzlhLWIzYzM0NDkwYjc0OSIsImxhYmVsIjoiYTHnmoRNYWMgbWluaSIsInBsYXRmb3JtIjp7ImFyY2giOiJhcm02NCIsIm9zIjoiZGFyd2luIn0sInNlcnZlclZlcnNpb24iOiIwLjEuMCJ9LCJlbnZpcm9ubWVudElkIjoiNWQwZGI3ZmMtNmRmOS00OTMwLWI3OWEtYjNjMzQ0OTBiNzQ5IiwiZXhwIjoxNzk2NjU3NDc1LCJpYXQiOjE3OTY2NTcxNzUsImlzcyI6InMxLWVudjo1ZDBkYjdmYy02ZGY5LTQ5MzAtYjc5YS1iM2MzNDQ5MGI3NDkiLCJqdGkiOiI2YzUxMTg2Ni1jYWU5LTQ3MGYtYjJkOS1iOTBmMjVkZTFjOGYiLCJyZXF1ZXN0Tm9uY2UiOiIxMGRmNmQ4ZS1lZmRlLTQ4NDgtOGRiYi00OWJiMzkwNDljYzgiLCJzdGF0dXMiOiJvbmxpbmUiLCJzdWIiOiI1ZDBkYjdmYy02ZGY5LTQ5MzAtYjc5YS1iM2MzNDQ5MGI3NDkifQ.deOezWxKg3KT1eIZm8unQZRnYcMk6GpHRV4iI-kV_R2EiDD07cuW-gpcCC72NfMBPh_Q82-pHwUKbHqOIg6mBw",
+      "status": "online"
+    },
+    "issuedAt": 1796657175
+  },
+  "mint": {
+    "request": "eyJhbGciOiJFZERTQSIsInR5cCI6InMxLWNsb3VkLW1pbnQrand0In0.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxODc4IiwiYXVkIjoiczEtZW52OjVkMGRiN2ZjLTZkZjktNDkzMC1iNzlhLWIzYzM0NDkwYjc0OSIsInN1YiI6ImZpeHR1cmUtb3duZXIiLCJpYXQiOjE3OTY2NTcxNzUsImV4cCI6MTc5NjY1NzI5NSwianRpIjoiNGZhNDc4NzItZjhmMS00ZmUwLTg1ODEtNzRlOGJkODViYjM2IiwiZW52aXJvbm1lbnRJZCI6IjVkMGRiN2ZjLTZkZjktNDkzMC1iNzlhLWIzYzM0NDkwYjc0OSIsIm5vbmNlIjoiMzQwZjdmMTctNmYzMS00MzhhLThhYjUtMDY1ZjViOTQ2ZjdlIiwic2NvcGUiOlsiZW52aXJvbm1lbnQ6Y29ubmVjdCJdLCJjbmYiOnsiamt0IjoiMkg4RFIzVWdKYjBuRF81a0dvZjlRS0xQeFFhNm45OXRJVjR3cGRId3FNTSJ9LCJjbGllbnRQcm9vZktleVRodW1icHJpbnQiOiIySDhEUjNVZ0piMG5EXzVrR29mOVFLTFB4UWE2bjk5dElWNHdwZEh3cU1NIn0.XJhALuWFM4LaDbG_PKJWosMCd1vIlKu2_XRZRXtjBsY5XZF16FGZlgqNy6q6CAjU9RkBtKehOqgT1et3ltuEDQ",
+    "response": {
+      "credential": "D68UH6SRVWAR",
+      "expiresAt": "2026-12-07T15:28:15.109Z",
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6InMxLWVudi1taW50K2p3dCJ9.eyJhdWQiOiJodHRwOi8vMTI3LjAuMC4xOjYxODc4IiwiY2xpZW50UHJvb2ZLZXlUaHVtYnByaW50IjoiMkg4RFIzVWdKYjBuRF81a0dvZjlRS0xQeFFhNm45OXRJVjR3cGRId3FNTSIsImNyZWRlbnRpYWwiOiJENjhVSDZTUlZXQVIiLCJlbnZpcm9ubWVudElkIjoiNWQwZGI3ZmMtNmRmOS00OTMwLWI3OWEtYjNjMzQ0OTBiNzQ5IiwiZXhwIjoxNzk2NjU3Mjk1LCJpYXQiOjE3OTY2NTcxNzUsImlzcyI6InMxLWVudjo1ZDBkYjdmYy02ZGY5LTQ5MzAtYjc5YS1iM2MzNDQ5MGI3NDkiLCJqdGkiOiJjN2U4ZWY4Zi0wZjdjLTQ0NTItYThlMy0zZmI5NmFjMTFmZGUiLCJyZXF1ZXN0Tm9uY2UiOiIzNDBmN2YxNy02ZjMxLTQzOGEtOGFiNS0wNjVmNWI5NDZmN2UiLCJzdWIiOiI1ZDBkYjdmYy02ZGY5LTQ5MzAtYjc5YS1iM2MzNDQ5MGI3NDkifQ.c5f5SWqD5vcQPy02PSH2JfXsX-3UWd2w6z_iFEz5Fj6b3rNmNeDaiS5TX7nu58f5raK6MSf-V4p2akg9aECeDg"
+    },
+    "issuedAt": 1796657175
+  },
+  "exchange": {
+    "form": {
+      "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+      "subject_token_type": "urn:s1:params:oauth:token-type:environment-bootstrap",
+      "subject_token": "D68UH6SRVWAR",
+      "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
+      "client_label": "Test viewer"
+    },
+    "tokenType": "DPoP",
+    "expiresIn": 3600,
+    "scope": "orchestration:read orchestration:operate settings:write providers:manage relay:read relay:write access:read access:write environment:maintain diagnostics:read terminal:read terminal:operate source-control:write filesystem:read filesystem:write"
+  },
+  "revoke": {
+    "ticketStatus": 401,
+    "code": "invalid_credential"
+  }
+}

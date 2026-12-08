@@ -1,6 +1,6 @@
 import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { absolutePath } from "../../store/session";
+import { absolutePath, LOCAL } from "../../store/session";
 import { currentThread, openThread } from "../../store/selection";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -333,6 +333,7 @@ export function Workbench() {
               {(terminal) => (
                 <If when={terminal().id === pane().id}>
                   <TerminalPanel
+                    envId={currentThread()?.envId ?? LOCAL}
                     threadId={currentThread()?.threadId ?? ""}
                     terminalId={terminal().terminalId}
                     terminalNumber={terminalNumber(terminal().terminalId)}

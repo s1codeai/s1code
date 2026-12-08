@@ -1,9 +1,20 @@
+#[cfg(not(target_arch = "wasm32"))]
 mod client;
+#[cfg(not(target_arch = "wasm32"))]
 mod launch;
+pub mod remote;
 mod session;
 
 pub use crate::link::{Link, OfflineReason};
+#[cfg(not(target_arch = "wasm32"))]
 pub use client::DaemonClient;
-pub use launch::{DaemonLaunch, default_home, find_program, spawn_daemon};
+#[cfg(not(target_arch = "wasm32"))]
+pub use launch::{
+    DaemonLaunch, application_home, default_home, find_program, spawn_daemon, with_application_home,
+};
+#[cfg(not(target_arch = "wasm32"))]
 pub use s1_transport::default_socket_path;
-pub use session::{SessionConfig, SessionHandle, SessionInbox, Update, channel, run};
+pub use session::{SessionHandle, SessionInbox, Update, channel, remote_channel};
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use session::{SessionConfig, run};

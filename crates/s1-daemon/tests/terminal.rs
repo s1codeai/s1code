@@ -356,3 +356,42 @@ async fn deleting_or_archiving_the_thread_kills_its_terminals() {
     h.engine.shutdown().await;
     assert!(h.engine.terminals().list(&kept.thread_id).is_empty());
 }
+
+#[tokio::test]
+async fn welcome_types_the_selected_command_into_an_independent_pty() {
+    use s1_protocol::onboarding::{SetupTerminal, TerminalStep};
+    use s1_protocol::ops::ProviderSetupTerminal;
+    use s1_protocol::terminal::ProviderLoginParams;
+    let home = tempfile::tempdir().unwrap();
+    let base = launcher(home.path());
+    let engine = Engine::new(
+        Arc::new(Store::open_in_memory().unwrap()),
+        Arc::new(Launcher::new(AgentRegistry::builtin(), base.env().clone())),
+        "welcome",
+    );
+    let (client, mut events) = connect(&engine);
+    client.hello("welcome").await.unwrap();
+    for (step, expected) in [
+        (TerminalStep::TerminalInstall, s1_claude::setup::INSTALL),
+        (TerminalStep::TerminalSignIn, "claude auth login"),
+    ] {
+        let terminal = client
+            .request::<ProviderSetupTerminal>(&SetupTerminal {
+                terminal: ProviderLoginParams {
+                    instance_id: "claude".into(),
+                    cols: 160,
+                    rows: 24,
+                },
+                step,
+            })
+            .await
+            .unwrap();
+        let id = terminal.terminal_id;
+        let mut screen = Screen::from(&attach(&client, &id, None).await);
+        output_until(&mut events, &id, &mut screen, expected).await;
+        client
+            .request::<TerminalClose>(&TerminalRef { terminal_id: id })
+            .await
+            .unwrap();
+    }
+}

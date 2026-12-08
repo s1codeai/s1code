@@ -1,0 +1,233 @@
+use super::*;
+use s1_protocol::{
+    ErrorCode, Op, RpcError,
+    ops::{
+        AccessGet, DeviceRevoke, DevicesList, Empty, OtherSessionsRevoke, PairIssue, PairRevoke,
+        SessionRevoke,
+    },
+};
+
+pub(super) fn rpc_error(error: AuthError) -> RpcError {
+    match error {
+        AuthError::Device => RpcError::new(ErrorCode::NotFound),
+        AuthError::Store(err) => {
+            tracing::error!(%err,"remote administration failed");
+            RpcError::new(ErrorCode::Internal)
+        }
+        AuthError::Scope => RpcError::new(ErrorCode::InsufficientScope),
+        AuthError::ApprovalPending
+        | AuthError::Invalid
+        | AuthError::Request
+        | AuthError::Proof(_) => RpcError::new(ErrorCode::InvalidParams),
+        AuthError::Unavailable => RpcError::new(ErrorCode::Disconnected),
+    }
+}
+async fn issue(
+    engine: &Engine,
+    origin: &Origin,
+    options: &PairOptions,
+    caller: Option<&Grants>,
+) -> Result<PairingGrant, RpcError> {
+    if options.serve_port == Some(0) || (!options.tailscale && options.serve_port.is_some()) {
+        return Err(RpcError::new(ErrorCode::InvalidParams));
+    }
+    if options.ttl_seconds == Some(0) || options.label.as_ref().is_some_and(|s| s.len() > 256) {
+        return Err(ErrorCode::InvalidParams.into());
+    }
+    if options.tailscale && caller.is_some() {
+        return Err(ErrorCode::LocalOwnerRequired.into());
+    }
+    let default = if options.read_only {
+        Grants::read_only()
+    } else {
+        Grants::standard()
+    };
+    let grants = if options.scopes.is_empty() {
+        match caller {
+            Some(held) => held
+                .intersect(&default)
+                .ok_or(ErrorCode::InsufficientScope)?,
+            None => default,
+        }
+    } else {
+        if caller.is_some_and(|held| options.scopes.iter().any(|scope| !held.contains(*scope))) {
+            return Err(ErrorCode::InsufficientScope.into());
+        }
+        Grants::from_scopes(&options.scopes)
+    };
+    let served = if options.tailscale {
+        Some(
+            origin
+                .serve
+                .enable(
+                    options.serve_port.unwrap_or(443),
+                    origin.address,
+                    &origin.identity.id.to_string(),
+                )
+                .await
+                .map_err(|reason| {
+                    RpcError::new(ErrorCode::TailnetUnavailable).with("reason", reason.as_str())
+                })?,
+        )
+    } else {
+        None
+    };
+    let mut grant = origin
+        .grant(engine, &grants, options, None)
+        .map_err(rpc_error)?;
+    if let Some((url, ready)) = served {
+        grant.endpoints.retain(|e| e.origin != url);
+        grant.endpoints.insert(
+            0,
+            ShareEndpoint {
+                origin: url.clone(),
+                state: if ready {
+                    ShareState::Ready
+                } else {
+                    ShareState::HttpsPending
+                },
+            },
+        );
+        grant.origin = url;
+        grant.https_pending = !ready;
+    }
+    Ok(grant)
+}
+pub(crate) async fn admin(
+    engine: &Engine,
+    request: &s1_protocol::Request,
+    caller: Option<(&str, &Grants)>,
+) -> Result<serde_json::Value, s1_protocol::RpcError> {
+    use s1_protocol::ops::ServeConfigure;
+    let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
+    match request.op.as_str() {
+        s1_protocol::ops::ConnectProof::NAME => {
+            let p = request.params::<s1_protocol::ops::ConnectProof>()?;
+            serde_json::to_value(origin.connect.link_proof(
+                engine,
+                origin,
+                &p.relay,
+                &p.challenge,
+            )?)
+        }
+        s1_protocol::ops::ConnectInstall::NAME => {
+            let config = request.params::<s1_protocol::ops::ConnectInstall>()?;
+            let relay = config.relay_issuer.clone();
+            let _gate = origin.connect.gate.lock().await;
+            origin.connect.install(origin, &relay, config)?;
+            serde_json::to_value(Empty {})
+        }
+        s1_protocol::ops::ConnectHost::NAME => {
+            let action = request.params::<s1_protocol::ops::ConnectHost>()?;
+            let mut status = origin.connect.control(engine, origin, action).await?;
+            if let Some((_, grants)) = caller {
+                if !grants.contains(Scope::AccessRead) && !grants.contains(Scope::AccessWrite) {
+                    status.devices.clear();
+                }
+                status.can_link = grants.contains(Scope::RelayConfigure);
+                status.can_manage_devices = grants.contains(Scope::AccessWrite);
+                status.can_change_policy = grants.contains(Scope::RelayWrite);
+            }
+            serde_json::to_value(status)
+        }
+        PairIssue::NAME => {
+            let grant = issue(
+                engine,
+                origin,
+                &request.params::<PairIssue>()?,
+                caller.map(|(_, g)| g),
+            )
+            .await?;
+            serde_json::to_value(grant)
+        }
+        ServeConfigure::NAME => {
+            if caller.is_some() {
+                return Err(ErrorCode::LocalOwnerRequired.into());
+            }
+            configure_serve(origin, request.params::<ServeConfigure>()?).await?;
+            serde_json::to_value(Empty {})
+        }
+        AccessGet::NAME => {
+            request.params::<AccessGet>()?;
+            serde_json::to_value(snapshot(engine, origin, caller)?)
+        }
+        PairRevoke::NAME => {
+            let p = request.params::<PairRevoke>()?;
+            engine
+                .store()
+                .revoke_link(&p.id, engine.clock().now_ms())
+                .map_err(rpc_error)?;
+            serde_json::to_value(Empty {})
+        }
+        SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
+            let target = if request.op == SessionRevoke::NAME {
+                Some(request.params::<SessionRevoke>()?.id)
+            } else {
+                request.params::<OtherSessionsRevoke>()?;
+                None
+            };
+            engine
+                .store()
+                .revoke_sessions(
+                    caller.map(|(id, _)| id),
+                    target.as_deref(),
+                    engine.clock().now_ms(),
+                )
+                .map_err(rpc_error)?;
+            origin.invalidation.send_replace(());
+            serde_json::to_value(Empty {})
+        }
+        DevicesList::NAME => {
+            request.params::<DevicesList>()?;
+            serde_json::to_value(origin.devices(engine).map_err(rpc_error)?)
+        }
+        DeviceRevoke::NAME => {
+            let p = request.params::<DeviceRevoke>()?;
+            origin.revoke(engine, &p.id).map_err(rpc_error)?;
+            serde_json::to_value(Empty {})
+        }
+        other => return Err(RpcError::new(ErrorCode::UnknownOp).with("op", other)),
+    }
+    .map_err(RpcError::internal)
+}
+
+fn snapshot(
+    engine: &Engine,
+    origin: &Origin,
+    caller: Option<(&str, &Grants)>,
+) -> Result<AccessSnapshot, RpcError> {
+    let local = Grants::standard();
+    let (current, grants) = caller.map_or((None, &local), |(id, g)| (Some(id), g));
+    let mut snapshot = engine
+        .store()
+        .access_snapshot(current, grants, engine.clock().now_ms())
+        .map_err(rpc_error)?;
+    snapshot.endpoints = origin.share_endpoints(engine).map_err(rpc_error)?.1;
+    snapshot.can_configure_serve = caller.is_none();
+    let sockets = origin.sockets.locked();
+    for client in &mut snapshot.clients {
+        client.connected = sockets.contains_key(&client.id);
+    }
+    Ok(snapshot)
+}
+
+async fn configure_serve(origin: &Origin, options: ServeOptions) -> Result<(), RpcError> {
+    if options.port == Some(0) {
+        return Err(ErrorCode::InvalidParams.into());
+    }
+    let result = if options.enabled {
+        origin
+            .serve
+            .enable(
+                options.port.unwrap_or(443),
+                origin.address,
+                &origin.identity.id.to_string(),
+            )
+            .await
+            .map(|_| ())
+    } else {
+        origin.serve.disable(origin.address).await
+    };
+    result.map_err(|e| RpcError::new(ErrorCode::TailnetUnavailable).with("reason", e.as_str()))?;
+    Ok(())
+}

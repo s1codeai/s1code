@@ -2,18 +2,24 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { toggled } from "../../lib/collections";
 import {
-  agents,
+  agentsIn,
   allThreads,
   allThreadsOf,
   isScratchThread,
   NO_WORKSPACE,
   scratchProject,
+  scratchProjects,
   settings,
   source,
   workspaces,
   agentOf,
+  environmentOf,
   isLive,
+  LOCAL,
+  projectKey,
 } from "../../store/session";
+import { EnvIndicator } from "../../shared/EnvIndicator";
+import { environmentName } from "../../shared/names";
 import { currentThread } from "../../store/selection";
 import { saveProjectAutoPull } from "../../store/settings";
 import { setProjectAgent } from "../../store/threads";
@@ -65,14 +71,16 @@ function WorkspaceMenu(props: { project: ProjectView }) {
   const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
   return (
     <>
-      <MenuItem icon="new-chat" label={t("nav.newChat")} disabled={source() === "pending"} onSelect={() => newChat(props.project.projectId)} testID="workspace-menu-new" />
-      <MenuItem icon="external" label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} testID="workspace-menu-reveal" />
+      <MenuItem icon="new-chat" label={t("nav.newChat")} disabled={source() === "pending"} onSelect={() => newChat(props.project.projectId, props.project.envId)} testID="workspace-menu-new" />
+      <If when={props.project.envId === LOCAL}>
+        <MenuItem icon="external" label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} testID="workspace-menu-reveal" />
+      </If>
       <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(props.project.workspaceRoot)} testID="workspace-menu-copy" />
       <MenuItem icon="rename" label={t("settings.workspace.rename")} disabled={!isLive()} onSelect={() => startRename(props.project.projectId, "row")} testID="workspace-menu-rename" />
       <SubMenu
         icon="agent"
         label={t("settings.workspace.agent")}
-        value={agentOf(props.project.defaultAgentId)?.name ?? ""}
+        value={agentOf(props.project.defaultAgentId, props.project.envId)?.name ?? ""}
         testID="workspace-menu-agent"
       >
         <MenuItem
@@ -82,7 +90,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
           disabled={!isLive()}
           onSelect={() => reportAsync(setProjectAgent(props.project, ""))}
         />
-        <Each of={agents().filter((agent) => agent.enabled)} key={(agent) => agent.agentId}>
+        <Each of={agentsIn(props.project.envId).filter((agent) => agent.enabled)} key={(agent) => agent.agentId}>
           {(agent) => (
             <MenuItem
               checkable
@@ -145,6 +153,15 @@ function Threads(props: { id: string; all: ThreadView[]; indent?: boolean }) {
   );
 }
 
+function RemoteTag(props: { envId: string }) {
+  return (
+    <View testID={`workspace-env-${props.envId}`} class="max-w-[96px] flex-row items-center gap-1">
+      <EnvIndicator envId={props.envId} />
+      <Txt size="small" tone="3" lines={1} shrink>{environmentName(environmentOf(props.envId))}</Txt>
+    </View>
+  );
+}
+
 function Workspace(props: { project: ProjectView }) {
   const id = () => props.project.projectId;
   const open = () => !collapsed().has(id());
@@ -155,6 +172,7 @@ function Workspace(props: { project: ProjectView }) {
       label={props.project.name}
       icon={open() ? "folder-open" : "folder"}
       hoverIcon={open() ? "chevron-down" : "chevron-right"}
+      trailing={props.project.envId === LOCAL ? undefined : <RemoteTag envId={props.project.envId} />}
       editor={
         isRenaming(id(), "row") ? (
           <InlineInput
@@ -181,7 +199,7 @@ function Workspace(props: { project: ProjectView }) {
             label={t("sidebar.newChatIn", { name: props.project.name })}
             tooltip={<Tip label={t("sidebar.newChatIn", { name: props.project.name })} shortcut={shortcuts.newChat} placement="top" />}
             disabled={source() === "pending"}
-            onPress={() => newChat(id())}
+            onPress={() => newChat(id(), props.project.envId)}
             testID={`workspace-new-${id()}`}
           />
         </>
@@ -207,10 +225,7 @@ const chatsOpen = signal(true);
 
 export function ChatsSection() {
   const scratch = () => scratchProject();
-  const all = () => {
-    const project = scratch();
-    return project ? listed(allThreadsOf(project)) : [];
-  };
+  const all = () => listed(scratchProjects().flatMap(allThreadsOf));
   return (
     <If when={all().length > 0}>
       <View testID="chats-section" class="gap-1">
@@ -226,7 +241,7 @@ export function ChatsSection() {
               label={t("nav.newChat")}
               tooltip={<Tip label={t("nav.newChat")} placement="top" />}
               disabled={source() === "pending"}
-              onPress={() => newChat(scratch()?.projectId ?? NO_WORKSPACE)}
+              onPress={() => newChat(scratch()?.projectId ?? NO_WORKSPACE, LOCAL)}
               testID="chats-new"
             />
           }
@@ -286,7 +301,7 @@ export function WorkspaceSection() {
         }>
           <If when={sidebarView().grouping === "workspace"} else={<FlatList />}>
             <View class="gap-2">
-              <Each of={workspaces()} key={(project) => project.projectId}>
+              <Each of={workspaces()} key={projectKey}>
                 {(project) => <Workspace project={project()} />}
               </Each>
             </View>

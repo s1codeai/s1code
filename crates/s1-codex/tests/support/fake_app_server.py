@@ -224,6 +224,22 @@ def handle(message):
     if method == "initialize":
         reply({"userAgent": "fake_codex/0.172.0 (Test; arm64) test", "codexHome": "/tmp/fake",
                "platformFamily": "unix", "platformOs": "macos"})
+    elif method == "account/login/start":
+        kind = params["type"]
+        if kind == "apiKey":
+            if params["apiKey"] != "fixture-key":
+                return fail(-32602, "Invalid key")
+            return reply({"type": kind})
+        if kind == "chatgpt":
+            result = {"authUrl": "https://auth.openai.com/oauth/authorize?state=fixture"}
+        elif kind == "chatgptDeviceCode":
+            result = {"verificationUrl": "https://auth.openai.com/codex/device", "userCode": "TEST-1234"}
+        else:
+            return fail(-32602, "Invalid mode")
+        notify("account/login/completed", {"loginId": "fixture-login", "success": True})
+        reply(dict(result, type=kind, loginId="fixture-login"))
+    elif method == "account/login/cancel":
+        reply({"status": "canceled"})
     elif method == "account/read":
         reply({"account": {"type": "chatgpt", "email": None, "planType": "plus", "workspaceName": None},
                "userId": None, "requiresOpenaiAuth": True, "workspaceRouting": None})

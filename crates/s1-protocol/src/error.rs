@@ -33,6 +33,9 @@ string_enum! {
         ContextTransferPending => "context_transfer_pending",
         HasRunningChildren => "has_running_children",
         ChildStopFailed => "child_stop_failed",
+        InsufficientScope => "insufficient_scope",
+        TailnetUnavailable => "tailnet_unavailable",
+        LocalOwnerRequired => "local_owner_required",
         RestartUnsupported => "restart_unsupported",
         Internal => "internal",
     }

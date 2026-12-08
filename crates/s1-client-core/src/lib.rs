@@ -9,8 +9,9 @@ pub mod git_history;
 mod git_progress;
 pub mod link;
 pub mod model_picker;
-#[cfg(feature = "net")]
+#[cfg(feature = "remote")]
 pub mod net;
+pub mod onboarding;
 pub mod store;
 pub mod thread;
 pub mod workspace;

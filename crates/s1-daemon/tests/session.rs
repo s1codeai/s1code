@@ -41,6 +41,7 @@ mod loopback;
 
 struct Daemon {
     runtime: Option<Runtime>,
+    remote: std::net::SocketAddr,
 }
 
 impl Daemon {
@@ -59,15 +60,29 @@ impl Daemon {
         runtime.spawn(async move {
             let listener = LocalListener::bind(&socket).await.unwrap();
             let store = Arc::new(Store::open(&db).unwrap());
-            let engine = Engine::new(store, launcher, "test");
+            let engine = Engine::with_clock(
+                store,
+                launcher,
+                "test",
+                s1_daemon::clock::Clock::fixed(std::time::SystemTime::now()),
+            );
             engine.recover().unwrap();
             engine.refresh_agents().await;
-            ready.send(()).unwrap();
+            engine.start_mcp().await.unwrap();
+            let address = s1_daemon::remote::listen(
+                engine.clone(),
+                ([127, 0, 0, 1], 0).into(),
+                db.parent().unwrap(),
+            )
+            .await
+            .unwrap();
+            ready.send(address).unwrap();
             server::serve(engine, listener).await;
         });
-        started.recv_timeout(Duration::from_secs(10)).unwrap();
+        let remote = started.recv_timeout(Duration::from_secs(10)).unwrap();
         Self {
             runtime: Some(runtime),
+            remote,
         }
     }
 }
@@ -75,24 +90,28 @@ impl Daemon {
 impl Drop for Daemon {
     fn drop(&mut self) {
         if let Some(runtime) = self.runtime.take() {
-            tokio::task::block_in_place(|| runtime.shutdown_timeout(Duration::from_secs(10)));
+            std::thread::spawn(move || runtime.shutdown_timeout(Duration::from_secs(10)))
+                .join()
+                .unwrap();
         }
     }
 }
 
 struct Client {
     handle: SessionHandle,
-    updates: mpsc::UnboundedReceiver<Update>,
+    updates: mpsc::Receiver<Update>,
     store: ClientStore,
     link: Link,
     links: Vec<Link>,
     failed: Vec<(ThreadId, ErrorCode)>,
+    active_route: Option<String>,
+    remote_label: String,
 }
 
 impl Client {
     fn connect(socket: &Path) -> Self {
         let (handle, inbox) = channel();
-        let (tx, updates) = mpsc::unbounded_channel();
+        let (tx, updates) = mpsc::channel(128);
         let config = SessionConfig {
             socket: socket.to_owned(),
             launch: None,
@@ -100,6 +119,9 @@ impl Client {
             client_version: "0".into(),
         };
         tokio::spawn(run(config, inbox, tx));
+        Self::with_updates(handle, updates)
+    }
+    fn with_updates(handle: SessionHandle, updates: mpsc::Receiver<Update>) -> Self {
         Self {
             handle,
             updates,
@@ -107,6 +129,8 @@ impl Client {
             link: Link::Connecting,
             links: Vec::new(),
             failed: Vec::new(),
+            active_route: None,
+            remote_label: String::new(),
         }
     }
 
@@ -117,6 +141,20 @@ impl Client {
                 .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
                 .expect("session ended");
             match update {
+                Update::Primary(_) => (),
+                Update::Remote(status) => {
+                    self.remote_label = status.label;
+                    self.active_route = status.active_route;
+                    use s1_client_core::net::remote::Phase;
+                    self.link = match status.phase {
+                        Phase::Available | Phase::Connecting => Link::Connecting,
+                        Phase::Connected => Link::Online,
+                        Phase::Offline | Phase::Backoff | Phase::Blocked => {
+                            Link::Offline(OfflineReason::Disconnected)
+                        }
+                    };
+                    self.links.push(self.link.clone());
+                }
                 Update::Link(link) => {
                     self.links.push(link.clone());
                     self.link = link;
@@ -767,8 +805,31 @@ async fn failed_thread_subscription_is_reported_and_can_be_retried() {
     drop(daemon);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn isolated_daemons_keep_running_across_a_loopback_cut() {
+    if std::env::var_os("S1_TEST_REMOTE_CHILD").is_none() {
+        let home = tempfile::tempdir().unwrap();
+        let result = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "isolated_daemons_keep_running_across_a_loopback_cut",
+                "--nocapture",
+            ])
+            .env("S1_HOME", home.path())
+            .env_remove("S1_SOCKET")
+            .env("S1_TEST_REMOTE_CHILD", "1")
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        return;
+    }
+
     let local_home = tempfile::Builder::new()
         .prefix("s1a")
         .tempdir_in("/tmp")
@@ -782,10 +843,292 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let peer_socket = peer_home.path().join("d.sock");
     let loopback_socket = local_home.path().join("link.sock");
     let _local_daemon = Daemon::start(&local_home.path().join("s1.db"), &local_socket);
-    let _peer_daemon = Daemon::start(&peer_home.path().join("s1.db"), &peer_socket);
-    let link = loopback::Loopback::start(&loopback_socket, peer_socket.clone());
-    let mut local = Client::connect(&local_socket);
-    let mut remote = Client::connect(&loopback_socket);
+    let peer_daemon = Daemon::start(&peer_home.path().join("s1.db"), &peer_socket);
+    let (remote_link, address) = loopback::Loopback::tcp(peer_daemon.remote).await;
+    let health = format!("http://{address}/healthz");
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
+    let landing = http
+        .get(format!("http://{address}/pair"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(landing.status(), 200);
+    assert_eq!(landing.headers()["referrer-policy"], "no-referrer");
+    let landing = landing.text().await.unwrap();
+    assert!(landing.contains("s1code://pair"));
+    assert!(landing.contains("Continue in browser"));
+    let ws = format!("ws://{address}/ws");
+    assert!(s1_transport::websocket::connect(&ws).await.is_err());
+    use s1_protocol::remote::{Exchange, RPC_TICKET, SessionToken, TOKEN, Ticket};
+    let cli = |args: Vec<String>| {
+        let socket = peer_socket.clone();
+        async move {
+            let out = tokio::process::Command::new(env!("CARGO_BIN_EXE_s1-daemon"))
+                .arg("--home")
+                .arg(socket.parent().unwrap())
+                .arg("--socket")
+                .arg(socket)
+                .args(args)
+                .output()
+                .await
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8(out.stdout).unwrap()
+        }
+    };
+    let printed = cli(vec![
+        "pair".into(),
+        "--label".into(),
+        "Shared viewer".into(),
+        "--ttl".into(),
+        "5m".into(),
+    ])
+    .await;
+    let field = |prefix: &str| {
+        printed
+            .lines()
+            .find_map(|line| line.strip_prefix(prefix))
+            .unwrap()
+            .to_owned()
+    };
+    let code = field("Token: ");
+    let url = field("Pairing URL: ");
+    assert!(url.ends_with(&format!("/pair#token={code}")));
+    assert_eq!(
+        url::Url::parse(&field("App link: "))
+            .unwrap()
+            .query_pairs()
+            .find(|(k, _)| k == "pairingUrl")
+            .unwrap()
+            .1,
+        url
+    );
+    assert!(!field("Expires: ").is_empty());
+    let exchange = Exchange::bootstrap(
+        format!("{}-{} {}", &code[..4], &code[4..8], &code[8..]).to_lowercase(),
+        "Session test".into(),
+    );
+    let bootstrap = http
+        .post(format!("http://{address}{TOKEN}"))
+        .form(&exchange);
+    let token: SessionToken = bootstrap
+        .try_clone()
+        .unwrap()
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(bootstrap.send().await.unwrap().status(), 401);
+    let connect = || async {
+        let ticket: Ticket = http
+            .post(format!("http://{address}{RPC_TICKET}"))
+            .bearer_auth(&token.access_token)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let wire = s1_transport::websocket::connect(&format!("{ws}?wsTicket={}", ticket.ticket))
+            .await
+            .unwrap();
+        let (client, events) = s1_client_core::net::DaemonClient::over(wire);
+        assert_eq!(client.hello("peer").await.unwrap().daemon_name, "test");
+        (client, events)
+    };
+    let (viewer, mut events) = connect().await;
+    remote_link.set_online(false).await;
+    assert!(events.recv().await.is_none());
+    assert!(viewer.hello("peer").await.is_err());
+    assert!(http.get(&health).send().await.is_err());
+    remote_link.set_online(true).await;
+    assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
+    let (_reconnected, mut stream) = connect().await;
+    let (_second, mut second_stream) = connect().await;
+    let delegated = _reconnected
+        .request::<s1_protocol::ops::PairIssue>(&s1_protocol::remote::PairOptions::default())
+        .await;
+    let delegated = delegated.unwrap();
+    use s1_protocol::ops::{AccessGet, Empty, PairRevoke, SessionRevoke};
+    let snapshot = _reconnected.request::<AccessGet>(&Empty {}).await.unwrap();
+    assert!(snapshot.links.iter().any(|g| g.id == delegated.id));
+    let current = snapshot.clients.iter().find(|c| c.current).unwrap();
+    assert!(current.connected);
+    assert!(
+        _reconnected
+            .request::<SessionRevoke>(&s1_protocol::remote::DeviceRef {
+                id: current.id.clone()
+            })
+            .await
+            .is_err()
+    );
+    _reconnected
+        .request::<PairRevoke>(&s1_protocol::remote::DeviceRef { id: delegated.id })
+        .await
+        .unwrap();
+    assert!(
+        _reconnected
+            .request::<AccessGet>(&Empty {})
+            .await
+            .unwrap()
+            .links
+            .is_empty()
+    );
+    let devices = cli(vec!["devices".into(), "list".into()]).await;
+    let id = devices.split_whitespace().next().unwrap();
+    cli(vec!["devices".into(), "revoke".into(), id.to_owned()]).await;
+    assert!(stream.recv().await.is_none());
+    assert!(second_stream.recv().await.is_none());
+    assert_eq!(
+        http.post(format!("http://{address}{RPC_TICKET}"))
+            .bearer_auth(&token.access_token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+
+    let read_only = cli(vec![
+        "pair".into(),
+        "--scope".into(),
+        "orchestration:read".into(),
+    ])
+    .await;
+    let read_code = read_only
+        .lines()
+        .find_map(|line| line.strip_prefix("Token: "))
+        .unwrap();
+    let mut exchange = Exchange::bootstrap(read_code.into(), "Read-only viewer".into());
+    exchange.scope = Some("settings:write".into());
+    let endpoint = format!("http://{address}{TOKEN}");
+    assert_eq!(
+        http.post(&endpoint)
+            .form(&exchange)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    exchange.scope = None;
+    let read_token: SessionToken = http
+        .post(&endpoint)
+        .form(&exchange)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(read_token.scope, "orchestration:read");
+    let read_ticket: Ticket = http
+        .post(format!("http://{address}{RPC_TICKET}"))
+        .bearer_auth(&read_token.access_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let read_wire =
+        s1_transport::websocket::connect(&format!("{ws}?wsTicket={}", read_ticket.ticket))
+            .await
+            .unwrap();
+    let (reader, _frames) = s1_client_core::net::DaemonClient::over(read_wire);
+    let hello = reader.hello("viewer").await.unwrap();
+    assert!(hello.capabilities.environment_name);
+    assert_eq!(
+        s1_client_core::net::remote::RenameAccess::connected(&hello),
+        s1_client_core::net::remote::RenameAccess::NoSettingsWrite
+    );
+    let patch = s1_protocol::settings::SettingsUpdateParams {
+        environment_name: Some("Read only".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        reader
+            .request::<s1_protocol::ops::SettingsUpdate>(&patch)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InsufficientScope
+    );
+    let snapshot = reader
+        .request::<s1_protocol::ops::EnvSubscribe>(&s1_protocol::ops::Empty {})
+        .await
+        .unwrap();
+    assert!(snapshot.settings.provider_instances.is_empty());
+    let refused = reader
+        .request::<s1_protocol::ops::WorktreeCleanup>(&s1_protocol::ops::Empty {})
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::InsufficientScope);
+    assert_eq!(refused.params["required_scope"], "environment:maintain");
+    assert_eq!(
+        reader
+            .request::<AccessGet>(&Empty {})
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InsufficientScope
+    );
+    let _local_link = loopback::Loopback::start(&loopback_socket, local_socket.clone());
+    let mut local = Client::connect(&loopback_socket);
+    let pair = cli(vec!["pair".into()]).await;
+    let code = pair
+        .lines()
+        .find_map(|l| l.strip_prefix("Token: "))
+        .unwrap();
+    let invite =
+        s1_client_core::net::remote::preview(&format!("http://{address}/pair#token={code}"))
+            .await
+            .unwrap();
+    let mut saved = s1_client_core::net::remote::confirm(invite, "Viewer".into())
+        .await
+        .unwrap();
+    assert!(serde_json::to_value(&saved).unwrap()["proof_expires_at"].is_number());
+    let (alternate_link, alternate) = loopback::Loopback::tcp(peer_daemon.remote).await;
+    let alternate_origin = format!("http://{alternate}");
+    let grant = cli(vec!["pair".into()]).await;
+    let code = grant
+        .lines()
+        .find_map(|l| l.strip_prefix("Token: "))
+        .unwrap();
+    let invite =
+        s1_client_core::net::remote::preview(&format!("{alternate_origin}/pair#token={code}"))
+            .await
+            .unwrap();
+    saved
+        .keep_pairing(
+            s1_client_core::net::remote::confirm(invite, "Alternate".into())
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+    alternate_link.set_online(false).await;
+    let (handle, inbox) = s1_client_core::net::remote_channel();
+    let (tx, rx) = mpsc::channel(128);
+    let (wake, signal) = tokio::sync::watch::channel(s1_client_core::net::remote::Wake::default());
+    tokio::spawn(s1_client_core::net::remote::supervise(
+        saved, inbox, tx, signal,
+    ));
+    let mut remote = Client::with_updates(handle, rx);
     let mut peer = Client::connect(&peer_socket);
     local
         .until("local online", |c| c.link == Link::Online)
@@ -809,7 +1152,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             agent_id: "fake".into(),
             title: Some("Peer approval".into()),
             permission_mode: Some(PermissionMode::ApprovalRequired),
-            model_id: Some("approvals".into()),
+            model_id: Some("remote".into()),
             effort: None,
             service_tier: None,
             interaction_mode: None,
@@ -822,7 +1165,24 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .until("initial peer thread", |c| c.store.thread(&id).is_some())
         .await;
 
-    link.set_online(false).await;
+    peer.handle.watch(id.clone(), None);
+    peer.until("host-side thread", |c| c.store.thread(&id).is_some())
+        .await;
+    let accepted = remote.send(&id, "Check the proposed tool actions").await;
+    remote
+        .until("remote turn barrier", |c| {
+            c.store.env().permissions().count() == 1
+        })
+        .await;
+    let barrier = remote
+        .store
+        .env()
+        .permissions()
+        .next()
+        .unwrap()
+        .request_id
+        .clone();
+    remote_link.set_online(false).await;
     remote
         .until("remote offline", |c| matches!(c.link, Link::Offline(_)))
         .await;
@@ -843,9 +1203,23 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .await;
     assert_eq!(local.store.env().projects().count(), 1);
 
-    let accepted = peer.send(&id, "Check the proposed tool actions").await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(30)).await;
+    tokio::time::resume();
+    peer.handle
+        .request::<s1_protocol::ops::PermissionResolve>(
+            &s1_protocol::ops::PermissionResolveParams {
+                request_id: barrier.clone(),
+                decision: s1_protocol::permission::Decision::AllowOnce,
+            },
+        )
+        .await
+        .unwrap();
     peer.until("peer approval", |c| {
-        c.store.env().permissions().count() == 1
+        c.store.env().permissions().any(|p| p.request_id != barrier)
+            && c.store.env().threads().any(|t| {
+                t.parent_thread_id.as_ref() == Some(&id) && t.status == ThreadStatus::Completed
+            })
     })
     .await;
     let request_id = peer
@@ -857,7 +1231,8 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .request_id
         .clone();
 
-    link.set_online(true).await;
+    alternate_link.set_online(true).await;
+    wake.send_modify(|v| v.revision += 1);
     remote
         .until("remote catch-up", |c| {
             c.link == Link::Online
@@ -882,6 +1257,10 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
                 })
         })
         .await;
+    assert_eq!(
+        remote.active_route.as_deref(),
+        Some(alternate_origin.as_str())
+    );
     assert_eq!(remote.store.env().permissions().count(), 1);
     assert_eq!(
         remote
@@ -892,5 +1271,168 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             .len(),
         1
     );
+    assert_eq!(
+        remote
+            .store
+            .env()
+            .threads()
+            .filter(|t| t.parent_thread_id.as_ref() == Some(&id) && t.delegation_result.is_some())
+            .count(),
+        1
+    );
+    remote
+        .handle
+        .request::<s1_protocol::ops::PermissionResolve>(
+            &s1_protocol::ops::PermissionResolveParams {
+                request_id: request_id.clone(),
+                decision: s1_protocol::permission::Decision::AllowOnce,
+            },
+        )
+        .await
+        .unwrap();
+    remote
+        .until("approval removed from both streams", |c| {
+            c.store
+                .env()
+                .permissions()
+                .all(|p| p.request_id != request_id)
+                && c.store.thread(&id).is_some_and(|t| {
+                    t.pending_permissions()
+                        .iter()
+                        .all(|p| p.request_id != request_id)
+                })
+        })
+        .await;
     assert_eq!(remote.store.env().projects().count(), 1);
+    remote_link.set_online(true).await;
+    wake.send_modify(|w| w.revision += 1);
+    let preferred = format!("http://{address}");
+    remote
+        .until("preferred route recovered", |c| {
+            c.active_route.as_ref() == Some(&preferred)
+        })
+        .await;
+    let namespace = remote
+        .handle
+        .message_id()
+        .as_str()
+        .rsplit_once('_')
+        .unwrap()
+        .0
+        .to_owned();
+    let before = remote.links.len();
+    wake.send_modify(|w| w.revision += 1);
+    remote
+        .until("healthy lease probed", |c| c.links.len() > before)
+        .await;
+    assert!(remote.links[before..].iter().all(|s| s == &Link::Online));
+    assert_eq!(
+        remote
+            .handle
+            .message_id()
+            .as_str()
+            .rsplit_once('_')
+            .unwrap()
+            .0,
+        namespace
+    );
+}
+
+#[cfg(feature = "fake-agent")]
+#[tokio::test]
+async fn saved_direct_and_connect_routes_fail_over_and_resume_the_preferred_socket() {
+    use s1_client_core::net::{remote, remote_channel, with_application_home};
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        viewer: std::path::PathBuf,
+        connect: String,
+        link: String,
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/connect/peers.mjs");
+    let mut fixture = tokio::process::Command::new("node")
+        .arg(script)
+        .env("S1_CONNECT_TEST_BINARY", env!("CARGO_BIN_EXE_s1-daemon"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let control = fixture.stdin.take().unwrap();
+    let mut lines = BufReader::new(fixture.stdout.take().unwrap()).lines();
+    let line = tokio::time::timeout(Duration::from_secs(30), lines.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let info: Fixture = serde_json::from_str(&line).unwrap();
+    let link = url::Url::parse(&info.link).unwrap();
+    let target = link.socket_addrs(|| None).unwrap()[0];
+    let (direct, address) = loopback::Loopback::tcp(target).await;
+    let direct_origin = format!("http://{address}");
+    let invitation = format!("{direct_origin}/pair#{}", link.fragment().unwrap());
+    with_application_home(info.viewer.clone(), async {
+        let invite = remote::preview(&invitation).await.unwrap();
+        let entry = remote::confirm(invite, "Direct viewer".into())
+            .await
+            .unwrap();
+        let entry = remote::save_pairing(&entry).await.unwrap();
+        let (handle, inbox) = remote_channel();
+        let (updates, rx) = mpsc::channel(128);
+        let (wake, signal) = tokio::sync::watch::channel(remote::Wake::default());
+        let task = tokio::spawn(with_application_home(
+            info.viewer.clone(),
+            remote::supervise(entry, inbox, updates, signal),
+        ));
+        let mut client = Client::with_updates(handle, rx);
+        client
+            .until("direct session ready", |c| {
+                c.active_route.as_ref() == Some(&direct_origin)
+            })
+            .await;
+        let machine = client.remote_label.clone();
+        let rename = async |name: &str, handle: &SessionHandle| {
+            remote::RenameAccess::Allowed
+                .rename(name.into(), async |patch| {
+                    handle
+                        .request::<s1_protocol::ops::SettingsUpdate>(&patch)
+                        .await
+                })
+                .await
+                .unwrap();
+        };
+        rename("Renamed host", &client.handle).await;
+        client
+            .until("new host name on the direct route", |c| {
+                c.remote_label == "Renamed host"
+            })
+            .await;
+        direct.set_online(false).await;
+        client
+            .until("managed tunnel session ready", |c| {
+                c.active_route.as_ref() == Some(&info.connect)
+            })
+            .await;
+        assert_eq!(client.remote_label, "Renamed host");
+        assert_eq!(remote::load().await.unwrap()[0].label, "Renamed host");
+        rename("", &client.handle).await;
+        client
+            .until("machine name on the relay route", |c| {
+                c.remote_label == machine
+            })
+            .await;
+        direct.set_online(true).await;
+        wake.send_modify(|w| w.revision += 1);
+        client
+            .until("direct route restored", |c| {
+                c.active_route.as_ref() == Some(&direct_origin)
+            })
+            .await;
+        drop((client, wake));
+        task.abort();
+        let _ = task.await;
+    })
+    .await;
+    drop(control);
+    assert!(fixture.wait().await.unwrap().success());
 }

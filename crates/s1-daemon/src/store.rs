@@ -21,12 +21,15 @@ use crate::workbench::tool_images;
 use row::RowExt;
 
 mod checkpoints;
+mod connect;
 mod events;
+mod history;
 mod permissions;
 mod projects;
 mod queue;
 mod receipts;
 mod recovery;
+pub(crate) mod remote;
 mod rollback;
 mod row;
 mod schema;

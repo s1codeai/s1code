@@ -374,7 +374,7 @@ sequenceDiagram
 - 不设并发与深度上限；`environmentId` 与全部参数照 T3。
 - 唤醒策略、去掉 `access` 与 `shared` 写入串行、33 个工具、所有线程默认挂载且不提供关闭开关、`wait` 上限 45 秒。
 - Daemon 在本机回环地址提供 `/mcp`（取代 stdio `mcp-bridge`）。
-- Daemon 之间照 T3 peer link 走 HTTPS 或 Tailscale 上的 OAuth；云端 Daemon 在 NAT 后面时由 `s1-relay` 承担 T3 Connect 的角色。
+- 跨 Daemon 的 peer link 规划使用 HTTPS 或 Tailscale 上的 OAuth。`S1 Connect` 只开放客户端会话和签名回调，远端 `/mcp` 需要单独的可达地址。
 - 权限四档，加入 `auto`。
 - 模型 chip 按模型厂商 logo 的色相着色（FRONTEND §1 的唯一例外）。
 

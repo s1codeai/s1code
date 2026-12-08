@@ -18,6 +18,7 @@ import { ChatPage, chatRows } from "./pages/Chat";
 import { DiffsPage, diffSettingsPage, diffSettingsRows } from "./pages/Diffs";
 import { loadDaemonInfo } from "./daemon";
 import { EnvironmentPage, environmentRows } from "./pages/Environment";
+import { SharingPage, sharingRows } from "./pages/Sharing";
 import { GeneralPage, generalRows } from "./pages/General";
 import { ProvidersPage, providersRows } from "./pages/Providers";
 import { ShortcutsPage, shortcutsRows } from "./pages/Shortcuts";
@@ -38,6 +39,7 @@ import {
   updateSearch,
 } from "./navigation";
 import { settingText, type SettingEntry, type SettingsLocale } from "./rows";
+import { AccountButton } from "../environments/Account";
 
 type Section = {
   page: SettingsPage;
@@ -58,6 +60,7 @@ const sections: Section[] = [
   { page: "archived", icon: "archive", label: settingText("settings.page.archived").label, rows: archivedRows, view: () => <ArchivedPage /> },
   { page: "shortcuts", icon: "keyboard", label: settingText("settings.page.shortcuts").label, rows: shortcutsRows, view: () => <ShortcutsPage /> },
   { page: "environment", icon: "laptop", label: settingText("settings.page.environment").label, rows: environmentRows, view: () => <EnvironmentPage /> },
+  { page: "sharing", icon: "shield", label: settingText("settings.page.sharing").label, rows: sharingRows, view: () => <SharingPage /> },
   { page: "about", icon: "info", label: settingText("settings.page.about").label, rows: aboutRows, view: () => <AboutPage /> },
 ];
 
@@ -142,7 +145,10 @@ function Nav(props: { compact?: boolean }) {
                 const ref = focusOnRequest(id, returnFocus);
                 return (
                   <>
-                    <If when={entry().page === "shortcuts"}><View class="mx-2 my-1.5 h-px bg-line-1" /></If>
+                    <If when={entry().page === "environment"}>
+                      <View class="px-2 pb-1 pt-3"><Txt size="small" tone="4">{t("settings.group.connections")}</Txt></View>
+                    </If>
+                    <If when={entry().page === "about"}><View class="mx-2 my-1.5 h-px bg-line-1" /></If>
                     <View captureKeys={sectionKeys} onKeyDown={(event) => move(entry().page, event)}>
                       <ListItem
                         testID={id()}
@@ -169,6 +175,7 @@ function Nav(props: { compact?: boolean }) {
           <SettingResults compact />
         </If>
       </Scroll>
+      <AccountButton />
     </View>
   );
 }

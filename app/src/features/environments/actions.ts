@@ -1,0 +1,121 @@
+import { platform, signal, UrlScheme } from "nsh";
+import { t } from "nsh/i18n";
+import { askConfirm } from "../../shared/confirm";
+import { copyText, report, reportAsync } from "../../shared/feedback";
+import { environmentName } from "../../shared/names";
+import {
+  forgetEnvironment,
+  openPairingUrl,
+  removeEnvironmentRoute,
+  reorderEnvironmentRoutes,
+  retryEnvironment,
+  setEnvironmentEnabled,
+  setEnvironmentPinned,
+  setEnvironmentSshAlias,
+} from "../../store/environments";
+import type { EnvironmentView, PairingPreview, RouteView } from "../../store/types";
+
+export type PairRequest = {
+  route?: { envId: string; name: string };
+  preview?: PairingPreview;
+};
+
+export const pairRequest = signal<PairRequest | null>(null);
+
+export const defaultDeviceName = () => (platform.os === "web" ? t("remote.pair.webDevice") : t("remote.pair.appDevice"));
+
+export function openPairDialog() {
+  pairRequest.set({});
+}
+
+export function openAddRoute(env: EnvironmentView) {
+  pairRequest.set({ route: { envId: env.envId, name: environmentName(env) } });
+}
+
+async function receivePairingUrl(raw: string) {
+  const incoming = await openPairingUrl(raw);
+  if (!incoming) return;
+  if (incoming.cleanUrl) UrlScheme.setUrl(incoming.cleanUrl);
+  pairRequest.set({ preview: incoming.preview });
+}
+
+export function receivePairingLinks(): () => void {
+  const page = platform.os === "web" ? UrlScheme.url() : null;
+  if (page) void receivePairingUrl(page);
+  return UrlScheme.on("open", (open) => void receivePairingUrl(open.url));
+}
+
+export function retry(env: EnvironmentView) {
+  report(retryEnvironment(env.envId));
+}
+
+export function toggleEnabled(env: EnvironmentView) {
+  reportAsync(setEnvironmentEnabled(env.envId, !env.enabled));
+}
+
+export function saveSshAlias(env: EnvironmentView, alias: string) {
+  reportAsync(setEnvironmentSshAlias(env.envId, alias));
+}
+
+export function moveRoute(env: EnvironmentView, route: RouteView, offset: -1 | 1) {
+  const ids = env.routes.map((entry) => entry.id);
+  const from = ids.indexOf(route.id);
+  const to = from + offset;
+  if (from < 0 || to < 0 || to >= ids.length) return;
+  ids.splice(from, 1);
+  ids.splice(to, 0, route.id);
+  reportAsync(reorderEnvironmentRoutes(env.envId, ids));
+}
+
+export async function removeRoute(env: EnvironmentView, route: RouteView) {
+  const accepted = await askConfirm({
+    title: t("remote.route.removeTitle"),
+    target: { icon: "cloud", name: route.origin },
+    body: t("remote.route.removeBody", { name: environmentName(env) }),
+    action: t("remote.route.remove"),
+    destructive: true,
+  });
+  if (accepted) reportAsync(removeEnvironmentRoute(env.envId, route.id));
+}
+
+export function copyDiagnostics(env: EnvironmentView) {
+  copyText(JSON.stringify({
+    environment: env.envId,
+    name: environmentName(env),
+    serverVersion: env.serverVersion ?? null,
+    enabled: env.enabled,
+    connection: env.connection,
+    phase: env.phase,
+    attempt: env.attempt,
+    failure: env.failure ?? null,
+    error: env.error ?? null,
+    rejection: env.rejection ?? null,
+    restoreError: env.restoreError ?? null,
+    diagnosis: env.diagnosis ?? null,
+    routes: env.routes.map((route) => ({
+      origin: route.origin,
+      network: route.network,
+      inUse: route.inUse,
+      learned: route.learned,
+      signInRefused: route.signInRefused,
+      lastOutcome: route.lastOutcome ?? null,
+    })),
+  }, null, 2));
+}
+
+export function togglePinned(env: EnvironmentView) {
+  reportAsync(setEnvironmentPinned(env.envId, !env.pinned));
+}
+
+export async function forget(env: EnvironmentView) {
+  const name = environmentName(env);
+  const relay = env.routes.some((route) => route.connect);
+  const accepted = await askConfirm({
+    title: t("remote.forget.title", { name }),
+    target: { icon: "cloud", name },
+    body: relay ? t("remote.forget.relayBody") : t("remote.forget.body"),
+    action: t("remote.forget.action"),
+    destructive: true,
+  });
+  if (accepted) reportAsync(forgetEnvironment(env.envId));
+}

@@ -1,20 +1,19 @@
 use std::path::PathBuf;
 
 use nsh_core::prelude::*;
-use s1_client_core::net::{self, DaemonLaunch, SessionConfig, Update};
-use s1_client_core::{ClientStore, FrameChange, Link};
+use s1_client_core::net::{self, DaemonLaunch, SessionConfig};
+use s1_client_core::{ClientStore, Link};
 use s1_protocol::RpcError;
 use s1_protocol::ids::ClientMsgId;
 use tokio::sync::mpsc;
 
-use super::{Live, install, watch};
+use super::{Live, Session, install, watch};
 use crate::actions;
 use crate::bridge::ActionResult;
 use crate::codes::FailureCode;
+use crate::state::LOCAL;
 use crate::state::STATE;
-use crate::topics::{post_environments, publish, watched_threads};
-
-pub use s1_client_core::net::SessionHandle as Session;
+use crate::topics::watched_threads;
 
 pub fn client_msg_id(_session: &Session) -> ClientMsgId {
     ClientMsgId::new()
@@ -47,15 +46,14 @@ fn candidates() -> Vec<PathBuf> {
 }
 
 fn is_live() -> bool {
-    STATE.with_borrow(|state| state.live.is_some())
+    STATE.with_borrow(|state| state.slots.contains_key(LOCAL))
 }
 
 pub fn start() -> ActionResult {
     if is_live() {
         return ActionResult::ok();
     }
-    let with_fake = option_env!("S1_MACOS_PACKAGE") == Some("demo");
-    let Some(home) = net::default_home(with_fake) else {
+    let Some(home) = net::application_home() else {
         return ActionResult::failed(FailureCode::HomeUnknown);
     };
     let socket = std::env::var_os("S1_SOCKET")
@@ -71,7 +69,7 @@ pub fn start() -> ActionResult {
         client_version: env!("CARGO_PKG_VERSION").into(),
     };
     let (session, inbox) = net::channel();
-    let (tx, rx) = mpsc::unbounded_channel();
+    let (tx, rx) = mpsc::channel(128);
     let thread = std::thread::Builder::new()
         .name("s1-session".into())
         .spawn(move || {
@@ -86,61 +84,19 @@ pub fn start() -> ActionResult {
     if thread.is_err() {
         return ActionResult::failed(FailureCode::SessionStartFailed);
     }
-    let generation = install(Live {
-        store: ClientStore::default(),
-        link: Link::Connecting,
-        session: Some(session),
-    });
-    for thread in watched_threads() {
-        watch(&thread);
+    let generation = install(
+        LOCAL,
+        Live {
+            remote: None,
+            generation: 0,
+            store: ClientStore::default(),
+            link: Link::Connecting,
+            session: Some(Session::Network(session)),
+        },
+    );
+    for thread in watched_threads(LOCAL) {
+        watch(LOCAL, &thread);
     }
-    spawn(pump(generation, rx));
+    spawn(super::remote::pump(LOCAL.into(), generation, rx));
     ActionResult::ok()
-}
-
-async fn pump(generation: u64, mut rx: mpsc::UnboundedReceiver<Update>) {
-    while let Some(first) = rx.recv().await {
-        let mut batch = vec![first];
-        while let Ok(more) = rx.try_recv() {
-            batch.push(more);
-        }
-        let Some((change, link_changed)) = apply(generation, batch) else {
-            break;
-        };
-        if link_changed {
-            post_environments();
-        }
-        publish(&change);
-    }
-}
-
-fn apply(generation: u64, batch: Vec<Update>) -> Option<(FrameChange, bool)> {
-    STATE.with_borrow_mut(|state| {
-        if state.generation != generation {
-            return None;
-        }
-        let live = state.live.as_deref_mut()?;
-        let mut change = FrameChange::default();
-        let mut link_changed = false;
-        for update in batch {
-            let next = match update {
-                Update::Link(link) => {
-                    link_changed |= live.link != link;
-                    live.link = link;
-                    continue;
-                }
-                Update::Snapshot(snapshot) => live.store.reset_env(*snapshot),
-                Update::Event(frame) => {
-                    crate::terminal::on_frame(&frame);
-                    live.store.apply_frame(&frame)
-                }
-                Update::Subscribed(thread, subscription) => {
-                    live.store.apply_subscription(thread, subscription)
-                }
-                Update::SubscribeFailed(..) => continue,
-            };
-            change.merge(next);
-        }
-        Some((change, link_changed))
-    })
 }

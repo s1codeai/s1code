@@ -120,7 +120,9 @@ test("the title shows a static environment icon and the details card opens the e
   await app.waitFor("id:details-location >> text:This Mac");
   expect(app.shows("id:details-location >> text:sandbox")).toBe(false);
   await app.press("id:details-location");
-  await app.waitFor("text:Run on");
+  await app.waitFor("text:Runs on This Mac");
+  expect(app.shows("id:details-location-settings")).toBe(true);
+  expect(app.shows("id:details-location-retry")).toBe(false);
   expect(app.shows("id:details-location-reveal")).toBe(false);
   await app.press("id:details-location");
   await app.press("id:details-checkout");

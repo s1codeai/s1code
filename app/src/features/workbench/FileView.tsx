@@ -12,7 +12,7 @@ import { PanelNote } from "../../ui/PanelBar";
 import { Txt } from "../../ui/Txt";
 import { copyText } from "../../shared/feedback";
 import { fileLineTarget } from "../../shared/panes";
-import { openInEditor } from "./editors";
+import { canOpenEditor, openInEditor, opensLocally } from "./editors";
 import { fileWrap, isMarkdown, markdownRendered, type FileDoc } from "./files";
 import { formatBytes } from "./fileTree";
 import { SelectionMenu } from "./SelectionMenu";
@@ -78,21 +78,25 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
         <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path)} />
         <MenuSeparator />
         <SelectionMenu record={() => props.doc.selection() ?? mentionRecord(props.path)} testID="file" />
-        <MenuItem
-          label={t("files.openInEditor")}
-          testID="file-open-editor"
-          onSelect={() => {
-            const thread = currentThread();
-            if (thread) openInEditor(thread, undefined, props.path);
-          }}
-        />
-        <MenuItem
-          label={t("files.revealInFinder")}
-          onSelect={() => {
-            const thread = currentThread();
-            if (thread) openInEditor(thread, "finder", props.path);
-          }}
-        />
+        <If when={canOpenEditor(currentThread())}>
+          <MenuItem
+            label={t("files.openInEditor")}
+            testID="file-open-editor"
+            onSelect={() => {
+              const thread = currentThread();
+              if (thread) openInEditor(thread, undefined, props.path);
+            }}
+          />
+        </If>
+        <If when={opensLocally(currentThread())}>
+          <MenuItem
+            label={t("files.revealInFinder")}
+            onSelect={() => {
+              const thread = currentThread();
+              if (thread) openInEditor(thread, "finder", props.path);
+            }}
+          />
+        </If>
       </Menu>
     </>
   );

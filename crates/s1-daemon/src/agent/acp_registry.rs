@@ -66,6 +66,27 @@ fn failure(error: RegistryError, fallback: AcpRegistryFailure) -> AcpRegistryFai
     }
 }
 
+pub(crate) async fn download_pinned_binary(
+    url: String,
+    checksum: &str,
+    command: &str,
+    destination: &Path,
+) -> io::Result<PathBuf> {
+    let asset = index::Binary {
+        archive: url,
+        cmd: command.into(),
+        sha256: Some(checksum.into()),
+        options: Default::default(),
+    };
+    archive::binary(&https_client(), &asset, destination)
+        .await
+        .map_err(io::Error::other)
+}
+
+fn https_client() -> Client {
+    crate::http::https().build().expect("HTTPS client")
+}
+
 #[derive(Default)]
 struct Cache {
     agents: Option<Arc<Vec<Agent>>>,

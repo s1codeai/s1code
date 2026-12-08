@@ -110,7 +110,7 @@ async fn pick_branch(
     create: bool,
 ) -> Result<(), Failure> {
     let session = rpc::session(env_id)?;
-    let thread = with_store(|store| store.env().thread(id).cloned())
+    let thread = with_store(env_id, |store| store.env().thread(id).cloned())
         .flatten()
         .ok_or(FailureCode::UnknownThread)?;
     if !branch_picker::can_pick(&thread) {

@@ -7,7 +7,8 @@ publish = false
 [dependencies]
 base64.workspace = true
 getrandom = "0.4.3"
-nix.workspace = true
+nix = { workspace = true, features = ["fs"] }
+url = "2"
 s1-protocol.workspace = true
 s1-provider.workspace = true
 serde.workspace = true

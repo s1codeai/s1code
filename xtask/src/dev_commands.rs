@@ -11,7 +11,8 @@ const NATIVE: &str = "use scripts/native.sh <port> with a port other than 8790";
 const STOP: &str = "stop the recorded child PID or the listener on your isolated socket";
 const HOME: &str = "use a fresh temporary S1_HOME and unset S1_SOCKET";
 const PREVIEW: &str = "use scripts/dev.sh for previews; only scripts/native.sh may call nsh run";
-const PACKAGE: &str = "only scripts/package-macos.sh may call nsh package";
+const PACKAGE: &str =
+    "use scripts/package-web.sh for the Web site or scripts/package-macos.sh for macOS";
 
 fn rule(command: &str, path: &str, pgrep_pipe: &mut bool, pipe: bool) -> Option<&'static str> {
     let shots = path == "scripts/shots.sh";
@@ -67,7 +68,7 @@ fn rule(command: &str, path: &str, pgrep_pipe: &mut bool, pipe: bool) -> Option<
             }
         }
         (Some("nsh"), Some("package")) if path != "scripts/package-macos.sh" => {
-            return Some(PACKAGE);
+            return package_rule(path, args);
         }
         (Some("nsh"), Some("run")) => {
             if path != "scripts/native.sh" {
@@ -113,6 +114,11 @@ fn rule(command: &str, path: &str, pgrep_pipe: &mut bool, pipe: bool) -> Option<
         _ => {}
     }
     None
+}
+
+fn package_rule(path: &str, args: &[String]) -> Option<&'static str> {
+    let web = ["package", "app", "--target", "web", "--out", "$out"];
+    (path != "scripts/package-web.sh" || args != web).then_some(PACKAGE)
 }
 
 fn scan(path: &str, source: &str) -> Vec<String> {
@@ -234,6 +240,14 @@ mod tests {
             );
         }
         assert!(scan("scripts/native.sh", "nsh run --port \"$1\"").is_empty());
+        assert!(
+            scan(
+                "scripts/package-web.sh",
+                r#"nsh package app --target web --out "$out""#
+            )
+            .is_empty()
+        );
+        assert!(!scan("scripts/package-web.sh", "nsh package app --target macos").is_empty());
         assert!(scan("scripts/package-macos.sh", "nsh package app --out x").is_empty());
     }
 

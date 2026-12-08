@@ -8,6 +8,19 @@ thread_local! {
     static DRAFTS: RefCell<BTreeMap<String, Draft>> = const { RefCell::new(BTreeMap::new()) };
 }
 
+pub fn key(env_id: &str, thread_id: &str) -> String {
+    if env_id == crate::state::LOCAL {
+        thread_id.to_owned()
+    } else {
+        format!("{env_id}/{thread_id}")
+    }
+}
+
+pub fn forget(env_id: &str) {
+    let prefix = format!("{env_id}/");
+    DRAFTS.with_borrow_mut(|drafts| drafts.retain(|id, _| !id.starts_with(&prefix)));
+}
+
 pub fn replace_from_message(thread_id: String, text: String, context: Option<MessageContext>) {
     let draft = Draft::from_message(text, context);
     DRAFTS.with_borrow_mut(|drafts| {

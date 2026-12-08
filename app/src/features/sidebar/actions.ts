@@ -16,9 +16,9 @@ import { renamed, endRename } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { threadTitle } from "../../shared/names";
 
-export function newChat(projectId?: string) {
+export function newChat(projectId?: string, envId?: string) {
   setDrawerOpen(false);
-  startNewThread(projectId);
+  startNewThread(projectId, undefined, envId);
 }
 
 function togglePin(thread: ThreadView) {

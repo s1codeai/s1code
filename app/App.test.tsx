@@ -90,9 +90,12 @@ test("search opens from the sidebar and the shortcut, and jumps to a chat", asyn
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-search");
   await app.waitFor("id:search-dialog");
-  for (const expected of ["Chats", "Workspaces", "Actions", "New chat in sandbox", "Open Workspace"]) {
+  for (const expected of ["Chats", "Workspaces", "Actions", "Add environment", "Open Workspace"]) {
     expect(app.texts()).toContain(expected);
   }
+  await app.type("id:search-command", "sandbox");
+  await app.waitFor("text:New chat in sandbox");
+  await app.clear("id:search-command");
   await app.type("id:search-command", "pars");
   await app.waitFor("text:Open Workspace", { state: "gone" });
   expect(app.shows("text:Chats")).toBe(true);

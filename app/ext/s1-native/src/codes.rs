@@ -9,6 +9,9 @@ use s1_protocol::{forge_list, issue, pull_request::panel};
 
 use crate::bridge::Bridge;
 
+use s1_client_core::onboarding as first_run;
+use s1_protocol::onboarding;
+
 macro_rules! mirror {
     ($(#[$meta:meta])* $name:ident = $module:ident::$source:ident { $($(#[$attr:meta])* $variant:ident),+ $(,)? }) => {
         mirror!($(#[$meta])* $name = $module::$source { $($(#[$attr])* $variant),+ } + {});
@@ -238,6 +241,9 @@ mirror!(
         ContextTransferPending,
         HasRunningChildren,
         ChildStopFailed,
+        InsufficientScope,
+        TailnetUnavailable,
+        LocalOwnerRequired,
         RestartUnsupported,
         Internal,
     } + {
@@ -246,10 +252,71 @@ mirror!(
         LiveUnavailable,
         PermissionNotPending,
         SessionStartFailed,
+        InvalidPairingLink,
+        PairingExpired,
+        LearnedEnvironmentRoute,
+        LastEnvironmentRoute,
+        RemoteAuthentication,
+        RemoteClockSkew,
+        RemoteDns,
+        RemoteTls,
+        RemoteRefused,
+        RemoteTimeout,
+        RemoteInvalidResponse,
+        RemoteEndpointUnavailable,
+        RelayError, ApprovalPending, TunnelDown, OriginUnreachable, NotLinked, TunnelPending,TunnelNotEnabled,
+        EnvironmentMismatch,
+        EnvironmentStorage,
         UnknownEnvironment,
         UnknownThread,
     }
 );
+
+mirror!(
+    FirstRunDecision = first_run::FirstRunDecision {
+        Pending,
+        App,
+        Wizard
+    }
+);
+mirror!(
+    AuthPhase = onboarding::AuthPhase {
+        Idle,
+        Starting,
+        Waiting,
+        Verifying,
+        Succeeded,
+        Failed,
+        Cancelled
+    }
+);
+mirror!(
+    InstallPhase = onboarding::InstallPhase {
+        Idle,
+        Downloading,
+        Extracting,
+        Verifying,
+        Succeeded,
+        Failed,
+        Cancelled
+    }
+);
+mirror!(
+    SetupFailure = onboarding::SetupFailure {
+        InstallFailed,
+        SignInFailed,
+        VerificationFailed,
+        DeviceCodeDisabled,
+        TimedOut
+    }
+);
+mirror!(
+    TerminalStep = onboarding::TerminalStep {
+        TerminalInstall,
+        TerminalSignIn
+    }
+);
+mirror!(CallbackMode = onboarding::CallbackMode { Server, Client });
 
 mirror!(RegistryDistribution = acp_registry::AcpRegistryDistribution { Binary, Npx, Uvx });
 
@@ -648,15 +715,21 @@ pub enum ItemUpdateKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum EnvironmentKind {
     Local,
+    Remote,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum Transport {
+    Connect,
     Local,
+    WebSocket,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum Connection {
+    Available,
+    Reconnecting,
+    Blocked,
     Connecting,
     Online,
     Offline,

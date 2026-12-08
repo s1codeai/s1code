@@ -18,12 +18,279 @@ use crate::worktree::WorktreeCleanupRulesView;
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct EnvironmentView {
+    pub restore_error: Option<FailureCode>,
+    pub diagnosis: Option<ConnectionDiagnosis>,
+    pub rename_blocked: Option<RenameBlocked>,
+    pub pinned: bool,
+    pub advertised_label: String,
+    pub enabled: bool,
+    pub server_version: Option<String>,
+    pub ssh_alias: Option<String>,
+    pub ssh_targets: Vec<SshTargetView>,
     pub env_id: String,
+    pub label: String,
+    pub routes: Vec<RouteView>,
+    pub active_route: Option<String>,
+    pub attempt: u32,
+    pub retry_at: Option<f64>,
+    pub phase: EnvironmentPhase,
+    pub failure: Option<RemoteFailure>,
     pub kind: EnvironmentKind,
     pub connection: Connection,
     pub transport: Transport,
     pub error: Option<OfflineReason>,
     pub rejection: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum RenameBlocked {
+    NotConnected,
+    HostTooOld,
+    NoSettingsWrite,
+}
+
+pub fn rename_blocked(access: s1_client_core::net::remote::RenameAccess) -> Option<RenameBlocked> {
+    use s1_client_core::net::remote::RenameAccess;
+    match access {
+        RenameAccess::Allowed => None,
+        RenameAccess::NotConnected => Some(RenameBlocked::NotConnected),
+        RenameAccess::HostTooOld => Some(RenameBlocked::HostTooOld),
+        RenameAccess::NoSettingsWrite => Some(RenameBlocked::NoSettingsWrite),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RouteView {
+    pub connect: bool,
+    pub sign_in_refused: bool,
+    pub last_outcome: Option<RouteOutcomeView>,
+    pub learned: bool,
+    pub in_use: bool,
+    pub id: String,
+    pub origin: String,
+    pub network: RouteNetwork,
+}
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RouteOutcomeView {
+    pub hop: ConnectionHop,
+    pub cause: Option<RemoteFailure>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ConnectionHop {
+    Discovery,
+    Ticket,
+    Socket,
+    Hello,
+    Snapshot,
+    Live,
+    Storage,
+}
+impl From<s1_client_core::net::remote::Hop> for ConnectionHop {
+    fn from(value: s1_client_core::net::remote::Hop) -> Self {
+        use s1_client_core::net::remote::Hop;
+        match value {
+            Hop::Discovery => Self::Discovery,
+            Hop::Ticket => Self::Ticket,
+            Hop::Socket => Self::Socket,
+            Hop::Hello => Self::Hello,
+            Hop::Snapshot => Self::Snapshot,
+            Hop::Live => Self::Live,
+            Hop::Storage => Self::Storage,
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum RecoveryStep {
+    Retry,
+    CheckHost,
+    CheckNetwork,
+    PairAgain,
+    CheckPermissions,
+    UpdateClient,
+    CheckClock,
+    CheckStorage,
+}
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ConnectionDiagnosis {
+    pub headline: EnvironmentPhase,
+    pub failed_hop: Option<ConnectionHop>,
+    pub cause: Option<RemoteFailure>,
+    pub retry_at: Option<f64>,
+    pub steps: Vec<RecoveryStep>,
+}
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SshTargetView {
+    pub kind: SshKind,
+    pub host: String,
+    pub username: Option<String>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum SshKind {
+    Mdns,
+    Tailscale,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum RouteNetwork {
+    Vpn,
+    Loopback,
+    Public,
+    Lan,
+    Tailnet,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum EnvironmentPhase {
+    Available,
+    Offline,
+    Connecting,
+    Backoff,
+    Connected,
+    Blocked,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum RemoteFailure {
+    Permission,
+    InvalidLink,
+    Authentication,
+    Unsupported,
+    IdentityMismatch,
+    EndpointUnavailable,
+    Storage,
+    ClockSkew,
+    RelayError,
+    ApprovalPending,
+    TunnelDown,
+    OriginUnreachable,
+    Dns,
+    Tls,
+    Refused,
+    Timeout,
+    InvalidResponse,
+    Unknown,
+    NotLinked,
+    TunnelPending,
+    TunnelNotEnabled,
+}
+
+fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<RecoveryStep> {
+    use s1_client_core::net::remote::Failure;
+    match failure {
+        Some(Failure::Authentication | Failure::IdentityMismatch | Failure::InvalidLink) => {
+            vec![RecoveryStep::PairAgain]
+        }
+        Some(Failure::Permission) => vec![RecoveryStep::CheckPermissions],
+        Some(Failure::Unsupported) => vec![RecoveryStep::UpdateClient],
+        Some(Failure::ClockSkew) => vec![RecoveryStep::CheckClock],
+        Some(Failure::Storage) => vec![RecoveryStep::CheckStorage, RecoveryStep::Retry],
+        Some(
+            Failure::Dns
+            | Failure::Tls
+            | Failure::Timeout
+            | Failure::EndpointUnavailable
+            | Failure::OriginUnreachable
+            | Failure::TunnelDown
+            | Failure::TunnelNotEnabled
+            | Failure::RelayError
+            | Failure::Refused
+            | Failure::ApprovalPending
+            | Failure::TunnelPending
+            | Failure::NotLinked
+            | Failure::Unknown
+            | Failure::InvalidResponse,
+        ) => vec![
+            RecoveryStep::CheckHost,
+            RecoveryStep::CheckNetwork,
+            RecoveryStep::Retry,
+        ],
+        None => vec![],
+    }
+}
+pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> EnvironmentView {
+    use s1_client_core::net::remote::{Failure, Phase};
+    let status = &entry.status;
+    let (phase, connection) = match status.phase {
+        Phase::Available => (EnvironmentPhase::Available, Connection::Available),
+        Phase::Offline => (EnvironmentPhase::Offline, Connection::Offline),
+        Phase::Connecting => (EnvironmentPhase::Connecting, Connection::Connecting),
+        Phase::Connected => (EnvironmentPhase::Connected, Connection::Online),
+        Phase::Backoff => (EnvironmentPhase::Backoff, Connection::Reconnecting),
+        Phase::Blocked => (EnvironmentPhase::Blocked, Connection::Blocked),
+    };
+    let failure = status.failure.map(failure_view);
+
+    EnvironmentView {
+        restore_error: None,
+        diagnosis: Some(ConnectionDiagnosis {
+            headline: phase,
+            failed_hop: status.failed_hop.map(Into::into),
+            cause: failure,
+            retry_at: status.retry_at.map(|v| v as f64),
+            steps: recovery(status.failure),
+        }),
+        env_id: id.into(),
+        rename_blocked: rename_blocked(status.rename_access()),
+        pinned: entry.pinned,
+        advertised_label: status.advertised_label.clone(),
+        enabled: status.preferences.enabled,
+        server_version: status.server_version.clone(),
+        ssh_alias: status.preferences.ssh_alias.clone(),
+        ssh_targets: status
+            .ssh_targets
+            .iter()
+            .map(|t| SshTargetView {
+                kind: match t.kind {
+                    s1_protocol::remote::SshKind::Mdns => SshKind::Mdns,
+                    s1_protocol::remote::SshKind::Tailscale => SshKind::Tailscale,
+                },
+                host: t.host.clone(),
+                username: t.username.clone(),
+            })
+            .collect(),
+        kind: EnvironmentKind::Remote,
+        transport: if status
+            .routes
+            .iter()
+            .any(|r| r.connect && status.active_route.as_ref() == Some(&r.id))
+        {
+            Transport::Connect
+        } else {
+            Transport::WebSocket
+        },
+        label: entry.label.clone(),
+        phase,
+        connection,
+        error: None,
+        rejection: None,
+        failure,
+        active_route: status.active_route.clone(),
+        attempt: status.attempt,
+        retry_at: status.retry_at.map(|n| n as f64),
+        routes: status
+            .routes
+            .iter()
+            .map(|r| RouteView {
+                connect: r.connect,
+                id: r.id.clone(),
+                sign_in_refused: status
+                    .outcomes
+                    .get(&r.id)
+                    .is_some_and(|v| v.failure == Some(Failure::Authentication)),
+                last_outcome: status.outcomes.get(&r.id).map(|o| RouteOutcomeView {
+                    hop: o.hop.into(),
+                    cause: o.failure.map(failure_view),
+                }),
+                learned: r.learned,
+                in_use: status.active_route.as_ref() == Some(&r.id),
+                origin: r.origin.clone(),
+                network: match r.network {
+                    s1_client_core::net::remote::RouteNetwork::Loopback => RouteNetwork::Loopback,
+                    s1_client_core::net::remote::RouteNetwork::Vpn => RouteNetwork::Vpn,
+                    s1_client_core::net::remote::RouteNetwork::Public => RouteNetwork::Public,
+                    s1_client_core::net::remote::RouteNetwork::Lan => RouteNetwork::Lan,
+                    s1_client_core::net::remote::RouteNetwork::Tailnet => RouteNetwork::Tailnet,
+                },
+            })
+            .collect(),
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -332,7 +599,27 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
     };
     EnvironmentView {
         env_id: env_id.to_owned(),
+        rename_blocked: Some(RenameBlocked::NotConnected),
+        pinned: false,
+        advertised_label: env_id.into(),
+        enabled: true,
+        server_version: None,
+        ssh_alias: None,
+        ssh_targets: vec![],
+        restore_error: None,
+        diagnosis: None,
         kind: EnvironmentKind::Local,
+        label: env_id.into(),
+        routes: vec![],
+        active_route: None,
+        attempt: 0,
+        retry_at: None,
+        failure: None,
+        phase: match link {
+            Link::Connecting => EnvironmentPhase::Connecting,
+            Link::Online => EnvironmentPhase::Connected,
+            Link::Offline(_) => EnvironmentPhase::Offline,
+        },
         connection,
         transport: Transport::Local,
         error,
@@ -603,6 +890,33 @@ pub fn daemon_info(d: &DaemonInfo) -> DaemonInfoView {
         log_path: text(&d.log_path),
         shell_path: text(&d.shell_path),
         restart_unavailable: d.restart_unavailable.map(FailureCode::from),
+    }
+}
+
+fn failure_view(f: s1_client_core::net::remote::Failure) -> RemoteFailure {
+    use s1_client_core::net::remote::Failure;
+    match f {
+        Failure::InvalidLink => RemoteFailure::InvalidLink,
+        Failure::Permission => RemoteFailure::Permission,
+        Failure::Authentication => RemoteFailure::Authentication,
+        Failure::Unsupported => RemoteFailure::Unsupported,
+        Failure::IdentityMismatch => RemoteFailure::IdentityMismatch,
+        Failure::EndpointUnavailable => RemoteFailure::EndpointUnavailable,
+        Failure::Storage => RemoteFailure::Storage,
+        Failure::ClockSkew => RemoteFailure::ClockSkew,
+        Failure::RelayError => RemoteFailure::RelayError,
+        Failure::ApprovalPending => RemoteFailure::ApprovalPending,
+        Failure::TunnelDown => RemoteFailure::TunnelDown,
+        Failure::OriginUnreachable => RemoteFailure::OriginUnreachable,
+        Failure::Dns => RemoteFailure::Dns,
+        Failure::Tls => RemoteFailure::Tls,
+        Failure::Refused => RemoteFailure::Refused,
+        Failure::Timeout => RemoteFailure::Timeout,
+        Failure::InvalidResponse => RemoteFailure::InvalidResponse,
+        Failure::Unknown => RemoteFailure::Unknown,
+        Failure::NotLinked => RemoteFailure::NotLinked,
+        Failure::TunnelPending => RemoteFailure::TunnelPending,
+        Failure::TunnelNotEnabled => RemoteFailure::TunnelNotEnabled,
     }
 }
 

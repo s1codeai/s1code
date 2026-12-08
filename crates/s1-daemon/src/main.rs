@@ -12,6 +12,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use s1_daemon::agent::launcher::Launcher;
 use s1_daemon::engine::{DaemonPaths, Engine, RESTART_EXIT_STATUS};
 use s1_daemon::rpc::server;
+use s1_daemon::service::{self, ServiceCommand};
 use s1_daemon::settings::SettingsStore;
 use s1_daemon::store::Store;
 use s1_protocol::model::AgentKind;
@@ -40,7 +41,28 @@ enum Cmd {
         dev_ws: bool,
         #[arg(long)]
         supervised: bool,
+        #[arg(long, env = "S1_REMOTE_BIND", default_value = "127.0.0.1:0")]
+        remote_bind: std::net::SocketAddr,
     },
+    #[command(subcommand, about = "Manage the daemon as a user service")]
+    Service(ServiceCommand),
+    Pair {
+        #[arg(long)]
+        label: Option<String>,
+        #[arg(long="ttl",value_name="DURATION",value_parser=cli::remote::ttl)]
+        ttl_seconds: Option<u32>,
+        #[arg(long = "scope")]
+        scopes: Vec<s1_protocol::remote::Scope>,
+        #[arg(long)]
+        tailscale: bool,
+        #[arg(long,requires="tailscale",value_parser=clap::value_parser!(u16).range(1..))]
+        tailscale_serve_port: Option<u16>,
+    },
+    #[command(subcommand)]
+    Devices(cli::remote::Devices),
+    Connect(cli::connect::Args),
+    #[command(subcommand)]
+    Environment(cli::environment::Command),
     Agents,
     Chat {
         #[arg(long)]
@@ -202,33 +224,58 @@ async fn main() -> anyhow::Result<ExitCode> {
         None
     };
     let home = home_dir(cli.home)?;
-    let socket = cli.socket.unwrap_or_else(|| default_socket_path(&home));
+    let default_socket = default_socket_path(&home);
+    let socket = cli.socket.as_deref().unwrap_or(&default_socket);
     match cli.command {
-        Cmd::AcpMcpStdio => Ok(ExitCode::SUCCESS),
-        Cmd::Serve { supervised, .. } => {
-            serve(
+        Cmd::AcpMcpStdio => (),
+        Cmd::Serve {
+            supervised,
+            remote_bind,
+            ..
+        } => {
+            return serve(
                 &home,
-                &socket,
+                socket,
                 supervised,
+                remote_bind,
                 #[cfg(all(debug_assertions, feature = "dev-ws"))]
                 access,
             )
-            .await
+            .await;
         }
-        Cmd::Agents => {
-            let launcher = launcher(&home, child_env(), false)?;
-            launcher.refresh().await;
-            for info in launcher.agents() {
-                println!(
-                    "{}\t{}\t{}\t{}",
-                    info.agent_id,
-                    info.status.as_str(),
-                    info.version.as_deref().unwrap_or("-"),
-                    info.name
-                );
-            }
-            Ok(ExitCode::SUCCESS)
+        Cmd::Service(action) => service_command(action, &home, cli.socket.as_deref()).await?,
+        Cmd::Pair {
+            label,
+            ttl_seconds,
+            scopes,
+            tailscale,
+            tailscale_serve_port,
+        } => {
+            cli::remote::pair(
+                socket,
+                s1_protocol::remote::PairOptions {
+                    scopes,
+                    label,
+                    ttl_seconds,
+                    read_only: false,
+                    tailscale,
+                    serve_port: tailscale_serve_port,
+                },
+            )
+            .await?;
         }
+        Cmd::Connect(action) => {
+            s1_client_core::net::with_application_home(
+                home.clone(),
+                cli::connect::run(&home, socket, action),
+            )
+            .await?;
+        }
+        Cmd::Devices(action) => {
+            cli::remote::devices(socket, action).await?;
+        }
+        Cmd::Environment(cmd) => cli::environment::run(&home, socket, cmd).await?,
+        Cmd::Agents => list_agents(&home).await?,
         Cmd::Chat {
             agent,
             model,
@@ -238,7 +285,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             prompt,
         } => {
             cli::chat::chat(
-                &socket,
+                socket,
                 cli::chat::ChatRequest {
                     agent: &agent,
                     model,
@@ -249,15 +296,53 @@ async fn main() -> anyhow::Result<ExitCode> {
                 },
             )
             .await?;
-            Ok(ExitCode::SUCCESS)
         }
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn service_command(
+    action: ServiceCommand,
+    home: &Path,
+    socket: Option<&Path>,
+) -> anyhow::Result<()> {
+    let status = service::run(action, home, socket).await?;
+    println!(
+        "unit: {}\ninstalled: {}\nloaded: {}\nrunning: {}",
+        status.path.display(),
+        status.installed,
+        status.loaded,
+        status.running
+    );
+    if let Some(bind) = status.bind {
+        println!("remote bind: {bind}\nreachable: {}", status.reachable);
+    }
+    if let Some(linger) = status.linger {
+        println!("linger: {linger}");
+    }
+    Ok(())
+}
+
+async fn list_agents(home: &Path) -> anyhow::Result<()> {
+    let launcher = launcher(home, child_env(), false)?;
+    launcher.refresh().await;
+    for info in launcher.agents() {
+        println!(
+            "{}\t{}\t{}\t{}",
+            info.agent_id,
+            info.status.as_str(),
+            info.version.as_deref().unwrap_or("-"),
+            info.name
+        );
+    }
+    Ok(())
 }
 
 async fn serve(
     home: &Path,
     socket: &Path,
     supervised: bool,
+    remote_bind: std::net::SocketAddr,
     #[cfg(all(debug_assertions, feature = "dev-ws"))] access: Option<dev_ws::Access>,
 ) -> anyhow::Result<ExitCode> {
     std::fs::create_dir_all(home)?;
@@ -269,7 +354,7 @@ async fn serve(
     #[cfg(not(all(debug_assertions, feature = "dev-ws")))]
     let fake_only = false;
     let launcher = Arc::new(launcher(home, child_env(), fake_only)?);
-    let name = std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into());
+    let name = s1_daemon::environment_label::resolve().await;
     let engine = Engine::new(store, launcher, &name);
     engine.set_supervised(supervised);
     let log = home.join("logs").join("daemon.log");
@@ -305,6 +390,8 @@ async fn serve(
         let port = dev_ws::start(engine.clone(), access).await?;
         println!("S1_DEV_WS_PORT={port}");
     }
+    let remote = s1_daemon::remote::listen(engine.clone(), remote_bind, home).await?;
+    tracing::info!(%remote, "remote origin listening");
     engine.spawn_agent_refresh();
     engine.start_project_auto_pull();
     engine.start_worktree_cleanup();
@@ -337,6 +424,39 @@ async fn serve(
 #[cfg(all(test, not(feature = "fake-agent")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn non_default_serve_ports_require_tailnet_pairing() {
+        let parsed = Cli::try_parse_from([
+            "s1-daemon",
+            "pair",
+            "--tailscale",
+            "--tailscale-serve-port",
+            "8443",
+        ])
+        .unwrap();
+        assert!(matches!(
+            parsed.command,
+            Cmd::Pair {
+                tailscale: true,
+                tailscale_serve_port: Some(8443),
+                ..
+            }
+        ));
+        assert!(
+            Cli::try_parse_from(["s1-daemon", "pair", "--tailscale-serve-port", "8443"]).is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "s1-daemon",
+                "pair",
+                "--tailscale",
+                "--tailscale-serve-port",
+                "0"
+            ])
+            .is_err()
+        );
+    }
 
     #[test]
     fn standard_launcher_keeps_real_agents_when_old_config_declares_fake() {

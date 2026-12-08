@@ -1,0 +1,230 @@
+import { cleanup, openUrl, platform, signal, View } from "nsh";
+import { t } from "nsh/i18n";
+import { failureText } from "../../shared/failures";
+import { copyText } from "../../shared/feedback";
+import {
+  cancelProviderAuth,
+  cancelProviderInstall,
+  completeProviderAuth,
+  providerAuthState,
+  providerInstallState,
+  providerSetupTerminal,
+  refreshProviders,
+  respondProviderAuth,
+  startProviderAuth,
+  startProviderInstall,
+  turnOnProvider,
+} from "../../store/onboarding";
+import { LOCAL } from "../../store/session";
+import type { AgentKind, AgentStatus, AgentView, AuthPhase, AuthView, InstallPhase, InstallView, SetupFailure } from "../../store/types";
+import { AgentLogo } from "../../ui/AgentLogo";
+import { Button } from "../../ui/Button";
+import { Glyph } from "../../ui/Glyph";
+import { TextField } from "../../ui/TextField";
+import { Txt } from "../../ui/Txt";
+import { LoginTerminal } from "../settings/providers/Login";
+
+export const FIRST_CLASS: AgentKind[] = ["claude", "codex", "agy"];
+
+const builtInInstall = (kind: AgentKind) => FIRST_CLASS.includes(kind);
+const builtInSignIn = (kind: AgentKind) => FIRST_CLASS.includes(kind);
+const terminalSignIn = (kind: AgentKind) => kind === "pi" || kind === "opencode";
+
+const statusTexts: Record<AgentStatus, () => string> = {
+  checking: () => t("welcome.agent.checking"),
+  disabled: () => t("welcome.agent.disabled"),
+  notInstalled: () => t("welcome.agent.notInstalled"),
+  unauthenticated: () => t("welcome.agent.signIn"),
+  ready: () => t("welcome.agent.ready"),
+};
+
+const installPhases: Record<InstallPhase, () => string> = {
+  idle: () => t("welcome.install.starting"),
+  downloading: () => t("welcome.install.downloading"),
+  extracting: () => t("welcome.install.extracting"),
+  verifying: () => t("welcome.install.verifying"),
+  succeeded: () => t("welcome.install.done"),
+  failed: () => t("welcome.install.failed"),
+  cancelled: () => t("welcome.install.cancelled"),
+};
+
+const authPhases: Record<AuthPhase, () => string> = {
+  idle: () => t("welcome.auth.starting"),
+  starting: () => t("welcome.auth.starting"),
+  waiting: () => t("welcome.auth.waiting"),
+  verifying: () => t("welcome.auth.verifying"),
+  succeeded: () => t("welcome.auth.done"),
+  failed: () => t("welcome.auth.failed"),
+  cancelled: () => t("welcome.install.cancelled"),
+};
+
+const setupFailures: Record<SetupFailure, () => string> = {
+  installFailed: () => t("welcome.failure.install"),
+  signInFailed: () => t("welcome.failure.signIn"),
+  verificationFailed: () => t("welcome.failure.verification"),
+  deviceCodeDisabled: () => t("welcome.failure.deviceCode"),
+  timedOut: () => t("welcome.failure.timedOut"),
+};
+
+const finishedInstall = (phase: InstallPhase | null | undefined) => phase === "succeeded" || phase === "failed" || phase === "cancelled";
+const finishedAuth = (phase: AuthPhase | null | undefined) => phase === "succeeded" || phase === "failed" || phase === "cancelled";
+
+function AuthPanel(props: { agent: AgentView; view: AuthView }) {
+  const answer = signal("");
+  const interaction = () => props.view.interaction ?? undefined;
+  const submit = () => {
+    const current = interaction();
+    const flow = props.view.flowId;
+    if (!current || !flow || !answer().trim()) return;
+    const value = answer().trim();
+    answer.set("");
+    if (current.field) void respondProviderAuth(LOCAL, props.agent.agentId, flow, current.id, current.field, value);
+    else void completeProviderAuth(LOCAL, props.agent.agentId, flow, value);
+  };
+  return (
+    <View class="gap-2" testID={`welcome-auth-${props.agent.agentId}`}>
+      <Txt size="small" tone="3">{props.view.phase ? authPhases[props.view.phase]() : t("welcome.auth.starting")}</Txt>
+      <If when={interaction()?.url ?? props.view.authorizationUrl}>
+        {(url) => (
+          <View class="flex-row items-center gap-2">
+            <Txt size="code" tone="3" lines={1} shrink grow>{new URL(url()).host}</Txt>
+            <Button variant="outline" icon="external" label={t("welcome.auth.open")} onPress={() => void openUrl(url())} testID={`welcome-auth-open-${props.agent.agentId}`} />
+          </View>
+        )}
+      </If>
+      <If when={interaction()?.userCode}>
+        {(code) => (
+          <View class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-2 px-2.5 py-1.5">
+            <Txt size="title" weight="medium" grow testID={`welcome-auth-code-${props.agent.agentId}`}>{code()}</Txt>
+            <Button icon="copy" label={t("sharing.copyCode")} onPress={() => copyText(code())} />
+          </View>
+        )}
+      </If>
+      <If when={interaction()?.acceptsCallback || interaction()?.field ? interaction() : undefined}>
+        {(current) => (
+          <View class="flex-row items-center gap-2">
+            <TextField
+              testID={`welcome-auth-input-${props.agent.agentId}`}
+              label={current().field ?? t("welcome.auth.paste")}
+              placeholder={current().field ?? t("welcome.auth.paste")}
+              value={answer()}
+              width="full"
+              onEdit={answer.set}
+            />
+            <Button variant="solid" label={t("welcome.auth.submit")} disabled={!answer().trim()} onPress={submit} testID={`welcome-auth-submit-${props.agent.agentId}`} />
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
+  const install = signal<InstallView | null>(null);
+  const auth = signal<AuthView | null>(null);
+  const terminal = signal<string | null>(null);
+  const failure = signal<string | null>(null);
+  const unmounted = new AbortController();
+  const live = () => !unmounted.signal.aborted;
+  cleanup(() => unmounted.abort());
+  const runInstall = async () => {
+    failure.set(null);
+    let view = await startProviderInstall(LOCAL, props.agent.agentId);
+    while (live()) {
+      install.set(view);
+      if (view.error) {
+        failure.set(failureText(view.error));
+        return;
+      }
+      if (finishedInstall(view.phase)) break;
+      view = await providerInstallState(LOCAL, props.agent.agentId, view.revision);
+    }
+    if (view.failure) failure.set(setupFailures[view.failure]());
+    if (view.phase === "succeeded") {
+      install.set(null);
+      await refreshProviders(LOCAL);
+    }
+  };
+  const runAuth = async () => {
+    failure.set(null);
+    let view = await startProviderAuth(LOCAL, props.agent.agentId, platform.os === "web" ? "client" : "server");
+    while (live()) {
+      auth.set(view);
+      if (view.error) {
+        failure.set(failureText(view.error));
+        return;
+      }
+      if (finishedAuth(view.phase)) break;
+      view = await providerAuthState(LOCAL, props.agent.agentId, view.revision);
+    }
+    if (view.failure) failure.set(setupFailures[view.failure]());
+    if (view.phase === "succeeded") {
+      auth.set(null);
+      await refreshProviders(LOCAL);
+    }
+  };
+  const runTerminal = async (step: "terminalInstall" | "terminalSignIn") => {
+    failure.set(null);
+    const view = await providerSetupTerminal(LOCAL, props.agent.agentId, step);
+    if (view.error) failure.set(failureText(view.error));
+    else terminal.set(view.terminalId);
+  };
+  const cancel = () => {
+    const installing = install();
+    const signing = auth();
+    if (installing?.operationId) void cancelProviderInstall(LOCAL, props.agent.agentId, installing.operationId);
+    if (signing?.flowId) void cancelProviderAuth(LOCAL, props.agent.agentId, signing.flowId);
+    install.set(null);
+    auth.set(null);
+    terminal.set(null);
+  };
+  const busy = () => install() !== null || auth() !== null || terminal() !== null;
+  const action = () => {
+    const kind = props.agent.kind;
+    const variant = props.primary ? "solid" : "outline";
+    switch (props.agent.status) {
+      case "disabled":
+        return <Button variant={variant} label={t("welcome.agent.turnOn")} onPress={() => void turnOnProvider(LOCAL, props.agent.agentId, kind)} testID={`welcome-turn-on-${props.agent.agentId}`} />;
+      case "notInstalled":
+        return builtInInstall(kind)
+          ? <Button variant={variant} label={t("welcome.agent.install")} onPress={() => void runInstall()} testID={`welcome-install-${props.agent.agentId}`} />
+          : <Button variant="outline" icon="terminal" label={t("welcome.agent.install")} onPress={() => void runTerminal("terminalInstall")} testID={`welcome-install-${props.agent.agentId}`} />;
+      case "unauthenticated":
+        if (builtInSignIn(kind)) return <Button variant={variant} label={t("welcome.agent.signInAction")} onPress={() => void runAuth()} testID={`welcome-sign-in-${props.agent.agentId}`} />;
+        return terminalSignIn(kind)
+          ? <Button variant={variant} icon="terminal" label={t("welcome.agent.signInAction")} onPress={() => void runTerminal("terminalSignIn")} testID={`welcome-sign-in-${props.agent.agentId}`} />
+          : undefined;
+      case "checking":
+      case "ready":
+        return undefined;
+    }
+  };
+  return (
+    <View testID={`welcome-agent-${props.agent.agentId}`} class="gap-2 py-2">
+      <View class="flex-row items-center gap-3">
+        <AgentLogo kind={props.agent.kind} size={18} />
+        <View class="min-w-0 flex-1">
+          <Txt lines={1}>{props.agent.name}</Txt>
+          <View class="flex-row items-center gap-1.5">
+            <If when={props.agent.status === "ready"}><Glyph kind="success" /></If>
+            <If when={props.agent.status === "checking"}><Glyph kind="spin" /></If>
+            <Txt size="small" tone="3" lines={1} shrink testID={`welcome-agent-status-${props.agent.agentId}`}>
+              {install()?.phase ? installPhases[install()?.phase ?? "idle"]() : statusTexts[props.agent.status]()}
+            </Txt>
+          </View>
+        </View>
+        <If when={busy()} else={action()}>
+          <Button label={t("common.cancel")} onPress={cancel} testID={`welcome-cancel-${props.agent.agentId}`} />
+        </If>
+      </View>
+      <If when={auth()}>{(view) => <AuthPanel agent={props.agent} view={view()} />}</If>
+      <If when={terminal()}>
+        {(id) => <LoginTerminal id={id()} onExit={() => {
+          terminal.set(null);
+          void refreshProviders(LOCAL);
+        }} />}
+      </If>
+      <If when={failure()}>{(message) => <Txt size="small" tone="destructive">{message()}</Txt>}</If>
+    </View>
+  );
+}

@@ -176,7 +176,7 @@ export function createGitActions(thread: () => ThreadView) {
   const pushProgress = () => progressRows().filter((entry) => currentPush()?.actionId === entry.actionId);
 
   function startProgress() {
-    const id = newGitActionId();
+    const id = newGitActionId(progressThread().envId);
     if (id) actionIds.update((ids) => [...ids, id]);
     return id ?? undefined;
   }

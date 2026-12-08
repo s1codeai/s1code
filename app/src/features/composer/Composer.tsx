@@ -6,7 +6,8 @@ import { Txt } from "../../ui/Txt";
 import { View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
-import { agents, approvalsFor, projectOf, settings, threads, agentOf } from "../../store/session";
+import { agents, approvalsFor, isOnline, projectOf, settings, threads, agentOf } from "../../store/session";
+import { EnvironmentNotice } from "../../shared/EnvironmentNotice";
 import { setThreadPlan, switchAgent } from "../../store/threads";
 import { pendingQuestion } from "./questions";
 import { QuestionDock } from "./QuestionDock";
@@ -103,7 +104,11 @@ const worktreeMessages: Record<WorktreeRecovery, () => string> = {
 
 export function Composer() {
   const scope = ThreadScopeContext();
-  const agent = () => agentOf(scope.thread()?.agentId);
+  const agent = () => agentOf(scope.thread()?.agentId, scope.thread()?.envId);
+  const reachable = () => {
+    const thread = scope.thread();
+    return !thread || isOnline(thread.envId);
+  };
   const recovery = () => scope.thread()?.worktreeRecovery;
   const blocked = () => Boolean(recovery() && recovery() !== "restorable");
   const setup = () => scope.thread()?.worktreeSetup;
@@ -141,7 +146,7 @@ export function Composer() {
     }
   });
   const send = (text: string) => {
-    if (!setup() && !blocked() && text.trim()) void deliver(text);
+    if (!setup() && !blocked() && reachable() && text.trim()) void deliver(text);
   };
   const placeholder = () => {
     if (!busy()) return t("composer.followUp");
@@ -151,6 +156,9 @@ export function Composer() {
   return (
     <View testID={id("composer")} class="w-full self-center gap-2">
       <Dock />
+      <If when={scope.thread()}>
+        {(thread) => <EnvironmentNotice envId={thread().envId} testID={id("env-notice")} />}
+      </If>
       <If when={setup() ? undefined : recovery()}>
         {(status) => <View class="flex-row flex-wrap items-center gap-2">
           <Txt testID={id("worktree-removed")} tone="warning" shrink>{worktreeMessages[status()]()}</Txt>
@@ -197,7 +205,7 @@ export function Composer() {
           onChange={(value) => setDraft(scope.threadId(), value)}
           placeholder={placeholder()}
           busy={busy()}
-          disabled={!draft().trim() || deliver.busy() || !!setup() || blocked()}
+          disabled={!draft().trim() || deliver.busy() || !!setup() || blocked() || !reachable()}
           onSend={send}
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(open) => <ThreadPicker open={open} />}

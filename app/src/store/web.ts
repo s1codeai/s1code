@@ -2,7 +2,10 @@ import { UrlScheme } from "nsh";
 import { wait } from "../lib/timers";
 import { Client } from "s1-native";
 
+import { installBrowserHost } from "./browserHost";
+
 export function connectWeb(): boolean {
+  installBrowserHost();
   const address = UrlScheme.url();
   if (!address) return false;
   const page = new URL(address);

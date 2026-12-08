@@ -3,7 +3,7 @@ import { isRenaming, startRename } from "../../../shared/rename";
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText, SwitchRow, Target } from "../rows";
-import { agentOf, agents, settings, workspaces, isLive } from "../../../store/session";
+import { agentOf, agentsIn, environmentOf, LOCAL, projectKey, settings, workspaces, isLive } from "../../../store/session";
 import { saveWorktreeLaunch, saveWorktreesDirectory, updateSettings } from "../../../store/settings";
 import { setProjectAgent, setProjectSparsePatterns } from "../../../store/threads";
 import type { FailureCode, ProjectView, WorktreeSubmodules } from "../../../store/types";
@@ -16,7 +16,7 @@ import { TextField } from "../../../ui/TextField";
 import { openAddProject } from "../../newthread/actions";
 import { persist, reveal, saveSetting } from "../../../shared/feedback";
 import { failureText } from "../../../shared/failures";
-import { shortPath } from "../../../shared/names";
+import { environmentName, shortPath } from "../../../shared/names";
 import { InlineInput } from "../../../ui/InlineInput";
 import { finishWorkspaceRename, removeWorkspace } from "../../sidebar/actions";
 import { WorktreeManagement, worktreeRows } from "./WorktreeManagement";
@@ -54,7 +54,9 @@ function WorkspaceRow(props: { project: ProjectView }) {
     <Row
       entry={workspaceEntry(props.project)}
       title={props.project.name}
-      description={shortPath(props.project.workspaceRoot)}
+      description={props.project.envId === LOCAL
+        ? shortPath(props.project.workspaceRoot)
+        : t("settings.workspace.onEnvironment", { env: environmentName(environmentOf(props.project.envId)), path: props.project.workspaceRoot })}
       clamp
       editor={
         isRenaming(props.project.projectId, "settings") ? (
@@ -76,7 +78,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
         disabled={!isLive()}
         options={[
           { value: "", label: fallbackAgent() ? t("settings.workspace.agentDefaultNamed", { agent: fallbackAgent() }) : t("settings.workspace.agentDefault") },
-          ...agents()
+          ...agentsIn(props.project.envId)
             .filter((agent) => agent.enabled)
             .map((agent) => ({ value: agent.agentId, label: agent.name })),
         ]}
@@ -90,10 +92,12 @@ function WorkspaceRow(props: { project: ProjectView }) {
         testID={`workspace-${props.project.projectId}-more`}
       >
         <MenuItem label={t("settings.workspace.rename")} disabled={!isLive()} onSelect={() => startRename(props.project.projectId, "settings")} />
-        <MenuItem label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
-        <MenuItem label={t("settings.repository.title")} onSelect={() => openRepositorySettings(props.project.projectId)} />
-        <MenuItem label={sparsePatternsEntry(props.project).label()} testID="workspace-menu-sparse-patterns"
-          onSelect={() => openSetting("workspaces", sparsePatternsEntry(props.project).id)} />
+        <If when={props.project.envId === LOCAL}>
+          <MenuItem label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
+          <MenuItem label={t("settings.repository.title")} onSelect={() => openRepositorySettings(props.project.projectId)} />
+          <MenuItem label={sparsePatternsEntry(props.project).label()} testID="workspace-menu-sparse-patterns"
+            onSelect={() => openSetting("workspaces", sparsePatternsEntry(props.project).id)} />
+        </If>
         <MenuSeparator />
         <MenuItem
           label={t("settings.workspace.remove")}
@@ -209,11 +213,11 @@ export function WorkspacesPage() {
         }
       >
         <If when={workspaces().length > 0} else={<SettingRow title={t("settings.workspace.none")} description={t("settings.workspace.noneHint")} />}>
-          <Each of={workspaces()} key={(project) => project.projectId}>
+          <Each of={workspaces()} key={projectKey}>
             {(project) => (
               <>
                 <WorkspaceRow project={project()} />
-                <If when={targetRow() === sparsePatternsEntry(project()).id}>
+                <If when={project().envId === LOCAL && targetRow() === sparsePatternsEntry(project()).id}>
                   <SparsePatternsRow project={project()} />
                 </If>
               </>

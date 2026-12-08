@@ -2,7 +2,7 @@ import { batch, signal } from "nsh";
 import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
 import { threadModel } from "./models";
-import { agents, allThreads, connect, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProject, settings, workspaces } from "./session";
+import { agentsIn, allThreads, connect, environmentOf, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settings, workspacesIn } from "./session";
 import type { ForgeListKind, ModelSelectionView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
 
 export const forgePage = signal<ForgeListKind | null>(null);
@@ -12,6 +12,7 @@ const issueSeed = signal<{ projectId: string; url: string } | null>(null);
 export const draftIssue = () => issueSeed();
 export const clearDraftIssue = () => issueSeed.set(null);
 const preferredProjectSignal = signal<string | null>(null);
+const newThreadEnvSignal = signal<string>(LOCAL);
 const workspaceSeed = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
 const draftAgent = signal<string | null>(null);
 const draftRevision = signal(0);
@@ -27,15 +28,29 @@ export const item = mainFeed.item;
 export const isComposingNew = () => composingNew();
 export const preferredProject = () => preferredProjectSignal();
 export const setPreferredProject = (projectId: string | null) => preferredProjectSignal.set(projectId);
+export function newThreadEnv(): string {
+  const envId = newThreadEnvSignal();
+  return environmentOf(envId) ? envId : LOCAL;
+}
+export function setNewThreadEnv(envId: string) {
+  if (envId === newThreadEnvSignal()) return;
+  batch(() => {
+    newThreadEnvSignal.set(envId);
+    preferredProjectSignal.set(null);
+    workspaceSeed.set(null);
+  });
+}
 
 export function newThreadUsesScratch(): boolean {
+  const envId = newThreadEnv();
   const preferred = preferredProject();
-  return preferred === NO_WORKSPACE || (preferred !== null && preferred === scratchProject()?.projectId) || workspaces().length === 0;
+  return preferred === NO_WORKSPACE || (preferred !== null && preferred === scratchProjectIn(envId)?.projectId) || workspacesIn(envId).length === 0;
 }
 
 export function newThreadProject() {
-  if (newThreadUsesScratch()) return scratchProject();
-  const list = workspaces();
+  const envId = newThreadEnv();
+  if (newThreadUsesScratch()) return scratchProjectIn(envId);
+  const list = workspacesIn(envId);
   return list.find((project) => project.projectId === preferredProject()) ?? list[0];
 }
 
@@ -45,10 +60,10 @@ export const draftAgentId = () => draftAgent();
 export const newDraftRevision = () => draftRevision();
 export const clearDraftAgent = () => draftAgent.set(null);
 
-export function newThreadSelection(projectAgent?: string): ModelSelectionView | undefined {
-  agents();
+export function newThreadSelection(projectAgent?: string, envId: string = LOCAL): ModelSelectionView | undefined {
+  agentsIn(envId);
   settings();
-  return Client.newThreadSelection(projectAgent, draftAgent() ?? undefined, carriedModel()) ?? undefined;
+  return Client.newThreadSelectionIn(envId, projectAgent, draftAgent() ?? undefined, carriedModel()) ?? undefined;
 }
 
 export function openThread(threadId: string, envId: string = LOCAL) {
@@ -59,7 +74,7 @@ export function openThread(threadId: string, envId: string = LOCAL) {
   });
 }
 
-export function startNewThread(projectId?: string, providerId?: string) {
+export function startNewThread(projectId?: string, providerId?: string, envId?: string) {
   batch(() => {
     forgePage.set(null);
     const thread = currentThread();
@@ -68,6 +83,7 @@ export function startNewThread(projectId?: string, providerId?: string) {
     draftRevision.update((revision) => revision + 1);
     workspaceSeed.set(null);
     clearDraftIssue();
+    if (envId) newThreadEnvSignal.set(envId);
     if (projectId) preferredProjectSignal.set(projectId);
     mainFeed.close();
     composingNew.set(true);
@@ -76,7 +92,7 @@ export function startNewThread(projectId?: string, providerId?: string) {
 
 export function startNewThreadOnBranch(thread: ThreadView) {
   batch(() => {
-    startNewThread(thread.projectId);
+    startNewThread(thread.projectId, undefined, thread.envId);
     workspaceSeed.set({
       projectId: thread.projectId,
       request: {

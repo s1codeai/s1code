@@ -1,0 +1,595 @@
+use super::{Live, Session};
+use crate::{
+    bridge::ActionResult,
+    codes::FailureCode,
+    state::{LOCAL, STATE},
+    topics,
+};
+use nsh_core::prelude::*;
+use s1_client_core::{
+    ClientStore, FrameChange, Link, OfflineReason,
+    net::{
+        self, Update,
+        remote::{self, Failure, Invitation, Phase, Saved, Status},
+    },
+};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
+use tokio::sync::{mpsc, watch};
+
+pub struct Entry {
+    pub label: String,
+    pub status: Status,
+    pub pinned: bool,
+    wake: watch::Sender<remote::Wake>,
+    ready: watch::Sender<Option<Result<(), Failure>>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct PairingPreview {
+    pub attempt_id: Option<String>,
+    pub env_id: Option<String>,
+    pub label: Option<String>,
+    pub origin: Option<String>,
+    pub code: Option<FailureCode>,
+}
+
+#[derive(Clone)]
+enum Attempt {
+    Preview(Invitation),
+    Issued(Saved),
+    Registered(String),
+}
+
+thread_local! {
+    static INVITES:RefCell<HashMap<String,Attempt>>=RefCell::new(HashMap::new());
+    static EDIT:Rc<futures::lock::Mutex<()>>=Rc::new(futures::lock::Mutex::new(()));
+    static ONLINE:Cell<bool>=const{Cell::new(true)};
+    static NEXT:Cell<u64>=const{Cell::new(0)};
+    static RESTORED:Cell<bool>=const{Cell::new(false)};
+}
+
+pub fn code(failure: Failure) -> FailureCode {
+    match failure {
+        Failure::InvalidLink => FailureCode::InvalidPairingLink,
+        Failure::Permission => FailureCode::InsufficientScope,
+        Failure::Authentication => FailureCode::RemoteAuthentication,
+        Failure::IdentityMismatch => FailureCode::EnvironmentMismatch,
+        Failure::Unsupported => FailureCode::ProtocolMismatch,
+        Failure::Storage => FailureCode::EnvironmentStorage,
+        Failure::ClockSkew => FailureCode::RemoteClockSkew,
+        Failure::Dns => FailureCode::RemoteDns,
+        Failure::Tls => FailureCode::RemoteTls,
+        Failure::Refused => FailureCode::RemoteRefused,
+        Failure::Timeout => FailureCode::RemoteTimeout,
+        Failure::InvalidResponse => FailureCode::RemoteInvalidResponse,
+        Failure::EndpointUnavailable => FailureCode::RemoteEndpointUnavailable,
+        Failure::RelayError => FailureCode::RelayError,
+        Failure::ApprovalPending => FailureCode::ApprovalPending,
+        Failure::TunnelDown => FailureCode::TunnelDown,
+        Failure::OriginUnreachable => FailureCode::OriginUnreachable,
+        Failure::NotLinked => FailureCode::NotLinked,
+        Failure::TunnelPending => FailureCode::TunnelPending,
+        Failure::TunnelNotEnabled => FailureCode::TunnelNotEnabled,
+        Failure::Unknown => FailureCode::Disconnected,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn worker() -> Result<&'static tokio::runtime::Runtime, Failure> {
+    static RUNTIME: std::sync::OnceLock<Result<tokio::runtime::Runtime, Failure>> =
+        std::sync::OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .thread_name("s1-environments")
+                .enable_all()
+                .build()
+                .map_err(|_| Failure::EndpointUnavailable)
+        })
+        .as_ref()
+        .map_err(|e| *e)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn perform<T: Send + 'static>(
+    f: impl Future<Output = Result<T, Failure>> + Send + 'static,
+) -> Result<T, Failure> {
+    worker()?
+        .spawn(f)
+        .await
+        .map_err(|_| Failure::EndpointUnavailable)?
+}
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn perform<T>(f: impl Future<Output = Result<T, Failure>>) -> Result<T, Failure> {
+    f.await
+}
+
+fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, Failure> {
+    saved.validate()?;
+    let id = saved.id.clone();
+    let (tx, rx) = mpsc::channel(128);
+    let (wake, signal) = watch::channel(remote::Wake {
+        online: ONLINE.get(),
+        ..Default::default()
+    });
+    let (session, inbox) = net::remote_channel();
+    let (ready, ack) = watch::channel(None);
+    let entry = Entry {
+        ready,
+        label: saved.status().label,
+        status: saved.status(),
+        pinned: saved.preferences.pinned,
+        wake,
+    };
+    let enabled = saved.preferences.enabled;
+    let session = if enabled {
+        let run = remote::supervise(saved, inbox, tx, signal);
+        #[cfg(not(target_arch = "wasm32"))]
+        worker()?.spawn(run);
+        #[cfg(target_arch = "wasm32")]
+        spawn(run);
+        Some(Session::Network(session))
+    } else {
+        None
+    };
+    let store = if enabled {
+        super::with_live(&id, |l| std::mem::take(&mut l.store)).unwrap_or_default()
+    } else {
+        ClientStore::default()
+    };
+    let generation = super::install(
+        &id,
+        Live {
+            remote: Some(entry),
+            generation: 0,
+            link: if enabled {
+                Link::Connecting
+            } else {
+                Link::Offline(OfflineReason::Disconnected)
+            },
+            store,
+            session,
+        },
+    );
+    for thread in topics::watched_threads(&id) {
+        super::watch(&id, &thread)
+    }
+    spawn(pump(id, generation, rx));
+    Ok(ack)
+}
+
+pub fn start_restore() {
+    spawn(async {
+        restore().await;
+    });
+}
+
+pub async fn restore() -> ActionResult {
+    reconcile(false).await
+}
+pub async fn reconcile(force: bool) -> ActionResult {
+    let edit = EDIT.with(Clone::clone);
+    let _guard = edit.lock().await;
+    if !force && RESTORED.get() {
+        return ActionResult::ok();
+    }
+    let result = match perform(remote::load_report()).await {
+        Ok(report) => {
+            let pinned = report.local_pin.is_some_and(|(value, _)| value);
+            let mut pins_changed =
+                STATE.with_borrow_mut(|s| std::mem::replace(&mut s.local_pinned, pinned) != pinned);
+            let mut invalid = report.invalid;
+            let mut present = std::collections::HashSet::new();
+            for row in report.entries {
+                present.insert(row.id.clone());
+                if crate::state::is_primary(&row.id) {
+                    continue;
+                }
+                let installed = super::with_live(&row.id, |live| {
+                    live.remote.as_mut().map(|e| {
+                        pins_changed |= e.pinned != row.preferences.pinned;
+                        e.pinned = row.preferences.pinned;
+                        e.status.revision
+                    })
+                })
+                .flatten();
+                if installed.is_some_and(|rev| !force || rev == row.connection_revision()) {
+                    continue;
+                }
+                if start(row).is_err() {
+                    invalid = true
+                }
+            }
+            if pins_changed {
+                topics::post_environments();
+            }
+            if force && !invalid {
+                let removed = STATE.with_borrow(|s| {
+                    s.slots
+                        .iter()
+                        .filter(|(id, l)| l.remote.is_some() && !present.contains(*id))
+                        .map(|(id, _)| id.clone())
+                        .collect::<Vec<_>>()
+                });
+                for id in removed {
+                    uninstall(&id);
+                }
+            }
+            if invalid {
+                Some(FailureCode::EnvironmentStorage)
+            } else {
+                None
+            }
+        }
+        Err(err) => Some(code(err)),
+    };
+    RESTORED.set(result.is_none());
+    let changed =
+        STATE.with_borrow_mut(|s| std::mem::replace(&mut s.restore_error, result) != result);
+    if changed {
+        topics::post_environments()
+    }
+    result.map_or_else(ActionResult::ok, ActionResult::failed)
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct IncomingPairing {
+    pub preview: PairingPreview,
+    pub clean_url: Option<String>,
+}
+
+pub async fn open_incoming(raw: String) -> Option<IncomingPairing> {
+    let (invite, clean_url) = remote::incoming_pairing(&raw)?;
+    Some(IncomingPairing {
+        preview: preview(invite, None, None).await,
+        clean_url,
+    })
+}
+
+pub async fn preview(
+    link: String,
+    pairing_code: Option<String>,
+    expected: Option<String>,
+) -> PairingPreview {
+    let preview = perform(async move {
+        match pairing_code {
+            Some(code) => remote::preview_code(&link, &code).await,
+            None => remote::preview(&link).await,
+        }
+    })
+    .await;
+    match preview {
+        Ok(invite)
+            if expected
+                .as_ref()
+                .is_some_and(|id| id != &invite.descriptor.environment_id) =>
+        {
+            PairingPreview {
+                code: Some(FailureCode::EnvironmentMismatch),
+                ..Default::default()
+            }
+        }
+        Ok(invite) if crate::state::is_primary(&invite.descriptor.environment_id) => {
+            PairingPreview {
+                code: Some(FailureCode::AlreadyExists),
+                ..Default::default()
+            }
+        }
+        Ok(invite) => {
+            let id = next_attempt();
+            let result = PairingPreview {
+                attempt_id: Some(id.clone()),
+                env_id: Some(invite.descriptor.environment_id.clone()),
+                label: Some(invite.descriptor.label.clone()),
+                origin: Some(invite.origin().to_owned()),
+                code: None,
+            };
+            INVITES.with_borrow_mut(|invites| invites.insert(id, Attempt::Preview(invite)));
+            result
+        }
+        Err(err) => PairingPreview {
+            code: Some(code(err)),
+            ..Default::default()
+        },
+    }
+}
+pub fn cancel(id: &str) {
+    INVITES.with_borrow_mut(|invites| invites.remove(id));
+}
+
+pub(crate) async fn register_connect(issued: Saved) -> ActionResult {
+    if crate::state::is_primary(&issued.id) {
+        return ActionResult::with_id(LOCAL.into());
+    }
+    let id = next_attempt();
+    INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued)));
+    let result = confirm(id.clone(), String::new()).await;
+    cancel(&id);
+    result
+}
+
+fn next_attempt() -> String {
+    NEXT.with(|next| {
+        let id = next.get() + 1;
+        next.set(id);
+        format!("pair_{id}")
+    })
+}
+
+pub(crate) fn account_changed() {
+    crate::connect::refresh_discovery();
+    wake_system(ONLINE.get());
+}
+
+pub async fn confirm(id: String, label: String) -> ActionResult {
+    let edit = EDIT.with(Clone::clone);
+    let _guard = edit.lock().await;
+    let attempt = INVITES.with_borrow(|invites| invites.get(&id).cloned());
+    let issued = match attempt {
+        Some(Attempt::Preview(invite))
+            if crate::state::is_primary(&invite.descriptor.environment_id) =>
+        {
+            cancel(&id);
+            return ActionResult::with_id(LOCAL.into());
+        }
+        Some(Attempt::Preview(invite)) => match perform(remote::confirm(invite, label)).await {
+            Ok(issued) => {
+                INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued.clone())));
+                Some(issued)
+            }
+            Err(Failure::Authentication) => {
+                cancel(&id);
+                return ActionResult::failed(FailureCode::PairingExpired);
+            }
+            Err(e) => return ActionResult::failed(code(e)),
+        },
+        Some(Attempt::Issued(issued)) => Some(issued),
+        Some(Attempt::Registered(_)) => None,
+        None => return ActionResult::failed(FailureCode::PairingExpired),
+    };
+    let (env, ready) = if let Some(issued) = issued {
+        let saved = match perform(async move { remote::save_pairing(&issued).await }).await {
+            Ok(s) => s,
+            Err(e) => return ActionResult::failed(code(e)),
+        };
+        let env = saved.id.clone();
+        let ready = match start(saved) {
+            Ok(rx) => rx,
+            Err(e) => return ActionResult::failed(code(e)),
+        };
+        INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Registered(env.clone())));
+        (env, ready)
+    } else {
+        let Some(Attempt::Registered(env)) = INVITES.with_borrow(|m| m.get(&id).cloned()) else {
+            return ActionResult::failed(FailureCode::PairingExpired);
+        };
+        let Some(ready) = super::with_live(&env, |l| {
+            l.remote.as_ref().map(|e| {
+                if e.status.phase != Phase::Connected {
+                    e.ready.send_replace(None);
+                    e.wake
+                        .send_modify(|w| w.revision = w.revision.wrapping_add(1));
+                }
+                e.ready.subscribe()
+            })
+        })
+        .flatten() else {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        };
+        (env, ready)
+    };
+    drop(_guard);
+    let mut ready = ready;
+    let result = ready.wait_for(Option::is_some).await.ok().and_then(|v| *v);
+    match result {
+        Some(Ok(())) => {
+            cancel(&id);
+            ActionResult::with_id(env)
+        }
+        Some(Err(e)) => ActionResult::failed(code(e)),
+        None => ActionResult::failed(FailureCode::Disconnected),
+    }
+}
+
+pub async fn set_pinned(env: String, pinned: bool) -> ActionResult {
+    if env != LOCAL {
+        return edit(env, remote::CatalogEdit::Pinned(pinned)).await;
+    }
+    let lock = EDIT.with(Clone::clone);
+    let _guard = lock.lock().await;
+    match perform(remote::pin_local(pinned)).await {
+        Ok(()) => {
+            STATE.with_borrow_mut(|state| state.local_pinned = pinned);
+            topics::post_environments();
+            ActionResult::ok()
+        }
+        Err(e) => ActionResult::failed(code(e)),
+    }
+}
+
+pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
+    if env == LOCAL || !crate::state::known(&env) {
+        return ActionResult::failed(FailureCode::UnknownEnvironment);
+    }
+    let lock = EDIT.with(Clone::clone);
+    let _guard = lock.lock().await;
+    let pin_only = matches!(edit, remote::CatalogEdit::Pinned(_));
+    let result = perform(async move { Ok(remote::edit(&env, edit).await) }).await;
+    let saved = match result {
+        Ok(Ok(saved)) => saved,
+        Ok(Err(remote::EditFailure::Storage(e))) | Err(e) => return ActionResult::failed(code(e)),
+        Ok(Err(remote::EditFailure::InvalidParams)) => {
+            return ActionResult::failed(FailureCode::InvalidParams);
+        }
+        Ok(Err(remote::EditFailure::UnknownEnvironment)) => {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        Ok(Err(remote::EditFailure::LearnedRoute)) => {
+            return ActionResult::failed(FailureCode::LearnedEnvironmentRoute);
+        }
+        Ok(Err(remote::EditFailure::LastRoute)) => {
+            return ActionResult::failed(FailureCode::LastEnvironmentRoute);
+        }
+    };
+    if pin_only {
+        super::with_live(&saved.id, |live| {
+            if let Some(entry) = &mut live.remote {
+                entry.pinned = saved.preferences.pinned;
+            }
+        });
+        topics::post_environments();
+        return ActionResult::ok();
+    }
+    match start(saved) {
+        Ok(_) => ActionResult::ok(),
+        Err(e) => ActionResult::failed(code(e)),
+    }
+}
+
+pub fn wake_system(online: bool) {
+    ONLINE.set(online);
+    STATE.with_borrow(|s| {
+        for e in s.slots.values().filter_map(|l| l.remote.as_ref()) {
+            e.wake.send_modify(|w| {
+                w.online = online;
+                w.revision = w.revision.wrapping_add(1)
+            });
+        }
+    });
+}
+pub fn network(online: bool) {
+    if ONLINE.replace(online) == online {
+        return;
+    }
+    STATE.with_borrow(|s| {
+        for entry in s.slots.values().filter_map(|s| s.remote.as_ref()) {
+            entry.wake.send_modify(|wake| wake.online = online)
+        }
+    })
+}
+
+pub fn retry(id: &str) -> ActionResult {
+    if id == LOCAL {
+        return ActionResult::failed(FailureCode::InvalidParams);
+    }
+    STATE.with_borrow(|state| {
+        let Some(entry) = state.slots.get(id).and_then(|live| live.remote.as_ref()) else {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        };
+        entry
+            .wake
+            .send_modify(|generation| generation.revision = generation.revision.wrapping_add(1));
+        ActionResult::ok()
+    })
+}
+
+pub async fn forget(id: String) -> ActionResult {
+    let edit = EDIT.with(Clone::clone);
+    let _guard = edit.lock().await;
+    if id == LOCAL {
+        return ActionResult::failed(FailureCode::InvalidParams);
+    }
+    if !crate::state::known(&id) {
+        return ActionResult::failed(FailureCode::UnknownEnvironment);
+    }
+    let key = id.clone();
+    if let Err(error) = perform(async move { remote::remove(&key).await }).await {
+        return ActionResult::failed(code(error));
+    }
+    uninstall(&id);
+    ActionResult::ok()
+}
+
+fn uninstall(id: &str) {
+    crate::terminal::forget(id);
+    crate::drafts::forget(id);
+    let previous = topics::previous_threads(id);
+    STATE.with_borrow_mut(|s| s.slots.remove(id));
+    topics::publish_reset(id, previous);
+}
+
+pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Update>) {
+    while let Some(first) = rx.recv().await {
+        let mut batch = vec![first];
+        while batch.len() < 128
+            && let Ok(more) = rx.try_recv()
+        {
+            batch.push(more)
+        }
+        if id == LOCAL
+            && STATE.with_borrow(|s| s.slots.get(&id).is_some_and(|l| l.generation == generation))
+            && let Some(hello) = batch.iter().find_map(|u| match u {
+                Update::Primary(hello) => Some(hello),
+                _ => None,
+            })
+        {
+            crate::state::primary(hello.clone());
+            crate::connect::refresh_discovery();
+        }
+        let applied = STATE.with_borrow_mut(|state| {
+            let live = state.slots.get_mut(&id)?;
+            if live.generation != generation {
+                return None;
+            }
+            let mut change = FrameChange::default();
+            let mut links = false;
+            let mut online = false;
+            for update in batch {
+                let next = match update {
+                    Update::Primary(_) => continue,
+                    Update::Remote(status) => {
+                        let remote = live.remote.as_mut()?;
+                        online |= status.phase == Phase::Connected
+                            && remote.status.phase != Phase::Connected;
+                        live.link = match status.phase {
+                            Phase::Connected => Link::Online,
+                            Phase::Connecting | Phase::Available => Link::Connecting,
+                            Phase::Offline | Phase::Blocked | Phase::Backoff => {
+                                Link::Offline(OfflineReason::Disconnected)
+                            }
+                        };
+                        links |= remote.status != status;
+                        remote.label = status.label.clone();
+                        if status.phase == Phase::Connected {
+                            remote.ready.send_replace(Some(Ok(())));
+                        } else if let Some(error) = status.failure {
+                            remote.ready.send_replace(Some(Err(error)));
+                        }
+                        remote.status = status;
+                        continue;
+                    }
+                    Update::Link(link) => {
+                        online |= link == Link::Online && live.link != Link::Online;
+                        links |= live.link != link;
+                        live.link = link;
+                        continue;
+                    }
+                    Update::Snapshot(s) => live.store.reset_env(*s),
+                    Update::Subscribed(thread, s) => live.store.apply_subscription(thread, s),
+                    Update::Event(frame) => {
+                        crate::terminal::on_frame(&id, &frame);
+                        live.store.apply_frame(&frame)
+                    }
+                    Update::SubscribeFailed(..) => continue,
+                };
+                change.merge(next);
+            }
+            Some((change, links, online))
+        });
+        let Some((change, links, online)) = applied else {
+            break;
+        };
+        if links {
+            topics::post_environments()
+        }
+        topics::publish(&id, &change);
+        if online {
+            crate::terminal::reattach(&id)
+        }
+    }
+}

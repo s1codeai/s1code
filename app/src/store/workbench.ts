@@ -26,7 +26,7 @@ export const gitRunStackedAction = (thread: ThreadView, options: Omit<GitStacked
 export const gitCommitMessage = (thread: ThreadView, filePaths: string[]) => Client.gitCommitMessage(thread.envId, thread.threadId, filePaths);
 export const gitPull = (thread: ThreadView) => Client.gitPull(thread.envId, thread.threadId);
 export const onGitAutoPull = (listener: Parameters<typeof Client.onGitAutoPull>[1]) => Client.onGitAutoPull(LOCAL, listener);
-export const newGitActionId = () => Client.newGitActionId();
+export const newGitActionId = (envId: string) => Client.newGitActionId(envId);
 export const gitProgress = (thread: ThreadRef) => Client.gitProgress(thread.envId, thread.threadId);
 export const onGitProgress = (thread: ThreadRef, listener: Parameters<typeof Client.onGitProgress>[2]) =>
   Client.onGitProgress(thread.envId, thread.threadId, listener);
