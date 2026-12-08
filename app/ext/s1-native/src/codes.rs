@@ -383,6 +383,13 @@ mirror!(
 mirror!(DiffLayout = settings::DiffLayout { Stacked, Split });
 
 mirror!(
+    DiffColorScheme = settings::DiffColorScheme {
+        RedGreen,
+        BlueOrange
+    }
+);
+
+mirror!(
     SourceControlWritingStyleMode = settings::SourceControlWritingStyleMode {
         RepoConventions,
         ConventionalCommits,

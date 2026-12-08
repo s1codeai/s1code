@@ -5502,6 +5502,22 @@ settings.diffs.wrapLinesHint:
   en: "Wrap long lines by default."
   zh-CN: "默认自动换行显示较长的行。"
 
+settings.diffs.colors:
+  en: "Diff colors"
+  zh-CN: "差异配色"
+
+settings.diffs.colorsHint:
+  en: "Choose colors for added and removed lines and their counts."
+  zh-CN: "选择新增与删除行及其计数的颜色。"
+
+settings.diffs.redGreen:
+  en: "Red & green"
+  zh-CN: "红色与绿色"
+
+settings.diffs.blueOrange:
+  en: "Blue & orange"
+  zh-CN: "蓝色与橙色"
+
 settings.diffs.pullRequests:
   en: "Pull requests"
   zh-CN: "拉取请求"

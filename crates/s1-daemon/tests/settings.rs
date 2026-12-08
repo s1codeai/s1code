@@ -279,6 +279,7 @@ async fn diff_preferences_are_patched_and_published() {
         serde_json::from_value(serde_json::json!({
             "diff": {
                 "layout": "split",
+                "color_scheme": "blue-orange",
                 "ignore_whitespace": false,
                 "files_collapsed": false,
                 "wrap_lines": false,
@@ -298,6 +299,7 @@ async fn diff_preferences_are_patched_and_published() {
     };
     let published = serde_json::to_value(&*settings).unwrap();
     assert_eq!(published["diff"]["layout"], "split");
+    assert_eq!(published["diff"]["color_scheme"], "blue-orange");
     assert_eq!(published["diff"]["ignore_whitespace"], false);
 
     update(
@@ -308,6 +310,7 @@ async fn diff_preferences_are_patched_and_published() {
     let snapshot = h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
     let reconnected = serde_json::to_value(snapshot.settings).unwrap();
     assert_eq!(reconnected["diff"]["layout"], "split");
+    assert_eq!(reconnected["diff"]["color_scheme"], "blue-orange");
     assert_eq!(reconnected["diff"]["ignore_whitespace"], false);
     assert_eq!(reconnected["diff"]["files_collapsed"], true);
     assert_eq!(reconnected["diff"]["wrap_lines"], false);
