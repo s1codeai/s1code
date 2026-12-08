@@ -624,10 +624,20 @@ string_enum! {
     }
 }
 
+string_enum! {
+    #[derive(Default)]
+    pub enum DiffColorScheme {
+        #[default]
+        RedGreen => "red-green",
+        BlueOrange => "blue-orange",
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DiffSettings {
     pub layout: DiffLayout,
+    pub color_scheme: DiffColorScheme,
     pub ignore_whitespace: bool,
     pub files_collapsed: bool,
     pub wrap_lines: bool,
@@ -639,6 +649,7 @@ impl Default for DiffSettings {
     fn default() -> Self {
         Self {
             layout: DiffLayout::default(),
+            color_scheme: DiffColorScheme::default(),
             ignore_whitespace: true,
             files_collapsed: true,
             wrap_lines: true,
@@ -651,6 +662,7 @@ impl Default for DiffSettings {
 impl DiffSettings {
     pub fn apply(&mut self, patch: DiffSettingsPatch) {
         keep(&mut self.layout, patch.layout);
+        keep(&mut self.color_scheme, patch.color_scheme);
         keep(&mut self.ignore_whitespace, patch.ignore_whitespace);
         keep(&mut self.files_collapsed, patch.files_collapsed);
         keep(&mut self.wrap_lines, patch.wrap_lines);
@@ -666,6 +678,8 @@ impl DiffSettings {
 pub struct DiffSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<DiffLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_scheme: Option<DiffColorScheme>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ignore_whitespace: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

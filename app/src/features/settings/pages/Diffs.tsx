@@ -2,7 +2,8 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { localOnline, settings } from "../../../store/session";
 import { saveDiffSettings } from "../../../store/settings";
-import type { DiffSettingsView } from "../../../store/types";
+import type { DiffColorScheme, DiffSettingsView } from "../../../store/types";
+import { diffColors } from "../../../ui/PatchView";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { SelectRow, settingText, SwitchRow, type SettingEntry } from "../rows";
 
@@ -13,6 +14,7 @@ const rows = {
   ignoreWhitespace: settingText("settings.diffs.ignoreWhitespace", { aliases: ["diff.ignoreWhitespace"] }),
   filesCollapsed: settingText("settings.diffs.filesCollapsed", { aliases: ["diff.collapseAll", "diff.expandAll"] }),
   wrapLines: settingText("settings.diffs.wrapLines", { aliases: ["diff.wrap"] }),
+  colorScheme: settingText("settings.diffs.colors", { keywords: ["Git", "Diff"] }),
   proactivePanels: settingText("settings.diffs.proactivePanels", { keywords: ["PR"] }),
   pullRequestLinksOpenInApp: settingText("settings.diffs.pullRequestLinks", { keywords: ["GitHub", "PR"] }),
 };
@@ -40,6 +42,16 @@ function DiffSwitch(props: { field: SwitchKey; entry: SettingEntry; description:
       save={(value) => saveDiffSettings({ [props.field]: value })}
       reset={reset(props.field)}
     />
+  );
+}
+
+function DiffColorSwatches(props: { scheme: DiffColorScheme }) {
+  const colors = () => diffColors[props.scheme];
+  return (
+    <View class="shrink-0 gap-1" classList={{ "flex-row": props.scheme === "redGreen", "flex-row-reverse": props.scheme === "blueOrange" }}>
+      <View class={`size-2 rounded-full ${colors().removed.indicator}`} />
+      <View class={`size-2 rounded-full ${colors().added.indicator}`} />
+    </View>
   );
 }
 
@@ -76,6 +88,19 @@ export function DiffsPage() {
           reset={reset("filesCollapsed")}
         />
         <DiffSwitch field="wrapLines" entry={rows.wrapLines} description={t("settings.diffs.wrapLinesHint")} testID="setting-diff-wrap" />
+        <SelectRow
+          entry={rows.colorScheme}
+          testID="setting-diff-colors"
+          description={t("settings.diffs.colorsHint")}
+          value={settings().diff.colorScheme}
+          options={[
+            { value: "redGreen", label: t("settings.diffs.redGreen"), leading: () => <DiffColorSwatches scheme="redGreen" /> },
+            { value: "blueOrange", label: t("settings.diffs.blueOrange"), leading: () => <DiffColorSwatches scheme="blueOrange" /> },
+          ]}
+          disabled={!localOnline()}
+          save={(colorScheme) => saveDiffSettings({ colorScheme })}
+          reset={reset("colorScheme")}
+        />
       </SettingGroup>
       <SettingGroup label={t("settings.diffs.pullRequests")}>
         <DiffSwitch field="proactivePanels" entry={rows.proactivePanels} description={t("settings.diffs.proactivePanelsHint")} testID="setting-proactive-panels" />

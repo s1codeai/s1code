@@ -42,10 +42,16 @@ export const rememberModel = (selection: ModelSelectionView, optionsOnly: boolea
 
 export const updateSettings = (patch: Record<string, unknown>) => Client.updateSettings(LOCAL, JSON.stringify(patch));
 
+const diffColorSchemes: Record<DiffSettingsView["colorScheme"], string> = {
+  redGreen: "red-green",
+  blueOrange: "blue-orange",
+};
+
 export function saveDiffSettings(patch: Partial<DiffSettingsView>) {
   return updateSettings({
     diff: {
       layout: patch.layout,
+      color_scheme: patch.colorScheme && diffColorSchemes[patch.colorScheme],
       ignore_whitespace: patch.ignoreWhitespace,
       files_collapsed: patch.filesCollapsed,
       wrap_lines: patch.wrapLines,

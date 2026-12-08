@@ -7,7 +7,7 @@ import { pending } from "../../lib/timers";
 import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
 import { copyText } from "../../shared/feedback";
 import { openPullRequest } from "../../shared/panes";
-import { isOnline } from "../../store/session";
+import { isOnline, settings } from "../../store/session";
 import { loadPullRequestPanel, loadPullRequestStack, markPullRequestReady, mergePullRequest, preferredMergeMethod } from "../../store/threads";
 import type { PullRequestCheckStatus, PullRequestMergeMethod, PullRequestPanelTab, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -157,7 +157,7 @@ function Changes(props: { patch: string }) {
         <Txt size="code">{props.patch}</Txt>
       </Scroll>
     }>
-      <PatchView patch={props.patch} layout="unified" softWrap={false} testID="pr-changes" />
+      <PatchView patch={props.patch} layout="unified" colorScheme={settings().diff.colorScheme} softWrap={false} testID="pr-changes" />
     </If>
   );
 }

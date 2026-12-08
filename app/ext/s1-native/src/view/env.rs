@@ -9,10 +9,10 @@ use s1_protocol::{LimitWindow, ServiceTier, UsageLimits};
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
     AgentKind, AgentStatus, BranchNamingMode, Connection, DefaultPullRequestMergeMethod,
-    DiffLayout, EnvironmentKind, FailureCode, FollowUp, LimitWindowKind, OfflineReason,
-    PermissionMode, ProjectClonePhase, ProjectCloneStage, ProjectKind, ProviderAuthStatus,
-    ProviderState, ProviderStatusMessage, SourceControlWritingStyleMode, Transport,
-    WorktreeSubmodules,
+    DiffColorScheme, DiffLayout, EnvironmentKind, FailureCode, FollowUp, LimitWindowKind,
+    OfflineReason, PermissionMode, ProjectClonePhase, ProjectCloneStage, ProjectKind,
+    ProviderAuthStatus, ProviderState, ProviderStatusMessage, SourceControlWritingStyleMode,
+    Transport, WorktreeSubmodules,
 };
 use crate::worktree::WorktreeCleanupRulesView;
 
@@ -234,6 +234,7 @@ pub struct SettingsView {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct DiffSettingsView {
     pub layout: DiffLayout,
+    pub color_scheme: DiffColorScheme,
     pub ignore_whitespace: bool,
     pub files_collapsed: bool,
     pub wrap_lines: bool,
@@ -243,6 +244,7 @@ pub struct DiffSettingsView {
 
 view_from!(DiffSettings => DiffSettingsView {
     layout,
+    color_scheme,
     ignore_whitespace,
     files_collapsed,
     wrap_lines,

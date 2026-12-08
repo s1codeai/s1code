@@ -519,6 +519,7 @@ export function DiffPanel(props: { width: number }) {
                       patch={fullPatch()}
                       onSelectionChange={(lines) => range.set(lines)}
                       layout={settings().diff.layout === "split" ? "split" : "unified"}
+                      colorScheme={settings().diff.colorScheme}
                       softWrap={wrapLines()}
                       viewRef={(ref) => view.set(ref)}
                       renderFileHeader={(file) => <FileHeader file={file} onToggle={() => setFileCollapsed(file, !file.collapsed)} />}
