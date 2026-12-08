@@ -25,25 +25,28 @@ test("signing in to S1 Connect discovers a linked machine and connects to it thr
     await page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Environments", exact: true }).click();
 
-    await page.getByTestId("connect-sign-in-button").click();
-    await expect(page.getByTestId("connect-account")).toBeVisible();
+    await page.getByTestId("connect-sidebar-sign-in").click();
+    await expect(page.getByTestId("connect-account-trigger")).toBeVisible();
+    await expect(page.getByTestId("connect-setup")).toBeVisible();
+    await page.getByTestId("connect-setup-done").click();
+    await expect(page.getByTestId("connect-setup")).toBeHidden();
     const discovered = page.getByTestId(`connect-env-${linked.environment_id}`);
     await expect(discovered).toBeVisible();
     await page.getByTestId(`connect-env-join-${linked.environment_id}`).click();
     await expect(page.getByTestId(`env-remote-status-${linked.environment_id}`)).toHaveText("Connected via S1 Connect");
-    await expect(discovered).toContainText("Added");
+    await expect(discovered).toHaveCount(0);
 
     await page.getByRole("button", { name: "Sharing & access", exact: true }).click();
     await page.getByTestId("sharing-target").click();
     await page.getByRole("menuitemradio").nth(1).click();
-    await expect(page.getByTestId("sharing-connect-state")).toContainText("Linked and reachable");
+    await expect(page.getByTestId("sharing-connect-state")).toContainText("available to your other devices through S1 Connect");
     const approval = page.getByTestId("sharing-connect-approval");
     await approval.click();
     await expect(approval).toBeChecked();
-    await page.getByRole("button", { name: "Environments", exact: true }).click();
 
+    await page.getByTestId("connect-account-trigger").click();
     await page.getByTestId("connect-sign-out").click();
-    await expect(page.getByTestId("connect-signed-out")).toBeVisible();
+    await expect(page.getByTestId("connect-sidebar-sign-in")).toBeVisible();
   } finally {
     await peer.stop();
     relay.close();

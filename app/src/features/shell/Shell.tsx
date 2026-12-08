@@ -17,10 +17,14 @@ import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, startNewThread, unwatchSubagent, watchSubagent } from "../../store/selection";
-import { source } from "../../store/session";
+import { localOnline, source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { FolderPromptHost } from "../newthread/FolderPrompt";
 import { PairDialogHost } from "../environments/PairDialog";
+import { AccountDialog, SignInDialog } from "../environments/Account";
+import { ConnectSetupDialog } from "../environments/ConnectSetup";
+import { DeviceApprovalHost } from "../environments/DeviceApprovals";
+import { refreshAccount } from "../environments/accountState";
 import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
 import {
   activeSideChat,
@@ -84,6 +88,9 @@ export function Shell() {
   trackGit();
   trackContext();
   watch(currentThreadId, restoreWorkbenchForThread);
+  watch(localOnline, (online) => {
+    if (online) void refreshAccount();
+  });
   watch(activeSideChat, (target) => {
     if (target) watchSubagent(target.threadId, target.envId);
     else unwatchSubagent();
@@ -137,6 +144,10 @@ export function Shell() {
       <ConfirmHost />
       <FolderPromptHost />
       <PairDialogHost />
+      <SignInDialog />
+      <AccountDialog />
+      <ConnectSetupDialog />
+      <DeviceApprovalHost />
       <ToastHost />
     </View>
   );

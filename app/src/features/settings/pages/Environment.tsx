@@ -35,7 +35,7 @@ import { isRenaming, startRename } from "../../../shared/rename";
 import { InlineInput } from "../../../ui/InlineInput";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { TextField } from "../../../ui/TextField";
-import { ConnectSection, connectRows } from "../../environments/ConnectSection";
+import { CloudRow, useCloudEnvironments } from "../../environments/CloudRows";
 
 const rows = {
   restart: settingText("settings.env.restart", { aliases: ["settings.env.thisMac"] }),
@@ -46,7 +46,7 @@ const rows = {
   socket: settingText("settings.env.socket"),
   shell: settingText("settings.env.path", { aliases: ["settings.group.shell"] }),
   keepAwake: settingText("settings.env.keepAwake"),
-  addRemote: settingText("remote.add", { aliases: ["settings.group.remote", "remote.pair.title"], keywords: ["pair", "tailscale", "remote"] }),
+  addRemote: settingText("remote.add", { aliases: ["settings.group.remote", "remote.pair.title"], keywords: ["pair", "tailscale", "remote", "s1 connect", "relay"] }),
 };
 
 const remoteNone = settingText("remote.none");
@@ -59,7 +59,6 @@ export const environmentRows = () => {
     rows.restart,
     rows.addRemote,
     ...remoteEnvironments().map(remoteEntry),
-    ...connectRows,
     ...(daemon ? [
       rows.dataDir,
       rows.database,
@@ -304,6 +303,31 @@ function statusLine(daemon: DaemonInfoView): string {
   });
 }
 
+function EnvironmentsGroup() {
+  const cloud = useCloudEnvironments();
+  const empty = () => remoteEnvironments().length === 0 && cloud.notAdded().length === 0;
+  return (
+    <SettingGroup
+      label={t("settings.group.remote")}
+      testID="env-remote-group"
+      trailing={
+        <Target entry={rows.addRemote}>
+          <Button variant="outline" icon="plus" label={rows.addRemote.label()} onPress={openPairDialog} testID="env-remote-add" />
+        </Target>
+      }
+    >
+      <If when={!empty()} else={<Row entry={remoteNone} title={t("remote.none")} description={t("remote.noneHint")} testID="env-remote-empty" />}>
+        <Each of={remoteEnvironments()} key={(env) => env.envId}>
+          {(env) => <RemoteRow env={env()} />}
+        </Each>
+        <Each of={cloud.notAdded()} key={(env) => env.envId}>
+          {(env) => <CloudRow env={env()} />}
+        </Each>
+      </If>
+    </SettingGroup>
+  );
+}
+
 export function EnvironmentPage() {
   const connectionGlyph = (): GlyphKind => {
     if (localOnline()) return "success";
@@ -345,25 +369,7 @@ export function EnvironmentPage() {
           </Row>
         </SettingCard>
       </View>
-      <SettingGroup
-        label={t("settings.group.remote")}
-        testID="env-remote-group"
-        trailing={
-          <Target entry={rows.addRemote}>
-            <Button variant="outline" icon="plus" label={rows.addRemote.label()} onPress={openPairDialog} testID="env-remote-add" />
-          </Target>
-        }
-      >
-        <If
-          when={remoteEnvironments().length > 0}
-          else={<Row entry={remoteNone} title={t("remote.none")} description={t("remote.noneHint")} testID="env-remote-empty" />}
-        >
-          <Each of={remoteEnvironments()} key={(env) => env.envId}>
-            {(env) => <RemoteRow env={env()} />}
-          </Each>
-        </If>
-      </SettingGroup>
-      <ConnectSection />
+      <EnvironmentsGroup />
       <If when={currentDaemonInfo()}>
         {(daemon) => (
           <>

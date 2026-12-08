@@ -1,0 +1,180 @@
+import { openUrl, resource, signal, View } from "nsh";
+import { t } from "nsh/i18n";
+import { formatAge, formatDuration } from "../../i18n/format";
+import { askConfirm } from "../../shared/confirm";
+import { connectConfigured } from "../../shared/connectConfig";
+import { copyText, reportAsync } from "../../shared/feedback";
+import { failureText } from "../../shared/failures";
+import { listConnectEnvironments, unlinkDiscoveredEnvironment } from "../../store/connect";
+import type { ConnectEnvironmentView } from "../../store/types";
+import { Button } from "../../ui/Button";
+import { Dialog } from "../../ui/Dialog";
+import { IconButton } from "../../ui/IconButton";
+import { ListItem } from "../../ui/ListItem";
+import { Menu, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { SettingCard, SettingRow } from "../../ui/Setting";
+import { Txt } from "../../ui/Txt";
+import { account, accountName, cancelSignIn, signedIn, signIn, signInAttempt, signInError, signOut } from "./accountState";
+
+const accountOpen = signal(false);
+const listRevision = signal(0);
+
+export const openAccount = () => accountOpen.set(true);
+
+function Avatar() {
+  const initial = () => accountName().trim().charAt(0).toUpperCase() || "S";
+  return (
+    <View class="size-5 shrink-0 items-center justify-center rounded-full bg-surface-3">
+      <Txt size="small" weight="medium" tone="2">{initial()}</Txt>
+    </View>
+  );
+}
+
+export function AccountButton() {
+  return (
+    <If when={connectConfigured()}>
+      <View class="gap-1 pt-1">
+        <If
+          when={signedIn()}
+          else={
+            <ListItem
+              testID="connect-sidebar-sign-in"
+              icon="cloud"
+              label={t("connect.signInTo")}
+              tone="2"
+              disabled={signIn.busy()}
+              onPress={() => void signIn()}
+            />
+          }
+        >
+          <Menu
+            label={t("connect.account")}
+            placement="top"
+            testID="connect-account-menu"
+            trigger={
+              <View testID="connect-account-trigger" class="h-8 w-full flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2 aria-expanded:bg-surface-3">
+                <Avatar />
+                <Txt grow lines={1} tone="2">{accountName()}</Txt>
+              </View>
+            }
+          >
+            <MenuItem icon="cloud" label={t("connect.accountPage")} onSelect={openAccount} testID="connect-account-open" />
+            <MenuSeparator />
+            <MenuItem label={t("connect.signOut")} onSelect={signOut} testID="connect-sign-out" />
+          </Menu>
+        </If>
+        <If when={signInError()}>
+          {(message) => <Txt size="small" tone="destructive" testID="connect-error">{message()}</Txt>}
+        </If>
+      </View>
+    </If>
+  );
+}
+
+export function SignInDialog() {
+  const attempt = () => signInAttempt();
+  return (
+    <Dialog
+      testID="connect-sign-in"
+      open={attempt() !== null}
+      title={t("connect.signInTitle")}
+      closeLabel={t("common.close")}
+      onOpen={() => {}}
+      onOpenChange={(open) => {
+        if (!open) cancelSignIn();
+      }}
+      actions={
+        <>
+          <Button label={t("common.cancel")} onPress={cancelSignIn} testID="connect-sign-in-cancel" />
+          <If when={attempt()?.verificationUrlComplete ?? attempt()?.verificationUrl}>
+            {(url) => <Button variant="solid" icon="external" label={t("connect.openSignIn")} onPress={() => void openUrl(url())} testID="connect-open" />}
+          </If>
+        </>
+      }
+    >
+      <View class="gap-2">
+        <Txt size="small" tone="3">{t("connect.signInHint")}</Txt>
+        <If when={attempt()?.userCode}>
+          {(code) => (
+            <View class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-1 px-2.5 py-2">
+              <Txt testID="connect-code" size="title" weight="medium" grow>{code()}</Txt>
+              <Button label={t("sharing.copyCode")} icon="copy" onPress={() => copyText(code())} />
+            </View>
+          )}
+        </If>
+        <If when={attempt()?.expiresAt}>
+          {(expires) => <Txt size="small" tone="3">{t("connect.codeExpires", { duration: formatDuration(Math.max(0, expires() - Date.now())) })}</Txt>}
+        </If>
+      </View>
+    </Dialog>
+  );
+}
+
+function RegisteredRow(props: { env: ConnectEnvironmentView }) {
+  const deregister = async () => {
+    const accepted = await askConfirm({
+      title: t("connect.deregisterTitle"),
+      target: { icon: "cloud", name: props.env.label },
+      body: t("connect.deregisterBody"),
+      action: t("connect.deregister"),
+      destructive: true,
+    });
+    if (accepted) reportAsync(unlinkDiscoveredEnvironment(props.env.envId).then((result) => {
+      listRevision.update((value) => value + 1);
+      return result;
+    }));
+  };
+  const linked = () => {
+    const at = Date.parse(props.env.linkedAt);
+    return Number.isFinite(at) ? t("connect.linkedAt", { age: formatAge(at, Date.now()) }) : undefined;
+  };
+  return (
+    <SettingRow
+      testID={`connect-registered-${props.env.envId}`}
+      title={props.env.currentHost ? t("connect.thisMachineNamed", { name: props.env.label }) : props.env.label}
+      description={linked()}
+    >
+      <Button label={t("connect.deregister")} onPress={() => void deregister()} testID={`connect-deregister-${props.env.envId}`} />
+    </SettingRow>
+  );
+}
+
+export function AccountDialog() {
+  const list = resource(() => (accountOpen() && signedIn() ? listRevision() : null), (revision) =>
+    revision === null ? Promise.resolve(null) : listConnectEnvironments());
+  const loaded = () => (list.loading() ? undefined : list());
+  return (
+    <Dialog
+      testID="connect-account-dialog"
+      open={accountOpen() && signedIn()}
+      title={accountName()}
+      closeLabel={t("common.close")}
+      onOpen={() => {}}
+      onOpenChange={accountOpen.set}
+      actions={<Button label={t("common.close")} onPress={() => accountOpen.set(false)} />}
+    >
+      <View class="gap-2">
+        <View class="flex-row items-center gap-2">
+          <Txt size="small" tone="3" grow>{t("connect.accountHint")}</Txt>
+          <IconButton icon="refresh" size={26} iconSize={14} label={t("connect.refresh")} onPress={() => listRevision.update((value) => value + 1)} testID="connect-account-refresh" />
+        </View>
+        <If when={account()?.relay}>
+          {(relay) => <Txt size="small" tone="4">{t("connect.signedInVia", { relay: relay() })}</Txt>}
+        </If>
+        <SettingCard>
+          <If when={loaded()} else={<SettingRow title={t("sharing.loading")} />}>
+            {(view) => (
+              <If when={!view().error} else={<SettingRow title={failureText(view().error)} />}>
+                <If when={view().environments.length > 0} else={<SettingRow title={t("connect.none")} description={t("connect.noneHint")} />}>
+                  <Each of={view().environments} key={(env) => env.envId}>
+                    {(env) => <RegisteredRow env={env()} />}
+                  </Each>
+                </If>
+              </If>
+            )}
+          </If>
+        </SettingCard>
+      </View>
+    </Dialog>
+  );
+}
