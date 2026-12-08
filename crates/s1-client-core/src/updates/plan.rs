@@ -5,7 +5,7 @@ use s1_protocol::model::AgentInfo;
 use s1_protocol::ops::HelloResult;
 use s1_protocol::update::{
     AgentUpdateStatus, DaemonInstallation, DaemonRelease, DaemonUpdatePhase, DaemonUpdateState,
-    ReleaseChannel, VersionStatus,
+    ProtocolMismatchData, ReleaseChannel, UpdateCapabilities, VersionStatus,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -15,6 +15,18 @@ pub enum Connection {
     NotConnected,
     Loading,
     Connected,
+    DaemonUpdateRequired,
+    ClientUpdateRequired,
+}
+
+impl Connection {
+    pub fn incompatible(client: u16, daemon: u16) -> Option<Self> {
+        match daemon.cmp(&client) {
+            std::cmp::Ordering::Less => Some(Self::DaemonUpdateRequired),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(Self::ClientUpdateRequired),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,6 +40,7 @@ pub enum Skip {
     ManualUpdate,
     UpdateOnThatMachine,
     OtherChannel,
+    ClientUpdateRequired,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -65,12 +78,21 @@ pub struct Machine<'a> {
     pub connection: Connection,
     pub version: Option<&'a str>,
     pub hello: Option<&'a HelloResult>,
+    pub maintenance: Option<&'a ProtocolMismatchData>,
     pub bundled_here: bool,
     pub agent_updates: bool,
     pub daemon_updates: bool,
     pub daemon_update: Option<&'a DaemonUpdateState>,
     pub agents: &'a [AgentInfo],
     pub running: u32,
+}
+
+impl Machine<'_> {
+    fn update(&self) -> Option<&UpdateCapabilities> {
+        self.maintenance
+            .map(|data| &data.update)
+            .or_else(|| self.hello.map(|hello| &hello.update))
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -191,16 +213,19 @@ pub fn plan(
         .iter()
         .map(|machine| {
             let version = machine
-                .hello
-                .map(|hello| hello.daemon_version.as_str())
+                .maintenance
+                .map(|data| data.daemon_version.as_str())
+                .or_else(|| machine.hello.map(|hello| hello.daemon_version.as_str()))
                 .or(machine.version);
+            let recovery = machine.connection == Connection::DaemonUpdateRequired;
+            let daemon_target = if recovery { app_version } else { target };
             let mismatch = version.is_some_and(|current| behind(current, app_version));
-            let update_available = version.is_some_and(|current| behind(current, target));
+            let update_available = version.is_some_and(|current| behind(current, daemon_target));
             let decision = daemon(
                 machine,
                 version,
                 app_version,
-                target,
+                daemon_target,
                 release_channel,
                 app.is_some(),
             );
@@ -215,13 +240,14 @@ pub fn plan(
                 daemon,
                 skip,
                 channel: machine
-                    .hello
-                    .and_then(|hello| hello.update.channel)
+                    .update()
+                    .and_then(|update| update.channel)
                     .or_else(|| version.map(channel)),
                 agents: agents(machine),
                 running: machine.running,
                 mismatch: mismatch && machine.connection == Connection::Connected,
-                update_available: update_available && machine.connection == Connection::Connected,
+                update_available: update_available
+                    && (recovery || machine.connection == Connection::Connected),
             }
         })
         .collect();
@@ -258,11 +284,15 @@ fn daemon(
     release_channel: ReleaseChannel,
     app_updates: bool,
 ) -> Result<Option<DaemonTarget>, Skip> {
+    let recovery = machine.connection == Connection::DaemonUpdateRequired;
     let bundled = machine.bundled_here
         && machine
-            .hello
-            .is_some_and(|h| h.update.installation == Some(DaemonInstallation::AppBundled));
-    if let Some(version) = version
+            .update()
+            .is_some_and(|update| update.installation == Some(DaemonInstallation::AppBundled));
+    if !matches!(
+        machine.connection,
+        Connection::DaemonUpdateRequired | Connection::ClientUpdateRequired
+    ) && let Some(version) = version
         && (bundled && (version == app_version || app_updates)
             || !bundled && !behind(version, target))
     {
@@ -273,10 +303,15 @@ fn daemon(
         Connection::ConnectionError => return Err(Skip::ConnectionError),
         Connection::NotConnected => return Err(Skip::NotConnected),
         Connection::Loading => return Err(Skip::Loading),
-        Connection::Connected => {}
+        Connection::ClientUpdateRequired => return Err(Skip::ClientUpdateRequired),
+        Connection::Connected | Connection::DaemonUpdateRequired => {}
     }
-    let hello = machine.hello.ok_or(Skip::Loading)?;
-    if !machine.daemon_updates {
+    let update = machine.update().ok_or(if recovery {
+        Skip::ManualUpdate
+    } else {
+        Skip::Loading
+    })?;
+    if (!recovery && !machine.daemon_updates) || update.daemon_update_denied {
         return Err(Skip::NoPermission);
     }
     if observed_daemon_progress(machine.daemon_update).is_some_and(Progress::active) {
@@ -290,25 +325,20 @@ fn daemon(
             staging: false,
         }));
     }
-    if hello.update.installation == Some(DaemonInstallation::AppBundled) {
+    if update.installation == Some(DaemonInstallation::AppBundled) {
         return Err(Skip::UpdateOnThatMachine);
     }
-    if !hello.update.self_update {
+    if !update.self_update || recovery && !version.is_some_and(|version| behind(version, target)) {
         return Err(Skip::ManualUpdate);
     }
-    if hello
-        .update
-        .channel
-        .unwrap_or_else(|| channel(&hello.daemon_version))
-        != release_channel
-    {
+    if update.channel.or_else(|| version.map(channel)) != Some(release_channel) {
         return Err(Skip::OtherChannel);
     }
     Ok(Some(DaemonTarget {
         action: DaemonAction::Update,
         version: target.to_owned(),
         channel: release_channel,
-        staging: hello.update.staging
+        staging: update.staging
             && !machine.daemon_update.is_some_and(|update| {
                 update.phase == DaemonUpdatePhase::Staged && update.target_version == target
             }),

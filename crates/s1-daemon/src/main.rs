@@ -219,13 +219,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         s1_acp::mcp::run_stdio_bridge().await?;
         return Ok(ExitCode::SUCCESS);
     }
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("S1_LOG")
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .with_writer(std::io::stderr)
-        .init();
+    init_tracing();
     #[cfg(all(debug_assertions, feature = "dev-ws"))]
     let access = if matches!(cli.command, Cmd::Serve { dev_ws: true, .. }) {
         anyhow::ensure!(
@@ -423,42 +417,7 @@ async fn serve_until_shutdown(
             None
         }
     };
-    let trial_recovery = if service.as_ref().is_some_and(|child| child.is_trial()) {
-        Some(
-            engine
-                .recover_store()
-                .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?,
-        )
-    } else {
-        None
-    };
-    if let Some(child) = &service {
-        child.activate().await?;
-    }
-    engine
-        .recover_worktree_claims()
-        .await
-        .map_err(|error| anyhow::anyhow!("worktree recovery failed: {error}"))?;
-    let report = match trial_recovery {
-        Some(report) => {
-            engine
-                .resume_recovered_work()
-                .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?;
-            report
-        }
-        None => engine
-            .recover()
-            .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?,
-    };
-    engine
-        .reconcile_worktrees_on_startup()
-        .await
-        .map_err(|error| anyhow::anyhow!("worktree reconciliation failed: {error}"))?;
-    tracing::info!(
-        interrupted = report.interrupted_threads.len(),
-        expired = report.expired_permissions.len(),
-        "recovered"
-    );
+    recover_on_startup(&engine, service.as_ref()).await?;
     tracing::info!(socket = %listener.path().display(), "listening");
     if let Some(listener) = mcp {
         let endpoint = s1_daemon::mcp::activate(&engine, listener);
@@ -559,4 +518,57 @@ mod tests {
                 .all(|agent| agent.kind != AgentKind::Fake)
         );
     }
+}
+
+async fn recover_on_startup(
+    engine: &Arc<Engine>,
+    service: Option<&Arc<update::ServiceChild>>,
+) -> anyhow::Result<()> {
+    let trial_recovery = if service.is_some_and(|child| child.is_trial()) {
+        Some(
+            engine
+                .recover_store()
+                .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?,
+        )
+    } else {
+        None
+    };
+    if let Some(child) = service {
+        child.activate().await?;
+    }
+    engine
+        .recover_worktree_claims()
+        .await
+        .map_err(|error| anyhow::anyhow!("worktree recovery failed: {error}"))?;
+    let report = match trial_recovery {
+        Some(report) => {
+            engine
+                .resume_recovered_work()
+                .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?;
+            report
+        }
+        None => engine
+            .recover()
+            .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?,
+    };
+    engine
+        .reconcile_worktrees_on_startup()
+        .await
+        .map_err(|error| anyhow::anyhow!("worktree reconciliation failed: {error}"))?;
+    tracing::info!(
+        interrupted = report.interrupted_threads.len(),
+        expired = report.expired_permissions.len(),
+        "recovered"
+    );
+    Ok(())
+}
+
+fn init_tracing() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_env("S1_LOG")
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .with_writer(std::io::stderr)
+        .init();
 }

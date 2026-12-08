@@ -47,6 +47,18 @@ const HOMES: &[Home] = &[
         fix: "coordinate daemon runtime staging and pruning through artifact_lock",
     },
     Home {
+        name: "remote-maintenance-wire",
+        pattern: r#""x-s1-maintenance"|\bstruct UpgradeQuery\b"#,
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &[
+            "crates/s1-protocol/src/remote.rs",
+            "crates/s1-protocol/src/update.rs",
+        ],
+        fix: "use the frozen maintenance header and query from s1-protocol",
+    },
+    Home {
         name: "fleet-update-reconnect",
         pattern: r"\bfn wait_for_restart\(",
         scan: &["crates/s1-client-core/src", "app/ext/s1-native/src"],

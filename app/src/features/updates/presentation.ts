@@ -25,6 +25,7 @@ const skips: Record<UpdateSkip, (channel: string) => string> = {
   manualUpdate: () => t("updates.skip.manualUpdate"),
   updateOnThatMachine: () => t("updates.skip.updateOnThatMachine"),
   otherChannel: (channel) => t("updates.skip.otherChannel", { channel }),
+  clientUpdateRequired: () => t("connection.clientUpdateRequired"),
 };
 
 export function skipText(machine: UpdateMachineView): string {

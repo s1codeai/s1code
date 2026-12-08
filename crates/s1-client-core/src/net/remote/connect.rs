@@ -159,7 +159,10 @@ impl Discovery {
                     Ok(Some(reported)) => env.label = reported.label,
                     Ok(None) => (),
                     Err(
-                        Failure::IdentityMismatch | Failure::Unsupported | Failure::InvalidResponse,
+                        Failure::IdentityMismatch
+                        | Failure::Unsupported
+                        | Failure::ClientUpdateRequired
+                        | Failure::InvalidResponse,
                     ) => return Ok(()),
                     Err(Failure::Storage) => return Err(Failure::Storage),
                     Err(_unavailable) => (),
@@ -321,25 +324,7 @@ impl Account {
 
     async fn status(&self, id: &str) -> Result<Option<ReportedHost>, Failure> {
         let status: Value = self.authorized(id, "status").await?;
-        if status["environmentId"] != id {
-            return Err(Failure::IdentityMismatch);
-        }
-        match status["status"].as_str() {
-            Some("online") if status["descriptor"].is_null() => Ok(None),
-            Some("online") => {
-                let host: ReportedHost = serde_json::from_value(status["descriptor"].clone())
-                    .map_err(|_| Failure::InvalidResponse)?;
-                if host.environment_id != id {
-                    return Err(Failure::IdentityMismatch);
-                }
-                if host.orchestration_protocol_version.unwrap_or(1) != PROTOCOL_VERSION.major {
-                    return Err(Failure::Unsupported);
-                }
-                Ok(Some(host))
-            }
-            Some("offline") => Err(endpoint_failure(&status)),
-            _other => Err(Failure::InvalidResponse),
-        }
+        read_status(status, id, PROTOCOL_VERSION.major)
     }
 
     pub async fn check(&self, id: &str) -> Result<(), Failure> {
@@ -377,6 +362,26 @@ impl Account {
             Some(transport),
         )
         .await
+    }
+}
+
+fn read_status(status: Value, id: &str, major: u16) -> Result<Option<ReportedHost>, Failure> {
+    if status["environmentId"] != id {
+        return Err(Failure::IdentityMismatch);
+    }
+    match status["status"].as_str() {
+        Some("online") if status["descriptor"].is_null() => Ok(None),
+        Some("online") => {
+            let host: ReportedHost = serde_json::from_value(status["descriptor"].clone())
+                .map_err(|_| Failure::InvalidResponse)?;
+            if host.environment_id != id {
+                return Err(Failure::IdentityMismatch);
+            }
+            super::check_pairing_major(major, host.orchestration_protocol_version.unwrap_or(1))?;
+            Ok(Some(host))
+        }
+        Some("offline") => Err(endpoint_failure(&status)),
+        _other => Err(Failure::InvalidResponse),
     }
 }
 
@@ -431,6 +436,33 @@ impl Saved {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connect_keeps_an_older_machine_eligible_for_paired_maintenance() {
+        let status = |daemon| {
+            json!({
+                "status": "online",
+                "environmentId": "test",
+                "descriptor": {
+                    "environmentId": "test",
+                    "label": "Host",
+                    "orchestrationProtocolVersion": daemon,
+                },
+            })
+        };
+        assert_eq!(
+            read_status(status(1), "test", 2).unwrap().unwrap().label,
+            "Host"
+        );
+        assert!(matches!(
+            read_status(status(3), "test", 2),
+            Err(Failure::ClientUpdateRequired)
+        ));
+        assert!(matches!(
+            read_status(status(1), "other", 2),
+            Err(Failure::IdentityMismatch)
+        ));
+    }
 
     #[test]
     fn a_full_account_is_reported_as_the_tunnel_limit() {

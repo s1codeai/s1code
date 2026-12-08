@@ -233,9 +233,126 @@ impl UpdateCapabilities {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtocolMismatchData {
+    pub daemon_version: String,
+    pub protocol_version: crate::ProtocolVersion,
+    pub update: UpdateCapabilities,
+}
+
+impl ProtocolMismatchData {
+    pub fn add_to_error(
+        &self,
+        mut error: crate::RpcError,
+    ) -> Result<crate::RpcError, serde_json::Error> {
+        let fields = serde_json::to_value(self)
+            .and_then(serde_json::from_value::<serde_json::Map<String, serde_json::Value>>)?;
+        error.params.extend(fields);
+        Ok(error)
+    }
+
+    pub fn from_error(error: crate::RpcError) -> Result<Self, serde_json::Error> {
+        serde_json::from_value(serde_json::Value::Object(error.params))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops::{
+        DaemonInfo, DaemonInfoGet, DaemonReleaseGet, DaemonUpdate, Empty, HelloResult,
+    };
+    use crate::remote::{MAINTENANCE, MAINTENANCE_VALUE, Ticket, UpgradeQuery};
+    use crate::{ErrorCode, Op, ProtocolVersion, RpcError};
+    use serde_json::{Value, json};
+
+    fn round_trip<T: Serialize + serde::de::DeserializeOwned>(value: Value) -> T {
+        let decoded: T = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&decoded).unwrap(), value);
+        decoded
+    }
+
+    #[test]
+    fn maintenance_transport_and_recovery_rpc_shapes_are_frozen() {
+        assert_eq!(
+            (MAINTENANCE, MAINTENANCE_VALUE),
+            ("x-s1-maintenance", "true")
+        );
+        round_trip::<Ticket>(json!({"ticket":"ticket", "expiresAt":"2026-01-01T00:00:00Z"}));
+        for query in [
+            json!({"wsTicket":"normal"}),
+            json!({
+                "wsTicket":"recovery", "protocolMajor":2, "environmentId":"host",
+                "dpop":"proof", "maintenance":true
+            }),
+        ] {
+            round_trip::<UpgradeQuery>(query);
+        }
+        assert_eq!(DaemonInfoGet::NAME, "daemon.info");
+        round_trip::<Empty>(json!({}));
+        round_trip::<DaemonInfo>(json!({
+            "daemon_name":"host", "daemon_version":"1.2.0", "protocol":{"major":1,"minor":3},
+            "pid":900, "started_at":70, "home":"/tmp/home", "socket":"/tmp/daemon.sock",
+            "settings_path":"/tmp/settings.json", "database_path":"/tmp/s1.db",
+            "log_path":"/tmp/daemon.log", "shell_path":"/bin/sh", "restart_unavailable":"restart_unsupported"
+        }));
+        assert_eq!(DaemonReleaseGet::NAME, "daemon.release");
+        round_trip::<DaemonReleaseQuery>(json!({"channel":"nightly"}));
+        round_trip::<Option<DaemonRelease>>(Value::Null);
+        round_trip::<Option<DaemonRelease>>(json!({"version":"2.0.0", "channel":"stable"}));
+        assert_eq!(DaemonUpdate::NAME, "daemon.update");
+        round_trip::<DaemonUpdateParams>(json!({"target_version":"2.0.0"}));
+        round_trip::<DaemonUpdateParams>(
+            json!({"target_version":"2.0.0", "stage_only":true, "channel":"stable"}),
+        );
+        round_trip::<DaemonUpdateAccepted>(json!({"target_version":"2.0.0", "staged_only":true}));
+        round_trip::<DaemonUpdateAccepted>(
+            json!({"target_version":"2.0.0", "update_id":"attempt"}),
+        );
+        let failure = round_trip::<RpcError>(
+            json!({"code":"update_failed", "params":{"failure":{"code":"preflight_failed"}}}),
+        );
+        round_trip::<DaemonUpdateFailure>(failure.params["failure"].clone());
+    }
+
+    #[test]
+    fn maintenance_hello_error_and_outcome_shapes_are_frozen() {
+        let version = ProtocolVersion { major: 1, minor: 3 };
+        let error: RpcError = round_trip(json!({
+            "code":"protocol_mismatch",
+            "params":{
+                "local_major":1, "peer_major":2, "daemon_version":"1.2.0",
+                "protocol_version":{"major":1,"minor":3},
+                "update":{
+                    "installation":"service", "self_update":true, "staging":true,
+                    "channel":"stable", "agent_update":true, "agent_update_denied":true,
+                    "daemon_update_denied":true
+                }
+            }
+        }));
+        let data = ProtocolMismatchData::from_error(error.clone()).unwrap();
+        assert_eq!(data.protocol_version, version);
+        assert_eq!(data.daemon_version, "1.2.0");
+        assert!(data.update.daemon_update_denied);
+        let rejected = version
+            .negotiate(ProtocolVersion { major: 2, minor: 0 })
+            .unwrap_err();
+        assert_eq!(rejected.code, ErrorCode::ProtocolMismatch);
+        assert_eq!(data.add_to_error(rejected).unwrap(), error);
+        let update_outcome = json!({"id":"attempt", "from_version":"1.2.0", "target_version":"2.0.0", "status":"committed"});
+        round_trip::<UpdateOutcome>(update_outcome.clone());
+        let result: HelloResult = serde_json::from_value(json!({
+            "version":{"major":2,"minor":0}, "daemon_name":"host", "daemon_version":"2.0.0", "update_outcome":update_outcome
+        })).unwrap();
+        assert_eq!(
+            serde_json::to_value(result).unwrap()["update_outcome"],
+            update_outcome
+        );
+        round_trip::<UpdateOutcome>(json!({
+            "id":"attempt", "from_version":"1.2.0", "target_version":"2.0.0", "status":"rolled_back",
+            "reason":{"code":"candidate_exited", "exit_code":1}
+        }));
+    }
 
     #[test]
     fn failures_serialize_as_typed_codes() {

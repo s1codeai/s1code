@@ -4,15 +4,16 @@ use futures::{FutureExt, channel::oneshot, future::join_all, stream};
 use nsh_core::prelude::*;
 use s1_client_core::{
     Link, OfflineReason,
+    net::{SessionHandle, remote::Failure},
     updates::{self as core, Connection, Event, Handshake, Plan, Problem, Progress, Run, RunPhase},
 };
 use s1_protocol::{
-    ErrorCode, Op,
+    ErrorCode, Op, PROTOCOL_VERSION, RpcError,
     ops::{AgentRefresh, AgentUpdate, DaemonReleaseGet, DaemonRestart, DaemonUpdate, Empty},
     update::{
-        AgentUpdateFailure, AgentUpdateParams, AgentUpdateResult, DaemonRelease,
-        DaemonReleaseQuery, DaemonUpdateAccepted, DaemonUpdateFailure, DaemonUpdateParams,
-        RollbackReason,
+        AgentUpdateFailure, AgentUpdateParams, AgentUpdateResult, DaemonInstallation,
+        DaemonRelease, DaemonReleaseQuery, DaemonUpdateAccepted, DaemonUpdateFailure,
+        DaemonUpdateParams, ProtocolMismatchData, RollbackReason,
     },
 };
 use tokio::sync::watch;
@@ -263,10 +264,23 @@ fn hello<'a>(state: &'a State, live: &'a Live) -> Option<&'a s1_protocol::ops::H
         })
 }
 
-fn connection(live: &Live) -> Connection {
+fn connection(live: &Live, maintenance: Option<&ProtocolMismatchData>) -> Connection {
     let remote = live.remote.as_ref().map(|entry| &entry.status);
     if remote.is_some_and(|status| !status.preferences.enabled) {
         return Connection::TurnedOff;
+    }
+    if let Some(connection) = maintenance.and_then(|data| {
+        Connection::incompatible(PROTOCOL_VERSION.major, data.protocol_version.major)
+    }) {
+        return connection;
+    }
+    if let Some(failure) = remote.and_then(|status| status.failure) {
+        if failure == Failure::ClientUpdateRequired {
+            return Connection::ClientUpdateRequired;
+        }
+        if failure == Failure::DaemonUpdateRequired {
+            return Connection::DaemonUpdateRequired;
+        }
     }
     match live.link {
         Link::Online => Connection::Connected,
@@ -279,6 +293,14 @@ fn connection(live: &Live) -> Connection {
     }
 }
 
+fn maintenance<'a>(state: &'a State, live: &'a Live) -> Option<&'a ProtocolMismatchData> {
+    live.remote
+        .as_ref()
+        .map_or(state.primary_mismatch.as_ref(), |entry| {
+            entry.status.maintenance.as_ref()
+        })
+}
+
 fn plan(state: &State, fleet: &Fleet) -> Plan {
     let machines = state
         .slots
@@ -286,6 +308,8 @@ fn plan(state: &State, fleet: &Fleet) -> Plan {
         .map(|(id, live)| {
             let handshake = hello(state, live);
             let remote = live.remote.as_ref().map(|entry| &entry.status);
+            let maintenance = maintenance(state, live);
+            let connection = connection(live, maintenance);
             let store = &live.store;
             core::Machine {
                 id,
@@ -293,20 +317,28 @@ fn plan(state: &State, fleet: &Fleet) -> Plan {
                     .map(|status| status.label.as_str())
                     .or_else(|| handshake.map(|h| h.daemon_name.as_str()))
                     .unwrap_or(id),
-                connection: connection(live),
+                connection,
                 version: remote.and_then(|status| status.server_version.as_deref()),
                 hello: handshake,
+                maintenance: maintenance.filter(|data| {
+                    remote.is_some()
+                        || data.update.installation == Some(DaemonInstallation::AppBundled)
+                }),
                 bundled_here: id == LOCAL && cfg!(target_os = "macos"),
                 agent_updates: handshake
                     .is_some_and(|h| h.update.agent_update && !h.update.agent_update_denied),
                 daemon_updates: handshake.is_some_and(|h| !h.update.daemon_update_denied),
                 daemon_update: store.env().daemon_update(),
                 agents: store.env().agents(),
-                running: store
-                    .env()
-                    .threads()
-                    .filter(|thread| !thread.archived && store.status(thread).is_busy())
-                    .count() as u32,
+                running: if connection == Connection::DaemonUpdateRequired {
+                    0
+                } else {
+                    store
+                        .env()
+                        .threads()
+                        .filter(|thread| !thread.archived && store.status(thread).is_busy())
+                        .count() as u32
+                },
             }
         })
         .collect::<Vec<_>>();
@@ -503,7 +535,7 @@ pub fn view() -> UpdatesView {
                 has_agents,
                 has_daemons,
                 loading_release: fleet.loading_release,
-                connected: state.slots.values().any(|live| live.link == Link::Online),
+                connected: state.slots.values().any(release_host),
                 release_failure: fleet.release_failure.clone().map(Into::into),
             }
         })
@@ -523,6 +555,31 @@ async fn request<O: Op>(env: &str, params: &O::Params) -> Result<O::Output, s1_p
         .ok_or(ErrorCode::Disconnected)?
         .request::<O>(params)
         .await
+}
+
+fn release_host(live: &Live) -> bool {
+    live.link == Link::Online
+        || live
+            .remote
+            .as_ref()
+            .is_some_and(|entry| entry.status.maintenance.is_some())
+}
+
+fn maintenance_session(env: &str) -> Result<SessionHandle, RpcError> {
+    match crate::live::session(env) {
+        Some(crate::live::Session::Network(session)) => Ok(session),
+        #[cfg(target_arch = "wasm32")]
+        Some(crate::live::Session::Dev(_)) => Err(ErrorCode::UpdateUnsupported.into()),
+        None => Err(ErrorCode::Disconnected.into()),
+    }
+}
+
+fn recovery_required(env: &str) -> bool {
+    STATE.with_borrow(|state| {
+        state.slots.get(env).is_some_and(|live| {
+            connection(live, maintenance(state, live)) == Connection::DaemonUpdateRequired
+        })
+    })
 }
 
 pub fn check(refresh_agents: bool) {
@@ -554,11 +611,11 @@ pub fn check(refresh_agents: bool) {
         state
             .slots
             .iter()
-            .filter(|(_, live)| live.link == Link::Online)
+            .filter(|(_, live)| release_host(live))
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>()
     });
-    hosts.sort_by_key(|id| id != LOCAL);
+    hosts.sort_by_key(|id| (recovery_required(id), id != LOCAL));
     if hosts.is_empty() {
         FLEET.with_borrow_mut(|fleet| fleet.loading_release = false);
         changed();
@@ -568,13 +625,16 @@ pub fn check(refresh_agents: bool) {
     background_update(async move {
         let result = core::check_release(hosts, |id| async move {
             let epoch = handshake(&id).epoch;
-            let release = request::<DaemonReleaseGet>(
-                &id,
-                &DaemonReleaseQuery {
-                    channel: core::channel(VERSION),
-                },
-            )
-            .await?;
+            let params = DaemonReleaseQuery {
+                channel: core::channel(VERSION),
+            };
+            let release = if recovery_required(&id) {
+                maintenance_session(&id)?
+                    .maintenance_release(&params)
+                    .await?
+            } else {
+                request::<DaemonReleaseGet>(&id, &params).await?
+            };
             if handshake(&id).epoch != epoch {
                 return Err(ErrorCode::Disconnected.into());
             }
@@ -739,16 +799,24 @@ impl core::UpdateHost for Host {
         env: &str,
         params: DaemonUpdateParams,
     ) -> Result<DaemonUpdateAccepted, Problem> {
-        request::<DaemonUpdate>(env, &params)
-            .await
-            .map_err(Problem::from)
+        if recovery_required(env) {
+            maintenance_session(env)?.maintenance_update(&params).await
+        } else {
+            request::<DaemonUpdate>(env, &params).await
+        }
+        .map_err(Problem::from)
     }
 
     async fn restart(&self, env: &str) -> Result<(), ErrorCode> {
-        request::<DaemonRestart>(env, &Empty {})
-            .await
-            .map(|_| ())
-            .map_err(|error| error.code)
+        if recovery_required(env) {
+            maintenance_session(env)
+                .map_err(|error| error.code)?
+                .maintenance_restart()
+                .await
+        } else {
+            request::<DaemonRestart>(env, &Empty {}).await.map(|_| ())
+        }
+        .map_err(|error| error.code)
     }
 
     fn handshake(&self, env: &str) -> Handshake {

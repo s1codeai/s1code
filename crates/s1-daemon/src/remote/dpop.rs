@@ -142,12 +142,12 @@ mod tests {
             .unwrap();
         assert!(
             store
-                .ticket("token", "ticket", None, now, now + 300_000)
+                .ticket("token", "ticket", None, now, now + 300_000, false)
                 .is_err()
         );
         assert!(
             store
-                .ticket("token", "ticket", Some(&key), now, now + 300_000)
+                .ticket("token", "ticket", Some(&key), now, now + 300_000, false)
                 .is_err()
         );
         let url = "https://test.invalid/api/auth/websocket-ticket/rpc";
@@ -155,15 +155,19 @@ mod tests {
         assert!(verify(&jwt, "POST", url, Some("other"), now).is_err());
         let key = verify(&jwt, "POST", url, Some("token"), now).unwrap();
         store
-            .ticket("token", "ticket", Some(&key), now, now + 300_000)
+            .ticket("token", "ticket", Some(&key), now, now + 300_000, false)
             .unwrap();
-        assert!(store.admit("ticket", None, now).is_err());
+        assert!(store.admit("ticket", None, now, false).is_err());
         let url = "https://test.invalid/ws";
         let jwt = sign(url, "GET", "ticket", "three");
         let key = verify(&jwt, "GET", url, Some("ticket"), now).unwrap();
-        assert!(store.admit("ticket", Some(&key), now + 300_000).is_err());
-        store.admit("ticket", Some(&key), now).unwrap();
-        assert!(store.admit("ticket", Some(&key), now).is_err());
+        assert!(
+            store
+                .admit("ticket", Some(&key), now + 300_000, false)
+                .is_err()
+        );
+        store.admit("ticket", Some(&key), now, false).unwrap();
+        assert!(store.admit("ticket", Some(&key), now, false).is_err());
         let renewal_url = "https://test.invalid/oauth/token";
         let renewal = verify(
             &sign(renewal_url, "POST", "", "renew"),

@@ -24,7 +24,7 @@ use hyper::{body::Incoming, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
 pub use identity::Identity;
 use s1_protocol::remote::*;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::convert::Infallible;
 use std::io::{self, Write};
 use std::net::SocketAddr;
@@ -386,6 +386,19 @@ fn rejected(status: StatusCode, code: &str) -> Result<Reply, AuthError> {
     *reply.status_mut() = status;
     Ok(reply)
 }
+fn protocol_rejected() -> Result<Reply, AuthError> {
+    use s1_protocol::{ErrorCode, PROTOCOL_VERSION};
+    let mut reply = json(serde_json::json!({
+        "code": ErrorCode::ProtocolMismatch,
+        "protocol_version": PROTOCOL_VERSION,
+    }))?;
+    *reply.status_mut() = StatusCode::UPGRADE_REQUIRED;
+    reply.headers_mut().insert(
+        PROTOCOL_MAJOR,
+        header::HeaderValue::from(PROTOCOL_VERSION.major),
+    );
+    Ok(reply)
+}
 fn failure(error: AuthError) -> Reply {
     let reason = if let AuthError::Proof(reason) = &error {
         Some(reason.as_str())
@@ -418,17 +431,6 @@ fn failure(error: AuthError) -> Reply {
     r
 }
 
-#[derive(Deserialize)]
-struct UpgradeQuery {
-    #[serde(rename = "wsTicket")]
-    ticket: String,
-    dpop: Option<String>,
-    #[serde(rename = "protocolMajor")]
-    major: Option<u16>,
-    #[serde(rename = "environmentId")]
-    environment: Option<String>,
-}
-
 fn public(
     engine: &Arc<Engine>,
     origin: &Origin,
@@ -443,9 +445,18 @@ fn public(
         );
         r.headers_mut().insert(
             header::ACCESS_CONTROL_ALLOW_HEADERS,
-            header::HeaderValue::from_static(
-                "authorization, dpop, content-type, x-s1-protocol-major, x-s1-environment",
-            ),
+            header::HeaderValue::from_str(
+                &[
+                    "authorization",
+                    "dpop",
+                    "content-type",
+                    PROTOCOL_MAJOR,
+                    EXPECTED_ENVIRONMENT,
+                    MAINTENANCE,
+                ]
+                .join(", "),
+            )
+            .map_err(|_| AuthError::Unavailable)?,
         );
         return Ok(Some(r));
     }
@@ -584,17 +595,21 @@ fn upgrade(
 ) -> Result<Reply, AuthError> {
     let origin = engine.remote.get().ok_or(AuthError::Unavailable)?;
     let mut changes = origin.invalidation.subscribe();
-    let session = engine
-        .store()
-        .admit(&dpop::digest(query.ticket), key.as_ref(), now)?;
-    if query
-        .major
-        .is_some_and(|major| major != s1_protocol::PROTOCOL_VERSION.major)
+    let session = engine.store().admit(
+        &dpop::digest(query.ws_ticket),
+        key.as_ref(),
+        now,
+        query.maintenance,
+    )?;
+    if !query.maintenance
+        && query
+            .protocol_major
+            .is_some_and(|major| major != s1_protocol::PROTOCOL_VERSION.major)
     {
-        return Ok(empty(StatusCode::UPGRADE_REQUIRED));
+        return protocol_rejected();
     }
     if query
-        .environment
+        .environment_id
         .is_some_and(|id| id != origin.identity.id.to_string())
     {
         return Ok(empty(StatusCode::CONFLICT));
@@ -634,7 +649,7 @@ fn upgrade(
                 .locked()
                 .entry(session.id.clone())
                 .or_default() += 1;
-            crate::rpc::server::handle_as(
+            crate::rpc::server::handle(
                 engine.clone(),
                 s1_transport::websocket::connection(socket),
                 Principal::PairedClient {
@@ -642,6 +657,7 @@ fn upgrade(
                     session: session.id.clone(),
                 },
                 invalid,
+                query.maintenance,
             )
             .await;
             let mut sockets = origin.sockets.locked();
@@ -711,6 +727,11 @@ async fn route(
         if !scheme.eq_ignore_ascii_case(if key.is_some() { "DPoP" } else { "Bearer" }) {
             return Err(AuthError::Invalid);
         }
+        let maintenance = match request.headers().get(MAINTENANCE) {
+            None => false,
+            Some(value) if value == MAINTENANCE_VALUE => true,
+            Some(_) => return Err(AuthError::Request),
+        };
         let ticket = random_token()?;
         engine.store().ticket(
             &origin.signer.lookup(token, now)?,
@@ -718,12 +739,14 @@ async fn route(
             key.as_ref(),
             now,
             now + TICKET_MS,
+            maintenance,
         )?;
-        if let Some(major) = request.headers().get(PROTOCOL_MAJOR)
+        if !maintenance
+            && let Some(major) = request.headers().get(PROTOCOL_MAJOR)
             && major.to_str().ok().and_then(|v| v.parse::<u16>().ok())
                 != Some(s1_protocol::PROTOCOL_VERSION.major)
         {
-            return rejected(StatusCode::UPGRADE_REQUIRED, "protocol_mismatch");
+            return protocol_rejected();
         }
         if let Some(id) = request.headers().get(EXPECTED_ENVIRONMENT)
             && id.to_str().ok() != Some(origin.identity.id.to_string().as_str())
@@ -741,7 +764,10 @@ async fn route(
     }
     let query: UpgradeQuery = serde_urlencoded::from_str(request.uri().query().unwrap_or_default())
         .map_err(|_| AuthError::Invalid)?;
-    let key = proof(proof_header.or(query.dpop.as_deref()), Some(&query.ticket))?;
+    let key = proof(
+        proof_header.or(query.dpop.as_deref()),
+        Some(&query.ws_ticket),
+    )?;
     upgrade(engine, request, query, key, now, permit)
 }
 

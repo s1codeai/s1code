@@ -194,7 +194,7 @@ impl Service {
                                 candidate.stop().await?;
                                 child = self.spawn(&self.state.active_version, None)?;
                             } else {
-                                child = candidate;
+                                child = *candidate;
                             }
                             self.prune(artifacts).await;
                         }
@@ -379,7 +379,7 @@ impl Service {
             prepared = candidate.prepared(&update_id, self.prepared_timeout) => Some(prepared),
         };
         match prepared {
-            Some(Ok(())) => Ok(Trial::Ready(candidate)),
+            Some(Ok(())) => Ok(Trial::Ready(Box::new(candidate))),
             Some(Err(reason)) => {
                 candidate.stop().await?;
                 Ok(Trial::Failed(reason))
@@ -430,7 +430,7 @@ impl Service {
 }
 
 enum Trial {
-    Ready(ManagedChild),
+    Ready(Box<ManagedChild>),
     Failed(RollbackReason),
     Stopped,
 }

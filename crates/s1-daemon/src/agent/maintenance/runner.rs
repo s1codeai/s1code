@@ -172,19 +172,7 @@ impl Maintenance {
 
         let original = request.previous.action.as_ref().ok_or(NotUpdatable)?;
         let _coordinator = self.coordinate(request.kind, &original.lock).await?;
-        let sharing = launcher
-            .maintenance_siblings(request.kind)
-            .into_iter()
-            .filter_map(|(sibling, command)| {
-                let binary = Binary::find(&command)?;
-                request
-                    .previous
-                    .binary
-                    .as_ref()?
-                    .shares_installation(&binary)
-                    .then_some(sibling)
-            })
-            .collect::<Vec<_>>();
+        let sharing = sharing_installation(launcher, &request);
         let mut installation = self
             .exclusive(
                 id,
@@ -233,17 +221,7 @@ impl Maintenance {
             return Ok(AgentUpdateStatus::Unchanged);
         }
 
-        let confirmed = launcher
-            .maintenance_target(id)
-            .filter(|target| target.kind == selected.kind)
-            .ok_or(InstallationChanged)?;
-        if confirmed.command.program != selected.command.program
-            || confirmed.command.env != selected.command.env
-            || confirmed.custom != selected.custom
-            || Binary::find(&confirmed.command) != fresh.binary
-        {
-            return Err(InstallationChanged);
-        }
+        confirm_target(launcher, id, &selected, &fresh)?;
         let launch = update_command(&fresh, found.as_ref()).ok_or(NotUpdatable)?;
         let revision = self
             .revision
@@ -318,4 +296,40 @@ fn verified_status(
 fn lock_error(error: std::io::Error) -> AgentUpdateFailure {
     tracing::warn!(%error, "agent update lock failed");
     AgentUpdateFailure::CommandFailed { exit_code: None }
+}
+
+fn sharing_installation(launcher: &Launcher, request: &Request) -> Vec<String> {
+    launcher
+        .maintenance_siblings(request.kind)
+        .into_iter()
+        .filter_map(|(sibling, command)| {
+            let binary = Binary::find(&command)?;
+            request
+                .previous
+                .binary
+                .as_ref()?
+                .shares_installation(&binary)
+                .then_some(sibling)
+        })
+        .collect()
+}
+
+fn confirm_target(
+    launcher: &Launcher,
+    id: &str,
+    selected: &Target,
+    fresh: &Installation,
+) -> Result<(), AgentUpdateFailure> {
+    let confirmed = launcher
+        .maintenance_target(id)
+        .filter(|target| target.kind == selected.kind)
+        .ok_or(AgentUpdateFailure::InstallationChanged)?;
+    if confirmed.command.program != selected.command.program
+        || confirmed.command.env != selected.command.env
+        || confirmed.custom != selected.custom
+        || Binary::find(&confirmed.command) != fresh.binary
+    {
+        return Err(AgentUpdateFailure::InstallationChanged);
+    }
+    Ok(())
 }
