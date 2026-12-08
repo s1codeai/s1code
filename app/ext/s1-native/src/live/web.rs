@@ -114,7 +114,7 @@ pub fn opened(namespace: String, send: Callback<String>) {
     let hello = HelloParams {
         version: s1_protocol::version::PROTOCOL_VERSION,
         client_name: "s1code-web".into(),
-        client_version: env!("CARGO_PKG_VERSION").into(),
+        client_version: s1_protocol::update::VERSION.into(),
     };
     let _ = socket.send::<Hello>(&hello, Pending::Hello);
 }

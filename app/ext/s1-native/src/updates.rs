@@ -217,7 +217,8 @@ pub struct UpdatesView {
     pub has_agents: bool,
     pub has_daemons: bool,
     pub loading_release: bool,
-    pub local_online: bool,
+    pub connected: bool,
+    pub release_failure: Option<UpdateFailureView>,
 }
 
 struct Fleet {
@@ -225,6 +226,7 @@ struct Fleet {
     loading_release: bool,
     run: Option<Run>,
     run_id: u32,
+    release_failure: Option<Problem>,
     changed: watch::Sender<()>,
     later: Option<oneshot::Sender<()>>,
 }
@@ -236,6 +238,7 @@ impl Default for Fleet {
             loading_release: false,
             run: None,
             run_id: 0,
+            release_failure: None,
             changed: watch::channel(()).0,
             later: None,
         }
@@ -246,7 +249,7 @@ thread_local! {
     static FLEET: RefCell<Fleet> = RefCell::new(Fleet::default());
 }
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub use s1_protocol::update::VERSION;
 
 fn now() -> i64 {
     nsh_core::time::unix_ms() as i64
@@ -360,7 +363,7 @@ fn machine_view(
     let row = run.and_then(|run| {
         run.machines
             .iter()
-            .find(|row| row.id == machine.id && row.target.is_some())
+            .find(|row| row.id == machine.id && row.target.is_some() && !row.superseded(observed))
     });
     let progress = row.map_or_else(
         || core::observed_daemon_progress(observed),
@@ -500,7 +503,8 @@ pub fn view() -> UpdatesView {
                 has_agents,
                 has_daemons,
                 loading_release: fleet.loading_release,
-                local_online: connected(state, LOCAL),
+                connected: state.slots.values().any(|live| live.link == Link::Online),
+                release_failure: fleet.release_failure.clone().map(Into::into),
             }
         })
     })
@@ -511,72 +515,82 @@ pub fn changed() {
     topics::post_updates();
 }
 
-async fn request<O: Op>(env: &str, params: &O::Params) -> Result<O::Output, ErrorCode> {
+async fn request<O: Op>(env: &str, params: &O::Params) -> Result<O::Output, s1_protocol::RpcError> {
     if !STATE.with_borrow(|state| connected(state, env)) {
-        return Err(ErrorCode::Disconnected);
+        return Err(ErrorCode::Disconnected.into());
     }
     crate::live::session(env)
         .ok_or(ErrorCode::Disconnected)?
         .request::<O>(params)
         .await
-        .map_err(|error| error.code)
 }
 
 pub fn check(refresh_agents: bool) {
-    let start = FLEET.with_borrow_mut(|fleet| {
-        if fleet.loading_release {
-            false
-        } else {
-            fleet.loading_release = true;
-            true
-        }
-    });
-    if !start {
-        return;
-    }
-    changed();
-    background_update(async move {
-        let query = DaemonReleaseQuery {
-            channel: core::channel(VERSION),
-        };
-        let primary = handshake(LOCAL);
+    if refresh_agents {
         let ids = STATE.with_borrow(|state| {
             state
                 .slots
                 .iter()
                 .filter(|(_, live)| {
-                    refresh_agents
-                        && live.link == Link::Online
-                        && hello(state, live).is_some_and(|h| !h.update.agent_update_denied)
+                    live.link == Link::Online
+                        && hello(state, live).is_some_and(|hello| !hello.update.agent_update_denied)
                 })
                 .map(|(id, _)| id.clone())
                 .collect::<Vec<_>>()
         });
-        let fetch = async {
-            let reply = if primary.online {
-                match request::<DaemonReleaseGet>(LOCAL, &query).await {
-                    Ok(release) => release,
-                    Err(ErrorCode::UpdateUnsupported | ErrorCode::UnknownOp) => None,
-                    Err(code) => {
-                        eprintln!("daemon release lookup failed: {code:?}");
-                        None
-                    }
+        background_update(async move {
+            join_all(ids.iter().map(|id| async move {
+                if let Err(error) = request::<AgentRefresh>(id, &Empty {}).await {
+                    eprintln!("agent update check failed for {id}: {}", error.code);
                 }
-            } else {
-                None
-            };
-            if handshake(LOCAL).epoch == primary.epoch {
-                FLEET.with_borrow_mut(|fleet| fleet.release = reply);
-                changed();
-            }
-        };
-        let refresh = join_all(ids.iter().map(|id| async move {
-            if let Err(code) = request::<AgentRefresh>(id, &Empty {}).await {
-                eprintln!("agent update check failed for {id}: {code:?}");
-            }
-        }));
-        futures::join!(fetch, refresh);
+            }))
+            .await;
+        });
+    }
+    if FLEET.with_borrow_mut(|fleet| std::mem::replace(&mut fleet.loading_release, true)) {
+        return;
+    }
+    let mut hosts = STATE.with_borrow(|state| {
+        state
+            .slots
+            .iter()
+            .filter(|(_, live)| live.link == Link::Online)
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>()
+    });
+    hosts.sort_by_key(|id| id != LOCAL);
+    if hosts.is_empty() {
         FLEET.with_borrow_mut(|fleet| fleet.loading_release = false);
+        changed();
+        return;
+    }
+    changed();
+    background_update(async move {
+        let result = core::check_release(hosts, |id| async move {
+            let epoch = handshake(&id).epoch;
+            let release = request::<DaemonReleaseGet>(
+                &id,
+                &DaemonReleaseQuery {
+                    channel: core::channel(VERSION),
+                },
+            )
+            .await?;
+            if handshake(&id).epoch != epoch {
+                return Err(ErrorCode::Disconnected.into());
+            }
+            Ok(release)
+        })
+        .await;
+        FLEET.with_borrow_mut(|fleet| {
+            fleet.loading_release = false;
+            match result {
+                Ok(release) => {
+                    fleet.release = release;
+                    fleet.release_failure = None;
+                }
+                Err(error) => fleet.release_failure = Some(error),
+            }
+        });
         changed();
     });
 }
@@ -666,24 +680,19 @@ fn agent_observation(env: &str, id: &str) -> core::AgentObservation {
     let connection = handshake(env);
     STATE.with_borrow(|state| {
         let live = state.slots.get(env);
-        core::AgentObservation {
-            epoch: connection.epoch,
-            online: connection.online,
-            enabled: live.is_some_and(|live| {
-                live.remote
-                    .as_ref()
-                    .is_none_or(|remote| remote.status.preferences.enabled)
-            }),
-            state: live
-                .and_then(|live| {
-                    live.store
-                        .env()
-                        .agents()
-                        .iter()
-                        .find(|row| row.agent_id == id)
-                })
-                .and_then(|row| row.update.clone()),
-        }
+        let enabled = live.is_some_and(|live| {
+            live.remote
+                .as_ref()
+                .is_none_or(|remote| remote.status.preferences.enabled)
+        });
+        let agent = live.and_then(|live| {
+            live.store
+                .env()
+                .agents()
+                .iter()
+                .find(|row| row.agent_id == id)
+        });
+        core::AgentObservation::from_snapshot(connection.epoch, connection.online, enabled, agent)
     })
 }
 
@@ -709,6 +718,7 @@ impl core::UpdateHost for Host {
             },
         )
         .await
+        .map_err(|error| error.code)
     }
 
     fn agent_observation(&self, env: &str, id: &str) -> core::AgentObservation {
@@ -731,21 +741,14 @@ impl core::UpdateHost for Host {
     ) -> Result<DaemonUpdateAccepted, Problem> {
         request::<DaemonUpdate>(env, &params)
             .await
-            .map_err(|error| {
-                crate::state::with_store(env, |store| {
-                    store
-                        .env()
-                        .daemon_update()
-                        .filter(|update| update.target_version == params.target_version)
-                        .and_then(|update| update.failure.clone())
-                })
-                .flatten()
-                .map_or(Problem::Rpc(error), Problem::Daemon)
-            })
+            .map_err(Problem::from)
     }
 
     async fn restart(&self, env: &str) -> Result<(), ErrorCode> {
-        request::<DaemonRestart>(env, &Empty {}).await.map(|_| ())
+        request::<DaemonRestart>(env, &Empty {})
+            .await
+            .map(|_| ())
+            .map_err(|error| error.code)
     }
 
     fn handshake(&self, env: &str) -> Handshake {

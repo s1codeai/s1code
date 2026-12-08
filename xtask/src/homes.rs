@@ -222,13 +222,13 @@ const HOMES: &[Home] = &[
         fix: "apply project settings through `settings.update` so inherited fields are preserved",
     },
     Home {
-        name: "daemon-version",
+        name: "release-version",
         pattern: r#""S1_DAEMON_VERSION""#,
-        scan: &["crates/s1-daemon/src"],
+        scan: &["crates", "app/ext/s1-native/src"],
         extensions: RUST,
         code: Code::All,
-        homes: &["crates/s1-daemon/src/service/update.rs"],
-        fix: "get the compiled daemon version from crate::service::update::VERSION",
+        homes: &["crates/s1-protocol/src/update.rs"],
+        fix: "get the compiled release version from s1_protocol::update::VERSION",
     },
     Home {
         name: "daemon-database-path",

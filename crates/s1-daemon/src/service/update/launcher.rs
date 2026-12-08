@@ -15,7 +15,7 @@ use super::ipc::{
 };
 use super::release::{Preflight, channel, executable, publish, target_version, versions};
 use super::state::{
-    Pending, State, available, discard_completed, lock, restore, snapshot, snapshot_size,
+    Pending, State, available, discard_completed, lock, restore, snapshot, snapshot_fits,
     sync_directory,
 };
 use crate::atomic_file::{parent_directory, write_atomic_new};
@@ -80,8 +80,7 @@ pub(in crate::service) fn install_launcher(home: &Path, source: &Path) -> Result
     if executable(&root, VERSION).is_err() {
         let staging = tempfile::tempdir_in(versions(&root))?;
         copy_file(source, &staging.path().join("s1-daemon"))?;
-        let web = parent_directory(source).join("web");
-        if web.join("index.html").is_file() {
+        if let Some(web) = crate::remote::bundled_web(parent_directory(source)) {
             copy_tree(&web, &staging.path().join("web"))?;
         }
         publish(staging.path(), &root, VERSION)?;
@@ -250,8 +249,9 @@ impl Service {
         let database = Store::path(&self.home)
             .canonicalize()
             .map_err(|_| Failure::LauncherRejected)?;
-        let bytes = snapshot_size(&database).map_err(|_| Failure::LauncherRejected)?;
-        if (self.free)(&self.backups).map_err(|_| Failure::LauncherRejected)? < bytes {
+        if !snapshot_fits(&self.backups, &database, self.free)
+            .map_err(|_| Failure::LauncherRejected)?
+        {
             return Err(Failure::InsufficientDisk);
         }
         Ok(Pending {
@@ -327,6 +327,20 @@ impl Service {
         }
     }
 
+    fn validate_database(&self, pending: &Pending) -> Result<()> {
+        let path = Store::path(&self.home);
+        let current = match path.canonicalize() {
+            Ok(current) => current,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => path,
+            Err(error) => return Err(error.into()),
+        };
+        ensure!(
+            current == pending.database,
+            "pending update belongs to a different database"
+        );
+        Ok(())
+    }
+
     async fn trial(
         &self,
         pending: Pending,
@@ -335,6 +349,7 @@ impl Service {
     ) -> Result<Trial> {
         {
             let _daemon = serve_lock(&self.home, true)?;
+            self.validate_database(&pending)?;
             if let Err(error) = snapshot(&self.backups, &pending, self.free) {
                 tracing::warn!(%error, update_id = %pending.id, "could not snapshot daemon database");
                 return Ok(Trial::Failed(RollbackReason::DatabaseBackupFailed));
@@ -377,6 +392,7 @@ impl Service {
             .as_ref()
             .context("missing pending update")?;
         let _daemon = serve_lock(&self.home, true)?;
+        self.validate_database(pending)?;
         let restored = restore(&self.backups, pending)?;
         let status = if restored {
             UpdateOutcomeStatus::RolledBack

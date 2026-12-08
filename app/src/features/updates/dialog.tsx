@@ -9,7 +9,7 @@ import { isNarrow } from "../../ui/layout";
 import { Button } from "../../ui/Button";
 import { Dialog, DialogNotice } from "../../ui/Dialog";
 import { Txt } from "../../ui/Txt";
-import { skipText, updateMachineName } from "./presentation";
+import { skipText, updateFailure, updateMachineName } from "./presentation";
 
 type Request = { selection: UpdateSelection; envId?: string; agentId?: string };
 
@@ -96,7 +96,7 @@ export function UpdatePlan(props: { rows: UpdateMachineView[] }) {
 
 export function UpdateDialogHost() {
   const expanded = signal(false);
-  const readyToCheck = computed(() => request() !== null && updates().localOnline);
+  const readyToCheck = computed(() => request() !== null && updates().connected);
   watch(readyToCheck, (ready) => {
     if (ready) checkUpdates(false);
   });
@@ -138,11 +138,14 @@ export function UpdateDialogHost() {
       <If when={updates().loadingRelease}>
         <Txt size="small" tone="3" testID="updates-checking">{t("updates.checking")}</Txt>
       </If>
+      <If when={!updates().loadingRelease && updates().releaseFailure}>
+        {(failure) => <Txt size="small" tone="destructive">{t("updates.checkFailed", { reason: updateFailure(failure()) })}</Txt>}
+      </If>
       <If when={appTarget()}>
         {(version) => <Txt size="small" weight="medium">{t("updates.appPlan", { version: version() })}</Txt>}
       </If>
       <If when={rows().length > 0} else={
-        <If when={!updates().loadingRelease && !appTarget()}><Txt tone="3" testID="updates-current">{t("updates.current")}</Txt></If>
+        <If when={!updates().loadingRelease && !updates().releaseFailure && !appTarget()}><Txt tone="3" testID="updates-current">{t("updates.current")}</Txt></If>
       }>
         <UpdatePlan rows={rows()} />
       </If>

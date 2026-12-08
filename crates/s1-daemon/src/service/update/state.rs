@@ -157,11 +157,20 @@ pub(super) fn available(dir: &Path) -> io::Result<u64> {
     )
 }
 
-pub(super) fn snapshot_size(database: &Path) -> io::Result<u64> {
+fn snapshot_size(database: &Path) -> io::Result<u64> {
     ensure_database(database)?;
     DATABASE_FILES.into_iter().try_fold(0_u64, |total, suffix| {
         Ok(total.saturating_add(file_size(&sidecar(database, suffix))?.unwrap_or_default()))
     })
+}
+
+pub(super) fn snapshot_fits(
+    root: &Path,
+    database: &Path,
+    free: fn(&Path) -> io::Result<u64>,
+) -> io::Result<bool> {
+    let bytes = snapshot_size(database)?;
+    Ok(free(root)? >= bytes && free(parent_directory(database))? >= bytes)
 }
 
 fn ensure_database(database: &Path) -> io::Result<()> {
@@ -179,9 +188,8 @@ pub(super) fn snapshot(
         ensure_database(&backup.join("database"))?;
         return Ok(());
     }
-    let bytes = snapshot_size(&pending.database)?;
     ensure!(
-        free(root)? >= bytes && free(parent_directory(&pending.database))? >= bytes,
+        snapshot_fits(root, &pending.database, free)?,
         "insufficient space for database snapshot"
     );
     let staging = tempfile::tempdir_in(root)?;

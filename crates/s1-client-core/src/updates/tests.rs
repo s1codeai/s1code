@@ -479,6 +479,24 @@ async fn updates_stage_during_agents_then_finish_daemons_and_restart_bundle_last
             .collect::<Vec<_>>(),
         ["failed"]
     );
+    assert_eq!(
+        host.run
+            .borrow()
+            .machines
+            .iter()
+            .map(|m| m.agents_updated)
+            .sum::<u32>(),
+        1
+    );
+    assert_eq!(
+        host.run
+            .borrow()
+            .machines
+            .iter()
+            .filter(|m| m.daemon_updated)
+            .count(),
+        2
+    );
     host.trace.borrow_mut().clear();
     retry_daemons(
         &host,
@@ -489,6 +507,20 @@ async fn updates_stage_during_agents_then_finish_daemons_and_restart_bundle_last
     )
     .await;
     assert_eq!(*host.trace.borrow(), ["update failed"]);
+
+    let targets = {
+        let mut run = host.run.borrow_mut();
+        run.apply(Event::DaemonFinished("local", Err(Problem::Timeout)), 2);
+        run.apply(Event::Finished(Some(Problem::InvalidReply)), 2);
+        run.retry(3, Some("local"))
+    };
+    host.trace.borrow_mut().clear();
+    retry_daemons(&host, &[(&targets[0].0, &targets[0].1)]).await;
+    assert_eq!(
+        *host.trace.borrow(),
+        ["countdown", "restart local", "reconnect local"]
+    );
+    assert_eq!(host.run.borrow().app_failure, Some(Problem::InvalidReply));
 }
 
 #[tokio::test]
@@ -512,4 +544,76 @@ async fn updates_app_downloads_with_fleet_and_later_defers_installation() {
             Some(if restart { "install app" } else { "countdown" })
         );
     }
+}
+
+#[test]
+fn updates_preserve_typed_daemon_rpc_failures() {
+    let failure = s1_protocol::update::DaemonUpdateFailure::InsufficientDisk;
+    let err = s1_protocol::RpcError::new(ErrorCode::UpdateFailed)
+        .with("failure", serde_json::to_value(&failure).unwrap());
+    assert_eq!(Problem::from(err), Problem::Daemon(failure));
+    assert_eq!(
+        Problem::from(s1_protocol::RpcError::new(ErrorCode::InsufficientScope)),
+        Problem::Rpc(ErrorCode::InsufficientScope)
+    );
+}
+
+#[tokio::test]
+async fn updates_find_releases_through_connected_hosts_when_the_primary_cannot_check() {
+    let release = DaemonRelease {
+        version: "1.3.0".into(),
+        channel: ReleaseChannel::Stable,
+    };
+    let replies = [
+        Err(s1_protocol::RpcError::new(ErrorCode::InsufficientScope)),
+        Ok(Some(release.clone())),
+    ];
+    let result = check_release(replies, future::ready).await;
+    assert_eq!(result, Ok(Some(release)));
+    let failure = s1_protocol::RpcError::new(ErrorCode::UpdateFailed)
+        .with("failure", serde_json::json!({"code":"download_failed"}));
+    assert_eq!(
+        check_release([Err(failure)], future::ready).await,
+        Err(Problem::Daemon(
+            s1_protocol::update::DaemonUpdateFailure::DownloadFailed
+        ))
+    );
+}
+
+#[test]
+fn updates_show_live_daemon_progress_after_a_previous_run_finishes() {
+    let daemon = hello("1.0.0");
+    let plan = plan("1.2.0", None, None, &[machine("host", &daemon)]);
+    let mut run = Run::new(&plan, 0);
+    let update = DaemonUpdateState {
+        target_version: "1.3.0".into(),
+        phase: DaemonUpdatePhase::Downloading,
+        progress_percent: None,
+        failure: None,
+    };
+    assert_eq!(run.machines[0].daemon_progress(Some(&update)), None);
+    run.apply(Event::DaemonFinished("host", Ok(true)), 1);
+    run.apply(Event::Finished(None), 2);
+    assert_eq!(
+        run.machines[0].daemon_progress(Some(&update)),
+        Some(Progress::Downloading)
+    );
+}
+
+#[tokio::test]
+async fn updates_stop_waiting_when_the_agent_is_removed_from_a_live_snapshot() {
+    let agent = agent("test", "install", true);
+    let before = AgentObservation::from_snapshot(1, true, true, Some(&agent));
+    let offline = AgentObservation::from_snapshot(1, false, true, None);
+    assert!(offline.enabled);
+    let changes = stream::iter([
+        offline,
+        AgentObservation::from_snapshot(1, true, true, None),
+    ]);
+    assert_eq!(
+        wait_for_agent(changes, &before).await,
+        Err(Problem::Agent(
+            s1_protocol::update::AgentUpdateFailure::Interrupted
+        ))
+    );
 }

@@ -14,6 +14,7 @@ case "${2:-}" in
   *) exit 2 ;;
 esac
 source "$(dirname "$0")/lib/daemon.sh"
+export S1_TEST_RELEASE_VERSION=""
 if [ "$file" = "app/visual/updates.test.tsx" ]; then
   export S1_FAKE_AGENT_UPDATE_EXIT_CODE=7
 fi

@@ -30,6 +30,36 @@ pub enum Problem {
     Timeout,
 }
 
+impl From<s1_protocol::RpcError> for Problem {
+    fn from(mut error: s1_protocol::RpcError) -> Self {
+        if matches!(
+            error.code,
+            ErrorCode::UpdateFailed | ErrorCode::UpdateUnsupported
+        ) && let Some(failure) = error.params.remove("failure")
+        {
+            return serde_json::from_value(failure).map_or(Self::InvalidReply, Self::Daemon);
+        }
+        Self::Rpc(error.code)
+    }
+}
+
+pub async fn check_release<T, F>(
+    hosts: impl IntoIterator<Item = T>,
+    query: impl Fn(T) -> F,
+) -> Result<Option<s1_protocol::update::DaemonRelease>, Problem>
+where
+    F: Future<Output = Result<Option<s1_protocol::update::DaemonRelease>, s1_protocol::RpcError>>,
+{
+    let mut failure = Problem::Rpc(ErrorCode::Disconnected);
+    for host in hosts {
+        match query(host).await {
+            Ok(release) => return Ok(release),
+            Err(error) => failure = Problem::from(error),
+        }
+    }
+    Err(failure)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Progress {
     Agents,
@@ -63,12 +93,26 @@ pub struct MachineRun {
 }
 
 impl MachineRun {
-    pub fn progress(&self, observed: Option<&DaemonUpdateState>) -> Progress {
-        let matching = observed.filter(|state| {
+    fn matching<'a>(
+        &self,
+        observed: Option<&'a DaemonUpdateState>,
+    ) -> Option<&'a DaemonUpdateState> {
+        observed.filter(|state| {
             self.target
                 .as_ref()
                 .is_some_and(|target| state.target_version == target.version)
-        });
+        })
+    }
+
+    pub fn superseded(&self, observed: Option<&DaemonUpdateState>) -> bool {
+        !self.progress.active()
+            && observed.is_some()
+            && (self.matching(observed).is_none()
+                || observed_daemon_progress(observed).is_some_and(Progress::active))
+    }
+
+    pub fn progress(&self, observed: Option<&DaemonUpdateState>) -> Progress {
+        let matching = self.matching(observed);
         if self.progress == Progress::Waiting
             && let Some(progress) =
                 observed_daemon_progress(matching).filter(|progress| progress.active())
@@ -80,6 +124,9 @@ impl MachineRun {
 
     pub fn daemon_progress(&self, observed: Option<&DaemonUpdateState>) -> Option<Progress> {
         self.target.as_ref()?;
+        if self.superseded(observed) {
+            return observed_daemon_progress(observed);
+        }
         match self.progress {
             Progress::Done | Progress::Failed => Some(if self.daemon_failure.is_some() {
                 Progress::Failed
@@ -87,7 +134,8 @@ impl MachineRun {
                 Progress::Done
             }),
             Progress::Agents | Progress::Waiting => {
-                observed_daemon_progress(observed).filter(|progress| progress.active())
+                observed_daemon_progress(self.matching(observed))
+                    .filter(|progress| progress.active())
             }
             Progress::Downloading | Progress::Restarting => Some(self.progress),
         }
@@ -205,7 +253,9 @@ impl Run {
             Event::Finished(failure) => {
                 self.phase = RunPhase::Finished;
                 self.restart_at = None;
-                self.app_failure = failure;
+                if failure.is_some() {
+                    self.app_failure = failure;
+                }
             }
             Event::Postponed => {
                 self.machines.retain_mut(|machine| {
@@ -244,10 +294,6 @@ impl Run {
             .collect();
         if !targets.is_empty() {
             self.phase = RunPhase::Updating;
-            for machine in &mut self.machines {
-                machine.agents_updated = 0;
-                machine.daemon_updated = false;
-            }
         }
         targets
     }
@@ -320,6 +366,22 @@ pub struct AgentObservation {
     pub online: bool,
     pub enabled: bool,
     pub state: Option<AgentUpdateState>,
+}
+
+impl AgentObservation {
+    pub fn from_snapshot(
+        epoch: u64,
+        online: bool,
+        enabled: bool,
+        agent: Option<&s1_protocol::model::AgentInfo>,
+    ) -> Self {
+        Self {
+            epoch,
+            online,
+            enabled: enabled && (!online || agent.is_some()),
+            state: agent.and_then(|row| row.update.clone()),
+        }
+    }
 }
 
 fn agent_result(update: &AgentUpdateState) -> Option<Result<bool, Problem>> {
@@ -519,21 +581,27 @@ pub async fn execute(host: &impl UpdateHost, plan: &Plan) {
         }
     };
     let (_, _, mut app_result) = futures::join!(join_all(staging), fleet, download);
-    if !bundled.is_empty() || plan.app.is_some() && app_result.is_ok() {
-        host.event(Event::Countdown);
-        if host.restart_now().await {
-            host.event(Event::Installing);
-            run_daemons(host, &bundled).await;
-            if let Some(app) = &plan.app
-                && app_result.is_ok()
-            {
-                app_result = host.install_app(app).await;
-            }
-        } else {
-            host.event(Event::Postponed);
+    let needs_restart = !bundled.is_empty() || plan.app.is_some() && app_result.is_ok();
+    if needs_restart && confirm_restart(host).await {
+        run_daemons(host, &bundled).await;
+        if let Some(app) = &plan.app
+            && app_result.is_ok()
+        {
+            app_result = host.install_app(app).await;
         }
     }
     host.event(Event::Finished(app_result.err()));
+}
+
+async fn confirm_restart(host: &impl UpdateHost) -> bool {
+    host.event(Event::Countdown);
+    if host.restart_now().await {
+        host.event(Event::Installing);
+        true
+    } else {
+        host.event(Event::Postponed);
+        false
+    }
 }
 
 async fn run_daemons(host: &impl UpdateHost, targets: &[(&str, &DaemonTarget)]) {
@@ -545,6 +613,13 @@ async fn run_daemons(host: &impl UpdateHost, targets: &[(&str, &DaemonTarget)]) 
 }
 
 pub async fn retry_daemons(host: &impl UpdateHost, targets: &[(&str, &DaemonTarget)]) {
-    run_daemons(host, targets).await;
+    let (bundled, remotes): (Vec<_>, Vec<_>) = targets
+        .iter()
+        .copied()
+        .partition(|(_, target)| target.action == DaemonAction::RestartBundled);
+    run_daemons(host, &remotes).await;
+    if !bundled.is_empty() && confirm_restart(host).await {
+        run_daemons(host, &bundled).await;
+    }
     host.event(Event::Finished(None));
 }

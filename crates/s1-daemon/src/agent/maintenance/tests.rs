@@ -369,6 +369,26 @@ async fn maintenance_already_current_skips_the_installer() {
 }
 
 #[tokio::test]
+async fn maintenance_skips_a_shared_installation_already_relinked_by_an_update() {
+    let fixture = Fixture::new("exit 3", true);
+    let queued = fixture.request().await;
+    let stale = fixture.request().await;
+    let link_path = fixture.path("bin/codex");
+    let old = link_path.canonicalize().unwrap();
+    let new = old.with_file_name("codex-v2");
+    std::fs::copy(old, &new).unwrap();
+    std::fs::remove_file(&link_path).unwrap();
+    link(&link_path, &new);
+    assert_eq!(
+        fixture.run(stale).await,
+        Err(AgentUpdateFailure::InstallationChanged)
+    );
+    fixture.set_version("2.0.0");
+    assert_eq!(fixture.run(queued).await, Ok(AgentUpdateStatus::Unchanged));
+    assert!(!fixture.path("installs").exists());
+}
+
+#[tokio::test]
 async fn maintenance_reprobes_after_success_and_reports_still_outdated() {
     let fixture = Fixture::new(r#"printf '2.0.0\n' > "$HOME/version""#, true);
     let request = fixture.request().await;
@@ -468,6 +488,7 @@ async fn maintenance_waits_for_work_from_an_alias_and_queues_new_work() {
         ..target.command
     };
     let existing = fixture.maintenance.work("work-codex", Some(&alias)).await;
+    let held_revision = existing.revision();
     let update = fixture.run(request);
     tokio::pin!(update);
     pending(update.as_mut()).await;
@@ -481,7 +502,7 @@ async fn maintenance_waits_for_work_from_an_alias_and_queues_new_work() {
     assert!(!fixture.path("installs").exists());
     drop(existing);
     assert_eq!(update.await, Ok(AgentUpdateStatus::Succeeded));
-    drop(new_work.await);
+    assert_ne!(new_work.await.revision(), held_revision);
 }
 
 #[tokio::test]

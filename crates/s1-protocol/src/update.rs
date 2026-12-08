@@ -2,6 +2,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{AgentInfo, Timestamp};
 
+pub const VERSION: &str = match option_env!("S1_DAEMON_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 crate::string_enum! {
     pub enum ReleaseChannel {
         Stable => "stable",

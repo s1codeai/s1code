@@ -56,15 +56,32 @@ fn stage_binary(runtime: &Path, version: &str) -> std::path::PathBuf {
 }
 
 async fn launch_ready(home: &Path, socket: &Path) -> Child {
+    let agents = s1_provider::AgentRegistry::builtin()
+        .specs()
+        .iter()
+        .map(|agent| json!({"agent_id": agent.id, "enabled": false}))
+        .collect::<Vec<_>>();
+    fs::write(
+        home.join("settings.json"),
+        serde_json::to_vec(&json!({
+            "providers_migrated": true,
+            "agents": agents,
+            "maintenance": {"agent_update_checks": false},
+        }))
+        .unwrap(),
+    )
+    .unwrap();
     let mut launcher = tokio::process::Command::new(env!("CARGO_BIN_EXE_s1-daemon"))
         .arg("--home")
         .arg(home)
         .arg("--socket")
         .arg(socket)
         .arg("service-launcher")
+        .env_clear()
+        .env("HOME", home)
+        .env("SHELL", "/bin/sh")
+        .env("PATH", "/usr/bin:/bin")
         .env("S1_LOG", "info")
-        .env_remove("S1_REMOTE_BIND")
-        .env_remove("S1_SERVICE_LAUNCHER_CONTEXT")
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()

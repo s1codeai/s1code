@@ -202,6 +202,12 @@ fn versions_require_an_exact_newer_pin_on_the_requested_track() {
         target_version(TARGET, "0.0.1", Some(ReleaseChannel::Stable)),
         Err(Failure::ReleaseNotFound)
     );
+    for requested in [None, Some(ReleaseChannel::Nightly)] {
+        assert_eq!(
+            target_version(TARGET, "0.0.1", requested),
+            Err(Failure::ReleaseNotFound)
+        );
+    }
     for invalid in [
         "../9.0.0",
         "v9.0.0",

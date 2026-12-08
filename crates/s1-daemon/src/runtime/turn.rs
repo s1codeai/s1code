@@ -188,9 +188,14 @@ impl Runtime {
                 SystemCode::AgentDisabled,
             ));
         }
-        self.provider_work = Some(self.shared.launcher.provider_work(&thread.agent_id).await);
-        if self.conn.is_some() {
-            return Ok(());
+        let work = self.shared.launcher.provider_work(&thread.agent_id).await;
+        let installation_revision = work.revision();
+        self.provider_work = Some(work);
+        if let Some(conn) = &self.conn {
+            if conn.installation_revision == installation_revision {
+                return Ok(());
+            }
+            self.drop_conn();
         }
         let mut config = self.session_config(&thread, spec.kind);
         if config.mcp.is_some() {
@@ -215,6 +220,7 @@ impl Runtime {
             .await
             .map_err(|error| start_failure(&thread.agent_id, &error))?;
         self.conn = Some(Conn {
+            installation_revision,
             agent_id: thread.agent_id.clone(),
             steer: self
                 .shared

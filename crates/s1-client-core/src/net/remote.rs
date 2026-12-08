@@ -1056,7 +1056,7 @@ async fn dial(
             super::session::greet(
                 &mut conn,
                 "s1code",
-                env!("CARGO_PKG_VERSION"),
+                s1_protocol::update::VERSION,
                 Some(&entry.id),
             )
             .await
