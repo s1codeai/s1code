@@ -4971,6 +4971,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "futures",
+ "nix",
  "s1-wire",
  "serde",
  "serde_json",
