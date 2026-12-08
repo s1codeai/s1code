@@ -479,6 +479,24 @@ async fn updates_stage_during_agents_then_finish_daemons_and_restart_bundle_last
             .collect::<Vec<_>>(),
         ["failed"]
     );
+    assert_eq!(
+        host.run
+            .borrow()
+            .machines
+            .iter()
+            .map(|m| m.agents_updated)
+            .sum::<u32>(),
+        1
+    );
+    assert_eq!(
+        host.run
+            .borrow()
+            .machines
+            .iter()
+            .filter(|m| m.daemon_updated)
+            .count(),
+        2
+    );
     host.trace.borrow_mut().clear();
     retry_daemons(
         &host,

@@ -244,10 +244,6 @@ impl Run {
             .collect();
         if !targets.is_empty() {
             self.phase = RunPhase::Updating;
-            for machine in &mut self.machines {
-                machine.agents_updated = 0;
-                machine.daemon_updated = false;
-            }
         }
         targets
     }
