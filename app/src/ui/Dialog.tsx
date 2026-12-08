@@ -1,40 +1,113 @@
-import { Scroll, View, type JSX } from "nsh";
+import { keymap, Scroll, View, type JSX, type ViewRef } from "nsh";
 import { Dialog as BaseDialog } from "nsh/base";
-import { IconButton } from "./IconButton";
+import { watch } from "../lib/reactive";
+import { Button } from "./Button";
 import { isNarrow } from "./layout";
 import { Sheet } from "./Sheet";
 import { Txt } from "./Txt";
 import { raised } from "./styles";
 
+export type DialogSize = "small" | "default" | "wide";
+
 export type DialogProps = {
   open: boolean;
   title: string;
-  closeLabel: string;
+  dismissLabel: string;
+  dismissTestID?: string;
+  dismissRef?: (button: ViewRef) => void;
+  busy?: boolean;
   testID?: string;
-  children: JSX.Element;
-  actions: JSX.Element;
-  onOpen: () => void;
+  size?: DialogSize;
+  meta?: JSX.Element;
+  children?: JSX.Element;
+  status?: JSX.Element;
+  actions?: JSX.Element;
+  onSubmit?: () => void;
+  onAlternate?: () => void;
+  onOpen?: () => void;
   onOpenChange: (open: boolean) => void;
+};
+
+const widths: Record<DialogSize, string> = {
+  small: "w-[380px]",
+  default: "w-[480px]",
+  wide: "w-[560px]",
 };
 
 function Content(props: DialogProps) {
   return (
-    <>
-      <Scroll class="min-h-0 shrink" contentClass="gap-2 px-3 pt-2 pb-3">
-        <View class="min-h-7 flex-row items-center gap-2">
-          <Txt tone="3" weight="medium" grow>{props.title}</Txt>
-          <IconButton icon="close" size={24} label={props.closeLabel} onPress={() => props.onOpenChange(false)} testID="dialog-close" />
-        </View>
-        {props.children}
-      </Scroll>
-      <View class="shrink-0 flex-row items-center justify-end gap-2 border-t border-line-1 px-3 py-2">
+    <View class="min-h-0 shrink">
+      <View class="min-h-6 shrink-0 flex-row items-center gap-3 px-4 pt-3.5">
+        <Txt size="title" weight="semibold" grow lines={1} testID="dialog-title">{props.title}</Txt>
+        {props.meta}
+      </View>
+      <If when={props.children}>
+        {(body) => <Scroll class="min-h-0 shrink" contentClass="gap-3 px-4 pt-3 pb-0.5">{body()}</Scroll>}
+      </If>
+      <View class="shrink-0 flex-row flex-wrap items-center justify-end gap-2 px-4 pb-3.5 pt-3.5">
+        <If when={props.status}>
+          {(status) => <View class="min-h-7 min-w-[140px] flex-1 flex-row items-center gap-1.5 pr-1">{status()}</View>}
+        </If>
+        <Button label={props.dismissLabel} disabled={props.busy} buttonRef={(button) => props.dismissRef?.(button)}
+          testID={props.dismissTestID ?? "dialog-close"} onPress={() => props.onOpenChange(false)} />
         {props.actions}
       </View>
-    </>
+    </View>
+  );
+}
+
+export function DialogField(props: { label: string; hint?: string; testID?: string; children: JSX.Element }) {
+  return (
+    <View class="min-w-0 gap-x-3 gap-y-1" classList={{ "flex-row items-start": !isNarrow() }} testID={props.testID}>
+      <View class="shrink-0 justify-center" classList={{ "h-7 w-[92px]": !isNarrow() }}>
+        <Txt tone="3" lines={1}>{props.label}</Txt>
+      </View>
+      <View class="min-w-0 gap-1" classList={{ "flex-1": !isNarrow() }}>
+        <View class="min-h-7 min-w-0 flex-row items-center gap-2">{props.children}</View>
+        <If when={props.hint}>{(hint) => <Txt size="small" tone="3">{hint()}</Txt>}</If>
+      </View>
+    </View>
+  );
+}
+
+export function DialogNotice(props: { tone: "error" | "neutral"; title?: string; testID?: string; children: JSX.Element }) {
+  return (
+    <View
+      testID={props.testID}
+      class="min-w-0 gap-0.5 rounded-(--radius-row) px-2.5 py-2"
+      classList={{
+        "bg-destructive/10": props.tone === "error",
+        "bg-surface-2": props.tone === "neutral",
+      }}
+    >
+      <If when={props.title}>
+        {(title) => <Txt size="small" weight="medium" tone={props.tone === "error" ? "destructive" : "2"}>{title()}</Txt>}
+      </If>
+      {props.children}
+    </View>
   );
 }
 
 export function Dialog(props: DialogProps) {
+  let opened = false;
+  watch(() => props.open, (open) => {
+    if (!open) {
+      opened = false;
+      return;
+    }
+    return keymap.bind({
+      "mod+enter": () => props.onSubmit?.(),
+      "mod+shift+enter": () => props.onAlternate?.(),
+    }, { when: "always" });
+  });
+  const onOpen = () => {
+    if (opened) return;
+    opened = true;
+    props.onOpen?.();
+  };
+  const change = (open: boolean) => {
+    if (open || !props.busy) props.onOpenChange(open);
+  };
   return (
     <If
       when={isNarrow()}
@@ -45,16 +118,18 @@ export function Dialog(props: DialogProps) {
           animation="fade"
           role="alertdialog"
           accessibilityLabel={props.title}
-          onOpen={props.onOpen}
-          onOpenChange={(event) => props.onOpenChange(event.open)}
-          class={`m-auto w-[400px] max-w-[92%] max-h-[85%] overflow-hidden rounded-(--radius-files) ${raised} shadow-sm`}
+          closeOnEscape={props.busy !== true}
+          closeOnBackdropPress={props.busy !== true}
+          onOpen={onOpen}
+          onOpenChange={(event) => change(event.open)}
+          class={`mx-auto mt-[14%] mb-auto ${widths[props.size ?? "default"]} max-w-[92%] max-h-[70%] overflow-hidden rounded-(--radius-menu) ${raised} shadow-xl`}
           backdropClass="bg-scrim"
         >
-          <Content {...props} />
+          <Content {...props} onOpenChange={change} />
         </BaseDialog>
       }
     >
-      <Sheet open={props.open} label={props.title} testID={props.testID} onOpen={props.onOpen} onOpenChange={props.onOpenChange}>
+      <Sheet open={props.open} label={props.title} testID={props.testID} onOpen={onOpen} onOpenChange={change}>
         <View
           class="min-h-0 shrink"
           style={{
@@ -63,7 +138,7 @@ export function Dialog(props: DialogProps) {
             paddingBottom: "env(safe-area-inset-bottom)",
           }}
         >
-          <Content {...props} />
+          <Content {...props} onOpenChange={change} />
         </View>
       </Sheet>
     </If>

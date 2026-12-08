@@ -36,6 +36,7 @@ import { sideScope, ThreadScopeContext } from "../thread/scope";
 import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, bringToMainChat, paneThread, sideChatAnswer, type LauncherKind } from "./actions";
 import { describePane, paneBadge, terminalNumber, type ChatPane, type TerminalPane } from "./tabs";
 import { DiffPanel } from "./DiffPanel";
+import { HistoryPanel } from "./HistoryPanel";
 import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { PullRequestPanel } from "./PullRequestPanel";
@@ -315,6 +316,9 @@ export function Workbench() {
           <>
             <If when={pane().kind === "changes"}>
               <DiffPanel width={width()} />
+            </If>
+            <If when={workbenchPanes().some((entry) => entry.kind === "history")}>
+              <HistoryPanel active={pane().kind === "history"} />
             </If>
             <If when={pane().kind === "files" || pane().kind === "file"}>
               <FilesPanel path={filePane(pane())?.path ?? null} />

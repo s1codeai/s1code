@@ -33,6 +33,7 @@ use crate::rpc::Op;
 use crate::settings::{Settings, SettingsUpdateParams};
 use crate::source_control::{
     SourceControlAppAccess, SourceControlAppAccessInput, SourceControlDiscoveryResult,
+    SourceControlPublishPreview, SourceControlPublishPreviewInput,
     SourceControlPublishRepositoryInput, SourceControlPublishRepositoryResult,
     SourceControlRepositoryInfo, SourceControlRepositoryLookupInput, SourceControlSignInInput,
     SourceControlSignInPrompt, SourceControlSignInResult,
@@ -444,6 +445,9 @@ op_table! {
 
     SettingsGet = "settings.get": Empty => Settings;
     SettingsUpdate = "settings.update": SettingsUpdateParams => Settings;
+    ForgeList = "sourceControl.list": crate::forge_list::ForgeListInput => crate::forge_list::ForgeListPage;
+    ForgePullRequestGet = "sourceControl.pullRequest.get": crate::forge_list::ForgePullRequestInput => Box<crate::pull_request::panel::PullRequestPanel>;
+    ForgeIssueGet = "sourceControl.issue.get": crate::forge_list::ForgeListTarget => Box<crate::issue::IssueDetail>;
     SourceControlDiscover = "server.discoverSourceControl": Empty => SourceControlDiscoveryResult;
     SourceControlSignInStart = "sourceControl.signInStart": SourceControlSignInInput => SourceControlSignInPrompt;
     SourceControlSignInWait = "sourceControl.signInWait": SourceControlSignInInput => SourceControlSignInResult;
@@ -467,6 +471,7 @@ op_table! {
     ProjectWorktreeRefsGet = "project.worktree.refs": ProjectRef => ProjectWorktreeRefs;
     ProjectCreateNew = "projects.createNew": ProjectCreateNewParams => ProjectCreateNewResult;
     SourceControlLookupRepository = "sourceControl.lookupRepository": SourceControlRepositoryLookupInput => SourceControlRepositoryInfo;
+    SourceControlPublishPreviewGet = "sourceControl.publishPreview": SourceControlPublishPreviewInput => SourceControlPublishPreview;
     SourceControlPublishRepository = "sourceControl.publishRepository": SourceControlPublishRepositoryInput => SourceControlPublishRepositoryResult;
     ProjectCloneStart = "projectClone.start": ProjectCloneStartParams => ProjectCloneStartResult;
     ProjectCloneCancel = "projectClone.cancel": ProjectCloneActionParams => ProjectCloneActionResult;
@@ -502,6 +507,7 @@ op_table! {
     GitDiffGet = "git.diff": GitDiffParams => GitDiff;
     GitRefsList = "git.refs": ThreadRef => GitRefs;
     GitCommitsList = "git.commits": GitCommitsParams => Vec<GitCommit>;
+    GitHistoryGet = "git.history": crate::git_history::GitHistoryParams => crate::git_history::GitHistory;
     GitActionInfoGet = "git.action.info": ThreadRef => GitActionInfo;
     GitCommitMessageGenerate = "git.commit.message": GitCommitMessageParams => GitCommitMessage;
     GitPull = "git.pull": ThreadRef => GitPullResult;

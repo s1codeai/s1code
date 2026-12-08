@@ -62,9 +62,15 @@ impl Engine {
             .create_repository(&input.repository, input.visibility)
             .await
             .map_err(|error| error.rpc("source_control_repository"))?;
+        let repository_url = repository.url.clone();
         let result = git
-            .publish_new_remote(repository, preferred, branch, input.protocol)
-            .await;
+            .publish_new_remote(repository, preferred, branch.clone(), input.protocol)
+            .await
+            .map_err(|error| {
+                error
+                    .with("repository_url", repository_url)
+                    .with("branch", branch)
+            });
         let shared = self.runtime_shared();
         let head = thread_status::publish_checkout_branch(shared, &root, &git).await;
         drop(checkout);
@@ -101,7 +107,10 @@ impl Git {
                 repository.ssh_url.clone()
             }
         };
-        let remote_name = self.add_publish_remote(preferred, &remote_url).await?;
+        let remote_name = self
+            .add_publish_remote(preferred, &remote_url)
+            .await
+            .map_err(|error| error.with("remote_url", remote_url.clone()))?;
         let status = if self.head().await.is_some() {
             if let Err(error) = self.push_published_branch(&remote_name, &branch).await {
                 let reason = error.params.get("reason").and_then(Value::as_str);

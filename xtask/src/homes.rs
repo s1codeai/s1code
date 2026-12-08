@@ -38,6 +38,24 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "middle-text",
+        pattern: r"\bfunction\s+MiddleTxt\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/Txt.tsx"],
+        fix: "use MiddleTxt from `app/src/ui/Txt.tsx`",
+    },
+    Home {
+        name: "diff-colors",
+        pattern: r"\bconst\s+diffColors\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/PatchView.tsx"],
+        fix: "use diffColors from `app/src/ui/PatchView.tsx`",
+    },
+    Home {
         name: "git-process",
         pattern: r#"\bCommand\s*::\s*new\s*\(\s*"(?:git|gh)"\s*\)"#,
         scan: &["crates/s1-daemon/src"],
@@ -63,6 +81,15 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["crates/s1-daemon/src/agent/path.rs"],
         fix: "search PATH with `crate::agent::path::find_executable` and extend it with `prepend_path`",
+    },
+    Home {
+        name: "project-settings-overrides",
+        pattern: r"\.project_settings_overrides\s*\.\s*(?:entry|insert|remove)\s*\(",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/settings.rs"],
+        fix: "apply project settings through `settings.update` so inherited fields are preserved",
     },
     Home {
         name: "atomic-write",
@@ -164,6 +191,15 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["app/src/lib/timers.ts"],
         fix: "schedule with `nextFrame`, `wait`, or `pending()`, which cancel with their owner",
+    },
+    Home {
+        name: "file-panel-state",
+        pattern: r"\bfunction\s+FilePanel(?:Loading|Error)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/workbench/FileView.tsx"],
+        fix: "use the workbench file panel's loading or error state",
     },
     Home {
         name: "clipboard-write",

@@ -23,11 +23,14 @@ use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
+use crate::codes::ForgeListKind;
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
+use crate::forge_list::{self, ForgeListOptions, ForgeListView, ForgeTargetView, ForgeThreadView};
+use crate::git_history::{self, GitHistoryView, HistoryLanesView};
 use crate::issues::{self, IssueActionResult, IssueKeyView, IssueLoad};
 use crate::pr_panel::{
     self, PullRequestPanelKey, PullRequestPanelLoad, PullRequestStackLoad, StackPinView,
@@ -35,8 +38,8 @@ use crate::pr_panel::{
 };
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{
-    self, AppSignInView, NewProjectView, PublishRepositoryOptions, PublishRepositoryView,
-    RepositoryLookupView, SourceControlDiscoveryView,
+    self, AppSignInView, NewProjectView, PublishPreviewView, PublishRepositoryOptions,
+    PublishRepositoryView, RepositoryLookupView, SourceControlDiscoveryView,
 };
 use crate::state::local;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
@@ -263,6 +266,13 @@ impl Client {
 
     pub async fn create_named_project(env_id: String, name: String) -> NewProjectView {
         source_control::create_project(&env_id, name).await
+    }
+
+    pub async fn publish_repository_preview(
+        env_id: String,
+        repository: String,
+    ) -> PublishPreviewView {
+        source_control::publish_preview(&env_id, repository).await
     }
 
     pub async fn publish_repository(
@@ -772,6 +782,35 @@ impl Client {
         issues::unlink(&env_id, thread_id, key).await
     }
 
+    pub async fn forge_list(
+        env_id: String,
+        options: ForgeListOptions,
+        more: bool,
+    ) -> ForgeListView {
+        forge_list::list(&env_id, options, more).await
+    }
+
+    pub fn forge_threads(
+        env_id: String,
+        kind: ForgeListKind,
+        target: ForgeTargetView,
+    ) -> Vec<ForgeThreadView> {
+        forge_list::threads(&env_id, kind, target)
+    }
+
+    pub async fn forge_pull_request(
+        env_id: String,
+        target: ForgeTargetView,
+        tab: PullRequestPanelTab,
+        cursor: Option<String>,
+    ) -> PullRequestPanelLoad {
+        forge_list::pull_request(&env_id, target, tab, cursor).await
+    }
+
+    pub async fn forge_issue(env_id: String, target: ForgeTargetView) -> IssueLoad {
+        forge_list::issue(&env_id, target).await
+    }
+
     pub async fn issue_detail(env_id: String, thread_id: String, key: IssueKeyView) -> IssueLoad {
         issues::load(&env_id, thread_id, key).await
     }
@@ -793,6 +832,31 @@ impl Client {
         cursor: Option<String>,
     ) -> PullRequestPanelLoad {
         pr_panel::load(&env_id, thread_id, key, tab, cursor).await
+    }
+
+    pub fn preferred_pull_request_merge_method(
+        env_id: String,
+        project_id: String,
+        allowed: Vec<PullRequestMergeMethod>,
+        current: Option<PullRequestMergeMethod>,
+        last_selected: PullRequestMergeMethod,
+    ) -> Option<PullRequestMergeMethod> {
+        if !local(&env_id) {
+            return None;
+        }
+        let methods = allowed.into_iter().map(Into::into).collect::<Vec<_>>();
+        crate::state::with_store(|store| {
+            store
+                .env()
+                .preferred_pull_request_merge_method(
+                    &ProjectId::from_raw(project_id),
+                    &methods,
+                    current.map(Into::into),
+                    last_selected.into(),
+                )
+                .map(Into::into)
+        })
+        .flatten()
     }
 
     pub async fn merge_pull_request(
@@ -1034,6 +1098,15 @@ impl Client {
 
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {
         workbench::summary(&env_id, thread_id).await
+    }
+
+    pub async fn git_history(
+        env_id: String,
+        thread_id: String,
+        cursor: Option<String>,
+        previous: Option<HistoryLanesView>,
+    ) -> GitHistoryView {
+        git_history::history(&env_id, thread_id, cursor, previous).await
     }
 
     pub async fn git_diff(

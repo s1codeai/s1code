@@ -92,6 +92,7 @@ pub struct ThreadOptions {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct GitStatusView {
     pub branch: Option<String>,
+    pub head_sha: Option<String>,
     pub dirty_files: u32,
     pub ahead: u32,
     pub behind: u32,
@@ -120,6 +121,7 @@ impl Bridge<GitStatusView> for GitStatus {
     fn bridge(self) -> GitStatusView {
         GitStatusView {
             branch: self.branch,
+            head_sha: self.head_sha,
             dirty_files: self.dirty_files,
             ahead: self.ahead,
             behind: self.behind,

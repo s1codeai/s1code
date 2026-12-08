@@ -5,6 +5,7 @@ use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::project_clone::ProjectCloneSnapshot;
+use s1_protocol::pull_request::PullRequestMergeMethod;
 use s1_protocol::settings::Settings;
 use s1_protocol::workbench::GitPullResult;
 use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
@@ -151,6 +152,25 @@ impl EnvState {
 
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    pub fn preferred_pull_request_merge_method(
+        &self,
+        project_id: &ProjectId,
+        allowed: &[PullRequestMergeMethod],
+        current: Option<PullRequestMergeMethod>,
+        last_selected: PullRequestMergeMethod,
+    ) -> Option<PullRequestMergeMethod> {
+        let configured = self
+            .settings
+            .git
+            .project_default_merge_method(project_id)
+            .method();
+        [current, configured, Some(last_selected)]
+            .into_iter()
+            .flatten()
+            .find(|method| allowed.contains(method))
+            .or_else(|| allowed.first().copied())
     }
 
     pub fn worktree_cleanup(&self) -> Option<&WorktreeCleanupReport> {
@@ -404,6 +424,77 @@ mod tests {
             },
         );
         assert!(!same.settings);
+    }
+
+    #[test]
+    fn merge_preference_uses_snapshot_overrides_and_allowed_methods() {
+        use PullRequestMergeMethod::{Merge, Rebase, Squash};
+        use s1_protocol::settings::{DefaultPullRequestMergeMethod, ProjectSettingsOverride};
+
+        let project = ProjectId::from_raw("prj_merge");
+        let mut settings = Settings::default();
+        settings.git.default_merge_method = DefaultPullRequestMergeMethod::Squash;
+        let snapshot = |settings| EnvSnapshot {
+            env_seq: 0,
+            projects: vec![],
+            threads: vec![],
+            permissions: vec![],
+            agents: vec![],
+            settings,
+            project_clones: vec![],
+            worktree_cleanup: None,
+            worktree_disk_pressure: None,
+        };
+        let mut env = EnvState::from_snapshot(snapshot(settings.clone()));
+        let methods = [Merge, Squash, Rebase];
+        assert_eq!(
+            env.preferred_pull_request_merge_method(&project, &methods, None, Rebase),
+            Some(Squash)
+        );
+        assert_eq!(
+            env.preferred_pull_request_merge_method(&project, &methods, Some(Merge), Rebase),
+            Some(Merge)
+        );
+        assert_eq!(
+            env.preferred_pull_request_merge_method(
+                &project,
+                &[Merge, Rebase],
+                Some(Squash),
+                Rebase
+            ),
+            Some(Rebase)
+        );
+        settings.git.project_settings_overrides.insert(
+            project.clone(),
+            ProjectSettingsOverride {
+                default_merge_method: Some(DefaultPullRequestMergeMethod::LastSelected),
+                ..ProjectSettingsOverride::default()
+            },
+        );
+        let change = env.apply(
+            1,
+            EnvEvent::SettingsChanged {
+                settings: Box::new(settings.clone()),
+            },
+        );
+        assert!(change.settings);
+        assert_eq!(
+            env.preferred_pull_request_merge_method(&project, &methods, None, Rebase),
+            Some(Rebase)
+        );
+        let rebuilt = EnvState::from_snapshot(snapshot(settings));
+        assert_eq!(
+            rebuilt.preferred_pull_request_merge_method(&project, &methods, None, Rebase),
+            Some(Rebase)
+        );
+        assert_eq!(
+            rebuilt.preferred_pull_request_merge_method(&project, &[Squash], None, Rebase),
+            Some(Squash)
+        );
+        assert_eq!(
+            rebuilt.preferred_pull_request_merge_method(&project, &[], None, Rebase),
+            None
+        );
     }
 
     #[test]

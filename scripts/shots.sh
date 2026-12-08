@@ -17,7 +17,7 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
-if [[ "$file" =~ ^app/visual/(pr-(links|panel|thread|stack)|issue-links|git-pr|project-repository|github-app-sign-in)\.test\.tsx$ ]]; then
+if [[ "$file" =~ ^app/visual/(pr-(links|panel|thread|stack)|issue-links|forge-lists|git-pr|project-repository|github-app-sign-in)\.test\.tsx$ ]]; then
   cp "$root/scripts/fixtures/fake-github/state.json" "$work/github.json"
   python3 - "$root/scripts/fake-github.py" "$work/github.json" "$file" <<'PYTHON'
 import json
@@ -34,7 +34,7 @@ if sys.argv[3].endswith("/github-app-sign-in.test.tsx"):
 if sys.argv[3].endswith(("/issue-links.test.tsx", "/git-pr.test.tsx", "/project-repository.test.tsx")):
     sys.exit()
 repository = runpy.run_path(sys.argv[1])["Repository"](state["values"])
-panel = sys.argv[3].endswith("/pr-panel.test.tsx")
+panel = sys.argv[3].endswith(("/pr-panel.test.tsx", "/forge-lists.test.tsx"))
 checkout = sys.argv[3].endswith("/pr-thread.test.tsx")
 stack = sys.argv[3].endswith("/pr-stack.test.tsx")
 pull = repository.create({
@@ -151,6 +151,52 @@ else
   start_daemon
 fi
 case "$file" in
+  app/visual/git-history.test.tsx)
+    export GIT_CONFIG_GLOBAL="$work/git-history-config"
+    export GIT_CONFIG_NOSYSTEM=1
+    git config --global user.name "Morgan Chen"
+    git config --global user.email "morgan@example.invalid"
+    git config --global commit.gpgsign false
+    git config --global core.hooksPath /dev/null
+    for state in linear merge diverged dirty; do
+      SEED_GIT=1 seed "graph-$state" "Graph $state"
+    done
+    seed graph-empty "Graph empty"
+    seed graph-plain "Graph plain"
+    git -C "$work/graph-empty" init -q -b main
+    printf '/*\n' >"$work/graph-empty/.git/info/exclude"
+    linear="$work/graph-linear"
+    git -C "$linear" add -A
+    git -C "$linear" commit -qm "Format the parser" --allow-empty
+    for number in $(seq 1 45); do
+      git -C "$linear" commit -qm "Linear commit $number" --allow-empty
+    done
+    printf 'changed by the head commit\n' >"$linear/head.txt"
+    git -C "$linear" add head.txt
+    git -C "$linear" commit -qm "Finish the parser cleanup" -m "The thread now reports the input it could not read."
+    graph="$work/graph-merge"
+    git -C "$graph" switch -qc feature/retries
+    git -C "$graph" commit -qm "Cap retry attempts" --allow-empty
+    git -C "$graph" switch -qc topic/metrics
+    printf 'retries = "histogram"\n' >"$graph/metrics.toml"
+    git -C "$graph" add metrics.toml
+    git -C "$graph" commit -qm "Record retry metrics"
+    git -C "$graph" switch -q feature/retries
+    git -C "$graph" commit -qm "Add jitter to delays" --allow-empty
+    git -C "$graph" merge -q --no-ff topic/metrics -m "Merge retry metrics"
+    git -C "$graph" tag -am "Retry preview" v0.9.0
+    graph="$work/graph-diverged"
+    git init -q --bare --initial-branch=main "$work/history-origin.git"
+    git -C "$graph" remote add origin "$work/history-origin.git"
+    git -C "$graph" push -q --set-upstream origin main
+    git -C "$graph" remote set-head origin main
+    git -C "$graph" switch -qc history-upstream
+    git -C "$graph" commit -qm "Document upstream defaults" --allow-empty
+    git -C "$graph" push -q origin HEAD:main
+    git -C "$graph" switch -q main
+    git -C "$graph" commit -qm "Update local examples" --allow-empty
+    graph="$work/graph-dirty"
+    printf 'A draft working-tree note.\n' >"$graph/draft.md" ;;
   app/visual/pr-thread.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
     git init -q --bare --initial-branch=main "$work/pr-origin.git"
@@ -170,7 +216,7 @@ PYTHON
     git -C "$work/sandbox" switch -q main
     git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git
     git -C "$work/sandbox" config "url.file://$work/pr-origin.git.insteadOf" https://github.com/s1-test/demo.git ;;
-  app/visual/pr-links.test.tsx|app/visual/pr-panel.test.tsx|app/visual/pr-stack.test.tsx|app/visual/issue-links.test.tsx)
+  app/visual/pr-links.test.tsx|app/visual/pr-panel.test.tsx|app/visual/pr-stack.test.tsx|app/visual/issue-links.test.tsx|app/visual/forge-lists.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
     git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git ;;
   app/visual/project-clone.test.tsx)
@@ -184,6 +230,11 @@ PYTHON
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
     seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle"
     if [ "$file" = "app/visual/settings.test.tsx" ]; then
+      collision_titles=()
+      for index in {1..16}; do
+        collision_titles+=("git github branch commit conversation $index")
+      done
+      SEED_GIT=1 seed git-collisions "${collision_titles[@]}"
       stop_daemons
       python3 - "$work/home/settings.json" <<'PYTHON'
 import json

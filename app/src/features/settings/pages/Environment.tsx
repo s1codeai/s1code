@@ -2,18 +2,16 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText, SwitchRow, type SettingEntry } from "../rows";
 import { formatDuration } from "../../../i18n/format";
-import { saveGitFetchInterval, saveMaintenance } from "../../../store/settings";
+import { saveMaintenance } from "../../../store/settings";
 import { localEnvironment, settings, isLive, localOnline } from "../../../store/session";
 import type { DaemonInfoView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Glyph, type GlyphKind } from "../../../ui/Glyph";
 import { IconButton } from "../../../ui/IconButton";
 import { SettingBlock, SettingCard, SettingGroup, SettingsHeader } from "../../../ui/Setting";
-import { TextField } from "../../../ui/TextField";
-import { showToast } from "../../../ui/Toast";
 import { Txt } from "../../../ui/Txt";
 import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../daemon";
-import { copyText, reveal, saveSetting } from "../../../shared/feedback";
+import { copyText, reveal } from "../../../shared/feedback";
 import { shortPath } from "../../../shared/names";
 import { failureText } from "../../../shared/failures";
 
@@ -41,40 +39,8 @@ export const environmentRows = () => {
       ...(daemon.shellPath ? [rows.shell] : []),
     ] : []),
     rows.keepAwake,
-    gitFetchIntervalEntry,
   ];
 };
-
-export const gitFetchIntervalEntry = settingText("settings.gitFetchInterval", {
-  aliases: ["settings.backgroundActivity"],
-});
-
-function GitFetchInterval() {
-  const save = (value: string) => {
-    const seconds = Number(value.trim());
-    if (!value.trim() || !Number.isInteger(seconds) || seconds < 0 || seconds > 4_294_967_295) {
-      showToast(() => t("failure.invalidSetting"));
-      return;
-    }
-    saveSetting(saveGitFetchInterval(seconds));
-  };
-  return (
-    <SettingGroup label={t("settings.backgroundActivity")}>
-      <Row entry={gitFetchIntervalEntry} description={t("settings.gitFetchHint")}>
-        <TextField
-          testID="setting-git-fetch-interval"
-          label={t("settings.gitFetchSeconds")}
-          value={String(settings().automaticGitFetchSeconds)}
-          placeholder=""
-          width="small"
-          disabled={!localOnline()}
-          onCommit={save}
-        />
-        <Txt size="small" tone="3">{t("settings.gitFetchUnit")}</Txt>
-      </Row>
-    </SettingGroup>
-  );
-}
 
 function PathRow(props: { entry: SettingEntry; path: string; testID?: string; reveal?: boolean }) {
   return (
@@ -141,7 +107,6 @@ export function EnvironmentPage() {
           </Row>
         </SettingCard>
       </View>
-      <GitFetchInterval />
       <If when={currentDaemonInfo()}>
         {(daemon) => (
           <>

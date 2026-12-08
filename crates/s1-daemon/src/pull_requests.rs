@@ -19,12 +19,13 @@ use tokio::time::Instant;
 use crate::engine::Engine;
 use crate::forge::{
     Error,
-    pull_requests::{Repository, parse_identity, timestamp},
+    pull_requests::{MergeOptions, Repository, parse_identity, timestamp},
 };
 use crate::git::Git;
 use crate::sync::LockExt;
 
 mod stack;
+pub(crate) use stack::derived::derived_stack;
 pub(crate) mod watch;
 mod watch_state;
 
@@ -108,8 +109,17 @@ impl Engine {
                 method,
                 expected_head_sha,
             } => {
+                let thread = self.store().thread(&request.target.thread_id)?;
+                let options = MergeOptions {
+                    method: Some(method),
+                    remove_agent_credits: self
+                        .settings()
+                        .git
+                        .project_removes_agent_credits(&thread.project_id),
+                    ..MergeOptions::default()
+                };
                 self.forge()
-                    .merge_pull_request(&repo, number, &expected_head_sha, Some(method))
+                    .merge_pull_request(&repo, number, &expected_head_sha, options)
                     .await
             }
             PullRequestPanelAction::Ready => {

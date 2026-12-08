@@ -1,9 +1,12 @@
 import { computed, openUrl, resource, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { openWebLink } from "../thread/open";
 import { task } from "../../lib/reactive";
 import { isOnline } from "../../store/session";
 import { loadIssue, setIssueState } from "../../store/threads";
 import type { IssueDetailView, IssueFailure, IssueStateView, ThreadIssueView, ThreadView } from "../../store/types";
+import { Button } from "../../ui/Button";
+import { openForgePage } from "../shell/navigation";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
@@ -20,17 +23,17 @@ const stateLabels: Partial<Record<string, () => string>> = {
   Duplicate: () => t("issue.duplicate"),
 };
 
-const stateName = (state: IssueStateView) => stateLabels[state.name]?.() ?? state.name;
+export const issueStateName = (state: IssueStateView) => stateLabels[state.name]?.() ?? state.name;
 
 function openWeb(url: string) {
   if (/^https?:\/\//i.test(url)) void openUrl(url);
 }
 
-function IssueBody(props: { detail: IssueDetailView }) {
+export function IssueBody(props: { detail: IssueDetailView }) {
   return (
     <Scroll class="min-h-0 flex-1" contentClass="gap-4 px-4 py-3">
       <If when={props.detail.body} else={<Txt size="small" tone="3">{t("pr.noDescription")}</Txt>}>
-        {(body) => <Markdown text={body()} onLinkPress={openWeb} testID="issue-description" />}
+        {(body) => <Markdown text={body()} onLinkPress={openWebLink} testID="issue-description" />}
       </If>
       <If when={props.detail.assignees.length}>
         <View class="gap-1">
@@ -48,7 +51,7 @@ function IssueBody(props: { detail: IssueDetailView }) {
         <View class="gap-1 border-t border-line-1 pt-3">
           <Txt weight="medium" size="small">{t("issue.linkedPullRequests")}</Txt>
           <Each of={props.detail.linkedPullRequests} key={(pr) => pr.url}>
-            {(pr) => <Pressable shape="row" label={pr().title} onPress={() => openWeb(pr().url)}>
+            {(pr) => <Pressable shape="row" label={pr().title} onPress={() => openWebLink(pr().url)}>
               <View class="min-w-0 flex-row items-center gap-2 py-1">
                 <Icon name="pull-request" size={14} tone="3" />
                 <Txt shrink tone="2" size="small" lines={1}>{pr().title}</Txt>
@@ -67,7 +70,7 @@ function IssueBody(props: { detail: IssueDetailView }) {
             {(comment) => (
               <View class="gap-1.5 border-b border-line-1 pb-2">
                 <Txt tone="2" size="small" weight="medium">{comment().author ?? t("pr.unknownAuthor")}</Txt>
-                <Markdown text={comment().body} size="small" onLinkPress={openWeb} />
+                <Markdown text={comment().body} size="small" onLinkPress={openWebLink} />
               </View>
             )}
           </Each>
@@ -107,6 +110,8 @@ export function IssuePanel(props: { thread: ThreadView; issue: ThreadIssueView }
         <View class="min-w-0 flex-row items-center gap-1">
           <Icon name="info" size={16} tone="3" />
           <Txt grow shrink size="small" lines={1} tone="3">{props.issue.key.scope} {props.issue.displayKey}</Txt>
+          <Button label={t("forge.viewAll")} accessibilityLabel={t("forge.viewAllIssues")} testID="issue-view-all"
+            onPress={() => openForgePage("issues")} />
           <IconButton icon="external" label={t("pr.openOnGitHub")} tip onPress={() => openWeb(props.issue.url)} />
           <IconButton icon="refresh" label={t("pr.refresh")} tip disabled={!online() || data.loading()}
             onPress={() => { error.set(null); data.refetch(); }} />
@@ -117,13 +122,13 @@ export function IssuePanel(props: { thread: ThreadView; issue: ThreadIssueView }
           {(live) => (
             <View class="min-w-0 flex-row items-center gap-2">
               <Txt tone={live().state.category === "open" ? "success" : "3"} size="small" testID="issue-current-state">
-                {stateName(live().state)}
+                {issueStateName(live().state)}
               </Txt>
               <If when={live().canSetState && !props.thread.archived && online()}>
                 <Menu label={t("issue.changeState")} width="narrow"
                   trigger={<MenuIconTrigger icon="chevron-down" size={24} testID="issue-state-menu" />}>
                   <Each of={live().states} key={(state) => state.name}>
-                    {(state) => <MenuItem label={stateName(state())} checkable checked={state().name === live().state.name}
+                    {(state) => <MenuItem label={issueStateName(state())} checkable checked={state().name === live().state.name}
                       disabled={changeState.busy() || data.loading()} onSelect={() => void changeState(state())} />}
                   </Each>
                 </Menu>

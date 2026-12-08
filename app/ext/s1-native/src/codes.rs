@@ -1,10 +1,11 @@
 use nsh_core::prelude::*;
-use s1_client_core::git_actions;
+use s1_client_core::{git_actions, git_history as history_layout};
+use s1_protocol::git_history;
 use s1_protocol::{
     acp_registry, checkpoint, context, git_action, item, model, permission, project_clone,
     pull_request, settings, source_control, task, workbench, worktree,
 };
-use s1_protocol::{issue, pull_request::panel};
+use s1_protocol::{forge_list, issue, pull_request::panel};
 
 use crate::bridge::Bridge;
 
@@ -43,6 +44,52 @@ macro_rules! mirror {
         }
     };
 }
+
+mirror!(
+    ForgeListKind = forge_list::ForgeListKind {
+        PullRequests,
+        Issues
+    }
+);
+mirror!(
+    ForgeListState = forge_list::ForgeListState {
+        Open,
+        Closed,
+        Merged,
+        All
+    }
+);
+mirror!(
+    ForgeListInvolvement = forge_list::ForgeListInvolvement {
+        All,
+        Authored,
+        Reviewing,
+        Assigned,
+        Mentioned
+    }
+);
+mirror!(
+    ForgeListSort = forge_list::ForgeListSort {
+        Ready,
+        Blocked,
+        Updated,
+        Newest,
+        Oldest,
+        Largest,
+        Smallest
+    }
+);
+mirror!(
+    ForgeListFailureReason = source_control::SourceControlFailureReason {
+        MissingTool,
+        Unauthenticated,
+        Forbidden,
+        RateLimited,
+        NotFound,
+        Unreachable,
+        Invalid
+    }
+);
 
 mirror!(
     SourceControlAuthStatus = source_control::SourceControlProviderAuthStatus {
@@ -90,9 +137,34 @@ mirror!(
     }
 );
 
+mirror!(
+    GitHistoryRefKind = git_history::GitHistoryRefKind {
+        Branch,
+        Remote,
+        Tag
+    }
+);
+mirror!(GitHistorySync = git_history::GitHistorySync { Incoming, Outgoing });
+mirror!(
+    HistoryEdgeKind = history_layout::HistoryEdgeKind {
+        Incoming,
+        Outgoing,
+        Through
+    }
+);
+
 mirror!(PullRequestPanelStackKind = panel::PullRequestPanelStackKind { Native, Derived });
 
 mirror!(IssueStateCategory = issue::IssueStateCategory { Open, Closed });
+
+mirror!(
+    DefaultPullRequestMergeMethod = settings::DefaultPullRequestMergeMethod {
+        LastSelected,
+        Merge,
+        Squash,
+        Rebase
+    }
+);
 
 mirror!(
     PullRequestMergeMethod = pull_request::PullRequestMergeMethod {
@@ -305,6 +377,15 @@ mirror!(
         Static,
         Semantic,
         Custom,
+    }
+);
+
+mirror!(DiffLayout = settings::DiffLayout { Stacked, Split });
+
+mirror!(
+    DiffColorScheme = settings::DiffColorScheme {
+        RedGreen,
+        BlueOrange
     }
 );
 

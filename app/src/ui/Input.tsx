@@ -6,6 +6,7 @@ export type InputProps = {
   placeholder: string;
   accessibilityLabel?: string;
   disabled?: boolean;
+  autoFocus?: boolean;
   variant?: "pill" | "box";
   testID?: string;
   onChange: (value: string) => void;
@@ -20,6 +21,7 @@ export function Input(props: InputProps) {
       placeholder={props.placeholder}
       accessibilityLabel={props.accessibilityLabel ?? props.placeholder}
       readonly={props.disabled}
+      autoFocus={props.autoFocus}
       multiline
       autoCorrect={false}
       submitBehavior={props.onSubmit ? "submit" : "newline"}

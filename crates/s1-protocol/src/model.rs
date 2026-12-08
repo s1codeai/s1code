@@ -133,6 +133,8 @@ impl Organization {
 pub struct GitStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_sha: Option<String>,
     pub dirty_files: u32,
     #[serde(default)]
     pub ahead: u32,

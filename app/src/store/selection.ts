@@ -3,9 +3,14 @@ import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
 import { threadModel } from "./models";
 import { agents, allThreads, connect, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProject, settings, workspaces } from "./session";
-import type { ModelSelectionView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
+import type { ForgeListKind, ModelSelectionView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
+
+export const forgePage = signal<ForgeListKind | null>(null);
 
 const composingNew = signal(false);
+const issueSeed = signal<{ projectId: string; url: string } | null>(null);
+export const draftIssue = () => issueSeed();
+export const clearDraftIssue = () => issueSeed.set(null);
 const preferredProjectSignal = signal<string | null>(null);
 const workspaceSeed = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
 const draftAgent = signal<string | null>(null);
@@ -47,19 +52,26 @@ export function newThreadSelection(projectAgent?: string): ModelSelectionView | 
 }
 
 export function openThread(threadId: string, envId: string = LOCAL) {
-  composingNew.set(false);
-  if (mainFeed.watch(envId, threadId)) void Client.refreshGitStatus(envId, threadId);
+  batch(() => {
+    forgePage.set(null);
+    composingNew.set(false);
+    if (mainFeed.watch(envId, threadId)) void Client.refreshGitStatus(envId, threadId);
+  });
 }
 
 export function startNewThread(projectId?: string, providerId?: string) {
-  const thread = currentThread();
-  carriedModel.set(thread ? threadModel(thread) : undefined);
-  draftAgent.set(providerId ?? null);
-  draftRevision.update((revision) => revision + 1);
-  workspaceSeed.set(null);
-  if (projectId) preferredProjectSignal.set(projectId);
-  mainFeed.close();
-  composingNew.set(true);
+  batch(() => {
+    forgePage.set(null);
+    const thread = currentThread();
+    carriedModel.set(thread ? threadModel(thread) : undefined);
+    draftAgent.set(providerId ?? null);
+    draftRevision.update((revision) => revision + 1);
+    workspaceSeed.set(null);
+    clearDraftIssue();
+    if (projectId) preferredProjectSignal.set(projectId);
+    mainFeed.close();
+    composingNew.set(true);
+  });
 }
 
 export function startNewThreadOnBranch(thread: ThreadView) {
@@ -89,6 +101,13 @@ export function startNewThreadFromPullRequest(projectId: string, checkout: PullR
         pullRequestCheckout: checkout,
       },
     });
+  });
+}
+
+export function startNewThreadFromIssue(projectId: string, url: string) {
+  batch(() => {
+    startNewThread(projectId);
+    issueSeed.set({ projectId, url });
   });
 }
 

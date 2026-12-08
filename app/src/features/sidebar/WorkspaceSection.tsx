@@ -28,7 +28,7 @@ import { Txt } from "../../ui/Txt";
 import { openAddProject } from "../newthread/actions";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
-import { openSettings } from "../../shared/dialogs";
+import { openRepositorySettings } from "../settings/navigation";
 import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
 import { OptionsMenu } from "./OptionsMenu";
 import { SectionHeader } from "./SectionHeader";
@@ -95,7 +95,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
         </Each>
       </SubMenu>
       <ProjectAutoPullMenu project={props.project} />
-      <MenuItem icon="settings" label={t("workspace.settings")} onSelect={() => openSettings("workspaces")} testID="workspace-menu-settings" />
+      <MenuItem icon="settings" label={t("settings.repository.projectSettings")} onSelect={() => openRepositorySettings(props.project.projectId)} testID="workspace-menu-settings" />
       <MenuSeparator />
       <MenuItem
         icon="trash"

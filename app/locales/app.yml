@@ -954,6 +954,10 @@ new.createProject:
   en: "New project"
   zh-CN: "新建项目"
 
+new.openFolderOption:
+  en: "Open folder"
+  zh-CN: "打开文件夹"
+
 new.createProjectSubmit:
   en: "Create"
   zh-CN: "创建"
@@ -979,16 +983,16 @@ clone.submit:
   zh-CN: "克隆"
 
 clone.url:
-  en: "Repository or Git URL"
-  zh-CN: "仓库或 Git URL"
+  en: "Repository"
+  zh-CN: "仓库"
 
 clone.urlPlaceholder:
   en: "owner/repo or https://github.com/owner/repo.git"
   zh-CN: "owner/repo 或 https://github.com/owner/repo.git"
 
 clone.destination:
-  en: "Destination path"
-  zh-CN: "目标路径"
+  en: "Clone into"
+  zh-CN: "克隆到"
 
 clone.pathPlaceholder:
   en: "~/repo"
@@ -1004,21 +1008,79 @@ repository.notFound:
 repository.lookupFailed:
   en: "Could not look up the repository."
   zh-CN: "无法查询该仓库。"
+repository.personalSignIn:
+  en: "Set GH_TOKEN or sign in with GitHub CLI in this environment and try again."
+  zh-CN: "请在此环境中设置 GH_TOKEN 或使用 GitHub CLI 登录后重试。"
 repository.signIn:
   en: "Sign in to GitHub on this machine and try again."
   zh-CN: "请在此机器上登录 GitHub 后重试。"
 repository.publish:
   en: "Publish repository"
   zh-CN: "发布仓库"
-repository.publishHint:
-  en: "Create a repository on GitHub and push this branch."
-  zh-CN: "在 GitHub 上创建仓库并推送此分支。"
+repository.openSetup:
+  en: "Set up GitHub"
+  zh-CN: "设置 GitHub"
+
+repository.publishedToast:
+  en: "Published %{repository}"
+  zh-CN: "已发布 %{repository}"
+
+repository.open:
+  en: "Open"
+  zh-CN: "打开"
+
+repository.advancedSummary:
+  en: "Remote %{remote} · %{protocol}"
+  zh-CN: "远端 %{remote} · %{protocol}"
+
+repository.githubHost:
+  en: "github.com/"
+  zh-CN: "github.com/"
+repository.stepRepository:
+  en: "Repository"
+  zh-CN: "仓库"
+repository.checkingAccount:
+  en: "Checking your account…"
+  zh-CN: "正在检查账号…"
+repository.privateHint:
+  en: "Only invited people"
+  zh-CN: "仅受邀者可见"
+repository.publicHint:
+  en: "Anyone on the web"
+  zh-CN: "互联网上的任何人可见"
+repository.publishingShort:
+  en: "Publishing…"
+  zh-CN: "正在发布…"
+repository.createdTitle:
+  en: "Repository created"
+  zh-CN: "仓库已创建"
+repository.publishedDetail:
+  en: "%{branch} is now live on GitHub."
+  zh-CN: "%{branch} 已发布到 GitHub。"
+repository.tokenAccount:
+  en: "%{account} via %{variable}"
+  zh-CN: "%{account}（通过 %{variable}）"
+repository.cliAccount:
+  en: "%{account} via GitHub CLI"
+  zh-CN: "%{account}（通过 GitHub CLI）"
+repository.pushFromFolder:
+  en: "Run this command in %{path} when you’re ready to push."
+  zh-CN: "准备好推送后，请在「%{path}」运行此命令。"
+repository.copyPushCommand:
+  en: "Copy push command"
+  zh-CN: "复制推送命令"
+repository.remoteFailed:
+  en: "GitHub created the repository. Add the remote using the URL below, then push your branch."
+  zh-CN: "GitHub 已创建仓库。请用下方地址添加远端，再推送分支。"
+repository.openPublished:
+  en: "Open repository"
+  zh-CN: "打开仓库"
+repository.copyRemoteUrl:
+  en: "Copy remote URL"
+  zh-CN: "复制远端地址"
 repository.publishSubmit:
   en: "Publish"
   zh-CN: "发布"
-repository.name:
-  en: "Repository name"
-  zh-CN: "仓库名称"
 repository.namePlaceholder:
   en: "owner/repo"
   zh-CN: "owner/repo"
@@ -1031,9 +1093,6 @@ repository.private:
 repository.public:
   en: "Public"
   zh-CN: "公开"
-repository.advanced:
-  en: "Advanced"
-  zh-CN: "高级"
 repository.remoteName:
   en: "Remote name"
   zh-CN: "远端名称"
@@ -1046,9 +1105,6 @@ repository.protocol:
 repository.auto:
   en: "Auto"
   zh-CN: "自动"
-repository.published:
-  en: "Repository published."
-  zh-CN: "仓库已发布。"
 repository.remoteAdded:
   en: "Repository created and remote added. Commit files before pushing."
   zh-CN: "已创建仓库并添加远端。提交文件后即可推送。"
@@ -1056,8 +1112,8 @@ repository.createRejected:
   en: "GitHub could not create that repository. Check the name and whether it is already taken."
   zh-CN: "GitHub 无法创建该仓库。请检查名称是否有效、是否已被占用。"
 repository.pushFailed:
-  en: "Repository created and %{remote} added. The push failed. Retry from Git actions."
-  zh-CN: "已创建仓库并添加 %{remote}。推送失败，请在 Git 操作中重试。"
+  en: "Repository created and %{remote} added. Check the Git error, then retry the push."
+  zh-CN: "已创建仓库并添加 %{remote}。请查看 Git 错误，然后重试推送。"
 
 clone.destinationNotEmpty:
   en: "Destination path already exists and is not empty."
@@ -1284,6 +1340,10 @@ archive.confirmBody:
 common.cancel:
   en: "Cancel"
   zh-CN: "取消"
+
+common.done:
+  en: "Done"
+  zh-CN: "完成"
 
 composer.queue:
   en: "Queue a follow-up"
@@ -1742,36 +1802,36 @@ settings.page.workspaces:
   zh-CN: "工作区"
 
 settings.commit.group:
-  en: "Commit messages"
-  zh-CN: "提交信息"
+  en: "Writing"
+  zh-CN: "写作"
 
 settings.commit.style:
-  en: "Commit writing"
-  zh-CN: "提交写作"
+  en: "Commit, pull request, and branch writing"
+  zh-CN: "提交、拉取请求和分支写作"
 
 settings.commit.repository:
   en: "Repository conventions"
   zh-CN: "仓库惯例"
 
 settings.commit.repositoryHint:
-  en: "Commit messages follow the repository's history and instructions."
-  zh-CN: "提交信息遵循仓库历史和指令。"
+  en: "Generated commit messages and pull request titles and descriptions follow the repository’s conventions."
+  zh-CN: "生成的提交信息和拉取请求标题及描述遵循仓库惯例。"
 
 settings.commit.conventional:
   en: "Conventional Commits"
   zh-CN: "约定式提交"
 
 settings.commit.conventionalHint:
-  en: "Use Conventional Commit prefixes and concise subjects."
-  zh-CN: "使用约定式提交前缀和简洁的主题。"
+  en: "Use Conventional Commit prefixes and concise subjects for commit messages and pull request titles."
+  zh-CN: "提交信息和拉取请求标题使用约定式提交前缀和简洁的主题。"
 
 settings.commit.custom:
   en: "Custom instructions"
   zh-CN: "自定义指令"
 
 settings.commit.customHint:
-  en: "Your instructions shape generated commit messages."
-  zh-CN: "按你的指令生成提交信息。"
+  en: "Use your instructions when writing commit messages and pull request titles and descriptions."
+  zh-CN: "按你的指令撰写提交信息和拉取请求标题及描述。"
 
 settings.commit.customPlaceholder:
   en: "Keep commit subjects under 60 characters."
@@ -1782,16 +1842,16 @@ settings.commit.writerModel:
   zh-CN: "源代码写作模型"
 
 settings.commit.writerModelHint:
-  en: "Use a dedicated model for commit messages. If unavailable, use the text generation model."
-  zh-CN: "使用专用模型生成提交信息。专用模型不可用时，使用文本生成模型。"
+  en: "Use a dedicated model for commit messages and pull request titles and descriptions. If unavailable, use the text generation model."
+  zh-CN: "使用专用模型生成提交信息和拉取请求标题及描述。专用模型不可用时，使用文本生成模型。"
 
 settings.commit.textModel:
   en: "Text generation model"
   zh-CN: "文本生成模型"
 
 settings.commit.textModelHint:
-  en: "Default model for generating commit messages."
-  zh-CN: "生成提交信息时使用的默认模型。"
+  en: "Default model for source control writing and semantic or custom worktree branch names."
+  zh-CN: "源码托管写作、语义或自定义 Worktree 分支命名使用的默认模型。"
 
 settings.commit.useTextModel:
   en: "Use text generation model"
@@ -1882,12 +1942,12 @@ settings.branchNamingScope:
   zh-CN: "分支命名范围"
 
 settings.branchNamingDefaults:
-  en: "Workspace defaults"
-  zh-CN: "工作区默认设置"
+  en: "All projects"
+  zh-CN: "所有项目"
 
 settings.branchNamingInherited:
-  en: "Use default (%{mode})"
-  zh-CN: "使用默认值（%{mode}）"
+  en: "Inherit (%{mode})"
+  zh-CN: "继承（%{mode}）"
 
 settings.branchNamingStatic:
   en: "Static prefix"
@@ -2160,10 +2220,6 @@ thread.more:
 workspace.copyPath:
   en: "Copy Path"
   zh-CN: "复制路径"
-
-workspace.settings:
-  en: "Workspace Settings"
-  zh-CN: "工作区设置"
 
 sidebar.resize:
   en: "Resize sidebar"
@@ -2599,6 +2655,10 @@ files.loading:
   en: "Loading…"
   zh-CN: "正在加载…"
 
+files.retry:
+  en: "Retry"
+  zh-CN: "重试"
+
 files.unavailable:
   en: "Couldn't load workspace files"
   zh-CN: "无法加载工作区文件"
@@ -2650,6 +2710,82 @@ detail.searchResult:
 workbench.diff:
   en: "Diff"
   zh-CN: "差异"
+
+workbench.history:
+  en: "Commit graph"
+  zh-CN: "提交图"
+
+history.loading:
+  en: "Loading commit history…"
+  zh-CN: "正在加载提交历史…"
+
+history.notRepository:
+  en: "This workspace is not a Git repository."
+  zh-CN: "此工作区不是 Git 仓库。"
+
+history.empty:
+  en: "No commits yet."
+  zh-CN: "还没有提交。"
+
+history.noMessage:
+  en: "No commit message"
+  zh-CN: "无提交消息"
+
+history.commitDetails:
+  en: "Commit details for %{subject}"
+  zh-CN: "%{subject} 的提交详情"
+
+history.authorDate:
+  en: "%{author} · %{date}"
+  zh-CN: "%{author} · %{date}"
+
+history.copySha:
+  en: "Copy SHA"
+  zh-CN: "复制 SHA"
+
+history.expandFiles:
+  en: "Show changed files for %{subject}"
+  zh-CN: "显示 %{subject} 改动的文件"
+
+history.collapseFiles:
+  en: "Hide changed files for %{subject}"
+  zh-CN: "隐藏 %{subject} 改动的文件"
+
+history.uncommitted:
+  en: "Uncommitted changes (%{count})"
+  zh-CN: "未提交改动（%{count}）"
+
+history.loadingFiles:
+  en: "Loading changed files…"
+  zh-CN: "正在加载改动的文件…"
+
+history.noChangedFiles:
+  en: "No changed files."
+  zh-CN: "没有改动的文件。"
+
+history.incoming:
+  en: "%{count} incoming"
+  zh-CN: "传入 %{count}"
+
+history.outgoing:
+  en: "%{count} outgoing"
+  zh-CN: "传出 %{count}"
+
+history.prState:
+  en: "#%{number} · %{state}"
+  zh-CN: "#%{number} · %{state}"
+
+history.moreBadges:
+  en: "+%{count}"
+  zh-CN: "+%{count}"
+
+history.loadMore:
+  en: "Load more commits"
+  zh-CN: "加载更多提交"
+
+history.limit:
+  en: "Showing the most recent 10,000 commits."
+  zh-CN: "已显示最近 10,000 个提交。"
 
 workbench.files:
   en: "Files"
@@ -3039,12 +3175,16 @@ diff.layout:
   en: "Layout"
   zh-CN: "布局"
 
-diff.unified:
-  en: "Unified"
+diff.stacked:
+  en: "Stacked"
   zh-CN: "上下"
 
 diff.split:
   en: "Side by side"
+  zh-CN: "左右"
+
+diff.splitShort:
+  en: "Split"
   zh-CN: "左右"
 
 diff.ignoreWhitespace:
@@ -3054,6 +3194,14 @@ diff.ignoreWhitespace:
 diff.wrap:
   en: "Wrap lines"
   zh-CN: "自动换行"
+
+diff.wrapShort:
+  en: "Wrap"
+  zh-CN: "换行"
+
+diff.whitespaceShort:
+  en: "Ignore space"
+  zh-CN: "忽略空白"
 
 diff.collapseAll:
   en: "Collapse all files"
@@ -3070,6 +3218,10 @@ diff.refresh:
 diff.showTree:
   en: "Show file tree"
   zh-CN: "显示文件树"
+
+diff.fileTree:
+  en: "File tree"
+  zh-CN: "文件树"
 
 diff.hideTree:
   en: "Hide file tree"
@@ -3098,6 +3250,26 @@ diff.notRepo:
 diff.unavailable:
   en: "Couldn't load the diff"
   zh-CN: "无法加载差异"
+
+diff.loading:
+  en: "Loading diff…"
+  zh-CN: "正在加载差异…"
+
+diff.loadingHistory:
+  en: "Loading commits…"
+  zh-CN: "正在加载提交…"
+
+diff.retryHistory:
+  en: "Retry loading commits"
+  zh-CN: "重试加载提交"
+
+diff.retryRefs:
+  en: "Retry loading comparison targets"
+  zh-CN: "重试加载对比目标"
+
+diff.truncated:
+  en: "This diff exceeds the preview limit."
+  zh-CN: "此差异超出预览上限。"
 
 diff.empty.base:
   en: "No changes against %{base}"
@@ -3649,8 +3821,8 @@ settings.worktree.submodules:
   en: "Submodules"
   zh-CN: "子模块"
 settings.worktree.submodulesHint:
-  en: "How new worktrees populate Git submodules."
-  zh-CN: "选择新建 Worktree 时如何初始化 Git 子模块。"
+  en: "Choose whether new worktrees initialize all Git submodules recursively, only top-level submodules, or skip initialization."
+  zh-CN: "选择新建 Worktree 时递归初始化所有 Git 子模块、仅初始化顶层子模块，或跳过初始化。"
 settings.worktree.submodulesRecursive:
   en: "Recursive"
   zh-CN: "递归初始化"
@@ -3765,6 +3937,33 @@ settings.worktree.startFromRemoteDefault:
 git.action.label:
   en: "Git"
   zh-CN: "Git"
+git.action.loading:
+  en: Loading Git actions…
+  zh-CN: 正在加载 Git 操作…
+git.action.options:
+  en: "Git action options"
+  zh-CN: "Git 操作选项"
+git.action.elapsed:
+  en: "%{seconds}s"
+  zh-CN: "%{seconds} 秒"
+git.action.reviewMessage:
+  en: "Use Commit in Git action options to enter a message."
+  zh-CN: "请在 Git 操作选项中选择提交并输入提交信息。"
+git.action.committed:
+  en: "Committed"
+  zh-CN: "已提交"
+git.action.committedAndPushed:
+  en: "Committed and pushed"
+  zh-CN: "已提交并推送"
+git.action.pushed:
+  en: "Pushed"
+  zh-CN: "已推送"
+git.action.defaultBranch:
+  en: "Default branch"
+  zh-CN: "默认分支"
+git.action.conflictedFile:
+  en: "Conflict"
+  zh-CN: "冲突"
 git.action.commit:
   en: "Commit"
   zh-CN: "提交"
@@ -3813,39 +4012,33 @@ git.action.noCommitsToPush:
 git.action.upToDate:
   en: "Branch is up to date. No action needed."
   zh-CN: "分支已是最新，无需操作。"
-git.action.folder:
-  en: "Folder %{path}"
-  zh-CN: "文件夹 %{path}"
-git.action.branch:
-  en: "Branch %{branch}"
-  zh-CN: "分支 %{branch}"
-git.action.confirmDefault:
-  en: "Commit to default branch?"
-  zh-CN: "提交到默认分支？"
-git.action.confirmBody:
-  en: "This will commit your selected files on \"%{branch}\". You can continue here or commit on a new branch."
-  zh-CN: "所选文件将提交到「%{branch}」。可以继续，也可以在新分支上提交。"
-git.action.commitTo:
-  en: "Commit to %{branch}"
-  zh-CN: "提交到 %{branch}"
+git.action.commitTitle:
+  en: "Commit changes"
+  zh-CN: "提交更改"
 git.action.onNewBranch:
   en: "Commit on new branch"
   zh-CN: "在新分支上提交"
 git.action.includeAll:
   en: "Include all files"
   zh-CN: "包含所有文件"
+git.action.fileCount.one:
+  en: "%{selected} of %{total} file"
+  zh-CN: "已选 %{selected} / %{total} 个文件"
+
+git.action.fileCount.other:
+  en: "%{selected} of %{total} files"
+  zh-CN: "已选 %{selected} / %{total} 个文件"
+
+git.action.noChanges:
+  en: "No changed files"
+  zh-CN: "没有改动的文件"
+
 git.action.includeFile:
   en: "Include %{path}"
   zh-CN: "包含 %{path}"
-git.action.selected:
-  en: "(%{selected} of %{total})"
-  zh-CN: "（%{selected} / %{total}）"
 git.action.message:
   en: "Commit message"
   zh-CN: "提交信息"
-git.action.messageOptional:
-  en: "Commit message (optional)"
-  zh-CN: "提交信息（可选）"
 git.action.messagePlaceholder:
   en: "Leave empty to auto-generate"
   zh-CN: "留空则自动生成"
@@ -4160,6 +4353,9 @@ worktree.bulk.open:
 worktree.bulk.title:
   en: "Review worktrees before removal"
   zh-CN: "移除前检查 Worktree"
+worktree.bulk.description:
+  en: "Worktrees with uncommitted work or a running chat are kept. Check the list before removing."
+  zh-CN: "有未提交改动或正在运行对话的 Worktree 会被保留。移除前请检查列表。"
 worktree.bulk.report:
   en: "Worktree removal results"
   zh-CN: "Worktree 移除结果"
@@ -5180,6 +5376,24 @@ settings.registry.installFailed:
   en: "Installation failed."
   zh-CN: "安装失败。"
 
+branchPicker.current:
+  en: "current"
+  zh-CN: "当前"
+branchPicker.remote:
+  en: "remote"
+  zh-CN: "远端"
+branchPicker.default:
+  en: "default"
+  zh-CN: "默认"
+branchPicker.localRefs:
+  en: "Local branches"
+  zh-CN: "本地分支"
+branchPicker.remoteRefs:
+  en: "Remote branches"
+  zh-CN: "远端分支"
+branchPicker.refresh:
+  en: "Refresh refs"
+  zh-CN: "刷新分支"
 branchPicker.switch:
   en: "Switch branch"
   zh-CN: "切换分支"
@@ -5251,6 +5465,98 @@ branchPicker.error.notFound:
 settings.page.sourceControl:
   en: "Source Control"
   zh-CN: "源码托管"
+
+settings.page.diffs:
+  en: "Diffs & pull requests"
+  zh-CN: "差异与拉取请求"
+
+settings.diffs.group:
+  en: "Diffs"
+  zh-CN: "差异"
+
+settings.diffs.layout:
+  en: "Diff layout"
+  zh-CN: "差异布局"
+
+settings.diffs.layoutHint:
+  en: "Show diffs stacked or side by side. The diff toolbar also changes this setting."
+  zh-CN: "上下或左右显示差异。也可以从差异工具栏修改此设置。"
+
+settings.diffs.ignoreWhitespace:
+  en: "Hide whitespace changes"
+  zh-CN: "隐藏空白字符变更"
+
+settings.diffs.ignoreWhitespaceHint:
+  en: "Ignore whitespace-only changes by default."
+  zh-CN: "默认忽略只涉及空白字符的变更。"
+
+settings.diffs.filesCollapsed:
+  en: "Default diff file state"
+  zh-CN: "差异文件默认状态"
+
+settings.diffs.filesCollapsedHint:
+  en: "Choose whether diffs open with each file collapsed or expanded."
+  zh-CN: "选择打开差异时折叠还是展开各个文件。"
+
+settings.diffs.collapsed:
+  en: "Collapsed"
+  zh-CN: "折叠"
+
+settings.diffs.expanded:
+  en: "Expanded"
+  zh-CN: "展开"
+
+settings.diffs.wrapLines:
+  en: "Wrap diff lines"
+  zh-CN: "差异行自动换行"
+
+settings.diffs.wrapLinesHint:
+  en: "Wrap long lines by default."
+  zh-CN: "默认自动换行显示较长的行。"
+
+settings.diffs.colors:
+  en: "Diff colors"
+  zh-CN: "差异配色"
+
+settings.diffs.colorsHint:
+  en: "Choose colors for added and removed lines and their counts."
+  zh-CN: "选择新增与删除行及其计数的颜色。"
+
+settings.diffs.redGreen:
+  en: "Red & green"
+  zh-CN: "红色与绿色"
+
+settings.diffs.blueOrange:
+  en: "Blue & orange"
+  zh-CN: "蓝色与橙色"
+
+settings.diffs.pullRequests:
+  en: "Pull requests"
+  zh-CN: "拉取请求"
+
+settings.diffs.proactivePanels:
+  en: "Open pull requests and changes proactively"
+  zh-CN: "主动打开拉取请求和改动"
+
+settings.diffs.proactivePanelsHint:
+  en: "Open linked pull requests first. Otherwise, show Changes after a turn edits at least 3 files or 50 lines."
+  zh-CN: "优先打开已关联的拉取请求。没有关联时，若一轮修改了至少 3 个文件或 50 行，则打开改动。"
+
+settings.diffs.pullRequestLinks:
+  en: "Open linked pull requests in s1code"
+  zh-CN: "在 s1code 中打开已关联的拉取请求"
+
+settings.diffs.pullRequestLinksHint:
+  en: "Open conversation links to associated pull requests in the workbench. Turn this off to open them on GitHub."
+  zh-CN: "在工作台打开对话内已关联的拉取请求链接。关闭后在 GitHub 上打开。"
+
+settings.key.diffCollapse:
+  en: "Expand or collapse all diff files"
+  zh-CN: "展开或折叠全部差异文件"
+
+settings.key.diffTree:
+  en: "Toggle diff file tree"
+  zh-CN: "切换差异文件树"
 
 settings.githubApp.name:
   en: "s1code-app"
@@ -5417,9 +5723,8 @@ settings.sourceControl.loginHint:
   zh-CN: "运行 gh auth login 登录 GitHub CLI。"
 
 pr.manage:
-  en: "Pull Requests"
-  zh-CN: "拉取请求"
-
+  en: "Manage linked pull requests"
+  zh-CN: "管理关联拉取请求"
 pr.chipCount:
   en: "%{count} PRs"
   zh-CN: "%{count} 个拉取请求"
@@ -5712,6 +6017,10 @@ prThread.title:
   en: "Open pull request in chat"
   zh-CN: "在对话中打开拉取请求"
 
+prThread.field:
+  en: "Pull request"
+  zh-CN: "拉取请求"
+
 prThread.placeholder:
   en: "PR URL, gh pr checkout command, or #42"
   zh-CN: "拉取请求网址、gh pr checkout 命令或 #42"
@@ -5775,7 +6084,6 @@ issue.issues:
 issue.manage:
   en: "Manage linked issues"
   zh-CN: "管理关联议题"
-
 issue.open:
   en: "Open linked issue"
   zh-CN: "打开关联议题"
@@ -5871,3 +6179,384 @@ issue.notFound:
 issue.failed:
   en: "GitHub could not complete the issue request."
   zh-CN: "GitHub 未能完成议题请求。"
+
+forge.pullRequests:
+  en: "Pull requests"
+  zh-CN: "拉取请求"
+
+forge.issues:
+  en: "Issues"
+  zh-CN: "议题"
+
+forge.viewAll:
+  en: "View all"
+  zh-CN: "查看全部"
+
+forge.viewAllPullRequests:
+  en: "View all pull requests"
+  zh-CN: "查看全部拉取请求"
+
+forge.viewAllIssues:
+  en: "View all issues"
+  zh-CN: "查看全部议题"
+
+forge.searchPullRequests:
+  en: "Search pull requests, or label:bug"
+  zh-CN: "搜索拉取请求，或输入 label:bug"
+
+forge.searchIssues:
+  en: "Search issues"
+  zh-CN: "搜索议题"
+
+forge.sort:
+  en: "Sort"
+  zh-CN: "排序"
+
+forge.filters:
+  en: "Filters"
+  zh-CN: "筛选"
+
+forge.views:
+  en: "Views"
+  zh-CN: "视图"
+
+forge.noViews:
+  en: "No saved views"
+  zh-CN: "没有已保存的视图"
+
+forge.saveView:
+  en: "Save current view"
+  zh-CN: "保存当前视图"
+
+forge.updateView:
+  en: "Update saved view"
+  zh-CN: "更新已保存的视图"
+
+forge.renameView:
+  en: "Rename view"
+  zh-CN: "重命名视图"
+
+forge.deleteView:
+  en: "Delete view"
+  zh-CN: "删除视图"
+
+forge.save:
+  en: "Save"
+  zh-CN: "保存"
+
+forge.viewName:
+  en: "View name"
+  zh-CN: "视图名称"
+
+forge.all:
+  en: "All"
+  zh-CN: "全部"
+
+forge.any:
+  en: "Any"
+  zh-CN: "不限"
+
+forge.everyone:
+  en: "Everyone"
+  zh-CN: "所有人"
+
+forge.authored:
+  en: "Opened by me"
+  zh-CN: "我发起的"
+
+forge.reviewing:
+  en: "Reviewing"
+  zh-CN: "待我审查"
+
+forge.assigned:
+  en: "Assigned to me"
+  zh-CN: "分配给我的"
+
+forge.mentioned:
+  en: "Mentioning me"
+  zh-CN: "提及我的"
+
+forge.ready:
+  en: "Merge readiness"
+  zh-CN: "合并就绪程度"
+
+forge.blocked:
+  en: "Blocked on me"
+  zh-CN: "等待我处理"
+
+forge.updated:
+  en: "Recently updated"
+  zh-CN: "最近更新"
+
+forge.newest:
+  en: "Newest"
+  zh-CN: "最新创建"
+
+forge.oldest:
+  en: "Oldest shown"
+  zh-CN: "已加载中最早的"
+
+forge.largest:
+  en: "Largest shown"
+  zh-CN: "已加载中改动最多的"
+
+forge.smallest:
+  en: "Smallest shown"
+  zh-CN: "已加载中改动最少的"
+
+forge.state:
+  en: "State"
+  zh-CN: "状态"
+
+forge.involvement:
+  en: "Involvement"
+  zh-CN: "参与方式"
+
+forge.projects:
+  en: "Workspaces"
+  zh-CN: "工作区"
+
+forge.allProjects:
+  en: "Show all workspaces"
+  zh-CN: "显示所有工作区"
+
+forge.host:
+  en: "Host"
+  zh-CN: "托管站点"
+
+forge.drafts:
+  en: "Drafts"
+  zh-CN: "草稿"
+
+forge.onlyDrafts:
+  en: "Drafts only"
+  zh-CN: "仅草稿"
+
+forge.hideDrafts:
+  en: "Hide drafts"
+  zh-CN: "隐藏草稿"
+
+forge.reviewRequired:
+  en: "Review required"
+  zh-CN: "需要审查"
+
+forge.author:
+  en: "Author"
+  zh-CN: "作者"
+
+forge.clearFilters:
+  en: "Clear filters"
+  zh-CN: "清除筛选"
+
+forge.clearSearch:
+  en: "Clear search"
+  zh-CN: "清除搜索"
+
+forge.checkAgain:
+  en: "Check again"
+  zh-CN: "重新检查"
+
+forge.retry:
+  en: "Retry"
+  zh-CN: "重试"
+
+forge.refresh:
+  en: "Refresh results"
+  zh-CN: "刷新结果"
+
+forge.more:
+  en: "Load more"
+  zh-CN: "加载更多"
+
+forge.error:
+  en: "GitHub results unavailable"
+  zh-CN: "暂时无法读取 GitHub 列表"
+
+forge.invalidResponse:
+  en: "GitHub returned an unexpected response."
+  zh-CN: "GitHub 返回了异常响应。"
+
+forge.partialError:
+  en: "Some results could not be read."
+  zh-CN: "部分结果读取失败。"
+
+forge.repositoryFailure:
+  en: "%{repository} · %{reason}"
+  zh-CN: "%{repository} · %{reason}"
+
+forge.forbidden:
+  en: "GitHub denied access."
+  zh-CN: "GitHub 拒绝访问。"
+
+forge.notFound:
+  en: "GitHub repository not found."
+  zh-CN: "找不到 GitHub 仓库。"
+
+forge.unreachable:
+  en: "GitHub could not be reached."
+  zh-CN: "无法连接 GitHub。"
+
+forge.signIn:
+  en: "Sign in to GitHub"
+  zh-CN: "登录 GitHub"
+
+forge.signInDetail:
+  en: "Connect a GitHub account in Source Control settings."
+  zh-CN: "在源码托管设置中连接 GitHub 账户。"
+
+forge.noProjects:
+  en: "No workspaces yet"
+  zh-CN: "还没有工作区"
+
+forge.addProjectDetail:
+  en: "Add a workspace to see pull requests from its GitHub repository."
+  zh-CN: "添加工作区后即可查看其 GitHub 仓库的拉取请求。"
+
+forge.noTrackers:
+  en: "No trackers to read"
+  zh-CN: "没有可读取的跟踪器"
+
+forge.noTrackersDetail:
+  en: "Add a workspace with a GitHub remote."
+  zh-CN: "添加带有 GitHub 远端的工作区。"
+
+forge.hiddenProjects:
+  en: "Every workspace is hidden"
+  zh-CN: "所有工作区都已隐藏"
+
+forge.noResults:
+  en: "No search results"
+  zh-CN: "没有搜索结果"
+
+forge.noResultsDetail:
+  en: "Nothing matches “%{query}”."
+  zh-CN: "找不到与「%{query}」匹配的结果。"
+
+forge.noFiltered:
+  en: "Nothing under these filters"
+  zh-CN: "没有符合筛选条件的结果"
+
+forge.noFilteredDetail:
+  en: "Widen the filters to see more results."
+  zh-CN: "放宽筛选条件以查看更多结果。"
+
+forge.noPullRequests:
+  en: "No pull requests"
+  zh-CN: "没有拉取请求"
+
+forge.noIssues:
+  en: "No issues"
+  zh-CN: "没有议题"
+
+forge.emptyPullRequestsDetail:
+  en: "Pull requests from every workspace appear here."
+  zh-CN: "此处显示所有工作区的拉取请求。"
+
+forge.emptyIssuesDetail:
+  en: "Issues from GitHub workspaces appear here."
+  zh-CN: "此处显示 GitHub 工作区的议题。"
+
+forge.checkSummary:
+  en: "Checks · %{state}"
+  zh-CN: "检查 · %{state}"
+
+forge.openThread:
+  en: "Open %{title}"
+  zh-CN: "打开 %{title}"
+
+forge.startThread:
+  en: "Start thread"
+  zh-CN: "新建对话"
+
+forge.linkedIssue:
+  en: "Issue #%{number}"
+  zh-CN: "议题 #%{number}"
+
+forge.removeIssue:
+  en: "Remove linked issue"
+  zh-CN: "移除关联议题"
+
+search.gitSettings:
+  en: "Git settings"
+  zh-CN: "Git 设置"
+
+search.gitCommands:
+  en: "Git commands"
+  zh-CN: "Git 命令"
+
+search.gitChanges:
+  en: "Open Git changes"
+  zh-CN: "打开 Git 更改"
+
+settings.repository.title:
+  en: "Repositories"
+  zh-CN: "仓库"
+
+settings.repository.scope:
+  en: "Project scope"
+  zh-CN: "项目范围"
+
+settings.repository.allProjects:
+  en: "All projects"
+  zh-CN: "所有项目"
+
+settings.repository.inherited:
+  en: "Inherited from all projects"
+  zh-CN: "继承所有项目的默认设置"
+
+settings.repository.lastSelected:
+  en: "Last selected"
+  zh-CN: "上次选择"
+
+settings.repository.mergeMethod:
+  en: "Default pull request merge method"
+  zh-CN: "默认拉取请求合并方式"
+
+settings.repository.mergeMethodHint:
+  en: "Choose the initial merge method for pull requests. Last selected uses the most recent selection on this device."
+  zh-CN: "选择拉取请求的初始合并方式。上次选择会沿用此设备上最近使用的方式。"
+
+settings.repository.agentCredits:
+  en: "Remove agent credits when merging"
+  zh-CN: "合并时移除智能体署名"
+
+settings.repository.agentCreditsHint:
+  en: "Remove recognized agent signatures from GitHub squash commit messages and keep human co-authors."
+  zh-CN: "从 GitHub 压缩合并的提交信息中移除已知智能体署名，并保留人类共同作者。"
+
+settings.repository.projectAutoPullHint:
+  en: "Keep this project’s default branch current when the checkout has no local changes or commits."
+  zh-CN: "检出目录没有本地更改或提交时，自动更新此项目的默认分支。"
+
+settings.sourceControl.cliAccount:
+  en: "Using the GitHub CLI account."
+  zh-CN: "正在使用 GitHub CLI 账号。"
+
+settings.sourceControl.ghMissing:
+  en: "GitHub CLI not installed"
+  zh-CN: "未安装 GitHub CLI"
+
+settings.worktree.creation:
+  en: "Worktree creation"
+  zh-CN: "创建 Worktree"
+
+settings.worktree.branches:
+  en: "Branches"
+  zh-CN: "分支"
+
+settings.worktree.startFromRemoteHint:
+  en: "Use the latest commit of the base branch’s tracked remote branch even when its name differs. Otherwise, use the same-named branch on origin. If that branch is missing, use your local branch."
+  zh-CN: "优先使用基准分支所跟踪的远端分支的最新提交，即使名称不同。若未设置跟踪分支，则使用 origin 上的同名分支。若远端没有该分支，则使用本地分支。"
+
+settings.gitFetchDisable:
+  en: "Turn off automatic Git fetch"
+  zh-CN: "关闭 Git 自动获取"
+
+settings.repository.projectSettings:
+  en: "Repository settings"
+  zh-CN: "仓库设置"
+
+settings.gitFetchTurnOff:
+  en: "Turn off"
+  zh-CN: "关闭"
+

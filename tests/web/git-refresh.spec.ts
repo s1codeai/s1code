@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { call } from "./daemon";
 
@@ -48,6 +50,88 @@ test("Refresh in the Diff panel picks up a commit made outside the app", async (
   git(root, "push", "--quiet", "origin", "HEAD");
 });
 
+test("changing diff scope hides the previous patch and a failed load can be retried", async ({ page, baseURL }) => {
+  const failure = Promise.withResolvers<() => void>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    let hold = true;
+    const pending: string[] = [];
+    route.onMessage((data) => {
+      const request = JSON.parse(String(data));
+      if (hold && request.op === "git.diff" && request.params.scope === "uncommitted") {
+        pending.push(request.id);
+        failure.resolve(() => {
+          hold = false;
+          for (const id of pending) route.send(JSON.stringify({ id, ok: false, error: { code: "internal" } }));
+        });
+      } else {
+        server.send(data);
+      }
+    });
+  });
+  await page.goto("/");
+  const root = await activeCheckout(page, baseURL ?? "");
+  const fixture = await mkdtemp(join(root, "s1-diff-scope-"));
+  const path = join(fixture, "change.txt");
+  await writeFile(path, "A new line for the scope regression.\n", { flag: "wx" });
+  const id = (name: string) => page.getByTestId(name);
+  try {
+    await id("toggle-workbench").click();
+    await id("launch-changes").click();
+    await expect(id("workbench-diff")).toBeVisible();
+    await id("diff-scope-trigger").click();
+    await id("diff-scope-uncommitted").click();
+    const fail = await failure.promise;
+    await expect(id("workbench-diff")).toHaveCount(0);
+    await expect(id("diff-loading")).toBeVisible();
+    fail();
+    await expect(id("diff-error")).toBeVisible();
+    await id("diff-retry").click();
+    await expect(id("workbench-diff")).toBeVisible();
+  } finally {
+    await unlink(path);
+    await rmdir(fixture);
+  }
+});
+
+test("diff preferences update an open panel and the layout persists", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const id = (name: string) => page.getByTestId(name);
+  const apply = async (diff: object) => expect((await call(origin, "settings.update", { diff })).ok).toBe(true);
+  await page.goto("/");
+  const root = await activeCheckout(page, origin);
+  const fixture = await mkdtemp(join(root, "s1-diff-options-"));
+  const path = join(fixture, "option.txt");
+  await writeFile(path, "Diff options fixture\n", { flag: "wx" });
+  const line = id("workbench-diff").getByText("Diff options fixture", { exact: true });
+  try {
+    await apply({ layout: "stacked", files_collapsed: true });
+    await id("nav-settings").click();
+    await id("settings-search").getByRole("textbox").fill("default diff file state");
+    await id("settings-result-settings.diffs.filesCollapsed").click();
+    await expect(id("setting-diff-file-state")).toHaveText("Collapsed");
+    await id("settings-back").click();
+    await id("toggle-workbench").click();
+    await id("launch-changes").click();
+    await expect(id("diff-layout-stacked")).toBeVisible();
+    await expect(id("diff-options-trigger")).toHaveCount(0);
+    await expect(id("diff-collapse-all")).toHaveAccessibleName("Expand all files");
+    await expect(line).toHaveCount(0);
+
+    await apply({ layout: "split", files_collapsed: false });
+    await expect(line).toBeVisible();
+    await expect(id("diff-layout-split")).toHaveAttribute("aria-selected", "true");
+    await id("diff-layout-stacked").click();
+    await expect(id("diff-layout-stacked")).toHaveAttribute("aria-selected", "true");
+    const saved = await call<{ diff?: { layout: string; files_collapsed: boolean } }>(origin, "settings.get");
+    expect(saved.result?.diff).toMatchObject({ layout: "stacked", files_collapsed: false });
+  } finally {
+    await apply({ layout: "stacked", files_collapsed: true });
+    await unlink(path);
+    await rmdir(fixture);
+  }
+});
+
 test("Pull reports an update and a branch that is already synchronized", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   await page.goto("/");
@@ -60,12 +144,10 @@ test("Pull reports an update and a branch that is already synchronized", async (
   await page.reload();
   await page.getByTestId("toggle-details").click();
   const primary = page.getByTestId("git-action-primary");
-  const toast = page.getByTestId("toast");
   await expect(primary).toHaveText("Pull");
   await primary.click();
-  await expect(toast.getByText("Pulled", { exact: true })).toBeVisible();
-  await expect(toast.getByText("Updated main from origin/main", { exact: true })).toBeVisible();
-  await expect(primary).toHaveText("Commit");
+  await expect(primary.getByText("Pulled", { exact: true })).toBeVisible();
+  await expect(primary.getByText("Updated main from origin/main", { exact: true })).toBeVisible();
 
   const settings = await call(origin, "settings.update", { automatic_git_fetch_interval: 0 });
   expect(settings.ok).toBe(true);
@@ -75,8 +157,8 @@ test("Pull reports an update and a branch that is already synchronized", async (
     await page.reload();
     await expect(primary).toHaveText("Pull");
     await primary.click();
-    await expect(toast.getByText("Already up to date", { exact: true })).toBeVisible();
-    await expect(toast.getByText("main is already synchronized.", { exact: true })).toBeVisible();
+    await expect(primary.getByText("Already up to date", { exact: true })).toBeVisible();
+    await expect(primary.getByText("main is already synchronized.", { exact: true })).toBeVisible();
   } finally {
     const restored = await call(origin, "settings.update", { automatic_git_fetch_interval: 30000 });
     expect(restored.ok).toBe(true);
@@ -156,4 +238,32 @@ test("Automatic pull respects the project override and reports the fast-forward"
     });
     expect(restored.ok).toBe(true);
   }
+});
+
+test("the commit graph refreshes from Git refs before and after a daemon reconnect", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  await page.goto("/");
+  const root = await activeCheckout(page, origin);
+  await page.getByTestId("toggle-workbench").click();
+  await page.getByTestId("launch-history").click();
+  const graph = page.getByTestId("history-panel");
+  await expect(graph).toBeVisible();
+  await expect(graph.getByTestId("history-scroll")).toBeVisible();
+
+  const advance = (message: string) => {
+    const previous = git(root, "rev-parse", "HEAD");
+    const next = git(root, "commit-tree", "HEAD^{tree}", "-p", previous, "-m", message);
+    git(root, "update-ref", "HEAD", next, previous);
+    return message;
+  };
+  const row = (message: string) => graph.getByRole("button", { name: `Commit details for ${message}`, exact: true });
+  const before = advance("Update the graph from outside s1code");
+  await expect(row(before)).toBeVisible();
+
+  const reconnected = page.waitForEvent("websocket", (socket) => new URL(socket.url()).pathname === "/s1-dev/socket");
+  expect((await call(origin, "daemon.restart")).ok).toBe(true);
+  await reconnected;
+  await expect(row(before)).toBeVisible();
+  const after = advance("Update the graph after reconnect");
+  await expect(row(after)).toBeVisible();
 });

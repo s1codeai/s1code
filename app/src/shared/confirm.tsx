@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
-import { Txt } from "../ui/Txt";
+import { MiddleTxt, Txt } from "../ui/Txt";
 
 export type ConfirmRequest = {
   title: string;
@@ -41,25 +41,32 @@ function settle(choice: ConfirmChoice) {
 
 export function ConfirmHost() {
   let cancel: ViewRef | undefined;
+  let accept: ViewRef | undefined;
   return (
     <Dialog
       testID="confirm-dialog"
       open={pending() !== null}
       title={pending()?.title ?? ""}
-      closeLabel={t("common.close")}
-      onOpen={() => cancel?.focus()}
+      dismissLabel={t("common.cancel")}
+      dismissTestID="confirm-cancel"
+      dismissRef={(button) => { cancel = button; }}
+      onOpen={() => (pending()?.destructive ? cancel : accept)?.focus()}
       onOpenChange={(open) => {
         if (!open) settle("cancel");
       }}
+      onSubmit={() => settle("accept")}
+      onAlternate={() => { if (pending()?.secondary) settle("secondary"); }}
       actions={
         <>
-          <Button buttonRef={(button) => { cancel = button; }} label={t("common.cancel")} onPress={() => settle("cancel")} testID="confirm-cancel" />
           <If when={pending()?.secondary}>
-            {(label) => <Button label={label()} onPress={() => settle("secondary")} testID="confirm-secondary" />}
+            {(label) => <Button variant="outline" label={label()} wrap onPress={() => settle("secondary")} testID="confirm-secondary" />}
           </If>
           <Button
             variant={pending()?.destructive ? "danger" : "solid"}
             label={pending()?.action ?? ""}
+            wrap
+            keys={pending()?.destructive ? "mod+enter" : "enter"}
+            buttonRef={(button) => { accept = button; }}
             onPress={() => settle("accept")}
             testID="confirm-accept"
           />
@@ -68,14 +75,16 @@ export function ConfirmHost() {
     >
       <If when={pending()}>
         {(request) => (
-          <View class="flex-row items-start gap-2">
-            <View class="h-5 w-4 shrink-0 items-center justify-center">
-              <Icon name={request().target.icon} size={16} tone="3" />
+          <View class="min-w-0 gap-1.5">
+            <View class="min-w-0 flex-row items-center gap-1.5">
+              <Icon name={request().target.icon} size={14} tone="3" />
+              <If when={request().target.icon === "folder"} else={
+                <Txt testID="confirm-target" weight="medium" lines={2} shrink>{request().target.name}</Txt>
+              }>
+                <MiddleTxt testID="confirm-target" weight="medium" grow value={request().target.name} />
+              </If>
             </View>
-            <View class="min-w-0 flex-1 gap-1">
-              <Txt testID="confirm-target" size="title" weight="medium">{request().target.name}</Txt>
-              <Txt testID="confirm-consequence" tone="3">{request().body}</Txt>
-            </View>
+            <Txt testID="confirm-consequence" tone="2">{request().body}</Txt>
           </View>
         )}
       </If>

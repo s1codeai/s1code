@@ -1,15 +1,15 @@
 use nsh_core::prelude::*;
 use s1_protocol::ops::{
     Empty, ProjectCreateNew, ProjectCreateNewParams, SourceControlAppAccessGet,
-    SourceControlDiscover, SourceControlLookupRepository, SourceControlPublishRepository,
-    SourceControlSignInCancel, SourceControlSignInStart, SourceControlSignInWait,
-    SourceControlSignOut,
+    SourceControlDiscover, SourceControlLookupRepository, SourceControlPublishPreviewGet,
+    SourceControlPublishRepository, SourceControlSignInCancel, SourceControlSignInStart,
+    SourceControlSignInWait, SourceControlSignOut,
 };
 use s1_protocol::source_control::{
     SourceControlAppAccessInput, SourceControlDiscoveryFields, SourceControlDiscoveryResult,
-    SourceControlDiscoveryStatus, SourceControlProviderKind, SourceControlPublishRepositoryInput,
-    SourceControlRepositoryInfo, SourceControlRepositoryLookupInput, SourceControlSignInFailure,
-    SourceControlSignInInput,
+    SourceControlDiscoveryStatus, SourceControlProviderKind, SourceControlPublishPreviewInput,
+    SourceControlPublishRepositoryInput, SourceControlRepositoryInfo,
+    SourceControlRepositoryLookupInput, SourceControlSignInFailure, SourceControlSignInInput,
 };
 
 use crate::codes::{
@@ -248,8 +248,39 @@ pub struct PublishRepositoryOptions {
 }
 
 #[derive(Clone, Debug, Default, JsObject)]
+pub struct PublishPreviewView {
+    pub destination: Option<String>,
+    pub account: Option<String>,
+    pub environment_variable: Option<String>,
+    pub error: Option<FailureCode>,
+    pub reason: Option<String>,
+}
+
+impl Fallible for PublishPreviewView {
+    fn failed(error: Failure) -> Self {
+        Self {
+            error: Some(error.code),
+            reason: error.text("reason").map(str::to_owned),
+            ..Self::default()
+        }
+    }
+}
+
+pub async fn publish_preview(env_id: &str, repository: String) -> PublishPreviewView {
+    let input = SourceControlPublishPreviewInput { repository };
+    rpc::read::<SourceControlPublishPreviewGet, _>(env_id, &input, |result| PublishPreviewView {
+        destination: Some(result.destination),
+        account: Some(result.account),
+        environment_variable: result.environment_variable,
+        ..Default::default()
+    })
+    .await
+}
+
+#[derive(Clone, Debug, Default, JsObject)]
 pub struct PublishRepositoryView {
     pub repository: Option<RepositoryView>,
+    pub repository_url: Option<String>,
     pub status: Option<RepositoryPublishStatus>,
     pub remote_name: Option<String>,
     pub remote_url: Option<String>,
@@ -265,6 +296,8 @@ impl Fallible for PublishRepositoryView {
             reason: error.text("reason").map(str::to_owned),
             remote_name: error.text("remote_name").map(str::to_owned),
             remote_url: error.text("remote_url").map(str::to_owned),
+            repository_url: error.text("repository_url").map(str::to_owned),
+            branch: error.text("branch").map(str::to_owned),
             ..Self::default()
         }
     }

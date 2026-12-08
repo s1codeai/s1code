@@ -1,19 +1,23 @@
-import { signal, View } from "nsh";
+import { computed, keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { watch } from "../../lib/reactive";
+import { latest, watch } from "../../lib/reactive";
 import { currentThread, currentTurns } from "../../store/selection";
-import { threadKey } from "../../store/session";
-import type { ThreadView } from "../../store/types";
-import { Icon } from "../../ui/Icon";
+import { localOnline, settings, threadKey } from "../../store/session";
+import { saveDiffSettings } from "../../store/settings";
+import type { DiffLayout, ThreadView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
+import type { IconName } from "../../ui/icons";
+import { isNarrow } from "../../ui/layout";
 import { Kbd } from "../../ui/Kbd";
 import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { PatchView, type DiffFile, type DiffLineRange, type DiffViewRef } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
 import type { Tone } from "../../ui/styles";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { copyText } from "../../shared/feedback";
+import { searchOpen } from "../../shared/dialogs";
+import { copyText, persist } from "../../shared/feedback";
 import { openFileInWorkbench, selectedFile } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { DiffCounts } from "../thread/FileList";
@@ -22,36 +26,43 @@ import {
   baseFor,
   bases,
   commit,
-  commits,
   diffRequest,
+  diffScopeKey,
   emptyText,
-  extra,
   fromHunks,
   fullPatch,
   hasCheckpoints,
+  history,
+  ignoreWhitespace,
+  largeFiles,
   load,
   loadLargeHere,
   loaded,
   loading,
   loadMenus,
-  options,
+  menuRequest,
   panelTurns,
   refs,
   requestDiffScope,
   scope,
   scopeLabel,
-  setOptions,
   totals,
+  tree,
   turnId,
+  whitespaceOverride,
+  wrapLines,
+  wrapOverride,
 } from "./diff";
+import { FilePanelError, FilePanelLoading } from "./FileView";
 import { refreshGitState } from "./git";
 import { GitActions } from "./GitActions";
 import { SelectionMenu } from "./SelectionMenu";
 import { diffRecord } from "./selection";
 import { trackSelection } from "./selectionState";
 
-function ScopeMenu() {
+function ScopeMenu(props: { retry: () => void }) {
   const turns = () => panelTurns();
+  const commits = () => history()?.commits ?? [];
   return (
     <Menu label={t("diff.scope.label")} width="narrow" testID="diff-scope" trigger={<MenuTrigger variant="inline" label={scopeLabel()} testID="diff-scope-trigger" />}>
       <MenuItem label={t("diff.scope.base")} checkable checked={scope() === "base"} testID="diff-scope-base" onSelect={() => requestDiffScope("base")} />
@@ -92,14 +103,16 @@ function ScopeMenu() {
           </Each>
         </SubMenu>
       </If>
-      <If when={commits().length === 0 && scope() !== "turn" && scope() !== "thread"}>
-        <MenuNote text={t("diff.scope.noCommits")} />
+      <If when={scope() !== "turn" && scope() !== "thread" && !commits().length}>
+        <If when={history()?.error} else={<MenuNote text={history() ? t("diff.scope.noCommits") : t("diff.loadingHistory")} />}>
+          <MenuItem label={t("diff.retryHistory")} onSelect={props.retry} />
+        </If>
       </If>
     </Menu>
   );
 }
 
-function BaseMenu(props: { thread: ThreadView }) {
+function BaseMenu(props: { thread: ThreadView; retry: () => void }) {
   const current = () => baseFor(props.thread) ?? loaded()?.baseRef ?? refs()?.defaultBase ?? "";
   const choose = (name: string | null) => {
     bases.update((map) => {
@@ -116,6 +129,9 @@ function BaseMenu(props: { thread: ThreadView }) {
       </Txt>
       <Menu label={t("diff.base")} width="narrow" testID="diff-base" trigger={<MenuTrigger variant="inline" label={current() || t("diff.auto")} testID="diff-base-trigger" />}>
         <MenuItem label={t("diff.auto")} description={refs()?.defaultBase ?? undefined} checkable checked={baseFor(props.thread) === undefined} onSelect={() => choose(null)} />
+        <If when={refs()?.error}>
+          <MenuItem label={t("diff.retryRefs")} onSelect={props.retry} />
+        </If>
         <MenuSeparator />
         <Each of={(refs()?.branches ?? []).slice(0, 40)} key={(entry) => entry.name}>
           {(entry) => <MenuItem label={entry().name} checkable checked={baseFor(props.thread) === entry().name} onSelect={() => choose(entry().name)} />}
@@ -125,76 +141,131 @@ function BaseMenu(props: { thread: ThreadView }) {
   );
 }
 
-function OptionsMenu(props: { onCollapseAll: () => void; onExpandAll: () => void; onRefresh: () => void }) {
+type DiffCommand = {
+  id: string;
+  label: () => string;
+  shortcut: string;
+  run: () => void;
+  icon?: () => IconName;
+  caption?: () => string;
+  menuLabel?: () => string;
+  disabled?: () => boolean;
+  selected?: () => boolean;
+};
+
+const layoutModes: DiffLayout[] = ["stacked", "split"];
+const layoutLabels: Record<DiffLayout, () => string> = {
+  stacked: () => t("diff.stacked"),
+  split: () => t("diff.split"),
+};
+const layoutKeys: Record<DiffLayout, string> = {
+  stacked: shortcuts.diffStacked,
+  split: shortcuts.diffSplit,
+};
+
+function DiffControl(props: { item: DiffCommand }) {
+  const item = () => props.item;
   return (
-    <Menu label={t("diff.options")} align="end" width="narrow" testID="diff-options" trigger={<MenuIconTrigger icon="more" iconSize={14} testID="diff-options-trigger" />}>
-      <MenuNote text={t("diff.layout")} />
-      <MenuItem label={t("diff.unified")} checkable checked={options().layout === "unified"} onSelect={() => setOptions({ layout: "unified" })} />
-      <MenuItem label={t("diff.split")} checkable checked={options().layout === "split"} testID="diff-layout-split" onSelect={() => setOptions({ layout: "split" })} />
-      <MenuSeparator />
-      <MenuItem
-        label={t("diff.ignoreWhitespace")}
-        checkable
-        checked={options().ignoreWhitespace}
-        disabled={fromHunks()}
-        onSelect={() => setOptions({ ignoreWhitespace: !options().ignoreWhitespace })}
-      />
-      <MenuItem label={t("diff.wrap")} checkable checked={options().wrap} onSelect={() => setOptions({ wrap: !options().wrap })} />
-      <MenuSeparator />
-      <MenuItem label={t("diff.collapseAll")} onSelect={props.onCollapseAll} />
-      <MenuItem label={t("diff.expandAll")} onSelect={props.onExpandAll} />
-      <MenuItem label={t("diff.refresh")} trailing={<Kbd keys={shortcuts.refreshDiff} />} onSelect={props.onRefresh} />
-    </Menu>
+    <If when={item().icon?.()} else={
+      <Pressable shape="chip" label={item().label()} selected={item().selected?.()} disabled={item().disabled?.()}
+        tooltip={<Tip label={item().label()} shortcut={item().shortcut} />} testID={item().id} onPress={item().run}>
+        <Txt size="small" tone={item().selected?.() ? "1" : "3"} hoverTone="1">{item().caption?.() ?? item().label()}</Txt>
+      </Pressable>
+    }>
+      {(icon) => <IconButton icon={icon()} size={26} iconSize={14} label={item().label()} disabled={item().disabled?.()}
+        selected={item().selected?.()} tip={{ shortcut: item().shortcut }} onPress={item().run} testID={item().id} />}
+    </If>
   );
 }
 
-function statusLetter(status: string): string {
-  if (status === "added" || status === "untracked") return "A";
-  if (status === "deleted") return "D";
-  if (status === "renamed") return "R";
-  return "M";
-}
-
-function statusTone(status: string): Tone {
-  if (status === "added") return "success";
-  return status === "deleted" ? "destructive" : "warning";
-}
-
-function FileTree(props: { files: DiffFile[]; onPick: (path: string) => void }) {
+function DiffControls(props: { narrow: boolean; layout: DiffCommand[]; toggles: DiffCommand[] }) {
   return (
-    <View testID="diff-tree" class="h-full w-[220px] shrink-0 border-l border-line-1 p-1.5">
+    <If when={props.narrow} else={
+      <View class="shrink-0 flex-row items-center gap-0.5">
+        <View accessibilityLabel={t("diff.layout")} class="shrink-0 flex-row rounded-lg bg-surface-2 px-0.5">
+          <Each of={props.layout} key={(item) => item.id}>{(item) => <DiffControl item={item()} />}</Each>
+        </View>
+        <Each of={props.toggles} key={(item) => item.id}>{(item) => <DiffControl item={item()} />}</Each>
+      </View>
+    }>
+      <Menu label={t("diff.options")} align="end" testID="diff-options"
+        trigger={<MenuIconTrigger icon="more" iconSize={14} label={t("diff.options")} testID="diff-options-trigger" />}>
+        <MenuNote text={t("diff.layout")} />
+        <Each of={props.layout} key={(item) => item.id}>
+          {(item) => <MenuItem label={item().label()} checkable checked={item().selected?.()} disabled={item().disabled?.()}
+            trailing={<Kbd keys={item().shortcut} />} onSelect={item().run} testID={item().id} />}
+        </Each>
+        <MenuSeparator />
+        <Each of={props.toggles} key={(item) => item.id}>
+          {(item) => <MenuItem label={item().menuLabel?.() ?? item().label()} checkable={item().selected !== undefined} checked={item().selected?.()}
+            disabled={item().disabled?.()} trailing={<Kbd keys={item().shortcut} />} onSelect={item().run} testID={item().id} />}
+        </Each>
+      </Menu>
+    </If>
+  );
+}
+
+const fileMarks: Record<DiffFile["status"], { letter: string; tone: Tone }> = {
+  added: { letter: "A", tone: "success" },
+  modified: { letter: "M", tone: "warning" },
+  deleted: { letter: "D", tone: "destructive" },
+  renamed: { letter: "R", tone: "warning" },
+  copied: { letter: "C", tone: "success" },
+};
+
+function FileTree(props: { files: DiffFile[]; onPick: (path: string) => void; narrow: boolean }) {
+  return (
+    <Scroll testID="diff-tree" class="shrink-0" classList={{
+      "h-full w-[180px] border-l border-line-1": !props.narrow,
+      "max-h-36 border-b border-line-1": props.narrow,
+    }} contentClass="p-1.5">
       <Each of={props.files} key={(file) => file.path}>
         {(file) => (
           <Pressable shape="row" label={file().path} testID={`diff-tree-${file().path}`} onPress={() => props.onPick(file().path)}>
             <View class="h-7 w-full flex-row items-center gap-1.5 px-2">
               <Txt size="small" tone="2" hoverTone="1" lines={1} grow>
-                {baseName(file().path)}
+                {file().path}
               </Txt>
-              <Txt size="small" tone={statusTone(file().status)}>
-                {statusLetter(file().status)}
+              <Txt size="small" tone={fileMarks[file().status].tone}>
+                {fileMarks[file().status].letter}
               </Txt>
             </View>
           </Pressable>
         )}
       </Each>
-    </View>
+    </Scroll>
   );
 }
 
 function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
+  const label = () => props.file.collapsed ? t("diff.expandFile") : t("diff.collapseFile");
+  const name = () => baseName(props.file.path);
+  const folder = () => props.file.path.slice(0, -(name().length + 1));
   return (
-    <View class="h-8 w-full flex-row items-center gap-1.5 px-2.5" testID={`diff-file-${props.file.path}`}>
-      <Pressable shape="inline" label={props.file.collapsed ? t("diff.expandFile") : t("diff.collapseFile")} onPress={props.onToggle}>
-        <Icon name={props.file.collapsed ? "chevron-right" : "chevron-down"} size={12} tone="3" />
+    <View class="group h-8 w-full min-w-0 flex-row items-center gap-1 px-2 hover:bg-surface-1" testID={`diff-file-${props.file.path}`}>
+      <IconButton
+        icon={props.file.collapsed ? "chevron-right" : "chevron-down"}
+        size={24} iconSize={14} tip label={label()} onPress={props.onToggle}
+        testID={`diff-file-toggle-${props.file.path}`}
+      />
+      <View class="min-w-0 shrink flex-row items-center gap-1">
+        <Pressable shape="line" label={props.file.path} tooltip={<Tip label={props.file.path} />} onPress={() => openFileInWorkbench(props.file.path)}>
+          <Txt size="small" tone="2" hoverTone="1" lines={1}>
+            {name()}
+          </Txt>
+        </Pressable>
+        <If when={folder()}>{(path) => <Txt size="small" tone="4" lines={1} shrink>{path()}</Txt>}</If>
+      </View>
+      <View class="shrink-0 transition-opacity duration-100" classList={{
+        "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow(),
+      }}>
+        <IconButton icon="copy" size={24} iconSize={14} tip label={t("files.copyPath")}
+          testID={`diff-file-copy-${props.file.path}`} onPress={() => copyText(props.file.path)} />
+      </View>
+      <Pressable shape="fill" label={label()} onPress={props.onToggle}>
+        <View class="flex-1" />
+        <DiffCounts added={props.file.added} removed={props.file.deleted} />
       </Pressable>
-      <Pressable shape="inline" label={props.file.path} onPress={() => openFileInWorkbench(props.file.path)}>
-        <Txt size="small" tone="2" hoverTone="1" lines={1}>
-          {props.file.path}
-        </Txt>
-      </Pressable>
-      <IconButton icon="copy" size={24} iconSize={14} label={t("files.copyPath")} onPress={() => copyText(props.file.path)} />
-      <View class="flex-1" />
-      <DiffCounts added={props.file.added} removed={props.file.deleted} />
     </View>
   );
 }
@@ -206,67 +277,180 @@ export function DiffPanel(props: { width: number }) {
     return lines ? diffRecord(fullPatch(), files().map((file) => file.path), lines) : null;
   };
   trackSelection(() => "changes", selection);
-  let view: DiffViewRef | undefined;
-  let lastKey = "";
+  const view = signal<DiffViewRef | null>(null);
   const files = signal<DiffFile[]>([]);
+  let lastKey = "";
+  let lastMenuKey = "";
+  const fileListLoad = latest();
+  let fileScope: string | null = null;
+  let defaultCollapsed: boolean | null = null;
+  let allOverride: boolean | null = null;
+  let chosenPath: string | null = null;
+  const collapseChoices = new Map<string, boolean>();
+  const setCollapsed = (ref: DiffViewRef, file: DiffFile, collapsed: boolean) => {
+    if (file.collapsed === collapsed) return file;
+    if (collapsed) ref.collapseFile(file.path);
+    else ref.expandFile(file.path);
+    return { ...file, collapsed };
+  };
+  const setFileCollapsed = (file: DiffFile, collapsed: boolean) => {
+    const ref = view();
+    if (!ref) return;
+    collapseChoices.set(file.path, collapsed);
+    files.update((list) => list.map((entry) => entry.path === file.path ? setCollapsed(ref, entry, collapsed) : entry));
+  };
+  const openFile = (path: string) => {
+    const ref = view();
+    const file = files().find((entry) => entry.path === path);
+    if (!ref || !file) return;
+    setFileCollapsed(file, false);
+    ref.scrollToFile(path);
+  };
   watch(diffRequest, (target) => {
     if (!target || target.key === lastKey) return;
     lastKey = target.key;
     load(target.thread);
   });
-  watch(currentThread, (thread) => {
-    if (thread) loadMenus(thread);
+  watch(computed(fullPatch), () => range.set(null));
+  const reloadMenus = () => {
+    const target = menuRequest();
+    if (target) loadMenus(target);
+  };
+  watch(menuRequest, (target) => {
+    if (!target || target.key === lastMenuKey) return;
+    lastMenuKey = target.key;
+    loadMenus(target);
   });
-  watch(() => ({ target: selectedFile(), patch: fullPatch() }), ({ target, patch }) => {
-    if (!view || patch.length === 0) return;
-    view.files().then((list) => files.set(list)).catch(() => {});
-    if (target) view.scrollToFile(target);
+  watch(() => ({
+    target: selectedFile(), patch: fullPatch(), ref: view(), key: diffScopeKey(), collapsed: settings().diff.filesCollapsed,
+  }), ({ target, patch, ref, key, collapsed }) => {
+    const fresh = fileListLoad();
+    if (key !== fileScope || collapsed !== defaultCollapsed) {
+      fileScope = key;
+      defaultCollapsed = collapsed;
+      allOverride = null;
+      chosenPath = null;
+      collapseChoices.clear();
+      files.set([]);
+    }
+    if (!ref || !patch) {
+      files.set([]);
+      return;
+    }
+    void ref.files().then((list) => {
+      if (!fresh()) return;
+      const reveal = target !== chosenPath && list.some((entry) => entry.path === target);
+      chosenPath = target;
+      if (reveal && target) collapseChoices.set(target, false);
+      files.set(list.map((file) => setCollapsed(ref, file, collapseChoices.get(file.path) ?? allOverride ?? collapsed)));
+      if (reveal && target) ref.scrollToFile(target);
+    }).catch((error: unknown) => {
+      if (fresh()) console.error("Failed to read diff file headers", error);
+    });
   });
   const refresh = () => {
     const thread = currentThread();
-    if (!thread) return;
-    lastKey = "";
+    if (!thread || loading()) return;
     refreshGitState(thread);
     load(thread);
-    loadMenus(thread);
   };
-  const tooLarge = () => (loaded()?.files ?? []).filter((file) => file.tooLarge && !extra().has(file.path));
-  const showTree = () => options().tree && props.width >= 520 && files().length > 0;
+  const tooLarge = () => (loaded()?.files ?? []).filter((file) => file.tooLarge && largeFiles().get(file.path)?.kind !== "loaded");
+  const showTree = () => tree().tree && files().length > 0;
+  const narrow = () => props.width < 512;
+  const allCollapsed = () => files().length > 0 && files().every((file) => file.collapsed);
+  const toggleCollapsed = () => {
+    const ref = view();
+    if (!ref) return;
+    const collapsed = !allCollapsed();
+    allOverride = collapsed;
+    collapseChoices.clear();
+    files.update((list) => list.map((file) => setCollapsed(ref, file, collapsed)));
+  };
+  const layout: DiffCommand[] = layoutModes.map((value) => ({
+    id: `diff-layout-${value}`,
+    label: layoutLabels[value],
+    caption: value === "split" ? () => t("diff.splitShort") : undefined,
+    shortcut: layoutKeys[value],
+    selected: () => settings().diff.layout === value,
+    disabled: () => !localOnline(),
+    run: () => {
+      if (settings().diff.layout !== value) persist(saveDiffSettings({ layout: value }));
+    },
+  }));
+  const refreshCommand: DiffCommand = {
+    id: "diff-refresh",
+    icon: () => "refresh",
+    label: () => loading() ? t("diff.loading") : t("diff.refresh"),
+    shortcut: shortcuts.refreshDiff,
+    disabled: () => loading() || !currentThread(),
+    run: refresh,
+  };
+  const toggles: DiffCommand[] = [
+    {
+      id: "diff-wrap",
+      label: () => t("diff.wrap"),
+      caption: () => t("diff.wrapShort"),
+      shortcut: shortcuts.diffWrap,
+      selected: wrapLines,
+      run: () => wrapOverride.set(!wrapLines()),
+    },
+    {
+      id: "diff-whitespace",
+      label: () => t("diff.ignoreWhitespace"),
+      caption: () => t("diff.whitespaceShort"),
+      shortcut: shortcuts.diffWhitespace,
+      selected: () => !fromHunks() && ignoreWhitespace(),
+      disabled: fromHunks,
+      run: () => whitespaceOverride.set(!ignoreWhitespace()),
+    },
+    {
+      id: "diff-collapse-all",
+      label: () => allCollapsed() ? t("diff.expandAll") : t("diff.collapseAll"),
+      icon: () => allCollapsed() ? "chevron-down" : "collapse-all",
+      shortcut: shortcuts.diffCollapse,
+      disabled: () => files().length === 0,
+      run: toggleCollapsed,
+    },
+    {
+      id: "diff-tree-toggle",
+      label: () => tree().tree ? t("diff.hideTree") : t("diff.showTree"),
+      menuLabel: () => t("diff.fileTree"),
+      icon: () => "file-tree",
+      shortcut: shortcuts.diffTree,
+      selected: () => tree().tree,
+      disabled: () => files().length === 0,
+      run: () => tree.set({ tree: !tree().tree }),
+    },
+  ];
+  keymap.bind(Object.fromEntries([...layout, ...toggles, refreshCommand].map((command) => [
+    command.shortcut,
+    () => {
+      if (!searchOpen() && !command.disabled?.()) command.run();
+    },
+  ])), { when: "notEditing" });
+
   return (
     <View testID="diff-panel" class="min-h-0 flex-1 flex-col">
       <If when={currentThread()}>
         {(thread) => (
-          <PanelBar>
-            <ScopeMenu />
+          <PanelBar testID="diff-toolbar">
+            <ScopeMenu retry={reloadMenus} />
             <If when={scope() === "base"}>
-              <BaseMenu thread={thread()} />
+              <BaseMenu thread={thread()} retry={reloadMenus} />
             </If>
             <View class="flex-1" />
-            <If when={totals().added + totals().removed > 0}>
+            <If when={(narrow() || (props.width >= 536 && !selection())) && totals().added + totals().removed > 0}>
               <View testID="diff-totals">
                 <DiffCounts added={totals().added} removed={totals().removed} />
               </View>
             </If>
-            <IconButton icon="refresh" iconSize={14} label={t("diff.refresh")} tip={{ shortcut: shortcuts.refreshDiff }} onPress={refresh} testID="diff-refresh" />
+            <DiffControl item={refreshCommand} />
             <If when={selection()}>
               <Menu label={t("context.selectionActions")} trigger={<MenuIconTrigger icon="chat" label={t("context.selectionActions")} testID="diff-selection-actions" />}>
                 <SelectionMenu record={selection} testID="diff" />
               </Menu>
             </If>
-            <OptionsMenu
-              onRefresh={refresh}
-              onCollapseAll={() => files().forEach((file) => view?.collapseFile(file.path))}
-              onExpandAll={() => files().forEach((file) => view?.expandFile(file.path))}
-            />
-            <IconButton
-              icon="file-tree"
-              iconSize={14}
-              selected={options().tree}
-              label={options().tree ? t("diff.hideTree") : t("diff.showTree")}
-              tip
-              onPress={() => setOptions({ tree: !options().tree })}
-              testID="diff-tree-toggle"
-            />
+            <DiffControls narrow={narrow()} layout={layout} toggles={toggles} />
           </PanelBar>
         )}
       </If>
@@ -275,17 +459,22 @@ export function DiffPanel(props: { width: number }) {
           <View class="w-[240px] max-w-full"><GitActions thread={thread()} changes /></View>
         </View>}
       </If>
-      <If
-        when={!loading() || loaded() !== null}
-        else={<PanelNote centered text={t("files.loading")} />}
-      >
-        <If
-          when={!loaded()?.error}
-          else={<PanelNote centered text={loaded()?.error === "notARepository" ? t("diff.notRepo") : t("diff.unavailable")} testID="diff-error" />}
-        >
-          <If
-            when={fullPatch().length > 0 || tooLarge().length > 0}
-            else={
+      <If when={loaded()} else={
+        <If when={currentThread()} else={<PanelNote centered text={t("workbench.launcher.noThread")} />}>
+          <FilePanelLoading label={t("diff.loading")} testID="diff-loading" />
+        </If>
+      }>
+        {(diff) => (
+          <If when={!diff().error} else={
+            <FilePanelError
+              text={diff().error === "notARepository" ? t("diff.notRepo") : t("diff.unavailable")}
+              testID="diff-error"
+              retryID="diff-retry"
+              retry={diff().error === "notARepository" ? undefined : refresh}
+              retrying={loading()}
+            />
+          }>
+            <If when={fullPatch() || tooLarge().length} else={
               <PanelNote centered text={emptyText()} testID="diff-empty">
                 <If when={(scope() === "turn" || scope() === "thread") && !fromHunks()}>
                   <Txt size="small" tone="4" testID="diff-checkpoint-note">
@@ -293,50 +482,57 @@ export function DiffPanel(props: { width: number }) {
                   </Txt>
                 </If>
               </PanelNote>
-            }
-          >
-            <View class="min-h-0 flex-1 flex-row">
-              <View class="min-h-0 min-w-0 flex-1 flex-col">
-                <Each of={tooLarge()} key={(file) => file.path}>
-                  {(file) => (
-                    <View class="h-8 shrink-0 flex-row items-center gap-2 border-b border-line-1 px-3" testID={`diff-large-${file().path}`}>
-                      <Txt size="small" tone="2" lines={1} grow>
-                        {file().path}
-                      </Txt>
-                      <Txt size="small" tone="4">
-                        {t("diff.tooLarge")}
-                      </Txt>
-                      <Pressable shape="chip" label={t("diff.loadFile")} onPress={() => loadLargeHere(file().path)}>
-                        <Txt size="small" tone="2" hoverTone="1">
-                          {t("diff.loadFile")}
-                        </Txt>
-                      </Pressable>
-                    </View>
-                  )}
-                </Each>
-                <If when={fullPatch().length > 0}>
-                  <PatchView
-                    testID="workbench-diff"
-                    patch={fullPatch()}
-                    onSelectionChange={(lines) => range.set(lines)}
-                    layout={options().layout === "split" && props.width >= 640 ? "split" : "unified"}
-                    softWrap={options().wrap}
-                    viewRef={(ref) => {
-                      view = ref;
-                      ref.files().then((list) => files.set(list)).catch(() => {});
-                      const target = selectedFile();
-                      if (target) ref.scrollToFile(target);
+            }>
+              <View class="min-h-0 flex-1" classList={{ "flex-col": narrow(), "flex-row": !narrow() }}>
+                <If when={showTree() && narrow()}>
+                  <FileTree files={files()} onPick={openFile} narrow />
+                </If>
+                <View class="min-h-0 min-w-0 flex-1 flex-col">
+                  <If when={diff().truncated}>
+                    <PanelNote text={t("diff.truncated")} />
+                  </If>
+                  <Each of={tooLarge()} key={(file) => file.path}>
+                    {(file) => {
+                      const state = () => largeFiles().get(file().path)?.kind;
+                      const label = () => state() === "error" ? t("files.retry") : t("diff.loadFile");
+                      const note = () => {
+                        if (state() === "error") return t("diff.unavailable");
+                        if (state() === "loading") return t("diff.loading");
+                        return t("diff.tooLarge");
+                      };
+                      return (
+                        <View class="h-8 shrink-0 flex-row items-center gap-2 border-b border-line-1 px-3" testID={`diff-large-${file().path}`}>
+                          <Txt size="small" tone="2" lines={1} grow>{file().path}</Txt>
+                          <Txt size="small" tone={state() === "error" ? "destructive" : "4"}>
+                            {note()}
+                          </Txt>
+                          <Pressable shape="chip" label={label()} disabled={loading() || state() === "loading"} onPress={() => loadLargeHere(file().path)}>
+                            <Txt size="small" tone="2" hoverTone="1">{label()}</Txt>
+                          </Pressable>
+                        </View>
+                      );
                     }}
-                    renderFileHeader={(file) => <FileHeader file={file} onToggle={() => view?.toggleFile(file.path)} />}
-                  />
+                  </Each>
+                  <If when={fullPatch()}>
+                    <PatchView
+                      testID="workbench-diff"
+                      patch={fullPatch()}
+                      onSelectionChange={(lines) => range.set(lines)}
+                      layout={settings().diff.layout === "split" ? "split" : "unified"}
+                      colorScheme={settings().diff.colorScheme}
+                      softWrap={wrapLines()}
+                      viewRef={(ref) => view.set(ref)}
+                      renderFileHeader={(file) => <FileHeader file={file} onToggle={() => setFileCollapsed(file, !file.collapsed)} />}
+                    />
+                  </If>
+                </View>
+                <If when={showTree() && !narrow()}>
+                  <FileTree files={files()} onPick={openFile} narrow={false} />
                 </If>
               </View>
-              <If when={showTree()}>
-                <FileTree files={files()} onPick={(path) => view?.scrollToFile(path)} />
-              </If>
-            </View>
+            </If>
           </If>
-        </If>
+        )}
       </If>
     </View>
   );

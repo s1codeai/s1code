@@ -1,13 +1,15 @@
 use std::num::NonZeroU32;
 use std::path::Path;
 
+use s1_protocol::model::ThreadSummary;
 use s1_protocol::pull_request::panel::{
     PullRequestPanelActionResult, PullRequestPanelStack, PullRequestPanelStackKind,
     PullRequestPanelStackLayer, PullRequestPanelTarget, PullRequestStackRebaseRequest,
 };
 use s1_protocol::pull_request::{
     PullRequestMergeMethod, PullRequestRef, PullRequestStack, PullRequestStackHead,
-    PullRequestState, ThreadPullRequestStack, ThreadPullRequestStackKind, visible_pull_requests,
+    PullRequestState, ThreadPullRequestLink, ThreadPullRequestLinkSource, ThreadPullRequestStack,
+    ThreadPullRequestStackKind, visible_pull_requests,
 };
 use s1_protocol::{ErrorCode, RpcError, ThreadId};
 
@@ -15,7 +17,7 @@ use super::pull_request_error;
 use crate::engine::Engine;
 use crate::forge::pull_requests::{PinnedStack, Repository, StackError, StackScope};
 
-mod derived;
+pub(crate) mod derived;
 
 impl Engine {
     async fn reserve_stack_write(&self, repo: &Repository) -> tokio::sync::OwnedMutexGuard<()> {
@@ -65,12 +67,12 @@ impl Engine {
                 self.store_stack_answer(&target, None);
                 let summary = self.store().thread(&target.thread_id)?;
                 Ok(derived::derived_stack(
-                    &visible_pull_requests(&summary),
+                    &self.environment_pull_requests(&summary)?,
                     &target.key,
                 ))
             }
             Err(error) => {
-                let visible = visible_pull_requests(&summary);
+                let visible = self.environment_pull_requests(&summary)?;
                 let stored = visible
                     .iter()
                     .filter(|link| same_repository(&link.identity.key, &target.key))
@@ -92,6 +94,27 @@ impl Engine {
                 }
             }
         }
+    }
+
+    fn environment_pull_requests(
+        &self,
+        summary: &ThreadSummary,
+    ) -> Result<Vec<ThreadPullRequestLink>, RpcError> {
+        let dismissed: Vec<_> = summary
+            .pull_requests
+            .iter()
+            .filter(|link| link.source == ThreadPullRequestLinkSource::StackDismissed)
+            .map(|link| link.identity.key.clone())
+            .collect();
+        let others = self.store().threads()?;
+        Ok(derived::environment_links(
+            visible_pull_requests(summary),
+            &dismissed,
+            others
+                .iter()
+                .filter(|thread| thread.thread_id != summary.thread_id)
+                .flat_map(visible_pull_requests),
+        ))
     }
 
     fn store_stack_answer(

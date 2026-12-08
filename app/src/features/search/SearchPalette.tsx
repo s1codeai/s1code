@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import { detailsOpen, toggleDetails } from "../../shared/layout";
 import { focusWorktreeSettings, openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
-import { toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
+import { openWorkbench, toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, isComposingNew, newThreadProject, startNewThread } from "../../store/selection";
 import { LOCAL, agents, isLive, projectOf, source, threads, workspaces } from "../../store/session";
@@ -17,10 +17,14 @@ import { openCloneProject, openNewProject, pickProject } from "../newthread/acti
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
-import { gitFetchIntervalEntry } from "../settings/pages/Environment";
-import { autoPullEntry, submodulesEntry } from "../settings/pages/Workspaces";
+import { diffSettingsPage, diffSettingsRows } from "../settings/pages/Diffs";
+import { sourceControlRows } from "../settings/pages/SourceControl";
+import { submodulesEntry } from "../settings/pages/Workspaces";
 import { branchNamingEntry } from "../settings/pages/BranchNaming";
+import { openForgePage } from "../shell/navigation";
 import { openSetting } from "../settings/navigation";
+import type { SettingsPage } from "../../shared/dialogs";
+import type { SettingEntry } from "../settings/rows";
 import { reportAsync } from "../../shared/feedback";
 import { agentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
@@ -82,10 +86,11 @@ function providerCommands(): PaletteCommand[] {
 }
 
 function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
-  const group = t("search.workbench");
+  const group = t("search.gitCommands");
   const manage: PaletteCommand = {
     id: "action:worktree-settings",
     label: t("worktree.openManagement"),
+    keywords: ["worktree"],
     group,
     icon: "branch",
     run() {
@@ -108,6 +113,7 @@ function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
     ...(active?.branchPickerAvailable ? [{
       id: "action:switch-branch",
       label: t("branchPicker.switch"),
+      keywords: ["git", "branch", "checkout"],
       group,
       icon: "branch" as const,
       disabled: !canOpenBranchPicker(active),
@@ -124,52 +130,24 @@ function appCommands(): PaletteCommand[] {
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: () => startNewThread() },
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: pickProject },
     { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: openNewProject },
-    { id: "action:clone-project", label: t("clone.title"), keywords: [t("new.addProject"), t("clone.url")], group, disabled: !isLive(), icon: "branch", run: openCloneProject },
+    { id: "action:browse-prs", label: t("forge.pullRequests"), group, icon: "pull-request", run: () => openForgePage("pullRequests") },
+    { id: "action:browse-issues", label: t("forge.issues"), group, icon: "info", run: () => openForgePage("issues") },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
-    {
-      id: "setting:worktree-submodules", label: submodulesEntry.label(), group, icon: "branch",
-      keywords: ["Git", "Worktree"],
-      run: () => {
-        setSettingsOpen(true);
-        openSetting("workspaces", submodulesEntry.id);
-      },
-    },
-    {
-      id: "setting:branch-naming", label: branchNamingEntry.label(), group, icon: "branch",
-      keywords: [t("settings.branchNamingPrefix"), t("settings.branchNamingInstructions")],
-      run: () => {
-        setSettingsOpen(true);
-        openSetting("workspaces", branchNamingEntry.id);
-      },
-    },
-    {
-      id: "setting:auto-pull", label: autoPullEntry.label(), group, icon: "pull",
-      keywords: ["Git"],
-      run: () => {
-        setSettingsOpen(true);
-        openSetting("workspaces", autoPullEntry.id);
-      },
-    },
-    {
-      id: "setting:git-fetch-interval", label: t("settings.gitFetchInterval"), group, icon: "settings",
-      keywords: [t("settings.backgroundActivity")],
-      run: () => {
-        setSettingsOpen(true);
-        openSetting("environment", gitFetchIntervalEntry.id);
-      },
-    },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
-    {
-      id: "action:source-control",
-      label: t("settings.page.sourceControl"),
-      keywords: [t("settings.commit.style"), t("settings.commit.writerModel"), t("settings.commit.textModel")],
-      group,
-      icon: "branch",
-      run: openSourceControlSettings,
-    },
-    { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => focusWorktreeSettings() },
   ];
+}
+
+function diffSettings(): PaletteCommand[] {
+  const group = t("settings.page.diffs");
+  return (query().trim() ? [diffSettingsPage, ...diffSettingsRows()] : []).map((entry) => ({
+    id: `setting:${entry.id}`, label: entry.label(), group, icon: "diff",
+    keywords: (["en", "zh-CN"] as const).flatMap(entry.terms),
+    run: () => {
+      setSettingsOpen(true);
+      openSetting("diffs", entry === diffSettingsPage ? undefined : entry.id);
+    },
+  }));
 }
 
 function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
@@ -191,13 +169,6 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
     { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group, shortcut: shortcuts.details, icon: "details", run: toggleDetails },
     { id: "action:maximize", label: t("workbench.maximize"), group, shortcut: shortcuts.maximize, icon: "maximize", run: toggleWorkbenchMaximized },
     ...(active && compactSupported(active) ? [compact] : []),
-    ...(active && isLive() && !active.archived ? [{
-      id: "action:pull-requests", label: t("pr.manage"), group, icon: "pull-request" as const,
-      run: () => showPullRequests(active),
-    }, {
-      id: "action:issues", label: t("issue.manage"), group, icon: "info" as const,
-      run: () => showIssues(active),
-    }] : []),
     ...launcherEntries.map((entry): PaletteCommand => ({
       id: `action:launch-${entry.kind}`,
       label: entry.label(),
@@ -210,36 +181,77 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
   ];
 }
 
-function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | undefined): PaletteCommand[] {
+function initializeCommand(active: ThreadView | undefined, draft: GitInitTarget | undefined): PaletteCommand[] {
   const summary = summaryOf(active);
   if (active && (summary?.repo !== false || summary.error || active.gitStatus)) return [];
   const target = active ? threadGitInitTarget(active) : draft;
   return target ? [{
     id: "action:git-initialize",
     label: t("git.action.initialize"),
-    group: t("search.workbench"),
+    keywords: ["Git", "repository"],
+    group: t("search.gitCommands"),
     icon: "branch",
     disabled: initializeGit.busy(),
     run: () => void initializeGit(target),
   }] : [];
 }
 
+function gitSettings(): PaletteCommand[] {
+  const group = t("search.gitSettings");
+  const setting = (page: SettingsPage, entry: SettingEntry): PaletteCommand => ({
+    id: `setting:${entry.id}`,
+    label: entry.label(),
+    keywords: [...entry.terms("en"), ...entry.terms("zh-CN")],
+    group,
+    icon: "settings",
+    run() {
+      openSetting(page, entry.id);
+      setSettingsOpen(true);
+    },
+  });
+  return [
+    { id: "action:source-control", label: t("settings.page.sourceControl"), group, icon: "branch", run: openSourceControlSettings },
+    ...(query().trim() ? [
+      ...sourceControlRows().map((entry) => setting("source-control", entry)),
+      setting("workspaces", branchNamingEntry),
+      setting("workspaces", submodulesEntry),
+    ] : []),
+    { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => focusWorktreeSettings() },
+  ];
+}
+
+function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | undefined): PaletteCommand[] {
+  const group = t("search.gitCommands");
+  const prProject = active ? projectOf(active) : newThreadProject();
+  const actions: PaletteCommand[] = [
+    { id: "action:clone-project", label: t("clone.title"), keywords: ["git clone", "GitHub", t("new.addProject"), t("clone.url")],
+      group, disabled: !isLive(), icon: "branch", run: openCloneProject },
+  ];
+  if (active?.gitStatus || summaryOf(active)?.repo) {
+    actions.push({ id: "action:git-changes", label: t("search.gitChanges"), keywords: ["git diff", "commit", "提交"],
+      group, icon: "diff", run: () => openWorkbench("changes") });
+  }
+  if (active && isLive() && !active.archived) {
+    actions.push({
+      id: "action:pull-requests", label: t("pr.manage"), keywords: ["GitHub", "merge", "branch"],
+      group, icon: "pull-request", run: () => showPullRequests(active),
+    }, {
+      id: "action:issues", label: t("issue.manage"), keywords: ["GitHub"],
+      group, icon: "info", run: () => showIssues(active),
+    });
+  }
+  if (canOpenPullRequestThread(prProject)) {
+    actions.push({ id: "action:pr-thread", label: t("prThread.open"), keywords: ["GitHub", "branch", "review"],
+      group, icon: "pull-request", run: () => openPullRequestThread(prProject) });
+  }
+  return [...actions, ...worktreeCommands(active), ...initializeCommand(active, draft)];
+}
+
 function paletteCommands(draft: GitInitTarget | undefined): PaletteCommand[] {
   const active = currentThread();
-  const prProject = active ? projectOf(active) : newThreadProject();
-  const pullRequest: PaletteCommand[] = canOpenPullRequestThread(prProject) ? [{
-    id: "action:pr-thread", label: t("prThread.open"), group: t("search.workbench"), icon: "pull-request",
-    run: () => openPullRequestThread(prProject),
-  }] : [];
   return [
-    ...chatCommands(),
-    ...workspaceCommands(),
-    ...worktreeCommands(active),
-    ...gitCommands(active, draft),
-    ...pullRequest,
-    ...appCommands(),
-    ...workbenchCommands(active),
-    ...providerCommands(),
+    ...appCommands(), ...gitSettings(), ...gitCommands(active, draft), ...diffSettings(),
+    ...chatCommands(), ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(),
   ];
 }
 

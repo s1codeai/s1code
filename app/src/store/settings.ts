@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
 import { LOCAL, settings } from "./session";
-import type { ActionResult, AgentKind, AgentSettingsView, FollowUp, ModelSelectionView, PermissionMode, RegistryAgentView } from "./types";
+import type { ActionResult, AgentKind, AgentSettingsView, DiffSettingsView, FollowUp, ModelSelectionView, PermissionMode, RegistryAgentView } from "./types";
 
 export type ModelTier = "main" | "more" | "off";
 
@@ -41,6 +41,25 @@ export function agentSettings(agentId: string): AgentSettingsView {
 export const rememberModel = (selection: ModelSelectionView, optionsOnly: boolean) => Client.rememberModel(LOCAL, selection, optionsOnly);
 
 export const updateSettings = (patch: Record<string, unknown>) => Client.updateSettings(LOCAL, JSON.stringify(patch));
+
+const diffColorSchemes: Record<DiffSettingsView["colorScheme"], string> = {
+  redGreen: "red-green",
+  blueOrange: "blue-orange",
+};
+
+export function saveDiffSettings(patch: Partial<DiffSettingsView>) {
+  return updateSettings({
+    diff: {
+      layout: patch.layout,
+      color_scheme: patch.colorScheme && diffColorSchemes[patch.colorScheme],
+      ignore_whitespace: patch.ignoreWhitespace,
+      files_collapsed: patch.filesCollapsed,
+      wrap_lines: patch.wrapLines,
+      pull_request_links_open_in_app: patch.pullRequestLinksOpenInApp,
+      proactive_panels: patch.proactivePanels,
+    },
+  });
+}
 
 export const saveProjectAutoPull = (projectId: string, enabled: boolean | null) =>
   updateSettings({ project_auto_pull: { project_id: projectId, enabled } });

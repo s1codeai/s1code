@@ -159,6 +159,10 @@ impl Engine {
                 .as_ref()
                 .map(|update| &update.project_id),
             params
+                .repository_defaults
+                .as_ref()
+                .and_then(|update| update.project_id.as_ref()),
+            params
                 .branch_naming
                 .as_ref()
                 .and_then(|update| update.project_id.as_ref()),

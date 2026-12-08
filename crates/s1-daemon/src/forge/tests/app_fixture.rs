@@ -86,6 +86,10 @@ async fn github_app_sign_in_refresh_access_and_personal_fallback_are_isolated() 
     let fallback = forge.lookup_repository("s1-test/demo", None).await.unwrap();
     assert_eq!(fallback.name_with_owner, "s1-test/demo");
 
+    let preview = forge.publish_preview("published").await.unwrap();
+    assert_eq!(preview.destination, "github.com/s1-test/published");
+    assert_eq!(preview.account, "s1-test");
+
     let published = forge
         .create_repository(
             "s1-test/published",

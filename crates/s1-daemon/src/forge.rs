@@ -4,6 +4,7 @@ mod credentials;
 mod discovery;
 pub(crate) mod issues;
 mod limits;
+mod listing;
 pub(crate) mod pull_requests;
 mod repositories;
 #[cfg(test)]

@@ -20,7 +20,10 @@ use serde_json::json;
 use super::{Error, Forge, GitHubHost, GraphQlRequest, Priority, RestRequest};
 
 mod actions;
+pub(crate) use actions::MergeOptions;
 mod ci;
+mod listing;
+mod merge_message;
 mod mutations;
 mod panel;
 mod stack;

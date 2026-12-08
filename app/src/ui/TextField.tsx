@@ -10,6 +10,7 @@ export type TextFieldProps = {
   multiline?: boolean;
   disabled?: boolean;
   width?: "full" | "medium" | "small";
+  variant?: "box" | "bare";
   testID?: string;
   submitOnly?: boolean;
   autoFocus?: boolean;
@@ -45,8 +46,9 @@ export function TextField(props: TextFieldProps) {
       }}
       onSubmit={() => commit(true)}
       onBlur={() => commit()}
-      class="min-w-0 rounded-(--radius-row) border border-line-2 bg-raised px-[9px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 focus:border-fg-4"
+      class="min-w-0 px-[9px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25"
       classList={{
+        "rounded-(--radius-row) border border-line-2 bg-raised focus:border-fg-4": props.variant !== "bare",
         "h-7": !props.multiline,
         "min-h-24 max-h-48 py-2": props.multiline === true,
         "font-mono text-[12px]": props.mono === true,

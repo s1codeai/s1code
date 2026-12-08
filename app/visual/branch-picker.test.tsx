@@ -29,8 +29,14 @@ for (const locale of ["en", "zh-CN"]) {
 
     await app.press("id:composer-branch-picker");
     await app.waitFor("id:branch-picker-ref-alternate");
+    await app.waitFor("id:branch-picker-refresh");
     expect(app.shows("id:branch-picker-popover")).toBe(true);
+    await app.waitFor(`id:branch-picker-ref-alternate >> text:${english ? "current" : "当前"}`);
     await app.screenshot(`app/shots/branch-picker-open-${locale}.png`);
+    await app.type("id:branch-picker-commands", "invalid..ref");
+    await app.waitFor(english ? "text:This branch name is invalid." : "text:此分支名称无效。");
+    expect(app.shows("id:branch-picker-create")).toBe(false);
+    await app.clear("id:branch-picker-commands");
     const suffix = english ? "en" : "zh";
     const newBranch = `feature-demo-${suffix}`;
     await app.type("id:branch-picker-commands", `feature demo ${suffix}`);

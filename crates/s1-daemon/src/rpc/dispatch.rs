@@ -5,26 +5,28 @@ use std::sync::Arc;
 use s1_protocol::ops::{
     AcpRegistryList, AcpRegistryPrepare, AgentList, AgentRefresh, AgentWorkspaceCatalog,
     CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
-    GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitPull, GitRefsList,
-    GitRunStackedAction, GitStatusRefresh, GitSummaryGet, Hello, MessageSend, PermissionResolve,
-    ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectCreate, ProjectCreateNew,
-    ProjectEnsureScratch, ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet, ProviderLogin,
-    ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, TerminalClose,
-    TerminalList, TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet, ThreadCreate,
-    ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision, ThreadSelectBranch,
-    ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit, VcsListRefs,
-    VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
+    GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitHistoryGet, GitPull,
+    GitRefsList, GitRunStackedAction, GitStatusRefresh, GitSummaryGet, Hello, MessageSend,
+    PermissionResolve, ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectCreate,
+    ProjectCreateNew, ProjectEnsureScratch, ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet,
+    ProviderLogin, ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate,
+    TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet,
+    ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision,
+    ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit,
+    VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
     WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup,
     WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
     WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
+use s1_protocol::ops::{ForgeIssueGet, ForgeList, ForgePullRequestGet};
 use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestPanelAct, PullRequestPanelGet,
     PullRequestPanelStackGet, PullRequestStackGet, PullRequestStackRebase,
     SourceControlAppAccessGet, SourceControlDiscover, SourceControlLookupRepository,
-    SourceControlPublishRepository, SourceControlSignInCancel, SourceControlSignInStart,
-    SourceControlSignInWait, SourceControlSignOut, ThreadIssueGet, ThreadIssueSetState,
-    ThreadLinkIssue, ThreadLinkPullRequest, ThreadUnlinkIssue, ThreadUnlinkPullRequest,
+    SourceControlPublishPreviewGet, SourceControlPublishRepository, SourceControlSignInCancel,
+    SourceControlSignInStart, SourceControlSignInWait, SourceControlSignOut, ThreadIssueGet,
+    ThreadIssueSetState, ThreadLinkIssue, ThreadLinkPullRequest, ThreadUnlinkIssue,
+    ThreadUnlinkPullRequest,
 };
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
@@ -152,6 +154,7 @@ routes! {
         EditorOpen => |e, p| ready(done(e.open_editor(&p))),
         GitSummaryGet => |e, p| async move { e.thread_git(&p.thread_id)?.summary().await },
         GitDiffGet => |e, p| async move { e.git_diff(&p).await },
+        GitHistoryGet => |e, p| async move { e.git_history(&p).await },
         GitRefsList => |e, p| async move { e.thread_git(&p.thread_id)?.refs().await },
         VcsListRefs => |e, p| e.vcs_list_refs(p),
         GitCommitsList => |e, p| async move {
@@ -180,7 +183,13 @@ routes! {
         GitPreparePullRequestThread => |e, p| e.prepare_pull_request_thread(p),
         ProjectCreateNew => |e, p| e.create_named_project(p),
         SourceControlLookupRepository => |e, p| e.lookup_source_repository(p),
+        SourceControlPublishPreviewGet => |e, p| async move {
+            e.forge().publish_preview(&p.repository).await.map_err(|error| error.rpc("source_control_repository"))
+        },
         SourceControlPublishRepository => |e, p| e.publish_repository(p),
+        ForgeList => |e, p| e.forge_list(p),
+        ForgePullRequestGet => |e, p| e.forge_pull_request(p),
+        ForgeIssueGet => |e, p| e.forge_issue(p),
         SourceControlDiscover => |e, _| async move { Ok(e.forge().discover().await) },
         SourceControlSignInStart => |e, p| async move { e.forge().start_app_sign_in(&p.host).await },
         SourceControlSignInWait => |e, p| async move {
