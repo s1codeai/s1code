@@ -20,6 +20,7 @@ use s1_protocol::ops::{
     WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
     WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
+use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::ops::{ForgeIssueGet, ForgeList, ForgePullRequestGet};
 use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestPanelAct, PullRequestPanelGet,
@@ -178,6 +179,9 @@ routes! {
     detached {
         AgentCatalog => |e, p| e.agent_catalog(p),
         AgentSessionImport => |e, p| e.import_sessions(p),
+        AgentUpdate => |e, p| e.update_agent(p),
+        DaemonReleaseGet => |e, p| e.daemon_release(p),
+        DaemonUpdate => |e, p| e.update_daemon(p),
         ProviderInstallStart => |e, p| ready(e.start_install(&p.instance_id)),
         ProviderInstallState => |e, p| e.install_state(p),
         ProviderInstallCancel => |e, p| e.cancel_install(p),

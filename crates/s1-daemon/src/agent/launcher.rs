@@ -414,6 +414,8 @@ impl Launcher {
                     name: spec.name.clone(),
                     available: status == AgentStatus::Ready,
                     version: entry.and_then(|probe| probe.status.version.clone()),
+                    version_advisory: None,
+                    update: None,
                     models: merge_models(catalog, &agent, &efforts, spec.kind),
                     probe_pending: agent.enabled && pending.contains_key(&spec.id),
                     status,

@@ -81,6 +81,13 @@ pub struct HelloResult {
     pub version: ProtocolVersion,
     pub daemon_name: String,
     pub daemon_version: String,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::update::UpdateCapabilities::is_empty"
+    )]
+    pub update: crate::update::UpdateCapabilities,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_outcome: Option<crate::update::UpdateOutcome>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -98,6 +105,8 @@ pub struct EnvSnapshot {
     pub worktree_cleanup: Option<Box<crate::worktree::WorktreeCleanupReport>>,
     #[serde(default)]
     pub worktree_disk_pressure: Option<Box<crate::worktree::WorktreeDiskPressure>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon_update: Option<crate::update::DaemonUpdateState>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -471,6 +480,8 @@ op_table! {
     DevicesList = "remote.devices": Empty => Vec<crate::remote::Device>;
     DeviceRevoke = "remote.revoke": crate::remote::DeviceRef => Empty;
     DaemonRestart = "daemon.restart": Empty => Empty;
+    DaemonReleaseGet = "daemon.release": crate::update::DaemonReleaseQuery => Option<crate::update::DaemonRelease>;
+    DaemonUpdate = "daemon.update": crate::update::DaemonUpdateParams => crate::update::DaemonUpdateAccepted;
     EnvSubscribe = "env.subscribe": Empty => EnvSnapshot;
 
     SettingsGet = "settings.get": Empty => Settings;
@@ -500,6 +511,7 @@ op_table! {
     ProviderAuthComplete = "provider.auth.complete": welcome::AuthComplete => welcome::AuthState;
     ProviderAuthCancel = "provider.auth.cancel": welcome::AuthFlow => welcome::AuthState;
     ProviderRefresh = "provider.refresh": ProviderRefreshParams => Vec<AgentInfo>;
+    AgentUpdate = "agent.update": crate::update::AgentUpdateParams => crate::update::AgentUpdateResult;
     ProviderLogin = "provider.login": ProviderLoginParams => TerminalSummary;
     AcpRegistryList = "acpRegistry.list": Empty => AcpRegistryResult<AcpRegistryCatalog>;
     AcpRegistryPrepare = "acpRegistry.prepare": AcpRegistryPrepareParams => AcpRegistryResult<Empty>;

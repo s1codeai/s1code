@@ -246,6 +246,8 @@ mirror!(
         TunnelLimit,
         LocalOwnerRequired,
         RestartUnsupported,
+        UpdateUnsupported,
+        UpdateFailed,
         Internal,
     } + {
         EmptyMessage,

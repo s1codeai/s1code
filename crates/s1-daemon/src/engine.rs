@@ -6,6 +6,7 @@ mod project_clones;
 mod project_create;
 mod projects;
 mod threads;
+mod updates;
 mod workbench;
 
 use std::path::{Path, PathBuf};
@@ -385,6 +386,8 @@ impl Engine {
             version: PROTOCOL_VERSION.negotiate(params.version)?,
             daemon_name: self.name(),
             daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
+            update: Default::default(),
+            update_outcome: None,
         })
     }
 
@@ -399,6 +402,7 @@ impl Engine {
             project_clones: self.project_clones.snapshots(),
             worktree_cleanup: self.store().last_worktree_cleanup()?.map(Box::new),
             worktree_disk_pressure: self.disk_pressure.locked().clone().map(Box::new),
+            daemon_update: None,
         })
     }
 

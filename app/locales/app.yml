@@ -1365,6 +1365,14 @@ failure.restartUnsupported:
   en: "This daemon was started by hand, so restart it where you started it"
   zh-CN: "这个 Daemon 是手动启动的，请在启动它的地方重启"
 
+failure.updateUnsupported:
+  en: "This machine can't update itself. Update it where it was installed"
+  zh-CN: "这台机器不能自行更新，请在安装它的地方更新"
+
+failure.updateFailed:
+  en: "The update didn't finish"
+  zh-CN: "更新没有完成"
+
 settings.about.copy:
   en: "Copy diagnostics"
   zh-CN: "复制诊断信息"

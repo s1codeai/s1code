@@ -29,6 +29,8 @@ const texts: Record<FailureCode, () => string> = {
   notARepository: () => t("failure.notARepository"),
   agentDisabled: () => t("failure.agentDisabled"),
   restartUnsupported: () => t("failure.restartUnsupported"),
+  updateUnsupported: () => t("failure.updateUnsupported"),
+  updateFailed: () => t("failure.updateFailed"),
   rollbackFailed: () => t("rewind.failure.unexpected"),
   contextTransferPending: () => t("failure.contextTransferPending"),
   hasRunningChildren: () => t("failure.hasRunningChildren"),

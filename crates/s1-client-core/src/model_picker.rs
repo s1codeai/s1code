@@ -144,6 +144,8 @@ mod tests {
             available: true,
             text_model: None,
             version: None,
+            version_advisory: None,
+            update: None,
             models,
             status: AgentStatus::Ready,
             probe_pending: false,
