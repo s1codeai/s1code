@@ -7,6 +7,7 @@ import { LOCAL, localEnvironment, remoteEnvironments, settings, isLive, localOnl
 import type { DaemonInfoView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Glyph, type GlyphKind } from "../../../ui/Glyph";
+import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
 import { SettingGroup } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../daemon";
@@ -98,7 +99,6 @@ function LocalDetails() {
       }
     >
       <MachineUpdateButton envId={LOCAL} />
-      <Button variant="ghost" icon="shield" label={t("settings.page.sharing")} disabled={!localOnline()} onPress={() => openSharing(LOCAL)} testID="env-local-sharing" />
       <Button
         variant="outline"
         icon="refresh"
@@ -108,6 +108,10 @@ function LocalDetails() {
         onPress={restartLocalDaemon}
         testID="env-restart"
       />
+      <Menu label={t("remote.more")} align="end" width="narrow"
+        trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} label={t("remote.more")} testID="env-local-menu" />}>
+        <MenuItem icon="shield" label={t("settings.page.sharing")} disabled={!localOnline()} onSelect={() => openSharing(LOCAL)} testID="env-local-sharing" />
+      </Menu>
     </Row>
   );
 }

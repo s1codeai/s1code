@@ -37,3 +37,23 @@ for (const locale of ["en", "zh-CN"]) {
     await app.screenshot(`${shots}-list-${locale}.png`);
   }, 60000);
 }
+
+for (const [name, width, height] of [["compact", 760, 800], ["narrow", 400, 820]] as const) {
+  test(`sidebar footer, environments and sharing at ${name} width`, async () => {
+    const app = await open("../App.tsx", { width, height, storage: { locale: "en" } });
+    await app.setViewport(width, height);
+    const narrow = name === "narrow";
+    await app.waitFor(narrow ? "id:open-drawer" : "id:sidebar", { timeout: 20000 });
+    if (narrow) await app.press("id:open-drawer");
+    await app.waitFor("id:nav-settings");
+    await app.screenshot(`${shots}-${name}-sidebar.png`);
+    await app.press("id:nav-settings");
+    for (const page of ["environment", "sharing", "workspaces"]) {
+      await app.press(`id:settings-nav-${page}`);
+      await app.waitFor(`id:settings-page-${page}`);
+      await app.wait(600);
+      await app.screenshot(`${shots}-${name}-${page}.png`);
+      if (narrow) await app.press("id:settings-narrow-back");
+    }
+  }, 60000);
+}

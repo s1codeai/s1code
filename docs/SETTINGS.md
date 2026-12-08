@@ -145,7 +145,7 @@ Daemon 跟踪克隆阶段和进度。断线后重新连接可以继续查看进�
 
 `S1 Connect` 是页首的一张卡片，不再是导航底部的独立入口：未登录时给出登录按钮；登录后显示账号、机器数与隧道用量，「管理」打开账号对话框（已关联的机器、等待加入的机器、解除关联），更多菜单里退出登录。原生客户端在系统浏览器中登录，Web 客户端通过设备码登录。登录后自动加入账号下兼容的远程机器，可手动重新连接（宿主机要求批准时显示等待状态与核对码）。中继、Clerk 与 Client ID 是构建期公开配置（`app/src/shared/connectConfig.ts`，可按设备覆盖），未配置时不显示这张卡片。
 
-连接图下方的详情卡跟随选中的机器。这台 Mac：在线状态、版本、运行时长、「共享与访问」和 Restart daemon。没有远程环境时，连接图多出一个虚线的「添加环境」节点。「本机 Daemon」分组放「Agent 运行时保持唤醒」（有对话处于运行或等待审批时，Daemon 持有 `caffeinate -i -w <pid>`，全部停下后释放）和默认折叠的「Daemon 详情」：PID、数据目录、设置文件、数据库、日志（存在时）、Socket 与登录 shell 的 `PATH`，每项一行，可复制，文件可在 Finder 中显示。
+连接图下方的详情卡跟随选中的机器。这台 Mac：在线状态、版本、运行时长和 Restart daemon，更多菜单里进入「共享与访问」。没有远程环境时，连接图多出一个虚线的「添加环境」节点。「本机 Daemon」分组放「Agent 运行时保持唤醒」（有对话处于运行或等待审批时，Daemon 持有 `caffeinate -i -w <pid>`，全部停下后释放）和默认折叠的「Daemon 详情」：PID、数据目录、设置文件、数据库、日志（存在时）、Socket 与登录 shell 的 `PATH`，每项一行，可复制，文件可在 Finder 中显示。
 
 Restart daemon 发 `daemon.restart`。只有以 `serve --supervised` 启动的 Daemon 接受，否则回 `restart_unsupported`；`daemon.info` 带 `restart_unavailable` 时按钮禁用，行内显示原因（`failure.restartUnsupported`）。接受后 Daemon 先回复、关闭连接，以退出码 `75` 结束：Web 预览由看护进程见到 `75` 重新拉起，macOS 客户端在重连时重新拉起。重连后页面重取 `daemon.info`，PID 随之更新。
 
