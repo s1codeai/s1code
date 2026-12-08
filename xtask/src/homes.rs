@@ -38,6 +38,15 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "connection-event-context",
+        pattern: r"\bpub fn (?:web_(?:opened|received|closed)|wake_connections|set_network_available)\s*\((?![^{]*\bModuleCx\b)",
+        scan: &["app/ext/s1-native/src/client.rs"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &[],
+        fix: "take &mut ModuleCx so connection events run in order inside the reactive graph",
+    },
+    Home {
         name: "connect-host-request-code",
         pattern: r"s1-host-request-code-v1",
         scan: &["crates", "app/ext/s1-native/src"],

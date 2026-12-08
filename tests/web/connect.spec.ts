@@ -28,12 +28,11 @@ test("signing in to S1 Connect discovers a linked machine and connects to it thr
     await page.getByTestId("connect-sidebar-sign-in").click();
     await expect(page.getByTestId("connect-account-trigger")).toBeVisible();
     await expect(page.getByTestId("connect-setup")).toBeVisible();
+    await expect(page.getByTestId(`connect-setup-env-${linked.environment_id}`)).toBeVisible();
     await page.getByTestId("connect-setup-done").click();
     await expect(page.getByTestId("connect-setup")).toBeHidden();
-    const discovered = page.getByTestId(`connect-env-${linked.environment_id}`);
-    await expect(discovered).toBeVisible();
     await expect(page.getByTestId(`env-remote-status-${linked.environment_id}`)).toHaveText("Connected via S1 Connect");
-    await expect(discovered).toHaveCount(0);
+    await expect(page.getByTestId(`connect-env-${linked.environment_id}`)).toHaveCount(0);
 
     await page.getByRole("button", { name: "Sharing & access", exact: true }).click();
     await page.getByTestId("sharing-target").click();

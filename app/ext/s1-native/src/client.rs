@@ -401,13 +401,13 @@ impl Client {
         #[cfg(not(target_arch = "wasm32"))]
         let _ = (id, value);
     }
-    pub fn wake_connections(online: bool) {
+    pub fn wake_connections(online: bool, _cx: &mut ModuleCx) {
         live::remote::wake_system(online);
         if online {
             connect::refresh_discovery();
         }
     }
-    pub fn set_network_available(online: bool) {
+    pub fn set_network_available(online: bool, _cx: &mut ModuleCx) {
         live::remote::network(online);
     }
     pub fn retry_environment(env_id: String) -> ActionResult {
@@ -761,14 +761,14 @@ impl Client {
         let _ = (namespace, send);
     }
 
-    pub fn web_received(frame: String) {
+    pub fn web_received(frame: String, _cx: &mut ModuleCx) {
         #[cfg(target_arch = "wasm32")]
         live::receive(&frame);
         #[cfg(not(target_arch = "wasm32"))]
         let _ = frame;
     }
 
-    pub fn web_closed() {
+    pub fn web_closed(_cx: &mut ModuleCx) {
         #[cfg(target_arch = "wasm32")]
         live::closed();
     }
@@ -1346,6 +1346,22 @@ mod tests {
 
     fn id() -> String {
         "id".to_owned()
+    }
+
+    #[test]
+    fn browser_connection_events_run_in_order_on_the_reactive_graph() {
+        use nsh_core::element::{FunctionKind, Module};
+
+        for name in [
+            "webOpened",
+            "webReceived",
+            "webClosed",
+            "wakeConnections",
+            "setNetworkAvailable",
+        ] {
+            let event = Client::FUNCTIONS.iter().find(|f| f.name == name).unwrap();
+            assert_eq!(event.call.kind(), FunctionKind::Op, "{name}");
+        }
     }
 
     #[test]
