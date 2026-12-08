@@ -423,6 +423,26 @@ status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/77"
 date = "2026-12-08"
 
+[items."M4b.4"]
+status = "doing"
+note = "t3/remote-updates-installer"
+date = "2026-12-08"
+
+[items."M4b.5"]
+status = "doing"
+note = "t3/remote-updates-installer"
+date = "2026-12-08"
+
+[items."M4b.6"]
+status = "doing"
+note = "t3/remote-updates-installer"
+date = "2026-12-08"
+
+[items."M4b.7"]
+status = "doing"
+note = "t3/remote-updates-installer"
+date = "2026-12-08"
+
 [items."M5.1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/29"

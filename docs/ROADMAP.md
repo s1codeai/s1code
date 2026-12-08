@@ -80,7 +80,7 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r12「M4b 照 T3 一键更新重排」**（已采纳，2026-12-08）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 118/151，进行中 4。
+**窗口内总进度**：🔄 进行中 · 已完成 118/151，进行中 8。
 
 ### 执行顺序
 
@@ -94,7 +94,7 @@
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 自动化轨道 | 第 2–5 周（12-08 → 01-04） | M6 | ✅ 已完成 · 已完成 9/9 |
 | [M3a：远程客户端：WebSocket、配对、Noise、Tailscale](#m3a远程客户端websocket配对noisetailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | ✅ 已完成 · 已完成 8/8 |
 | [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | 🔄 进行中 · 已完成 6/7，进行中 1 |
-| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | ⬜ 未开始 · 已完成 0/8 |
+| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | 🔄 进行中 · 已完成 0/8，进行中 4 |
 | [M12：右侧工作台：详情卡、五类面板与工具视图](#m12右侧工作台详情卡五类面板与工具视图) | 界面轨道 | 第 1 周（12-01 → 12-07） | M2、M11 | ✅ 已完成 · 已完成 10/10 |
 | [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 1–6 周（12-01 → 01-11） | M11 | 🔄 进行中 · 已完成 13/15，进行中 1 |
 | [M13：用量监控](#m13用量监控) | 接入轨道 | 第 5–7 周（12-29 → 01-18） | M8 | 🔄 进行中 · 已完成 3/6，进行中 2 |
@@ -418,7 +418,7 @@ flowchart LR
 
 ### M4b：打包、常驻与一键更新
 
-**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：⬜ 未开始 · 已完成 0/8
+**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：🔄 进行中 · 已完成 0/8，进行中 4
 
 **目标。** s1code 以签名的 macOS 应用发布并自动升级；客户端照 T3 一键更新所有已连接机器上的 Agent CLI、Daemon 与本机应用，Daemon 失败自动回滚。
 
@@ -429,10 +429,10 @@ flowchart LR
 | ⬜ 未开始 | `M4b.1` | **签名的 macOS 应用**：Developer ID 签名与公证的 macOS 应用，`nsh package` 产物经 CI 发布到 GitHub Releases | M | CI、scripts |
 | ⬜ 未开始 | `M4b.2` | **应用自更新与通道**：`nsh-updater` 的 `github` 源加公钥：`stable` 与 `nightly` 两个通道、签名 `latest.json`、增量补丁与 `.nshpkg` 代码包；关于页切换通道、查看更新说明；应用升级后按包内版本重启本机 Daemon | M | CI、N、A |
 | ⬜ 未开始 | `M4b.3` | **Keychain 存储私钥**：Keychain 存储私钥 | S | N |
-| ⬜ 未开始 | `M4b.4` | **Daemon launcher 与远程自更新**：照 T3 `serviceLauncher`、`selfUpdate`：GitHub Release 归档下载与 `SHA256SUMS`、签名校验，预检，数据库快照，试运行 `prepared` 握手，持久提交与回滚；`server.update`（含 `stage_only` 与进度事件）与握手结果里的 `update_outcome` | L | P、D、C |
-| ⬜ 未开始 | `M4b.5` | **一键更新入口与版本兼容**：照 T3 `SidebarUpdatePill`、`UpdateEverythingDialog`、`SidebarUpdateCapsule`：侧栏更新入口、逐机确认框、逐机进度、失败重试、本机应用倒计时与「稍后」；设置里环境、Agent、关于三页的更新动作；版本落后提示 | L | C、N、A |
-| ⬜ 未开始 | `M4b.6` | **Agent CLI 一键升级**：照 T3 `maintenanceResolver`、`providerMaintenanceRunner`：按安装方式升级各驱动的 CLI，手动兜底；`agent.update` 与 Agent 快照里的版本提示与升级状态；设置开关关闭最新版本检查 | L | P、D、C、A |
-| ⬜ 未开始 | `M4b.7` | **Daemon 发布流水线**：打 tag 时 CI 产出 Linux 静态与 macOS 的 `s1-daemon` 归档、`SHA256SUMS` 与签名并发布 GitHub Release；版本号带 `stable` 与 `nightly` 通道 | M | CI、scripts |
+| 🔄 进行中 | `M4b.4` | **Daemon launcher 与远程自更新**：照 T3 `serviceLauncher`、`selfUpdate`：GitHub Release 归档下载与 `SHA256SUMS`、签名校验，预检，数据库快照，试运行 `prepared` 握手，持久提交与回滚；`server.update`（含 `stage_only` 与进度事件）与握手结果里的 `update_outcome`<br>备注：t3/remote-updates-installer | L | P、D、C |
+| 🔄 进行中 | `M4b.5` | **一键更新入口与版本兼容**：照 T3 `SidebarUpdatePill`、`UpdateEverythingDialog`、`SidebarUpdateCapsule`：侧栏更新入口、逐机确认框、逐机进度、失败重试、本机应用倒计时与「稍后」；设置里环境、Agent、关于三页的更新动作；版本落后提示<br>备注：t3/remote-updates-installer | L | C、N、A |
+| 🔄 进行中 | `M4b.6` | **Agent CLI 一键升级**：照 T3 `maintenanceResolver`、`providerMaintenanceRunner`：按安装方式升级各驱动的 CLI，手动兜底；`agent.update` 与 Agent 快照里的版本提示与升级状态；设置开关关闭最新版本检查<br>备注：t3/remote-updates-installer | L | P、D、C、A |
+| 🔄 进行中 | `M4b.7` | **Daemon 发布流水线**：打 tag 时 CI 产出 Linux 静态与 macOS 的 `s1-daemon` 归档、`SHA256SUMS` 与签名并发布 GitHub Release；版本号带 `stable` 与 `nightly` 通道<br>备注：t3/remote-updates-installer | M | CI、scripts |
 | ⬜ 未开始 | `M4b.8` | **重启后继续线程**：照 T3 `RestartContinuation`：Daemon 更新、崩溃或重启后，自动继续受支持的运行中线程；归档、已停止或等待审批的线程不继续，同一轮连续恢复最多 3 次 | M | D、A |
 
 **范围调整（2026-12-06）。** 开发者确认多端以 Mac 为主，移动端与其他桌面维持在 `LATER.7`；远程开发需要远端 Daemon 可远程更新，因此 M4b 从窗口之后提前，并吸收远程更新。
