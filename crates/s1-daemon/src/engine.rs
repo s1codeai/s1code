@@ -57,6 +57,7 @@ pub struct Engine {
     health_interval_changed: tokio::sync::Notify,
     settings_updates: Mutex<()>,
     setup: onboarding::Setup,
+    agent_updates: updates::AgentUpdates,
     history_import: Mutex<()>,
     forge: crate::forge::Forge,
     pub(crate) pull_requests: crate::pull_requests::BranchCache,
@@ -132,6 +133,7 @@ impl Engine {
             health_interval_changed: tokio::sync::Notify::new(),
             settings_updates: Mutex::default(),
             setup: Default::default(),
+            agent_updates: Default::default(),
             history_import: Default::default(),
             forge,
             pull_requests: Default::default(),
@@ -359,6 +361,7 @@ impl Engine {
     }
 
     pub async fn shutdown(&self) {
+        self.agent_updates.shutdown().await;
         self.project_clones.shutdown().await;
         self.terminals.close_all();
         let handles: Vec<RuntimeHandle> = self
@@ -386,7 +389,10 @@ impl Engine {
             version: PROTOCOL_VERSION.negotiate(params.version)?,
             daemon_name: self.name(),
             daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
-            update: Default::default(),
+            update: s1_protocol::update::UpdateCapabilities {
+                agent_update: true,
+                ..Default::default()
+            },
             update_outcome: None,
         })
     }

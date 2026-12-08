@@ -7,6 +7,7 @@ use s1_protocol::model::{
 use s1_provider::{BoxFuture, LaunchCommand, ProviderStatus};
 
 use super::{Launcher, Limits};
+use crate::agent::maintenance::Inspection;
 use crate::agent::path::{agent_home, find_executable};
 use crate::sync::LockExt;
 
@@ -16,6 +17,7 @@ pub(super) struct Probe {
     pub(super) checked_at: Timestamp,
     pub(super) shadow_home_invalid: bool,
     pub(super) location: ProbeLocation,
+    pub(super) inspection: Option<Inspection>,
 }
 
 #[derive(Clone, Default)]
@@ -43,6 +45,32 @@ pub(super) struct StatusCache {
     pub(super) retained: HashMap<String, Vec<ModelInfo>>,
     pub(super) pending: HashMap<String, u64>,
     pub(super) generation: u64,
+}
+
+impl StatusCache {
+    fn clear_pending(&mut self, id: &str, generation: u64) -> bool {
+        if self.pending.get(id) != Some(&generation) {
+            return false;
+        }
+        self.pending.remove(id);
+        true
+    }
+
+    fn settle(&mut self, id: String, generation: u64, mut probe: Probe, limits: &Limits) -> bool {
+        if !self.clear_pending(&id, generation) {
+            return false;
+        }
+        let limits_changed = probe
+            .status
+            .limits
+            .take()
+            .is_some_and(|fresh| merge_limits(limits, &id, fresh));
+        let changed = self.results.get(&id).is_none_or(|old| {
+            old.status != probe.status || old.shadow_home_invalid != probe.shadow_home_invalid
+        });
+        self.results.insert(id, probe);
+        changed || limits_changed
+    }
 }
 
 pub(super) fn provider_health(
@@ -113,6 +141,7 @@ impl Launcher {
         let settings = self.settings.get();
         cache.generation += 1;
         let generation = cache.generation;
+        let checks = settings.maintenance.agent_update_checks();
         let probes: Vec<_> = self
             .specs(&settings)
             .into_iter()
@@ -127,11 +156,33 @@ impl Launcher {
                     .is_some_and(|instance| instance.config.shadow_home_path.is_some());
                 cache.pending.insert(spec.id.clone(), generation);
                 let kind = spec.kind;
+                let custom = settings.agent_or_default(&spec.id).binary().is_some()
+                    || spec.command != kind.as_str();
+                let maintenance = self.maintenance.clone();
+                let agent_id = spec.id.clone();
                 Some((spec.id, async move {
                     match command {
                         Ok(command) => {
+                            let _work = maintenance.work(&agent_id, Some(&command)).await;
                             let location = ProbeLocation::read(kind, &command);
-                            (provider.probe(command).await, false, location)
+                            let status = provider.probe(command.clone()).await;
+                            let inspection = if status.installed {
+                                Some(
+                                    maintenance
+                                        .inspect(
+                                            &agent_id,
+                                            kind,
+                                            &command,
+                                            status.version.as_deref(),
+                                            custom,
+                                            checks,
+                                        )
+                                        .await,
+                                )
+                            } else {
+                                None
+                            };
+                            (status, false, location, inspection)
                         }
                         Err(error) => {
                             tracing::warn!(%error, "cannot prepare provider command");
@@ -139,6 +190,7 @@ impl Launcher {
                                 ProviderStatus::default(),
                                 shadow_home,
                                 ProbeLocation::default(),
+                                None,
                             )
                         }
                     }
@@ -155,32 +207,18 @@ impl Launcher {
                 .collect();
             let mut changed = false;
             for (id, handle) in handles {
-                let result = handle.await;
-                let mut cache = statuses.locked();
-                if cache.pending.get(&id) != Some(&generation) {
-                    continue;
-                }
-                cache.pending.remove(&id);
-                let Ok((mut status, shadow_error, location)) = result else {
+                let Ok((status, shadow_error, location, inspection)) = handle.await else {
+                    statuses.locked().clear_pending(&id, generation);
                     continue;
                 };
-                if let Some(fresh) = status.limits.take() {
-                    changed |= merge_limits(&limits, &id, fresh);
-                }
-                if cache.results.get(&id).is_none_or(|old| {
-                    old.status != status || old.shadow_home_invalid != shadow_error
-                }) {
-                    changed = true;
-                }
-                cache.results.insert(
-                    id,
-                    Probe {
-                        status,
-                        checked_at: now_ms(),
-                        shadow_home_invalid: shadow_error,
-                        location,
-                    },
-                );
+                let probe = Probe {
+                    status,
+                    checked_at: now_ms(),
+                    shadow_home_invalid: shadow_error,
+                    location,
+                    inspection,
+                };
+                changed |= statuses.locked().settle(id, generation, probe, &limits);
             }
             changed
         })

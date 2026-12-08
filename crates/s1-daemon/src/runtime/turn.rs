@@ -188,6 +188,7 @@ impl Runtime {
                 SystemCode::AgentDisabled,
             ));
         }
+        self.provider_work = Some(self.shared.launcher.provider_work(&thread.agent_id).await);
         if self.conn.is_some() {
             return Ok(());
         }
@@ -433,6 +434,7 @@ impl Runtime {
             usage,
         });
         self.turn = None;
+        self.provider_work = None;
         self.interrupting = false;
         if std::mem::take(&mut self.mirroring) {
             self.report_to_parent(stop);

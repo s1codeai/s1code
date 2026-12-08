@@ -12,6 +12,8 @@ use crate::agent::launcher::Launcher;
 
 pub(crate) struct TextGenerator {
     provider: Arc<dyn Provider>,
+    maintenance: Arc<crate::agent::maintenance::Maintenance>,
+    agent_id: String,
     command: LaunchCommand,
     model: String,
     effort: Option<String>,
@@ -24,6 +26,8 @@ impl TextGenerator {
         let model = provider.text_model()?.to_owned();
         Some(Self {
             provider,
+            maintenance: launcher.maintenance.clone(),
+            agent_id: agent_id.to_owned(),
             command,
             model,
             effort: None,
@@ -78,6 +82,10 @@ impl TextGenerator {
         prompt: String,
         schema: Value,
     ) -> Result<Value, TextError> {
+        let _work = self
+            .maintenance
+            .work(&self.agent_id, Some(&self.command))
+            .await;
         self.provider
             .generate(TextRequest {
                 program: self.command.program,
