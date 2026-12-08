@@ -1,6 +1,6 @@
 import { openUrl, resource, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatAge, formatDuration, joinParts, tn } from "../../i18n/format";
+import { formatAge, formatDuration, tn } from "../../i18n/format";
 import { askConfirm } from "../../shared/confirm";
 import { connectConfigured } from "../../shared/connectConfig";
 import { copyText, reportAsync } from "../../shared/feedback";
@@ -61,12 +61,13 @@ function Avatar() {
 export function ConnectCard(props: { list?: ConnectListView }) {
   const summary = () => {
     const list = props.list;
-    if (!list || list.error) return t("connect.title");
-    return joinParts([
-      t("connect.title"),
+    const named = account()?.identity ? t("connect.title") : null;
+    if (!list || list.error) return named ?? undefined;
+    return [
+      named,
       tn("connect.machines", list.environments.length),
       list.tunnelLimit > 0 ? t("connect.tunnels.usage", { used: list.tunnelsInUse, limit: list.tunnelLimit }) : null,
-    ].filter((part) => part !== null));
+    ].filter((part) => part !== null).join(" · ");
   };
   return (
     <If when={connectConfigured()}>

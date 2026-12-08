@@ -40,28 +40,43 @@ import {
 } from "./navigation";
 import { settingText, type SettingEntry, type SettingsLocale } from "./rows";
 
+type Group = "app" | "agents" | "code" | "connections" | "more";
+
 type Section = {
   page: SettingsPage;
+  group: Group;
   icon: IconName;
   label: (locale?: SettingsLocale) => string;
   rows: () => SettingEntry[];
   view: () => JSX.Element;
 };
 
+const groupLabels: Record<Group, (() => string) | null> = {
+  app: null,
+  agents: () => t("settings.nav.agents"),
+  code: () => t("settings.nav.code"),
+  connections: () => t("settings.group.connections"),
+  more: null,
+};
+
 const sections: Section[] = [
-  { page: "general", icon: "preferences", label: settingText("settings.page.general").label, rows: generalRows, view: () => <GeneralPage /> },
-  { page: "providers", icon: "agent", label: settingText("settings.page.providers").label, rows: providersRows, view: () => <ProvidersPage /> },
-  { page: "usage", icon: "usage", label: settingText("settings.page.usage").label, rows: usageRows, view: () => <UsagePage /> },
-  { page: "chat", icon: "chat", label: settingText("settings.page.chat").label, rows: chatRows, view: () => <ChatPage /> },
-  { page: "workspaces", icon: "folder", label: settingText("settings.page.workspaces").label, rows: workspacesRows, view: () => <WorkspacesPage /> },
-  { page: "source-control", icon: "branch", label: settingText("settings.page.sourceControl").label, rows: sourceControlRows, view: () => <SourceControlPage /> },
-  { page: "diffs", icon: "diff", label: diffSettingsPage.label, rows: diffSettingsRows, view: () => <DiffsPage /> },
-  { page: "archived", icon: "archive", label: settingText("settings.page.archived").label, rows: archivedRows, view: () => <ArchivedPage /> },
-  { page: "shortcuts", icon: "keyboard", label: settingText("settings.page.shortcuts").label, rows: shortcutsRows, view: () => <ShortcutsPage /> },
-  { page: "environment", icon: "laptop", label: settingText("settings.page.environment").label, rows: environmentRows, view: () => <EnvironmentPage /> },
-  { page: "sharing", icon: "shield", label: settingText("settings.page.sharing").label, rows: sharingRows, view: () => <SharingPage /> },
-  { page: "about", icon: "info", label: settingText("settings.page.about").label, rows: aboutRows, view: () => <AboutPage /> },
+  { page: "general", group: "app", icon: "preferences", label: settingText("settings.page.general").label, rows: generalRows, view: () => <GeneralPage /> },
+  { page: "shortcuts", group: "app", icon: "keyboard", label: settingText("settings.page.shortcuts").label, rows: shortcutsRows, view: () => <ShortcutsPage /> },
+  { page: "providers", group: "agents", icon: "agent", label: settingText("settings.page.providers").label, rows: providersRows, view: () => <ProvidersPage /> },
+  { page: "usage", group: "agents", icon: "usage", label: settingText("settings.page.usage").label, rows: usageRows, view: () => <UsagePage /> },
+  { page: "chat", group: "agents", icon: "chat", label: settingText("settings.page.chat").label, rows: chatRows, view: () => <ChatPage /> },
+  { page: "workspaces", group: "code", icon: "folder", label: settingText("settings.page.workspaces").label, rows: workspacesRows, view: () => <WorkspacesPage /> },
+  { page: "source-control", group: "code", icon: "branch", label: settingText("settings.page.sourceControl").label, rows: sourceControlRows, view: () => <SourceControlPage /> },
+  { page: "diffs", group: "code", icon: "diff", label: diffSettingsPage.label, rows: diffSettingsRows, view: () => <DiffsPage /> },
+  { page: "environment", group: "connections", icon: "laptop", label: settingText("settings.page.environment").label, rows: environmentRows, view: () => <EnvironmentPage /> },
+  { page: "sharing", group: "connections", icon: "shield", label: settingText("settings.page.sharing").label, rows: sharingRows, view: () => <SharingPage /> },
+  { page: "archived", group: "more", icon: "archive", label: settingText("settings.page.archived").label, rows: archivedRows, view: () => <ArchivedPage /> },
+  { page: "about", group: "more", icon: "info", label: settingText("settings.page.about").label, rows: aboutRows, view: () => <AboutPage /> },
 ];
+
+const groupStarts = new Map(sections.flatMap((section, index) => (
+  index > 0 && sections[index - 1]?.group !== section.group ? [[section.page, section.group] as const] : []
+)));
 
 const sectionMoves = new Map<string, (index: number, last: number) => number>([
   ["ArrowDown", (index, last) => Math.min(index + 1, last)],
@@ -144,10 +159,13 @@ function Nav(props: { compact?: boolean }) {
                 const ref = focusOnRequest(id, returnFocus);
                 return (
                   <>
-                    <If when={entry().page === "environment"}>
-                      <View class="px-2 pb-1 pt-3"><Txt size="small" tone="4">{t("settings.group.connections")}</Txt></View>
+                    <If when={groupStarts.get(entry().page)}>
+                      {(group) => (
+                        <If when={groupLabels[group()]} else={<View class="mx-2 my-1.5 h-px bg-line-1" />}>
+                          {(label) => <View class="px-2 pb-1 pt-3"><Txt size="small" tone="4">{label()()}</Txt></View>}
+                        </If>
+                      )}
                     </If>
-                    <If when={entry().page === "about"}><View class="mx-2 my-1.5 h-px bg-line-1" /></If>
                     <View captureKeys={sectionKeys} onKeyDown={(event) => move(entry().page, event)}>
                       <ListItem
                         testID={id()}

@@ -1,6 +1,6 @@
 import { Image, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatAge, formatDuration, joinParts } from "../../../i18n/format";
+import { formatAge, formatDuration } from "../../../i18n/format";
 import { askConfirm } from "../../../shared/confirm";
 import { copyText, reportAsync } from "../../../shared/feedback";
 import { failureText } from "../../../shared/failures";
@@ -91,8 +91,8 @@ function after(pending: Promise<ActionResult>) {
 
 const isTailnet = (origin: string) => /\.ts\.net(?::\d+)?$/.test(new URL(origin).host);
 
-function EndpointShare(props: { endpoint: PairingEndpointView; code: string | null | undefined }) {
-  const showQr = signal(false);
+function EndpointShare(props: { endpoint: PairingEndpointView; code: string | null | undefined; first: boolean }) {
+  const showQr = signal(props.first);
   return (
     <View testID="sharing-issued-endpoint" class="gap-1.5 py-1">
       <View class="flex-row flex-wrap items-center gap-2">
@@ -206,7 +206,7 @@ function CreateLinkDialog(props: { envId: string; canServe: boolean; onClose: ()
               {issuedLink().expiresAt ? t("sharing.expiresIn", { duration: formatDuration(Math.max(0, (issuedLink().expiresAt ?? 0) - Date.now())) }) : t("sharing.issued")}
             </Txt>
             <Each of={issuedLink().endpoints} key={(endpoint) => endpoint.origin}>
-              {(endpoint) => <EndpointShare endpoint={endpoint()} code={issuedLink().code} />}
+              {(endpoint, index) => <EndpointShare endpoint={endpoint()} code={issuedLink().code} first={index() === 0} />}
             </Each>
             <If when={issuedLink().tailnetReason}>
               {(reason) => <Txt size="small" tone="warning">{reason()}</Txt>}
@@ -225,10 +225,10 @@ function LinkRow(props: { envId: string; link: PairingLinkView }) {
     <Row
       entry={settingText("sharing.links", { scope: props.link.id, label: props.link.label ?? t("sharing.link") })}
       title={props.link.label ?? t("sharing.link")}
-      description={joinParts([
+      description={[
         t("sharing.linkMeta", { expires: formatDuration(Math.max(0, props.link.expiresAt - Date.now())) }),
         accessNames(props.link.readOnly),
-      ])}
+      ].join(" · ")}
       leading={<Glyph kind="ring" />}
       testID={`sharing-link-${props.link.id}`}
     >
@@ -253,11 +253,7 @@ function ClientRow(props: { envId: string; client: AuthorizedClientView }) {
     <Row
       entry={settingText("sharing.clients", { scope: props.client.id, label: props.client.name })}
       title={props.client.current ? t("sharing.thisDevice", { name: props.client.name }) : props.client.name}
-      description={joinParts([
-        seen(),
-        t("sharing.clientMeta", { paired: formatAge(props.client.pairedAt, Date.now()) }),
-        accessNames(props.client.readOnly),
-      ])}
+      description={[seen(), accessNames(props.client.readOnly)].join(" · ")}
       leading={<Glyph kind={props.client.connected ? "success" : "idle"} />}
       testID={`sharing-client-${props.client.id}`}
     >
@@ -341,7 +337,7 @@ function ConnectRows(props: { envId: string; host: ConnectHostState }) {
     if (!view) return t("sharing.loading");
     if (view.error) return t("connect.hostHint");
     if (!signedIn() && !linked()) return t("connect.host.signedOut");
-    return joinParts([connectDescriptions[view.tunnel ?? "unlinked"](), usage()].filter((part) => part !== null));
+    return [connectDescriptions[view.tunnel ?? "unlinked"](), usage()].filter((part) => part !== null).join(" · ");
   };
   const toggle = (on: boolean) => props.host.apply(on ? linkConnectHost(props.envId) : unlinkConnectHost(props.envId));
   return (

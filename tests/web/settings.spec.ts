@@ -268,18 +268,18 @@ test("compact settings keep the search focused and return to the originating res
   await search.fill("");
 
   const general = id("settings-nav-general");
-  const agents = id("settings-nav-providers");
+  const shortcuts = id("settings-nav-shortcuts");
   const about = id("settings-nav-about");
   await general.focus();
   await general.press("ArrowDown");
-  await expect(agents).toBeFocused();
-  await agents.press("End");
+  await expect(shortcuts).toBeFocused();
+  await shortcuts.press("End");
   await expect(about).toBeFocused();
   await about.press("Home");
   await expect(general).toBeFocused();
-  await agents.press("ArrowUp");
+  await shortcuts.press("ArrowUp");
   await expect(general).toBeFocused();
-  await agents.press("Enter");
+  await id("settings-nav-providers").press("Enter");
   await expect(id("settings-page-providers")).toBeVisible();
   await id("settings-narrow-back").click();
   await expect(agents).toBeFocused();

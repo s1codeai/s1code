@@ -106,7 +106,6 @@ export function SourceControlPage() {
   return (
     <View testID="settings-page-source-control">
       <SettingsHeader title={t("settings.page.sourceControl")} />
-      <RepositoryDefaults />
       <SettingGroup
         label={t("settings.sourceControl.versionControl")}
         trailing={<Button variant="outline" icon="refresh" label={t("settings.sourceControl.scan")}
@@ -137,8 +136,9 @@ export function SourceControlPage() {
           }</If>
         </SettingGroup>
       </If>
-      <CommitWriting />
+      <RepositoryDefaults />
       <GitFetchInterval />
+      <CommitWriting />
     </View>
   );
 }

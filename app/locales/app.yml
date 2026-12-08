@@ -1626,8 +1626,8 @@ settings.gitFetchUnit:
   zh-CN: "秒"
 
 settings.group.preferences:
-  en: "Preferences"
-  zh-CN: "偏好"
+  en: "Language & appearance"
+  zh-CN: "语言与外观"
 
 settings.group.versions:
   en: "Versions"
@@ -5912,10 +5912,6 @@ sharing.thisDevice:
   en: "%{name} (this device)"
   zh-CN: "%{name}（本设备）"
 
-sharing.clientMeta:
-  en: "Paired %{paired}"
-  zh-CN: "%{paired}配对"
-
 sharing.connected:
   en: "Connected now"
   zh-CN: "当前在线"
@@ -7006,7 +7002,7 @@ settings.sourceControl.github:
   zh-CN: "GitHub"
 
 settings.sourceControl.versionControl:
-  en: "Version Control"
+  en: "Version control"
   zh-CN: "版本控制"
 
 settings.sourceControl.providers:
@@ -7892,12 +7888,12 @@ settings.sourceControl.ghMissing:
   zh-CN: "未安装 GitHub CLI"
 
 settings.worktree.creation:
-  en: "Worktree creation"
-  zh-CN: "创建 Worktree"
+  en: "New worktrees"
+  zh-CN: "新建 Worktree"
 
 settings.worktree.branches:
-  en: "Branches"
-  zh-CN: "分支"
+  en: "Branch names"
+  zh-CN: "分支命名"
 
 settings.worktree.startFromRemoteHint:
   en: "Base new worktrees on the latest remote commit, not your local branch"
@@ -7914,6 +7910,14 @@ settings.repository.projectSettings:
 settings.gitFetchTurnOff:
   en: "Turn off"
   zh-CN: "关闭"
+
+settings.nav.agents:
+  en: "Agents"
+  zh-CN: "智能体"
+
+settings.nav.code:
+  en: "Code"
+  zh-CN: "代码"
 
 
 updates.everything:
