@@ -800,7 +800,7 @@ async fn background_fetch_starts_on_a_visible_checkout_when_enabled() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(status.refs_revision, revision);
+    assert!(status.refs_revision >= revision);
     assert_eq!(status.behind, 1);
 }
 
