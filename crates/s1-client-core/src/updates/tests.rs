@@ -507,6 +507,20 @@ async fn updates_stage_during_agents_then_finish_daemons_and_restart_bundle_last
     )
     .await;
     assert_eq!(*host.trace.borrow(), ["update failed"]);
+
+    let targets = {
+        let mut run = host.run.borrow_mut();
+        run.apply(Event::DaemonFinished("local", Err(Problem::Timeout)), 2);
+        run.apply(Event::Finished(Some(Problem::InvalidReply)), 2);
+        run.retry(3, Some("local"))
+    };
+    host.trace.borrow_mut().clear();
+    retry_daemons(&host, &[(&targets[0].0, &targets[0].1)]).await;
+    assert_eq!(
+        *host.trace.borrow(),
+        ["countdown", "restart local", "reconnect local"]
+    );
+    assert_eq!(host.run.borrow().app_failure, Some(Problem::InvalidReply));
 }
 
 #[tokio::test]
@@ -542,4 +556,47 @@ fn updates_preserve_typed_daemon_rpc_failures() {
         Problem::from(s1_protocol::RpcError::new(ErrorCode::InsufficientScope)),
         Problem::Rpc(ErrorCode::InsufficientScope)
     );
+}
+
+#[tokio::test]
+async fn updates_find_releases_through_connected_hosts_when_the_primary_cannot_check() {
+    let release = DaemonRelease {
+        version: "1.3.0".into(),
+        channel: ReleaseChannel::Stable,
+    };
+    let replies = [
+        Err(s1_protocol::RpcError::new(ErrorCode::InsufficientScope)),
+        Ok(Some(release.clone())),
+    ];
+    let result = check_release(replies, future::ready).await;
+    assert_eq!(result, Ok(Some(release)));
+    let failure = s1_protocol::RpcError::new(ErrorCode::UpdateFailed)
+        .with("failure", serde_json::json!({"code":"download_failed"}));
+    assert_eq!(
+        check_release([Err(failure)], future::ready).await,
+        Err(Problem::Daemon(
+            s1_protocol::update::DaemonUpdateFailure::DownloadFailed
+        ))
+    );
+}
+
+#[test]
+fn updates_manual_install_targets_the_foreground_binary_and_pins_its_reported_version() {
+    let mut unkeyed = hello("1.0.0");
+    unkeyed.update.self_update = false;
+    let mut foreground = unkeyed.clone();
+    foreground.update.installation = Some(DaemonInstallation::Foreground);
+    let fleet = plan(
+        "1.2.0",
+        None,
+        None,
+        &[
+            machine("service", &unkeyed),
+            machine("foreground", &foreground),
+        ],
+    );
+    let command = fleet.machines[0].manual_command.as_deref().unwrap();
+    assert!(command.contains("S1_DAEMON_VERSION=1.2.0 "));
+    assert!(command.contains("--tag v1.2.0 "));
+    assert!(fleet.machines[1].manual_command.is_none());
 }

@@ -1264,8 +1264,8 @@ connection.daemonStartFailed:
   zh-CN: "无法启动 s1-daemon"
 
 connection.protocolMismatch:
-  en: "s1-daemon version does not match"
-  zh-CN: "s1-daemon 版本不匹配"
+  en: "Incompatible protocol versions. Update the older client or daemon on its machine."
+  zh-CN: "协议版本不兼容。请在相应机器上更新版本较旧的客户端或 Daemon。"
 
 notify.approval:
   en: "%{agent} needs your approval"
@@ -7991,6 +7991,10 @@ updates.running:
 updates.group:
   en: "Updates"
   zh-CN: "更新"
+
+updates.checkFailed:
+  en: "Could not check daemon releases. %{reason}"
+  zh-CN: "无法检查 Daemon 发布版本。%{reason}"
 
 updates.current:
   en: "Nothing to update."

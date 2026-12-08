@@ -43,6 +43,23 @@ impl From<s1_protocol::RpcError> for Problem {
     }
 }
 
+pub async fn check_release<T, F>(
+    hosts: impl IntoIterator<Item = T>,
+    query: impl Fn(T) -> F,
+) -> Result<Option<s1_protocol::update::DaemonRelease>, Problem>
+where
+    F: Future<Output = Result<Option<s1_protocol::update::DaemonRelease>, s1_protocol::RpcError>>,
+{
+    let mut failure = Problem::Rpc(ErrorCode::Disconnected);
+    for host in hosts {
+        match query(host).await {
+            Ok(release) => return Ok(release),
+            Err(error) => failure = Problem::from(error),
+        }
+    }
+    Err(failure)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Progress {
     Agents,
@@ -218,7 +235,9 @@ impl Run {
             Event::Finished(failure) => {
                 self.phase = RunPhase::Finished;
                 self.restart_at = None;
-                self.app_failure = failure;
+                if failure.is_some() {
+                    self.app_failure = failure;
+                }
             }
             Event::Postponed => {
                 self.machines.retain_mut(|machine| {
@@ -528,21 +547,27 @@ pub async fn execute(host: &impl UpdateHost, plan: &Plan) {
         }
     };
     let (_, _, mut app_result) = futures::join!(join_all(staging), fleet, download);
-    if !bundled.is_empty() || plan.app.is_some() && app_result.is_ok() {
-        host.event(Event::Countdown);
-        if host.restart_now().await {
-            host.event(Event::Installing);
-            run_daemons(host, &bundled).await;
-            if let Some(app) = &plan.app
-                && app_result.is_ok()
-            {
-                app_result = host.install_app(app).await;
-            }
-        } else {
-            host.event(Event::Postponed);
+    let needs_restart = !bundled.is_empty() || plan.app.is_some() && app_result.is_ok();
+    if needs_restart && confirm_restart(host).await {
+        run_daemons(host, &bundled).await;
+        if let Some(app) = &plan.app
+            && app_result.is_ok()
+        {
+            app_result = host.install_app(app).await;
         }
     }
     host.event(Event::Finished(app_result.err()));
+}
+
+async fn confirm_restart(host: &impl UpdateHost) -> bool {
+    host.event(Event::Countdown);
+    if host.restart_now().await {
+        host.event(Event::Installing);
+        true
+    } else {
+        host.event(Event::Postponed);
+        false
+    }
 }
 
 async fn run_daemons(host: &impl UpdateHost, targets: &[(&str, &DaemonTarget)]) {
@@ -554,6 +579,13 @@ async fn run_daemons(host: &impl UpdateHost, targets: &[(&str, &DaemonTarget)]) 
 }
 
 pub async fn retry_daemons(host: &impl UpdateHost, targets: &[(&str, &DaemonTarget)]) {
-    run_daemons(host, targets).await;
+    let (bundled, remotes): (Vec<_>, Vec<_>) = targets
+        .iter()
+        .copied()
+        .partition(|(_, target)| target.action == DaemonAction::RestartBundled);
+    run_daemons(host, &remotes).await;
+    if !bundled.is_empty() && confirm_restart(host).await {
+        run_daemons(host, &bundled).await;
+    }
     host.event(Event::Finished(None));
 }

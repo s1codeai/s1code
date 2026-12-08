@@ -80,6 +80,7 @@ pub struct MachinePlan {
     pub current: Option<String>,
     pub daemon: Option<DaemonTarget>,
     pub skip: Option<Skip>,
+    pub manual_command: Option<String>,
     pub channel: Option<ReleaseChannel>,
     pub agents: Vec<AgentTarget>,
     pub running: u32,
@@ -208,7 +209,15 @@ pub fn plan(
                 Ok(daemon) => (daemon, None),
                 Err(skip) => (None, Some(skip)),
             };
+            let manual_command = (skip == Some(Skip::ManualUpdate)
+                && machine.hello.and_then(|hello| hello.update.installation)
+                    == Some(DaemonInstallation::Foreground))
+                .then(|| {
+                    let version = target.trim_start_matches('v');
+                    format!("S1_DAEMON_VERSION={version} cargo install --locked --force --git https://github.com/s1codeai/s1code --tag v{version} s1-daemon")
+                });
             MachinePlan {
+                manual_command,
                 id: machine.id.to_owned(),
                 label: machine.label.to_owned(),
                 current: version.map(str::to_owned),

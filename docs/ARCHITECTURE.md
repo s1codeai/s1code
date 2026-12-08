@@ -202,7 +202,7 @@ Daemon 在数据目录内的 `environment-id` 保存环境 UUID，并在 `secret
 { "stream": "thread:thr_01J", "seq": 143, "event": { } }
 ```
 
-- 连接建立后先交换 `hello`，协商协议版本。主版本不一致时，在同一已认证连接上只开放 `daemon.info`、`daemon.release` 和 `daemon.update`，继续检查各项权限。客户端收到 `protocol_mismatch` 后可用这些操作发起升级。
+- 连接建立后先交换 `hello`，协商协议版本。主版本不一致时，在同一已认证连接上只开放 `daemon.info`、`daemon.release` 和 `daemon.update`，继续检查各项权限。远程工作台在申请 WebSocket 票据时也检查主版本。若此时收到 `protocol_mismatch`，连接尚未建立，界面提示在对应机器上更新较旧的一端。
 - 错误只带 `code` 与 `params`，不带句子。
 
 ### 7.2 两条事件流
