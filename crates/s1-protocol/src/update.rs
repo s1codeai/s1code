@@ -260,9 +260,12 @@ impl ProtocolMismatchData {
 mod tests {
     use super::*;
     use crate::ops::{
-        DaemonInfo, DaemonInfoGet, DaemonReleaseGet, DaemonUpdate, Empty, HelloResult,
+        DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonUpdate, Hello, HelloResult,
     };
-    use crate::remote::{MAINTENANCE, MAINTENANCE_VALUE, Ticket, UpgradeQuery};
+    use crate::remote::{
+        EXPECTED_ENVIRONMENT, MAINTENANCE, MAINTENANCE_VALUE, PROTOCOL_MAJOR, RPC_TICKET, SOCKET,
+        Ticket, UpgradeQuery,
+    };
     use crate::{ErrorCode, Op, ProtocolVersion, RpcError};
     use serde_json::{Value, json};
 
@@ -278,6 +281,17 @@ mod tests {
             (MAINTENANCE, MAINTENANCE_VALUE),
             ("x-s1-maintenance", "true")
         );
+        assert_eq!(RPC_TICKET, "/api/auth/websocket-ticket/rpc");
+        assert_eq!(SOCKET, "/ws");
+        assert_eq!(PROTOCOL_MAJOR, "x-s1-protocol-major");
+        assert_eq!(EXPECTED_ENVIRONMENT, "x-s1-environment");
+        assert_eq!(Hello::NAME, "hello");
+        round_trip::<<Hello as Op>::Params>(json!({
+            "version":{"major":2,"minor":0},"client_name":"s1code","client_version":"2.1.0"
+        }));
+        assert_eq!(DaemonRestart::NAME, "daemon.restart");
+        round_trip::<<DaemonRestart as Op>::Params>(json!({}));
+        round_trip::<<DaemonRestart as Op>::Output>(json!({}));
         round_trip::<Ticket>(json!({"ticket":"ticket", "expiresAt":"2026-01-01T00:00:00Z"}));
         for query in [
             json!({"wsTicket":"normal"}),
@@ -289,24 +303,28 @@ mod tests {
             round_trip::<UpgradeQuery>(query);
         }
         assert_eq!(DaemonInfoGet::NAME, "daemon.info");
-        round_trip::<Empty>(json!({}));
-        round_trip::<DaemonInfo>(json!({
+        round_trip::<<DaemonInfoGet as Op>::Params>(json!({}));
+        round_trip::<<DaemonInfoGet as Op>::Output>(json!({
             "daemon_name":"host", "daemon_version":"1.2.0", "protocol":{"major":1,"minor":3},
             "pid":900, "started_at":70, "home":"/tmp/home", "socket":"/tmp/daemon.sock",
             "settings_path":"/tmp/settings.json", "database_path":"/tmp/s1.db",
             "log_path":"/tmp/daemon.log", "shell_path":"/bin/sh", "restart_unavailable":"restart_unsupported"
         }));
         assert_eq!(DaemonReleaseGet::NAME, "daemon.release");
-        round_trip::<DaemonReleaseQuery>(json!({"channel":"nightly"}));
-        round_trip::<Option<DaemonRelease>>(Value::Null);
-        round_trip::<Option<DaemonRelease>>(json!({"version":"2.0.0", "channel":"stable"}));
+        round_trip::<<DaemonReleaseGet as Op>::Params>(json!({"channel":"nightly"}));
+        round_trip::<<DaemonReleaseGet as Op>::Output>(Value::Null);
+        round_trip::<<DaemonReleaseGet as Op>::Output>(
+            json!({"version":"2.0.0", "channel":"stable"}),
+        );
         assert_eq!(DaemonUpdate::NAME, "daemon.update");
-        round_trip::<DaemonUpdateParams>(json!({"target_version":"2.0.0"}));
-        round_trip::<DaemonUpdateParams>(
+        round_trip::<<DaemonUpdate as Op>::Params>(json!({"target_version":"2.0.0"}));
+        round_trip::<<DaemonUpdate as Op>::Params>(
             json!({"target_version":"2.0.0", "stage_only":true, "channel":"stable"}),
         );
-        round_trip::<DaemonUpdateAccepted>(json!({"target_version":"2.0.0", "staged_only":true}));
-        round_trip::<DaemonUpdateAccepted>(
+        round_trip::<<DaemonUpdate as Op>::Output>(
+            json!({"target_version":"2.0.0", "staged_only":true}),
+        );
+        round_trip::<<DaemonUpdate as Op>::Output>(
             json!({"target_version":"2.0.0", "update_id":"attempt"}),
         );
         let failure = round_trip::<RpcError>(
