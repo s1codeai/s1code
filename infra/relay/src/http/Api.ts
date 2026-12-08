@@ -791,6 +791,7 @@ export const layerClientApi = HttpApiBuilder.group(
           const unlinked = yield* unlinkEnvironmentRecord({
             userId,
             environmentId: params.environmentId,
+            forceDisconnect: true,
           }).pipe(
             Effect.catchTags({
               SqlError: () => relayInternalErrorResponse("internal_error"),

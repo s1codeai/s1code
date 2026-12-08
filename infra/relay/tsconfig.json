@@ -15,5 +15,5 @@
     "noImplicitOverride": true,
     "skipLibCheck": true
   },
-  "include": ["scripts", "src", "vendor", "drizzle.config.ts"]
+  "include": ["alchemy.run.ts", "scripts", "src", "vendor", "drizzle.config.ts"]
 }

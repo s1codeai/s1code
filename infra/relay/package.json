@@ -5,6 +5,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "migrate": "node scripts/migrate.ts",
+    "deploy": "alchemy deploy",
+    "destroy": "alchemy destroy",
     "tunnels:census": "node scripts/tunnel-census.ts"
   },
   "dependencies": {
