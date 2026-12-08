@@ -5,19 +5,20 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
+use nix::fcntl::{Flock, FlockArg};
 use s1_protocol::update::{DaemonUpdateFailure as Failure, RollbackReason, UpdateOutcomeStatus};
 use tokio::process::Child;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
-use super::VERSION;
 use super::ipc::{
     ContextMessage, Ipc, LAUNCHER_CONTEXT_ENV, PROTOCOL, ToChild, ToLauncher, supports,
 };
 use super::release::{Preflight, channel, executable, publish, target_version, versions};
 use super::state::{
-    Pending, State, available, discard_completed, lock, restore, snapshot, snapshot_fits,
+    BACKUPS_DIR, Pending, State, artifact_lock, available, lock, restore, snapshot, snapshot_fits,
     sync_directory,
 };
+use super::{VERSION, prune};
 use crate::atomic_file::{parent_directory, write_atomic_new};
 use crate::engine::RESTART_EXIT_STATUS;
 use crate::{process, store::Store};
@@ -117,6 +118,7 @@ fn copy_tree(source: &Path, target: &Path) -> io::Result<()> {
 }
 
 struct Service {
+    _lock: Flock<File>,
     home: PathBuf,
     root: PathBuf,
     backups: PathBuf,
@@ -134,13 +136,14 @@ pub async fn launch(home: &Path, socket: &Path, bind: SocketAddr) -> Result<()> 
     );
     let home = home.canonicalize()?;
     let root = home.join("runtime");
-    let _lock =
+    let lock =
         lock(&root.join(LAUNCHER_LOCK)).context("another service launcher owns this data home")?;
-    let backups = root.join("database-backups");
+    let backups = root.join(BACKUPS_DIR);
     fs::create_dir_all(&backups)?;
     sync_directory(&root)?;
     let state = State::read(&root, VERSION)?;
     let mut service = Service {
+        _lock: lock,
         home,
         root,
         backups,
@@ -164,7 +167,7 @@ impl Service {
         if self.state.pending.is_some() {
             self.rollback(RollbackReason::RollbackInterrupted)?;
         }
-        self.clean_backup();
+        self.prune(self.lock_artifacts()).await;
         let mut child = self.spawn(&self.state.active_version, None)?;
         loop {
             match self.active(&mut child, terminate, interrupt).await? {
@@ -179,11 +182,9 @@ impl Service {
                     let trial = self.trial(pending.clone(), terminate, interrupt).await?;
                     match trial {
                         Trial::Ready(mut candidate) => {
-                            let outcome = pending.outcome(UpdateOutcomeStatus::Committed, None);
-                            self.state.active_version = pending.target_version;
-                            self.state.pending = None;
-                            self.state.outcome = Some(outcome.clone());
+                            let outcome = self.state.commit(pending);
                             self.state.save(&self.root)?;
+                            let artifacts = self.lock_artifacts();
                             if let Err(error) = candidate
                                 .connection
                                 .send(&ToChild::Committed { outcome })
@@ -195,14 +196,17 @@ impl Service {
                             } else {
                                 child = candidate;
                             }
-                            self.clean_backup();
+                            self.prune(artifacts).await;
                         }
                         Trial::Failed(reason) => {
                             self.rollback(reason)?;
+                            self.prune(self.lock_artifacts()).await;
                             child = self.spawn(&self.state.active_version, None)?;
                         }
                         Trial::Stopped => {
-                            return self.rollback(RollbackReason::RollbackInterrupted);
+                            self.rollback(RollbackReason::RollbackInterrupted)?;
+                            self.prune(self.lock_artifacts()).await;
+                            return Ok(());
                         }
                     }
                 }
@@ -302,11 +306,13 @@ impl Service {
                                         _ = terminate.recv() => {
                                             child.stop().await?;
                                             self.rollback(RollbackReason::RollbackInterrupted)?;
+                                            self.prune(self.lock_artifacts()).await;
                                             return Ok(Active::Stop);
                                         }
                                         _ = interrupt.recv() => {
                                             child.stop().await?;
                                             self.rollback(RollbackReason::RollbackInterrupted)?;
+                                            self.prune(self.lock_artifacts()).await;
                                             return Ok(Active::Stop);
                                         }
                                         _ = completed => (),
@@ -399,18 +405,26 @@ impl Service {
         } else {
             UpdateOutcomeStatus::Failed
         };
-        self.state.outcome = Some(pending.outcome(status, Some(reason)));
-        self.state.pending = None;
+        self.state.rollback(pending.outcome(status, Some(reason)));
         self.state.save(&self.root)?;
-        self.clean_backup();
         Ok(())
     }
 
-    fn clean_backup(&self) {
-        if let Some(outcome) = &self.state.outcome
-            && let Err(error) = discard_completed(&self.backups, outcome)
+    fn lock_artifacts(&self) -> Option<Flock<File>> {
+        match artifact_lock(&self.root, FlockArg::LockExclusiveNonblock) {
+            Ok(lock) => Some(lock),
+            Err(error) => {
+                tracing::warn!(%error, runtime = %self.root.display(), "could not lock daemon runtime for pruning");
+                None
+            }
+        }
+    }
+
+    async fn prune(&self, artifacts: Option<Flock<File>>) {
+        if let Some(_artifacts) = artifacts
+            && let Err(error) = prune::prune(&self.root).await
         {
-            tracing::warn!(%error, update_id = outcome.id, "could not remove completed database snapshot");
+            tracing::warn!(error = %format_args!("{error:#}"), runtime = %self.root.display(), "could not prune daemon runtimes");
         }
     }
 }

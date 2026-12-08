@@ -14,6 +14,8 @@ use super::release::is_newer;
 use crate::atomic_file::{parent_directory, write_atomic};
 
 const DATABASE_FILES: [&str; 3] = ["", "-wal", "-shm"];
+pub(super) const BACKUPS_DIR: &str = "database-backups";
+pub(super) const STATE_FILE: &str = "service-state.json";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct Pending {
@@ -47,6 +49,8 @@ impl Pending {
 pub(super) struct State {
     protocol: u32,
     pub active_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous_version: Option<String>,
     pub pending: Option<Pending>,
     pub outcome: Option<UpdateOutcome>,
 }
@@ -59,6 +63,7 @@ impl State {
         let state = Self {
             protocol: PROTOCOL,
             active_version: initial.into(),
+            previous_version: None,
             pending: None,
             outcome: None,
         };
@@ -68,13 +73,42 @@ impl State {
     }
 
     pub(super) fn load(root: &Path) -> Result<Option<Self>> {
-        let state = match fs::read(root.join("service-state.json")) {
-            Ok(bytes) => serde_json::from_slice::<Self>(&bytes)?,
+        let file = match File::open(root.join(STATE_FILE)) {
+            Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
         };
+        Self::decode(file).map(Some)
+    }
+
+    pub(super) fn decode(file: File) -> Result<Self> {
+        let state: Self = serde_json::from_reader(io::BufReader::new(file))?;
         state.validate()?;
-        Ok(Some(state))
+        Ok(state)
+    }
+
+    pub(super) fn previous_committed(&self) -> Option<&str> {
+        self.previous_version.as_deref().or_else(|| {
+            self.outcome
+                .as_ref()
+                .filter(|outcome| outcome.status == UpdateOutcomeStatus::Committed)
+                .map(|outcome| outcome.from_version.as_str())
+        })
+    }
+
+    pub(super) fn commit(&mut self, pending: Pending) -> UpdateOutcome {
+        let outcome = pending.outcome(UpdateOutcomeStatus::Committed, None);
+        self.previous_version = Some(pending.from_version);
+        self.active_version = pending.target_version;
+        self.pending = None;
+        self.outcome = Some(outcome.clone());
+        outcome
+    }
+
+    pub(super) fn rollback(&mut self, outcome: UpdateOutcome) {
+        self.previous_version = self.previous_committed().map(str::to_owned);
+        self.pending = None;
+        self.outcome = Some(outcome);
     }
 
     fn validate(&self) -> Result<()> {
@@ -85,6 +119,12 @@ impl State {
         ensure!(
             super::release::channel(&self.active_version).is_some(),
             "invalid active daemon version"
+        );
+        ensure!(
+            self.previous_version
+                .as_ref()
+                .is_none_or(|version| is_newer(&self.active_version, version)),
+            "invalid previous daemon version"
         );
         if let Some(pending) = &self.pending {
             ensure!(
@@ -111,7 +151,7 @@ impl State {
     }
 
     pub(super) fn save(&self, root: &Path) -> Result<()> {
-        write_atomic(&root.join("service-state.json"), |file| {
+        write_atomic(&root.join(STATE_FILE), |file| {
             serde_json::to_writer(&mut *file, self)?;
             file.sync_all()
         })?;
@@ -125,13 +165,22 @@ pub(super) fn sync_directory(dir: &Path) -> io::Result<()> {
 }
 
 pub(super) fn lock(path: &Path) -> io::Result<Flock<File>> {
+    lock_with(path, FlockArg::LockExclusiveNonblock)
+}
+
+pub(super) fn artifact_lock(root: &Path, access: FlockArg) -> io::Result<Flock<File>> {
+    lock_with(&root.join("runtime-artifacts.lock"), access)
+}
+
+fn lock_with(path: &Path, access: FlockArg) -> io::Result<Flock<File>> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
+        .custom_flags(nix::libc::O_NOFOLLOW)
         .open(path)?;
-    Flock::lock(file, FlockArg::LockExclusiveNonblock).map_err(|(_, error)| error.into())
+    Flock::lock(file, access).map_err(|(_, error)| error.into())
 }
 
 fn sidecar(database: &Path, suffix: &str) -> PathBuf {
@@ -192,7 +241,9 @@ pub(super) fn snapshot(
         snapshot_fits(root, &pending.database, free)?,
         "insufficient space for database snapshot"
     );
-    let staging = tempfile::tempdir_in(root)?;
+    let staging = tempfile::Builder::new()
+        .prefix(super::STAGING_PREFIX)
+        .tempdir_in(root)?;
     let destination = staging.path().join("database");
     for suffix in DATABASE_FILES {
         let source = sidecar(&pending.database, suffix);
@@ -240,14 +291,4 @@ pub(super) fn restore(root: &Path, pending: &Pending) -> Result<bool> {
     }
     sync_directory(parent_directory(&pending.database))?;
     Ok(true)
-}
-
-pub(super) fn discard_completed(root: &Path, outcome: &UpdateOutcome) -> Result<()> {
-    let id = Uuid::parse_str(&outcome.id)?;
-    match fs::remove_dir_all(root.join(id.to_string())) {
-        Ok(()) => sync_directory(root)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-        Err(error) => return Err(error.into()),
-    }
-    Ok(())
 }
