@@ -190,6 +190,10 @@ fn recovery_revalidates_the_database_after_the_data_home_moves() {
     fs::write(&update.database, b"original home").unwrap();
     service.home = temp.path().join("moved-home");
     fs::create_dir(&service.home).unwrap();
+    let moved_runtime = service.home.join("runtime");
+    fs::rename(&service.root, &moved_runtime).unwrap();
+    service.root = moved_runtime;
+    service.backups = service.root.join("database-backups");
     fs::write(Store::path(&service.home), b"moved home").unwrap();
     assert!(
         service
