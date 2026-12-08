@@ -44,7 +44,7 @@ const remote = [
   environment("lab", "Lab", { enabled: false, phase: "available", connection: "available", routes: [route("lab-lan", "lan")] }),
 ];
 const cloud: ConnectEnvironmentView[] = [
-  { envId: "spare", label: "Spare Mac", origin: "https://spare.example", linkedAt: "", pinned: false, paired: false, currentHost: false },
+  { envId: "spare", label: "Spare Mac", origin: "https://spare.example", linkedAt: "", pinned: false, paired: false, currentHost: false, managedTunnel: true },
 ];
 const availability = new Map<string, RelayAvailability>([["spare", { kind: "online" }]]);
 
