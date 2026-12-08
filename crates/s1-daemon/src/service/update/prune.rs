@@ -2,6 +2,7 @@ mod fs;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::future::Future;
@@ -47,19 +48,25 @@ pub(in crate::service) fn runtime_status(home: &Path) -> Result<RuntimeStatus> {
         }
     }
     let mut disk_bytes = root.metadata()?.blocks().saturating_mul(512);
-    disk_bytes = disk_bytes.saturating_add(contents_bytes(&root)?);
+    disk_bytes = disk_bytes.saturating_add(contents_bytes(&root, &mut HashSet::new())?);
     Ok(RuntimeStatus {
         disk_bytes,
         retained_versions,
     })
 }
 
-fn contents_bytes(dir: &File) -> io::Result<u64> {
+fn contents_bytes(
+    dir: &File,
+    seen: &mut HashSet<(nix::libc::dev_t, nix::libc::ino_t)>,
+) -> io::Result<u64> {
     let mut bytes = 0_u64;
     for entry in fs::entries(dir)? {
         let Some(info) = fs::stat(dir, &entry)? else {
             continue;
         };
+        if info.st_nlink > 1 && !seen.insert((info.st_dev, info.st_ino)) {
+            continue;
+        }
         bytes = bytes.saturating_add(
             u64::try_from(info.st_blocks)
                 .unwrap_or_default()
@@ -68,7 +75,7 @@ fn contents_bytes(dir: &File) -> io::Result<u64> {
         if fs::kind(&info) == SFlag::S_IFDIR
             && let Some(child) = fs::present(fs::open_dir(dir, &entry))?
         {
-            bytes = bytes.saturating_add(contents_bytes(&child)?);
+            bytes = bytes.saturating_add(contents_bytes(&child, seen)?);
         }
     }
     Ok(bytes)

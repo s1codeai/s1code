@@ -172,6 +172,23 @@ async fn prunes_old_runtimes_staging_and_settled_backups_and_reports_disk_usage(
     assert!(before.disk_bytes - after.disk_bytes >= 128 * 1024);
 }
 
+#[test]
+fn counts_allocated_blocks_once_for_hard_linked_files() {
+    let fixture = Fixture::new();
+    let old = fixture.stage("1.0.0", OLD);
+    let program = old.join("s1-daemon");
+    std_fs::write(&program, vec![42; 128 * 1024]).unwrap();
+    let home = fixture.root.parent().unwrap();
+    let other = fixture.stage("1.1.0", OLD);
+    let before = runtime_status(home).unwrap().disk_bytes;
+    let dir_blocks = other.metadata().unwrap().blocks();
+    std_fs::hard_link(program, other.join("s1-daemon")).unwrap();
+    assert_eq!(
+        runtime_status(home).unwrap().disk_bytes + dir_blocks * 512,
+        before + other.metadata().unwrap().blocks() * 512,
+    );
+}
+
 #[tokio::test]
 async fn resumes_a_prune_interrupted_after_the_rename() {
     let fixture = Fixture::new();
