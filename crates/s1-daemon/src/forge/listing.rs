@@ -42,46 +42,10 @@ impl Engine {
             .unwrap_or(u32::MAX),
             ..Default::default()
         };
-        let mut reads = JoinSet::new();
         let slots = Arc::new(Semaphore::new(CONCURRENCY));
-        for project in projects.into_iter().filter(|project| !project.is_scratch()) {
-            let engine = self.clone();
-            let slots = slots.clone();
-            reads.spawn(async move {
-                let _slot = slots.acquire().await.ok()?;
-                let repo = engine
-                    .git_at(Path::new(&project.workspace_root))
-                    .github_repository()
-                    .await?;
-                Some((project, repo))
-            });
-        }
-        let mut selected = BTreeMap::new();
-        while let Some(result) = reads.join_next().await {
-            let Some((project, repo)) = result.map_err(RpcError::internal)? else {
-                continue;
-            };
-            let repository = repository_view(project, &repo);
-            if in_scope(&filters, &repository) {
-                let key = format!(
-                    "{} {}",
-                    repository.host,
-                    repository.name.to_ascii_lowercase()
-                );
-                let entry = selected
-                    .entry(key)
-                    .or_insert_with(|| (repository.clone(), repo.clone()));
-                if repository.project_id.as_str() < entry.0.project_id.as_str() {
-                    *entry = (repository.clone(), repo);
-                }
-            }
-            page.repositories.push(repository);
-        }
-        page.repositories.sort_by(|a, b| {
-            a.project_name
-                .cmp(&b.project_name)
-                .then(a.name.cmp(&b.name))
-        });
+        let selected = self
+            .forge_list_repositories(projects, &filters, &slots, &mut page)
+            .await?;
 
         let mut reads = JoinSet::new();
         for (key, (repository, repo)) in selected {
@@ -131,6 +95,55 @@ impl Engine {
         page.failures
             .sort_by(|a, b| a.repository.name.cmp(&b.repository.name));
         Ok(page)
+    }
+
+    async fn forge_list_repositories(
+        self: &Arc<Self>,
+        projects: Vec<ProjectSummary>,
+        filters: &ForgeListFilters,
+        slots: &Arc<Semaphore>,
+        page: &mut ForgeListPage,
+    ) -> Result<BTreeMap<String, (ForgeListRepository, Repository)>, RpcError> {
+        let mut reads = JoinSet::new();
+        for project in projects.into_iter().filter(|project| !project.is_scratch()) {
+            let engine = self.clone();
+            let slots = slots.clone();
+            reads.spawn(async move {
+                let _slot = slots.acquire().await.ok()?;
+                let repo = engine
+                    .git_at(Path::new(&project.workspace_root))
+                    .github_repository()
+                    .await?;
+                Some((project, repo))
+            });
+        }
+        let mut selected = BTreeMap::new();
+        while let Some(result) = reads.join_next().await {
+            let Some((project, repo)) = result.map_err(RpcError::internal)? else {
+                continue;
+            };
+            let repository = repository_view(project, &repo);
+            if in_scope(filters, &repository) {
+                let key = format!(
+                    "{} {}",
+                    repository.host,
+                    repository.name.to_ascii_lowercase()
+                );
+                let entry = selected
+                    .entry(key)
+                    .or_insert_with(|| (repository.clone(), repo.clone()));
+                if repository.project_id.as_str() < entry.0.project_id.as_str() {
+                    *entry = (repository.clone(), repo);
+                }
+            }
+            page.repositories.push(repository);
+        }
+        page.repositories.sort_by(|a, b| {
+            a.project_name
+                .cmp(&b.project_name)
+                .then(a.name.cmp(&b.name))
+        });
+        Ok(selected)
     }
 
     async fn forge_list_repository(

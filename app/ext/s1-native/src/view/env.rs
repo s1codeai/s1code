@@ -479,6 +479,34 @@ fn agent_settings(a: &AgentSettings, settings: &Settings) -> AgentSettingsView {
     }
 }
 
+fn usage_price_overrides(s: &Settings) -> Vec<UsagePriceView> {
+    s.usage_price_overrides
+        .iter()
+        .map(|(model, price)| UsagePriceView {
+            model: model.clone(),
+            input: price.input as f64 / 1e9,
+            output: price.output as f64 / 1e9,
+            cache_read: price.cache_read.map(|v| v as f64 / 1e9),
+            cache_write: price.cache_write.map(|v| v as f64 / 1e9),
+        })
+        .collect()
+}
+
+fn project_repository_defaults(s: &Settings) -> Vec<ProjectRepositoryDefaultsView> {
+    s.git
+        .project_settings_overrides
+        .iter()
+        .filter(|(_, patch)| {
+            patch.default_merge_method.is_some() || patch.remove_agent_credits_on_merge.is_some()
+        })
+        .map(|(id, patch)| ProjectRepositoryDefaultsView {
+            project_id: id.to_string(),
+            default_merge_method: patch.default_merge_method.map(Into::into),
+            remove_agent_credits_on_merge: patch.remove_agent_credits_on_merge,
+        })
+        .collect()
+}
+
 pub fn settings(s: &Settings) -> SettingsView {
     SettingsView {
         github_app_configured: s
@@ -486,17 +514,7 @@ pub fn settings(s: &Settings) -> SettingsView {
             .client_id
             .as_ref()
             .is_some_and(|id| !id.trim().is_empty()),
-        usage_price_overrides: s
-            .usage_price_overrides
-            .iter()
-            .map(|(model, price)| UsagePriceView {
-                model: model.clone(),
-                input: price.input as f64 / 1e9,
-                output: price.output as f64 / 1e9,
-                cache_read: price.cache_read.map(|v| v as f64 / 1e9),
-                cache_write: price.cache_write.map(|v| v as f64 / 1e9),
-            })
-            .collect(),
+        usage_price_overrides: usage_price_overrides(s),
         default_agent_id: text(&s.defaults.agent_id),
         default_permission: s.permission_mode().into(),
         follow_up: s.follow_up().into(),
@@ -509,20 +527,7 @@ pub fn settings(s: &Settings) -> SettingsView {
         default_auto_pull: s.git.default_auto_pull,
         default_merge_method: s.git.default_merge_method.into(),
         remove_agent_credits_on_merge: s.git.remove_agent_credits_on_merge,
-        project_repository_defaults: s
-            .git
-            .project_settings_overrides
-            .iter()
-            .filter(|(_, patch)| {
-                patch.default_merge_method.is_some()
-                    || patch.remove_agent_credits_on_merge.is_some()
-            })
-            .map(|(id, patch)| ProjectRepositoryDefaultsView {
-                project_id: id.to_string(),
-                default_merge_method: patch.default_merge_method.map(Into::into),
-                remove_agent_credits_on_merge: patch.remove_agent_credits_on_merge,
-            })
-            .collect(),
+        project_repository_defaults: project_repository_defaults(s),
         project_auto_pull_overrides: s
             .git
             .project_settings_overrides
