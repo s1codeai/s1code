@@ -4021,7 +4021,11 @@ git.action.onNewBranch:
 git.action.includeAll:
   en: "Include all files"
   zh-CN: "包含所有文件"
-git.action.fileCount:
+git.action.fileCount.one:
+  en: "%{selected} of %{total} file"
+  zh-CN: "已选 %{selected} / %{total} 个文件"
+
+git.action.fileCount.other:
   en: "%{selected} of %{total} files"
   zh-CN: "已选 %{selected} / %{total} 个文件"
 

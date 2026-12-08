@@ -7,6 +7,7 @@ import { Dialog, DialogNotice } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
 import { TextField } from "../../ui/TextField";
 import { MiddleTxt, Txt } from "../../ui/Txt";
+import { tn } from "../../i18n/format";
 import { shortPath } from "../../shared/names";
 import { DiffCounts } from "../thread/FileList";
 import { errorText, type GitActionsState } from "./gitFlow";
@@ -142,7 +143,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
               </If>
               <Txt size="small" tone="3">
                 {git.files().length === 0 ? t("git.action.noChanges")
-                  : t("git.action.fileCount", { selected: git.selected().length, total: git.files().length })}
+                  : tn("git.action.fileCount", git.files().length, { selected: git.selected().length, total: git.files().length })}
               </Txt>
               <If when={git.target()?.cwd} else={<View class="flex-1" />}>
                 {(root) => <MiddleTxt size="small" tone="4" grow value={shortPath(root())} testID="git-commit-folder" />}
