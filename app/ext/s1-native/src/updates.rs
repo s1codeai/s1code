@@ -364,7 +364,7 @@ fn machine_view(
     let row = run.and_then(|run| {
         run.machines
             .iter()
-            .find(|row| row.id == machine.id && row.target.is_some())
+            .find(|row| row.id == machine.id && row.target.is_some() && !row.superseded(observed))
     });
     let progress = row.map_or_else(
         || core::observed_daemon_progress(observed),

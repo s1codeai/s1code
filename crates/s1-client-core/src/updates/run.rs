@@ -93,12 +93,26 @@ pub struct MachineRun {
 }
 
 impl MachineRun {
-    pub fn progress(&self, observed: Option<&DaemonUpdateState>) -> Progress {
-        let matching = observed.filter(|state| {
+    fn matching<'a>(
+        &self,
+        observed: Option<&'a DaemonUpdateState>,
+    ) -> Option<&'a DaemonUpdateState> {
+        observed.filter(|state| {
             self.target
                 .as_ref()
                 .is_some_and(|target| state.target_version == target.version)
-        });
+        })
+    }
+
+    pub fn superseded(&self, observed: Option<&DaemonUpdateState>) -> bool {
+        !self.progress.active()
+            && observed.is_some()
+            && (self.matching(observed).is_none()
+                || observed_daemon_progress(observed).is_some_and(Progress::active))
+    }
+
+    pub fn progress(&self, observed: Option<&DaemonUpdateState>) -> Progress {
+        let matching = self.matching(observed);
         if self.progress == Progress::Waiting
             && let Some(progress) =
                 observed_daemon_progress(matching).filter(|progress| progress.active())
@@ -110,6 +124,9 @@ impl MachineRun {
 
     pub fn daemon_progress(&self, observed: Option<&DaemonUpdateState>) -> Option<Progress> {
         self.target.as_ref()?;
+        if self.superseded(observed) {
+            return observed_daemon_progress(observed);
+        }
         match self.progress {
             Progress::Done | Progress::Failed => Some(if self.daemon_failure.is_some() {
                 Progress::Failed
@@ -117,7 +134,8 @@ impl MachineRun {
                 Progress::Done
             }),
             Progress::Agents | Progress::Waiting => {
-                observed_daemon_progress(observed).filter(|progress| progress.active())
+                observed_daemon_progress(self.matching(observed))
+                    .filter(|progress| progress.active())
             }
             Progress::Downloading | Progress::Restarting => Some(self.progress),
         }

@@ -600,3 +600,23 @@ fn updates_manual_install_targets_the_foreground_binary_and_pins_its_reported_ve
     assert!(command.contains("--tag v1.2.0 "));
     assert!(fleet.machines[1].manual_command.is_none());
 }
+
+#[test]
+fn updates_show_live_daemon_progress_after_a_previous_run_finishes() {
+    let daemon = hello("1.0.0");
+    let plan = plan("1.2.0", None, None, &[machine("host", &daemon)]);
+    let mut run = Run::new(&plan, 0);
+    let update = DaemonUpdateState {
+        target_version: "1.3.0".into(),
+        phase: DaemonUpdatePhase::Downloading,
+        progress_percent: None,
+        failure: None,
+    };
+    assert_eq!(run.machines[0].daemon_progress(Some(&update)), None);
+    run.apply(Event::DaemonFinished("host", Ok(true)), 1);
+    run.apply(Event::Finished(None), 2);
+    assert_eq!(
+        run.machines[0].daemon_progress(Some(&update)),
+        Some(Progress::Downloading)
+    );
+}
