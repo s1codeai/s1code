@@ -38,6 +38,15 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "connect-host-request-code",
+        pattern: r"s1-host-request-code-v1",
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/connect/host_request.rs"],
+        fix: "derive host verification codes through the shared protocol function",
+    },
+    Home {
         name: "connect-connector-process",
         pattern: r#""TUNNEL_TOKEN""#,
         scan: &["crates"],

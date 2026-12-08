@@ -1,3 +1,5 @@
+pub mod host_requests;
+
 use crate::{
     bridge::ActionResult,
     codes::FailureCode,

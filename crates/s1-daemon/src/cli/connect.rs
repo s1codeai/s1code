@@ -1,15 +1,46 @@
 use clap::Subcommand;
 use s1_client_core::net::remote::account::{self, Config, Storage};
+use s1_daemon::{
+    remote::enrollment,
+    service::{self, ServiceCommand},
+};
 use s1_protocol::{connect::HostAction, ops::ConnectHost};
 use std::path::Path;
 
+const DEFAULT_RELAY: &str = "https://relay.s1code.dev";
+
+#[derive(clap::Args)]
+#[command(args_conflicts_with_subcommands = true, arg_required_else_help = true)]
+pub(crate) struct Args {
+    #[arg(
+        long = "for",
+        value_name = "EMAIL",
+        help = "Ask a signed-in device on this verified account to add this machine"
+    )]
+    address: Option<String>,
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum RequestCommand {
+    #[command(about = "Show this machine's S1 Connect request")]
+    Status,
+    #[command(about = "Withdraw this machine's S1 Connect request")]
+    Cancel,
+}
+
 #[derive(Subcommand)]
 pub(crate) enum Command {
+    #[command(subcommand)]
+    Request(RequestCommand),
     Login {
         #[arg(
             long,
             env = "S1CODE_RELAY_URL",
-            default_value = "https://relay.s1code.dev"
+            default_value = DEFAULT_RELAY
         )]
         relay: String,
         #[arg(long, env = "S1CODE_CLERK_URL")]
@@ -53,9 +84,35 @@ pub(crate) enum Command {
     },
 }
 
-pub(crate) async fn run(home: &Path, socket: &Path, cmd: Command) -> anyhow::Result<()> {
+pub(crate) async fn run(home: &Path, socket: &Path, args: Args) -> anyhow::Result<()> {
+    if let Some(address) = args.address {
+        let relay = std::env::var("S1CODE_RELAY_URL").unwrap_or_else(|_| DEFAULT_RELAY.into());
+        if let Some(record) = enrollment::create(home, &relay, &address).await? {
+            let service = ensure_polling(home, socket).await;
+            print_request(&record, args.json, Some(&service));
+            if !args.json {
+                println!("Compare this code in S1 Connect on a device signed in to that account.");
+            }
+        } else if args.json {
+            println!("{}", serde_json::json!({"status": "already_linked"}));
+        } else {
+            println!("This machine is already linked to S1 Connect.");
+        }
+        return Ok(());
+    }
+    let cmd = args
+        .command
+        .ok_or_else(|| anyhow::anyhow!("expected a connect command or --for <email>"))?;
     let storage = Storage::at(home);
     let action = match cmd {
+        Command::Request(command) => {
+            let record = match command {
+                RequestCommand::Status => enrollment::status(home)?,
+                RequestCommand::Cancel => enrollment::cancel(home).await?,
+            };
+            print_request(&record, args.json, None);
+            return Ok(());
+        }
         Command::Login {
             relay,
             clerk,
@@ -132,6 +189,46 @@ pub(crate) async fn run(home: &Path, socket: &Path, cmd: Command) -> anyhow::Res
         .await?;
     println!("{}", serde_json::to_string(&status)?);
     Ok(())
+}
+
+async fn ensure_polling(home: &Path, socket: &Path) -> String {
+    if super::remote::client(socket).await.is_ok() {
+        return "Daemon running.".into();
+    }
+    match service::run(ServiceCommand::Install, home, Some(socket)).await {
+        Ok(status) if status.running => "Background service running.".into(),
+        Ok(_) => "Keep s1-daemon serve running to finish linking.".into(),
+        Err(error) => format!(
+            "Background service unavailable ({error}). Keep s1-daemon serve running to finish linking."
+        ),
+    }
+}
+
+fn print_request(record: &enrollment::Record, json: bool, service: Option<&str>) {
+    if json {
+        let mut result = serde_json::json!({
+            "requestId": record.request_id, "status": record.status, "for": record.masked_address,
+            "code": record.code(), "expiresAt": record.expires_at, "lastError": record.last_error,
+        });
+        if let Some(service) = service {
+            result["service"] = service.into();
+        }
+        println!("{result}");
+    } else {
+        println!(
+            "S1 Connect request for {}\nStatus: {}\nVerification code: {}\nExpires: {}",
+            record.masked_address.escape_default(),
+            record.status,
+            record.code(),
+            record.expires_at.escape_default()
+        );
+        if let Some(service) = service {
+            println!("{}", service.escape_default());
+        }
+        if let Some(error) = &record.last_error {
+            println!("Last error: {}", error.escape_default());
+        }
+    }
 }
 
 async fn browser_login(

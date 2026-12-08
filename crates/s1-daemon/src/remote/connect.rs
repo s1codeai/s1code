@@ -16,6 +16,7 @@ use std::{
 };
 use tokio::sync::{Mutex, watch};
 
+pub mod enrollment;
 mod proof;
 mod tunnel;
 mod tunnel_policy;
@@ -24,6 +25,7 @@ use s1_protocol::connect::{Link, Runtime};
 
 pub(super) struct Host {
     binding: Binding,
+    enrollment: enrollment::Enrollment,
     binaries: PathBuf,
     addr: SocketAddr,
     change: watch::Sender<Option<Link>>,
@@ -39,9 +41,13 @@ struct Binding {
 }
 
 impl Binding {
+    fn path(home: &Path) -> PathBuf {
+        home.join("secrets/connect-link.json")
+    }
+
     fn open(home: &Path) -> io::Result<Self> {
         use std::os::unix::fs::OpenOptionsExt;
-        let path = home.join("secrets/connect-link.json");
+        let path = Self::path(home);
         let owner = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -55,19 +61,27 @@ impl Binding {
         })
     }
     fn read(&self) -> io::Result<Option<Link>> {
-        match std::fs::read(&self.path) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e),
-        }
+        read_optional(&self.path)
     }
     fn write(&self, link: Option<&Link>) -> io::Result<()> {
-        crate::atomic_file::write_atomic(&self.path, |file| {
-            serde_json::to_writer(&mut *file, &link)?;
-            file.sync_all()
-        })
-        .map_err(Into::into)
+        write_json(&self.path, &link)
     }
+}
+
+fn read_optional<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn write_json(path: &Path, value: &impl serde::Serialize) -> io::Result<()> {
+    crate::atomic_file::write_atomic(path, |file| {
+        serde_json::to_writer(&mut *file, value)?;
+        file.sync_all()
+    })
+    .map_err(Into::into)
 }
 
 pub async fn unlink_offline(
@@ -78,6 +92,10 @@ pub async fn unlink_offline(
         return Ok(TunnelStatus::Unlinked);
     }
     let binding = Binding::open(home)?;
+    let enrollment = enrollment::Enrollment::at(home);
+    enrollment
+        .forget(crate::clock::Clock::default().now_ms() / 1000)
+        .await?;
     let Some(mut link) = binding.read()? else {
         return Ok(TunnelStatus::Unlinked);
     };
@@ -148,7 +166,7 @@ fn timestamp(ms: i64) -> Result<String, AuthError> {
 }
 
 async fn receive<T: DeserializeOwned>(req: reqwest::RequestBuilder) -> Result<T, RpcError> {
-    let mut response = req.send().await.map_err(|_| offline())?;
+    let response = req.send().await.map_err(|_| offline())?;
     if !response.status().is_success() {
         return Err(match response.status().as_u16() {
             401 | 403 => ErrorCode::InsufficientScope,
@@ -157,6 +175,11 @@ async fn receive<T: DeserializeOwned>(req: reqwest::RequestBuilder) -> Result<T,
         }
         .into());
     }
+    let body = read_body(response).await?;
+    serde_json::from_slice(&body).map_err(|_| invalid())
+}
+
+async fn read_body(mut response: reqwest::Response) -> Result<Vec<u8>, RpcError> {
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| offline())? {
         if body.len() + chunk.len() > 1024 * 1024 {
@@ -164,7 +187,7 @@ async fn receive<T: DeserializeOwned>(req: reqwest::RequestBuilder) -> Result<T,
         }
         body.extend(chunk);
     }
-    serde_json::from_slice(&body).map_err(|_| invalid())
+    Ok(body)
 }
 
 impl Host {
@@ -174,6 +197,7 @@ impl Host {
         let http = http_client()?;
         Ok(Self {
             binding,
+            enrollment: enrollment::Enrollment::at(home),
             binaries: home.join("connect/bin"),
             addr,
             http,
@@ -192,6 +216,7 @@ impl Host {
                 self.save(None).map_err(|_| AuthError::Unavailable)?;
             }
         }
+        tokio::spawn(enrollment::supervise(engine.clone()));
         tokio::spawn(tunnel::supervise(engine, self.change.subscribe()));
         Ok(())
     }
@@ -234,7 +259,7 @@ impl Host {
             .map(|l| l.endpoint.http_base_url.clone())
     }
 
-    fn descriptor(engine: &Engine, origin: &Origin) -> Value {
+    fn platform() -> (&'static str, &'static str) {
         let os = match std::env::consts::OS {
             "macos" => "darwin",
             "linux" => "linux",
@@ -246,6 +271,11 @@ impl Host {
             "x86_64" => "x64",
             _other => "other",
         };
+        (os, arch)
+    }
+
+    fn descriptor(engine: &Engine, origin: &Origin) -> Value {
+        let (os, arch) = Self::platform();
         json!({"environmentId":origin.identity.id.to_string(),"label":engine.name(),"platform":{"os":os,"arch":arch},
             "serverVersion":env!("CARGO_PKG_VERSION"),"capabilities":{"repositoryIdentity":false,"accessTokenRenewal":true}})
     }
@@ -332,6 +362,10 @@ impl Host {
         origin: &Origin,
         account: Option<s1_protocol::connect::RelayBearer>,
     ) -> Result<(), RpcError> {
+        self.enrollment
+            .forget(engine.clock().now_ms() / 1000)
+            .await
+            .map_err(RpcError::internal)?;
         let previous = self.change.borrow().clone();
         let Some(mut link) = previous else {
             return Ok(());

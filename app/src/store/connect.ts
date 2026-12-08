@@ -1,5 +1,5 @@
 import { Client } from "s1-native";
-import type { ActionResult, ConnectAccountView, ConnectHostView, ConnectListView, ConnectSignInView } from "./types";
+import type { ActionResult, ConnectAccountView, ConnectHostRequestView, ConnectHostRequestsView, ConnectHostView, ConnectListView, ConnectSignInView } from "./types";
 
 export const connectAccount = (): Promise<ConnectAccountView> => Client.connectAccount();
 export const beginConnectSignIn = (relay: string, clerk: string, clientId: string): Promise<ConnectSignInView> =>
@@ -18,3 +18,7 @@ export const setConnectApproval = (envId: string, required: boolean): Promise<Co
 export const approveConnectDevice = (envId: string, key: string): Promise<ConnectHostView> => Client.approveConnectDevice(envId, key);
 export const denyConnectDevice = (envId: string, key: string): Promise<ConnectHostView> => Client.denyConnectDevice(envId, key);
 export const revokeConnectDevice = (envId: string, key: string): Promise<ConnectHostView> => Client.revokeConnectDevice(envId, key);
+
+export const listConnectHostRequests = (): Promise<ConnectHostRequestsView> => Client.listConnectHostRequests();
+export const approveConnectHostRequest = (request: ConnectHostRequestView): Promise<ActionResult> => Client.approveConnectHostRequest(request);
+export const rejectConnectHostRequest = (request: ConnectHostRequestView): Promise<ActionResult> => Client.rejectConnectHostRequest(request);

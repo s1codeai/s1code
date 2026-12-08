@@ -86,4 +86,11 @@ Imported paths (some files contain only the relay-specific portions):
   packages/shared/src/relaySigning.ts
   tsconfig.base.json
 
-The S1 initial PostgreSQL migration is generated from the reduced relay schema.
+The host enrollment changes follow commit 370da66dec8b59e5aae301a4031e1bfedd98e46d.
+Additional imported paths:
+  infra/relay/src/environments/HostRequests.ts
+  infra/relay/src/environments/HostRequests.test.ts
+  packages/contracts/src/relayHostRequests.ts
+  packages/shared/src/hostRequest.ts
+
+The S1 PostgreSQL migrations are generated from the reduced relay schema.

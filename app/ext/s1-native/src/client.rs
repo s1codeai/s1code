@@ -43,6 +43,7 @@ use crate::worktree::{
 };
 use crate::{drafts, live, topics};
 
+use crate::connect::host_requests::{self, ConnectHostRequestView, ConnectHostRequestsView};
 use crate::connect::{
     self, ConnectAccountView, ConnectHostView, ConnectListView, ConnectSignInView,
 };
@@ -77,6 +78,15 @@ impl Client {
     }
     pub async fn list_connect_environments() -> ConnectListView {
         connect::list().await
+    }
+    pub async fn list_connect_host_requests() -> ConnectHostRequestsView {
+        host_requests::list().await
+    }
+    pub async fn approve_connect_host_request(request: ConnectHostRequestView) -> ActionResult {
+        host_requests::decide(request, true).await
+    }
+    pub async fn reject_connect_host_request(request: ConnectHostRequestView) -> ActionResult {
+        host_requests::decide(request, false).await
     }
     pub async fn unlink_discovered_environment(env_id: String) -> ActionResult {
         connect::unlink_discovered(env_id).await

@@ -1,3 +1,5 @@
+pub mod host_request;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Deserialize, Serialize)]

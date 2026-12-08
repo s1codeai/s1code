@@ -24,6 +24,7 @@ import {
   relayAccountDeletions,
   relayEnvironmentCredentials,
   relayEnvironmentLinks,
+  relayHostRequests,
   relayManagedEndpointAllocations,
   relayManagedTunnelLimits,
 } from "../persistence/schema.ts";
@@ -92,6 +93,10 @@ const make = Effect.gen(function* () {
     const fail = (stage: AccountDeletionFailed["stage"]) => (cause: unknown) =>
       new AccountDeletionFailed({ userId, stage, cause });
 
+    yield* db
+      .delete(relayHostRequests)
+      .where(eq(relayHostRequests.approverUserId, userId))
+      .pipe(Effect.mapError(fail("list-environments")));
     const [links, allocations] = yield* Effect.all([
       db
         .select({

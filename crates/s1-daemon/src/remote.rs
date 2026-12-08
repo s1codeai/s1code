@@ -4,7 +4,7 @@ mod dpop;
 mod endpoints;
 mod identity;
 mod management;
-pub use connect::unlink_offline;
+pub use connect::{enrollment, unlink_offline};
 pub(crate) use management::admin;
 pub(crate) mod permissions;
 mod site;

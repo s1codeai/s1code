@@ -60,8 +60,7 @@ enum Cmd {
     },
     #[command(subcommand)]
     Devices(cli::remote::Devices),
-    #[command(subcommand)]
-    Connect(cli::connect::Command),
+    Connect(cli::connect::Args),
     Agents,
     Chat {
         #[arg(long)]

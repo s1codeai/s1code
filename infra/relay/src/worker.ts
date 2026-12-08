@@ -43,6 +43,7 @@ import * as RelayDb from "./db.ts";
 import * as RelayConfiguration from "./Config.ts";
 import * as CloudflareApiPause from "./environments/CloudflareApiPause.ts";
 import * as EnvironmentConnector from "./environments/EnvironmentConnector.ts";
+import * as HostRequests from "./environments/HostRequests.ts";
 import * as EnvironmentLinker from "./environments/EnvironmentLinker.ts";
 import * as ManagedEndpointProvider from "./environments/ManagedEndpointProvider.ts";
 import * as ManagedEndpointReaper from "./environments/ManagedEndpointReaper.ts";
@@ -78,6 +79,7 @@ const layerRelayApi = Layer.mergeAll(
   RelayHttpApi.layerTokenApi,
   RelayHttpApi.layerDpopClientApi,
   RelayHttpApi.layerServerApi,
+  RelayHttpApi.layerHostEnrollmentApi,
 );
 
 const CloudMintKeyPair = Alchemy.KeyPair("CloudMintKeyPair");
@@ -136,6 +138,32 @@ export const layer = Api.make(
     );
     const alchemyRuntimeContext: Alchemy.BaseRuntimeContext = yield* Cloudflare.Worker;
 
+    const hostRequestCreateRateLimit = yield* Cloudflare.RateLimit(
+      "HOST_REQUEST_CREATE_RATE_LIMIT",
+      {
+        namespaceId: 1004,
+        simple: {
+          limit: HostRequests.HOST_REQUEST_CREATE_RATE_LIMIT.limit,
+          period: HostRequests.HOST_REQUEST_CREATE_RATE_LIMIT.periodSeconds,
+        },
+      },
+    );
+    const layerHostRequestRateLimiter = Layer.succeed(HostRequests.HostRequestRateLimiter, {
+      allowCreate: (key) =>
+        hostRequestCreateRateLimit.limit({ key }).pipe(
+          Effect.map((result) => result.success),
+          Effect.provideService(Alchemy.RuntimeContext, alchemyRuntimeContext),
+          Effect.catch((error) =>
+            Effect.logWarning("Rate limiter unavailable", { error: error.message }).pipe(
+              Effect.andThen(
+                Effect.annotateCurrentSpan({ "relay.host_requests.rate_limiter_failed_open": true }),
+              ),
+              Effect.as(true),
+            ),
+          ),
+        ),
+    });
+
     const accountEmailSender = AccountEmails.accountEmailSender(relayApiZoneName);
     if (stage === PRODUCTION_STAGE) {
       yield* Cloudflare.Email.SendingSubdomain("AccountEmailDomain", {
@@ -170,7 +198,14 @@ export const layer = Api.make(
 
     const layerRuntime = Layer.empty.pipe(
       Layer.provideMerge(EnvironmentConnector.layer),
-      Layer.provideMerge(EnvironmentLinker.layer),
+      Layer.provideMerge(
+        HostRequests.layer.pipe(
+          Layer.provideMerge(EnvironmentLinker.layer),
+          Layer.provideMerge(
+            Layer.mergeAll(HostRequests.layerStore, HostRequests.layerClerkAccountAddresses),
+          ),
+        ),
+      ),
       Layer.provideMerge(
         Layer.mergeAll(
           ManagedEndpointReaper.layer,
@@ -214,7 +249,7 @@ export const layer = Api.make(
       Layer.provideMerge(layerWebcrypto),
     );
 
-    const layerApp = Layer.mergeAll(layerRelayApi, AccountDeletion.layerApi).pipe(
+    const layerApp = Layer.mergeAll(layerRelayApi.pipe(Layer.provide(layerHostRequestRateLimiter)), AccountDeletion.layerApi).pipe(
       Layer.provideMerge(RelayHttpApi.layerClientAuth),
       Layer.provideMerge(RelayHttpApi.layerDpopClientAuth),
       Layer.provideMerge(RelayHttpApi.layerEnvironmentAuth),
@@ -226,6 +261,9 @@ export const layer = Api.make(
         [
           DpopProofs.DpopProofReplay.pipe(
             Effect.flatMap((dpopProofs) => dpopProofs.pruneExpired),
+            Effect.andThen(
+              HostRequests.HostRequests.pipe(Effect.flatMap((requests) => requests.pruneExpired)),
+            ),
             Effect.catchCause((cause) =>
               Cause.hasInterrupts(cause)
                 ? Effect.interrupt
@@ -295,6 +333,7 @@ export const layer = Api.make(
       Layer.empty.pipe(
         Layer.provideMerge(Cloudflare.Hyperdrive.ConnectBinding),
         Layer.provideMerge(Cloudflare.Workers.CronEventSourceLive),
+        Layer.provideMerge(Cloudflare.Workers.RateLimitBinding),
         Layer.provideMerge(ManagedTunnelBinding.ManagedTunnelBinding),
         Layer.provideMerge(Cloudflare.DNS.ReadWriteDnsHttp),
         Layer.provideMerge(Cloudflare.Email.SendBinding),

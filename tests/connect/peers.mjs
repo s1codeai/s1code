@@ -11,7 +11,7 @@ const binary =
   process.env.S1_CONNECT_TEST_BINARY ??
   fileURLToPath(new URL("../../target/debug/s1-daemon", import.meta.url));
 const connector = fileURLToPath(new URL("./cloudflared.mjs", import.meta.url));
-export async function peer(t, relay, browser = false) {
+export async function peer(t, relay, browser = false, { signIn = true } = {}) {
   const home = await mkdtemp("/tmp/s1-connect-");
   const env = {
     ...process.env,
@@ -56,24 +56,26 @@ export async function peer(t, relay, browser = false) {
   const run = async (...command) =>
     (await promisify(execFile)(binary, [...args, ...command], { env })).stdout;
   const cmd = (...command) => run("connect", ...command);
-  const login = spawn(
-    binary,
-    [...args, "connect", "login", ...(browser ? ["--browser", "--callback-port", "0"] : [])],
-    { env, stdio: ["ignore", "pipe", "pipe"] },
-  );
-  const done = once(login, "exit");
-  for await (const line of createInterface({ input: login.stdout })) {
-    if (line.startsWith("Authorization URL: ")) {
-      const url = new URL(line.slice("Authorization URL: ".length));
-      const wrong = new URL(url.searchParams.get("redirect_uri"));
-      wrong.searchParams.set("state", "wrong");
-      wrong.searchParams.set("code", "wrong");
-      assert.equal((await fetch(wrong)).status, 400);
-      assert.equal((await fetch(url)).status, 200);
+  if (signIn) {
+    const login = spawn(
+      binary,
+      [...args, "connect", "login", ...(browser ? ["--browser", "--callback-port", "0"] : [])],
+      { env, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    const done = once(login, "exit");
+    for await (const line of createInterface({ input: login.stdout })) {
+      if (line.startsWith("Authorization URL: ")) {
+        const url = new URL(line.slice("Authorization URL: ".length));
+        const wrong = new URL(url.searchParams.get("redirect_uri"));
+        wrong.searchParams.set("state", "wrong");
+        wrong.searchParams.set("code", "wrong");
+        assert.equal((await fetch(wrong)).status, 400);
+        assert.equal((await fetch(url)).status, 200);
+      }
+      if (line.startsWith("User code: ")) relay.approveLogin(line.slice("User code: ".length));
     }
-    if (line.startsWith("User code: ")) relay.approveLogin(line.slice("User code: ".length));
+    assert.equal((await done)[0], 0);
   }
-  assert.equal((await done)[0], 0);
   return {
     home,
     cmd,

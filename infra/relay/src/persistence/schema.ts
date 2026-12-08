@@ -1,5 +1,10 @@
 import { sql } from "drizzle-orm";
-import type { RelayManagedEndpointOrigin } from "../../vendor/contracts/relay.ts";
+import type {
+  RelayHostRequestObserved,
+  RelayHostRequestReported,
+  RelayHostRequestStatus,
+  RelayManagedEndpointOrigin,
+} from "../../vendor/contracts/relay.ts";
 import {
   bigint,
   boolean,
@@ -119,5 +124,32 @@ export const relayAccountDeletions = pgTable(
     index("idx_relay_account_deletions_pending")
       .on(table.attempts, table.requestedAt)
       .where(sql`${table.completedAt} is null`),
+  ],
+);
+
+export const relayHostRequests = pgTable(
+  "relay_host_requests",
+  {
+    requestId: varchar("request_id", { length: 64 }).primaryKey(),
+    environmentId: varchar("environment_id", { length: 191 }).notNull(),
+    environmentPublicKey: text("environment_public_key").notNull(),
+    hostKeyThumbprint: varchar("host_key_thumbprint", { length: 64 }).notNull(),
+    addressDigest: varchar("address_digest", { length: 64 }).notNull(),
+    managedTunnelsEnabled: boolean("managed_tunnels_enabled").notNull(),
+    reportedJson: jsonb("reported_json").notNull().$type<RelayHostRequestReported>(),
+    observedJson: jsonb("observed_json").$type<RelayHostRequestObserved>(),
+    status: varchar("status", { length: 16 }).notNull().$type<RelayHostRequestStatus>(),
+    approverUserId: varchar("approver_user_id", { length: 255 }),
+    createdAt: varchar("created_at", { length: 64 }).notNull(),
+    lastSeenAt: varchar("last_seen_at", { length: 64 }).notNull(),
+    expiresAt: varchar("expires_at", { length: 64 }).notNull(),
+    decidedAt: varchar("decided_at", { length: 64 }),
+  },
+  (table) => [
+    index("idx_relay_host_requests_address").on(table.addressDigest, table.createdAt),
+    uniqueIndex("idx_relay_host_requests_active_key")
+      .on(table.environmentId, table.hostKeyThumbprint)
+      .where(sql`${table.status} in ('pending', 'approved')`),
+    index("idx_relay_host_requests_expires").on(table.expiresAt),
   ],
 );

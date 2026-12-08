@@ -32,6 +32,15 @@ fn failure(status: u16, body: &Value) -> Failure {
             }
             _reason => Failure::Permission,
         },
+        Some("host_request_invalid") if body["reason"] == "key_mismatch" => {
+            Failure::IdentityMismatch
+        }
+        Some(
+            "host_request_invalid"
+            | "host_request_conflict"
+            | "host_request_not_found"
+            | "host_request_rate_limited",
+        ) => Failure::RelayError,
         Some("environment_endpoint_unavailable") => endpoint_failure(body),
         Some("environment_endpoint_timed_out") => Failure::Timeout,
         Some("environment_link_limit_exceeded") => Failure::Permission,
@@ -68,7 +77,7 @@ fn json_body(value: Value) -> Result<Vec<u8>, Failure> {
 }
 
 impl Account {
-    async fn account_request<T: serde::de::DeserializeOwned>(
+    pub(super) async fn account_request<T: serde::de::DeserializeOwned>(
         &self,
         method: &str,
         path: &str,

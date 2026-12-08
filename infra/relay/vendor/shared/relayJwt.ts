@@ -8,6 +8,7 @@ import * as Jwt from "effect/jose/Jwt";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
+export const RELAY_HOST_REQUEST_TYP = "s1-env-host-request+jwt";
 export const RELAY_LINK_PROOF_TYP = "s1-env-link+jwt";
 export const RELAY_MINT_REQUEST_TYP = "s1-cloud-mint+jwt";
 export const RELAY_HEALTH_REQUEST_TYP = "s1-cloud-health+jwt";
