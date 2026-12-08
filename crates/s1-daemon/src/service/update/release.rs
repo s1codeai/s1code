@@ -76,7 +76,9 @@ pub(crate) fn target_version(
     current: &str,
     track: Option<ReleaseChannel>,
 ) -> Result<(), Failure> {
-    if channel(target).is_none_or(|found| track.is_some_and(|expected| found != expected)) {
+    if channel(target).is_none_or(|found| {
+        Some(found) != channel(current) || track.is_some_and(|expected| found != expected)
+    }) {
         return Err(Failure::ReleaseNotFound);
     }
     if !is_newer(target, current) {

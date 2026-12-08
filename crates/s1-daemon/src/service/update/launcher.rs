@@ -15,7 +15,7 @@ use super::ipc::{
 };
 use super::release::{Preflight, channel, executable, publish, target_version, versions};
 use super::state::{
-    Pending, State, available, discard_completed, lock, restore, snapshot, snapshot_size,
+    Pending, State, available, discard_completed, lock, restore, snapshot, snapshot_fits,
     sync_directory,
 };
 use crate::atomic_file::{parent_directory, write_atomic_new};
@@ -250,8 +250,9 @@ impl Service {
         let database = Store::path(&self.home)
             .canonicalize()
             .map_err(|_| Failure::LauncherRejected)?;
-        let bytes = snapshot_size(&database).map_err(|_| Failure::LauncherRejected)?;
-        if (self.free)(&self.backups).map_err(|_| Failure::LauncherRejected)? < bytes {
+        if !snapshot_fits(&self.backups, &database, self.free)
+            .map_err(|_| Failure::LauncherRejected)?
+        {
             return Err(Failure::InsufficientDisk);
         }
         Ok(Pending {

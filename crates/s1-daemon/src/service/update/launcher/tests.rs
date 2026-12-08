@@ -147,5 +147,16 @@ fn refused_targets_do_not_record_pending_state() {
         service.admit(TARGET.into()).unwrap_err(),
         Failure::InsufficientDisk
     );
+    service.free = |path| {
+        Ok(if path.ends_with("database-backups") {
+            u64::MAX
+        } else {
+            0
+        })
+    };
+    assert_eq!(
+        service.admit(TARGET.into()).unwrap_err(),
+        Failure::InsufficientDisk
+    );
     assert!(State::read(&service.root, FROM).unwrap().pending.is_none());
 }
