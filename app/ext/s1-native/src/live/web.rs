@@ -178,7 +178,7 @@ pub fn receive(text: &str) {
             {
                 closed();
                 with_live(LOCAL, |live| {
-                    live.link = Link::Offline(OfflineReason::Rejected(error.code))
+                    live.link = Link::Offline(OfflineReason::from(&error))
                 });
                 post_environments();
             }

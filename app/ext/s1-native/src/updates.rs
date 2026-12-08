@@ -8,7 +8,7 @@ use s1_client_core::{
     updates::{self as core, Connection, Event, Handshake, Plan, Problem, Progress, Run, RunPhase},
 };
 use s1_protocol::{
-    ErrorCode, Op, PROTOCOL_VERSION, RpcError,
+    ErrorCode, Op, RpcError,
     ops::{AgentRefresh, AgentUpdate, DaemonReleaseGet, DaemonRestart, DaemonUpdate, Empty},
     update::{
         AgentUpdateFailure, AgentUpdateParams, AgentUpdateResult, DaemonInstallation,
@@ -264,15 +264,10 @@ fn hello<'a>(state: &'a State, live: &'a Live) -> Option<&'a s1_protocol::ops::H
         })
 }
 
-fn connection(live: &Live, maintenance: Option<&ProtocolMismatchData>) -> Connection {
+fn connection(live: &Live) -> Connection {
     let remote = live.remote.as_ref().map(|entry| &entry.status);
     if remote.is_some_and(|status| !status.preferences.enabled) {
         return Connection::TurnedOff;
-    }
-    if let Some(connection) = maintenance.and_then(|data| {
-        Connection::incompatible(PROTOCOL_VERSION.major, data.protocol_version.major)
-    }) {
-        return connection;
     }
     if let Some(failure) = remote.and_then(|status| status.failure) {
         if failure == Failure::ClientUpdateRequired {
@@ -288,6 +283,8 @@ fn connection(live: &Live, maintenance: Option<&ProtocolMismatchData>) -> Connec
         Link::Offline(_) if remote.is_some_and(|status| status.failure.is_some()) => {
             Connection::ConnectionError
         }
+        Link::Offline(OfflineReason::DaemonUpdateRequired) => Connection::DaemonUpdateRequired,
+        Link::Offline(OfflineReason::ClientUpdateRequired) => Connection::ClientUpdateRequired,
         Link::Offline(OfflineReason::Disconnected) => Connection::NotConnected,
         Link::Offline(_) => Connection::ConnectionError,
     }
@@ -309,7 +306,7 @@ fn plan(state: &State, fleet: &Fleet) -> Plan {
             let handshake = hello(state, live);
             let remote = live.remote.as_ref().map(|entry| &entry.status);
             let maintenance = maintenance(state, live);
-            let connection = connection(live, maintenance);
+            let connection = connection(live);
             let store = &live.store;
             core::Machine {
                 id,
@@ -371,16 +368,8 @@ fn connection_error(live: &Live) -> Option<FailureCode> {
         .and_then(|entry| entry.status.failure)
         .map(crate::live::remote::code)
         .or(match live.link {
-            Link::Offline(OfflineReason::Rejected(code)) => Some(code.into()),
-            Link::Online
-            | Link::Connecting
-            | Link::Offline(
-                OfflineReason::Disconnected
-                | OfflineReason::DaemonUnreachable
-                | OfflineReason::DaemonMissing
-                | OfflineReason::DaemonStartFailed
-                | OfflineReason::DaemonStartTimeout,
-            ) => None,
+            Link::Offline(reason) => crate::view::env::offline(reason).1,
+            Link::Online | Link::Connecting => None,
         })
 }
 
@@ -580,9 +569,10 @@ fn maintenance_session(env: &str) -> Result<SessionHandle, RpcError> {
 
 fn recovery_required(env: &str) -> bool {
     STATE.with_borrow(|state| {
-        state.slots.get(env).is_some_and(|live| {
-            connection(live, maintenance(state, live)) == Connection::DaemonUpdateRequired
-        })
+        state
+            .slots
+            .get(env)
+            .is_some_and(|live| connection(live) == Connection::DaemonUpdateRequired)
     })
 }
 

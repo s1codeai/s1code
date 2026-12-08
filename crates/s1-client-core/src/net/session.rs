@@ -302,15 +302,17 @@ async fn run_local(
     watched: &mut Watched,
     failures: &mut u32,
 ) -> Outcome {
-    match greet(
+    let greeting = greet(
         &mut conn,
         &config.client_name,
         &config.client_version,
         None,
         PROTOCOL_VERSION,
-    )
-    .await
-    {
+    );
+    let Ok(result) = tokio::time::timeout(START_TIMEOUT, greeting).await else {
+        return Outcome::Failed(OfflineReason::Disconnected);
+    };
+    match result {
         Ok(hello) => {
             if updates.send(Update::Primary(hello)).await.is_err() {
                 return Outcome::Closed;
@@ -323,17 +325,17 @@ async fn run_local(
             result
         }
         Err(error) if error.code == ErrorCode::ProtocolMismatch => {
+            let reason = OfflineReason::from(&error);
             let Ok(data) = ProtocolMismatchData::from_error(error) else {
-                return Outcome::Failed(OfflineReason::Rejected(ErrorCode::ProtocolMismatch));
+                return Outcome::Failed(reason);
             };
-            let can_restart = data.protocol_version.major < PROTOCOL_VERSION.major
+            let can_restart = reason == OfflineReason::DaemonUpdateRequired
+                && data.protocol_version.major < PROTOCOL_VERSION.major
                 && data.update.installation
                     == Some(s1_protocol::update::DaemonInstallation::AppBundled);
             if updates.send(Update::PrimaryMismatch(data)).await.is_err()
                 || updates
-                    .send(Update::Link(Link::Offline(OfflineReason::Rejected(
-                        ErrorCode::ProtocolMismatch,
-                    ))))
+                    .send(Update::Link(Link::Offline(reason)))
                     .await
                     .is_err()
             {
@@ -351,12 +353,16 @@ async fn run_local(
                         } else {
                             Err(ErrorCode::HandshakeRequired.into())
                         };
+                        let disconnected = result.as_ref().is_err_and(|error| error.code == ErrorCode::Disconnected);
                         let _ = call.reply.send(result);
+                        if disconnected {
+                            return Outcome::Failed(OfflineReason::Disconnected);
+                        }
                     }
                 }
             }
         }
-        Err(error) => Outcome::Failed(offline(error)),
+        Err(error) => Outcome::Failed(OfflineReason::from(&error)),
     }
 }
 
@@ -413,19 +419,28 @@ pub(super) async fn greet(
     };
     let request = Request::new::<Hello>("hello", &hello).map_err(RpcError::internal)?;
     let result = exchange(conn, &request).await?.decode::<Hello>()?;
-    protocol.negotiate(result.version)?;
+    result.version.negotiate(protocol)?;
     if expected.is_some() && expected != result.environment_id.as_deref() {
         return Err(ErrorCode::InvalidParams.into());
     }
     Ok(result)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn offline(error: RpcError) -> OfflineReason {
-    if error.code == ErrorCode::Disconnected {
-        OfflineReason::Disconnected
-    } else {
-        OfflineReason::Rejected(error.code)
+impl From<&RpcError> for OfflineReason {
+    fn from(error: &RpcError) -> Self {
+        if error.code == ErrorCode::Disconnected {
+            return Self::Disconnected;
+        }
+        if error.code == ErrorCode::ProtocolMismatch {
+            let failure = super::remote::hello_failure(error);
+            if failure == super::remote::Failure::DaemonUpdateRequired {
+                return Self::DaemonUpdateRequired;
+            }
+            if failure == super::remote::Failure::ClientUpdateRequired {
+                return Self::ClientUpdateRequired;
+            }
+        }
+        Self::Rejected(error.code)
     }
 }
 
@@ -741,5 +756,60 @@ fn deliver(tx: &mpsc::Sender<Update>, update: Update) -> Result<bool, OfflineRea
         Ok(()) => Ok(true),
         Err(mpsc::error::TrySendError::Closed(_)) => Ok(false),
         Err(mpsc::error::TrySendError::Full(_)) => Err(OfflineReason::Disconnected),
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_legacy_local_mismatches_without_maintenance_metadata() {
+        for (major, reason) in [
+            (
+                PROTOCOL_VERSION.major - 1,
+                OfflineReason::DaemonUpdateRequired,
+            ),
+            (
+                PROTOCOL_VERSION.major + 1,
+                OfflineReason::ClientUpdateRequired,
+            ),
+        ] {
+            let server = s1_protocol::ProtocolVersion { major, minor: 0 };
+            assert_eq!(
+                OfflineReason::from(&server.negotiate(PROTOCOL_VERSION).unwrap_err()),
+                reason
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_local_hello_returns_to_reconnect() {
+        let (client, _peer) = tokio::io::duplex(4096);
+        let (_handle, mut inbox) = channel();
+        let (updates, _rx) = mpsc::channel(1);
+        let config = SessionConfig {
+            socket: PathBuf::new(),
+            launch: None,
+            client_name: "test".into(),
+            client_version: "1.0.0".into(),
+        };
+        let outcome = tokio::time::timeout(
+            START_TIMEOUT + Duration::from_secs(1),
+            run_local(
+                Connection::new(client),
+                &config,
+                &mut inbox,
+                &updates,
+                &mut Watched::new(),
+                &mut 0,
+            ),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            outcome,
+            Outcome::Failed(OfflineReason::Disconnected)
+        ));
     }
 }

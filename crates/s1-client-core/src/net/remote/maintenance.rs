@@ -84,7 +84,7 @@ pub(crate) async fn handshake(
     .err()
     .ok_or(Failure::EndpointUnavailable)?;
     if error.code != ErrorCode::ProtocolMismatch {
-        return Err(hello_failure(error));
+        return Err(hello_failure(&error));
     }
     let data = ProtocolMismatchData::from_error(error).map_err(|_| Failure::InvalidResponse)?;
     match super::major_mismatch(protocol.major, data.protocol_version.major) {

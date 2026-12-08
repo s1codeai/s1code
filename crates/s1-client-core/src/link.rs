@@ -7,6 +7,8 @@ pub enum OfflineReason {
     DaemonStartFailed,
     DaemonStartTimeout,
     Disconnected,
+    DaemonUpdateRequired,
+    ClientUpdateRequired,
     Rejected(ErrorCode),
 }
 

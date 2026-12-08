@@ -1131,7 +1131,7 @@ async fn dial(
                 PROTOCOL_VERSION,
             )
             .await
-            .map_err(hello_failure)
+            .map_err(|error| hello_failure(&error))
         },
         Duration::from_secs(15),
     )
@@ -1174,7 +1174,7 @@ fn mismatch_failure(daemon: Option<u16>) -> Failure {
         .unwrap_or(Failure::Unsupported)
 }
 
-fn hello_failure(error: RpcError) -> Failure {
+pub(super) fn hello_failure(error: &RpcError) -> Failure {
     if error.code == ErrorCode::ProtocolMismatch {
         let major = error
             .params
@@ -1636,6 +1636,7 @@ async fn wait_for_network(
 ) -> bool {
     if !wake.borrow().online {
         status.phase = Phase::Offline;
+        status.maintenance = None;
         status.active_route = None;
         status.retry_at = None;
         status.failure = Some(Failure::EndpointUnavailable);
@@ -1875,6 +1876,36 @@ mod tests {
             .await,
             Err(Failure::Timeout)
         ));
+
+        let (network, mut offline) = watch::channel(Wake {
+            online: false,
+            revision: 1,
+        });
+        let (_session, mut inbox) = super::super::remote_channel();
+        let (updates, mut rx) = mpsc::channel(1);
+        status.maintenance = Some(ProtocolMismatchData {
+            daemon_version: "1.0.0".into(),
+            protocol_version: ProtocolVersion { major: 0, minor: 0 },
+            update: Default::default(),
+        });
+        let mut watched = Watched::new();
+        let mut failures = 0;
+        let waiting = wait_for_network(
+            &mut offline,
+            &mut status,
+            &updates,
+            &mut inbox,
+            &mut watched,
+            &mut failures,
+        );
+        let observe = async {
+            let Some(Update::Remote(offline)) = rx.recv().await else {
+                panic!("expected offline status");
+            };
+            assert!(offline.maintenance.is_none());
+            drop(network);
+        };
+        assert!(!tokio::join!(waiting, observe).0);
     }
 
     #[tokio::test]

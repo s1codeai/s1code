@@ -585,6 +585,17 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                         continue;
                     }
                     Update::Link(link) => {
+                        if id == LOCAL
+                            && !matches!(
+                                link,
+                                Link::Offline(
+                                    OfflineReason::DaemonUpdateRequired
+                                        | OfflineReason::ClientUpdateRequired
+                                )
+                            )
+                        {
+                            links |= state.primary_mismatch.take().is_some();
+                        }
                         online |= link == Link::Online && live.link != Link::Online;
                         links |= live.link != link;
                         live.link = link;

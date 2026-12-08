@@ -581,13 +581,21 @@ pub struct ProjectCloneView {
     pub error_detail: Option<String>,
 }
 
-fn offline(reason: Offline) -> (OfflineReason, Option<FailureCode>) {
+pub(crate) fn offline(reason: Offline) -> (OfflineReason, Option<FailureCode>) {
     match reason {
         Offline::DaemonUnreachable => (OfflineReason::DaemonUnreachable, None),
         Offline::DaemonMissing => (OfflineReason::DaemonMissing, None),
         Offline::DaemonStartFailed => (OfflineReason::DaemonStartFailed, None),
         Offline::DaemonStartTimeout => (OfflineReason::DaemonStartTimeout, None),
         Offline::Disconnected => (OfflineReason::Disconnected, None),
+        Offline::DaemonUpdateRequired => (
+            OfflineReason::Rejected,
+            Some(FailureCode::DaemonUpdateRequired),
+        ),
+        Offline::ClientUpdateRequired => (
+            OfflineReason::Rejected,
+            Some(FailureCode::ClientUpdateRequired),
+        ),
         Offline::Rejected(code) => (OfflineReason::Rejected, Some(code.into())),
     }
 }
