@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { Row, settingText, SwitchRow, Target, type SettingEntry } from "../rows";
 import { formatDuration } from "../../../i18n/format";
 import { saveMaintenance } from "../../../store/settings";
-import { localEnvironment, remoteEnvironments, settings, isLive, localOnline } from "../../../store/session";
+import { LOCAL, localEnvironment, remoteEnvironments, settings, isLive, localOnline } from "../../../store/session";
 import type { DaemonInfoView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Glyph, type GlyphKind } from "../../../ui/Glyph";
@@ -17,6 +17,7 @@ import { failureText } from "../../../shared/failures";
 import { openPairDialog } from "../../environments/actions";
 import { useCloudEnvironments } from "../../environments/CloudRows";
 import { EnvironmentsSection, remoteEntry } from "../../environments/EnvironmentsSection";
+import { MachineUpdateButton, UpdateSubtitle } from "../../updates/SettingsUpdates";
 import { useRelayAvailability } from "../../environments/map/relayAvailability";
 
 const rows = {
@@ -100,17 +101,20 @@ function LocalDetails(props: { stacked: boolean }) {
       entry={rows.restart}
       title={t("settings.env.thisMac")}
       effect={restartUnavailable() ? failureText(restartUnavailable()) : undefined}
-      body={props.stacked ? <View class="items-start">{restart()}</View> : undefined}
+      body={props.stacked ? <View class="items-start gap-1.5">{restart()}<MachineUpdateButton envId={LOCAL} /></View> : undefined}
       detail={
-        <View class="flex-row items-center gap-1.5">
-          <Glyph kind={connectionGlyph()} />
-          <Txt size="small" tone="3" lines={props.stacked ? undefined : 1} shrink testID="env-status">
-            {connectionLine()}
-          </Txt>
+        <View class="gap-0.5">
+          <View class="flex-row items-center gap-1.5">
+            <Glyph kind={connectionGlyph()} />
+            <Txt size="small" tone="3" lines={props.stacked ? undefined : 1} shrink testID="env-status">
+              {connectionLine()}
+            </Txt>
+          </View>
+          <UpdateSubtitle envId={LOCAL} version={!currentDaemonInfo()} />
         </View>
       }
     >
-      {props.stacked ? undefined : restart()}
+      {props.stacked ? undefined : <>{restart()}<MachineUpdateButton envId={LOCAL} /></>}
     </Row>
   );
 }

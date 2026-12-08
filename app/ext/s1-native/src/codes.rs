@@ -10,7 +10,8 @@ use s1_protocol::{forge_list, issue, pull_request::panel};
 use crate::bridge::Bridge;
 
 use s1_client_core::onboarding as first_run;
-use s1_protocol::onboarding;
+use s1_client_core::updates;
+use s1_protocol::{onboarding, update};
 
 macro_rules! mirror {
     ($(#[$meta:meta])* $name:ident = $module:ident::$source:ident { $($(#[$attr:meta])* $variant:ident),+ $(,)? }) => {
@@ -876,3 +877,61 @@ mirror!(
     }
 );
 mirror!(WorktreeCleanupTrigger = worktree::WorktreeCleanupTrigger { Automatic, Manual });
+
+mirror!(
+    UpdateSelection = updates::Selection {
+        Everything,
+        Agents,
+        Daemons,
+        Machine,
+        Agent
+    }
+);
+mirror!(
+    UpdateSkip = updates::Skip {
+        TurnedOff,
+        ConnectionError,
+        NotConnected,
+        Loading,
+        NoPermission,
+        AlreadyUpdating,
+        ManualUpdate,
+        UpdateOnThatMachine,
+        OtherChannel
+    }
+);
+mirror!(
+    UpdateProgress = updates::Progress {
+        Agents,
+        Waiting,
+        Downloading,
+        Restarting,
+        Done,
+        Failed
+    }
+);
+mirror!(
+    UpdateRunPhase = updates::RunPhase {
+        Updating,
+        Countdown,
+        Installing,
+        Finished
+    }
+);
+mirror!(
+    UpdateDaemonAction = updates::DaemonAction {
+        Update,
+        RestartBundled
+    }
+);
+mirror!(UpdateChannel = update::ReleaseChannel { Stable, Nightly });
+mirror!(
+    AgentMaintenanceStatus = update::AgentUpdateStatus {
+        Idle,
+        Queued,
+        Running,
+        Succeeded,
+        Failed,
+        Unchanged
+    }
+);

@@ -2686,6 +2686,7 @@ dependencies = [
  "ring",
  "s1-protocol",
  "s1-transport",
+ "semver",
  "serde",
  "serde_json",
  "serde_urlencoded",

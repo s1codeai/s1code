@@ -11,6 +11,7 @@ remote = ["dep:s1-transport", "dep:reqwest", "dep:tokio"]
 [dependencies]
 s1-protocol = { path = "../s1-protocol", default-features = false }
 s1-transport = { workspace = true, optional = true }
+semver = "1"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

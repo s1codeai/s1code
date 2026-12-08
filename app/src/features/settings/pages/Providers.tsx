@@ -1,3 +1,4 @@
+import { AgentMaintenanceRows, FleetUpdateButton } from "../../updates/SettingsUpdates";
 import { signal, View } from "nsh";
 import { pending } from "../../../lib/timers";
 import { t } from "nsh/i18n";
@@ -240,6 +241,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
           </SettingBlock>
         </If>
       </SettingGroup>
+      <AgentMaintenanceRows localAgent={id()} />
       <ProviderDefaults agent={props.agent}>
         <If when={props.agent.capabilities.autoCompact}>
           <SwitchRow
@@ -315,8 +317,10 @@ function Overview() {
         </View>
         <Button variant="outline" icon="refresh" label={checkLabel()} busy={checking()} disabled={!localOnline() || checking()}
           onPress={checkAll} testID="providers-check-all" />
+        <FleetUpdateButton agents />
         <Button variant="solid" icon="plus" label={t("settings.model.add")} onPress={addProvider} testID="provider-add" />
       </View>
+      <AgentMaintenanceRows />
       <Each of={populated()} key={(group) => group.id}>
         {(group) => (
           <View testID={`providers-group-${group().id}`}>

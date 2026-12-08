@@ -17,6 +17,7 @@ import { CloudRow } from "./CloudRow";
 import { RemoteActions, RemoteBody, RemoveUnlinked } from "./EnvironmentDetails";
 import { EnvironmentsMap } from "./map/EnvironmentsMap";
 import { relayStatus, type RelayAvailability } from "./map/relayAvailability";
+import { FleetUpdateButton, MachineUpdateButton, UpdateSubtitle } from "../updates/SettingsUpdates";
 import { RemoteStatus } from "./RemoteStatus";
 
 type Mode = "map" | "list";
@@ -36,12 +37,14 @@ function RemoteRow(props: { env: EnvironmentView }) {
       detail={
         <View class="items-start">
           <RemoteStatus env={props.env} />
+          <UpdateSubtitle envId={props.env.envId} version />
           <RemoveUnlinked env={props.env} />
         </View>
       }
       body={open() ? <RemoteBody env={props.env} /> : undefined}
     >
       <RemoteActions env={props.env}>
+        <MachineUpdateButton envId={props.env.envId} />
         <IconButton
           icon={open() ? "chevron-down" : "chevron-right"}
           size={26}
@@ -61,9 +64,11 @@ function RemoteDetails(props: { env: EnvironmentView }) {
       <View class="min-w-0 gap-0.5">
         <Txt weight="semibold" shrink>{environmentName(props.env)}</Txt>
         <RemoteStatus env={props.env} />
+        <UpdateSubtitle envId={props.env.envId} version />
       </View>
       <View class="flex-row flex-wrap items-center gap-1.5">
         <RemoteActions env={props.env} details />
+        <MachineUpdateButton envId={props.env.envId} />
         <RemoveUnlinked env={props.env} />
       </View>
       <RemoteBody env={props.env} />
@@ -132,6 +137,7 @@ export function EnvironmentsSection(props: {
               onChange={(value) => picked.set(value)}
             />
           </If>
+          <FleetUpdateButton />
           {props.add}
         </View>
       </View>

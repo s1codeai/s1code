@@ -1,3 +1,4 @@
+import { SidebarUpdate } from "../updates/SidebarUpdate";
 import { effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, source, localOnline } from "../../store/session";
@@ -79,6 +80,7 @@ export function Sidebar() {
         <ChatsSection />
         <WorkspaceSection />
       </Scroll>
+      <SidebarUpdate closeDrawer={() => setDrawerOpen(false)} />
       <ListItem
         testID="nav-settings"
         icon="settings"

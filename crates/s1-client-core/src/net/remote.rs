@@ -204,6 +204,8 @@ impl RenameAccess {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
+    pub hello: Option<std::sync::Arc<s1_protocol::ops::HelloResult>>,
+    pub connection_epoch: u64,
     rename_access: RenameAccess,
     pub revision: u64,
     pub outcomes: BTreeMap<String, RouteOutcome>,
@@ -387,6 +389,8 @@ impl Saved {
             ssh_targets: self.ssh_targets.clone(),
             label: self.label.clone(),
             rename_access: RenameAccess::HostTooOld,
+            hello: None,
+            connection_epoch: 0,
             phase: Phase::Available,
             attempt: 0,
             retry_at: None,
@@ -1068,14 +1072,13 @@ async fn dial(
     .await?;
     *hop = Hop::Snapshot;
     let reply = bounded(snapshot(&mut conn), Duration::from_secs(75)).await?;
-    let rename_access = RenameAccess::connected(&hello);
     if let Some(machine) = &hello.machine_label {
         descriptor.label = reply.settings.environment_label(machine).to_owned();
     }
-    descriptor.server_version = Some(hello.daemon_version);
+    descriptor.server_version = Some(hello.daemon_version.clone());
     Ok(Lease {
         conn,
-        rename_access,
+        hello,
         nonce: namespace,
         snapshot: reply,
         route: route.clone(),
@@ -1117,7 +1120,7 @@ async fn snapshot(conn: &mut Connection) -> Result<EnvSnapshot, Failure> {
         .map_err(|_| Failure::InvalidResponse)
 }
 struct Lease {
-    rename_access: RenameAccess,
+    hello: s1_protocol::ops::HelloResult,
     conn: Connection,
     nonce: String,
     route: Route,
@@ -1532,12 +1535,14 @@ impl Lease {
             nonce,
             route,
             descriptor,
-            rename_access,
+            hello,
             snapshot,
         } = self;
         learn(entry, &descriptor, &route);
         let mut wire = Wire::new(conn);
-        status.rename_access = rename_access;
+        status.rename_access = RenameAccess::connected(&hello);
+        status.hello = Some(std::sync::Arc::new(hello));
+        status.connection_epoch += 1;
         wire.initial = Some(snapshot);
         wire.generation = inbox.generation.clone();
         inbox.set_namespace(nonce);

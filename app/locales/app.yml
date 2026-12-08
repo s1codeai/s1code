@@ -7927,3 +7927,375 @@ settings.gitFetchTurnOff:
   en: "Turn off"
   zh-CN: "关闭"
 
+
+updates.everything:
+  en: "Update everything"
+  zh-CN: "一键更新"
+
+updates.check:
+  en: "Check for updates"
+  zh-CN: "检查更新"
+
+updates.checking:
+  en: "Checking for updates…"
+  zh-CN: "正在检查更新…"
+
+updates.confirm:
+  en: "Update"
+  zh-CN: "更新"
+
+updates.updateAll:
+  en: "Update all"
+  zh-CN: "全部更新"
+
+updates.updateAgents:
+  en: "Update agents"
+  zh-CN: "更新 Agent"
+
+updates.updateAgent:
+  en: "Update agent"
+  zh-CN: "更新 Agent"
+
+updates.updateDaemons:
+  en: "Update environments"
+  zh-CN: "更新环境"
+
+updates.updateDaemon:
+  en: "Update environment"
+  zh-CN: "更新环境"
+
+updates.thisApp:
+  en: "This app"
+  zh-CN: "此应用"
+
+updates.machine:
+  en: "Machine"
+  zh-CN: "机器"
+
+updates.agents:
+  en: "Agents"
+  zh-CN: "Agent"
+
+updates.running:
+  en: "Running"
+  zh-CN: "运行中"
+
+updates.current:
+  en: "Nothing to update."
+  zh-CN: "暂无可执行的更新。"
+
+updates.versions:
+  en: "%{current} → %{target}"
+  zh-CN: "%{current} → %{target}"
+
+updates.available:
+  en: "Update available: %{current} → %{target}"
+  zh-CN: "可更新：%{current} → %{target}"
+
+updates.daemonVersion:
+  en: "s1code %{version}"
+  zh-CN: "s1code %{version}"
+
+updates.appPlan:
+  en: "This app will install %{version} last."
+  zh-CN: "此应用将在最后安装 %{version}。"
+
+updates.agentSkipped:
+  en: "%{agent} needs a manual update or is already updating."
+  zh-CN: "%{agent} 需要手动更新，或正在更新。"
+
+updates.agentMachine:
+  en: "%{name} · %{machine}"
+  zh-CN: "%{name} · %{machine}"
+
+updates.agentUnchanged:
+  en: "Already current"
+  zh-CN: "已是最新版本"
+
+updates.skipped:
+  en: "%{count} skipped"
+  zh-CN: "已跳过 %{count} 台"
+
+updates.interrupted.one:
+  en: "%{count} running thread will be interrupted."
+  zh-CN: "将中断 %{count} 个运行中的对话。"
+
+updates.interrupted.other:
+  en: "%{count} running threads will be interrupted."
+  zh-CN: "将中断 %{count} 个运行中的对话。"
+
+updates.later:
+  en: "Later"
+  zh-CN: "稍后"
+
+updates.retry:
+  en: "Retry"
+  zh-CN: "重试"
+
+updates.dismiss:
+  en: "Dismiss"
+  zh-CN: "关闭"
+
+updates.restart:
+  en: "Restart"
+  zh-CN: "重启"
+
+updates.restartBundled:
+  en: "Restart the local daemon to use %{target}."
+  zh-CN: "重启本机 Daemon 以使用 %{target}。"
+
+updates.restartIn:
+  en: "Restart in %{seconds}s"
+  zh-CN: "%{seconds} 秒后重启"
+
+updates.copyCommand:
+  en: "Copy update command"
+  zh-CN: "复制更新命令"
+
+updates.output:
+  en: "Update output"
+  zh-CN: "更新输出"
+
+updates.resultAgents.one:
+  en: "%{count} agent"
+  zh-CN: "%{count} 个 Agent"
+
+updates.resultAgents.other:
+  en: "%{count} agents"
+  zh-CN: "%{count} 个 Agent"
+
+updates.resultDaemons.one:
+  en: "%{count} environment"
+  zh-CN: "%{count} 个环境"
+
+updates.resultDaemons.other:
+  en: "%{count} environments"
+  zh-CN: "%{count} 个环境"
+
+updates.resultUpdated:
+  en: "Updated %{targets}."
+  zh-CN: "已更新 %{targets}。"
+
+updates.resultMixed:
+  en: "Updated %{agents} and %{environments}."
+  zh-CN: "已更新 %{agents} 和 %{environments}。"
+
+updates.resultDetail:
+  en: "%{machine}: %{failure}"
+  zh-CN: "%{machine}：%{failure}"
+
+updates.machineFailed:
+  en: "%{machine} failed"
+  zh-CN: "%{machine} 更新失败"
+
+updates.machinesFailed:
+  en: "%{count} failed"
+  zh-CN: "%{count} 台更新失败"
+
+updates.progressCount:
+  en: "%{done} of %{total} updated"
+  zh-CN: "%{total} 台中已更新 %{done} 台"
+
+updates.slow:
+  en: "%{status} · %{time}. This is taking longer than usual."
+  zh-CN: "%{status} · %{time}。更新时间比平时长。"
+
+updates.percent:
+  en: "%{percent}%"
+  zh-CN: "%{percent}%"
+
+updates.progress.agents:
+  en: "Updating agents…"
+  zh-CN: "正在更新 Agent…"
+
+updates.progress.waiting:
+  en: "Waiting"
+  zh-CN: "等待中"
+
+updates.progress.downloading:
+  en: "Downloading…"
+  zh-CN: "正在下载…"
+
+updates.progress.restarting:
+  en: "Restarting…"
+  zh-CN: "正在重启…"
+
+updates.progress.done:
+  en: "Updated"
+  zh-CN: "已更新"
+
+updates.progress.failed:
+  en: "Update failed"
+  zh-CN: "更新失败"
+
+updates.versionSkew:
+  en: "%{machine} runs %{server}. This app runs %{client}."
+  zh-CN: "%{machine} 运行 %{server}，此应用运行 %{client}。"
+
+updates.composer:
+  en: "%{machine} · %{status}"
+  zh-CN: "%{machine} · %{status}"
+
+updates.stable:
+  en: "Stable"
+  zh-CN: "稳定版"
+
+updates.nightly:
+  en: "Nightly"
+  zh-CN: "每日构建版"
+
+updates.channel:
+  en: "Update channel"
+  zh-CN: "更新通道"
+
+updates.channelUnavailable:
+  en: "Channel selection will be available with app updates."
+  zh-CN: "应用更新功能推出后即可切换通道。"
+
+updates.skip.turnedOff:
+  en: "Turned off"
+  zh-CN: "已关闭"
+
+updates.skip.connectionError:
+  en: "Connection error"
+  zh-CN: "连接出错"
+
+updates.skip.notConnected:
+  en: "Not connected"
+  zh-CN: "未连接"
+
+updates.skip.loading:
+  en: "Still loading"
+  zh-CN: "仍在加载"
+
+updates.skip.noPermission:
+  en: "No permission"
+  zh-CN: "没有权限"
+
+updates.skip.alreadyUpdating:
+  en: "Already updating"
+  zh-CN: "正在更新"
+
+updates.skip.manualUpdate:
+  en: "Needs a manual update"
+  zh-CN: "需要手动更新"
+
+updates.skip.updateOnThatMachine:
+  en: "Update s1code on that machine"
+  zh-CN: "请在该机器上更新 s1code"
+
+updates.skip.otherChannel:
+  en: "On the %{channel} channel"
+  zh-CN: "正在使用%{channel}通道"
+
+updates.failure.generic:
+  en: "Update failed."
+  zh-CN: "更新失败。"
+
+updates.failure.agentNotUpdatable:
+  en: "This agent needs a manual update."
+  zh-CN: "此 Agent 需要手动更新。"
+
+updates.failure.installationChanged:
+  en: "The agent installation changed. Check for updates again."
+  zh-CN: "Agent 安装位置已变化。请重新检查更新。"
+
+updates.failure.commandFailed:
+  en: "The update command failed."
+  zh-CN: "更新命令执行失败。"
+
+updates.failure.commandExit:
+  en: "The update command exited with code %{code}."
+  zh-CN: "更新命令退出，退出码为 %{code}。"
+
+updates.failure.stillOutdated:
+  en: "The agent is still behind the latest version."
+  zh-CN: "Agent 仍落后于最新版本。"
+
+updates.failure.interrupted:
+  en: "The agent update was interrupted."
+  zh-CN: "Agent 更新已中断。"
+
+updates.failure.notNewer:
+  en: "The requested version is already installed or older."
+  zh-CN: "请求的版本已经安装，或早于当前版本。"
+
+updates.failure.releaseNotFound:
+  en: "The release could not be found."
+  zh-CN: "找不到此发布版本。"
+
+updates.failure.downloadFailed:
+  en: "The download failed."
+  zh-CN: "下载失败。"
+
+updates.failure.checksumMismatch:
+  en: "The download failed checksum verification."
+  zh-CN: "下载文件未通过校验和验证。"
+
+updates.failure.signatureInvalid:
+  en: "The download signature is invalid."
+  zh-CN: "下载签名无效。"
+
+updates.failure.preflightFailed:
+  en: "The update failed its preflight checks."
+  zh-CN: "更新未通过预检。"
+
+updates.failure.databaseAhead:
+  en: "The installed database is newer than this release supports."
+  zh-CN: "已安装的数据库比此版本支持的数据库更新。"
+
+updates.failure.insufficientDisk:
+  en: "The host needs more disk space to update."
+  zh-CN: "主机磁盘空间不足，无法更新。"
+
+updates.failure.launcherRejected:
+  en: "The launcher declined this update."
+  zh-CN: "启动器拒绝了此次更新。"
+
+updates.failure.rolledBack:
+  en: "The update was rolled back."
+  zh-CN: "此次更新已回滚。"
+
+updates.failure.invalidReply:
+  en: "The daemon returned an invalid update response."
+  zh-CN: "Daemon 返回了无效的更新响应。"
+
+updates.failure.wrongVersion:
+  en: "The daemon reconnected on an unexpected version."
+  zh-CN: "Daemon 重连后运行的版本与目标版本不符。"
+
+updates.failure.timeout:
+  en: "The daemon did not confirm the update within 32 minutes."
+  zh-CN: "Daemon 在 32 分钟内未确认更新。"
+
+updates.failure.detail:
+  en: "%{message} %{detail}"
+  zh-CN: "%{message}%{detail}"
+
+updates.rollback.candidateExited:
+  en: "The new daemon exited during startup."
+  zh-CN: "新版 Daemon 在启动时退出。"
+
+updates.rollback.preparedTimeout:
+  en: "The new daemon did not become ready in time."
+  zh-CN: "新版 Daemon 未及时就绪。"
+
+updates.rollback.invalidPrepared:
+  en: "The new daemon returned invalid startup details."
+  zh-CN: "新版 Daemon 返回了无效的启动信息。"
+
+updates.rollback.databaseBackupFailed:
+  en: "The database backup failed."
+  zh-CN: "数据库备份失败。"
+
+updates.rollback.candidateStartFailed:
+  en: "The new daemon failed to start."
+  zh-CN: "新版 Daemon 无法启动。"
+
+updates.rollback.targetRuntimeMissing:
+  en: "The new daemon executable is missing."
+  zh-CN: "缺少新版 Daemon 可执行文件。"
+
+updates.rollback.rollbackInterrupted:
+  en: "The rollback was interrupted."
+  zh-CN: "回滚已中断。"

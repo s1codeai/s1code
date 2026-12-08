@@ -25,6 +25,7 @@ use crate::actions::{self, thread_patch};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
 use crate::codes::ForgeListKind;
+use crate::codes::UpdateSelection;
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
@@ -46,6 +47,7 @@ use crate::source_control::{
 };
 use crate::state::{LOCAL, known};
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
+use crate::updates::UpdatesView;
 use crate::view::env::{
     AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectView, SettingsView,
 };
@@ -62,7 +64,7 @@ use crate::worktree::{
     self, WorktreeBulkEntryView, WorktreeCacheReportView, WorktreeCleanupReportView,
     WorktreeCleanupRulesView, WorktreeDiskPressureView, WorktreeListView, WorktreeRemovalView,
 };
-use crate::{drafts, live, topics};
+use crate::{drafts, live, topics, updates};
 
 use crate::connect::host_requests::{self, ConnectHostRequestView, ConnectHostRequestsView};
 use crate::connect::{
@@ -635,7 +637,40 @@ impl Client {
     }
 
     pub fn app_version() -> String {
-        env!("CARGO_PKG_VERSION").to_owned()
+        updates::VERSION.to_owned()
+    }
+
+    pub fn updates() -> UpdatesView {
+        updates::view()
+    }
+
+    pub fn on_updates(listener: Callback<UpdatesView>) -> Stop {
+        topics::listen(|topics| &mut topics.updates, (), listener)
+    }
+
+    pub fn check_updates(refresh_agents: bool, _cx: &mut ModuleCx) {
+        updates::check(refresh_agents);
+    }
+
+    pub fn start_updates(
+        selection: UpdateSelection,
+        env: Option<String>,
+        agent: Option<String>,
+        _cx: &mut ModuleCx,
+    ) -> ActionResult {
+        updates::start(selection, env, agent)
+    }
+
+    pub fn retry_updates(env: Option<String>, _cx: &mut ModuleCx) -> ActionResult {
+        updates::retry(env)
+    }
+
+    pub fn dismiss_updates(_cx: &mut ModuleCx) {
+        updates::dismiss();
+    }
+
+    pub fn later_updates(_cx: &mut ModuleCx) {
+        updates::later();
     }
 
     pub async fn update_settings(env_id: String, patch: String) -> ActionResult {

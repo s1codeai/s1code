@@ -365,7 +365,10 @@ impl Client {
             .and_then(|p| self.engine.hello(p))
             .and_then(|mut hello| {
                 if let Principal::PairedClient { grants, .. } = &self.principal {
-                    hello.settings_write = grants.contains(s1_protocol::remote::Scope::Settings);
+                    use s1_protocol::remote::Scope;
+                    hello.settings_write = grants.contains(Scope::Settings);
+                    hello.update.agent_update_denied = !grants.contains(Scope::Providers);
+                    hello.update.daemon_update_denied = !grants.contains(Scope::Maintain);
                 }
                 serde_json::to_value(hello).map_err(RpcError::internal)
             });

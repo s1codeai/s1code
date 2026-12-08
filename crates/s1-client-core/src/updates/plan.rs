@@ -1,0 +1,358 @@
+use std::collections::BTreeMap;
+
+use super::{Progress, observed_daemon_progress};
+use s1_protocol::model::AgentInfo;
+use s1_protocol::ops::HelloResult;
+use s1_protocol::update::{
+    AgentUpdateStatus, DaemonInstallation, DaemonRelease, DaemonUpdatePhase, DaemonUpdateState,
+    ReleaseChannel, VersionStatus,
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Connection {
+    TurnedOff,
+    ConnectionError,
+    NotConnected,
+    Loading,
+    Connected,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Skip {
+    TurnedOff,
+    ConnectionError,
+    NotConnected,
+    Loading,
+    NoPermission,
+    AlreadyUpdating,
+    ManualUpdate,
+    UpdateOnThatMachine,
+    OtherChannel,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AgentTarget {
+    pub id: String,
+    pub name: String,
+    pub current: Option<String>,
+    pub latest: String,
+    pub command: Option<String>,
+    pub one_click: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DaemonAction {
+    Update,
+    RestartBundled,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DaemonTarget {
+    pub action: DaemonAction,
+    pub version: String,
+    pub channel: ReleaseChannel,
+    pub staging: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AppUpdate {
+    pub version: String,
+}
+
+pub struct Machine<'a> {
+    pub id: &'a str,
+    pub label: &'a str,
+    pub connection: Connection,
+    pub version: Option<&'a str>,
+    pub hello: Option<&'a HelloResult>,
+    pub bundled_here: bool,
+    pub agent_updates: bool,
+    pub daemon_updates: bool,
+    pub daemon_update: Option<&'a DaemonUpdateState>,
+    pub agents: &'a [AgentInfo],
+    pub running: u32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MachinePlan {
+    pub id: String,
+    pub label: String,
+    pub current: Option<String>,
+    pub daemon: Option<DaemonTarget>,
+    pub skip: Option<Skip>,
+    pub channel: Option<ReleaseChannel>,
+    pub agents: Vec<AgentTarget>,
+    pub running: u32,
+    pub mismatch: bool,
+    pub update_available: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Plan {
+    pub app_version: String,
+    pub channel: ReleaseChannel,
+    pub target: String,
+    pub app: Option<AppUpdate>,
+    pub machines: Vec<MachinePlan>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Selection {
+    Everything,
+    Agents,
+    Daemons,
+    Machine,
+    Agent,
+}
+
+impl MachinePlan {
+    pub fn actionable(&self) -> bool {
+        self.daemon.is_some() || self.agents.iter().any(|agent| agent.one_click)
+    }
+}
+
+impl Plan {
+    pub fn select(&self, selection: Selection, env: Option<&str>, agent: Option<&str>) -> Self {
+        let mut plan = self.clone();
+        plan.app = plan.app.filter(|_| selection == Selection::Everything);
+        if matches!(selection, Selection::Machine | Selection::Agent) {
+            plan.machines
+                .retain(|machine| Some(machine.id.as_str()) == env);
+        }
+        for machine in &mut plan.machines {
+            match selection {
+                Selection::Everything => {}
+                Selection::Daemons | Selection::Machine => machine.agents.clear(),
+                Selection::Agents => {
+                    machine.daemon = None;
+                    machine.skip = None;
+                }
+                Selection::Agent => {
+                    machine.daemon = None;
+                    machine.skip = None;
+                    machine
+                        .agents
+                        .retain(|candidate| Some(candidate.id.as_str()) == agent);
+                }
+            }
+        }
+        plan
+    }
+
+    pub fn has_updates(&self) -> bool {
+        self.app.is_some() || self.machines.iter().any(MachinePlan::actionable)
+    }
+
+    pub fn interrupted(&self) -> u32 {
+        self.machines
+            .iter()
+            .filter(|m| m.daemon.is_some())
+            .map(|m| m.running)
+            .sum()
+    }
+}
+
+fn behind(current: &str, target: &str) -> bool {
+    semver::Version::parse(current.trim_start_matches('v'))
+        .ok()
+        .zip(semver::Version::parse(target.trim_start_matches('v')).ok())
+        .is_some_and(|(current, target)| current.cmp_precedence(&target).is_lt())
+}
+
+pub fn channel(version: &str) -> ReleaseChannel {
+    if semver::Version::parse(version.trim_start_matches('v'))
+        .is_ok_and(|version| version.pre.as_str().starts_with("nightly"))
+    {
+        ReleaseChannel::Nightly
+    } else {
+        ReleaseChannel::Stable
+    }
+}
+
+pub fn plan(
+    app_version: &str,
+    app: Option<AppUpdate>,
+    release: Option<&DaemonRelease>,
+    machines: &[Machine<'_>],
+) -> Plan {
+    let release_channel = channel(app_version);
+    let app = app.filter(|update| {
+        channel(&update.version) == release_channel && behind(app_version, &update.version)
+    });
+    let baseline = app.as_ref().map_or(app_version, |update| &update.version);
+    let target = release
+        .filter(|r| {
+            r.channel == release_channel
+                && channel(&r.version) == release_channel
+                && behind(baseline, &r.version)
+        })
+        .map_or(baseline, |r| &r.version);
+    let mut rows: Vec<_> = machines
+        .iter()
+        .map(|machine| {
+            let version = machine
+                .hello
+                .map(|hello| hello.daemon_version.as_str())
+                .or(machine.version);
+            let mismatch = version.is_some_and(|current| behind(current, app_version));
+            let update_available = version.is_some_and(|current| behind(current, target));
+            let decision = daemon(
+                machine,
+                version,
+                app_version,
+                target,
+                release_channel,
+                app.is_some(),
+            );
+            let (daemon, skip) = match decision {
+                Ok(daemon) => (daemon, None),
+                Err(skip) => (None, Some(skip)),
+            };
+            MachinePlan {
+                id: machine.id.to_owned(),
+                label: machine.label.to_owned(),
+                current: version.map(str::to_owned),
+                daemon,
+                skip,
+                channel: machine
+                    .hello
+                    .and_then(|hello| hello.update.channel)
+                    .or_else(|| version.map(channel)),
+                agents: agents(machine),
+                running: machine.running,
+                mismatch: mismatch && machine.connection == Connection::Connected,
+                update_available: update_available && machine.connection == Connection::Connected,
+            }
+        })
+        .collect();
+    rows.sort_by_key(|row| {
+        let rank = if row
+            .daemon
+            .as_ref()
+            .is_some_and(|target| target.action == DaemonAction::RestartBundled)
+        {
+            0
+        } else if row.daemon.is_some() {
+            1
+        } else if !row.agents.is_empty() {
+            2
+        } else {
+            3
+        };
+        (rank, row.label.to_lowercase(), row.id.clone())
+    });
+    Plan {
+        app_version: app_version.to_owned(),
+        channel: release_channel,
+        target: target.to_owned(),
+        app,
+        machines: rows,
+    }
+}
+
+fn daemon(
+    machine: &Machine<'_>,
+    version: Option<&str>,
+    app_version: &str,
+    target: &str,
+    release_channel: ReleaseChannel,
+    app_updates: bool,
+) -> Result<Option<DaemonTarget>, Skip> {
+    let bundled = machine.bundled_here
+        && machine
+            .hello
+            .is_some_and(|h| h.update.installation == Some(DaemonInstallation::AppBundled));
+    if let Some(version) = version
+        && (bundled && (version == app_version || app_updates)
+            || !bundled && !behind(version, target))
+    {
+        return Ok(None);
+    }
+    match machine.connection {
+        Connection::TurnedOff => return Err(Skip::TurnedOff),
+        Connection::ConnectionError => return Err(Skip::ConnectionError),
+        Connection::NotConnected => return Err(Skip::NotConnected),
+        Connection::Loading => return Err(Skip::Loading),
+        Connection::Connected => {}
+    }
+    let hello = machine.hello.ok_or(Skip::Loading)?;
+    if !machine.daemon_updates {
+        return Err(Skip::NoPermission);
+    }
+    if observed_daemon_progress(machine.daemon_update).is_some_and(Progress::active) {
+        return Err(Skip::AlreadyUpdating);
+    }
+    if bundled {
+        return Ok(Some(DaemonTarget {
+            action: DaemonAction::RestartBundled,
+            version: app_version.to_owned(),
+            channel: release_channel,
+            staging: false,
+        }));
+    }
+    if hello.update.installation == Some(DaemonInstallation::AppBundled) {
+        return Err(Skip::UpdateOnThatMachine);
+    }
+    if !hello.update.self_update {
+        return Err(Skip::ManualUpdate);
+    }
+    if hello
+        .update
+        .channel
+        .unwrap_or_else(|| channel(&hello.daemon_version))
+        != release_channel
+    {
+        return Err(Skip::OtherChannel);
+    }
+    Ok(Some(DaemonTarget {
+        action: DaemonAction::Update,
+        version: target.to_owned(),
+        channel: release_channel,
+        staging: hello.update.staging
+            && !machine.daemon_update.is_some_and(|update| {
+                update.phase == DaemonUpdatePhase::Staged && update.target_version == target
+            }),
+    }))
+}
+
+fn agents(machine: &Machine<'_>) -> Vec<AgentTarget> {
+    if machine.connection != Connection::Connected {
+        return Vec::new();
+    }
+    let mut by_driver = BTreeMap::<_, Vec<_>>::new();
+    for agent in machine.agents.iter().filter(|agent| agent.enabled) {
+        if let Some(advisory) = &agent.version_advisory
+            && advisory.status == VersionStatus::BehindLatest
+            && let Some(latest) = &advisory.latest_version
+        {
+            let busy = agent.update.as_ref().is_some_and(|update| {
+                matches!(
+                    update.status,
+                    AgentUpdateStatus::Queued | AgentUpdateStatus::Running
+                )
+            });
+            by_driver
+                .entry(agent.kind.as_str())
+                .or_default()
+                .push(AgentTarget {
+                    id: agent.agent_id.clone(),
+                    name: agent.name.clone(),
+                    current: advisory.current_version.clone(),
+                    latest: latest.clone(),
+                    command: advisory.update_command.clone(),
+                    one_click: machine.agent_updates && advisory.can_update && !busy,
+                });
+        }
+    }
+    let mut targets = Vec::new();
+    for mut group in by_driver.into_values() {
+        let allowed = group
+            .iter()
+            .all(|agent| agent.one_click && agent.command == group[0].command);
+        for agent in &mut group {
+            agent.one_click = allowed;
+        }
+        targets.extend(group);
+    }
+    targets
+}

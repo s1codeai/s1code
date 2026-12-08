@@ -1,0 +1,54 @@
+import { expect, open, test } from "nsh/test";
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`fleet update surfaces and retained failure in ${locale}`, async () => {
+    const app = await open("../App.tsx", { width: 1200, height: 820, storage: { locale } });
+    const shot = (name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
+    await app.waitFor("id:sidebar-updates", { timeout: 20000 });
+    await app.setColorScheme("light");
+    await shot("sidebar");
+    await app.press("id:nav-search");
+    await app.waitFor("id:search-dialog");
+    await shot("search");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:search-dialog", { state: "gone" });
+    await app.press("id:nav-new");
+    await app.waitFor("id:new-input");
+    await app.type("id:new-input", "Check the parser again");
+    await app.press("id:new-send");
+    await app.waitFor("id:approval-dock", { timeout: 15000 });
+    await app.press("id:sidebar-updates");
+    await app.waitFor("id:update-plan-local");
+    expect(app.texts()).toContain(locale === "en" ? "Update everything" : "一键更新");
+    await shot("dialog");
+    await app.press("id:updates-confirm");
+    await app.waitFor("id:updates-dialog", { state: "gone" });
+    await app.press("id:updates-capsule");
+    await app.waitFor("id:update-progress-local");
+    await shot("capsule-progress");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:update-progress-local", { state: "gone" });
+    await app.press("id:approval-once");
+    await app.waitFor("id:approval-dock", { state: "gone" });
+    await app.waitFor(`id:updates-capsule >> text:${locale === "en" ? "This Mac failed" : "本机 更新失败"}`);
+    await app.press("id:updates-capsule");
+    await app.waitFor("id:update-progress-local");
+    expect(app.shows("id:updates-retry")).toBe(false);
+    await shot("capsule");
+    await app.setColorScheme("dark");
+    await shot("capsule-dark");
+    await app.setColorScheme("light");
+    await app.press("id:updates-dismiss");
+    await app.waitFor("id:updates-capsule", { state: "gone" });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-environment");
+    await app.waitFor("id:env-status");
+    await shot("environments");
+    await app.press("id:settings-nav-providers");
+    await app.waitFor("id:update-agent-local-fake");
+    await shot("agents");
+    await app.press("id:settings-nav-about");
+    await app.waitFor("id:about-check-updates");
+    await shot("about");
+  }, 45000);
+}

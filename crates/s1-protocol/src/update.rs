@@ -214,6 +214,10 @@ pub struct UpdateCapabilities {
     pub staging: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent_update: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent_update_denied: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub daemon_update_denied: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<ReleaseChannel>,
 }
