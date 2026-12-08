@@ -19,9 +19,10 @@ test("remote environments can be renamed, switched off and shared from Settings"
     await page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Environments", exact: true }).click();
     await pair(page, peer.invitation().href);
+    await page.getByTestId("env-show-list").click();
 
     const status = page.getByTestId(/^env-remote-status-/);
-    await expect(status).toHaveText(/^Connected via /);
+    await expect(status).toHaveText(/^Connected · /);
     const row = page.getByTestId(/^env-remote-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     const envId = (await row.getAttribute("data-testid"))!.replace("env-remote-", "");
 
@@ -41,9 +42,9 @@ test("remote environments can be renamed, switched off and shared from Settings"
     await expect(page.getByTestId("env-pinned-group")).toHaveCount(0);
 
     await page.getByTestId(`env-remote-switch-${envId}`).click();
-    await expect(status).toHaveText("Switched off");
+    await expect(status).toHaveText("Off");
     await page.getByTestId(`env-remote-switch-${envId}`).click();
-    await expect(status).toHaveText(/^Connected via /);
+    await expect(status).toHaveText(/^Connected · /);
 
     await page.getByRole("button", { name: "Sharing & access", exact: true }).click();
     await page.getByTestId("sharing-target").click();
