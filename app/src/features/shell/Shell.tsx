@@ -160,7 +160,6 @@ export function Shell() {
       <SearchPalette />
       <BranchPickerHost />
       <PullRequestThreadHost />
-      <ConfirmHost />
       <PullRequestDialogHost />
       <IssueDialogHost />
       <FolderPromptHost />
@@ -171,6 +170,7 @@ export function Shell() {
       <RenameDialog />
       <DeviceApprovalHost />
       <ProjectPromptHost />
+      <ConfirmHost />
       <ToastHost />
     </View>
   );
