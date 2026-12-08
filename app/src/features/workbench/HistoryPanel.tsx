@@ -16,18 +16,22 @@ import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
+import { isNarrow } from "../../ui/layout";
 import { DiffCounts } from "../thread/FileList";
 import { prState, pullRequestTone } from "../thread/PullRequests";
 import { baseName } from "../thread/paths";
 import { commit, requestDiffScope } from "./diff";
 import { gitInfoRevision } from "./git";
 
-const colors = ["chart-1", "chart-2", "chart-3", "chart-4"] as const;
+const colors = ["chart-1", "chart-4", "chart-2", "chart-3"] as const;
 const refIcons: Record<GitHistoryRefKind, IconName> = { branch: "branch", remote: "cloud", tag: "pin" };
 const syncIcons: Record<GitHistorySync, IconName> = { incoming: "arrow-down", outgoing: "arrow-up" };
 const laneColor = (index: number) => token(colors[index % colors.length] ?? colors[0]);
-const laneX = (column: number, step: number) => 8 + column * step;
+const laneX = (column: number, step: number) => 11 + column * step;
 const laneWidth = (columns: number, step: number) => laneX(columns - 1, step) + 8;
+const rowHeight = () => isNarrow() ? 32 : 24;
+const laneStroke = 1;
+const badgeClass = "min-w-0 max-w-full shrink flex-row items-center gap-1 overflow-hidden rounded-full border border-line-1 px-1.5";
 
 function Graph(props: { row: HistoryRowView; step: number; columns: number; open?: boolean; head?: boolean }) {
   return (
@@ -37,7 +41,7 @@ function Graph(props: { row: HistoryRowView; step: number; columns: number; open
       draw={(cx, size) => {
         const x = (column: number) => laneX(column, props.step);
         const middle = size.height / 2;
-        cx.lineWidth = 1.5;
+        cx.lineWidth = laneStroke;
         for (const edge of props.row.edges) {
           const start = edge.kind === "outgoing" ? middle : 0;
           const end = edge.kind === "incoming" ? middle : size.height;
@@ -52,16 +56,20 @@ function Graph(props: { row: HistoryRowView; step: number; columns: number; open
           cx.stroke();
         }
         const color = laneColor(props.row.color);
+        const merge = props.row.edges.filter((edge) => edge.kind === "outgoing").length > 1;
+        let radius = merge ? 5.5 : 4.5;
+        if (props.head) radius = 6;
         cx.beginPath();
-        cx.arc(x(props.row.column), middle, props.head ? 4.8 : 3.5, 0, 2 * Math.PI);
-        cx.fillStyle = props.open || props.head ? token("background") : color;
+        cx.arc(x(props.row.column), middle, radius, 0, 2 * Math.PI);
+        cx.fillStyle = props.open ? token("background") : color;
         cx.fill();
-        cx.strokeStyle = color;
-        cx.stroke();
-        if (props.head) {
+        if (props.open) {
+          cx.strokeStyle = color;
+          cx.stroke();
+        } else if (props.head || merge) {
           cx.beginPath();
-          cx.arc(x(props.row.column), middle, 2, 0, 2 * Math.PI);
-          cx.fillStyle = color;
+          cx.arc(x(props.row.column), middle, props.head ? 3.5 : 2.5, 0, 2 * Math.PI);
+          cx.fillStyle = token("background");
           cx.fill();
         }
       }}
@@ -79,8 +87,9 @@ function Badges(props: { item: GitHistoryCommitView; all?: boolean; inline?: boo
     <View class="min-w-0 flex-row items-center gap-1" classList={{ "flex-wrap": !props.inline, "shrink-0 max-w-[45%]": props.inline }}>
       <Each of={shownRefs()} key={(ref) => `${ref.kind}:${ref.name}`}>
         {(ref) => (
-          <View class="max-w-full flex-row items-center gap-1 rounded-md border border-line-1 px-1.5"
-            classList={{ "bg-surface-2": ref().current }}>
+          <View class={badgeClass}
+            style={{ borderColor: ref().current ? laneColor(props.item.row.color) : undefined }}
+            classList={{ "bg-focus/15": ref().current }}>
             <Icon name={refIcons[ref().kind]} size={14} tone={ref().current ? "1" : "3"} />
             <Txt size="kbd" tone={ref().current ? "1" : "2"} weight={ref().current ? "semibold" : "normal"} lines={1} shrink>{ref().name}</Txt>
           </View>
@@ -90,7 +99,7 @@ function Badges(props: { item: GitHistoryCommitView; all?: boolean; inline?: boo
         {(pr) => {
           const info = () => ({ state: pr().state, isDraft: pr().draft });
           return (
-            <View class="max-w-full flex-row items-center gap-1 rounded-md border border-line-1 px-1.5">
+            <View class={badgeClass}>
               <Icon name="pull-request" size={14} tone={pullRequestTone(info())} />
               <Txt size="kbd" tone={pullRequestTone(info())} lines={1} shrink>
                 {t("history.prState", { number: pr().number, state: prState(info()) })}
@@ -101,7 +110,7 @@ function Badges(props: { item: GitHistoryCommitView; all?: boolean; inline?: boo
       </Each>
       <Each of={shownThreads()}>
         {(thread) => (
-          <View class="max-w-full flex-row items-center gap-1 rounded-md border border-line-1 px-1.5">
+          <View class={badgeClass}>
             <Icon name={thread().worktree ? "folder" : "chat"} size={14} tone="3" />
             <Txt size="kbd" tone="2" lines={1} shrink>{thread().title}</Txt>
           </View>
@@ -118,7 +127,8 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
   const info = () => props.item.commit;
   const subject = () => info().subject || t("history.noMessage");
   return (
-    <View class="min-w-0 flex-row items-stretch pr-1.5" classList={{ "bg-surface-1": props.expanded }}>
+    <View class="min-w-0 flex-row items-stretch pr-1.5 transition-colors duration-100"
+      classList={{ "bg-surface-3": props.expanded, "hover:bg-surface-2 active:bg-surface-3": !props.expanded }}>
       <Graph row={props.item.row} step={props.step} columns={props.columns} head={props.head} />
       <InteractiveHoverCard
         label={t("history.commitDetails", { subject: subject() })}
@@ -127,10 +137,10 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
         delay={320}
         placement="left"
         hover={!props.expanded}
-        triggerClass="min-w-0 rounded-md"
+        triggerClass="min-w-0 rounded-sm ring-inset"
         onPointerPress={props.toggle}
         trigger={
-          <View class="h-8 min-w-0 flex-row items-center gap-1.5 px-1.5">
+          <View class="min-w-0 flex-row items-center gap-1.5 px-1.5" style={{ height: rowHeight() }}>
             <Txt lines={1} shrink weight={props.head ? "semibold" : "normal"}>{subject()}</Txt>
             <Txt size="small" tone="4" lines={1} grow>{info().author}</Txt>
             <If when={props.item.sync}>
@@ -162,14 +172,16 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
           </View>
         )}
       </InteractiveHoverCard>
-      <IconButton
-        icon={props.expanded ? "chevron-down" : "chevron-right"}
-        label={props.expanded ? t("history.collapseFiles", { subject: subject() }) : t("history.expandFiles", { subject: subject() })}
-        testID={`history-expand-${info().short}`}
-        size={24}
-        iconSize={14}
-        onPress={props.toggle}
-      />
+      <View class="shrink-0 justify-center">
+        <IconButton
+          icon={props.expanded ? "chevron-down" : "chevron-right"}
+          label={props.expanded ? t("history.collapseFiles", { subject: subject() }) : t("history.expandFiles", { subject: subject() })}
+          testID={`history-expand-${info().short}`}
+          size={24}
+          iconSize={14}
+          onPress={props.toggle}
+        />
+      </View>
     </View>
   );
 }
@@ -178,7 +190,7 @@ function ChangedFiles(props: { row: HistoryRowView; step: number; columns: numbe
   return (
     <View class="flex-row items-stretch bg-surface-1">
       <Canvas class="shrink-0 self-stretch" style={{ width: laneWidth(props.columns, props.step) }} draw={(cx, size) => {
-        cx.lineWidth = 1.5;
+        cx.lineWidth = laneStroke;
         for (const [column, color] of props.row.bottom.entries()) {
           const x = laneX(column, props.step);
           cx.strokeStyle = laneColor(color);
@@ -322,7 +334,7 @@ export function HistoryPanel(props: { active: boolean }) {
   }
 
   const columns = computed(() => (page()?.commits ?? []).reduce((max, item) => Math.max(max, item.row.columns), page()?.uncommitted?.columns ?? 1));
-  const step = computed(() => 12 * Math.min(1, 8 / columns()));
+  const step = computed(() => 11 * Math.min(1, 8 / columns()));
 
   function stateText() {
     const failure = error();
@@ -364,7 +376,7 @@ export function HistoryPanel(props: { active: boolean }) {
             testID="history-scroll"
             class="min-h-0 flex-1"
             contentClass="pb-2"
-            estimatedItemSize={32}
+            estimatedItemSize={rowHeight()}
             each={page()?.commits ?? []}
             keyExtractor={(item) => item.commit.sha}
             onScroll={(event) => {
@@ -378,7 +390,7 @@ export function HistoryPanel(props: { active: boolean }) {
                     <>
                       <Pressable label={t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })} shape="row"
                         testID="history-uncommitted" selected={expanded()?.id === dirty.id} onPress={() => toggle(dirty)}>
-                        <View class="h-8 min-w-0 flex-row items-stretch border-b border-line-1 pr-2">
+                        <View class="min-w-0 flex-row items-stretch border-b border-line-1 pr-2" style={{ height: rowHeight() }}>
                           <Graph row={row()} step={step()} columns={columns()} open />
                           <View class="min-w-0 flex-1 flex-row items-center justify-between gap-1.5 px-1.5">
                             <Txt lines={1} weight="medium" grow>{t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })}</Txt>

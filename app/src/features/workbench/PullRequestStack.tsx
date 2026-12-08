@@ -2,7 +2,8 @@ import { computed, resource, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
 import { openPullRequest } from "../../shared/panes";
-import { isOnline } from "../../store/session";
+import { openThread } from "../../store/selection";
+import { allThreads, isOnline } from "../../store/session";
 import { loadPullRequestStack, rebasePullRequestStack } from "../../store/threads";
 import type {
   PullRequestPanelStackView, PullRequestStackLayerView, PullRequestView, StackPinView,
@@ -100,17 +101,29 @@ export function PullRequestStack(props: {
     void run(request);
   }
   function openLayer(number: number) {
-    const links = props.thread.pullRequests.filter((link) =>
-      link.host.toLowerCase() === props.pr.host.toLowerCase()
-      && link.repository.toLowerCase() === props.pr.repository.toLowerCase());
-    const linked = links.find((link) => link.number === number);
+    const inRepository = (link: PullRequestView) => link.host.toLowerCase() === props.pr.host.toLowerCase()
+      && link.repository.toLowerCase() === props.pr.repository.toLowerCase();
+    const findLayer = (thread: ThreadView) => thread.pullRequests.find((link) => inRepository(link) && link.number === number);
+    const linked = findLayer(props.thread);
     if (linked) {
       openPullRequest(props.thread, linked);
-    } else if (props.stack.kind === "native") {
-      const anchor = links.find((link) => props.stack.layers.some((layer) => layer.number === link.number));
+      return;
+    }
+    if (props.stack.kind === "native") {
+      const anchor = props.thread.pullRequests.find((link) =>
+        inRepository(link) && props.stack.layers.some((layer) => layer.number === link.number));
       if (anchor) {
         openPullRequest(props.thread, { number, url: `https://${anchor.host}/${anchor.repository}/pull/${number}` }, anchor.url);
       }
+      return;
+    }
+    for (const thread of allThreads()) {
+      if (thread.envId !== props.thread.envId) continue;
+      const pr = findLayer(thread);
+      if (!pr) continue;
+      openThread(thread.threadId, thread.envId);
+      openPullRequest(thread, pr);
+      return;
     }
   }
   return (
