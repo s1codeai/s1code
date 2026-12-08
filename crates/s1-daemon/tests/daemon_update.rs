@@ -204,6 +204,99 @@ IFS= read -r stop <&0
 }
 
 #[tokio::test]
+async fn service_update_prunes_the_original_runtime_after_two_commits() {
+    let temp = tempfile::Builder::new()
+        .prefix("s1u")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let socket = home.join("daemon.sock");
+    let runtime = home.join("runtime");
+    let initial = "0.0.0";
+    let middle = "0.0.1";
+    let original = stage_binary(&runtime, initial);
+    let previous = stage_binary(&runtime, middle);
+    let active = stage_binary(&runtime, VERSION);
+    fs::copy(env!("CARGO_BIN_EXE_s1-daemon"), active.join("s1-daemon")).unwrap();
+    fs::File::open(original.join(".complete"))
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(std::time::UNIX_EPOCH))
+        .unwrap();
+    for (directory, target) in [(&original, middle), (&previous, VERSION)] {
+        fs::write(
+            directory.join("request"),
+            format!(
+                "{}\n",
+                json!({"type": "request-update", "target_version": target})
+            ),
+        )
+        .unwrap();
+        s1_provider::testing::install_script(
+            directory,
+            "s1-daemon",
+            r#"#!/bin/sh
+set -e
+runtime=$(dirname "$0")
+printf '{"type":"starting"}\n' >&0
+IFS= read -r start <&0
+case "$S1_SERVICE_LAUNCHER_CONTEXT" in
+    *'"trial":null'*) ;;
+    *)
+        id=$(printf '%s' "$S1_SERVICE_LAUNCHER_CONTEXT" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+        printf '{"type":"prepared","update_id":"%s"}\n' "$id" >&0
+        IFS= read -r commit <&0
+        case "$commit" in
+            *'"type":"committed"'*) ;;
+            *) exit 2 ;;
+        esac
+        ;;
+esac
+cat "$runtime/request" >&0
+IFS= read -r reply <&0
+id=$(printf '%s' "$reply" | cut -d '"' -f 8)
+printf '{"type":"restart-ready","update_id":"%s"}\n' "$id" >&0
+IFS= read -r stop <&0
+"#,
+        );
+    }
+    fs::write(
+        runtime.join("service-state.json"),
+        json!({"protocol": 1, "active_version": initial, "pending": null, "outcome": null})
+            .to_string(),
+    )
+    .unwrap();
+    drop(Store::open(&Store::path(&home)).unwrap());
+    let launcher = launch_ready(&home, &socket).await;
+    let mut connection = s1_transport::connect_local(&socket).await.unwrap();
+    let greeting: HelloResult = serde_json::from_value(
+        request::<Hello>(&mut connection, hello(PROTOCOL_VERSION))
+            .await
+            .into_result()
+            .unwrap(),
+    )
+    .unwrap();
+    let outcome = greeting.update_outcome.unwrap();
+    assert_eq!(outcome.status, UpdateOutcomeStatus::Committed);
+    assert_eq!(outcome.from_version, middle);
+    assert_eq!(outcome.target_version, VERSION);
+    drop(connection);
+    stop_launcher(launcher).await;
+    assert_eq!(
+        fs::read_dir(runtime.join("versions"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect::<std::collections::BTreeSet<_>>(),
+        [middle.to_owned(), VERSION.to_owned()].into()
+    );
+    assert_eq!(
+        fs::read_dir(runtime.join("database-backups"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[tokio::test]
 async fn service_update_launcher_restarts_and_restores_an_interrupted_trial() {
     let temp = tempfile::Builder::new()
         .prefix("s1u")

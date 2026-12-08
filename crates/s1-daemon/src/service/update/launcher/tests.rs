@@ -30,6 +30,7 @@ fn setup(script: &str) -> (tempfile::TempDir, Service) {
     fs::write(home.join("s1code.db-shm"), b"shm before trial").unwrap();
     let state = State::read(&root, FROM).unwrap();
     let service = Service {
+        _lock: lock(&root.join(LAUNCHER_LOCK)).unwrap(),
         socket: home.join("daemon.sock"),
         home,
         root,

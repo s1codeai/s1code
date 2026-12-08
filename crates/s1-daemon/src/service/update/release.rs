@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use flate2::read::GzDecoder;
+use nix::fcntl::FlockArg;
 use regex::Regex;
 use s1_protocol::update::{
     DaemonRelease, DaemonUpdateFailure as Failure, DaemonUpdatePhase as Phase, ReleaseChannel,
@@ -16,7 +17,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use super::state::sync_directory;
+use super::STAGING_PREFIX;
+use super::state::{artifact_lock, sync_directory};
 use crate::{http, process};
 
 const REPOSITORY: &str = "s1codeai/s1code";
@@ -27,7 +29,8 @@ const CHECKSUM_LIMIT: u64 = 64 * 1024;
 const RELEASE_LIMIT: u64 = 20 * 1024 * 1024;
 const CACHE_TTL: Duration = Duration::from_secs(60);
 const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(180);
-const SENTINEL: &str = ".complete";
+pub(super) const SENTINEL: &str = ".complete";
+pub(super) const VERSIONS_DIR: &str = "versions";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Version {
@@ -319,7 +322,7 @@ impl ReleaseIndex {
 }
 
 pub(super) fn versions(root: &Path) -> PathBuf {
-    root.join("versions")
+    root.join(VERSIONS_DIR)
 }
 
 pub(super) fn executable(root: &Path, version: &str) -> io::Result<PathBuf> {
@@ -400,9 +403,19 @@ pub(crate) async fn stage(
 ) -> Result<(), Failure> {
     let key = signing_key().ok_or(Failure::SignatureInvalid)?;
     let archive = asset().ok_or(Failure::ReleaseNotFound)?;
+    let root = home.join("runtime");
+    let lock_root = root.clone();
+    let _artifacts =
+        tokio::task::spawn_blocking(move || artifact_lock(&lock_root, FlockArg::LockShared))
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "daemon runtime lock task failed");
+                Failure::LauncherRejected
+            })?
+            .map_err(stage_io)?;
     stage_with(
         source,
-        &home.join("runtime"),
+        &root,
         target,
         &archive,
         &key,
@@ -453,7 +466,10 @@ where
         return Err(Failure::ChecksumMismatch);
     }
 
-    let staging = tempfile::tempdir_in(versions(root)).map_err(stage_io)?;
+    let staging = tempfile::Builder::new()
+        .prefix(STAGING_PREFIX)
+        .tempdir_in(versions(root))
+        .map_err(stage_io)?;
     let staging = tokio::task::spawn_blocking(move || {
         use std::io::Seek;
         file.rewind()?;

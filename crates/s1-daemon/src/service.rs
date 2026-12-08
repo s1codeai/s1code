@@ -36,6 +36,7 @@ pub struct ServiceStatus {
     pub installed: bool,
     pub loaded: bool,
     pub running: bool,
+    pub runtime: update::RuntimeStatus,
 }
 
 struct Service {
@@ -157,6 +158,7 @@ impl Service {
             installed,
             loaded: state.loaded,
             running: state.running,
+            runtime: update::runtime_status(&self.unit.launch.home)?,
         })
     }
 

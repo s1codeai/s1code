@@ -38,6 +38,15 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "daemon-runtime-artifact-lock",
+        pattern: r#""runtime-artifacts\.lock""#,
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/service/update/state.rs"],
+        fix: "coordinate daemon runtime staging and pruning through artifact_lock",
+    },
+    Home {
         name: "fleet-update-reconnect",
         pattern: r"\bfn wait_for_restart\(",
         scan: &["crates/s1-client-core/src", "app/ext/s1-native/src"],

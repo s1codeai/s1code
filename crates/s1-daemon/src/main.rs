@@ -338,6 +338,7 @@ async fn service_command(
     if let Some(linger) = status.linger {
         println!("linger: {linger}");
     }
+    println!("runtime: {}", serde_json::to_string(&status.runtime)?);
     Ok(())
 }
 
