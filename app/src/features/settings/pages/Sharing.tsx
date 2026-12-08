@@ -48,6 +48,9 @@ import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { Row, settingText, Target } from "../rows";
 import { signedIn, signIn } from "../../environments/accountState";
+import { togglePinned } from "../../environments/actions";
+import { openRenameDialog } from "../../environments/RenameDialog";
+import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
 
 const rows = {
   target: settingText("sharing.environment"),
@@ -493,7 +496,21 @@ export function SharingPage() {
               <Row entry={rows.target} title={failureText(view().error)} description={t("sharing.noAccessHint")} testID="sharing-no-access" />
             </SettingGroup>
           }>
-            <SettingGroup label={machineName()} testID="sharing-machine">
+            <SettingGroup
+              label={machineName()}
+              testID="sharing-machine"
+              trailing={
+                <If when={environmentOf(targetEnv())}>
+                  {(env) => (
+                    <Menu label={t("remote.more")} align="end" width="narrow"
+                      trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} label={t("remote.more")} testID="sharing-machine-menu" />}>
+                      <MenuItem icon={env().pinned ? "unpin" : "pin"} label={env().pinned ? t("env.unpin") : t("env.pin")} onSelect={() => togglePinned(env())} />
+                      <MenuItem icon="rename" label={t("env.rename.action")} onSelect={() => openRenameDialog(env().envId)} testID="sharing-machine-rename" />
+                    </Menu>
+                  )}
+                </If>
+              }
+            >
               <Each of={view().endpoints} key={(endpoint) => endpoint.origin}>
                 {(endpoint) => (
                   <Row entry={rows.endpoints} title={endpoint().origin} description={endpointStates[endpoint().state]()} />

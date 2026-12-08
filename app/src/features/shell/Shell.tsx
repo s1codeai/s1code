@@ -23,6 +23,7 @@ import { FolderPromptHost } from "../newthread/FolderPrompt";
 import { PairDialogHost } from "../environments/PairDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
 import { ConnectSetupDialog } from "../environments/ConnectSetup";
+import { RenameDialog } from "../environments/RenameDialog";
 import { DeviceApprovalHost } from "../environments/DeviceApprovals";
 import { refreshAccount } from "../environments/accountState";
 import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
@@ -147,6 +148,7 @@ export function Shell() {
       <SignInDialog />
       <AccountDialog />
       <ConnectSetupDialog />
+      <RenameDialog />
       <DeviceApprovalHost />
       <ToastHost />
     </View>

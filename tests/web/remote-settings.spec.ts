@@ -30,16 +30,19 @@ test("remote environments can be renamed, switched off and shared from Settings"
 
     await page.getByTestId(`env-remote-menu-${envId}`).click();
     await page.getByTestId(`env-remote-rename-${envId}`).click();
-    const rename = page.getByTestId(`env-rename-${envId}`).locator("input, textarea").first();
-    await rename.fill("Build box");
-    await page.keyboard.press("Enter");
+    await page.getByTestId("env-rename-input").locator("input").fill("Build box");
+    await page.getByTestId("env-rename-save").click();
+    await expect(page.getByTestId("env-rename-dialog")).toBeHidden();
     await expect(row).toContainText("Build box");
 
-    await page.getByTestId(`env-remote-menu-${envId}`).click();
-    await page.getByTestId(`env-remote-enable-${envId}`).click();
+    await page.getByTestId(`env-remote-pin-${envId}`).click();
+    await expect(page.getByTestId("env-pinned-group")).toContainText("Build box");
+    await page.getByTestId(`env-remote-pin-${envId}`).click();
+    await expect(page.getByTestId("env-pinned-group")).toHaveCount(0);
+
+    await page.getByTestId(`env-remote-switch-${envId}`).click();
     await expect(status).toHaveText("Switched off");
-    await page.getByTestId(`env-remote-menu-${envId}`).click();
-    await page.getByTestId(`env-remote-enable-${envId}`).click();
+    await page.getByTestId(`env-remote-switch-${envId}`).click();
     await expect(status).toHaveText(/^Connected via /);
 
     await page.getByRole("button", { name: "Sharing & access", exact: true }).click();

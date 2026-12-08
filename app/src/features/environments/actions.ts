@@ -3,15 +3,14 @@ import { t } from "nsh/i18n";
 import { askConfirm } from "../../shared/confirm";
 import { copyText, report, reportAsync } from "../../shared/feedback";
 import { environmentName } from "../../shared/names";
-import { endRename, renamed } from "../../shared/rename";
 import {
   forgetEnvironment,
   openPairingUrl,
   removeEnvironmentRoute,
-  renameEnvironment,
   reorderEnvironmentRoutes,
   retryEnvironment,
   setEnvironmentEnabled,
+  setEnvironmentPinned,
   setEnvironmentSshAlias,
 } from "../../store/environments";
 import type { EnvironmentView, PairingPreview, RouteView } from "../../store/types";
@@ -44,15 +43,6 @@ export function receivePairingLinks(): () => void {
   const page = platform.os === "web" ? UrlScheme.url() : null;
   if (page) void receivePairingUrl(page);
   return UrlScheme.on("open", (open) => void receivePairingUrl(open.url));
-}
-
-export const renameKey = (env: EnvironmentView) => `env:${env.envId}`;
-
-export function finishRename(env: EnvironmentView, draft: string | null) {
-  endRename();
-  if (draft === null) return;
-  const next = renamed(draft, env.label);
-  if (next !== null) reportAsync(renameEnvironment(env.envId, next));
 }
 
 export function retry(env: EnvironmentView) {
@@ -113,12 +103,17 @@ export function copyDiagnostics(env: EnvironmentView) {
   }, null, 2));
 }
 
+export function togglePinned(env: EnvironmentView) {
+  reportAsync(setEnvironmentPinned(env.envId, !env.pinned));
+}
+
 export async function forget(env: EnvironmentView) {
   const name = environmentName(env);
+  const relay = env.routes.some((route) => route.connect);
   const accepted = await askConfirm({
-    title: t("remote.forget.title"),
+    title: t("remote.forget.title", { name }),
     target: { icon: "cloud", name },
-    body: t("remote.forget.body"),
+    body: relay ? t("remote.forget.relayBody") : t("remote.forget.body"),
     action: t("remote.forget.action"),
     destructive: true,
   });

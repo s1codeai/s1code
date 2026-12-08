@@ -18,20 +18,19 @@ import { connectionDetail, failureDetail, networkNames } from "../../../shared/c
 import { environmentName } from "../../../shared/names";
 import {
   copyDiagnostics,
-  finishRename,
   forget,
   moveRoute,
   openAddRoute,
   openPairDialog,
   removeRoute,
-  renameKey,
   retry,
   saveSshAlias,
   toggleEnabled,
+  togglePinned,
 } from "../../environments/actions";
 import { toggled } from "../../../lib/collections";
-import { isRenaming, startRename } from "../../../shared/rename";
-import { InlineInput } from "../../../ui/InlineInput";
+import { openRenameDialog } from "../../environments/RenameDialog";
+import { Switch } from "../../../ui/Switch";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { TextField } from "../../../ui/TextField";
 import { CloudRow, useCloudEnvironments } from "../../environments/CloudRows";
@@ -238,16 +237,6 @@ function RemoteRow(props: { env: EnvironmentView }) {
       entry={remoteEntry(props.env)}
       title={name()}
       testID={`env-remote-${props.env.envId}`}
-      editor={
-        isRenaming(renameKey(props.env), "settings") ? (
-          <InlineInput
-            testID={`env-rename-${props.env.envId}`}
-            value={name()}
-            label={t("remote.rename")}
-            onDone={(value) => finishRename(props.env, value)}
-          />
-        ) : undefined
-      }
       detail={
         <View class="gap-0.5">
           <View class="flex-row items-center gap-1.5">
@@ -264,6 +253,20 @@ function RemoteRow(props: { env: EnvironmentView }) {
         <IconButton icon="refresh" size={26} iconSize={14} label={t("remote.retry")} onPress={() => retry(props.env)} testID={`env-remote-retry-${props.env.envId}`} />
       </If>
       <IconButton
+        icon={props.env.pinned ? "unpin" : "pin"}
+        size={26}
+        iconSize={14}
+        label={props.env.pinned ? t("env.unpinNamed", { name: name() }) : t("env.pinNamed", { name: name() })}
+        onPress={() => togglePinned(props.env)}
+        testID={`env-remote-pin-${props.env.envId}`}
+      />
+      <Switch
+        testID={`env-remote-switch-${props.env.envId}`}
+        label={props.env.enabled ? t("env.switchOffNamed", { name: name() }) : t("env.switchOnNamed", { name: name() })}
+        checked={props.env.enabled}
+        onChange={() => toggleEnabled(props.env)}
+      />
+      <IconButton
         icon={open() ? "chevron-down" : "chevron-right"}
         size={26}
         iconSize={14}
@@ -273,16 +276,12 @@ function RemoteRow(props: { env: EnvironmentView }) {
       />
       <Menu label={t("remote.more")} align="end" width="narrow"
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} label={t("remote.more")} testID={`env-remote-menu-${props.env.envId}`} />}>
-        <MenuItem icon="rename" label={t("remote.rename")} onSelect={() => startRename(renameKey(props.env), "settings")} testID={`env-remote-rename-${props.env.envId}`} />
-        <MenuItem
-          label={props.env.enabled ? t("remote.switchOff") : t("remote.switchOn")}
-          onSelect={() => toggleEnabled(props.env)}
-          testID={`env-remote-enable-${props.env.envId}`}
-        />
+        <MenuItem icon={props.env.pinned ? "unpin" : "pin"} label={props.env.pinned ? t("env.unpin") : t("env.pin")} onSelect={() => togglePinned(props.env)} />
+        <MenuItem icon="rename" label={t("env.rename.action")} onSelect={() => openRenameDialog(props.env.envId)} testID={`env-remote-rename-${props.env.envId}`} />
         <MenuItem icon="plus" label={t("remote.route.add")} onSelect={() => openAddRoute(props.env)} />
         <MenuItem icon="copy" label={t("remote.copyDiagnostics")} onSelect={() => copyDiagnostics(props.env)} />
         <MenuSeparator />
-        <MenuItem icon="trash" label={t("remote.forget.action")} onSelect={() => void forget(props.env)} testID={`env-remote-forget-${props.env.envId}`} />
+        <MenuItem icon="trash" label={t("remote.forget.menu")} onSelect={() => void forget(props.env)} testID={`env-remote-forget-${props.env.envId}`} />
       </Menu>
     </Row>
   );
@@ -298,26 +297,38 @@ function statusLine(daemon: DaemonInfoView): string {
 
 function EnvironmentsGroup() {
   const cloud = useCloudEnvironments();
+  const pinned = () => remoteEnvironments().filter((env) => env.pinned);
+  const others = () => remoteEnvironments().filter((env) => !env.pinned);
   const empty = () => remoteEnvironments().length === 0 && cloud.notAdded().length === 0;
+  const add = (
+    <Target entry={rows.addRemote}>
+      <Button variant="outline" icon="plus" label={rows.addRemote.label()} onPress={openPairDialog} testID="env-remote-add" />
+    </Target>
+  );
   return (
-    <SettingGroup
-      label={t("settings.group.remote")}
-      testID="env-remote-group"
-      trailing={
-        <Target entry={rows.addRemote}>
-          <Button variant="outline" icon="plus" label={rows.addRemote.label()} onPress={openPairDialog} testID="env-remote-add" />
-        </Target>
-      }
-    >
-      <If when={!empty()} else={<Row entry={remoteNone} title={t("remote.none")} description={t("remote.noneHint")} testID="env-remote-empty" />}>
-        <Each of={remoteEnvironments()} key={(env) => env.envId}>
-          {(env) => <RemoteRow env={env()} />}
-        </Each>
-        <Each of={cloud.notAdded()} key={(env) => env.envId}>
-          {(env) => <CloudRow env={env()} />}
-        </Each>
+    <>
+      <If when={pinned().length > 0}>
+        <SettingGroup label={t("env.pinned")} testID="env-pinned-group" trailing={add}>
+          <Each of={pinned()} key={(env) => env.envId}>
+            {(env) => <RemoteRow env={env()} />}
+          </Each>
+        </SettingGroup>
       </If>
-    </SettingGroup>
+      <SettingGroup
+        label={pinned().length > 0 ? t("env.others") : t("settings.group.remote")}
+        testID="env-remote-group"
+        trailing={pinned().length > 0 ? undefined : add}
+      >
+        <If when={!empty()} else={<Row entry={remoteNone} title={t("remote.none")} description={t("remote.noneHint")} testID="env-remote-empty" />}>
+          <Each of={others()} key={(env) => env.envId}>
+            {(env) => <RemoteRow env={env()} />}
+          </Each>
+          <Each of={cloud.notAdded()} key={(env) => env.envId}>
+            {(env) => <CloudRow env={env()} />}
+          </Each>
+        </If>
+      </SettingGroup>
+    </>
   );
 }
 

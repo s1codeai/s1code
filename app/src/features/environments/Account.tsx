@@ -73,6 +73,8 @@ export function AccountButton() {
 
 export function SignInDialog() {
   const attempt = () => signInAttempt();
+  const browser = () => attempt()?.kind === "browser";
+  const pageUrl = () => (browser() ? attempt()?.authorizeUrl : attempt()?.verificationUrlComplete ?? attempt()?.verificationUrl);
   return (
     <Dialog
       testID="connect-sign-in"
@@ -86,26 +88,36 @@ export function SignInDialog() {
       actions={
         <>
           <Button label={t("common.cancel")} onPress={cancelSignIn} testID="connect-sign-in-cancel" />
-          <If when={attempt()?.verificationUrlComplete ?? attempt()?.verificationUrl}>
-            {(url) => <Button variant="solid" icon="external" label={t("connect.openSignIn")} onPress={() => void openUrl(url())} testID="connect-open" />}
+          <If when={pageUrl()}>
+            {(url) => (
+              <Button
+                variant={browser() ? "outline" : "solid"}
+                icon="external"
+                label={browser() ? t("connect.openAgain") : t("connect.openSignIn")}
+                onPress={() => void openUrl(url())}
+                testID="connect-open"
+              />
+            )}
           </If>
         </>
       }
     >
-      <View class="gap-2">
-        <Txt size="small" tone="3">{t("connect.signInHint")}</Txt>
-        <If when={attempt()?.userCode}>
-          {(code) => (
-            <View class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-1 px-2.5 py-2">
-              <Txt testID="connect-code" size="title" weight="medium" grow>{code()}</Txt>
-              <Button label={t("sharing.copyCode")} icon="copy" onPress={() => copyText(code())} />
-            </View>
-          )}
-        </If>
-        <If when={attempt()?.expiresAt}>
-          {(expires) => <Txt size="small" tone="3">{t("connect.codeExpires", { duration: formatDuration(Math.max(0, expires() - Date.now())) })}</Txt>}
-        </If>
-      </View>
+      <If when={!browser()} else={<Txt size="small" tone="3" testID="connect-browser-hint">{t("connect.browserHint")}</Txt>}>
+        <View class="gap-2">
+          <Txt size="small" tone="3">{t("connect.signInHint")}</Txt>
+          <If when={attempt()?.userCode}>
+            {(code) => (
+              <View class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-1 px-2.5 py-2">
+                <Txt testID="connect-code" size="title" weight="medium" grow>{code()}</Txt>
+                <Button label={t("sharing.copyCode")} icon="copy" onPress={() => copyText(code())} />
+              </View>
+            )}
+          </If>
+          <If when={attempt()?.expiresAt}>
+            {(expires) => <Txt size="small" tone="3">{t("connect.codeExpires", { duration: formatDuration(Math.max(0, expires() - Date.now())) })}</Txt>}
+          </If>
+        </View>
+      </If>
     </Dialog>
   );
 }

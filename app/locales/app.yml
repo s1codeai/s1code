@@ -4871,16 +4871,16 @@ remote.noneHint:
   zh-CN: "点击「添加环境」与另一个环境配对，或通过 S1 Connect 连接。"
 
 remote.forget.title:
-  en: "Remove environment?"
-  zh-CN: "移除该环境？"
+  en: "Remove %{name} from this device?"
+  zh-CN: "从此设备移除 %{name}？"
 
 remote.forget.body:
-  en: "Its threads disappear from this device until you pair it again. Nothing on the remote machine is deleted."
-  zh-CN: "在重新配对前，它的对话不再显示在此设备上。远端机器上的内容不会被删除。"
+  en: "This forgets its pairing, credentials and cached threads here. Switch it off instead to keep it saved."
+  zh-CN: "这会忘记它在此设备上的配对、凭据和缓存的对话。若想保留，可以改为关闭它。"
 
 remote.forget.action:
-  en: "Remove"
-  zh-CN: "移除"
+  en: "Remove from this device"
+  zh-CN: "从此设备移除"
 
 remote.pair.title:
   en: "Add environment"
@@ -5030,10 +5030,6 @@ remote.pair.codePlaceholder:
   en: "ABCD2345EFGH"
   zh-CN: "ABCD2345EFGH"
 
-remote.rename:
-  en: "Rename"
-  zh-CN: "重命名"
-
 remote.route.add:
   en: "Add route"
   zh-CN: "添加路由"
@@ -5149,14 +5145,6 @@ remote.step.retry:
 remote.step.updateClient:
   en: "Update s1code on this device or the host"
   zh-CN: "更新本设备或宿主机上的 s1code"
-
-remote.switchOff:
-  en: "Switch off"
-  zh-CN: "关闭"
-
-remote.switchOn:
-  en: "Switch on"
-  zh-CN: "开启"
 
 remote.version:
   en: "s1-daemon %{version}"
@@ -5661,3 +5649,91 @@ connect.hostRequest.reject:
 connect.hostRequest.add:
   en: "Add machine"
   zh-CN: "添加机器"
+
+remote.forget.menu:
+  en: "Remove from this device…"
+  zh-CN: "从此设备移除…"
+
+remote.forget.relayBody:
+  en: "It stays on your S1 Connect account. Deregister it in Manage S1 Connect to remove it from the account."
+  zh-CN: "它仍会留在你的 S1 Connect 账号中。如需从账号移除，请在「管理 S1 Connect」中注销登记。"
+
+env.pin:
+  en: "Pin"
+  zh-CN: "置顶"
+
+env.unpin:
+  en: "Unpin"
+  zh-CN: "取消置顶"
+
+env.pinNamed:
+  en: "Pin %{name}"
+  zh-CN: "置顶 %{name}"
+
+env.unpinNamed:
+  en: "Unpin %{name}"
+  zh-CN: "取消置顶 %{name}"
+
+env.switchOnNamed:
+  en: "Switch on %{name}"
+  zh-CN: "开启 %{name}"
+
+env.switchOffNamed:
+  en: "Switch off %{name}"
+  zh-CN: "关闭 %{name}"
+
+env.pinned:
+  en: "Pinned"
+  zh-CN: "已置顶"
+
+env.others:
+  en: "Other environments"
+  zh-CN: "其他环境"
+
+env.rename.action:
+  en: "Rename…"
+  zh-CN: "重命名…"
+
+env.rename.title:
+  en: "Rename environment"
+  zh-CN: "重命名环境"
+
+env.rename.name:
+  en: "Name"
+  zh-CN: "名称"
+
+env.rename.placeholder:
+  en: "Machine name"
+  zh-CN: "机器名称"
+
+env.rename.hint:
+  en: "Every device shows this name. Leave it empty to use the machine name."
+  zh-CN: "所有设备都会显示这个名称。留空则使用机器名称。"
+
+env.rename.save:
+  en: "Save"
+  zh-CN: "保存"
+
+env.rename.tooLong:
+  en: "Use %{max} characters or fewer."
+  zh-CN: "请不超过 %{max} 个字符。"
+
+env.rename.notConnected:
+  en: "Connect to this environment to rename it."
+  zh-CN: "连接到此环境后才能重命名。"
+
+env.rename.hostTooOld:
+  en: "Update s1code on this environment to rename it."
+  zh-CN: "请先更新此环境上的 s1code 再重命名。"
+
+env.rename.noSettingsWrite:
+  en: "Your session on this environment cannot change its settings."
+  zh-CN: "你在此环境上的会话无权修改它的设置。"
+
+connect.browserHint:
+  en: "Finish signing in in your browser. This window closes on its own."
+  zh-CN: "请在浏览器中完成登录，完成后此窗口会自动关闭。"
+
+connect.openAgain:
+  en: "Open again"
+  zh-CN: "重新打开"
