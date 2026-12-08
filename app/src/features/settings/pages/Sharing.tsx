@@ -47,7 +47,10 @@ import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { Row, settingText, Target } from "../rows";
+import { openAccount } from "../../environments/Account";
 import { signedIn, signIn } from "../../environments/accountState";
+import { refreshCloudEnvironments, useCloudEnvironments } from "../../environments/CloudRows";
+import { type LinkFailure, LinkFailureNotice, TunnelUsage } from "../../environments/TunnelUsage";
 import { togglePinned } from "../../environments/actions";
 import { openRenameDialog } from "../../environments/RenameDialog";
 import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
@@ -273,7 +276,7 @@ const connectDescriptions: Record<ConnectTunnelState, () => string> = {
 
 function useConnectHost(envId: () => string) {
   const view = signal<ConnectHostView | null>(null);
-  const failure = signal<string | null>(null);
+  const failure = signal<LinkFailure | null>(null);
   watch(() => ({ envId: envId(), connection: environmentOf(envId())?.connection }), ({ envId: target }) => {
     const follow = { live: true };
     view.set(null);
@@ -287,7 +290,7 @@ function useConnectHost(envId: () => string) {
       }
     };
     run().catch(() => {
-      if (follow.live) failure.set(failureText(null));
+      if (follow.live) failure.set({ code: null });
     });
     return () => {
       follow.live = false;
@@ -296,9 +299,12 @@ function useConnectHost(envId: () => string) {
   const apply = (pending: Promise<ConnectHostView>) => {
     failure.set(null);
     pending.then((next) => {
-      if (next.error) failure.set(failureText(next.error));
-      else view.set(next);
-    }).catch(() => failure.set(failureText(null)));
+      if (next.error) failure.set({ code: next.error });
+      else {
+        view.set(next);
+        refreshCloudEnvironments();
+      }
+    }).catch(() => failure.set({ code: null }));
   };
   return { view, failure, apply };
 }
@@ -311,6 +317,7 @@ const isLinked = (view: ConnectHostView | null) => {
 };
 
 function ConnectRows(props: { envId: string; host: ConnectHostState }) {
+  const cloud = useCloudEnvironments();
   const current = () => props.host.view();
   const linked = () => isLinked(current());
   const description = () => {
@@ -332,7 +339,10 @@ function ConnectRows(props: { envId: string; host: ConnectHostState }) {
             <If when={linked() ? current()?.origin : undefined}>
               {(origin) => <Txt size="code" tone="3" lines={1} shrink testID="sharing-connect-origin">{origin()}</Txt>}
             </If>
-            <If when={props.host.failure()}>{(message) => <Txt size="small" tone="destructive">{message()}</Txt>}</If>
+            <If when={signedIn() && linked() ? cloud.loaded() : undefined}>
+              {(list) => <TunnelUsage used={list().tunnelsInUse} limit={list().tunnelLimit} />}
+            </If>
+            <LinkFailureNotice failure={props.host.failure()} onManage={openAccount} testID="sharing-connect-error" />
           </>
         }
         testID="sharing-connect-state"

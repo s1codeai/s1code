@@ -6012,6 +6012,10 @@ remote.failure.tunnelNotEnabled:
   en: "The host tunnel is disabled"
   zh-CN: "主机隧道已停用"
 
+remote.failure.tunnelLimit:
+  en: "This S1 Connect account has no tunnels left"
+  zh-CN: "这个 S1 Connect 账户的隧道已用完"
+
 connect.title:
   en: "S1 Connect"
   zh-CN: "S1 Connect"
@@ -6143,6 +6147,26 @@ connect.accountHint:
 connect.thisMachineNamed:
   en: "%{name} (this machine)"
   zh-CN: "%{name}（本机）"
+
+connect.tunnels.usage:
+  en: "%{used} of %{limit} tunnels in use"
+  zh-CN: "已用 %{used} / %{limit} 条隧道"
+
+connect.tunnels.managed:
+  en: "Tunnel"
+  zh-CN: "隧道"
+
+connect.tunnels.limitTitle:
+  en: "You're out of S1 Connect tunnels"
+  zh-CN: "S1 Connect 隧道已用完"
+
+connect.tunnels.limitBody:
+  en: "Deregister a machine you no longer use, or reach this one over Tailscale instead."
+  zh-CN: "注销一台不再使用的机器，或改用 Tailscale 连接这台机器。"
+
+connect.tunnels.manage:
+  en: "Manage machines"
+  zh-CN: "管理机器"
 
 connect.linkedAt:
   en: "Linked · %{age}"

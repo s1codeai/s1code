@@ -1,10 +1,12 @@
-import { openUrl, resource, signal, View } from "nsh";
+import { openUrl, resource, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, formatDuration } from "../../i18n/format";
 import { askConfirm } from "../../shared/confirm";
 import { connectConfigured } from "../../shared/connectConfig";
 import { copyText, reportAsync } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
+import { watch } from "../../lib/reactive";
+import { pending } from "../../lib/timers";
 import { approveConnectHostRequest, listConnectEnvironments, listConnectHostRequests, rejectConnectHostRequest, unlinkDiscoveredEnvironment } from "../../store/connect";
 import type { ActionResult, ConnectEnvironmentView, ConnectHostRequestView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -15,11 +17,37 @@ import { Menu, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { SettingCard, SettingRow } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
 import { account, accountName, cancelSignIn, signedIn, signIn, signInAttempt, signInError, signOut } from "./accountState";
+import { refreshCloudEnvironments } from "./CloudRows";
+import { TunnelUsage } from "./TunnelUsage";
 
 const accountOpen = signal(false);
 const listRevision = signal(0);
+const followUntil = signal(0);
+const POLL_MS = 10_000;
+const FOLLOW_MS = 120_000;
 
 export const openAccount = () => accountOpen.set(true);
+
+const refreshList = () => {
+  listRevision.update((value) => value + 1);
+  refreshCloudEnvironments();
+};
+
+const followNewMachine = () => followUntil.set(Date.now() + FOLLOW_MS);
+
+function pollAccount() {
+  if (accountOpen()) refreshList();
+  else if (Date.now() < followUntil()) void listConnectEnvironments().then(refreshCloudEnvironments).catch(() => {});
+  else followUntil.set(0);
+}
+
+function useAccountPolling() {
+  const poll = pending();
+  watch(() => signedIn() && (accountOpen() || followUntil() > 0), (active) => {
+    if (active) poll.every(POLL_MS, () => untracked(pollAccount));
+    else poll.cancel();
+  });
+}
 
 function Avatar() {
   const initial = () => accountName().trim().charAt(0).toUpperCase() || "S";
@@ -132,13 +160,17 @@ function RegisteredRow(props: { env: ConnectEnvironmentView }) {
       destructive: true,
     });
     if (accepted) reportAsync(unlinkDiscoveredEnvironment(props.env.envId).then((result) => {
-      listRevision.update((value) => value + 1);
+      refreshList();
       return result;
     }));
   };
   const linked = () => {
     const at = Date.parse(props.env.linkedAt);
-    return Number.isFinite(at) ? t("connect.linkedAt", { age: formatAge(at, Date.now()) }) : undefined;
+    const parts = [
+      Number.isFinite(at) ? t("connect.linkedAt", { age: formatAge(at, Date.now()) }) : null,
+      props.env.managedTunnel ? t("connect.tunnels.managed") : null,
+    ].filter((part) => part !== null);
+    return parts.length > 0 ? parts.join(" · ") : undefined;
   };
   return (
     <SettingRow
@@ -151,7 +183,7 @@ function RegisteredRow(props: { env: ConnectEnvironmentView }) {
   );
 }
 
-function HostRequestRow(props: { request: ConnectHostRequestView; busy: boolean; decide: (pending: Promise<ActionResult>) => void }) {
+function HostRequestRow(props: { request: ConnectHostRequestView; busy: boolean; decide: (decision: Promise<ActionResult>, approving: boolean) => void }) {
   const observed = () => [[props.request.city, props.request.country].filter(Boolean).join(", "), props.request.asOrganization]
     .filter(Boolean).join(" · ");
   const requested = () => {
@@ -179,9 +211,9 @@ function HostRequestRow(props: { request: ConnectHostRequestView; busy: boolean;
         </View>
       }
     >
-      <Button label={t("connect.hostRequest.reject")} disabled={props.busy} onPress={() => props.decide(rejectConnectHostRequest(props.request))} testID={`connect-host-request-reject-${props.request.requestId}`} />
+      <Button label={t("connect.hostRequest.reject")} disabled={props.busy} onPress={() => props.decide(rejectConnectHostRequest(props.request), false)} testID={`connect-host-request-reject-${props.request.requestId}`} />
       <If when={props.request.status === "pending" && props.request.code}>
-        <Button variant="solid" label={t("connect.hostRequest.add")} disabled={props.busy} onPress={() => props.decide(approveConnectHostRequest(props.request))} testID={`connect-host-request-add-${props.request.requestId}`} />
+        <Button variant="solid" label={t("connect.hostRequest.add")} disabled={props.busy} onPress={() => props.decide(approveConnectHostRequest(props.request), true)} testID={`connect-host-request-add-${props.request.requestId}`} />
       </If>
     </SettingRow>
   );
@@ -191,12 +223,13 @@ function HostRequests() {
   const requests = resource(() => (accountOpen() && signedIn() ? listRevision() : null), (revision) =>
     revision === null ? Promise.resolve(null) : listConnectHostRequests());
   const busy = signal(false);
-  const loaded = () => (requests.loading() ? undefined : requests() ?? undefined);
+  const loaded = () => requests() ?? undefined;
   const visible = () => (loaded()?.requests ?? []).filter((request) => request.status === "pending" || request.status === "approved");
-  const decide = (pending: Promise<ActionResult>) => {
+  const decide = (decision: Promise<ActionResult>, approving: boolean) => {
     busy.set(true);
-    reportAsync(pending.then((result) => {
-      listRevision.update((value) => value + 1);
+    reportAsync(decision.then((result) => {
+      if (approving && result.ok) followNewMachine();
+      refreshList();
       return result;
     })).finally(() => busy.set(false));
   };
@@ -219,7 +252,8 @@ function HostRequests() {
 export function AccountDialog() {
   const list = resource(() => (accountOpen() && signedIn() ? listRevision() : null), (revision) =>
     revision === null ? Promise.resolve(null) : listConnectEnvironments());
-  const loaded = () => (list.loading() ? undefined : list());
+  const loaded = () => list() ?? undefined;
+  useAccountPolling();
   return (
     <Dialog
       testID="connect-account-dialog"
@@ -232,10 +266,13 @@ export function AccountDialog() {
       <View class="gap-2">
         <View class="flex-row items-center gap-2">
           <Txt size="small" tone="3" grow>{t("connect.accountHint")}</Txt>
-          <IconButton icon="refresh" size={26} iconSize={14} label={t("connect.refresh")} onPress={() => listRevision.update((value) => value + 1)} testID="connect-account-refresh" />
+          <IconButton icon="refresh" size={26} iconSize={14} label={t("connect.refresh")} onPress={refreshList} testID="connect-account-refresh" />
         </View>
         <If when={account()?.relay}>
           {(relay) => <Txt size="small" tone="4">{t("connect.signedInVia", { relay: relay() })}</Txt>}
+        </If>
+        <If when={loaded() && !loaded()?.error ? loaded() : undefined}>
+          {(view) => <TunnelUsage used={view().tunnelsInUse} limit={view().tunnelLimit} />}
         </If>
         <HostRequests />
         <SettingCard>
