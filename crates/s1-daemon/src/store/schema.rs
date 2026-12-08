@@ -412,6 +412,8 @@ mod tests {
             let mut conn = Connection::open_in_memory().unwrap();
             conn.execute_batch(&format!(
                 "CREATE TABLE projects (project_id TEXT);
+                 CREATE TABLE trusted_devices (device_id TEXT PRIMARY KEY, device_name TEXT NOT NULL,
+                     x25519_pub BLOB NOT NULL, paired_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, revoked_at INTEGER);
                  CREATE TABLE threads (branch TEXT, worktree_path TEXT, {column} TEXT);
                  INSERT INTO threads (branch, {column}) VALUES ('topic', '{value}');
                  PRAGMA user_version = 25;"
