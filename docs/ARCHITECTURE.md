@@ -202,8 +202,8 @@ Daemon 在数据目录内的 `environment-id` 保存环境 UUID，并在 `secret
 { "stream": "thread:thr_01J", "seq": 143, "event": { } }
 ```
 
-- 连接建立后先交换 `hello`，协商协议版本。普通远程连接的票据请求与 WebSocket 升级遇到主版本不一致时返回 `426`。客户端可以用 `x-s1-maintenance: true` 申请绑定维护模式的票据，再以 `maintenance=true` 升级连接。直连与 Connect 共用这个入口。维护连接完成 `hello` 尝试后只开放 `daemon.info`、`daemon.release` 和 `daemon.update`，继续检查传输凭据与各项权限。Unix socket 的本机所有者在主版本不兼容时还可调用 `daemon.restart`。
-- 维护入口的请求头、升级查询参数和票据格式、`hello` 的 `protocol_mismatch` 参数（`daemon_version`、`protocol_version`、按会话权限裁剪的 `update`）、三个恢复 RPC 的请求与响应及 `hello.update_outcome` 的线格式跨主版本冻结。客户端用这些字段为较旧的 Daemon 计划更新，重启后通过正常会话取得快照、恢复订阅，并核验更新 ID、提交状态和版本。远端主版本较新时，界面提示更新当前应用。
+- 连接建立后先交换 `hello`，协商协议版本。普通远程连接的票据请求与 WebSocket 升级遇到主版本不一致时返回 `426`。客户端可以用 `x-s1-maintenance: true` 申请绑定维护模式的票据，再以 `maintenance=true` 升级连接。直连与 Connect 共用这个入口。维护连接完成 `hello` 尝试后只开放 `daemon.info`、`daemon.release` 和 `daemon.update`，继续检查传输凭据与各项权限。本机 `Unix socket` 核对对端进程的有效用户 ID，所有者在主版本不兼容时还可调用 `daemon.restart`。
+- 维护入口的请求头、升级查询参数和票据格式、`hello` 的 `protocol_mismatch` 参数（`daemon_version`、`protocol_version`、按会话权限裁剪的 `update`）、三个恢复 RPC 的请求与响应及 `hello.update_outcome` 的线格式跨主版本冻结。客户端用这些字段为较旧的 Daemon 计划更新，重启后通过正常会话取得快照、恢复订阅，并核验更新 ID、提交状态和版本。旧版握手只返回 `local_major` 时，客户端仍能指出哪一端需要升级。自动恢复需要主机明确声明更新能力。远端主版本较新时，界面提示更新当前应用。
 - 错误只带 `code` 与 `params`，不带句子。
 
 ### 7.2 两条事件流
@@ -458,7 +458,7 @@ Agent 进程随 Daemon 一起结束（Claude 由看护脚本在 Daemon 退出后
 
 更新时，launcher 经私有 IPC 接受请求并持久化待更新记录，然后停止旧子进程。它为当前更新 ID 拍摄 SQLite 主文件、WAL 和 SHM 的快照。候选子进程取得数据库独占锁并等到 launcher 确认后才打开数据库，防止 launcher 已退出的候选进程写入恢复后的库。候选子进程做好迁移并绑定监听器后发送 `prepared`，在收到 `committed` 前暂停接收请求和运行后台任务。试运行失败、超时或 launcher 在提交前中断时，launcher 在拉起原版本前恢复快照。快照覆盖 SQLite，数据目录中的其他文件继续由各自的机制管理。Connect 保留已登记的隧道和本地源端口。客户端用更新 ID 与重连时 `hello.update_outcome` 对账。
 
-launcher 在启动恢复、提交确认和回滚落盘后，持锁清理旧 runtime 与已结束更新的数据库快照。它保留当前版本、上一个成功提交前的版本、状态或 launcher 引用的版本，以及运行中的二进制所在目录。完成或暂存不足一小时的目录留待以后清理。有待处理更新时暂停清理。待删除目录先原子重命名，下次启动可继续清理中断后留下的目录。
+launcher 在启动恢复、提交确认和回滚落盘后，持锁清理旧 runtime 与已结束更新的数据库快照。它保留当前版本、上一个成功提交前的版本、状态或 launcher 引用的版本，以及运行中的二进制所在目录。完成或暂存不足一小时的目录留待以后清理。有待处理更新时暂停清理。待删除目录先原子重命名，下次启动可继续清理中断后留下的目录。`Linux` 在清理期间持有二进制的只写描述符，借助内核的可执行文件互斥保护当前进程命名空间以外的使用者。`macOS` 在重命名后复核进程引用，发现占用时还原本次移动的目录。
 
 ---
 
