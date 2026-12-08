@@ -221,7 +221,8 @@ mod tests {
         assert_eq!(links[0].snapshot.as_ref().unwrap().base_branch, "renamed");
         assert!(derived_stack(&links, &upper.identity.key).is_none());
 
-        let links = environment_links(vec![upper.clone()], &[lower.identity.key.clone()], [lower]);
+        let dismissed = lower.identity.key.clone();
+        let links = environment_links(vec![upper.clone()], &[dismissed], [lower]);
         assert!(derived_stack(&links, &upper.identity.key).is_none());
     }
 }
