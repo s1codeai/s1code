@@ -69,22 +69,22 @@ export function ConnectSetupDialog() {
       testID="connect-setup"
       open={step() !== null}
       title={t("connect.setup.title")}
-      closeLabel={t("common.close")}
+      dismissLabel={step() === "publish" ? t("connect.setup.notNow") : t("connect.setup.done")}
+      dismissTestID={step() === "publish" ? "connect-setup-later" : "connect-setup-done"}
       onOpen={() => {}}
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      actions={
+      status={
         <>
-          <View class="flex-1 flex-row items-center gap-2">
-            <Checkbox testID="connect-setup-hide" label={t("connect.setup.dontShow")} checked={hide()} onChange={hide.set} />
-            <Txt size="small" tone="3">{t("connect.setup.dontShow")}</Txt>
-          </View>
-          <If when={step() === "publish"} else={<Button variant="solid" label={t("connect.setup.done")} onPress={close} testID="connect-setup-done" />}>
-            <Button label={t("connect.setup.notNow")} onPress={close} testID="connect-setup-later" />
-            <Button variant="solid" label={t("connect.setup.continue")} busy={enable.busy()} disabled={enable.busy()} onPress={() => void enable()} testID="connect-setup-continue" />
-          </If>
+          <Checkbox testID="connect-setup-hide" label={t("connect.setup.dontShow")} checked={hide()} onChange={hide.set} />
+          <Txt size="small" tone="3">{t("connect.setup.dontShow")}</Txt>
         </>
+      }
+      actions={
+        <If when={step() === "publish"}>
+          <Button variant="solid" label={t("connect.setup.continue")} busy={enable.busy()} disabled={enable.busy()} onPress={() => void enable()} testID="connect-setup-continue" />
+        </If>
       }
     >
       <View class="gap-3">

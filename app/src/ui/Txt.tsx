@@ -1,4 +1,4 @@
-import { reduceMotion, Text, token, type JSX } from "nsh";
+import { reduceMotion, Text, token, View, type JSX } from "nsh";
 import { classes, textTone, type Tone } from "./styles";
 
 export type TxtSize = "ui" | "small" | "kbd" | "step" | "code" | "title" | "heading" | "display";
@@ -76,5 +76,24 @@ export function Txt(props: TxtProps) {
     >
       {props.children}
     </Text>
+  );
+}
+
+
+export function MiddleTxt(props: Pick<TxtProps, "size" | "tone" | "weight" | "grow" | "shrink" | "hoverTone" | "testID"> & { value: string }) {
+  const parts = () => {
+    const characters = Array.from(props.value);
+    if (characters.length <= 24) return { start: props.value, end: "" };
+    const endLength = Math.min(18, Math.floor(characters.length / 2));
+    return { start: characters.slice(0, -endLength).join(""), end: characters.slice(-endLength).join("") };
+  };
+  return (
+    <View testID={props.testID} accessibilityLabel={props.value} class="min-w-0 flex-row"
+      classList={{ "flex-1": props.grow === true, shrink: props.shrink === true }}>
+      <Txt size={props.size} tone={props.tone} weight={props.weight} hoverTone={props.hoverTone} shrink lines={1}>{parts().start}</Txt>
+      <If when={parts().end}>
+        {(end) => <Txt size={props.size} tone={props.tone} weight={props.weight} hoverTone={props.hoverTone} lines={1}>{end()}</Txt>}
+      </If>
+    </View>
   );
 }

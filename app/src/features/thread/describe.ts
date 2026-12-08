@@ -56,6 +56,7 @@ const systemTexts: Record<SystemCode, () => string> = {
   agentAuthRequired: () => t("system.authRequired"),
   sideChatContext: () => t("system.sideChatContext"),
   branchNotRenamed: () => t("system.branchNotRenamed"),
+  worktreeSubmodulesFailed: () => t("system.worktreeSubmodulesFailed"),
 };
 
 function systemText(code: SystemCode | null | undefined): string {

@@ -95,17 +95,29 @@ pub fn codex_additional_context() -> Value {
 }
 
 fn api_tool(tool: &Tool) -> ApiTool {
-    ApiTool::new(
+    let mut api_tool = ApiTool::new(
         advertised_name(&tool.name),
         tool.description.as_deref().unwrap_or_default(),
         Value::Object((*tool.input_schema).clone()),
-    )
+    );
+    if tool
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.0.get("anthropic/alwaysLoad"))
+        == Some(&Value::Bool(true))
+    {
+        api_tool.defer_loading = Some(false);
+    }
+    api_tool
 }
 
-pub fn s1_tools(harness: Harness, links: bool) -> Vec<ApiTool> {
+pub fn s1_tools(harness: Harness, links: bool, full_access: bool) -> Vec<ApiTool> {
     let mut capabilities = BTreeSet::from([Capability::Orchestration, Capability::Worktree]);
     if harness == Harness::Claude {
         capabilities.insert(Capability::BackgroundWait);
+    }
+    if full_access {
+        capabilities.insert(Capability::ProjectClone);
     }
     let scope = Scope {
         thread_id: ThreadId::from_raw("mcp-tool-use-eval"),
@@ -246,6 +258,7 @@ pub struct Environment {
 pub struct BaseKey {
     pub native_subagent: bool,
     pub links: bool,
+    pub full_access: bool,
 }
 
 impl BaseKey {
@@ -253,6 +266,7 @@ impl BaseKey {
         Self {
             native_subagent: case.setup.role == SetupRole::NativeSubagent,
             links: case.setup.linked_environments,
+            full_access: case.setup.full_access,
         }
     }
 }
@@ -326,8 +340,11 @@ impl Base {
             .split('\n')
             .filter(|name| !name.is_empty() && !is_s1_name(name))
             .collect();
-        let s1 = s1_tools(model.harness(), key.links);
-        let names = Self::deferred_names(&native_deferred, &s1);
+        let (eager, deferred_s1): (Vec<_>, Vec<_>) =
+            s1_tools(model.harness(), key.links, key.full_access)
+                .into_iter()
+                .partition(|tool| tool.defer_loading == Some(false));
+        let names = Self::deferred_names(&native_deferred, &deferred_s1);
         let append = if key.native_subagent {
             String::new()
         } else {
@@ -363,10 +380,10 @@ impl Base {
             .iter()
             .filter(|tool| !is_s1_name(&tool.name))
             .cloned()
+            .chain(eager)
             .collect();
-        let deferred = s1
-            .iter()
-            .cloned()
+        let deferred = deferred_s1
+            .into_iter()
             .chain(native_deferred.iter().map(|name| native_schema(name)))
             .collect();
         Ok(Self {

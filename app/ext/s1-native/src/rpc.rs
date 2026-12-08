@@ -16,6 +16,10 @@ impl Failure {
     pub fn text(&self, key: &str) -> Option<&str> {
         self.params.get(key).and_then(Value::as_str)
     }
+
+    pub fn number(&self, key: &str) -> Option<u32> {
+        u32::try_from(self.params.get(key)?.as_u64()?).ok()
+    }
 }
 
 impl From<FailureCode> for Failure {

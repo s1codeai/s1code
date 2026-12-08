@@ -1,19 +1,35 @@
 import { Client } from "s1-native";
 import { LOCAL } from "./session";
-import type { EditorKind, GitCommitOptions, GitDiffOptions, ProjectView, ThreadRef, ThreadView } from "./types";
+import type { EditorKind, GitStackedActionOptions, GitDiffOptions, HistoryLanesView, ProjectView, PublishRepositoryOptions, ThreadRef, ThreadView } from "./types";
 
 export const gitSummary = (thread: ThreadRef) => Client.gitSummary(thread.envId, thread.threadId);
 export const gitDiff = (thread: ThreadRef, options: GitDiffOptions) => Client.gitDiff(thread.envId, thread.threadId, options);
+export const gitHistory = (thread: ThreadRef, cursor: string | null, previous: HistoryLanesView | null) =>
+  Client.gitHistory(thread.envId, thread.threadId, cursor, previous);
 export const gitRefs = (thread: ThreadRef) => Client.gitRefs(thread.envId, thread.threadId);
+export const loadBranchPicker = (thread: ThreadRef, query: string, more: boolean, refresh: boolean) =>
+  Client.branchPickerLoad(thread.envId, thread.threadId, query, more, refresh);
+export const pickBranch = (thread: ThreadRef, name: string, create: boolean) =>
+  Client.branchPickerSelect(thread.envId, thread.threadId, name, create);
 export const gitCommits = (thread: ThreadRef, base?: string) => Client.gitCommits(thread.envId, thread.threadId, base ?? null);
 
 export const refreshGitStatus = (thread: ThreadRef) => Client.refreshGitStatus(thread.envId, thread.threadId);
 export const gitActionInfo = (thread: ThreadView) => Client.gitActionInfo(thread.envId, thread.threadId);
-export const gitCommit = (thread: ThreadView, options: GitCommitOptions) => Client.gitCommit(thread.envId, thread.threadId, options);
+export const vcsInit = (envId: string, cwd: string) => Client.vcsInit(envId, cwd);
+export const publishRepositoryPreview = (envId: string, repository: string) => Client.publishRepositoryPreview(envId, repository);
+export const publishRepository = (envId: string, cwd: string, options: PublishRepositoryOptions) =>
+  Client.publishRepository(envId, cwd, options);
+export const gitRunStackedAction = (thread: ThreadView, options: Omit<GitStackedActionOptions, "projectId">) =>
+  Client.gitRunStackedAction(thread.envId, thread.threadId, {
+    ...options, projectId: thread.projectId,
+  });
 export const gitCommitMessage = (thread: ThreadView, filePaths: string[]) => Client.gitCommitMessage(thread.envId, thread.threadId, filePaths);
 export const gitPull = (thread: ThreadView) => Client.gitPull(thread.envId, thread.threadId);
-export const gitPush = (thread: ThreadView, expectedBranch: string | null | undefined, confirmDefault: boolean, confirmedDestination?: string) =>
-  Client.gitPush(thread.envId, thread.threadId, expectedBranch ?? null, confirmDefault, confirmedDestination ?? null);
+export const onGitAutoPull = (listener: Parameters<typeof Client.onGitAutoPull>[1]) => Client.onGitAutoPull(LOCAL, listener);
+export const newGitActionId = (envId: string) => Client.newGitActionId(envId);
+export const gitProgress = (thread: ThreadRef) => Client.gitProgress(thread.envId, thread.threadId);
+export const onGitProgress = (thread: ThreadRef, listener: Parameters<typeof Client.onGitProgress>[2]) =>
+  Client.onGitProgress(thread.envId, thread.threadId, listener);
 
 export const workspaceEntries = (thread: ThreadRef, dir: string) => Client.workspaceEntries(thread.envId, thread.threadId, dir);
 export const workspaceSearch = (thread: ThreadRef, query: string, limit: number) =>

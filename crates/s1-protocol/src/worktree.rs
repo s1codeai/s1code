@@ -13,10 +13,21 @@ crate::string_enum! {
     pub enum WorktreeSetup {
         FetchingBase => "fetching_base",
         Creating => "creating",
+        Submodules => "submodules",
         Naming => "naming",
         Cancelling => "cancelling",
         Cancelled => "cancelled",
         Failed => "failed",
+        SparsePatternsUnavailable => "sparse_patterns_unavailable",
+    }
+}
+
+impl WorktreeSetup {
+    pub fn is_stopped(self) -> bool {
+        matches!(
+            self,
+            Self::Cancelled | Self::Failed | Self::SparsePatternsUnavailable
+        )
     }
 }
 
@@ -137,6 +148,7 @@ pub enum WorktreeProtection {
     NotLinked,
     External,
     NestedRepository,
+    Submodules,
     Dirty,
     IgnoredFiles,
     Running,

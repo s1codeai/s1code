@@ -13,7 +13,7 @@ import { openSettings } from "../../shared/dialogs";
 import { retry } from "../environments/actions";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { copyText, reveal } from "../../shared/feedback";
-import { environmentName, shortPath, workspaceName } from "../../shared/names";
+import { environmentName, shortPath, shortRef, workspaceName } from "../../shared/names";
 import { detailsRowVisible, resetDetailsRows, setDetailsRowVisible, type DetailsRow } from "../../shared/layout";
 import { openWorkbench } from "../../shared/panes";
 import { summaryOf } from "./git";
@@ -21,8 +21,11 @@ import { requestDiffScope } from "./diff";
 import { Crew, SideChats } from "./AgentCrew";
 import { ContextRow } from "./ContextRow";
 import { GitActions } from "./GitActions";
+import { PullRequestDetailsRow } from "./PullRequestPanel";
+import { IssueDetailsRow } from "../thread/Issues";
 import { DetailRow, Divider, MenuRow, SplitRow } from "./DetailsParts";
 import { canMoveToWorktree, moveThreadToWorktree } from "../sidebar/worktree";
+import { BranchPopover, canOpenBranchPicker } from "./BranchPicker";
 
 function EnvironmentRow(props: { thread: ThreadView }) {
   const env = () => environmentOf(props.thread.envId);
@@ -112,9 +115,10 @@ function CheckoutRow(props: { thread: ThreadView }) {
   const inWorktree = () => props.thread.worktreePath != null;
   const place = () => (inWorktree() ? t("details.checkout.worktree") : t("details.checkout.local"));
   const isRepo = () => branch() !== undefined;
+  const placeLabel = <Txt testID="details-checkout-place" size="small" tone="3" lines={1}>{place()}</Txt>;
   const trigger = (
     <MenuRow testID="details-checkout">
-      <Icon name={isRepo() ? "branch" : "folder"} size={14} tone="3" hoverTone="1" />
+      <Icon name={isRepo() ? "branch" : "folder"} size={16} tone="3" hoverTone="1" />
       <If
         when={branch()}
         else={
@@ -130,16 +134,12 @@ function CheckoutRow(props: { thread: ThreadView }) {
         )}
       </If>
       <If when={isRepo()}>
-        <Txt testID="details-checkout-place" size="small" tone="3" lines={1}>
-          {place()}
-        </Txt>
+        {placeLabel}
       </If>
     </MenuRow>
   );
-  return (
-    <If when={root()}>
-      {(path) => (
-        <Menu label={t("details.checkout.menu")} align="end" testID="details-checkout-menu" trigger={trigger}>
+  const menuItems = (path: () => string) => (
+    <>
           <MenuNote text={shortPath(path())} />
           <If when={isRepo()}>
             <MenuItem
@@ -163,10 +163,47 @@ function CheckoutRow(props: { thread: ThreadView }) {
             <MenuItem icon="external" label={t("settings.workspace.reveal")} testID="details-location-reveal" onSelect={() => reveal(path())} />
           </If>
           <MenuItem icon="copy" label={t("workspace.copyPath")} testID="details-location-copy" onSelect={() => copyText(path())} />
+          <If when={summaryOf(props.thread)?.repo || props.thread.gitStatus}>
+            <MenuItem icon="commit" label={t("workbench.history")} testID="details-open-history" onSelect={() => openWorkbench("history")} />
+          </If>
           <If when={checkedOut()}>
             {(name) => <MenuItem icon="branch" label={t("details.copyBranch")} testID="details-copy-branch" onSelect={() => copyText(name())} />}
           </If>
-        </Menu>
+    </>
+  );
+  return (
+    <If when={root()}>
+      {(path) => (
+        <If when={props.thread.branchPickerAvailable} else={
+          <Menu label={t("details.checkout.menu")} align="end" testID="details-checkout-menu" trigger={trigger}>
+            {menuItems(path)}
+          </Menu>
+        }>
+          <View testID="details-checkout">
+            <SplitRow
+              icon="branch"
+              middle
+              label={branch() ?? t("envbar.detached")}
+              accessibilityLabel={t("branchPicker.switch")}
+              detail={placeLabel}
+              disabled={!canOpenBranchPicker(props.thread)}
+              menuLabel={t("details.checkout.menu")}
+              menuTestID="details-checkout-menu"
+              triggerTestID="details-checkout-options"
+              renderControl={(body) => (
+                <BranchPopover thread={props.thread} placement="bottom" trigger={
+                  <View testID="details-branch-picker" accessibilityLabel={t("branchPicker.switch")}
+                    class="min-w-0 flex-1 rounded-l-lg hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus ring-inset ring-offset-1"
+                    classList={{ "opacity-65": !canOpenBranchPicker(props.thread) }}>
+                    {body}
+                  </View>
+                } />
+              )}
+            >
+              {menuItems(path)}
+            </SplitRow>
+          </View>
+        </If>
       )}
     </If>
   );
@@ -174,33 +211,35 @@ function CheckoutRow(props: { thread: ThreadView }) {
 
 function ChangesRow(props: { thread: ThreadView }) {
   const summary = () => summaryOf(props.thread);
+  const changes = () => props.thread.gitStatus?.branchChanges;
+  const baseRef = () => changes()?.baseRef ?? summary()?.baseRef;
+  const inserted = () => changes()?.lines.insertions ?? summary()?.againstBase.additions ?? 0;
+  const deleted = () => changes()?.lines.deletions ?? summary()?.againstBase.deletions ?? 0;
   return (
-    <If when={summary()?.repo ? summary() : null}>
-      {(value) => (
-        <DetailRow
-          icon="diff"
-          label={t("details.changes")}
-          testID="details-changes"
-          detail={
-            <View class="shrink-0 flex-row items-center gap-2">
-              <If when={value().baseRef}>
-                {(base) => (
-                  <Txt size="small" tone="4" lines={1}>
-                    {t("details.against", { base: base() })}
-                  </Txt>
-                )}
-              </If>
-              <If when={value().againstBase.additions + value().againstBase.deletions > 0}>
-                <DiffCounts added={value().againstBase.additions} removed={value().againstBase.deletions} />
-              </If>
-            </View>
-          }
-          onPress={() => {
-            requestDiffScope("base");
-            openWorkbench("changes");
-          }}
-        />
-      )}
+    <If when={summary()?.repo || props.thread.gitStatus}>
+      <DetailRow
+        icon="diff"
+        label={t("details.changes")}
+        testID="details-changes"
+        detail={
+          <View class="shrink-0 flex-row items-center gap-2">
+            <If when={baseRef()}>
+              {(base) => (
+                <Txt size="small" tone="4" lines={1}>
+                  {t("details.against", { base: shortRef(base()) })}
+                </Txt>
+              )}
+            </If>
+            <If when={inserted() + deleted() > 0}>
+              <DiffCounts added={inserted()} removed={deleted()} />
+            </If>
+          </View>
+        }
+        onPress={() => {
+          requestDiffScope(baseRef() ? "base" : "uncommitted");
+          openWorkbench("changes");
+        }}
+      />
     </If>
   );
 }
@@ -209,13 +248,15 @@ const rowLabels: Record<DetailsRow, () => string> = {
   location: () => t("details.row.location"),
   editor: () => t("details.row.editor"),
   branch: () => t("details.row.branch"),
+  pr: () => t("workbench.pr"),
+  issues: () => t("issue.issues"),
   changes: () => t("details.row.changes"),
   git: () => t("git.action.label"),
   subagents: () => t("details.row.subagents"),
   context: () => t("details.row.context"),
 };
 
-const ROWS: DetailsRow[] = ["location", "editor", "branch", "changes", "git", "subagents", "context"];
+const ROWS: DetailsRow[] = ["location", "editor", "branch", "pr", "issues", "changes", "git", "subagents", "context"];
 
 function RowsMenu() {
   return (
@@ -256,6 +297,14 @@ export function DetailsCard(props: { maxHeight: number }) {
                 </If>
                 <If when={detailsRowVisible("branch")}>
                   <CheckoutRow thread={thread()} />
+                </If>
+                <If when={detailsRowVisible("pr") ? thread().pullRequests[0] : null}>
+                  {(pr) => <PullRequestDetailsRow thread={thread()} pr={pr()} />}
+                </If>
+                <If when={detailsRowVisible("issues")}>
+                  <Each of={thread().issues} key={(link) => link.url}>
+                    {(link) => <IssueDetailsRow thread={thread()} issue={link()} />}
+                  </Each>
                 </If>
                 <If when={detailsRowVisible("changes")}>
                   <ChangesRow thread={thread()} />

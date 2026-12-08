@@ -2,14 +2,17 @@ use nsh_core::prelude::*;
 use s1_client_core::{Link, OfflineReason as Offline};
 use s1_protocol::model::{AgentInfo, ModelInfo, ProjectSummary};
 use s1_protocol::ops::DaemonInfo;
-use s1_protocol::settings::{AgentSettings, Settings};
+use s1_protocol::project_clone::ProjectCloneSnapshot;
+use s1_protocol::settings::{AgentSettings, DEFAULT_BRANCH_NAME_PREFIX, DiffSettings, Settings};
 use s1_protocol::{LimitWindow, ServiceTier, UsageLimits};
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
-    AgentKind, AgentStatus, Connection, EnvironmentKind, FailureCode, FollowUp, LimitWindowKind,
-    OfflineReason, PermissionMode, ProjectKind, ProviderAuthStatus, ProviderState,
-    ProviderStatusMessage, Transport,
+    AgentKind, AgentStatus, BranchNamingMode, Connection, DefaultPullRequestMergeMethod,
+    DiffColorScheme, DiffLayout, EnvironmentKind, FailureCode, FollowUp, LimitWindowKind,
+    OfflineReason, PermissionMode, ProjectClonePhase, ProjectCloneStage, ProjectKind,
+    ProviderAuthStatus, ProviderState, ProviderStatusMessage, SourceControlWritingStyleMode,
+    Transport, WorktreeSubmodules,
 };
 use crate::worktree::WorktreeCleanupRulesView;
 
@@ -368,6 +371,7 @@ pub struct AgentView {
     pub agent_id: String,
     pub name: String,
     pub available: bool,
+    pub text_model: Option<String>,
     pub status: AgentStatus,
     pub probe_pending: bool,
     pub version: Option<String>,
@@ -458,6 +462,7 @@ pub struct CustomModelNameView {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SettingsView {
+    pub github_app_configured: bool,
     pub usage_price_overrides: Vec<UsagePriceView>,
     pub default_agent_id: String,
     pub default_permission: PermissionMode,
@@ -465,11 +470,74 @@ pub struct SettingsView {
     pub default_follow_up: FollowUp,
     pub keep_awake: bool,
     pub health_check_minutes: u32,
+    pub automatic_git_fetch_seconds: f64,
+    pub diff: DiffSettingsView,
+    pub diff_defaults: DiffSettingsView,
+    pub default_auto_pull: bool,
+    pub default_merge_method: DefaultPullRequestMergeMethod,
+    pub remove_agent_credits_on_merge: bool,
+    pub project_repository_defaults: Vec<ProjectRepositoryDefaultsView>,
+    pub project_auto_pull_overrides: Vec<ProjectAutoPullOverrideView>,
+    pub branch_naming_mode: BranchNamingMode,
+    pub branch_name_prefix: String,
+    pub branch_name_instructions: String,
+    pub default_branch_name_prefix: String,
+    pub project_branch_naming_overrides: Vec<ProjectBranchNamingOverrideView>,
     pub worktrees_directory: String,
     pub worktree_cleanup: WorktreeCleanupRulesView,
     pub default_to_worktree: bool,
     pub new_worktrees_start_from_origin: bool,
+    pub worktree_submodules: WorktreeSubmodules,
+    pub source_control_writing_mode: SourceControlWritingStyleMode,
+    pub source_control_custom_instructions: String,
+    pub follow_change_request_templates: bool,
+    pub source_control_writer_model_selection: Option<ModelSelectionView>,
+    pub text_generation_model_selection: Option<ModelSelectionView>,
+    pub add_project_base_directory: String,
+    pub ghq_clone_layout: bool,
     pub agents: Vec<AgentSettingsView>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct DiffSettingsView {
+    pub layout: DiffLayout,
+    pub color_scheme: DiffColorScheme,
+    pub ignore_whitespace: bool,
+    pub files_collapsed: bool,
+    pub wrap_lines: bool,
+    pub pull_request_links_open_in_app: bool,
+    pub proactive_panels: bool,
+}
+
+view_from!(DiffSettings => DiffSettingsView {
+    layout,
+    color_scheme,
+    ignore_whitespace,
+    files_collapsed,
+    wrap_lines,
+    pull_request_links_open_in_app,
+    proactive_panels,
+});
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProjectRepositoryDefaultsView {
+    pub project_id: String,
+    pub default_merge_method: Option<DefaultPullRequestMergeMethod>,
+    pub remove_agent_credits_on_merge: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProjectAutoPullOverrideView {
+    pub project_id: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProjectBranchNamingOverrideView {
+    pub project_id: String,
+    pub mode: Option<BranchNamingMode>,
+    pub prefix: Option<String>,
+    pub instructions: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -495,6 +563,18 @@ pub struct ProjectView {
     pub workspace_root: String,
     pub kind: ProjectKind,
     pub default_agent_id: Option<String>,
+    pub worktree_sparse_patterns_path: Option<String>,
+    pub clone_status: Option<ProjectCloneView>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProjectCloneView {
+    pub phase: ProjectClonePhase,
+    pub stage: ProjectCloneStage,
+    pub percent: Option<u32>,
+    pub detail: Option<String>,
+    pub stalled: bool,
+    pub error_detail: Option<String>,
 }
 
 fn offline(reason: Offline) -> (OfflineReason, Option<FailureCode>) {
@@ -547,7 +627,11 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
     }
 }
 
-pub fn project(env_id: &str, p: &ProjectSummary) -> ProjectView {
+pub fn project(
+    env_id: &str,
+    p: &ProjectSummary,
+    clone_status: Option<&ProjectCloneSnapshot>,
+) -> ProjectView {
     ProjectView {
         env_id: env_id.to_owned(),
         project_id: p.project_id.to_string(),
@@ -555,6 +639,20 @@ pub fn project(env_id: &str, p: &ProjectSummary) -> ProjectView {
         workspace_root: p.workspace_root.clone(),
         kind: p.kind.into(),
         default_agent_id: p.default_agent_id.clone(),
+        worktree_sparse_patterns_path: p.worktree_sparse_patterns_path.clone(),
+        clone_status: clone_status.map(|status| ProjectCloneView {
+            phase: status.phase.into(),
+            stage: status.stage.into(),
+            percent: status.percent.map(u32::from),
+            detail: status.detail.clone(),
+            stalled: status.stalled.unwrap_or(false),
+            error_detail: status
+                .error
+                .as_ref()
+                .and_then(|error| error.params.get("detail"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+        }),
     }
 }
 
@@ -595,6 +693,7 @@ pub fn agent(a: &AgentInfo) -> AgentView {
         agent_id: a.agent_id.clone(),
         name: a.name.clone(),
         available: a.available,
+        text_model: a.text_model.clone(),
         status: a.status.into(),
         probe_pending: a.probe_pending,
         version: a.version.clone(),
@@ -667,30 +766,102 @@ fn agent_settings(a: &AgentSettings, settings: &Settings) -> AgentSettingsView {
     }
 }
 
+fn usage_price_overrides(s: &Settings) -> Vec<UsagePriceView> {
+    s.usage_price_overrides
+        .iter()
+        .map(|(model, price)| UsagePriceView {
+            model: model.clone(),
+            input: price.input as f64 / 1e9,
+            output: price.output as f64 / 1e9,
+            cache_read: price.cache_read.map(|v| v as f64 / 1e9),
+            cache_write: price.cache_write.map(|v| v as f64 / 1e9),
+        })
+        .collect()
+}
+
+fn project_repository_defaults(s: &Settings) -> Vec<ProjectRepositoryDefaultsView> {
+    s.git
+        .project_settings_overrides
+        .iter()
+        .filter(|(_, patch)| {
+            patch.default_merge_method.is_some() || patch.remove_agent_credits_on_merge.is_some()
+        })
+        .map(|(id, patch)| ProjectRepositoryDefaultsView {
+            project_id: id.to_string(),
+            default_merge_method: patch.default_merge_method.map(Into::into),
+            remove_agent_credits_on_merge: patch.remove_agent_credits_on_merge,
+        })
+        .collect()
+}
+
 pub fn settings(s: &Settings) -> SettingsView {
     SettingsView {
-        usage_price_overrides: s
-            .usage_price_overrides
-            .iter()
-            .map(|(model, price)| UsagePriceView {
-                model: model.clone(),
-                input: price.input as f64 / 1e9,
-                output: price.output as f64 / 1e9,
-                cache_read: price.cache_read.map(|v| v as f64 / 1e9),
-                cache_write: price.cache_write.map(|v| v as f64 / 1e9),
-            })
-            .collect(),
+        github_app_configured: s
+            .github_app
+            .client_id
+            .as_ref()
+            .is_some_and(|id| !id.trim().is_empty()),
+        usage_price_overrides: usage_price_overrides(s),
         default_agent_id: text(&s.defaults.agent_id),
         default_permission: s.permission_mode().into(),
         follow_up: s.follow_up().into(),
         default_follow_up: s1_protocol::settings::FollowUp::default().into(),
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
+        automatic_git_fetch_seconds: s.git.automatic_git_fetch_interval.0 as f64 / 1_000.0,
+        diff: s.diff.into(),
+        diff_defaults: DiffSettings::default().into(),
+        default_auto_pull: s.git.default_auto_pull,
+        default_merge_method: s.git.default_merge_method.into(),
+        remove_agent_credits_on_merge: s.git.remove_agent_credits_on_merge,
+        project_repository_defaults: project_repository_defaults(s),
+        project_auto_pull_overrides: s
+            .git
+            .project_settings_overrides
+            .iter()
+            .filter_map(|(project_id, patch)| {
+                Some(ProjectAutoPullOverrideView {
+                    project_id: project_id.to_string(),
+                    enabled: patch.default_auto_pull?,
+                })
+            })
+            .collect(),
+        branch_naming_mode: s.git.branch_naming_mode.into(),
+        branch_name_prefix: s.git.branch_name_prefix.clone(),
+        branch_name_instructions: s.git.branch_name_instructions.clone(),
+        default_branch_name_prefix: DEFAULT_BRANCH_NAME_PREFIX.to_owned(),
+        project_branch_naming_overrides: s
+            .git
+            .project_settings_overrides
+            .iter()
+            .map(|(id, overrides)| ProjectBranchNamingOverrideView {
+                project_id: id.to_string(),
+                mode: overrides.branch_naming_mode.map(Into::into),
+                prefix: overrides.branch_name_prefix.clone(),
+                instructions: overrides.branch_name_instructions.clone(),
+            })
+            .collect(),
         worktrees_directory: s.worktrees_directory.clone(),
         worktree_cleanup: (&s.worktree_cleanup).into(),
         default_to_worktree: s.worktree_launch.mode
             == Some(s1_protocol::settings::ThreadEnvMode::Worktree),
         new_worktrees_start_from_origin: s.worktree_launch.start_from_origin.unwrap_or(true),
+        worktree_submodules: s.worktree_submodules.into(),
+        source_control_writing_mode: s.source_control_writing_style.mode.into(),
+        source_control_custom_instructions: s
+            .source_control_writing_style
+            .custom_instructions
+            .clone(),
+        source_control_writer_model_selection: s
+            .source_control_writer_model_selection
+            .clone()
+            .map(Into::into),
+        follow_change_request_templates: s
+            .source_control_writing_style
+            .follow_change_request_templates,
+        text_generation_model_selection: s.text_generation_model_selection.clone().map(Into::into),
+        add_project_base_directory: s.add_project_base_directory.clone(),
+        ghq_clone_layout: s.ghq_clone_layout,
         agents: s
             .agents
             .iter()

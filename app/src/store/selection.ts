@@ -2,10 +2,15 @@ import { batch, signal } from "nsh";
 import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
 import { threadModel } from "./models";
-import { agentsIn, allThreads, connect, LOCAL, onThreadsArrived, settings } from "./session";
-import type { ModelSelectionView, ThreadView, WorkspaceRequest } from "./types";
+import { agentsIn, allThreads, connect, environmentOf, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settings, workspacesIn } from "./session";
+import type { ForgeListKind, ModelSelectionView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
+
+export const forgePage = signal<ForgeListKind | null>(null);
 
 const composingNew = signal(false);
+const issueSeed = signal<{ projectId: string; url: string } | null>(null);
+export const draftIssue = () => issueSeed();
+export const clearDraftIssue = () => issueSeed.set(null);
 const preferredProjectSignal = signal<string | null>(null);
 const newThreadEnvSignal = signal<string>(LOCAL);
 const workspaceSeed = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
@@ -23,7 +28,10 @@ export const item = mainFeed.item;
 export const isComposingNew = () => composingNew();
 export const preferredProject = () => preferredProjectSignal();
 export const setPreferredProject = (projectId: string | null) => preferredProjectSignal.set(projectId);
-export const newThreadEnv = () => newThreadEnvSignal();
+export function newThreadEnv(): string {
+  const envId = newThreadEnvSignal();
+  return environmentOf(envId) ? envId : LOCAL;
+}
 export function setNewThreadEnv(envId: string) {
   if (envId === newThreadEnvSignal()) return;
   batch(() => {
@@ -32,6 +40,20 @@ export function setNewThreadEnv(envId: string) {
     workspaceSeed.set(null);
   });
 }
+
+export function newThreadUsesScratch(): boolean {
+  const envId = newThreadEnv();
+  const preferred = preferredProject();
+  return preferred === NO_WORKSPACE || (preferred !== null && preferred === scratchProjectIn(envId)?.projectId) || workspacesIn(envId).length === 0;
+}
+
+export function newThreadProject() {
+  const envId = newThreadEnv();
+  if (newThreadUsesScratch()) return scratchProjectIn(envId);
+  const list = workspacesIn(envId);
+  return list.find((project) => project.projectId === preferredProject()) ?? list[0];
+}
+
 export const draftWorkspaceSeed = () => workspaceSeed();
 export const clearDraftWorkspaceSeed = () => workspaceSeed.set(null);
 export const draftAgentId = () => draftAgent();
@@ -45,20 +67,27 @@ export function newThreadSelection(projectAgent?: string, envId: string = LOCAL)
 }
 
 export function openThread(threadId: string, envId: string = LOCAL) {
-  composingNew.set(false);
-  if (mainFeed.watch(envId, threadId)) void Client.refreshGitStatus(envId, threadId);
+  batch(() => {
+    forgePage.set(null);
+    composingNew.set(false);
+    if (mainFeed.watch(envId, threadId)) void Client.refreshGitStatus(envId, threadId);
+  });
 }
 
 export function startNewThread(projectId?: string, providerId?: string, envId?: string) {
-  const thread = currentThread();
-  carriedModel.set(thread ? threadModel(thread) : undefined);
-  draftAgent.set(providerId ?? null);
-  draftRevision.update((revision) => revision + 1);
-  workspaceSeed.set(null);
-  if (envId) newThreadEnvSignal.set(envId);
-  if (projectId) preferredProjectSignal.set(projectId);
-  mainFeed.close();
-  composingNew.set(true);
+  batch(() => {
+    forgePage.set(null);
+    const thread = currentThread();
+    carriedModel.set(thread ? threadModel(thread) : undefined);
+    draftAgent.set(providerId ?? null);
+    draftRevision.update((revision) => revision + 1);
+    workspaceSeed.set(null);
+    clearDraftIssue();
+    if (envId) newThreadEnvSignal.set(envId);
+    if (projectId) preferredProjectSignal.set(projectId);
+    mainFeed.close();
+    composingNew.set(true);
+  });
 }
 
 export function startNewThreadOnBranch(thread: ThreadView) {
@@ -73,6 +102,28 @@ export function startNewThreadOnBranch(thread: ThreadView) {
         startFromOrigin: false,
       },
     });
+  });
+}
+
+export function startNewThreadFromPullRequest(projectId: string, checkout: PullRequestCheckoutView) {
+  batch(() => {
+    startNewThread(projectId);
+    workspaceSeed.set({
+      projectId,
+      request: {
+        mode: checkout.worktreePath ? "existingWorktree" : "root",
+        path: checkout.worktreePath,
+        branch: checkout.branch,
+        pullRequestCheckout: checkout,
+      },
+    });
+  });
+}
+
+export function startNewThreadFromIssue(projectId: string, url: string) {
+  batch(() => {
+    startNewThread(projectId);
+    issueSeed.set({ projectId, url });
   });
 }
 

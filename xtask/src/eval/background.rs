@@ -88,10 +88,7 @@ impl BackgroundWait {
         let definition =
             catalog::definition(TOOL).ok_or_else(|| daemon("the catalog has no definition"))?;
         let args = input.as_object().cloned().unwrap_or_default();
-        let cx = Context {
-            engine: &self.engine,
-            scope: &self.scope,
-        };
+        let cx = Context::new(&self.engine, &self.scope);
         let outcome = match catalog::normalize_arguments(definition, args) {
             Ok(args) => tools::call(&cx, ToolName::BackgroundWait, args).await,
             Err(message) => Err(CallError::Arguments(message)),
@@ -111,6 +108,9 @@ impl BackgroundWait {
             }
             Err(CallError::Failed(error)) => {
                 ToolAnswer::error(serde_json::to_string(&FailurePayload::from(&error))?)
+            }
+            Err(CallError::InputRequired(_)) => {
+                return Err(daemon("background wait requested input"));
             }
         })
     }

@@ -8,16 +8,24 @@ use s1_daemon::engine::Engine;
 use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
+use s1_protocol::event::EnvEvent;
+use s1_protocol::model::ThreadSummary;
 use s1_protocol::ops::{
-    AgentWorkspaceCatalog, EditorList, EditorOpen, Empty, GitCommitsList, GitDiffGet, GitRefsList,
-    GitSummaryGet, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, ThreadRef,
-    WorkspaceEntriesList, WorkspaceSearchQuery,
+    AgentWorkspaceCatalog, EditorList, EditorOpen, Empty, EnvSubscribe, GitCommitsList, GitDiffGet,
+    GitRefsList, GitSummaryGet, MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams,
+    SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadMoveToWorktree, ThreadRef,
+    ThreadSelectBranch, ThreadSubscribe, ThreadSubscribeParams, ThreadUnsubscribe, VcsCreateRef,
+    VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
+use s1_protocol::rpc::EventFrame;
+use s1_protocol::settings::{GitFetchInterval, ProjectAutoPullUpdate, SettingsUpdateParams};
 use s1_protocol::workbench::{
     DiffScope, EditorKind, EditorOpenParams, EntryKind, GitCommitsParams, GitDiff, GitDiffParams,
-    GitFileStatus, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearchKind,
-    WorkspaceSearchParams, WorkspaceSearchRoot,
+    GitFileStatus, ThreadSelectBranchParams, VcsCreateRefParams, VcsListRefsParams,
+    VcsListRefsResult, VcsRefFailure, VcsRefKind, VcsSwitchRefParams, WorkspaceEntries,
+    WorkspaceEntriesParams, WorkspaceSearchKind, WorkspaceSearchParams, WorkspaceSearchRoot,
 };
+use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 use s1_protocol::{ProjectSummary, SkillScope, ThreadId, WorkspaceCatalogParams};
 use s1_transport::Connection;
 
@@ -25,6 +33,7 @@ mod common;
 
 struct Harness {
     client: DaemonClient,
+    events: tokio::sync::mpsc::UnboundedReceiver<EventFrame>,
     project: ProjectSummary,
     thread: ThreadId,
     dir: tempfile::TempDir,
@@ -79,9 +88,10 @@ fn repo(dir: &Path) {
 async fn setup(init: impl FnOnce(&Path)) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let engine = Engine::new(store, common::fake_launcher(Duration::ZERO), "test");
+    engine.start_project_auto_pull();
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(engine, Connection::new(server_io)));
-    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    let (client, events) = DaemonClient::over(Connection::new(client_io));
     client.hello("workbench").await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     init(dir.path());
@@ -109,6 +119,7 @@ async fn setup(init: impl FnOnce(&Path)) -> Harness {
         .unwrap();
     Harness {
         client,
+        events,
         project,
         thread: thread.thread_id,
         dir,
@@ -116,6 +127,69 @@ async fn setup(init: impl FnOnce(&Path)) -> Harness {
 }
 
 impl Harness {
+    fn project_checkout(&self) -> WorkspaceSearchRoot {
+        WorkspaceSearchRoot::ProjectId(self.project.project_id.clone())
+    }
+
+    fn thread_checkout(&self) -> WorkspaceSearchRoot {
+        WorkspaceSearchRoot::ThreadId(self.thread.clone())
+    }
+
+    async fn list_refs(&self, edit: impl FnOnce(&mut VcsListRefsParams)) -> VcsListRefsResult {
+        let mut params = VcsListRefsParams {
+            checkout: self.project_checkout(),
+            query: None,
+            cursor: None,
+            include_matching_remote_refs: None,
+            ref_kind: None,
+            refresh: None,
+            limit: None,
+        };
+        edit(&mut params);
+        self.client.request::<VcsListRefs>(&params).await.unwrap()
+    }
+
+    async fn subscribe(&self) {
+        self.client
+            .request::<EnvSubscribe>(&Empty {})
+            .await
+            .unwrap();
+        self.client
+            .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+                thread_id: self.thread.clone(),
+                after_seq: None,
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn branch_update(&mut self, branch: Option<&str>) -> ThreadSummary {
+        self.thread_update(|thread| {
+            thread
+                .git_status
+                .as_ref()
+                .map(|status| status.branch.as_deref())
+                == Some(branch)
+        })
+        .await
+    }
+
+    async fn thread_update(&mut self, ready: impl Fn(&ThreadSummary) -> bool) -> ThreadSummary {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let frame = self.events.recv().await.unwrap();
+                if let Some(EnvEvent::ThreadUpserted { thread }) = frame.env_event()
+                    && thread.thread_id == self.thread
+                    && ready(&thread)
+                {
+                    return *thread;
+                }
+            }
+        })
+        .await
+        .expect("Git branch update")
+    }
+
     fn thread_ref(&self) -> ThreadRef {
         ThreadRef {
             thread_id: self.thread.clone(),
@@ -161,6 +235,733 @@ impl Harness {
             .map(|hit| hit.path)
             .collect()
     }
+}
+
+#[tokio::test]
+async fn vcs_ref_pages_search_filter_refresh_and_describe_worktrees() {
+    let h = setup(repo).await;
+    let root = h.dir.path();
+    git(
+        root,
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+    git(root, &["update-ref", "refs/remotes/origin/main", "main"]);
+    git(
+        root,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    git(root, &["branch", "--set-upstream-to=origin/main", "main"]);
+    let worktree = tempfile::tempdir().unwrap();
+    let linked = worktree.path().join("checkout");
+    git(
+        root,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "Topic",
+            linked.to_str().unwrap(),
+            "main",
+        ],
+    );
+
+    let first = h.list_refs(|params| params.limit = Some(1)).await;
+    assert_eq!(first.is_at_repository_root, Some(true));
+    assert!(first.has_primary_remote && first.is_repo);
+    assert_eq!(first.total_count, 3);
+    assert_eq!(first.refs[0].name, "feat");
+    assert!(first.refs[0].current);
+    assert_eq!(
+        first.refs[0].worktree_path.as_deref().map(Path::new),
+        Some(root.canonicalize().unwrap().as_path())
+    );
+    let second = h
+        .list_refs(|params| {
+            params.checkout = h.thread_checkout();
+            params.cursor = first.next_cursor;
+            params.limit = Some(1);
+        })
+        .await;
+    assert_eq!(second.refs[0].name, "main");
+    assert!(second.refs[0].is_default);
+    assert_eq!(
+        second.refs[0].upstream_ref.as_deref(),
+        Some("refs/remotes/origin/main")
+    );
+    let search = h
+        .list_refs(|params| params.query = Some("TOPI".into()))
+        .await;
+    assert_eq!(search.total_count, 1);
+    assert_eq!(
+        search.refs[0].worktree_path.as_deref().map(Path::new),
+        Some(linked.canonicalize().unwrap().as_path())
+    );
+    assert!(!search.refs[0].current);
+
+    let remote = h
+        .list_refs(|params| {
+            params.ref_kind = Some(VcsRefKind::Remote);
+            params.include_matching_remote_refs = Some(true);
+        })
+        .await;
+    assert_eq!(remote.total_count, 1);
+    assert_eq!(remote.refs[0].name, "origin/main");
+    assert_eq!(remote.refs[0].remote_name.as_deref(), Some("origin"));
+    assert!(remote.refs[0].is_default);
+    let exhausted = h.list_refs(|params| params.cursor = Some(u32::MAX)).await;
+    assert!(exhausted.refs.is_empty());
+    assert_eq!(exhausted.next_cursor, None);
+
+    let blocked = h
+        .client
+        .request::<VcsSwitchRef>(&VcsSwitchRefParams {
+            checkout: h.project_checkout(),
+            ref_name: "Topic".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        blocked.params["reason"],
+        VcsRefFailure::BranchCheckedOutInWorktree.as_str()
+    );
+
+    h.list_refs(|_| {}).await;
+    git(root, &["branch", "external"]);
+    assert_eq!(
+        h.list_refs(|params| params.query = Some("external".into()))
+            .await
+            .total_count,
+        0
+    );
+    let fresh = h
+        .list_refs(|params| {
+            params.query = Some("external".into());
+            params.refresh = Some(true);
+        })
+        .await;
+    assert_eq!(fresh.total_count, 1);
+    assert_eq!(fresh.refs[0].name, "external");
+    git(root, &["switch", "-c", "from-terminal"]);
+    let current = h.list_refs(|_| {}).await;
+    assert_eq!(current.refs[0].name, "from-terminal");
+    assert!(current.refs[0].current);
+
+    let nested = h
+        .client
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: root.join("src").display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    let listed = h
+        .list_refs(|params| {
+            params.checkout = WorkspaceSearchRoot::ProjectId(nested.project_id);
+        })
+        .await;
+    assert_eq!(listed.is_at_repository_root, Some(false));
+    assert_eq!(listed.refs[0].name, "from-terminal");
+    assert_eq!(listed.refs[0].worktree_path, current.refs[0].worktree_path);
+}
+
+#[tokio::test]
+async fn vcs_ref_switch_tracks_remotes_and_creates_with_or_without_checkout() {
+    let h = setup(repo).await;
+    let root = h.dir.path();
+    git(
+        root,
+        &[
+            "remote",
+            "add",
+            "team/upstream",
+            "https://example.invalid/upstream",
+        ],
+    );
+    git(
+        root,
+        &[
+            "update-ref",
+            "refs/remotes/team/upstream/feature/new",
+            "main",
+        ],
+    );
+    git(
+        root,
+        &["update-ref", "refs/remotes/team/upstream/reuse", "main"],
+    );
+    git(
+        root,
+        &["update-ref", "refs/remotes/team/upstream/collision", "main"],
+    );
+    git(root, &["branch", "--no-track", "collision"]);
+    git(
+        root,
+        &["update-ref", "refs/remotes/orphan/incomplete", "main"],
+    );
+    git(
+        root,
+        &["branch", "--track", "own-name", "team/upstream/reuse"],
+    );
+    let all = h
+        .list_refs(|params| params.include_matching_remote_refs = Some(true))
+        .await;
+    let remote = all
+        .refs
+        .iter()
+        .find(|entry| entry.name == "team/upstream/feature/new")
+        .unwrap();
+    assert_eq!(remote.remote_name.as_deref(), Some("team/upstream"));
+
+    let switch = |checkout, ref_name: &str| VcsSwitchRefParams {
+        checkout,
+        ref_name: ref_name.into(),
+    };
+    let collision = h
+        .client
+        .request::<VcsSwitchRef>(&switch(h.project_checkout(), "team/upstream/collision"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        collision.params["reason"],
+        VcsRefFailure::BranchAlreadyExists.as_str()
+    );
+    assert_eq!(h.list_refs(|_| {}).await.refs[0].name, "feat");
+    assert!(
+        h.client
+            .request::<VcsSwitchRef>(&switch(h.project_checkout(), "orphan/incomplete"))
+            .await
+            .is_err()
+    );
+    let incomplete = h
+        .list_refs(|params| {
+            params.query = Some("incomplete".into());
+            params.ref_kind = Some(VcsRefKind::Local);
+            params.refresh = Some(true);
+        })
+        .await;
+    assert_eq!(incomplete.total_count, 0);
+    let switched = h
+        .client
+        .request::<VcsSwitchRef>(&switch(h.project_checkout(), "team/upstream/feature/new"))
+        .await
+        .unwrap();
+    assert_eq!(switched.ref_name.as_deref(), Some("feature/new"));
+    let tracked = h
+        .list_refs(|params| params.ref_kind = Some(VcsRefKind::Local))
+        .await;
+    assert_eq!(tracked.refs[0].name, "feature/new");
+    assert_eq!(
+        tracked.refs[0].upstream_ref.as_deref(),
+        Some("refs/remotes/team/upstream/feature/new")
+    );
+    let env = h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    assert_eq!(
+        env.threads
+            .iter()
+            .find(|thread| thread.thread_id == h.thread)
+            .unwrap()
+            .branch
+            .as_deref(),
+        Some("feature/new")
+    );
+
+    let reused = h
+        .client
+        .request::<VcsSwitchRef>(&switch(h.thread_checkout(), "team/upstream/reuse"))
+        .await
+        .unwrap();
+    assert_eq!(reused.ref_name.as_deref(), Some("own-name"));
+    let untouched = h
+        .client
+        .request::<VcsCreateRef>(&VcsCreateRefParams {
+            checkout: h.project_checkout(),
+            ref_name: "Keep/Case".into(),
+            switch_ref: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(untouched.ref_name, "Keep/Case");
+    let listed = h.list_refs(|_| {}).await;
+    assert_eq!(listed.refs[0].name, "own-name");
+    assert!(listed.refs.iter().any(|entry| entry.name == "Keep/Case"));
+    h.client
+        .request::<VcsCreateRef>(&VcsCreateRefParams {
+            checkout: h.thread_checkout(),
+            ref_name: "Picked/Case".into(),
+            switch_ref: Some(true),
+        })
+        .await
+        .unwrap();
+    assert_eq!(h.list_refs(|_| {}).await.refs[0].name, "Picked/Case");
+}
+
+#[tokio::test]
+async fn vcs_ref_switch_preserves_dirty_and_option_like_paths() {
+    let h = setup(repo).await;
+    let root = h.dir.path();
+    write(root, "src/a.txt", "unsaved work\n");
+    write(root, "obsolete-ref", "tracked\n");
+    git(root, &["add", "obsolete-ref"]);
+    git(
+        root,
+        &["commit", "-q", "-m", "track path", "--", "obsolete-ref"],
+    );
+    write(root, "obsolete-ref", "dirty path\n");
+    for (name, reason) in [
+        ("main", VcsRefFailure::CheckoutWouldOverwriteChanges),
+        ("obsolete-ref", VcsRefFailure::RefNotFound),
+        ("-f", VcsRefFailure::InvalidRefName),
+    ] {
+        let error = h
+            .client
+            .request::<VcsSwitchRef>(&VcsSwitchRefParams {
+                checkout: h.thread_checkout(),
+                ref_name: name.into(),
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(error.params["reason"], reason.as_str());
+        assert!(error.params.get("stderr").is_none());
+    }
+    let error = h
+        .client
+        .request::<VcsCreateRef>(&VcsCreateRefParams {
+            checkout: h.project_checkout(),
+            ref_name: "--list".into(),
+            switch_ref: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.params["reason"],
+        VcsRefFailure::InvalidRefName.as_str()
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("obsolete-ref")).unwrap(),
+        "dirty path\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/a.txt")).unwrap(),
+        "unsaved work\n"
+    );
+    assert_eq!(h.list_refs(|_| {}).await.refs[0].name, "feat");
+}
+
+#[tokio::test]
+async fn vcs_ref_mutations_report_the_busy_thread_for_a_project_checkout() {
+    let mut h = setup(repo).await;
+    h.subscribe().await;
+    h.client
+        .request::<MessageSend>(&MessageSendParams {
+            thread_id: h.thread.clone(),
+            client_msg_id: s1_protocol::ClientMsgId::new(),
+            text: "fix the parser".into(),
+            fresh_context: false,
+            context: None,
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(EnvEvent::PermissionPending { permission }) =
+                h.events.recv().await.unwrap().env_event()
+                && permission.thread_id == h.thread
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let switch = h
+        .client
+        .request::<VcsSwitchRef>(&VcsSwitchRefParams {
+            checkout: h.project_checkout(),
+            ref_name: "main".into(),
+        })
+        .await
+        .unwrap_err();
+    let create = h
+        .client
+        .request::<VcsCreateRef>(&VcsCreateRefParams {
+            checkout: h.project_checkout(),
+            ref_name: "new".into(),
+            switch_ref: None,
+        })
+        .await
+        .unwrap_err();
+    for error in [switch, create] {
+        assert_eq!(error.code, ErrorCode::ThreadBusy);
+        assert_eq!(error.params["thread_id"], h.thread.as_str());
+    }
+}
+
+#[tokio::test]
+async fn vcs_ref_list_returns_an_empty_page_for_a_non_repository() {
+    let h = setup(|_| {}).await;
+    assert_eq!(h.list_refs(|_| {}).await, VcsListRefsResult::default());
+    let error = h
+        .client
+        .request::<VcsSwitchRef>(&VcsSwitchRefParams {
+            checkout: h.thread_checkout(),
+            ref_name: "main".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotARepository);
+}
+
+#[tokio::test]
+async fn picker_reuses_a_verified_worktree_and_remembers_intentional_local_branches() {
+    let mut h = setup(repo).await;
+    git(
+        h.dir.path(),
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+    git(
+        h.dir.path(),
+        &["update-ref", "refs/remotes/origin/main", "main"],
+    );
+    git(
+        h.dir.path(),
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    let worktrees = tempfile::tempdir().unwrap();
+    let linked = worktrees.path().join("linked");
+    git(
+        h.dir.path(),
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "topic",
+            linked.to_str().unwrap(),
+            "main",
+        ],
+    );
+    h.subscribe().await;
+    h.branch_update(Some("feat")).await;
+    let pick = |ref_name: &str| ThreadSelectBranchParams {
+        thread_id: h.thread.clone(),
+        ref_name: ref_name.into(),
+    };
+    let topic = pick("topic");
+    let main = pick("main");
+    h.client
+        .request::<ThreadSelectBranch>(&topic)
+        .await
+        .unwrap();
+    let selected = h.branch_update(Some("topic")).await;
+    assert_eq!(
+        selected.worktree_path.as_deref().map(Path::new),
+        Some(linked.canonicalize().unwrap().as_path())
+    );
+    h.client.request::<ThreadSelectBranch>(&main).await.unwrap();
+    let selected = h.branch_update(Some("main")).await;
+    assert_eq!(selected.worktree_path, None);
+    assert_eq!(selected.local_checkout_branch.as_deref(), Some("main"));
+
+    git(h.dir.path(), &["switch", "-c", "external"]);
+    let drift = h.branch_update(Some("external")).await;
+    assert_eq!(drift.local_checkout_branch.as_deref(), Some("main"));
+    h.client.request::<ThreadSelectBranch>(&main).await.unwrap();
+    let restored = h
+        .thread_update(|thread| thread.branch.as_deref() == Some("main"))
+        .await;
+    assert_eq!(restored.local_checkout_branch.as_deref(), Some("main"));
+    assert!(
+        restored
+            .git_status
+            .as_ref()
+            .is_none_or(|status| status.branch.as_deref() == Some("main"))
+    );
+
+    h.client
+        .request::<ThreadSelectBranch>(&topic)
+        .await
+        .unwrap();
+    h.branch_update(Some("topic")).await;
+    git(h.dir.path(), &["switch", "-c", "project-base"]);
+    git(h.dir.path(), &["branch", "-d", "main"]);
+    h.client
+        .request::<ThreadSelectBranch>(&ThreadSelectBranchParams {
+            thread_id: main.thread_id,
+            ref_name: "origin/main".into(),
+        })
+        .await
+        .unwrap();
+    assert!(h.branch_update(Some("main")).await.worktree_path.is_none());
+}
+
+#[tokio::test]
+async fn subscribed_checkout_publishes_external_branch_switches() {
+    let mut h = setup(repo).await;
+    h.subscribe().await;
+    h.branch_update(Some("feat")).await;
+    git(h.dir.path(), &["switch", "main"]);
+    let branch = h.branch_update(Some("main")).await;
+    assert_eq!(branch.branch.as_deref(), Some("main"));
+    assert!(!branch.git_status.unwrap().is_default_ref);
+    h.thread_update(|thread| {
+        thread
+            .git_status
+            .as_ref()
+            .is_some_and(|status| status.branch.as_deref() == Some("main") && status.is_default_ref)
+    })
+    .await;
+    git(h.dir.path(), &["switch", "feat"]);
+    assert_eq!(
+        h.branch_update(Some("feat")).await.branch.as_deref(),
+        Some("feat")
+    );
+    git(h.dir.path(), &["switch", "--detach"]);
+    assert_eq!(h.branch_update(None).await.branch.as_deref(), Some("feat"));
+}
+
+#[tokio::test]
+async fn background_fetch_starts_on_a_visible_checkout_when_enabled() {
+    let origin = tempfile::tempdir().unwrap();
+    git(origin.path(), &["init", "--bare", "-q", "-b", "main"]);
+    let mut h = setup(|root| {
+        repo(root);
+        git(
+            root,
+            &["remote", "add", "origin", origin.path().to_str().unwrap()],
+        );
+        git(root, &["push", "-q", "-u", "origin", "main"]);
+        git(root, &["push", "-q", "origin", "feat:staging"]);
+        git(root, &["switch", "main"]);
+    })
+    .await;
+    h.client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            automatic_git_fetch_interval: Some(GitFetchInterval(0)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    git(
+        origin.path(),
+        &["update-ref", "refs/heads/main", "refs/heads/staging"],
+    );
+    h.subscribe().await;
+    let initial = h
+        .thread_update(|thread| {
+            thread
+                .git_status
+                .as_ref()
+                .is_some_and(|status| status.has_upstream)
+        })
+        .await;
+    let status = initial.git_status.unwrap();
+    assert_eq!(status.behind, 0);
+    assert_eq!(status.refs_revision, None);
+    h.client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            automatic_git_fetch_interval: Some(GitFetchInterval::default()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let updated = h
+        .thread_update(|thread| {
+            thread
+                .git_status
+                .as_ref()
+                .is_some_and(|status| status.behind == 1 && status.refs_revision.is_some())
+        })
+        .await;
+    assert_eq!(updated.branch.as_deref(), Some("main"));
+    let revision = updated.git_status.unwrap().refs_revision;
+    let settings = h
+        .client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            automatic_git_fetch_interval: Some(GitFetchInterval(0)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        settings.git.automatic_git_fetch_interval,
+        GitFetchInterval(0)
+    );
+    let status = h
+        .client
+        .request::<s1_protocol::ops::GitStatusRefresh>(&h.thread_ref())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(status.refs_revision >= revision);
+    assert_eq!(status.behind, 1);
+}
+
+#[tokio::test]
+async fn auto_pull_checks_unviewed_projects_and_preserves_dirty_checkouts() {
+    let origin = tempfile::tempdir().unwrap();
+    git(origin.path(), &["init", "--bare", "-q", "-b", "main"]);
+    let mut h = setup(|root| {
+        git(root, &["init", "-q", "-b", "main"]);
+        git(root, &["commit", "-q", "--allow-empty", "-m", "Initial"]);
+        git(
+            root,
+            &["remote", "add", "origin", origin.path().to_str().unwrap()],
+        );
+        git(root, &["push", "-q", "-u", "origin", "main"]);
+        git(root, &["remote", "set-head", "origin", "main"]);
+        git(root, &["switch", "-qc", "next"]);
+        write(root, "incoming.txt", "Remote change\n");
+        git(root, &["add", "incoming.txt"]);
+        git(root, &["commit", "-qm", "Remote change"]);
+        git(root, &["push", "-q", "origin", "next:staging"]);
+        git(root, &["switch", "-q", "main"]);
+    })
+    .await;
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let project_id = h.project.project_id.clone();
+    let override_update = |enabled| ProjectAutoPullUpdate {
+        project_id: project_id.clone(),
+        enabled,
+    };
+    let settings = h
+        .client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            default_auto_pull: Some(true),
+            project_auto_pull: Some(override_update(Some(false))),
+            automatic_git_fetch_interval: Some(GitFetchInterval(0)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(!settings.git.auto_pull(&project_id));
+    git(
+        origin.path(),
+        &["update-ref", "refs/heads/main", "refs/heads/staging"],
+    );
+    write(h.dir.path(), "local.txt", "Local work\n");
+    h.client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            project_auto_pull: Some(override_update(Some(true))),
+            automatic_git_fetch_interval: Some(GitFetchInterval::default()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.thread_update(|thread| {
+        thread
+            .git_status
+            .as_ref()
+            .is_some_and(|status| status.dirty_files == 1 && status.behind == 1)
+    })
+    .await;
+    assert!(!h.dir.path().join("incoming.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(h.dir.path().join("local.txt")).unwrap(),
+        "Local work\n"
+    );
+    std::fs::remove_file(h.dir.path().join("local.txt")).unwrap();
+
+    let settings = h
+        .client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            project_auto_pull: Some(override_update(None)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(settings.git.auto_pull(&project_id));
+    assert!(
+        !settings
+            .git
+            .project_settings_overrides
+            .contains_key(&project_id)
+    );
+    let result = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let frame = h.events.recv().await.unwrap();
+            if let Some(EnvEvent::GitAutoPulled {
+                project_id: pulled,
+                result,
+            }) = frame.env_event()
+                && pulled == project_id
+            {
+                return result;
+            }
+        }
+    })
+    .await
+    .expect("automatic pull result without a thread subscription");
+    assert_eq!(result.status, s1_protocol::workbench::GitPullStatus::Pulled);
+    assert_eq!(result.ref_name, "main");
+    assert_eq!(result.upstream_ref.as_deref(), Some("origin/main"));
+    assert_eq!(
+        std::fs::read_to_string(h.dir.path().join("incoming.txt")).unwrap(),
+        "Remote change\n"
+    );
+}
+
+#[tokio::test]
+async fn resubscribing_refreshes_a_checkout_after_an_external_switch() {
+    let mut h = setup(repo).await;
+    h.subscribe().await;
+    h.branch_update(Some("feat")).await;
+    h.client
+        .request::<ThreadUnsubscribe>(&h.thread_ref())
+        .await
+        .unwrap();
+    git(h.dir.path(), &["switch", "main"]);
+    h.subscribe().await;
+    assert_eq!(
+        h.branch_update(Some("main")).await.branch.as_deref(),
+        Some("main")
+    );
+}
+
+#[tokio::test]
+async fn subscribed_checkout_follows_thread_into_a_linked_worktree() {
+    let mut h = setup(repo).await;
+    let worktrees = tempfile::tempdir().unwrap();
+    h.client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            worktrees_directory: Some(worktrees.path().display().to_string()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.subscribe().await;
+    h.branch_update(Some("feat")).await;
+    let moved = h
+        .client
+        .request::<ThreadMoveToWorktree>(&ThreadMoveToWorktreeParams {
+            thread_id: h.thread.clone(),
+            branch: Some("topic".into()),
+            base_ref: Some("main".into()),
+            start_from_origin: Some(false),
+        })
+        .await
+        .unwrap();
+    let checkout = Path::new(&moved.worktree_path);
+    h.branch_update(Some("topic")).await;
+    git(checkout, &["switch", "--create", "external"]);
+    let updated = h.branch_update(Some("external")).await;
+    assert_eq!(updated.branch.as_deref(), Some("external"));
+    assert_eq!(
+        updated.worktree_path.as_deref(),
+        Some(moved.worktree_path.as_str())
+    );
+    git(checkout, &["switch", "topic"]);
+    assert_eq!(
+        h.branch_update(Some("topic")).await.branch.as_deref(),
+        Some("topic")
+    );
 }
 
 fn paths(diff: &GitDiff) -> Vec<&str> {
@@ -576,4 +1377,251 @@ async fn the_workspace_catalog_lists_agent_commands_and_skills_for_a_project_or_
         .await
         .unwrap_err();
     assert_eq!(unknown.code, ErrorCode::InvalidParams);
+}
+
+#[tokio::test]
+async fn git_history_scopes_the_graph_and_preserves_refs_and_merge_parents() {
+    use s1_protocol::git_history::{GitHistoryParams, GitHistoryRefKind, GitHistorySync};
+    use s1_protocol::ops::GitHistoryGet;
+
+    let h = setup(|dir| {
+        git(dir, &["init", "-q", "-b", "main"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Root"]);
+        git(dir, &["switch", "-qc", "unrelated"]);
+        git(
+            dir,
+            &["commit", "-q", "--allow-empty", "-m", "Unrelated tip"],
+        );
+        git(dir, &["switch", "-qc", "topic", "main"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Topic"]);
+        git(dir, &["switch", "-qc", "feat", "main"]);
+        write(dir, "feature.txt", "Commit contents");
+        git(dir, &["add", "feature.txt"]);
+        git(
+            dir,
+            &["commit", "-qm", "Feature", "-m", "Full\n\ncommit message"],
+        );
+        git(dir, &["merge", "-q", "--no-ff", "topic", "-m", "Merge"]);
+        git(dir, &["tag", "-am", "A decorated tip", "preview,1"]);
+        git(dir, &["switch", "-qc", "incoming"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Incoming"]);
+        git(dir, &["remote", "add", "origin", "."]);
+        git(dir, &["update-ref", "refs/remotes/origin/feat", "HEAD"]);
+        git(dir, &["switch", "-q", "main"]);
+        git(
+            dir,
+            &["commit", "-q", "--allow-empty", "-m", "Default branch"],
+        );
+        git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(
+            dir,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+            ],
+        );
+        git(dir, &["switch", "-q", "feat"]);
+        git(dir, &["branch", "--set-upstream-to=origin/feat"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Outgoing"]);
+        write(dir, "dirty.txt", "Untracked");
+    })
+    .await;
+    let page = h
+        .client
+        .request::<GitHistoryGet>(&GitHistoryParams {
+            thread_id: h.thread.clone(),
+            cursor: None,
+        })
+        .await
+        .unwrap();
+    assert!(page.repo);
+    assert_eq!(page.branch.as_deref(), Some("feat"));
+    assert_eq!(page.upstream.as_deref(), Some("origin/feat"));
+    assert_eq!((page.ahead, page.behind, page.dirty_files), (1, 1, 1));
+    let row = |subject: &str| {
+        page.commits
+            .iter()
+            .find(|row| row.commit.subject == subject)
+            .unwrap()
+    };
+    assert!(
+        page.commits
+            .iter()
+            .all(|row| row.commit.subject != "Unrelated tip")
+    );
+    assert_eq!(row("Incoming").sync, Some(GitHistorySync::Incoming));
+    assert_eq!(row("Outgoing").sync, Some(GitHistorySync::Outgoing));
+    assert_eq!(
+        page.head.as_deref(),
+        Some(row("Outgoing").commit.sha.as_str())
+    );
+    assert!(
+        row("Outgoing")
+            .refs
+            .iter()
+            .any(|rf| rf.name == "feat" && rf.current)
+    );
+    assert!(
+        row("Incoming")
+            .refs
+            .iter()
+            .any(|rf| rf.name == "origin/feat" && rf.kind == GitHistoryRefKind::Remote)
+    );
+    assert!(
+        row("Merge")
+            .refs
+            .iter()
+            .any(|rf| rf.name == "preview,1" && rf.kind == GitHistoryRefKind::Tag)
+    );
+    assert_eq!(
+        row("Merge").parents,
+        [
+            row("Feature").commit.sha.clone(),
+            row("Topic").commit.sha.clone()
+        ]
+    );
+    assert_eq!(
+        row("Feature").message,
+        "Feature\n\nFull\n\ncommit message\n"
+    );
+    assert!(row("Root").parents.is_empty());
+    assert!(
+        row("Default branch")
+            .refs
+            .iter()
+            .any(|rf| rf.name == "origin/main")
+    );
+    let feature = h
+        .diff(DiffScope::Commit, |params| {
+            params.commit = Some(row("Feature").commit.sha.clone())
+        })
+        .await;
+    assert_eq!(feature.files[0].path, "feature.txt");
+}
+
+#[tokio::test]
+async fn git_history_pages_without_duplicates_and_resets_a_stale_cursor() {
+    use s1_protocol::git_history::GitHistoryParams;
+    use s1_protocol::ops::GitHistoryGet;
+
+    let h = setup(|dir| {
+        git(dir, &["init", "-q", "-b", "main"]);
+        for number in 1..=45 {
+            git(
+                dir,
+                &[
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "-m",
+                    &format!("Change {number}"),
+                ],
+            );
+        }
+    })
+    .await;
+    let mut params = GitHistoryParams {
+        thread_id: h.thread.clone(),
+        cursor: None,
+    };
+    let first = h.client.request::<GitHistoryGet>(&params).await.unwrap();
+    assert_eq!(first.commits.len(), 40);
+    params.cursor.clone_from(&first.next);
+    let second = h.client.request::<GitHistoryGet>(&params).await.unwrap();
+    assert!(!second.reset);
+    assert!(second.next.is_none());
+    assert_eq!(second.commits.len(), 5);
+    assert_eq!(
+        first.commits.last().unwrap().parents[0],
+        second.commits[0].commit.sha
+    );
+    assert_eq!(second.commits.last().unwrap().commit.subject, "Change 1");
+
+    git(
+        h.dir.path(),
+        &["commit", "-q", "--allow-empty", "-m", "New tip"],
+    );
+    let restarted = h.client.request::<GitHistoryGet>(&params).await.unwrap();
+    assert!(restarted.reset);
+    assert_eq!(restarted.commits[0].commit.subject, "New tip");
+    params.cursor = Some("10000:0123456789abcdef".into());
+    let invalid = h
+        .client
+        .request::<GitHistoryGet>(&params)
+        .await
+        .unwrap_err();
+    assert_eq!(invalid.code, ErrorCode::InvalidParams);
+}
+
+#[tokio::test]
+async fn git_history_distinguishes_unborn_and_non_git_checkouts() {
+    use s1_protocol::git_history::GitHistoryParams;
+    use s1_protocol::ops::GitHistoryGet;
+
+    let h = setup(|_| {}).await;
+    let params = GitHistoryParams {
+        thread_id: h.thread.clone(),
+        cursor: None,
+    };
+    let plain = h.client.request::<GitHistoryGet>(&params).await.unwrap();
+    assert!(!plain.repo);
+    git(h.dir.path(), &["init", "-q", "-b", "main"]);
+    write(h.dir.path(), "first.txt", "Before the first commit");
+    let unborn = h.client.request::<GitHistoryGet>(&params).await.unwrap();
+    assert!(unborn.repo);
+    assert_eq!(unborn.branch.as_deref(), Some("main"));
+    assert_eq!(unborn.dirty_files, 1);
+    assert!(unborn.head.is_none() && unborn.commits.is_empty());
+}
+
+#[tokio::test]
+async fn git_history_invalidates_a_tip_moved_without_touching_the_index() {
+    use s1_protocol::git_history::GitHistoryParams;
+    use s1_protocol::ops::GitHistoryGet;
+
+    let mut h = setup(|dir| {
+        git(dir, &["init", "-q", "-b", "main"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Root"]);
+        git(dir, &["switch", "-qc", "feature"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Tip"]);
+    })
+    .await;
+    h.subscribe().await;
+    let initial = h
+        .thread_update(|thread| {
+            thread.git_status.as_ref().is_some_and(|status| {
+                status.head_sha.is_some() && status.branch.as_deref() == Some("feature")
+            })
+        })
+        .await
+        .git_status
+        .unwrap();
+    let old_tip = initial.head_sha.unwrap();
+    git(
+        h.dir.path(),
+        &["update-ref", "HEAD", "refs/heads/main", &old_tip],
+    );
+    let updated = h
+        .thread_update(|thread| {
+            thread
+                .git_status
+                .as_ref()
+                .is_some_and(|status| status.head_sha.as_deref().is_some_and(|oid| oid != old_tip))
+        })
+        .await
+        .git_status
+        .unwrap();
+    assert_eq!(updated.branch.as_deref(), Some("feature"));
+    assert_eq!(updated.dirty_files, 0);
+    let page = h
+        .client
+        .request::<GitHistoryGet>(&GitHistoryParams {
+            thread_id: h.thread.clone(),
+            cursor: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(page.head, updated.head_sha);
+    assert_eq!(page.commits[0].commit.subject, "Root");
 }

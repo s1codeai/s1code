@@ -160,6 +160,7 @@ pub struct ItemView {
     pub matches: Option<u32>,
     pub files: Option<u32>,
     pub preview: String,
+    pub push_hook_approval_unavailable: bool,
     pub tool: String,
     pub images: Vec<ImageView>,
     pub viewed_image: Option<String>,
@@ -417,6 +418,13 @@ fn generic_tool(
         view.web_results = WebResult::from_array(&result["web_results"]).bridge();
         if view.web_results.is_empty() {
             view.preview = generic_preview(result);
+            view.push_hook_approval_unavailable =
+                serde_json::from_str::<serde_json::Value>(&view.preview).is_ok_and(|error| {
+                    use s1_protocol::pull_request::tools::PullRequestForgeFailureCode;
+                    error["_tag"] == "PullRequestForgeError"
+                        && error["code"]
+                            == PullRequestForgeFailureCode::PushHookApprovalUnavailable.as_str()
+                });
         }
         view.images = result_images(result);
     }
@@ -591,6 +599,26 @@ mod tests {
         }))
         .unwrap();
         super::item(&item)
+    }
+
+    #[test]
+    fn push_hook_approval_failure_is_available_for_localized_display() {
+        let payload = serde_json::json!({
+            "_tag": "PullRequestForgeError",
+            "code": "push_hook_approval_unavailable",
+            "message": "Nothing was pushed."
+        });
+        assert!(generic(payload.clone()).push_hook_approval_unavailable);
+        assert!(
+            generic(serde_json::json!({
+                "isError": true, "content": [{"type": "text", "text": payload.to_string()}]
+            }))
+            .push_hook_approval_unavailable
+        );
+        assert!(
+            !generic(serde_json::json!({"error": "push_hook_approval_unavailable"}))
+                .push_hook_approval_unavailable
+        );
     }
 
     #[test]

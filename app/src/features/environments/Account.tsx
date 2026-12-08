@@ -80,14 +80,14 @@ export function SignInDialog() {
       testID="connect-sign-in"
       open={attempt() !== null}
       title={t("connect.signInTitle")}
-      closeLabel={t("common.close")}
+      dismissLabel={t("common.cancel")}
+      dismissTestID="connect-sign-in-cancel"
       onOpen={() => {}}
       onOpenChange={(open) => {
         if (!open) cancelSignIn();
       }}
       actions={
         <>
-          <Button label={t("common.cancel")} onPress={cancelSignIn} testID="connect-sign-in-cancel" />
           <If when={pageUrl()}>
             {(url) => (
               <Button
@@ -225,10 +225,9 @@ export function AccountDialog() {
       testID="connect-account-dialog"
       open={accountOpen() && signedIn()}
       title={accountName()}
-      closeLabel={t("common.close")}
+      dismissLabel={t("common.close")}
       onOpen={() => {}}
       onOpenChange={accountOpen.set}
-      actions={<Button label={t("common.close")} onPress={() => accountOpen.set(false)} />}
     >
       <View class="gap-2">
         <View class="flex-row items-center gap-2">

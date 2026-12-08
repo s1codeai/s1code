@@ -8,12 +8,24 @@ impl Store {
         default_agent_id: Option<&str>,
         at: Timestamp,
     ) -> StoreResult<ProjectSummary> {
+        self.insert_project(ProjectId::new(), workspace_root, name, default_agent_id, at)
+    }
+
+    pub(crate) fn insert_project(
+        &self,
+        project_id: ProjectId,
+        workspace_root: &str,
+        name: &str,
+        default_agent_id: Option<&str>,
+        at: Timestamp,
+    ) -> StoreResult<ProjectSummary> {
         let project = ProjectSummary {
-            project_id: ProjectId::new(),
+            project_id,
             name: name.to_owned(),
             workspace_root: workspace_root.to_owned(),
             kind: ProjectKind::Workspace,
             default_agent_id: default_agent_id.map(str::to_owned),
+            worktree_sparse_patterns_path: None,
             created_at: at,
             updated_at: at,
         };
@@ -33,6 +45,18 @@ impl Store {
             return Err(StoreError::AlreadyExists);
         }
         Ok(project)
+    }
+
+    pub(crate) fn project_at(&self, workspace_root: &str) -> StoreResult<Option<ProjectSummary>> {
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                &format!("{PROJECT_SELECT} WHERE workspace_root = ?1"),
+                [workspace_root],
+                project_from_row,
+            )
+            .optional()?)
     }
 
     pub fn ensure_scratch_project(
@@ -96,15 +120,17 @@ impl Store {
         id: &ProjectId,
         name: Option<&str>,
         default_agent_id: Option<&str>,
+        sparse_patterns: Option<Option<&str>>,
         at: Timestamp,
     ) -> StoreResult<ProjectSummary> {
         let changed = self.conn.locked().execute(
             "UPDATE projects SET
                 name = COALESCE(?2, name),
                 default_agent_id = NULLIF(COALESCE(?3, default_agent_id), ''),
+                worktree_sparse_patterns_path = CASE WHEN ?5 THEN ?6 ELSE worktree_sparse_patterns_path END,
                 updated_at = ?4
              WHERE project_id = ?1",
-            params![id.as_str(), name, default_agent_id, at],
+            params![id.as_str(), name, default_agent_id, at, sparse_patterns.is_some(), sparse_patterns.flatten()],
         )?;
         if changed == 0 {
             return Err(StoreError::NotFound("project"));

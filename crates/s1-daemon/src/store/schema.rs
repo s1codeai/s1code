@@ -294,7 +294,12 @@ const MIGRATIONS: &[(i64, Step)] = &[
                  AND e.thread_id = t.thread_id AND json_extract(e.payload_json, '$.turn_id') = t.turn_id
                  AND json_type(e.payload_json, '$.usage.reported_cost_nanos') = 'integer';")),
     (24, Step::Sql("ALTER TABLE threads ADD COLUMN service_tier TEXT;")),
-    (25, Step::Sql("ALTER TABLE trusted_devices RENAME TO client_devices;
+    (25, Step::Sql("ALTER TABLE threads ADD COLUMN local_checkout_branch TEXT;
+             UPDATE threads SET local_checkout_branch = branch WHERE worktree_path IS NULL;")),
+    (26, Step::Run(add_pull_request_columns)),
+    (27, Step::Sql("ALTER TABLE projects ADD COLUMN worktree_sparse_patterns_path TEXT;")),
+    (28, Step::Sql("ALTER TABLE threads ADD COLUMN issues TEXT;")),
+    (29, Step::Sql("ALTER TABLE trusted_devices RENAME TO client_devices;
             ALTER TABLE client_devices DROP COLUMN x25519_pub;
             ALTER TABLE client_devices ADD COLUMN proof_key TEXT;
             CREATE UNIQUE INDEX client_proof_key ON client_devices(proof_key) WHERE revoked_at IS NULL;
@@ -302,9 +307,9 @@ const MIGRATIONS: &[(i64, Step)] = &[
             CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, device_id TEXT NOT NULL REFERENCES client_devices(device_id), expires_at INTEGER NOT NULL);
             CREATE TABLE ws_tickets (digest TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES auth_sessions(id) ON DELETE CASCADE, audience TEXT NOT NULL, expires_at INTEGER NOT NULL);
             CREATE TABLE dpop_proofs (proof_key TEXT NOT NULL, jti TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(proof_key,jti));")),
-    (26, Step::Sql("ALTER TABLE pairing_links ADD COLUMN scopes TEXT;
+    (30, Step::Sql("ALTER TABLE pairing_links ADD COLUMN scopes TEXT;
                     ALTER TABLE auth_sessions ADD COLUMN scopes TEXT;")),
-    (27, Step::Sql("UPDATE pairing_links SET scopes='orchestration:read orchestration:operate settings:write providers:manage environment:maintain diagnostics:read terminal:read terminal:operate source-control:write filesystem:read filesystem:write' WHERE scopes IS NULL;
+    (31, Step::Sql("UPDATE pairing_links SET scopes='orchestration:read orchestration:operate settings:write providers:manage environment:maintain diagnostics:read terminal:read terminal:operate source-control:write filesystem:read filesystem:write' WHERE scopes IS NULL;
         UPDATE auth_sessions SET scopes='orchestration:read orchestration:operate settings:write providers:manage environment:maintain diagnostics:read terminal:read terminal:operate source-control:write filesystem:read filesystem:write' WHERE scopes IS NULL;
         ALTER TABLE pairing_links ALTER COLUMN scopes SET NOT NULL;
         ALTER TABLE auth_sessions ALTER COLUMN scopes SET NOT NULL;
@@ -320,12 +325,12 @@ const MIGRATIONS: &[(i64, Step)] = &[
         ALTER TABLE auth_sessions ADD COLUMN issued_at INTEGER NOT NULL DEFAULT 0;
         UPDATE auth_sessions SET issued_at=(SELECT paired_at FROM client_devices WHERE device_id=auth_sessions.device_id);
         ALTER TABLE auth_sessions ADD COLUMN revoked_at INTEGER;")),
-    (28, Step::Sql("ALTER TABLE auth_sessions ADD COLUMN client_label TEXT;
+    (32, Step::Sql("ALTER TABLE auth_sessions ADD COLUMN client_label TEXT;
         ALTER TABLE auth_sessions ADD COLUMN last_seen_at INTEGER;
         UPDATE auth_sessions AS s SET (client_label,last_seen_at)=(SELECT device_name,last_seen_at FROM client_devices WHERE device_id=s.device_id);
         ALTER TABLE auth_sessions ALTER COLUMN client_label SET NOT NULL;
         ALTER TABLE auth_sessions ALTER COLUMN last_seen_at SET NOT NULL;")),
-    (29, Step::Sql("ALTER TABLE pairing_links ADD COLUMN connect_key TEXT;
+    (33, Step::Sql("ALTER TABLE pairing_links ADD COLUMN connect_key TEXT;
         ALTER TABLE pairing_links ADD COLUMN connect_approval INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE auth_sessions ADD COLUMN connect_key TEXT;
         CREATE TABLE connect_policy (singleton INTEGER PRIMARY KEY CHECK(singleton=1), required INTEGER NOT NULL);
@@ -369,14 +374,30 @@ fn add_turn_and_pin_columns(tx: &Transaction) -> rusqlite::Result<()> {
         ("turns", "context_tokens"),
         ("turns", "context_window"),
     ] {
-        let present: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)",
-            [table, column],
-            |r| r.get(0),
-        )?;
-        if !present {
+        if !has_column(tx, table, column)? {
             tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} INTEGER"))?;
         }
+    }
+    Ok(())
+}
+
+fn has_column(tx: &Transaction, table: &str, column: &str) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)",
+        [table, column],
+        |r| r.get(0),
+    )
+}
+
+fn add_pull_request_columns(tx: &Transaction) -> rusqlite::Result<()> {
+    if !has_column(tx, "threads", "local_checkout_branch")? {
+        tx.execute_batch(
+            "ALTER TABLE threads ADD COLUMN local_checkout_branch TEXT;
+            UPDATE threads SET local_checkout_branch = branch WHERE worktree_path IS NULL;",
+        )?;
+    }
+    if !has_column(tx, "threads", "pull_requests")? {
+        tx.execute_batch("ALTER TABLE threads ADD COLUMN pull_requests TEXT;")?;
     }
     Ok(())
 }
@@ -386,15 +407,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn upgrades_both_version_25_thread_tables() {
+        for (column, value) in [("local_checkout_branch", "topic"), ("pull_requests", "[]")] {
+            let mut conn = Connection::open_in_memory().unwrap();
+            conn.execute_batch(&format!(
+                "CREATE TABLE projects (project_id TEXT);
+                 CREATE TABLE threads (branch TEXT, worktree_path TEXT, {column} TEXT);
+                 INSERT INTO threads (branch, {column}) VALUES ('topic', '{value}');
+                 PRAGMA user_version = 25;"
+            ))
+            .unwrap();
+            assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
+            let (branch, associations): (String, Option<String>) = conn
+                .query_row(
+                    "SELECT local_checkout_branch, pull_requests FROM threads",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(branch, "topic");
+            assert_eq!(
+                associations.as_deref(),
+                (column == "pull_requests").then_some("[]")
+            );
+        }
+    }
+
+    #[test]
     fn migrates_checked_in_databases_to_latest() {
         for (version, fixture) in [
             (
-                26,
-                include_bytes!("../../tests/fixtures/schema-v26.sqlite3").as_slice(),
+                30,
+                include_bytes!("../../tests/fixtures/schema-v30.sqlite3").as_slice(),
             ),
             (
-                25,
-                include_bytes!("../../tests/fixtures/schema-v25.sqlite3").as_slice(),
+                29,
+                include_bytes!("../../tests/fixtures/schema-v29.sqlite3").as_slice(),
             ),
             (
                 24,
@@ -452,7 +500,7 @@ mod tests {
             assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
             assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
             assert_eq!(columns(&conn).unwrap(), "TEXT");
-            if version == 26 {
+            if version == 30 {
                 let migrated_session:bool=conn.query_row("SELECT s.client_label=d.device_name AND s.last_seen_at=d.last_seen_at AND s.issued_at=d.paired_at FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id WHERE s.id='fixture-session'",[],|r|r.get(0)).unwrap();
                 assert!(migrated_session);
                 let scopes: String = conn

@@ -4,10 +4,15 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use crate::process::capture::{ExchangeError, Limits, exchange};
+use crate::process::capture::{self, Captured, ExchangeError, Limits, Observe};
 use crate::process::kill_group;
 use tokio::process::{Child, Command};
 use tokio::sync::Semaphore;
+
+mod progress;
+
+pub(super) use progress::Reporter;
+use progress::{HookProgress, trace_pipe};
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_OUTPUT_BYTES: usize = 1_000_000;
@@ -35,6 +40,7 @@ tokio::task_local! {
 }
 
 static PERMITS: Semaphore = Semaphore::const_new(CONCURRENCY);
+static GH_PERMITS: Semaphore = Semaphore::const_new(4);
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitProcessError {
@@ -66,13 +72,29 @@ fn exit_detail(code: i32, stderr: &str) -> String {
     }
 }
 
-#[derive(Debug)]
 pub struct GitOutput {
     pub code: i32,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub stdout_truncated: bool,
     pub stderr_truncated: bool,
+    pub(crate) commit_hook_failure: Option<CommitHookFailure>,
+}
+
+#[derive(Debug)]
+pub(crate) struct CommitHookFailure {
+    pub(crate) name: String,
+    pub(crate) exit_code: i32,
+}
+
+impl std::fmt::Debug for GitOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitOutput")
+            .field("code", &self.code)
+            .field("stdout_truncated", &self.stdout_truncated)
+            .field("stderr_truncated", &self.stderr_truncated)
+            .finish_non_exhaustive()
+    }
 }
 
 impl GitOutput {
@@ -86,6 +108,14 @@ impl GitOutput {
 
     pub fn stderr_text(&self) -> String {
         String::from_utf8_lossy(&self.stderr).into_owned()
+    }
+
+    pub(super) fn public_stdout(&self) -> String {
+        progress::public_output(&self.stdout, self.stdout_truncated)
+    }
+
+    pub(super) fn public_stderr(&self) -> String {
+        progress::public_output(&self.stderr, self.stderr_truncated)
     }
 
     pub fn into_exit_error(self) -> GitProcessError {
@@ -102,6 +132,7 @@ fn exit_error(code: i32, stderr: &[u8]) -> GitProcessError {
 
 #[must_use]
 pub struct GitCommand {
+    tool: Tool,
     cwd: PathBuf,
     args: Vec<OsString>,
     env: Vec<(OsString, OsString)>,
@@ -111,11 +142,19 @@ pub struct GitCommand {
     max_output_bytes: usize,
     truncation_marker: bool,
     keep_record: Option<fn(&[u8]) -> bool>,
+    ignore_git_config: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Tool {
+    Git,
+    Gh,
 }
 
 impl GitCommand {
     pub fn new(cwd: &Path) -> Self {
         Self {
+            tool: Tool::Git,
             cwd: cwd.to_path_buf(),
             args: Vec::new(),
             env: Vec::new(),
@@ -125,7 +164,18 @@ impl GitCommand {
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
             truncation_marker: false,
             keep_record: None,
+            ignore_git_config: false,
         }
+    }
+
+    pub(crate) fn gh(cwd: &Path) -> Self {
+        Self {
+            tool: Tool::Gh,
+            ..Self::new(cwd)
+        }
+        .allow_non_zero_exit()
+        .env("GH_DEBUG", "")
+        .env("GH_PROMPT_DISABLED", "1")
     }
 
     pub fn keep_records(mut self, keep: fn(&[u8]) -> bool) -> Self {
@@ -160,8 +210,37 @@ impl GitCommand {
             .env("GIT_ASKPASS", "")
     }
 
+    pub(super) fn config(self, key: &str, value: &str) -> Self {
+        let count = self
+            .env
+            .iter()
+            .rev()
+            .find(|(key, _)| key == COUNT_KEY)
+            .map(|(_, value)| value.clone())
+            .or_else(|| std::env::var_os(COUNT_KEY))
+            .as_deref()
+            .and_then(OsStr::to_str)
+            .and_then(config_count)
+            .filter(|count| count.checked_add(1 + SERVER_CONFIG.len()).is_some())
+            .unwrap_or_default();
+        self.env(format!("GIT_CONFIG_KEY_{count}"), key)
+            .env(format!("GIT_CONFIG_VALUE_{count}"), value)
+            .env(COUNT_KEY, (count + 1).to_string())
+    }
+
+    pub(super) fn override_config(mut self, key: &str, value: &str) -> Self {
+        self.args
+            .splice(..0, ["-c".into(), format!("{key}={value}").into()]);
+        self
+    }
+
     pub fn stdin(mut self, bytes: Vec<u8>) -> Self {
         self.stdin = Some(bytes);
+        self
+    }
+
+    pub(super) fn all_config_files(mut self) -> Self {
+        self.ignore_git_config = true;
         self
     }
 
@@ -196,7 +275,10 @@ impl GitCommand {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new("git");
+        let mut command = Command::new(match self.tool {
+            Tool::Git => "git",
+            Tool::Gh => "gh",
+        });
         command
             .args(&self.args)
             .current_dir(&self.cwd)
@@ -211,10 +293,20 @@ impl GitCommand {
         for name in REPOSITORY_SELECTORS {
             command.env_remove(name);
         }
+        if self.ignore_git_config {
+            command.env_remove("GIT_CONFIG");
+        }
         command.env("LANGUAGE", "C");
         for (key, value) in &self.env {
             command.env(key, value);
         }
+        if matches!(self.tool, Tool::Git) {
+            self.apply_config_env(&mut command);
+        }
+        command
+    }
+
+    fn apply_config_env(&self, command: &mut Command) {
         let inherited = self
             .env
             .iter()
@@ -225,12 +317,28 @@ impl GitCommand {
         for (key, value) in server_config_env(inherited.as_deref()) {
             command.env(key, value);
         }
-        command
     }
 
     pub async fn run(self) -> Result<GitOutput, GitProcessError> {
-        let _permit = PERMITS.acquire().await;
+        self.run_with_progress(None).await
+    }
+
+    pub(super) async fn run_with_progress(
+        self,
+        reporter: Option<Reporter<'_>>,
+    ) -> Result<GitOutput, GitProcessError> {
+        let permits = match self.tool {
+            Tool::Git => &PERMITS,
+            Tool::Gh => &GH_PERMITS,
+        };
         let mut cancellation = SETUP_CANCEL.try_with(Clone::clone).ok();
+        let _permit = match cancellation.as_mut() {
+            Some(token) => tokio::select! {
+                permit = permits.acquire() => permit,
+                _ = token.wait_for(|cancel| *cancel) => return Err(GitProcessError::Cancelled),
+            },
+            None => permits.acquire().await,
+        };
         if cancellation.as_ref().is_some_and(|token| *token.borrow()) {
             return Err(GitProcessError::Cancelled);
         }
@@ -242,24 +350,23 @@ impl GitCommand {
         if grouped {
             command.process_group(0);
         }
+        let trace = reporter
+            .map(|_| trace_pipe(&mut command))
+            .transpose()
+            .map_err(GitProcessError::Spawn)?;
         let mut child = command.spawn().map_err(|err| spawn_error(err, &self.cwd))?;
+        drop(command);
         let result = {
-            let output = async {
-                exchange(
-                    &mut child,
-                    self.stdin,
-                    Limits {
-                        bytes: self.max_output_bytes,
-                        marker: self.truncation_marker,
-                        keep: self.keep_record,
-                    },
-                )
-                .await
-                .map_err(|error| match error {
-                    ExchangeError::Stdin(e) => GitProcessError::Stdin(e),
-                    ExchangeError::Read(e) => GitProcessError::Read(e),
-                })
-            };
+            let output = Box::pin(exchange(
+                &mut child,
+                self.stdin,
+                Limits {
+                    bytes: self.max_output_bytes,
+                    marker: self.truncation_marker,
+                    keep: self.keep_record,
+                },
+                trace.zip(reporter),
+            ));
             let timed = async {
                 match self.timeout {
                     Some(timeout) => tokio::time::timeout(timeout, output)
@@ -286,7 +393,12 @@ impl GitCommand {
                 terminate(&mut child).await;
             }
         }
-        let (status, stdout, stderr) = result?;
+        let Exchange {
+            status,
+            stdout,
+            stderr,
+            commit_hook_failure,
+        } = result?;
         let code = status.code().ok_or(GitProcessError::MissingExitCode)?;
         if code != 0 && !self.allow_non_zero_exit {
             return Err(exit_error(code, &stderr.bytes));
@@ -297,6 +409,7 @@ impl GitCommand {
             stderr: stderr.bytes,
             stdout_truncated: stdout.truncated,
             stderr_truncated: stderr.truncated,
+            commit_hook_failure,
         })
     }
 }
@@ -342,6 +455,97 @@ fn spawn_error(err: io::Error, cwd: &Path) -> GitProcessError {
         io::ErrorKind::NotFound => GitProcessError::NotInstalled,
         _ => GitProcessError::Spawn(err),
     }
+}
+
+struct Exchange {
+    status: std::process::ExitStatus,
+    stdout: Captured,
+    stderr: Captured,
+    commit_hook_failure: Option<CommitHookFailure>,
+}
+
+struct StreamLines<'p, 'a> {
+    progress: &'p HookProgress<'a>,
+    stream: s1_protocol::git_action::GitActionProgressStream,
+    lines: progress::Lines,
+}
+
+impl<'p, 'a> StreamLines<'p, 'a> {
+    fn new(
+        progress: &'p HookProgress<'a>,
+        stream: s1_protocol::git_action::GitActionProgressStream,
+    ) -> Self {
+        Self {
+            progress,
+            stream,
+            lines: progress::Lines::default(),
+        }
+    }
+}
+
+impl Observe for StreamLines<'_, '_> {
+    fn chunk(&mut self, bytes: &[u8]) {
+        let (progress, stream) = (self.progress, self.stream);
+        self.lines
+            .write(bytes, |line| progress.output(stream, line));
+    }
+
+    fn finish(&mut self) {
+        let (progress, stream) = (self.progress, self.stream);
+        self.lines.finish(|line| progress.output(stream, line));
+    }
+}
+
+fn exchange_error(error: ExchangeError) -> GitProcessError {
+    match error {
+        ExchangeError::Stdin(e) => GitProcessError::Stdin(e),
+        ExchangeError::Read(e) => GitProcessError::Read(e),
+    }
+}
+
+async fn exchange(
+    child: &mut Child,
+    input: Option<Vec<u8>>,
+    limits: Limits,
+    trace: Option<(tokio::net::unix::pipe::Receiver, Reporter<'_>)>,
+) -> Result<Exchange, GitProcessError> {
+    use s1_protocol::git_action::GitActionProgressStream::{Stderr, Stdout};
+
+    let collected = |(status, stdout, stderr)| Exchange {
+        status,
+        stdout,
+        stderr,
+        commit_hook_failure: None,
+    };
+    let Some((trace, reporter)) = trace else {
+        return capture::exchange(child, input, limits, &mut (), &mut ())
+            .await
+            .map(collected)
+            .map_err(exchange_error);
+    };
+    let progress = HookProgress::new(reporter);
+    let mut stdout = StreamLines::new(&progress, Stdout);
+    let mut stderr = StreamLines::new(&progress, Stderr);
+    let output = capture::exchange(child, input, limits, &mut stdout, &mut stderr);
+    tokio::pin!(output);
+    let result = tokio::select! {
+        biased;
+        result = progress.read_trace(trace) => {
+            if let Err(error) = result {
+                tracing::debug!(%error, "Git hook trace unavailable");
+            }
+            output.await
+        }
+        result = &mut output => result,
+    };
+    progress.finish_open_hooks();
+    result
+        .map(collected)
+        .map_err(exchange_error)
+        .map(|mut output| {
+            output.commit_hook_failure = progress.take_commit_hook_failure();
+            output
+        })
 }
 
 async fn terminate(child: &mut Child) {
@@ -527,7 +731,7 @@ mod tests {
             marker: false,
             keep: Some(|record: &[u8]| record.first() == Some(&b'k')),
         };
-        let captured = crate::process::capture::capture(Some(input.as_slice()), limits)
+        let captured = capture::capture(Some(input.as_slice()), limits, &mut ())
             .await
             .unwrap();
         assert!(!captured.truncated);

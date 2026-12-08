@@ -49,7 +49,7 @@ fn case(id: &str) -> Case {
 #[tokio::test]
 async fn every_case_builds_a_claude_request() {
     let cases = cases();
-    assert_eq!(cases.len(), 83);
+    assert_eq!(cases.len(), 84);
     let bases = bases(&cases);
     for case in &cases {
         let base = &bases[&BaseKey::of(case)];
@@ -114,6 +114,7 @@ fn linked_environment_tools_are_listed_only_when_the_beta_is_on() {
             BaseKey {
                 native_subagent: false,
                 links,
+                full_access: false,
             },
         )
         .unwrap()
@@ -126,8 +127,21 @@ fn linked_environment_tools_are_listed_only_when_the_beta_is_on() {
     let off = deferred(false);
     assert!(on.contains(&"mcp__s1code__s1_thread_handoff".to_owned()));
     assert!(!off.contains(&"mcp__s1code__s1_thread_handoff".to_owned()));
-    assert!(off.contains(&"mcp__s1code__s1_background_wait".to_owned()));
+    assert!(!off.contains(&"mcp__s1code__s1_background_wait".to_owned()));
     assert!(off.contains(&"WebFetch".to_owned()));
+    let base = Base::build(
+        &template,
+        Model::ClaudeSonnet55,
+        BaseKey {
+            native_subagent: false,
+            links: false,
+            full_access: false,
+        },
+    )
+    .unwrap();
+    assert!(base.native_tools.iter().any(|tool| {
+        tool.name == "mcp__s1code__s1_background_wait" && tool.defer_loading == Some(false)
+    }));
 }
 
 struct Scripted {

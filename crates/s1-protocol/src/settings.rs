@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::acp_registry::AcpRegistryInstance;
+use crate::ids::ProjectId;
 use crate::model::AgentKind;
+use crate::model_selection::ModelSelection;
 use crate::permission::PermissionMode;
+use crate::pull_request::PullRequestMergeMethod;
 use crate::string_enum;
 
 fn enabled_by_default() -> bool {
@@ -353,6 +356,255 @@ pub struct WorktreeLaunchSettings {
     pub start_from_origin: Option<bool>,
 }
 
+string_enum! {
+    #[derive(Default)]
+    pub enum BranchNamingMode {
+        #[default]
+        Static => "static",
+        Semantic => "semantic",
+        Custom => "custom",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct GitFetchInterval(pub u64);
+
+impl Default for GitFetchInterval {
+    fn default() -> Self {
+        Self(30_000)
+    }
+}
+
+string_enum! {
+    #[derive(Default)]
+    pub enum DefaultPullRequestMergeMethod {
+        #[default]
+        LastSelected => "last-selected",
+        Merge => "merge",
+        Squash => "squash",
+        Rebase => "rebase",
+    }
+}
+
+impl DefaultPullRequestMergeMethod {
+    pub fn method(self) -> Option<PullRequestMergeMethod> {
+        match self {
+            Self::LastSelected => None,
+            Self::Merge => Some(PullRequestMergeMethod::Merge),
+            Self::Squash => Some(PullRequestMergeMethod::Squash),
+            Self::Rebase => Some(PullRequestMergeMethod::Rebase),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectSettingsOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_merge_method: Option<DefaultPullRequestMergeMethod>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_agent_credits_on_merge: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_auto_pull: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_naming_mode: Option<BranchNamingMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_name_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_name_instructions: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectAutoPullUpdate {
+    pub project_id: ProjectId,
+    pub enabled: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryDefaultsUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<ProjectId>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub default_merge_method: Option<Option<DefaultPullRequestMergeMethod>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub remove_agent_credits_on_merge: Option<Option<bool>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchNamingUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<ProjectId>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub mode: Option<Option<BranchNamingMode>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub prefix: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub instructions: Option<Option<String>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct BranchNaming<'a> {
+    pub mode: BranchNamingMode,
+    pub prefix: &'a str,
+    pub instructions: &'a str,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitSettings {
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub default_merge_method: DefaultPullRequestMergeMethod,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remove_agent_credits_on_merge: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub automatic_git_fetch_interval: GitFetchInterval,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default_auto_pull: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub project_settings_overrides: BTreeMap<ProjectId, ProjectSettingsOverride>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub branch_naming_mode: BranchNamingMode,
+    #[serde(
+        default = "default_branch_name_prefix",
+        skip_serializing_if = "is_default_branch_name_prefix"
+    )]
+    pub branch_name_prefix: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub branch_name_instructions: String,
+}
+
+pub const DEFAULT_BRANCH_NAME_PREFIX: &str = "s1code";
+
+fn default_branch_name_prefix() -> String {
+    DEFAULT_BRANCH_NAME_PREFIX.to_owned()
+}
+
+fn is_default_branch_name_prefix(prefix: &str) -> bool {
+    prefix == DEFAULT_BRANCH_NAME_PREFIX
+}
+
+impl Default for GitSettings {
+    fn default() -> Self {
+        Self {
+            automatic_git_fetch_interval: GitFetchInterval::default(),
+            default_auto_pull: false,
+            default_merge_method: DefaultPullRequestMergeMethod::default(),
+            remove_agent_credits_on_merge: false,
+            project_settings_overrides: BTreeMap::new(),
+            branch_naming_mode: BranchNamingMode::default(),
+            branch_name_prefix: default_branch_name_prefix(),
+            branch_name_instructions: String::new(),
+        }
+    }
+}
+
+impl GitSettings {
+    pub fn auto_pull(&self, project_id: &ProjectId) -> bool {
+        self.project_settings_overrides
+            .get(project_id)
+            .and_then(|overrides| overrides.default_auto_pull)
+            .unwrap_or(self.default_auto_pull)
+    }
+
+    pub fn project_default_merge_method(
+        &self,
+        project_id: &ProjectId,
+    ) -> DefaultPullRequestMergeMethod {
+        self.project_settings_overrides
+            .get(project_id)
+            .and_then(|overrides| overrides.default_merge_method)
+            .unwrap_or(self.default_merge_method)
+    }
+
+    pub fn project_removes_agent_credits(&self, project_id: &ProjectId) -> bool {
+        self.project_settings_overrides
+            .get(project_id)
+            .and_then(|overrides| overrides.remove_agent_credits_on_merge)
+            .unwrap_or(self.remove_agent_credits_on_merge)
+    }
+
+    pub fn branch_naming(&self, project_id: &ProjectId) -> BranchNaming<'_> {
+        let project = self.project_settings_overrides.get(project_id);
+        BranchNaming {
+            mode: project
+                .and_then(|p| p.branch_naming_mode)
+                .unwrap_or(self.branch_naming_mode),
+            prefix: project
+                .and_then(|p| p.branch_name_prefix.as_deref())
+                .unwrap_or(&self.branch_name_prefix),
+            instructions: project
+                .and_then(|p| p.branch_name_instructions.as_deref())
+                .unwrap_or(&self.branch_name_instructions),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorktreeSubmodules {
+    #[default]
+    Recursive,
+    TopLevel,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceControlWritingStyleMode {
+    #[default]
+    RepoConventions,
+    ConventionalCommits,
+    Custom,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SourceControlWritingStyle {
+    pub mode: SourceControlWritingStyleMode,
+    pub custom_instructions: String,
+    #[serde(skip_serializing_if = "is_true")]
+    pub follow_change_request_templates: bool,
+}
+
+impl Default for SourceControlWritingStyle {
+    fn default() -> Self {
+        Self {
+            mode: SourceControlWritingStyleMode::default(),
+            custom_instructions: String::new(),
+            follow_change_request_templates: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceControlWritingStylePatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<SourceControlWritingStyleMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_instructions: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_change_request_templates: Option<bool>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsagePrice {
     pub input: u64,
@@ -361,6 +613,83 @@ pub struct UsagePrice {
     pub cache_read: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_write: Option<u64>,
+}
+
+string_enum! {
+    #[derive(Default)]
+    pub enum DiffLayout {
+        #[default]
+        Stacked => "stacked",
+        Split => "split",
+    }
+}
+
+string_enum! {
+    #[derive(Default)]
+    pub enum DiffColorScheme {
+        #[default]
+        RedGreen => "red-green",
+        BlueOrange => "blue-orange",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DiffSettings {
+    pub layout: DiffLayout,
+    pub color_scheme: DiffColorScheme,
+    pub ignore_whitespace: bool,
+    pub files_collapsed: bool,
+    pub wrap_lines: bool,
+    pub pull_request_links_open_in_app: bool,
+    pub proactive_panels: bool,
+}
+
+impl Default for DiffSettings {
+    fn default() -> Self {
+        Self {
+            layout: DiffLayout::default(),
+            color_scheme: DiffColorScheme::default(),
+            ignore_whitespace: true,
+            files_collapsed: true,
+            wrap_lines: true,
+            pull_request_links_open_in_app: true,
+            proactive_panels: false,
+        }
+    }
+}
+
+impl DiffSettings {
+    pub fn apply(&mut self, patch: DiffSettingsPatch) {
+        keep(&mut self.layout, patch.layout);
+        keep(&mut self.color_scheme, patch.color_scheme);
+        keep(&mut self.ignore_whitespace, patch.ignore_whitespace);
+        keep(&mut self.files_collapsed, patch.files_collapsed);
+        keep(&mut self.wrap_lines, patch.wrap_lines);
+        keep(
+            &mut self.pull_request_links_open_in_app,
+            patch.pull_request_links_open_in_app,
+        );
+        keep(&mut self.proactive_panels, patch.proactive_panels);
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffSettingsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<DiffLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_scheme: Option<DiffColorScheme>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignore_whitespace: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files_collapsed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrap_lines: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request_links_open_in_app: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proactive_panels: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -399,6 +728,52 @@ pub struct Settings {
     pub worktree_cleanup: crate::worktree::WorktreeCleanupRules,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub previous_worktrees_directories: Vec<String>,
+    #[serde(flatten)]
+    pub git: GitSettings,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub diff: DiffSettings,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub source_control_writing_style: SourceControlWritingStyle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_control_writer_model_selection: Option<ModelSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_generation_model_selection: Option<ModelSelection>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub add_project_base_directory: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ghq_clone_layout: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub worktree_submodules: WorktreeSubmodules,
+    #[serde(flatten)]
+    pub github_app: GitHubAppSettings,
+}
+
+pub const DEFAULT_GITHUB_APP_CLIENT_ID: &str = "Iv23liifBn8pOz93g7qj";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitHubAppSettings {
+    #[serde(
+        rename = "github_app_client_id",
+        default = "default_github_app_client_id",
+        skip_serializing_if = "is_default_github_app_client_id"
+    )]
+    pub client_id: Option<String>,
+}
+
+impl Default for GitHubAppSettings {
+    fn default() -> Self {
+        Self {
+            client_id: default_github_app_client_id(),
+        }
+    }
+}
+
+fn default_github_app_client_id() -> Option<String> {
+    Some(DEFAULT_GITHUB_APP_CLIENT_ID.to_owned())
+}
+
+fn is_default_github_app_client_id(client_id: &Option<String>) -> bool {
+    client_id.as_deref() == Some(DEFAULT_GITHUB_APP_CLIENT_ID)
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -419,6 +794,16 @@ fn deserialize_environment_name<'de, D: serde::Deserializer<'de>>(
     environment_name(&value)
         .map(str::to_owned)
         .ok_or_else(|| serde::de::Error::custom("environment_name"))
+}
+
+pub(crate) fn deserialize_nullable_update<'de, D, T>(
+    deserializer: D,
+) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer).map(Some)
 }
 
 impl Settings {
@@ -485,11 +870,43 @@ pub struct SettingsUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintenance: Option<Maintenance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automatic_git_fetch_interval: Option<GitFetchInterval>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<DiffSettingsPatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_auto_pull: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_auto_pull: Option<ProjectAutoPullUpdate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository_defaults: Option<RepositoryDefaultsUpdate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_naming: Option<BranchNamingUpdate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktrees_directory: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_launch: Option<WorktreeLaunchSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_cleanup: Option<crate::worktree::WorktreeCleanupRules>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_control_writing_style: Option<SourceControlWritingStylePatch>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub source_control_writer_model_selection: Option<Option<ModelSelection>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub text_generation_model_selection: Option<Option<ModelSelection>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_project_base_directory: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ghq_clone_layout: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_submodules: Option<WorktreeSubmodules>,
 }
 
 #[cfg(test)]
@@ -535,6 +952,14 @@ mod tests {
         assert_eq!(codex.binary(), Some("/opt/codex"));
         assert_eq!(settings.permission_mode(), PermissionMode::ApprovalRequired);
         assert_eq!(
+            settings.git.automatic_git_fetch_interval,
+            GitFetchInterval(30_000)
+        );
+        assert!(!settings.git.default_auto_pull);
+        assert_eq!(settings.git.branch_naming_mode, BranchNamingMode::Static);
+        assert_eq!(settings.git.branch_name_prefix, "s1code");
+        assert!(settings.git.branch_name_instructions.is_empty());
+        assert_eq!(
             settings.agent_or_default("claude"),
             AgentSettings::new("claude")
         );
@@ -570,6 +995,50 @@ mod tests {
         assert_eq!(
             settings.maintenance.health_check_minutes(),
             HEALTH_CHECK_MINUTES
+        );
+    }
+
+    #[test]
+    fn git_settings_round_trip_with_disabled_fetch_and_project_overrides() {
+        let value = serde_json::json!({
+            "defaults": {},
+            "maintenance": {},
+            "automatic_git_fetch_interval": 0,
+            "default_auto_pull": true,
+            "project_settings_overrides": {
+                "prj_disabled": { "default_auto_pull": false },
+                "prj_enabled": { "default_auto_pull": true }
+            },
+            "branch_naming_mode": "custom",
+            "branch_name_prefix": "",
+            "branch_name_instructions": "Use the issue ID"
+        });
+        let mut settings: Settings = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            settings.git.automatic_git_fetch_interval,
+            GitFetchInterval(0)
+        );
+        assert_eq!(settings.git.branch_naming_mode, BranchNamingMode::Custom);
+        assert!(settings.git.auto_pull(&ProjectId::from_raw("prj_inherits")));
+        assert!(!settings.git.auto_pull(&ProjectId::from_raw("prj_disabled")));
+        assert_eq!(serde_json::to_value(&settings).unwrap(), value);
+        settings.git.default_auto_pull = false;
+        assert!(settings.git.auto_pull(&ProjectId::from_raw("prj_enabled")));
+        assert!(!settings.git.auto_pull(&ProjectId::from_raw("prj_inherits")));
+    }
+
+    #[test]
+    fn branch_naming_mode_accepts_semantic_and_rejects_unknown_values() {
+        let settings: Settings = serde_json::from_value(serde_json::json!({
+            "branch_naming_mode": "semantic"
+        }))
+        .unwrap();
+        assert_eq!(settings.git.branch_naming_mode, BranchNamingMode::Semantic);
+        assert!(
+            serde_json::from_value::<Settings>(serde_json::json!({
+                "branch_naming_mode": "unknown"
+            }))
+            .is_err()
         );
     }
 

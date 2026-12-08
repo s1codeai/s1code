@@ -129,14 +129,18 @@ pub(crate) async fn run_bounded(
         marker: false,
         keep: None,
     };
-    let (status, stdout, stderr) =
-        match tokio::time::timeout(timeout, exchange(&mut child, None, limits)).await {
-            Ok(output) => output?,
-            Err(_) => {
-                kill_group(&mut child).await;
-                return Err(ProcessError::Timeout(timeout));
-            }
-        };
+    let (status, stdout, stderr) = match tokio::time::timeout(
+        timeout,
+        exchange(&mut child, None, limits, &mut (), &mut ()),
+    )
+    .await
+    {
+        Ok(output) => output?,
+        Err(_) => {
+            kill_group(&mut child).await;
+            return Err(ProcessError::Timeout(timeout));
+        }
+    };
     if stdout.truncated || stderr.truncated {
         return Err(ProcessError::OutputLimit);
     }

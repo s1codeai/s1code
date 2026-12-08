@@ -1,8 +1,11 @@
 use nsh_core::prelude::*;
-use s1_client_core::git_actions;
+use s1_client_core::{git_actions, git_history as history_layout};
+use s1_protocol::git_history;
 use s1_protocol::{
-    acp_registry, checkpoint, context, item, model, permission, settings, task, workbench, worktree,
+    acp_registry, checkpoint, context, git_action, item, model, permission, project_clone,
+    pull_request, settings, source_control, task, workbench, worktree,
 };
+use s1_protocol::{forge_list, issue, pull_request::panel};
 
 use crate::bridge::Bridge;
 
@@ -46,6 +49,170 @@ macro_rules! mirror {
 }
 
 mirror!(
+    ForgeListKind = forge_list::ForgeListKind {
+        PullRequests,
+        Issues
+    }
+);
+mirror!(
+    ForgeListState = forge_list::ForgeListState {
+        Open,
+        Closed,
+        Merged,
+        All
+    }
+);
+mirror!(
+    ForgeListInvolvement = forge_list::ForgeListInvolvement {
+        All,
+        Authored,
+        Reviewing,
+        Assigned,
+        Mentioned
+    }
+);
+mirror!(
+    ForgeListSort = forge_list::ForgeListSort {
+        Ready,
+        Blocked,
+        Updated,
+        Newest,
+        Oldest,
+        Largest,
+        Smallest
+    }
+);
+mirror!(
+    ForgeListFailureReason = source_control::SourceControlFailureReason {
+        MissingTool,
+        Unauthenticated,
+        Forbidden,
+        RateLimited,
+        NotFound,
+        Unreachable,
+        Invalid
+    }
+);
+
+mirror!(
+    SourceControlAuthStatus = source_control::SourceControlProviderAuthStatus {
+        Authenticated,
+        Unauthenticated,
+        Unknown,
+    }
+);
+
+mirror!(
+    AppAccessStatus = source_control::SourceControlAppAccessStatus {
+        Covered,
+        NotCovered,
+        SignedOut
+    }
+);
+
+mirror!(
+    AppSignInFailure = source_control::SourceControlSignInFailure {
+        Unsupported,
+        NotStarted,
+        Cancelled,
+        Denied,
+        Expired,
+        Failed,
+    }
+);
+
+mirror!(
+    RepositoryVisibility = source_control::SourceControlRepositoryVisibility { Private, Public }
+);
+mirror!(
+    RepositoryPublishStatus = source_control::SourceControlPublishStatus {
+        Pushed,
+        RemoteAdded
+    }
+);
+mirror!(CloneProtocol = project_clone::ProjectCloneProtocol { Auto, Ssh, Https });
+
+mirror!(
+    PullRequestState = pull_request::PullRequestState {
+        Open,
+        Closed,
+        Merged
+    }
+);
+
+mirror!(
+    GitHistoryRefKind = git_history::GitHistoryRefKind {
+        Branch,
+        Remote,
+        Tag
+    }
+);
+mirror!(GitHistorySync = git_history::GitHistorySync { Incoming, Outgoing });
+mirror!(
+    HistoryEdgeKind = history_layout::HistoryEdgeKind {
+        Incoming,
+        Outgoing,
+        Through
+    }
+);
+
+mirror!(PullRequestPanelStackKind = panel::PullRequestPanelStackKind { Native, Derived });
+
+mirror!(IssueStateCategory = issue::IssueStateCategory { Open, Closed });
+
+mirror!(
+    DefaultPullRequestMergeMethod = settings::DefaultPullRequestMergeMethod {
+        LastSelected,
+        Merge,
+        Squash,
+        Rebase
+    }
+);
+
+mirror!(
+    PullRequestMergeMethod = pull_request::PullRequestMergeMethod {
+        Merge,
+        Squash,
+        Rebase,
+        FastForward
+    }
+);
+mirror!(
+    PullRequestMergeability = pull_request::PullRequestMergeability {
+        Mergeable,
+        Conflicting,
+        Unknown
+    }
+);
+mirror!(
+    PullRequestChecksState = pull_request::PullRequestChecksState {
+        Passing,
+        Failing,
+        Pending
+    }
+);
+mirror!(
+    PullRequestCheckStatus = pull_request::PullRequestCheckStatus {
+        Pending,
+        ActionRequired,
+        Success,
+        Failure,
+        Skipped,
+        Neutral,
+        Cancelled
+    }
+);
+mirror!(
+    PullRequestPanelTab = panel::PullRequestPanelTab {
+        Description,
+        Changes,
+        Commits,
+        Checks,
+        Reviews
+    }
+);
+
+mirror!(
     FailureCode = s1_protocol::ErrorCode {
         ProtocolMismatch,
         HandshakeRequired,
@@ -55,9 +222,12 @@ mirror!(
         AlreadyExists,
         ThreadBusy,
         CheckoutBusy,
+        GitCommitHookFailed,
+        GitInitFailed,
         WorktreeUnavailable,
         WorktreeFetchFailed,
         WorktreeCreateFailed,
+        WorktreeSparsePatternsUnavailable,
         WorktreeNoCommits,
         AlreadyResolved,
         PermissionExpired,
@@ -151,6 +321,19 @@ mirror!(CallbackMode = onboarding::CallbackMode { Server, Client });
 mirror!(RegistryDistribution = acp_registry::AcpRegistryDistribution { Binary, Npx, Uvx });
 
 mirror!(
+    BranchFailure = workbench::VcsRefFailure {
+        BranchAlreadyExists,
+        BranchCheckedOutInWorktree,
+        CheckoutWouldOverwriteChanges,
+        CommandFailed,
+        ConfigLocked,
+        InvalidRefName,
+        RefNameConflict,
+        RefNotFound,
+    }
+);
+
+mirror!(
     RegistryAvailability = acp_registry::AcpRegistryAvailability {
         Installed,
         NeedsInstall,
@@ -238,6 +421,48 @@ mirror!(
 mirror!(InteractionMode = task::InteractionMode { Plan, Default });
 
 mirror!(FollowUp = settings::FollowUp { Queue, Steer });
+
+mirror!(
+    ProjectClonePhase = project_clone::ProjectClonePhase {
+        Running,
+        Done,
+        Failed,
+        Cancelled
+    }
+);
+mirror!(
+    ProjectCloneStage = project_clone::ProjectCloneStage {
+        Connecting,
+        Counting,
+        Receiving,
+        Resolving,
+        Checkout
+    }
+);
+mirror!(
+    BranchNamingMode = settings::BranchNamingMode {
+        Static,
+        Semantic,
+        Custom,
+    }
+);
+
+mirror!(DiffLayout = settings::DiffLayout { Stacked, Split });
+
+mirror!(
+    DiffColorScheme = settings::DiffColorScheme {
+        RedGreen,
+        BlueOrange
+    }
+);
+
+mirror!(
+    SourceControlWritingStyleMode = settings::SourceControlWritingStyleMode {
+        RepoConventions,
+        ConventionalCommits,
+        Custom,
+    }
+);
 
 mirror!(
     AgentStatus = model::AgentStatus {
@@ -357,6 +582,7 @@ mirror!(
         AgentAuthRequired,
         SideChatContext,
         BranchNotRenamed,
+        WorktreeSubmodulesFailed,
     }
 );
 
@@ -522,16 +748,47 @@ pub enum OfflineReason {
 mirror!(
     GitQuickAction = git_actions::GitQuickAction {
         Unavailable,
+        Initialize,
         Busy,
         Detached,
         Commit,
         CommitPush,
+        CommitPushPr,
+        CreatePr,
         Push,
         Pull,
         Diverged,
         NoRemote,
         NoCommitsToPush,
         UpToDate,
+    }
+);
+
+mirror!(
+    GitPullStatus = workbench::GitPullStatus {
+        Pulled,
+        SkippedUpToDate,
+    }
+);
+
+mirror!(
+    GitActionProgressLabel = git_action::GitActionProgressLabel {
+        PreparingFeatureBranch,
+        GeneratingCommitMessage,
+        Committing,
+        Pushing,
+        GeneratingPrContent,
+        CreatingPr,
+    }
+);
+
+mirror!(
+    GitStackedAction = git_action::GitStackedAction {
+        Commit,
+        Push,
+        CreatePr,
+        CommitPush,
+        CommitPushPr,
     }
 );
 
@@ -543,13 +800,22 @@ mirror!(
     }
 );
 mirror!(
+    WorktreeSubmodules = settings::WorktreeSubmodules {
+        Recursive,
+        TopLevel,
+        None,
+    }
+);
+mirror!(
     WorktreeSetup = worktree::WorktreeSetup {
         FetchingBase,
         Creating,
+        Submodules,
         Naming,
         Cancelling,
         Cancelled,
-        Failed
+        Failed,
+        SparsePatternsUnavailable,
     }
 );
 mirror!(
@@ -568,6 +834,7 @@ mirror!(
         NotLinked,
         External,
         NestedRepository,
+        Submodules,
         Dirty,
         IgnoredFiles,
         Running,

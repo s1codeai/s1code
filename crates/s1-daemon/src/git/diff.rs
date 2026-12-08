@@ -1,4 +1,5 @@
 use super::*;
+use crate::checkpoint::snapshot::TempIndex;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Patches {
@@ -280,12 +281,29 @@ fn merge_stats(statuses: &[NameStatus], numstats: &[NumStat]) -> Vec<GitDiffFile
 }
 
 impl Git {
+    fn review_command(&self, args: &[&str], index: Option<&TempIndex>) -> GitCommand {
+        match index {
+            None => self.command(args),
+            Some(index) => {
+                let mut scoped = vec![
+                    "-c",
+                    "core.splitIndex=false",
+                    "-c",
+                    "splitIndex.sharedIndexExpire=never",
+                ];
+                scoped.extend_from_slice(args);
+                self.command(&scoped).env("GIT_INDEX_FILE", &index.0)
+            }
+        }
+    }
+
     pub(super) async fn tracked(
         &self,
         range: &[String],
         ignore_whitespace: bool,
         patches: Patches,
         only: Option<&str>,
+        index: Option<&TempIndex>,
     ) -> Result<(Vec<GitDiffFile>, HashMap<String, String>, bool), RpcError> {
         let mut base: Vec<&str> = vec![
             "diff",
@@ -306,8 +324,14 @@ impl Git {
             args.push("--");
             args
         };
-        let numstat = self.listing(&with(&["--numstat", "-z"]), 0).await?;
-        let statuses = self.listing(&with(&["--name-status", "-z"]), 0).await?;
+        let numstat_args = with(&["--numstat", "-z"]);
+        let numstat = self
+            .run_listing(&numstat_args, 0, self.review_command(&numstat_args, index))
+            .await?;
+        let status_args = with(&["--name-status", "-z"]);
+        let statuses = self
+            .run_listing(&status_args, 0, self.review_command(&status_args, index))
+            .await?;
         let mut files = merge_stats(&parse_name_status(&statuses), &parse_numstat(&numstat));
         if patches == Patches::Skip {
             return Ok((files, HashMap::new(), false));
@@ -326,7 +350,9 @@ impl Git {
             return Ok((files, HashMap::new(), false));
         }
         patch_args.extend(scoped.iter().map(String::as_str));
-        let (text, truncated) = self.patch(&patch_args).await?;
+        let (text, truncated) = self
+            .patch(&patch_args, self.review_command(&patch_args, index))
+            .await?;
         let patches = split_patch(&text);
         if truncated {
             for file in &mut files {
@@ -359,6 +385,108 @@ impl Git {
             .into_iter()
             .filter_map(|path| untracked_file(&self.root, path, patches))
             .collect())
+    }
+
+    async fn sparse_review_index(
+        &self,
+        untracked: &mut Vec<Untracked>,
+    ) -> Result<TempIndex, RpcError> {
+        let locate = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
+        let path = PathBuf::from(
+            self.line(&locate)
+                .await
+                .ok_or_else(|| git_failed(&locate))?,
+        );
+        let directory = path.parent().ok_or_else(|| git_failed(&locate))?;
+        let index = TempIndex::new(directory);
+        let mtime = match tokio::fs::metadata(&path).await {
+            Ok(metadata) => {
+                tokio::fs::copy(&path, &index.0)
+                    .await
+                    .map_err(RpcError::internal)?;
+                let expand = ["update-index", "--no-split-index"];
+                self.run(&expand, self.review_command(&expand, Some(&index)))
+                    .await?;
+                Some(metadata.modified().map_err(RpcError::internal)?)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let empty = ["read-tree", "--empty"];
+                self.run(&empty, self.review_command(&empty, Some(&index)))
+                    .await?;
+                None
+            }
+            Err(error) => return Err(RpcError::internal(error)),
+        };
+        self.add_sparse_review_paths(&index, untracked).await?;
+        if let Some(mtime) = mtime {
+            let file = tokio::fs::File::options()
+                .write(true)
+                .open(&index.0)
+                .await
+                .map_err(RpcError::internal)?;
+            file.into_std()
+                .await
+                .set_times(std::fs::FileTimes::new().set_modified(mtime))
+                .map_err(RpcError::internal)?;
+        }
+        Ok(index)
+    }
+
+    async fn add_sparse_review_paths(
+        &self,
+        index: &TempIndex,
+        untracked: &mut Vec<Untracked>,
+    ) -> Result<(), RpcError> {
+        if untracked.is_empty() {
+            return Ok(());
+        }
+        let deletions = self
+            .listing(
+                &[
+                    "diff",
+                    "--cached",
+                    "--name-only",
+                    "--diff-filter=D",
+                    "-z",
+                    "--",
+                ],
+                0,
+            )
+            .await?;
+        let removed: HashSet<_> = deletions.split(|byte| *byte == 0).collect();
+        untracked.retain(|item| !removed.contains(item.file.path.as_bytes()));
+        let mut paths = Vec::new();
+        for item in untracked.iter().filter(|item| !item.file.too_large) {
+            paths.extend_from_slice(item.file.path.as_bytes());
+            paths.push(0);
+        }
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let sparse_add = self
+            .line(&["--version"])
+            .await
+            .and_then(|version| git_release(&version))
+            .is_none_or(|release| release >= (2, 34));
+        let mut args = vec!["-c", "core.preloadIndex=false", "--literal-pathspecs"];
+        if !sparse_add {
+            args.extend(["-c", "core.sparseCheckout=false"]);
+        }
+        args.push("add");
+        if sparse_add {
+            args.push("--sparse");
+        }
+        args.extend([
+            "--intent-to-add",
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+        ]);
+        self.run(
+            &["add"],
+            self.review_command(&args, Some(index)).stdin(paths),
+        )
+        .await?;
+        Ok(())
     }
 
     pub async fn diff(
@@ -405,27 +533,65 @@ impl Git {
                 (range, None, false)
             }
         };
+        let mut untracked = if include_untracked {
+            self.untracked(Patches::Include).await?
+        } else {
+            Vec::new()
+        };
+        let index = if include_untracked
+            && self
+                .line(&["config", "--bool", "core.sparseCheckout"])
+                .await
+                .as_deref()
+                == Some("true")
+        {
+            Some(self.sparse_review_index(&mut untracked).await?)
+        } else {
+            None
+        };
         let (mut files, mut patches, truncated) = self
             .tracked(
                 &range,
                 params.ignore_whitespace,
                 Patches::Include,
                 params.path.as_deref(),
+                index.as_ref(),
             )
             .await?;
-        if include_untracked {
-            for mut untracked in self.untracked(Patches::Include).await? {
-                if let Some(patch) = untracked.patch {
-                    patches.insert(header_for(&untracked.file), patch);
-                }
-                untracked.file.too_large = false;
-                files.push(untracked.file);
+        if index.is_some() {
+            mark_review_untracked(&mut files, &mut untracked);
+        }
+        for mut item in untracked {
+            if let Some(patch) = item.patch {
+                patches.insert(header_for(&item.file), patch);
             }
+            item.file.too_large = false;
+            files.push(item.file);
         }
         let mut diff = assemble(base_ref, files, &patches, params.path.as_deref());
         diff.truncated |= truncated;
         Ok(diff)
     }
+}
+
+fn git_release(version: &str) -> Option<(u32, u32)> {
+    let mut parts = version.strip_prefix("git version ")?.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+fn mark_review_untracked(files: &mut [GitDiffFile], untracked: &mut Vec<Untracked>) {
+    let names: HashSet<_> = untracked
+        .iter()
+        .map(|item| item.file.path.as_str())
+        .collect();
+    let mut represented = HashSet::new();
+    for file in files {
+        if file.status == GitFileStatus::Added && names.contains(file.path.as_str()) {
+            file.status = GitFileStatus::Untracked;
+        }
+        represented.insert(file.path.as_str());
+    }
+    untracked.retain(|item| !represented.contains(item.file.path.as_str()));
 }
 
 #[cfg(test)]

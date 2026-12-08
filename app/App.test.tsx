@@ -147,7 +147,7 @@ test("settings switch the language at run time", async () => {
   expect(app.shows("id:settings")).toBe(false);
 });
 
-const settingsPages = ["general", "providers", "usage", "chat", "workspaces", "archived", "shortcuts", "environment", "about"];
+const settingsPages = ["general", "providers", "usage", "chat", "workspaces", "source-control", "archived", "shortcuts", "environment", "about"];
 
 for (const locale of ["en", "zh-CN"]) {
   test(`every settings page renders in ${locale}`, async () => {
@@ -161,7 +161,23 @@ for (const locale of ["en", "zh-CN"]) {
       if (page === "shortcuts") {
         expect(app.texts()).toContain(locale === "en" ? "Terminal" : "终端");
       }
+      if (page === "source-control") {
+        await app.waitFor("id:settings-source-control-git");
+        await app.waitFor("id:settings-source-control-github");
+        await app.press("id:settings-source-control-github");
+        await app.waitFor("id:github-app-sign-in");
+      }
     }
+    await app.press("id:settings-back");
+    await app.waitFor("id:settings", { state: "gone" });
+    await app.keyboard.press("mod+k");
+    await app.waitFor("id:search-dialog");
+    const sourceControl = locale === "en" ? "Source Control" : "源码托管";
+    await app.type("id:search-command", sourceControl);
+    await app.waitFor(`id:search-dialog >> text:${sourceControl}`);
+    await app.keyboard.press("enter");
+    await app.waitFor("id:settings-page-source-control");
+    await app.waitFor("id:settings-source-control-github");
   });
 }
 
@@ -679,6 +695,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.type("id:picker-search", "delegate");
+    await app.waitFor("id:model-delegate", { timeout: 10000 });
     await app.press("id:model-delegate");
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");

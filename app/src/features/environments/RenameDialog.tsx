@@ -51,23 +51,20 @@ export function RenameDialog() {
       testID="env-rename-dialog"
       open={target() !== null}
       title={t("env.rename.title")}
-      closeLabel={t("common.close")}
+      dismissLabel={t("common.cancel")}
       onOpen={() => {}}
       onOpenChange={(open) => {
         if (!open) close();
       }}
       actions={
-        <>
-          <Button label={t("common.cancel")} onPress={close} />
-          <Button
-            variant="solid"
-            label={t("env.rename.save")}
-            busy={save.busy()}
-            disabled={save.busy() || blocked() !== null || tooLong()}
-            onPress={() => void save()}
-            testID="env-rename-save"
-          />
-        </>
+        <Button
+          variant="solid"
+          label={t("env.rename.save")}
+          busy={save.busy()}
+          disabled={save.busy() || blocked() !== null || tooLong()}
+          onPress={() => void save()}
+          testID="env-rename-save"
+        />
       }
     >
       <View class="gap-1.5">

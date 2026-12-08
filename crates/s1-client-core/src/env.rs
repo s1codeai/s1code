@@ -4,7 +4,10 @@ use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::EnvSnapshot;
+use s1_protocol::project_clone::ProjectCloneSnapshot;
+use s1_protocol::pull_request::PullRequestMergeMethod;
 use s1_protocol::settings::Settings;
+use s1_protocol::workbench::GitPullResult;
 use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
 
 use crate::change::{advance, push_unique};
@@ -19,6 +22,7 @@ pub struct EnvChange {
     pub settings: bool,
     pub worktrees: bool,
     pub disk_pressure: bool,
+    pub auto_pulls: Vec<(ProjectId, GitPullResult)>,
 }
 
 impl EnvChange {
@@ -32,6 +36,7 @@ impl EnvChange {
             settings: true,
             worktrees: true,
             disk_pressure: true,
+            auto_pulls: Vec::new(),
         }
     }
 
@@ -43,6 +48,7 @@ impl EnvChange {
         self.settings |= other.settings;
         self.worktrees |= other.worktrees;
         self.disk_pressure |= other.disk_pressure;
+        self.auto_pulls.extend(other.auto_pulls);
         for id in other.threads {
             push_unique(&mut self.threads, id);
         }
@@ -54,6 +60,7 @@ pub struct EnvState {
     pub(crate) hydrated: bool,
     pub env_seq: u64,
     projects: BTreeMap<ProjectId, ProjectSummary>,
+    project_clones: BTreeMap<ProjectId, ProjectCloneSnapshot>,
     threads: BTreeMap<ThreadId, ThreadSummary>,
     permissions: BTreeMap<RequestId, PendingPermission>,
     agents: Vec<AgentInfo>,
@@ -72,6 +79,7 @@ impl EnvState {
                 .into_iter()
                 .map(|p| (p.project_id.clone(), p))
                 .collect(),
+            project_clones: Self::clone_index(snapshot.project_clones),
             threads: snapshot
                 .threads
                 .into_iter()
@@ -91,6 +99,17 @@ impl EnvState {
 
     pub fn projects(&self) -> impl Iterator<Item = &ProjectSummary> {
         self.projects.values()
+    }
+
+    fn clone_index(clones: Vec<ProjectCloneSnapshot>) -> BTreeMap<ProjectId, ProjectCloneSnapshot> {
+        clones
+            .into_iter()
+            .map(|clone| (clone.project_id.clone(), clone))
+            .collect()
+    }
+
+    pub fn project_clone(&self, id: &ProjectId) -> Option<&ProjectCloneSnapshot> {
+        self.project_clones.get(id)
     }
 
     pub fn thread(&self, id: &ThreadId) -> Option<&ThreadSummary> {
@@ -137,6 +156,25 @@ impl EnvState {
         &self.settings
     }
 
+    pub fn preferred_pull_request_merge_method(
+        &self,
+        project_id: &ProjectId,
+        allowed: &[PullRequestMergeMethod],
+        current: Option<PullRequestMergeMethod>,
+        last_selected: PullRequestMergeMethod,
+    ) -> Option<PullRequestMergeMethod> {
+        let configured = self
+            .settings
+            .git
+            .project_default_merge_method(project_id)
+            .method();
+        [current, configured, Some(last_selected)]
+            .into_iter()
+            .flatten()
+            .find(|method| allowed.contains(method))
+            .or_else(|| allowed.first().copied())
+    }
+
     pub fn worktree_cleanup(&self) -> Option<&WorktreeCleanupReport> {
         self.worktree_cleanup.as_ref()
     }
@@ -155,8 +193,13 @@ impl EnvState {
                 self.projects.insert(project.project_id.clone(), project);
                 change.projects = true;
             }
+            EnvEvent::ProjectClonesChanged { clones } => {
+                self.project_clones = Self::clone_index(clones);
+                change.projects = true;
+            }
             EnvEvent::ProjectRemoved { project_id } => {
                 self.projects.remove(&project_id);
+                self.project_clones.remove(&project_id);
                 self.threads.retain(|_, t| t.project_id != project_id);
                 let threads = &self.threads;
                 self.permissions
@@ -196,9 +239,12 @@ impl EnvState {
                 self.worktree_cleanup = Some(report);
                 change.worktrees = true;
             }
+            EnvEvent::GitAutoPulled { project_id, result } => {
+                change.auto_pulls.push((project_id, result));
+            }
             EnvEvent::SettingsChanged { settings } => {
-                change.settings = self.settings != settings;
-                self.settings = settings;
+                change.settings = self.settings != *settings;
+                self.settings = *settings;
             }
         }
         change
@@ -212,6 +258,48 @@ mod tests {
     use s1_protocol::item::ActionCode;
     use s1_protocol::model::ThreadStatus;
     use s1_protocol::permission::PermissionMode;
+    use s1_protocol::project_clone::{ProjectClonePhase, ProjectCloneStage};
+
+    #[test]
+    fn clone_snapshots_load_and_are_replaced_in_environment_sequence_order() {
+        let id = ProjectId::from_raw("prj_clone");
+        let snapshot = ProjectCloneSnapshot {
+            project_id: id.clone(),
+            remote_url: "https://github.com/example/repo".into(),
+            destination_path: "/projects/repo".into(),
+            phase: ProjectClonePhase::Running,
+            stage: ProjectCloneStage::Receiving,
+            percent: Some(42),
+            detail: None,
+            stalled: Some(false),
+            error: None,
+            started_at: 1,
+            ended_at: None,
+            sequence: 3,
+        };
+        let mut env = EnvState::from_snapshot(EnvSnapshot {
+            env_seq: 9,
+            projects: vec![],
+            threads: vec![],
+            permissions: vec![],
+            agents: vec![],
+            settings: Settings::default(),
+            project_clones: vec![snapshot.clone()],
+            worktree_cleanup: None,
+            worktree_disk_pressure: None,
+        });
+        assert_eq!(env.project_clone(&id), Some(&snapshot));
+        assert!(
+            !env.apply(9, EnvEvent::ProjectClonesChanged { clones: vec![] })
+                .projects
+        );
+        assert_eq!(env.project_clone(&id), Some(&snapshot));
+        assert!(
+            env.apply(10, EnvEvent::ProjectClonesChanged { clones: vec![] })
+                .projects
+        );
+        assert!(env.project_clone(&id).is_none());
+    }
 
     fn thread(id: &str, parent: Option<&str>, updated_at: i64) -> ThreadSummary {
         ThreadSummary {
@@ -233,7 +321,10 @@ mod tests {
             worktree_recovery: None,
             worktree_setup: None,
             branch: None,
+            local_checkout_branch: None,
             git_status: None,
+            pull_requests: Vec::new(),
+            issues: Vec::new(),
             context_updated_at: None,
             pending_request: None,
             archived: false,
@@ -318,7 +409,7 @@ mod tests {
         let changed = env.apply(
             6,
             EnvEvent::SettingsChanged {
-                settings: settings.clone(),
+                settings: Box::new(settings.clone()),
             },
         );
         assert!(changed.settings);
@@ -328,8 +419,84 @@ mod tests {
             env.settings().previous_worktrees_directories,
             ["/old-worktrees"]
         );
-        let same = env.apply(7, EnvEvent::SettingsChanged { settings });
+        let same = env.apply(
+            7,
+            EnvEvent::SettingsChanged {
+                settings: Box::new(settings),
+            },
+        );
         assert!(!same.settings);
+    }
+
+    #[test]
+    fn merge_preference_uses_snapshot_overrides_and_allowed_methods() {
+        use PullRequestMergeMethod::{Merge, Rebase, Squash};
+        use s1_protocol::settings::{DefaultPullRequestMergeMethod, ProjectSettingsOverride};
+
+        let project = ProjectId::from_raw("prj_merge");
+        let mut settings = Settings::default();
+        settings.git.default_merge_method = DefaultPullRequestMergeMethod::Squash;
+        let snapshot = |settings| EnvSnapshot {
+            env_seq: 0,
+            projects: vec![],
+            threads: vec![],
+            permissions: vec![],
+            agents: vec![],
+            settings,
+            project_clones: vec![],
+            worktree_cleanup: None,
+            worktree_disk_pressure: None,
+        };
+        let mut env = EnvState::from_snapshot(snapshot(settings.clone()));
+        let methods = [Merge, Squash, Rebase];
+        assert_eq!(
+            env.preferred_pull_request_merge_method(&project, &methods, None, Rebase),
+            Some(Squash)
+        );
+        assert_eq!(
+            env.preferred_pull_request_merge_method(&project, &methods, Some(Merge), Rebase),
+            Some(Merge)
+        );
+        assert_eq!(
+            env.preferred_pull_request_merge_method(
+                &project,
+                &[Merge, Rebase],
+                Some(Squash),
+                Rebase
+            ),
+            Some(Rebase)
+        );
+        settings.git.project_settings_overrides.insert(
+            project.clone(),
+            ProjectSettingsOverride {
+                default_merge_method: Some(DefaultPullRequestMergeMethod::LastSelected),
+                ..ProjectSettingsOverride::default()
+            },
+        );
+        let change = env.apply(
+            1,
+            EnvEvent::SettingsChanged {
+                settings: Box::new(settings.clone()),
+            },
+        );
+        assert!(change.settings);
+        assert_eq!(
+            env.preferred_pull_request_merge_method(&project, &methods, None, Rebase),
+            Some(Rebase)
+        );
+        let rebuilt = EnvState::from_snapshot(snapshot(settings));
+        assert_eq!(
+            rebuilt.preferred_pull_request_merge_method(&project, &methods, None, Rebase),
+            Some(Rebase)
+        );
+        assert_eq!(
+            rebuilt.preferred_pull_request_merge_method(&project, &[Squash], None, Rebase),
+            Some(Squash)
+        );
+        assert_eq!(
+            rebuilt.preferred_pull_request_merge_method(&project, &[], None, Rebase),
+            None
+        );
     }
 
     #[test]
@@ -345,6 +512,7 @@ mod tests {
             .insert("codex-work".into(), provider);
         let mut env = EnvState::from_snapshot(EnvSnapshot {
             settings,
+            project_clones: vec![],
             env_seq: 4,
             projects: vec![],
             threads: vec![],
@@ -363,7 +531,7 @@ mod tests {
             !env.apply(
                 3,
                 EnvEvent::SettingsChanged {
-                    settings: Settings::default()
+                    settings: Box::default()
                 }
             )
             .settings
@@ -372,7 +540,7 @@ mod tests {
             env.apply(
                 5,
                 EnvEvent::SettingsChanged {
-                    settings: Settings::default()
+                    settings: Box::default()
                 }
             )
             .settings
@@ -389,13 +557,13 @@ mod tests {
         env.apply(
             1,
             EnvEvent::SettingsChanged {
-                settings: Settings {
+                settings: Box::new(Settings {
                     worktree_launch: WorktreeLaunchSettings {
                         mode: Some(ThreadEnvMode::Worktree),
                         start_from_origin: Some(false),
                     },
                     ..Default::default()
-                },
+                }),
             },
         );
         for (seq, id, path, archived) in [

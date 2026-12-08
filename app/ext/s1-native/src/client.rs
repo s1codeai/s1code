@@ -1,12 +1,19 @@
+use std::num::NonZeroU32;
+
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
-    AgentRefresh, Empty, PermissionResolve, PermissionResolveParams, ProjectEnsureScratch,
-    ProjectRemove, ProjectUpdate, ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams,
-    QuestionAnswer, QuestionAnswerParams, RunCancel, SettingsUpdate, ThreadMoveToWorktree,
-    ThreadUpdate, ThreadUpdateParams, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
-    WorktreeSetupRetry,
+    AgentRefresh, Empty, PermissionResolve, PermissionResolveParams, ProjectCloneCancel,
+    ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
+    ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams, QuestionAnswer,
+    QuestionAnswerParams, RunCancel, SettingsUpdate, ThreadLinkPullRequest, ThreadMoveToWorktree,
+    ThreadUnlinkPullRequest, ThreadUpdate, ThreadUpdateParams, WorktreeRestore,
+    WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+};
+use s1_protocol::project_clone::{ProjectCloneActionParams, ProjectCloneStartParams};
+use s1_protocol::pull_request::{
+    ThreadLinkPullRequestParams, ThreadPullRequestKey, ThreadUnlinkPullRequestParams,
 };
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
@@ -15,14 +22,28 @@ use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 use crate::access::{self, CreatePairingOptions, HostAccessView, IssuedPairingLink};
 use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
+use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
+use crate::codes::ForgeListKind;
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
+use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
+use crate::forge_list::{self, ForgeListOptions, ForgeListView, ForgeTargetView, ForgeThreadView};
+use crate::git_history::{self, GitHistoryView, HistoryLanesView};
+use crate::issues::{self, IssueActionResult, IssueKeyView, IssueLoad};
 use crate::live::browser_host::BrowserRequest;
 use crate::live::remote::{IncomingPairing, PairingPreview};
+use crate::pr_panel::{
+    self, PullRequestPanelKey, PullRequestPanelLoad, PullRequestStackLoad, StackPinView,
+    StackRebaseResult,
+};
 use crate::rpc::{self, project_ref, thread_ref};
+use crate::source_control::{
+    self, AppSignInView, NewProjectView, PublishPreviewView, PublishRepositoryOptions,
+    PublishRepositoryView, RepositoryLookupView, SourceControlDiscoveryView,
+};
 use crate::state::{LOCAL, known};
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::view::env::{
@@ -31,10 +52,10 @@ use crate::view::env::{
 use crate::view::item::{AnswerView, ItemUpdate, ItemView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
-    self, ContextReportView, EditorsView, GitActionInfoView, GitActionView, GitCommitOptions,
-    GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView, RollbackView,
-    UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView,
-    WorktreeOptionsView,
+    self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
+    GitAutoPullView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView,
+    GitStackedActionOptions, GitSummaryView, RollbackView, UsageSummaryView, WorkspaceCatalogView,
+    WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workspace::{self, FileTextView};
 use crate::worktree::{
@@ -618,6 +639,16 @@ impl Client {
         actions::done(actions::update_settings(&env_id, &patch).await)
     }
 
+    pub async fn update_git_fetch_interval(env_id: String, seconds: u32) -> ActionResult {
+        let params = SettingsUpdateParams {
+            automatic_git_fetch_interval: Some(s1_protocol::settings::GitFetchInterval(
+                u64::from(seconds) * 1_000,
+            )),
+            ..SettingsUpdateParams::default()
+        };
+        actions::perform::<SettingsUpdate>(&env_id, &params).await
+    }
+
     pub async fn update_chat_defaults(
         env_id: String,
         agent_id: String,
@@ -639,6 +670,55 @@ impl Client {
 
     pub async fn acp_registry_search(query: String) -> RegistryCatalogView {
         acp_registry::search(LOCAL, &query).await
+    }
+
+    pub async fn discover_source_control(env_id: String) -> SourceControlDiscoveryView {
+        source_control::discover(&env_id).await
+    }
+
+    pub async fn start_github_app_sign_in(env_id: String) -> AppSignInView {
+        source_control::start_app_sign_in(&env_id).await
+    }
+
+    pub async fn wait_github_app_sign_in(env_id: String) -> AppSignInView {
+        source_control::wait_app_sign_in(&env_id).await
+    }
+
+    pub async fn cancel_github_app_sign_in(env_id: String, sign_out: bool) -> ActionResult {
+        source_control::cancel_app_sign_in(&env_id, sign_out).await
+    }
+
+    pub async fn github_app_access(
+        env_id: String,
+        repository: String,
+    ) -> Option<crate::codes::AppAccessStatus> {
+        source_control::app_access(&env_id, repository).await
+    }
+
+    pub async fn lookup_source_repository(
+        env_id: String,
+        repository: String,
+    ) -> RepositoryLookupView {
+        source_control::lookup(&env_id, repository).await
+    }
+
+    pub async fn create_named_project(env_id: String, name: String) -> NewProjectView {
+        source_control::create_project(&env_id, name).await
+    }
+
+    pub async fn publish_repository_preview(
+        env_id: String,
+        repository: String,
+    ) -> PublishPreviewView {
+        source_control::publish_preview(&env_id, repository).await
+    }
+
+    pub async fn publish_repository(
+        env_id: String,
+        cwd: String,
+        options: PublishRepositoryOptions,
+    ) -> PublishRepositoryView {
+        source_control::publish(&env_id, cwd, options).await
     }
 
     pub async fn acp_registry_prepare(
@@ -793,6 +873,58 @@ impl Client {
         actions::created(actions::create_project(&env_id, workspace_root).await)
     }
 
+    pub async fn start_project_clone(
+        env_id: String,
+        remote_url: String,
+        destination_path: String,
+        title: String,
+        created_at: f64,
+    ) -> ActionResult {
+        let Some(session) = live::session(&env_id) else {
+            return ActionResult::failed(FailureCode::Disconnected);
+        };
+        let input = ProjectCloneStartParams {
+            project_id: ProjectId::from_raw(format!(
+                "{}{}",
+                ProjectId::PREFIX,
+                live::client_msg_id(&session)
+            )),
+            title,
+            created_at: created_at as s1_protocol::Timestamp,
+            remote_url,
+            destination_path,
+            protocol: None,
+        };
+        match rpc::call::<ProjectCloneStart>(&env_id, &input).await {
+            Ok(clone) => ActionResult::with_id(clone.project_id.to_string()),
+            Err(error) => {
+                let mut result = ActionResult::failed(error.code);
+                result.detail = error.text("reason").map(str::to_owned);
+                result
+            }
+        }
+    }
+
+    pub async fn cancel_project_clone(env_id: String, project_id: String) -> ActionResult {
+        actions::perform::<ProjectCloneCancel>(
+            &env_id,
+            &ProjectCloneActionParams {
+                project_id: ProjectId::from_raw(project_id),
+            },
+        )
+        .await
+    }
+
+    pub async fn retry_project_clone(env_id: String, project_id: String) -> ActionResult {
+        actions::perform::<ProjectCloneRetry>(
+            &env_id,
+            &ProjectCloneActionParams {
+                project_id: ProjectId::from_raw(project_id),
+            },
+        )
+        .await
+    }
+
     pub async fn ensure_scratch_project(env_id: String) -> ActionResult {
         let project = rpc::call::<ProjectEnsureScratch>(&env_id, &Empty {}).await;
         actions::created(project.map(|project| project.project_id.to_string()))
@@ -805,6 +937,27 @@ impl Client {
         options: ThreadOptions,
     ) -> ActionResult {
         actions::created(actions::create_thread(&env_id, project_id, agent_id, options).await)
+    }
+
+    pub async fn resolve_pull_request(
+        env_id: String,
+        cwd: String,
+        reference: String,
+    ) -> crate::pr_thread::PullRequestResolutionView {
+        crate::pr_thread::resolve(&env_id, cwd, reference).await
+    }
+
+    pub fn pull_request_reference(reference: String) -> Option<String> {
+        s1_protocol::pull_request::checkout_reference(&reference)
+    }
+
+    pub async fn prepare_pull_request_thread(
+        env_id: String,
+        cwd: String,
+        reference: String,
+        mode: crate::pr_thread::PullRequestCheckoutMode,
+    ) -> crate::pr_thread::PullRequestPreparationView {
+        crate::pr_thread::prepare(&env_id, cwd, reference, mode).await
     }
 
     pub async fn resolve_permission(
@@ -986,12 +1139,27 @@ impl Client {
             project_id: ProjectId::from_raw(project_id),
             name: None,
             default_agent_id: Some(agent_id),
+            worktree_sparse_patterns_path: None,
         };
         actions::perform::<ProjectUpdate>(&env_id, &params).await
     }
 
     pub async fn remove_project(env_id: String, project_id: String) -> ActionResult {
         actions::perform::<ProjectRemove>(&env_id, &project_ref(project_id)).await
+    }
+
+    pub async fn set_project_sparse_patterns(
+        env_id: String,
+        project_id: String,
+        path: Option<String>,
+    ) -> ActionResult {
+        let params = ProjectUpdateParams {
+            project_id: ProjectId::from_raw(project_id),
+            name: None,
+            default_agent_id: None,
+            worktree_sparse_patterns_path: Some(path),
+        };
+        actions::perform::<ProjectUpdate>(&env_id, &params).await
     }
 
     pub async fn load_older(env_id: String, thread_id: String) -> ActionResult {
@@ -1054,6 +1222,218 @@ impl Client {
 
     pub async fn refresh_git_status(env_id: String, thread_id: String) {
         workbench::refresh_git_status(&env_id, thread_id).await;
+    }
+
+    pub async fn link_pull_request(env_id: String, thread_id: String, url: String) -> ActionResult {
+        actions::perform::<ThreadLinkPullRequest>(
+            &env_id,
+            &ThreadLinkPullRequestParams {
+                thread_id: ThreadId::from_raw(thread_id),
+                url,
+            },
+        )
+        .await
+    }
+
+    pub async fn link_issue(env_id: String, thread_id: String, url: String) -> IssueActionResult {
+        issues::link(&env_id, thread_id, url).await
+    }
+
+    pub async fn unlink_issue(
+        env_id: String,
+        thread_id: String,
+        key: IssueKeyView,
+    ) -> IssueActionResult {
+        issues::unlink(&env_id, thread_id, key).await
+    }
+
+    pub async fn forge_list(
+        env_id: String,
+        options: ForgeListOptions,
+        more: bool,
+    ) -> ForgeListView {
+        forge_list::list(&env_id, options, more).await
+    }
+
+    pub fn forge_threads(
+        env_id: String,
+        kind: ForgeListKind,
+        target: ForgeTargetView,
+    ) -> Vec<ForgeThreadView> {
+        forge_list::threads(&env_id, kind, target)
+    }
+
+    pub async fn forge_pull_request(
+        env_id: String,
+        target: ForgeTargetView,
+        tab: PullRequestPanelTab,
+        cursor: Option<String>,
+    ) -> PullRequestPanelLoad {
+        forge_list::pull_request(&env_id, target, tab, cursor).await
+    }
+
+    pub async fn forge_issue(env_id: String, target: ForgeTargetView) -> IssueLoad {
+        forge_list::issue(&env_id, target).await
+    }
+
+    pub async fn issue_detail(env_id: String, thread_id: String, key: IssueKeyView) -> IssueLoad {
+        issues::load(&env_id, thread_id, key).await
+    }
+
+    pub async fn set_issue_state(
+        env_id: String,
+        thread_id: String,
+        key: IssueKeyView,
+        state: String,
+    ) -> IssueActionResult {
+        issues::set_state(&env_id, thread_id, key, state).await
+    }
+
+    pub async fn pull_request_panel(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+        tab: PullRequestPanelTab,
+        cursor: Option<String>,
+    ) -> PullRequestPanelLoad {
+        pr_panel::load(&env_id, thread_id, key, tab, cursor).await
+    }
+
+    pub fn preferred_pull_request_merge_method(
+        env_id: String,
+        project_id: String,
+        allowed: Vec<PullRequestMergeMethod>,
+        current: Option<PullRequestMergeMethod>,
+        last_selected: PullRequestMergeMethod,
+    ) -> Option<PullRequestMergeMethod> {
+        let methods = allowed.into_iter().map(Into::into).collect::<Vec<_>>();
+        crate::state::with_store(&env_id, |store| {
+            store
+                .env()
+                .preferred_pull_request_merge_method(
+                    &ProjectId::from_raw(project_id),
+                    &methods,
+                    current.map(Into::into),
+                    last_selected.into(),
+                )
+                .map(Into::into)
+        })
+        .flatten()
+    }
+
+    pub async fn merge_pull_request(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+        method: PullRequestMergeMethod,
+        expected_head_sha: String,
+        pin: Option<StackPinView>,
+    ) -> ActionResult {
+        use s1_protocol::pull_request::panel::PullRequestPanelAction;
+        let action = if let Some(pin) = pin {
+            let Some((stack_number, expected_stack_heads)) = pin.into_pin() else {
+                return ActionResult::failed(FailureCode::InvalidParams);
+            };
+            PullRequestPanelAction::MergeStack {
+                method: method.into(),
+                expected_head_sha,
+                stack_number,
+                expected_stack_heads,
+            }
+        } else {
+            PullRequestPanelAction::Merge {
+                method: method.into(),
+                expected_head_sha,
+            }
+        };
+        pr_panel::act(&env_id, thread_id, key, action).await
+    }
+
+    pub async fn pull_request_stack(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+    ) -> PullRequestStackLoad {
+        pr_panel::load_stack(&env_id, thread_id, key).await
+    }
+
+    pub async fn rebase_pull_request_stack(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+        pin: StackPinView,
+    ) -> StackRebaseResult {
+        pr_panel::rebase_stack(&env_id, thread_id, key, pin).await
+    }
+
+    pub async fn mark_pull_request_ready(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+    ) -> ActionResult {
+        pr_panel::act(
+            &env_id,
+            thread_id,
+            key,
+            s1_protocol::pull_request::panel::PullRequestPanelAction::Ready,
+        )
+        .await
+    }
+
+    pub async fn unlink_pull_request(
+        env_id: String,
+        thread_id: String,
+        host: String,
+        repository: String,
+        number: u32,
+    ) -> ActionResult {
+        let Some(number) = NonZeroU32::new(number) else {
+            return ActionResult::failed(FailureCode::InvalidParams);
+        };
+        actions::perform::<ThreadUnlinkPullRequest>(
+            &env_id,
+            &ThreadUnlinkPullRequestParams {
+                thread_id: ThreadId::from_raw(thread_id),
+                key: ThreadPullRequestKey {
+                    host,
+                    repository,
+                    number,
+                },
+            },
+        )
+        .await
+    }
+
+    pub async fn branch_picker_load(
+        env_id: String,
+        thread_id: String,
+        query: String,
+        more: bool,
+        refresh: bool,
+    ) -> Option<BranchPickerView> {
+        branches::load(
+            &env_id,
+            s1_protocol::ThreadId::from_raw(thread_id),
+            &query,
+            more,
+            refresh,
+        )
+        .await
+    }
+
+    pub async fn branch_picker_select(
+        env_id: String,
+        thread_id: String,
+        name: String,
+        create: bool,
+    ) -> BranchActionView {
+        branches::pick(
+            &env_id,
+            s1_protocol::ThreadId::from_raw(thread_id),
+            name,
+            create,
+        )
+        .await
     }
 
     pub async fn project_worktree_options(
@@ -1130,12 +1510,33 @@ impl Client {
         workbench::git_action_info(&env_id, thread_id).await
     }
 
-    pub async fn git_commit(
+    pub async fn vcs_init(env_id: String, cwd: String) -> ActionResult {
+        let params = s1_protocol::git_action::VcsInitParams { cwd };
+        actions::perform::<s1_protocol::ops::VcsInit>(&env_id, &params).await
+    }
+
+    pub fn new_git_action_id(env_id: String) -> Option<String> {
+        live::session(&env_id).map(|session| live::client_msg_id(&session).into_string())
+    }
+
+    pub fn git_progress(env_id: String, thread_id: String) -> Vec<GitActionProgressView> {
+        topics::git_progress_list(&env_id, &thread_id)
+    }
+
+    pub fn on_git_progress(
         env_id: String,
         thread_id: String,
-        options: GitCommitOptions,
+        #[args(progress)] listener: Callback<Vec<GitActionProgressView>>,
+    ) -> Stop {
+        topics::listen_git_progress((env_id, thread_id), listener)
+    }
+
+    pub async fn git_run_stacked_action(
+        env_id: String,
+        thread_id: String,
+        options: GitStackedActionOptions,
     ) -> GitActionView {
-        workbench::git_commit(&env_id, thread_id, options).await
+        workbench::git_run_stacked_action(&env_id, thread_id, options).await
     }
 
     pub async fn git_commit_message(
@@ -1150,25 +1551,24 @@ impl Client {
         workbench::git_pull(&env_id, thread_id).await
     }
 
-    pub async fn git_push(
+    pub fn on_git_auto_pull(
         env_id: String,
-        thread_id: String,
-        expected_branch: Option<String>,
-        confirm_default: bool,
-        confirm_destination: Option<String>,
-    ) -> GitActionView {
-        workbench::git_push(
-            &env_id,
-            thread_id,
-            expected_branch,
-            confirm_default,
-            confirm_destination,
-        )
-        .await
+        #[args(pull)] listener: Callback<GitAutoPullView>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.git_auto_pull, env_id, listener)
     }
 
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {
         workbench::summary(&env_id, thread_id).await
+    }
+
+    pub async fn git_history(
+        env_id: String,
+        thread_id: String,
+        cursor: Option<String>,
+        previous: Option<HistoryLanesView>,
+    ) -> GitHistoryView {
+        git_history::history(&env_id, thread_id, cursor, previous).await
     }
 
     pub async fn git_diff(
@@ -1432,7 +1832,7 @@ mod tests {
         assert_eq!(summary.error, Some(FailureCode::Disconnected));
         let pull = wait(Client::git_pull(FOREIGN.into(), id()));
         assert_eq!(pull.code, Some(FailureCode::UnknownEnvironment));
-        assert!(!pull.ok && pull.stdout.is_empty());
+        assert!(!pull.ok && pull.pull.is_none() && pull.stdout.is_empty());
         let rollback = wait(Client::rollback_checkpoint(LOCAL.into(), id(), id(), false));
         assert_eq!(rollback.error, Some(FailureCode::Disconnected));
         assert_eq!(rollback.reason, None);

@@ -21,6 +21,11 @@ pub const CLAUDE_BACKGROUND_WAIT: &str = r#"### Background work you wait on
 
 To wait for a background command or Monitor you started (tests, a build), call `s1_background_wait` with its task ID before you end your turn. Do not mark work you leave running, or PRs. s1code MCP tools are deferred: load one with ToolSearch before you call it."#;
 
+pub const PULL_REQUEST_LINKING: &str = r#"<pull_request_linking>
+Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. For PRs and their checks, prefer pull_request_* tools, ci_logs and ci_rerun over forge CLIs; if the user asks for a CLI, use it. pull_request_create links for you.
+If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.
+</pull_request_linking>"#;
+
 pub fn for_agent(kind: AgentKind) -> Vec<Instruction> {
     let mut sections = vec![
         Instruction {
@@ -30,6 +35,10 @@ pub fn for_agent(kind: AgentKind) -> Vec<Instruction> {
         Instruction {
             key: "s1code_orchestration_02".into(),
             text: THREADS_AND_ENVIRONMENTS.into(),
+        },
+        Instruction {
+            key: "pull_request_linking".into(),
+            text: PULL_REQUEST_LINKING.into(),
         },
     ];
     if kind == AgentKind::Claude {
@@ -51,6 +60,7 @@ mod tests {
             ORCHESTRATION,
             THREADS_AND_ENVIRONMENTS,
             CLAUDE_BACKGROUND_WAIT,
+            PULL_REQUEST_LINKING,
         ] {
             assert!(section.len() < 4000);
         }

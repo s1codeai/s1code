@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
 import { LOCAL, settings } from "./session";
-import type { ActionResult, AgentKind, AgentSettingsView, FollowUp, ModelSelectionView, PermissionMode, RegistryAgentView } from "./types";
+import type { ActionResult, AgentKind, AgentSettingsView, DiffSettingsView, FollowUp, ModelSelectionView, PermissionMode, RegistryAgentView } from "./types";
 
 export type ModelTier = "main" | "more" | "off";
 
@@ -41,6 +41,28 @@ export function agentSettings(agentId: string): AgentSettingsView {
 export const rememberModel = (selection: ModelSelectionView, optionsOnly: boolean) => Client.rememberModel(LOCAL, selection, optionsOnly);
 
 export const updateSettings = (patch: Record<string, unknown>) => Client.updateSettings(LOCAL, JSON.stringify(patch));
+
+const diffColorSchemes: Record<DiffSettingsView["colorScheme"], string> = {
+  redGreen: "red-green",
+  blueOrange: "blue-orange",
+};
+
+export function saveDiffSettings(patch: Partial<DiffSettingsView>) {
+  return updateSettings({
+    diff: {
+      layout: patch.layout,
+      color_scheme: patch.colorScheme && diffColorSchemes[patch.colorScheme],
+      ignore_whitespace: patch.ignoreWhitespace,
+      files_collapsed: patch.filesCollapsed,
+      wrap_lines: patch.wrapLines,
+      pull_request_links_open_in_app: patch.pullRequestLinksOpenInApp,
+      proactive_panels: patch.proactivePanels,
+    },
+  });
+}
+
+export const saveProjectAutoPull = (projectId: string, enabled: boolean | null) =>
+  updateSettings({ project_auto_pull: { project_id: projectId, enabled } });
 
 export function saveAgentSettings(agentId: string, change: AgentModelChange): Promise<ActionResult> {
   return updateSettings({
@@ -102,6 +124,11 @@ export const providerUsesRegistryAgent = (agentId: string) => settings().agents.
 export const acpRegistrySearch = (query: string, envId: string = LOCAL) => Client.acpRegistrySearchIn(envId, query);
 export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean, envId: string = LOCAL) =>
   Client.acpRegistryPrepareIn(envId, agent.agentId, agent.version, agent.distribution, install);
+export const discoverSourceControl = () => Client.discoverSourceControl(LOCAL);
+export const startGitHubAppSignIn = () => Client.startGithubAppSignIn(LOCAL);
+export const waitGitHubAppSignIn = () => Client.waitGithubAppSignIn(LOCAL);
+export const cancelGitHubAppSignIn = (signOut: boolean) => Client.cancelGithubAppSignIn(LOCAL, signOut);
+export const githubAppAccess = (repository: string) => Client.githubAppAccess(LOCAL, repository);
 
 export function saveChatDefaults(change: { agentId?: string; permission?: PermissionMode; followUp?: FollowUp }): Promise<ActionResult> {
   const current = settings();
@@ -122,6 +149,8 @@ export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinute
     },
   });
 }
+
+export const saveGitFetchInterval = (seconds: number) => Client.updateGitFetchInterval(LOCAL, seconds);
 
 export function saveWorktreeLaunch(change: { mode?: "local" | "worktree"; startFromOrigin?: boolean }): Promise<ActionResult> {
   const current = settings();

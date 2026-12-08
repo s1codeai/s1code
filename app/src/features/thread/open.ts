@@ -1,7 +1,7 @@
 import { openUrl } from "nsh";
 import { currentThread, openThread } from "../../store/selection";
-import { rootOf } from "../../store/session";
-import { openFileInWorkbench } from "../../shared/panes";
+import { rootOf, settings } from "../../store/session";
+import { openFileInWorkbench, openPullRequest } from "../../shared/panes";
 import { fileTarget, threadTarget } from "./links";
 
 function workspaceRoot(): string | undefined {
@@ -23,7 +23,7 @@ export function externalWebLink(href: string | null | undefined): string | undef
 export function openLink(url: string) {
   const external = externalWebLink(url);
   if (external) {
-    void openUrl(external);
+    openWebLink(external);
     return;
   }
   const target = threadTarget(url);
@@ -33,4 +33,24 @@ export function openLink(url: string) {
   }
   const file = fileTarget(url, workspaceRoot());
   if (file) openFileInWorkbench(file.path, file.line);
+}
+
+export function openWebLink(href: string) {
+  const external = externalWebLink(href);
+  if (!external) return;
+  const thread = currentThread();
+  if (thread && settings().diff.pullRequestLinksOpenInApp) {
+    const target = new URL(external);
+    const linked = thread.pullRequests.find((pr) => {
+      const source = externalWebLink(pr.url);
+      if (!source) return false;
+      const candidate = new URL(source);
+      return candidate.host === target.host && candidate.pathname.toLowerCase() === target.pathname.toLowerCase();
+    });
+    if (linked) {
+      openPullRequest(thread, linked);
+      return;
+    }
+  }
+  void openUrl(external);
 }

@@ -1,8 +1,8 @@
 import { Client } from "s1-native";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setPreferredProject, startNewThread } from "./selection";
 import { EFFORT_LEVELS, modelOf } from "./models";
-import { agentOf, LOCAL, NO_WORKSPACE } from "./session";
-import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import { agentOf, LOCAL, NO_WORKSPACE, settings } from "./session";
+import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export const composerDrafts = {
   restore: (json: string) => Client.draftsRestore(json),
@@ -19,12 +19,45 @@ export const revealPath = (path: string) => Client.revealPath(path);
 
 export const renameProject = (project: ProjectView, name: string) => Client.renameProject(project.envId, project.projectId, name);
 export const setProjectAgent = (project: ProjectView, agentId: string) => Client.setProjectAgent(project.envId, project.projectId, agentId);
+export const setProjectSparsePatterns = (project: ProjectView, path: string | null) =>
+  Client.setProjectSparsePatterns(project.envId, project.projectId, path);
 export const removeProject = (project: ProjectView) => Client.removeProject(project.envId, project.projectId);
 export const projectWorktreeOptions = (project: ProjectView) => Client.projectWorktreeOptions(project.envId, project.projectId);
 
 export const restoreThread = (thread: ThreadView) => Client.setArchived(thread.envId, thread.threadId, false);
 export const setPinned = (thread: ThreadView, pinned: boolean) => Client.setPinned(thread.envId, thread.threadId, pinned);
 export const renameThread = (thread: ThreadView, title: string) => Client.renameThread(thread.envId, thread.threadId, title);
+export const linkPullRequest = (thread: ThreadRef, url: string) => Client.linkPullRequest(thread.envId, thread.threadId, url);
+export const linkIssue = (thread: ThreadRef, url: string) => Client.linkIssue(thread.envId, thread.threadId, url);
+export const unlinkIssue = (thread: ThreadRef, issue: ThreadIssueView) =>
+  Client.unlinkIssue(thread.envId, thread.threadId, issue.key);
+export const loadIssue = (thread: ThreadRef, issue: ThreadIssueView) =>
+  Client.issueDetail(thread.envId, thread.threadId, issue.key);
+export const setIssueState = (thread: ThreadRef, issue: ThreadIssueView, state: string) =>
+  Client.setIssueState(thread.envId, thread.threadId, issue.key, state);
+export const unlinkPullRequest = (thread: ThreadRef, pr: PullRequestView) =>
+  Client.unlinkPullRequest(thread.envId, thread.threadId, pr.host, pr.repository, pr.number);
+export const pullRequestReference = (reference: string) => Client.pullRequestReference(reference);
+export const resolvePullRequest = (project: ProjectView, reference: string) =>
+  Client.resolvePullRequest(project.envId, project.workspaceRoot, reference);
+export const preparePullRequestThread = (project: ProjectView, reference: string, mode: PullRequestCheckoutMode) =>
+  Client.preparePullRequestThread(project.envId, project.workspaceRoot, reference, mode);
+const pullRequestKey = (pr: PullRequestView) => ({ host: pr.host, repository: pr.repository, number: pr.number });
+export const loadPullRequestPanel = (thread: ThreadRef, pr: PullRequestView, tab: PullRequestPanelTab, cursor: string | null) =>
+  Client.pullRequestPanel(thread.envId, thread.threadId, pullRequestKey(pr), tab, cursor ?? undefined);
+export const loadPullRequestStack = (thread: ThreadRef, pr: PullRequestView) =>
+  Client.pullRequestStack(thread.envId, thread.threadId, pullRequestKey(pr));
+export const rebasePullRequestStack = (thread: ThreadRef, pr: PullRequestView, pin: StackPinView) =>
+  Client.rebasePullRequestStack(thread.envId, thread.threadId, pullRequestKey(pr), pin);
+export function preferredMergeMethod(thread: ThreadView, allowed: PullRequestMergeMethod[], current: PullRequestMergeMethod | null, lastSelected: PullRequestMergeMethod) {
+  settings();
+  return Client.preferredPullRequestMergeMethod(thread.envId, thread.projectId, allowed, current, lastSelected);
+}
+
+export const mergePullRequest = (thread: ThreadRef, pr: PullRequestView, method: PullRequestMergeMethod, head: string, pin?: StackPinView) =>
+  Client.mergePullRequest(thread.envId, thread.threadId, pullRequestKey(pr), method, head, pin);
+export const markPullRequestReady = (thread: ThreadRef, pr: PullRequestView) =>
+  Client.markPullRequestReady(thread.envId, thread.threadId, pullRequestKey(pr));
 export const setThreadPlan = (thread: ThreadView, plan: boolean) =>
   Client.setInteractionMode(thread.envId, thread.threadId, plan ? "plan" : "default");
 
@@ -87,6 +120,21 @@ export async function addProjectAt(path: string, envId: string = LOCAL): Promise
 export async function addProject(title: string): Promise<ActionResult | null> {
   const path = await Client.pickFolder(title);
   return path ? addProjectAt(path) : null;
+}
+
+export function cloneProject(remote: string, destination: string, title: string): Promise<ActionResult> {
+  return Client.startProjectClone(LOCAL, remote, destination, title, Date.now());
+}
+
+export const createNamedProject = (name: string) => Client.createNamedProject(LOCAL, name);
+export const lookupSourceRepository = (repository: string) => Client.lookupSourceRepository(LOCAL, repository);
+
+export function cancelProjectClone(project: ProjectView): Promise<ActionResult> {
+  return Client.cancelProjectClone(project.envId, project.projectId);
+}
+
+export function retryProjectClone(project: ProjectView): Promise<ActionResult> {
+  return Client.retryProjectClone(project.envId, project.projectId);
 }
 
 export async function ensureScratchProject(envId: string = LOCAL): Promise<ActionResult> {

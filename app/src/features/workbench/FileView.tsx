@@ -2,6 +2,7 @@ import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { currentThread } from "../../store/selection";
 import { absolutePath } from "../../store/session";
+import { Button } from "../../ui/Button";
 import { CodeView } from "../../ui/CodeView";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -101,55 +102,92 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
   );
 }
 
+const skeletonLines = ["w-3/5", "w-4/5", "w-2/5"];
+
+export function FilePanelLoading(props: { label: string; testID: string }) {
+  return (
+    <View testID={props.testID} role="progressbar" accessibilityLabel={props.label} class="shrink-0">
+      <View class="h-8 justify-center border-b border-line-1 px-3">
+        <View class="h-2.5 w-28 rounded-full bg-surface-3" />
+      </View>
+      <View class="gap-2.5 px-3 py-3">
+        <Each of={skeletonLines}>{(width) => (
+          <View class="flex-row items-center gap-3">
+            <View class="h-2.5 w-4 shrink-0 rounded-full bg-surface-2" />
+            <View class={`h-2.5 rounded-full bg-surface-2 ${width()}`} />
+          </View>
+        )}</Each>
+      </View>
+      <View class="h-8 justify-center border-y border-line-1 px-3">
+        <View class="h-2.5 w-20 rounded-full bg-surface-3" />
+      </View>
+    </View>
+  );
+}
+
+export function FilePanelError(props: { text: string; testID: string; retryID: string; retry?: () => void; retrying?: boolean }) {
+  return (
+    <PanelNote centered text={props.text} testID={props.testID}>
+      <If when={props.retry}>{(retry) => (
+        <View class="mt-2">
+          <Button testID={props.retryID} label={t("files.retry")} onPress={retry()} disabled={props.retrying} />
+        </View>
+      )}</If>
+    </PanelNote>
+  );
+}
+
 export function FileBody(props: { path: string; doc: FileDoc }) {
+  const ready = () => props.doc.loading() || props.doc.failed() ? null : props.doc.view();
   return (
     <View testID="file-viewer" class="min-h-0 flex-1 flex-col">
       <If
-        when={props.doc.loading() ? null : props.doc.view()}
-        else={<PanelNote text={t("files.loading")} />}
+        when={ready()}
+        else={
+          <If when={props.doc.loading()} else={
+            <FilePanelError text={t("files.readFailed")} testID="file-read-error" retryID="file-read-retry" retry={props.doc.retry} />
+          }>
+            <FilePanelLoading testID="file-loading" label={t("files.loading")} />
+          </If>
+        }
       >
         {(value) => (
           <If
-            when={!value().error}
-            else={<PanelNote text={t("files.readFailed")} testID="file-read-error" />}
+            when={!value().binary}
+            else={<PanelNote text={t("files.binaryBody")} testID="file-binary" />}
           >
             <If
-              when={!value().binary}
-              else={<PanelNote text={t("files.binaryBody")} testID="file-binary" />}
+              when={isMarkdown(props.path) && markdownRendered()}
+              else={
+                <CodeView
+                  testID="file-text"
+                  text={value().text}
+                  path={props.path}
+                  wrap={fileWrap()}
+                  line={fileLineTarget(props.path)}
+                  onLinePress={(line) => props.doc.select(line, line)}
+                  onSelectionChange={(selection) => {
+                    if (!selection) return props.doc.clearSelection();
+                    const { anchor, head } = selection;
+                    if (anchor.line === head.line && anchor.column === head.column) return props.doc.clearSelection();
+                    const first = anchor.line <= head.line ? anchor : head;
+                    const last = anchor.line <= head.line ? head : anchor;
+                    const end = last.line > first.line && last.column === 0 ? last.line - 1 : last.line;
+                    props.doc.select(first.line, end);
+                  }}
+                />
+              }
             >
-              <If
-                when={isMarkdown(props.path) && markdownRendered()}
-                else={
-                  <CodeView
-                    testID="file-text"
-                    text={value().text}
-                    path={props.path}
-                    wrap={fileWrap()}
-                    line={fileLineTarget(props.path)}
-                    onLinePress={(line) => props.doc.select(line, line)}
-                    onSelectionChange={(selection) => {
-                      if (!selection) return props.doc.clearSelection();
-                      const { anchor, head } = selection;
-                      if (anchor.line === head.line && anchor.column === head.column) return props.doc.clearSelection();
-                      const first = anchor.line <= head.line ? anchor : head;
-                      const last = anchor.line <= head.line ? head : anchor;
-                      const end = last.line > first.line && last.column === 0 ? last.line - 1 : last.line;
-                      props.doc.select(first.line, end);
-                    }}
-                  />
-                }
-              >
-                <Scroll class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown">
-                  <Markdown text={value().text} />
-                </Scroll>
-              </If>
-              <If when={value().truncated}>
-                <View class="shrink-0 border-t border-line-1 px-3 py-2">
-                  <Txt size="small" tone="4">
-                    {t("files.truncated")}
-                  </Txt>
-                </View>
-              </If>
+              <Scroll class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown">
+                <Markdown text={value().text} />
+              </Scroll>
+            </If>
+            <If when={value().truncated}>
+              <View class="shrink-0 border-t border-line-1 px-3 py-2">
+                <Txt size="small" tone="4">
+                  {t("files.truncated")}
+                </Txt>
+              </View>
             </If>
           </If>
         )}

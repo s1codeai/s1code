@@ -109,11 +109,7 @@ async fn post(
         now + 300,
         claims,
     )?;
-    let response = http
-        .post(url)
-        .json(&json!({ "proof": proof }))
-        .send()
-        .await?;
+    let response = crate::http::send(http.post(url).json(&json!({ "proof": proof }))).await?;
     let status = response.status();
     let body = super::read_body(response).await?;
     if !status.is_success() {

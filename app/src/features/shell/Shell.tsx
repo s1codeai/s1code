@@ -6,9 +6,12 @@ import { columnWidth, composerOverhang, isCompact, isNarrow, isWide, readingGutt
 import { Sheet } from "../../ui/Sheet";
 import { LeadingSplit, Split } from "../../ui/Split";
 import { ToastHost } from "../../ui/Toast";
+import { ForgeListPage } from "../forge/ForgeListPage";
 import { Composer } from "../composer/Composer";
 import { NewThread } from "../newthread/NewThread";
 import { SearchPalette, toggleSearch } from "../search/SearchPalette";
+import { BranchPickerHost } from "../workbench/BranchPicker";
+import { PullRequestThreadHost } from "../newthread/PullRequestThreadDialog";
 import { SettingsView } from "../settings/SettingsView";
 import { closeSettings } from "../settings/navigation";
 import { Sidebar } from "../sidebar/Sidebar";
@@ -16,9 +19,11 @@ import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
-import { currentThreadId, startNewThread, unwatchSubagent, watchSubagent } from "../../store/selection";
+import { currentThreadId, forgePage, startNewThread, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { localOnline, source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
+import { PullRequestDialogHost } from "../thread/PullRequests";
+import { IssueDialogHost } from "../thread/Issues";
 import { FolderPromptHost } from "../newthread/FolderPrompt";
 import { PairDialogHost } from "../environments/PairDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
@@ -27,6 +32,7 @@ import { RenameDialog } from "../environments/RenameDialog";
 import { trackFirstRun, WelcomePage, welcomeVisible } from "../welcome/Welcome";
 import { DeviceApprovalHost } from "../environments/DeviceApprovals";
 import { refreshAccount } from "../environments/accountState";
+import { ProjectPromptHost } from "../newthread/ProjectPrompt";
 import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
 import {
   activeSideChat,
@@ -45,6 +51,9 @@ import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../work
 import { DetailsCard } from "../workbench/DetailsCard";
 import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
+import { trackAutoPull } from "../workbench/gitFlow";
+import { trackDiffDefaults } from "../workbench/diff";
+import { trackProactivePanels } from "../workbench/proactivePanels";
 import { WaitingBanner } from "../workbench/WaitingBanner";
 
 const DETAILS_TOP = 44;
@@ -88,18 +97,21 @@ function Main() {
 export function Shell() {
   trackPlace();
   trackGit();
+  trackAutoPull();
   trackContext();
   watch(currentThreadId, restoreWorkbenchForThread);
   trackFirstRun();
   watch(localOnline, (online) => {
     if (online) void refreshAccount();
   });
+  trackDiffDefaults();
+  trackProactivePanels();
   watch(activeSideChat, (target) => {
     if (target) watchSubagent(target.threadId, target.envId);
     else unwatchSubagent();
   });
   const inThread = (run: () => void) => () => {
-    if (currentThreadId() !== null && !settingsOpen()) run();
+    if (currentThreadId() !== null && !settingsOpen() && !forgePage()) run();
   };
   keymap.bind({
     [shortcuts.back]: goBack,
@@ -125,7 +137,7 @@ export function Shell() {
     [shortcuts.sideChat]: inThread(newSideChatFromSelection),
     [shortcuts.closePane]: () => {
       const pane = activeWorkbenchPane();
-      if (settingsOpen() || !pane) return;
+      if (settingsOpen() || forgePage() || !pane) return;
       void closePane(pane);
     },
     [shortcuts.reopenPane]: inThread(reopenClosedPane),
@@ -146,7 +158,11 @@ export function Shell() {
         </If>
       </If>
       <SearchPalette />
+      <BranchPickerHost />
+      <PullRequestThreadHost />
       <ConfirmHost />
+      <PullRequestDialogHost />
+      <IssueDialogHost />
       <FolderPromptHost />
       <PairDialogHost />
       <SignInDialog />
@@ -154,6 +170,7 @@ export function Shell() {
       <ConnectSetupDialog />
       <RenameDialog />
       <DeviceApprovalHost />
+      <ProjectPromptHost />
       <ToastHost />
     </View>
   );
@@ -189,7 +206,7 @@ function WideContent() {
 function Workspace() {
   return (
     <View testID="shell" class="flex-1 flex-row bg-background">
-      <If when={!isNarrow()} else={<Content />}>
+      <If when={!isNarrow()} else={<WorkspaceContent />}>
         <LeadingSplit
           testID="sidebar-split"
           size={sidebarWidth()}
@@ -203,7 +220,7 @@ function Workspace() {
               <Sidebar />
             </View>
           }
-          rest={<Content />}
+          rest={<WorkspaceContent />}
         />
       </If>
       <If when={isNarrow()}>
@@ -213,6 +230,12 @@ function Workspace() {
       </If>
     </View>
   );
+}
+
+function WorkspaceContent() {
+  return <If when={forgePage()} else={<Content />}>
+    {(page) => <Each of={[page()]} key={(kind) => kind}>{(kind) => <ForgeListPage kind={kind()} />}</Each>}
+  </If>;
 }
 
 function Content() {

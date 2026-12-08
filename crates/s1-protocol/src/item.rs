@@ -413,6 +413,7 @@ pub enum SystemCode {
     AgentAuthRequired,
     SideChatContext,
     BranchNotRenamed,
+    WorktreeSubmodulesFailed,
 }
 
 #[cfg(test)]

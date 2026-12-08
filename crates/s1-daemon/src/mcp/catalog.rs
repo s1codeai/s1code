@@ -25,8 +25,27 @@ pub fn definitions() -> &'static [Tool] {
 }
 
 fn visible_to(name: &str, scope: &Scope) -> bool {
+    if ToolName::parse(name).is_some_and(ToolName::issue) {
+        return scope.has(Capability::Issues);
+    }
     match name {
         "s1_background_wait" => scope.has(Capability::BackgroundWait),
+        "s1_project_clone" => scope.has(Capability::ProjectClone),
+        "link_pull_request"
+        | "link_pull_requests"
+        | "unlink_pull_request"
+        | "unlink_pull_requests"
+        | "list_thread_pull_requests"
+        | "pull_request_read"
+        | "pull_request_create"
+        | "pull_request_update"
+        | "pull_request_merge"
+        | "pull_request_respond"
+        | "pull_request_review"
+        | "watch_pull_request"
+        | "unwatch_pull_request"
+        | "ci_logs"
+        | "ci_rerun" => scope.has(Capability::PullRequests),
         name => !LINKED_ENVIRONMENT_TOOLS.contains(&name),
     }
 }
@@ -128,13 +147,71 @@ mod tests {
 
     #[test]
     fn every_implemented_tool_has_a_definition() {
-        assert_eq!(definitions().len(), 33);
-        for tool in ToolName::ALL {
-            assert!(
-                definitions().iter().any(|d| d.name == tool.as_str()),
-                "{tool:?}"
+        assert!(
+            ToolName::ALL
+                .iter()
+                .all(|tool| definition(tool.as_str()).is_some())
+        );
+        let names: std::collections::BTreeSet<_> = definitions()
+            .iter()
+            .map(|tool| tool.name.as_ref())
+            .collect();
+        assert_eq!(names.len(), definitions().len());
+        assert_eq!(definitions().len(), 58);
+    }
+
+    #[test]
+    fn github_catalog_keeps_target_and_response_shapes_until_tools_are_mounted() {
+        let scope = scope(&[Capability::Orchestration]);
+        for name in [
+            "link_pull_request",
+            "unlink_pull_request",
+            "watch_pull_request",
+            "unwatch_pull_request",
+        ] {
+            let tool = definition(name).unwrap();
+            let properties = &tool.input_schema["properties"];
+            assert_eq!(
+                properties["url"]["description"],
+                "Custom HTTP(S) URLs also need repository and number."
             );
+            assert!(!properties["repository"].is_null());
+            assert!(!properties["number"].is_null());
+            assert!(!tool.description.as_deref().unwrap().contains("settle"));
+            assert_eq!(resolve(name, &scope), None);
         }
+        let merge = definition("pull_request_merge")
+            .unwrap()
+            .output_schema
+            .as_ref()
+            .unwrap();
+        assert_eq!(merge["properties"]["state"]["anyOf"][1]["type"], "null");
+        assert!(
+            merge["required"]
+                .as_array()
+                .unwrap()
+                .contains(&Value::from("state"))
+        );
+        let issue = definition("link_issue").unwrap();
+        assert!(!issue.input_schema["properties"]["projectId"].is_null());
+        assert_eq!(resolve("link_issue", &scope), None);
+    }
+
+    #[test]
+    fn background_wait_exposes_the_t3_always_load_metadata() {
+        let scope = scope(&[Capability::Orchestration, Capability::BackgroundWait]);
+        let tool = visible(&scope)
+            .into_iter()
+            .find(|tool| tool.name == "s1_background_wait")
+            .unwrap();
+        assert_eq!(tool.meta.unwrap().0["anthropic/alwaysLoad"], true);
+        assert_eq!(tool.input_schema["properties"]["taskIds"]["type"], "array");
+        assert!(
+            tool.input_schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&Value::from("taskIds"))
+        );
     }
 
     #[test]
@@ -162,5 +239,40 @@ mod tests {
         assert!(plain.iter().any(|t| t.name == "orchestrator_capabilities"));
         assert!(!plain.iter().any(|t| t.name == "s1_environment_links"));
         assert_eq!(resolve("s1_background_wait", &scope(&[])), None);
+    }
+
+    #[test]
+    fn github_checkouts_mount_the_association_read_and_review_tools() {
+        let github = scope(&[Capability::PullRequests]);
+        let plain = scope(&[]);
+        for tool in ToolName::ALL
+            .iter()
+            .copied()
+            .filter(|tool| tool.pull_request())
+        {
+            assert_eq!(resolve(tool.as_str(), &github), Some(tool));
+            assert_eq!(resolve(tool.as_str(), &plain), None);
+        }
+        assert_eq!(
+            visible(&github)
+                .iter()
+                .filter(|tool| ToolName::parse(&tool.name).is_some_and(ToolName::pull_request))
+                .count(),
+            15
+        );
+    }
+
+    #[test]
+    fn issue_tools_require_the_issue_capability() {
+        let issues = scope(&[Capability::Issues]);
+        let plain = scope(&[Capability::PullRequests]);
+        let mounted: Vec<_> = visible(&issues)
+            .into_iter()
+            .filter(|tool| ToolName::parse(&tool.name).is_some_and(ToolName::issue))
+            .collect();
+        assert_eq!(mounted.len(), 8);
+        for tool in mounted {
+            assert!(resolve(&tool.name, &plain).is_none());
+        }
     }
 }

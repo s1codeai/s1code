@@ -1,15 +1,21 @@
 use nsh_core::prelude::*;
 use s1_client_core::TurnState;
 use s1_protocol::checkpoint::CheckpointFile;
-use s1_protocol::model::{DelegationResult, GitStatus, PendingPermission, ThreadSummary};
+use s1_protocol::model::{
+    DelegationResult, GitBranchChanges, GitLineChanges, GitStatus, PendingPermission, ThreadSummary,
+};
 use s1_protocol::ops::WorkspaceStrategy;
+use s1_protocol::pull_request::{
+    GitStatusPullRequest, ThreadPullRequestLink, visible_pull_requests,
+};
 use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
     ActionCode, CreationSource, DelegationStatus, InteractionMode, PendingRequestKind,
-    PermissionMode, ThreadStatus, WorktreeRecovery, WorktreeSetup,
+    PermissionMode, PullRequestState, ThreadStatus, WorktreeRecovery, WorktreeSetup,
 };
+use crate::issues::ThreadIssueView;
 use crate::workbench::GitRefView;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
@@ -26,6 +32,7 @@ pub struct WorkspaceRequest {
     pub branch: Option<String>,
     pub base_ref: Option<GitRefView>,
     pub start_from_origin: Option<bool>,
+    pub pull_request_checkout: Option<crate::pr_thread::PullRequestCheckoutView>,
 }
 
 fn exact_base(base: GitRefView) -> WorktreeBaseRef {
@@ -40,16 +47,22 @@ fn exact_base(base: GitRefView) -> WorktreeBaseRef {
     })
 }
 
-impl From<WorkspaceRequest> for WorkspaceStrategy {
-    fn from(workspace: WorkspaceRequest) -> Self {
+impl TryFrom<WorkspaceRequest> for WorkspaceStrategy {
+    type Error = crate::codes::FailureCode;
+
+    fn try_from(workspace: WorkspaceRequest) -> Result<Self, Self::Error> {
         let WorkspaceRequest {
             mode,
             path,
             branch,
             base_ref,
             start_from_origin,
+            pull_request_checkout,
         } = workspace;
-        match mode {
+        if let Some(checkout) = pull_request_checkout {
+            return checkout.try_into();
+        }
+        Ok(match mode {
             WorkspaceMode::Root => Self::Root { branch },
             WorkspaceMode::Worktree => Self::Worktree {
                 base_ref: base_ref.map_or_else(|| "".into(), exact_base),
@@ -60,7 +73,7 @@ impl From<WorkspaceRequest> for WorkspaceStrategy {
                 worktree_path: path.unwrap_or_default(),
                 branch,
             },
-        }
+        })
     }
 }
 
@@ -79,13 +92,85 @@ pub struct ThreadOptions {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct GitStatusView {
     pub branch: Option<String>,
+    pub head_sha: Option<String>,
     pub dirty_files: u32,
     pub ahead: u32,
     pub behind: u32,
     pub has_upstream: bool,
+    pub working_tree: Option<GitLineChangesView>,
+    pub branch_changes: Option<GitBranchChangesView>,
+    pub pr: Option<PullRequestView>,
+    pub refs_revision: Option<f64>,
 }
 
-view_from!(GitStatus => GitStatusView { branch, dirty_files, ahead, behind, has_upstream });
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct GitLineChangesView {
+    pub insertions: u32,
+    pub deletions: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct GitBranchChangesView {
+    pub base_ref: Option<String>,
+    pub lines: GitLineChangesView,
+}
+
+view_from!(GitLineChanges => GitLineChangesView { insertions, deletions });
+view_from!(GitBranchChanges => GitBranchChangesView { base_ref, lines });
+impl Bridge<GitStatusView> for GitStatus {
+    fn bridge(self) -> GitStatusView {
+        GitStatusView {
+            branch: self.branch,
+            head_sha: self.head_sha,
+            dirty_files: self.dirty_files,
+            ahead: self.ahead,
+            behind: self.behind,
+            has_upstream: self.has_upstream,
+            working_tree: self.working_tree.bridge(),
+            branch_changes: self.branch_changes.bridge(),
+            refs_revision: self.refs_revision.bridge(),
+            pr: self
+                .pr
+                .as_deref()
+                .and_then(GitStatusPullRequest::branch_link)
+                .map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PullRequestView {
+    pub host: String,
+    pub repository: String,
+    pub number: u32,
+    pub url: String,
+    pub title: Option<String>,
+    pub state: Option<PullRequestState>,
+    pub is_draft: bool,
+}
+
+impl From<ThreadPullRequestLink> for PullRequestView {
+    fn from(link: ThreadPullRequestLink) -> Self {
+        Self {
+            host: link.identity.key.host,
+            repository: link.identity.key.repository,
+            number: link.identity.key.number.get(),
+            url: link.identity.url,
+            state: link.snapshot.as_ref().map(|snapshot| snapshot.state.into()),
+            is_draft: link
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.is_draft),
+            title: link.snapshot.map(|snapshot| snapshot.title),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BranchDriftView {
+    pub previous: String,
+    pub current: String,
+}
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct DelegationResultView {
@@ -119,7 +204,13 @@ pub struct ThreadView {
     pub worktree_setup: Option<WorktreeSetup>,
     pub worktree_recovery: Option<WorktreeRecovery>,
     pub branch: Option<String>,
+    pub branch_picker_available: bool,
+    pub branch_picker_enabled: bool,
+    pub branch_picker_name: Option<String>,
+    pub branch_drift: Option<BranchDriftView>,
     pub git_status: Option<GitStatusView>,
+    pub pull_requests: Vec<PullRequestView>,
+    pub issues: Vec<ThreadIssueView>,
     pub context_updated_at: Option<f64>,
     pub pending_request: Option<PendingRequestKind>,
     pub archived: bool,
@@ -206,8 +297,22 @@ pub fn thread(
         worktree_setup: t.worktree_setup.bridge(),
         worktree_recovery: s1_client_core::workspace::worktree_recovery(t).bridge(),
         branch: t.branch.clone(),
+        branch_picker_available: s1_client_core::branch_picker::available(t),
+        branch_picker_enabled: s1_client_core::branch_picker::can_pick(t),
+        branch_picker_name: s1_client_core::branch_picker::displayed_branch(t).map(str::to_owned),
+        branch_drift: s1_client_core::branch_picker::local_checkout_drift(t).map(
+            |(previous, current)| BranchDriftView {
+                previous: previous.to_owned(),
+                current: current.to_owned(),
+            },
+        ),
         git_status: t.git_status.clone().bridge(),
+        pull_requests: visible_pull_requests(t)
+            .into_iter()
+            .map(Into::into)
+            .collect(),
         context_updated_at: t.context_updated_at.bridge(),
+        issues: t.issues.iter().cloned().map(Into::into).collect(),
         pending_request: t
             .pending_request
             .as_ref()

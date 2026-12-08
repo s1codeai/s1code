@@ -207,6 +207,7 @@ mod tests {
                 }],
                 turns: vec![],
                 has_more: true,
+                git_action_progress: vec![],
             },
         );
         assert!(replaced.thread(&thread).unwrap().list_changed);
@@ -237,7 +238,10 @@ mod tests {
                     worktree_recovery: None,
                     worktree_setup: None,
                     branch: None,
+                    local_checkout_branch: None,
                     git_status: None,
+                    pull_requests: Vec::new(),
+                    issues: Vec::new(),
                     context_updated_at: None,
                     pending_request: None,
                     archived: false,
@@ -366,6 +370,7 @@ mod tests {
             permissions: Vec::new(),
             agents: Vec::new(),
             settings: Default::default(),
+            project_clones: vec![],
             worktree_cleanup: None,
             worktree_disk_pressure: None,
         });

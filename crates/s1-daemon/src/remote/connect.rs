@@ -117,9 +117,8 @@ pub async fn unlink_offline(
 }
 
 fn http_client() -> io::Result<reqwest::Client> {
-    reqwest::Client::builder()
+    crate::http::direct_any_scheme()
         .timeout(Duration::from_secs(15))
-        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(io::Error::other)
 }
@@ -166,7 +165,7 @@ fn timestamp(ms: i64) -> Result<String, AuthError> {
 }
 
 async fn receive<T: DeserializeOwned>(req: reqwest::RequestBuilder) -> Result<T, RpcError> {
-    let response = req.send().await.map_err(|_| offline())?;
+    let response = crate::http::send(req).await.map_err(|_| offline())?;
     if !response.status().is_success() {
         return Err(match response.status().as_u16() {
             401 | 403 => ErrorCode::InsufficientScope,

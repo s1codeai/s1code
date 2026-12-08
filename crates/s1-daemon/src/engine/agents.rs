@@ -23,8 +23,11 @@ impl Engine {
     }
 
     fn apply_settings_change(self: &Arc<Self>, change: crate::settings::Change) {
+        self.shared
+            .fetches
+            .set_interval(change.settings.git.automatic_git_fetch_interval);
         self.hub().publish_env(&EnvEvent::SettingsChanged {
-            settings: change.settings.clone(),
+            settings: Box::new(change.settings.clone()),
         });
         let threads = self.store().threads().unwrap_or_default();
         for (id, handle) in self.live_runtimes() {
@@ -151,6 +154,25 @@ impl Engine {
         mut params: SettingsUpdateParams,
     ) -> Result<Settings, RpcError> {
         self.attach_registry_launch(&mut params).await?;
+        let projects = [
+            params
+                .project_auto_pull
+                .as_ref()
+                .map(|update| &update.project_id),
+            params
+                .repository_defaults
+                .as_ref()
+                .and_then(|update| update.project_id.as_ref()),
+            params
+                .branch_naming
+                .as_ref()
+                .and_then(|update| update.project_id.as_ref()),
+        ];
+        for id in projects.into_iter().flatten() {
+            if self.store().project(id)?.is_scratch() {
+                return Err(RpcError::new(ErrorCode::InvalidParams).with("field", "project_id"));
+            }
+        }
         if let Some(update) = &mut params.remember_model {
             let agent = self
                 .agents()
@@ -179,7 +201,7 @@ impl Engine {
         let settings = change.settings.clone();
         if memory_only {
             self.hub().publish_env(&EnvEvent::SettingsChanged {
-                settings: settings.clone(),
+                settings: Box::new(settings.clone()),
             });
         } else {
             self.apply_settings_change(change);

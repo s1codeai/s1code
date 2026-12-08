@@ -2,11 +2,14 @@ import { signal } from "nsh";
 import { json, persisted } from "../lib/persisted";
 import { currentThreadId } from "../store/selection";
 import { LOCAL } from "../store/session";
-import type { ThreadRef } from "../store/types";
+import type { PullRequestView, ThreadIssueView, ThreadRef } from "../store/types";
 
 export type WorkbenchPane =
   | { id: "changes"; kind: "changes" }
   | { id: "files"; kind: "files" }
+  | { id: "history"; kind: "history" }
+  | { id: `pr:${string}`; kind: "pr"; url: string; number: number; stackAnchor?: string }
+  | { id: `issue:${string}`; kind: "issue"; url: string; displayKey: string }
   | { id: `file:${string}`; kind: "file"; path: string; preview: boolean }
   | { id: `term:${string}`; kind: "terminal"; terminalId: string }
   | { id: `chat:${string}`; kind: "chat"; envId: string; threadId: string };
@@ -47,6 +50,7 @@ const closedPanes = signal<{ threadId: string; pane: WorkbenchPane }[]>([]);
 export const workbenchPanes = () => panesSignal();
 export const workbenchActiveId = () => activePaneId();
 export const workbenchOpen = () => panelOpen();
+export const workbenchChoice = (threadId: string) => workbenchByThread().get(threadId);
 
 export const activeWorkbenchPane = (): WorkbenchPane | null => {
   if (!panelOpen()) return null;
@@ -85,6 +89,14 @@ function readPane(data: unknown): WorkbenchPane | undefined {
   const { kind } = pane;
   if (kind === "changes") return { id: "changes", kind };
   if (kind === "files") return { id: "files", kind };
+  if (kind === "history") return { id: "history", kind };
+  if (kind === "pr" && isText(pane.url) && typeof pane.number === "number" && Number.isSafeInteger(pane.number) && pane.number > 0) {
+    return { id: `pr:${pane.url}`, kind, url: pane.url, number: pane.number,
+      stackAnchor: isText(pane.stackAnchor) ? pane.stackAnchor : undefined };
+  }
+  if (kind === "issue" && isText(pane.url) && isText(pane.displayKey)) {
+    return { id: `issue:${pane.url}`, kind, url: pane.url, displayKey: pane.displayKey };
+  }
   if (kind === "file" && isText(pane.path) && typeof pane.preview === "boolean") return { id: `file:${pane.path}`, kind, path: pane.path, preview: pane.preview };
   if (kind === "chat" && isText(pane.envId) && isText(pane.threadId)) return { id: `chat:${pane.threadId}`, kind, envId: pane.envId, threadId: pane.threadId };
   return undefined;
@@ -177,9 +189,23 @@ function openWorkbenchPane(pane: WorkbenchPane, targetThreadId?: string | null) 
   saveThreadWorkbench(owner);
 }
 
-export function openWorkbench(kind: "changes" | "files", file?: string) {
-  if (file !== undefined) workbenchFile.set(file);
-  openWorkbenchPane(kind === "changes" ? { id: "changes", kind: "changes" } : { id: "files", kind: "files" });
+const simplePanes = {
+  changes: { id: "changes", kind: "changes" },
+  files: { id: "files", kind: "files" },
+  history: { id: "history", kind: "history" },
+} as const satisfies Record<string, WorkbenchPane>;
+
+export function openWorkbench(kind: keyof typeof simplePanes, file?: string) {
+  if (kind === "changes") workbenchFile.set(file ?? null);
+  openWorkbenchPane(simplePanes[kind]);
+}
+
+export function openPullRequest(thread: ThreadRef, pr: Pick<PullRequestView, "url" | "number">, stackAnchor?: string) {
+  openWorkbenchPane({ id: `pr:${pr.url}`, kind: "pr", url: pr.url, number: pr.number, stackAnchor }, thread.threadId);
+}
+
+export function openIssue(thread: ThreadRef, issue: ThreadIssueView) {
+  openWorkbenchPane({ id: `issue:${issue.url}`, kind: "issue", url: issue.url, displayKey: issue.displayKey }, thread.threadId);
 }
 
 function stopOf(pane: WorkbenchPane | null): FileStop | undefined {

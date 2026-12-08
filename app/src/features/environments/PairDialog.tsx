@@ -105,7 +105,9 @@ export function PairDialogHost() {
       testID="pair-dialog"
       open={pairRequest() !== null}
       title={title()}
-      closeLabel={t("common.close")}
+      dismissLabel={t("common.cancel")}
+      dismissTestID="pair-cancel"
+      busy={busy()}
       onOpen={() => {}}
       onOpenChange={(open) => {
         if (!open) close();
@@ -114,17 +116,14 @@ export function PairDialogHost() {
         <If
           when={preview()}
           else={
-            <>
-              <Button label={t("common.cancel")} disabled={busy()} onPress={close} testID="pair-cancel" />
-              <Button
-                variant="solid"
-                label={t("remote.pair.continue")}
-                busy={busy()}
-                disabled={busy() || !canInspect()}
-                onPress={() => void inspect()}
-                testID="pair-continue"
-              />
-            </>
+            <Button
+              variant="solid"
+              label={t("remote.pair.continue")}
+              busy={busy()}
+              disabled={busy() || !canInspect()}
+              onPress={() => void inspect()}
+              testID="pair-continue"
+            />
           }
         >
           {(attempt) => (

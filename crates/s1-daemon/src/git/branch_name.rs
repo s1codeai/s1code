@@ -1,13 +1,27 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use s1_protocol::settings::{BranchNamingMode, DEFAULT_BRANCH_NAME_PREFIX as PREFIX};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
-
-const PREFIX: &str = "s1code";
 
 pub(crate) fn temporary() -> String {
     let id = uuid::Uuid::new_v4().simple().to_string();
     format!("{PREFIX}/{}", &id[..8])
+}
+
+pub(crate) fn temporary_for(
+    mode: BranchNamingMode,
+    prefix: &str,
+    existing: &[String],
+) -> Option<String> {
+    let temporary = temporary();
+    if mode == BranchNamingMode::Static {
+        let requested = with_prefix(prefix, &temporary[temporary.len() - 8..]);
+        if requested != temporary {
+            return resolve_available(&requested, existing);
+        }
+    }
+    Some(flatten_if_blocked(&temporary, existing).unwrap_or(temporary))
 }
 
 fn temporary_token(branch: &str) -> Option<&str> {
@@ -75,8 +89,34 @@ pub(crate) fn sanitize_fragment(raw: &str) -> String {
     }
 }
 
-pub(crate) fn desired(raw: &str) -> String {
-    format!("{PREFIX}/{}", sanitize_fragment(raw))
+pub(crate) fn desired(raw: &str, mode: BranchNamingMode, prefix: &str) -> String {
+    match mode {
+        BranchNamingMode::Static => with_prefix(prefix, &sanitize_fragment(raw)),
+        BranchNamingMode::Semantic => sanitize_fragment(raw),
+        BranchNamingMode::Custom => raw.trim().to_owned(),
+    }
+}
+
+fn with_prefix(prefix: &str, branch: &str) -> String {
+    let parts = prefix.split('/').filter_map(|part| {
+        let mut sanitized = String::new();
+        for ch in part.chars() {
+            let ch = if ch.is_ascii_alphanumeric() || ch == '_' {
+                ch
+            } else {
+                '-'
+            };
+            if ch != '-' || (!sanitized.is_empty() && !sanitized.ends_with('-')) {
+                sanitized.push(ch);
+            }
+        }
+        let sanitized = sanitized.trim_end_matches('-');
+        (!sanitized.is_empty()).then(|| sanitized.to_owned())
+    });
+    parts
+        .chain(std::iter::once(branch.to_owned()))
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn has_parent(branches: &HashSet<String>, desired: &str) -> bool {
@@ -95,9 +135,22 @@ pub(crate) fn flatten_if_blocked(branch: &str, existing: &[String]) -> Option<St
         .flatten()
 }
 
-pub(crate) async fn available(cwd: &Path, suggested: &str) -> Option<String> {
+pub(crate) async fn available(
+    cwd: &Path,
+    suggested: &str,
+    mode: BranchNamingMode,
+) -> Option<String> {
+    if mode == BranchNamingMode::Custom {
+        let validated = crate::git::repo::git(cwd, &["check-ref-format", "--branch", suggested])
+            .await
+            .ok()?;
+        if validated.trim() != suggested {
+            return None;
+        }
+    }
     let existing = crate::git::repo::local_branches(cwd).await;
-    resolve_available(&desired(suggested), &existing)
+    let name = resolve_available(suggested, &existing)?;
+    (mode != BranchNamingMode::Custom || name == suggested).then_some(name)
 }
 
 pub(crate) fn resolve_available(desired: &str, existing: &[String]) -> Option<String> {
@@ -162,8 +215,14 @@ mod tests {
 
     #[test]
     fn generated_names_fold_diacritics_and_avoid_case_and_namespace_conflicts() {
-        assert_eq!(desired(" 'Réparer' /// café! "), "s1code/reparer-/-cafe");
-        assert_eq!(desired(" 只用中文 "), "s1code/update");
+        assert_eq!(
+            desired(" 'Réparer' /// café! ", BranchNamingMode::Static, PREFIX),
+            "s1code/reparer-/-cafe"
+        );
+        assert_eq!(
+            desired(" 只用中文 ", BranchNamingMode::Static, PREFIX),
+            "s1code/update"
+        );
         assert_eq!(sanitize_fragment(&"x".repeat(80)).len(), 64);
         let taken = [
             "S1CODE".into(),
@@ -178,5 +237,46 @@ mod tests {
             flatten_if_blocked("s1code/deadbeef", &taken).as_deref(),
             Some("s1code-deadbeef")
         );
+    }
+
+    #[test]
+    fn branch_modes_apply_only_their_configured_format() {
+        assert_eq!(
+            desired("Fix Parser", BranchNamingMode::Static, " Team // Tools/"),
+            "Team/Tools/fix-parser"
+        );
+        assert_eq!(
+            desired("Fix Parser", BranchNamingMode::Static, ""),
+            "fix-parser"
+        );
+        assert_eq!(
+            desired("FiX/Login Timeout", BranchNamingMode::Semantic, "Team"),
+            "fix/login-timeout"
+        );
+        assert_eq!(
+            desired(" Task/QA-123.Parse ", BranchNamingMode::Custom, "Team"),
+            "Task/QA-123.Parse"
+        );
+        let flat = temporary_for(BranchNamingMode::Static, PREFIX, &[PREFIX.into()])
+            .expect("temporary name");
+        assert!(flat.starts_with("s1code-") && is_temporary(&flat));
+        let blank = temporary_for(BranchNamingMode::Static, "", &[]).expect("temporary name");
+        assert_eq!(blank.len(), 8);
+        assert!(blank.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+
+    #[tokio::test]
+    async fn custom_names_remain_exact_or_leave_the_temporary_branch() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = crate::worktree::registration::tests::repository(directory.path()).await;
+        let mode = BranchNamingMode::Custom;
+        let name = "Task/QA-123.Parser";
+        assert_eq!(available(&repo, name, mode).await.as_deref(), Some(name));
+        crate::git::repo::git(&repo, &["branch", name])
+            .await
+            .unwrap();
+        for blocked in [name, "Task", "bad name", "@{-1}"] {
+            assert_eq!(available(&repo, blocked, mode).await, None, "{blocked}");
+        }
     }
 }

@@ -1,21 +1,23 @@
 import { signal } from "nsh";
 import { watch } from "../../lib/reactive";
 import { allThreads, threads } from "../../store/session";
-import { currentEnvId, currentThreadId, isComposingNew, openThread, startNewThread } from "../../store/selection";
+import { currentEnvId, currentThreadId, forgePage, isComposingNew, openThread, startNewThread } from "../../store/selection";
 import { isNarrow } from "../../ui/layout";
 import { setSidebarCollapsed, sidebarCollapsed } from "../sidebar/view";
 import { back, canGoBack, canGoForward, current, emptyHistory, forward, push, type History, type Place } from "./history";
-import { drawerOpen, setDrawerOpen, settingsOpen } from "../../shared/dialogs";
+import { drawerOpen, setDrawerOpen, setSettingsOpen, settingsOpen } from "../../shared/dialogs";
 import { openSideChat } from "../../shared/panes";
-import type { ThreadView } from "../../store/types";
+import type { ForgeListKind, ThreadView } from "../../store/types";
 
 const history = signal<History>(emptyHistory);
 
 function exists(place: Place): boolean {
-  return place.kind === "new" || allThreads().some((thread) => thread.threadId === place.threadId && thread.envId === place.envId);
+  return place.kind !== "thread" || allThreads().some((thread) => thread.threadId === place.threadId && thread.envId === place.envId);
 }
 
 function here(): Place | null {
+  const page = forgePage();
+  if (page) return { kind: "forge", page };
   const threadId = currentThreadId();
   const envId = currentEnvId();
   if (threadId !== null && envId !== null) return { kind: "thread", envId, threadId };
@@ -34,6 +36,7 @@ function visit(next: History | null) {
   if (!place) return;
   history.set(next);
   if (place.kind === "thread") openThread(place.threadId, place.envId);
+  else if (place.kind === "forge") forgePage.set(place.page);
   else startNewThread();
 }
 
@@ -57,4 +60,16 @@ export function toggleSidebar() {
   if (settingsOpen()) return;
   if (isNarrow()) setDrawerOpen(!drawerOpen());
   else setSidebarCollapsed(!sidebarCollapsed());
+}
+
+
+export function openForgePage(page: ForgeListKind) {
+  setSettingsOpen(false);
+  setDrawerOpen(false);
+  forgePage.set(page);
+}
+
+export function leaveForgePage() {
+  if (canBack()) goBack();
+  else forgePage.set(null);
 }

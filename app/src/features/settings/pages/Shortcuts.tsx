@@ -48,6 +48,18 @@ const groups: { title: () => string; shortcuts: Shortcut[] }[] = [
     ],
   },
   {
+    title: () => t("settings.diffs.group"),
+    shortcuts: [
+      [settingText("diff.refresh"), shortcuts.refreshDiff],
+      [settingText("diff.stacked"), shortcuts.diffStacked],
+      [settingText("diff.split"), shortcuts.diffSplit],
+      [settingText("diff.wrap"), shortcuts.diffWrap],
+      [settingText("diff.ignoreWhitespace"), shortcuts.diffWhitespace],
+      [settingText("settings.key.diffCollapse"), shortcuts.diffCollapse],
+      [settingText("settings.key.diffTree"), shortcuts.diffTree],
+    ],
+  },
+  {
     title: () => t("settings.group.composer"),
     shortcuts: [
       [settingText("settings.key.send"), send],

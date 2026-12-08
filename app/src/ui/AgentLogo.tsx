@@ -2,6 +2,7 @@ import { Image, reduceMotion, View, type ImageAsset } from "nsh";
 import claude from "../../assets/logos/claude.svg";
 import deepseek from "../../assets/logos/deepseek.svg";
 import geminiMono from "../../assets/logos/gemini-mono.svg";
+import github from "../../assets/logos/github.svg";
 import gemini from "../../assets/logos/gemini.png";
 import openai from "../../assets/logos/openai.svg";
 import opencode from "../../assets/logos/opencode.svg";
@@ -76,4 +77,8 @@ export function AgentLogo(props: AgentLogoProps) {
       )}
     </If>
   );
+}
+
+export function GitHubLogo(props: { size?: LogoSize; tone?: LogoTone }) {
+  return <Image src={github} class={classes("shrink-0", iconSize[props.size ?? 16], tintTone[props.tone ?? "1"])} />;
 }

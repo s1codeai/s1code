@@ -51,6 +51,8 @@ pub struct ProjectSummary {
     pub kind: ProjectKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_sparse_patterns_path: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -131,6 +133,8 @@ impl Organization {
 pub struct GitStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_sha: Option<String>,
     pub dirty_files: u32,
     #[serde(default)]
     pub ahead: u32,
@@ -144,6 +148,27 @@ pub struct GitStatus {
     pub is_default_ref: bool,
     #[serde(default)]
     pub ahead_of_default: u32,
+    #[serde(default)]
+    pub pr: Option<Box<crate::pull_request::GitStatusPullRequest>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refs_revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_tree: Option<GitLineChanges>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_changes: Option<GitBranchChanges>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitLineChanges {
+    pub insertions: u32,
+    pub deletions: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitBranchChanges {
+    pub base_ref: Option<String>,
+    #[serde(flatten)]
+    pub lines: GitLineChanges,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -199,7 +224,13 @@ pub struct ThreadSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_checkout_branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_status: Option<GitStatus>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pull_requests: Vec<crate::pull_request::ThreadPullRequestLink>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub issues: Vec<crate::issue::ThreadIssueLink>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_updated_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -472,6 +503,8 @@ pub struct AgentInfo {
     pub agent_id: String,
     pub name: String,
     pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

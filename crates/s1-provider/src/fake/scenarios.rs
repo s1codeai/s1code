@@ -1,4 +1,5 @@
 use super::display::Sample;
+use super::github::Action as GitHubAction;
 use super::orchestration::Flow;
 use super::sandbox::Op;
 use super::*;
@@ -27,6 +28,7 @@ enum Step {
     ShowProfile,
     Catalog,
     Sandbox(Op),
+    GitHub(GitHubAction),
     Orchestration(Flow),
     NativeSubagent,
     Parser,
@@ -75,7 +77,7 @@ pub(super) struct Scenario {
 impl Scenario {
     fn group(&self) -> usize {
         match self.steps {
-            [Sandbox(_)] => 1,
+            [Sandbox(_) | GitHub(_)] => 1,
             [Orchestration(_)] => 2,
             [Exit | Reset | Withdraw | Finish(_) | Fail(_, _)] => 3,
             _ => 0,
@@ -200,6 +202,26 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         "git-init-plain",
         "Create a folder without Git beside the sandbox",
         &[Sandbox(Op::InitPlain)],
+    ),
+    scenario(
+        "pr-open",
+        "Open a pull request in the GitHub fixture",
+        &[GitHub(GitHubAction::Open)],
+    ),
+    scenario(
+        "pr-failed",
+        "Fail the GitHub fixture build check",
+        &[GitHub(GitHubAction::CiFail)],
+    ),
+    scenario(
+        "pr-merged",
+        "Merge the GitHub fixture pull request",
+        &[GitHub(GitHubAction::Merge)],
+    ),
+    scenario(
+        "git-fetch-auth-failure",
+        "Toggle an authentication failure for background fetches in the marked sandbox",
+        &[Sandbox(Op::FetchAuthFailure)],
     ),
     scenario(
         "delegate",
@@ -454,6 +476,7 @@ impl Turn<'_> {
             Ask if !self.capabilities.questions => self.message("Questions are unavailable.").await,
             Catalog => self.message(&catalog()).await,
             Sandbox(op) => self.sandbox(op).await,
+            GitHub(action) => self.github(action, true).await,
             Orchestration(flow) => self.orchestration(flow).await,
             NativeSubagent => self.native_subagent().await,
             Parser => self.repair_parser().await,

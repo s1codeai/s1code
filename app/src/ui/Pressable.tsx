@@ -2,7 +2,7 @@ import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { classes, focusRing } from "./styles";
 
-type PressableShape = "line" | "row" | "inline" | "fill" | "option" | "tile" | "chip" | "mark";
+type PressableShape = "line" | "row" | "inline" | "fill" | "option" | "tile" | "chip" | "mark" | "detail" | "detailPrimary" | "detailArrow";
 
 export type PressableProps = {
   label: string;
@@ -10,6 +10,7 @@ export type PressableProps = {
   expanded?: boolean;
   selected?: boolean;
   disabled?: boolean;
+  keepDisabledOpacity?: boolean;
   shape?: PressableShape;
   highlightSelected?: boolean;
   tooltip?: JSX.Element;
@@ -27,9 +28,14 @@ const shapes: Record<PressableShape, string> = {
   tile: "size-8 items-center justify-center rounded-lg hover:bg-surface-2 selected:bg-surface-3",
   chip: "h-7 flex-row items-center rounded-(--radius-row) px-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
   mark: "h-3 w-6 justify-center pl-1",
+  detail: "w-full rounded-lg transition-colors duration-100 hover:bg-surface-2 active:bg-surface-2 active:scale-[0.97]",
+  detailPrimary: "min-w-0 flex-1 rounded-l-lg transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 active:scale-[0.97]",
+  detailArrow: "shrink-0 rounded-r-lg transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2",
 };
 
 export function Pressable(props: PressableProps) {
+  const detail = () => props.shape === "detail" || props.shape === "detailPrimary" || props.shape === "detailArrow";
+  const disabledOpacity = () => detail() || props.keepDisabledOpacity ? "" : "disabled:opacity-40";
   const highlight = () => props.highlightSelected !== false && (props.shape === "row" || props.shape === "option");
   return (
     <BaseButton
@@ -40,9 +46,10 @@ export function Pressable(props: PressableProps) {
       disabled={props.disabled}
       tooltip={props.tooltip}
       onPress={props.onPress}
-      class={classes("group disabled:opacity-40", focusRing, shapes[props.shape ?? "line"])}
+      class={classes("group", disabledOpacity(), focusRing, detail() && "ring-inset ring-offset-1", shapes[props.shape ?? "line"])}
       classList={{
         "cursor-pointer": props.disabled !== true,
+        "opacity-65": detail() && props.disabled === true && !props.keepDisabledOpacity,
         "selected:bg-surface-2": highlight(),
         "aria-expanded:opacity-100": props.expanded === true,
       }}

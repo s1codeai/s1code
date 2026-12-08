@@ -17,6 +17,7 @@ pub(super) enum Op {
     Push,
     Switch,
     RemoteAdvance,
+    FetchAuthFailure,
     InitPlain,
 }
 
@@ -27,7 +28,7 @@ fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
     }
 }
 
-async fn marked(path: &Path) -> bool {
+pub async fn marked(path: &Path) -> bool {
     let marker = path.join(MARKER);
     fs::symlink_metadata(&marker)
         .await
@@ -85,6 +86,10 @@ pub(super) async fn git_status(cwd: &Path) -> Option<GitStatus> {
     .await
     .ok()?;
     parse_status(&porcelain)
+}
+
+pub(super) async fn head_sha(cwd: &Path) -> io::Result<String> {
+    git(cwd, &["rev-parse", "HEAD"]).await
 }
 
 fn parse_status(porcelain: &str) -> Option<GitStatus> {
@@ -363,6 +368,32 @@ async fn init_plain(repo: &Path) -> io::Result<String> {
     Ok(format!("Created {} without Git.", plain.display()))
 }
 
+async fn fetch_auth_failure(repo: &Path) -> io::Result<String> {
+    let origin = sandbox_origin(repo)
+        .await
+        .ok_or_else(|| io::Error::other("Sandbox origin is missing"))?;
+    let remote = git(repo, &["remote", "get-url", "origin"]).await?;
+    if fs::canonicalize(repo.join(&remote)).await.ok().as_ref() != Some(&origin) {
+        return Err(io::Error::other("Expected the local sandbox origin"));
+    }
+    const KEY: &str = "remote.origin.uploadpack";
+    const AUTH_FAILURE: &str =
+        "sh -c 'echo \"fatal: Authentication failed for sandbox\" >&2; exit 1'";
+    match git(repo, &["config", "--get", KEY]).await {
+        Ok(value) if value == AUTH_FAILURE => {
+            git(repo, &["config", "--unset", KEY]).await?;
+            Ok("Restored the sandbox origin's fetch connection.".into())
+        }
+        Ok(_) => Err(io::Error::other(
+            "The sandbox origin already uses a custom upload-pack",
+        )),
+        Err(_) => {
+            git(repo, &["config", "--local", KEY, AUTH_FAILURE]).await?;
+            Ok("Sandbox origin fetches will fail authentication.".into())
+        }
+    }
+}
+
 async fn checkpoint(cwd: &Path, turn: u32) -> io::Result<String> {
     let fixture = cwd.join("fixture");
     if !fs::symlink_metadata(&fixture).await?.is_dir() {
@@ -441,6 +472,7 @@ impl Turn<'_> {
             ),
             Op::Switch => ("git switch", switch(self.cwd).await),
             Op::RemoteAdvance => ("git push", remote_advance(&repo, self.n).await),
+            Op::FetchAuthFailure => ("git config", fetch_auth_failure(&repo).await),
             Op::InitPlain => ("mkdir", init_plain(&repo).await),
             Op::Push if self.variant == Some(Variant::Rejected) => (
                 "git push",

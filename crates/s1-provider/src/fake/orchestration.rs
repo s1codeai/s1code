@@ -177,7 +177,7 @@ impl<'session> Turn<'session> {
         self.message("Received the delegated task update.").await
     }
 
-    async fn mcp_call(&mut self, name: &str, args: Value) -> Result<(), Stop> {
+    pub(super) async fn mcp_call(&mut self, name: &str, args: Value) -> Result<(), Stop> {
         self.mcp_tool(name, &args, |server| call(server, name, args.clone()))
             .await
     }

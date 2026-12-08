@@ -60,7 +60,9 @@ impl Engine {
         let (_, reservation) = self.reserve_thread(id).await?;
         self.local_handoff_thread(id)?;
         self.assert_checkout_idle(root, exempt).await?;
-        let tree = self.add_worktree(root, &base, branch, None).await?;
+        let (tree, _) = self
+            .add_worktree(root, &base, &project.project_id, branch, None)
+            .await?;
         let path = tree.path.to_string_lossy().into_owned();
         let applied = async {
             self.assert_checkout_idle(root, exempt).await?;

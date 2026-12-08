@@ -5,19 +5,30 @@ use std::sync::Arc;
 use s1_protocol::ops::{
     AcpRegistryList, AcpRegistryPrepare, AgentCatalog, AgentList, AgentRefresh, AgentSessionImport,
     CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
-    GitActionInfoGet, GitCommitCreate, GitCommitMessageGenerate, GitCommitsList, GitDiffGet,
-    GitPull, GitPush, GitRefsList, GitStatusRefresh, GitSummaryGet, Hello, MessageSend,
-    PermissionResolve, ProjectCreate, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
-    ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete, ProviderAuthRespond,
-    ProviderAuthStart, ProviderAuthState, ProviderInstallCancel, ProviderInstallStart,
-    ProviderInstallState, ProviderLogin, ProviderRefresh, ProviderSetupTerminal, QuestionAnswer,
-    RunCancel, SettingsGet, SettingsUpdate, TerminalClose, TerminalList, TerminalOpen,
-    TerminalResize, TerminalWrite, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork,
-    ThreadMoveToWorktree, ThreadProvision, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet,
-    WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery,
-    WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
-    WorktreeRefresh, WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
-    WorktreeSetupRetry,
+    GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitHistoryGet, GitPull,
+    GitRefsList, GitRunStackedAction, GitStatusRefresh, GitSummaryGet, Hello, MessageSend,
+    PermissionResolve, ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectCreate,
+    ProjectCreateNew, ProjectEnsureScratch, ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet,
+    ProviderAuthCancel, ProviderAuthComplete, ProviderAuthRespond, ProviderAuthStart,
+    ProviderAuthState, ProviderInstallCancel, ProviderInstallStart, ProviderInstallState,
+    ProviderLogin, ProviderRefresh, ProviderSetupTerminal, QuestionAnswer, RunCancel, SettingsGet,
+    SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
+    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
+    ThreadProvision, ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet,
+    VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead,
+    WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove,
+    WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
+    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+};
+use s1_protocol::ops::{ForgeIssueGet, ForgeList, ForgePullRequestGet};
+use s1_protocol::ops::{
+    GitPreparePullRequestThread, GitResolvePullRequest, PullRequestPanelAct, PullRequestPanelGet,
+    PullRequestPanelStackGet, PullRequestStackGet, PullRequestStackRebase,
+    SourceControlAppAccessGet, SourceControlDiscover, SourceControlLookupRepository,
+    SourceControlPublishPreviewGet, SourceControlPublishRepository, SourceControlSignInCancel,
+    SourceControlSignInStart, SourceControlSignInWait, SourceControlSignOut, ThreadIssueGet,
+    ThreadIssueSetState, ThreadLinkIssue, ThreadLinkPullRequest, ThreadUnlinkIssue,
+    ThreadUnlinkPullRequest,
 };
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
@@ -109,12 +120,27 @@ routes! {
         Hello => |e, p| ready(e.hello(p)),
         DaemonRestart => |e, _| ready(done(e.request_restart())),
         SettingsUpdate => |e, p| e.update_settings(p),
+        SourceControlSignInCancel => |e, p| {
+            e.forge().cancel_app_sign_in(&p.host, false);
+            ready(Ok(Empty {}))
+        },
+        SourceControlSignOut => |e, p| {
+            e.forge().cancel_app_sign_in(&p.host, true);
+            ready(Ok(Empty {}))
+        },
+        ThreadLinkPullRequest => |e, p| ready(done(crate::pull_requests::parse_link(&p.url)
+            .and_then(|identity| e.link_pull_requests(&p.thread_id, &[identity], s1_protocol::pull_request::ThreadPullRequestLinkSource::Manual))
+            .map(|_| ()))),
+        ThreadUnlinkPullRequest => |e, p| ready(done(e.unlink_pull_request(&p.thread_id, &p.key).map(|_| ()))),
         UsageSummaryGet => |e, p| e.usage_summary(p),
         ProjectCreate => |e, p| ready(e.create_project(p)),
         ProjectUpdate => |e, p| ready(e.update_project(p)),
         ProjectRemove => |e, p| async move { done(e.remove_project(p).await) },
         ProjectEnsureScratch => |e, _| e.ensure_scratch_project(),
         ProjectWorktreeRefsGet => |e, p| e.project_worktree_refs(p),
+        ProjectCloneStart => |e, p| e.start_project_clone(p),
+        ProjectCloneCancel => |e, p| e.cancel_project_clone(p),
+        ProjectCloneRetry => |e, p| e.retry_project_clone(p),
         ThreadUpdate => |e, p| async move { e.update_thread_and_remember(&p).await },
         ThreadContextGet => |e, p| ready(e.thread_context(&p.thread_id)),
         RunCancel => |e, p| ready(done(e.cancel_run(&p.thread_id))),
@@ -129,7 +155,9 @@ routes! {
         EditorOpen => |e, p| ready(done(e.open_editor(&p))),
         GitSummaryGet => |e, p| async move { e.thread_git(&p.thread_id)?.summary().await },
         GitDiffGet => |e, p| async move { e.git_diff(&p).await },
+        GitHistoryGet => |e, p| async move { e.git_history(&p).await },
         GitRefsList => |e, p| async move { e.thread_git(&p.thread_id)?.refs().await },
+        VcsListRefs => |e, p| e.vcs_list_refs(p),
         GitCommitsList => |e, p| async move {
             e.thread_git(&p.thread_id)?.commits(p.base.as_deref()).await
         },
@@ -159,6 +187,29 @@ routes! {
         ProviderAuthRespond => |e, p| ready(e.respond_auth(p)),
         ProviderAuthComplete => |e, p| ready(e.complete_auth(p)),
         ProviderAuthCancel => |e, p| e.cancel_auth(p),
+        ThreadLinkIssue => |e, p| async move { done(e.link_thread_issue(p).await.map_err(RpcError::from)) },
+        ThreadUnlinkIssue => |e, p| async move { done(e.unlink_issue(&p.thread_id, &p.key).map(|_| ()).map_err(RpcError::from)) },
+        ThreadIssueGet => |e, p| async move { e.thread_issue_detail(p).await.map_err(RpcError::from) },
+        ThreadIssueSetState => |e, p| async move { done(e.set_thread_issue_state(p).await.map_err(RpcError::from)) },
+        GitResolvePullRequest => |e, p| e.resolve_pull_request(p),
+        GitPreparePullRequestThread => |e, p| e.prepare_pull_request_thread(p),
+        ProjectCreateNew => |e, p| e.create_named_project(p),
+        SourceControlLookupRepository => |e, p| e.lookup_source_repository(p),
+        SourceControlPublishPreviewGet => |e, p| async move {
+            e.forge().publish_preview(&p.repository).await.map_err(|error| error.rpc("source_control_repository"))
+        },
+        SourceControlPublishRepository => |e, p| e.publish_repository(p),
+        ForgeList => |e, p| e.forge_list(p),
+        ForgePullRequestGet => |e, p| e.forge_pull_request(p),
+        ForgeIssueGet => |e, p| e.forge_issue(p),
+        SourceControlDiscover => |e, _| async move { Ok(e.forge().discover().await) },
+        SourceControlSignInStart => |e, p| async move { e.forge().start_app_sign_in(&p.host).await },
+        SourceControlSignInWait => |e, p| async move {
+            e.forge().wait_app_sign_in(&p.host).await.map(|account| {
+                s1_protocol::source_control::SourceControlSignInResult { account }
+            })
+        },
+        SourceControlAppAccessGet => |e, p| async move { Ok(e.forge().check_app_access(p).await) },
         AcpRegistryList => |e, _| e.acp_registry_list(),
         AcpRegistryPrepare => |e, p| e.acp_registry_prepare(p),
         AgentRefresh => |e, _| e.refresh_all_agents(),
@@ -171,10 +222,18 @@ routes! {
         ThreadMoveToWorktree => |e, p| e.move_to_worktree(p, MoveOrigin::Client),
         MessageSend => |e, p| e.accept_message(p),
         GitStatusRefresh => |e, p| e.refresh_git_status(p.thread_id),
-        GitCommitCreate => |e, p| e.commit_checkout(p),
+        PullRequestPanelGet => |e, p| e.pull_request_panel(p),
+        PullRequestPanelAct => |e, p| e.act_on_pull_request(p),
+        PullRequestStackGet => |e, p| e.native_pull_request_stack(p),
+        PullRequestPanelStackGet => |e, p| e.pull_request_panel_stack(p),
+        PullRequestStackRebase => |e, p| e.rebase_pull_request_stack(p),
+        GitRunStackedAction => |e, p| e.run_stacked_action(p),
         GitCommitMessageGenerate => |e, p| e.generate_commit_message(p),
-        GitPull => |e, p| async move { done(e.pull_checkout(&p.thread_id).await) },
-        GitPush => |e, p| e.push_checkout(p),
+        GitPull => |e, p| async move { e.pull_checkout(&p.thread_id).await },
+        VcsInit => |e, p| async move { done(e.vcs_init(p).await) },
+        VcsSwitchRef => |e, p| e.vcs_switch_ref(p),
+        VcsCreateRef => |e, p| e.vcs_create_ref(p),
+        ThreadSelectBranch => |e, p| e.select_thread_branch(p),
         TerminalOpen => |e, p| e.open_terminal(p),
         WorktreeList => |e, _| e.managed_worktrees(),
         WorktreeRefresh => |e, _| async move {
@@ -223,7 +282,17 @@ mod tests {
     #[test]
     fn detached_ops_are_engine_routes() {
         assert!(DETACHED.iter().all(|op| ROUTED.contains(op)));
-        assert_eq!(DETACHED.len(), 38);
+        assert!(DETACHED.contains(&s1_protocol::ops::SourceControlDiscover::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::SourceControlSignInWait::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::GitRunStackedAction::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::ThreadSelectBranch::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::VcsInit::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelGet::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelAct::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelStackGet::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::PullRequestStackRebase::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::GitResolvePullRequest::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::GitPreparePullRequestThread::NAME));
     }
 
     #[test]

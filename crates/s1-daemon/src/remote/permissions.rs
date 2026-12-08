@@ -83,10 +83,8 @@ fn access(op: &str) -> Option<Access> {
         | WorktreeSetupCancel::NAME
         | WorktreeSetupRetry::NAME
         | WorktreeSetupLocal::NAME => Access::Scope(Operate),
-        GitCommitCreate::NAME
-        | GitCommitMessageGenerate::NAME
+        GitCommitMessageGenerate::NAME
         | GitPull::NAME
-        | GitPush::NAME
         | CheckpointRollback::NAME
         | WorktreeRemove::NAME
         | WorktreeRestore::NAME
@@ -100,6 +98,49 @@ fn access(op: &str) -> Option<Access> {
         TerminalList::NAME | TerminalAttach::NAME | TerminalDetach::NAME => {
             Access::Scope(TerminalRead)
         }
+        _unknown => return source_control_access(op),
+    })
+}
+
+fn source_control_access(op: &str) -> Option<Access> {
+    use Scope::*;
+    Some(match op {
+        GitHistoryGet::NAME
+        | VcsListRefs::NAME
+        | GitResolvePullRequest::NAME
+        | PullRequestStackGet::NAME
+        | PullRequestPanelGet::NAME
+        | PullRequestPanelStackGet::NAME
+        | ThreadIssueGet::NAME
+        | ForgeList::NAME
+        | ForgePullRequestGet::NAME
+        | ForgeIssueGet::NAME
+        | SourceControlDiscover::NAME
+        | SourceControlAppAccessGet::NAME
+        | SourceControlLookupRepository::NAME
+        | SourceControlPublishPreviewGet::NAME => Access::Scope(Read),
+        ProjectCreateNew::NAME
+        | ThreadLinkPullRequest::NAME
+        | ThreadUnlinkPullRequest::NAME
+        | ThreadLinkIssue::NAME
+        | ThreadUnlinkIssue::NAME => Access::Scope(Operate),
+        SourceControlSignInStart::NAME
+        | SourceControlSignInWait::NAME
+        | SourceControlSignInCancel::NAME
+        | SourceControlSignOut::NAME => Access::Scope(Settings),
+        GitRunStackedAction::NAME
+        | GitPreparePullRequestThread::NAME
+        | VcsCreateRef::NAME
+        | VcsSwitchRef::NAME
+        | VcsInit::NAME
+        | ThreadSelectBranch::NAME
+        | ProjectCloneStart::NAME
+        | ProjectCloneCancel::NAME
+        | ProjectCloneRetry::NAME
+        | SourceControlPublishRepository::NAME
+        | PullRequestPanelAct::NAME
+        | PullRequestStackRebase::NAME
+        | ThreadIssueSetState::NAME => Access::Scope(SourceControl),
         _unknown => return None,
     })
 }

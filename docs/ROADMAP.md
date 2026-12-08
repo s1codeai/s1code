@@ -80,7 +80,7 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r11「路线图条目指向当前路径」**（已采纳，2026-12-07）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 77/149，进行中 3。
+**窗口内总进度**：🔄 进行中 · 已完成 104/148，进行中 3。
 
 ### 执行顺序
 
@@ -90,8 +90,8 @@
 | [M2：收口：编排客户端闭环与 Web 开发链路](#m2收口编排客户端闭环与-web-开发链路) | 关键路径 | 第 1 周（12-01 → 12-07） | M11 | ✅ 已完成 · 已完成 11/11 |
 | [M5：检查点服务：变更、检查点与回退](#m5检查点服务变更检查点与回退) | 关键路径 | 第 1 周（12-01 → 12-07） | M11 | ✅ 已完成 · 已完成 8/8 |
 | [M6：Worktree 生命周期、根目录、提交与推送](#m6worktree-生命周期根目录提交与推送) | 关键路径 | 第 1 周（12-01 → 12-07） | M5 | ✅ 已完成 · 已完成 15/15 |
-| [M16：Git 管理追平 T3](#m16git-管理追平-t3) | 关键路径 | 第 2–5 周（12-08 → 01-04） | M6 | 🔄 进行中 · 已完成 2/21 |
-| [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 自动化轨道 | 第 2–5 周（12-08 → 01-04） | M6 | ⬜ 未开始 · 已完成 0/9 |
+| [M16：Git 管理追平 T3](#m16git-管理追平-t3) | 关键路径 | 第 2–5 周（12-08 → 01-04） | M6 | ✅ 已完成 · 已完成 20/20 |
+| [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 自动化轨道 | 第 2–5 周（12-08 → 01-04） | M6 | ✅ 已完成 · 已完成 9/9 |
 | [M3a：远程客户端：WebSocket、配对、Noise、Tailscale](#m3a远程客户端websocket配对noisetailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | ⬜ 未开始 · 已完成 0/8 |
 | [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | ⬜ 未开始 · 已完成 0/7 |
 | [M4b：打包、常驻与远程更新](#m4b打包常驻与远程更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | ⬜ 未开始 · 已完成 0/5 |
@@ -111,7 +111,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | G1 单线程自举 | 第 1 周 | 开发者在 s1code 里完成 s1code 的单线程开发，变更面板与「回到这条消息之前」可用，文件恢复在 worktree 线程上验证通过 | M2、M5、M12 | ✅ 已完成 · 已完成 29/29 |
 | G2 worktree 与推送 | 第 1 周 | 每条线程一个 worktree，在 s1code 里完成提交与推送 | M6 | ✅ 已完成 · 已完成 15/15 |
-| G3 PR 闭环 | 第 5 周 | 跑通 PR 闭环，T3 只留作对照参考 | M7 | ⬜ 未开始 · 已完成 0/9 |
+| G3 PR 闭环 | 第 5 周 | 跑通 PR 闭环，T3 只留作对照参考 | M7 | ✅ 已完成 · 已完成 9/9 |
 | G4 两台机器直连 | 第 4 周 | 开发者自己的两台机器经 M3a 的配对直连互连（局域网或 Tailscale HTTPS），远端 Daemon 以常驻服务运行，在 Mac 客户端里驱动远端线程开发 s1code | M3a | ⬜ 未开始 · 已完成 0/8 |
 | G5 外网远程自举 | 第 6 周 | 不在同一网络、不装 Tailscale，经 `relay.s1code.dev` 登录即连上家里的机器，在 s1code 里远程开发 s1code 并完成一次审批 | M4a | ⬜ 未开始 · 已完成 0/7 |
 | G6 管家值守 | 第 10 周 | 项目管家在 s1code 仓库连续值守一周：已合并分支与 worktree 被及时回收，失败的 CI 与过期 PR 以提议卡呈现，开发者批准后由 Daemon 或子线程处理 | M14 | ⬜ 未开始 · 已完成 0/6 |
@@ -122,16 +122,10 @@
 
 | 状态 | 条目 | 任务 | 块 |
 | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M16.2` | HEAD 监听与分支即时更新 | `B1` |
-| ⬜ 未开始 | `M7.H1` | 假 GitHub 与 `/pr` 系列场景 | `B6` |
-| ⬜ 未开始 | `M16.6` | 分支列表、切换与新建 | `B2` |
-| ⬜ 未开始 | `M16.7` | 分支选择器 | `B2` |
-| ⬜ 未开始 | `M16.3` | 后台自动 fetch | `B1` |
-| ⬜ 未开始 | `M7.1` | Forge 模块与内存凭证 | `B6` |
-| ⬜ 未开始 | `M16.8` | Git 动作进度流 | `B3` |
-| ⬜ 未开始 | `M16.9` | Daemon 侧组合动作 | `B3` |
 | ⬜ 未开始 | `M3a.H1` | 双 Daemon 测试架与 `/remote` 场景 | `B9` |
-| ⬜ 未开始 | `M16.5` | `git.pull` 结果体 | `B1` |
+| ⬜ 未开始 | `M3a.1` | 受配对保护的远程 WebSocket 监听 | `B9` |
+| ⬜ 未开始 | `M3a.7` | `s1-daemon service` 常驻服务 | `B10` |
+| ⬜ 未开始 | `M3a.2` | 身份密钥、配对与 Noise | `B9` |
 
 ### 并行开发块
 
@@ -139,14 +133,6 @@
 
 | 块 | 进度 | 前置 | 条目 | 范围 |
 | :--- | :--- | :--- | :--- | :--- |
-| `B1` 状态与远端同步 | ⬜ 未开始 · 已完成 0/4 | `B0` | `M16.2` `M16.3` `M16.5` `M16.4` | HEAD 监听、后台 fetch、自动 pull 与 `git.pull` 结果体，含对应设置与提示；Daemon 侧集中在 `git/thread_status.rs` 与新的 fetch 模块。 |
-| `B2` 分支管理 | ⬜ 未开始 · 已完成 0/3 | `B0` | `M16.6` `M16.7` `M16.16` | 分支列表、切换、新建与分支选择器，以及分支命名模式。 |
-| `B3` 提交动作管线 | ⬜ 未开始 · 已完成 0/4 | `B0` | `M16.8` `M16.9` `M16.10` `M16.11` | Daemon 侧组合动作、hook 输出进度流、`git init` 与提交写作风格，集中在 `git/actions.rs` 与提交弹层。 |
-| `B4` Worktree 检出选项 | ⬜ 未开始 · 已完成 0/3 | `M16.H1` | `M16.17` `M16.18` `M16.19` | 子模块、稀疏检出与快速检出，集中在 worktree 准备流程；快速检出先做评估。 |
-| `B5` 克隆与新项目 | ⬜ 未开始 · 已完成 0/3 | `M16.H1` | `M16.12` `M16.15` `M16.13` | 克隆、克隆 MCP 工具、仓库查询、新建项目与发布仓库；`M16.13` 等 `M7.1` 合入后再做。 |
-| `B6` GitHub 接入与 PR 关联 | ⬜ 未开始 · 已完成 0/5 | — | `M7.H1` `M7.1` `M7.2` `M16.14` `M16.20` | 假 GitHub、Forge 模块与内存凭证、PR 关联，以及建在其上的用 PR 开线程与 GitHub App 登录。 |
-| `B7` PR 创建、唤醒与面板 | ⬜ 未开始 · 已完成 0/4 | `M7.2`、`M16.9` | `M7.3` `M7.4` `M7.5` `M7.7` | 创建 PR、PR 唤醒轮询、PR 面板与合并、PR 栈。 |
-| `B8` 工具目录与 Issue | ⬜ 未开始 · 已完成 0/2 | — | `M7.H2` `M7.6` | 编排工具目录对齐 T3，以及 Issue 关联与工具；`M7.H2` 可直接开工，`M7.6` 涉及全栈，需等 `M7.1` 合入。 |
 | `B9` 远程传输与配对 | ⬜ 未开始 · 已完成 0/4 | — | `M3a.H1` `M3a.1` `M3a.2` `M3a.3` | 双 Daemon 测试架、远程 WebSocket 监听、身份、配对与 Noise、设备管理子命令；密码学部分须开发者亲自评审。 |
 | `B10` 远端常驻与 Tailscale | ⬜ 未开始 · 已完成 0/3 | — | `M3a.7` `M3a.6` `M3a.5` | 常驻服务、Tailscale 路由与 Linux 静态构建；`M3a.7` 与 `M3a.5` 集中在 Daemon 子命令、脚本与 CI，`M3a.6` 另涉及传输层与环境路由展示。 |
 | `B11` 多环境客户端 | ⬜ 未开始 · 已完成 0/1 | `M3a.1` | `M3a.4` | 环境列表、分环境会话、退避重连、配对弹窗与环境选择器。 |
@@ -316,85 +302,59 @@ flowchart LR
 
 ### M16：Git 管理追平 T3
 
-**轨道**：关键路径 · **周次**：第 2–5 周（12-08 → 01-04） · **依赖**：M6 · **进度**：🔄 进行中 · 已完成 2/21
+**轨道**：关键路径 · **周次**：第 2–5 周（12-08 → 01-04） · **进度**：✅ 已完成 · 已完成 20/20
 
 **目标。** s1code 的 Git 管理能力与 T3 `9d4413a` 对齐（限于 GitHub，保留 token 不落盘等既定偏离）：T3 有的仓库、分支、远端与 GitHub 仓库管理能力全部具备，日常 Git 操作无需回到终端或 T3。
 
-**用户可见结果。** 终端里切换分支后界面立即更新；后台 fetch 让落后数与 Pull 按钮始终可信，默认分支可自动快进；在详情卡或 `⌘K` 搜索、切换、新建分支；提交与推送的 hook 输出逐行出现；在非仓库目录一键 `git init`；从 URL 克隆项目、新建项目并发布到 GitHub；粘贴 PR 链接即在本机或新 worktree 里开线程；worktree 支持子模块、稀疏检出与快速检出。
+<details><summary>已交付的 20 项与 PR</summary>
 
-| 状态 | 条目 | 范围项 | 工作量 | 分层 |
-| :--- | :--- | :--- | :--- | :--- |
-| ✅ 已完成 | `M16.H1` | **Fake 沙盒 Git 场景**：沙盒增加 `git-switch`（在 main 与 alternate 间切换）、`git-remote-advance`（从另一个克隆往裸远端推一个提交）与 `git-init-plain`（沙盒旁的非仓库目录）三个场景，各场景在 `/help` 可见；fetch 鉴权失败与克隆停顿的故障注入随 `M16.3`、`M16.12` 加入<br>[PR](https://github.com/s1codeai/s1code/pull/42) | S | s1-provider、D 测试 |
-| ✅ 已完成 | `M16.1` | **状态契约补全**：照 T3 `readStatusPoll`：`GitStatus` 增加 `has_primary_remote`、`is_default_ref`、`ahead_of_default`，无 upstream 时 `ahead` 按默认分支基准计数；`git.action.info` 改由同一份状态派生，去掉两套来源。工作区增删行数与 `branch_changes` 随 `M16.8`，`refs_revision` 随 `M16.3`，`pr` 字段随 `M7.2`<br>[PR](https://github.com/s1codeai/s1code/pull/42) | M | P、D、C、N、A |
-| ⬜ 未开始 | `M16.2` | **HEAD 监听与分支即时更新**：照 T3 `VcsStatusBroadcaster`：监听有订阅者的检出目录里的 `.git/HEAD`（监听目录以应对改名替换，reftable 仓库监听 `tables.list`），事件后先发布分支再排队完整状态；非仓库目录等待 `.git` 出现；复用 `ThreadUpserted` 下发，不新增流；新增依赖 `notify` | M | D |
-| ⬜ 未开始 | `M16.3` | **后台自动 fetch**：照 T3 `automaticGitFetchInterval`：每个 git common dir 与远端一个轮询器，只在有可见订阅时运行；默认 30 秒，失败按 30 秒到 15 分钟指数退避，0 为关闭；轮次结束的刷新不受后台 fetch 关闭或退避影响；同一检出的远端读写串行；设置页可调间隔，`⌘K` 可搜到 | M | P、D、C、N、A |
-| ⬜ 未开始 | `M16.4` | **自动 pull**：照 T3 `maybeAutoPull` 与 `defaultAutoPull`：有 upstream、领先为 0、落后大于 0、在默认分支、无工作区改动时 `--ff-only` 快进；全局默认加项目级覆盖，入口在设置 › 工作区与项目右键菜单 | S | P、D、A |
-| ⬜ 未开始 | `M16.5` | **`git.pull` 结果体**：照 T3 `vcs.pull`：返回 `{ status: pulled \| skipped_up_to_date, ref_name, upstream_ref }`，提示文案照 T3「Pulled / Already up to date / Updated X from Y」 | S | P、D、N、A |
-| ⬜ 未开始 | `M16.6` | **分支列表、切换与新建**：照 T3 `vcs.listRefs`、`vcs.switchRef`、`vcs.createRef`：列表支持搜索、游标分页（上限 200）、`ref_kind` 与刷新，每个 ref 带 `current`、`is_default`、`worktree_path`、`upstream_ref`；切远端 ref 时复用已有跟踪分支，否则新建并设 upstream；拒绝以 `-` 开头的名字；切换分支不设超时；按线程或项目寻址，客户端不传路径 | M | P、D |
-| ⬜ 未开始 | `M16.7` | **分支选择器**：照 T3 `BranchToolbarBranchSelector` 与 `BranchToolbar.logic.ts`：搜索、分页、「新建并切换」、复制分支名、选到其他 worktree 上的分支时复用该 worktree、运行中禁用、本机检出漂移横幅；逻辑与测试移植到 `s1-client-core`；入口为详情卡分支行、输入框下方状态行、`⌘K`「切换分支」与线程右键菜单；需前后对比截图 | M | C、N、A |
-| ⬜ 未开始 | `M16.8` | **Git 动作进度流**：照 T3 `GitActionProgressEvent`：线程级事件按阶段、hook 开始、逐行输出、hook 结束、完成与失败下发；`git.commit` 与 `git.push` 接受 `action_id`，提交弹层实时显示 hook 输出与退出码 | M | P、D、C、N、A |
-| ⬜ 未开始 | `M16.9` | **Daemon 侧组合动作**：照 T3 `git.runStackedAction`：一次调用完成 `commit`、`push` 或 `commit_push`，结果按 `branch`、`commit`、`push` 三段返回，客户端断线时动作仍由 Daemon 走完；枚举预留 `create_pr` 与 `commit_push_pr` 供 `M7.3` 实现；旧的分立调用在同一 PR 删除 | M | P、D、C、A |
-| ⬜ 未开始 | `M16.10` | **`git init` 入口**：照 T3 `vcs.init`：非仓库项目的快捷操作变为「Initialize」，入口在详情卡 Git 行、`⌘K` 与新对话页的非仓库提示处 | S | P、D、C、A |
-| ⬜ 未开始 | `M16.11` | **提交写作风格与写作模型**：照 T3 `sourceControlWritingStyle` 与 `sourceControlWriterModelSelection`：`repo_conventions`、`conventional_commits`、`custom` 三种模式加自定义指令，并可单独选择生成提交信息的模型；本项只作用于提交信息；PR 模板归 `M7.3`，评审导览不在范围内（见 M7 砍掉清单） | S | P、D、A |
-| ⬜ 未开始 | `M16.12` | **克隆项目**：照 T3 `projectClone.*` 与 `ProjectCloneTracker`：开始、取消、重试与带快照的进度事件（阶段、百分比、20 秒无输出标 `stalled`）；目标目录须不存在或为空；取消或失败只删含 `.git` 的残留；URL 凭证脱敏；自动选择的 SSH 被拒时回退 HTTPS；默认目录与 ghq 布局照 T3 `addProjectBaseDirectory`、`ghqCloneLayout`；入口为左栏「添加项目」、`⌘K`、新对话页项目选择器与空状态页；`owner/repo` 简写随 `M16.13` | L | P、D、C、N、A |
-| ⬜ 未开始 | `M16.13` | **仓库查询、新建项目与发布仓库**：照 T3 `sourceControl.lookupRepository`、`projects.createNew` 与 `sourceControl.publishRepository`：新建项目建目录、`git init` 与首个提交；发布在 GitHub 建仓库、添加远端并推送，空仓库返回 `remote_added`；快捷操作 `NoRemote` 改为可点的「Publish repository」；依赖 `M7.1` | L | P、D、C、N、A |
-| ⬜ 未开始 | `M16.14` | **用 PR 开线程**：照 T3 `git.resolvePullRequest`、`git.preparePullRequestThread` 与 `PullRequestThreadDialog`：接受 PR 链接、`gh pr checkout` 命令与 `#N`，在本机或新 worktree 检出 PR 分支；本机模式先过共享检出保护并拒绝有已跟踪改动的检出；入口为分支选择器里的 PR 引用条目（需 `M16.7`）与 `⌘K`；依赖 `M7.1`、`M7.2` | M | P、D、C、N、A |
-| ⬜ 未开始 | `M16.15` | **MCP `s1_project_clone`**：照 T3 `t3_project_clone` 挂载克隆工具并带入 T3 指令文本，更新预算基线（规则 4）；与 `M7.H2` 的工具目录对齐同批或紧随其后 | S | D、evals |
-| ⬜ 未开始 | `M16.16` | **分支命名模式**：照 T3 `branchNamingMode`、`branchNamePrefix` 与 `branchNameInstructions`：补齐 `semantic`、`custom`、可配前缀与命名指令；入口在设置 › 工作区 | S | P、D、A |
-| ⬜ 未开始 | `M16.17` | **Worktree 子模块**：照 T3 `worktreeSubmodules`：全局设置 `recursive`、`top-level`、`none`，worktree 准备流程增加 `submodules` 阶段，移除与清理的安全检查覆盖子模块；`t3.json` 覆盖不做 | M | P、D、C、A |
-| ⬜ 未开始 | `M16.18` | **稀疏检出**：照 T3 的 worktree 稀疏检出与稀疏仓库的评审 diff 处理；T3 的模式文件路径来自 `t3.json`，s1code 改为项目设置里的一个路径字段，不引入 `t3.json` | M | P、D、C、A |
-| ⬜ 未开始 | `M16.19` | **快速检出**：照 T3 `fastWorktreeCheckout` 与 `worktreeCheckoutCache`（macOS，T3 标为 Labs beta）：从缓存目录克隆新 worktree，避免逐文件写入；先做一次 spike，评估与 M6.10–M6.14 存储概览、构建缓存清理的交互后再实现 | L | D、P、A |
-| ⬜ 未开始 | `M16.20` | **GitHub App 登录与应用访问检查**：照 T3 `sourceControl.signInStart`、`signInWait`、`signInCancel` 与 `sourceControl.appAccess`：设备码登录，仅在配置了 `github_app_client_id` 时出现入口；会话与刷新令牌只在 Daemon 内存，重启后重新登录；需开发者注册 GitHub App；依赖 `M7.1` | L | P、D、C、N、A |
+| 状态 | 条目 | 范围项 | 证据 |
+| :--- | :--- | :--- | :--- |
+| ✅ 已完成 | `M16.H1` | Fake 沙盒 Git 场景 | [PR](https://github.com/s1codeai/s1code/pull/42) |
+| ✅ 已完成 | `M16.1` | 状态契约补全 | [PR](https://github.com/s1codeai/s1code/pull/42) |
+| ✅ 已完成 | `M16.2` | HEAD 监听与分支即时更新 | [PR](https://github.com/s1codeai/s1code/pull/53) |
+| ✅ 已完成 | `M16.3` | 后台自动 fetch | [PR](https://github.com/s1codeai/s1code/pull/66) |
+| ✅ 已完成 | `M16.4` | 自动 pull | [PR](https://github.com/s1codeai/s1code/pull/73) |
+| ✅ 已完成 | `M16.5` | `git.pull` 结果体 | [PR](https://github.com/s1codeai/s1code/pull/73) |
+| ✅ 已完成 | `M16.6` | 分支列表、切换与新建 | [PR](https://github.com/s1codeai/s1code/pull/56) |
+| ✅ 已完成 | `M16.7` | 分支选择器 | [PR](https://github.com/s1codeai/s1code/pull/60) |
+| ✅ 已完成 | `M16.8` | Git 动作进度流 | [PR](https://github.com/s1codeai/s1code/pull/55) |
+| ✅ 已完成 | `M16.9` | Daemon 侧组合动作 | [PR](https://github.com/s1codeai/s1code/pull/58) |
+| ✅ 已完成 | `M16.10` | `git init` 入口 | [PR](https://github.com/s1codeai/s1code/pull/61) |
+| ✅ 已完成 | `M16.11` | 提交写作风格与写作模型 | [PR](https://github.com/s1codeai/s1code/pull/73) |
+| ✅ 已完成 | `M16.12` | 克隆项目 | [PR](https://github.com/s1codeai/s1code/pull/73) |
+| ✅ 已完成 | `M16.13` | 仓库查询、新建项目与发布仓库 | [PR](https://github.com/s1codeai/s1code/pull/74) |
+| ✅ 已完成 | `M16.14` | 用 PR 开线程 | [PR](https://github.com/s1codeai/s1code/pull/74) |
+| ✅ 已完成 | `M16.15` | MCP `s1_project_clone` | [PR](https://github.com/s1codeai/s1code/pull/75) |
+| ✅ 已完成 | `M16.16` | 分支命名模式 | [PR](https://github.com/s1codeai/s1code/pull/73) |
+| ✅ 已完成 | `M16.17` | Worktree 子模块 | [PR](https://github.com/s1codeai/s1code/pull/74) |
+| ✅ 已完成 | `M16.18` | 稀疏检出 | [PR](https://github.com/s1codeai/s1code/pull/74) |
+| ✂️ 已砍 | `M16.19` | 快速检出 | — |
+| ✅ 已完成 | `M16.20` | GitHub App 登录与应用访问检查 | [PR](https://github.com/s1codeai/s1code/pull/75) |
 
-**来由（2026-12-06 开发者决定）。** 「缺少 Git 就做不了真正的项目」：Git 管理必须完全对齐 T3，并优先于其他路线图工作。对照基线为 T3 `9d4413a`（2026-12-06）。范围规则：T3 有的 Git、仓库与源码托管能力全部纳入，包括 M6 曾砍掉的部分；T3 没有的不做。托管 PR、CI 与 Issue 闭环仍归 M7。
-
-**保留的既定偏离。** Git 统一出口由 lint 强制（`crates/s1-daemon/src/git/process.rs`）；token 只在内存，不落盘（M7 决策 2），因此 GitHub App 会话在 Daemon 重启后需重新登录；设置里的 Worktrees 列表与存储管理（M6.6、M6.10–M6.14，T3 没有）；不引入 `t3.json`，稀疏检出改放项目设置（`M16.18`）。
-
-**与 M7 的分工。** Forge 模块、GitHub 客户端与内存凭证由 `M7.1` 落地；状态里的 `pr` 字段由 `M7.2` 落地；`create_pr` 与 `commit_push_pr` 由 `M7.3` 建在 `M16.9` 的组合动作与 `M16.8` 的进度流之上。`M16.13`、`M16.14`、`M16.20` 依赖 `M7.1`（`M16.14` 另依赖 `M7.2`），排在第 4–5 周。
-
-**安全规则。** 所有子进程走统一出口；联网命令一律带 `GIT_TERMINAL_PROMPT=0`、`GCM_INTERACTIVE=never`、空 `GIT_ASKPASS` 与 `SSH_ASKPASS`、`SSH_ASKPASS_REQUIRE=never`；绝不加 `--no-verify`，hook 输出经凭证脱敏后呈报；切换、新建分支与检出 PR 前复用 `assert_checkout_idle`；脏树由 Git 自己拒绝并映射为类型化错误，不自动 stash；不属于进度流的原始 stderr 只用于错误分类，不进日志与事件。
-
-**文案。** 用户可见文案照 T3 原文，`en` 与 `zh-CN` 同步。
-
-**Agent 覆盖。** 与 provider 无关，Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP 行为一致。例外：`M16.11` 写作风格与 `M16.16` 语义命名依赖文本生成，未声明该能力的 Agent 隐藏对应入口；`M16.15` 的 MCP 工具只对声明 HTTP MCP 的 Agent 可见，pi 经扩展桥接。
-
-**Fake Agent 验收。** `M16.H1` 沙盒（发布仓库与用 PR 开线程另需 `M7.H1` 的假 GitHub）覆盖核心链路：`git-switch` 后不经 RPC 分支即更新；`git-remote-advance` 后一个 fetch 间隔内落后数变 1，鉴权失败时退避且不弹凭证提示；切换分支在另一线程运行时被拒并点名该线程；慢 pre-commit hook 输出逐行出现；克隆 `file://` 裸远端成功，停顿显示 `stalled`，取消后目录为空；用假 GitHub 发布沙盒仓库，空仓库得到 `remote_added`，流程后扫描数据目录与日志不出现 token；PR 引用在本机与 worktree 两种模式下开线程。
-
-**风险。** 新增依赖 `notify` 用于监听 HEAD；后台 fetch 跑网络，只在有可见订阅时运行并按 T3 退避；克隆与发布涉及删除与远端写入，残留清理只删含 `.git` 的目录。
-
-**砍掉。** T3 没有对应能力，不做：stash 界面、hunk 暂存、通用合并、变基、cherry-pick 与 revert 界面、tag、blame、bisect、reflog、Jujutsu、本机检出与 worktree 往返搬运未提交改动。T3 有但不做：GitHub 以外的平台、`sourceControlHosts` 里保存 token 的路径、T3 推广自身仓库的星标提示、后台活动档位与电源感知（不属于 Git，另议）。
+</details>
 
 ### M7：GitHub 闭环：PR、CI、监听与 Issue
 
-**轨道**：自动化轨道 · **周次**：第 2–5 周（12-08 → 01-04） · **依赖**：M6 · **进度**：⬜ 未开始 · 已完成 0/9
+**轨道**：自动化轨道 · **周次**：第 2–5 周（12-08 → 01-04） · **进度**：✅ 已完成 · 已完成 9/9
 
 **目标。** 线程能把改动一路带到 PR 合并，并在 CI 失败或新评论到达时自动响应。
 
-**用户可见结果。** 顶栏 PR 标签显示编号、状态与检查结果；一键生成标题与正文创建 PR；检查失败或新评审评论唤醒线程；在 PR 面板合并；线程关联与读取 Issue。
+<details><summary>已交付的 9 项与 PR</summary>
 
-| 状态 | 条目 | 范围项 | 工作量 | 分层 |
-| :--- | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M7.H1` | **假 GitHub 与 `/pr` 系列场景**：假 GitHub 服务、假 `gh` 与 `/pr` 系列场景（M11 第 10 项） | M | D 测试 |
-| ⬜ 未开始 | `M7.H2` | **工具目录对齐 T3 `b1f4a74`**：用单个 PR 让 `docs/orchestration-tools.json` 对齐 T3 `b1f4a74`（2026-12-05）：现有 33 个工具按 `89ba0007` → `b1f4a74` 的增量更新描述与字段（`wait_for_background_tasks` 改收 `taskIds` 并带 `anthropic/alwaysLoad`；PR 工具的 `url` 与 `repository`、`number` 关系、可空 `state`、`alreadyDelivered` 与按 `SourceControlFailureReason` 区分的失败码；`link_pull_request` 不再在合并时自动 settle），新增 16 个 PR 工具与 8 个 Issue 工具，贴预算标签并跑定向评测（决策 7 按 r4 调整，r7 基线更新） | M | D、evals |
-| ⬜ 未开始 | `M7.1` | **Forge 模块与内存凭证**：Forge 模块：内存凭证、GraphQL 与 REST 客户端、限速与二级限流退避、被动状态探测；设置 › 源码托管页照 T3 发现页展示 `git` 与 `gh` 的安装、版本与登录账号，支持重新扫描；是 `M16.13`、`M16.14`、`M16.20` 的前置 | L | P、D、C、N、A |
-| ⬜ 未开始 | `M7.2` | **PR 与线程关联**：PR 与线程关联：按线程分支自动识别、PR 标签、关联与取消关联。挂载 `link_pull_request`、`unlink_pull_request`、`list_thread_pull_requests`、`pull_request_read` 及其批量版本 | M | P、D、C、N、A |
-| ⬜ 未开始 | `M7.3` | **创建 PR 与推送保护**：在变更面板用生成文案创建 PR；快捷操作补齐 `commit_push_pr` 与 `create_pr`，建在 `M16.9` 组合动作与 `M16.8` 进度流之上；挂载 `pull_request_create` 与 `pull_request_update`；低于完全放行档位时照 T3 弹推送保护确认 | M | P、D、N、A |
-| ⬜ 未开始 | `M7.4` | **PR 唤醒源轮询器**：唤醒源：Daemon 侧带退避的轮询器，监控已关联且处于监听中的打开 PR，按变更合并一条通知写入 `thread_queue`。挂载 `watch_pull_request`、`unwatch_pull_request`、`ci_logs`、`ci_rerun` | L | D、P |
-| ⬜ 未开始 | `M7.5` | **PR 面板与合并**：PR 标签与详情卡 PR 行：标签图标按状态着色，表头为分支、标题与 `#N`、加入对话、复制链接、刷新与 ⋯ 菜单；子视图描述、改动、提交、检查、评审（只读）；主按钮合并（合并方式单选，两次点击确认）或标记就绪；详情卡 PR 行至多一个行动胶囊（解决冲突、标记就绪、修复检查、合并），「修复」与「解决」把提示词写入当前对话输入框；检查仅在标签可见或 PR 处于监听时轮询。挂载 `pull_request_merge`、`pull_request_respond`、`pull_request_review` | M | P、D、C、N、A |
-| ⬜ 未开始 | `M7.6` | **Issue 关联与 Issue 工具**：Issue：关联、读取、创建与状态变更，挂载 T3 的 8 个 Issue 工具及指令文本；`⌘K`「从 Issue 新建对话」不是 T3 能力，移入 `LATER.8` | M | P、D、C、N、A |
-| ⬜ 未开始 | `M7.7` | **PR 栈**：照 T3 `githubStackActions.ts`、`githubStackRebase.ts` 与 `usePullRequestStack.ts`：识别以另一 PR 分支为基准的 PR 栈，在 PR 面板展示栈并按 T3 规则变基与更新上层 PR | L | P、D、C、N、A |
+| 状态 | 条目 | 范围项 | 证据 |
+| :--- | :--- | :--- | :--- |
+| ✅ 已完成 | `M7.H1` | 假 GitHub 与 `/pr` 系列场景 | [PR](https://github.com/s1codeai/s1code/pull/57) |
+| ✅ 已完成 | `M7.H2` | 工具目录对齐 T3 `b1f4a74` | [PR](https://github.com/s1codeai/s1code/pull/54) |
+| ✅ 已完成 | `M7.1` | Forge 模块与内存凭证 | [PR](https://github.com/s1codeai/s1code/pull/62) |
+| ✅ 已完成 | `M7.2` | PR 与线程关联 | [PR](https://github.com/s1codeai/s1code/pull/65) |
+| ✅ 已完成 | `M7.3` | 创建 PR 与推送保护 | [PR](https://github.com/s1codeai/s1code/pull/74) |
+| ✅ 已完成 | `M7.4` | PR 唤醒源轮询器 | [PR](https://github.com/s1codeai/s1code/pull/73) |
+| ✅ 已完成 | `M7.5` | PR 面板与合并 | [PR](https://github.com/s1codeai/s1code/pull/71) |
+| ✅ 已完成 | `M7.6` | Issue 关联与 Issue 工具 | [PR](https://github.com/s1codeai/s1code/pull/75) |
+| ✅ 已完成 | `M7.7` | PR 栈 | [PR](https://github.com/s1codeai/s1code/pull/74) |
 
-**与 GitHub 的通信方式（决策 2）。** 照 T3 `packages/source-control-github`：Daemon 用自己的 GraphQL 与 REST 客户端直连 GitHub API，凭证按需向 `gh auth token --hostname <host>` 索取（T3 `GitHubCredentials.ts`）。s1code 的硬约束是**不落盘**：token 只保存在 Daemon 内存里，带 5 分钟过期（同 T3 的 `TOKEN_TTL`），鉴权失败即作废重取；不写入设置、数据库、日志与事件；取 token 的子进程清空 `GH_DEBUG`。只读地尊重环境变量 `GH_TOKEN` 与 `GITHUB_TOKEN`。T3 的「在设置里保存 token」这条路径不移植。API 主机名只接受裸主机名，不跟随重定向。
-
-**Agent 覆盖。** 凡声明了 HTTP MCP 能力的 Agent 经同一 `/mcp` 自动获得工具并带入 T3 的 PR 关联指令；pi 经其扩展桥接获得（见 M8）；不支持 MCP 的画像只有界面入口，没有 Agent 侧工具。
-
-**Fake Agent 验收。** 假 GitHub 在线时 `/pr` 为沙盒分支建 PR，顶栏出现标签；`/ci fail` 把检查翻为失败，线程恰好被唤醒一次并点名失败任务，`ci_logs` 返回脚本日志；两条变更同时到达合并为一次唤醒，Daemon 停机期间的变更在重启后恰好投递一次；仓库远端不在 GitHub 上时不列出工具；`gh` 缺失或未登录时照 T3 照常列出，调用返回 `cli-missing` 或 `cli-unauthenticated`，设置页明确提示且不启动登录流程；测试在一次完整流程后扫描数据目录、日志与事件流，断言其中不出现 token；`pr-open`、`pr-failed`、`pr-merged` 双语场景。
-
-**风险。** 自建 GraphQL 客户端比调 `gh --json` 工作量大一档，换来的是与 T3 一致的批量读取与限流控制。轮询开销：只监听未归档线程上的打开 PR。新增 24 个工具定义会推高上下文预算：分片挂载并实测。
-
-**与 M16 的分工（r9）。** `M7.1` 的 Forge 模块是 `M16.13` 发布仓库、`M16.14` 用 PR 开线程与 `M16.20` GitHub App 登录的前置；`M7.2` 补齐状态里的 `pr` 字段，是 `M16.14` 的前置；两者按 `next` 提前；`M7.3` 的 `create_pr` 与 `commit_push_pr` 建在 `M16.9` 组合动作与 `M16.8` 进度流之上。
-
-**砍掉。** GitHub 以外的所有平台、在设置里保存 token、Linear 与 Jira、仓库级 PR 浏览器、行内评审撰写、评审导览、自动合并。GitHub App 登录移入 `M16.20`，PR 栈纳入 `M7.7`。
+</details>
 
 ### M3a：远程客户端：WebSocket、配对、Noise、Tailscale
 

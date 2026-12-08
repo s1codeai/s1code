@@ -1,8 +1,12 @@
 pub mod acp_registry;
+pub mod branch_picker;
 pub mod change;
 pub mod draft;
 pub mod env;
+pub mod forge_list;
 pub mod git_actions;
+pub mod git_history;
+mod git_progress;
 pub mod link;
 pub mod model_picker;
 #[cfg(feature = "remote")]
@@ -14,6 +18,7 @@ pub mod workspace;
 
 pub use change::{FrameChange, ItemDelta};
 pub use env::{EnvChange, EnvState};
+pub use git_progress::{GitActionProgressState, GitHookState};
 pub use link::{Link, OfflineReason};
 pub use store::ClientStore;
 pub use thread::{ThreadChange, ThreadState, TurnState};

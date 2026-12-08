@@ -205,7 +205,7 @@ impl Engine {
         {
             Ok(change) => {
                 self.hub().publish_env(&EnvEvent::SettingsChanged {
-                    settings: change.settings,
+                    settings: Box::new(change.settings),
                 });
             }
             Err(error) => tracing::warn!(?error, "could not remember thread model selection"),
@@ -314,6 +314,7 @@ impl Engine {
         self.hub().thread_upserted(&thread);
         if let Some(archived) = params.archived {
             self.cascade_archive(&params.thread_id, archived)?;
+            self.pr_watches.refresh();
         }
         Ok(thread)
     }
@@ -389,6 +390,9 @@ impl Engine {
     }
 
     fn plan_thread(&self, params: ThreadCreateParams) -> Result<ThreadPlan, RpcError> {
+        if self.project_clones.running(&params.project_id) {
+            return Err(RpcError::new(ErrorCode::CheckoutBusy).with("reason", "project_cloning"));
+        }
         let project = self.store().project(&params.project_id)?;
         if !self.known_agent(&params.agent_id) {
             return Err(RpcError::new(ErrorCode::AgentNotFound).with("agent_id", params.agent_id));

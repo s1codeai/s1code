@@ -1,4 +1,246 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { call } from "./daemon";
+
+test("Project sparse checkout settings persist and can be cleared", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");
+  const project = snapshot.result?.projects.find(({ name }) => name === "repo");
+  if (!project) throw new Error("missing workspace");
+  const id = (key: string) => page.getByTestId(key);
+  const openSparse = async () => {
+    await id("nav-settings").click();
+    await id("settings-nav-workspaces").click();
+    await id(`workspace-${project.project_id}-more`).click();
+    await id("workspace-menu-sparse-patterns").click();
+  };
+  const field = id("setting-worktree-sparse-patterns").getByRole("textbox");
+  try {
+    await page.goto("/");
+    await openSparse();
+    await expect(field).toHaveValue("");
+    await field.fill("./.s1/sparse");
+    await field.press("Enter");
+    await expect(field).toHaveValue(".s1/sparse");
+    await page.reload();
+    await openSparse();
+    await expect(field).toHaveValue(".s1/sparse");
+    await field.fill("");
+    await field.press("Enter");
+    await expect(id(`settings-row-settings.workspace.sparsePatterns-${project.project_id}-reset`)).toHaveCount(0);
+    const updated = await call<{ projects: { project_id: string; worktree_sparse_patterns_path?: string }[] }>(origin, "env.subscribe");
+    expect(updated.result?.projects.find(({ project_id }) => project_id === project.project_id)?.worktree_sparse_patterns_path).toBeUndefined();
+  } finally {
+    expect((await call(origin, "project.update", { project_id: project.project_id, worktree_sparse_patterns_path: null })).ok).toBe(true);
+  }
+});
+
+test("Worktree submodule mode is searchable and persists across reloads", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const id = (key: string) => page.getByTestId(key);
+  const openSetting = async () => {
+    await id("nav-search").click();
+    await id("search-command").getByRole("textbox").fill("Submodules");
+    await id("search-dialog").getByText("Submodules", { exact: true }).click();
+  };
+  const setting = id("setting-worktree-submodules");
+  try {
+    await page.goto("/");
+    await openSetting();
+    await expect(setting).toContainText("Recursive");
+    await setting.click();
+    await id("setting-worktree-submodules-topLevel").click();
+    await expect(setting).toContainText("Top level only");
+    await page.reload();
+    await openSetting();
+    await expect(setting).toContainText("Top level only");
+    await setting.click();
+    await id("setting-worktree-submodules-none").click();
+    await expect(setting).toContainText("Skip");
+  } finally {
+    expect((await call(origin, "settings.update", { worktree_submodules: "recursive" })).ok).toBe(true);
+  }
+});
+
+test("Worktree branch naming preserves each project override across reloads", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");
+  const workspace = snapshot.result?.projects.find(({ name }) => name === "repo");
+  if (!workspace) throw new Error("missing workspace");
+  const id = (key: string) => page.getByTestId(key);
+  const openNaming = async () => {
+    await id("nav-search").click();
+    await id("search-command").getByRole("textbox").fill("Worktree branch naming");
+    await id("search-dialog").getByText("Worktree branch naming", { exact: true }).click();
+  };
+  const chooseWorkspace = async () => {
+    await id("setting-branch-naming-scope").click();
+    await id(`setting-branch-naming-scope-${workspace.project_id}`).click();
+  };
+  const mode = id("setting-branch-naming-mode");
+  const prefix = id("setting-branch-name-prefix").locator("input");
+  const instructions = id("setting-branch-name-instructions").getByRole("textbox");
+  const detail = "Use the issue ID.\nKeep its original case.";
+  try {
+    await page.goto("/");
+    await openNaming();
+    await expect(prefix).toHaveValue("s1code");
+    await prefix.fill("Team/");
+    await prefix.press("Enter");
+    await expect(prefix).toHaveValue("Team/");
+    await chooseWorkspace();
+    await expect(mode).toContainText("Inherit (Static prefix)");
+    await mode.click();
+    await id("setting-branch-naming-mode-custom").click();
+    await instructions.fill(detail);
+    await instructions.press("Tab");
+    await expect(instructions).toHaveValue(detail);
+
+    await page.reload();
+    await openNaming();
+    await expect(prefix).toHaveValue("Team/");
+    await chooseWorkspace();
+    await expect(mode).toContainText("Custom instructions");
+    await expect(instructions).toHaveValue(detail);
+    await mode.click();
+    await id("setting-branch-naming-mode-default").click();
+    await expect(prefix).toHaveValue("Team/");
+  } finally {
+    await call(origin, "settings.update", { branch_naming: { project_id: workspace.project_id, mode: null, instructions: null } });
+    await call(origin, "settings.update", { branch_naming: { prefix: null } });
+  }
+});
+
+test("global search opens the Git fetch interval setting and saves changes", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const openFetchSetting = async () => {
+    await id("nav-search").click();
+    await id("search-command").getByRole("textbox").fill("Git fetch interval");
+    await id("search-dialog").getByText("Git fetch interval", { exact: true }).click();
+    await expect(id("settings-page-source-control")).toBeVisible();
+  };
+  await page.goto("/");
+  await openFetchSetting();
+  const input = id("setting-git-fetch-interval").locator("input");
+  await expect(input).toHaveValue("30");
+  await input.fill("0");
+  await input.press("Enter");
+  await expect(page.getByText("Setting saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await openFetchSetting();
+  await expect(input).toHaveValue("0");
+  await input.fill("30");
+  await input.press("Enter");
+  await expect(page.getByText("Setting saved", { exact: true })).toBeVisible();
+});
+
+test("repository defaults override and inherit across a reload", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");
+  const project = snapshot.result?.projects.find(({ name }) => name === "repo");
+  if (!project) throw new Error("missing workspace");
+  const id = (key: string) => page.getByTestId(key);
+  const select = (key: string) => id(key).filter({ visible: true }).last();
+  const method = select("setting-default-merge-method");
+  const scope = select("setting-repository-scope");
+  const credits = select("setting-project-remove-agent-credits");
+  const openSettings = async () => {
+    await id("nav-settings").click();
+    await id("settings-nav-source-control").click();
+    await expect(method).toBeVisible();
+  };
+  try {
+    await page.goto("/");
+    await openSettings();
+    await expect(method).toContainText("Last selected");
+    await method.click();
+    await id("setting-default-merge-method-squash").click();
+    await expect(method).toContainText("Squash and merge");
+    await id("setting-remove-agent-credits").click();
+    await scope.click();
+    await id(`setting-repository-scope-${project.project_id}`).click();
+    await expect(method).toContainText("Use default (Squash and merge)");
+    await expect(credits).toContainText("Use default (On)");
+    await method.click();
+    await id("setting-default-merge-method-lastSelected").click();
+    await expect(method).toHaveText("Last selected");
+    await credits.click();
+    await id("setting-project-remove-agent-credits-off").click();
+    await expect(credits).toHaveText("Off");
+    await page.reload();
+    await openSettings();
+    await scope.click();
+    await id(`setting-repository-scope-${project.project_id}`).click();
+    await expect(method).toHaveText("Last selected");
+    await expect(credits).toHaveText("Off");
+    await method.click();
+    await id("setting-default-merge-method-inherit").click();
+    await credits.click();
+    await id("setting-project-remove-agent-credits-inherit").click();
+    await expect(method).toContainText("Use default (Squash and merge)");
+    await expect(credits).toContainText("Use default (On)");
+  } finally {
+    for (const projectId of [undefined, project.project_id]) {
+      expect((await call(origin, "settings.update", {
+        repository_defaults: { project_id: projectId, default_merge_method: null, remove_agent_credits_on_merge: null },
+      })).ok).toBe(true);
+    }
+  }
+});
+
+test("Git results stay in view when a pasted query matches many chats", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");
+  const project = snapshot.result?.projects.find(({ name }) => name === "repo");
+  if (!project) throw new Error("missing workspace");
+  const chats: string[] = [];
+  try {
+    for (let index = 1; index <= 16; index++) {
+      const created = await call<{ thread_id: string }>(origin, "thread.create", {
+        project_id: project.project_id, agent_id: "fake", title: `git github branch commit collision ${index}`,
+      });
+      if (!created.result) throw new Error("could not seed a search collision");
+      chats.push(created.result.thread_id);
+    }
+    await page.goto("/");
+    await expect(page.getByTestId("sidebar").getByRole("button", { name: "git github branch commit collision 16" })).toBeVisible();
+    await page.getByTestId("nav-search").click();
+    await page.getByTestId("search-command").getByRole("textbox").fill("git");
+    const results = page.getByTestId("search-dialog");
+    await expect(results.getByRole("heading", { name: "Git settings" })).toBeInViewport();
+    await expect(results.getByRole("option", { name: "Git fetch interval" })).toBeInViewport();
+    await expect(results.getByRole("heading", { name: "Git commands" })).toBeInViewport();
+    await expect(results.getByRole("option", { name: "Clone repository" })).toBeInViewport();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("settings-page-source-control")).toBeVisible();
+  } finally {
+    for (const threadId of chats) {
+      expect((await call(origin, "thread.delete", { thread_id: threadId })).ok).toBe(true);
+    }
+  }
+});
+
+test("source control loads and rescans through the Web connection", async ({ page }) => {
+  const socketReady = page.waitForEvent("websocket", (socket) => socket.url().includes("/s1-dev/socket?"));
+  await page.goto("/");
+  const socket = await socketReady;
+  const discoveryRequest = () => socket.waitForEvent("framesent", {
+    predicate: (frame) => frame.payload.toString().includes('"server.discoverSourceControl"'),
+  });
+  const id = (key: string) => page.getByTestId(key);
+  await id("nav-search").click();
+  await id("search-command").getByRole("textbox").fill("Source Control");
+  const first = discoveryRequest();
+  await id("search-dialog").getByText("Source Control", { exact: true }).click();
+  await first;
+  await expect(id("settings-source-control-git")).toBeVisible();
+  await expect(id("settings-source-control-github")).toBeVisible();
+  await id("settings-source-control-github").click();
+  await expect(id("github-app-sign-in")).toBeVisible();
+  const rescan = discoveryRequest();
+  await id("settings-source-control-scan").click();
+  await rescan;
+  await expect(id("settings-source-control-scan")).toBeEnabled();
+});
 
 test("compact settings keep the search focused and return to the originating result or section", async ({ page }) => {
   await page.setViewportSize({ width: 440, height: 600 });
@@ -41,6 +283,43 @@ test("compact settings keep the search focused and return to the originating res
   await expect(id("settings-page-providers")).toBeVisible();
   await id("settings-narrow-back").click();
   await expect(agents).toBeFocused();
+});
+
+test("commit writing is reachable from the palette and preserves custom instructions across reconnect", async ({ page }) => {
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/s1-dev\/socket\?/, (route) => {
+    socket = route.connectToServer();
+  });
+  const id = (key: string) => page.getByTestId(key);
+  await page.goto("/");
+  await id("nav-search").click();
+  const search = id("search-command").getByRole("textbox");
+  await search.fill("commit writing");
+  const sourceControl = id("search-dialog").getByText("Commit, pull request, and branch writing", { exact: true });
+  await expect(sourceControl).toHaveCount(1);
+  await sourceControl.click();
+  await expect(id("settings-source-control-git")).toBeVisible();
+  const style = id("setting-commit-style").filter({ visible: true }).last();
+  await expect(style).toContainText("Repository conventions");
+  await style.click();
+  await id("setting-commit-style-custom").click();
+  const instructions = id("setting-commit-custom-instructions").getByRole("textbox");
+  await instructions.fill("Keep the subject short.\nUse the imperative mood.");
+  await instructions.press("Tab");
+  await style.click();
+  await id("setting-commit-style-conventionalCommits").click();
+  await expect(instructions).toBeHidden();
+
+  const reconnecting = page.waitForRequest("**/s1-dev/ticket");
+  if (!socket) throw new Error("Expected a client connection to the daemon");
+  await socket.close();
+  await reconnecting;
+  await expect(style).toContainText("Conventional Commits");
+  await style.click();
+  await id("setting-commit-style-custom").click();
+  await expect(instructions).toHaveValue("Keep the subject short.\nUse the imperative mood.");
+  await id("settings-row-settings.commit.style-reset").click();
+  await expect(style).toContainText("Repository conventions");
 });
 
 test("follow-up settings reset across clients and provider search focuses the matching rows", async ({ page }) => {

@@ -2,13 +2,13 @@
 
 > **状态**：v4 已于 2026-12-01 确认。M2 本机编排已落地（`crates/s1-daemon/src/mcp/`，测试 `crates/s1-daemon/tests/mcp.rs`）；尚未对齐项见 §13.1，延后范围见 §2 与 §4.3。
 > **方针**：契约与行为完全对照 T3 Code，T3 有现成做法的地方一律照搬，不自己设计；代码按 Rust 的惯常写法实现（§13）。只替换品牌名；不属于编排、s1code 也还没有的产品功能（PR、浏览器预览、设备等）暂不挂载，上线时同样照搬。
-> **工具定义**：33 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，取自 T3 开源 `main` `a5031e5e` 的实际下发版本。
+> **工具定义**：57 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `b1f4a74`。GitHub 工作区挂载 15 个 PR 与 CI 工具和 8 个 Issue 工具。Issue 工具支持按 URL 或仓库内编号读取，评论和状态变更限于项目绑定的仓库。
 
 ---
 
 ## 0. 结论
 
-1. **工具照搬，零偏差。** 33 个编排相关工具，描述与 schema 全部是 T3 原样，只把 `t3_` 换成 `s1_`、T3 换成 s1code。
+1. **工具照搬，零偏差。** 工具描述与 schema 以 T3 为基线，产品名使用 s1code，工具前缀使用 `s1_`。
 2. **传输照搬。** Daemon 在本机 HTTP 监听上提供 `/mcp`，每个 Agent 会话发一枚 Bearer token（T3 `McpSessionRegistry`）；附件上传走同一监听下的上传地址。Claude 与 Codex 都以 HTTP 方式接入，Codex 另有一个 direct 注册。
 3. **多环境照搬。** 一台 Daemon 以 OAuth MCP 客户端身份登录另一台的 `/mcp`（T3 peer link，延后到 M3）；所有工具带 `environmentId`，`delegate_task` 可以把子任务派到云端 Daemon。
 4. **规则照搬。** 权限四档（含 `auto`）、`async` 与 `wait`、逐个唤醒同批合并、16 KB 内联结果、权限不越级、子线程照常挂工具、不设并发与深度上限、默认对所有线程挂载且不提供关闭开关（T3 #41893）。
@@ -47,7 +47,7 @@ flowchart LR
     end
     subgraph D["s1-daemon"]
         ORC["编排器<br/>任务状态 · 唤醒批次 · 交付"]
-        MCP["/mcp（本机 HTTP）<br/>33 工具 · 每会话 Bearer"]
+        MCP["/mcp（本机 HTTP）<br/>按能力挂载工具 · 每会话 Bearer"]
         PEER["peer link<br/>OAuth 客户端 · S1-Mode-Limit"]
     end
     subgraph P["线程里的 Agent"]
@@ -104,6 +104,7 @@ flowchart LR
 | | `s1_thread_transfer` | `t3_thread_transfer` | 总是 | M2 |
 | 项目 | `s1_project_list` | `t3_project_list` | 总是 | M2 |
 | | `s1_project_read` | `t3_project_read` | 总是 | M2 |
+| | `s1_project_clone` | `t3_project_clone` | Full access 与默认交互模式 | M16.15 |
 | 附件 | `s1_attachment_prepare_upload` | `t3_attachment_prepare_upload` | 总是 | M2 |
 | | `s1_attachment_discard` | `t3_attachment_discard` | 总是 | M2 |
 | | `s1_thread_send_attachments` | `t3_thread_send_attachments` | 总是 | M2 |
@@ -137,11 +138,11 @@ flowchart LR
 
 | 内容 | 随哪一阶段照搬 |
 | :--- | :--- |
-| PR 与 CI（19 个工具）、Issue（9 个），以及 PR 链接规则 | Phase 3「PR / Issue 监控」 |
+| PR 与 CI（16 个工具）、Issue（8 个），以及 PR 链接规则 | M7 |
 | `schedule_task` 等 4 个定时工具 | Phase 3「定时任务」 |
 | `request_secret`、`send_to_user` 及其说明 | 对应能力上线时 |
 | `<runtime_info>`（告诉 Agent 运行在哪个 harness、文件链接与媒体嵌入格式） | 界面支持点击文件链接与嵌入媒体时 |
-| 浏览器预览、设备、HTML 渲染、主题、项目增删改与克隆、反馈、MCP 服务管理 | 不在当前规划内 |
+| 浏览器预览、设备、HTML 渲染、主题、项目增删改、反馈、MCP 服务管理 | 不在当前规划内 |
 
 ### 4.4 返回值与错误
 
@@ -150,6 +151,10 @@ flowchart LR
 运行中任务的 `next`：`Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.`
 
 错误码与文案照 T3：`parent_not_active`、`runtime_mode_escalation_denied`、`invalid_request`、provider 不可用等。
+
+`pull_request_merge.state` 可为 `null`，表示操作已完成但未读回状态。PR 工具按 `SourceControlFailureReason` 区分 Forge 诊断码。T3 的 `alreadyDelivered` 属于工作流信号响应，表示相同信号已投递。
+
+`pull_request_create` 会关联创建或找到的开放 PR。低于 Full access 时，推送前通过支持表单的 MCP 客户端确认仓库推送钩子。拒绝或取消确认会阻止推送。客户端无法询问时，Daemon 中止推送并返回 `push_hook_approval_unavailable`。
 
 ---
 
@@ -357,7 +362,7 @@ sequenceDiagram
 
 ## 11. 评测与预算（照 T3）
 
-- **评测**：83 条用例（56 条 `orchestration.ndjson` + 27 条 `threads-vs-tasks.ndjson`）从 T3 `evals/mcp-tool-use`（MIT）移植，仅做 `t3_` → `s1_` 品牌替换，由 Rust 执行器 `cargo xtask mcp-tool-use` 运行（仅支持 Claude 模型；见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。CI 跑离线用例校验（`crates/s1-daemon/tests/eval_cases.rs`），不跑付费模型评测；只在修改注入编排文本或工具 schema 时手动跑定向付费样本（始终先跑 `--dry-run`）。
+- **评测**：83 条用例移植自 T3 `evals/mcp-tool-use`（MIT），只替换品牌名。另有一条 s1code 的克隆与登记用例。Rust 执行器 `cargo xtask mcp-tool-use` 支持 Claude 模型（见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。CI 跑离线用例校验（`crates/s1-daemon/tests/eval_cases.rs`）。调整注入文本或工具 schema 时，手动运行定向付费样本前先跑 `--dry-run`。
 - **预算棘轮**：照 T3 #25785，`crates/s1-daemon/src/mcp/budget.rs` 对照提交基线 JSON 断言精确相等，`.github/workflows/agent-context-budget.yml` 在字节增长时拦截 PR，除非贴上 `agent-context-increase` 标签。运行 `cargo xtask mcp-tool-use --context` 查看当前字节数。
 
 ---

@@ -2,6 +2,8 @@ mod agents;
 mod history;
 mod messages;
 mod onboarding;
+mod project_clones;
+mod project_create;
 mod projects;
 mod threads;
 mod workbench;
@@ -55,10 +57,15 @@ pub struct Engine {
     settings_updates: Mutex<()>,
     setup: onboarding::Setup,
     history_import: Mutex<()>,
+    forge: crate::forge::Forge,
+    pub(crate) pull_requests: crate::pull_requests::BranchCache,
+    pub(crate) project_clones: project_clones::ProjectClones,
+    pub(crate) pr_watches: crate::pull_requests::watch::WatchPoller,
     acp_registry: crate::agent::acp_registry::Registry,
     usage_scanner: Arc<Mutex<crate::usage::logs::Scanner>>,
     usage_pricing: crate::usage::pricing::Pricing,
     terminals: Arc<crate::workbench::terminal::Terminals>,
+    pub(crate) ref_snapshots: crate::git::refs::RefSnapshots,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
     pub(crate) manual_worktree_cleanup:
         Mutex<Option<tokio::sync::mpsc::Sender<crate::worktree::cleanup::CleanupRequest>>>,
@@ -85,11 +92,19 @@ impl Engine {
         let worktree_sizes = Arc::new(crate::worktree::cleanup::WorktreeSizes::default());
         let registry_home = launcher.settings().path().and_then(Path::parent);
         let acp_registry = crate::agent::acp_registry::Registry::new(registry_home);
+        let forge = crate::forge::Forge::new(
+            launcher.env().clone(),
+            clock,
+            launcher.settings().get().github_app.client_id,
+        );
         #[cfg(feature = "fake-agent")]
         let acp_registry = match std::env::var_os("S1_TEST_ACP_REGISTRY_EXECUTABLE") {
             Some(path) => acp_registry.with_fixture(PathBuf::from(path)),
             None => acp_registry,
         };
+        let fetches = Arc::new(crate::git::background_fetch::Fetches::new(
+            launcher.settings().get().git.automatic_git_fetch_interval,
+        ));
         Arc::new_cyclic(|engine| Self {
             remote: Default::default(),
             shared: Shared {
@@ -101,6 +116,8 @@ impl Engine {
                 runtimes: Arc::default(),
                 checkpoints: Arc::new(crate::checkpoint::Checkpoints::with_hub(hub)),
                 checkout_reservations: Arc::default(),
+                head_watches: Arc::default(),
+                fetches,
                 worktree_cleanup_requested: worktree_cleanup_requested.clone(),
                 worktree_sizes: worktree_sizes.clone(),
             },
@@ -115,10 +132,15 @@ impl Engine {
             settings_updates: Mutex::default(),
             setup: Default::default(),
             history_import: Default::default(),
+            forge,
+            pull_requests: Default::default(),
+            project_clones: Default::default(),
+            pr_watches: Default::default(),
             acp_registry,
             usage_scanner: Arc::default(),
             usage_pricing: crate::usage::pricing::Pricing::default(),
             terminals: Arc::default(),
+            ref_snapshots: Default::default(),
             worktree_cleanup_requested,
             manual_worktree_cleanup: Mutex::default(),
             worktree_sizes,
@@ -153,6 +175,10 @@ impl Engine {
 
     pub fn clock(&self) -> Clock {
         self.clock
+    }
+
+    pub fn forge(&self) -> &crate::forge::Forge {
+        &self.forge
     }
 
     pub fn set_paths(&self, paths: DaemonPaths) {
@@ -332,6 +358,7 @@ impl Engine {
     }
 
     pub async fn shutdown(&self) {
+        self.project_clones.shutdown().await;
         self.terminals.close_all();
         let handles: Vec<RuntimeHandle> = self
             .shared
@@ -369,6 +396,7 @@ impl Engine {
             permissions: self.store().pending_permissions()?,
             agents: self.agents(),
             settings: self.settings(),
+            project_clones: self.project_clones.snapshots(),
             worktree_cleanup: self.store().last_worktree_cleanup()?.map(Box::new),
             worktree_disk_pressure: self.disk_pressure.locked().clone().map(Box::new),
         })

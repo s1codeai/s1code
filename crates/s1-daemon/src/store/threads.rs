@@ -1,4 +1,5 @@
 use super::*;
+use s1_protocol::ids::ClientMsgId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdatedAt {
@@ -12,9 +13,22 @@ pub(crate) enum BranchName {
     Temporary,
 }
 
+pub(crate) enum ThreadInitialization<'a> {
+    Ordinary,
+    Provisioning(&'a s1_protocol::ops::WorkspaceStrategy, Option<&'a str>),
+    PullRequest(&'a s1_protocol::pull_request::ThreadPullRequestLink),
+}
+
 impl Store {
     pub fn create_thread(&self, new: NewThread, at: Timestamp) -> StoreResult<ThreadSummary> {
-        self.create_thread_at(new, at, None, None, BranchName::Final, None)
+        self.create_thread_at(
+            new,
+            at,
+            None,
+            None,
+            BranchName::Final,
+            ThreadInitialization::Ordinary,
+        )
     }
 
     pub(crate) fn create_thread_at(
@@ -24,18 +38,26 @@ impl Store {
         worktree_path: Option<String>,
         branch: Option<String>,
         branch_name: BranchName,
-        setup: Option<(&s1_protocol::ops::WorkspaceStrategy, Option<&str>)>,
+        initialization: ThreadInitialization<'_>,
     ) -> StoreResult<ThreadSummary> {
-        let (strategy, initial) = setup.unzip();
+        let (strategy, initial, pull_requests) = match initialization {
+            ThreadInitialization::Ordinary => (None, None, Vec::new()),
+            ThreadInitialization::Provisioning(strategy, initial) => {
+                (Some(strategy), initial, Vec::new())
+            }
+            ThreadInitialization::PullRequest(link) => (None, None, vec![link.clone()]),
+        };
         let mut thread = new.summary(ThreadId::new(), at);
+        thread.local_checkout_branch = worktree_path.is_none().then(|| branch.clone()).flatten();
         thread.worktree_path = worktree_path;
         thread.branch = branch;
+        thread.pull_requests = pull_requests;
         thread.worktree_setup =
             strategy.map(|_| s1_protocol::worktree::WorktreeSetup::FetchingBase);
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         insert_thread(&tx, &thread, branch_name, strategy)?;
-        if let Some(text) = initial.flatten().filter(|text| !text.trim().is_empty()) {
+        if let Some(text) = initial.filter(|text| !text.trim().is_empty()) {
             let key = s1_protocol::ids::ClientMsgId::initial(&thread.thread_id);
             if let Enqueued::New(entry) =
                 Self::enqueue_in(&tx, &thread.thread_id, &key, NewMessage::text(text), at)?
@@ -125,22 +147,120 @@ impl Store {
         self.thread(id).map(Some)
     }
 
-    pub(crate) fn record_git_status(
+    pub(crate) fn update_issues<T>(
         &self,
         id: &ThreadId,
-        expected_path: Option<&str>,
-        expected_branch: Option<&str>,
+        update: impl FnOnce(&mut ThreadSummary) -> T,
+    ) -> StoreResult<(T, Option<ThreadSummary>)> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let mut thread = tx
+            .query_row(
+                &format!("{THREAD_SELECT} WHERE thread_id = ?1"),
+                [id.as_str()],
+                thread_from_row,
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound("thread"))?;
+        let previous = thread.issues.clone();
+        let result = update(&mut thread);
+        let changed = previous != thread.issues;
+        if changed {
+            tx.execute(
+                "UPDATE threads SET issues = ?2 WHERE thread_id = ?1",
+                params![id.as_str(), serde_json::to_string(&thread.issues)?],
+            )?;
+        }
+        tx.commit()?;
+        Ok((result, changed.then_some(thread)))
+    }
+
+    pub(crate) fn update_pull_requests<T>(
+        &self,
+        id: &ThreadId,
+        update: impl FnOnce(&mut ThreadSummary) -> T,
+    ) -> StoreResult<(T, Option<ThreadSummary>)> {
+        self.update_pull_requests_with_wake(id, 0, |thread| (update(thread), None))
+    }
+
+    pub(crate) fn update_pull_requests_with_wake<T>(
+        &self,
+        id: &ThreadId,
+        at: Timestamp,
+        update: impl FnOnce(&mut ThreadSummary) -> (T, Option<String>),
+    ) -> StoreResult<(T, Option<ThreadSummary>)> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let mut thread = tx
+            .query_row(
+                &format!("{THREAD_SELECT} WHERE thread_id = ?1"),
+                [id.as_str()],
+                thread_from_row,
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound("thread"))?;
+        let previous = thread.pull_requests.clone();
+        let previous_status = thread.git_status.clone();
+        let (result, wake) = update(&mut thread);
+        let changed = previous != thread.pull_requests || previous_status != thread.git_status;
+        if changed {
+            tx.execute(
+                "UPDATE threads SET pull_requests = ?2, git_status = ?3 WHERE thread_id = ?1",
+                params![
+                    id.as_str(),
+                    serde_json::to_string(&thread.pull_requests)?,
+                    thread
+                        .git_status
+                        .as_ref()
+                        .map(serde_json::to_string)
+                        .transpose()?
+                ],
+            )?;
+        }
+        if let Some(text) = wake {
+            let key = ClientMsgId::from_raw(format!(
+                "{}pr:{}",
+                crate::mcp::wake::WAKE_CLIENT_PREFIX,
+                ClientMsgId::new(),
+            ));
+            Self::enqueue_in(&tx, id, &key, NewMessage::text(text), at)?;
+        }
+        tx.commit()?;
+        Ok((result, changed.then_some(thread)))
+    }
+
+    pub(crate) fn record_git_status(
+        &self,
+        expected: &ThreadSummary,
         branch: Option<&str>,
         status: Option<&GitStatus>,
     ) -> StoreResult<Option<ThreadSummary>> {
         let value = status.map(serde_json::to_string).transpose()?;
+        let revision = expected
+            .git_status
+            .as_ref()
+            .and_then(|status| status.refs_revision)
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         let changed = self.conn.locked().execute(
-            "UPDATE threads SET git_status = ?4, branch = ?5
-             WHERE thread_id = ?1 AND worktree_path IS ?2 AND branch IS ?3
+            "UPDATE threads SET git_status = ?4, branch = ?5,
+                 name_worktree_branch = CASE WHEN branch IS ?5 THEN name_worktree_branch ELSE 0 END
+             WHERE thread_id = ?1 AND worktree_path IS ?2 AND branch IS ?3 AND worktree_removed = 0
+               AND json_extract(git_status, '$.refs_revision') IS ?6
                AND (git_status IS NOT ?4 OR branch IS NOT ?5)",
-            params![id.as_str(), expected_path, expected_branch, value, branch],
+            params![
+                expected.thread_id.as_str(),
+                expected.worktree_path,
+                expected.branch,
+                value,
+                branch,
+                revision
+            ],
         )?;
-        (changed != 0).then(|| self.thread(id)).transpose()
+        (changed != 0)
+            .then(|| self.thread(&expected.thread_id))
+            .transpose()
     }
 
     pub fn set_context_report(
@@ -297,6 +417,38 @@ impl Store {
         Ok(())
     }
 
+    pub(crate) fn remember_local_checkout_branch(
+        &self,
+        id: &ThreadId,
+        branch: Option<&str>,
+    ) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE threads SET local_checkout_branch = ?2
+             WHERE thread_id = ?1 AND worktree_path IS NULL AND local_checkout_branch IS NOT ?2",
+            params![id.as_str(), branch],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn select_thread_branch(
+        &self,
+        id: &ThreadId,
+        expected_path: Option<&str>,
+        path: Option<&str>,
+        branch: Option<&str>,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let changed = self.conn.locked().execute(
+            "UPDATE threads SET worktree_path = ?3, branch = ?4,
+                local_checkout_branch = CASE WHEN ?3 IS NULL THEN ?4 ELSE NULL END,
+                git_status = CASE WHEN worktree_path IS ?3 AND branch IS ?4 THEN git_status ELSE NULL END,
+                name_worktree_branch = CASE WHEN worktree_path IS ?3 AND branch IS ?4 THEN name_worktree_branch ELSE 0 END
+             WHERE thread_id = ?1 AND worktree_path IS ?2 AND worktree_removed = 0
+                AND worktree_setup IS NULL AND archived_at IS NULL",
+            params![id.as_str(), expected_path, path, branch],
+        )?;
+        (changed != 0).then(|| self.thread(id)).transpose()
+    }
+
     pub(crate) fn claim_branch_naming(
         &self,
         thread: &ThreadId,
@@ -391,12 +543,15 @@ impl NewThread {
             organization: Organization::default(),
             status: ThreadStatus::Idle,
             last_seq: 0,
+            local_checkout_branch: None,
             worktree_path: None,
             worktree_removed: false,
             worktree_recovery: None,
             worktree_setup: None,
             branch: None,
             git_status: None,
+            pull_requests: Vec::new(),
+            issues: Vec::new(),
             context_updated_at: None,
             pending_request: None,
             archived: false,
@@ -414,8 +569,8 @@ pub(super) fn insert_thread(
     tx.execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
                 permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier, local_checkout_branch, pull_requests)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -436,6 +591,10 @@ pub(super) fn insert_thread(
                 thread.worktree_setup.map(|stage| stage.as_str()),
                 strategy.map(serde_json::to_string).transpose()?,
                 thread.service_tier,
+                thread.local_checkout_branch,
+                (!thread.pull_requests.is_empty())
+                    .then(|| serde_json::to_string(&thread.pull_requests))
+                    .transpose()?,
             ],
         )?;
     Ok(())

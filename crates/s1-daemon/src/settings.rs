@@ -3,11 +3,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
+use s1_protocol::ids::ProjectId;
 use s1_protocol::model::AgentKind;
-use s1_protocol::model_selection::ModelOptions;
+use s1_protocol::model_selection::{ModelOptions, ModelSelection};
 use s1_protocol::settings::{
-    AgentModelPatch, AgentSettings, ProviderInstance, ProviderInstanceMutation, Settings,
-    SettingsUpdateParams, UsagePrice, valid_provider_instance_id,
+    AgentModelPatch, AgentSettings, GitSettings, ProjectSettingsOverride, ProviderInstance,
+    ProviderInstanceMutation, RepositoryDefaultsUpdate, Settings, SettingsUpdateParams,
+    SourceControlWritingStylePatch, UsagePrice, valid_provider_instance_id,
 };
 use s1_protocol::shell::split_words;
 use s1_protocol::worktree::WorktreeCleanupRules;
@@ -224,14 +226,47 @@ fn apply(
     }
     if let Some(update) = params.remember_model {
         let selection = update.selection;
-        require_agent(next, known_agent, &selection.agent_id)?;
-        if selection.model_id.len() > 512 || selection.model_id.chars().any(char::is_control) {
-            return Err(invalid("model_id"));
-        }
+        validate_model_selection(next, known_agent, &selection)?;
         next.model_memory.remember(selection, update.options_only);
+    }
+    apply_writing_settings(
+        next,
+        params.source_control_writing_style,
+        params.source_control_writer_model_selection,
+        params.text_generation_model_selection,
+        known_agent,
+    )?;
+    if let Some(path) = params.add_project_base_directory {
+        if has_control(&path) {
+            return Err(invalid("add_project_base_directory"));
+        }
+        next.add_project_base_directory = path.trim().to_owned();
+    }
+    if let Some(ghq) = params.ghq_clone_layout {
+        next.ghq_clone_layout = ghq;
     }
     if let Some(maintenance) = params.maintenance {
         next.maintenance = maintenance;
+    }
+    if let Some(interval) = params.automatic_git_fetch_interval {
+        next.git.automatic_git_fetch_interval = interval;
+    }
+    if let Some(diff) = params.diff {
+        next.diff.apply(diff);
+    }
+    if let Some(enabled) = params.default_auto_pull {
+        next.git.default_auto_pull = enabled;
+    }
+    if let Some(update) = params.project_auto_pull {
+        update_project_override(&mut next.git, update.project_id, |entry| {
+            entry.default_auto_pull = update.enabled;
+        });
+    }
+    if let Some(update) = params.repository_defaults {
+        apply_repository_defaults(&mut next.git, update);
+    }
+    if let Some(update) = params.branch_naming {
+        apply_branch_naming(&mut next.git, update)?;
     }
     if let Some(directory) = params.worktrees_directory {
         apply_worktrees_directory(next, directory)?;
@@ -239,9 +274,144 @@ fn apply(
     if let Some(launch) = params.worktree_launch {
         next.worktree_launch = launch;
     }
+    if let Some(submodules) = params.worktree_submodules {
+        next.worktree_submodules = submodules;
+    }
     if let Some(cleanup) = params.worktree_cleanup {
         validate_cleanup(&cleanup)?;
         next.worktree_cleanup = cleanup;
+    }
+    Ok(())
+}
+
+fn update_project_override(
+    settings: &mut GitSettings,
+    project_id: ProjectId,
+    update: impl FnOnce(&mut ProjectSettingsOverride),
+) {
+    let entry = settings
+        .project_settings_overrides
+        .entry(project_id.clone())
+        .or_default();
+    update(entry);
+    if *entry == ProjectSettingsOverride::default() {
+        settings.project_settings_overrides.remove(&project_id);
+    }
+}
+
+fn apply_repository_defaults(settings: &mut GitSettings, update: RepositoryDefaultsUpdate) {
+    if let Some(project_id) = update.project_id {
+        update_project_override(settings, project_id, |entry| {
+            if let Some(method) = update.default_merge_method {
+                entry.default_merge_method = method;
+            }
+            if let Some(remove) = update.remove_agent_credits_on_merge {
+                entry.remove_agent_credits_on_merge = remove;
+            }
+        });
+    } else {
+        if let Some(method) = update.default_merge_method {
+            settings.default_merge_method = method.unwrap_or_default();
+        }
+        if let Some(remove) = update.remove_agent_credits_on_merge {
+            settings.remove_agent_credits_on_merge = remove.unwrap_or_default();
+        }
+    }
+}
+
+fn apply_branch_naming(
+    settings: &mut s1_protocol::settings::GitSettings,
+    update: s1_protocol::settings::BranchNamingUpdate,
+) -> Result<(), RpcError> {
+    let prefix = update
+        .prefix
+        .map(|value| value.map(|text| text.trim().to_owned()));
+    let instructions = update
+        .instructions
+        .map(|value| value.map(|text| text.trim().to_owned()));
+    if prefix
+        .as_ref()
+        .and_then(Option::as_ref)
+        .is_some_and(|text| text.chars().any(char::is_control))
+    {
+        return Err(invalid("branch_name_prefix"));
+    }
+    if instructions
+        .as_ref()
+        .and_then(Option::as_ref)
+        .is_some_and(|text| text.contains('\0'))
+    {
+        return Err(invalid("branch_name_instructions"));
+    }
+    if let Some(project_id) = update.project_id {
+        update_project_override(settings, project_id, |entry| {
+            if let Some(mode) = update.mode {
+                entry.branch_naming_mode = mode;
+            }
+            if let Some(prefix) = prefix {
+                entry.branch_name_prefix = prefix;
+            }
+            if let Some(instructions) = instructions {
+                entry.branch_name_instructions = instructions;
+            }
+        });
+    } else {
+        if let Some(mode) = update.mode {
+            settings.branch_naming_mode = mode.unwrap_or_default();
+        }
+        if let Some(prefix) = prefix {
+            settings.branch_name_prefix = prefix
+                .unwrap_or_else(|| s1_protocol::settings::DEFAULT_BRANCH_NAME_PREFIX.to_owned());
+        }
+        if let Some(instructions) = instructions {
+            settings.branch_name_instructions = instructions.unwrap_or_default();
+        }
+    }
+    Ok(())
+}
+
+fn apply_writing_settings(
+    next: &mut Settings,
+    style: Option<SourceControlWritingStylePatch>,
+    writer: Option<Option<ModelSelection>>,
+    general: Option<Option<ModelSelection>>,
+    known_agent: &impl Fn(&str) -> bool,
+) -> Result<(), RpcError> {
+    for selection in writer.iter().chain(general.iter()).flatten() {
+        if selection.model_id.trim().is_empty() {
+            return Err(invalid("model_id"));
+        }
+        validate_model_selection(next, known_agent, selection)?;
+    }
+    if let Some(writer) = writer {
+        next.source_control_writer_model_selection = writer;
+    }
+    if let Some(general) = general {
+        next.text_generation_model_selection = general;
+    }
+    if let Some(style) = style {
+        let current = &mut next.source_control_writing_style;
+        if let Some(mode) = style.mode {
+            current.mode = mode;
+        }
+        if let Some(instructions) = style.custom_instructions {
+            current.custom_instructions = instructions.trim().to_owned();
+        }
+        if let Some(follow) = style.follow_change_request_templates {
+            current.follow_change_request_templates = follow;
+        }
+    }
+    Ok(())
+}
+
+fn validate_model_selection(
+    settings: &Settings,
+    known_agent: &impl Fn(&str) -> bool,
+    selection: &ModelSelection,
+) -> Result<(), RpcError> {
+    require_agent(settings, known_agent, &selection.agent_id)?;
+    if selection.model_id.len() > 512 || selection.model_id.chars().any(char::is_control) {
+        return Err(invalid("model_id"));
     }
     Ok(())
 }

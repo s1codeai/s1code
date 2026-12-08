@@ -167,6 +167,104 @@ status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/42"
 date = "2026-12-06"
 
+[items."M16.10"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/61"
+date = "2026-12-07"
+
+[items."M16.11"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/73"
+date = "2026-12-07"
+
+[items."M16.12"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/73"
+date = "2026-12-07"
+
+[items."M16.13"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
+date = "2026-12-07"
+
+[items."M16.14"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
+date = "2026-12-07"
+
+[items."M16.15"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/75"
+date = "2026-12-07"
+
+[items."M16.16"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/73"
+date = "2026-12-07"
+
+[items."M16.17"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
+date = "2026-12-07"
+
+[items."M16.18"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
+date = "2026-12-07"
+
+[items."M16.19"]
+status = "dropped"
+note = "Spike 2026-12-07: warm hit saves ~1.1 s, a miss adds ~2.9 s and ~508 MiB of cache, storage overview would double-count shared APFS blocks; owner chose not to build it"
+date = "2026-12-07"
+
+[items."M16.2"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/53"
+date = "2026-12-07"
+
+[items."M16.20"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/75"
+date = "2026-12-07"
+
+[items."M16.3"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/66"
+note = "t3/git-m16.3"
+date = "2026-12-07"
+
+[items."M16.4"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/73"
+note = "t3/git-m16.4"
+date = "2026-12-07"
+
+[items."M16.5"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/73"
+note = "t3/git-m16.5"
+date = "2026-12-07"
+
+[items."M16.6"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/56"
+date = "2026-12-07"
+
+[items."M16.7"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/60"
+date = "2026-12-07"
+
+[items."M16.8"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/55"
+date = "2026-12-07"
+
+[items."M16.9"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/58"
+date = "2026-12-07"
+
 [items."M16.H1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/42"
@@ -407,6 +505,51 @@ pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
 note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
 date = "2026-12-06"
+
+[items."M7.1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/62"
+date = "2026-12-07"
+
+[items."M7.2"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/65"
+date = "2026-12-07"
+
+[items."M7.3"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
+date = "2026-12-07"
+
+[items."M7.4"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/73"
+date = "2026-12-07"
+
+[items."M7.5"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/71"
+date = "2026-12-07"
+
+[items."M7.6"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/75"
+date = "2026-12-07"
+
+[items."M7.7"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/74"
+date = "2026-12-07"
+
+[items."M7.H1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/57"
+date = "2026-12-07"
+
+[items."M7.H2"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/54"
+date = "2026-12-07"
 
 [items."M8.1"]
 status = "doing"

@@ -8,6 +8,7 @@ use s1_client_core::net::{
 };
 use s1_daemon::agent::launcher::Launcher;
 use s1_daemon::engine::Engine;
+use s1_daemon::git::process::GitCommand;
 use s1_daemon::rpc::server;
 use s1_daemon::settings::SettingsStore;
 use s1_daemon::store::Store;
@@ -305,6 +306,79 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     let status = client.store.env().thread(&id).unwrap().status;
     assert_ne!(status, ThreadStatus::Idle);
     drop(restarted);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_reconnect_rebuilds_the_checkout_watch() {
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let git = |args: &[&str]| GitCommand::new(root).args(args).run();
+    git(&["init", "-q", "-b", "main"]).await.unwrap();
+    let socket = home.path().join("d.sock");
+    let link_socket = home.path().join("link.sock");
+    let _daemon = Daemon::start(&home.path().join("db"), &socket);
+    let link = loopback::Loopback::start(&link_socket, socket);
+    let mut client = Client::connect(&link_socket);
+    client.until("online", |c| c.link == Link::Online).await;
+    let project = client
+        .handle
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: root.display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    let thread = client
+        .handle
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
+            project_id: project.project_id,
+            agent_id: "fake".into(),
+            title: None,
+            permission_mode: None,
+            model_id: None,
+            effort: None,
+            service_tier: None,
+            interaction_mode: None,
+        })
+        .await
+        .unwrap();
+    let id = thread.thread_id;
+    client.handle.watch(id.clone(), None);
+    let shows = |branch: &'static str| {
+        let id = &id;
+        move |c: &Client| {
+            c.link == Link::Online
+                && c.store.env().thread(id).is_some_and(|thread| {
+                    thread.branch.as_deref() == Some(branch)
+                        && thread
+                            .git_status
+                            .as_ref()
+                            .and_then(|git| git.branch.as_deref())
+                            == Some(branch)
+                })
+        }
+    };
+    client.until("main branch", shows("main")).await;
+    link.set_online(false).await;
+    client
+        .until("offline", |c| matches!(c.link, Link::Offline(_)))
+        .await;
+    git(&["symbolic-ref", "HEAD", "refs/heads/alternate"])
+        .await
+        .unwrap();
+    link.set_online(true).await;
+    client
+        .until("branch after reconnect", shows("alternate"))
+        .await;
+    git(&["symbolic-ref", "HEAD", "refs/heads/main"])
+        .await
+        .unwrap();
+    client
+        .until("live branch after reconnect", shows("main"))
+        .await;
 }
 
 struct TierFixture(FakeProvider);

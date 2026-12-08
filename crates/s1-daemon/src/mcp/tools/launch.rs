@@ -106,6 +106,10 @@ fn worktree_hint(error: &WorkspaceError, start_from_origin: bool) -> String {
             };
             format!("Pass a branch, tag, or commit that exists there{tail}")
         }
+        WorkspaceError::SparsePatternsUnavailable(_) => {
+            "Choose a starting ref that contains the project's sparse checkout pattern file."
+                .to_owned()
+        }
         WorkspaceError::Setup(_)
         | WorkspaceError::NoCommits
         | WorkspaceError::Fetch(_)
@@ -143,6 +147,7 @@ fn worktree_problem(
             | WorkspaceError::BranchExists
             | WorkspaceError::BranchConflict { .. }
             | WorkspaceError::InvalidField(_)
+            | WorkspaceError::SparsePatternsUnavailable(_)
             | WorkspaceError::Create(_)
             | WorkspaceError::Store(_)
             | WorkspaceError::Directory(_) => ToolError::invalid(error.to_string()),
@@ -174,6 +179,9 @@ fn worktree_problem(
         WorkspaceError::NoCommits => {
             "The repository needs an initial commit before it can create a worktree.".into()
         }
+        WorkspaceError::SparsePatternsUnavailable(path) => format!(
+            "Sparse checkout pattern file \"{path}\" could not be read from \"{base_ref}\"."
+        ),
         WorkspaceError::Create(err) => {
             return ToolError::refused(format!("Workspace preparation failed during worktree creation: {err}"),
             );

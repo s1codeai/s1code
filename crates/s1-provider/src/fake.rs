@@ -1,6 +1,7 @@
 mod context;
 mod development;
 mod display;
+mod github;
 mod orchestration;
 mod sandbox;
 mod scenarios;
@@ -33,6 +34,7 @@ use crate::output::from_text;
 use crate::text::{TextError, TextRequest};
 
 use context::{FAKE_CONTEXT_WINDOW, context_report, context_tokens, fake_catalog, fake_limits};
+pub use sandbox::marked as is_sandbox;
 use scenarios::{Scenario, Variant};
 use turn::{Consent, Stop, Turn, exec_body};
 
@@ -121,11 +123,26 @@ impl Provider for FakeProvider {
 
     fn generate(&self, request: TextRequest) -> BoxFuture<Result<serde_json::Value, TextError>> {
         if request.schema["properties"]["branch"].is_object() {
-            return Box::pin(async { Ok(serde_json::json!({ "branch": "fix-parser" })) });
+            let branch = if request.prompt.contains("Use a semantic prefix and slash") {
+                "fix/parser"
+            } else {
+                "fix-parser"
+            };
+            return Box::pin(async move { Ok(serde_json::json!({ "branch": branch })) });
         }
         if request.schema["properties"]["message"].is_object() {
             return Box::pin(async {
                 Ok(serde_json::json!({ "message": "Update selected files" }))
+            });
+        }
+        if request.schema["properties"]["body"].is_object() {
+            let body = if request.prompt.contains("## Parser review") {
+                "## Parser review\n\nUpdate how the parser handles delimiters."
+            } else {
+                "Update how the parser handles delimiters."
+            };
+            return Box::pin(async move {
+                Ok(serde_json::json!({ "title": "Update parser handling", "body": body }))
             });
         }
         let title = if request.prompt.contains("The previous title was") {

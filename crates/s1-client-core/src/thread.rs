@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use s1_protocol::checkpoint::{Checkpoint, CheckpointFile, CheckpointStatus};
 use s1_protocol::event::{
@@ -10,6 +10,7 @@ use s1_protocol::model::{PendingPermission, ThreadStatus, Timestamp};
 use s1_protocol::ops::{ThreadSubscription, TurnSummary};
 
 use crate::change::{advance, push_unique};
+use crate::git_progress::GitActionProgressState;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TurnState {
@@ -48,6 +49,7 @@ pub struct ThreadChange {
     pub items: Vec<ItemId>,
     pub turns_changed: bool,
     pub permissions_changed: bool,
+    pub git_progress_changed: bool,
 }
 
 impl ThreadChange {
@@ -56,12 +58,14 @@ impl ThreadChange {
             && self.items.is_empty()
             && !self.turns_changed
             && !self.permissions_changed
+            && !self.git_progress_changed
     }
 
     pub fn merge(&mut self, other: ThreadChange) {
         self.list_changed |= other.list_changed;
         self.turns_changed |= other.turns_changed;
         self.permissions_changed |= other.permissions_changed;
+        self.git_progress_changed |= other.git_progress_changed;
         for id in other.items {
             push_unique(&mut self.items, id);
         }
@@ -73,6 +77,7 @@ impl ThreadChange {
             items,
             turns_changed: true,
             permissions_changed: false,
+            git_progress_changed: true,
         }
     }
 
@@ -94,6 +99,7 @@ pub struct ThreadState {
     items: HashMap<ItemId, Item>,
     turns: Vec<TurnState>,
     permissions: Vec<PendingPermission>,
+    git_progress: VecDeque<GitActionProgressState>,
 }
 
 impl ThreadState {
@@ -118,6 +124,10 @@ impl ThreadState {
 
     pub fn turns(&self) -> &[TurnState] {
         &self.turns
+    }
+
+    pub fn git_progress(&self) -> impl Iterator<Item = &GitActionProgressState> {
+        self.git_progress.iter()
     }
 
     pub fn pending_permissions(&self) -> &[PendingPermission] {
@@ -157,12 +167,17 @@ impl ThreadState {
                 items,
                 turns,
                 has_more,
+                git_action_progress,
             } => {
                 self.order = items.iter().map(|i| i.item_id.clone()).collect();
                 self.items = items.into_iter().map(|i| (i.item_id.clone(), i)).collect();
                 self.turns = turns.into_iter().map(TurnState::from).collect();
                 self.last_seq = snapshot_seq;
                 self.has_more_before = has_more;
+                self.git_progress.clear();
+                for event in git_action_progress {
+                    GitActionProgressState::apply(&mut self.git_progress, event);
+                }
                 ThreadChange::all(self.order.clone())
             }
         }
@@ -229,6 +244,13 @@ impl ThreadState {
             } => self.apply_permission(permission, outcome.as_ref()),
             ThreadEvent::QueuedMessageRemoved { item_id } => self.remove_queued_message(&item_id),
             ThreadEvent::RolledBack { turn_ids } => self.roll_back(&turn_ids),
+            ThreadEvent::GitActionProgress { progress } => {
+                GitActionProgressState::apply(&mut self.git_progress, *progress);
+                ThreadChange {
+                    git_progress_changed: true,
+                    ..ThreadChange::default()
+                }
+            }
             ThreadEvent::Checkpoint { checkpoint } => self.apply_checkpoint(checkpoint),
             ThreadEvent::UserMsg { item }
             | ThreadEvent::AgentMsg { item }
@@ -384,6 +406,79 @@ impl ThreadState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_progress_restores_from_snapshot_and_folds_live_hook_results() {
+        use s1_protocol::git_action::{
+            GitActionProgressEvent, GitActionProgressKind, GitActionProgressStream,
+            GitStackedAction,
+        };
+
+        let event = |id: &str, progress| GitActionProgressEvent {
+            action_id: id.into(),
+            cwd: "/repo".into(),
+            action: GitStackedAction::Commit,
+            progress,
+        };
+        let mut thread = ThreadState::default();
+        let change = thread.apply_subscription(ThreadSubscription::Snapshot {
+            snapshot_seq: 10,
+            items: vec![],
+            turns: vec![],
+            has_more: false,
+            git_action_progress: vec![
+                event(
+                    "one",
+                    GitActionProgressKind::HookStarted {
+                        hook_name: "pre-commit".into(),
+                    },
+                ),
+                event(
+                    "one",
+                    GitActionProgressKind::HookOutput {
+                        hook_name: Some("pre-commit".into()),
+                        stream: GitActionProgressStream::Stderr,
+                        text: "Checking".into(),
+                    },
+                ),
+            ],
+        });
+        assert!(change.git_progress_changed);
+        let restored = thread.git_progress().next().unwrap();
+        assert_eq!(restored.lines.front().map(String::as_str), Some("Checking"));
+        assert!(restored.hooks[0].running);
+        let terminal = event(
+            "one",
+            GitActionProgressKind::HookFinished {
+                hook_name: "pre-commit".into(),
+                exit_code: Some(17),
+                duration_ms: Some(2),
+            },
+        );
+        assert!(
+            thread
+                .apply(
+                    11,
+                    ThreadEvent::GitActionProgress {
+                        progress: Box::new(terminal.clone())
+                    }
+                )
+                .git_progress_changed
+        );
+        assert!(
+            !thread
+                .apply(
+                    11,
+                    ThreadEvent::GitActionProgress {
+                        progress: Box::new(terminal)
+                    }
+                )
+                .git_progress_changed
+        );
+        let hook = &thread.git_progress().next().unwrap().hooks[0];
+        assert_eq!(hook.exit_code, Some(17));
+        assert!(!hook.running);
+    }
     use s1_protocol::event::PermissionOutcome;
     use s1_protocol::ids::RequestId;
     use s1_protocol::item::ActionCode;
@@ -459,6 +554,7 @@ mod tests {
             items: vec![msg("itm_c", &turn, "c")],
             turns: vec![],
             has_more: true,
+            git_action_progress: vec![],
         });
         let change = state.prepend_history(
             vec![msg("itm_a", &turn, "a"), msg("itm_b", &turn, "b")],
@@ -541,6 +637,7 @@ mod tests {
             items: vec![msg("itm_c", &new, "c")],
             turns: vec![summary(&new, 200)],
             has_more: true,
+            git_action_progress: vec![],
         });
         let change = state.prepend_history(
             vec![msg("itm_a", &old, "a"), msg("itm_b", &new, "b")],
@@ -576,6 +673,7 @@ mod tests {
                 stream_ms: None,
             }],
             has_more: false,
+            git_action_progress: vec![],
         });
         assert_eq!(state.turns()[0].context_tokens, Some(12_000));
         assert_eq!(state.turns()[0].context_window, Some(200_000));
@@ -689,6 +787,7 @@ mod tests {
                 })
                 .collect(),
             has_more: false,
+            git_action_progress: vec![],
         });
         let change = state.apply(
             4,

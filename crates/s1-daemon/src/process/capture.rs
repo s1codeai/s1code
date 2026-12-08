@@ -28,10 +28,22 @@ pub(crate) struct Limits {
     pub(crate) keep: Option<fn(&[u8]) -> bool>,
 }
 
+pub(crate) trait Observe {
+    fn chunk(&mut self, bytes: &[u8]);
+    fn finish(&mut self);
+}
+
+impl Observe for () {
+    fn chunk(&mut self, _: &[u8]) {}
+    fn finish(&mut self) {}
+}
+
 pub(crate) async fn exchange(
     child: &mut Child,
     input: Option<Vec<u8>>,
     limits: Limits,
+    stdout: &mut impl Observe,
+    stderr: &mut impl Observe,
 ) -> Result<(ExitStatus, Captured, Captured), ExchangeError> {
     let stdin = child.stdin.take();
     let write = async move {
@@ -43,13 +55,14 @@ pub(crate) async fn exchange(
     };
     let (written, stdout, stderr) = tokio::join!(
         write,
-        capture(child.stdout.take(), limits),
+        capture(child.stdout.take(), limits, stdout),
         capture(
             child.stderr.take(),
             Limits {
                 keep: None,
                 ..limits
-            }
+            },
+            stderr,
         ),
     );
     written.map_err(ExchangeError::Stdin)?;
@@ -73,6 +86,7 @@ impl Captured {
 pub(crate) async fn capture(
     stream: Option<impl AsyncRead + Unpin>,
     limits: Limits,
+    observer: &mut impl Observe,
 ) -> io::Result<Captured> {
     let Some(mut stream) = stream else {
         return Ok(Captured::default());
@@ -85,6 +99,7 @@ pub(crate) async fn capture(
         if read == 0 {
             break;
         }
+        observer.chunk(&chunk[..read]);
         let Some(keep) = limits.keep else {
             captured.push(&chunk[..read], limits.bytes);
             continue;
@@ -99,6 +114,7 @@ pub(crate) async fn capture(
             }
         }
     }
+    observer.finish();
     if let Some(keep) = limits.keep
         && !record.is_empty()
         && keep(&record)

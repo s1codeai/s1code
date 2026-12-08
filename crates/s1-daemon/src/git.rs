@@ -1,17 +1,37 @@
+mod action_progress;
 pub(crate) mod actions;
+mod auto_pull;
+pub(crate) mod background_fetch;
 pub(crate) mod branch_name;
+mod change_request;
+pub(crate) mod clone;
+mod commit_writing;
 mod diff;
+pub(crate) mod head_watch;
+mod history;
+mod init;
 pub(crate) mod porcelain;
+mod pr_template;
 pub mod process;
+mod pull_request_thread;
+mod push_guard;
+pub(crate) mod refs;
 pub(crate) mod repo;
+mod repository_publish;
+mod stack_rebase;
+mod stacked;
 pub(crate) mod text_generation;
 pub(crate) mod thread_status;
+
+pub(crate) use change_request::OpenedChangeRequest;
+pub(crate) use push_guard::PushHooks;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use s1_protocol::model::{GitBranchChanges, GitLineChanges};
 use s1_protocol::workbench::{
     DiffScope, DiffStat, GitCommit, GitDiff, GitDiffFile, GitDiffParams, GitFileStatus, GitRef,
     GitRefs, GitSummary,
@@ -84,6 +104,64 @@ fn lossy(bytes: &[u8]) -> String {
 }
 
 impl Git {
+    pub(crate) async fn github_repository(
+        &self,
+    ) -> Option<crate::forge::pull_requests::Repository> {
+        self.github_remotes()
+            .await
+            .into_iter()
+            .min_by_key(|(name, _)| match name.as_str() {
+                "origin" => 0,
+                "upstream" => 1,
+                _ => 2,
+            })
+            .map(|(_, repo)| repo)
+    }
+
+    async fn github_remotes(&self) -> Vec<(String, crate::forge::pull_requests::Repository)> {
+        use crate::forge::pull_requests::Repository;
+
+        let Some(effective) = self.line(&["remote", "-v"]).await else {
+            return Vec::new();
+        };
+        let fetch_urls: Vec<_> = effective
+            .lines()
+            .filter_map(|line| {
+                let (name, entry) = line.split_once('\t')?;
+                Some((name, entry.strip_suffix(" (fetch)")?))
+            })
+            .collect();
+        let mut remotes: Vec<_> = fetch_urls
+            .iter()
+            .filter_map(|(name, url)| Some(((*name).to_owned(), Repository::from_remote(url)?)))
+            .collect();
+        if remotes.len() == fetch_urls.len() {
+            return remotes;
+        }
+        let Some(raw) = self
+            .line(&["config", "--null", "--get-regexp", "^remote\\..*\\.url$"])
+            .await
+        else {
+            return remotes;
+        };
+        let mut seen: std::collections::HashSet<_> =
+            remotes.iter().map(|(name, _)| name.clone()).collect();
+        remotes.extend(raw.split('\0').filter_map(|entry| {
+            let (key, url) = entry.split_once('\n')?;
+            let remote = key.strip_prefix("remote.")?.strip_suffix(".url")?;
+            if !seen.insert(remote.to_owned()) {
+                return None;
+            }
+            Some((remote.to_owned(), Repository::from_remote(url)?))
+        }));
+        remotes
+    }
+
+    pub(crate) async fn prepared_pull_request(&self, branch: &str) -> Option<String> {
+        let key = format!("branch.{branch}.s1codePullRequest");
+        self.line(&["config", "--local", "--get", &key]).await
+    }
+
     pub fn new(root: &Path, path_env: Option<&str>) -> Self {
         Self {
             root: root.to_path_buf(),
@@ -113,15 +191,23 @@ impl Git {
     }
 
     async fn listing(&self, args: &[&str], separator: u8) -> Result<Vec<u8>, RpcError> {
-        let command = self
-            .command(args)
+        self.run_listing(args, separator, self.command(args)).await
+    }
+
+    async fn run_listing(
+        &self,
+        args: &[&str],
+        separator: u8,
+        command: GitCommand,
+    ) -> Result<Vec<u8>, RpcError> {
+        let command = command
             .max_output_bytes(LISTING_MAX_OUTPUT_BYTES)
             .timeout(LISTING_TIMEOUT);
         Ok(whole_records(self.run(args, command).await?, separator))
     }
 
-    async fn patch(&self, args: &[&str]) -> Result<(String, bool), RpcError> {
-        let command = self.command(args).max_output_bytes(PATCH_MAX_OUTPUT_BYTES);
+    async fn patch(&self, args: &[&str], command: GitCommand) -> Result<(String, bool), RpcError> {
+        let command = command.max_output_bytes(PATCH_MAX_OUTPUT_BYTES);
         let output = self.run(args, command).await?;
         let mut text = lossy(&output.stdout);
         if output.stdout_truncated {
@@ -299,18 +385,7 @@ impl Git {
         if !self.is_repo().await {
             return Ok(None);
         }
-        let status = self
-            .listing(
-                &[
-                    "status",
-                    "--porcelain=v2",
-                    "--branch",
-                    "-z",
-                    "--untracked-files=all",
-                ],
-                0,
-            )
-            .await?;
+        let status = self.checkout_status().await?;
         let branch = parse_branch(&status);
         let has_primary_remote = !repo::remotes(&self.root).await.is_empty();
         let default = self.default_branch(RemoteLookup::LocalRefs).await.ok();
@@ -338,16 +413,97 @@ impl Git {
             base_count
         };
         let ahead_of_default = if is_default_ref { 0 } else { base_count };
+        let head = self.head_or_empty().await?;
+        let files = parse_status(&status, "").files;
+        let (working_tree, branch_changes) = tokio::join!(
+            self.line_changes(&head),
+            self.branch_changes(
+                &head,
+                default.as_ref(),
+                files.values().any(|file| *file == GitFileStatus::Untracked),
+            ),
+        );
+        let branch_changes = match branch_changes {
+            Ok(changes) => Some(changes),
+            Err(error) => {
+                tracing::debug!(%error, "Git branch change totals unavailable");
+                None
+            }
+        };
         Ok(Some(s1_protocol::model::GitStatus {
             branch: branch.head,
-            dirty_files: u32::try_from(parse_status(&status, "").files.len()).unwrap_or(u32::MAX),
+            head_sha: branch.head_sha,
+            dirty_files: u32::try_from(files.len()).unwrap_or(u32::MAX),
             ahead,
             behind: branch.behind,
             has_upstream,
             has_primary_remote,
             is_default_ref,
             ahead_of_default,
+            working_tree: Some(working_tree?),
+            branch_changes,
+            pr: None,
+            refs_revision: None,
         }))
+    }
+
+    async fn checkout_status(&self) -> Result<Vec<u8>, RpcError> {
+        self.listing(
+            &[
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "-z",
+                "--untracked-files=all",
+            ],
+            0,
+        )
+        .await
+    }
+
+    async fn line_changes(&self, base: &str) -> Result<GitLineChanges, RpcError> {
+        let bytes = self
+            .listing(
+                &[
+                    "diff-index",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "-M",
+                    "--numstat",
+                    "-z",
+                    base,
+                    "--",
+                ],
+                0,
+            )
+            .await?;
+        Ok(parse_numstat(&bytes)
+            .into_iter()
+            .fold(GitLineChanges::default(), |mut lines, file| {
+                lines.insertions = lines.insertions.saturating_add(file.additions.unwrap_or(0));
+                lines.deletions = lines.deletions.saturating_add(file.deletions.unwrap_or(0));
+                lines
+            }))
+    }
+
+    async fn branch_changes(
+        &self,
+        head: &str,
+        default: Option<&DefaultBranch>,
+        has_untracked: bool,
+    ) -> Result<GitBranchChanges, RpcError> {
+        let base_ref = default.map(DefaultBranch::reference);
+        let mut lines = match &base_ref {
+            Some(base) => self.line_changes(&self.merge_base(base).await?).await?,
+            None => self.line_changes(head).await?,
+        };
+        if has_untracked {
+            let untracked = self.untracked(Patches::Skip).await?;
+            for entry in untracked {
+                lines.insertions = lines.insertions.saturating_add(entry.file.additions);
+            }
+        }
+        Ok(GitBranchChanges { base_ref, lines })
     }
 
     pub async fn summary(&self) -> Result<GitSummary, RpcError> {
@@ -374,13 +530,17 @@ impl Git {
             .map(|u| u.file)
             .collect();
         let head = self.head_or_empty().await?;
-        let (tracked, ..) = self.tracked(&[head], false, Patches::Skip, None).await?;
+        let (tracked, ..) = self
+            .tracked(&[head], false, Patches::Skip, None, None)
+            .await?;
         let uncommitted = stat(tracked.iter().chain(&untracked));
         let base_ref = self.default_base().await;
         let against_base = match &base_ref {
             Some(base) => {
                 let from = self.merge_base(base).await?;
-                let (tracked, ..) = self.tracked(&[from], false, Patches::Skip, None).await?;
+                let (tracked, ..) = self
+                    .tracked(&[from], false, Patches::Skip, None, None)
+                    .await?;
                 stat(tracked.iter().chain(&untracked))
             }
             None => DiffStat::default(),
@@ -569,6 +729,7 @@ mod tests {
             stderr: Vec::new(),
             stdout_truncated: truncated,
             stderr_truncated: false,
+            commit_hook_failure: None,
         };
         assert_eq!(whole_records(output(b"a\0b\0par", true), 0), b"a\0b\0");
         assert_eq!(whole_records(output(b"a\0b\0par", false), 0), b"a\0b\0par");

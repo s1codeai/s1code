@@ -170,7 +170,8 @@ Daemon fixtures:
 
 - Time: use a current-thread Tokio test with `start_paused = true` and `tokio::time::advance` for monotonic deadlines, and `Clock::fixed` for UTC deadlines.
 - Migrations: the migration test opens copies of the version 7, 8, and 9 databases in `crates/s1-daemon/tests/fixtures/`. Add a fixture when the schema changes.
-- GitHub: `scripts/fake-github.py <state-file>` serves scripted routes from a copy of `scripts/fixtures/fake-github/state.json`; prepend `scripts/fixtures/fake-github/bin` to `PATH` for a fake `gh`.
+- GitHub: copy `scripts/fixtures/fake-github/state.json` into a temporary directory and pass the copy to `scripts/fake-github.py <state-file>`. The fixture prints its loopback URL. Give that URL to the Fake Agent through the daemon's `S1_FAKE_GITHUB_URL` environment variable, open a project from `scripts/sandbox-repo.sh`, and use `git-switch` to select its alternate branch. Send `/pr`, `/ci fail`, `/ci pass`, `/review`, `/issue`, or `/merge` to Fake, or select `pr-open`, `pr-failed`, or `pr-merged` and send ordinary text. These scenarios drive the fixture directly. The M7 GitHub handlers will use its GraphQL and REST routes when mounted.
+- Fake `gh`: put `scripts/fixtures/fake-github/bin` first on the isolated test process's `PATH`. It supports the passive version, login status, and token queries. Set `S1_FAKE_GH_LOGGED_OUT=1` for the signed-out case.
 
 ## 7. Known Issues
 

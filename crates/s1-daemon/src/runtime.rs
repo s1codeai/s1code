@@ -54,6 +54,8 @@ pub struct Shared {
     pub runtimes: Arc<Runtimes>,
     pub checkpoints: Arc<crate::checkpoint::Checkpoints>,
     pub(crate) checkout_reservations: Arc<CheckoutReservations>,
+    pub(crate) head_watches: Arc<crate::git::head_watch::HeadWatches>,
+    pub(crate) fetches: Arc<crate::git::background_fetch::Fetches>,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
     pub(crate) worktree_sizes: Arc<crate::worktree::cleanup::WorktreeSizes>,
 }
@@ -61,6 +63,8 @@ pub struct Shared {
 #[derive(PartialEq, Eq, Hash)]
 enum ReservationKey {
     Checkout(PathBuf),
+    RemoteCheckout(PathBuf),
+    FetchRemote(PathBuf, String),
     Request(String),
 }
 
@@ -88,6 +92,34 @@ impl Shared {
             crate::worktree::directory::real_location(path).unwrap_or_else(|| path.to_owned());
         self.checkout_reservations
             .lock_for(ReservationKey::Checkout(path))
+    }
+
+    pub(crate) async fn reserve_remote_checkout(
+        &self,
+        path: &Path,
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        let root = crate::git::repo::toplevel(path)
+            .await
+            .unwrap_or_else(|| path.to_owned());
+        let root = crate::worktree::directory::real_location(&root).unwrap_or(root);
+        self.checkout_reservations
+            .lock_for(ReservationKey::RemoteCheckout(root))
+            .lock_owned()
+            .await
+    }
+
+    pub(crate) async fn reserve_fetch_remote(
+        &self,
+        common: &Path,
+        remote: &str,
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        self.checkout_reservations
+            .lock_for(ReservationKey::FetchRemote(
+                common.to_owned(),
+                remote.to_owned(),
+            ))
+            .lock_owned()
+            .await
     }
 
     pub(crate) async fn reserve_request(&self, command: &str) -> tokio::sync::OwnedMutexGuard<()> {

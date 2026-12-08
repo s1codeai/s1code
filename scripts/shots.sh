@@ -3,7 +3,7 @@ set -euo pipefail
 
 target=()
 case "${1:-}" in
-  settings|polish|picker|composer|conversation|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
+  settings|polish|picker|branch-picker|composer|conversation|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|github-app-sign-in|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
   app/*.test.tsx) file="$1" ;;
   *) echo "usage: scripts/shots.sh <suite> [macos]" >&2; exit 2 ;;
 esac
@@ -17,9 +17,80 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
+if [[ "$file" =~ ^app/visual/(pr-(links|panel|thread|stack)|issue-links|forge-lists|git-pr|project-repository|github-app-sign-in)\.test\.tsx$ ]]; then
+  cp "$root/scripts/fixtures/fake-github/state.json" "$work/github.json"
+  python3 - "$root/scripts/fake-github.py" "$work/github.json" "$file" <<'PYTHON'
+import json
+import runpy
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[2])
+state = json.loads(path.read_text())
+if sys.argv[3].endswith("/github-app-sign-in.test.tsx"):
+    state["values"]["device_flow"] = {"mode": "authorization_pending"}
+    path.write_text(json.dumps(state))
+    sys.exit()
+if sys.argv[3].endswith(("/issue-links.test.tsx", "/git-pr.test.tsx", "/project-repository.test.tsx")):
+    sys.exit()
+repository = runpy.run_path(sys.argv[1])["Repository"](state["values"])
+panel = sys.argv[3].endswith(("/pr-panel.test.tsx", "/forge-lists.test.tsx"))
+checkout = sys.argv[3].endswith("/pr-thread.test.tsx")
+stack = sys.argv[3].endswith("/pr-stack.test.tsx")
+pull = repository.create({
+    "head": "review/parser" if checkout else "main",
+    "base": "main" if checkout else "alternate",
+    "title": "Repair parser",
+    "body": "Trim whitespace on both sides of the delimiter.",
+    "draft": panel,
+})
+if panel or stack:
+    repository.set_check("success")
+    repository.review("The parser handles empty keys.")
+if stack:
+    pull["base"]["ref"] = "review/tokens"
+    state["values"]["stacks"] = [{
+        "id": 4, "number": 4, "url": "https://api.github.com/repos/s1-test/demo/stacks/4",
+        "base": "alternate",
+        "pull_requests": [{
+            "number": 2, "title": "Normalize parser input", "state": "open", "draft": False,
+            "head": {"ref": "review/tokens", "sha": "b" * 40},
+        }, pull],
+    }]
+path.write_text(json.dumps(state))
+PYTHON
+  mkfifo "$work/github-ready"
+  python3 "$root/scripts/fake-github.py" "$work/github.json" >"$work/github-ready" &
+  github_pid=$!
+  trap 'kill "$github_pid" 2>/dev/null || true; wait "$github_pid" 2>/dev/null || true; cleanup' EXIT
+  read -r S1_FAKE_GITHUB_URL <"$work/github-ready"
+  export S1_FAKE_GITHUB_URL
+fi
+if [ "$file" = "app/visual/project-repository.test.tsx" ]; then
+  mkdir -p "$work/home"
+  printf '{"add_project_base_directory":"%s/clones"}\n' "$work" > "$work/home/settings.json"
+  export GIT_CONFIG_GLOBAL="$work/git-config"
+  export GIT_CONFIG_NOSYSTEM=1
+  git config --global user.name "S1 Fake Agent"
+  git config --global user.email fake@example.invalid
+  git config --global init.defaultBranch main
+  clone_source="$("$root/scripts/sandbox-repo.sh" "$work")"
+  clone_origin="$(git -C "$clone_source" remote get-url origin)"
+  git config --global "url.file://$clone_origin.insteadOf" git@github.com:s1-test/demo.git
+  for locale in en zh-CN; do
+    git init -q --bare --initial-branch=main "$work/repo-$locale.git"
+    git config --global "url.file://$work/repo-$locale.git.insteadOf" "git@github.com:s1-test/repo-$locale.git"
+  done
+fi
+if [ "$file" = "app/visual/project-clone.test.tsx" ]; then
+  export S1_FAKE_CLONE_STALL=1
+fi
 case "$file" in
-  app/App.test.tsx|app/visual/settings.test.tsx)
-    export S1_TEST_ACP_REGISTRY_EXECUTABLE="$root/crates/s1-daemon/tests/fixtures/acp-registry/agent.py" ;;
+  app/App.test.tsx|app/visual/settings.test.tsx|app/visual/commit-writing.test.tsx|app/visual/github-app-sign-in.test.tsx)
+    export S1_TEST_ACP_REGISTRY_EXECUTABLE="$root/crates/s1-daemon/tests/fixtures/acp-registry/agent.py"
+    export GH_CONFIG_DIR="$work/gh"
+    unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+    export PATH="$root/scripts/fixtures/fake-github/bin:$PATH" ;;
 esac
 if [ "$file" = "app/visual/settings.test.tsx" ]; then
   mkdir -p "$work/home"
@@ -80,10 +151,90 @@ else
   start_daemon
 fi
 case "$file" in
+  app/visual/git-history.test.tsx)
+    export GIT_CONFIG_GLOBAL="$work/git-history-config"
+    export GIT_CONFIG_NOSYSTEM=1
+    git config --global user.name "Morgan Chen"
+    git config --global user.email "morgan@example.invalid"
+    git config --global commit.gpgsign false
+    git config --global core.hooksPath /dev/null
+    for state in linear merge diverged dirty; do
+      SEED_GIT=1 seed "graph-$state" "Graph $state"
+    done
+    seed graph-empty "Graph empty"
+    seed graph-plain "Graph plain"
+    git -C "$work/graph-empty" init -q -b main
+    printf '/*\n' >"$work/graph-empty/.git/info/exclude"
+    linear="$work/graph-linear"
+    git -C "$linear" add -A
+    git -C "$linear" commit -qm "Format the parser" --allow-empty
+    for number in $(seq 1 45); do
+      git -C "$linear" commit -qm "Linear commit $number" --allow-empty
+    done
+    printf 'changed by the head commit\n' >"$linear/head.txt"
+    git -C "$linear" add head.txt
+    git -C "$linear" commit -qm "Finish the parser cleanup" -m "The thread now reports the input it could not read."
+    graph="$work/graph-merge"
+    git -C "$graph" switch -qc feature/retries
+    git -C "$graph" commit -qm "Cap retry attempts" --allow-empty
+    git -C "$graph" switch -qc topic/metrics
+    printf 'retries = "histogram"\n' >"$graph/metrics.toml"
+    git -C "$graph" add metrics.toml
+    git -C "$graph" commit -qm "Record retry metrics"
+    git -C "$graph" switch -q feature/retries
+    git -C "$graph" commit -qm "Add jitter to delays" --allow-empty
+    git -C "$graph" merge -q --no-ff topic/metrics -m "Merge retry metrics"
+    git -C "$graph" tag -am "Retry preview" v0.9.0
+    graph="$work/graph-diverged"
+    git init -q --bare --initial-branch=main "$work/history-origin.git"
+    git -C "$graph" remote add origin "$work/history-origin.git"
+    git -C "$graph" push -q --set-upstream origin main
+    git -C "$graph" remote set-head origin main
+    git -C "$graph" switch -qc history-upstream
+    git -C "$graph" commit -qm "Document upstream defaults" --allow-empty
+    git -C "$graph" push -q origin HEAD:main
+    git -C "$graph" switch -q main
+    git -C "$graph" commit -qm "Update local examples" --allow-empty
+    graph="$work/graph-dirty"
+    printf 'A draft working-tree note.\n' >"$graph/draft.md" ;;
+  app/visual/pr-thread.test.tsx)
+    SEED_GIT=1 seed sandbox "fix parser"
+    git init -q --bare --initial-branch=main "$work/pr-origin.git"
+    git -C "$work/sandbox" switch -q --detach
+    git -C "$work/sandbox" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m 'Review parser'
+    git -C "$work/sandbox" push -q "$work/pr-origin.git" HEAD:refs/pull/1/head main:main
+    python3 - "$work/github.json" "$(git -C "$work/sandbox" rev-parse HEAD)" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+state = json.loads(path.read_text())
+state["values"]["pull"]["head"]["sha"] = sys.argv[2]
+path.write_text(json.dumps(state))
+PYTHON
+    git -C "$work/sandbox" switch -q main
+    git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git
+    git -C "$work/sandbox" config "url.file://$work/pr-origin.git.insteadOf" https://github.com/s1-test/demo.git ;;
+  app/visual/pr-links.test.tsx|app/visual/pr-panel.test.tsx|app/visual/pr-stack.test.tsx|app/visual/issue-links.test.tsx|app/visual/forge-lists.test.tsx)
+    SEED_GIT=1 seed sandbox "fix parser"
+    git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git ;;
+  app/visual/project-clone.test.tsx)
+    clone_source="$("$root/scripts/sandbox-repo.sh" "$work")"
+    "$daemon" --home "$work/home" --socket "$socket" chat --agent fake --project "$clone_source" --approve once "Clone sandbox" >"$work/seed.log" 2>&1 ;;
+  app/visual/project-repository.test.tsx)
+    for locale in en zh-CN; do
+      SEED_GIT=1 seed "repo-$locale" "Repository $locale"
+    done ;;
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
     seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle"
     if [ "$file" = "app/visual/settings.test.tsx" ]; then
+      collision_titles=()
+      for index in {1..16}; do
+        collision_titles+=("git github branch commit conversation $index")
+      done
+      SEED_GIT=1 seed git-collisions "${collision_titles[@]}"
       stop_daemons
       python3 - "$work/home/settings.json" <<'PYTHON'
 import json
@@ -114,7 +265,52 @@ PYTHON
     git -C "$work/sandbox" push -q origin peer:main
     git -C "$work/sandbox" switch -q main
     git -C "$work/sandbox" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m Local ;;
-  app/visual/workbench.test.tsx|app/visual/worktree-toolbar.test.tsx|app/visual/git-actions.test.tsx|app/visual/git-push.test.tsx|app/visual/git-push-destination.test.tsx|app/visual/git-push-unknown-default.test.tsx|app/visual/git-merge.test.tsx|app/visual/worktree-management.test.tsx|app/visual/worktree-move.test.tsx|app/visual/worktree-send.test.tsx|app/visual/worktree-recovery.test.tsx|app/visual/worktree-removal-retry.test.tsx)
+  app/visual/git-pull.test.tsx)
+    for locale in en zh-CN; do
+      project="pull-$locale"
+      checkout="$work/$project"
+      upstream="$work/$project.git"
+      SEED_GIT=1 seed "$project" "Pull $locale"
+      git init -q --bare --initial-branch=release "$upstream"
+      git -C "$checkout" remote add origin "$upstream"
+      git -C "$checkout" push -q --set-upstream origin main:release
+      git -C "$checkout" switch -qc peer
+      git -C "$checkout" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m 'Remote change'
+      git -C "$checkout" push -q origin peer:release
+      git -C "$checkout" switch -q main
+    done ;;
+  app/visual/git-auto-pull.test.tsx)
+    SEED_GIT=1 seed auto-pull-demo "fix parser" ;;
+  app/visual/git-branch-naming.test.tsx)
+    SEED_GIT=1 seed branch-naming-demo "fix parser" ;;
+  app/visual/git-submodules.test.tsx)
+    SEED_GIT=1 seed submodules-demo "fix parser" ;;
+  app/visual/git-sparse.test.tsx)
+    SEED_GIT=1 seed sparse-demo "fix parser" ;;
+  app/visual/git-pr.test.tsx)
+    for locale in en zh-CN; do
+      checkout="$work/pr-$locale"
+      SEED_GIT=1 seed "pr-$locale" "PR $locale"
+      git -C "$checkout" config user.name "S1 Fake Agent"
+      git -C "$checkout" config user.email fake@example.invalid
+      git init -q --bare --initial-branch=main "$work/pr-$locale.git"
+      mkdir -p "$checkout/.github"
+      printf '## Parser review\n\nDescribe the parser changes.\n' > "$checkout/.github/pull_request_template.md"
+      git -C "$checkout" add .github/pull_request_template.md
+      git -C "$checkout" commit -qm 'Add the PR template'
+      git -C "$checkout" remote add origin https://github.com/s1-test/demo.git
+      git -C "$checkout" config "url.file://$work/pr-$locale.git.pushInsteadOf" https://github.com/s1-test/demo.git
+      git -C "$checkout" push -q -u origin main
+      git -C "$checkout" remote set-head origin main
+      git -C "$checkout" switch -qc "fix-parser-$locale"
+      git -C "$checkout" commit -q --allow-empty -m 'Prepare parser fix'
+      printf 'Review delimiter handling.\n' > "$checkout/notes.md"
+      if [ "$locale" = "zh-CN" ]; then
+        git -C "$checkout" add notes.md
+        git -C "$checkout" commit -qm 'Update parser'
+      fi
+    done ;;
+  app/visual/workbench.test.tsx|app/visual/branch-picker.test.tsx|app/visual/worktree-toolbar.test.tsx|app/visual/git-actions.test.tsx|app/visual/git-push.test.tsx|app/visual/git-push-destination.test.tsx|app/visual/git-push-unknown-default.test.tsx|app/visual/git-merge.test.tsx|app/visual/worktree-management.test.tsx|app/visual/worktree-move.test.tsx|app/visual/worktree-send.test.tsx|app/visual/worktree-recovery.test.tsx|app/visual/worktree-removal-retry.test.tsx)
     if [ "$file" = "app/visual/worktree-recovery.test.tsx" ]; then
       SEED_GIT=1 seed sandbox "Recovery en" "Recovery zh-CN" "Terminal en" "Terminal zh-CN"
     else
@@ -123,6 +319,12 @@ PYTHON
     git -C "$work/sandbox" branch alternate
     git -C "$work/sandbox" config user.name "S1 Fake Agent"
     git -C "$work/sandbox" config user.email fake@example.invalid
+    if [ "$file" = "app/visual/git-actions.test.tsx" ]; then
+      git -C "$work/sandbox" config core.hooksPath .git/hooks
+      mkdir -p "$work/sandbox/.git/hooks"
+      printf '#!/bin/sh\nif grep -q "Reject hook progress fixture" "$1"; then\n  printf "Checking commit message\\n" >&2\n  exit 17\nfi\n' >"$work/sandbox/.git/hooks/commit-msg"
+      chmod +x "$work/sandbox/.git/hooks/commit-msg"
+    fi
     if [ "$file" = "app/visual/git-push.test.tsx" ]; then
       git init -q --bare --initial-branch=main "$work/origin.git"
       git -C "$work/sandbox" remote add origin "$work/origin.git"
@@ -177,8 +379,22 @@ PYTHON
       chmod +x "$work/sandbox/.git/hooks/post-checkout"
     fi
     printf '\n#[test]\nfn trims_both_sides() {\n    assert_eq!(parse_line(" a = b "), Some(("a", "b")));\n}\n' >>"$work/sandbox/src/parser.rs" ;;
+  app/visual/git-init.test.tsx)
+    for locale in en zh-CN; do
+      seed "plain-details-$locale" "Plain details $locale"
+      seed "plain-search-$locale" "Plain search $locale"
+      seed "plain-new-$locale" "Plain new $locale"
+    done ;;
   *) seed sandbox "fix parser" ;;
 esac
 mkdir -p "$root/app/shots"
 cd "$root"
 S1_HOME="$work/home" S1_SOCKET="$socket" nsh test "$file" "${target[@]+"${target[@]}"}"
+if [ "$file" = "app/visual/project-repository.test.tsx" ]; then
+  for locale in en zh-CN; do
+    git --git-dir="$work/repo-$locale.git" rev-parse --verify refs/heads/main >/dev/null
+    suffix="$(printf '%s' "$locale" | tr '[:upper:]' '[:lower:]')"
+    [ "$(git -C "$work/home/projects/parser-$suffix" log -1 --format=%s)" = "Initial commit" ]
+    git -C "$work/clones/demo-$suffix" rev-parse --verify HEAD >/dev/null
+  done
+fi

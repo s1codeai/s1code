@@ -456,16 +456,17 @@ impl Client {
                     let turns = store
                         .turns_for(&thread.thread_id, &items)
                         .unwrap_or_default();
-                    (
-                        Ok(ThreadSubscription::Snapshot {
+                    let result = store
+                        .git_progress_through(&thread.thread_id, snapshot_seq)
+                        .map(|git_action_progress| ThreadSubscription::Snapshot {
                             snapshot_seq,
                             items,
                             turns,
                             has_more,
-                        }),
-                        snapshot_seq,
-                        false,
-                    )
+                            git_action_progress,
+                        })
+                        .map_err(RpcError::from);
+                    (result, snapshot_seq, false)
                 }
                 Err(err) => (Err(RpcError::from(err)), 0, false),
             },
@@ -480,14 +481,16 @@ impl Client {
         }
         let out = self.out.clone();
         let thread_id = thread.thread_id.clone();
-        let task = tokio::spawn(forward_thread(
-            store,
-            thread_id.clone(),
-            live,
-            cursor,
-            replay,
-            out,
-        ));
+        let shared = self.engine.runtime_shared().clone();
+        let id = thread_id.clone();
+        let task = tokio::spawn(async move {
+            let forwarding = forward_thread(store, id.clone(), live, cursor, replay, out);
+            tokio::pin!(forwarding);
+            tokio::select! {
+                () = &mut forwarding => {}
+                () = crate::git::head_watch::watch_thread(&shared, &id) => forwarding.await,
+            }
+        });
         self.track(StreamId::Thread(thread_id), task);
     }
 }
@@ -505,6 +508,11 @@ async fn forward_thread(
     }
     loop {
         match live.recv().await {
+            Ok(frame) if frame.seq > cursor.saturating_add(1) => {
+                if !send_stored(&store, &thread, &mut cursor, &out).await {
+                    return;
+                }
+            }
             Ok(frame) if frame.seq > cursor => {
                 cursor = frame.seq;
                 if out.send(ServerMessage::Event(frame)).await.is_err() {

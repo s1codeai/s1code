@@ -4,6 +4,9 @@ use crate::acp_registry::{AcpRegistryCatalog, AcpRegistryPrepareParams, AcpRegis
 use crate::checkpoint::{CheckpointRollbackParams, CheckpointRollbackResult};
 use crate::context::ThreadContext;
 use crate::event::TurnTrigger;
+use crate::git_action::{
+    GitActionProgressEvent, GitRunStackedActionParams, GitRunStackedActionResult, VcsInitParams,
+};
 use crate::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
 use crate::macros::op_table;
@@ -12,8 +15,29 @@ use crate::model::{
     WorkspaceCatalog, WorkspaceCatalogParams,
 };
 use crate::permission::{Decision, PermissionMode};
+use crate::project_clone::{
+    ProjectCloneActionParams, ProjectCloneActionResult, ProjectCloneSnapshot,
+    ProjectCloneStartParams, ProjectCloneStartResult,
+};
+use crate::pull_request::panel::{
+    PullRequestPanel, PullRequestPanelActionRequest, PullRequestPanelActionResult,
+    PullRequestPanelRequest, PullRequestPanelStack, PullRequestPanelTarget,
+    PullRequestStackRebaseRequest,
+};
+use crate::pull_request::{
+    GitPreparePullRequestThreadInput, GitPreparePullRequestThreadResult, GitPullRequestRefInput,
+    GitResolvePullRequestResult, PullRequestRef, PullRequestStack, ThreadLinkPullRequestParams,
+    ThreadUnlinkPullRequestParams,
+};
 use crate::rpc::Op;
 use crate::settings::{Settings, SettingsUpdateParams};
+use crate::source_control::{
+    SourceControlAppAccess, SourceControlAppAccessInput, SourceControlDiscoveryResult,
+    SourceControlPublishPreview, SourceControlPublishPreviewInput,
+    SourceControlPublishRepositoryInput, SourceControlPublishRepositoryResult,
+    SourceControlRepositoryInfo, SourceControlRepositoryLookupInput, SourceControlSignInInput,
+    SourceControlSignInPrompt, SourceControlSignInResult,
+};
 use crate::task::InteractionMode;
 use crate::terminal::{
     ProviderLoginParams, TerminalAttachParams, TerminalAttachment, TerminalOpenParams, TerminalRef,
@@ -22,10 +46,11 @@ use crate::terminal::{
 use crate::version::ProtocolVersion;
 use crate::workbench::{
     EditorInfo, EditorOpenParams, GitActionInfo, GitCommit, GitCommitMessage,
-    GitCommitMessageParams, GitCommitParams, GitCommitResult, GitCommitsParams, GitDiff,
-    GitDiffParams, GitPushParams, GitPushResult, GitRefs, GitSummary, ProjectWorktreeRefs,
-    ThreadForkParams, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearch,
-    WorkspaceSearchParams,
+    GitCommitMessageParams, GitCommitsParams, GitDiff, GitDiffParams, GitPullResult, GitRefs,
+    GitSummary, ProjectWorktreeRefs, ThreadForkParams, ThreadSelectBranchParams,
+    VcsCreateRefParams, VcsCreateRefResult, VcsListRefsParams, VcsListRefsResult,
+    VcsSwitchRefParams, VcsSwitchRefResult, WorkspaceEntries, WorkspaceEntriesParams,
+    WorkspaceSearch, WorkspaceSearchParams,
 };
 use crate::worktree::{
     ThreadDeleted, ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBulkEntry,
@@ -67,6 +92,8 @@ pub struct EnvSnapshot {
     pub agents: Vec<AgentInfo>,
     #[serde(default)]
     pub settings: Settings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub project_clones: Vec<ProjectCloneSnapshot>,
     #[serde(default)]
     pub worktree_cleanup: Option<Box<crate::worktree::WorktreeCleanupReport>>,
     #[serde(default)]
@@ -110,6 +137,8 @@ pub enum ThreadSubscription {
         items: Vec<Item>,
         turns: Vec<TurnSummary>,
         has_more: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        git_action_progress: Vec<GitActionProgressEvent>,
     },
 }
 
@@ -217,6 +246,12 @@ pub enum WorkspaceStrategy {
         worktree_path: String,
         branch: Option<String>,
     },
+    #[serde(rename_all = "snake_case")]
+    PullRequest {
+        branch: String,
+        worktree_path: Option<String>,
+        pull_request: Box<crate::pull_request::GitResolvedPullRequest>,
+    },
     Worktree {
         base_ref: crate::worktree::WorktreeBaseRef,
         branch: Option<String>,
@@ -313,6 +348,26 @@ pub struct ProjectUpdateParams {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_agent_id: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::settings::deserialize_nullable_update"
+    )]
+    pub worktree_sparse_patterns_path: Option<Option<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectCreateNewParams {
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectCreateNewResult {
+    pub project_id: ProjectId,
+    pub workspace_root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_error: Option<crate::RpcError>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -420,6 +475,15 @@ op_table! {
 
     SettingsGet = "settings.get": Empty => Settings;
     SettingsUpdate = "settings.update": SettingsUpdateParams => Settings;
+    ForgeList = "sourceControl.list": crate::forge_list::ForgeListInput => crate::forge_list::ForgeListPage;
+    ForgePullRequestGet = "sourceControl.pullRequest.get": crate::forge_list::ForgePullRequestInput => Box<crate::pull_request::panel::PullRequestPanel>;
+    ForgeIssueGet = "sourceControl.issue.get": crate::forge_list::ForgeListTarget => Box<crate::issue::IssueDetail>;
+    SourceControlDiscover = "server.discoverSourceControl": Empty => SourceControlDiscoveryResult;
+    SourceControlSignInStart = "sourceControl.signInStart": SourceControlSignInInput => SourceControlSignInPrompt;
+    SourceControlSignInWait = "sourceControl.signInWait": SourceControlSignInInput => SourceControlSignInResult;
+    SourceControlSignInCancel = "sourceControl.signInCancel": SourceControlSignInInput => Empty;
+    SourceControlSignOut = "sourceControl.signOut": SourceControlSignInInput => Empty;
+    SourceControlAppAccessGet = "sourceControl.appAccess": SourceControlAppAccessInput => SourceControlAppAccess;
     UsageSummaryGet = "usage.summary": UsageSummaryParams => UsageSummary;
 
     AgentList = "agent.list": Empty => Vec<AgentInfo>;
@@ -445,6 +509,13 @@ op_table! {
     ProjectRemove = "project.remove": ProjectRef => Empty;
     ProjectEnsureScratch = "project.ensure_scratch": Empty => ProjectSummary;
     ProjectWorktreeRefsGet = "project.worktree.refs": ProjectRef => ProjectWorktreeRefs;
+    ProjectCreateNew = "projects.createNew": ProjectCreateNewParams => ProjectCreateNewResult;
+    SourceControlLookupRepository = "sourceControl.lookupRepository": SourceControlRepositoryLookupInput => SourceControlRepositoryInfo;
+    SourceControlPublishPreviewGet = "sourceControl.publishPreview": SourceControlPublishPreviewInput => SourceControlPublishPreview;
+    SourceControlPublishRepository = "sourceControl.publishRepository": SourceControlPublishRepositoryInput => SourceControlPublishRepositoryResult;
+    ProjectCloneStart = "projectClone.start": ProjectCloneStartParams => ProjectCloneStartResult;
+    ProjectCloneCancel = "projectClone.cancel": ProjectCloneActionParams => ProjectCloneActionResult;
+    ProjectCloneRetry = "projectClone.retry": ProjectCloneActionParams => ProjectCloneActionResult;
 
     ThreadCreate = "thread.create": ThreadCreateParams => ThreadSummary;
     ThreadProvision = "thread.provision": ThreadProvisionParams => ThreadSummary;
@@ -476,11 +547,29 @@ op_table! {
     GitDiffGet = "git.diff": GitDiffParams => GitDiff;
     GitRefsList = "git.refs": ThreadRef => GitRefs;
     GitCommitsList = "git.commits": GitCommitsParams => Vec<GitCommit>;
+    GitHistoryGet = "git.history": crate::git_history::GitHistoryParams => crate::git_history::GitHistory;
     GitActionInfoGet = "git.action.info": ThreadRef => GitActionInfo;
-    GitCommitCreate = "git.commit": GitCommitParams => GitCommitResult;
     GitCommitMessageGenerate = "git.commit.message": GitCommitMessageParams => GitCommitMessage;
-    GitPull = "git.pull": ThreadRef => Empty;
-    GitPush = "git.push": GitPushParams => GitPushResult;
+    GitPull = "git.pull": ThreadRef => GitPullResult;
+    VcsListRefs = "vcs.listRefs": VcsListRefsParams => VcsListRefsResult;
+    VcsSwitchRef = "vcs.switchRef": VcsSwitchRefParams => VcsSwitchRefResult;
+    VcsCreateRef = "vcs.createRef": VcsCreateRefParams => VcsCreateRefResult;
+    ThreadSelectBranch = "thread.select_branch": ThreadSelectBranchParams => VcsSwitchRefResult;
+    GitRunStackedAction = "git.runStackedAction": GitRunStackedActionParams => GitRunStackedActionResult;
+    VcsInit = "vcs.init": VcsInitParams => Empty;
+    GitResolvePullRequest = "git.resolvePullRequest": GitPullRequestRefInput => GitResolvePullRequestResult;
+    GitPreparePullRequestThread = "git.preparePullRequestThread": GitPreparePullRequestThreadInput => GitPreparePullRequestThreadResult;
+    PullRequestStackGet = "pullRequests.stack": PullRequestRef => Option<PullRequestStack>;
+    ThreadLinkPullRequest = "thread.pull_request.link": ThreadLinkPullRequestParams => Empty;
+    ThreadUnlinkPullRequest = "thread.pull_request.unlink": ThreadUnlinkPullRequestParams => Empty;
+    PullRequestPanelGet = "pull_request.panel": PullRequestPanelRequest => Box<PullRequestPanel>;
+    PullRequestPanelAct = "pull_request.act": PullRequestPanelActionRequest => PullRequestPanelActionResult;
+    PullRequestPanelStackGet = "pull_request.panel_stack": PullRequestPanelTarget => Option<PullRequestPanelStack>;
+    PullRequestStackRebase = "pull_request.stack_rebase": PullRequestStackRebaseRequest => u32;
+    ThreadLinkIssue = "thread.issue.link": crate::issue::LinkThreadIssueParams => Empty;
+    ThreadUnlinkIssue = "thread.issue.unlink": crate::issue::ThreadIssueRef => Empty;
+    ThreadIssueGet = "thread.issue.get": crate::issue::ThreadIssueRef => Box<crate::issue::IssueDetail>;
+    ThreadIssueSetState = "thread.issue.set_state": crate::issue::SetThreadIssueStateParams => Empty;
 
     WorktreeList = "worktree.list": Empty => crate::worktree::WorktreeList;
     WorktreeRefresh = "worktree.refresh": Empty => crate::worktree::WorktreeList;
@@ -559,6 +648,25 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), NAMES.len());
+    }
+
+    #[test]
+    fn git_status_accepts_snapshots_before_refs_revisions() {
+        let mut status: GitStatus = serde_json::from_value(serde_json::json!({
+            "branch": "main", "dirty_files": 0
+        }))
+        .unwrap();
+        assert!(status.refs_revision.is_none());
+        assert!(
+            serde_json::to_value(&status)
+                .unwrap()
+                .get("refs_revision")
+                .is_none()
+        );
+        status.refs_revision = Some(24);
+        let value = serde_json::to_value(&status).unwrap();
+        assert_eq!(value["refs_revision"], 24);
+        assert_eq!(serde_json::from_value::<GitStatus>(value).unwrap(), status);
     }
 
     #[test]

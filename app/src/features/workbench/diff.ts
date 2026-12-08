@@ -1,54 +1,57 @@
-import { signal } from "nsh";
+import { computed, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { json, persisted } from "../../lib/persisted";
-import { latest } from "../../lib/reactive";
+import { latest, watch } from "../../lib/reactive";
 import { currentItemIds, currentThread, currentTurns, item } from "../../store/selection";
-import { rootOf, threadKey } from "../../store/session";
-import type { ItemView, ThreadView, DiffScope, GitCommitView, GitDiffFileView, GitDiffOptions, GitRefsView } from "../../store/types";
+import { isOnline, rootOf, settings, threadKey } from "../../store/session";
+import type { DiffScope, FailureCode, GitCommitView, GitDiffOptions, GitDiffView, ItemView, ThreadView } from "../../store/types";
 import { gitCommits, gitDiff, gitRefs } from "../../store/workbench";
 import { gitRevision } from "./git";
 import { patchLineTotals, turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
 
-type Options = { layout: "unified" | "split"; ignoreWhitespace: boolean; wrap: boolean; tree: boolean };
-type Loaded = { patch: string; files: GitDiffFileView[]; baseRef: string | null; error: string | null };
-
-const defaultOptions: Options = { layout: "unified", ignoreWhitespace: true, wrap: false, tree: false };
-
-function readOptions(data: unknown): Options | undefined {
-  if (!data || typeof data !== "object") return undefined;
-  const saved: Partial<Record<keyof Options, unknown>> = data;
-  const flagOr = (key: "ignoreWhitespace" | "wrap" | "tree") => {
-    const value = saved[key];
-    return typeof value === "boolean" ? value : defaultOptions[key];
-  };
-  return {
-    layout: saved.layout === "split" || saved.layout === "unified" ? saved.layout : defaultOptions.layout,
-    ignoreWhitespace: flagOr("ignoreWhitespace"),
-    wrap: flagOr("wrap"),
-    tree: flagOr("tree"),
-  };
-}
+type Loaded = { key: string; view: GitDiffView };
+type LargeFile = { kind: "loading" | "error" } | { kind: "loaded"; patch: string };
 
 export const scope = signal<DiffScope>("base");
 export const turnId = signal<string | null>(null);
 export const commit = signal<GitCommitView | null>(null);
 export const bases = signal<Map<string, string>>(new Map());
-export const options = persisted("diff-options", defaultOptions, json(readOptions));
-export const loaded = signal<Loaded | null>(null);
+export const tree = persisted("diff-options", { tree: false }, json((data) => {
+  if (!data || typeof data !== "object" || !("tree" in data) || typeof data.tree !== "boolean") return undefined;
+  return { tree: data.tree };
+}));
+export const wrapOverride = signal<boolean | null>(null);
+export const whitespaceOverride = signal<boolean | null>(null);
+export const wrapLines = () => wrapOverride() ?? settings().diff.wrapLines;
+export const ignoreWhitespace = () => whitespaceOverride() ?? settings().diff.ignoreWhitespace;
+
+export function trackDiffDefaults() {
+  watch(computed(() => settings().diff.ignoreWhitespace), () => whitespaceOverride.set(null));
+  watch(computed(() => settings().diff.wrapLines), () => wrapOverride.set(null));
+}
+
+const result = signal<Loaded | null>(null);
+export const loaded = () => {
+  const current = result();
+  return current && current.key === comparisonKey() ? current.view : null;
+};
+
 export const loading = signal(false);
-export const refs = signal<GitRefsView | null>(null);
-export const commits = signal<GitCommitView[]>([]);
-export const extra = signal<Map<string, string>>(new Map());
+const menus = signal<{ key: string; refs: Awaited<ReturnType<typeof gitRefs>>; commits: Awaited<ReturnType<typeof gitCommits>> } | null>(null);
+const currentMenus = () => {
+  const current = menus();
+  return current?.key === menuRequest()?.comparison ? current : null;
+};
+export const refs = () => currentMenus()?.refs;
+export const history = () => currentMenus()?.commits;
+export const largeFiles = signal<Map<string, LargeFile>>(new Map());
 const diffLoad = latest();
+const menuLoad = latest();
 let currentDiff = diffLoad();
 
 export function requestDiffScope(next: DiffScope, turn: string | null = null) {
   scope.set(next);
   turnId.set(turn);
-}
-
-export function setOptions(change: Partial<Options>) {
-  options.update((current) => ({ ...current, ...change }));
 }
 
 function edits(): PatchEdit[] {
@@ -90,84 +93,108 @@ export function fromHunks(): boolean {
   return chosen === null || currentTurns().find((turn) => turn.turnId === chosen)?.checkpointFiles == null;
 }
 
-function request(thread: ThreadView, path?: string): GitDiffOptions {
+function request(thread: ThreadView): GitDiffOptions {
   return {
     scope: scope(),
     base: scope() === "base" ? baseFor(thread) : undefined,
     commit: scope() === "commit" ? commit()?.sha : undefined,
     turnId: scope() === "turn" ? chosenTurn() ?? undefined : undefined,
-    ignoreWhitespace: options().ignoreWhitespace,
-    path,
+    ignoreWhitespace: !fromHunks() && ignoreWhitespace(),
   };
 }
 
+function emptyDiff(error: FailureCode | null = null): GitDiffView {
+  return { patch: "", files: [], baseRef: null, truncated: false, error };
+}
+
+function comparisonKey(thread = currentThread()): string | null {
+  if (!thread) return null;
+  return JSON.stringify([threadKey(thread), rootOf(thread), request(thread), fromHunks()]);
+}
+
+export const diffScopeKey = () => {
+  const thread = currentThread();
+  if (!thread) return null;
+  const { scope, base, commit, turnId } = request(thread);
+  return JSON.stringify([threadKey(thread), rootOf(thread), scope, base, commit, turnId]);
+};
+
+export function diffRequest() {
+  const thread = currentThread();
+  if (!thread) return null;
+  const key = JSON.stringify([
+    comparisonKey(thread),
+    isOnline(thread.envId),
+    gitRevision(),
+    fromHunks() ? hunkSignature(chosenTurn()) : "",
+    scope() === "turn" || scope() === "thread" ? currentTurns().map((turn) => turn.checkpointFiles?.length ?? -1) : [],
+  ]);
+  return { thread, key };
+}
+
 export function load(thread: ThreadView) {
+  const comparison = comparisonKey(thread);
+  if (!comparison) return;
+  const options = request(thread);
   const fresh = diffLoad();
   currentDiff = fresh;
-  extra.set(new Map());
+  const finish = (view: GitDiffView) => {
+    if (!fresh()) return;
+    largeFiles.set(new Map());
+    result.set({ key: comparison, view });
+    loading.set(false);
+  };
   if (fromHunks()) {
     const chosen = chosenTurn();
-    loaded.set({ patch: chosen ? turnPatch(edits(), chosen, rootOf(thread)) : "", files: [], baseRef: null, error: null });
-    loading.set(false);
+    finish({ ...emptyDiff(), patch: chosen ? turnPatch(edits(), chosen, rootOf(thread)) : "" });
     return;
   }
   loading.set(true);
-  gitDiff(thread, request(thread))
+  gitDiff(thread, options)
     .then((view) => {
-      if (!fresh()) return;
-      loading.set(false);
-      const missing = view.error === "notFound" && (scope() === "turn" || scope() === "thread");
-      loaded.set({ patch: missing ? "" : view.patch, files: missing ? [] : view.files, baseRef: view.baseRef ?? null, error: missing ? null : view.error ?? null });
+      const missing = view.error === "notFound" && (options.scope === "turn" || options.scope === "thread");
+      finish(missing ? emptyDiff() : view);
     })
-    .catch(() => {
-      if (!fresh()) return;
-      loading.set(false);
-      loaded.set({ patch: "", files: [], baseRef: null, error: "internal" });
-    });
-}
-
-function loadLarge(thread: ThreadView, path: string) {
-  const fresh = currentDiff;
-  gitDiff(thread, request(thread, path))
-    .then((view) => {
-      if (fresh() && !view.error && view.patch.length > 0) extra.update((current) => new Map(current).set(path, view.patch));
-    })
-    .catch(() => {});
-}
-
-export function loadMenus(thread: ThreadView) {
-  gitRefs(thread).then((view) => refs.set(view)).catch(() => {});
-  gitCommits(thread, baseFor(thread)).then((view) => commits.set(view.commits)).catch(() => {});
-}
-
-function diffKey(thread: ThreadView): string {
-  return [
-    thread.threadId,
-    scope(),
-    turnId(),
-    commit()?.sha,
-    baseFor(thread),
-    options().ignoreWhitespace,
-    gitRevision(),
-    fromHunks() ? hunkSignature(chosenTurn()) : "",
-    scope() === "turn" || scope() === "thread" ? currentTurns().map((turn) => turn.checkpointFiles?.length ?? -1).join(",") : "",
-  ].join("|");
-}
-
-export function diffRequest(): { thread: ThreadView; key: string } | null {
-  const thread = currentThread();
-  return thread ? { thread, key: diffKey(thread) } : null;
+    .catch(() => finish(emptyDiff("internal")));
 }
 
 export function loadLargeHere(path: string) {
   const thread = currentThread();
-  if (thread) loadLarge(thread, path);
+  if (!thread || loading() || largeFiles().get(path)?.kind === "loading") return;
+  const fresh = currentDiff;
+  const update = (value: LargeFile) => {
+    if (fresh()) largeFiles.update((current) => new Map(current).set(path, value));
+  };
+  update({ kind: "loading" });
+  gitDiff(thread, { ...request(thread), path }).then((view) => {
+    update(view.error || !view.patch ? { kind: "error" } : { kind: "loaded", patch: view.patch });
+  }).catch(() => update({ kind: "error" }));
+}
+
+export function menuRequest() {
+  const thread = currentThread();
+  if (!thread) return null;
+  const base = baseFor(thread);
+  const comparison = JSON.stringify([threadKey(thread), rootOf(thread), base]);
+  return { thread, base, comparison, key: JSON.stringify([comparison, isOnline(thread.envId), gitRevision()]) };
+}
+
+export function loadMenus(target: NonNullable<ReturnType<typeof menuRequest>>) {
+  const fresh = menuLoad();
+  const { thread, base, comparison } = target;
+  void Promise.all([
+    gitRefs(thread).catch((): Awaited<ReturnType<typeof gitRefs>> => ({ defaultBase: null, branches: [], error: "internal" })),
+    gitCommits(thread, base).catch((): Awaited<ReturnType<typeof gitCommits>> => ({ commits: [], error: "internal" })),
+  ]).then(([refs, commits]) => {
+    if (fresh()) menus.set({ key: comparison, refs, commits });
+  });
 }
 
 export function fullPatch(): string {
-  const base = loaded()?.patch ?? "";
-  const added = [...extra().values()].join("");
-  return base + added;
+  const view = loaded();
+  if (!view || view.error) return "";
+  const added = [...largeFiles().values()].flatMap((file) => file.kind === "loaded" ? [file.patch] : []).join("");
+  return view.patch + added;
 }
 
 export function scopeLabel(): string {

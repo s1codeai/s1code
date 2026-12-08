@@ -8,6 +8,7 @@
 | :--- | ---: | :--- |
 | `cases/orchestration.ndjson` | 56 | T3 `cases/orchestration.ndjson` |
 | `cases/threads-vs-tasks.ndjson` | 27 | T3 `cases/threads-vs-tasks.ndjson` |
+| `cases/project-clone.ndjson` | 1 | s1code 的克隆与登记契约 |
 | `templates/claude.json.gz` | — | T3 `templates/claude.json.gz`：一轮真实 Claude Code 请求的裁剪抓包（harness 系统提示与原生工具） |
 | `templates/codex.json.gz` | — | T3 `templates/codex.json.gz`：Codex 的同类抓包，留给日后移植 Codex 路径，执行器目前不读 |
 
@@ -47,7 +48,7 @@ cargo xtask mcp-tool-use --model claude-opus-5-5 --out target/mcp-tool-use/opus
 
 - 系统提示与原生工具来自 `templates/claude.json.gz`。抓包里的 Claude Code 身份行换成中性的一句，模型行换成被测模型，`<runtime_info>` 之后换成 s1code 的注入文本，`gitStatus` 按用例的 `world` 重建。
 - 注入文本取自 `s1_daemon::mcp::instructions::for_agent(AgentKind::Claude)`，照 `s1-claude` 的做法用空行拼起来，作为 system prompt append。委派出的子线程同样有；native-subagent 用例没有，s1code 也没有注册 SubagentStart hook，所以任务后面不追加东西。
-- 工具定义取自 `s1_daemon::mcp::catalog`（即 `docs/orchestration-tools.json`），可见性按 Daemon 的 `catalog::visible`：Claude 有 `s1_background_wait`；关联环境的四个工具只在用例写了 `setup.linkedEnvironments: true` 时列出。Claude 只挂 `s1code` 一个服务，所以名字都是 `mcp__s1code__<tool>`（`s1code-direct` 只给 Codex）。这些工具都是 deferred，先用 ToolSearch 加载才能调用；没加载就调用会得到 Claude Code 的 deferred 错误，也不计为一次调用。
+- 工具定义取自 `s1_daemon::mcp::catalog`（即 `docs/orchestration-tools.json`），可见性按 Daemon 的 `catalog::visible`：Claude 通过 `anthropic/alwaysLoad` 在首个请求里加载 `s1_background_wait`；关联环境的四个工具只在用例写了 `setup.linkedEnvironments: true` 时列出。Claude 的工具名使用 `mcp__s1code__<tool>`（`s1code-direct` 只给 Codex）。延迟加载的工具先经 ToolSearch 加载，提前调用会得到 Claude Code 的 deferred 错误，也不计为一次调用。
 - 参数里出现 schema 没有的键时，像 Daemon 一样拒绝，错误文本来自 Daemon 的 `invalid_arguments`。
 - `world.backgroundTasks` 用例里的 `s1_background_wait` 由 Daemon 自己的 handler 回答（内存 Store 与 Engine，后台任务登记在 roster 里），先前轮次写 `"result": "default"` 的等待也是。
 - 委派子线程的首条消息用 Daemon 的 `tasks::task_prompt` 生成；running 的任务结果带 Daemon 的 `RUNNING_TASK_NEXT`。
@@ -56,7 +57,7 @@ cargo xtask mcp-tool-use --model claude-opus-5-5 --out target/mcp-tool-use/opus
 
 ## 移植范围
 
-照 T3 `run.ts` 移植、限于这 83 个用例用到的部分：
+照 T3 `run.ts` 移植、限于用例用到的部分：
 
 - 用例字段：`id`、`area`、`kind`、`pattern`、`experience`、`rule`、`privacy`、`setup`、`prompt`、`promptContext`、`expect`、`maxSteps`、`source`、`notes`；`setup` 的 `role`（top / delegated-child / native-subagent）、`harness`、`linkedEnvironments`、`delegateRole`、`context`、`priorTurns`（含 `result` 与 `resultFile`）、`world`、`mocks`、`shellMocks`。未知字段直接报错，避免检查被悄悄忽略。
 - mock 形式：普通结果、`"default"`、`$sequence`、`$byArgs`、`$peerFailure`、`$error`。
@@ -76,7 +77,7 @@ cargo xtask mcp-tool-use --model claude-opus-5-5 --out target/mcp-tool-use/opus
 - 线程链接：用例要求 `s1-thread://v2/<environmentId>/<threadId>`（T3 的格式，评测环境 id 为 `eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee`），有 3 个用例明确禁止 `s1-thread://v1/`。执行器照 T3 生成 v2 链接，但 Daemon 的 `thread_link` 现在产出的是 `<s1-thread://v1/<threadId>>`。两边需要统一（改用例或改 Daemon）；在那之前，这些用例衡量的是 T3 的链接格式。
 - 上下文 chip：s1code 的输入框把 `[标题](s1-context://v1/thread/<id>)` 原样发给 Agent，没有 T3 的 `<t3_context>` 投影。3 个 `promptContext` 用例要靠投影里的 `threadId` 与 `environmentId`，执行器暂用 T3 的投影（改名为 `s1_context`、`s1_thread_read`），文本在 `xtask/src/eval/context.rs`，等 s1code 有了自己的投影再换。
 - `$peerFailure` 的失败文本取自 T3 的 `PeerMcpClient`（关联环境还没实现），用 Daemon 的 `FailurePayload` 包装返回。
-- PR 工具（`link_pull_request`、`watch_pull_request`）尚未挂载：先前轮次里的调用按 `mcp__s1code__<tool>` 原样回放，但不加载定义，Agent 再调会得到 deferred 错误。
+- GitHub 工作区已挂载 PR 关联和读取工具。评测尚未模拟 GitHub 服务，仍将先前轮次里的 PR 工具调用按 `mcp__s1code__<tool>` 原样回放。
 - 没 mock 的 `orchestrator_capabilities` 返回 T3 的 provider 列表（`claudeAgent`、`codex` 等），和用例里 mock 的形状一致，不是 Daemon 的真实输出。
 
 ## 现状

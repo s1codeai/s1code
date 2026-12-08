@@ -68,13 +68,7 @@ fn rule(command: &str, path: &str, pgrep_pipe: &mut bool, pipe: bool) -> Option<
             }
         }
         (Some("nsh"), Some("package")) if path != "scripts/package-macos.sh" => {
-            if path == "scripts/package-web.sh"
-                && args == ["package", "app", "--target", "web", "--out", "$out"]
-            {
-                return None;
-            }
-
-            return Some(PACKAGE);
+            return package_rule(path, args);
         }
         (Some("nsh"), Some("run")) => {
             if path != "scripts/native.sh" {
@@ -120,6 +114,11 @@ fn rule(command: &str, path: &str, pgrep_pipe: &mut bool, pipe: bool) -> Option<
         _ => {}
     }
     None
+}
+
+fn package_rule(path: &str, args: &[String]) -> Option<&'static str> {
+    let web = ["package", "app", "--target", "web", "--out", "$out"];
+    (path != "scripts/package-web.sh" || args != web).then_some(PACKAGE)
 }
 
 fn scan(path: &str, source: &str) -> Vec<String> {

@@ -393,6 +393,7 @@ async fn serve(
     let remote = s1_daemon::remote::listen(engine.clone(), remote_bind, home).await?;
     tracing::info!(%remote, "remote origin listening");
     engine.spawn_agent_refresh();
+    engine.start_project_auto_pull();
     engine.start_worktree_cleanup();
     s1_daemon::awake::spawn(engine.clone());
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;

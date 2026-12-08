@@ -1,11 +1,13 @@
-import { View, type JSX } from "nsh";
+import { signal, View, type JSX } from "nsh";
 import { tn } from "../../i18n/format";
+import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Menu } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
-import { Txt } from "../../ui/Txt";
+import { focusRing } from "../../ui/styles";
+import { MiddleTxt, Txt } from "../../ui/Txt";
 
 export function Divider() {
   return <View class="mx-1 my-1 h-px bg-line-1" />;
@@ -21,21 +23,33 @@ export function MoreNote(props: { count: number }) {
   );
 }
 
+const rowSurface = "rounded-lg transition-colors duration-100 hover:bg-surface-2 active:bg-surface-2 aria-expanded:bg-surface-2";
+const rowFocus = `${focusRing} ring-inset ring-offset-1`;
+
 function RowChevron() {
   return (
-    <View class="h-8 w-7 shrink-0 items-center justify-center">
-      <Icon name="chevron-down" size={12} tone="4" />
+    <View class="min-h-8 w-8 shrink-0 items-center justify-center">
+      <Icon name="chevron-down" size={16} tone="4" />
     </View>
   );
 }
 
-function RowBody(props: { icon: IconName; label: string; detail?: JSX.Element }) {
+function RowBody(props: {
+  icon: IconName; label: string; subtitle?: string; detail?: JSX.Element; busy?: boolean; success?: boolean; middle?: boolean;
+}) {
   return (
-    <View class="h-8 w-full flex-row items-center gap-2.5 px-2.5">
-      <Icon name={props.icon} size={14} tone="3" hoverTone="1" />
-      <Txt tone="2" hoverTone="1" lines={1} grow>
-        {props.label}
-      </Txt>
+    <View class="min-h-8 w-full flex-row items-center gap-2.5 px-2.5" classList={{ "py-1": Boolean(props.subtitle) }}>
+      <If when={props.busy} else={<Icon name={props.icon} size={16} tone={props.success ? "success" : "3"} hoverTone="1" />}>
+        <Glyph kind="spin" />
+      </If>
+      <View class="min-w-0 flex-1">
+        <If when={props.middle} else={<Txt tone="2" hoverTone="1" weight="medium" lines={1}>{props.label}</Txt>}>
+          <MiddleTxt tone="2" hoverTone="1" weight="medium" value={props.label} />
+        </If>
+        <If when={props.subtitle}>
+          {(subtitle) => <Txt lines={1} size="small" tone="3">{subtitle()}</Txt>}
+        </If>
+      </View>
       {props.detail}
     </View>
   );
@@ -54,10 +68,10 @@ export function DetailRow(props: {
     <If when={props.onPress} else={<View testID={props.testID}>{body}</View>}>
       {(press) => (
         <Pressable
-          shape="row"
           label={props.label}
+          shape="detail"
           testID={props.testID}
-          tooltip={props.tooltip ? <Tip label={props.tooltip} placement="bottom" /> : undefined}
+          tooltip={props.tooltip ? <Tip label={props.tooltip} detailRow /> : undefined}
           onPress={press()}
         >
           {body}
@@ -69,7 +83,7 @@ export function DetailRow(props: {
 
 export function MenuRow(props: { testID: string; children: JSX.Element }) {
   return (
-    <View testID={props.testID} class="group h-8 w-full flex-row items-center gap-2.5 rounded-md pl-2.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-2">
+    <View testID={props.testID} class={`group h-8 w-full flex-row items-center gap-2.5 pl-2.5 ${rowSurface} ${rowFocus}`}>
       {props.children}
       <RowChevron />
     </View>
@@ -118,47 +132,70 @@ export function SectionHeader(props: {
 export function SplitRow(props: {
   icon: IconName;
   label: string;
+  subtitle?: string;
   accessibilityLabel?: string;
   tooltip?: string;
   disabled?: boolean;
   testID?: string;
   menuLabel: string;
+  menuTooltip?: string;
+  menuDisabled?: boolean;
   menuTestID?: string;
   triggerTestID?: string;
   busy?: boolean;
+  success?: boolean;
+  middle?: boolean;
   detail?: JSX.Element;
-  onPress: () => void;
+  onPress?: () => void;
+  renderControl?: (body: JSX.Element) => JSX.Element;
   children: JSX.Element;
 }) {
+  const open = signal(false);
+  const menuOpen = () => open() && !props.menuDisabled;
+  const body = <RowBody icon={props.icon} label={props.label} subtitle={props.subtitle}
+    detail={props.detail} busy={props.busy} success={props.success} middle={props.middle} />;
+  const menuTip = () => props.menuTooltip && !menuOpen() ? <Tip label={props.menuTooltip} detailRow /> : undefined;
   return (
-    <View class="group h-8 w-full flex-row items-center rounded-md transition-colors duration-100 hover:bg-surface-2">
-      <View class="h-8 min-w-0 flex-1 flex-row">
-        <Pressable
-          shape="fill"
-          label={props.accessibilityLabel ?? props.label}
-          testID={props.testID}
-          disabled={props.disabled}
-          tooltip={props.tooltip ? <Tip label={props.tooltip} placement="bottom" /> : undefined}
-          onPress={props.onPress}
-        >
-          <RowBody icon={props.icon} label={props.label} detail={props.detail} />
-        </Pressable>
+    <View class={`group w-full flex-row items-center ${rowSurface}`} classList={{ "bg-surface-2": menuOpen() || props.busy === true }}>
+      <View class="min-h-8 min-w-0 flex-1 flex-row items-stretch">
+        <If when={props.renderControl} else={
+          <Pressable
+            shape="detailPrimary"
+            keepDisabledOpacity={props.busy || Boolean(props.subtitle)}
+            label={props.accessibilityLabel ?? props.label}
+            testID={props.testID}
+            disabled={props.disabled}
+            tooltip={props.tooltip ? <Tip label={props.tooltip} detailRow /> : undefined}
+            onPress={() => { if (!props.disabled) props.onPress?.(); }}
+          >
+            {body}
+          </Pressable>
+        }>
+          {(render) => render()(body)}
+        </If>
       </View>
-      <View class="h-4 w-px shrink-0 bg-line-1 opacity-0 transition-opacity duration-100 group-hover:opacity-100" />
-      <Menu
-        label={props.menuLabel}
-        align="end"
-        testID={props.menuTestID}
-        trigger={
-          <View testID={props.triggerTestID} class="h-8 w-7 shrink-0 items-center justify-center rounded-md hover:bg-surface-3 aria-expanded:bg-surface-3">
-            <If when={props.busy} else={<Icon name="chevron-down" size={12} tone="4" />}>
-              <Icon name="loader" size={14} tone="3" />
-            </If>
-          </View>
-        }
-      >
-        {props.children}
-      </Menu>
+      <View class="h-4 w-px shrink-0 bg-line-1 transition-opacity duration-100 group-hover:opacity-100"
+        classList={{ "opacity-0": !menuOpen() }} />
+      <If when={props.menuDisabled} else={
+        <Menu
+          label={props.menuLabel}
+          align="end"
+          testID={props.menuTestID}
+          onOpenChange={open.set}
+          trigger={
+            <View testID={props.triggerTestID} accessibilityLabel={props.menuLabel} tooltip={menuTip()}
+              class={`shrink-0 rounded-r-lg transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 ${rowFocus}`}>
+              <RowChevron />
+            </View>
+          }
+        >
+          {props.children}
+        </Menu>
+      }>
+        <Pressable shape="detailArrow" label={props.menuLabel} disabled testID={props.triggerTestID} tooltip={menuTip()} onPress={() => {}}>
+          <RowChevron />
+        </Pressable>
+      </If>
     </View>
   );
 }

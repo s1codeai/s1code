@@ -1,29 +1,34 @@
-import { resource, signal, View } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { pickerSelection } from "../../store/models";
 import { rememberModel } from "../../store/settings";
 import { agentsIn, environmentOf, environments, isLive, isOnline, LOCAL, NO_WORKSPACE, projectKey, scratchProjectIn, settings, workspacesIn } from "../../store/session";
 import {
   clearDraftAgent,
+  clearDraftIssue,
+  draftIssue,
   clearDraftWorkspaceSeed,
   draftAgentId,
   draftWorkspaceSeed,
   newDraftRevision,
   newThreadEnv,
+  newThreadProject as chosenProject,
   newThreadSelection,
-  preferredProject,
+  newThreadUsesScratch as noWorkspace,
   setNewThreadEnv,
   setPreferredProject,
 } from "../../store/selection";
-import { ensureScratchProject, projectWorktreeOptions, createThreadFromDraft, sendInitialMessage } from "../../store/threads";
-import type { AgentView, ModelSelectionView, PermissionMode, ProjectView, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
+import { ensureScratchProject, createThreadFromDraft, linkIssue, sendInitialMessage } from "../../store/threads";
+import type { AgentView, ModelSelectionView, PermissionMode, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
+import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
 import { composerInset } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { Button } from "../../ui/Button";
 import { failureText } from "../../shared/failures";
 import { Txt } from "../../ui/Txt";
+import { issueError } from "../thread/Issues";
 import { ComposerBar } from "../composer/ComposerBar";
 import { connectionDetail } from "../../shared/connection";
 import { supportedMode } from "../composer/permission";
@@ -31,15 +36,18 @@ import { ModelPicker } from "../composer/ModelPicker";
 import { report, reportAsync } from "../../shared/feedback";
 import { MainTitleBar } from "../shell/Chrome";
 import { EnvIndicator } from "../../shared/EnvIndicator";
-import { pickProject } from "./actions";
+import { addProjectIn } from "./actions";
 import { openPairDialog } from "../environments/actions";
 import { environmentName } from "../../shared/names";
+import { initializeGit } from "../workbench/git";
+import { CloneProgress, pendingClone } from "./CloneProgress";
+import { createNewThreadGitOptions } from "./git";
 
 const draft = signal("");
 const modeChoice = signal<PermissionMode | null>(null);
 const modelChoice = signal<{ revision: number; selection: ModelSelectionView } | null>(null);
 const planChoice = signal(false);
-const pendingInitialMessage = signal<{ envId: string; threadId: string; text: string } | null>(null);
+const pendingInitialMessage = signal<{ envId: string; threadId: string; text: string; issueUrl?: string } | null>(null);
 const workspaceChoice = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
 
 const starters: { id: string; icon: IconName; label: () => string; prompt: () => string }[] = [
@@ -48,10 +56,7 @@ const starters: { id: string; icon: IconName; label: () => string; prompt: () =>
   { id: "tests", icon: "check-circle", label: () => t("new.starter.tests"), prompt: () => t("new.starter.testsPrompt") },
 ];
 
-function chosenEnv(): string {
-  const env = newThreadEnv();
-  return environmentOf(env) ? env : LOCAL;
-}
+const chosenEnv = newThreadEnv;
 
 const envAgents = () => agentsIn(chosenEnv());
 const envOnline = () => isOnline(chosenEnv());
@@ -67,18 +72,6 @@ function chosenModel(): ModelSelectionView | undefined {
   return choice && envAgents().some((agent) => agent.available && agent.agentId === choice.agentId)
     ? pickerSelection(choice.agentId, undefined, choice, chosenEnv())
     : newThreadSelection(chosenProject()?.defaultAgentId ?? undefined, chosenEnv());
-}
-
-function noWorkspace(): boolean {
-  const preferred = preferredProject();
-  if (preferred === NO_WORKSPACE || (preferred !== null && preferred === scratchProjectIn(chosenEnv())?.projectId)) return true;
-  return workspacesIn(chosenEnv()).length === 0;
-}
-
-function chosenProject(): ProjectView | undefined {
-  if (noWorkspace()) return scratchProjectIn(chosenEnv());
-  const list = workspacesIn(chosenEnv());
-  return list.find((project) => project.projectId === preferredProject()) ?? list[0];
 }
 
 function chooseNoWorkspace() {
@@ -137,7 +130,7 @@ function WorkspaceMenu() {
         icon="workspace-add"
         disabled={!isLive() || !envOnline()}
         label={t("new.addProject")}
-        onSelect={() => pickProject(chosenEnv())}
+        onSelect={() => addProjectIn(chosenEnv())}
       />
       <MenuSeparator />
       <MenuNote text={t("envbar.runOn")} />
@@ -243,19 +236,7 @@ function Compose() {
   const sending = () => stage() !== null;
   const error = signal<{ text: string; detail?: string | null; localFallback?: boolean } | null>(null);
   const insertion = signal<{ id: number; text: string } | undefined>(undefined);
-  const optionsProject = () => {
-    const project = chosenProject();
-    return isLive() && project && !noWorkspace() ? project : null;
-  };
-  const loaded = resource(optionsProject, async (project) => ({
-    projectId: project.projectId,
-    options: await projectWorktreeOptions(project).then((options) => options ?? null, () => null),
-  }));
-  const options = () => {
-    const found = loaded();
-    return !loaded.loading() && found?.projectId === optionsProject()?.projectId ? found?.options : undefined;
-  };
-  const optionsExpected = () => optionsProject() !== null;
+  const { options, initTarget, expected: optionsExpected, refetch } = createNewThreadGitOptions();
   const workspace = (): WorkspaceRequest => {
     const preferred = draftWorkspaceSeed() ?? workspaceChoice();
     if (preferred && preferred.projectId === chosenProject()?.projectId) return preferred.request;
@@ -271,7 +252,7 @@ function Compose() {
     }
   };
   const baseChosen = () => workspace().mode !== "worktree" || workspace().baseRef != null;
-  const draftReady = () => baseChosen() && draft().trim().length > 0 && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined;
+  const draftReady = () => !pendingClone(chosenProject()) && baseChosen() && draft().trim().length > 0 && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined;
   const ready = () => isLive() && envOnline() && !sending() && (pendingInitialMessage() !== null || draftReady());
   const stageText = (current: "creating" | "sending") => {
     if (current === "sending") return t("new.worktree.sendingFirst");
@@ -310,10 +291,19 @@ function Compose() {
           error.set({ text: failureText(result.code), detail: result.detail, localFallback: result.code === "worktreeFetchFailed" });
           return;
         }
-        pending = { envId, threadId: result.id, text };
+        const issue = draftIssue();
+        pending = { envId, threadId: result.id, text, issueUrl: issue?.projectId === projectId ? issue.url : undefined };
         pendingInitialMessage.set(pending);
       }
       stage.set("sending");
+      if (pending.issueUrl) {
+        const linked = await linkIssue({ envId: pending.envId, threadId: pending.threadId }, pending.issueUrl);
+        if (linked.error) {
+          error.set({ text: issueError(linked.error) });
+          return;
+        }
+        pendingInitialMessage.set({ envId: pending.envId, threadId: pending.threadId, text: pending.text });
+      }
       const result = await sendInitialMessage(pending.envId, pending.threadId, pending.text);
       if (result.ok) {
         pendingInitialMessage.set(null);
@@ -322,6 +312,7 @@ function Compose() {
         planChoice.set(false);
         workspaceChoice.set(null);
         clearDraftWorkspaceSeed();
+        clearDraftIssue();
       } else {
         error.set({ text: t("new.worktree.firstMessageFailed"), detail: failureText(result.code) });
       }
@@ -345,6 +336,30 @@ function Compose() {
           {t("new.title")}
         </Txt>
       </View>
+      <If when={chosenProject()}>{(project) => <CloneProgress project={project()} />}</If>
+      <If when={workspace().pullRequestCheckout}>
+        {(checkout) => (
+          <View class="min-w-0 flex-row items-center gap-2 px-4 pb-1" testID="pr-thread-draft">
+            <Icon name="pull-request" size={14} tone="3" />
+            <Txt size="small" tone="2" lines={1} shrink>
+              {t("prThread.draft", {
+                number: checkout().pullRequest.number, title: checkout().pullRequest.title, branch: checkout().branch,
+              })}
+            </Txt>
+          </View>
+        )}
+      </If>
+      <If when={draftIssue()?.projectId === chosenProject()?.projectId ? draftIssue() : null}>
+        {(issue) => <View class="flex-row items-center gap-1 pb-1">
+          <Button label={t("forge.linkedIssue", { number: issue().url.split("/").at(-1) ?? "" })}
+            icon="info" variant="outline" accessibilityLabel={t("forge.removeIssue")}
+            onPress={() => {
+              clearDraftIssue();
+              const pending = pendingInitialMessage();
+              if (pending?.issueUrl) pendingInitialMessage.set({ envId: pending.envId, threadId: pending.threadId, text: pending.text });
+            }} testID="forge-draft-issue" />
+        </View>}
+      </If>
       <ComposerBar
         project={chosenProject()}
         files={!noWorkspace()}
@@ -390,12 +405,21 @@ function Compose() {
             {options() === null ? t("new.worktree.optionsFailed") : t("new.worktree.loading")}
           </Txt>
           <If when={options() === null}>
-            <Button label={t("new.worktree.retry")} onPress={loaded.refetch} />
+            <Button label={t("new.worktree.retry")} onPress={refetch} />
           </If>
           <If when={workspace().mode !== "root"}>
             <Button label={t("new.worktree.current")} onPress={() => chooseWorkspace({ mode: "root" })} />
           </If>
         </View>
+      </If>
+      <If when={initTarget()}>
+        {(target) => (
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Txt size="small" tone="3">{t("new.git.notRepository")}</Txt>
+            <Button testID="new-git-initialize" label={initializeGit.busy() ? t("git.action.initializing") : t("git.action.initialize")}
+              disabled={initializeGit.busy()} onPress={() => void initializeGit(target())} />
+          </View>
+        )}
       </If>
       <If when={options()?.repository && options()?.branches.length === 0}>
         <Txt size="small" tone="3">{t("new.worktree.noCommits")}</Txt>

@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::hash::Hash;
 
 use nsh_core::element::CallbackArgs;
@@ -15,6 +15,7 @@ use crate::state::{LOCAL, STATE, with_store};
 use crate::view::env::{self, AgentView, EnvironmentView, ProjectView, SettingsView};
 use crate::view::item::{self, ItemUpdate, ItemView};
 use crate::view::thread::{self, ApprovalView, ThreadView, TurnView};
+use crate::workbench::{GitActionProgressView, GitAutoPullView};
 use crate::worktree::{WorktreeCleanupReportView, WorktreeDiskPressureView};
 
 pub struct Keyed<K, T> {
@@ -81,6 +82,8 @@ pub struct Subscribers {
     pub approvals: Keyed<(), Vec<ApprovalView>>,
     pub items: Keyed<ThreadKey, Vec<String>>,
     pub turns: Keyed<ThreadKey, Vec<TurnView>>,
+    pub git_progress: Keyed<ThreadKey, Vec<GitActionProgressView>>,
+    pub git_auto_pull: Keyed<String, GitAutoPullView>,
     pub item: Keyed<ThreadKey, ItemUpdate>,
 }
 
@@ -102,17 +105,29 @@ where
 }
 
 pub fn listen_items(key: ThreadKey, listener: Callback<Vec<String>>) -> Stop {
+    listen_thread(|s| &mut s.items, key, listener)
+}
+
+pub fn listen_git_progress(key: ThreadKey, listener: Callback<Vec<GitActionProgressView>>) -> Stop {
+    listen_thread(|s| &mut s.git_progress, key, listener)
+}
+
+fn listen_thread<T: CallbackArgs + Clone + 'static>(
+    topic: fn(&mut Subscribers) -> &mut Keyed<ThreadKey, T>,
+    key: ThreadKey,
+    listener: Callback<T>,
+) -> Stop {
     let (first, id) = SUBSCRIBERS.with_borrow_mut(|s| {
-        let first = !s.items.has(&key);
-        (first, s.items.add(key.clone(), listener))
+        let first = !s.items.has(&key) && !s.git_progress.has(&key);
+        (first, topic(s).add(key.clone(), listener))
     });
     if first {
         live::watch(&key.0, &key.1);
     }
     Stop::new(move || {
         let last = SUBSCRIBERS.with_borrow_mut(|s| {
-            s.items.remove(&key, id);
-            !s.items.has(&key)
+            topic(s).remove(&key, id);
+            !s.items.has(&key) && !s.git_progress.has(&key)
         });
         if last {
             live::unwatch(&key.0, &key.1);
@@ -124,8 +139,11 @@ pub fn watched_threads(env_id: &str) -> Vec<String> {
     SUBSCRIBERS.with_borrow(|s| {
         s.items
             .keys()
+            .chain(s.git_progress.keys())
             .filter(|(id, _)| id == env_id)
             .map(|(_, id)| id.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
             .collect()
     })
 }
@@ -174,7 +192,7 @@ pub fn project_list(env_id: &str) -> Vec<ProjectView> {
     with_store(env_id, |s| {
         s.env()
             .projects()
-            .map(|p| env::project(env_id, p))
+            .map(|p| env::project(env_id, p, s.env().project_clone(&p.project_id)))
             .collect()
     })
     .unwrap_or_default()
@@ -249,6 +267,15 @@ pub fn turn_list(env_id: &str, thread_id: &str) -> Vec<TurnView> {
     .unwrap_or_default()
 }
 
+pub fn git_progress_list(env_id: &str, thread_id: &str) -> Vec<GitActionProgressView> {
+    with_store(env_id, |s| {
+        s.thread(&ThreadId::from_raw(thread_id))
+            .map(|t| t.git_progress().map(Into::into).collect())
+            .unwrap_or_default()
+    })
+    .unwrap_or_default()
+}
+
 pub fn item_view(env_id: &str, item_id: &str) -> Option<ItemView> {
     with_store(env_id, |s| {
         s.find_item(&ItemId::from_raw(item_id))
@@ -277,6 +304,11 @@ fn post_thread(env_id: &str, thread_id: &ThreadId, ids: Vec<String>, turns: Vec<
     let key = (env_id.to_owned(), thread_id.to_string());
     post(|s| &s.items, &key, &ids);
     post(|s| &s.turns, &key, &turns);
+    post(
+        |s| &s.git_progress,
+        &key,
+        &git_progress_list(LOCAL, thread_id.as_str()),
+    );
 }
 
 fn publish_all(env_id: &str) {
@@ -334,6 +366,13 @@ fn publish_items(env_id: &str, change: &FrameChange) {
         if thread_change.turns_changed {
             post(|s| &s.turns, &key, &turn_list(env_id, thread_id.as_str()));
         }
+        if thread_change.git_progress_changed {
+            post(
+                |s| &s.git_progress,
+                &key,
+                &git_progress_list(LOCAL, thread_id.as_str()),
+            );
+        }
         for item_id in &thread_change.items {
             let item_key = (env_id.to_owned(), item_id.to_string());
             if SUBSCRIBERS.with_borrow(|s| s.item.has(&item_key)) {
@@ -382,6 +421,16 @@ pub fn publish(env_id: &str, change: &FrameChange) {
     }
     if change.env.disk_pressure {
         post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
+    }
+    for (project_id, result) in &change.env.auto_pulls {
+        post(
+            |s| &s.git_auto_pull,
+            &env_key,
+            &GitAutoPullView {
+                project_id: project_id.to_string(),
+                result: result.clone().into(),
+            },
+        );
     }
     if change.env.permissions || change.threads.iter().any(|(_, c)| c.permissions_changed) {
         post(|s| &s.approvals, &(), &approval_list());

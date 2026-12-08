@@ -92,6 +92,7 @@ pub async fn rename_project(env_id: &str, project_id: String, name: String) -> R
         project_id: ProjectId::from_raw(project_id),
         name: Some(name),
         default_agent_id: None,
+        worktree_sparse_patterns_path: None,
     };
     rpc::call::<ProjectUpdate>(env_id, &params).await?;
     Ok(())
@@ -104,7 +105,10 @@ pub async fn create_thread(
     options: ThreadOptions,
 ) -> Result<String, Failure> {
     let params = ThreadCreateParams {
-        workspace_strategy: options.workspace.map(Into::into),
+        workspace_strategy: options
+            .workspace
+            .map(WorkspaceStrategy::try_from)
+            .transpose()?,
         project_id: ProjectId::from_raw(project_id),
         agent_id,
         title: optional(options.title),

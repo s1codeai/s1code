@@ -208,14 +208,14 @@ enum Probe {
     Missing,
 }
 async fn probe(origin: &str, id: &str) -> Probe {
-    let Ok(client) = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let Ok(client) = crate::http::direct_any_scheme()
         .timeout(PROBE_TIMEOUT)
         .build()
     else {
         return Probe::Missing;
     };
-    let Ok(mut response) = client.get(format!("{origin}{DESCRIPTOR}")).send().await else {
+    let Ok(mut response) = crate::http::send(client.get(format!("{origin}{DESCRIPTOR}"))).await
+    else {
         return Probe::Missing;
     };
     if matches!(response.status().as_u16(), 502..=504) {

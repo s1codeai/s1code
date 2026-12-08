@@ -1,15 +1,19 @@
 use std::path::{Path, PathBuf};
 
-use s1_protocol::ids::ThreadId;
+use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::{ProjectSummary, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::WorkspaceStrategy;
+use s1_protocol::pull_request::{
+    GitResolvedPullRequest, GitStatusPullRequest, ThreadPullRequestLink,
+    ThreadPullRequestLinkSource,
+};
 use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
 use s1_protocol::{ErrorCode, RpcError};
 
 use crate::engine::Engine;
 use crate::git::branch_name;
 use crate::git::repo::{self, GitError};
-use crate::store::{BranchName, NewThread, StoreError};
+use crate::store::{BranchName, NewThread, StoreError, ThreadInitialization};
 use crate::worktree::directory::{self, DirectoryError};
 use crate::worktree::registration::{self, Worktree};
 
@@ -35,6 +39,8 @@ pub(crate) enum WorkspaceError {
     ExistingWorktree,
     #[error("invalid workspace field: {0}")]
     InvalidField(&'static str),
+    #[error("sparse checkout pattern file is unavailable at the starting ref: {0}")]
+    SparsePatternsUnavailable(String),
     #[error(transparent)]
     Create(GitError),
     #[error(transparent)]
@@ -72,6 +78,9 @@ impl From<WorkspaceError> for RpcError {
             WorkspaceError::InvalidField(field) => {
                 Self::new(ErrorCode::InvalidParams).with("field", field)
             }
+            WorkspaceError::SparsePatternsUnavailable(path) => {
+                Self::new(ErrorCode::WorktreeSparsePatternsUnavailable).with("path", path)
+            }
             WorkspaceError::Directory(error) => error.into(),
             WorkspaceError::Store(error) => error.into(),
             WorkspaceError::Create(error) => {
@@ -103,9 +112,16 @@ pub(crate) enum PreparedWorkspace {
         branch: Option<String>,
         _reservation: Option<tokio::sync::OwnedMutexGuard<()>>,
     },
+    PullRequest {
+        path: Option<PathBuf>,
+        branch: String,
+        link: Box<ThreadPullRequestLink>,
+        _reservation: tokio::sync::OwnedMutexGuard<()>,
+    },
     New {
         repository: PathBuf,
         tree: Worktree,
+        naming: BranchName,
     },
 }
 
@@ -119,6 +135,7 @@ impl PreparedWorkspace {
         let (path, branch) = match self {
             Self::Root(branch) => (None, branch.as_deref()),
             Self::Existing { path, branch, .. } => (Some(path.as_path()), branch.as_deref()),
+            Self::PullRequest { path, branch, .. } => (path.as_deref(), Some(branch.as_str())),
             Self::New { tree, .. } => (Some(tree.path.as_path()), Some(tree.branch.as_str())),
         };
         engine.store().create_thread_at(
@@ -126,23 +143,35 @@ impl PreparedWorkspace {
             at,
             path.map(|path| path.to_string_lossy().into_owned()),
             branch.map(str::to_owned),
-            if matches!(self, Self::New { tree, .. } if branch_name::is_temporary(&tree.branch)) {
-                BranchName::Temporary
-            } else {
-                BranchName::Final
+            match self {
+                Self::New { naming, .. } => *naming,
+                Self::Root(_) | Self::Existing { .. } | Self::PullRequest { .. } => {
+                    BranchName::Final
+                }
             },
-            None,
+            match self {
+                Self::PullRequest { link, .. } => ThreadInitialization::PullRequest(link),
+                Self::Root(_) | Self::Existing { .. } | Self::New { .. } => {
+                    ThreadInitialization::Ordinary
+                }
+            },
         )
     }
 
     pub(crate) async fn release(self, engine: &Engine) {
-        if let Self::New { repository, tree } = self {
+        if let Self::New {
+            repository, tree, ..
+        } = self
+        {
             engine.release_worktree_claim(&repository, &tree).await;
         }
     }
 
     pub(crate) async fn rollback(self, engine: &Engine) {
-        if let Self::New { repository, tree } = self {
+        if let Self::New {
+            repository, tree, ..
+        } = self
+        {
             let _repo = match repo::common_dir(&repository).await {
                 Ok(common) => Some(engine.checkout_lock(&common).lock_owned().await),
                 Err(_) => None,
@@ -242,6 +271,7 @@ impl Engine {
             WorkspaceStrategy::Root { branch }
             | WorkspaceStrategy::ExistingWorktree { branch, .. }
             | WorkspaceStrategy::Worktree { branch, .. } => branch.as_deref(),
+            WorkspaceStrategy::PullRequest { branch, .. } => Some(branch.as_str()),
         };
         let branch = branch
             .map(|branch| nonempty(branch, "branch"))
@@ -252,25 +282,8 @@ impl Engine {
                 None => repo::current_branch(root).await,
             })),
             WorkspaceStrategy::ExistingWorktree { worktree_path, .. } => {
-                let path = nonempty(worktree_path, "worktreePath")?;
-                let wanted =
-                    std::fs::canonicalize(path).map_err(|_| WorkspaceError::ExistingWorktree)?;
-                let reservation = self.checkout_lock(&wanted).lock_owned().await;
-                if self
-                    .store()
-                    .worktree_claims()?
-                    .iter()
-                    .any(|claim| claim.tree.path == wanted)
-                {
-                    return Err(WorkspaceError::ExistingWorktree);
-                }
-                let registered = registration::worktree_paths(root)
-                    .await
-                    .into_iter()
-                    .any(|path| std::fs::canonicalize(path).is_ok_and(|path| path == wanted));
-                if !registered {
-                    return Err(WorkspaceError::ExistingWorktree);
-                }
+                let (wanted, reservation) =
+                    self.reserve_existing_worktree(root, worktree_path).await?;
                 let branch = match branch {
                     Some(branch) => Some(branch.to_owned()),
                     None => repo::current_branch(&wanted).await,
@@ -281,37 +294,113 @@ impl Engine {
                     _reservation: Some(reservation),
                 })
             }
+            WorkspaceStrategy::PullRequest {
+                branch,
+                worktree_path,
+                pull_request,
+            } => {
+                self.prepare_pr_workspace(root, branch, worktree_path.as_deref(), pull_request)
+                    .await
+            }
             WorkspaceStrategy::Worktree {
                 base_ref,
                 start_from_origin,
                 ..
             } => {
-                let (tree, _) = self
-                    .prepare_worktree_from_base(
-                        root,
-                        base_ref,
-                        branch,
-                        start_from_origin.unwrap_or_else(|| self.worktree_start_from_origin()),
-                    )
+                let base = Self::resolve_worktree_base(
+                    root,
+                    base_ref,
+                    start_from_origin.unwrap_or_else(|| self.worktree_start_from_origin()),
+                )
+                .await?;
+                let (tree, naming) = self
+                    .add_worktree(root, &base, &project.project_id, branch, None)
                     .await?;
                 Ok(PreparedWorkspace::New {
                     repository: root.to_owned(),
                     tree,
+                    naming,
                 })
             }
         }
     }
 
-    pub(crate) async fn prepare_worktree_from_base(
+    async fn reserve_existing_worktree(
         &self,
         root: &Path,
-        base_ref: &WorktreeBaseRef,
-        branch: Option<&str>,
-        start_from_origin: bool,
-    ) -> Result<(Worktree, bool), WorkspaceError> {
-        let base = Self::resolve_worktree_base(root, base_ref, start_from_origin).await?;
-        let tree = self.add_worktree(root, &base, branch, None).await?;
-        Ok((tree, base.remote))
+        path: &str,
+    ) -> Result<(PathBuf, tokio::sync::OwnedMutexGuard<()>), WorkspaceError> {
+        let path = nonempty(path, "worktreePath")?;
+        let wanted = std::fs::canonicalize(path).map_err(|_| WorkspaceError::ExistingWorktree)?;
+        let reservation = self.checkout_lock(&wanted).lock_owned().await;
+        if self
+            .store()
+            .worktree_claims()?
+            .iter()
+            .any(|claim| claim.tree.path == wanted)
+        {
+            return Err(WorkspaceError::ExistingWorktree);
+        }
+        if !registration::worktree_paths(root)
+            .await
+            .iter()
+            .any(|path| std::fs::canonicalize(path).is_ok_and(|path| path == wanted))
+        {
+            return Err(WorkspaceError::ExistingWorktree);
+        }
+        Ok((wanted, reservation))
+    }
+
+    async fn prepare_pr_workspace(
+        &self,
+        root: &Path,
+        branch: &str,
+        path: Option<&str>,
+        pull: &GitResolvedPullRequest,
+    ) -> Result<PreparedWorkspace, WorkspaceError> {
+        let (path, reservation) = match path {
+            Some(path) => {
+                let (path, reservation) = self.reserve_existing_worktree(root, path).await?;
+                (Some(path), reservation)
+            }
+            None => (None, self.checkout_lock(root).lock_owned().await),
+        };
+        let checkout = path.as_deref().unwrap_or(root);
+        let actual = repo::current_branch(checkout).await;
+        let git = self.git_at(checkout);
+        let identity = crate::pull_requests::parse_link(&pull.url)?;
+        if actual.as_deref() != Some(branch)
+            || pull.number != identity.key.number
+            || git.prepared_pull_request(branch).await.as_deref() != Some(identity.url.as_str())
+        {
+            return Err(WorkspaceError::Setup(RpcError::new(
+                ErrorCode::CheckoutBusy,
+            )));
+        }
+        let mut link = GitStatusPullRequest {
+            number: pull.number,
+            title: pull.title.clone(),
+            url: identity.url,
+            base_ref: pull.base_branch.clone(),
+            head_ref: pull.head_branch.clone(),
+            state: pull.state,
+            is_draft: None,
+            updated_at: None,
+        }
+        .branch_link()
+        .ok_or(WorkspaceError::InvalidField("pull_request"))?;
+        let at = crate::forge::pull_requests::timestamp(self.clock().now_ms());
+        link.source = ThreadPullRequestLinkSource::Manual;
+        link.linked_at.clone_from(&at);
+        if let Some(snapshot) = &mut link.snapshot {
+            snapshot.synced_at = at;
+        }
+        Ok(PreparedWorkspace::PullRequest {
+            path,
+            branch: branch.to_owned(),
+            link: Box::new(link),
+            _reservation: reservation,
+        })
     }
 
     pub(super) async fn resolve_worktree_base(
@@ -343,22 +432,40 @@ impl Engine {
                 name => name,
             },
         };
+        let mut local_fallback = None;
         if start_from_origin {
             if let Some((remote, branch)) = repo::remote_base(root, lookup).await {
-                let (oid, tracking) = repo::fetch_remote_base(root, &remote, &branch)
-                    .await
-                    .map_err(WorkspaceError::Fetch)?;
-                return Ok(WorktreeBase {
-                    common,
-                    oid,
-                    tracking: Some(tracking),
-                    remote: true,
-                });
-            }
-            if !repo::remotes(root).await.is_empty() {
+                match repo::fetch_remote_base(root, &remote, &branch).await {
+                    Ok((oid, tracking)) => {
+                        return Ok(WorktreeBase {
+                            common,
+                            oid,
+                            tracking: Some(tracking),
+                            remote: true,
+                        });
+                    }
+                    Err(GitError::Failed(stderr))
+                        if stderr.lines().any(|line| {
+                            line.strip_prefix("fatal: couldn't find remote ref refs/heads/")
+                                == Some(branch.as_str())
+                        }) =>
+                    {
+                        if lookup.starts_with("refs/remotes/") {
+                            return Err(WorkspaceError::Fetch(GitError::Failed(stderr)));
+                        }
+                        local_fallback = Some(if lookup.starts_with("refs/heads/") {
+                            lookup.to_owned()
+                        } else {
+                            format!("refs/heads/{lookup}")
+                        });
+                    }
+                    Err(error) => return Err(WorkspaceError::Fetch(error)),
+                }
+            } else if lookup.starts_with("refs/remotes/") && !repo::remotes(root).await.is_empty() {
                 return Err(WorkspaceError::FetchRemote);
             }
         }
+        let lookup = local_fallback.as_deref().unwrap_or(lookup);
         let oid = match repo::resolve_commit(root, lookup).await {
             Ok(oid) => oid,
             Err(_)
@@ -381,11 +488,20 @@ impl Engine {
         &self,
         root: &Path,
         base: &WorktreeBase,
+        project: &ProjectId,
         branch: Option<&str>,
         setup: Option<&ThreadId>,
-    ) -> Result<Worktree, WorkspaceError> {
+    ) -> Result<(Worktree, BranchName), WorkspaceError> {
+        let project = self.store().project(project)?;
+        let patterns = super::sparse::read_patterns(
+            root,
+            &base.oid,
+            project.worktree_sparse_patterns_path.as_deref(),
+        )
+        .await?;
         let _repo = self.checkout_lock(&base.common).lock_owned().await;
         let existing = repo::local_branches(root).await;
+        let unnamed = branch.is_none();
         let branch = match branch {
             Some(branch) => {
                 if existing.iter().any(|name| name == branch) {
@@ -406,9 +522,16 @@ impl Engine {
                 }
             }
             None => {
-                let branch = branch_name::temporary();
-                branch_name::flatten_if_blocked(&branch, &existing).unwrap_or(branch)
+                let settings = self.settings();
+                let naming = settings.git.branch_naming(&project.project_id);
+                branch_name::temporary_for(naming.mode, naming.prefix, &existing)
+                    .ok_or(WorkspaceError::BranchExists)?
             }
+        };
+        let naming = if unnamed || branch_name::is_temporary(&branch) {
+            BranchName::Temporary
+        } else {
+            BranchName::Final
         };
         let directory = directory::resolve(
             &self.settings().worktrees_directory,
@@ -419,24 +542,36 @@ impl Engine {
             .ok_or(DirectoryError::Unavailable)?;
         let tree = Worktree::new(path, branch);
         self.store()
-            .claim_setup_checkout(setup, root, &tree, &base.oid, &base.oid)?;
+            .claim_setup_checkout(setup, root, &tree, &base.oid, &base.oid, naming)?;
         if let Some(id) = setup {
             self.publish_setup(id)?;
             registration::create_claimed_branch(root, &tree, &base.oid)
                 .await
                 .map_err(WorkspaceError::Create)?;
-            registration::checkout_branch(root, &tree, base.tracking.as_deref())
-                .await
-                .map_err(WorkspaceError::Create)?;
-            return Ok(tree);
-        }
-        if let Err(error) =
-            registration::add(root, &tree, &base.oid, base.tracking.as_deref()).await
+            registration::checkout_branch(
+                root,
+                &tree,
+                base.tracking.as_deref(),
+                patterns.as_deref(),
+            )
+            .await
+            .map_err(WorkspaceError::Create)?;
+        } else if let Err(error) = registration::add(
+            root,
+            &tree,
+            &base.oid,
+            base.tracking.as_deref(),
+            patterns.as_deref(),
+        )
+        .await
         {
             self.rollback_worktree_claim(root, &tree).await;
             return Err(WorkspaceError::Create(error));
         }
-        Ok(tree)
+        drop(_repo);
+        self.prepare_submodules(&tree.path, &base.common, setup)
+            .await?;
+        Ok((tree, naming))
     }
 }
 
@@ -504,6 +639,35 @@ mod tests {
             created_by: Default::default(),
             creation_source: Default::default(),
         }
+    }
+
+    #[tokio::test]
+    async fn a_missing_remote_base_uses_the_local_branch() {
+        let Fixture {
+            _directory: directory,
+            repo,
+            ..
+        } = fixture().await;
+        let remote = directory.path().join("remote.git");
+        repo::git(
+            directory.path(),
+            &["init", "-q", "--bare", remote.to_str().unwrap()],
+        )
+        .await
+        .unwrap();
+        repo::git(
+            &repo,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        )
+        .await
+        .unwrap();
+        let local = repo::head(&repo).await.unwrap();
+        let base = Engine::resolve_worktree_base(&repo, &"main".into(), true)
+            .await
+            .unwrap();
+        assert_eq!(base.oid, local);
+        assert!(!base.remote);
+        assert!(base.tracking.is_none());
     }
 
     #[tokio::test]

@@ -63,7 +63,7 @@ impl Engine {
         )))
     }
 
-    pub(super) fn search_root(&self, root: WorkspaceSearchRoot) -> Result<PathBuf, RpcError> {
+    pub(crate) fn search_root(&self, root: WorkspaceSearchRoot) -> Result<PathBuf, RpcError> {
         match root {
             WorkspaceSearchRoot::ThreadId(id) => self.thread_workspace(&id),
             WorkspaceSearchRoot::ProjectId(id) => {
@@ -77,6 +77,16 @@ impl Engine {
         self.thread_git(&params.thread_id)?
             .diff(params, checkpoints)
             .await
+    }
+
+    pub(crate) async fn git_history(
+        &self,
+        params: &s1_protocol::git_history::GitHistoryParams,
+    ) -> Result<s1_protocol::git_history::GitHistory, RpcError> {
+        let git = self.thread_git(&params.thread_id)?;
+        let thread = self.store().thread(&params.thread_id)?;
+        let members = self.store().threads()?;
+        git.history(params, &thread, &members).await
     }
 
     pub(crate) async fn refresh_git_status(

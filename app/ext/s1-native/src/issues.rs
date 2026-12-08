@@ -1,0 +1,204 @@
+use nsh_core::prelude::*;
+use s1_protocol::issue::{
+    IssueComment, IssueDetail, IssuePullRequest, IssueState, LinkThreadIssueParams,
+    SetThreadIssueStateParams, ThreadIssueKey, ThreadIssueLink, ThreadIssueRef,
+};
+use s1_protocol::ops::{
+    Empty, ThreadIssueGet, ThreadIssueSetState, ThreadLinkIssue, ThreadUnlinkIssue,
+};
+use s1_protocol::source_control::SourceControlProviderKind;
+
+use crate::bridge::{Bridge, view_from};
+use crate::codes::{FailureCode, IssueStateCategory};
+use crate::rpc;
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct IssueKeyView {
+    pub host: String,
+    pub scope: String,
+    pub key: String,
+}
+
+impl IssueKeyView {
+    fn target(self, thread_id: String) -> ThreadIssueRef {
+        ThreadIssueRef {
+            thread_id: s1_protocol::ThreadId::from_raw(thread_id),
+            key: ThreadIssueKey {
+                tracker: SourceControlProviderKind::GitHub,
+                host: self.host,
+                scope: self.scope,
+                key: self.key,
+            },
+        }
+    }
+}
+
+view_from!(ThreadIssueKey => IssueKeyView { host, scope, key });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ThreadIssueView {
+    pub key: IssueKeyView,
+    pub url: String,
+    pub display_key: String,
+    pub title: String,
+}
+
+view_from!(ThreadIssueLink => ThreadIssueView { key, url, display_key, title });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct IssueStateView {
+    pub category: IssueStateCategory,
+    pub name: String,
+}
+
+view_from!(IssueState => IssueStateView { category, name });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct IssueCommentView {
+    pub id: String,
+    pub author: Option<String>,
+    pub body: String,
+}
+
+view_from!(IssueComment => IssueCommentView { id, author, body });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct IssuePullRequestView {
+    pub url: String,
+    pub title: String,
+}
+
+view_from!(IssuePullRequest => IssuePullRequestView { url, title });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct IssueDetailView {
+    pub title: String,
+    pub state: IssueStateView,
+    pub states: Vec<IssueStateView>,
+    pub can_set_state: bool,
+    pub author: Option<String>,
+    pub labels: Vec<String>,
+    pub assignees: Vec<String>,
+    pub body: String,
+    pub comments: Vec<IssueCommentView>,
+    pub comments_truncated: bool,
+    pub linked_pull_requests: Vec<IssuePullRequestView>,
+}
+
+impl From<IssueDetail> for IssueDetailView {
+    fn from(detail: IssueDetail) -> Self {
+        Self {
+            title: detail.summary.title,
+            state: detail.summary.state.into(),
+            states: detail.states.bridge(),
+            can_set_state: detail.can_set_state,
+            author: detail.summary.author,
+            labels: detail.summary.labels,
+            assignees: detail.summary.assignees,
+            body: detail.body,
+            comments: detail.comments.bridge(),
+            comments_truncated: detail.comments_truncated,
+            linked_pull_requests: detail.linked_pull_requests.bridge(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum IssueFailure {
+    Reference,
+    Tracker,
+    ReadOnly,
+    State,
+    ClosedReason,
+    MissingTool,
+    Unauthenticated,
+    RateLimited,
+    NotFound,
+    Disconnected,
+    Failed,
+}
+
+impl From<rpc::Failure> for IssueFailure {
+    fn from(error: rpc::Failure) -> Self {
+        match error.text("reason") {
+            Some("issue_reference") => Self::Reference,
+            Some("issue_tracker") => Self::Tracker,
+            Some("issue_read_only") => Self::ReadOnly,
+            Some("issue_state") => Self::State,
+            Some("issue_closed_reason") => Self::ClosedReason,
+            Some("missing-tool") => Self::MissingTool,
+            Some("unauthenticated") => Self::Unauthenticated,
+            Some("rate-limited") => Self::RateLimited,
+            Some("not-found" | "issue_link") => Self::NotFound,
+            Some(_) | None if error.code == FailureCode::Disconnected => Self::Disconnected,
+            Some(_) | None => Self::Failed,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct IssueActionResult {
+    pub error: Option<IssueFailure>,
+}
+
+impl From<Result<Empty, rpc::Failure>> for IssueActionResult {
+    fn from(result: Result<Empty, rpc::Failure>) -> Self {
+        Self {
+            error: result.err().map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct IssueLoad {
+    pub detail: Option<IssueDetailView>,
+    pub error: Option<IssueFailure>,
+}
+
+pub async fn load(env_id: &str, thread_id: String, key: IssueKeyView) -> IssueLoad {
+    match rpc::call::<ThreadIssueGet>(env_id, &key.target(thread_id)).await {
+        Ok(detail) => IssueLoad {
+            detail: Some((*detail).into()),
+            error: None,
+        },
+        Err(error) => IssueLoad {
+            detail: None,
+            error: Some(error.into()),
+        },
+    }
+}
+
+pub async fn link(env_id: &str, thread_id: String, url: String) -> IssueActionResult {
+    rpc::call::<ThreadLinkIssue>(
+        env_id,
+        &LinkThreadIssueParams {
+            thread_id: s1_protocol::ThreadId::from_raw(thread_id),
+            url,
+        },
+    )
+    .await
+    .into()
+}
+
+pub async fn unlink(env_id: &str, thread_id: String, key: IssueKeyView) -> IssueActionResult {
+    rpc::call::<ThreadUnlinkIssue>(env_id, &key.target(thread_id))
+        .await
+        .into()
+}
+
+pub async fn set_state(
+    env_id: &str,
+    thread_id: String,
+    key: IssueKeyView,
+    state: String,
+) -> IssueActionResult {
+    rpc::call::<ThreadIssueSetState>(
+        env_id,
+        &SetThreadIssueStateParams {
+            target: key.target(thread_id),
+            state,
+        },
+    )
+    .await
+    .into()
+}

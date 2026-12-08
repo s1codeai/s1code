@@ -265,6 +265,12 @@ impl Engine {
         }
 
         let tree = Worktree::new(PathBuf::from(path), plan.branch);
+        let patterns = super::sparse::read_patterns(
+            repository,
+            &plan.oid,
+            project.worktree_sparse_patterns_path.as_deref(),
+        )
+        .await?;
         let preserved_base = self
             .store()
             .worktree_provision(&tree.path)?
@@ -280,9 +286,9 @@ impl Engine {
                 .claim_worktree(repository, &tree, &preserved_base, &plan.oid)
                 .map_err(|error| repo::GitError::Failed(error.to_string()))?;
             let added = if plan.create_branch {
-                registration::add(repository, &tree, &plan.oid, None).await
+                registration::add(repository, &tree, &plan.oid, None, patterns.as_deref()).await
             } else {
-                registration::add_registered(repository, &tree).await
+                registration::add_registered(repository, &tree, patterns.as_deref()).await
             };
             if let Err(error) = added {
                 self.store()
@@ -290,12 +296,9 @@ impl Engine {
                     .map_err(|error| repo::GitError::Failed(error.to_string()))?;
                 return Err(error);
             }
-            if !self.release_worktree_claim(repository, &tree).await {
-                return Err(repo::GitError::Failed(
-                    "worktree ownership could not be finalized".into(),
-                ));
-            }
-            Ok(())
+            drop(_repo);
+            self.finish_restored_worktree(repository, &tree, common.as_deref())
+                .await
         }
         .await;
         if let Err(error) = result {
@@ -308,8 +311,26 @@ impl Engine {
             return Err(unavailable(path, status));
         }
         self.publish_worktree_recovery(path, None)?;
-        drop(_repo);
         let _ = crate::git::thread_status::refresh_thread(self.runtime_shared(), id).await;
+        Ok(())
+    }
+
+    async fn finish_restored_worktree(
+        &self,
+        repository: &Path,
+        tree: &Worktree,
+        common: Option<&Path>,
+    ) -> Result<(), repo::GitError> {
+        if let Some(common) = common {
+            self.prepare_submodules(&tree.path, common, None)
+                .await
+                .map_err(|error| repo::GitError::Failed(error.to_string()))?;
+        }
+        if !self.release_worktree_claim(repository, tree).await {
+            return Err(repo::GitError::Failed(
+                "worktree ownership could not be finalized".into(),
+            ));
+        }
         Ok(())
     }
 }

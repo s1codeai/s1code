@@ -151,14 +151,14 @@ function CreateLinkDialog(props: { envId: string; canServe: boolean; onClose: ()
       testID="sharing-create-dialog"
       open
       title={t("sharing.createTitle")}
-      closeLabel={t("common.close")}
+      dismissLabel={link() === null ? t("common.cancel") : t("common.close")}
+      dismissTestID={link() === null ? "sharing-create-cancel" : "sharing-create-close"}
       onOpen={() => {}}
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
       actions={
-        <If when={link() === null} else={<Button variant="solid" label={t("common.close")} onPress={props.onClose} testID="sharing-create-close" />}>
-          <Button label={t("common.cancel")} onPress={props.onClose} />
+        <If when={link() === null}>
           <Button variant="solid" label={t("sharing.create")} busy={create.busy()} disabled={create.busy()} onPress={() => void create()} testID="sharing-create-link" />
         </If>
       }
@@ -388,16 +388,13 @@ function RevokeDeviceDialog(props: { request: { envId: string; device: ConnectDe
       testID="connect-revoke-dialog"
       open={props.request !== null}
       title={t("connect.revokeTitle")}
-      closeLabel={t("common.close")}
+      dismissLabel={t("common.cancel")}
       onOpen={() => requireApproval.set(true)}
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
       actions={
-        <>
-          <Button label={t("common.cancel")} onPress={props.onClose} />
-          <Button variant="danger" label={t("sharing.revoke")} onPress={revoke} testID="connect-revoke-confirm" />
-        </>
+        <Button variant="danger" label={t("sharing.revoke")} onPress={revoke} testID="connect-revoke-confirm" />
       }
     >
       <View class="gap-3">

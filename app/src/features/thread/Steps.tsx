@@ -233,8 +233,10 @@ function GenericDetail(props: { value: ItemView }) {
         </View>
       </If>
       <If when={props.value.webResults.length > 0}><SearchResults value={props.value} /></If>
-      <If when={formatted().length > 0}>
-        <CodeText text={formatted()} />
+      <If when={props.value.pushHookApprovalUnavailable} else={
+        <If when={formatted().length > 0}><CodeText text={formatted()} /></If>
+      }>
+        <Txt size="step" tone="destructive">{t("detail.pushHookApprovalUnavailable")}</Txt>
       </If>
     </View>
   );

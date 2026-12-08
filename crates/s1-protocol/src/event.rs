@@ -120,6 +120,9 @@ pub enum ThreadEvent {
     RolledBack {
         turn_ids: Vec<TurnId>,
     },
+    GitActionProgress {
+        progress: Box<crate::git_action::GitActionProgressEvent>,
+    },
 }
 
 impl ThreadEvent {
@@ -139,6 +142,7 @@ impl ThreadEvent {
             Self::System { .. } => "system",
             Self::Checkpoint { .. } => "checkpoint",
             Self::RolledBack { .. } => "rolled_back",
+            Self::GitActionProgress { .. } => "git_action_progress",
         }
     }
 
@@ -188,6 +192,9 @@ pub enum EnvEvent {
     ProjectRemoved {
         project_id: ProjectId,
     },
+    ProjectClonesChanged {
+        clones: Vec<crate::project_clone::ProjectCloneSnapshot>,
+    },
     ThreadUpserted {
         thread: Box<ThreadSummary>,
     },
@@ -206,13 +213,17 @@ pub enum EnvEvent {
         agents: Vec<AgentInfo>,
     },
     SettingsChanged {
-        settings: Settings,
+        settings: Box<Settings>,
     },
     WorktreeCleanupUpdated {
         report: crate::worktree::WorktreeCleanupReport,
     },
     WorktreeDiskPressureChanged {
         pressure: Option<crate::worktree::WorktreeDiskPressure>,
+    },
+    GitAutoPulled {
+        project_id: ProjectId,
+        result: crate::workbench::GitPullResult,
     },
 }
 

@@ -1,10 +1,12 @@
 pub mod attachments;
 pub mod background;
 pub mod capabilities;
+mod issues;
 pub mod launch;
 pub mod manage;
 pub mod messaging;
 pub mod projects;
+pub mod pull_requests;
 pub mod queue;
 pub mod search;
 pub mod status;
@@ -40,6 +42,7 @@ s1_protocol::string_enum! {
         ThreadRead => "s1_thread_read",
         ProjectList => "s1_project_list",
         ProjectRead => "s1_project_read",
+        ProjectClone => "s1_project_clone",
         ThreadSend => "s1_thread_send",
         ThreadWait => "s1_thread_wait",
         ThreadInterrupt => "s1_thread_interrupt",
@@ -61,12 +64,73 @@ s1_protocol::string_enum! {
         ThreadSendAttachments => "s1_thread_send_attachments",
         BackgroundWait => "s1_background_wait",
         WorkflowStop => "s1_workflow_stop",
+        LinkPullRequest => "link_pull_request",
+        LinkPullRequests => "link_pull_requests",
+        UnlinkPullRequest => "unlink_pull_request",
+        UnlinkPullRequests => "unlink_pull_requests",
+        ListThreadPullRequests => "list_thread_pull_requests",
+        ReadPullRequest => "pull_request_read",
+        CreatePullRequest => "pull_request_create",
+        UpdatePullRequest => "pull_request_update",
+        MergePullRequest => "pull_request_merge",
+        RespondToPullRequest => "pull_request_respond",
+        ReviewPullRequest => "pull_request_review",
+        WatchPullRequest => "watch_pull_request",
+        UnwatchPullRequest => "unwatch_pull_request",
+        CiLogs => "ci_logs",
+        CiRerun => "ci_rerun",
+        ListIssues => "list_issues",
+        ReadIssue => "read_issue",
+        CreateIssue => "create_issue",
+        CommentOnIssue => "comment_on_issue",
+        SetIssueState => "set_issue_state",
+        LinkIssue => "link_issue",
+        UnlinkIssue => "unlink_issue",
+        ListThreadIssues => "list_thread_issues",
+    }
+}
+
+impl ToolName {
+    pub fn issue(self) -> bool {
+        matches!(
+            self,
+            Self::ListIssues
+                | Self::ReadIssue
+                | Self::CreateIssue
+                | Self::CommentOnIssue
+                | Self::SetIssueState
+                | Self::LinkIssue
+                | Self::UnlinkIssue
+                | Self::ListThreadIssues
+        )
+    }
+
+    pub fn pull_request(self) -> bool {
+        matches!(
+            self,
+            Self::LinkPullRequest
+                | Self::LinkPullRequests
+                | Self::UnlinkPullRequest
+                | Self::UnlinkPullRequests
+                | Self::ListThreadPullRequests
+                | Self::ReadPullRequest
+                | Self::CreatePullRequest
+                | Self::UpdatePullRequest
+                | Self::MergePullRequest
+                | Self::RespondToPullRequest
+                | Self::ReviewPullRequest
+                | Self::WatchPullRequest
+                | Self::UnwatchPullRequest
+                | Self::CiLogs
+                | Self::CiRerun
+        )
     }
 }
 
 pub struct Context<'a> {
     pub engine: &'a Arc<Engine>,
     pub scope: &'a Scope,
+    pub(super) push_approval: super::push_approval::ClientInput<'a>,
 }
 
 impl Context<'_> {
@@ -165,6 +229,16 @@ impl Context<'_> {
     }
 }
 
+impl<'a> Context<'a> {
+    pub fn new(engine: &'a Arc<Engine>, scope: &'a Scope) -> Self {
+        Self {
+            engine,
+            scope,
+            push_approval: Default::default(),
+        }
+    }
+}
+
 pub fn delegated_from(sender: &ThreadSummary) -> DelegatedFrom {
     DelegatedFrom {
         parent_thread_id: sender.thread_id.clone(),
@@ -218,6 +292,7 @@ pub fn parse_thread_link(text: &str) -> Option<ThreadId> {
 pub enum CallError {
     Arguments(String),
     Failed(ToolError),
+    InputRequired(rmcp::model::InputRequiredResult),
 }
 
 impl From<ToolError> for CallError {
@@ -236,6 +311,7 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ThreadRead => encode(threads::read(cx, decode(args)?)),
         ToolName::ProjectList => encode(projects::list(cx, decode(args)?)),
         ToolName::ProjectRead => encode(projects::read(cx, decode(args)?)),
+        ToolName::ProjectClone => encode(projects::clone(cx, decode(args)?).await),
         ToolName::ThreadSend => encode(messaging::send(cx, decode(args)?).await),
         ToolName::ThreadWait => encode(messaging::wait(cx, decode(args)?).await),
         ToolName::ThreadInterrupt => encode(messaging::interrupt(cx, decode(args)?)),
@@ -259,6 +335,29 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         }
         ToolName::BackgroundWait => encode(background::background_wait(cx, decode(args)?)),
         ToolName::WorkflowStop => encode(background::workflow_stop(cx, decode(args)?)),
+        ToolName::LinkPullRequest => encode(pull_requests::link(cx, decode(args)?).await),
+        ToolName::LinkPullRequests => encode(pull_requests::link_many(cx, decode(args)?)),
+        ToolName::UnlinkPullRequest => encode(pull_requests::unlink(cx, decode(args)?).await),
+        ToolName::UnlinkPullRequests => encode(pull_requests::unlink_many(cx, decode(args)?)),
+        ToolName::ListThreadPullRequests => encode(pull_requests::list(cx, decode(args)?)),
+        ToolName::ReadPullRequest => encode(pull_requests::read(cx, decode(args)?).await),
+        ToolName::CreatePullRequest => encode(Ok(pull_requests::create(cx, decode(args)?).await?)),
+        ToolName::UpdatePullRequest => encode(pull_requests::update(cx, decode(args)?).await),
+        ToolName::MergePullRequest => encode(pull_requests::merge(cx, decode(args)?).await),
+        ToolName::RespondToPullRequest => encode(pull_requests::respond(cx, decode(args)?).await),
+        ToolName::ReviewPullRequest => encode(pull_requests::review(cx, decode(args)?).await),
+        ToolName::WatchPullRequest => encode(pull_requests::watch(cx, decode(args)?).await),
+        ToolName::UnwatchPullRequest => encode(pull_requests::unwatch(cx, decode(args)?).await),
+        ToolName::CiLogs => encode(pull_requests::ci_logs(cx, decode(args)?).await),
+        ToolName::CiRerun => encode(pull_requests::ci_rerun(cx, decode(args)?).await),
+        ToolName::ListIssues => encode(issues::list(cx, decode(args)?).await),
+        ToolName::ReadIssue => encode(issues::read(cx, decode(args)?).await),
+        ToolName::CreateIssue => encode(issues::create(cx, decode(args)?).await),
+        ToolName::CommentOnIssue => encode(issues::comment(cx, decode(args)?).await),
+        ToolName::SetIssueState => encode(issues::set_state(cx, decode(args)?).await),
+        ToolName::LinkIssue => encode(issues::link(cx, decode(args)?).await),
+        ToolName::UnlinkIssue => encode(issues::unlink(cx, decode(args)?).await),
+        ToolName::ListThreadIssues => encode(issues::list_thread(cx, decode(args)?)),
     }
 }
 

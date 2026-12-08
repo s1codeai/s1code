@@ -13,6 +13,32 @@ async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Pro
 }
 
 for (const locale of ["en", "zh-CN"]) {
+  test(`source control discovery in ${locale}`, async () => {
+    const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale } });
+    await app.waitFor("id:sidebar", { timeout: 20000 });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-source-control");
+    await app.waitFor("id:settings-source-control-git");
+    await app.waitFor("id:settings-source-control-github");
+    expect(app.texts().some((text) => /(?:Version|版本) \d+\.\d+/.test(text))).toBe(true);
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`app/shots/m7-1-source-control-after-${locale}-${theme}.png`);
+    }
+    await app.press("id:settings-source-control-github");
+    await app.waitFor("id:github-app-sign-in");
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`app/shots/b3-github-${locale}-${theme}.png`);
+    }
+    await app.press("id:settings-nav-workspaces");
+    await app.waitFor("id:setting-worktrees-start-from-origin");
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`app/shots/b3-worktrees-${locale}-${theme}.png`);
+    }
+  }, 30000);
+
   test(`provider overview, setup, and model tiers in ${locale}`, async () => {
     const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale } });
     const name = locale === "en" ? "Codex Work" : "Codex Studio";
@@ -110,7 +136,7 @@ test("live settings pages", async () => {
   await capture(app, "02-general-select-open");
   await app.press("id:setting-locale-en");
   await app.waitFor("text:Interface language");
-  for (const page of ["providers", "chat", "workspaces", "archived", "shortcuts", "environment", "about"]) {
+  for (const page of ["providers", "chat", "workspaces", "source-control", "archived", "shortcuts", "environment", "about"]) {
     await app.press(`id:settings-nav-${page}`);
     await app.waitFor(`id:settings-page-${page}`);
     await capture(app, `03-${page}`);
@@ -137,3 +163,32 @@ test("a disabled provider explains why an existing chat cannot continue", async 
   await app.waitFor("text:This provider is disabled. Enable it in Settings › Providers.");
   await app.screenshot(`${shots}-provider-disabled-turn.png`);
 }, 60000);
+
+test("Git settings and commands precede matching conversation titles in search", async () => {
+  const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale: "en" } });
+  const collision = "git github branch commit conversation 16";
+  await app.waitFor(`id:sidebar >> text:${collision}`);
+  await app.press(`id:sidebar >> text:${collision}`);
+  await app.waitFor(`id:thread-title >> text:${collision}`);
+  for (const [query, setting] of [
+    ["git", "Git"],
+    ["github", "GitHub"],
+    ["branch", "Worktree branch naming"],
+    ["commit", "Commit, pull request, and branch writing"],
+  ] as const) {
+    await app.keyboard.press("mod+k");
+    await app.waitFor("id:search-dialog");
+    await app.type("id:search-command", query);
+    await app.waitFor("id:search-dialog >> text:Git settings");
+    await app.waitFor("id:search-dialog >> text:Git commands");
+    await app.waitFor(`id:search-dialog >> text:${setting}`);
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`app/shots/b3-search-${query}-${theme}.png`);
+    }
+    await app.keyboard.press("enter");
+    await app.waitFor("id:settings");
+    await app.press("id:settings-back");
+    await app.waitFor("id:settings", { state: "gone" });
+  }
+}, 30000);

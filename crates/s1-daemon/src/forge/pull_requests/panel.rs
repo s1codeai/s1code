@@ -1,0 +1,221 @@
+use std::collections::BTreeSet;
+use std::num::NonZeroU32;
+
+use s1_protocol::pull_request::panel::{
+    PullRequestPanel, PullRequestPanelCommit, PullRequestPanelReview, PullRequestPanelTab,
+};
+use s1_protocol::pull_request::tools::{PullRequestReadSection, ReadPullRequestInput};
+use s1_protocol::pull_request::{PullRequestCheck, PullRequestChecksState};
+use serde::Deserialize;
+use serde_json::json;
+
+use super::{
+    ActivityCursor, Error, Forge, GraphQlRequest, Nodes, Priority, Repository, check_counts,
+    conversation,
+};
+
+const COMMITS: &str =
+    "query PullRequestCommits($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      commits(first: 50, after: $cursor) {
+        pageInfo { endCursor hasNextPage }
+        nodes { commit { oid messageHeadline author { name user { login } } } }
+      }
+    }
+  }
+}";
+
+#[derive(Deserialize)]
+struct CommitsAnswer {
+    repository: Option<CommitRepository>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CommitRepository {
+    pull_request: Option<CommitList>,
+}
+
+#[derive(Deserialize)]
+struct CommitList {
+    commits: Nodes<CommitNode>,
+}
+
+#[derive(Deserialize)]
+struct CommitNode {
+    commit: CommitDetail,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CommitDetail {
+    oid: String,
+    message_headline: String,
+    author: Option<CommitAuthor>,
+}
+
+#[derive(Deserialize)]
+struct CommitAuthor {
+    name: Option<String>,
+    user: Option<CommitUser>,
+}
+
+#[derive(Deserialize)]
+struct CommitUser {
+    login: String,
+}
+
+impl Forge {
+    pub(crate) async fn pull_request_panel(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        tab: PullRequestPanelTab,
+        cursor: Option<&str>,
+    ) -> Result<PullRequestPanel, Error> {
+        let reviews = tab == PullRequestPanelTab::Reviews;
+        let mut detail = self
+            .pull_request(
+                repo,
+                number,
+                &ReadPullRequestInput {
+                    target: Default::default(),
+                    include: reviews.then_some(vec![
+                        PullRequestReadSection::Threads,
+                        PullRequestReadSection::Comments,
+                    ]),
+                    include_resolved: Some(true),
+                    cursor: if reviews {
+                        cursor.map(str::to_owned)
+                    } else {
+                        None
+                    },
+                },
+            )
+            .await?;
+        let can_mark_ready = detail.can_mark_ready();
+        let (checks, incomplete) = detail.node.checks();
+        detail.snapshot.checks_state = checks_state(&checks, incomplete);
+        let mut panel = PullRequestPanel {
+            snapshot: detail.snapshot,
+            body: None,
+            head_sha: detail.node.head_ref_oid.take(),
+            merge_methods: detail.merge_methods,
+            can_mark_ready,
+            checks,
+            patch: None,
+            commits: Vec::new(),
+            reviews: Vec::new(),
+            next_cursor: None,
+        };
+        match tab {
+            PullRequestPanelTab::Description => panel.body = detail.node.body,
+            PullRequestPanelTab::Changes => {
+                let diff = self.pull_request_diff(repo, number, cursor).await?;
+                panel.patch = Some(diff.patch);
+                panel.next_cursor = diff.next_cursor;
+            }
+            PullRequestPanelTab::Commits => {
+                (panel.commits, panel.next_cursor) =
+                    self.pull_request_commits(repo, number, cursor).await?;
+            }
+            PullRequestPanelTab::Checks => {}
+            PullRequestPanelTab::Reviews => {
+                if let Some(activity) = conversation(
+                    &mut detail.node,
+                    &BTreeSet::from(["threads", "comments"]),
+                    true,
+                    ActivityCursor::read(cursor)?.as_ref(),
+                )? {
+                    panel.next_cursor = activity.next_cursor;
+                    panel
+                        .reviews
+                        .extend(activity.comments.into_iter().flatten().map(|comment| {
+                            PullRequestPanelReview {
+                                id: comment.id,
+                                author: comment.comment.author,
+                                body: comment.comment.body,
+                                created_at: comment.comment.created_at,
+                                state: comment.review_state,
+                                path: comment.path,
+                                line: None,
+                            }
+                        }));
+                    panel
+                        .reviews
+                        .extend(
+                            activity
+                                .review_threads
+                                .into_iter()
+                                .flatten()
+                                .flat_map(|thread| {
+                                    thread.comments.into_iter().enumerate().map(
+                                        move |(index, comment)| PullRequestPanelReview {
+                                            id: format!("{}:{index}", thread.id),
+                                            author: comment.author,
+                                            body: comment.body,
+                                            created_at: comment.created_at,
+                                            state: None,
+                                            path: Some(thread.path.clone()),
+                                            line: thread.line.map(NonZeroU32::get),
+                                        },
+                                    )
+                                }),
+                        );
+                    panel
+                        .reviews
+                        .sort_by(|a, b| a.created_at.cmp(&b.created_at));
+                }
+            }
+        }
+        Ok(panel)
+    }
+
+    async fn pull_request_commits(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<PullRequestPanelCommit>, Option<String>), Error> {
+        let answer: CommitsAnswer = self.graphql(&repo.host, Priority::Interactive, &GraphQlRequest {
+            query: COMMITS, operation_name: "PullRequestCommits",
+            variables: json!({"owner": repo.owner, "name": repo.name, "number": number, "cursor": cursor}),
+        }).await?;
+        let commits = answer
+            .repository
+            .and_then(|repository| repository.pull_request)
+            .ok_or(Error::NotFound)?
+            .commits;
+        let next = commits.cursor();
+        let commits = commits
+            .nodes
+            .into_iter()
+            .map(|node| PullRequestPanelCommit {
+                sha: node.commit.oid,
+                title: node.commit.message_headline,
+                author: node
+                    .commit
+                    .author
+                    .and_then(|author| author.user.map(|user| user.login).or(author.name)),
+            })
+            .collect();
+        Ok((commits, next))
+    }
+}
+
+pub(super) fn checks_state(
+    checks: &[PullRequestCheck],
+    incomplete: bool,
+) -> Option<PullRequestChecksState> {
+    let counts = check_counts(checks, incomplete);
+    if !counts.failed.is_empty() {
+        Some(PullRequestChecksState::Failing)
+    } else if counts.pending > 0 || incomplete {
+        Some(PullRequestChecksState::Pending)
+    } else if counts.passed > 0 {
+        Some(PullRequestChecksState::Passing)
+    } else {
+        None
+    }
+}

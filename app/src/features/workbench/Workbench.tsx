@@ -36,8 +36,11 @@ import { sideScope, ThreadScopeContext } from "../thread/scope";
 import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, bringToMainChat, paneThread, sideChatAnswer, type LauncherKind } from "./actions";
 import { describePane, paneBadge, terminalNumber, type ChatPane, type TerminalPane } from "./tabs";
 import { DiffPanel } from "./DiffPanel";
+import { HistoryPanel } from "./HistoryPanel";
 import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
+import { PullRequestPanel } from "./PullRequestPanel";
+import { IssuePanel } from "./IssuePanel";
 import { PanelBar } from "../../ui/PanelBar";
 import { shortcuts } from "../../shared/shortcuts";
 
@@ -47,6 +50,50 @@ function filePane(pane: WorkbenchPane) {
 
 function chatPane(pane: WorkbenchPane) {
   return pane.kind === "chat" ? pane : null;
+}
+
+function prPane(pane: WorkbenchPane) {
+  return pane.kind === "pr" ? pane : null;
+}
+
+function issuePane(pane: WorkbenchPane) {
+  return pane.kind === "issue" ? pane : null;
+}
+
+function IssuePane(props: { url: string }) {
+  const issue = () => currentThread()?.issues.find((link) => link.url === props.url);
+  return (
+    <If when={currentThread()}>
+      {(thread) => (
+        <If when={issue()} else={<View class="p-4"><Txt tone="3">{t("issue.noLink")}</Txt></View>}>
+          {(link) => <IssuePanel thread={thread()} issue={link()} />}
+        </If>
+      )}
+    </If>
+  );
+}
+
+function PullRequestPane(props: { pane: Extract<WorkbenchPane, { kind: "pr" }> }) {
+  const pr = () => {
+    const links = currentThread()?.pullRequests;
+    const linked = links?.find((candidate) => candidate.url === props.pane.url);
+    if (linked) return linked;
+    const anchor = links?.find((candidate) => candidate.url === props.pane.stackAnchor);
+    if (!anchor) return null;
+    return {
+      host: anchor.host, repository: anchor.repository, number: props.pane.number, url: props.pane.url,
+      isDraft: false,
+    };
+  };
+  return (
+    <If when={currentThread()}>
+      {(thread) => (
+        <If when={pr()} else={<View class="p-4"><Txt tone="3">{t("pr.noLink")}</Txt></View>}>
+          {(linked) => <PullRequestPanel thread={thread()} pr={linked()} />}
+        </If>
+      )}
+    </If>
+  );
 }
 
 function isTerminalPane(pane: WorkbenchPane): pane is TerminalPane {
@@ -270,8 +317,17 @@ export function Workbench() {
             <If when={pane().kind === "changes"}>
               <DiffPanel width={width()} />
             </If>
+            <If when={workbenchPanes().some((entry) => entry.kind === "history")}>
+              <HistoryPanel active={pane().kind === "history"} />
+            </If>
             <If when={pane().kind === "files" || pane().kind === "file"}>
               <FilesPanel path={filePane(pane())?.path ?? null} />
+            </If>
+            <If when={prPane(pane())}>
+              {(pr) => <PullRequestPane pane={pr()} />}
+            </If>
+            <If when={issuePane(pane())}>
+              {(issue) => <IssuePane url={issue().url} />}
             </If>
             <Each of={workbenchPanes().filter(isTerminalPane)} key={(candidate) => candidate.id}>
               {(terminal) => (

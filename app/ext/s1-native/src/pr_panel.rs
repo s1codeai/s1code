@@ -1,0 +1,322 @@
+use std::num::NonZeroU32;
+
+use nsh_core::prelude::*;
+use s1_protocol::ids::ThreadId;
+use s1_protocol::ops::{
+    PullRequestPanelAct, PullRequestPanelGet, PullRequestPanelStackGet, PullRequestStackRebase,
+};
+use s1_protocol::pull_request::panel::{
+    PullRequestPanel, PullRequestPanelAction, PullRequestPanelActionRequest,
+    PullRequestPanelCommit, PullRequestPanelRequest, PullRequestPanelReview, PullRequestPanelStack,
+    PullRequestPanelStackLayer, PullRequestPanelTarget, PullRequestStackRebaseRequest,
+};
+use s1_protocol::pull_request::{PullRequestCheck, PullRequestStackHead, ThreadPullRequestKey};
+
+use crate::actions;
+use crate::bridge::{ActionResult, Bridge, view_from};
+use crate::codes::{
+    FailureCode, PullRequestCheckStatus, PullRequestChecksState, PullRequestMergeMethod,
+    PullRequestMergeability, PullRequestPanelStackKind, PullRequestPanelTab, PullRequestState,
+};
+use crate::rpc;
+
+#[derive(Debug, Clone, JsObject)]
+pub struct PullRequestPanelKey {
+    pub host: String,
+    pub repository: String,
+    pub number: u32,
+}
+
+impl PullRequestPanelKey {
+    fn target(self, thread_id: String) -> Option<PullRequestPanelTarget> {
+        Some(PullRequestPanelTarget {
+            thread_id: ThreadId::from_raw(thread_id),
+            key: ThreadPullRequestKey {
+                host: self.host,
+                repository: self.repository,
+                number: NonZeroU32::new(self.number)?,
+            },
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PanelCheckView {
+    pub name: String,
+    pub status: PullRequestCheckStatus,
+    pub description: Option<String>,
+    pub url: Option<String>,
+}
+
+view_from!(PullRequestCheck => PanelCheckView { name, status, description, url });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PanelCommitView {
+    pub sha: String,
+    pub title: String,
+    pub author: Option<String>,
+}
+
+view_from!(PullRequestPanelCommit => PanelCommitView { sha, title, author });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PanelReviewView {
+    pub id: String,
+    pub author: Option<String>,
+    pub body: String,
+    pub created_at: String,
+    pub state: Option<String>,
+    pub path: Option<String>,
+    pub line: Option<u32>,
+}
+
+view_from!(PullRequestPanelReview => PanelReviewView { id, author, body, created_at, state, path, line });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PullRequestPanelView {
+    pub title: String,
+    pub body: Option<String>,
+    pub state: PullRequestState,
+    pub is_draft: bool,
+    pub head_branch: String,
+    pub base_branch: String,
+    pub checks_state: Option<PullRequestChecksState>,
+    pub mergeability: Option<PullRequestMergeability>,
+    pub head_sha: Option<String>,
+    pub merge_methods: Vec<PullRequestMergeMethod>,
+    pub can_mark_ready: bool,
+    pub checks: Vec<PanelCheckView>,
+    pub patch: Option<String>,
+    pub commits: Vec<PanelCommitView>,
+    pub reviews: Vec<PanelReviewView>,
+    pub next_cursor: Option<String>,
+}
+
+impl From<PullRequestPanel> for PullRequestPanelView {
+    fn from(panel: PullRequestPanel) -> Self {
+        Self {
+            title: panel.snapshot.title,
+            body: panel.body,
+            state: panel.snapshot.state.into(),
+            is_draft: panel.snapshot.is_draft,
+            head_branch: panel.snapshot.head_branch,
+            base_branch: panel.snapshot.base_branch,
+            checks_state: panel.snapshot.checks_state.bridge(),
+            mergeability: panel.snapshot.mergeability.bridge(),
+            head_sha: panel.head_sha,
+            merge_methods: panel.merge_methods.bridge(),
+            can_mark_ready: panel.can_mark_ready,
+            checks: panel.checks.bridge(),
+            patch: panel.patch,
+            commits: panel.commits.bridge(),
+            reviews: panel.reviews.bridge(),
+            next_cursor: panel.next_cursor,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PullRequestPanelLoad {
+    pub panel: Option<PullRequestPanelView>,
+    pub error: Option<FailureCode>,
+}
+
+pub async fn load(
+    env_id: &str,
+    thread_id: String,
+    key: PullRequestPanelKey,
+    tab: PullRequestPanelTab,
+    cursor: Option<String>,
+) -> PullRequestPanelLoad {
+    let Some(target) = key.target(thread_id) else {
+        return PullRequestPanelLoad {
+            panel: None,
+            error: Some(FailureCode::InvalidParams),
+        };
+    };
+    match rpc::call::<PullRequestPanelGet>(
+        env_id,
+        &PullRequestPanelRequest {
+            target,
+            tab: tab.into(),
+            cursor,
+        },
+    )
+    .await
+    {
+        Ok(panel) => PullRequestPanelLoad {
+            panel: Some((*panel).into()),
+            error: None,
+        },
+        Err(error) => PullRequestPanelLoad {
+            panel: None,
+            error: Some(error.code),
+        },
+    }
+}
+
+pub async fn act(
+    env_id: &str,
+    thread_id: String,
+    key: PullRequestPanelKey,
+    action: PullRequestPanelAction,
+) -> ActionResult {
+    let Some(target) = key.target(thread_id) else {
+        return ActionResult::failed(FailureCode::InvalidParams);
+    };
+    actions::perform::<PullRequestPanelAct>(
+        env_id,
+        &PullRequestPanelActionRequest { target, action },
+    )
+    .await
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PullRequestStackLayerView {
+    pub number: u32,
+    pub head_branch: String,
+    pub state: PullRequestState,
+    pub title: Option<String>,
+    pub is_draft: bool,
+    pub head_sha: Option<String>,
+    pub depth: u32,
+}
+
+impl From<PullRequestPanelStackLayer> for PullRequestStackLayerView {
+    fn from(entry: PullRequestPanelStackLayer) -> Self {
+        Self {
+            number: entry.layer.number.get(),
+            head_branch: entry.layer.head_branch,
+            state: entry.layer.state.into(),
+            title: entry.layer.title,
+            is_draft: entry.layer.is_draft.unwrap_or_default(),
+            head_sha: entry.layer.head_sha,
+            depth: entry.depth,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PullRequestPanelStackView {
+    pub kind: PullRequestPanelStackKind,
+    pub number: Option<u32>,
+    pub base: String,
+    pub layers: Vec<PullRequestStackLayerView>,
+    pub fresh: bool,
+}
+
+impl From<PullRequestPanelStack> for PullRequestPanelStackView {
+    fn from(stack: PullRequestPanelStack) -> Self {
+        Self {
+            kind: stack.kind.into(),
+            number: stack.number.map(NonZeroU32::get),
+            base: stack.base,
+            layers: stack.layers.into_iter().map(Into::into).collect(),
+            fresh: stack.fresh,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct PullRequestStackLoad {
+    pub stack: Option<PullRequestPanelStackView>,
+    pub error: Option<FailureCode>,
+}
+
+rpc::fallible!(PullRequestStackLoad);
+
+pub async fn load_stack(
+    env_id: &str,
+    thread_id: String,
+    key: PullRequestPanelKey,
+) -> PullRequestStackLoad {
+    use rpc::Fallible;
+    let Some(target) = key.target(thread_id) else {
+        return PullRequestStackLoad::failed(FailureCode::InvalidParams.into());
+    };
+    match rpc::call::<PullRequestPanelStackGet>(env_id, &target).await {
+        Ok(stack) => PullRequestStackLoad {
+            stack: stack.map(Into::into),
+            error: None,
+        },
+        Err(error) => PullRequestStackLoad::failed(error),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct StackHeadView {
+    pub number: u32,
+    pub head_sha: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct StackPinView {
+    pub number: u32,
+    pub heads: Vec<StackHeadView>,
+}
+
+impl StackPinView {
+    pub fn into_pin(self) -> Option<(NonZeroU32, Vec<PullRequestStackHead>)> {
+        let heads = self.heads.into_iter().map(|head| {
+            Some(PullRequestStackHead {
+                number: NonZeroU32::new(head.number)?,
+                head_sha: head.head_sha,
+            })
+        });
+        Some((NonZeroU32::new(self.number)?, heads.collect::<Option<_>>()?))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum StackRebaseError {
+    Changed,
+    Permission,
+    Conflict,
+    Git,
+    Failed,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct StackRebaseResult {
+    pub completed: u32,
+    pub number: Option<u32>,
+    pub error: Option<StackRebaseError>,
+}
+
+pub async fn rebase_stack(
+    env_id: &str,
+    thread_id: String,
+    key: PullRequestPanelKey,
+    pin: StackPinView,
+) -> StackRebaseResult {
+    let (Some(target), Some((stack_number, expected_stack_heads))) =
+        (key.target(thread_id), pin.into_pin())
+    else {
+        return StackRebaseResult {
+            error: Some(StackRebaseError::Failed),
+            ..StackRebaseResult::default()
+        };
+    };
+    let request = PullRequestStackRebaseRequest {
+        target,
+        stack_number,
+        expected_stack_heads,
+    };
+    match rpc::call::<PullRequestStackRebase>(env_id, &request).await {
+        Ok(completed) => StackRebaseResult {
+            completed,
+            ..StackRebaseResult::default()
+        },
+        Err(error) => StackRebaseResult {
+            completed: error.number("completed").unwrap_or_default(),
+            number: error.number("number"),
+            error: Some(match error.text("reason") {
+                Some("stack_changed") => StackRebaseError::Changed,
+                Some("stack_permission") => StackRebaseError::Permission,
+                Some("stack_conflict") => StackRebaseError::Conflict,
+                Some("stack_git") => StackRebaseError::Git,
+                Some(_) | None => StackRebaseError::Failed,
+            }),
+        },
+    }
+}
