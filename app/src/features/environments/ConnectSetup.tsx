@@ -4,7 +4,7 @@ import { json, persisted } from "../../lib/persisted";
 import { task, watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
 import { connectHost, linkConnectHost, listConnectEnvironments, setConnectApproval } from "../../store/connect";
-import { LOCAL } from "../../store/session";
+import { environmentOf, LOCAL } from "../../store/session";
 import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
 import { Dialog } from "../../ui/Dialog";
@@ -105,7 +105,7 @@ export function ConnectSetupDialog() {
               <Each of={others()} key={(env) => env.envId}>
                 {(env) => (
                   <SettingRow testID={`connect-setup-env-${env().envId}`} title={env().label}>
-                    <Txt size="small" tone="3">{env().paired ? t("connect.added") : t("connect.adding")}</Txt>
+                    <Txt size="small" tone="3">{env().paired || environmentOf(env().envId) ? t("connect.added") : t("connect.adding")}</Txt>
                   </SettingRow>
                 )}
               </Each>
