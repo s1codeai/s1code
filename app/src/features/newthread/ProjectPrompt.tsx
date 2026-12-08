@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { signal, View, type KeyEvent, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
@@ -7,7 +7,8 @@ import { githubAppAccess } from "../../store/settings";
 import { cloneProject, createNamedProject, lookupSourceRepository } from "../../store/threads";
 import type { ActionResult, ProjectView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Dialog, DialogField } from "../../ui/Dialog";
+import { Dialog, DialogField, DialogNotice } from "../../ui/Dialog";
+import { Kbd } from "../../ui/Kbd";
 import { ListItem } from "../../ui/ListItem";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
@@ -97,11 +98,17 @@ export function ProjectPromptHost() {
     if (creating()) return t("new.createProject");
     return t("new.addProject");
   };
-  const description = () => {
-    if (cloning()) return t("clone.description");
-    if (creating()) return t("new.createProjectDescription");
-    return t("new.addProjectDescription");
+  const choosing = () => projectPrompt() === "add";
+  const openFolder = () => {
+    close();
+    pickProject();
   };
+  const choices: Record<string, () => void> = { o: () => openFolder(), c: openCloneProject, n: openNewProject };
+  const chooseByKey = (event: KeyEvent) => {
+    if (!choosing() || event.repeat || event.modifiers.platform || event.modifiers.control || event.modifiers.alt) return;
+    choices[event.key.toLowerCase()]?.();
+  };
+  let first: ViewRef | undefined;
   const suggestion = () => cloneLocation(remote());
   const destination = () => override() ?? suggestion().path;
   const ready = () => localOnline() && !busy() && (creating()
@@ -179,28 +186,28 @@ export function ProjectPromptHost() {
       testID="project-prompt"
       open={projectPrompt() !== null}
       title={title()}
-      description={description()}
-      closeLabel={t("common.close")}
-      onOpen={clear}
+      size={choosing() ? "small" : "default"}
+      busy={busy()}
+      dismissLabel={t("common.cancel")}
+      onOpen={() => {
+        clear();
+        if (choosing()) first?.focus();
+      }}
       onOpenChange={(open) => { if (!open) close(); }}
+      onSubmit={() => void submit()}
       actions={
-        <>
-          <Button variant="outline" label={t("common.cancel")} disabled={busy()} onPress={close} />
-          <If when={cloning() || creating()}>
-            <Button testID={cloning() ? "clone-submit" : "new-project-submit"} label={creating() ? t("new.createProjectSubmit") : t("clone.submit")}
-              variant="solid" disabled={!ready()} busy={busy()} onPress={() => void submit()} />
-          </If>
-        </>
+        <If when={cloning() || creating()}>
+          <Button testID={cloning() ? "clone-submit" : "new-project-submit"} label={creating() ? t("new.createProjectSubmit") : t("clone.submit")}
+            variant="solid" keys="enter" disabled={!ready()} busy={busy()} onPress={() => void submit()} />
+        </If>
       }
     >
-      <If when={!cloning() && !creating()}>
-        <View class="gap-1">
-          <ListItem testID="project-open-folder" icon="folder-open" label={t("new.openFolder")} onPress={() => {
-            close();
-            pickProject();
-          }} />
-          <ListItem testID="project-clone-option" icon="branch" label={t("clone.title")} onPress={openCloneProject} />
-          <ListItem testID="project-create-option" icon="workspace-add" label={t("new.createProject")} onPress={openNewProject} />
+      <If when={choosing()}>
+        <View class="-mx-2 gap-px" captureKeys={["o", "c", "n"]} onKeyDown={chooseByKey}>
+          <ListItem testID="project-open-folder" icon="folder-open" label={t("new.openFolderOption")} buttonRef={(button) => { first = button; }}
+            trailing={<Kbd keys="o" />} onPress={openFolder} />
+          <ListItem testID="project-clone-option" icon="branch" label={t("clone.title")} trailing={<Kbd keys="c" />} onPress={openCloneProject} />
+          <ListItem testID="project-create-option" icon="workspace-add" label={t("new.createProject")} trailing={<Kbd keys="n" />} onPress={openNewProject} />
         </View>
       </If>
       <If when={creating()}>
@@ -213,25 +220,27 @@ export function ProjectPromptHost() {
         </DialogField>
       </If>
       <If when={cloning()}>
-        <View class="gap-4">
-          <DialogField label={t("clone.url")}>
-            <TextField testID="clone-url" label={t("clone.url")} placeholder={t("clone.urlPlaceholder")}
-              value={remote()} width="full" autoFocus disabled={busy()} onEdit={(value) => {
-                remote.set(value);
-                error.set(null);
-              }} />
-          </DialogField>
-          <DialogField label={t("clone.destination")}>
-            <TextField testID="clone-destination" label={t("clone.destination")} placeholder={t("clone.pathPlaceholder")}
-              value={destination()} width="full" disabled={busy()} onEdit={(value) => {
-                override.set(value);
-                error.set(null);
-              }} />
-          </DialogField>
-        </View>
+        <DialogField label={t("clone.url")}>
+          <TextField testID="clone-url" label={t("clone.url")} placeholder={t("clone.urlPlaceholder")}
+            value={remote()} width="full" autoFocus submitOnly disabled={busy()} onEdit={(value) => {
+              remote.set(value);
+              error.set(null);
+            }} onCommit={() => void submit()} />
+        </DialogField>
+        <DialogField label={t("clone.destination")}>
+          <TextField testID="clone-destination" label={t("clone.destination")} placeholder={t("clone.pathPlaceholder")}
+            value={destination()} width="full" mono submitOnly disabled={busy()} onEdit={(value) => {
+              override.set(value);
+              error.set(null);
+            }} onCommit={() => void submit()} />
+        </DialogField>
       </If>
       <If when={error()}>
-        {(message) => <Txt testID={cloning() ? "clone-error" : "new-project-error"} size="small" tone="destructive">{message()}</Txt>}
+        {(message) => (
+          <DialogNotice tone="error" testID={cloning() ? "clone-error" : "new-project-error"}>
+            <Txt size="small" tone="destructive">{message()}</Txt>
+          </DialogNotice>
+        )}
       </If>
     </Dialog>
   );

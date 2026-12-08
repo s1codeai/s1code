@@ -3,7 +3,6 @@ import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import type { ThreadView } from "../../store/types";
 import { isOnline, rootOf } from "../../store/session";
-import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
@@ -15,20 +14,21 @@ import { PublishRepositoryDialog } from "./PublishRepositoryDialog";
 
 function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <Dialog open={props.open && props.git.output() != null} title={t("git.action.output")} closeLabel={t("common.close")}
-      testID="git-push-output-dialog" onOpen={() => {}} onOpenChange={props.onOpenChange}
-      actions={<Button variant="solid" label={t("common.close")} onPress={() => props.onOpenChange(false)} />}>
+    <Dialog open={props.open && props.git.output() != null} title={t("git.action.output")} dismissLabel={t("common.close")} size="wide"
+      testID="git-push-output-dialog" onOpenChange={props.onOpenChange}
+      meta={
+        <If when={props.git.output()?.upstreamBranch}>
+          {(branch) => <Txt size="small" tone="3" lines={1} shrink>{t("git.action.upstream", { branch: branch() })}</Txt>}
+        </If>
+      }>
       <If when={props.git.output()}>
         {(output) => (
-          <>
-            <If when={output().upstreamBranch}>
-              {(branch) => <Txt>{t("git.action.upstream", { branch: branch() })}</Txt>}
-            </If>
+          <View class="min-w-0 gap-2 rounded-(--radius-row) bg-surface-2 px-2.5 py-2">
             <GitProgress actions={props.git.pushProgress()} />
             <If when={!props.git.pushProgress().some((action) => action.lines.length > 0)}>
               <CommandOutput result={output()} />
             </If>
-          </>
+          </View>
         )}
       </If>
     </Dialog>

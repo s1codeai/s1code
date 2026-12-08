@@ -9,17 +9,13 @@ import { publishRepository, publishRepositoryPreview } from "../../store/workben
 import type { CloneProtocol, FailureCode, PublishRepositoryView, RepositoryVisibility } from "../../store/types";
 import { GitHubLogo } from "../../ui/AgentLogo";
 import { Button } from "../../ui/Button";
-import { ChoiceCard } from "../../ui/ChoiceCard";
 import { Dialog, DialogField, DialogNotice } from "../../ui/Dialog";
-import { Icon } from "../../ui/Icon";
-import { ListItem } from "../../ui/ListItem";
 import { Segmented } from "../../ui/Segmented";
-import { Steps } from "../../ui/Steps";
 import { TextField } from "../../ui/TextField";
+import { showToast } from "../../ui/Toast";
 import { MiddleTxt, Txt } from "../../ui/Txt";
 
 type PublishTarget = { envId: string; cwd: string };
-type Step = 0 | 1 | 2;
 type Readiness =
   | { state: "checking" }
   | { state: "ready"; account: string; environmentVariable?: string | null }
@@ -63,7 +59,6 @@ export function PublishRepositoryDialog(props: {
   onClose: () => void;
   onChange: (target: PublishTarget) => void;
 }) {
-  const step = signal<Step>(0);
   const readiness = signal<Readiness>({ state: "checking" });
   const repository = signal("");
   const visibility = signal<RepositoryVisibility>("private");
@@ -86,35 +81,49 @@ export function PublishRepositoryDialog(props: {
     if (!repository()) repository.set(`${outcome.account}/${folderName(target.cwd)}`);
   });
   const ready = () => readiness().state === "ready";
-  const finished = () => Boolean(result()?.status || result()?.repositoryUrl);
+  const setup = () => {
+    const state = readiness();
+    return state.state === "setup" ? state.message : null;
+  };
   const repositoryValid = () => {
     const [owner, ...name] = repository().trim().split("/");
     return Boolean(owner?.trim()) && Boolean(name.join("/").trim());
   };
+  const openSetup = () => {
+    props.onClose();
+    openSettings("source-control");
+  };
   const submit = task(async () => {
     const target = props.target;
-    if (!target || !ready() || !repositoryValid() || !props.canPublish() || finished()) return;
+    if (!target || !ready() || !repositoryValid() || !props.canPublish() || result()) return;
     error.set(null);
     const outcome = await publishRepository(target.envId, target.cwd, {
       repository: repository().trim(), visibility: visibility(), remoteName: remote().trim() || "origin", protocol: transport(),
     });
-    if (props.target === target) {
-      if (outcome.status || outcome.repositoryUrl) {
-        result.set(outcome);
-        step.set(2);
-      }
-      if (outcome.error) error.set(publishFailure(outcome.error, outcome.reason));
-    }
     props.onChange(target);
+    if (props.target !== target) return;
+    if (outcome.error) error.set(publishFailure(outcome.error, outcome.reason));
+    if (outcome.status === "pushed" && !outcome.error) {
+      const name = outcome.repository?.nameWithOwner ?? repository().trim();
+      const branch = outcome.branch ?? "";
+      const url = outcome.repository?.url ?? outcome.repositoryUrl;
+      showToast(() => t("repository.publishedToast", { repository: name }), () => t("repository.publishedDetail", { branch }),
+        url ? { label: () => t("repository.open"), onPress: () => void openUrl(url) } : undefined);
+      props.onClose();
+      return;
+    }
+    if (outcome.status || outcome.repositoryUrl) result.set(outcome);
   });
   const busy = () => submit.busy();
-  const close = () => { if (!busy()) props.onClose(); };
+  const primary = () => {
+    if (setup()) openSetup();
+    else void submit();
+  };
   let shown: PublishTarget | null = null;
   watch(() => props.target, (target) => {
     if (target === shown) return;
     shown = target;
     if (!target) return;
-    step.set(0);
     repository.set("");
     visibility.set("private");
     transport.set("auto");
@@ -126,6 +135,7 @@ export function PublishRepositoryDialog(props: {
   });
   const account = () => {
     const state = readiness();
+    if (state.state === "checking") return t("repository.checkingAccount");
     if (state.state !== "ready") return null;
     return state.environmentVariable
       ? t("repository.tokenAccount", { account: state.account, variable: state.environmentVariable })
@@ -139,165 +149,124 @@ export function PublishRepositoryDialog(props: {
     const refArg = quoteGitArgument(`refs/heads/${outcome.branch}`);
     return `git push --set-upstream -- ${remoteArg} ${refArg}`;
   };
-  const resultTitle = () => {
-    const outcome = result();
-    if (outcome?.status === "pushed") return t("repository.publishedTitle");
-    return t("repository.createdTitle");
-  };
   const resultDetail = () => {
     const outcome = result();
     if (outcome?.status === "pushed") return t("repository.publishedDetail", { branch: outcome.branch ?? "" });
     if (outcome?.status === "remoteAdded") return t("repository.remoteAdded");
     return outcome?.remoteName ? t("repository.pushFailed", { remote: outcome.remoteName }) : t("repository.remoteFailed");
   };
-  const steps = () => [
-    { label: t("repository.stepProvider"), summary: t("repository.github") },
-    { label: t("repository.stepRepository"), summary: result()?.repository?.nameWithOwner ?? null },
-    { label: t("repository.stepSummary") },
-  ];
   return (
-    <Dialog testID="publish-repository-dialog" open={!!props.target} title={t("repository.publish")}
-      description={t("repository.publishDescription")} size="wide" footer="bare"
-      closeLabel={t("common.close")} onOpenChange={(open) => { if (!open) close(); }}
-      onOpen={() => {}}
-      header={
-        <Steps testID="publish-steps" label={t("repository.publishSteps")} steps={steps()} current={step()}
-          canOpen={(index) => step() !== 2 && index < step()} onOpen={(index) => step.set(index === 0 ? 0 : 1)} />
+    <Dialog testID="publish-repository-dialog" open={!!props.target} title={result() ? t("repository.createdTitle") : t("repository.publish")}
+      busy={busy()} dismissLabel={result() ? t("common.done") : t("common.cancel")}
+      dismissTestID={result() ? "publish-repository-done" : undefined}
+      onOpenChange={(open) => { if (!open) props.onClose(); }}
+      onSubmit={result() ? undefined : primary}
+      status={
+        <If when={result() ? null : account()}>
+          {(text) => (
+            <>
+              <GitHubLogo size={14} tone="3" />
+              <Txt size="small" tone="3" lines={1} shrink testID="publish-provider-github">{text()}</Txt>
+            </>
+          )}
+        </If>
       }
       actions={
         <>
-          <If when={step() === 2}>
-            <Button testID="publish-repository-done" label={t("repository.done")} variant="solid" onPress={close} />
+          <If when={result() ? repositoryUrl() : null}>
+            {(url) => <Button variant="outline" icon="external" label={t("repository.openPublished")} onPress={() => void openUrl(url())} />}
           </If>
-          <If when={step() === 0}>
-            <Button variant="outline" label={t("common.cancel")} onPress={close} />
-            <Button testID="publish-repository-next" label={t("repository.next")} variant="solid"
-              disabled={!ready()} onPress={() => step.set(1)} />
+          <If when={!result() && setup()}>
+            <Button testID="publish-provider-setup" variant="solid" label={t("repository.openSetup")} keys="enter" onPress={openSetup} />
           </If>
-          <If when={step() === 1}>
-            <Button variant="outline" testID="publish-repository-back" label={t("repository.back")} disabled={busy()} onPress={() => step.set(0)} />
+          <If when={!result() && !setup()}>
             <Button testID="publish-repository-submit" label={busy() ? t("repository.publishingShort") : t("repository.publishSubmit")}
-              variant="solid" busy={busy()} disabled={busy() || !repositoryValid() || !props.canPublish()} onPress={() => void submit()} />
+              variant="solid" keys={busy() ? undefined : "enter"} busy={busy()}
+              disabled={busy() || !ready() || !repositoryValid() || !props.canPublish()} onPress={() => void submit()} />
           </If>
         </>
       }>
-      <If when={step() === 0}>
-          <DialogField label={t("repository.stepProvider")}>
-            <View class="flex-row gap-2">
-              <ChoiceCard testID="publish-provider-github" label={t("repository.github")} selected={ready()} disabled={!ready()}
-                description={readiness().state === "checking" ? t("repository.checkingAccount") : account() ?? undefined}
-                leading={<GitHubLogo size={18} />}
-                trailing={
-                  <If when={readiness().state === "setup"}>
-                    <Button testID="publish-provider-setup" variant="outline" label={t("repository.setupRequired")}
-                      onPress={() => { props.onClose(); openSettings("source-control"); }} />
-                  </If>
-                }
-                onPress={() => {}} />
-              <View class="flex-1" />
+      <If when={!result()}>
+        <DialogField label={t("repository.stepRepository")}>
+          <View class="min-w-0 flex-1 flex-row items-center overflow-hidden rounded-(--radius-row) border border-line-2 bg-raised">
+            <View class="shrink-0 flex-row items-center self-stretch pl-[9px]">
+              <Txt size="code" tone="4">{t("repository.githubHost")}</Txt>
             </View>
-          </DialogField>
-          <If when={readiness().state === "setup" ? (readiness() as { message: string }).message : null}>
-            {(message) => <Txt size="small" tone="3" testID="publish-provider-hint">{message()}</Txt>}
-          </If>
-      </If>
-      <If when={step() === 1}>
-          <DialogField label={t("repository.stepRepository")}>
-            <View class="min-w-0 flex-row items-center overflow-hidden rounded-lg border border-line-2 bg-raised">
-              <View class="h-full shrink-0 flex-row items-center gap-1.5 self-stretch border-r border-line-2 bg-surface-1 px-2.5">
-                <GitHubLogo size={14} tone="3" />
-                <Txt size="code" tone="3">{t("repository.githubHost")}</Txt>
-              </View>
-              <View class="min-w-0 flex-1">
-                <TextField testID="publish-repository-name" value={repository()} label={t("repository.stepRepository")}
-                  placeholder={t("repository.namePlaceholder")} width="full" variant="bare" disabled={busy()} autoFocus
-                  onEdit={repository.set} onCommit={() => void submit()} />
-              </View>
+            <View class="-ml-[7px] min-w-0 flex-1 flex-row">
+              <TextField testID="publish-repository-name" value={repository()} label={t("repository.stepRepository")}
+                placeholder={t("repository.namePlaceholder")} width="full" variant="bare" mono disabled={busy()} autoFocus submitOnly
+                onEdit={repository.set} onCommit={primary} />
             </View>
-          </DialogField>
-          <DialogField label={t("repository.visibility")}>
-            <View class="flex-row gap-2" testID="publish-visibility">
-              <Each of={["private", "public"] as RepositoryVisibility[]}>
-                {(value) => (
-                  <ChoiceCard testID={`publish-visibility-${value()}`} label={visibilityNames[value()]()} description={visibilityHints[value()]()}
-                    leading={<Icon name={value() === "private" ? "shield" : "web"} size={16} tone="3" />}
-                    selected={visibility() === value()} disabled={busy()} onPress={() => visibility.set(value())} />
-                )}
-              </Each>
-            </View>
-          </DialogField>
-          <View class="gap-3">
-            <ListItem testID="publish-advanced" icon={advanced() ? "chevron-down" : "chevron-right"} label={t("repository.advanced")}
-              onPress={() => advanced.set(!advanced())} />
-            <If when={advanced()}>
-              <View class="flex-row gap-3">
-                <View class="min-w-0 flex-1">
-                  <DialogField label={t("repository.remoteName")}>
-                    <TextField value={remote()} label={t("repository.remoteName")} placeholder={t("repository.remotePlaceholder")} width="full"
-                      disabled={busy()} onEdit={remote.set} />
-                  </DialogField>
-                </View>
-                <View class="min-w-0 flex-1">
-                  <DialogField label={t("repository.protocol")}>
-                    <Segmented<CloneProtocol> testID="publish-protocol" value={transport()} label={t("repository.protocol")} disabled={busy()}
-                      options={(["auto", "ssh", "https"] as CloneProtocol[]).map((value) => ({ value, label: protocolNames[value](), testID: `publish-protocol-${value}` }))}
-                      onChange={transport.set} />
-                  </DialogField>
-                </View>
-              </View>
-            </If>
           </View>
-          <If when={busy()}>
-            <DialogNotice tone="progress" testID="publish-repository-progress">
-              <Txt size="small" tone="3">{t("repository.publishing")}</Txt>
+        </DialogField>
+        <DialogField label={t("repository.visibility")}>
+          <Segmented<RepositoryVisibility> testID="publish-visibility" value={visibility()} label={t("repository.visibility")} disabled={busy()}
+            options={(["private", "public"] as RepositoryVisibility[]).map((value) => ({
+              value, label: visibilityNames[value](), icon: value === "private" ? "shield" as const : "web" as const, testID: `publish-visibility-${value}`,
+            }))}
+            onChange={visibility.set} />
+          <Txt size="small" tone="3" lines={1} shrink>{visibilityHints[visibility()]()}</Txt>
+        </DialogField>
+        <If when={advanced()} else={
+          <View class="-ml-2 flex-row">
+            <Button testID="publish-advanced" icon="chevron-right"
+              label={t("repository.advancedSummary", { remote: remote().trim() || "origin", protocol: protocolNames[transport()]() })}
+              onPress={() => advanced.set(true)} />
+          </View>
+        }>
+          <DialogField label={t("repository.remoteName")}>
+            <TextField value={remote()} label={t("repository.remoteName")} placeholder={t("repository.remotePlaceholder")} width="full" mono
+              disabled={busy()} submitOnly onEdit={remote.set} onCommit={primary} />
+          </DialogField>
+          <DialogField label={t("repository.protocol")}>
+            <Segmented<CloneProtocol> testID="publish-protocol" value={transport()} label={t("repository.protocol")} disabled={busy()}
+              options={(["auto", "ssh", "https"] as CloneProtocol[]).map((value) => ({ value, label: protocolNames[value](), testID: `publish-protocol-${value}` }))}
+              onChange={transport.set} />
+          </DialogField>
+        </If>
+        <If when={setup()}>
+          {(message) => (
+            <DialogNotice tone="neutral" testID="publish-provider-hint">
+              <Txt size="small" tone="2">{message()}</Txt>
             </DialogNotice>
+          )}
+        </If>
+        <If when={!busy() ? error() : null}>
+          {(text) => (
+            <DialogNotice tone="error" testID="publish-repository-error">
+              <Txt size="small" tone="destructive">{text()}</Txt>
+            </DialogNotice>
+          )}
+        </If>
+      </If>
+      <If when={result()}>
+        <View class="gap-3" testID="publish-repository-result">
+          <Txt tone="2">{resultDetail()}</Txt>
+          <If when={result()?.repository?.nameWithOwner ?? result()?.remoteUrl}>
+            {(name) => (
+              <View class="min-w-0 flex-row items-center gap-2 rounded-(--radius-row) bg-surface-2 py-1 pl-2.5 pr-1">
+                <GitHubLogo size={14} tone="3" />
+                <MiddleTxt size="code" grow value={name()} />
+                <If when={result()?.remoteUrl}>
+                  {(url) => <Button icon="copy" label={t("repository.copyRemoteUrl")} onPress={() => copyText(url())} />}
+                </If>
+              </View>
+            )}
           </If>
-          <If when={!busy() ? error() : null}>
-            {(text) => (
-              <DialogNotice tone="error" title={t("repository.publishFailed")} testID="publish-repository-error">
-                <Txt size="small" tone="destructive">{text()}</Txt>
+          <If when={pushCommand()}>
+            {(command) => (
+              <DialogNotice tone="neutral" title={t("repository.pushFromFolder", { path: shortPath(props.target?.cwd ?? "") })}>
+                <Txt size="code">{command()}</Txt>
+                <View class="-ml-1.5 flex-row pt-1">
+                  <Button icon="copy" label={t("repository.copyPushCommand")} onPress={() => copyText(command())} />
+                </View>
               </DialogNotice>
             )}
           </If>
-      </If>
-      <If when={step() === 2}>
-          <View class="gap-4" testID="publish-repository-result">
-            <View class="items-center gap-2 py-1">
-              <View class="size-8 items-center justify-center rounded-full"
-                classList={{ "bg-success/15": !result()?.error, "bg-warning/15": !!result()?.error }}>
-                <Icon name={result()?.error ? "alert-circle" : "check"} size={16} tone={result()?.error ? "warning" : "success"} />
-              </View>
-              <Txt weight="semibold">{resultTitle()}</Txt>
-              <Txt size="small" tone="3">{resultDetail()}</Txt>
-            </View>
-            <If when={result()?.repository?.nameWithOwner ?? result()?.remoteUrl}>
-              {(name) => (
-                <View class="min-w-0 flex-row items-center gap-2 rounded-lg border border-line-1 bg-surface-1 px-3 py-2">
-                  <GitHubLogo size={14} tone="3" />
-                  <MiddleTxt size="code" grow value={name()} />
-                  <If when={result()?.remoteUrl}>
-                    {(url) => <Button icon="copy" label={t("repository.copyRemoteUrl")} onPress={() => copyText(url())} />}
-                  </If>
-                </View>
-              )}
-            </If>
-            <If when={pushCommand()}>
-              {(command) => (
-                <DialogNotice tone="neutral" title={t("repository.pushFromFolder", { path: shortPath(props.target?.cwd ?? "") })}>
-                  <Txt size="code">{command()}</Txt>
-                  <View class="flex-row pt-1">
-                    <Button icon="copy" label={t("repository.copyPushCommand")} onPress={() => copyText(command())} />
-                  </View>
-                </DialogNotice>
-              )}
-            </If>
-            <If when={error()}>
-              {(text) => <Txt testID="publish-repository-error" size="small" tone="warning">{text()}</Txt>}
-            </If>
-            <If when={repositoryUrl()}>
-              {(url) => <Button variant="outline" icon="external" label={t("repository.openPublished")} onPress={() => void openUrl(url())} />}
-            </If>
-          </View>
+          <If when={error()}>
+            {(text) => <Txt testID="publish-repository-error" size="small" tone="warning">{text()}</Txt>}
+          </If>
+        </View>
       </If>
     </Dialog>
   );

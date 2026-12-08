@@ -6,7 +6,7 @@ import { isOnline, threadOf } from "../../store/session";
 import { linkPullRequest, unlinkPullRequest } from "../../store/threads";
 import type { FailureCode, PullRequestView, ThreadRef, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Dialog } from "../../ui/Dialog";
+import { Dialog, DialogNotice } from "../../ui/Dialog";
 import { IconButton } from "../../ui/IconButton";
 import { TextField } from "../../ui/TextField";
 import { Icon } from "../../ui/Icon";
@@ -80,20 +80,18 @@ function ManagePullRequests(props: { thread: ThreadView }) {
     }
   }
   return (
-    <Dialog open title={t("pr.manage")} description={t("pr.manageDescription")} closeLabel={t("common.close")} testID="thread-pr-dialog"
-      onOpen={() => {}} onOpenChange={(open) => { if (!open) target.set(null); }}
+    <Dialog open title={t("pr.manage")} dismissLabel={t("common.done")} testID="thread-pr-dialog"
+      onOpenChange={(open) => { if (!open) target.set(null); }}
+      onSubmit={() => void update()}
       actions={
-        <>
-          <Button variant="outline" label={t("common.cancel")} disabled={busy()} onPress={() => target.set(null)} />
-          <Button label={t("pr.link")} variant="solid" busy={busy()} disabled={!canLink()}
-            testID="thread-pr-link" onPress={() => void update()} />
-        </>
+        <Button label={t("pr.link")} variant="solid" keys="enter" busy={busy()} disabled={!canLink()}
+          testID="thread-pr-link" onPress={() => void update()} />
       }>
       <If when={props.thread.pullRequests.length > 0}>
-        <View class="overflow-hidden rounded-lg border border-line-1">
+        <View class="-mx-2">
       <Each of={props.thread.pullRequests} key={(pr) => pr.url}>
-        {(pr, index) => (
-          <View class="min-w-0 flex-row items-center gap-2 py-2 pl-3 pr-1.5" classList={{ "border-t border-line-1": index() > 0 }} testID="thread-pr-row">
+        {(pr) => (
+          <View class="min-w-0 flex-row items-center gap-1 rounded-(--radius-row) py-1 pl-2 pr-1 hover:bg-surface-2" testID="thread-pr-row">
             <Pressable shape="fill" label={t("pr.openPanel")} onPress={() => {
               openPullRequest(props.thread, pr());
               target.set(null);
@@ -113,9 +111,13 @@ function ManagePullRequests(props: { thread: ThreadView }) {
       </Each>
         </View>
       </If>
-      <TextField value={url()} testID="thread-pr-url" label={t("pr.url")} placeholder={t("pr.url")} width="full" autoFocus
-        disabled={!writable() || busy()} submitOnly onEdit={url.set} onCommit={() => void update()} />
-      <If when={error() !== undefined}><Txt size="small" tone="destructive">{error() === "invalidParams" ? t("pr.invalidUrl") : failureText(error())}</Txt></If>
+      <View class="min-w-0 flex-row">
+        <TextField value={url()} testID="thread-pr-url" label={t("pr.url")} placeholder={t("pr.url")} width="full" autoFocus
+          disabled={!writable() || busy()} submitOnly onEdit={url.set} onCommit={() => void update()} />
+      </View>
+      <If when={error() !== undefined}>
+        <DialogNotice tone="error"><Txt size="small" tone="destructive">{error() === "invalidParams" ? t("pr.invalidUrl") : failureText(error())}</Txt></DialogNotice>
+      </If>
     </Dialog>
   );
 }
