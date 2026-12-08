@@ -78,7 +78,7 @@
 
 ## 里程碑与进度
 
-> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r12「M4b 照 T3 一键更新重排」**（草案，待开发者采纳，2026-12-08）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
+> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r12「M4b 照 T3 一键更新重排」**（已采纳，2026-12-08）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
 **窗口内总进度**：🔄 进行中 · 已完成 118/151，进行中 4。
 
@@ -708,7 +708,7 @@ flowchart LR
 
 每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。
 
-#### r12「M4b 照 T3 一键更新重排」（2026-12-08，草案，自 r11 分叉）
+#### r12「M4b 照 T3 一键更新重排」（2026-12-08，已采纳，自 r11 分叉）
 
 照 T3 一键更新重排 M4b：客户端编排各机 Agent CLI、Daemon 与本机应用的升级，新增 Agent CLI 一键升级、Daemon 发布流水线与重启后继续线程，发布源改为 GitHub Releases。
 

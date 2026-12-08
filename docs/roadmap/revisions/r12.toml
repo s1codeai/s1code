@@ -1,7 +1,8 @@
 revision = 12
 title = "M4b 照 T3 一键更新重排"
 date = "2026-12-08"
-state = "draft"
+state = "adopted"
+seal = "fnv1a64:20e2cda0a4d53e2a"
 parent = 11
 summary = "照 T3 一键更新重排 M4b：客户端编排各机 Agent CLI、Daemon 与本机应用的升级，新增 Agent CLI 一键升级、Daemon 发布流水线与重启后继续线程，发布源改为 GitHub Releases。"
 window_start = "2026-12-01"
