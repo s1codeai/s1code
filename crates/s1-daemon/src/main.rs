@@ -12,7 +12,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use s1_daemon::agent::launcher::Launcher;
 use s1_daemon::engine::{DaemonPaths, Engine, RESTART_EXIT_STATUS};
 use s1_daemon::rpc::server;
-use s1_daemon::service::{self, ServiceCommand};
+use s1_daemon::service::{self, ServiceCommand, update};
 use s1_daemon::settings::SettingsStore;
 use s1_daemon::store::Store;
 use s1_protocol::model::AgentKind;
@@ -21,7 +21,7 @@ use s1_provider::AgentRegistry;
 use s1_transport::{LocalListener, default_socket_path};
 
 #[derive(Parser)]
-#[command(name = "s1-daemon", version, about = "Headless s1code daemon")]
+#[command(name = "s1-daemon", version = update::VERSION, about = "Headless s1code daemon")]
 struct Cli {
     #[arg(long, env = "S1_HOME", global = true)]
     home: Option<PathBuf>,
@@ -43,6 +43,18 @@ enum Cmd {
         supervised: bool,
         #[arg(long, env = "S1_REMOTE_BIND", default_value = "127.0.0.1:0")]
         remote_bind: std::net::SocketAddr,
+    },
+    #[command(hide = true)]
+    ServiceLauncher {
+        #[arg(long, env = "S1_REMOTE_BIND", default_value = "127.0.0.1:0")]
+        remote_bind: std::net::SocketAddr,
+    },
+    #[command(hide = true)]
+    ServicePreflight {
+        #[arg(long)]
+        database_path: PathBuf,
+        #[arg(long)]
+        launcher_protocol: u32,
     },
     #[command(subcommand, about = "Manage the daemon as a user service")]
     Service(ServiceCommand),
@@ -125,6 +137,7 @@ fn child_env() -> s1_provider::Env {
     let mut env = s1_provider::shell_env::inherited();
     env.remove("S1_DEV_WS_ORIGIN");
     env.remove("S1_DEV_WS_SECRET");
+    env.remove(update::LAUNCHER_CONTEXT_ENV);
     s1_provider::shell_env::fix_path(env)
 }
 
@@ -243,6 +256,11 @@ async fn main() -> anyhow::Result<ExitCode> {
             )
             .await;
         }
+        Cmd::ServiceLauncher { remote_bind } => update::launch(&home, socket, remote_bind).await?,
+        Cmd::ServicePreflight {
+            database_path,
+            launcher_protocol,
+        } => update::preflight(&database_path, launcher_protocol)?,
         Cmd::Service(action) => service_command(action, &home, cli.socket.as_deref()).await?,
         Cmd::Pair {
             label,
@@ -346,8 +364,33 @@ async fn serve(
     #[cfg(all(debug_assertions, feature = "dev-ws"))] access: Option<dev_ws::Access>,
 ) -> anyhow::Result<ExitCode> {
     std::fs::create_dir_all(home)?;
+    let service = update::ServiceChild::from_environment()?;
+    let _ownership = update::serve_lock(home, service.is_some())?;
+    if let Some(child) = &service {
+        child.authorize_start().await?;
+    }
+    serve_until_shutdown(
+        home,
+        socket,
+        supervised,
+        remote_bind,
+        service,
+        #[cfg(all(debug_assertions, feature = "dev-ws"))]
+        access,
+    )
+    .await
+}
+
+async fn serve_until_shutdown(
+    home: &Path,
+    socket: &Path,
+    supervised: bool,
+    remote_bind: std::net::SocketAddr,
+    service: Option<Arc<update::ServiceChild>>,
+    #[cfg(all(debug_assertions, feature = "dev-ws"))] access: Option<dev_ws::Access>,
+) -> anyhow::Result<ExitCode> {
     let listener = LocalListener::bind(socket).await?;
-    let database = home.join("s1code.db");
+    let database = Store::path(home);
     let store = Arc::new(Store::open(&database)?);
     #[cfg(all(debug_assertions, feature = "dev-ws"))]
     let fake_only = access.is_some();
@@ -356,7 +399,10 @@ async fn serve(
     let launcher = Arc::new(launcher(home, child_env(), fake_only)?);
     let name = s1_daemon::environment_label::resolve().await;
     let engine = Engine::new(store, launcher, &name);
-    engine.set_supervised(supervised);
+    engine.set_supervised(supervised || service.is_some());
+    if let Some(child) = &service {
+        engine.set_service_child(child.clone())?;
+    }
     let log = home.join("logs").join("daemon.log");
     engine.set_paths(DaemonPaths {
         home: home.to_owned(),
@@ -364,13 +410,45 @@ async fn serve(
         database,
         log: log.exists().then_some(log),
     });
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let remote = s1_daemon::remote::prepare(&engine, remote_bind, home).await?;
+    let mcp = match s1_daemon::mcp::prepare().await {
+        Ok(listener) => Some(listener),
+        Err(error) if service.as_ref().is_some_and(|child| child.is_trial()) => {
+            return Err(error.into());
+        }
+        Err(error) => {
+            tracing::warn!(%error, "mcp server failed to bind");
+            None
+        }
+    };
+    let trial_recovery = if service.as_ref().is_some_and(|child| child.is_trial()) {
+        Some(
+            engine
+                .recover_store()
+                .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?,
+        )
+    } else {
+        None
+    };
+    if let Some(child) = &service {
+        child.activate().await?;
+    }
     engine
         .recover_worktree_claims()
         .await
         .map_err(|error| anyhow::anyhow!("worktree recovery failed: {error}"))?;
-    let report = engine
-        .recover()
-        .map_err(|e| anyhow::anyhow!("recovery failed: {e}"))?;
+    let report = match trial_recovery {
+        Some(report) => {
+            engine
+                .resume_recovered_work()
+                .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?;
+            report
+        }
+        None => engine
+            .recover()
+            .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?,
+    };
     engine
         .reconcile_worktrees_on_startup()
         .await
@@ -381,22 +459,21 @@ async fn serve(
         "recovered"
     );
     tracing::info!(socket = %listener.path().display(), "listening");
-    match engine.start_mcp().await {
-        Ok(endpoint) => tracing::info!(%endpoint, "mcp listening"),
-        Err(err) => tracing::warn!("mcp server failed to start: {err}"),
+    if let Some(listener) = mcp {
+        let endpoint = s1_daemon::mcp::activate(&engine, listener);
+        tracing::info!(%endpoint, "mcp listening");
     }
     #[cfg(all(debug_assertions, feature = "dev-ws"))]
     if let Some(access) = access {
         let port = dev_ws::start(engine.clone(), access).await?;
         println!("S1_DEV_WS_PORT={port}");
     }
-    let remote = s1_daemon::remote::listen(engine.clone(), remote_bind, home).await?;
+    let remote = remote.activate(engine.clone());
     tracing::info!(%remote, "remote origin listening");
     engine.spawn_agent_refresh();
     engine.start_project_auto_pull();
     engine.start_worktree_cleanup();
     s1_daemon::awake::spawn(engine.clone());
-    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let restart = tokio::select! {
         _ = server::serve(engine.clone(), listener) => false,
         _ = tokio::signal::ctrl_c() => {
@@ -407,6 +484,12 @@ async fn serve(
             tracing::info!("terminated");
             false
         }
+        () = async {
+            match &service {
+                Some(child) => child.stopped().await,
+                None => std::future::pending().await,
+            }
+        } => false,
         () = engine.restart_requested() => {
             tracing::info!("restarting");
             true

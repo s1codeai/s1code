@@ -1,5 +1,6 @@
 mod manager;
 mod unit;
+pub mod update;
 
 #[cfg(test)]
 mod tests;
@@ -163,6 +164,7 @@ impl Service {
         let contents = self
             .unit
             .render(&self.manager.kind, definition.unwrap_or_default())?;
+        update::install_launcher(&self.unit.launch.home, &self.unit.launch.program)?;
         let replace = Some(contents.as_str()) != definition;
         fs::create_dir_all(parent_directory(&self.unit.launch.log))?;
         if replace {

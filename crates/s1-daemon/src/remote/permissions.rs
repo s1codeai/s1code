@@ -55,7 +55,9 @@ fn access(op: &str) -> Option<Access> {
         | RunCancel::NAME
         | PermissionResolve::NAME
         | QuestionAnswer::NAME => Access::Scope(Operate),
-        DaemonInfoGet::NAME | UsageSummaryGet::NAME => Access::Scope(Diagnostics),
+        DaemonInfoGet::NAME | DaemonReleaseGet::NAME | UsageSummaryGet::NAME => {
+            Access::Scope(Diagnostics)
+        }
         AgentRefresh::NAME
         | ProviderInstallStart::NAME
         | ProviderInstallState::NAME
@@ -89,7 +91,9 @@ fn access(op: &str) -> Option<Access> {
         | WorktreeRemove::NAME
         | WorktreeRestore::NAME
         | WorktreeBulkRemove::NAME => Access::Scope(SourceControl),
-        WorktreeClearCaches::NAME | WorktreeCleanup::NAME => Access::Scope(Maintain),
+        DaemonUpdate::NAME | WorktreeClearCaches::NAME | WorktreeCleanup::NAME => {
+            Access::Scope(Maintain)
+        }
         ProviderSetupTerminal::NAME
         | TerminalOpen::NAME
         | TerminalWrite::NAME

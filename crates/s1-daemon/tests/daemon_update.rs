@@ -1,0 +1,373 @@
+use std::fs;
+use std::path::Path;
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+
+use s1_daemon::agent::launcher::Launcher;
+use s1_daemon::engine::Engine;
+use s1_daemon::rpc::server::{self, Principal};
+use s1_daemon::service::update::VERSION;
+use s1_daemon::store::Store;
+use s1_protocol::ops::{
+    DaemonInfoGet, DaemonReleaseGet, DaemonUpdate, Empty, EnvSubscribe, Hello, HelloParams,
+    HelloResult,
+};
+use s1_protocol::remote::Grants;
+use s1_protocol::rpc::{Request, Response};
+use s1_protocol::update::{
+    DaemonInstallation, DaemonUpdateFailure, DaemonUpdateParams, RollbackReason,
+    UpdateOutcomeStatus,
+};
+use s1_protocol::{ErrorCode, Op, PROTOCOL_VERSION, ProtocolVersion};
+use s1_transport::Connection;
+use serde_json::json;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::Child;
+
+const DEADLINE: Duration = Duration::from_secs(15);
+
+async fn request<O: Op>(connection: &mut Connection, params: O::Params) -> Response {
+    send(connection, Request::new::<O>("test", &params).unwrap()).await
+}
+
+async fn send(connection: &mut Connection, request: Request) -> Response {
+    connection.send_json(&request).await.unwrap();
+    tokio::time::timeout(DEADLINE, connection.recv_json())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+}
+
+fn hello(version: ProtocolVersion) -> HelloParams {
+    HelloParams {
+        version,
+        client_name: "test".into(),
+        client_version: "0".into(),
+    }
+}
+
+fn stage_binary(runtime: &Path, version: &str) -> std::path::PathBuf {
+    let version = runtime.join("versions").join(version);
+    fs::create_dir_all(&version).unwrap();
+    fs::write(version.join(".complete"), []).unwrap();
+    version
+}
+
+async fn launch_ready(home: &Path, socket: &Path) -> Child {
+    let mut launcher = tokio::process::Command::new(env!("CARGO_BIN_EXE_s1-daemon"))
+        .arg("--home")
+        .arg(home)
+        .arg("--socket")
+        .arg(socket)
+        .arg("service-launcher")
+        .env("S1_LOG", "info")
+        .env_remove("S1_REMOTE_BIND")
+        .env_remove("S1_SERVICE_LAUNCHER_CONTEXT")
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut logs = BufReader::new(launcher.stderr.take().unwrap()).lines();
+    tokio::time::timeout(DEADLINE, async {
+        let mut observed = Vec::new();
+        loop {
+            let line = logs
+                .next_line()
+                .await
+                .unwrap()
+                .unwrap_or_else(|| panic!("daemon exited before activation: {observed:?}"));
+            if line.contains("remote origin listening") {
+                break;
+            }
+            observed.push(line);
+        }
+    })
+    .await
+    .expect("candidate activation deadline");
+
+    launcher
+}
+
+async fn stop_launcher(mut launcher: Child) {
+    let pid = nix::unistd::Pid::from_raw(i32::try_from(launcher.id().unwrap()).unwrap());
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+    assert!(
+        tokio::time::timeout(DEADLINE, launcher.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+}
+
+#[tokio::test]
+async fn service_update_commits_then_reports_the_launcher_outcome_after_reconnect() {
+    let temp = tempfile::Builder::new()
+        .prefix("s1u")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let socket = home.join("daemon.sock");
+    let runtime = home.join("runtime");
+    let initial = "0.0.0";
+    let old = stage_binary(&runtime, initial);
+    let candidate = stage_binary(&runtime, VERSION).join("s1-daemon");
+    let binary = Path::new(env!("CARGO_BIN_EXE_s1-daemon"));
+    fs::copy(binary, candidate).unwrap();
+    let command = json!({"type": "request-update", "target_version": VERSION});
+    fs::write(old.join("request"), format!("{command}\n")).unwrap();
+    s1_provider::testing::install_script(
+        &old,
+        "s1-daemon",
+        r#"#!/bin/sh
+set -e
+runtime=$(dirname "$0")
+printf '{"type":"starting"}\n' >&0
+IFS= read -r start <&0
+cat "$runtime/request" >&0
+IFS= read -r reply <&0
+printf '%s\n' "$reply" > "$runtime/accepted"
+id=$(printf '%s' "$reply" | cut -d '"' -f 8)
+printf '{"type":"restart-ready","update_id":"%s"}\n' "$id" >&0
+IFS= read -r stop <&0
+"#,
+    );
+    fs::write(
+        runtime.join("service-state.json"),
+        serde_json::to_vec(&json!({
+            "protocol": 1, "active_version": initial, "pending": null, "outcome": null,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    drop(rusqlite::Connection::open(Store::path(&home)).unwrap());
+    let launcher = launch_ready(&home, &socket).await;
+    let mut connection = s1_transport::connect_local(&socket).await.unwrap();
+    let greeting: HelloResult = request::<Hello>(&mut connection, hello(PROTOCOL_VERSION))
+        .await
+        .into_result()
+        .and_then(|value| serde_json::from_value(value).map_err(s1_protocol::RpcError::internal))
+        .unwrap();
+    assert_eq!(greeting.daemon_version, VERSION);
+    assert_eq!(
+        greeting.update.installation,
+        Some(DaemonInstallation::Service)
+    );
+    let outcome = greeting.update_outcome.unwrap();
+    assert_eq!(outcome.status, UpdateOutcomeStatus::Committed);
+    assert_eq!(outcome.target_version, VERSION);
+    assert_eq!(outcome.from_version, initial);
+    let accepted: serde_json::Value =
+        serde_json::from_slice(&fs::read(old.join("accepted")).unwrap()).unwrap();
+    assert_eq!(
+        accepted,
+        json!({"type": "update-accepted", "update_id": outcome.id})
+    );
+    let database = rusqlite::Connection::open_with_flags(
+        Store::path(&home),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    assert!(
+        database
+            .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
+            .unwrap()
+            > 0
+    );
+    drop(database);
+    let saved: serde_json::Value =
+        serde_json::from_slice(&fs::read(runtime.join("service-state.json")).unwrap()).unwrap();
+    assert_eq!(saved["active_version"], VERSION);
+    assert_eq!(saved["outcome"], serde_json::to_value(&outcome).unwrap());
+    assert!(saved["pending"].is_null());
+    drop(connection);
+    stop_launcher(launcher).await;
+}
+
+#[tokio::test]
+async fn service_update_launcher_restarts_and_restores_an_interrupted_trial() {
+    let temp = tempfile::Builder::new()
+        .prefix("s1u")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let socket = home.join("daemon.sock");
+    let runtime = home.join("runtime");
+    let binary = stage_binary(&runtime, VERSION).join("s1-daemon");
+    fs::copy(env!("CARGO_BIN_EXE_s1-daemon"), binary).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let snapshots = runtime.join("database-backups").join(&id);
+    fs::create_dir_all(&snapshots).unwrap();
+    let database = Store::path(&home);
+    drop(Store::open(&database).unwrap());
+    {
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        connection.execute_batch("CREATE TABLE update_fixture (value INTEGER); INSERT INTO update_fixture VALUES (1);").unwrap();
+    }
+    fs::copy(&database, snapshots.join("database")).unwrap();
+    {
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        connection
+            .execute_batch("UPDATE update_fixture SET value = 2;")
+            .unwrap();
+    }
+    let target = "9999.0.0";
+    fs::write(runtime.join("service-state.json"), serde_json::to_vec(&json!({
+        "protocol": 1,
+        "active_version": VERSION,
+        "pending": {"id": id, "from_version": VERSION, "target_version": target, "database": database},
+        "outcome": null,
+    })).unwrap()).unwrap();
+
+    let launcher = launch_ready(&home, &socket).await;
+    let mut connection = s1_transport::connect_local(&socket).await.unwrap();
+    let greeting = request::<Hello>(&mut connection, hello(PROTOCOL_VERSION))
+        .await
+        .into_result()
+        .unwrap();
+    let greeting: HelloResult = serde_json::from_value(greeting).unwrap();
+    let outcome = greeting.update_outcome.unwrap();
+    assert_eq!(outcome.id, id);
+    assert_eq!(outcome.status, UpdateOutcomeStatus::RolledBack);
+    assert_eq!(outcome.reason, Some(RollbackReason::RollbackInterrupted));
+    let conn = rusqlite::Connection::open_with_flags(
+        &database,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    assert_eq!(
+        conn.query_row("SELECT value FROM update_fixture", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    drop(conn);
+    drop(connection);
+    stop_launcher(launcher).await;
+    assert!(!snapshots.exists());
+}
+
+#[tokio::test]
+async fn service_update_negotiation_failure_leaves_only_authorized_recovery_operations() {
+    for (supervised, installation) in [
+        (false, DaemonInstallation::Foreground),
+        (true, DaemonInstallation::AppBundled),
+    ] {
+        let engine = Engine::new(
+            Arc::new(Store::open_in_memory().unwrap()),
+            Arc::new(Launcher::new(Default::default(), Default::default())),
+            "test",
+        );
+        engine.set_supervised(supervised);
+        let current = engine.hello(hello(PROTOCOL_VERSION)).unwrap();
+        assert_eq!(current.update.installation, Some(installation));
+        assert!(!current.update.self_update);
+        let params = DaemonUpdateParams {
+            target_version: "9.0.0".into(),
+            stage_only: false,
+            channel: None,
+        };
+        for (grants, expected) in [
+            (Grants::standard(), ErrorCode::UpdateUnsupported),
+            (Grants::read_only(), ErrorCode::InsufficientScope),
+        ] {
+            let (client, server) = tokio::net::UnixStream::pair().unwrap();
+            let task = tokio::spawn(server::handle_as(
+                engine.clone(),
+                Connection::new(server),
+                Principal::PairedClient {
+                    session: "test".into(),
+                    grants,
+                },
+                std::future::pending(),
+            ));
+            let mut connection = Connection::new(client);
+            let info = request::<DaemonInfoGet>(&mut connection, Empty {}).await;
+            assert_eq!(info.error.unwrap().code, ErrorCode::HandshakeRequired);
+            let wrong = ProtocolVersion {
+                major: PROTOCOL_VERSION.major + 1,
+                minor: 0,
+            };
+            let mismatch = request::<Hello>(&mut connection, hello(wrong)).await;
+            assert_eq!(mismatch.error.unwrap().code, ErrorCode::ProtocolMismatch);
+            assert!(request::<DaemonInfoGet>(&mut connection, Empty {}).await.ok);
+            let bad_release = send(
+                &mut connection,
+                Request {
+                    id: "test".into(),
+                    op: DaemonReleaseGet::NAME.into(),
+                    params: json!({"channel": false}),
+                },
+            )
+            .await;
+            assert_eq!(bad_release.error.unwrap().code, ErrorCode::InvalidParams);
+            let unrelated = send(
+                &mut connection,
+                Request {
+                    id: "test".into(),
+                    op: EnvSubscribe::NAME.into(),
+                    params: json!({}),
+                },
+            )
+            .await;
+            assert_eq!(unrelated.error.unwrap().code, ErrorCode::HandshakeRequired);
+            let error = request::<DaemonUpdate>(&mut connection, params.clone())
+                .await
+                .error
+                .unwrap();
+            assert_eq!(error.code, expected);
+            if expected == ErrorCode::UpdateUnsupported {
+                let failure: DaemonUpdateFailure =
+                    serde_json::from_value(error.params["failure"].clone()).unwrap();
+                assert_eq!(failure, DaemonUpdateFailure::NotSupported { installation });
+            }
+            drop(connection);
+            task.await.unwrap();
+        }
+    }
+}
+
+#[test]
+fn service_update_preflight_checks_database_head_and_launcher_protocol() {
+    let temp = tempfile::Builder::new()
+        .prefix("s1u")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let database = Store::path(temp.path());
+    drop(Store::open(&database).unwrap());
+    let invoke = |protocol: &str| {
+        let process = std::process::Command::new(env!("CARGO_BIN_EXE_s1-daemon"))
+            .arg("--home")
+            .arg(temp.path())
+            .arg("service-preflight")
+            .arg("--database-path")
+            .arg(&database)
+            .arg("--launcher-protocol")
+            .arg(protocol)
+            .output()
+            .unwrap();
+        assert!(
+            process.status.success(),
+            "{}",
+            String::from_utf8_lossy(&process.stderr)
+        );
+        let result: serde_json::Value = serde_json::from_slice(&process.stdout).unwrap();
+        assert_eq!(result["version"], VERSION);
+        result["failure"].clone()
+    };
+    assert!(invoke("1").is_null());
+    assert_eq!(invoke("2"), json!({"code":"launcher_rejected"}));
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection
+        .pragma_update(None, "user_version", 9999)
+        .unwrap();
+    assert_eq!(invoke("1"), json!({"code":"database_ahead"}));
+    assert_eq!(
+        connection
+            .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
+            .unwrap(),
+        9999
+    );
+}

@@ -81,34 +81,28 @@ pub struct Origin {
     sockets: std::sync::Mutex<std::collections::HashMap<String, usize>>,
 }
 
-pub async fn listen(
-    engine: Arc<Engine>,
-    mut bind: SocketAddr,
-    home: &Path,
-) -> io::Result<SocketAddr> {
+pub struct Prepared {
+    listener: TcpListener,
+    tunnel: TcpListener,
+    address: SocketAddr,
+}
+
+pub async fn listen(engine: Arc<Engine>, bind: SocketAddr, home: &Path) -> io::Result<SocketAddr> {
+    Ok(prepare(&engine, bind, home).await?.activate(engine))
+}
+
+pub async fn prepare(engine: &Arc<Engine>, bind: SocketAddr, home: &Path) -> io::Result<Prepared> {
     if !endpoints::private(bind.ip()) && !bind.ip().is_unspecified() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let identity = Identity::load(home)?;
-    let port_file = home.join("remote-port");
-    let auto = bind.port() == 0;
-    if auto {
-        match std::fs::read_to_string(&port_file) {
-            Ok(port) => bind.set_port(
-                port.trim()
-                    .parse()
-                    .map_err(|_| io::ErrorKind::InvalidData)?,
-            ),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-            Err(error) => return Err(error),
-        }
-    }
-    let listener = TcpListener::bind(bind).await?;
+    let listener = bind_retained(bind, &home.join("remote-port")).await?;
     let address = listener.local_addr()?;
-    if auto {
-        crate::atomic_file::write_atomic(&port_file, |file| writeln!(file, "{}", address.port()))?
-    }
-    let tunnel = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
+    let tunnel = bind_retained(
+        (std::net::Ipv4Addr::LOCALHOST, 0).into(),
+        &home.join("connect-port"),
+    )
+    .await?;
     let origin = Origin {
         connect: connect::Host::load(home, tunnel.local_addr()?)?,
         site: site::Site::locate(home),
@@ -133,28 +127,64 @@ pub async fn listen(
         .remote
         .set(origin)
         .map_err(|_| io::ErrorKind::AlreadyExists)?;
-    let host = engine.clone();
-    tokio::spawn(async move {
-        let mut closed = host.closing();
-        loop {
-            let Some(origin) = host.remote.get() else {
-                return;
-            };
-            let targets = tailscale::ssh_targets().await;
-            *crate::sync::RwLockExt::write_locked(&origin.ssh_targets) = targets;
-            tokio::select! {_=tokio::time::sleep(Duration::from_secs(60))=>(),_=closed.wait_for(|v|*v)=>return}
-        }
-    });
     engine
         .remote
         .get()
         .ok_or(io::ErrorKind::NotConnected)?
         .connect
-        .start(engine.clone())
+        .prepare(engine)
         .map_err(io::Error::other)?;
-    tokio::spawn(accept_connections(engine.clone(), tunnel, true));
-    tokio::spawn(accept_connections(engine, listener, false));
-    Ok(address)
+    Ok(Prepared {
+        listener,
+        tunnel,
+        address,
+    })
+}
+
+async fn bind_retained(mut bind: SocketAddr, port_file: &Path) -> io::Result<TcpListener> {
+    let auto = bind.port() == 0;
+    if auto {
+        match std::fs::read_to_string(port_file) {
+            Ok(port) => bind.set_port(
+                port.trim()
+                    .parse()
+                    .map_err(|_| io::ErrorKind::InvalidData)?,
+            ),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error),
+        }
+    }
+    let listener = TcpListener::bind(bind).await?;
+    if auto && bind.port() == 0 {
+        crate::atomic_file::write_atomic(port_file, |file| {
+            writeln!(file, "{}", listener.local_addr()?.port())?;
+            file.sync_all()
+        })?;
+    }
+    Ok(listener)
+}
+
+impl Prepared {
+    pub fn activate(self, engine: Arc<Engine>) -> SocketAddr {
+        let host = engine.clone();
+        tokio::spawn(async move {
+            let mut closed = host.closing();
+            loop {
+                let Some(origin) = host.remote.get() else {
+                    return;
+                };
+                let targets = tailscale::ssh_targets().await;
+                *crate::sync::RwLockExt::write_locked(&origin.ssh_targets) = targets;
+                tokio::select! {_=tokio::time::sleep(Duration::from_secs(60))=>(),_=closed.wait_for(|v|*v)=>return}
+            }
+        });
+        if let Some(origin) = engine.remote.get() {
+            origin.connect.start(engine.clone());
+        }
+        tokio::spawn(accept_connections(engine.clone(), self.tunnel, true));
+        tokio::spawn(accept_connections(engine, self.listener, false));
+        self.address
+    }
 }
 
 async fn accept_connections(engine: Arc<Engine>, listener: TcpListener, tunnel: bool) {
@@ -223,7 +253,7 @@ impl Origin {
             environment_id: self.identity.id.to_string(),
             label: engine.name(),
             protocol_version: s1_protocol::PROTOCOL_VERSION,
-            server_version: Some(env!("CARGO_PKG_VERSION").into()),
+            server_version: Some(crate::service::update::VERSION.into()),
             ssh_targets: crate::sync::RwLockExt::read_locked(&self.ssh_targets).clone(),
             direct_endpoints,
         })
