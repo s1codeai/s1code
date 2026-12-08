@@ -15,7 +15,7 @@ import {
   signOutConnect,
   unlinkDiscoveredEnvironment,
 } from "../../store/connect";
-import type { ActionResult, ConnectEnvironmentView, ConnectSignInView } from "../../store/types";
+import type { ActionResult, ConnectEnvironmentView, ConnectSignInView, FailureCode } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
@@ -29,6 +29,14 @@ const connectRow = settingText("connect.title", { keywords: ["relay", "s1 connec
 export const connectRows: SettingEntry[] = [connectRow];
 
 const revision = signal(0);
+
+const relayHost = () => {
+  const relay = connectConfig().relay;
+  return URL.canParse(relay) ? new URL(relay).host : relay;
+};
+
+const signInFailure = (code: FailureCode | null | undefined) =>
+  code === "remoteAuthentication" ? t("connect.signInFailed") : failureText(code);
 const refresh = () => revision.update((value) => value + 1);
 
 function SignInDialog(props: { attempt: ConnectSignInView | null; onClose: () => void }) {
@@ -166,14 +174,14 @@ export function ConnectSection() {
       const config = connectConfig();
       const started = await beginConnectSignIn(config.relay, config.clerk, config.clientId);
       if (started.error || started.attemptId == null) {
-        error.set(failureText(started.error));
+        error.set(signInFailure(started.error));
         return;
       }
       attempt.set(started);
       const finished = await finishConnectSignIn(started.attemptId);
       if (attempt()?.attemptId !== started.attemptId) return;
       attempt.set(null);
-      if (!finished.ok) error.set(failureText(finished.code));
+      if (!finished.ok) error.set(signInFailure(finished.code));
       refresh();
     } catch {
       error.set(failureText(null));
@@ -193,7 +201,7 @@ export function ConnectSection() {
           <Row
             entry={connectRow}
             title={t("connect.title")}
-            description={connectConfigured() ? t("connect.hint") : t("connect.notConfigured")}
+            description={connectConfigured() ? t("connect.hint", { relay: relayHost() }) : t("connect.notConfigured")}
             detail={<If when={error()}>{(message) => <Txt size="small" tone="destructive" testID="connect-error">{message()}</Txt>}</If>}
             testID="connect-signed-out"
           >

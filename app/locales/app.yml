@@ -5354,10 +5354,6 @@ connection.online:
   en: "Online"
   zh-CN: "在线"
 
-transport.connect:
-  en: "S1 Connect"
-  zh-CN: "S1 Connect"
-
 remote.failure.tunnelDown:
   en: "The host tunnel is offline"
   zh-CN: "主机隧道已离线"
@@ -5383,8 +5379,12 @@ connect.title:
   zh-CN: "S1 Connect"
 
 connect.hint:
-  en: "Reach your machines from anywhere through relay.s1code.dev, without Tailscale or opening ports."
-  zh-CN: "通过 relay.s1code.dev 从任何地方连接你的机器，无需 Tailscale，也不用开放端口。"
+  en: "Reach your machines from anywhere through %{relay}, without Tailscale or opening ports."
+  zh-CN: "通过 %{relay} 从任何地方连接你的机器，无需 Tailscale，也不用开放端口。"
+
+connect.signInFailed:
+  en: "Sign-in didn't finish. Try again."
+  zh-CN: "登录没有完成，请重试。"
 
 connect.notConfigured:
   en: "S1 Connect is not set up in this build yet."

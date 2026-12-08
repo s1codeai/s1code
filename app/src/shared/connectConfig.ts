@@ -2,7 +2,11 @@ import { json, persisted } from "../lib/persisted";
 
 export type ConnectConfig = { relay: string; clerk: string; clientId: string };
 
-const builtIn: ConnectConfig = { relay: "https://relay.s1code.dev", clerk: "", clientId: "" };
+const builtIn: ConnectConfig = {
+  relay: "https://relay-dev-owner.s1code.dev",
+  clerk: "https://unbiased-raptor-7301.clerk.accounts.dev",
+  clientId: "BWKQg36ZPUOToRK4",
+};
 
 function readConfig(data: unknown): ConnectConfig | undefined {
   if (typeof data !== "object" || data === null) return undefined;
