@@ -66,7 +66,7 @@ pub fn start() -> ActionResult {
         socket,
         launch: Some(DaemonLaunch::new(program, home)),
         client_name: "s1code".into(),
-        client_version: env!("CARGO_PKG_VERSION").into(),
+        client_version: s1_protocol::update::VERSION.into(),
     };
     let (session, inbox) = net::channel();
     let (tx, rx) = mpsc::channel(128);

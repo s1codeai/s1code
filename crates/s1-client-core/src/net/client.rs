@@ -85,7 +85,7 @@ impl DaemonClient {
         self.request::<Hello>(&HelloParams {
             version: PROTOCOL_VERSION,
             client_name: client_name.to_owned(),
-            client_version: env!("CARGO_PKG_VERSION").to_owned(),
+            client_version: s1_protocol::update::VERSION.to_owned(),
         })
         .await
     }

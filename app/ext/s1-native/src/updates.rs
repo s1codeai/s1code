@@ -247,7 +247,7 @@ thread_local! {
     static FLEET: RefCell<Fleet> = RefCell::new(Fleet::default());
 }
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub use s1_protocol::update::VERSION;
 
 fn now() -> i64 {
     nsh_core::time::unix_ms() as i64

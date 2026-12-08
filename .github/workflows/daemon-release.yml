@@ -51,6 +51,7 @@ jobs:
     timeout-minutes: 30
     env:
       NSH_VERSION: 0.7.2
+      S1_DAEMON_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
