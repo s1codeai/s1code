@@ -52,6 +52,7 @@ pub struct Engine {
     started_at: Timestamp,
     paths: Mutex<DaemonPaths>,
     supervised: std::sync::atomic::AtomicBool,
+    updates: updates::DaemonUpdates,
     restart: tokio::sync::Notify,
     closing: tokio::sync::watch::Sender<bool>,
     health_interval_changed: tokio::sync::Notify,
@@ -128,6 +129,7 @@ impl Engine {
             started_at: now_ms(),
             paths: Mutex::new(DaemonPaths::default()),
             supervised: std::sync::atomic::AtomicBool::new(false),
+            updates: Default::default(),
             restart: tokio::sync::Notify::new(),
             closing: tokio::sync::watch::Sender::new(false),
             health_interval_changed: tokio::sync::Notify::new(),
@@ -232,7 +234,7 @@ impl Engine {
         let text = |p: &Path| p.display().to_string();
         DaemonInfo {
             daemon_name: self.name(),
-            daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
+            daemon_version: crate::service::update::VERSION.to_owned(),
             protocol: PROTOCOL_VERSION,
             pid: std::process::id(),
             started_at: self.started_at,
@@ -328,14 +330,23 @@ impl Engine {
     }
 
     pub fn recover(&self) -> Result<RecoveryReport, RpcError> {
-        let report = self.store().reconcile(now_ms())?;
+        let report = self.recover_store()?;
+        self.resume_recovered_work()?;
+        Ok(report)
+    }
+
+    pub fn recover_store(&self) -> Result<RecoveryReport, RpcError> {
+        Ok(self.store().reconcile(now_ms())?)
+    }
+
+    pub fn resume_recovered_work(&self) -> Result<(), RpcError> {
         self.resume_checkpoints()?;
         for thread in self.store().threads()? {
             if self.store().queue_len(&thread.thread_id)? > 0 {
                 self.runtime(&thread.thread_id).send(Command::Wake);
             }
         }
-        Ok(report)
+        Ok(())
     }
 
     pub fn checkpoints(&self) -> &Arc<crate::checkpoint::Checkpoints> {
@@ -388,12 +399,9 @@ impl Engine {
                 .map(|origin| origin.identity.id.to_string()),
             version: PROTOCOL_VERSION.negotiate(params.version)?,
             daemon_name: self.name(),
-            daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
-            update: s1_protocol::update::UpdateCapabilities {
-                agent_update: true,
-                ..Default::default()
-            },
-            update_outcome: None,
+            daemon_version: crate::service::update::VERSION.to_owned(),
+            update: self.update_capabilities(),
+            update_outcome: self.updates.child.get().and_then(|child| child.outcome()),
         })
     }
 
@@ -408,7 +416,7 @@ impl Engine {
             project_clones: self.project_clones.snapshots(),
             worktree_cleanup: self.store().last_worktree_cleanup()?.map(Box::new),
             worktree_disk_pressure: self.disk_pressure.locked().clone().map(Box::new),
-            daemon_update: None,
+            daemon_update: self.updates.state.locked().clone(),
         })
     }
 

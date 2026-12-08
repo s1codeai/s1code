@@ -327,7 +327,7 @@ pub async fn create(home: &Path, relay: &str, address: &str) -> anyhow::Result<O
         },
         platform: platform.into(),
         arch: arch.into(),
-        version: env!("CARGO_PKG_VERSION").into(),
+        version: crate::service::update::VERSION.into(),
     };
     let claims = json!({
         "action": "create",

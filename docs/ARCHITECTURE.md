@@ -202,7 +202,7 @@ Daemon 在数据目录内的 `environment-id` 保存环境 UUID，并在 `secret
 { "stream": "thread:thr_01J", "seq": 143, "event": { } }
 ```
 
-- 连接建立后先交换 `hello`，协商协议版本。主版本不一致时拒绝连接，客户端按错误码提示升级。
+- 连接建立后先交换 `hello`，协商协议版本。主版本不一致时，在同一已认证连接上只开放 `daemon.info`、`daemon.release` 和 `daemon.update`，继续检查各项权限。客户端收到 `protocol_mismatch` 后可用这些操作发起升级。
 - 错误只带 `code` 与 `params`，不带句子。
 
 ### 7.2 两条事件流
@@ -451,7 +451,11 @@ Agent 进程随 Daemon 一起结束（Claude 由看护脚本在 Daemon 退出后
 | `pending` 的权限请求 | 标记 `expired`，界面明确提示 |
 | 队列中的消息 | 保留，Thread 恢复可用后继续发送 |
 
-主动重启走 `daemon.restart`：只有以 `serve --supervised` 启动的 Daemon 接受，否则回 `restart_unsupported`，`daemon.info` 的 `restart_unavailable` 同样给出这个错误码，设置页据此禁用按钮并说明原因。接受后 Daemon 先回复，再关闭所有连接，以退出码 `75` 结束；Web 预览的看护进程（`scripts/web-daemon.mjs`）见到 `75` 就重新拉起，macOS 客户端在重连时自己重新拉起 Daemon（`crates/s1-client-core/src/net/launch.rs` 以 `--supervised` 启动）。客户端重连后重取 `daemon.info`，显示新的 PID。
+主动重启走 `daemon.restart`：由服务 launcher 或以 `serve --supervised` 启动的 Daemon 才接受，否则回 `restart_unsupported`，`daemon.info` 的 `restart_unavailable` 同样给出这个错误码，设置页据此禁用按钮并说明原因。接受后 Daemon 先回复，再关闭所有连接，以退出码 `75` 结束；Web 预览的看护进程（`scripts/web-daemon.mjs`）见到 `75` 就重新拉起，macOS 客户端在重连时自己重新拉起 Daemon（`crates/s1-client-core/src/net/launch.rs` 以 `--supervised` 启动）。客户端重连后重取 `daemon.info`，显示新的 PID。
+
+通过 `service install` 安装的 `systemd` 或 `launchd` 服务启动固定的 launcher。已有服务重跑安装命令后切换到这条路径。launcher 持有独占锁，只有它写入 `runtime/service-state.json`。Daemon 按指定版本下载 GitHub Release 归档，验证已签名的 `SHA256SUMS`，再启动候选二进制以只读方式核对数据库和 launcher 协议。预检成功才原子发布 `runtime/versions/<version>/`。单独暂存只走到这一步。
+
+更新时，launcher 经私有 IPC 接受请求并持久化待更新记录，然后停止旧子进程。它为当前更新 ID 拍摄 SQLite 主文件、WAL 和 SHM 的快照。候选子进程取得数据库独占锁并等到 launcher 确认后才打开数据库，防止 launcher 已退出的候选进程写入恢复后的库。候选子进程做好迁移并绑定监听器后发送 `prepared`，在收到 `committed` 前暂停接收请求和运行后台任务。试运行失败、超时或 launcher 在提交前中断时，launcher 在拉起原版本前恢复快照。快照覆盖 SQLite，数据目录中的其他文件继续由各自的机制管理。Connect 保留已登记的隧道和本地源端口。客户端用更新 ID 与重连时 `hello.update_outcome` 对账。
 
 ---
 

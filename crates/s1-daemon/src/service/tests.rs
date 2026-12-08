@@ -79,9 +79,10 @@ fn fixture(kind: Manager) -> (TempDir, Service) {
         path: path.clone(),
     };
     fs::write(dir.join("unit-path"), path.to_str().unwrap()).unwrap();
+    let source = install_script(dir, "initial-daemon", "#!/bin/sh\nexit 0\n");
     let unit = Unit {
         remote_bind: None,
-        launch: DaemonLaunch::new(dir.join("bin %/s1-daemon"), dir.join("data & <test> 50%")),
+        launch: DaemonLaunch::new(source, dir.join("data & <test> 50%")),
         socket: Some(dir.join("a \"quoted\" ${path} %s.sock")),
         user_home: dir.to_owned(),
         path_env: "/bin:/path & tools".into(),
@@ -103,8 +104,8 @@ fn systemd_unit_preserves_paths_and_limits_crash_restarts() {
     assert!(unit.contains("data & <test> 50%%\"\n"));
     assert!(unit.contains("S1_REMOTE_BIND=127.0.0.1:0"));
     assert!(unit.contains("ExecStart=\":/"));
-    assert!(unit.contains("bin %%/s1-daemon\" --socket \""));
-    assert!(unit.contains(r#"a \"quoted\" ${path} %%s.sock" serve --supervised"#));
+    assert!(unit.contains("50%%/runtime/s1-launcher\" --socket \""));
+    assert!(unit.contains(r#"a \"quoted\" ${path} %%s.sock" service-launcher"#));
     for line in [
         "Restart=always",
         "RestartSec=5",
@@ -125,7 +126,7 @@ fn launchd_unit_has_a_throttled_login_job_and_xml_escaped_arguments() {
     assert!(unit.contains("data &amp; &lt;test&gt; 50%</string>"));
     assert!(unit.contains("<string>/bin:/path &amp; tools</string>"));
     assert!(unit.contains("a \"quoted\" ${path} %s.sock</string>"));
-    assert!(unit.contains("<string>serve</string>\n    <string>--supervised</string>"));
+    assert!(unit.contains("<string>service-launcher</string>"));
     for value in [
         "<key>RunAtLoad</key><true/>",
         "<key>KeepAlive</key><true/>",
@@ -315,7 +316,7 @@ async fn an_installer_updates_its_own_unit_under_an_exclusive_lock() {
                 .unwrap()
                 .running
         );
-        assert!(fs::read_to_string(path).unwrap().contains("updated-daemon"));
+        assert_eq!(fs::read(path).unwrap(), installed);
         service.apply(ServiceCommand::Uninstall).await.unwrap();
     }
 }
@@ -334,5 +335,41 @@ async fn durable_bind_and_linger_survive_service_reinstall() {
             assert_eq!(status.linger, Some(true));
             assert!(!tmp.path().join("no-linger").exists())
         }
+    }
+}
+
+#[tokio::test]
+async fn service_install_migrates_legacy_units_to_the_stable_launcher() {
+    for kind in [launchd(), Manager::Systemd] {
+        let (tmp, service) = fixture(kind);
+        let renderer = &service.manager.kind;
+        let desired = service.unit.render(renderer, "").unwrap();
+        let legacy = match renderer {
+            Manager::Systemd => desired.replace(" service-launcher", " serve --supervised"),
+            Manager::Launchd { .. } => desired.replace(
+                "<string>service-launcher</string>",
+                "<string>serve</string>\n    <string>--supervised</string>",
+            ),
+        };
+        fs::create_dir_all(parent_directory(&service.manager.path)).unwrap();
+        fs::write(&service.manager.path, legacy).unwrap();
+        for state in ["started", "registered", "enabled"] {
+            fs::write(tmp.path().join(state), []).unwrap();
+        }
+        assert!(
+            service
+                .apply(ServiceCommand::Install)
+                .await
+                .unwrap()
+                .running
+        );
+        assert_eq!(fs::read_to_string(&service.manager.path).unwrap(), desired);
+        assert!(update::launcher_path(&service.unit.launch.home).is_file());
+        let calls = fs::read_to_string(tmp.path().join("calls")).unwrap();
+        let (stop, start) = match renderer {
+            Manager::Systemd => ("stop", "restart"),
+            Manager::Launchd { .. } => ("bootout", "bootstrap"),
+        };
+        assert!(calls.find(stop).unwrap() < calls.find(start).unwrap());
     }
 }

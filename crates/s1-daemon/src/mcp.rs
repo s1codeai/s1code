@@ -99,10 +99,25 @@ pub async fn start(engine: &Arc<Engine>) -> std::io::Result<String> {
     if let Some(endpoint) = engine.mcp().endpoint() {
         return Ok(endpoint.to_owned());
     }
+    Ok(activate(engine, prepare().await?))
+}
+
+pub struct Prepared {
+    listener: tokio::net::TcpListener,
+    port: u16,
+}
+
+pub async fn prepare() -> std::io::Result<Prepared> {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let port = listener.local_addr()?.port();
+    Ok(Prepared { listener, port })
+}
+
+pub fn activate(engine: &Arc<Engine>, prepared: Prepared) -> String {
     wake::spawn(engine.clone());
-    let endpoint = server::start(engine.clone()).await?;
+    let endpoint = server::start(engine.clone(), prepared.listener, prepared.port);
     crate::pull_requests::watch::spawn(engine);
-    Ok(engine.mcp().endpoint.get_or_init(|| endpoint).clone())
+    engine.mcp().endpoint.get_or_init(|| endpoint).clone()
 }
 
 pub const LOCAL_ENVIRONMENT: &str = "local";

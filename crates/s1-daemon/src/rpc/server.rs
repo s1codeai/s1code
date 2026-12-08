@@ -3,8 +3,9 @@ use std::sync::Arc;
 
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
-    Empty, EnvSubscribe, Hello, HistoryPage, TerminalAttach, TerminalDetach, ThreadHistory,
-    ThreadSubscribe, ThreadSubscription, ThreadUnsubscribe,
+    DaemonInfoGet, DaemonReleaseGet, DaemonUpdate, Empty, EnvSubscribe, Hello, HistoryPage,
+    TerminalAttach, TerminalDetach, ThreadHistory, ThreadSubscribe, ThreadSubscription,
+    ThreadUnsubscribe,
 };
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
 use s1_protocol::{ErrorCode, RpcError};
@@ -81,10 +82,25 @@ pub async fn handle_as(
     tokio::pin!(invalid);
     let (mut writer, mut reader) = conn.split();
     let (out, mut out_rx) = mpsc::channel::<ServerMessage>(128);
+    let (handoffs, mut handoff_rx) = mpsc::channel::<(ServerMessage, String)>(1);
+    let response_engine = engine.clone();
     let writer_task = tokio::spawn(async move {
-        while let Some(message) = out_rx.recv().await {
-            if writer.send_json(&message).await.is_err() {
-                break;
+        loop {
+            tokio::select! {
+                message = out_rx.recv() => {
+                    let Some(message) = message else { break; };
+                    if writer.send_json(&message).await.is_err() {
+                        break;
+                    }
+                }
+                handoff = handoff_rx.recv() => {
+                    let Some((message, id)) = handoff else { break; };
+                    let result = writer.send_json(&message).await;
+                    response_engine.update_response_written(id).await;
+                    if result.is_err() {
+                        break;
+                    }
+                }
             }
         }
     });
@@ -93,8 +109,10 @@ pub async fn handle_as(
     let mut client = Client {
         engine,
         out,
+        handoffs,
         operations: Arc::new(tokio::sync::Semaphore::new(16)),
         greeted: false,
+        incompatible: false,
         principal,
         subscriptions: HashMap::new(),
         lagged: lagged.clone(),
@@ -138,7 +156,9 @@ struct Client {
     engine: Arc<Engine>,
     out: mpsc::Sender<ServerMessage>,
     operations: Arc<tokio::sync::Semaphore>,
+    handoffs: mpsc::Sender<(ServerMessage, String)>,
     greeted: bool,
+    incompatible: bool,
     principal: Principal,
     subscriptions: HashMap<StreamId, JoinHandle<()>>,
     lagged: Arc<Notify>,
@@ -181,7 +201,12 @@ impl Client {
     }
 
     async fn on_request(&mut self, request: Request) {
-        if !self.greeted && request.op != Hello::NAME {
+        let recovery_op = self.incompatible
+            && matches!(
+                request.op.as_str(),
+                DaemonInfoGet::NAME | DaemonReleaseGet::NAME | DaemonUpdate::NAME
+            );
+        if !self.greeted && !recovery_op && request.op != Hello::NAME {
             self.reply(
                 &request.id,
                 Err(RpcError::new(ErrorCode::HandshakeRequired)),
@@ -347,14 +372,30 @@ impl Client {
         };
         let engine = self.engine.clone();
         let out = self.out.downgrade();
+        let handoffs = self.handoffs.downgrade();
         tokio::spawn(async move {
             let _permits = permits;
             if out.strong_count() == 0 {
                 return;
             }
             let result = SETUP_OWNER.scope(owner, engine.handle(&request)).await;
-            if let Some(out) = out.upgrade() {
-                let _ = out.send(response(&request.id, result)).await;
+            let update_id = (request.op == DaemonUpdate::NAME)
+                .then(|| {
+                    result
+                        .as_ref()
+                        .ok()?
+                        .get("update_id")?
+                        .as_str()
+                        .map(str::to_owned)
+                })
+                .flatten();
+            let response = response(&request.id, result);
+            if let Some(id) = update_id {
+                if let Some(handoffs) = handoffs.upgrade() {
+                    let _ = handoffs.send((response, id)).await;
+                }
+            } else if let Some(out) = out.upgrade() {
+                let _ = out.send(response).await;
             }
         });
     }
@@ -370,6 +411,9 @@ impl Client {
                 serde_json::to_value(hello).map_err(RpcError::internal)
             });
         self.greeted = result.is_ok();
+        self.incompatible = result
+            .as_ref()
+            .is_err_and(|error| error.code == ErrorCode::ProtocolMismatch);
         self.reply(&request.id, result);
     }
 
