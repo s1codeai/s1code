@@ -24,6 +24,22 @@ use std::{
     rc::Rc,
 };
 
+#[derive(Clone, PartialEq, JsObject)]
+pub struct ConnectConfigView {
+    pub relay: String,
+    pub clerk: String,
+    pub client_id: String,
+}
+
+pub fn built_in_config() -> ConnectConfigView {
+    use s1_protocol::connect::{BUILT_IN_CLERK, BUILT_IN_CLIENT_ID, BUILT_IN_RELAY};
+    ConnectConfigView {
+        relay: BUILT_IN_RELAY.into(),
+        clerk: BUILT_IN_CLERK.into(),
+        client_id: BUILT_IN_CLIENT_ID.into(),
+    }
+}
+
 #[derive(Clone, Default, PartialEq, JsObject)]
 pub struct ConnectAccountView {
     pub signed_in: bool,

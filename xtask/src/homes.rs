@@ -91,6 +91,15 @@ const HOMES: &[Home] = &[
         fix: "start the managed tunnel through the connector process helper",
     },
     Home {
+        name: "connect-built-in-config",
+        pattern: r"relay(?:-dev-owner)?\.s1code\.dev|\.clerk\.accounts\.dev",
+        scan: &["crates", "app/src", "app/ext/s1-native/src"],
+        extensions: &["rs", "ts", "tsx"],
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/connect.rs"],
+        fix: "read the built-in S1 Connect relay and Clerk instance from s1_protocol::connect",
+    },
+    Home {
         name: "connect-pairing-alphabet",
         pattern: r"23456789ABCDEFGHJKLMNPQRSTUVWXYZ",
         scan: &["crates", "app/ext/s1-native/src"],

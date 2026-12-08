@@ -252,6 +252,9 @@ impl Client {
         )
         .await
     }
+    pub fn connect_defaults() -> connect::ConnectConfigView {
+        connect::built_in_config()
+    }
     pub async fn connect_account(sys: System) -> ConnectAccountView {
         live::configure(sys);
         connect::account().await

@@ -110,6 +110,10 @@ pub struct ListedEnvironment {
     pub linked_at: String,
 }
 
+pub const BUILT_IN_RELAY: &str = "https://relay-dev-owner.s1code.dev";
+pub const BUILT_IN_CLERK: &str = "https://unbiased-raptor-7301.clerk.accounts.dev";
+pub const BUILT_IN_CLIENT_ID: &str = "BWKQg36ZPUOToRK4";
+
 pub const HEALTH: &str = "/api/s1-connect/health";
 pub const MINT: &str = "/api/s1-connect/mint-credential";
 

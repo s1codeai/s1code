@@ -7,7 +7,7 @@ use s1_daemon::{
 use s1_protocol::{connect::HostAction, ops::ConnectHost};
 use std::path::Path;
 
-const DEFAULT_RELAY: &str = "https://relay.s1code.dev";
+use s1_protocol::connect::{BUILT_IN_CLERK, BUILT_IN_CLIENT_ID, BUILT_IN_RELAY};
 
 #[derive(clap::Args)]
 #[command(args_conflicts_with_subcommands = true, arg_required_else_help = true)]
@@ -40,12 +40,12 @@ pub(crate) enum Command {
         #[arg(
             long,
             env = "S1CODE_RELAY_URL",
-            default_value = DEFAULT_RELAY
+            default_value = BUILT_IN_RELAY
         )]
         relay: String,
-        #[arg(long, env = "S1CODE_CLERK_URL")]
+        #[arg(long, env = "S1CODE_CLERK_URL", default_value = BUILT_IN_CLERK)]
         clerk: String,
-        #[arg(long, env = "S1CODE_CLERK_CLIENT_ID")]
+        #[arg(long, env = "S1CODE_CLERK_CLIENT_ID", default_value = BUILT_IN_CLIENT_ID)]
         client_id: String,
         #[arg(long, conflicts_with = "browser")]
         headless: bool,
@@ -86,7 +86,7 @@ pub(crate) enum Command {
 
 pub(crate) async fn run(home: &Path, socket: &Path, args: Args) -> anyhow::Result<()> {
     if let Some(address) = args.address {
-        let relay = std::env::var("S1CODE_RELAY_URL").unwrap_or_else(|_| DEFAULT_RELAY.into());
+        let relay = std::env::var("S1CODE_RELAY_URL").unwrap_or_else(|_| BUILT_IN_RELAY.into());
         if let Some(record) = enrollment::create(home, &relay, &address).await? {
             let service = ensure_polling(home, socket).await;
             print_request(&record, args.json, Some(&service));
