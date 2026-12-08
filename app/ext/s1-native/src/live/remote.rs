@@ -524,9 +524,14 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
         }
         if id == LOCAL
             && STATE.with_borrow(|s| s.slots.get(&id).is_some_and(|l| l.generation == generation))
-            && let Some(hello) = batch.iter().find_map(|u| match u {
+            && let Some(hello) = batch.iter().rev().find_map(|u| match u {
                 Update::Primary(hello) => Some(hello),
-                _ => None,
+                Update::Remote(_)
+                | Update::Link(_)
+                | Update::Snapshot(_)
+                | Update::Subscribed(..)
+                | Update::Event(_)
+                | Update::SubscribeFailed(..) => None,
             })
         {
             crate::state::primary(hello.clone());

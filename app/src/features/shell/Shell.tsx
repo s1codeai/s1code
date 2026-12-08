@@ -1,3 +1,5 @@
+import { UpdateDialogHost } from "../updates/dialog";
+import { UpdateResults } from "../updates/SidebarUpdate";
 import { keymap, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
@@ -158,6 +160,8 @@ export function Shell() {
         </If>
       </If>
       <SearchPalette />
+      <UpdateDialogHost />
+      <UpdateResults />
       <BranchPickerHost />
       <PullRequestThreadHost />
       <PullRequestDialogHost />

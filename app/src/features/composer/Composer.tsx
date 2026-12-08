@@ -1,3 +1,4 @@
+import { ComposerUpdateStatus } from "../updates/SettingsUpdates";
 import { Button } from "../../ui/Button";
 import { restoreWorktree } from "../../store/worktrees";
 import { threadModel } from "../../store/models";
@@ -157,7 +158,10 @@ export function Composer() {
     <View testID={id("composer")} class="w-full self-center gap-2">
       <Dock />
       <If when={scope.thread()}>
-        {(thread) => <EnvironmentNotice envId={thread().envId} testID={id("env-notice")} />}
+        {(thread) => <>
+          <ComposerUpdateStatus envId={thread().envId} testID={id("composer-update-status")} />
+          <EnvironmentNotice envId={thread().envId} testID={id("env-notice")} />
+        </>}
       </If>
       <If when={setup() ? undefined : recovery()}>
         {(status) => <View class="flex-row flex-wrap items-center gap-2">

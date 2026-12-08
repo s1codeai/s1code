@@ -38,6 +38,15 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "fleet-update-reconnect",
+        pattern: r"\bfn wait_for_restart\(",
+        scan: &["crates/s1-client-core/src", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/updates/run.rs"],
+        fix: "use the shared fleet update outcome check in client-core",
+    },
+    Home {
         name: "connection-event-context",
         pattern: r"\bpub fn (?:web_(?:opened|received|closed)|wake_connections|set_network_available)\s*\((?![^{]*\bModuleCx\b)",
         scan: &["app/ext/s1-native/src/client.rs"],

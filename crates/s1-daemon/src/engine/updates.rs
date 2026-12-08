@@ -45,6 +45,7 @@ impl Engine {
             staging: supported,
             agent_update: true,
             channel: update::channel(VERSION),
+            ..Default::default()
         }
     }
 

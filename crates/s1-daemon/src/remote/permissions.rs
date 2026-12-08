@@ -58,7 +58,8 @@ fn access(op: &str) -> Option<Access> {
         DaemonInfoGet::NAME | DaemonReleaseGet::NAME | UsageSummaryGet::NAME => {
             Access::Scope(Diagnostics)
         }
-        AgentRefresh::NAME
+        AgentUpdate::NAME
+        | AgentRefresh::NAME
         | ProviderInstallStart::NAME
         | ProviderInstallState::NAME
         | ProviderInstallCancel::NAME
@@ -68,7 +69,6 @@ fn access(op: &str) -> Option<Access> {
         | ProviderAuthComplete::NAME
         | ProviderAuthCancel::NAME
         | ProviderRefresh::NAME
-        | AgentUpdate::NAME
         | ProviderLogin::NAME
         | AcpRegistryList::NAME
         | AcpRegistryPrepare::NAME => Access::Scope(Providers),
@@ -210,6 +210,9 @@ mod tests {
     fn shell_reads_file_reads_terminal_observation_and_mutations_have_distinct_authority() {
         for (op, expected) in [
             (GitSummaryGet::NAME, Scope::Read),
+            (AgentUpdate::NAME, Scope::Providers),
+            (DaemonReleaseGet::NAME, Scope::Diagnostics),
+            (DaemonUpdate::NAME, Scope::Maintain),
             (GitRefsList::NAME, Scope::Read),
             (GitDiffGet::NAME, Scope::FilesRead),
             (EditorOpen::NAME, Scope::Operate),

@@ -19,6 +19,7 @@ mod source_control;
 mod state;
 mod terminal;
 mod topics;
+mod updates;
 mod view;
 mod workbench;
 mod workspace;

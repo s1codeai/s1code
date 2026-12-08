@@ -12,6 +12,7 @@ use crate::bridge::Bridge;
 use crate::codes::ItemUpdateKind;
 use crate::live;
 use crate::state::{LOCAL, STATE, with_store};
+use crate::updates::{self, UpdatesView};
 use crate::view::env::{self, AgentView, EnvironmentView, ProjectView, SettingsView};
 use crate::view::item::{self, ItemUpdate, ItemView};
 use crate::view::thread::{self, ApprovalView, ThreadView, TurnView};
@@ -73,6 +74,7 @@ pub type ThreadKey = (String, String);
 #[derive(Default)]
 pub struct Subscribers {
     pub environments: Keyed<(), Vec<EnvironmentView>>,
+    pub updates: Keyed<(), UpdatesView>,
     pub projects: Keyed<String, Vec<ProjectView>>,
     pub threads: Keyed<String, Vec<ThreadView>>,
     pub agents: Keyed<String, Vec<AgentView>>,
@@ -298,6 +300,11 @@ fn disk_pressure(env_id: &str) -> Option<WorktreeDiskPressureView> {
 
 pub fn post_environments() {
     post(|s| &s.environments, &(), &environment_list());
+    updates::changed();
+}
+
+pub fn post_updates() {
+    post(|s| &s.updates, &(), &updates::view());
 }
 
 fn post_thread(env_id: &str, thread_id: &ThreadId, ids: Vec<String>, turns: Vec<TurnView>) {
@@ -434,6 +441,13 @@ pub fn publish(env_id: &str, change: &FrameChange) {
     }
     if change.env.permissions || change.threads.iter().any(|(_, c)| c.permissions_changed) {
         post(|s| &s.approvals, &(), &approval_list());
+    }
+    if change.env.agents
+        || change.env.daemon_update
+        || change.env.thread_list
+        || !change.env.threads.is_empty()
+    {
+        updates::changed();
     }
     publish_items(env_id, change);
 }

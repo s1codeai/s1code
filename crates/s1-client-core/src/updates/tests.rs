@@ -1,0 +1,515 @@
+use std::cell::RefCell;
+use std::future;
+
+use futures::stream;
+use s1_protocol::{
+    ErrorCode,
+    model::AgentInfo,
+    ops::HelloResult,
+    update::{
+        AgentUpdateResult, AgentUpdateState, AgentUpdateStatus, DaemonInstallation, DaemonRelease,
+        DaemonUpdateAccepted, DaemonUpdateParams, DaemonUpdatePhase, DaemonUpdateState,
+        ReleaseChannel, RollbackReason, UpdateCapabilities, UpdateOutcome, UpdateOutcomeStatus,
+    },
+};
+
+use super::*;
+
+fn hello(version: &str) -> HelloResult {
+    HelloResult {
+        daemon_version: version.to_owned(),
+        daemon_name: "Host".into(),
+        machine_label: None,
+        environment_id: None,
+        version: s1_protocol::PROTOCOL_VERSION,
+        capabilities: Default::default(),
+        settings_write: true,
+        update: UpdateCapabilities {
+            installation: Some(DaemonInstallation::Service),
+            self_update: true,
+            staging: true,
+            agent_update: true,
+            channel: Some(ReleaseChannel::Stable),
+            ..Default::default()
+        },
+        update_outcome: None,
+    }
+}
+
+fn machine<'a>(id: &'a str, hello: &'a HelloResult) -> Machine<'a> {
+    Machine {
+        id,
+        label: id,
+        version: None,
+        connection: Connection::Connected,
+        hello: Some(hello),
+        agent_updates: true,
+        daemon_updates: true,
+        bundled_here: false,
+        daemon_update: None,
+        agents: &[],
+        running: 2,
+    }
+}
+
+fn agent(id: &str, command: &str, can_update: bool) -> AgentInfo {
+    serde_json::from_value(serde_json::json!({
+        "agent_id": id,
+        "name": id,
+        "available": true,
+        "status": "ready",
+        "kind": "fake",
+        "version_advisory": {
+            "status": "behind_latest",
+            "current_version": "1.0.0",
+            "latest_version": "1.1.0",
+            "install_method": "npm",
+            "update_command": command,
+            "can_update": can_update
+        }
+    }))
+    .unwrap()
+}
+
+#[test]
+fn updates_plan_ranks_bundle_daemons_agent_only_and_skipped() {
+    let old = hello("1.0.0");
+    let current = hello("1.2.0");
+    let mut bundle = hello("1.3.0");
+    bundle.update.installation = Some(DaemonInstallation::AppBundled);
+    let outdated = [agent("Fake", "install", true)];
+    let mut agents = machine("Agents", &current);
+    agents.agents = &outdated;
+    let mut off = machine("Disabled", &old);
+    off.connection = Connection::TurnedOff;
+    let mut local = machine("This app", &bundle);
+    local.bundled_here = true;
+    let fleet = plan(
+        "1.2.0",
+        None,
+        None,
+        &[off, agents, machine("Server", &old), local],
+    );
+    assert_eq!(
+        fleet
+            .machines
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect::<Vec<_>>(),
+        ["This app", "Server", "Agents", "Disabled"]
+    );
+    assert!(!fleet.machines[0].mismatch);
+    assert_eq!(
+        fleet.machines[0].daemon.as_ref().unwrap().action,
+        DaemonAction::RestartBundled
+    );
+    assert!(fleet.machines[1].mismatch);
+    assert_eq!(fleet.machines[3].skip, Some(Skip::TurnedOff));
+    assert_eq!(fleet.interrupted(), 4);
+    assert_eq!(fleet.select(Selection::Agents, None, None).interrupted(), 0);
+}
+
+#[test]
+fn updates_plan_skips_in_availability_order() {
+    let old = hello("1.0.0");
+    let busy = DaemonUpdateState {
+        target_version: "1.2.0".into(),
+        phase: DaemonUpdatePhase::Downloading,
+        progress_percent: Some(10),
+        failure: None,
+    };
+    for (connection, expected) in [
+        (Connection::TurnedOff, Skip::TurnedOff),
+        (Connection::ConnectionError, Skip::ConnectionError),
+        (Connection::NotConnected, Skip::NotConnected),
+        (Connection::Loading, Skip::Loading),
+        (Connection::Connected, Skip::NoPermission),
+    ] {
+        let mut row = machine("Host", &old);
+        row.connection = connection;
+        row.daemon_updates = false;
+        row.daemon_update = Some(&busy);
+        assert_eq!(
+            plan("1.2.0", None, None, &[row]).machines[0].skip,
+            Some(expected)
+        );
+    }
+    let mut no_service = old.clone();
+    no_service.update.self_update = false;
+    let mut wrapped = no_service.clone();
+    wrapped.update.installation = Some(DaemonInstallation::AppBundled);
+    let mut other_channel = old.clone();
+    other_channel.update.channel = Some(ReleaseChannel::Nightly);
+    for (hello, state, expected) in [
+        (&old, Some(&busy), Skip::AlreadyUpdating),
+        (&no_service, None, Skip::ManualUpdate),
+        (&wrapped, None, Skip::UpdateOnThatMachine),
+        (&other_channel, None, Skip::OtherChannel),
+    ] {
+        let mut row = machine("Host", hello);
+        row.daemon_update = state;
+        assert_eq!(
+            plan("1.2.0", None, None, &[row]).machines[0].skip,
+            Some(expected)
+        );
+    }
+}
+
+#[test]
+fn updates_only_use_newer_releases_on_the_active_channel() {
+    let release = |version: &str, channel| DaemonRelease {
+        version: version.into(),
+        channel,
+    };
+    for (version, channel, expected) in [
+        ("1.3.0", ReleaseChannel::Stable, "1.3.0"),
+        ("1.1.0", ReleaseChannel::Stable, "1.2.0"),
+        ("1.3.0-nightly.1", ReleaseChannel::Nightly, "1.2.0"),
+        ("not-a-version", ReleaseChannel::Stable, "1.2.0"),
+    ] {
+        assert_eq!(
+            plan("1.2.0", None, Some(&release(version, channel)), &[]).target,
+            expected
+        );
+    }
+    let app = AppUpdate {
+        version: "1.4.0".into(),
+    };
+    assert_eq!(plan("1.2.0", Some(app), None, &[]).target, "1.4.0");
+}
+
+#[test]
+fn updates_agent_groups_require_the_same_actionable_command() {
+    let daemon = hello("1.2.0");
+    for (second, allowed) in [
+        (agent("Second", "install", true), true),
+        (agent("Second", "different install", true), false),
+        (agent("Second", "install", false), false),
+    ] {
+        let agents = [agent("First", "install", true), second];
+        let mut host = machine("Agent host", &daemon);
+        host.agents = &agents;
+        let fleet = plan("1.2.0", None, None, &[host]);
+        assert!(
+            fleet.machines[0]
+                .agents
+                .iter()
+                .all(|agent| agent.one_click == allowed)
+        );
+    }
+}
+
+fn outcome(id: &str, status: UpdateOutcomeStatus) -> UpdateOutcome {
+    UpdateOutcome {
+        id: id.into(),
+        from_version: "1.0.0".into(),
+        target_version: "1.2.0".into(),
+        status,
+        reason: None,
+    }
+}
+
+fn connection(
+    epoch: u64,
+    online: bool,
+    version: &str,
+    outcome: Option<UpdateOutcome>,
+) -> Handshake {
+    let mut h = hello(version);
+    h.update_outcome = outcome;
+    Handshake {
+        epoch,
+        online,
+        hello: Some(h),
+    }
+}
+
+#[tokio::test]
+async fn updates_wait_for_matching_committed_outcome_after_snapshot() {
+    let committed = outcome("accepted", UpdateOutcomeStatus::Committed);
+    let scripted = stream::iter([
+        connection(3, true, "1.0.0", Some(committed.clone())),
+        connection(4, false, "1.2.0", Some(committed.clone())),
+        connection(
+            4,
+            true,
+            "1.2.0",
+            Some(outcome("old", UpdateOutcomeStatus::Committed)),
+        ),
+        connection(5, true, "1.2.0", Some(committed)),
+    ]);
+    assert_eq!(
+        wait_for_restart(scripted, future::pending(), 3, "1.2.0", Some("accepted")).await,
+        Ok(())
+    );
+}
+
+#[tokio::test]
+async fn updates_match_rollback_and_failed_outcomes_and_reject_wrong_versions() {
+    for (status, version, failure) in [
+        (
+            UpdateOutcomeStatus::RolledBack,
+            "1.0.0",
+            Problem::RolledBack(Some(RollbackReason::PreparedTimeout)),
+        ),
+        (
+            UpdateOutcomeStatus::Failed,
+            "1.0.0",
+            Problem::OutcomeFailed(Some(RollbackReason::PreparedTimeout)),
+        ),
+        (
+            UpdateOutcomeStatus::Committed,
+            "1.0.1",
+            Problem::WrongVersion,
+        ),
+    ] {
+        let mut result = outcome("accepted", status);
+        result.reason = Some(RollbackReason::PreparedTimeout);
+        let scripted = stream::iter([connection(2, true, version, Some(result))]);
+        assert_eq!(
+            wait_for_restart(scripted, future::pending(), 1, "1.2.0", Some("accepted")).await,
+            Err(failure)
+        );
+    }
+}
+
+#[tokio::test]
+async fn updates_time_out_the_missing_outcome_without_accepting_the_version_alone() {
+    let scripted = stream::iter([connection(2, true, "1.2.0", None)]).chain(stream::pending());
+    assert_eq!(
+        wait_for_restart(scripted, future::ready(()), 1, "1.2.0", Some("accepted")).await,
+        Err(Problem::Timeout)
+    );
+}
+
+use futures::StreamExt;
+
+fn update_state(status: AgentUpdateStatus) -> AgentUpdateState {
+    AgentUpdateState {
+        status,
+        started_at: None,
+        finished_at: None,
+        failure: None,
+        progress: None,
+        output: None,
+    }
+}
+
+#[tokio::test]
+async fn updates_agents_ignore_previous_terminal_state_and_rebuild_after_reconnect() {
+    let previous = AgentObservation {
+        epoch: 1,
+        online: true,
+        enabled: true,
+        state: Some(update_state(AgentUpdateStatus::Failed)),
+    };
+    let observed = |epoch, online, state| AgentObservation {
+        epoch,
+        online,
+        enabled: true,
+        state,
+    };
+    let changes = stream::iter([
+        previous.clone(),
+        observed(1, true, Some(update_state(AgentUpdateStatus::Queued))),
+        observed(1, false, None),
+        observed(2, true, Some(update_state(AgentUpdateStatus::Running))),
+        observed(2, true, Some(update_state(AgentUpdateStatus::Succeeded))),
+    ]);
+    assert_eq!(wait_for_agent(changes, &previous).await, Ok(true));
+    assert_eq!(
+        wait_for_agent(stream::iter([observed(2, true, None)]), &previous).await,
+        Err(Problem::Agent(
+            s1_protocol::update::AgentUpdateFailure::Interrupted
+        ))
+    );
+}
+
+struct Script {
+    trace: RefCell<Vec<String>>,
+    run: RefCell<Run>,
+    restart: bool,
+}
+
+impl Script {
+    fn record(&self, operation: String) {
+        self.trace.borrow_mut().push(operation);
+    }
+}
+
+impl UpdateHost for Script {
+    async fn agent(&self, env: &str, id: &str) -> Result<AgentUpdateResult, ErrorCode> {
+        self.record(format!("agent {env}/{id}"));
+        let mut agent = agent(id, "install", true);
+        agent.update = Some(update_state(AgentUpdateStatus::Queued));
+        Ok(AgentUpdateResult {
+            agents: vec![agent],
+        })
+    }
+
+    fn agent_observation(&self, _env: &str, _id: &str) -> AgentObservation {
+        AgentObservation {
+            epoch: 1,
+            online: true,
+            enabled: true,
+            state: None,
+        }
+    }
+
+    async fn wait_agent(
+        &self,
+        env: &str,
+        id: &str,
+        previous: AgentObservation,
+    ) -> Result<bool, Problem> {
+        self.record(format!("agent settled {env}/{id}"));
+        let mut change = previous.clone();
+        change.state = Some(update_state(AgentUpdateStatus::Succeeded));
+        wait_for_agent(stream::iter([change]), &previous).await
+    }
+
+    async fn daemon(
+        &self,
+        env: &str,
+        params: DaemonUpdateParams,
+    ) -> Result<DaemonUpdateAccepted, Problem> {
+        self.record(format!(
+            "{} {env}",
+            if params.stage_only { "stage" } else { "update" }
+        ));
+        if env == "failed" && !params.stage_only {
+            return Err(Problem::Rpc(ErrorCode::UpdateFailed));
+        }
+        Ok(DaemonUpdateAccepted {
+            target_version: params.target_version,
+            update_id: (!params.stage_only).then(|| env.to_owned()),
+            staged_only: params.stage_only,
+        })
+    }
+
+    async fn restart(&self, env: &str) -> Result<(), ErrorCode> {
+        self.record(format!("restart {env}"));
+        Ok(())
+    }
+
+    fn handshake(&self, _env: &str) -> Handshake {
+        connection(1, true, "1.0.0", None)
+    }
+
+    async fn wait(
+        &self,
+        env: &str,
+        epoch: u64,
+        target: &str,
+        id: Option<&str>,
+    ) -> Result<(), Problem> {
+        self.record(format!("reconnect {env}"));
+        let scripted = stream::iter([connection(
+            2,
+            true,
+            target,
+            id.map(|id| outcome(id, UpdateOutcomeStatus::Committed)),
+        )]);
+        wait_for_restart(scripted, future::pending(), epoch, target, id).await
+    }
+
+    fn event(&self, event: Event<'_>) {
+        self.run.borrow_mut().apply(event, 0);
+    }
+
+    async fn restart_now(&self) -> bool {
+        self.record("countdown".into());
+        self.restart
+    }
+
+    async fn download_app(&self, _app: &AppUpdate) -> Result<(), Problem> {
+        self.record("download app".into());
+        Ok(())
+    }
+
+    async fn install_app(&self, _app: &AppUpdate) -> Result<(), Problem> {
+        self.record("install app".into());
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn updates_stage_during_agents_then_finish_daemons_and_restart_bundle_last() {
+    let daemon = hello("1.0.0");
+    let mut bundled = daemon.clone();
+    bundled.update.installation = Some(DaemonInstallation::AppBundled);
+    let mut local = machine("local", &bundled);
+    local.bundled_here = true;
+    let mut remote = machine("remote", &daemon);
+    let agents = [agent("fake", "install", true)];
+    remote.agents = &agents;
+    let plan = plan(
+        "1.2.0",
+        None,
+        None,
+        &[local, remote, machine("failed", &daemon)],
+    );
+    let host = Script {
+        trace: RefCell::default(),
+        run: RefCell::new(Run::new(&plan, 0)),
+        restart: true,
+    };
+    execute(&host, &plan).await;
+    assert_eq!(
+        *host.trace.borrow(),
+        [
+            "stage failed",
+            "stage remote",
+            "agent remote/fake",
+            "agent settled remote/fake",
+            "update failed",
+            "update remote",
+            "reconnect remote",
+            "countdown",
+            "restart local",
+            "reconnect local",
+        ]
+    );
+    assert_eq!(host.run.borrow().phase, RunPhase::Finished);
+    let targets = host.run.borrow_mut().retry(1, None);
+    assert_eq!(
+        targets
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .collect::<Vec<_>>(),
+        ["failed"]
+    );
+    host.trace.borrow_mut().clear();
+    retry_daemons(
+        &host,
+        &targets
+            .iter()
+            .map(|(id, target)| (id.as_str(), target))
+            .collect::<Vec<_>>(),
+    )
+    .await;
+    assert_eq!(*host.trace.borrow(), ["update failed"]);
+}
+
+#[tokio::test]
+async fn updates_app_downloads_with_fleet_and_later_defers_installation() {
+    let daemon = hello("1.0.0");
+    let app = AppUpdate {
+        version: "1.2.0".into(),
+    };
+    let plan = plan("1.1.0", Some(app), None, &[machine("remote", &daemon)]);
+    for restart in [false, true] {
+        let host = Script {
+            trace: RefCell::default(),
+            run: RefCell::new(Run::new(&plan, 0)),
+            restart,
+        };
+        execute(&host, &plan).await;
+        let trace = host.trace.borrow();
+        assert!(trace.iter().any(|event| event == "download app"));
+        assert_eq!(
+            trace.last().map(String::as_str),
+            Some(if restart { "install app" } else { "countdown" })
+        );
+    }
+}

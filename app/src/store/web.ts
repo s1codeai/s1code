@@ -4,6 +4,10 @@ import { Client } from "s1-native";
 
 import { installBrowserHost } from "./browserHost";
 
+export const webOpened = Client.webOpened;
+export const webReceived = Client.webReceived;
+export const webClosed = Client.webClosed;
+
 export function connectWeb(): boolean {
   installBrowserHost();
   const address = UrlScheme.url();
@@ -19,14 +23,14 @@ export function connectWeb(): boolean {
       const ws = new WebSocket("ws://" + page.host + "/s1-dev/socket?ticket=" + encodeURIComponent(ticket.trim()));
       ws.onopen = () => {
         delay = 150;
-        Client.webOpened(crypto.randomUUID(), (frame) => { if (ws.readyState === 1) ws.send(frame); });
+        webOpened(crypto.randomUUID(), (frame) => { if (ws.readyState === 1) ws.send(frame); });
       };
-      ws.onmessage = (event) => { if (typeof event.data === "string") Client.webReceived(event.data); };
+      ws.onmessage = (event) => { if (typeof event.data === "string") webReceived(event.data); };
       ws.onclose = retry;
     } catch { retry(); }
   }
   function retry() {
-    Client.webClosed();
+    webClosed();
     void wait(delay).then(connect);
     delay = Math.min(delay * 2, 5000);
   }
