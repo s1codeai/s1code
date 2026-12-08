@@ -54,9 +54,10 @@ export const onApprovalsChanged = approvalsChanged.add;
 
 export async function connect() {
   sourceSignal.set("live");
-  if (Client.canConnect()) await Client.connectLocal();
-  else connectWeb();
-  await Client.restoreEnvironments();
+  const native = Client.canConnect();
+  const expectsPrimary = native || connectWeb();
+  if (native) await Client.connectLocal();
+  await Client.restoreEnvironments(expectsPrimary);
 }
 
 export const source = () => sourceSignal();

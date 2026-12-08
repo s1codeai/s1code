@@ -45,6 +45,12 @@ pub struct HelloParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HelloResult {
+    #[serde(default)]
+    pub capabilities: crate::remote::Capabilities,
+    #[serde(default)]
+    pub settings_write: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment_id: Option<String>,
     pub version: ProtocolVersion,

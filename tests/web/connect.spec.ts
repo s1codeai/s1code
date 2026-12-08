@@ -32,7 +32,6 @@ test("signing in to S1 Connect discovers a linked machine and connects to it thr
     await expect(page.getByTestId("connect-setup")).toBeHidden();
     const discovered = page.getByTestId(`connect-env-${linked.environment_id}`);
     await expect(discovered).toBeVisible();
-    await page.getByTestId(`connect-env-join-${linked.environment_id}`).click();
     await expect(page.getByTestId(`env-remote-status-${linked.environment_id}`)).toHaveText("Connected via S1 Connect");
     await expect(discovered).toHaveCount(0);
 

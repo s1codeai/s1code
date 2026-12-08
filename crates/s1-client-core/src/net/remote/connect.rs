@@ -76,6 +76,14 @@ fn json_body(value: Value) -> Result<Vec<u8>, Failure> {
     serde_json::to_vec(&value).map_err(|_| Failure::InvalidResponse)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReportedHost {
+    environment_id: String,
+    label: String,
+    orchestration_protocol_version: Option<u16>,
+}
+
 impl Account {
     pub(super) async fn account_request<T: serde::de::DeserializeOwned>(
         &self,
@@ -108,6 +116,74 @@ impl Account {
             secure_origin(&e.endpoint.http_base_url)?;
         }
         Ok(list.environments)
+    }
+    pub async fn discover(&self, primary: Option<&str>) -> Result<Vec<ListedEnvironment>, Failure> {
+        let mut environments = self.environments().await?;
+        let stored = load_report().await?;
+        if stored.invalid {
+            return Err(Failure::Storage);
+        }
+        let mut checks = FuturesUnordered::new();
+        for env in &mut environments {
+            if env.endpoint.provider_kind != "cloudflare_tunnel" {
+                continue;
+            }
+            let saved = primary == Some(env.environment_id.as_str())
+                || stored.entries.iter().any(|e| e.id == env.environment_id);
+            let removed = stored.removed.contains_key(&env.environment_id);
+            checks.push(async move {
+                let origin = secure_origin(&env.endpoint.http_base_url)?;
+                match self.status(&env.environment_id).await {
+                    Ok(Some(reported)) => env.label = reported.label,
+                    Ok(None) => (),
+                    Err(
+                        Failure::IdentityMismatch | Failure::Unsupported | Failure::InvalidResponse,
+                    ) => return Ok(()),
+                    Err(Failure::Storage) => return Err(Failure::Storage),
+                    Err(_unavailable) => (),
+                }
+                if !saved && !removed {
+                    self.adopt(env, origin).await?;
+                }
+                Ok::<_, Failure>(())
+            });
+        }
+        while let Some(result) = checks.next().await {
+            result?;
+        }
+        drop(checks);
+        Ok(environments)
+    }
+
+    pub(super) async fn adopt(
+        &self,
+        env: &ListedEnvironment,
+        origin: String,
+    ) -> Result<(), Failure> {
+        let mut row = Saved {
+            connection_revision: None,
+            revision: 0,
+            preferences: Default::default(),
+            server_version: None,
+            ssh_targets: vec![],
+            id: env.environment_id.clone(),
+            label: env.label.clone(),
+            paired_origin: origin.clone(),
+            routes: vec![],
+            alternates: Default::default(),
+            credential: Credential {
+                connect: Some(ConnectTransport {
+                    relay: self.config.relay.clone(),
+                    account_generation: self.generation.clone(),
+                }),
+                proof_expires_at: Some(0),
+                token: String::new(),
+                issuing_network: Some(network(&origin)),
+            },
+        };
+        row.routes = routes(&row, &[], &origin);
+        catalog::save(None, &mut row, None).await?;
+        Ok(())
     }
     pub async fn challenge(&self) -> Result<s1_protocol::connect::LinkChallenge, Failure> {
         #[derive(Deserialize)]
@@ -220,16 +296,31 @@ impl Account {
         .await
     }
 
-    pub async fn check(&self, id: &str) -> Result<(), Failure> {
+    async fn status(&self, id: &str) -> Result<Option<ReportedHost>, Failure> {
         let status: Value = self.authorized(id, "status").await?;
         if status["environmentId"] != id {
             return Err(Failure::IdentityMismatch);
         }
         match status["status"].as_str() {
-            Some("online") => Ok(()),
+            Some("online") if status["descriptor"].is_null() => Ok(None),
+            Some("online") => {
+                let host: ReportedHost = serde_json::from_value(status["descriptor"].clone())
+                    .map_err(|_| Failure::InvalidResponse)?;
+                if host.environment_id != id {
+                    return Err(Failure::IdentityMismatch);
+                }
+                if host.orchestration_protocol_version.unwrap_or(1) != PROTOCOL_VERSION.major {
+                    return Err(Failure::Unsupported);
+                }
+                Ok(Some(host))
+            }
             Some("offline") => Err(endpoint_failure(&status)),
             _other => Err(Failure::InvalidResponse),
         }
+    }
+
+    pub async fn check(&self, id: &str) -> Result<(), Failure> {
+        self.status(id).await.map(|_| ())
     }
 
     pub async fn connect(&self, id: &str, label: String) -> Result<Saved, Failure> {
@@ -295,37 +386,21 @@ pub(super) async fn probe(
     }
 }
 
-pub(super) async fn clear_session_tokens(generation: &str) -> Result<(), Failure> {
-    loop {
-        let report = load_report().await?;
-        let mut conflict = false;
-        for entry in report.entries {
-            let mut next = entry.clone();
-            let mut changed = false;
-            for credential in
-                std::iter::once(&mut next.credential).chain(next.alternates.values_mut())
-            {
-                if !credential.token.is_empty()
-                    && credential
-                        .connect
-                        .as_ref()
-                        .is_some_and(|c| c.account_generation == generation)
-                {
-                    credential.token.clear();
-                    credential.proof_expires_at = Some(0);
-                    changed = true;
-                }
-            }
-            if changed && !catalog::persist(Some(&entry), &mut next).await? {
-                conflict = true;
+impl Saved {
+    pub(super) fn remove_relay_routes(&mut self) -> Result<bool, Failure> {
+        let ids: Vec<_> = self
+            .routes
+            .iter()
+            .filter(|route| route.connect)
+            .map(|r| r.id.clone())
+            .collect();
+        for id in ids {
+            match self.apply(&CatalogEdit::RemoveRoute(id)) {
+                Ok(()) => (),
+                Err(EditFailure::LastRoute) => return Ok(false),
+                Err(_) => return Err(Failure::Storage),
             }
         }
-        if !conflict {
-            return if report.invalid {
-                Err(Failure::Storage)
-            } else {
-                Ok(())
-            };
-        }
+        Ok(true)
     }
 }

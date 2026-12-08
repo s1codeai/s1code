@@ -4958,10 +4958,6 @@ editor.noSsh:
   en: "Set an SSH host for this environment in Settings › Environments to open it in an editor"
   zh-CN: "请先在 设置 › 环境 中为该环境填写 SSH 主机，才能在编辑器中打开"
 
-remote.advertisedAs:
-  en: "Advertised as %{name}"
-  zh-CN: "对方名称：%{name}"
-
 remote.copyDiagnostics:
   en: "Copy diagnostics"
   zh-CN: "复制诊断信息"
@@ -5037,10 +5033,6 @@ remote.pair.codePlaceholder:
 remote.rename:
   en: "Rename"
   zh-CN: "重命名"
-
-remote.resetName:
-  en: "Use its own name"
-  zh-CN: "使用对方名称"
 
 remote.route.add:
   en: "Add route"

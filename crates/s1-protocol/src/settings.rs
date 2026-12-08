@@ -369,6 +369,12 @@ pub struct ConnectSettings {}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
+    #[serde(
+        default,
+        deserialize_with = "deserialize_environment_name",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub environment_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connect: Option<ConnectSettings>,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -399,7 +405,28 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
 
+pub const ENVIRONMENT_NAME_MAX_LENGTH: usize = 64;
+
+pub fn environment_name(value: &str) -> Option<&str> {
+    let name = value.trim();
+    (name.encode_utf16().count() <= ENVIRONMENT_NAME_MAX_LENGTH).then_some(name)
+}
+
+fn deserialize_environment_name<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<String, D::Error> {
+    let value = String::deserialize(input)?;
+    environment_name(&value)
+        .map(str::to_owned)
+        .ok_or_else(|| serde::de::Error::custom("environment_name"))
+}
+
 impl Settings {
+    pub fn environment_label<'a>(&'a self, machine: &'a str) -> &'a str {
+        let name = self.environment_name.trim();
+        if name.is_empty() { machine } else { name }
+    }
+
     pub fn agent(&self, agent_id: &str) -> Option<&AgentSettings> {
         self.agents.iter().find(|a| a.agent_id == agent_id)
     }
@@ -441,6 +468,8 @@ impl Settings {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsUpdateParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remember_model: Option<crate::model_selection::ModelMemoryUpdate>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

@@ -37,6 +37,11 @@ use tokio_tungstenite::{
     tungstenite::{handshake::server::create_response_with_body, protocol::Role},
 };
 
+pub(crate) const CAPABILITIES: Capabilities = Capabilities {
+    environment_name: true,
+    access_token_renewal: true,
+};
+
 const GRANT_MS: i64 = 300_000;
 const ACCESS_MS: i64 = 3_600_000;
 const SESSION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
@@ -214,11 +219,9 @@ impl Origin {
             endpoints::advertised(self.address, self.dual_stack, self.cloud)?;
         direct_endpoints.extend(self.serve.endpoint());
         Ok(Descriptor {
-            capabilities: Capabilities {
-                access_token_renewal: true,
-            },
+            capabilities: CAPABILITIES,
             environment_id: self.identity.id.to_string(),
-            label: engine.name().into(),
+            label: engine.name(),
             protocol_version: s1_protocol::PROTOCOL_VERSION,
             server_version: Some(env!("CARGO_PKG_VERSION").into()),
             ssh_targets: crate::sync::RwLockExt::read_locked(&self.ssh_targets).clone(),
@@ -267,7 +270,7 @@ impl Origin {
             https_pending: false,
             code,
             origin,
-            host_label: engine.name().into(),
+            host_label: engine.name(),
             id,
             expires_at,
             endpoints,

@@ -23,6 +23,7 @@ use tokio::sync::{mpsc, watch};
 pub struct Entry {
     pub label: String,
     pub status: Status,
+    pub pinned: bool,
     wake: watch::Sender<remote::Wake>,
     ready: watch::Sender<Option<Result<(), Failure>>>,
 }
@@ -122,6 +123,7 @@ fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, F
         ready,
         label: saved.status().label,
         status: saved.status(),
+        pinned: saved.preferences.pinned,
         wake,
     };
     let enabled = saved.preferences.enabled;
@@ -178,6 +180,9 @@ pub async fn reconcile(force: bool) -> ActionResult {
     }
     let result = match perform(remote::load_report()).await {
         Ok(report) => {
+            let pinned = report.local_pin.is_some_and(|(value, _)| value);
+            let mut pins_changed =
+                STATE.with_borrow_mut(|s| std::mem::replace(&mut s.local_pinned, pinned) != pinned);
             let mut invalid = report.invalid;
             let mut present = std::collections::HashSet::new();
             for row in report.entries {
@@ -186,15 +191,22 @@ pub async fn reconcile(force: bool) -> ActionResult {
                     continue;
                 }
                 let installed = super::with_live(&row.id, |live| {
-                    live.remote.as_ref().map(|e| e.status.revision)
+                    live.remote.as_mut().map(|e| {
+                        pins_changed |= e.pinned != row.preferences.pinned;
+                        e.pinned = row.preferences.pinned;
+                        e.status.revision
+                    })
                 })
                 .flatten();
-                if installed.is_some_and(|rev| !force || rev == row.revision()) {
+                if installed.is_some_and(|rev| !force || rev == row.connection_revision()) {
                     continue;
                 }
                 if start(row).is_err() {
                     invalid = true
                 }
+            }
+            if pins_changed {
+                topics::post_environments();
             }
             if force && !invalid {
                 let removed = STATE.with_borrow(|s| {
@@ -310,6 +322,7 @@ fn next_attempt() -> String {
 }
 
 pub(crate) fn account_changed() {
+    crate::connect::refresh_discovery();
     wake_system(ONLINE.get());
 }
 
@@ -383,12 +396,29 @@ pub async fn confirm(id: String, label: String) -> ActionResult {
     }
 }
 
+pub async fn set_pinned(env: String, pinned: bool) -> ActionResult {
+    if env != LOCAL {
+        return edit(env, remote::CatalogEdit::Pinned(pinned)).await;
+    }
+    let lock = EDIT.with(Clone::clone);
+    let _guard = lock.lock().await;
+    match perform(remote::pin_local(pinned)).await {
+        Ok(()) => {
+            STATE.with_borrow_mut(|state| state.local_pinned = pinned);
+            topics::post_environments();
+            ActionResult::ok()
+        }
+        Err(e) => ActionResult::failed(code(e)),
+    }
+}
+
 pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
     if env == LOCAL || !crate::state::known(&env) {
         return ActionResult::failed(FailureCode::UnknownEnvironment);
     }
     let lock = EDIT.with(Clone::clone);
     let _guard = lock.lock().await;
+    let pin_only = matches!(edit, remote::CatalogEdit::Pinned(_));
     let result = perform(async move { Ok(remote::edit(&env, edit).await) }).await;
     let saved = match result {
         Ok(Ok(saved)) => saved,
@@ -406,6 +436,15 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
             return ActionResult::failed(FailureCode::LastEnvironmentRoute);
         }
     };
+    if pin_only {
+        super::with_live(&saved.id, |live| {
+            if let Some(entry) = &mut live.remote {
+                entry.pinned = saved.preferences.pinned;
+            }
+        });
+        topics::post_environments();
+        return ActionResult::ok();
+    }
     match start(saved) {
         Ok(_) => ActionResult::ok(),
         Err(e) => ActionResult::failed(code(e)),
@@ -489,7 +528,8 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                 _ => None,
             })
         {
-            crate::state::primary(hello.clone())
+            crate::state::primary(hello.clone());
+            crate::connect::refresh_discovery();
         }
         let applied = STATE.with_borrow_mut(|state| {
             let live = state.slots.get_mut(&id)?;

@@ -203,6 +203,11 @@ fn apply(
     params: SettingsUpdateParams,
     known_agent: &impl Fn(&str) -> bool,
 ) -> Result<(), RpcError> {
+    if let Some(name) = params.environment_name {
+        let name = s1_protocol::settings::environment_name(&name)
+            .ok_or_else(|| invalid("environment_name"))?;
+        next.environment_name = name.to_owned();
+    }
     apply_price_overrides(next, params.usage_price_overrides)?;
     if let Some(mutation) = params.provider_instance_mutation {
         mutate_provider(next, mutation, known_agent)?;

@@ -126,6 +126,43 @@ async fn thread_event(
 }
 
 #[tokio::test]
+async fn environment_name_updates_the_hello_and_subscribed_settings() {
+    let mut h = harness(Duration::ZERO).await;
+    let greetings = h.client.hello("settings").await.unwrap();
+    assert!(greetings.capabilities.environment_name && greetings.settings_write);
+    let machine = greetings.machine_label.unwrap();
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let patch = |name: String| SettingsUpdateParams {
+        environment_name: Some(name),
+        ..Default::default()
+    };
+    let limit = s1_protocol::settings::ENVIRONMENT_NAME_MAX_LENGTH;
+    for (input, expected) in [
+        ("A".repeat(limit), "A".repeat(limit)),
+        (" X ".into(), "X".into()),
+        (String::new(), machine),
+    ] {
+        let settings = h
+            .client
+            .request::<SettingsUpdate>(&patch(input.clone()))
+            .await
+            .unwrap();
+        assert_eq!(settings.environment_name, input.trim());
+        env_event(&mut h.events, |event| matches!(event, EnvEvent::SettingsChanged { settings } if settings.environment_name == input.trim())).await;
+        assert_eq!(
+            h.client.hello("settings").await.unwrap().daemon_name,
+            expected
+        );
+    }
+    let error = h
+        .client
+        .request::<SettingsUpdate>(&patch("X".repeat(limit + 1)))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidParams);
+}
+
+#[tokio::test]
 async fn custom_provider_routing_and_login_use_the_instance_configuration() {
     use s1_protocol::model::AgentKind;
     use s1_protocol::ops::{ProviderLogin, TerminalAttach, TerminalClose};

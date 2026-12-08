@@ -32,7 +32,7 @@ async function listen(server) {
   return "http://127.0.0.1:" + server.address().port;
 }
 
-export async function fakeRelay({ approveDevice = false } = {}) {
+export async function fakeRelay({ approveDevice = false, reportStatus = (status) => status } = {}) {
   const signer = generateKeyPairSync("ed25519");
   const publicKey = signer.publicKey.export({ format: "pem", type: "spki" }).toString();
   const user = "fixture-owner";
@@ -468,7 +468,8 @@ export async function fakeRelay({ approveDevice = false } = {}) {
       assert.equal(access.cnf.jkt, jkt);
       assert.ok(access.scope.split(" ").includes("environment:" + op));
       if (op === "connect") assert.equal(b.clientProofKeyThumbprint ?? b.clientKeyThumbprint, jkt);
-      return send(await callback(link, op === "connect", jkt));
+      const result = await callback(link, op === "connect", jkt);
+      return send(op === "status" ? await reportStatus(result) : result);
     } catch {
       send({ code: "auth_invalid" }, 401);
     }

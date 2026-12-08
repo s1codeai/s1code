@@ -141,8 +141,8 @@ impl Engine {
         &self.shared
     }
 
-    pub fn name(&self) -> &str {
-        &self.name
+    pub fn name(&self) -> String {
+        self.settings().environment_label(&self.name).to_owned()
     }
 
     pub fn clock(&self) -> Clock {
@@ -196,7 +196,7 @@ impl Engine {
         let paths = self.paths.locked().clone();
         let text = |p: &Path| p.display().to_string();
         DaemonInfo {
-            daemon_name: self.name.clone(),
+            daemon_name: self.name(),
             daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
             protocol: PROTOCOL_VERSION,
             pid: std::process::id(),
@@ -342,12 +342,15 @@ impl Engine {
 
     pub fn hello(&self, params: HelloParams) -> Result<HelloResult, RpcError> {
         Ok(HelloResult {
+            machine_label: Some(self.name.clone()),
+            capabilities: crate::remote::CAPABILITIES,
+            settings_write: true,
             environment_id: self
                 .remote
                 .get()
                 .map(|origin| origin.identity.id.to_string()),
             version: PROTOCOL_VERSION.negotiate(params.version)?,
-            daemon_name: self.name.clone(),
+            daemon_name: self.name(),
             daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
         })
     }

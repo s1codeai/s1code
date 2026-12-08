@@ -8,7 +8,6 @@ pub enum BrowserOperation {
     Sign,
     ReadCatalog,
     WriteCatalog,
-    RemoveRow,
     MigrateCatalog,
 }
 

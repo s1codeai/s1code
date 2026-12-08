@@ -124,6 +124,7 @@ fn on_response(session: &DevSession, response: Response) -> Result<(), RpcError>
     match pending {
         Some(Pending::Hello) => {
             crate::state::primary(response.decode::<Hello>()?);
+            crate::connect::refresh_discovery();
             session.send::<EnvSubscribe>(&Empty {}, Pending::Snapshot)?;
         }
         Some(Pending::Snapshot) => {

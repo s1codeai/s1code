@@ -61,6 +61,8 @@ enum Cmd {
     #[command(subcommand)]
     Devices(cli::remote::Devices),
     Connect(cli::connect::Args),
+    #[command(subcommand)]
+    Environment(cli::environment::Command),
     Agents,
     Chat {
         #[arg(long)]
@@ -272,6 +274,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         Cmd::Devices(action) => {
             cli::remote::devices(socket, action).await?;
         }
+        Cmd::Environment(cmd) => cli::environment::run(&home, socket, cmd).await?,
         Cmd::Agents => list_agents(&home).await?,
         Cmd::Chat {
             agent,

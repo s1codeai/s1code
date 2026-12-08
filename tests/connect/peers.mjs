@@ -70,7 +70,9 @@ export async function peer(t, relay, browser = false, { signIn = true } = {}) {
         wrong.searchParams.set("state", "wrong");
         wrong.searchParams.set("code", "wrong");
         assert.equal((await fetch(wrong)).status, 400);
-        assert.equal((await fetch(url)).status, 200);
+        const callback = await fetch(url);
+        assert.equal(callback.status, 200);
+        assert.match(await callback.text(), /close this tab/i);
       }
       if (line.startsWith("User code: ")) relay.approveLogin(line.slice("User code: ".length));
     }

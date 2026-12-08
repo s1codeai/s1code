@@ -267,6 +267,17 @@ impl Storage {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn require_generation(&self, generation: &str) -> Result<(), Failure> {
+        let account: Account = serde_json::from_str(&self.raw()?.ok_or(Failure::Authentication)?)
+            .map_err(|_| Failure::Storage)?;
+        if account.generation == generation {
+            Ok(())
+        } else {
+            Err(Failure::Authentication)
+        }
+    }
+
     pub async fn read(&self) -> Result<Option<Account>, Failure> {
         #[cfg(not(target_arch = "wasm32"))]
         let raw = self.raw()?;
@@ -281,9 +292,8 @@ impl Storage {
         old: Option<&Account>,
         new: Option<&Account>,
     ) -> Result<(), Failure> {
-        let leaving = old
-            .filter(|account| new.is_none_or(|next| next.generation != account.generation))
-            .map(|account| account.generation.clone());
+        let account_changed = old.map(|a| &a.generation) != new.map(|a| &a.generation);
+        let forget_removed = old.is_some();
         let encode = |v: Option<&Account>| {
             v.map(serde_json::to_string)
                 .transpose()
@@ -313,6 +323,14 @@ impl Storage {
             if self.raw()? != old {
                 return Err(Failure::Authentication);
             }
+            let _catalog_guard = if account_changed {
+                Some(super::catalog::prepare_account_change(
+                    self.dir.parent().ok_or(Failure::Storage)?,
+                    forget_removed,
+                )?)
+            } else {
+                None
+            };
             let path = self.dir.join("connect-account.json");
             if let Some(new) = new {
                 let mut f =
@@ -326,19 +344,19 @@ impl Storage {
             }
         }
         #[cfg(target_arch = "wasm32")]
-        if !super::web::host()?.replace_account(old, new).await? {
-            return Err(Failure::Authentication);
-        }
-        if let Some(generation) = leaving {
-            let cleanup = super::connect::clear_session_tokens(&generation);
-            #[cfg(not(target_arch = "wasm32"))]
-            super::super::with_application_home(
-                self.dir.parent().ok_or(Failure::Storage)?.to_owned(),
-                cleanup,
-            )
-            .await?;
-            #[cfg(target_arch = "wasm32")]
-            cleanup.await?;
+        loop {
+            let host = super::web::host()?;
+            let cleanup = if account_changed {
+                Some(host.load().await?.account_change(forget_removed)?)
+            } else {
+                None
+            };
+            if host
+                .replace_account(old.clone(), new.clone(), cleanup)
+                .await?
+            {
+                break;
+            }
         }
         Ok(())
     }
@@ -411,6 +429,8 @@ async fn account_from(config: Config, t: Tokens) -> Result<Account, Failure> {
 #[cfg(not(target_arch = "wasm32"))]
 pub struct BrowserLogin {
     pub authorize: Url,
+    pub expires_at: i64,
+    listener: tokio::net::TcpListener,
     config: Config,
     redirect: Url,
     state: String,
@@ -420,6 +440,16 @@ pub struct BrowserLogin {
 #[cfg(not(target_arch = "wasm32"))]
 impl BrowserLogin {
     pub async fn begin(config: Config, port: u16, hosted: Option<&str>) -> Result<Self, Failure> {
+        if port == 8790 {
+            return Err(Failure::InvalidLink);
+        }
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
+            .await
+            .map_err(|_| Failure::EndpointUnavailable)?;
+        let port = listener
+            .local_addr()
+            .map_err(|_| Failure::EndpointUnavailable)?
+            .port();
         let config = config.validate()?;
         let redirect = Url::parse(&format!("http://127.0.0.1:{port}/callback"))
             .map_err(|_| Failure::InvalidLink)?;
@@ -456,6 +486,8 @@ impl BrowserLogin {
         };
         Ok(Self {
             authorize,
+            listener,
+            expires_at: now() + 600_000,
             redirect,
             config,
             state,
@@ -489,7 +521,49 @@ impl BrowserLogin {
             .map(str::to_owned)
             .ok_or(Failure::InvalidLink)
     }
-    pub async fn finish(self, code: &str) -> Result<Account, Failure> {
+    async fn receive(&self) -> Result<String, Failure> {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        loop {
+            let (mut socket, _) = self
+                .listener
+                .accept()
+                .await
+                .map_err(|_| Failure::EndpointUnavailable)?;
+            let mut line = String::new();
+            let read = tokio::time::timeout(
+                Duration::from_secs(2),
+                BufReader::new((&mut socket).take(8192)).read_line(&mut line),
+            )
+            .await;
+            if !matches!(read, Ok(Ok(1..=8191))) {
+                continue;
+            }
+            let result = line
+                .strip_prefix("GET ")
+                .and_then(|rest| rest.split_once(' '))
+                .ok_or(Failure::InvalidLink)
+                .and_then(|(target, _)| self.callback(target));
+            let accepted = matches!(result, Ok(_) | Err(Failure::Permission));
+            let (status, body) = if accepted {
+                ("200 OK", "You can close this tab and return to s1code.")
+            } else {
+                ("400 Bad Request", "Invalid callback.")
+            };
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+            if accepted {
+                return result;
+            }
+        }
+    }
+    pub async fn finish(self) -> Result<Account, Failure> {
+        let remaining = self.expires_at.saturating_sub(now()).max(0) as u64;
+        let code = tokio::time::timeout(Duration::from_millis(remaining), self.receive())
+            .await
+            .map_err(|_| Failure::Timeout)??;
         let (status, body) = form(
             format!("{}/oauth/token", self.config.clerk),
             &[
@@ -497,7 +571,7 @@ impl BrowserLogin {
                 ("grant_type", "authorization_code"),
                 ("redirect_uri", self.redirect.as_str()),
                 ("code_verifier", &self.verifier),
-                ("code", code),
+                ("code", &code),
             ],
         )
         .await?;
@@ -509,5 +583,101 @@ impl BrowserLogin {
             serde_json::from_slice(&body).map_err(|_| Failure::InvalidResponse)?,
         )
         .await
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::net::{remote, with_application_home};
+    use s1_protocol::connect::{Endpoint, ListedEnvironment};
+
+    fn config() -> Config {
+        Config {
+            clerk: "https://clerk.invalid".into(),
+            relay: "https://relay.invalid".into(),
+            client_id: "client".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_browser_attempt_releases_its_loopback_callback() {
+        let login = BrowserLogin::begin(config(), 0, None).await.unwrap();
+        let address = login.listener.local_addr().unwrap();
+        assert!(address.ip().is_loopback());
+        let authorize = login
+            .authorize
+            .query_pairs()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(authorize["code_challenge_method"], "S256");
+        assert_eq!(
+            authorize["code_challenge"],
+            s1_protocol::remote::token_digest(&login.verifier)
+        );
+        assert_eq!(
+            login.callback("/callback?state=wrong&code=x"),
+            Err(Failure::InvalidLink)
+        );
+        assert_eq!(
+            login.callback(&format!(
+                "/callback?state={}&error=access_denied",
+                login.state
+            )),
+            Err(Failure::Permission)
+        );
+        let waiting = tokio::spawn(login.finish());
+        waiting.abort();
+        assert!(waiting.await.err().unwrap().is_cancelled());
+        assert!(tokio::net::TcpStream::connect(address).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn removal_manual_pairing_and_signout_bound_relay_adoption() {
+        let home = tempfile::tempdir().unwrap();
+        with_application_home(home.path().into(), async {
+            let storage = Storage::local().unwrap();
+            let account = Account { config: config(), generation: "first".into(), identity: None, expires_at: i64::MAX, access: "access".into(), refresh: "refresh".into() };
+            storage.replace(None, Some(&account)).await.unwrap();
+            let id = "00000000-0000-4000-a000-000000000001";
+            let origin = "https://tunnel.invalid";
+            let env = ListedEnvironment { environment_id: id.into(), label: "Relay".into(), linked_at: String::new(), endpoint: Endpoint { http_base_url: origin.into(), ws_base_url: "wss://tunnel.invalid".into(), provider_kind: "cloudflare_tunnel".into() } };
+            account.adopt(&env, origin.into()).await.unwrap();
+            let issued = remote::load().await.unwrap().remove(0);
+            let pinned = remote::edit(id, remote::CatalogEdit::Pinned(true)).await.unwrap();
+            assert_eq!(pinned.connection_revision(), issued.connection_revision());
+            remote::remove(id).await.unwrap();
+            account.adopt(&env, origin.into()).await.unwrap();
+            assert!(remote::load().await.unwrap().is_empty());
+            assert!(remote::load_report().await.unwrap().removed.contains_key(id));
+            let restored = remote::save_pairing(&issued).await.unwrap();
+            assert!(!restored.preferences.pinned);
+            assert!(remote::load_report().await.unwrap().removed.is_empty());
+            let direct: remote::Saved = serde_json::from_value(serde_json::json!({
+                "id": id, "label":"Direct", "paired_origin":"https://direct.invalid", "token":"direct",
+                "preferences":{"alias":"Old local alias"}, "routes":[{"id":"https://direct.invalid","origin":"https://direct.invalid","network":"public"}]
+            })).unwrap();
+            let mixed = remote::save_pairing(&direct).await.unwrap();
+            assert_eq!(mixed.status().label, "Direct");
+            assert!(serde_json::to_value(mixed).unwrap()["preferences"].get("alias").is_none());
+            let second = ListedEnvironment { environment_id: "00000000-0000-4000-a000-000000000002".into(), ..env.clone() };
+            account.adopt(&second, origin.into()).await.unwrap();
+            remote::remove(&second.environment_id).await.unwrap();
+            remote::pin_local(true).await.unwrap();
+            storage.replace(Some(&account), None).await.unwrap();
+            let catalog = remote::load_report().await.unwrap();
+            assert!(catalog.local_pin.unwrap().0);
+            remote::pin_local(false).await.unwrap();
+            assert!(!remote::load_report().await.unwrap().local_pin.unwrap().0);
+            assert!(catalog.removed.is_empty());
+            assert_eq!(catalog.entries.len(), 1);
+            assert_eq!(catalog.entries[0].routes.len(), 1);
+            assert!(!catalog.entries[0].routes[0].connect);
+            assert_eq!(account.adopt(&second, origin.into()).await, Err(Failure::Authentication));
+            let next = Account { generation: "second".into(), ..account.clone() };
+            storage.replace(None, Some(&next)).await.unwrap();
+            assert_eq!(account.adopt(&second, origin.into()).await, Err(Failure::Authentication));
+            next.adopt(&second, origin.into()).await.unwrap();
+            assert_eq!(remote::load().await.unwrap().len(), 2);
+        }).await;
     }
 }

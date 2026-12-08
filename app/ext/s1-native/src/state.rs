@@ -6,6 +6,9 @@ pub const LOCAL: &str = "local";
 
 #[derive(Default)]
 pub struct State {
+    pub discovery_ready: bool,
+    pub primary_expected: bool,
+    pub local_pinned: bool,
     pub restore_error: Option<crate::codes::FailureCode>,
     pub primary: Option<s1_protocol::ops::HelloResult>,
     pub slots: BTreeMap<String, Live>,
@@ -28,6 +31,25 @@ pub fn primary(hello: s1_protocol::ops::HelloResult) {
     STATE.with_borrow_mut(|s| s.primary = Some(hello));
     crate::topics::post_environments();
 }
+pub fn primary_id() -> Option<String> {
+    STATE.with_borrow(|s| s.primary.as_ref().and_then(|p| p.environment_id.clone()))
+}
+
+pub fn rename_access(id: &str) -> s1_client_core::net::remote::RenameAccess {
+    use s1_client_core::{Link, net::remote::RenameAccess};
+    STATE.with_borrow(|s| {
+        let Some(live) = s.slots.get(id).filter(|l| l.link == Link::Online) else {
+            return RenameAccess::NotConnected;
+        };
+        if let Some(remote) = &live.remote {
+            return remote.status.rename_access();
+        }
+        s.primary
+            .as_ref()
+            .map_or(RenameAccess::NotConnected, RenameAccess::connected)
+    })
+}
+
 pub fn known(id: &str) -> bool {
     id == LOCAL || STATE.with_borrow(|s| s.slots.contains_key(id))
 }
@@ -68,6 +90,9 @@ mod tests {
             );
         }
         primary(s1_protocol::ops::HelloResult {
+            machine_label: None,
+            capabilities: Default::default(),
+            settings_write: false,
             environment_id: Some(local.into()),
             daemon_name: "Same machine".into(),
             daemon_version: "test".into(),

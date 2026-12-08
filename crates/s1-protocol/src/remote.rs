@@ -141,6 +141,8 @@ impl Grants {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
+    #[serde(default)]
+    pub environment_name: bool,
     pub access_token_renewal: bool,
 }
 

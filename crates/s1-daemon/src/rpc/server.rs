@@ -234,11 +234,7 @@ impl Client {
                     });
                 self.reply(&request.id, result);
             }
-            Hello::NAME => {
-                let result = self.engine.handle(&request).await;
-                self.greeted = result.is_ok();
-                self.reply(&request.id, result);
-            }
+            Hello::NAME => self.hello(&request),
             EnvSubscribe::NAME => self.subscribe_env(&request, redact),
             s1_protocol::ops::SettingsGet::NAME | s1_protocol::ops::SettingsUpdate::NAME
                 if redact =>
@@ -354,6 +350,20 @@ impl Client {
                 let _ = out.send(response(&request.id, result)).await;
             }
         });
+    }
+
+    fn hello(&mut self, request: &Request) {
+        let result = request
+            .params::<Hello>()
+            .and_then(|p| self.engine.hello(p))
+            .and_then(|mut hello| {
+                if let Principal::PairedClient { grants, .. } = &self.principal {
+                    hello.settings_write = grants.contains(s1_protocol::remote::Scope::Settings);
+                }
+                serde_json::to_value(hello).map_err(RpcError::internal)
+            });
+        self.greeted = result.is_ok();
+        self.reply(&request.id, result);
     }
 
     fn subscribe_env(&mut self, request: &Request, redact: bool) {

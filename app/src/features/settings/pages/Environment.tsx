@@ -25,7 +25,6 @@ import {
   openPairDialog,
   removeRoute,
   renameKey,
-  resetName,
   retry,
   saveSshAlias,
   toggleEnabled,
@@ -257,9 +256,6 @@ function RemoteRow(props: { env: EnvironmentView }) {
               {connectionDetail(props.env)}
             </Txt>
           </View>
-          <If when={props.env.alias && props.env.advertisedLabel !== props.env.alias ? props.env.advertisedLabel : undefined}>
-            {(advertised) => <Txt size="small" tone="4" lines={1} shrink>{t("remote.advertisedAs", { name: advertised() })}</Txt>}
-          </If>
         </View>
       }
       body={open() ? <RemoteBody env={props.env} /> : undefined}
@@ -278,9 +274,6 @@ function RemoteRow(props: { env: EnvironmentView }) {
       <Menu label={t("remote.more")} align="end" width="narrow"
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} label={t("remote.more")} testID={`env-remote-menu-${props.env.envId}`} />}>
         <MenuItem icon="rename" label={t("remote.rename")} onSelect={() => startRename(renameKey(props.env), "settings")} testID={`env-remote-rename-${props.env.envId}`} />
-        <If when={props.env.alias}>
-          <MenuItem label={t("remote.resetName")} onSelect={() => resetName(props.env)} />
-        </If>
         <MenuItem
           label={props.env.enabled ? t("remote.switchOff") : t("remote.switchOn")}
           onSelect={() => toggleEnabled(props.env)}

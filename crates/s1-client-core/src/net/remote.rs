@@ -27,7 +27,7 @@ mod catalog;
 mod connect;
 pub mod host_requests;
 mod proof;
-pub use catalog::{Catalog, load, load_report, remove};
+pub use catalog::{Catalog, CatalogCleanup, CatalogRow, load, load_report, pin_local, remove};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Phase {
@@ -157,8 +157,51 @@ pub struct RouteOutcome {
     pub hop: Hop,
     pub failure: Option<Failure>,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenameAccess {
+    Allowed,
+    NotConnected,
+    HostTooOld,
+    NoSettingsWrite,
+}
+
+impl RenameAccess {
+    pub fn connected(hello: &s1_protocol::ops::HelloResult) -> Self {
+        if !hello.capabilities.environment_name {
+            Self::HostTooOld
+        } else if !hello.settings_write {
+            Self::NoSettingsWrite
+        } else {
+            Self::Allowed
+        }
+    }
+
+    pub async fn rename(
+        self,
+        name: String,
+        write: impl AsyncFnOnce(
+            s1_protocol::settings::SettingsUpdateParams,
+        )
+            -> Result<s1_protocol::settings::Settings, s1_protocol::RpcError>,
+    ) -> Result<s1_protocol::settings::Settings, s1_protocol::RpcError> {
+        match self {
+            Self::Allowed => {
+                write(s1_protocol::settings::SettingsUpdateParams {
+                    environment_name: Some(name),
+                    ..Default::default()
+                })
+                .await
+            }
+            Self::NotConnected => Err(ErrorCode::Disconnected.into()),
+            Self::HostTooOld => Err(ErrorCode::UnknownOp.into()),
+            Self::NoSettingsWrite => Err(ErrorCode::InsufficientScope.into()),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
+    rename_access: RenameAccess,
     pub revision: u64,
     pub outcomes: BTreeMap<String, RouteOutcome>,
     pub failed_hop: Option<Hop>,
@@ -175,10 +218,20 @@ pub struct Status {
     pub routes: Vec<Route>,
 }
 
+impl Status {
+    pub fn rename_access(&self) -> RenameAccess {
+        if self.phase == Phase::Connected {
+            self.rename_access
+        } else {
+            RenameAccess::NotConnected
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
-    pub alias: Option<String>,
+    pub pinned: bool,
     pub enabled: bool,
     pub ssh_alias: Option<String>,
     pub route_order: Vec<String>,
@@ -186,7 +239,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
-            alias: None,
+            pinned: false,
             enabled: true,
             ssh_alias: None,
             route_order: Vec::new(),
@@ -196,6 +249,8 @@ impl Default for Preferences {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Saved {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    connection_revision: Option<u64>,
     #[serde(default)]
     revision: u64,
     #[serde(default)]
@@ -226,7 +281,10 @@ struct Credential {
 }
 
 impl Saved {
-    pub fn revision(&self) -> u64 {
+    pub fn connection_revision(&self) -> u64 {
+        self.connection_revision.unwrap_or(self.revision)
+    }
+    fn revision(&self) -> u64 {
         self.revision
     }
     pub fn keep_pairing(&mut self, previous: Saved) -> Result<(), Failure> {
@@ -317,18 +375,15 @@ impl Saved {
     }
     pub fn status(&self) -> Status {
         Status {
-            revision: self.revision,
+            revision: self.connection_revision(),
             outcomes: Default::default(),
             failed_hop: None,
             preferences: self.preferences.clone(),
             advertised_label: self.label.clone(),
             server_version: self.server_version.clone(),
             ssh_targets: self.ssh_targets.clone(),
-            label: self
-                .preferences
-                .alias
-                .clone()
-                .unwrap_or_else(|| self.label.clone()),
+            label: self.label.clone(),
+            rename_access: RenameAccess::HostTooOld,
             phase: Phase::Available,
             attempt: 0,
             retry_at: None,
@@ -629,6 +684,7 @@ async fn redeem(
         return Err(Failure::Unsupported);
     }
     let mut entry = Saved {
+        connection_revision: None,
         revision: 0,
         preferences: Default::default(),
         server_version: desc.server_version.clone(),
@@ -662,13 +718,11 @@ pub async fn save_pairing(issued: &Saved) -> Result<Saved, Failure> {
         if let Some(old) = &previous {
             entry.keep_pairing(old.clone())?;
         }
-        if catalog::persist(previous.as_ref(), &mut entry).await? {
-            if let Some(transport) = transport
-                && let Err(error) = connect::owner(transport).await
-            {
-                connect::clear_session_tokens(&transport.account_generation).await?;
-                return Err(error);
-            }
+        let expected = previous
+            .as_ref()
+            .map(Saved::revision)
+            .or_else(|| report.removed.get(&entry.id).copied());
+        if catalog::save(expected, &mut entry, None).await? {
             return Ok(entry);
         }
         if report.invalid && previous.is_none() {
@@ -691,8 +745,26 @@ impl From<Failure> for EditFailure {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub fn local_environment_id() -> Result<Option<String>, Failure> {
+    let home = super::application_home().ok_or(Failure::Storage)?;
+    match std::fs::read_to_string(home.join("environment-id")) {
+        Ok(id) => Ok(Some(
+            Uuid::parse_str(id.trim())
+                .map_err(|_| Failure::Storage)?
+                .to_string(),
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(Failure::Storage),
+    }
+}
+
+pub fn order_pinned_first<T>(rows: &mut [T], pinned: impl Fn(&T) -> bool) {
+    rows.sort_by_key(|row| !pinned(row));
+}
+
 pub enum CatalogEdit {
-    Alias(Option<String>),
+    Pinned(bool),
     Enabled(bool),
     SshAlias(Option<String>),
     Order(Vec<String>),
@@ -702,13 +774,7 @@ pub enum CatalogEdit {
 impl Saved {
     fn apply(&mut self, edit: &CatalogEdit) -> Result<(), EditFailure> {
         match edit {
-            CatalogEdit::Alias(alias) => {
-                self.preferences.alias = alias
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-            }
+            CatalogEdit::Pinned(pinned) => self.preferences.pinned = *pinned,
             CatalogEdit::Enabled(enabled) => self.preferences.enabled = *enabled,
             CatalogEdit::SshAlias(alias) => {
                 let value = alias.as_deref().map(str::trim).filter(|s| !s.is_empty());
@@ -748,13 +814,14 @@ impl Saved {
                     .routes
                     .iter()
                     .find(|r| {
+                        let issuer = r
+                            .credential_origin
+                            .as_deref()
+                            .unwrap_or(&self.paired_origin);
                         !r.learned
                             && &r.id != id
-                            && self.credential_for(r).is_some()
-                            && r.credential_origin
-                                .as_deref()
-                                .unwrap_or(&self.paired_origin)
-                                != id
+                            && issuer != id
+                            && self.credential_at(issuer).is_some()
                     })
                     .ok_or(EditFailure::LastRoute)?
                     .clone();
@@ -786,7 +853,15 @@ pub async fn edit(id: &str, edit: CatalogEdit) -> Result<Saved, EditFailure> {
             .ok_or(EditFailure::UnknownEnvironment)?;
         let mut next = previous.clone();
         next.apply(&edit)?;
-        if catalog::persist(Some(&previous), &mut next).await? {
+        let same_connection = if matches!(edit, CatalogEdit::Pinned(_)) {
+            if next.preferences.pinned == previous.preferences.pinned {
+                return Ok(previous);
+            }
+            Some(previous.connection_revision())
+        } else {
+            None
+        };
+        if catalog::save(Some(previous.revision), &mut next, same_connection).await? {
             return Ok(next);
         }
     }
@@ -990,9 +1065,14 @@ async fn dial(
     .await?;
     *hop = Hop::Snapshot;
     let reply = bounded(snapshot(&mut conn), Duration::from_secs(75)).await?;
+    let rename_access = RenameAccess::connected(&hello);
+    if let Some(machine) = &hello.machine_label {
+        descriptor.label = reply.settings.environment_label(machine).to_owned();
+    }
     descriptor.server_version = Some(hello.daemon_version);
     Ok(Lease {
         conn,
+        rename_access,
         nonce: namespace,
         snapshot: reply,
         route: route.clone(),
@@ -1034,6 +1114,7 @@ async fn snapshot(conn: &mut Connection) -> Result<EnvSnapshot, Failure> {
         .map_err(|_| Failure::InvalidResponse)
 }
 struct Lease {
+    rename_access: RenameAccess,
     conn: Connection,
     nonce: String,
     route: Route,
@@ -1279,7 +1360,7 @@ fn learn(entry: &mut Saved, desc: &Descriptor, route: &Route) {
     }
 }
 fn connected(status: &mut Status, entry: &Saved, route: &Route) {
-    status.revision = entry.revision;
+    status.revision = entry.connection_revision();
     let base = entry.status();
     status.routes = base.routes;
     status.label = base.label;
@@ -1293,7 +1374,7 @@ fn connected(status: &mut Status, entry: &Saved, route: &Route) {
     status.failed_hop = None;
 }
 async fn monitor(
-    handle: &super::SessionHandle,
+    session: (&super::SessionHandle, &tokio::sync::Notify),
     wake: &mut watch::Receiver<Wake>,
     entry: &mut Saved,
     persisted: &mut Saved,
@@ -1301,6 +1382,7 @@ async fn monitor(
     status: &mut Status,
     updates: &mpsc::Sender<Update>,
 ) -> Result<Option<Lease>, Failure> {
+    let (handle, descriptor_changed) = session;
     let client = http()?;
     loop {
         let dirty = entry.routes != persisted.routes
@@ -1335,7 +1417,11 @@ async fn monitor(
                 Err(_) => wait = 1,
             }
         }
-        tokio::select! {_=delay(Duration::from_secs(wait))=>(),r=wake.changed()=>{if r.is_err(){return Ok(None)}}}
+        tokio::select! {
+            _ = descriptor_changed.notified() => (),
+            _ = delay(Duration::from_secs(wait)) => (),
+            r = wake.changed() => if r.is_err() { return Ok(None) }
+        }
         if let Some(transport) = entry.credential_for(route).and_then(|c| c.connect.as_ref()) {
             connect::owner(transport).await?;
         }
@@ -1443,10 +1529,12 @@ impl Lease {
             nonce,
             route,
             descriptor,
+            rename_access,
             snapshot,
         } = self;
         learn(entry, &descriptor, &route);
         let mut wire = Wire::new(conn);
+        status.rename_access = rename_access;
         wire.initial = Some(snapshot);
         wire.generation = inbox.generation.clone();
         inbox.set_namespace(nonce);
@@ -1526,9 +1614,10 @@ pub async fn supervise(
                 let Some(handle) = inbox.probe_handle() else {
                     return;
                 };
+                let changed = wire.descriptor_changed.clone();
                 let result = tokio::select! {
                     outcome = wire.serve(&mut inbox, &updates, &mut watched) => outcome,
-                    check = monitor(&handle, &mut wake, &mut entry, &mut persisted, &route, &mut status, &updates) => {
+                    check = monitor((&handle, &changed), &mut wake, &mut entry, &mut persisted, &route, &mut status, &updates) => {
                         match check {
                             Ok(Some(replacement)) => { promoted = Some(replacement); continue }
                             Ok(None) => return,
@@ -1621,7 +1710,7 @@ mod tests {
         let route = entry.routes[0].clone();
         assert!(matches!(
             monitor(
-                &handle,
+                (&handle, &tokio::sync::Notify::new()),
                 &mut wake,
                 &mut entry,
                 &mut persisted,
@@ -1632,6 +1721,35 @@ mod tests {
             .await,
             Err(Failure::Timeout)
         ));
+    }
+
+    #[tokio::test]
+    async fn renaming_on_an_old_host_or_without_authority_never_writes_settings() {
+        let old: s1_protocol::ops::HelloResult = serde_json::from_value(serde_json::json!({
+            "daemon_name": "Old host", "daemon_version":"0", "version": PROTOCOL_VERSION
+        }))
+        .unwrap();
+        for (access, expected) in [
+            (RenameAccess::connected(&old), ErrorCode::UnknownOp),
+            (RenameAccess::NoSettingsWrite, ErrorCode::InsufficientScope),
+            (RenameAccess::NotConnected, ErrorCode::Disconnected),
+        ] {
+            assert_eq!(
+                access
+                    .rename("New name".into(), async |_| panic!("sent a blocked rename"))
+                    .await
+                    .unwrap_err()
+                    .code,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn pins_preserve_each_groups_existing_order() {
+        let mut rows = [(3, false), (4, true), (2, false), (1, true)];
+        order_pinned_first(&mut rows, |r| r.1);
+        assert_eq!(rows, [(4, true), (1, true), (3, false), (2, false)]);
     }
 
     #[test]
@@ -1646,16 +1764,15 @@ mod tests {
         entry
             .keep_pairing(make("https://two.invalid", "second"))
             .unwrap();
-        entry
-            .apply(&CatalogEdit::Alias(Some(" Local alias ".into())))
-            .unwrap();
+        entry.apply(&CatalogEdit::Pinned(true)).unwrap();
         entry
             .apply(&CatalogEdit::Order(vec![
                 "https://two.invalid".into(),
                 "https://one.invalid".into(),
             ]))
             .unwrap();
-        assert_eq!(entry.status().label, "Local alias");
+        assert!(entry.status().preferences.pinned);
+        assert_eq!(entry.status().label, "Advertised");
         assert_eq!(entry.status().advertised_label, "Advertised");
         assert_eq!(
             entry.credential_for(&entry.routes[0]).unwrap().token,
@@ -1736,6 +1853,7 @@ mod tests {
     #[test]
     fn routes_respect_credential_origin_and_jitter_ceiling() {
         let e = Saved {
+            connection_revision: None,
             revision: 0,
             preferences: Default::default(),
             server_version: None,

@@ -17,7 +17,8 @@ use crate::worktree::WorktreeCleanupRulesView;
 pub struct EnvironmentView {
     pub restore_error: Option<FailureCode>,
     pub diagnosis: Option<ConnectionDiagnosis>,
-    pub alias: Option<String>,
+    pub rename_blocked: Option<RenameBlocked>,
+    pub pinned: bool,
     pub advertised_label: String,
     pub enabled: bool,
     pub server_version: Option<String>,
@@ -36,6 +37,23 @@ pub struct EnvironmentView {
     pub transport: Transport,
     pub error: Option<OfflineReason>,
     pub rejection: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum RenameBlocked {
+    NotConnected,
+    HostTooOld,
+    NoSettingsWrite,
+}
+
+pub fn rename_blocked(access: s1_client_core::net::remote::RenameAccess) -> Option<RenameBlocked> {
+    use s1_client_core::net::remote::RenameAccess;
+    match access {
+        RenameAccess::Allowed => None,
+        RenameAccess::NotConnected => Some(RenameBlocked::NotConnected),
+        RenameAccess::HostTooOld => Some(RenameBlocked::HostTooOld),
+        RenameAccess::NoSettingsWrite => Some(RenameBlocked::NoSettingsWrite),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -206,7 +224,8 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
             steps: recovery(status.failure),
         }),
         env_id: id.into(),
-        alias: status.preferences.alias.clone(),
+        rename_blocked: rename_blocked(status.rename_access()),
+        pinned: entry.pinned,
         advertised_label: status.advertised_label.clone(),
         enabled: status.preferences.enabled,
         server_version: status.server_version.clone(),
@@ -500,7 +519,8 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
     };
     EnvironmentView {
         env_id: env_id.to_owned(),
-        alias: None,
+        rename_blocked: Some(RenameBlocked::NotConnected),
+        pinned: false,
         advertised_label: env_id.into(),
         enabled: true,
         server_version: None,

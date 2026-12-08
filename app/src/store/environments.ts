@@ -14,7 +14,8 @@ export const confirmPairing = (attemptId: string, deviceName: string): Promise<A
 export const cancelPairing = (attemptId: string) => Client.cancelPairing(attemptId);
 export const retryEnvironment = (envId: string): ActionResult => Client.retryEnvironment(envId);
 export const forgetEnvironment = (envId: string): Promise<ActionResult> => Client.forgetEnvironment(envId);
-export const renameEnvironment = (envId: string, alias: string): Promise<ActionResult> => Client.renameEnvironment(envId, blankToNull(alias));
+export const renameEnvironment = (envId: string, name: string): Promise<ActionResult> => Client.renameEnvironment(envId, name.trim());
+export const setEnvironmentPinned = (envId: string, pinned: boolean): Promise<ActionResult> => Client.setEnvironmentPinned(envId, pinned);
 export const setEnvironmentEnabled = (envId: string, enabled: boolean): Promise<ActionResult> => Client.setEnvironmentEnabled(envId, enabled);
 export const setEnvironmentSshAlias = (envId: string, alias: string): Promise<ActionResult> => Client.setEnvironmentSshAlias(envId, blankToNull(alias));
 export const reorderEnvironmentRoutes = (envId: string, routeIds: string[]): Promise<ActionResult> => Client.reorderEnvironmentRoutes(envId, routeIds);

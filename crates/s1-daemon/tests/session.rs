@@ -104,6 +104,7 @@ struct Client {
     links: Vec<Link>,
     failed: Vec<(ThreadId, ErrorCode)>,
     active_route: Option<String>,
+    remote_label: String,
 }
 
 impl Client {
@@ -128,6 +129,7 @@ impl Client {
             links: Vec::new(),
             failed: Vec::new(),
             active_route: None,
+            remote_label: String::new(),
         }
     }
 
@@ -140,6 +142,7 @@ impl Client {
             match update {
                 Update::Primary(_) => (),
                 Update::Remote(status) => {
+                    self.remote_label = status.label;
                     self.active_route = status.active_route;
                     use s1_client_core::net::remote::Phase;
                     self.link = match status.phase {
@@ -974,7 +977,24 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             .await
             .unwrap();
     let (reader, _frames) = s1_client_core::net::DaemonClient::over(read_wire);
-    reader.hello("viewer").await.unwrap();
+    let hello = reader.hello("viewer").await.unwrap();
+    assert!(hello.capabilities.environment_name);
+    assert_eq!(
+        s1_client_core::net::remote::RenameAccess::connected(&hello),
+        s1_client_core::net::remote::RenameAccess::NoSettingsWrite
+    );
+    let patch = s1_protocol::settings::SettingsUpdateParams {
+        environment_name: Some("Read only".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        reader
+            .request::<s1_protocol::ops::SettingsUpdate>(&patch)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InsufficientScope
+    );
     let snapshot = reader
         .request::<s1_protocol::ops::EnvSubscribe>(&s1_protocol::ops::Empty {})
         .await
@@ -1296,10 +1316,35 @@ async fn saved_direct_and_connect_routes_fail_over_and_resume_the_preferred_sock
                 c.active_route.as_ref() == Some(&direct_origin)
             })
             .await;
+        let machine = client.remote_label.clone();
+        let rename = async |name: &str, handle: &SessionHandle| {
+            remote::RenameAccess::Allowed
+                .rename(name.into(), async |patch| {
+                    handle
+                        .request::<s1_protocol::ops::SettingsUpdate>(&patch)
+                        .await
+                })
+                .await
+                .unwrap();
+        };
+        rename("Renamed host", &client.handle).await;
+        client
+            .until("new host name on the direct route", |c| {
+                c.remote_label == "Renamed host"
+            })
+            .await;
         direct.set_online(false).await;
         client
             .until("managed tunnel session ready", |c| {
                 c.active_route.as_ref() == Some(&info.connect)
+            })
+            .await;
+        assert_eq!(client.remote_label, "Renamed host");
+        assert_eq!(remote::load().await.unwrap()[0].label, "Renamed host");
+        rename("", &client.handle).await;
+        client
+            .until("machine name on the relay route", |c| {
+                c.remote_label == machine
             })
             .await;
         direct.set_online(true).await;

@@ -13,7 +13,7 @@ use futures::{
 use nsh_core::prelude::*;
 use s1_client_core::net::remote::{
     Failure,
-    account::{self, Account, Config, Login, Storage},
+    account::{self, Account, Config, Storage},
 };
 use s1_protocol::{
     connect::{Approval, HostAction, HostStatus, TunnelStatus},
@@ -35,6 +35,8 @@ pub struct ConnectAccountView {
 
 #[derive(Clone, Default, PartialEq, JsObject)]
 pub struct ConnectSignInView {
+    pub kind: Option<SignInKind>,
+    pub authorize_url: Option<String>,
     pub attempt_id: Option<u32>,
     pub verification_url: Option<String>,
     pub verification_url_complete: Option<String>,
@@ -51,6 +53,7 @@ pub struct ConnectListView {
 
 #[derive(Clone, PartialEq, JsObject)]
 pub struct ConnectEnvironmentView {
+    pub pinned: bool,
     pub env_id: String,
     pub label: String,
     pub origin: String,
@@ -108,6 +111,17 @@ rpc::fallible!(
     ConnectHostView
 );
 
+#[derive(Clone, Copy, PartialEq, PropEnum)]
+pub enum SignInKind {
+    Browser,
+    DeviceCode,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+type Login = account::BrowserLogin;
+#[cfg(target_arch = "wasm32")]
+type Login = account::Login;
+
 struct Attempt {
     previous: Option<Account>,
     login: Login,
@@ -139,20 +153,32 @@ pub async fn begin(relay: String, clerk: String, client_id: String) -> ConnectSi
     let id = replace_login();
     let result = perform(async move {
         let previous = Storage::local()?.read().await?;
-        Ok(Attempt {
-            previous,
-            login: account::begin(Config {
-                relay,
-                clerk,
-                client_id,
-            })
-            .await?,
-        })
+        let config = Config {
+            relay,
+            clerk,
+            client_id,
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let login = Login::begin(config, 0, None).await?;
+        #[cfg(target_arch = "wasm32")]
+        let login = account::begin(config).await?;
+        Ok(Attempt { previous, login })
     })
     .await;
     match result {
         Ok(attempt) if SERIAL.get() == id => {
+            #[cfg(not(target_arch = "wasm32"))]
             let view = ConnectSignInView {
+                kind: Some(SignInKind::Browser),
+                attempt_id: Some(id),
+                authorize_url: Some(attempt.login.authorize.to_string()),
+                expires_at: Some(attempt.login.expires_at as f64),
+                ..Default::default()
+            };
+            #[cfg(target_arch = "wasm32")]
+            let view = ConnectSignInView {
+                kind: Some(SignInKind::DeviceCode),
+                authorize_url: None,
                 attempt_id: Some(id),
                 expires_at: Some(attempt.login.expires_at as f64),
                 verification_url: Some(attempt.login.prompt.verification_uri.clone()),
@@ -235,30 +261,85 @@ pub async fn sign_out() -> ActionResult {
     {
         Ok(()) => {
             remote::account_changed();
-            ActionResult::ok()
+            remote::reconcile(true).await
         }
         Err(e) => ActionResult::failed(code(e)),
     }
 }
 
 pub async fn list() -> ConnectListView {
-    match perform(async { Storage::local()?.active().await?.environments().await }).await {
-        Ok(items) => ConnectListView {
-            environments: items
+    let primary = crate::state::primary_id();
+    let pending_primary = crate::state::STATE
+        .with_borrow(|s| !s.discovery_ready || (s.primary_expected && primary.is_none()));
+    let result = perform(async move {
+        let account = Storage::local()?.active().await?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let primary = match primary {
+            Some(id) => Some(id),
+            None => s1_client_core::net::remote::local_environment_id()?,
+        };
+        let items = if pending_primary && primary.is_none() {
+            account.environments().await?
+        } else {
+            account.discover(primary.as_deref()).await?
+        };
+        Ok((items, primary))
+    })
+    .await;
+    match result {
+        Ok((items, primary)) => {
+            let refreshed = remote::reconcile(true).await;
+            if let Some(error) = refreshed.code {
+                return ConnectListView::failed(error.into());
+            }
+            let mut environments: Vec<_> = items
                 .into_iter()
-                .map(|e| ConnectEnvironmentView {
-                    paired: crate::state::known(&e.environment_id),
-                    current_host: crate::state::is_primary(&e.environment_id),
-                    env_id: e.environment_id,
-                    label: e.label,
-                    origin: e.endpoint.http_base_url,
-                    linked_at: e.linked_at,
+                .map(|e| {
+                    let current_host = primary.as_deref() == Some(&e.environment_id)
+                        || crate::state::is_primary(&e.environment_id);
+                    let pinned = crate::state::STATE.with_borrow(|s| {
+                        if current_host {
+                            s.local_pinned
+                        } else {
+                            s.slots
+                                .get(&e.environment_id)
+                                .and_then(|l| l.remote.as_ref())
+                                .is_some_and(|r| r.pinned)
+                        }
+                    });
+                    ConnectEnvironmentView {
+                        pinned,
+                        current_host,
+                        paired: crate::state::known(&e.environment_id),
+                        env_id: e.environment_id,
+                        label: e.label,
+                        origin: e.endpoint.http_base_url,
+                        linked_at: e.linked_at,
+                    }
                 })
-                .collect(),
-            error: None,
-        },
+                .collect();
+            s1_client_core::net::remote::order_pinned_first(&mut environments, |row| row.pinned);
+            ConnectListView {
+                environments,
+                error: None,
+            }
+        }
         Err(e) => ConnectListView::failed(code(e).into()),
     }
+}
+
+pub(crate) fn refresh_discovery() {
+    if !crate::state::STATE.with_borrow(|s| s.discovery_ready) {
+        return;
+    }
+    spawn(async {
+        let result = list().await;
+        if let Some(error) = result.error
+            && error != FailureCode::RemoteAuthentication
+        {
+            eprintln!("Connect discovery failed: {error:?}");
+        }
+    });
 }
 
 pub async fn unlink_discovered(id: String) -> ActionResult {

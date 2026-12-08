@@ -13,6 +13,7 @@ interface Request<T> {
 interface Table {
   get<T>(key: string): Request<T | undefined>;
   getAll<T>(): Request<T[]>;
+  getAllKeys(): Request<string[]>;
   put(value: unknown, key: string): void;
   delete(key: string): void;
 }
@@ -83,6 +84,7 @@ async function signingKey(db: Database) {
   return winner ?? generated;
 }
 
+interface CatalogCleanup { expected: Record<string, number>; changes: Record<string, {revision: number} | null> }
 interface CatalogRecord { value: string; revision: number }
 
 async function primitive(request: BrowserRequest): Promise<string> {
@@ -94,17 +96,29 @@ async function primitive(request: BrowserRequest): Promise<string> {
         return JSON.stringify(stored ?? null);
       }
       case "replaceAccount": {
-        const [previous, next] = JSON.parse(request.value) as [string | null, string | null];
-        const tx = db.transaction("keys", "readwrite");
+        const [previous, next, cleanup] = JSON.parse(request.value) as [string | null, string | null, CatalogCleanup | null];
+        const tx = db.transaction(["keys", "environments"], "readwrite");
         const done = completed(tx);
         const keys = tx.objectStore("keys");
         const current = await result(keys.get<string>("connect-account"));
-        const matches = (current ?? null) === previous;
-        if (matches && next !== null) keys.put(next, "connect-account");
-        if (matches && next === null) keys.delete("connect-account");
+        if ((current ?? null) !== previous) { await done; return "null"; }
+        if (cleanup) {
+          const rows = tx.objectStore("environments");
+          const [ids, records] = await Promise.all([result(rows.getAllKeys()), result(rows.getAll<CatalogRecord>())]);
+          if (ids.length !== Object.keys(cleanup.expected).length || ids.some((id, i) => records[i]?.revision !== cleanup.expected[id])) {
+            await done;
+            return "false";
+          }
+          for (const [id, row] of Object.entries(cleanup.changes)) {
+            if (row) rows.put({value: JSON.stringify(row), revision: row.revision}, id);
+            else rows.delete(id);
+          }
+        }
+        if (next === null) keys.delete("connect-account");
+        else keys.put(next, "connect-account");
         await done;
-        if (matches) publishChange?.("connect-account");
-        return JSON.stringify(matches);
+        publishChange?.("connect-account");
+        return "true";
       }
       case "proofMaterial": {
         const pair = await signingKey(db);
@@ -118,26 +132,27 @@ async function primitive(request: BrowserRequest): Promise<string> {
       }
       case "readCatalog": {
         const rows = await result(db.transaction("environments").objectStore("environments").getAll<CatalogRecord>());
-        return JSON.stringify(rows.map(row => row.value));
+        return JSON.stringify(rows.map(row => JSON.stringify({...JSON.parse(row.value), revision: row.revision})));
       }
       case "writeCatalog": {
-        const tx = db.transaction("environments", "readwrite");
+        const [next, generation] = JSON.parse(request.value) as [{revision: number} | null, string | null];
+        const tx = db.transaction(["keys", "environments"], "readwrite");
         const done = completed(tx);
         const table = tx.objectStore("environments");
+        if (generation !== null) {
+          const raw = await result(tx.objectStore("keys").get<string>("connect-account"));
+          if (!raw || JSON.parse(raw).generation !== generation) {
+            await done;
+            return "null";
+          }
+        }
         const current = await result(table.get<CatalogRecord>(request.key));
         const matches = (current?.revision ?? null) === (request.expected ?? null);
-        if (matches) table.put({value: request.value, revision: (current?.revision ?? 0) + 1}, request.key);
+        if (matches && next) table.put({value: JSON.stringify(next), revision: next.revision}, request.key);
+        if (matches && !next) table.delete(request.key);
         await done;
         if (matches) publishChange?.(request.key);
         return JSON.stringify(matches);
-      }
-      case "removeRow": {
-        const tx = db.transaction("environments", "readwrite");
-        const done = completed(tx);
-        tx.objectStore("environments").delete(request.key);
-        await done;
-        publishChange?.(request.key);
-        return "true";
       }
       case "migrateCatalog": {
         const tx = db.transaction(["environments","migrations"], "readwrite");
@@ -145,7 +160,10 @@ async function primitive(request: BrowserRequest): Promise<string> {
         const migrations = tx.objectStore("migrations");
         if (!await result(migrations.get<boolean>(request.key))) {
           const table = tx.objectStore("environments");
-          if (!await result(table.get<CatalogRecord>(request.key))) table.put({value: request.value, revision: 0}, request.key);
+          if (!await result(table.get<CatalogRecord>(request.key))) {
+            const row = JSON.parse(request.value) as { revision?: number };
+            table.put({value: request.value, revision: row.revision ?? 0}, request.key);
+          }
           migrations.put(true, request.key);
         }
         await done;
@@ -161,7 +179,7 @@ export function installBrowserHost() {
     publishChange = changes.postMessage.bind(changes);
     changes.onmessage = (event) => {
       if (event.data === "connect-account") Client.wakeConnections(network().online);
-      else void Client.refreshEnvironments();
+      void Client.refreshEnvironments();
     };
   }
   Client.installBrowserHost(request => {

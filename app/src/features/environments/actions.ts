@@ -51,12 +51,8 @@ export const renameKey = (env: EnvironmentView) => `env:${env.envId}`;
 export function finishRename(env: EnvironmentView, draft: string | null) {
   endRename();
   if (draft === null) return;
-  const next = renamed(draft, env.alias ?? env.advertisedLabel);
-  if (next !== null) reportAsync(renameEnvironment(env.envId, next === env.advertisedLabel ? "" : next));
-}
-
-export function resetName(env: EnvironmentView) {
-  reportAsync(renameEnvironment(env.envId, ""));
+  const next = renamed(draft, env.label);
+  if (next !== null) reportAsync(renameEnvironment(env.envId, next));
 }
 
 export function retry(env: EnvironmentView) {

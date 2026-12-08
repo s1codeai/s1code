@@ -122,41 +122,33 @@ pub(crate) async fn run(home: &Path, socket: &Path, args: Args) -> anyhow::Resul
             callback_port,
             hosted_app,
         } => {
-            use std::io::IsTerminal;
-            let old = storage.read().await?;
-            let config = Config {
-                relay,
-                clerk,
-                client_id,
-            };
-            let interactive = std::io::stdin().is_terminal()
-                && std::env::var_os("SSH_CONNECTION").is_none()
-                && std::env::var_os("SSH_TTY").is_none();
-            let account = if browser || (!headless && callback_port.is_some() && interactive) {
-                browser_login(config, callback_port.unwrap_or(0), hosted_app.as_deref()).await?
-            } else {
-                let login = account::begin(config).await?;
-                println!(
-                    "Verification URL: {}\nUser code: {}",
-                    login
-                        .prompt
-                        .verification_uri_complete
-                        .as_ref()
-                        .unwrap_or(&login.prompt.verification_uri)
-                        .escape_default(),
-                    login.prompt.user_code.escape_default()
-                );
-                login.finish().await?
-            };
-            storage.replace(old.as_ref(), Some(&account)).await?;
+            login(
+                &storage,
+                Config {
+                    relay,
+                    clerk,
+                    client_id,
+                },
+                headless,
+                browser,
+                callback_port,
+                hosted_app.as_deref(),
+            )
+            .await?;
             return Ok(());
         }
         Command::List => {
-            let envs = storage.active().await?.environments().await?;
+            let primary = s1_client_core::net::remote::local_environment_id()?;
+            let envs = storage.active().await?.discover(primary.as_deref()).await?;
             println!("{}", serde_json::to_string(&envs)?);
             return Ok(());
         }
         Command::Join { environment, label } => {
+            anyhow::ensure!(
+                s1_client_core::net::remote::local_environment_id()?.as_deref()
+                    != Some(&environment),
+                "This is the local environment"
+            );
             let account = storage.active().await?;
             let saved = account.connect(&environment, label).await?;
             let registered = s1_client_core::net::remote::save_pairing(&saved).await?;
@@ -231,34 +223,55 @@ fn print_request(record: &enrollment::Record, json: bool, service: Option<&str>)
     }
 }
 
-async fn browser_login(
+async fn login(
+    storage: &Storage,
     config: Config,
-    port: u16,
-    hosted: Option<&str>,
-) -> anyhow::Result<account::Account> {
-    use std::time::Duration;
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-    anyhow::ensure!(port != 8790, "reserved_callback_port");
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
-    let login = account::BrowserLogin::begin(config, listener.local_addr()?.port(), hosted).await?;
-    println!(
-        "Authorization URL: {}",
-        login.authorize.as_str().escape_default()
-    );
-    let code=tokio::time::timeout(Duration::from_secs(300),async{
-        loop{
-            let (mut socket,_)=listener.accept().await?;
-            let mut line=String::new();
-            let read=tokio::time::timeout(Duration::from_secs(2),BufReader::new((&mut socket).take(8192)).read_line(&mut line)).await;
-            if !matches!(read,Ok(Ok(1..=8191))){continue;}
-            let result=line.strip_prefix("GET ").and_then(|rest|rest.split_once(' ')).map(|(target,_)|login.callback(target));
-            let accepted=matches!(result,Some(Ok(_))|Some(Err(s1_client_core::net::remote::Failure::Permission)));
-            let response=if accepted{"HTTP/1.1 200 OK\r\nContent-Length: 16\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\nReturn to S1Code"}else{"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"};
-            let _=socket.write_all(response.as_bytes()).await;
-            if accepted && let Some(result)=result{return result.map_err(anyhow::Error::from);}
+    headless: bool,
+    browser: bool,
+    callback_port: Option<u16>,
+    hosted_app: Option<&str>,
+) -> anyhow::Result<()> {
+    use std::io::IsTerminal;
+    let old = storage.read().await?;
+    let interactive = std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+        && std::env::var_os("SSH_CONNECTION").is_none()
+        && std::env::var_os("SSH_TTY").is_none();
+    let authorized = if browser || (!headless && interactive) {
+        let login =
+            account::BrowserLogin::begin(config.clone(), callback_port.unwrap_or(0), hosted_app)
+                .await?;
+        println!(
+            "Authorization URL: {}",
+            login.authorize.as_str().escape_default()
+        );
+        if interactive {
+            super::connect_prompt::authorize(login).await?
+        } else {
+            Some(login.finish().await?)
         }
-    }).await??;
-    Ok(login.finish(&code).await?)
+    } else {
+        None
+    };
+    let account = match authorized {
+        Some(account) => account,
+        None => {
+            let login = account::begin(config).await?;
+            println!(
+                "Verification URL: {}\nUser code: {}",
+                login
+                    .prompt
+                    .verification_uri_complete
+                    .as_ref()
+                    .unwrap_or(&login.prompt.verification_uri)
+                    .escape_default(),
+                login.prompt.user_code.escape_default()
+            );
+            login.finish().await?
+        }
+    };
+    storage.replace(old.as_ref(), Some(&account)).await?;
+    Ok(())
 }
 
 async fn disconnect(home: &Path, socket: &Path, storage: &Storage) -> anyhow::Result<()> {

@@ -87,6 +87,11 @@ test(
     };
     assert.equal((await broker("status")).status, "online");
     assert.equal(JSON.parse(await viewer.cmd("list"))[0].environmentId, linked.environment_id);
+    const catalogPath = (peer) => peer.home + "/environments/" + linked.environment_id + ".json";
+    const adopted = JSON.parse(await readFile(catalogPath(viewer), "utf8"));
+    assert.equal(adopted.routes[0].connect, true);
+    await host.cmd("list");
+    await assert.rejects(readFile(catalogPath(host)), {code: "ENOENT"});
     assert.equal((await viewer.cmd("join", linked.environment_id)).trim(), linked.environment_id);
     await host.cmd("approval", "true");
     const mint = await broker("connect");
@@ -138,6 +143,13 @@ test(
     const open = async () => openSession(linked.endpoint, (await (await ticket()).json()).ticket, key);
     const connection = await open();
     await connection.call("env.subscribe");
+    const name = "Build machine";
+    assert.equal((await host.run("environment", "name", name)).trim(), name);
+    await connection.event((m) => m.event?.settings?.environment_name === name);
+    assert.equal((await connection.call("remote.descriptor")).label, name);
+    assert.equal(JSON.parse(await viewer.cmd("list"))[0].label, name);
+    const machine = (await host.run("environment", "name", "--reset")).trim();
+    assert.equal((await connection.call("remote.descriptor")).label, machine);
     const before = await connection.call("connect.host", { action: "status" });
     const changed = connection.call("connect.wait", before.revision);
     await host.cmd("approval", "false");
@@ -184,10 +196,37 @@ test(
     await viewer.cmd("unlink", "--environment", linked.environment_id);
     assert.deepEqual(JSON.parse(await viewer.cmd("list")), []);
     await viewer.cmd("logout");
-    const saved = JSON.parse(
-      await readFile(viewer.home + "/environments/" + linked.environment_id + ".json", "utf8"),
-    );
-    assert.equal(saved.token, "");
-    assert.equal(saved.proof_expires_at, 0);
+    await assert.rejects(readFile(catalogPath(viewer)), {code: "ENOENT"});
   },
 );
+
+test("discovery waits for compatibility and sign-out invalidates a pending listing", {timeout: 30000}, async (t) => {
+  let check = Promise.withResolvers();
+  let statusRequested = Promise.withResolvers();
+  const relay = await fakeRelay({
+    reportStatus: async (status) => {
+      statusRequested.resolve();
+      return {...status, descriptor: {...status.descriptor, orchestrationProtocolVersion: await check.promise}};
+    },
+  });
+  t.after(() => relay.close());
+  const [host, viewer] = await Promise.all([peer(t, relay), peer(t, relay)]);
+  const linked = JSON.parse(await host.cmd("link"));
+  await relay.untilReady(linked.environment_id);
+  const catalog = viewer.home + "/environments/" + linked.environment_id + ".json";
+  const first = viewer.cmd("list");
+  await statusRequested.promise;
+  await assert.rejects(readFile(catalog), {code: "ENOENT"});
+  check.resolve(2);
+  await first;
+  await assert.rejects(readFile(catalog), {code: "ENOENT"});
+
+  check = Promise.withResolvers();
+  statusRequested = Promise.withResolvers();
+  const stale = viewer.cmd("list");
+  await statusRequested.promise;
+  await viewer.cmd("logout");
+  check.resolve(1);
+  await assert.rejects(stale, /authentication/);
+  await assert.rejects(readFile(catalog), {code: "ENOENT"});
+});

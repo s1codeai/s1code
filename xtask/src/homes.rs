@@ -47,6 +47,19 @@ const HOMES: &[Home] = &[
         fix: "derive host verification codes through the shared protocol function",
     },
     Home {
+        name: "connect-browser-authorization",
+        pattern: r#""(?:code_verifier|code_challenge_method)""#,
+        scan: &[
+            "crates/s1-client-core/src",
+            "crates/s1-daemon/src/cli",
+            "app/ext/s1-native/src",
+        ],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/net/remote/account.rs"],
+        fix: "use the shared browser sign-in attempt in client-core",
+    },
+    Home {
         name: "connect-connector-process",
         pattern: r#""TUNNEL_TOKEN""#,
         scan: &["crates"],

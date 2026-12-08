@@ -81,13 +81,16 @@ impl Host for Browser {
         &self,
         old: Option<String>,
         new: Option<String>,
+        cleanup: Option<remote::CatalogCleanup>,
     ) -> LocalBoxFuture<'static, Result<bool, Failure>> {
         async move {
-            let pair = serde_json::to_string(&(old, new)).map_err(|_| Failure::Storage)?;
+            let pair = serde_json::to_string(&(old, new, cleanup)).map_err(|_| Failure::Storage)?;
             let value =
                 browser_host::call(BrowserOperation::ReplaceAccount, String::new(), pair, None)
                     .await?;
-            serde_json::from_str(&value).map_err(|_| Failure::Storage)
+            serde_json::from_str::<Option<bool>>(&value)
+                .map_err(|_| Failure::Storage)?
+                .ok_or(Failure::Authentication)
         }
         .boxed_local()
     }
@@ -223,8 +226,8 @@ impl Host for Browser {
             )
             .await?;
             for raw in serde_json::from_str::<Vec<String>>(&rows).map_err(|_| Failure::Storage)? {
-                match serde_json::from_str::<Saved>(&raw) {
-                    Ok(row) => catalog.entries.push(row),
+                match serde_json::from_str::<remote::CatalogRow>(&raw) {
+                    Ok(row) => catalog.push(row),
                     Err(_) => catalog.invalid = true,
                 }
             }
@@ -232,30 +235,26 @@ impl Host for Browser {
         }
         .boxed_local()
     }
-    fn write(
+    fn change(
         &self,
-        row: &Saved,
-        previous: Option<u64>,
+        id: &str,
+        expected: Option<u64>,
+        next: Option<&remote::CatalogRow>,
+        generation: Option<&str>,
     ) -> LocalBoxFuture<'static, Result<bool, Failure>> {
-        let value = serde_json::to_string(row);
-        let key = row.id.clone();
+        let value = serde_json::to_string(&(next, generation));
+        let key = id.to_owned();
         async move {
             let changed = browser_host::call(
                 BrowserOperation::WriteCatalog,
                 key,
                 value.map_err(|_| Failure::Storage)?,
-                previous.map(|r| r as f64),
+                expected.map(|rev| rev as f64),
             )
             .await?;
-            serde_json::from_str(&changed).map_err(|_| Failure::Storage)
-        }
-        .boxed_local()
-    }
-    fn remove(&self, id: &str) -> LocalBoxFuture<'static, Result<(), Failure>> {
-        let id = id.to_owned();
-        async move {
-            browser_host::call(BrowserOperation::RemoveRow, id, String::new(), None).await?;
-            Ok(())
+            let result: Option<bool> =
+                serde_json::from_str(&changed).map_err(|_| Failure::Storage)?;
+            result.ok_or(Failure::Authentication)
         }
         .boxed_local()
     }

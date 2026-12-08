@@ -277,7 +277,7 @@ impl Host {
     fn descriptor(engine: &Engine, origin: &Origin) -> Value {
         let (os, arch) = Self::platform();
         json!({"environmentId":origin.identity.id.to_string(),"label":engine.name(),"platform":{"os":os,"arch":arch},
-            "serverVersion":env!("CARGO_PKG_VERSION"),"capabilities":{"repositoryIdentity":false,"accessTokenRenewal":true}})
+            "serverVersion":env!("CARGO_PKG_VERSION"),"orchestrationProtocolVersion":s1_protocol::PROTOCOL_VERSION.major,"capabilities":{"repositoryIdentity":false,"accessTokenRenewal":true}})
     }
 
     async fn link(

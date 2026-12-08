@@ -330,6 +330,7 @@ pub(super) struct Wire {
     pub(super) reached_online: bool,
     pub(super) online_since: Option<i64>,
     pub(super) generation: Option<Arc<AtomicU64>>,
+    pub(super) descriptor_changed: Arc<tokio::sync::Notify>,
     pub(super) remote_status: Option<super::remote::Status>,
 }
 
@@ -382,6 +383,7 @@ impl Wire {
             initial: None,
             reached_online: false,
             online_since: None,
+            descriptor_changed: Default::default(),
             remote_status: None,
             generation: None,
         }
@@ -516,6 +518,12 @@ impl Wire {
                 self.on_response(pending, response, updates, watched)
             }
             ServerMessage::Event(frame) => {
+                if self.remote_status.is_some()
+                    && frame.stream == StreamId::Env
+                    && frame.event["type"] == "settings_changed"
+                {
+                    self.descriptor_changed.notify_one();
+                }
                 if let StreamId::Thread(thread) = &frame.stream
                     && let Some(slot) = watched.get_mut(thread)
                 {

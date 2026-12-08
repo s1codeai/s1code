@@ -147,9 +147,17 @@ pub fn environment_list() -> Vec<EnvironmentView> {
                 .map(|live| &live.link)
                 .unwrap_or(&s1_client_core::Link::Connecting),
         )];
+        views[0].pinned = s.local_pinned;
         views[0].restore_error = s.restore_error;
         if let Some(hello) = &s.primary {
+            let local = s.slots.get(LOCAL);
             views[0].advertised_label = hello.daemon_name.clone();
+            views[0].label = hello.daemon_name.clone();
+            if local.is_some_and(|live| live.link == s1_client_core::Link::Online) {
+                views[0].rename_blocked = env::rename_blocked(
+                    s1_client_core::net::remote::RenameAccess::connected(hello),
+                );
+            }
             views[0].server_version = Some(hello.daemon_version.clone());
         }
         views.extend(
@@ -157,6 +165,7 @@ pub fn environment_list() -> Vec<EnvironmentView> {
                 live.remote.as_ref().map(|r| env::remote_environment(id, r))
             }),
         );
+        s1_client_core::net::remote::order_pinned_first(&mut views, |v| v.pinned);
         views
     })
 }
@@ -350,6 +359,22 @@ pub fn publish(env_id: &str, change: &FrameChange) {
         post(|s| &s.agents, &env_key, &agent_list(env_id));
     }
     if change.env.settings {
+        if env_id == LOCAL {
+            STATE.with_borrow_mut(|s| {
+                if let Some(hello) = &mut s.primary
+                    && let Some(machine) = &hello.machine_label
+                    && let Some(local) = s.slots.get(LOCAL)
+                {
+                    hello.daemon_name = local
+                        .store
+                        .env()
+                        .settings()
+                        .environment_label(machine)
+                        .to_owned();
+                }
+            });
+            post_environments();
+        }
         post(|s| &s.settings, &env_key, &settings_view(env_id));
     }
     if change.env.worktrees {

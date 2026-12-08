@@ -132,8 +132,13 @@ impl Client {
     pub async fn refresh_environments() -> ActionResult {
         live::remote::reconcile(true).await
     }
-    pub async fn restore_environments(sys: System) -> ActionResult {
+    pub async fn restore_environments(expects_primary: Option<bool>, sys: System) -> ActionResult {
         live::configure(sys);
+        crate::state::STATE.with_borrow_mut(|s| {
+            s.discovery_ready = true;
+            s.primary_expected = expects_primary.unwrap_or(cfg!(not(target_arch = "wasm32")))
+        });
+        connect::refresh_discovery();
         live::remote::restore().await
     }
     pub async fn pair_environment(raw_link: String, sys: System) -> PairingPreview {
@@ -153,12 +158,22 @@ impl Client {
         live::configure(sys);
         live::remote::preview(address_or_link, code, expected_env_id).await
     }
-    pub async fn rename_environment(env_id: String, alias: Option<String>) -> ActionResult {
-        live::remote::edit(
-            env_id,
-            s1_client_core::net::remote::CatalogEdit::Alias(alias),
+    pub async fn rename_environment(env_id: String, name: String) -> ActionResult {
+        let session = match rpc::session(&env_id) {
+            Ok(session) => session,
+            Err(error) => return actions::failed(error),
+        };
+        let access = crate::state::rename_access(&env_id);
+        actions::done_without_detail(
+            access
+                .rename(name, async |patch| {
+                    session.request::<SettingsUpdate>(&patch).await
+                })
+                .await,
         )
-        .await
+    }
+    pub async fn set_environment_pinned(env_id: String, pinned: bool) -> ActionResult {
+        live::remote::set_pinned(env_id, pinned).await
     }
     pub async fn set_environment_enabled(env_id: String, enabled: bool) -> ActionResult {
         live::remote::edit(
@@ -210,7 +225,10 @@ impl Client {
         let _ = (id, value);
     }
     pub fn wake_connections(online: bool) {
-        live::remote::wake_system(online)
+        live::remote::wake_system(online);
+        if online {
+            connect::refresh_discovery();
+        }
     }
     pub fn set_network_available(online: bool) {
         live::remote::network(online);

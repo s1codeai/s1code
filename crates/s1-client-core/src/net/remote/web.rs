@@ -1,7 +1,7 @@
 use futures::future::LocalBoxFuture;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use super::{Failure, Saved};
+use super::{CatalogRow, Failure};
 
 pub use s1_transport::{Connection, SOCKET_CHUNK, SOCKET_MESSAGE_LIMIT};
 
@@ -18,6 +18,7 @@ pub trait Host {
         &self,
         old: Option<String>,
         new: Option<String>,
+        cleanup: Option<super::CatalogCleanup>,
     ) -> LocalBoxFuture<'static, Result<bool, Failure>>;
     fn proof_material(
         &self,
@@ -29,12 +30,13 @@ pub trait Host {
     fn now(&self) -> i64;
     fn https(&self) -> bool;
     fn load(&self) -> LocalBoxFuture<'static, Result<super::Catalog, Failure>>;
-    fn write(
+    fn change(
         &self,
-        saved: &Saved,
+        id: &str,
         expected: Option<u64>,
+        next: Option<&CatalogRow>,
+        generation: Option<&str>,
     ) -> LocalBoxFuture<'static, Result<bool, Failure>>;
-    fn remove(&self, id: &str) -> LocalBoxFuture<'static, Result<(), Failure>>;
 }
 
 thread_local! {static HOST:RefCell<Option<Rc<dyn Host>>>=RefCell::new(None);}
