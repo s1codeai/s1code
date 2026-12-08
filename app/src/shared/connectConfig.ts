@@ -1,9 +1,9 @@
-import { Client } from "s1-native";
+import { connectDefaults } from "../store/settings";
 import { json, persisted } from "../lib/persisted";
 
 export type ConnectConfig = { relay: string; clerk: string; clientId: string };
 
-const builtIn: ConnectConfig = Client.connectDefaults();
+const builtIn: ConnectConfig = connectDefaults();
 
 function readConfig(data: unknown): ConnectConfig | undefined {
   if (typeof data !== "object" || data === null) return undefined;

@@ -124,6 +124,7 @@ export const providerUsesRegistryAgent = (agentId: string) => settings().agents.
 export const acpRegistrySearch = (query: string, envId: string = LOCAL) => Client.acpRegistrySearchIn(envId, query);
 export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean, envId: string = LOCAL) =>
   Client.acpRegistryPrepareIn(envId, agent.agentId, agent.version, agent.distribution, install);
+export const connectDefaults = () => Client.connectDefaults();
 export const discoverSourceControl = () => Client.discoverSourceControl(LOCAL);
 export const startGitHubAppSignIn = () => Client.startGithubAppSignIn(LOCAL);
 export const waitGitHubAppSignIn = () => Client.waitGithubAppSignIn(LOCAL);
