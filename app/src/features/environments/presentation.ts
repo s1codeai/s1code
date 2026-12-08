@@ -1,0 +1,45 @@
+import { t } from "nsh/i18n";
+import { failureDetail, networkNames } from "../../shared/connection";
+import { failureText } from "../../shared/failures";
+import type { EnvironmentView, RouteView } from "../../store/types";
+import type { GlyphKind } from "../../ui/Glyph";
+import type { Tone } from "../../ui/styles";
+
+type Status = { text: string; glyph: GlyphKind; tone: Tone };
+
+export const routeNetworkName = (route: RouteView) => route.connect ? t("route.connect") : networkNames[route.network]();
+
+export const isUnlinked = (env: EnvironmentView) => env.connection !== "online" && env.failure === "notLinked";
+
+const muted = (text: string, glyph: GlyphKind = "idle"): Status => ({ text, glyph, tone: "3" });
+const failed = (text: string, glyph: GlyphKind = "destructive"): Status => ({ text, glyph, tone: "destructive" });
+
+function failureReason(env: EnvironmentView): string | undefined {
+  if (env.restoreError) return failureText(env.restoreError);
+  return env.failure ? failureDetail(env.failure) : undefined;
+}
+
+const statuses: Record<EnvironmentView["phase"], (env: EnvironmentView) => Status> = {
+  available: () => muted(t("connection.available")),
+  offline: () => muted(t("connection.offlineShort")),
+  connecting: () => muted(t("connection.connecting"), "spin"),
+  connected: () => muted(t("env.status.connected"), "success"),
+  backoff: (env) => {
+    const reason = failureReason(env);
+    return reason ? failed(t("connection.reconnectingAfter", { reason }), "spin") : muted(t("connection.reconnecting"), "spin");
+  },
+  blocked: (env) => {
+    const reason = failureReason(env);
+    return failed(reason ? t("env.status.failedWithReason", { reason }) : t("env.status.failed"));
+  },
+};
+
+export function environmentStatus(env: EnvironmentView | undefined): Status {
+  if (!env) return muted(t("connection.offlineShort"));
+  if (isUnlinked(env)) return failed(failureDetail("notLinked"));
+  if (!env.enabled) return muted(t("env.status.off"));
+  if (env.phase !== "connected" && env.failure === "approvalPending") {
+    return { text: t("remote.failure.approvalPending"), glyph: "warning", tone: "warning" };
+  }
+  return statuses[env.phase](env);
+}

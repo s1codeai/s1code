@@ -124,6 +124,25 @@ for (const locale of ["en", "zh-CN"]) {
   }, 90000);
 }
 
+for (const locale of ["en", "zh-CN"]) {
+  test(`environment map and list in ${locale}`, async () => {
+    const app = await open("../EnvironmentHarness.tsx", { width: 1200, height: 860, storage: { locale } });
+    await app.waitFor("id:env-map");
+    await app.press("id:env-map-node-build");
+    await app.waitFor("id:env-map-details >> id:env-diagnosis-build");
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`${shots}-environment-map-${locale}-${theme}.png`);
+    }
+    await app.press("id:env-show-list");
+    await app.waitFor("id:env-list");
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`${shots}-environment-list-${locale}-${theme}.png`);
+    }
+  });
+}
+
 test("live settings pages", async () => {
   const app = await open("../App.tsx", { width: 1200, height: 860, storage: {} });
   if (!(await capture(app, "00-launch"))) return;
