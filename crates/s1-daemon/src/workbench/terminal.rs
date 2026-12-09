@@ -167,7 +167,7 @@ pub struct Terminal {
     cwd: String,
     shell_pid: Option<u32>,
     master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     output: SharedOutput,
 }
@@ -369,7 +369,11 @@ impl Terminals {
             .map_err(RpcError::internal)?;
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().map_err(RpcError::internal)?;
-        let writer = pair.master.take_writer().map_err(RpcError::internal)?;
+        let writer = Arc::new(Mutex::new(
+            pair.master.take_writer().map_err(RpcError::internal)?,
+        ));
+        #[cfg(windows)]
+        let dsr_writer = Arc::downgrade(&writer);
         let output = Arc::new(Mutex::new(Output {
             ring: Ring::new(REPLAY_BYTES),
             exited: None,
@@ -381,7 +385,7 @@ impl Terminals {
             cwd: cwd.display().to_string(),
             shell_pid: child.process_id(),
             master: Mutex::new(pair.master),
-            writer: Mutex::new(writer),
+            writer,
             killer: Mutex::new(child.clone_killer()),
             output: output.clone(),
         });
@@ -389,7 +393,15 @@ impl Terminals {
         let reading = output.clone();
         std::thread::Builder::new()
             .name("s1-terminal-read".into())
-            .spawn(move || pump(reader, &reading, drained_tx))
+            .spawn(move || {
+                pump(
+                    reader,
+                    &reading,
+                    drained_tx,
+                    #[cfg(windows)]
+                    dsr_writer,
+                )
+            })
             .map_err(RpcError::internal)?;
         let waiting = output;
         std::thread::Builder::new()
@@ -541,13 +553,25 @@ fn pump(
     mut reader: Box<dyn Read + Send>,
     output: &Mutex<Output>,
     drained: std::sync::mpsc::Sender<()>,
+    #[cfg(windows)] mut dsr_writer: std::sync::Weak<Mutex<Box<dyn Write + Send>>>,
 ) {
     let mut decoder = Utf8Stream::default();
     let mut buf = vec![0u8; READ_CHUNK];
     loop {
         match reader.read(&mut buf) {
             Ok(0) => break,
-            Ok(n) => append(output, &decoder.push(&buf[..n])),
+            Ok(n) => {
+                let chunk = &buf[..n];
+                #[cfg(windows)]
+                if chunk.windows(4).any(|window| window == b"\x1b[6n")
+                    && let Some(writer) = dsr_writer.upgrade()
+                {
+                    let mut guard = writer.locked();
+                    let _ = guard.write_all(b"\x1b[1;1R").and_then(|()| guard.flush());
+                    dsr_writer = std::sync::Weak::new();
+                }
+                append(output, &decoder.push(chunk));
+            }
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         }

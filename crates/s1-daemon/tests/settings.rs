@@ -1697,7 +1697,15 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
         params: serde_json::json!({ "thread_id": owned.thread_id }),
     };
     h.engine.handle(&restore).await.unwrap();
-    assert!(git(&["worktree", "list", "--porcelain"]).contains(unrelated.to_str().unwrap()));
+    assert!(
+        git(&["worktree", "list", "--porcelain"])
+            .lines()
+            .any(|line| {
+                line.strip_prefix("worktree ").is_some_and(|entry| {
+                    std::path::Path::new(entry).file_name() == unrelated.file_name()
+                })
+            })
+    );
     git(&["worktree", "remove", path.to_str().unwrap()]);
     let other = h._dir.path().join("other");
     git(&[
@@ -1710,7 +1718,15 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
     let error = h.engine.handle(&restore).await.unwrap_err();
     assert_eq!(error.params["status"], "branch_in_use");
     assert!(!path.exists());
-    assert!(git(&["worktree", "list", "--porcelain"]).contains(other.to_str().unwrap()));
+    assert!(
+        git(&["worktree", "list", "--porcelain"])
+            .lines()
+            .any(|line| {
+                line.strip_prefix("worktree ").is_some_and(|entry| {
+                    std::path::Path::new(entry).file_name() == other.file_name()
+                })
+            })
+    );
     git(&["worktree", "remove", other.to_str().unwrap()]);
     h.engine.handle(&restore).await.unwrap();
     let summary = h.store.thread(&owned.thread_id).unwrap();
