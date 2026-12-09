@@ -417,7 +417,7 @@ export function DiffPanel(props: { width: number }) {
     {
       id: "diff-collapse-all",
       label: () => allCollapsed() ? t("diff.expandAll") : t("diff.collapseAll"),
-      icon: () => allCollapsed() ? "chevron-down" : "collapse-all",
+      icon: () => allCollapsed() ? "expand-all" : "collapse-all",
       shortcut: shortcuts.diffCollapse,
       disabled: () => files().length === 0,
       run: toggleCollapsed,

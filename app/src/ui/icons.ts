@@ -23,6 +23,7 @@ import details from "../../assets/icons/details.svg";
 import diff from "../../assets/icons/diff.svg";
 import diffSplit from "../../assets/icons/diff-split.svg";
 import diffStacked from "../../assets/icons/diff-stacked.svg";
+import expandAll from "../../assets/icons/expand-all.svg";
 import external from "../../assets/icons/external.svg";
 import favorite from "../../assets/icons/favorite.svg";
 import favorited from "../../assets/icons/favorited.svg";
@@ -102,6 +103,7 @@ export const icons = {
   diff,
   "diff-split": diffSplit,
   "diff-stacked": diffStacked,
+  "expand-all": expandAll,
   external,
   favorite,
   favorited,
