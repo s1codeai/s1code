@@ -90,6 +90,7 @@ async fn forward(socket: TcpStream, engine: Arc<Engine>, access: Access) -> anyh
         tokio_tungstenite::accept_hdr_async_with_config(socket, access, Some(config)),
     )
     .await??;
+    let _closing = engine.closing();
     let (dev, rpc) = tokio::io::duplex(64 * 1024);
     tokio::spawn(s1_daemon::rpc::server::handle_as(
         engine,
