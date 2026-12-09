@@ -435,10 +435,10 @@ flowchart LR
 | 🔄 进行中 | `M4b.4` | **Daemon launcher 与远程自更新**：照 T3 `serviceLauncher`、`selfUpdate`：GitHub Release 归档下载与 `SHA256SUMS`、签名校验，预检，数据库快照，试运行 `prepared` 握手，持久提交与回滚；`server.update`（含 `stage_only` 与进度事件）与握手结果里的 `update_outcome`<br>备注：t3/remote-updates-installer | L | P、D、C |
 | 🔄 进行中 | `M4b.5` | **一键更新入口与版本兼容**：照 T3 `SidebarUpdatePill`、`UpdateEverythingDialog`、`SidebarUpdateCapsule`：侧栏更新入口、逐机确认框、逐机进度、失败重试、本机应用倒计时与「稍后」；设置里环境、Agent、关于三页的更新动作；版本落后提示<br>备注：t3/remote-updates-installer；维护连接在 t3/update-compat | L | C、N、A |
 | 🔄 进行中 | `M4b.6` | **Agent CLI 一键升级**：照 T3 `maintenanceResolver`、`providerMaintenanceRunner`：按安装方式升级各驱动的 CLI，手动兜底；`agent.update` 与 Agent 快照里的版本提示与升级状态；设置开关关闭最新版本检查<br>备注：t3/remote-updates-installer | L | P、D、C、A |
-| 🔄 进行中 | `M4b.7` | **Daemon 发布流水线**：`release.yml`：打 tag 发布稳定版，默认分支每日发布夜间版（无新提交时跳过，只保留最近三个）；产出通用 DMG、Linux 静态与 macOS 的 `s1-daemon` 归档（只含二进制）、覆盖全部文件的 `SHA256SUMS` 与签名<br>备注：t3/prepare-v0-1-release：release.yml | M | CI、scripts |
+| 🔄 进行中 | `M4b.7` | **Daemon 发布流水线**：`release.yml`：打 tag 发布稳定版，默认分支每日发布夜间版（无新提交时跳过，只保留最近三个）；产出 arm64 与 x64 两个 DMG、Linux 静态与 macOS 的 `s1-daemon` 归档（只含二进制、按平台命名）、覆盖全部文件的 `SHA256SUMS` 与签名；发布前等待该提交的 CI 通过，夜间版用 thin LTO<br>备注：t3/prepare-v0-1-release：release.yml | M | CI、scripts |
 | ⬜ 未开始 | `M4b.8` | **重启后继续线程**：照 T3 `RestartContinuation`：Daemon 更新、崩溃或重启后，自动继续受支持的运行中线程；归档、已停止或等待审批的线程不继续，同一轮连续恢复最多 3 次 | M | D、A |
 | 🔄 进行中 | `M4b.9` | **旧版本运行文件清理**：照 T3 `pinnedRuntime` 的清理：launcher 在提交、回滚落定与启动时清理旧运行文件、废弃暂存与已落定的数据库快照，保留当前与上一个版本及被引用的版本；`service status` 报告占用<br>备注：t3/update-prune | M | D |
-| 🔄 进行中 | `M4b.10` | **DMG 安装包与安装界面**：`scripts/package-dmg.sh` 用 `dmgbuild` 生成通用 DMG：极简的拖入「应用程序」安装界面（`app/assets/installer/`），卷图标与窗口布局固定；有 Developer ID 时签名并公证<br>备注：t3/prepare-v0-1-release | M | CI、scripts |
+| 🔄 进行中 | `M4b.10` | **DMG 安装包与安装界面**：`scripts/package-dmg.sh` 用 `dmgbuild` 按架构生成 DMG：极简的拖入「应用程序」安装界面（`app/assets/installer/`），卷图标与窗口布局固定；有 Developer ID 时签名并公证<br>备注：t3/prepare-v0-1-release | M | CI、scripts |
 | ⬜ 未开始 | `M4b.11` | **远端一行安装与首次启动**：远端机器一行安装脚本（结尾给出配对链接）、正式的手动更新命令、应用不在「应用程序」里运行时的提示；依赖 M4b.1 的 Developer ID | M | scripts、N、A |
 | 🔄 进行中 | `M4b.12` | **体积与速度对比**：`scripts/bench-macos.swift` 对任意 `.app` 测磁盘占用、启动到首个窗口的时间与空闲 10 秒后的进程树内存，用来与 T3 Code 对比；数字写进发布说明<br>备注：t3/prepare-v0-1-release | S | scripts |
 
@@ -466,7 +466,7 @@ flowchart LR
 
 **风险。** 签名私钥保管（离线根密钥加发布密钥，照 `nsh certify`）；macOS 签名与公证依赖开发者的 Apple Developer 账号（2026-12-08 已申请，待审核）。
 
-**v0.1（2026-12-09）。** 开发者确认先发 v0.1：`release.yml` 打 tag 时发布通用 DMG（Apple 芯片与 Intel 合一）、四个平台的 Daemon 归档与签名的 `SHA256SUMS`；仓库配置了 Apple 证书与公证账号时同一条流水线自动签名公证，否则发布说明提示首次打开要在「隐私与安全性」里放行。发布产物不带 Fake Agent，也不带 Web 静态资源：Web 只服务开发环境，Daemon 归档里只有二进制。下载入口固定为 `releases/latest/download/s1code-macos-universal.dmg`。
+**v0.1（2026-12-09）。** 开发者确认先发 v0.1：`release.yml` 打 tag 时发布 Apple 芯片与 Intel 两个 DMG（两台 runner 并行构建，每个下载约 30 MB）、四个平台的 Daemon 归档（`s1-daemon-<linux|macos>-<x64|arm64>.tar.gz`）与签名的 `SHA256SUMS`；仓库配置了 Apple 证书与公证账号时同一条流水线自动签名公证，否则发布说明提示首次打开要在「隐私与安全性」里放行。发布产物不带 Fake Agent，也不带 Web 静态资源：Web 只服务开发环境，Daemon 归档里只有二进制。下载入口固定为 `releases/latest/download/s1code-macos-arm64.dmg` 与 `s1code-macos-x64.dmg`。
 
 ### M17：全平台：Windows 与 Linux 桌面
 
@@ -755,7 +755,7 @@ flowchart LR
 
 | 类型 | 对象 | 原因 |
 | :--- | :--- | :--- |
-| 调整范围 | `M4b` | 开发者 2026-12-09 要求正式发布 v0.1：未公证的通用 DMG 先上线，Developer ID 到位后由同一条流水线自动签名公证；Web 只是开发环境，不再进入任何发布产物 |
+| 调整范围 | `M4b` | 开发者 2026-12-09 要求正式发布 v0.1：未公证的 Apple 芯片与 Intel 两个 DMG 先上线，Developer ID 到位后由同一条流水线自动签名公证；Web 只是开发环境，不再进入任何发布产物 |
 | 调整范围 | `M4b.7` | 发布流水线改为同时产出 macOS 安装包，归档只含 Daemon 二进制；夜间版没有新提交时跳过并只保留最近三个 |
 | 调整范围 | `M4b.10` | DMG 安装包与安装界面在 v0.1 先做；远端一行安装脚本与手动更新命令拆到 M4b.11 |
 | 新增 | `M4b.11` | 从 M4b.10 拆出，仍等签名安装包上线 |

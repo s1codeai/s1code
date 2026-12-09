@@ -20,7 +20,7 @@ Run the narrowest command that covers the change. Commits and pushes run no full
 | Rust CI | `cargo xtask ci` | `lint`, then production clippy, `clippy --locked -D warnings` for all targets, and `test --locked` for the workspace |
 | App CI | `cargo xtask check-app` | `s1-native` clippy (all targets, then production), `nsh check`, `nsh build` with the warning gate, headless tests |
 | Native window | `./scripts/native.sh <port>` | Window, focus, shortcuts, IME. Only when the developer asks |
-| Local release | `./scripts/package-macos.sh [--arch universal] [--dmg]` | Ad hoc signed `target/macos/s1code.app`, plus `s1code-macos-<arch>.dmg` with `--dmg`. Only when the developer asks |
+| Local release | `./scripts/package-macos.sh [--arch arm64|x86_64|universal] [--dmg]` | Ad hoc signed `target/macos/s1code.app`, plus `s1code-macos-<arm64|x64|universal>.dmg` with `--dmg`. Only when the developer asks |
 | Size and speed | `swift scripts/bench-macos.swift <App.app>...` | On-disk size, launch to first window, idle memory after 10 s. Quit other instances of the app first |
 
 Run `cargo xtask ci` or `cargo xtask check-app` locally only to reproduce a CI failure or when the developer asks.

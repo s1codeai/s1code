@@ -6,7 +6,8 @@ A minimal, text-first workbench for supervising many coding agents from one wind
 
 | Platform | Installer |
 | :--- | :--- |
-| macOS 14+ (Apple silicon and Intel) | [s1code-macos-universal.dmg](https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-universal.dmg) |
+| macOS 14+ on Apple silicon | [s1code-macos-arm64.dmg](https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-arm64.dmg) |
+| macOS 14+ on Intel | [s1code-macos-x64.dmg](https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-x64.dmg) |
 | Windows, Linux desktop | In progress ([roadmap M17](docs/ROADMAP.md)) |
 
 Open the disk image and drag **s1code** onto **Applications**. Until builds are notarized, macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**.

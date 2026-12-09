@@ -90,16 +90,20 @@ pub(crate) fn target_version(
 }
 
 fn asset() -> Option<String> {
-    let os = match std::env::consts::OS {
-        "linux" => "unknown-linux-musl",
-        "macos" => "apple-darwin",
+    asset_for(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn asset_for(os: &str, arch: &str) -> Option<String> {
+    let os = match os {
+        os @ ("linux" | "macos") => os,
         _unsupported => return None,
     };
-    let arch = match std::env::consts::ARCH {
-        arch @ ("aarch64" | "x86_64") => arch,
+    let arch = match arch {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
         _unsupported => return None,
     };
-    Some(format!("s1-daemon-{arch}-{os}.tar.gz"))
+    Some(format!("s1-daemon-{os}-{arch}.tar.gz"))
 }
 
 pub(crate) fn signing_key() -> Option<[u8; 32]> {

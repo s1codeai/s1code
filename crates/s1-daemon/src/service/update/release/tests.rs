@@ -246,3 +246,25 @@ fn versions_require_an_exact_newer_pin_on_the_requested_track() {
         assert!(channel(invalid).is_none(), "{invalid}");
     }
 }
+
+#[test]
+fn release_archives_use_readable_platform_names() {
+    assert_eq!(
+        asset_for("linux", "x86_64").as_deref(),
+        Some("s1-daemon-linux-x64.tar.gz")
+    );
+    assert_eq!(
+        asset_for("linux", "aarch64").as_deref(),
+        Some("s1-daemon-linux-arm64.tar.gz")
+    );
+    assert_eq!(
+        asset_for("macos", "aarch64").as_deref(),
+        Some("s1-daemon-macos-arm64.tar.gz")
+    );
+    assert_eq!(
+        asset_for("macos", "x86_64").as_deref(),
+        Some("s1-daemon-macos-x64.tar.gz")
+    );
+    assert_eq!(asset_for("windows", "x86_64"), None);
+    assert_eq!(asset_for("linux", "riscv64"), None);
+}

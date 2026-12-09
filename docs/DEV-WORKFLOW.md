@@ -48,7 +48,7 @@
 只在你明确要求时：
 
 - `./scripts/native.sh <port>`：检查原生窗口、焦点、快捷键、输入法。
-- `./scripts/package-macos.sh [--arch universal] [--dmg]`：打正式包，`--dmg` 同时生成安装包。
+- `./scripts/package-macos.sh [--arch arm64|x86_64|universal] [--dmg]`：打正式包，`--dmg` 同时生成安装包。
 
 ## Worktree
 
@@ -69,15 +69,15 @@
 
 ## 发布
 
-`release.yml` 在推送 `vX.Y.Z` 标签时发布稳定版（标签必须等于 `Cargo.toml` 的工作区版本），在默认分支每日定时或手动触发时发布 `X.Y.Z-nightly.YYYYMMDD.N` 预发行版；定时触发时若自上一个夜间版以来没有新提交则跳过，发布后只保留最近三个夜间版。
+`release.yml` 在推送 `vX.Y.Z` 标签时发布稳定版（标签必须等于 `Cargo.toml` 的工作区版本），在默认分支每日定时或手动触发时发布 `X.Y.Z-nightly.YYYYMMDD.N` 预发行版；定时触发时若自上一个夜间版以来没有新提交则跳过，发布后只保留最近三个夜间版。发布不重跑测试：开始构建前等待这个提交在 `ci.yml` 上的运行，没有成功的就不发。
 
 每个版本的产物：
 
-- `s1code-macos-universal.dmg`：Apple 芯片与 Intel 合一的安装包，由 `./scripts/package-macos.sh --arch universal --dmg` 生成。最新稳定版的固定下载地址是 `https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-universal.dmg`。
-- `s1-daemon-<target>.tar.gz`：四个平台的无头 Daemon，只含二进制，给远端机器安装与自更新用。Linux 为静态 `musl` 链接。
+- `s1code-macos-arm64.dmg`、`s1code-macos-x64.dmg`：Apple 芯片与 Intel 各一个安装包，在两台 macOS runner 上并行由 `./scripts/package-macos.sh --arch arm64|x86_64 --dmg` 生成。最新稳定版的固定下载地址是 `https://github.com/s1codeai/s1code/releases/latest/download/<文件名>`。
+- `s1-daemon-linux-x64.tar.gz`、`s1-daemon-linux-arm64.tar.gz`、`s1-daemon-macos-arm64.tar.gz`、`s1-daemon-macos-x64.tar.gz`：无头 Daemon，只含二进制，给远端机器安装与自更新用（更新器按 `release.rs` 的 `asset_for` 拼文件名）。Linux 为静态 `musl` 链接。
 - `SHA256SUMS` 与 `SHA256SUMS.sig`：覆盖以上全部文件。
 
-发布产物从不包含 Fake Agent（打包脚本与工作流都会检查二进制），也不包含 Web 静态资源：Web 只服务开发环境。
+稳定版用 fat LTO 加 `codegen-units = 1`，体积最小；夜间版用 thin LTO 加并行代码生成，构建更快、体积略大。发布产物从不包含 Fake Agent（打包脚本与工作流都会检查二进制），也不包含 Web 静态资源：Web 只服务开发环境。
 
 在 `s1codeai/s1code` 的 GitHub Actions 中配置以下值后才能发布：
 
@@ -94,6 +94,6 @@
 | `APPLE_SIGNING_IDENTITY` | 签名身份全名，如 `Developer ID Application: … (TEAMID)` |
 | `APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_PASSWORD` | `notarytool` 的 Apple ID、团队 ID 与 App 专用密码 |
 
-本机试装：`./scripts/package-macos.sh --dmg` 在 `target/macos/` 生成本机架构的 DMG；`--arch universal` 与发布一致。打开 DMG 把 `s1code` 拖进「应用程序」即可，正式版用 `~/.s1code`。
+本机试装：`./scripts/package-macos.sh --dmg` 在 `target/macos/` 生成本机架构的 DMG，与发布的同名文件一致。打开 DMG 把 `s1code` 拖进「应用程序」即可，正式版用 `~/.s1code`。
 
 `SHA256SUMS.sig` 是对 `SHA256SUMS` 的 64 字节二进制 Ed25519 签名。已有主机信任安装时嵌入的公钥。轮换签名密钥需要先让主机获得信任新公钥的版本。服务主机首次启用自更新时，用签名发布归档中的二进制运行 `service install`。

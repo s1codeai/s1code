@@ -12,7 +12,7 @@ next = ["M16.H1", "M16.1", "M16.2", "M7.H1", "M16.6", "M16.7", "M16.3", "M7.1", 
 [[changes]]
 kind = "rescoped"
 target = "M4b"
-why = "开发者 2026-12-09 要求正式发布 v0.1：未公证的通用 DMG 先上线，Developer ID 到位后由同一条流水线自动签名公证；Web 只是开发环境，不再进入任何发布产物"
+why = "开发者 2026-12-09 要求正式发布 v0.1：未公证的 Apple 芯片与 Intel 两个 DMG 先上线，Developer ID 到位后由同一条流水线自动签名公证；Web 只是开发环境，不再进入任何发布产物"
 
 [[changes]]
 kind = "rescoped"
@@ -1202,7 +1202,7 @@ notes = """
 
 **风险。** 签名私钥保管（离线根密钥加发布密钥，照 `nsh certify`）；macOS 签名与公证依赖开发者的 Apple Developer 账号（2026-12-08 已申请，待审核）。
 
-**v0.1（2026-12-09）。** 开发者确认先发 v0.1：`release.yml` 打 tag 时发布通用 DMG（Apple 芯片与 Intel 合一）、四个平台的 Daemon 归档与签名的 `SHA256SUMS`；仓库配置了 Apple 证书与公证账号时同一条流水线自动签名公证，否则发布说明提示首次打开要在「隐私与安全性」里放行。发布产物不带 Fake Agent，也不带 Web 静态资源：Web 只服务开发环境，Daemon 归档里只有二进制。下载入口固定为 `releases/latest/download/s1code-macos-universal.dmg`。
+**v0.1（2026-12-09）。** 开发者确认先发 v0.1：`release.yml` 打 tag 时发布 Apple 芯片与 Intel 两个 DMG（两台 runner 并行构建，每个下载约 30 MB）、四个平台的 Daemon 归档（`s1-daemon-<linux|macos>-<x64|arm64>.tar.gz`）与签名的 `SHA256SUMS`；仓库配置了 Apple 证书与公证账号时同一条流水线自动签名公证，否则发布说明提示首次打开要在「隐私与安全性」里放行。发布产物不带 Fake Agent，也不带 Web 静态资源：Web 只服务开发环境，Daemon 归档里只有二进制。下载入口固定为 `releases/latest/download/s1code-macos-arm64.dmg` 与 `s1code-macos-x64.dmg`。
 """
 
 [[milestones.items]]
@@ -1254,7 +1254,7 @@ layers = ["P", "D", "C", "A"]
 [[milestones.items]]
 id = "M4b.7"
 title = "Daemon 发布流水线"
-detail = "`release.yml`：打 tag 发布稳定版，默认分支每日发布夜间版（无新提交时跳过，只保留最近三个）；产出通用 DMG、Linux 静态与 macOS 的 `s1-daemon` 归档（只含二进制）、覆盖全部文件的 `SHA256SUMS` 与签名"
+detail = "`release.yml`：打 tag 发布稳定版，默认分支每日发布夜间版（无新提交时跳过，只保留最近三个）；产出 arm64 与 x64 两个 DMG、Linux 静态与 macOS 的 `s1-daemon` 归档（只含二进制、按平台命名）、覆盖全部文件的 `SHA256SUMS` 与签名；发布前等待该提交的 CI 通过，夜间版用 thin LTO"
 effort = "M"
 layers = ["CI", "scripts"]
 
@@ -1275,7 +1275,7 @@ layers = ["D"]
 [[milestones.items]]
 id = "M4b.10"
 title = "DMG 安装包与安装界面"
-detail = "`scripts/package-dmg.sh` 用 `dmgbuild` 生成通用 DMG：极简的拖入「应用程序」安装界面（`app/assets/installer/`），卷图标与窗口布局固定；有 Developer ID 时签名并公证"
+detail = "`scripts/package-dmg.sh` 用 `dmgbuild` 按架构生成 DMG：极简的拖入「应用程序」安装界面（`app/assets/installer/`），卷图标与窗口布局固定；有 Developer ID 时签名并公证"
 effort = "M"
 layers = ["CI", "scripts"]
 
