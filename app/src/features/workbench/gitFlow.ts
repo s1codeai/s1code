@@ -2,6 +2,7 @@ import { resource, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
+import { visibleTimer } from "../../lib/windowFocus";
 import { isLive, isOnline, rootOf, workspaces } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitDiffFileView, GitPullResultView, GitPullStatus, GitQuickAction, GitStackedActionOptions } from "../../store/types";
@@ -136,7 +137,7 @@ export function createGitActions(thread: () => ThreadView) {
     if (!connected || activeTarget()?.key !== key) activeTarget.set(null);
   });
   const dialogInfo = () => target()?.info;
-  const successTimer = pending();
+  const successTimer = visibleTimer();
   const elapsedTimer = pending();
   const feedback = signal<{ key: string; value: ActionFeedback } | null>(null);
   const success = () => feedback()?.key === checkoutKey() && online() ? feedback()?.value : undefined;
@@ -271,7 +272,7 @@ export function createGitActions(thread: () => ThreadView) {
       const pr = outcome.pr;
       showSuccess(key, {
         title: () => pr.created ? t("git.action.prCreated") : t("git.action.prExisting"),
-        description: () => pr.title,
+        description: pr.created ? undefined : () => pr.title,
       });
       openPullRequest(changed.thread, pr);
     } else if (outcome.ok && options.action === "commit" && !outcome.commitSha) {

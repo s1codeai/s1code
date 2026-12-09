@@ -104,8 +104,9 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => v
     const current = key();
     if (!current) return;
     const next = await loadBranchPicker(props.checkout, query(), true, false);
-    if (current !== key() || !next) return;
-    if (next.error) showToast(() => failureText(next.error), { tone: "error" });
+    if (current !== key()) return;
+    if (!next) showToast(() => failureText(null), { tone: "error" });
+    else if (next.error) showToast(() => failureText(next.error), { tone: "error" });
     else page.mutate({ key: current, value: next });
   });
   const busy = () => {

@@ -2,7 +2,7 @@ import { batch, signal, untracked, type Signal } from "nsh";
 import { Client } from "s1-native";
 import { task, watch as follow } from "../lib/reactive";
 import { threadOf } from "./session";
-import type { ItemUpdate, ItemView, ThreadRef, TurnView } from "./types";
+import type { ActionResult, ItemUpdate, ItemView, ThreadRef, TurnView } from "./types";
 
 export type ThreadFeed = ReturnType<typeof threadFeed>;
 
@@ -102,10 +102,10 @@ function threadFeed() {
     },
     watch,
     close,
-    loadOlder: task(async () => {
+    loadOlder: task(async (settled: (result: ActionResult) => void) => {
       const selected = selection();
       if (!selected || !Client.hasOlder(selected.envId, selected.threadId)) return;
-      await Client.loadOlder(selected.envId, selected.threadId);
+      settled(await Client.loadOlder(selected.envId, selected.threadId));
     }),
   };
 }

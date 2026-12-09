@@ -54,3 +54,17 @@ test("settings save without a toast and a rejected value shows an error toast", 
   await app.keyboard.press("escape");
   await app.waitFor("id:toast", { state: "gone" });
 });
+
+test("a toast stays visible over an open dialog and Escape closes the dialog first", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.rightClick("id:sidebar >> text:fix parser");
+  await app.press("id:thread-menu-copy");
+  await app.waitFor("id:toast >> text:Copied");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:search-dialog");
+  expect(app.shows("id:toast")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:search-dialog", { state: "gone" });
+  expect(app.shows("id:toast")).toBe(true);
+});
