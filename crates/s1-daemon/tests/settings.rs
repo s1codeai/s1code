@@ -1798,23 +1798,21 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
     if matches!(
         status,
         s1_protocol::model::ThreadStatus::Idle | s1_protocol::model::ThreadStatus::Running
-    ) {
-        if let EnvEvent::ThreadUpserted { thread } = env_event(&mut h.events, |event| {
-            matches!(
-                event,
-                EnvEvent::ThreadUpserted { thread }
-                    if thread.thread_id == owned.thread_id
-                        && !matches!(
-                            thread.status,
-                            s1_protocol::model::ThreadStatus::Idle
-                                | s1_protocol::model::ThreadStatus::Running
-                        )
-            )
-        })
-        .await
-        {
-            status = thread.status;
-        }
+    ) && let EnvEvent::ThreadUpserted { thread } = env_event(&mut h.events, |event| {
+        matches!(
+            event,
+            EnvEvent::ThreadUpserted { thread }
+                if thread.thread_id == owned.thread_id
+                    && !matches!(
+                        thread.status,
+                        s1_protocol::model::ThreadStatus::Idle
+                            | s1_protocol::model::ThreadStatus::Running
+                    )
+        )
+    })
+    .await
+    {
+        status = thread.status;
     }
     if status.is_busy() {
         h.client
