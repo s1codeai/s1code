@@ -257,7 +257,7 @@ pub(super) async fn development_edit(
     after: &str,
     turn: u32,
 ) -> io::Result<(String, String)> {
-    let source = development_read(cwd, path).await?;
+    let source = development_read(cwd, path).await?.replace("\r\n", "\n");
     if source.contains(after) {
         return Ok((source.clone(), source));
     }

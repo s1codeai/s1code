@@ -1534,10 +1534,15 @@ async fn sandbox_edits_commit_and_push_are_real_and_unmarked_repositories_are_un
     counts.dedup();
     assert_eq!(counts, [7, 0]);
 
-    git(&repo, &["mv", "fixture/added.txt", "fixture/? renamed.txt"]);
+    let renamed = if cfg!(windows) {
+        "fixture/! renamed.txt"
+    } else {
+        "fixture/? renamed.txt"
+    };
+    git(&repo, &["mv", "fixture/added.txt", renamed]);
     assert_eq!(exit_code(&h.run("push-rejected").await), Some(1));
     assert_git_status(&h, 1);
-    git(&repo, &["mv", "fixture/? renamed.txt", "fixture/added.txt"]);
+    git(&repo, &["mv", renamed, "fixture/added.txt"]);
 
     std::fs::remove_file(repo.join(".s1-fake-sandbox")).unwrap();
     let status = git(&repo, &["status", "--porcelain"]);

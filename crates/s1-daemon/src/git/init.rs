@@ -15,7 +15,7 @@ impl Engine {
         if !cwd.is_absolute() {
             return Err(failed());
         }
-        let root = tokio::fs::canonicalize(cwd).await.map_err(|_| failed())?;
+        let root = real_location(cwd).ok_or_else(failed)?;
         if !root.is_dir() {
             return Err(failed());
         }
