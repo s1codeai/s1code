@@ -823,6 +823,7 @@ async fn auto_pull_checks_unviewed_projects_and_preserves_dirty_checkouts() {
     git(origin.path(), &["init", "--bare", "-q", "-b", "main"]);
     let mut h = setup(|root| {
         git(root, &["init", "-q", "-b", "main"]);
+        git(root, &["config", "core.autocrlf", "false"]);
         git(root, &["commit", "-q", "--allow-empty", "-m", "Initial"]);
         git(
             root,
