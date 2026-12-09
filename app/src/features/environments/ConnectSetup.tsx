@@ -61,7 +61,7 @@ export function ConnectSetupDialog() {
           return;
         }
       }
-      showToast(() => t("connect.setup.enabled"));
+      showToast(() => t("connect.setup.enabled"), { tone: "success" });
     }
     step.set("devices");
   });

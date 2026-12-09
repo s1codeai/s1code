@@ -37,11 +37,11 @@ function mark(threadId: string, active: boolean) {
 
 export async function rewindTo(thread: ThreadView, turnId: string, preview: string): Promise<boolean> {
   if (!canRewind(thread)) {
-    showToast(() => t("rewind.unsupported"));
+    showToast(() => t("rewind.unsupported"), { tone: "error" });
     return false;
   }
   if (thread.busy) {
-    showToast(() => t("rewind.busy"));
+    showToast(() => t("rewind.busy"), { tone: "error" });
     return false;
   }
   if (isRewinding(thread.threadId)) return false;
@@ -60,7 +60,7 @@ export async function rewindTo(thread: ThreadView, turnId: string, preview: stri
   );
   mark(thread.threadId, false);
   if (view.error) {
-    showToast(() => rewindFailure(view));
+    showToast(() => rewindFailure(view), { tone: "error" });
     return false;
   }
   draftsChanged();

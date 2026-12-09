@@ -10,6 +10,7 @@ import { Glyph } from "../../../ui/Glyph";
 import { Button } from "../../../ui/Button";
 import { Txt } from "../../../ui/Txt";
 import { Row, settingText } from "../rows";
+import { CopyButton } from "../../../shared/CopyButton";
 
 export const githubAppEntry = settingText("settings.githubApp.name", { aliases: ["settings.githubApp.signIn"], keywords: ["GitHub", "device code"] });
 const githubAppInstallUrl = "https://github.com/apps/s1code-app/installations/new";
@@ -41,7 +42,7 @@ function DevicePrompt(props: { prompt: AppDevicePromptView }) {
             </View>}
           </Each>
         </View>
-        <Button icon="copy" label={t("settings.githubApp.copyCode")} onPress={() => copyText(props.prompt.userCode)} />
+        <CopyButton label={t("settings.githubApp.copyCode")} text={() => props.prompt.userCode} />
         <Button icon="external" label={t("settings.githubApp.openGitHub")} onPress={() => {
           copyText(props.prompt.userCode);
           void openUrl(props.prompt.verificationUri);

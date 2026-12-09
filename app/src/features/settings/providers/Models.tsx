@@ -11,7 +11,7 @@ import type { SelectOption } from "../../../ui/Select";
 import { SettingCard, SettingGroup, SettingRow } from "../../../ui/Setting";
 import { SearchField, TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
-import { persist, saveSetting } from "../../../shared/feedback";
+import { persist } from "../../../shared/feedback";
 import { forProvider } from "./selection";
 import { configuredModel, effortsFor, visibleModels } from "../../../store/models";
 import { favoriteIcon } from "../favoriteIcon";
@@ -76,10 +76,10 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
     editing.set(false);
     const modelId = props.model.modelId;
     const other = config().customModelNames.filter((entry) => entry.modelId !== modelId);
-    saveSetting(saveAgentSettings(props.agent.agentId, { customModelNames: [...other, { modelId, name }] }));
+    persist(saveAgentSettings(props.agent.agentId, { customModelNames: [...other, { modelId, name }] }));
   };
   const removeCustom = () =>
-    saveSetting(
+    persist(
       saveAgentSettings(props.agent.agentId, {
         customModels: config().customModels.filter((id) => id !== props.model.modelId),
         modelTiers: { [props.model.modelId]: "main" },
@@ -148,7 +148,7 @@ export function ProviderModelList(props: { agent: AgentView }) {
     const pinned = agentSettings(props.agent.agentId).favoriteModels;
     return props.agent.models.filter((model) => model.legacy && !model.hidden && !model.more && !pinned.includes(model.modelId));
   };
-  const newestOnly = () => saveSetting(saveAgentSettings(props.agent.agentId, {
+  const newestOnly = () => persist(saveAgentSettings(props.agent.agentId, {
     modelTiers: Object.fromEntries(older().map((model) => [model.modelId, "more"])),
   }));
   const add = () => {
@@ -156,7 +156,7 @@ export function ProviderModelList(props: { agent: AgentView }) {
     const id = query().trim();
     const config = agentSettings(props.agent.agentId);
     query.set("");
-    saveSetting(saveAgentSettings(props.agent.agentId, { customModels: [...config.customModels, id] }));
+    persist(saveAgentSettings(props.agent.agentId, { customModels: [...config.customModels, id] }));
   };
   return (
     <View>

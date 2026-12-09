@@ -71,7 +71,7 @@ function repositoryFailure(reason?: string | null) {
 async function suggestAppAccess(target: { owner: string; repository: string }) {
   if (await githubAppAccess(target.repository) !== "notCovered") return;
   showToast(() => t("settings.githubApp.accessTitle", { owner: target.owner }),
-    () => t("settings.githubApp.accessDetail", { repository: target.repository }));
+    { detail: () => t("settings.githubApp.accessDetail", { repository: target.repository }) });
 }
 
 export function ProjectPromptHost() {
@@ -161,8 +161,10 @@ export function ProjectPromptHost() {
     }
     if (result.commitError) {
       const reason = result.commitReason;
-      showToast(() => t("new.projectCommitFailed"),
-        () => reason === "git_identity_missing" ? t("new.projectGitIdentity") : failureText(result.commitError));
+      showToast(() => t("new.projectCommitFailed"), {
+        tone: "error",
+        detail: () => reason === "git_identity_missing" ? t("new.projectGitIdentity") : failureText(result.commitError),
+      });
     }
     busy.set(false);
     close();

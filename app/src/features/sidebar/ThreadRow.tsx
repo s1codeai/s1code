@@ -43,12 +43,18 @@ function checkoutLabel(thread: ThreadView): string {
     : branch;
 }
 
-function ThreadCard(props: { thread: ThreadView }) {
+function ThreadCard(props: { thread: ThreadView; plan: boolean }) {
   return (
     <>
       <Txt weight="medium" lines={2}>
         {threadTitle(props.thread)}
       </Txt>
+      <If when={props.plan}>
+        <View class="flex-row items-center gap-2">
+          <Icon name="plan" size={14} tone="3" />
+          <Txt size="small">{t("sidebar.planReady")}</Txt>
+        </View>
+      </If>
       <View class="flex-row items-start gap-2">
         <View class="pt-px">
           <Icon name="folder" size={14} tone="3" />
@@ -145,7 +151,6 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
     <ListItem
       testID={`thread-${props.thread.threadId}`}
       label={threadTitle(props.thread)}
-      tooltip={plan() ? <Tip label={t("sidebar.planReady")} placement="right" /> : undefined}
       indent={props.nested === true}
       editor={
         isRenaming(threadKey(props.thread), "row") ? (
@@ -180,12 +185,12 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       trailing={
         <View class="flex-row items-center gap-1.5">
           <If when={props.thread.envId !== LOCAL && !child()}>
-            <View testID={`thread-env-${props.thread.threadId}`} tooltip={<Tip label={t("top.environment", { name: environmentName(environmentOf(props.thread.envId), props.thread.envId) })} placement="right" />}>
+            <View testID={`thread-env-${props.thread.threadId}`} accessibilityLabel={t("top.environment", { name: environmentName(environmentOf(props.thread.envId), props.thread.envId) })}>
               <Icon name="cloud" size={14} tone={isOnline(props.thread.envId) ? "4" : "warning"} />
             </View>
           </If>
           <If when={props.thread.worktreePath}>
-            {(path) => <View testID={`thread-worktree-${props.thread.threadId}`} tooltip={<Tip label={t("sidebar.checkoutLocation", { checkout: checkoutLabel(props.thread), path: shortPath(path()) })} placement="right" />}>
+            {(path) => <View testID={`thread-worktree-${props.thread.threadId}`} accessibilityLabel={t("sidebar.checkoutLocation", { checkout: checkoutLabel(props.thread), path: shortPath(path()) })}>
               <Icon name="branch" size={14} tone={props.thread.worktreeRecovery ? "2" : "4"} />
             </View>}
           </If>
@@ -208,7 +213,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
         }}
         trigger={
           <HoverCard open={cardOpen() && !menuOpen()} onOpenChange={(open) => cardOpen.set(open)} trigger={row()}>
-            <ThreadCard thread={props.thread} />
+            <ThreadCard thread={props.thread} plan={plan()} />
           </HoverCard>
         }
       >

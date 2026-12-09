@@ -7,7 +7,7 @@ import type { ThreadView } from "../../store/types";
 import { openTerminal, terminalClose, terminalList } from "../../store/terminal";
 import { forkThread } from "../../store/workbench";
 import { askChoice, askConfirm } from "../../shared/confirm";
-import { report } from "../../shared/feedback";
+import { report, reportAsync } from "../../shared/feedback";
 import {
   activeWorkbenchPane,
   closeWorkbenchPane,
@@ -133,7 +133,7 @@ export async function closePane(pane: WorkbenchPane) {
       if (!ok) return;
     }
     closeWorkbenchPane(pane.id);
-    void terminalClose(pane.terminalId, thread?.envId);
+    void reportAsync(terminalClose(pane.terminalId, thread?.envId));
     return;
   }
   if (pane.kind === "chat") {
@@ -142,7 +142,7 @@ export async function closePane(pane: WorkbenchPane) {
       closeWorkbenchPane(pane.id);
       forgetPane(pane.id);
       setDraft(pane.threadId, "");
-      void deleteThread(thread);
+      void reportAsync(deleteThread(thread));
       return;
     }
     if (thread?.busy) {
@@ -154,7 +154,7 @@ export async function closePane(pane: WorkbenchPane) {
         secondary: t("sideChat.keepRunning"),
       });
       if (choice === "cancel") return;
-      if (choice === "accept") void cancelRun(thread.envId, thread.threadId);
+      if (choice === "accept") void reportAsync(cancelRun(thread.envId, thread.threadId));
     }
   }
   closeWorkbenchPane(pane.id);

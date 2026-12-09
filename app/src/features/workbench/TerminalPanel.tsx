@@ -9,7 +9,8 @@ import { Button } from "../../ui/Button";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Terminal } from "../../ui/Terminal";
 import { Txt } from "../../ui/Txt";
-import { copyText, report } from "../../shared/feedback";
+import { copyFailed, copyText, report } from "../../shared/feedback";
+import { showToast } from "../../ui/Toast";
 import { SelectionMenu, selectionActions } from "./SelectionMenu";
 import { terminalRecord, type SelectionRecord } from "./selection";
 import { trackSelection } from "./selectionState";
@@ -107,7 +108,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
   };
 
   const copyAll = () => {
-    feed.view()?.text().then(copyText).catch(() => copyText(""));
+    feed.view()?.text().then(copyText).catch(copyFailed);
   };
 
   const paste = () => {
@@ -115,7 +116,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
       .then((text) => {
         if (text) send(text);
       })
-      .catch(() => {});
+      .catch(() => showToast(() => t("toast.pasteFailed"), { tone: "error" }));
   };
 
   const clear = () => {

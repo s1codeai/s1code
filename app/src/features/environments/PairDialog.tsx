@@ -84,7 +84,7 @@ export function PairDialogHost() {
     preview.set(null);
     busy.set(false);
     close();
-    showToast(() => (added ? t("remote.route.added", { name }) : t("remote.pair.connected", { name })));
+    showToast(() => (added ? t("remote.route.added", { name }) : t("remote.pair.connected", { name })), { tone: "success" });
   });
   const back = () => {
     if (busy()) return;

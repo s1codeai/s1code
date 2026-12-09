@@ -1,7 +1,7 @@
 import { t } from "nsh/i18n";
 import { localOnline, settings } from "../../../store/session";
 import { saveGitFetchInterval } from "../../../store/settings";
-import { saveSetting } from "../../../shared/feedback";
+import { persist } from "../../../shared/feedback";
 import { Button } from "../../../ui/Button";
 import { SettingGroup } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
@@ -18,10 +18,10 @@ export function GitFetchInterval() {
   const save = (value: string) => {
     const seconds = Number(value.trim());
     if (!value.trim() || !Number.isInteger(seconds) || seconds < 0 || seconds > 4_294_967_295) {
-      showToast(() => t("failure.invalidSetting"));
+      showToast(() => t("failure.invalidSetting"), { tone: "error" });
       return;
     }
-    saveSetting(saveGitFetchInterval(seconds));
+    persist(saveGitFetchInterval(seconds));
   };
   return (
     <SettingGroup label={t("settings.backgroundActivity")}>
@@ -40,7 +40,7 @@ export function GitFetchInterval() {
           <Txt size="small" tone="3" testID="git-fetch-off">{t("settings.autoPullOff")}</Txt>
         }>
           <Button variant="outline" label={t("settings.gitFetchTurnOff")} accessibilityLabel={t("settings.gitFetchDisable")}
-            disabled={!localOnline()} onPress={() => saveSetting(saveGitFetchInterval(0))} />
+            disabled={!localOnline()} onPress={() => persist(saveGitFetchInterval(0))} />
         </If>
       </Row>
     </SettingGroup>
