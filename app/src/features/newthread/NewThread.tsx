@@ -16,11 +16,11 @@ import {
   newThreadSelection,
   newThreadUsesScratch as noWorkspace,
   preferredProject,
-  setNewThreadEnv,
-  setPreferredProject,
+  setNewThreadTarget,
+  type ProjectTarget,
 } from "../../store/selection";
 import { ensureScratchProject, createThreadFromDraft, linkIssue, sendInitialMessage } from "../../store/threads";
-import type { AgentView, ModelSelectionView, PermissionMode, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
+import type { AgentView, EnvironmentView, ModelSelectionView, PermissionMode, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
@@ -75,13 +75,54 @@ function chosenModel(): ModelSelectionView | undefined {
     : newThreadSelection(chosenProject()?.defaultAgentId ?? undefined, chosenEnv());
 }
 
-function chooseNoWorkspace() {
-  const previous = preferredProject();
-  setPreferredProject(NO_WORKSPACE);
-  reportAsync(ensureScratchProject(chosenEnv()).then((result) => {
-    if (!result.ok && preferredProject() === NO_WORKSPACE) setPreferredProject(previous);
+function chooseNoWorkspace(envId: string) {
+  const previous: ProjectTarget = { envId: chosenEnv(), projectId: preferredProject() };
+  setNewThreadTarget({ envId, projectId: NO_WORKSPACE });
+  reportAsync(ensureScratchProject(envId).then((result) => {
+    if (!result.ok && chosenEnv() === envId && preferredProject() === NO_WORKSPACE) setNewThreadTarget(previous);
     return result;
   }));
+}
+
+function EnvironmentProjects(props: { env: EnvironmentView }) {
+  const envId = () => props.env.envId;
+  const here = () => chosenEnv() === envId();
+  const online = () => props.env.connection === "online";
+  return (
+    <>
+      <MenuNote
+        testID={`new-env-${envId()}`}
+        leading={<EnvIndicator envId={envId()} />}
+        text={environmentName(props.env)}
+        detail={online() ? undefined : connectionDetail(props.env)}
+      />
+      <Each of={workspacesIn(envId())} key={projectKey}>
+        {(project) => (
+          <MenuItem
+            checkable
+            checked={here() && !noWorkspace() && chosenProject()?.projectId === project().projectId}
+            label={project().name}
+            onSelect={() => setNewThreadTarget({ envId: envId(), projectId: project().projectId })}
+          />
+        )}
+      </Each>
+      <MenuItem
+        testID={`new-no-workspace-${envId()}`}
+        checkable
+        checked={here() && noWorkspace()}
+        label={t("new.noWorkspace")}
+        disabled={!isLive() || !online()}
+        onSelect={() => chooseNoWorkspace(envId())}
+      />
+      <MenuItem
+        testID={`new-add-project-${envId()}`}
+        icon="workspace-add"
+        disabled={!isLive() || !online()}
+        label={t("new.addProject")}
+        onSelect={() => addProjectIn(envId())}
+      />
+    </>
+  );
 }
 
 function chosenAgent(): AgentView | undefined {
@@ -111,47 +152,15 @@ function WorkspaceMenu() {
         />
       }
     >
-      <MenuNote text={t("new.project")} />
-      <MenuItem
-        testID="new-no-workspace"
-        checkable
-        checked={noWorkspace()}
-        label={t("new.noWorkspace")}
-        disabled={!isLive()}
-        onSelect={chooseNoWorkspace}
-      />
-      <Each of={workspacesIn(chosenEnv())} key={projectKey}>
-        {(project) => (
-          <MenuItem
-            checkable
-            checked={!noWorkspace() && chosenProject()?.projectId === project().projectId}
-            label={project().name}
-            onSelect={() => setPreferredProject(project().projectId)}
-          />
-        )}
-      </Each>
-      <MenuItem
-        testID="new-add-project"
-        icon="workspace-add"
-        disabled={!isLive() || !envOnline()}
-        label={t("new.addProject")}
-        onSelect={() => addProjectIn(chosenEnv())}
-      />
-      <MenuSeparator />
-      <MenuNote text={t("envbar.runOn")} />
       <Each of={environments()} key={(env) => env.envId}>
-        {(env) => (
-          <MenuItem
-            testID={`new-env-${env().envId}`}
-            checkable
-            checked={chosenEnv() === env().envId}
-            leading={<EnvIndicator envId={env().envId} />}
-            label={environmentName(env())}
-            description={env().connection === "online" ? undefined : connectionDetail(env())}
-            onSelect={() => setNewThreadEnv(env().envId)}
-          />
+        {(env, index) => (
+          <>
+            <If when={index() > 0}><MenuSeparator /></If>
+            <EnvironmentProjects env={env()} />
+          </>
         )}
       </Each>
+      <MenuSeparator />
       <MenuItem testID="new-add-environment" icon="plus" label={t("remote.add")} onSelect={openPairDialog} />
     </Menu>
   );

@@ -687,7 +687,7 @@ for (const locale of ["en", "zh-CN"]) {
     await newChatInSandbox(app, zh);
     await app.waitFor("id:new-starters");
     await app.press("id:new-project-menu");
-    await app.press("id:new-no-workspace");
+    await app.press("id:new-no-workspace-local");
     await app.waitFor(`id:new-status-line >> text:${none}`);
     expect(app.shows("id:new-starters")).toBe(false);
     await app.type("id:new-input", prompt);
@@ -709,7 +709,7 @@ test("a new chat starts in the project of the chat being viewed", async () => {
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-project-menu");
-  await app.press("id:new-no-workspace");
+  await app.press("id:new-no-workspace-local");
   await app.waitFor("id:new-status-line >> text:No workspace");
   await app.type("id:new-input", "Scratch question");
   await app.press("id:new-send");

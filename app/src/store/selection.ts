@@ -32,11 +32,10 @@ export function newThreadEnv(): string {
 }
 export const preferredProject = () => (newThreadTarget().envId === newThreadEnv() ? newThreadTarget().projectId : null);
 export const setPreferredProject = (projectId: string | null) => newThreadTarget.set({ envId: newThreadEnv(), projectId });
-export function setNewThreadEnv(envId: string) {
-  if (envId === newThreadTarget().envId) return;
+export function setNewThreadTarget(target: ProjectTarget) {
   batch(() => {
-    newThreadTarget.set({ envId, projectId: null });
-    workspaceSeed.set(null);
+    if (target.envId !== newThreadTarget().envId) workspaceSeed.set(null);
+    newThreadTarget.set(target);
   });
 }
 

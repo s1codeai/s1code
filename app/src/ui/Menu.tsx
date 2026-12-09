@@ -365,12 +365,14 @@ export function MenuSeparator() {
   );
 }
 
-export function MenuNote(props: { text: string }) {
+export function MenuNote(props: { text: string; leading?: JSX.Element; detail?: string; testID?: string }) {
   return (
-    <View class="px-[9px] pt-1.5 pb-1">
-      <Txt size="small" tone="3">
+    <View testID={props.testID} class="flex-row items-center gap-1.5 px-[9px] pt-1.5 pb-1">
+      <If when={props.leading}>{props.leading}</If>
+      <Txt size="small" tone="3" shrink lines={1}>
         {props.text}
       </Txt>
+      <If when={props.detail}>{(detail) => <Txt size="small" tone="warning" shrink lines={1}>{detail()}</Txt>}</If>
     </View>
   );
 }
