@@ -88,7 +88,8 @@ impl ManagedServer {
             None
         };
         let cwd = cwd.or_else(|| temp.as_ref().map(tempfile::TempDir::path));
-        let (mut child, watchdog, client) = spawn_process(command, cwd)?;
+        let (mut child, watchdog, client) = spawn_process(command, cwd)
+            .map_err(|error| s1_provider::start_error(&command.program, error))?;
         let version = match wait_ready(&client, &mut child).await {
             Ok(version) => version,
             Err(error) => {

@@ -74,12 +74,15 @@ pub(crate) enum Command {
         required: bool,
     },
     Approve {
+        #[arg(allow_hyphen_values = true)]
         key: String,
     },
     Deny {
+        #[arg(allow_hyphen_values = true)]
         key: String,
     },
     Revoke {
+        #[arg(allow_hyphen_values = true)]
         key: String,
     },
 }

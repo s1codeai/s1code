@@ -251,7 +251,13 @@ fn default_shell_command(env: &Env) -> CommandBuilder {
         {
             return CommandBuilder::new(pwsh);
         }
-        CommandBuilder::new_default_prog()
+        let comspec = env
+            .get("COMSPEC")
+            .cloned()
+            .or_else(|| std::env::var("COMSPEC").ok())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".to_owned());
+        CommandBuilder::new(comspec)
     }
     #[cfg(not(windows))]
     {
@@ -285,8 +291,37 @@ impl Terminals {
         cols: u16,
         rows: u16,
     ) -> Result<TerminalSummary, RpcError> {
-        let mut command = CommandBuilder::new(&launch.program);
-        command.args(&launch.args);
+        #[cfg(windows)]
+        let command = {
+            let resolved = s1_provider::shell_env::resolve_executable(&launch.program, &launch.env)
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_else(|| launch.program.clone());
+            let lower = resolved.to_ascii_lowercase();
+            if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+                let comspec = launch
+                    .env
+                    .get("COMSPEC")
+                    .cloned()
+                    .or_else(|| std::env::var("COMSPEC").ok())
+                    .filter(|value| !value.trim().is_empty())
+                    .unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".to_owned());
+                let mut command = CommandBuilder::new(comspec);
+                command.arg("/C");
+                command.arg(&resolved);
+                command.args(&launch.args);
+                command
+            } else {
+                let mut command = CommandBuilder::new(&resolved);
+                command.args(&launch.args);
+                command
+            }
+        };
+        #[cfg(not(windows))]
+        let command = {
+            let mut command = CommandBuilder::new(&launch.program);
+            command.args(&launch.args);
+            command
+        };
         self.open_pty(ThreadId::new(), cwd, &launch.env, (cols, rows), command)
     }
 
@@ -310,6 +345,16 @@ impl Terminals {
         command.env_clear();
         for (key, value) in env {
             command.env(key, value);
+        }
+        #[cfg(windows)]
+        for key in ["SYSTEMROOT", "WINDIR", "COMSPEC"] {
+            if !env
+                .keys()
+                .any(|existing| existing.eq_ignore_ascii_case(key))
+                && let Some(value) = std::env::var_os(key)
+            {
+                command.env(key, value);
+            }
         }
         #[cfg(unix)]
         if env.get("SHELL").is_none_or(|shell| shell.trim().is_empty()) {

@@ -331,7 +331,9 @@ impl Engine {
         path: &str,
     ) -> Result<(PathBuf, tokio::sync::OwnedMutexGuard<()>), WorkspaceError> {
         let path = nonempty(path, "worktreePath")?;
-        let wanted = std::fs::canonicalize(path).map_err(|_| WorkspaceError::ExistingWorktree)?;
+        let canonical =
+            std::fs::canonicalize(path).map_err(|_| WorkspaceError::ExistingWorktree)?;
+        let wanted = super::directory::strip_verbatim_prefix(canonical.clone());
         let reservation = self.checkout_lock(&wanted).lock_owned().await;
         if self
             .store()
@@ -344,7 +346,7 @@ impl Engine {
         if !registration::worktree_paths(root)
             .await
             .iter()
-            .any(|path| std::fs::canonicalize(path).is_ok_and(|path| path == wanted))
+            .any(|path| std::fs::canonicalize(path).is_ok_and(|path| path == canonical))
         {
             return Err(WorkspaceError::ExistingWorktree);
         }

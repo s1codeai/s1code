@@ -268,7 +268,7 @@ pub(crate) fn admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {
     let gitfile = admin.join(backlink.trim());
     let canonical_path = path.canonicalize().ok()?;
     (gitfile.file_name()? == ".git" && gitfile.parent()?.canonicalize().ok()? == canonical_path)
-        .then_some(admin)
+        .then(|| crate::worktree::directory::strip_verbatim_prefix(admin))
 }
 
 pub(crate) fn stale_admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {

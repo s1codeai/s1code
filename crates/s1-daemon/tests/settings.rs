@@ -231,7 +231,16 @@ async fn custom_provider_routing_and_login_use_the_instance_configuration() {
     let instance_id = "codex-work".to_owned();
     let mut instance = ProviderInstance::new(AgentKind::Codex);
     instance.display_name = Some("Work account".into());
-    instance.config.binary_path = Some("/bin/echo".into());
+    #[cfg(unix)]
+    {
+        instance.config.binary_path = Some("/bin/echo".into());
+    }
+    #[cfg(windows)]
+    {
+        let echo = h._dir.path().join("login-echo.cmd");
+        std::fs::write(&echo, "@echo %*\r\n").unwrap();
+        instance.config.binary_path = Some(echo.display().to_string());
+    }
     let mutate = |mutation| SettingsUpdateParams {
         provider_instance_mutation: Some(mutation),
         ..SettingsUpdateParams::default()

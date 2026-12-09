@@ -492,8 +492,13 @@ impl Session {
     async fn boot(&mut self) -> Result<(), StartError> {
         loop {
             let resume = self.has_turns;
-            self.spawn_process(resume)
-                .map_err(|error| StartError::Failed(spawn_failure(&error)))?;
+            self.spawn_process(resume).map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    StartError::NotInstalled(format!("{} not found", self.program))
+                } else {
+                    StartError::Failed(spawn_failure(&error))
+                }
+            })?;
             let deadline = tokio::time::Instant::now() + BOOT_TIMEOUT;
             loop {
                 let message = tokio::time::timeout_at(deadline, self.internal_rx.recv()).await;
