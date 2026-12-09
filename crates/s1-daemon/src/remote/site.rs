@@ -8,20 +8,10 @@ use tower_http::services::ServeDir;
 pub(super) struct Site {
     root: PathBuf,
 }
-pub(crate) fn bundled_web(dir: &Path) -> Option<PathBuf> {
-    [dir.join("web"), dir.join("../Resources/web")]
-        .into_iter()
-        .find(|root| root.join("index.html").is_file())
-}
-
 impl Site {
     pub(super) fn locate(home: &Path) -> Self {
-        let installed = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(Path::to_path_buf));
         let root = std::env::var_os("S1_WEB_ROOT")
             .map(PathBuf::from)
-            .or_else(|| installed.as_deref().and_then(bundled_web))
             .unwrap_or_else(|| home.join("web"));
         Self { root }
     }

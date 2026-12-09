@@ -39,9 +39,13 @@ impl ReleaseSource for FakeRelease {
 }
 
 fn fixture() -> (FakeRelease, Ed25519KeyPair) {
+    fixture_with(&[("s1-daemon", "executable")])
+}
+
+fn fixture_with(entries: &[(&str, &str)]) -> (FakeRelease, Ed25519KeyPair) {
     let encoder = GzEncoder::new(Vec::new(), Compression::fast());
     let mut archive = tar::Builder::new(encoder);
-    for (path, content) in [("s1-daemon", "executable"), ("web/index.html", "web build")] {
+    for &(path, content) in entries {
         let mut header = tar::Header::new_gnu();
         header.set_size(content.len() as u64);
         header.set_mode(0o644);
@@ -104,10 +108,7 @@ async fn staging_preflights_and_publishes_without_changing_service_selection() {
     );
     assert_eq!(fs::read(&active).unwrap(), b"old child remains selected");
     let candidate = executable(dir, TARGET).unwrap();
-    assert_eq!(
-        fs::read_to_string(candidate.with_file_name("web").join("index.html")).unwrap(),
-        "web build"
-    );
+    assert_eq!(fs::read_to_string(&candidate).unwrap(), "executable");
     assert_eq!(
         candidate.metadata().unwrap().permissions().mode() & 0o777,
         0o755
@@ -172,6 +173,33 @@ async fn staging_rejects_tampering_and_does_not_publish_before_preflight() {
     );
     assert!(executable(dir, TARGET).is_err());
     assert!(versions(dir).read_dir().unwrap().next().is_none());
+}
+
+#[tokio::test]
+async fn staging_rejects_signed_archives_that_carry_more_than_the_daemon() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    for entries in [
+        &[("s1-daemon", "executable"), ("web/index.html", "web build")][..],
+        &[("bin/s1-daemon", "executable")][..],
+        &[][..],
+    ] {
+        let (source, key) = fixture_with(entries);
+        assert_eq!(
+            stage_with(
+                &source,
+                dir,
+                TARGET,
+                ARCHIVE,
+                key.public_key().as_ref(),
+                |_| (),
+                |_| async { panic!("invalid archive reached preflight") },
+            )
+            .await,
+            Err(Failure::PreflightFailed)
+        );
+        assert!(executable(dir, TARGET).is_err());
+    }
 }
 
 #[tokio::test]

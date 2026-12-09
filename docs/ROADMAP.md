@@ -78,9 +78,9 @@
 
 ## 里程碑与进度
 
-> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r13「M4b 补兼容恢复、运行文件清理与安装包」**（已采纳，2026-12-08）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
+> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r14「v0.1 发布与全平台移植」**（草案，待开发者采纳，2026-12-09）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：⛔ 受阻 · 已完成 118/153，进行中 9，受阻 2。
+**窗口内总进度**：⛔ 受阻 · 已完成 118/162，进行中 11，受阻 2。
 
 ### 执行顺序
 
@@ -94,7 +94,8 @@
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 自动化轨道 | 第 2–5 周（12-08 → 01-04） | M6 | ✅ 已完成 · 已完成 9/9 |
 | [M3a：远程客户端：WebSocket、配对、Noise、Tailscale](#m3a远程客户端websocket配对noisetailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | ✅ 已完成 · 已完成 8/8 |
 | [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | 🔄 进行中 · 已完成 6/7，进行中 1 |
-| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | ⛔ 受阻 · 已完成 0/10，进行中 5，受阻 2 |
+| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | ⛔ 受阻 · 已完成 0/12，进行中 7，受阻 2 |
+| [M17：全平台：Windows 与 Linux 桌面](#m17全平台windows-与-linux-桌面) | 关键路径 | 第 3–7 周（12-15 → 01-18） | M3a | ⬜ 未开始 · 已完成 0/7 |
 | [M12：右侧工作台：详情卡、五类面板与工具视图](#m12右侧工作台详情卡五类面板与工具视图) | 界面轨道 | 第 1 周（12-01 → 12-07） | M2、M11 | ✅ 已完成 · 已完成 10/10 |
 | [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 1–6 周（12-01 → 01-11） | M11 | 🔄 进行中 · 已完成 13/15，进行中 1 |
 | [M13：用量监控](#m13用量监控) | 接入轨道 | 第 5–7 周（12-29 → 01-18） | M8 | 🔄 进行中 · 已完成 3/6，进行中 2 |
@@ -124,6 +125,9 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `B12` 日常顺手度 | ⬜ 未开始 · 已完成 0/7 | — | `M9.1` `M9.2` `M9.4` `M9.5` `M9.7` `M9.8` `M9.9` | M9 剩余各项互不依赖，可按条目再拆给多个 Agent。 |
 | `B13` Provider 与用量收尾 | 🔄 进行中 · 已完成 0/4，进行中 3 | — | `M8.1` `M8.8` `M13.H1` `M13.3` | 能力声明剩余字段、编排指令包装、`/usage` 场景与阈值提示。 |
+| `B16` 全平台底座 | ⬜ 未开始 · 已完成 0/2 | — | `M17.1` `M17.2` | Windows 编译关口加本机 IPC：先让编译器列出全部缺口，再打通客户端与 Daemon 的本机连接。 |
+| `B17` 进程、文件与 Agent | ⬜ 未开始 · 已完成 0/3 | `B16` | `M17.3` `M17.4` `M17.5` | 进程树、文件系统与 shell、各 Agent 的 Windows 探测；集中在 Daemon 与 provider crate。 |
+| `B18` Windows 发布 | ⬜ 未开始 · 已完成 0/2 | `B17` | `M17.6` `M17.7` | 常驻服务、自更新与 Windows、Linux 安装包，接进 `release.yml`。 |
 
 ### 依赖图
 
@@ -140,6 +144,7 @@ flowchart LR
     M3a["M3a：远程客户端：WebSocket、配对、Noise、Tailscale"]
     M4a["M4a：S1 Connect 中继（`s1code.dev`）"]
     M4b["M4b：打包、常驻与一键更新"]
+    M17["M17：全平台：Windows 与 Linux 桌面"]
     M12["M12：右侧工作台：详情卡、五类面板与工具视图"]
     M8["M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode"]
     M13["M13：用量监控"]
@@ -163,6 +168,7 @@ flowchart LR
     M2 ==> M3a
     M3a ==> M4a
     M3a ==> M4b
+    M3a ==> M17
     M2 --> M12
     M11 --> M12
     M11 --> M8
@@ -418,7 +424,7 @@ flowchart LR
 
 ### M4b：打包、常驻与一键更新
 
-**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：⛔ 受阻 · 已完成 0/10，进行中 5，受阻 2
+**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：⛔ 受阻 · 已完成 0/12，进行中 7，受阻 2
 
 **目标。** s1code 以签名的 macOS 应用发布并自动升级；客户端照 T3 一键更新所有已连接机器上的 Agent CLI、Daemon 与本机应用，Daemon 失败自动回滚。
 
@@ -432,10 +438,12 @@ flowchart LR
 | 🔄 进行中 | `M4b.4` | **Daemon launcher 与远程自更新**：照 T3 `serviceLauncher`、`selfUpdate`：GitHub Release 归档下载与 `SHA256SUMS`、签名校验，预检，数据库快照，试运行 `prepared` 握手，持久提交与回滚；`server.update`（含 `stage_only` 与进度事件）与握手结果里的 `update_outcome`<br>备注：t3/remote-updates-installer | L | P、D、C |
 | 🔄 进行中 | `M4b.5` | **一键更新入口与版本兼容**：照 T3 `SidebarUpdatePill`、`UpdateEverythingDialog`、`SidebarUpdateCapsule`：侧栏更新入口、逐机确认框、逐机进度、失败重试、本机应用倒计时与「稍后」；设置里环境、Agent、关于三页的更新动作；版本落后提示<br>备注：t3/remote-updates-installer；维护连接在 t3/update-compat | L | C、N、A |
 | 🔄 进行中 | `M4b.6` | **Agent CLI 一键升级**：照 T3 `maintenanceResolver`、`providerMaintenanceRunner`：按安装方式升级各驱动的 CLI，手动兜底；`agent.update` 与 Agent 快照里的版本提示与升级状态；设置开关关闭最新版本检查<br>备注：t3/remote-updates-installer | L | P、D、C、A |
-| 🔄 进行中 | `M4b.7` | **Daemon 发布流水线**：打 tag 时 CI 产出 Linux 静态与 macOS 的 `s1-daemon` 归档、`SHA256SUMS` 与签名并发布 GitHub Release；版本号带 `stable` 与 `nightly` 通道<br>备注：t3/remote-updates-installer | M | CI、scripts |
+| 🔄 进行中 | `M4b.7` | **Daemon 发布流水线**：`release.yml`：打 tag 发布稳定版，默认分支每日发布夜间版（无新提交时跳过，只保留最近三个）；产出通用 DMG、Linux 静态与 macOS 的 `s1-daemon` 归档（只含二进制）、覆盖全部文件的 `SHA256SUMS` 与签名<br>备注：t3/prepare-v0-1-release：release.yml | M | CI、scripts |
 | ⬜ 未开始 | `M4b.8` | **重启后继续线程**：照 T3 `RestartContinuation`：Daemon 更新、崩溃或重启后，自动继续受支持的运行中线程；归档、已停止或等待审批的线程不继续，同一轮连续恢复最多 3 次 | M | D、A |
 | 🔄 进行中 | `M4b.9` | **旧版本运行文件清理**：照 T3 `pinnedRuntime` 的清理：launcher 在提交、回滚落定与启动时清理旧运行文件、废弃暂存与已落定的数据库快照，保留当前与上一个版本及被引用的版本；`service status` 报告占用<br>备注：t3/update-prune | M | D |
-| ⬜ 未开始 | `M4b.10` | **安装包与首次启动**：开发者 2026-12-08 定为更新做完之后再做：签名公证的 DMG、应用即安装器的首次启动体验、远端机器一行安装脚本（结尾给出配对链接）与正式的手动更新命令；依赖 M4b.1 的 Developer ID | L | CI、scripts、N、A |
+| 🔄 进行中 | `M4b.10` | **DMG 安装包与安装界面**：`scripts/package-dmg.sh` 用 `dmgbuild` 生成通用 DMG：极简的拖入「应用程序」安装界面（`app/assets/installer/`），卷图标与窗口布局固定；有 Developer ID 时签名并公证<br>备注：t3/prepare-v0-1-release | M | CI、scripts |
+| ⬜ 未开始 | `M4b.11` | **远端一行安装与首次启动**：远端机器一行安装脚本（结尾给出配对链接）、正式的手动更新命令、应用不在「应用程序」里运行时的提示；依赖 M4b.1 的 Developer ID | M | scripts、N、A |
+| 🔄 进行中 | `M4b.12` | **体积与速度对比**：`scripts/bench-macos.swift` 对任意 `.app` 测磁盘占用、启动到首个窗口的时间与空闲 10 秒后的进程树内存，用来与 T3 Code 对比；数字写进发布说明<br>备注：t3/prepare-v0-1-release | S | scripts |
 
 **范围调整（2026-12-06）。** 开发者确认多端以 Mac 为主，移动端与其他桌面维持在 `LATER.7`；远程开发需要远端 Daemon 可远程更新，因此 M4b 从窗口之后提前，并吸收远程更新。
 
@@ -460,6 +468,32 @@ flowchart LR
 **验收。** 假发布源与沙盒 launcher：正常升级、预检失败、试运行未就绪回滚并恢复快照、升级期间断线重连、主版本不兼容时经维护连接一键更新、连续两次升级后只剩应保留的运行文件；校验和或签名被篡改的归档被拒；假安装器下各安装方式的 Agent CLI 升级与手动兜底；双 Daemon 测试架上从客户端一键更新本机与远端。
 
 **风险。** 签名私钥保管（离线根密钥加发布密钥，照 `nsh certify`）；macOS 签名与公证依赖开发者的 Apple Developer 账号（2026-12-08 已申请，待审核）。
+
+**v0.1（2026-12-09）。** 开发者确认先发 v0.1：`release.yml` 打 tag 时发布通用 DMG（Apple 芯片与 Intel 合一）、四个平台的 Daemon 归档与签名的 `SHA256SUMS`；仓库配置了 Apple 证书与公证账号时同一条流水线自动签名公证，否则发布说明提示首次打开要在「隐私与安全性」里放行。发布产物不带 Fake Agent，也不带 Web 静态资源：Web 只服务开发环境，Daemon 归档里只有二进制。下载入口固定为 `releases/latest/download/s1code-macos-universal.dmg`。
+
+### M17：全平台：Windows 与 Linux 桌面
+
+**轨道**：关键路径 · **周次**：第 3–7 周（12-15 → 01-18） · **依赖**：M3a · **进度**：⬜ 未开始 · 已完成 0/7
+
+**目标。** Windows 与 Linux 桌面拥有与 macOS 相同的全部能力：本机 Daemon、Agent、终端、Git、常驻服务、远程与一键更新，每个平台都能一键安装。
+
+**用户可见结果。** Release 页面同时提供 macOS DMG、Windows 安装包与 Linux AppImage；三个平台的 CI 都跑全量测试。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M17.1` | **Windows 编译关口**：CI 加 Windows 与 Linux 桌面的编译检查，客户端与 Daemon 的依赖图在 Windows 上可解析；平台相关代码收拢到少数模块 | S | CI |
+| ⬜ 未开始 | `M17.2` | **本机 IPC 抽象**：Unix socket 与 Windows 命名管道共用一套连接接口，覆盖 `s1-transport`、`s1-client-core` 的启动与 Daemon 监听；对端身份校验在 Windows 上用管道 ACL | M | D、C |
+| ⬜ 未开始 | `M17.3` | **进程树与信号**：进程组、`killpg` 与信号换成跨平台的「启动并整树终止」，Windows 用 Job Object；覆盖 Agent、git、终端与 Daemon 自身的监管 | M | D |
+| ⬜ 未开始 | `M17.4` | **文件系统与 shell**：权限位、原子替换、符号链接与路径大小写的平台实现；终端走 ConPTY，默认 shell 与登录环境探测支持 PowerShell | M | D |
+| ⬜ 未开始 | `M17.5` | **Agent 在 Windows 上的探测与升级**：七个驱动逐个核对：可执行文件解析（`.cmd`、`.ps1`、`PATHEXT`）、启动参数、权限与 CLI 升级方式 | M | D |
+| ⬜ 未开始 | `M17.6` | **Windows 常驻服务与自更新**：照 launchd 与 systemd 的契约加 Windows 计划任务；launcher 支持 `.exe` 与 zip 归档，发布资产加 `s1-daemon-x86_64-pc-windows-msvc` | M | D、CI |
+| ⬜ 未开始 | `M17.7` | **Windows 与 Linux 安装包**：`nsh package --target windows` 加安装器、`--target linux --format appimage`；接入 `release.yml` 与发布说明 | M | CI、scripts |
+
+**背景（2026-12-09）。** 界面由 NSH 从同一套 TSX 出端，`nsh package` 已支持 Windows 与 Linux；缺口全在 Daemon 与传输层：直接调用了 `nix`、`std::os::unix`、`UnixStream`、进程组与信号，常驻服务只有 launchd 与 systemd。移植不换技术路线，在每个缺口加一层平台抽象，Unix 与 Windows 各一份实现，界面代码不动。
+
+**做法。** 先在 CI 加 `windows-latest` 的 `cargo check`，让编译器列出全部缺口，再按开发块逐个消除；`portable-pty` 已支持 ConPTY，`tokio` 有命名管道，进程树用 Job Object。每块合入时 Windows 上对应的测试转绿；最后一块把 Windows 与 Linux 安装包接进 `release.yml`。照 T3 的 Windows 行为核对 Agent 探测与路径处理。
+
+**Agent。** Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP 在 Windows 上逐个给出结论：探测（`.cmd` 与 `.ps1` 垫片、`PATHEXT`、npm 全局目录）、启动、权限与升级。
 
 ### M12：右侧工作台：详情卡、五类面板与工具视图
 
@@ -707,7 +741,7 @@ flowchart LR
 | ⬜ 未开始 | `LATER.3` | **Webhook 触发与顺延的定时任务**：M10 定时任务（若窗口内未做）与用户自定义的 Webhook 触发；中继侧转发已随 M15.2 交付。前置：M7、M15 | M |  |
 | ⬜ 未开始 | `LATER.5` | **用量历史与成本视图**：用量历史与成本视图（若日后需要）。前置：M13 | M |  |
 | ⬜ 未开始 | `LATER.6` | **工作台分屏、行内评审与其余界面**：工作台自由分屏、行内评审评论、snooze 与 settle 界面、可编辑快捷键。前置：M12 | L |  |
-| ⬜ 未开始 | `LATER.7` | **移动端与其他桌面**：移动端客户端、Windows 与 Linux 桌面。NSH 0.7.2 已支持 iOS、Android、Linux、Windows 目标与商店发布，届时以同一套 TSX 出端；开发者 2026-12-06 确认 Mac 优先。前置：M4a、M4b | L |  |
+| ⬜ 未开始 | `LATER.7` | **移动端**：iOS 与 Android 客户端。NSH 0.7.2 已支持这两个目标与商店发布，届时以同一套 TSX 出端；Windows 与 Linux 桌面已移入 M17。前置：M4a、M4b | L |  |
 | ⬜ 未开始 | `LATER.8` | **T3 之外的自有入口**：T3 没有、s1code 想加的入口，等 T3 能力基座搭完再议：`⌘K`「从 Issue 新建对话」、大体积工具输出「在工作台打开」并落盘到线程目录、围栏 `html` 行内渲染。前置：M7、M12、M9 | M |  |
 
 以下内容已确认要做或保留可能，但不在 2027-02-22 之前承诺。M3b 另列为独立里程碑；M4a、M4b 已于 r7 提入窗口。
@@ -715,6 +749,27 @@ flowchart LR
 ### 修订记录
 
 每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。
+
+#### r14「v0.1 发布与全平台移植」（2026-12-09，草案，自 r13 分叉）
+
+发布 v0.1：通用 macOS DMG 安装包与精简的发布流水线（不带 Fake Agent、不带 Web）先于 Developer ID 上线；Windows 与 Linux 桌面从 `LATER.7` 提为 M17 全平台移植，切成三个并行开发块。
+
+| 类型 | 对象 | 原因 |
+| :--- | :--- | :--- |
+| 调整范围 | `M4b` | 开发者 2026-12-09 要求正式发布 v0.1：未公证的通用 DMG 先上线，Developer ID 到位后由同一条流水线自动签名公证；Web 只是开发环境，不再进入任何发布产物 |
+| 调整范围 | `M4b.7` | 发布流水线改为同时产出 macOS 安装包，归档只含 Daemon 二进制；夜间版没有新提交时跳过并只保留最近三个 |
+| 调整范围 | `M4b.10` | DMG 安装包与安装界面在 v0.1 先做；远端一行安装脚本与手动更新命令拆到 M4b.11 |
+| 新增 | `M4b.11` | 从 M4b.10 拆出，仍等签名安装包上线 |
+| 新增 | `M4b.12` | 开发者要验证「比 T3 更小更快」这一卖点，需要可复现的对比脚本，发布说明附数字 |
+| 新增 | `M17` | 开发者 2026-12-09 要求所有能力全平台可用；界面已由 NSH 跨端，缺的是 Daemon 与传输层的 Windows 实现，因此从 `LATER.7` 提入窗口 |
+| 调整范围 | `LATER.7` | Windows 与 Linux 桌面移入 M17，`LATER.7` 只留移动端 |
+| 新增 | `M17.1` | 先让编译器列出全部 Windows 缺口 |
+| 新增 | `M17.2` | 本机连接是客户端与 Daemon 在 Windows 上的第一道缺口 |
+| 新增 | `M17.3` | Agent、git 与终端都依赖整树终止 |
+| 新增 | `M17.4` | 权限、原子替换与终端在 Windows 上需要各自的实现 |
+| 新增 | `M17.5` | 七个驱动在 Windows 上的可执行文件解析各不相同 |
+| 新增 | `M17.6` | 远程与一键更新要求常驻服务与 launcher 在 Windows 上可用 |
+| 新增 | `M17.7` | 每个平台都要能一键安装 |
 
 #### r13「M4b 补兼容恢复、运行文件清理与安装包」（2026-12-08，已采纳，自 r12 分叉）
 
@@ -727,23 +782,9 @@ M4b 补齐主版本不兼容时的维护连接一键更新、旧版本运行文�
 | 新增 | `M4b.9` | 每次自更新都会留下一份运行文件，开发者要求清理 |
 | 新增 | `M4b.10` | 开发者确认安装包在更新功能之后做，纳入路线图跟踪 |
 
-#### r12「M4b 照 T3 一键更新重排」（2026-12-08，已采纳，自 r11 分叉）
-
-照 T3 一键更新重排 M4b：客户端编排各机 Agent CLI、Daemon 与本机应用的升级，新增 Agent CLI 一键升级、Daemon 发布流水线与重启后继续线程，发布源改为 GitHub Releases。
-
-| 类型 | 对象 | 原因 |
-| :--- | :--- | :--- |
-| 调整范围 | `M4b` | 开发者 2026-12-08 确认照 T3 一键更新：客户端编排所有已连接机器，范围加入远端 Agent CLI；发布源改为 GitHub Releases |
-| 调整范围 | `M4b.1` | 产物发布到 GitHub Releases，不再使用 `releases.s1code.dev` |
-| 调整范围 | `M4b.2` | 改用 `nsh-updater` 的 `github` 源，并负责应用升级后重启本机 Daemon |
-| 调整范围 | `M4b.4` | 照 T3 `serviceLauncher` 与 `selfUpdate` 写明 `SHA256SUMS` 校验、`prepared` 握手与 `update_outcome`；界面拆到 M4b.5 |
-| 调整范围 | `M4b.5` | 改为照 T3 的一键更新入口与版本落后提示 |
-| 新增 | `M4b.6` | 开发者要求一键更新也升级远端机器上的 Agent CLI，照 T3 provider 维护 |
-| 新增 | `M4b.7` | Daemon 自更新需要钉定版本的 GitHub Release 归档 |
-| 新增 | `M4b.8` | 照 T3：更新会直接中断运行中线程，重启后继续线程是配套能力 |
-
 更早的修订只列标题，逐项调整见 `docs/roadmap/revisions/` 或可视化页面：
 
+- r12「M4b 照 T3 一键更新重排」（2026-12-08）
 - r11「路线图条目指向当前路径」（2026-12-07）
 - r10「Providers 设置与添加流程重做」（2026-12-06）
 - r9「Git 管理追平 T3」（2026-12-06）
