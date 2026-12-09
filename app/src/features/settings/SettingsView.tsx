@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { SidebarHeader } from "../shell/Chrome";
 import type { IconName } from "../../ui/icons";
 import { IconButton } from "../../ui/IconButton";
-import { isCompact, isNarrow } from "../../ui/layout";
+import { isCompact, isNarrow, settingsColumnWidth } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { SearchField } from "../../ui/TextField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
@@ -39,30 +39,44 @@ import {
   updateSearch,
 } from "./navigation";
 import { settingText, type SettingEntry, type SettingsLocale } from "./rows";
-import { AccountButton } from "../environments/Account";
+
+type Group = "app" | "agents" | "code" | "connections" | "more";
 
 type Section = {
   page: SettingsPage;
+  group: Group;
   icon: IconName;
   label: (locale?: SettingsLocale) => string;
   rows: () => SettingEntry[];
   view: () => JSX.Element;
 };
 
+const groupLabels: Record<Group, (() => string) | null> = {
+  app: null,
+  agents: () => t("settings.nav.agents"),
+  code: () => t("settings.nav.code"),
+  connections: () => t("settings.group.connections"),
+  more: null,
+};
+
 const sections: Section[] = [
-  { page: "general", icon: "preferences", label: settingText("settings.page.general").label, rows: generalRows, view: () => <GeneralPage /> },
-  { page: "providers", icon: "agent", label: settingText("settings.page.providers").label, rows: providersRows, view: () => <ProvidersPage /> },
-  { page: "usage", icon: "usage", label: settingText("settings.page.usage").label, rows: usageRows, view: () => <UsagePage /> },
-  { page: "chat", icon: "chat", label: settingText("settings.page.chat").label, rows: chatRows, view: () => <ChatPage /> },
-  { page: "workspaces", icon: "folder", label: settingText("settings.page.workspaces").label, rows: workspacesRows, view: () => <WorkspacesPage /> },
-  { page: "source-control", icon: "branch", label: settingText("settings.page.sourceControl").label, rows: sourceControlRows, view: () => <SourceControlPage /> },
-  { page: "diffs", icon: "diff", label: diffSettingsPage.label, rows: diffSettingsRows, view: () => <DiffsPage /> },
-  { page: "archived", icon: "archive", label: settingText("settings.page.archived").label, rows: archivedRows, view: () => <ArchivedPage /> },
-  { page: "shortcuts", icon: "keyboard", label: settingText("settings.page.shortcuts").label, rows: shortcutsRows, view: () => <ShortcutsPage /> },
-  { page: "environment", icon: "laptop", label: settingText("settings.page.environment").label, rows: environmentRows, view: () => <EnvironmentPage /> },
-  { page: "sharing", icon: "shield", label: settingText("settings.page.sharing").label, rows: sharingRows, view: () => <SharingPage /> },
-  { page: "about", icon: "info", label: settingText("settings.page.about").label, rows: aboutRows, view: () => <AboutPage /> },
+  { page: "general", group: "app", icon: "preferences", label: settingText("settings.page.general").label, rows: generalRows, view: () => <GeneralPage /> },
+  { page: "shortcuts", group: "app", icon: "keyboard", label: settingText("settings.page.shortcuts").label, rows: shortcutsRows, view: () => <ShortcutsPage /> },
+  { page: "providers", group: "agents", icon: "agent", label: settingText("settings.page.providers").label, rows: providersRows, view: () => <ProvidersPage /> },
+  { page: "usage", group: "agents", icon: "usage", label: settingText("settings.page.usage").label, rows: usageRows, view: () => <UsagePage /> },
+  { page: "chat", group: "agents", icon: "chat", label: settingText("settings.page.chat").label, rows: chatRows, view: () => <ChatPage /> },
+  { page: "workspaces", group: "code", icon: "folder", label: settingText("settings.page.workspaces").label, rows: workspacesRows, view: () => <WorkspacesPage /> },
+  { page: "source-control", group: "code", icon: "branch", label: settingText("settings.page.sourceControl").label, rows: sourceControlRows, view: () => <SourceControlPage /> },
+  { page: "diffs", group: "code", icon: "diff", label: diffSettingsPage.label, rows: diffSettingsRows, view: () => <DiffsPage /> },
+  { page: "environment", group: "connections", icon: "laptop", label: settingText("settings.page.environment").label, rows: environmentRows, view: () => <EnvironmentPage /> },
+  { page: "sharing", group: "connections", icon: "shield", label: settingText("settings.page.sharing").label, rows: sharingRows, view: () => <SharingPage /> },
+  { page: "archived", group: "more", icon: "archive", label: settingText("settings.page.archived").label, rows: archivedRows, view: () => <ArchivedPage /> },
+  { page: "about", group: "more", icon: "info", label: settingText("settings.page.about").label, rows: aboutRows, view: () => <AboutPage /> },
 ];
+
+const groupStarts = new Map(sections.flatMap((section, index) => (
+  index > 0 && sections[index - 1]?.group !== section.group ? [[section.page, section.group] as const] : []
+)));
 
 const sectionMoves = new Map<string, (index: number, last: number) => number>([
   ["ArrowDown", (index, last) => Math.min(index + 1, last)],
@@ -145,10 +159,13 @@ function Nav(props: { compact?: boolean }) {
                 const ref = focusOnRequest(id, returnFocus);
                 return (
                   <>
-                    <If when={entry().page === "environment"}>
-                      <View class="px-2 pb-1 pt-3"><Txt size="small" tone="4">{t("settings.group.connections")}</Txt></View>
+                    <If when={groupStarts.get(entry().page)}>
+                      {(group) => (
+                        <If when={groupLabels[group()]} else={<View class="mx-2 my-1.5 h-px bg-line-1" />}>
+                          {(label) => <View class="px-2 pb-1 pt-3"><Txt size="small" tone="4">{label()()}</Txt></View>}
+                        </If>
+                      )}
                     </If>
-                    <If when={entry().page === "about"}><View class="mx-2 my-1.5 h-px bg-line-1" /></If>
                     <View captureKeys={sectionKeys} onKeyDown={(event) => move(entry().page, event)}>
                       <ListItem
                         testID={id()}
@@ -175,7 +192,6 @@ function Nav(props: { compact?: boolean }) {
           <SettingResults compact />
         </If>
       </Scroll>
-      <AccountButton />
     </View>
   );
 }
@@ -185,7 +201,7 @@ function SettingResults(props: { compact?: boolean }) {
   return (
     <View testID="settings-results">
       <SettingsHeader title={t("settings.results")} />
-      <View classList={{ "pt-2": props.compact === true, "pt-6": props.compact !== true }}>
+      <View classList={{ "pt-2": props.compact === true, "pt-5": props.compact !== true }}>
         <SettingCard>
           <If when={results().length > 0} else={<SettingRow title={t("settings.noResults")} />}>
             <Each of={results()} key={({ section, row }) => `${section.page}:${row.id}`}>
@@ -225,10 +241,6 @@ function Page() {
 function Content() {
   let scroll: ScrollRef | undefined;
   const section = () => sections.find((entry) => entry.page === settingsPage());
-  const wide = () => {
-    const page = settingsPage();
-    return !(searching() && !isNarrow()) && (page === "providers" || page === "usage" || page === "environment") ? page : undefined;
-  };
   effect(() => {
     if (section()?.page === "providers") providerPage();
     searching();
@@ -246,7 +258,8 @@ function Content() {
         <View
           testID="settings-content"
           class="w-full"
-          classList={{ "max-w-[800px]": wide() === "providers", "max-w-[880px]": wide() === "usage", "max-w-[1080px]": wide() === "environment", "max-w-[680px]": wide() === undefined, "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
+          style={{ maxWidth: settingsColumnWidth }}
+          classList={{ "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
         >
           <If when={!isNarrow() && searching()} else={<Page />}>
             <SettingResults />

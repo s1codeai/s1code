@@ -1,13 +1,14 @@
 use crate::{
-    bridge::{Bridge, view_from},
+    bridge::Bridge,
     codes::FailureCode,
     rpc::{self, Fallible},
+    view::env::RouteNetwork,
 };
 use nsh_core::prelude::*;
 use qrcode::{QrCode, render::svg};
 use s1_protocol::{
     ops::{AccessGet, Empty, PairIssue},
-    remote::{AuthorizedClient, PairOptions, PendingLink, Scope, ShareState},
+    remote::{AuthorizedClient, Grants, PairOptions, PendingLink, Scope, ShareState},
 };
 
 #[derive(Clone, Default, PartialEq, JsObject)]
@@ -27,6 +28,14 @@ pub struct PairingLinkView {
     pub created_at: f64,
     pub expires_at: f64,
     pub scopes: Vec<String>,
+    pub access: AccessLevel,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum AccessLevel {
+    ReadOnly,
+    Standard,
+    Custom,
 }
 
 #[derive(Clone, PartialEq, JsObject)]
@@ -39,6 +48,7 @@ pub struct AuthorizedClientView {
     pub current: bool,
     pub connected: bool,
     pub revoked_at: Option<f64>,
+    pub access: AccessLevel,
 }
 
 impl Bridge<String> for Scope {
@@ -46,8 +56,57 @@ impl Bridge<String> for Scope {
         self.as_str().into()
     }
 }
-view_from!(PendingLink => PairingLinkView { id, label, created_at, expires_at, scopes });
-view_from!(AuthorizedClient => AuthorizedClientView { id, name, paired_at, last_seen_at, scopes, current, connected, revoked_at });
+fn access_level(scopes: &[Scope]) -> AccessLevel {
+    let read_only = Grants::read_only();
+    if scopes.iter().all(|scope| read_only.contains(*scope)) {
+        return AccessLevel::ReadOnly;
+    }
+    if Grants::standard()
+        .scopes()
+        .iter()
+        .all(|scope| scopes.contains(scope))
+    {
+        return AccessLevel::Standard;
+    }
+    AccessLevel::Custom
+}
+impl From<PendingLink> for PairingLinkView {
+    fn from(link: PendingLink) -> Self {
+        Self {
+            access: access_level(&link.scopes),
+            id: link.id,
+            label: link.label,
+            created_at: link.created_at.bridge(),
+            expires_at: link.expires_at.bridge(),
+            scopes: link.scopes.bridge(),
+        }
+    }
+}
+impl Bridge<PairingLinkView> for PendingLink {
+    fn bridge(self) -> PairingLinkView {
+        self.into()
+    }
+}
+impl From<AuthorizedClient> for AuthorizedClientView {
+    fn from(client: AuthorizedClient) -> Self {
+        Self {
+            access: access_level(&client.scopes),
+            id: client.id,
+            name: client.name,
+            paired_at: client.paired_at.bridge(),
+            last_seen_at: client.last_seen_at.bridge(),
+            scopes: client.scopes.bridge(),
+            current: client.current,
+            connected: client.connected,
+            revoked_at: client.revoked_at.bridge(),
+        }
+    }
+}
+impl Bridge<AuthorizedClientView> for AuthorizedClient {
+    fn bridge(self) -> AuthorizedClientView {
+        self.into()
+    }
+}
 
 #[derive(Clone, PartialEq, PropEnum)]
 pub enum EndpointState {
@@ -68,6 +127,7 @@ impl From<ShareState> for EndpointState {
 pub struct ShareEndpointView {
     pub origin: String,
     pub state: EndpointState,
+    pub network: RouteNetwork,
 }
 #[derive(Clone, PartialEq, JsObject)]
 pub struct PairingEndpointView {
@@ -105,6 +165,7 @@ pub async fn snapshot(env: &str) -> HostAccessView {
                 .endpoints
                 .into_iter()
                 .map(|e| ShareEndpointView {
+                    network: s1_client_core::net::remote::network(&e.origin).into(),
                     origin: e.origin,
                     state: e.state.into(),
                 })

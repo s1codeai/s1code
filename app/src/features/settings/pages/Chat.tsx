@@ -49,8 +49,6 @@ export function ChatPage() {
           }))}
           save={(value) => saveChatDefaults({ permission: value })}
         />
-      </SettingGroup>
-      <SettingGroup>
         <SelectRow<"local" | "worktree">
           entry={rows.defaultWorkspace}
           description={t("settings.worktree.defaultWorkspaceHint")}
@@ -83,7 +81,6 @@ export function ChatPage() {
         </Row>
         <SelectRow
           entry={rows.followUp}
-          effect={t("settings.effect.nextMessage")}
           reset={{
             visible: settings().followUp !== settings().defaultFollowUp,
             disabled: !isLive(),

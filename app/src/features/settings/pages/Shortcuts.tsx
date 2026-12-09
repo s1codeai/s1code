@@ -81,7 +81,7 @@ export const shortcutsRows = () => groups.flatMap((group) => group.shortcuts.map
 export function ShortcutsPage() {
   return (
     <View testID="settings-page-shortcuts">
-      <SettingsHeader title={t("settings.page.shortcuts")} description={t("settings.shortcutsHint")} />
+      <SettingsHeader title={t("settings.page.shortcuts")} />
       <Each of={groups}>
         {(group) => (
           <SettingGroup label={group().title()}>

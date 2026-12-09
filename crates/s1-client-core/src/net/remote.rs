@@ -104,7 +104,7 @@ pub enum RouteNetwork {
     Public,
 }
 
-fn network(origin: &str) -> RouteNetwork {
+pub fn network(origin: &str) -> RouteNetwork {
     let Ok(url) = Url::parse(origin) else {
         return RouteNetwork::Public;
     };

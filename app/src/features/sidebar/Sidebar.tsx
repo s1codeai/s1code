@@ -1,12 +1,14 @@
-import { SidebarUpdate } from "../updates/SidebarUpdate";
+import { SidebarUpdate, SidebarVersionNotice } from "../updates/SidebarUpdate";
 import { effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, source, localOnline } from "../../store/session";
 import { currentThread, currentThreadId } from "../../store/selection";
 import { storageSize } from "../../i18n/format";
 import { worktreeDiskPressure } from "../../store/worktrees";
+import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
 import { ListItem } from "../../ui/ListItem";
+import { Tip } from "../../ui/Tip";
 import { openSearch } from "../search/SearchPalette";
 import { SidebarHeader } from "../shell/Chrome";
 import { focusWorktreeSettings, setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
@@ -80,17 +82,22 @@ export function Sidebar() {
         <ChatsSection />
         <WorkspaceSection />
       </Scroll>
-      <SidebarUpdate closeDrawer={() => setDrawerOpen(false)} />
-      <ListItem
-        testID="nav-settings"
-        icon="settings"
-        label={t("nav.settings")}
-        hint={<Kbd keys={shortcuts.settings} />}
-        onPress={() => {
-          setDrawerOpen(false);
-          setSettingsOpen(true);
-        }}
-      />
+      <SidebarVersionNotice closeDrawer={() => setDrawerOpen(false)} />
+      <View class="min-h-7 flex-row items-center gap-1">
+        <IconButton
+          testID="nav-settings"
+          icon="settings"
+          label={t("nav.settings")}
+          tooltip={<Tip label={t("nav.settings")} shortcut={shortcuts.settings} placement="top" />}
+          onPress={() => {
+            setDrawerOpen(false);
+            setSettingsOpen(true);
+          }}
+        />
+        <View class="min-w-0 flex-1 flex-row justify-end">
+          <SidebarUpdate closeDrawer={() => setDrawerOpen(false)} />
+        </View>
+      </View>
     </View>
   );
 }

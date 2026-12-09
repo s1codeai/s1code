@@ -19,7 +19,7 @@ import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { ListItem } from "../../../ui/ListItem";
 import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
-import { SettingBlock, SettingCard, SettingGroup, SettingRow } from "../../../ui/Setting";
+import { SettingBlock, SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
@@ -189,7 +189,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
     <View testID={`provider-detail-${id()}`}>
       <ProviderBreadcrumb title={props.agent.name} back={showProviders} />
       <Target entry={entries().provider}>
-        <View class="min-h-14 flex-row items-center gap-3 px-2 pt-1">
+        <View class="min-h-14 flex-row items-center gap-3 px-3 pt-1">
           <View class="size-10 shrink-0 items-center justify-center rounded-(--radius-card) bg-surface-1">
             <AgentLogo kind={props.agent.kind} size={18} />
           </View>
@@ -256,8 +256,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
           />
         </If>
       </ProviderDefaults>
-      <View class="pt-6">
-        <SettingCard>
+      <SettingGroup>
         <SettingDisclosure title={t("settings.page.models")} detail={modelSummary()} testID="provider-models" reveal={reveal(providerModelListRows(props.agent))}>
           <ProviderModelList agent={props.agent} />
         </SettingDisclosure>
@@ -279,8 +278,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
             </SettingBlock>
           </Target>
         </SettingDisclosure>
-        </SettingCard>
-      </View>
+      </SettingGroup>
     </View>
   );
 }
@@ -312,16 +310,18 @@ function Overview() {
   };
   return (
     <>
-      <View class="flex-row flex-wrap items-start gap-2 px-2">
-        <View class="min-w-0 flex-1 gap-1">
-          <Txt size="heading" weight="medium">{t("settings.page.providers")}</Txt>
-          <Txt size="small" tone="3">{summary()}</Txt>
-        </View>
-        <Button variant="outline" icon="refresh" label={checkLabel()} busy={checking()} disabled={!localOnline() || checking()}
-          onPress={checkAll} testID="providers-check-all" />
-        <FleetUpdateButton agents />
-        <Button variant="solid" icon="plus" label={t("settings.model.add")} onPress={addProvider} testID="provider-add" />
-      </View>
+      <SettingsHeader
+        title={t("settings.page.providers")}
+        description={summary()}
+        trailing={
+          <>
+            <Button variant="outline" icon="refresh" label={checkLabel()} busy={checking()} disabled={!localOnline() || checking()}
+              onPress={checkAll} testID="providers-check-all" />
+            <FleetUpdateButton agents />
+            <Button variant="solid" icon="plus" label={t("settings.model.add")} onPress={addProvider} testID="provider-add" />
+          </>
+        }
+      />
       <AgentMaintenanceRows />
       <Each of={populated()} key={(group) => group.id}>
         {(group) => (

@@ -85,7 +85,7 @@ export function UsagePrices() {
       </SettingBlock>
       <Each of={settings().usagePriceOverrides} key={(price) => price.model}>
         {(price) => (
-          <SettingRow title={price().model} clamp description={t("usage.price.rates", { input: price().input, output: price().output })}>
+          <SettingRow title={price().model} description={t("usage.price.rates", { input: price().input, output: price().output })}>
             <Button label={t("usage.price.edit")} testID="usage-price-edit" disabled={busy()} onPress={() => edit(price())} />
           </SettingRow>
         )}

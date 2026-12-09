@@ -3,7 +3,7 @@ set -euo pipefail
 
 target=()
 case "${1:-}" in
-  settings|polish|picker|branch-picker|composer|conversation|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|github-app-sign-in|updates|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
+  settings|settings-audit|polish|picker|branch-picker|composer|conversation|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|github-app-sign-in|updates|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
   app/*.test.tsx) file="$1" ;;
   *) echo "usage: scripts/shots.sh <suite> [macos]" >&2; exit 2 ;;
 esac

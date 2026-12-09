@@ -15,7 +15,7 @@ test("fleet update entry points install an outdated Fake CLI and recheck the pla
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-check-updates");
-  expect(app.texts()).toContain("Channel selection will be available with app updates.");
+  expect(app.texts()).toContain("Channel selection arrives with app updates");
   await app.press("id:about-check-updates");
   await app.waitFor("id:update-plan-local");
   await app.press("id:updates-cancel");

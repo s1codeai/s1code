@@ -41,7 +41,7 @@ test("S1 Connect lists a machine while compatibility and connection requests are
     await page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Environments", exact: true }).click();
 
-    await page.getByTestId("connect-sidebar-sign-in").click();
+    await page.getByTestId("connect-account-sign-in").click();
     await expect(page.getByTestId("connect-account-trigger")).toBeVisible();
     await expect(page.getByTestId("connect-setup")).toBeVisible();
     await checking.promise;
@@ -50,7 +50,6 @@ test("S1 Connect lists a machine while compatibility and connection requests are
     await expect(page.getByTestId("connect-setup")).toBeHidden();
     allowStatus.resolve();
     await connecting.promise;
-    await page.getByTestId("connect-account-trigger").click();
     await page.getByTestId("connect-account-open").click();
     const registered = page.getByTestId(`connect-registered-${linked.environment_id}`);
     await expect(registered).toBeVisible();
@@ -67,17 +66,18 @@ test("S1 Connect lists a machine while compatibility and connection requests are
     await expect(page.getByTestId(`env-remote-status-${linked.environment_id}`)).toHaveText("Connected · S1 Connect");
     await expect(page.getByTestId(`connect-env-${linked.environment_id}`)).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Sharing & access", exact: true }).click();
+    await page.getByTestId("settings-nav-sharing").click();
     await page.getByTestId("sharing-target").click();
     await page.getByRole("menuitemradio").nth(1).click();
-    await expect(page.getByTestId("sharing-connect-state")).toContainText("available to your other devices through S1 Connect");
+    await expect(page.getByTestId("sharing-connect-state")).toContainText("Reachable from your other devices");
     const approval = page.getByTestId("sharing-connect-approval");
     await approval.click();
     await expect(approval).toBeChecked();
 
+    await page.getByRole("button", { name: "Environments", exact: true }).click();
     await page.getByTestId("connect-account-trigger").click();
     await page.getByTestId("connect-sign-out").click();
-    await expect(page.getByTestId("connect-sidebar-sign-in")).toBeVisible();
+    await expect(page.getByTestId("connect-account-sign-in")).toBeVisible();
   } finally {
     allowStatus.resolve();
     allowConnect.resolve();

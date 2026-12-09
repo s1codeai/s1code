@@ -4,7 +4,7 @@ import { Row, SelectRow, settingText, Target } from "../rows";
 import { agents, appVersion } from "../../../store/session";
 import { AppMark } from "../../../ui/AppMark";
 import { Button } from "../../../ui/Button";
-import { SettingCard, SettingGroup, SettingHeroRow, SettingsHeader } from "../../../ui/Setting";
+import { SettingGroup, SettingHeroRow, SettingsHeader } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { providerSummary } from "../providers/status";
 import { copyText } from "../../../shared/feedback";
@@ -59,16 +59,12 @@ export function AboutPage() {
   return (
     <View testID="settings-page-about">
       <SettingsHeader title={t("settings.page.about")} />
-      <View class="pt-6">
-        <SettingCard>
-          <SettingHeroRow leading={<AppMark />} title={t("settings.about.product")} description={appVersion()}>
-            <Target entry={copy}>
-              <Button variant="outline" icon="copy" label={copy.label()} onPress={() => copyText(diagnostics())} testID="about-copy" />
-            </Target>
-          </SettingHeroRow>
-        </SettingCard>
-      </View>
       <SettingGroup>
+        <SettingHeroRow leading={<AppMark />} title={t("settings.about.product")} description={appVersion()}>
+          <Target entry={copy}>
+            <Button variant="outline" icon="copy" label={copy.label()} onPress={() => copyText(diagnostics())} testID="about-copy" />
+          </Target>
+        </SettingHeroRow>
         <Row entry={setup} description={t("welcome.reopenHint")}>
           <Button variant="outline" label={t("welcome.reopen")} onPress={() => {
             closeSettings();

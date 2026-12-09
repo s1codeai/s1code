@@ -1,5 +1,4 @@
 import { computed, Scroll, signal, View } from "nsh";
-import { isAvailable } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, tn } from "../../i18n/format";
 import { json, persisted } from "../../lib/persisted";
@@ -21,8 +20,6 @@ const visibleRun = () => {
   const run = updates().run;
   return run && (run.phase !== "finished" || run.failed) ? run : undefined;
 };
-
-export const updatesAvailable = () => updates().hasUpdates || Boolean(visibleRun());
 
 export function UpdateResults() {
   let notified = 0;
@@ -91,10 +88,8 @@ function ProgressCapsule(props: { run: UpdateRunView }) {
     if (waiting) return updateMachineName(waiting.envId, waiting.label);
     if (props.run.phase !== "finished") return t("updates.progressCount", { done: props.run.done, total: props.run.machines.length });
     const failed = props.run.machines.filter((row) => row.progress === "failed");
-    if (failed.length === 1) {
-      const row = failed[0];
-      return t("updates.machineFailed", { machine: updateMachineName(row.envId, row.label) });
-    }
+    const [only] = failed;
+    if (only && failed.length === 1) return t("updates.machineFailed", { machine: updateMachineName(only.envId, only.label) });
     if (failed.length > 1) return t("updates.machinesFailed", { count: failed.length });
     return props.run.failed ? t("updates.progress.failed") : t("updates.progress.done");
   };
@@ -148,7 +143,7 @@ function ProgressCapsule(props: { run: UpdateRunView }) {
     </Popover>
   );
   return (
-    <View class="flex-row items-center gap-1">
+    <View class="min-w-0 flex-1 flex-row items-center gap-1">
       <View class="min-w-0 flex-1">{popup()}</View>
       <If when={action()}>{(value) => <CapsuleButton action={value()} inline />}</If>
     </View>
@@ -162,7 +157,7 @@ const dismissed = persisted("version-skew-dismissals", [], json<string[]>((data)
 
 const noticeKey = (machine: UpdateMachineView) => JSON.stringify([machine.envId, machine.current, updates().appVersion]);
 
-function VersionNotice(props: { onOpen: () => void }) {
+export function SidebarVersionNotice(props: { closeDrawer: () => void }) {
   const stale = () => updates().machines.find((machine) => machine.mismatch && !dismissed().includes(noticeKey(machine)));
   return (
     <If when={stale()}>
@@ -173,7 +168,10 @@ function VersionNotice(props: { onOpen: () => void }) {
             server: machine().current, client: updates().appVersion,
           })}</Txt>
           <View class="flex-row flex-wrap gap-1">
-            <Button label={t("updates.check")} onPress={props.onOpen} />
+            <Button label={t("updates.check")} onPress={() => {
+              props.closeDrawer();
+              openUpdates();
+            }} />
             <Button testID="updates-dismiss-skew" label={t("updates.dismiss")} onPress={() => dismissed.update((keys) => [...keys.slice(-63), noticeKey(machine())])} />
           </View>
         </View>
@@ -183,20 +181,16 @@ function VersionNotice(props: { onOpen: () => void }) {
 }
 
 export function SidebarUpdate(props: { closeDrawer: () => void }) {
-  const open = () => {
-    props.closeDrawer();
-    openUpdates();
-  };
   return (
-    <>
-      <VersionNotice onOpen={open} />
-      <If when={visibleRun()} else={
-        <If when={isAvailable || updates().hasUpdates}>
-          <ListItem testID="sidebar-updates" icon={updates().hasUpdates ? "arrow-down" : "refresh"} label={updates().hasUpdates ? t("updates.everything") : t("updates.check")} onPress={open} />
-        </If>
-      }>
-        {(run) => <ProgressCapsule run={run()} />}
+    <If when={visibleRun()} else={
+      <If when={updates().hasUpdates}>
+        <Button testID="sidebar-updates" variant="outline" icon="arrow-down" label={t("updates.everything")} onPress={() => {
+          props.closeDrawer();
+          openUpdates();
+        }} />
       </If>
-    </>
+    }>
+      {(run) => <ProgressCapsule run={run()} />}
+    </If>
   );
 }

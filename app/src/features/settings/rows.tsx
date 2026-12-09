@@ -1,13 +1,13 @@
 import { View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { translate } from "../../i18n/locale";
-import { persist } from "../../shared/feedback";
+import { copyText, persist, reveal } from "../../shared/feedback";
 import type { ActionResult } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { Select, type SelectOption } from "../../ui/Select";
 import { SettingRow, type SettingRowProps } from "../../ui/Setting";
 import { Switch } from "../../ui/Switch";
-import { Txt } from "../../ui/Txt";
+import { MiddleTxt } from "../../ui/Txt";
 import { focusOnRequest, targetRow } from "./navigation";
 
 export type SettingsLocale = "en" | "zh-CN";
@@ -56,12 +56,7 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
         ref(next);
       }}
       focusable={targetRow() === props.entry.id || props.reset !== undefined}
-      detail={
-        <>
-          {props.detail}
-          <If when={props.effect}>{(effect) => <Txt size="small" tone="3">{effect()}</Txt>}</If>
-        </>
-      }
+      description={props.effect ?? props.description}
     >
       {props.children || props.reset?.visible ? (
         <>
@@ -132,5 +127,19 @@ export function Target(props: { entry: SettingEntry; children: JSX.Element }) {
     >
       {props.children}
     </View>
+  );
+}
+
+export function PathRow(props: { entry: SettingEntry; path: string; display?: string; testID?: string; reveal?: boolean }) {
+  return (
+    <Row dense entry={props.entry} testID={props.testID}>
+      <View class="max-w-[340px] shrink">
+        <MiddleTxt size="code" tone="3" shrink value={props.display ?? props.path} />
+      </View>
+      <IconButton icon="copy" size={26} iconSize={14} label={t("settings.env.copy")} tip={{ placement: "top" }} onPress={() => copyText(props.path)} />
+      <If when={props.reveal !== false}>
+        <IconButton icon="external" size={26} iconSize={14} label={t("settings.env.reveal")} tip={{ placement: "top" }} onPress={() => reveal(props.path)} />
+      </If>
+    </Row>
   );
 }
