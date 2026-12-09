@@ -38,6 +38,18 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "settings-scope",
+        pattern: r"\b(?:function SettingsScopeSentence|const setProjectSettingsTarget)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[
+            "app/src/features/settings/SettingsScopeSentence.tsx",
+            "app/src/features/environments/target.ts",
+        ],
+        fix: "use the shared settings scope and sentence",
+    },
+    Home {
         name: "daemon-runtime-artifact-lock",
         pattern: r#""runtime-artifacts\.lock""#,
         scan: &["crates/s1-daemon/src"],

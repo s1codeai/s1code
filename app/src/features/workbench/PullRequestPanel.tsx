@@ -6,7 +6,7 @@ import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
 import { openPullRequest } from "../../shared/panes";
-import { isOnline, settings } from "../../store/session";
+import { isOnline, LOCAL, settingsIn } from "../../store/session";
 import { loadPullRequestPanel, loadPullRequestStack, markPullRequestReady, mergePullRequest, preferredMergeMethod } from "../../store/threads";
 import type { PullRequestCheckStatus, PullRequestMergeMethod, PullRequestPanelTab, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -150,19 +150,19 @@ function PanelEmpty(props: { text: string }) {
   return <Txt tone="3" size="small">{props.text}</Txt>;
 }
 
-function Changes(props: { patch: string }) {
+function Changes(props: { patch: string; envId: string }) {
   return (
     <If when={props.patch.startsWith("diff --git ")} else={
       <Scroll class="min-h-0 flex-1" contentClass="px-4 py-3">
         <Txt size="code">{props.patch}</Txt>
       </Scroll>
     }>
-      <PatchView patch={props.patch} layout="unified" colorScheme={settings().diff.colorScheme} softWrap={false} testID="pr-changes" />
+      <PatchView patch={props.patch} layout="unified" colorScheme={settingsIn(props.envId).diff.colorScheme} softWrap={false} testID="pr-changes" />
     </If>
   );
 }
 
-export function PullRequestPanelContent(props: { panel: PullRequestPanelView; tab: PullRequestPanelTab }) {
+export function PullRequestPanelContent(props: { panel: PullRequestPanelView; tab: PullRequestPanelTab; envId?: string }) {
   const content: Record<PullRequestPanelTab, () => JSX.Element> = {
     description: () => <If when={props.panel.body} else={<PanelEmpty text={t("pr.noDescription")} />}>
       {(body) => <Markdown text={body()} onLinkPress={openWebLink} testID="pr-description" />}
@@ -215,7 +215,7 @@ export function PullRequestPanelContent(props: { panel: PullRequestPanelView; ta
     <If when={props.tab === "changes" ? props.panel.patch : null} else={
       <Scroll class="min-h-0 flex-1" contentClass="gap-2 px-4 py-3">{content[props.tab]()}</Scroll>
     }>
-      {(patch) => <Changes patch={patch()} />}
+      {(patch) => <Changes patch={patch()} envId={props.envId ?? LOCAL} />}
     </If>
   );
 }
@@ -312,7 +312,7 @@ export function PullRequestPanel(props: Target) {
           <PanelEmpty text={unavailableText()} />
         </View>
       }>
-        {(panel) => <PullRequestPanelContent panel={panel()} tab={tab()} />}
+        {(panel) => <PullRequestPanelContent panel={panel()} tab={tab()} envId={props.thread.envId} />}
       </If>
       <If when={pages().length > 1 || loaded()?.nextCursor}>
         <View class="flex-row items-center justify-end gap-0.5 border-t border-line-1 px-2 py-1">

@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { Client } from "s1-native";
-import { LOCAL, settings } from "./session";
+import { LOCAL, settingsIn } from "./session";
 import type { ThreadView, WorktreeBulkEntryView, WorktreeCleanupReportView, WorktreeCleanupRulesView, WorktreeDiskPressureView } from "./types";
 
 export const worktreeDiskPressure = signal<WorktreeDiskPressureView | null>(null);
@@ -9,14 +9,17 @@ Client.onWorktreeDiskPressure(LOCAL, (pressure) => worktreeDiskPressure.set(pres
 export const worktreeCleanupReport = signal<WorktreeCleanupReportView | null>(null);
 Client.onWorktreeCleanup(LOCAL, (report) => worktreeCleanupReport.set(report ?? null));
 
-export const managedWorktrees = (refreshSizes = false) => Client.managedWorktrees(LOCAL, refreshSizes);
+export const onWorktreeCleanupIn = (envId: string, receive: (report: WorktreeCleanupReportView | null | undefined) => void) =>
+  Client.onWorktreeCleanup(envId, receive);
+
+export const managedWorktrees = (envId: string, refreshSizes = false) => Client.managedWorktrees(envId, refreshSizes);
 export const removeWorktree = (path: string, envId: string) => Client.removeWorktree(envId, path);
-export const previewBulkWorktrees = (projectId: string) => Client.previewBulkWorktrees(LOCAL, projectId);
-export const removeBulkWorktrees = (projectId: string, entries: WorktreeBulkEntryView[]) => Client.removeBulkWorktrees(LOCAL, projectId, entries);
-export const clearWorktreeCaches = (path?: string, projectId?: string) => Client.clearWorktreeCaches(LOCAL, path, projectId);
-export const runWorktreeCleanup = () => Client.runWorktreeCleanup(LOCAL);
-export const saveWorktreeCleanup = (patch: Partial<WorktreeCleanupRulesView>) =>
-  Client.updateWorktreeCleanup(LOCAL, { ...settings().worktreeCleanup, ...patch });
+export const previewBulkWorktrees = (envId: string, projectId: string) => Client.previewBulkWorktrees(envId, projectId);
+export const removeBulkWorktrees = (envId: string, projectId: string, entries: WorktreeBulkEntryView[]) => Client.removeBulkWorktrees(envId, projectId, entries);
+export const clearWorktreeCaches = (envId: string, path?: string, projectId?: string) => Client.clearWorktreeCaches(envId, path, projectId);
+export const runWorktreeCleanup = (envId: string) => Client.runWorktreeCleanup(envId);
+export const saveWorktreeCleanup = (envId: string, patch: Partial<WorktreeCleanupRulesView>) =>
+  Client.updateWorktreeCleanup(envId, { ...settingsIn(envId).worktreeCleanup, ...patch });
 
 export const moveToWorktree = (thread: ThreadView) => Client.moveToWorktree(thread.envId, thread.threadId);
 

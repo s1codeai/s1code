@@ -15,7 +15,7 @@ use s1_protocol::project_clone::{ProjectCloneActionParams, ProjectCloneStartPara
 use s1_protocol::pull_request::{
     ThreadLinkPullRequestParams, ThreadPullRequestKey, ThreadUnlinkPullRequestParams,
 };
-use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
+use s1_protocol::settings::SettingsUpdateParams;
 use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
 use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 
@@ -586,23 +586,51 @@ impl Client {
 
     pub fn new_thread_selection_in(
         env_id: String,
-        project_agent: Option<String>,
+        project_id: Option<String>,
         forced_agent: Option<String>,
         carried: Option<ModelSelectionView>,
     ) -> Option<ModelSelectionView> {
         let carried = carried.map(Into::into);
         crate::state::with_store(&env_id, |store| {
             let env = store.env();
+            let project_agent = project_id.as_deref().and_then(|id| {
+                env.projects()
+                    .find(|project| project.project_id.as_str() == id)
+                    .and_then(|project| project.default_agent_id.as_deref())
+            });
             s1_client_core::model_picker::new_thread_selection(
                 env.settings(),
                 env.agents(),
-                project_agent.as_deref(),
+                project_agent,
                 forced_agent.as_deref(),
                 carried.as_ref(),
             )
             .map(Into::into)
         })
         .flatten()
+    }
+
+    pub fn new_thread_permission(env_id: String, project_id: Option<String>) -> PermissionMode {
+        crate::state::with_store(&env_id, |store| {
+            let settings = store.env().settings();
+            project_id.map_or_else(
+                || settings.permission_mode(),
+                |id| settings.project_permission_mode(&ProjectId::from_raw(id)),
+            )
+        })
+        .unwrap_or(s1_protocol::permission::PermissionMode::ApprovalRequired)
+        .into()
+    }
+
+    pub fn project_follow_up(env_id: String, project_id: String) -> FollowUp {
+        crate::state::with_store(&env_id, |store| {
+            store
+                .env()
+                .settings()
+                .project_follow_up(&ProjectId::from_raw(project_id))
+        })
+        .unwrap_or_default()
+        .into()
     }
 
     pub async fn remember_model(
@@ -666,25 +694,6 @@ impl Client {
             automatic_git_fetch_interval: Some(s1_protocol::settings::GitFetchInterval(
                 u64::from(seconds) * 1_000,
             )),
-            ..SettingsUpdateParams::default()
-        };
-        actions::perform::<SettingsUpdate>(&env_id, &params).await
-    }
-
-    pub async fn update_chat_defaults(
-        env_id: String,
-        agent_id: String,
-        permission_mode: PermissionMode,
-        follow_up: FollowUp,
-    ) -> ActionResult {
-        let defaults = ChatDefaults {
-            agent_id: Some(agent_id).filter(|id| !id.trim().is_empty()),
-            permission_mode: Some(permission_mode.into()),
-            follow_up: Some(follow_up.into())
-                .filter(|mode| *mode != s1_protocol::settings::FollowUp::default()),
-        };
-        let params = SettingsUpdateParams {
-            defaults: Some(defaults),
             ..SettingsUpdateParams::default()
         };
         actions::perform::<SettingsUpdate>(&env_id, &params).await

@@ -104,7 +104,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
         </Each>
       </SubMenu>
       <ProjectAutoPullMenu project={props.project} />
-      <MenuItem icon="settings" label={t("settings.repository.projectSettings")} onSelect={() => openRepositorySettings(props.project.projectId)} testID="workspace-menu-settings" />
+      <MenuItem icon="settings" label={t("settings.repository.projectSettings")} onSelect={() => openRepositorySettings(props.project.envId, props.project.projectId)} testID="workspace-menu-settings" />
       <MenuSeparator />
       <MenuItem
         icon="trash"

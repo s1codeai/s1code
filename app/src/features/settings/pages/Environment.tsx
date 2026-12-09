@@ -169,7 +169,7 @@ export function EnvironmentPage() {
           description={t("settings.env.keepAwakeHint")}
           testID="setting-keep-awake"
           checked={settings().keepAwake}
-          disabled={!isLive()}
+          disabled={!localOnline()}
           save={(checked) => saveMaintenance({ keepAwake: checked }, LOCAL)}
         />
         <If when={currentDaemonInfo()}>

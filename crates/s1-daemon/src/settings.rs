@@ -7,9 +7,10 @@ use s1_protocol::ids::ProjectId;
 use s1_protocol::model::AgentKind;
 use s1_protocol::model_selection::{ModelOptions, ModelSelection};
 use s1_protocol::settings::{
-    AgentModelPatch, AgentSettings, GitSettings, ProjectSettingsOverride, ProviderInstance,
-    ProviderInstanceMutation, RepositoryDefaultsUpdate, Settings, SettingsUpdateParams,
-    SourceControlWritingStylePatch, UsagePrice, valid_provider_instance_id,
+    AgentModelPatch, AgentSettings, ChatDefaultsUpdate, GitSettings, ProjectChatDefaults,
+    ProjectSettingsOverride, ProviderInstance, ProviderInstanceMutation, RepositoryDefaultsUpdate,
+    Settings, SettingsUpdateParams, SourceControlWritingStylePatch, UsagePrice,
+    valid_provider_instance_id,
 };
 use s1_protocol::shell::split_words;
 use s1_protocol::worktree::WorktreeCleanupRules;
@@ -220,6 +221,9 @@ fn apply(
         }
         next.defaults = defaults;
     }
+    if let Some(update) = params.chat_defaults {
+        apply_chat_defaults(next, update, known_agent)?;
+    }
     apply_agents(next, params.agents, known_agent)?;
     if let Some(patch) = params.agent_model_patch {
         apply_model_patch(next, patch, known_agent)?;
@@ -280,6 +284,57 @@ fn apply(
     if let Some(cleanup) = params.worktree_cleanup {
         validate_cleanup(&cleanup)?;
         next.worktree_cleanup = cleanup;
+    }
+    Ok(())
+}
+
+fn apply_chat_defaults(
+    settings: &mut Settings,
+    update: ChatDefaultsUpdate,
+    known_agent: &impl Fn(&str) -> bool,
+) -> Result<(), RpcError> {
+    let (permission, follow_up, launch) = if let Some(project_id) = &update.project_id {
+        if update.agent_id.is_some() {
+            return Err(invalid("agent_id"));
+        }
+        let defaults = settings
+            .project_chat_defaults
+            .entry(project_id.clone())
+            .or_default();
+        (
+            &mut defaults.permission_mode,
+            &mut defaults.follow_up,
+            &mut defaults.worktree_launch,
+        )
+    } else {
+        if let Some(agent_id) = update.agent_id {
+            if let Some(id) = &agent_id {
+                require_agent(settings, known_agent, id)?;
+            }
+            settings.defaults.agent_id = agent_id;
+        }
+        (
+            &mut settings.defaults.permission_mode,
+            &mut settings.defaults.follow_up,
+            &mut settings.worktree_launch,
+        )
+    };
+    if let Some(mode) = update.permission_mode {
+        *permission = mode;
+    }
+    if let Some(mode) = update.follow_up {
+        *follow_up = mode;
+    }
+    if let Some(mode) = update.mode {
+        launch.mode = mode;
+    }
+    if let Some(start_from_origin) = update.start_from_origin {
+        launch.start_from_origin = start_from_origin;
+    }
+    if let Some(project_id) = &update.project_id
+        && settings.project_chat_defaults.get(project_id) == Some(&ProjectChatDefaults::default())
+    {
+        settings.project_chat_defaults.remove(project_id);
     }
     Ok(())
 }

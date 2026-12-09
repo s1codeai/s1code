@@ -11,7 +11,7 @@ import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { localOnline } from "../../store/session";
-import { setSettingsTarget } from "../environments/target";
+import { settingsTarget, setSettingsTarget } from "../environments/target";
 import { shortcuts } from "../../shared/shortcuts";
 import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettingsFocus, type SettingsPage } from "../../shared/dialogs";
 import { AboutPage, aboutRows } from "./pages/About";
@@ -34,6 +34,7 @@ import {
   focusOnRequest,
   narrowNav,
   openSetting,
+  openSettingEntry,
   query,
   returnFocus,
   revealAndFocus,
@@ -101,6 +102,7 @@ export function openProviderSettings(target?: { envId: string; agentId: string }
 }
 
 export function openSourceControlSettings() {
+  setSettingsTarget(settingsTarget());
   openSetting("source-control");
   setSettingsOpen(true);
 }
@@ -221,8 +223,7 @@ function SettingResults(props: { compact?: boolean }) {
                     </Txt>
                   }
                   onPress={() => {
-                    match().row.open?.();
-                    openSetting(match().section.page, match().row.id, resultID(match().row));
+                    openSettingEntry(match().section.page, match().row, resultID(match().row));
                   }}
                 />;
               }}

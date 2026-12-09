@@ -477,6 +477,7 @@ pub struct SettingsView {
     pub default_permission: PermissionMode,
     pub follow_up: FollowUp,
     pub default_follow_up: FollowUp,
+    pub project_chat_defaults: Vec<ProjectChatDefaultsView>,
     pub keep_awake: bool,
     pub health_check_minutes: u32,
     pub agent_update_checks: bool,
@@ -506,6 +507,15 @@ pub struct SettingsView {
     pub add_project_base_directory: String,
     pub ghq_clone_layout: bool,
     pub agents: Vec<AgentSettingsView>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProjectChatDefaultsView {
+    pub project_id: String,
+    pub permission_mode: Option<PermissionMode>,
+    pub follow_up: Option<FollowUp>,
+    pub default_to_worktree: Option<bool>,
+    pub start_from_origin: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -824,6 +834,20 @@ pub fn settings(s: &Settings) -> SettingsView {
         default_permission: s.permission_mode().into(),
         follow_up: s.follow_up().into(),
         default_follow_up: s1_protocol::settings::FollowUp::default().into(),
+        project_chat_defaults: s
+            .project_chat_defaults
+            .iter()
+            .map(|(project_id, defaults)| ProjectChatDefaultsView {
+                project_id: project_id.to_string(),
+                permission_mode: defaults.permission_mode.map(Into::into),
+                follow_up: defaults.follow_up.map(Into::into),
+                default_to_worktree: defaults
+                    .worktree_launch
+                    .mode
+                    .map(|mode| mode == s1_protocol::settings::ThreadEnvMode::Worktree),
+                start_from_origin: defaults.worktree_launch.start_from_origin,
+            })
+            .collect(),
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
         agent_update_checks: s.maintenance.agent_update_checks(),

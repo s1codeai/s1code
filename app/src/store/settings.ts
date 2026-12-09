@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
-import { LOCAL, settings, settingsIn } from "./session";
-import type { ActionResult, AgentKind, AgentSettingsView, DiffSettingsView, FollowUp, ModelSelectionView, PermissionMode, RegistryAgentView } from "./types";
+import { LOCAL, settingsIn } from "./session";
+import type { ActionResult, AgentKind, AgentSettingsView, DiffSettingsView, FollowUp, ModelSelectionView, RegistryAgentView, ThreadView } from "./types";
 
 export type ModelTier = "main" | "more" | "off";
 
@@ -48,8 +48,8 @@ const diffColorSchemes: Record<DiffSettingsView["colorScheme"], string> = {
   blueOrange: "blue-orange",
 };
 
-export function saveDiffSettings(patch: Partial<DiffSettingsView>) {
-  return updateSettings({
+export function saveDiffSettings(envId: string, patch: Partial<DiffSettingsView>) {
+  return updateSettingsIn(envId, {
     diff: {
       layout: patch.layout,
       color_scheme: patch.colorScheme && diffColorSchemes[patch.colorScheme],
@@ -127,21 +127,27 @@ export const acpRegistrySearch = (query: string, envId: string) => Client.acpReg
 export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean, envId: string) =>
   Client.acpRegistryPrepareIn(envId, agent.agentId, agent.version, agent.distribution, install);
 export const connectDefaults = () => Client.connectDefaults();
-export const discoverSourceControl = () => Client.discoverSourceControl(LOCAL);
-export const startGitHubAppSignIn = () => Client.startGithubAppSignIn(LOCAL);
-export const waitGitHubAppSignIn = () => Client.waitGithubAppSignIn(LOCAL);
-export const cancelGitHubAppSignIn = (signOut: boolean) => Client.cancelGithubAppSignIn(LOCAL, signOut);
+export const discoverSourceControl = (envId: string) => Client.discoverSourceControl(envId);
+export const startGitHubAppSignIn = (envId: string) => Client.startGithubAppSignIn(envId);
+export const waitGitHubAppSignIn = (envId: string) => Client.waitGithubAppSignIn(envId);
+export const cancelGitHubAppSignIn = (envId: string, signOut: boolean) => Client.cancelGithubAppSignIn(envId, signOut);
 export const githubAppAccess = (repository: string) => Client.githubAppAccess(LOCAL, repository);
 
-export function saveChatDefaults(change: { agentId?: string; permission?: PermissionMode; followUp?: FollowUp }): Promise<ActionResult> {
-  const current = settings();
-  return Client.updateChatDefaults(
-    LOCAL,
-    change.agentId ?? current.defaultAgentId,
-    change.permission ?? current.defaultPermission,
-    change.followUp ?? current.followUp,
-  );
+export type ChatDefaultsPatch = {
+  agent_id?: string | null;
+  permission_mode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access" | null;
+  follow_up?: FollowUp | null;
+  mode?: "local" | "worktree" | null;
+  start_from_origin?: boolean | null;
+};
+
+export function projectFollowUp(thread: ThreadView): FollowUp {
+  settingsIn(thread.envId);
+  return Client.projectFollowUp(thread.envId, thread.projectId);
 }
+
+export const saveChatDefaults = (envId: string, change: ChatDefaultsPatch, projectId?: string) =>
+  updateSettingsIn(envId, { chat_defaults: { project_id: projectId, ...change } });
 
 export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinutes?: number; agentUpdateChecks?: boolean }, envId: string): Promise<ActionResult> {
   const current = settingsIn(envId);
@@ -154,21 +160,10 @@ export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinute
   });
 }
 
-export const saveGitFetchInterval = (seconds: number) => Client.updateGitFetchInterval(LOCAL, seconds);
+export const saveGitFetchInterval = (envId: string, seconds: number) => Client.updateGitFetchInterval(envId, seconds);
 
-export function saveWorktreeLaunch(change: { mode?: "local" | "worktree"; startFromOrigin?: boolean }): Promise<ActionResult> {
-  const current = settings();
-  const launchMode = current.defaultToWorktree ? "worktree" : "local";
-  return updateSettings({
-    worktree_launch: {
-      mode: change.mode ?? launchMode,
-      start_from_origin: change.startFromOrigin ?? current.newWorktreesStartFromOrigin,
-    },
-  });
-}
-
-export const saveWorktreesDirectory = (directory: string) => updateSettings({ worktrees_directory: directory });
+export const saveWorktreesDirectory = (envId: string, directory: string) => updateSettingsIn(envId, { worktrees_directory: directory });
 
 export const refreshAgents = (envId: string) => Client.refreshAgents(envId);
 export const restartDaemon = () => Client.restartDaemon(LOCAL);
-export const daemonInfo = () => Client.daemonInfo(LOCAL).then((info) => info ?? null);
+export const daemonInfo = (envId = LOCAL) => Client.daemonInfo(envId).then((info) => info ?? null);

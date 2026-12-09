@@ -53,25 +53,26 @@ function DevicePrompt(props: { prompt: AppDevicePromptView }) {
   );
 }
 
-export function GitHubAppSignIn(props: { signedIn: boolean; account?: string | null; onChanged: () => void }) {
+export function GitHubAppSignIn(props: { envId: string; signedIn: boolean; account?: string | null; onChanged: () => void }) {
   const prompt = signal<AppDevicePromptView | null>(null);
   const error = signal<AppSignInView | null>(null);
   const start = task(async () => {
     error.set(null);
-    const result = await startGitHubAppSignIn();
+    const envId = props.envId;
+    const result = await startGitHubAppSignIn(envId);
     if (!result.prompt) {
       error.set(result);
       return;
     }
     prompt.set(result.prompt);
-    const completed = await waitGitHubAppSignIn();
+    const completed = await waitGitHubAppSignIn(envId);
     prompt.set(null);
     if (!completed.account && completed.reason !== "cancelled") error.set(completed);
     if (completed.reason !== "cancelled") props.onChanged();
   });
-  const cancel = () => reportAsync(cancelGitHubAppSignIn(false));
+  const cancel = () => reportAsync(cancelGitHubAppSignIn(props.envId, false));
   const signOut = task(async () => {
-    const result = await cancelGitHubAppSignIn(true);
+    const result = await cancelGitHubAppSignIn(props.envId, true);
     if (result.ok) props.onChanged();
     else report(result);
   });

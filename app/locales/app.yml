@@ -1956,14 +1956,6 @@ settings.branchNaming:
   en: "Worktree branch naming"
   zh-CN: "Worktree 分支命名"
 
-settings.branchNamingScope:
-  en: "Branch naming scope"
-  zh-CN: "分支命名范围"
-
-settings.branchNamingDefaults:
-  en: "All projects"
-  zh-CN: "所有项目"
-
 settings.branchNamingInherited:
   en: "Inherit (%{mode})"
   zh-CN: "继承（%{mode}）"
@@ -5805,6 +5797,34 @@ remote.step.updateClient:
 settings.page.sharing:
   en: "Sharing & access"
   zh-CN: "共享与访问"
+
+settings.scope.for:
+  en: "Applying settings for"
+  zh-CN: "设置应用于"
+
+settings.scope.on:
+  en: "on"
+  zh-CN: "在"
+
+settings.scope.onMachine:
+  en: "Applying settings on"
+  zh-CN: "设置应用于"
+
+settings.scope.project:
+  en: "Project scope"
+  zh-CN: "项目范围"
+
+settings.scope.unavailable:
+  en: "Unavailable selection"
+  zh-CN: "所选范围不可用"
+
+settings.scope.inherit:
+  en: "Inherit machine default"
+  zh-CN: "继承机器默认"
+
+settings.scope.inherited:
+  en: "Machine default · %{value}"
+  zh-CN: "机器默认 · %{value}"
 
 settings.target:
   en: "Environment"

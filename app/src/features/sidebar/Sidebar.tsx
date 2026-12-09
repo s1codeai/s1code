@@ -1,7 +1,7 @@
 import { SidebarUpdate, SidebarVersionNotice } from "../updates/SidebarUpdate";
 import { effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
-import { allThreads, source, localOnline } from "../../store/session";
+import { allThreads, source, localOnline, LOCAL } from "../../store/session";
 import { currentThread, currentThreadId } from "../../store/selection";
 import { storageSize } from "../../i18n/format";
 import { worktreeDiskPressure } from "../../store/worktrees";
@@ -11,7 +11,8 @@ import { ListItem } from "../../ui/ListItem";
 import { Tip } from "../../ui/Tip";
 import { openSearch } from "../search/SearchPalette";
 import { SidebarHeader } from "../shell/Chrome";
-import { focusWorktreeSettings, setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
+import { openWorktreeSettings } from "../environments/target";
+import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { newChat } from "./actions";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
@@ -74,7 +75,7 @@ export function Sidebar() {
           label={t("sidebar.lowDisk", { free: storageSize(pressure().freeBytes) })}
           onPress={() => {
             setDrawerOpen(false);
-            focusWorktreeSettings();
+            openWorktreeSettings(LOCAL);
           }} />}
       </If>
       <Scroll class="min-h-0 flex-1" contentClass="gap-4 pt-4 pb-2">
