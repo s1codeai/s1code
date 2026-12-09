@@ -1617,7 +1617,7 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
     use s1_protocol::ops::WorkspaceStrategy;
     use s1_protocol::rpc::Request;
 
-    let h = harness(Duration::ZERO).await;
+    let mut h = harness(Duration::ZERO).await;
     seed_git(&h);
     h.engine.set_paths(DaemonPaths {
         home: h._dir.path().join("daemon"),
@@ -1755,6 +1755,7 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
         "-m",
         "Advance default",
     ]);
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
     let accepted = h.engine.handle(&send).await.unwrap();
     assert_eq!(accepted["duplicate"], false);
     assert!(path.join(".git").is_file());
@@ -1793,6 +1794,48 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
         Some("running" | "session_open")
     ));
     assert!(path.join(".git").is_file());
+    let mut status = h.store.thread(&owned.thread_id).unwrap().status;
+    if matches!(
+        status,
+        s1_protocol::model::ThreadStatus::Idle | s1_protocol::model::ThreadStatus::Running
+    ) {
+        if let EnvEvent::ThreadUpserted { thread } = env_event(&mut h.events, |event| {
+            matches!(
+                event,
+                EnvEvent::ThreadUpserted { thread }
+                    if thread.thread_id == owned.thread_id
+                        && !matches!(
+                            thread.status,
+                            s1_protocol::model::ThreadStatus::Idle
+                                | s1_protocol::model::ThreadStatus::Running
+                        )
+            )
+        })
+        .await
+        {
+            status = thread.status;
+        }
+    }
+    if status.is_busy() {
+        h.client
+            .request::<s1_protocol::ops::RunCancel>(&ThreadRef {
+                thread_id: owned.thread_id.clone(),
+            })
+            .await
+            .unwrap();
+        if h.store.thread(&owned.thread_id).unwrap().status.is_busy() {
+            env_event(&mut h.events, |event| {
+                matches!(
+                    event,
+                    EnvEvent::ThreadUpserted { thread }
+                        if thread.thread_id == owned.thread_id && !thread.status.is_busy()
+                )
+            })
+            .await;
+        }
+    }
+    h.engine.checkpoints().settle(&owned.thread_id).await;
+    h.engine.handle(&restore).await.unwrap();
     std::fs::rename(&path, h._dir.path().join("removed-again")).unwrap();
     let replay = h.engine.handle(&send).await.unwrap();
     assert_eq!(replay["item_id"], accepted["item_id"]);
