@@ -36,18 +36,42 @@ pub async fn marked(path: &Path) -> bool {
         && fs::read(marker).await.is_ok_and(|bytes| bytes == SIGNATURE)
 }
 
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(text) = path.to_str() {
+            if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+                return PathBuf::from(format!(r"\\{unc}"));
+            }
+            if let Some(drive) = text.strip_prefix(r"\\?\") {
+                return PathBuf::from(drive);
+            }
+        }
+    }
+    path
+}
+
+async fn canonical(path: impl AsRef<Path>) -> io::Result<PathBuf> {
+    Ok(strip_verbatim(fs::canonicalize(path).await?))
+}
+
 async fn git(cwd: &Path, args: &[&str]) -> io::Result<String> {
-    let output = Command::new("git")
+    let null_path = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    let hooks_path = format!("core.hooksPath={null_path}");
+    let mut command = Command::new("git");
+    command
         .env_clear()
         .envs(std::env::var_os("PATH").map(|path| ("PATH", path)))
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", null_path)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ALLOW_PROTOCOL", "file")
         .current_dir(cwd)
         .args([
             "-c",
-            "core.hooksPath=/dev/null",
+            &hooks_path,
+            "-c",
+            "core.autocrlf=false",
             "-c",
             "core.fsmonitor=false",
             "-c",
@@ -58,9 +82,14 @@ async fn git(cwd: &Path, args: &[&str]) -> io::Result<String> {
             "user.email=fake@example.invalid",
         ])
         .args(args)
-        .kill_on_drop(true)
-        .output()
-        .await?;
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    for key in ["SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "PATHEXT"] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    let output = command.output().await?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     } else {
@@ -117,11 +146,11 @@ pub(super) async fn sandbox_repo(cwd: &Path) -> Option<PathBuf> {
     if !marked(cwd).await {
         return None;
     }
-    let workdir = fs::canonicalize(cwd).await.ok()?;
+    let workdir = canonical(cwd).await.ok()?;
     let top = git(&workdir, &["rev-parse", "--show-toplevel"])
         .await
         .ok()?;
-    if Path::new(&top) != workdir {
+    if canonical(&top).await.ok().as_deref() != Some(workdir.as_path()) {
         return None;
     }
     let common = git(
@@ -130,7 +159,7 @@ pub(super) async fn sandbox_repo(cwd: &Path) -> Option<PathBuf> {
     )
     .await
     .ok()?;
-    let git_dir = fs::canonicalize(common).await.ok()?;
+    let git_dir = canonical(common).await.ok()?;
     let repo = git_dir.parent()?;
     if git_dir != repo.join(".git")
         || repo.file_name()?.to_str()? != "repo"
@@ -144,7 +173,7 @@ pub(super) async fn sandbox_repo(cwd: &Path) -> Option<PathBuf> {
 
 async fn sandbox_origin(repo: &Path) -> Option<PathBuf> {
     let origin = repo.parent()?.join("origin.git");
-    if fs::canonicalize(&origin).await.ok()? != origin
+    if canonical(&origin).await.ok()? != origin
         || !fs::symlink_metadata(&origin).await.ok()?.is_dir()
         || git(&origin, &["rev-parse", "--is-bare-repository"])
             .await
@@ -178,7 +207,7 @@ async fn replace_file(path: &Path, stem: &str, data: &[u8], turn: u32) -> io::Re
 }
 
 async fn development_path(cwd: &Path, path: &str) -> io::Result<PathBuf> {
-    let mut resolved = fs::canonicalize(cwd).await?;
+    let mut resolved = canonical(cwd).await?;
     let relative = Path::new(path);
     for part in relative.parent().into_iter().flat_map(Path::components) {
         let std::path::Component::Normal(name) = part else {
@@ -373,7 +402,7 @@ async fn fetch_auth_failure(repo: &Path) -> io::Result<String> {
         .await
         .ok_or_else(|| io::Error::other("Sandbox origin is missing"))?;
     let remote = git(repo, &["remote", "get-url", "origin"]).await?;
-    if fs::canonicalize(repo.join(&remote)).await.ok().as_ref() != Some(&origin) {
+    if canonical(repo.join(&remote)).await.ok().as_ref() != Some(&origin) {
         return Err(io::Error::other("Expected the local sandbox origin"));
     }
     const KEY: &str = "remote.origin.uploadpack";
