@@ -241,8 +241,68 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  windows:
+    name: Windows app (x64)
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      S1_DAEMON_VERSION: ${{ needs.version.outputs.version }}
+      S1_RELEASE_PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
+      S1_APP_BUILD: ${{ github.run_number }}
+      CARGO_PROFILE_RELEASE_LTO: ${{ needs.version.outputs.nightly == 'true' && 'thin' || 'fat' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ needs.version.outputs.nightly == 'true' && '16' || '1' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-windows-x64
+          workspaces: |
+            . -> target/windows/production
+            app/.nsh/rust -> target/windows/production
+      - id: nsh-cache-win
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/nsh
+          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
+      - if: steps.nsh-cache-win.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $env:NSH_VERSION = "v$env:NSH_VERSION"
+          for ($attempt = 1; $attempt -le 4; $attempt++) {
+            try {
+              irm https://nsh.dev/install.ps1 | iex
+              exit 0
+            } catch {
+              if ($attempt -eq 4) { throw }
+              Start-Sleep -Seconds ($attempt * 15)
+            }
+          }
+      - shell: pwsh
+        run: '"$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append'
+      - name: Package Windows app and daemon
+        shell: pwsh
+        run: |
+          & scripts/package-windows.ps1
+          $daemon = "target\windows\s1code\s1-daemon.exe"
+          $reported = (& $daemon --version).Trim()
+          if ($reported -ne "s1-daemon $env:S1_DAEMON_VERSION") {
+            throw "unexpected daemon version: $reported"
+          }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Move-Item -Path "target\windows\s1code-windows-x64.zip" -Destination "dist\s1code-windows-x64.zip" -Force
+          Compress-Archive -Path $daemon -DestinationPath "dist\s1-daemon-windows-x64.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/*
+          if-no-files-found: error
+
   publish:
-    needs: [version, linux-daemon, macos]
+    needs: [version, linux-daemon, macos, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -269,7 +329,7 @@ jobs:
           unset SIGNING_KEY
           spki=$(openssl pkey -in "$key" -pubout -outform DER | xxd -p -c 256)
           [[ "$spki" == "302a300506032b6570032100$PUBLIC_KEY" ]]
-          files=(s1code-macos-arm64.dmg s1code-macos-x64.dmg s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz)
+          files=(s1code-macos-arm64.dmg s1code-macos-x64.dmg s1code-windows-x64.zip s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz s1-daemon-windows-x64.zip)
           ls "${files[@]}" > /dev/null
           sha256sum "${files[@]}" > SHA256SUMS
           openssl pkeyutl -sign -rawin -inkey "$key" -in SHA256SUMS -out SHA256SUMS.sig
@@ -286,13 +346,15 @@ jobs:
             echo "| :--- | :--- |"
             echo "| macOS 14+ on Apple silicon | [s1code-macos-arm64.dmg]($base/s1code-macos-arm64.dmg) · $(size s1code-macos-arm64.dmg) |"
             echo "| macOS 14+ on Intel | [s1code-macos-x64.dmg]($base/s1code-macos-x64.dmg) · $(size s1code-macos-x64.dmg) |"
-            echo "| Windows, Linux desktop | Coming soon |"
+            echo "| Windows 10/11 (x64) | [s1code-windows-x64.zip]($base/s1code-windows-x64.zip) · $(size s1code-windows-x64.zip) |"
+            echo "| Linux desktop | Coming soon |"
             echo
-            echo "Open the disk image and drag **s1code** onto **Applications**."
+            echo "macOS: open the disk image and drag **s1code** onto **Applications**."
+            echo "Windows: unzip and run \`s1code\\s1code.exe\` (if SmartScreen prompts, choose **More info → Run anyway** until Authenticode signing is enabled)."
             echo
             echo "<details><summary>Other files</summary>"
             echo
-            echo "- \`s1-daemon-linux-*.tar.gz\`, \`s1-daemon-macos-*.tar.gz\`: the headless daemon for remote machines. Paired machines update themselves from these."
+            echo "- \`s1-daemon-linux-*.tar.gz\`, \`s1-daemon-macos-*.tar.gz\`, \`s1-daemon-windows-*.zip\`: the headless daemon for remote machines. Paired Unix machines update themselves from these."
             echo "- \`SHA256SUMS\`: checksums of every file, signed with the release key in \`SHA256SUMS.sig\` (Ed25519)."
             echo
             echo "</details>"
@@ -304,7 +366,7 @@ jobs:
           if [[ "$NIGHTLY" == true ]]; then
             args=(--prerelease --latest=false --target "$GITHUB_SHA" --title "s1code nightly $VERSION")
           fi
-          gh release create "v$VERSION" s1code-macos-*.dmg s1-daemon-*.tar.gz SHA256SUMS SHA256SUMS.sig \
+          gh release create "v$VERSION" s1code-macos-*.dmg s1code-windows-*.zip s1-daemon-*.tar.gz s1-daemon-*.zip SHA256SUMS SHA256SUMS.sig \
             --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes "${args[@]}"
       - name: Prune old nightlies
         if: needs.version.outputs.nightly == 'true'
