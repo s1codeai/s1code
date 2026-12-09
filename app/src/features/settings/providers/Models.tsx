@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText, Target } from "../rows";
 import { agentSettings, refreshProvider, saveAgentSettings, type ModelTier } from "../../../store/settings";
 import { isLive } from "../../../store/session";
+import { settingsTarget as env } from "../../environments/target";
 import type { AgentView, ModelView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
@@ -53,30 +54,30 @@ export function providerModelRows(agent: AgentView) {
   const entries = modelRows(agent);
   return [
     entries.default,
-    ...(effortsFor(agent, configuredModel(agent, agentSettings(agent.agentId).defaultModel)).length > 0 ? [entries.effort] : []),
+    ...(effortsFor(agent, configuredModel(agent, agentSettings(agent.agentId, env()).defaultModel)).length > 0 ? [entries.effort] : []),
     ...providerModelListRows(agent),
   ];
 }
 
 function ModelRow(props: { agent: AgentView; model: ModelView }) {
-  const config = () => agentSettings(props.agent.agentId);
+  const config = () => agentSettings(props.agent.agentId, env());
   const tier = (): ModelTier => {
     if (props.model.hidden) return "off";
     return props.model.more ? "more" : "main";
   };
   const changeTier = (tier: ModelTier) => persist(saveAgentSettings(props.agent.agentId, {
     modelTiers: { [props.model.modelId]: tier },
-  }));
+  }, env()));
   const favorite = () => config().favoriteModels.includes(props.model.modelId);
   const saveFavorite = () => persist(saveAgentSettings(props.agent.agentId, {
     modelFavorite: { modelId: props.model.modelId, favorite: !favorite() },
-  }));
+  }, env()));
   const editing = signal(false);
   const rename = (name: string) => {
     editing.set(false);
     const modelId = props.model.modelId;
     const other = config().customModelNames.filter((entry) => entry.modelId !== modelId);
-    persist(saveAgentSettings(props.agent.agentId, { customModelNames: [...other, { modelId, name }] }));
+    persist(saveAgentSettings(props.agent.agentId, { customModelNames: [...other, { modelId, name }] }, env()));
   };
   const removeCustom = () =>
     persist(
@@ -85,7 +86,7 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
         modelTiers: { [props.model.modelId]: "main" },
         modelFavorite: { modelId: props.model.modelId, favorite: false },
         modelOrder: config().modelOrder.filter((id) => id !== props.model.modelId),
-      }),
+      }, env()),
     );
   return (
     <Row
@@ -145,18 +146,18 @@ export function ProviderModelList(props: { agent: AgentView }) {
   const exact = () => props.agent.models.some((model) => model.modelId.toLowerCase() === needle());
   const canAdd = () => needle().length > 0 && !exact() && !/\s/.test(query().trim());
   const older = () => {
-    const pinned = agentSettings(props.agent.agentId).favoriteModels;
+    const pinned = agentSettings(props.agent.agentId, env()).favoriteModels;
     return props.agent.models.filter((model) => model.legacy && !model.hidden && !model.more && !pinned.includes(model.modelId));
   };
   const newestOnly = () => persist(saveAgentSettings(props.agent.agentId, {
     modelTiers: Object.fromEntries(older().map((model) => [model.modelId, "more"])),
-  }));
+  }, env()));
   const add = () => {
     if (!canAdd()) return;
     const id = query().trim();
-    const config = agentSettings(props.agent.agentId);
+    const config = agentSettings(props.agent.agentId, env());
     query.set("");
-    persist(saveAgentSettings(props.agent.agentId, { customModels: [...config.customModels, id] }));
+    persist(saveAgentSettings(props.agent.agentId, { customModels: [...config.customModels, id] }, env()));
   };
   return (
     <View>
@@ -171,7 +172,7 @@ export function ProviderModelList(props: { agent: AgentView }) {
               onSubmit={add}
             />
             <Button label={t("settings.model.newestOnly")} variant="outline" testID="models-newest-only" disabled={!older().length || !isLive()} onPress={newestOnly} />
-            <IconButton icon="refresh" size={26} iconSize={14} label={t("settings.model.refresh")} onPress={() => persist(refreshProvider(props.agent.agentId))} />
+            <IconButton icon="refresh" size={26} iconSize={14} label={t("settings.model.refresh")} onPress={() => persist(refreshProvider(props.agent.agentId, env()))} />
           </View>
         </Target>
         <Each of={shown()} key={(model) => model.modelId}>
@@ -192,7 +193,7 @@ export function ProviderModelList(props: { agent: AgentView }) {
 
 export function ProviderDefaults(props: { agent: AgentView; children?: JSX.Element }) {
   const id = () => props.agent.agentId;
-  const config = () => agentSettings(id());
+  const config = () => agentSettings(id(), env());
   const currentModel = () => configuredModel(props.agent, config().defaultModel);
   const entries = () => modelRows(props.agent);
   return (
@@ -204,7 +205,7 @@ export function ProviderDefaults(props: { agent: AgentView; children?: JSX.Eleme
           value={config().defaultModel}
           disabled={!isLive()}
           options={modelOptions(props.agent, config().defaultModel)}
-          save={(value) => saveAgentSettings(id(), { defaultModel: value })}
+          save={(value) => saveAgentSettings(id(), { defaultModel: value }, env())}
         />
         <If when={effortsFor(props.agent, currentModel()).length > 0}>
           <SelectRow
@@ -213,7 +214,7 @@ export function ProviderDefaults(props: { agent: AgentView; children?: JSX.Eleme
             value={config().defaultEffort}
             disabled={!isLive()}
             options={effortOptions(props.agent, currentModel())}
-            save={(value) => saveAgentSettings(id(), { defaultEffort: value })}
+            save={(value) => saveAgentSettings(id(), { defaultEffort: value }, env())}
           />
         </If>
         {props.children}

@@ -1,7 +1,7 @@
 import { t } from "nsh/i18n";
 import { persist } from "../../../shared/feedback";
-import { pickerSelection } from "../../../store/models";
-import { agents, isLive, settings } from "../../../store/session";
+import { pickerSelection, type SelectionResolver } from "../../../store/models";
+import { agents, isLive, LOCAL, settings } from "../../../store/session";
 import { updateSettings } from "../../../store/settings";
 import type { ModelSelectionView, SourceControlWritingStyleMode } from "../../../store/types";
 import { SettingGroup } from "../../../ui/Setting";
@@ -30,8 +30,8 @@ const wireModes: Record<SourceControlWritingStyleMode, string> = {
 
 const textProviders = () => agents().filter((agent) => !!agent.textModel);
 
-const resolveTextModel: typeof pickerSelection = (agentId, modelId, current) => {
-  const selection = pickerSelection(agentId, modelId, current);
+const resolveTextModel: SelectionResolver = (agentId, modelId, current) => {
+  const selection = pickerSelection(LOCAL, agentId, modelId, current);
   const defaultModel = textProviders().find((agent) => agent.agentId === agentId)?.textModel;
   return { ...selection, modelId: selection.modelId || defaultModel || "" };
 };
@@ -67,6 +67,7 @@ function TextModelRow(props: {
     >
       <If when={available()} else={<Txt size="small" tone="3">{props.selection?.modelId ?? props.fallback}</Txt>}>
         <ModelPicker
+          envId={LOCAL}
           catalog={textProviders()}
           testID={props.testID}
           agentTestID={`${props.testID}-provider`}

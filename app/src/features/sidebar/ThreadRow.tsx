@@ -25,8 +25,8 @@ import { ThreadMenu } from "./ThreadMenu";
 import { hiddenUrgency, isFolded, rowState, toggleFolded, type RowState } from "./view";
 
 function agentSource(thread: ThreadView): string {
-  const agent = agentOf(thread.agentId);
-  const name = agentName(thread.agentId);
+  const agent = agentOf(thread.agentId, thread.envId);
+  const name = agentName(thread.agentId, thread.envId);
   return thread.modelId ? t("sidebar.agentModel", { agent: name, model: modelName(agent, thread.modelId) }) : name;
 }
 
@@ -111,7 +111,7 @@ function markTone(state: RowState): LogoTone {
 
 function ChildMark(props: { thread: ThreadView }) {
   const state = () => rowState(props.thread);
-  const kind = () => agentOf(props.thread.agentId)?.kind ?? props.thread.agentId;
+  const kind = () => agentOf(props.thread.agentId, props.thread.envId)?.kind ?? props.thread.agentId;
   return (
     <If when={state() !== "attention"} else={<StatusGlyph state="attention" testID={`glyph-${props.thread.threadId}`} />}>
       <AgentLogo kind={kind()} mono={markTone(state())} pulse={state() === "working"} testID={`glyph-${props.thread.threadId}`} />

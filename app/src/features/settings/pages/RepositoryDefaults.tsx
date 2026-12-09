@@ -74,7 +74,7 @@ export function RepositoryDefaults() {
       }>
         {(id) => <SelectRow entry={autoPull} description={t("settings.repository.projectAutoPullHint")}
           testID="settings-project-auto-pull" value={booleanChoice(autoPullOverride())} disabled={!localOnline()}
-          options={repositoryChoices(settings().defaultAutoPull)} save={(value) => saveProjectAutoPull(id(), choiceValue(value))} />}
+          options={repositoryChoices(settings().defaultAutoPull)} save={(value) => saveProjectAutoPull(id(), choiceValue(value), LOCAL)} />}
       </If>
       <SelectRow<DefaultPullRequestMergeMethod | "inherit"> entry={mergeMethod} description={t("settings.repository.mergeMethodHint")}
         testID="setting-default-merge-method" disabled={!localOnline()}

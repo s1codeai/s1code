@@ -8,6 +8,7 @@ import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
 import { UsageCard } from "../usage/UsageCard";
 import { compactNumber, speedOf } from "../usage/usage";
 import { openUsageSettings } from "../../shared/dialogs";
+import { setSettingsTarget } from "../environments/target";
 import { revealContext } from "../../shared/layout";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 
@@ -57,7 +58,15 @@ export function ContextRing() {
     const share = current ? percent(current) : null;
     return share === null ? t("context.tokensUsed", { used: compactNumber(current?.used ?? 0) }) : t("context.percentUsed", { used: share });
   };
-  const agent = () => agentOf(scope.thread()?.agentId);
+  const agent = () => {
+    const thread = scope.thread();
+    return thread && agentOf(thread.agentId, thread.envId);
+  };
+  function openThreadUsage(section: "limits" | "tokens") {
+    const thread = scope.thread();
+    if (thread) setSettingsTarget(thread.envId);
+    openUsageSettings(section);
+  }
   function showContext() {
     const thread = scope.thread();
     if (scope.role === "side" && thread) openThread(thread.threadId, thread.envId);
@@ -84,8 +93,8 @@ export function ContextRing() {
             speed={speedOf(scope.turns())}
             now={Date.now()}
             onContext={() => { close(); showContext(); }}
-            onLimits={() => { close(); openUsageSettings("limits"); }}
-            onSpeed={() => { close(); openUsageSettings("tokens"); }}
+            onLimits={() => { close(); openThreadUsage("limits"); }}
+            onSpeed={() => { close(); openThreadUsage("tokens"); }}
           />
         )}
       </InteractiveHoverCard>

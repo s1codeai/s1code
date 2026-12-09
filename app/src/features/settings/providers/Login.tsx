@@ -2,6 +2,7 @@ import { cleanup, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../../lib/reactive";
 import { refreshProvider, providerLogin } from "../../../store/settings";
+import { settingsTarget as env } from "../../environments/target";
 import type { AgentKind } from "../../../store/types";
 import { terminalClose, terminalFeed, terminalResize, terminalWrite } from "../../../store/terminal";
 import { Button } from "../../../ui/Button";
@@ -23,7 +24,7 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
     launching.set(true);
     props.onRunning?.(true);
     try {
-      const terminal = await providerLogin(props.id);
+      const terminal = await providerLogin(props.id, env());
       if (terminal.error) {
         if (mounted()) {
           props.onRunning?.(false);
@@ -56,7 +57,7 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
               <LoginTerminal id={id()} onExit={(code) => {
                 exit.set(code ?? -1);
                 props.onRunning?.(false);
-                void reportAsync(refreshProvider(props.id));
+                void reportAsync(refreshProvider(props.id, env()));
               }} />
               <If when={exit() !== null}>
                 <Txt size="small" tone="3">{t("terminal.exited", { code: String(exit()) })}</Txt>

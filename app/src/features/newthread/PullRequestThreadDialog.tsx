@@ -65,7 +65,7 @@ function CheckoutDialog(props: { intent: Intent }) {
         error.set(result.reason ? errors[result.reason]() : failureText(result.error));
         return;
       }
-      startNewThreadFromPullRequest(project().projectId, result.checkout);
+      startNewThreadFromPullRequest(project(), result.checkout);
       if (!result.checkout.isOnPullRequestHead) showToast(() => t("prThread.offHead"));
       target.set(null);
     } catch {

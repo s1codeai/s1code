@@ -52,6 +52,10 @@ sidebar.newChatInOn:
   en: "New chat in %{name} on %{env}"
   zh-CN: "在 %{env} 的 %{name} 中新建对话"
 
+search.providerOn:
+  en: "%{name} on %{env}"
+  zh-CN: "%{env} 的 %{name}"
+
 sidebar.threadSource:
   en: "%{agent} · %{env}"
   zh-CN: "%{agent} · %{env}"
@@ -5802,7 +5806,7 @@ settings.page.sharing:
   en: "Sharing & access"
   zh-CN: "共享与访问"
 
-sharing.environment:
+settings.target:
   en: "Environment"
   zh-CN: "环境"
 
@@ -6266,7 +6270,7 @@ sharing.createTitle:
   en: "Create pairing link"
   zh-CN: "创建配对链接"
 
-sharing.offline:
+settings.targetOffline:
   en: "Offline"
   zh-CN: "离线"
 

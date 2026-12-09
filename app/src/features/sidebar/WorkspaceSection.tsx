@@ -9,7 +9,7 @@ import {
   NO_WORKSPACE,
   scratchProject,
   scratchProjects,
-  settings,
+  settingsIn,
   source,
   workspaces,
   agentOf,
@@ -52,12 +52,13 @@ function currentRootId(): string | null {
 }
 
 function ProjectAutoPullMenu(props: { project: ProjectView }) {
-  const override = () => settings().projectAutoPullOverrides.find(({ projectId }) => projectId === props.project.projectId)?.enabled;
+  const envSettings = () => settingsIn(props.project.envId);
+  const override = () => envSettings().projectAutoPullOverrides.find(({ projectId }) => projectId === props.project.projectId)?.enabled;
   const label = (enabled: boolean) => enabled ? t("settings.autoPullOn") : t("settings.autoPullOff");
-  const save = (enabled: boolean | null) => reportAsync(saveProjectAutoPull(props.project.projectId, enabled));
+  const save = (enabled: boolean | null) => reportAsync(saveProjectAutoPull(props.project.projectId, enabled, props.project.envId));
   return (
-    <SubMenu icon="pull" label={t("settings.autoPull")} value={label(override() ?? settings().defaultAutoPull)} testID="workspace-menu-auto-pull">
-      <MenuItem checkable checked={override() === undefined} label={t("settings.autoPullDefault", { state: label(settings().defaultAutoPull) })}
+    <SubMenu icon="pull" label={t("settings.autoPull")} value={label(override() ?? envSettings().defaultAutoPull)} testID="workspace-menu-auto-pull">
+      <MenuItem checkable checked={override() === undefined} label={t("settings.autoPullDefault", { state: label(envSettings().defaultAutoPull) })}
         disabled={!isLive()} onSelect={() => void save(null)} testID="workspace-auto-pull-default" />
       <MenuItem checkable checked={override() === true} label={t("settings.autoPullOn")}
         disabled={!isLive()} onSelect={() => void save(true)} testID="workspace-auto-pull-on" />
@@ -68,10 +69,10 @@ function ProjectAutoPullMenu(props: { project: ProjectView }) {
 }
 
 function WorkspaceMenu(props: { project: ProjectView }) {
-  const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
+  const fallbackAgent = () => agentOf(settingsIn(props.project.envId).defaultAgentId, props.project.envId)?.name ?? "";
   return (
     <>
-      <MenuItem icon="new-chat" label={t("nav.newChat")} disabled={source() === "pending"} onSelect={() => newChat(props.project.projectId, props.project.envId)} testID="workspace-menu-new" />
+      <MenuItem icon="new-chat" label={t("nav.newChat")} disabled={source() === "pending"} onSelect={() => newChat({ envId: props.project.envId, projectId: props.project.projectId })} testID="workspace-menu-new" />
       <If when={props.project.envId === LOCAL}>
         <MenuItem icon="external" label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} testID="workspace-menu-reveal" />
       </If>
@@ -199,7 +200,7 @@ function Workspace(props: { project: ProjectView }) {
             label={t("sidebar.newChatIn", { name: props.project.name })}
             tooltip={<Tip label={t("sidebar.newChatIn", { name: props.project.name })} shortcut={shortcuts.newChat} placement="top" />}
             disabled={source() === "pending"}
-            onPress={() => newChat(id(), props.project.envId)}
+            onPress={() => newChat({ envId: props.project.envId, projectId: id() })}
             testID={`workspace-new-${id()}`}
           />
         </>
@@ -241,7 +242,7 @@ export function ChatsSection() {
               label={t("nav.newChat")}
               tooltip={<Tip label={t("nav.newChat")} placement="top" />}
               disabled={source() === "pending"}
-              onPress={() => newChat(scratch()?.projectId ?? NO_WORKSPACE, LOCAL)}
+              onPress={() => newChat({ envId: LOCAL, projectId: scratch()?.projectId ?? NO_WORKSPACE })}
               testID="chats-new"
             />
           }

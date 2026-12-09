@@ -37,7 +37,7 @@ const threadsByEnv = perEnv<ThreadView>(Client.threads(LOCAL));
 const agentsByEnv = perEnv<AgentView>(Client.agents(LOCAL));
 const projectsSignal = projectsByEnv.all;
 const threadsSignal = threadsByEnv.all;
-const settingsSignal = signal<SettingsView>(Client.settings(LOCAL));
+const settingsByEnv = signal<Record<string, SettingsView>>({ [LOCAL]: Client.settings(LOCAL) });
 const approvalsSignal = signal<ApprovalView[]>(Client.approvals());
 const catalogReadySignal = signal(false);
 export const catalogReady = () => catalogReadySignal();
@@ -66,7 +66,9 @@ export async function connect() {
 export const source = () => sourceSignal();
 export const isLive = () => sourceSignal() === "live";
 export const appVersion = () => Client.appVersion();
-export const settings = () => settingsSignal();
+export const settingsIn = (envId: string): SettingsView => settingsByEnv()[envId] ?? Client.settings(envId);
+export const settings = () => settingsIn(LOCAL);
+const receiveSettings = (envId: string, next: SettingsView) => settingsByEnv.set({ ...settingsByEnv(), [envId]: next });
 export const approvals = () => approvalsSignal();
 
 export const environmentOf = (envId: string) => environmentsSignal().find((env) => env.envId === envId);
@@ -78,9 +80,8 @@ export const remoteEnvironments = () => environmentsSignal().filter((env) => env
 
 export const agentsIn = agentsByEnv.of;
 export const agents = () => agentsIn(LOCAL);
-export function agentOf(agentId: string | null | undefined, envId: string = LOCAL) {
-  return agentsIn(envId).find((agent) => agent.agentId === agentId)
-    ?? (envId === LOCAL ? undefined : agents().find((agent) => agent.agentId === agentId));
+export function agentOf(agentId: string | null | undefined, envId: string) {
+  return agentsIn(envId).find((agent) => agent.agentId === agentId);
 }
 
 export const isScratch = (project: ProjectView | undefined) => project?.kind === "scratch";
@@ -165,7 +166,9 @@ function subscribe(envId: string) {
     Client.onProjects(envId, (next) => projectsByEnv.set(envId, next)),
     Client.onThreads(envId, (next) => receiveThreads(envId, next)),
     Client.onAgents(envId, (next) => agentsByEnv.set(envId, next)),
+    Client.onSettings(envId, (next) => receiveSettings(envId, next)),
   ];
+  receiveSettings(envId, Client.settings(envId));
   projectsByEnv.set(envId, Client.projects(envId));
   agentsByEnv.set(envId, Client.agents(envId));
   receiveThreads(envId, Client.threads(envId));
@@ -184,6 +187,7 @@ function syncSubscriptions(next: EnvironmentView[]) {
     batch(() => {
       projectsByEnv.drop(envId);
       agentsByEnv.drop(envId);
+      settingsByEnv.set(Object.fromEntries(Object.entries(settingsByEnv()).filter(([key]) => key !== envId)));
       const previous = threadsSignal();
       threadsByEnv.drop(envId);
       if (isLive()) threadsChanged.emit(previous, threadsSignal());
@@ -202,7 +206,7 @@ syncSubscriptions(environmentsSignal());
 Client.onProjects(LOCAL, (next) => projectsByEnv.set(LOCAL, next));
 Client.onThreads(LOCAL, (next) => receiveThreads(LOCAL, next));
 Client.onAgents(LOCAL, (next) => agentsByEnv.set(LOCAL, next));
-Client.onSettings(LOCAL, (next) => settingsSignal.set(next));
+Client.onSettings(LOCAL, (next) => receiveSettings(LOCAL, next));
 Client.onApprovals((next) => {
   approvalsSignal.set(next);
   const current = new Set(next.map((approval) => approval.requestId));

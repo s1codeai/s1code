@@ -7,7 +7,7 @@ import { Txt } from "../../ui/Txt";
 import { View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
-import { agents, approvalsFor, isOnline, projectOf, settings, threads, agentOf } from "../../store/session";
+import { agentsIn, approvalsFor, isOnline, projectOf, settingsIn, threads, agentOf } from "../../store/session";
 import { EnvironmentNotice } from "../../shared/EnvironmentNotice";
 import { setThreadPlan, switchAgent } from "../../store/threads";
 import { pendingQuestion } from "./questions";
@@ -67,7 +67,7 @@ function ThreadPicker(props: { open: Signal<boolean>; lift: () => number }) {
   };
   const choose = (choice: ModelSelectionView) => {
     const current = thread();
-    const next = agentOf(choice.agentId);
+    const next = current && agentOf(choice.agentId, current.envId);
     if (!current || !next) return;
     if (current.agentId === choice.agentId) reportAsync(scope.updateModel(choice));
     else reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), choice));
@@ -80,7 +80,8 @@ function ThreadPicker(props: { open: Signal<boolean>; lift: () => number }) {
     <ModelPicker
       open={props.open}
       offset={props.lift()}
-      catalog={agents()}
+      envId={thread()?.envId ?? ""}
+      catalog={agentsIn(thread()?.envId ?? "")}
       testID={scopedTestId(scope, "agent-menu")}
       agentTestID={scopedTestId(scope, "agent")}
       selection={selection()}
@@ -106,7 +107,10 @@ const worktreeMessages: Record<WorktreeRecovery, () => string> = {
 
 export function Composer() {
   const scope = ThreadScopeContext();
-  const agent = () => agentOf(scope.thread()?.agentId, scope.thread()?.envId);
+  const agent = () => {
+    const thread = scope.thread();
+    return thread && agentOf(thread.agentId, thread.envId);
+  };
   const reachable = () => {
     const thread = scope.thread();
     return !thread || isOnline(thread.envId);
@@ -152,7 +156,7 @@ export function Composer() {
   };
   const placeholder = () => {
     if (!busy()) return t("composer.followUp");
-    return settings().followUp === "steer" && agent()?.capabilities.steer ? t("composer.steer") : t("composer.queue");
+    return settingsIn(scope.thread()?.envId ?? "").followUp === "steer" && agent()?.capabilities.steer ? t("composer.steer") : t("composer.queue");
   };
   const id = (name: string) => scopedTestId(scope, name);
   return (
@@ -184,6 +188,7 @@ export function Composer() {
       </If>
       <View class="w-full">
         <ComposerBar
+          envId={scope.thread()?.envId ?? ""}
           project={projectOf(scope.thread())}
           threadId={scope.threadId()}
           agentId={scope.thread()?.agentId}

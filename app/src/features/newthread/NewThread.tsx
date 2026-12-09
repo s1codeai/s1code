@@ -2,7 +2,7 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { pickerSelection } from "../../store/models";
 import { rememberModel } from "../../store/settings";
-import { agentsIn, environmentOf, environments, isLive, isOnline, LOCAL, NO_WORKSPACE, projectKey, scratchProjectIn, settings, workspacesIn } from "../../store/session";
+import { agentsIn, environmentOf, environments, isLive, isOnline, NO_WORKSPACE, projectKey, scratchProjectIn, settingsIn, workspacesIn } from "../../store/session";
 import {
   clearDraftAgent,
   clearDraftIssue,
@@ -63,7 +63,7 @@ const envAgents = () => agentsIn(chosenEnv());
 const envOnline = () => isOnline(chosenEnv());
 
 function chosenMode(): PermissionMode {
-  return supportedMode(chosenAgent()?.capabilities.permissionModes ?? [], modeChoice() ?? settings().defaultPermission);
+  return supportedMode(chosenAgent()?.capabilities.permissionModes ?? [], modeChoice() ?? settingsIn(chosenEnv()).defaultPermission);
 }
 
 function chosenModel(): ModelSelectionView | undefined {
@@ -71,7 +71,7 @@ function chosenModel(): ModelSelectionView | undefined {
   const choice = !draftAgentId() && picked && (picked.revision === newDraftRevision() || draft().trim())
     ? picked.selection : null;
   return choice && envAgents().some((agent) => agent.available && agent.agentId === choice.agentId)
-    ? pickerSelection(choice.agentId, undefined, choice, chosenEnv())
+    ? pickerSelection(chosenEnv(), choice.agentId, undefined, choice)
     : newThreadSelection(chosenProject()?.defaultAgentId ?? undefined, chosenEnv());
 }
 
@@ -332,7 +332,7 @@ function Compose() {
     const optionsOnly = previous?.agentId === selection.agentId && previous.modelId === selection.modelId;
     modelChoice.set({ revision: newDraftRevision(), selection });
     clearDraftAgent();
-    if (chosenEnv() === LOCAL) reportAsync(rememberModel(selection, optionsOnly));
+    reportAsync(rememberModel(selection, optionsOnly, chosenEnv()));
   };
   return (
     <View class="relative w-full gap-2">
@@ -366,6 +366,7 @@ function Compose() {
         </View>}
       </If>
       <ComposerBar
+        envId={chosenEnv()}
         project={chosenProject()}
         files={!noWorkspace()}
         agentId={chosenAgent()?.agentId}
@@ -388,7 +389,7 @@ function Compose() {
           <ModelPicker
             open={open}
             catalog={envAgents()}
-            resolveSelection={(agentId, modelId, current) => pickerSelection(agentId, modelId, current, chosenEnv())}
+            envId={chosenEnv()}
             testID="new-agent-menu"
             agentTestID="new-agent"
             selection={chosenModel()}

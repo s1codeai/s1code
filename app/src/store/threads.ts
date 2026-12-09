@@ -145,18 +145,18 @@ export async function ensureScratchProject(envId: string = LOCAL): Promise<Actio
 
 const EFFORT_SUFFIX = new RegExp(` \\((?:${EFFORT_LEVELS.join("|")})\\)$`, "i");
 
-function readableTokens(text: string): string {
+function readableTokens(text: string, envId: string): string {
   return plainContextText(text)
     .replace(/\[([^[\]\n]{0,512})\]\(\.\/[^)\s]+\)/g, "$1")
     .replace(/model:([^\s/]+)\/(\S+)/g, (token: string, agentId: string, modelId: string) => {
-      const name = modelOf(agentOf(agentId), modelId)?.name;
+      const name = modelOf(agentOf(agentId, envId), modelId)?.name;
       return name ? name.replace(EFFORT_SUFFIX, "") : token;
     })
     .replace(/\s+/g, " ");
 }
 
-function titleFrom(text: string): string {
-  const line = readableTokens(text.trim().split("\n")[0] ?? "").trim();
+function titleFrom(text: string, envId: string): string {
+  const line = readableTokens(text.trim().split("\n")[0] ?? "", envId).trim();
   return line.length > 60 ? `${line.slice(0, 57)}...` : line;
 }
 
@@ -180,7 +180,7 @@ export async function createThreadFromDraft(choice: ThreadChoice, text: string):
     model: choice.model,
     effort: choice.effort,
     serviceTier: choice.serviceTier,
-    title: titleFrom(text),
+    title: titleFrom(text, choice.envId),
     initialMessage: text,
     workspace: choice.workspace,
   });

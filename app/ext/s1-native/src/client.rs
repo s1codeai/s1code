@@ -45,7 +45,7 @@ use crate::source_control::{
     self, AppSignInView, NewProjectView, PublishPreviewView, PublishRepositoryOptions,
     PublishRepositoryView, RepositoryLookupView, SourceControlDiscoveryView,
 };
-use crate::state::{LOCAL, known};
+use crate::state::known;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::updates::UpdatesView;
 use crate::view::env::{
@@ -545,14 +545,6 @@ impl Client {
         topics::listen(|s| &mut s.settings, env_id, listener)
     }
 
-    pub fn picker_selection(
-        agent_id: String,
-        model_id: Option<String>,
-        current: Option<ModelSelectionView>,
-    ) -> ModelSelectionView {
-        Self::picker_selection_in(LOCAL.into(), agent_id, model_id, current)
-    }
-
     pub fn picker_selection_in(
         env_id: String,
         agent_id: String,
@@ -590,14 +582,6 @@ impl Client {
             model_id: model_id.unwrap_or_default(),
             ..ModelSelectionView::default()
         })
-    }
-
-    pub fn new_thread_selection(
-        project_agent: Option<String>,
-        forced_agent: Option<String>,
-        carried: Option<ModelSelectionView>,
-    ) -> Option<ModelSelectionView> {
-        Self::new_thread_selection_in(LOCAL.into(), project_agent, forced_agent, carried)
     }
 
     pub fn new_thread_selection_in(
@@ -706,10 +690,6 @@ impl Client {
         actions::perform::<SettingsUpdate>(&env_id, &params).await
     }
 
-    pub async fn acp_registry_search(query: String) -> RegistryCatalogView {
-        acp_registry::search(LOCAL, &query).await
-    }
-
     pub async fn discover_source_control(env_id: String) -> SourceControlDiscoveryView {
         source_control::discover(&env_id).await
     }
@@ -757,15 +737,6 @@ impl Client {
         options: PublishRepositoryOptions,
     ) -> PublishRepositoryView {
         source_control::publish(&env_id, cwd, options).await
-    }
-
-    pub async fn acp_registry_prepare(
-        agent_id: String,
-        version: String,
-        distribution: RegistryDistribution,
-        install: bool,
-    ) -> Option<RegistryFailure> {
-        acp_registry::prepare(LOCAL, agent_id, version, distribution, install).await
     }
 
     pub async fn acp_registry_prepare_in(
@@ -1900,7 +1871,7 @@ mod tests {
         let older = wait(Client::load_older(FOREIGN.into(), id()));
         assert_eq!(older.code, Some(FailureCode::UnknownEnvironment));
         assert!(wait(Client::load_older(LOCAL.into(), id())).ok);
-        let registry = wait(Client::acp_registry_search(String::new()));
+        let registry = wait(Client::acp_registry_search_in(LOCAL.into(), String::new()));
         assert_eq!(registry.error, Some(RegistryFailure::Disconnected));
     }
 }

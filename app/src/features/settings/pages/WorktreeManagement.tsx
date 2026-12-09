@@ -2,7 +2,7 @@ import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { latest, task } from "../../../lib/reactive";
 import { storageSize, tn } from "../../../i18n/format";
-import { settings, isLive, localOnline } from "../../../store/session";
+import { settings, isLive, LOCAL, localOnline } from "../../../store/session";
 import { openThread } from "../../../store/selection";
 import {
   clearWorktreeCaches,
@@ -81,7 +81,7 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
           <If when={counts(entry())}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
           <Each of={entry().threads} key={(thread) => thread.threadId}>
             {(thread) => <Button wrap label={threadTitle(thread())} onPress={() => {
-              openThread(thread().threadId);
+              openThread(thread().threadId, LOCAL);
               setSettingsOpen(false);
             }} />}
           </Each>
@@ -183,7 +183,7 @@ export function WorktreeManagement() {
       destructive: true,
     });
     if (!confirmed) return;
-    const result = await removeWorktree(entry.path);
+    const result = await removeWorktree(entry.path, LOCAL);
     if (!result) failed();
     else if (result.detail) showToast(() => result.detail ?? t("worktree.operationFailed"), { tone: "error" });
     else if (result.reason) showToast(() => protectionText(result.reason) ?? t("worktree.operationFailed"), { tone: "error" });

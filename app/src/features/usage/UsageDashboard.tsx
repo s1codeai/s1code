@@ -167,6 +167,8 @@ function TokenCost(props: { usage: UsageTotals }) {
 }
 
 export function UsageDashboard(props: {
+  envId: string;
+  trailing?: JSX.Element;
   catalog: AgentView[];
   summary: UsageSummaryView | null;
   now: number;
@@ -214,7 +216,7 @@ export function UsageDashboard(props: {
   });
   return (
     <View class="w-full" testID="usage-page">
-      <SettingsHeader title={isNarrow() ? undefined : t("settings.page.usage")} description={t("usage.pageHint")} />
+      <SettingsHeader title={isNarrow() ? undefined : t("settings.page.usage")} description={t("usage.pageHint")} trailing={props.trailing} />
       <View ref={(ref) => { tokenAnchor = ref; }}>
         <Target entry={usageGroups.tokens}>
           <SettingGroup
@@ -357,7 +359,7 @@ export function UsageDashboard(props: {
           </SettingGroup>
         </Target>
       </If>
-      <Target entry={usageGroups.prices}><UsagePrices /></Target>
+      <Target entry={usageGroups.prices}><UsagePrices envId={props.envId} /></Target>
       <If when={limited().length > 0}>
         <View ref={(ref) => { limitAnchor = ref; }}>
           <Target entry={usageGroups.limits}>

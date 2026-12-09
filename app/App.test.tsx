@@ -6,6 +6,15 @@ function missingKeys(texts: string[]): string[] {
   return texts.filter((text) => text.startsWith("en.") || text.startsWith("zh-CN."));
 }
 
+async function newChatInSandbox(app: App, zh: boolean) {
+  const command = zh ? "在 sandbox 中新建对话" : "New chat in sandbox";
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-search");
+  await app.type("id:search-command", "sandbox");
+  await app.press(`id:search-dialog >> text:${command}`);
+  await app.waitFor("id:search-dialog", { state: "gone" });
+}
+
 test("a completed fake turn ends with a collapsed turn, the answer and its files", async () => {
   const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
@@ -675,8 +684,7 @@ for (const locale of ["en", "zh-CN"]) {
     const zh = locale === "zh-CN";
     const none = zh ? "无工作区" : "No workspace";
     const prompt = zh ? "随便聊聊旅行计划" : "Chat about weekend plans";
-    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
-    await app.press("id:nav-new");
+    await newChatInSandbox(app, zh);
     await app.waitFor("id:new-starters");
     await app.press("id:new-project-menu");
     await app.press("id:new-no-workspace");
@@ -696,6 +704,24 @@ for (const locale of ["en", "zh-CN"]) {
   });
 }
 
+test("a new chat starts in the project of the chat being viewed", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { locale: "en" } });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-project-menu");
+  await app.press("id:new-no-workspace");
+  await app.waitFor("id:new-status-line >> text:No workspace");
+  await app.type("id:new-input", "Scratch question");
+  await app.press("id:new-send");
+  await app.waitFor("id:thread-title >> text:Scratch question", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-project-menu >> text:No workspace");
+  await app.press("id:sidebar >> text:fix parser");
+  await app.waitFor("id:thread-title >> text:fix parser");
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-project-menu >> text:sandbox");
+});
+
 for (const locale of ["en", "zh-CN"]) {
   test(`rewinding to a message returns its prompt to the composer in ${locale}`, async () => {
     const zh = locale === "zh-CN";
@@ -703,8 +729,7 @@ for (const locale of ["en", "zh-CN"]) {
     const entry = `label:${zh ? "从这里编辑" : "Edit from here"}`;
     const app = await open("./App.tsx", { ...wide, storage: { locale } });
     const ready = () => app.shows(entry) && app.enabled(entry);
-    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
-    await app.press("id:nav-new");
+    await newChatInSandbox(app, zh);
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
     await app.waitFor("id:approval-dock", { timeout: 15000 });
@@ -726,8 +751,7 @@ for (const locale of ["en", "zh-CN"]) {
   test(`clear arms a fresh session that the next message starts in ${locale}`, async () => {
     const zh = locale === "zh-CN";
     const app = await open("./App.tsx", { ...wide, storage: { locale } });
-    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
-    await app.press("id:nav-new");
+    await newChatInSandbox(app, zh);
     await app.type("id:new-input", zh ? "清空前的问题" : "Question before clearing");
     await app.press("id:new-send");
     await app.waitFor("id:approval-dock", { timeout: 15000 });

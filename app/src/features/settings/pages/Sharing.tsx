@@ -14,8 +14,9 @@ import {
   revokePairingLink,
   setTailscaleServe,
 } from "../../../store/environments";
-import { environmentOf, environments, LOCAL } from "../../../store/session";
-import { sharingTarget } from "../../environments/sharing";
+import { environmentOf } from "../../../store/session";
+import { settingsTarget as targetEnv } from "../../environments/target";
+import { EnvironmentTarget } from "../EnvironmentTarget";
 import type {
   AccessLevel,
   ActionResult,
@@ -46,7 +47,6 @@ import { Checkbox } from "../../../ui/Checkbox";
 import { Dialog } from "../../../ui/Dialog";
 import { Glyph, type GlyphKind } from "../../../ui/Glyph";
 import { Segmented } from "../../../ui/Segmented";
-import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
@@ -59,7 +59,7 @@ import { type LinkFailure, LinkFailureNotice } from "../../environments/TunnelUs
 import { CopyButton, CopyIconButton } from "../../../shared/CopyButton";
 
 const rows = {
-  target: settingText("sharing.environment"),
+  target: settingText("settings.target"),
   endpoints: settingText("sharing.endpoints", { keywords: ["lan", "address", "url"] }),
   tailscale: settingText("sharing.tailscale", { keywords: ["tailscale", "https", "serve"] }),
   create: settingText("sharing.invite", { aliases: ["sharing.create", "sharing.links"], keywords: ["pair", "qr", "invite", "code"] }),
@@ -81,7 +81,6 @@ const endpointStates: Record<EndpointState, () => string> = {
 
 const revision = signal(0);
 
-const targetEnv = () => (environmentOf(sharingTarget()) ? sharingTarget() : LOCAL);
 const refresh = () => revision.update((value) => value + 1);
 
 function after(pending: Promise<ActionResult>) {
@@ -521,21 +520,7 @@ export function SharingPage() {
     <View testID="settings-page-sharing">
       <SettingsHeader
         title={t("settings.page.sharing")}
-        trailing={
-          <If when={environments().length > 1}>
-            <Select
-              testID="sharing-target"
-              label={t("sharing.environment")}
-              value={targetEnv()}
-              options={environments().map((env) => ({
-                value: env.envId,
-                label: environmentName(env),
-                description: env.connection === "online" ? undefined : t("sharing.offline"),
-              }))}
-              onChange={(value) => sharingTarget.set(value)}
-            />
-          </If>
-        }
+        trailing={<EnvironmentTarget testID="sharing-target" />}
       />
       <If when={current()} else={<SettingGroup><Row entry={rows.target} title={access.loading() ? t("sharing.loading") : failureText(null)} /></SettingGroup>}>
         {(view) => (

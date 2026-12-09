@@ -1,6 +1,6 @@
 import { openUrl } from "nsh";
 import { currentThread, openThread } from "../../store/selection";
-import { rootOf, settings } from "../../store/session";
+import { LOCAL, rootOf, settings } from "../../store/session";
 import { openFileInWorkbench, openPullRequest } from "../../shared/panes";
 import { fileTarget, threadTarget } from "./links";
 
@@ -26,7 +26,7 @@ export function openLink(url: string) {
     openWebLink(external);
     return;
   }
-  const target = threadTarget(url);
+  const target = threadTarget(url, currentThread()?.envId ?? LOCAL);
   if (target) {
     openThread(target.threadId, target.envId);
     return;

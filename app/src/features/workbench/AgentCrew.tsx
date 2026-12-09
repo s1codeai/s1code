@@ -31,13 +31,13 @@ function strongTone(state: CrewState): Tone {
   return tone === "4" ? "3" : tone;
 }
 
-function agentKind(agentId: string): string {
-  return agentOf(agentId)?.kind ?? agentId;
+function agentKind(agentId: string, envId: string): string {
+  return agentOf(agentId, envId)?.kind ?? agentId;
 }
 
 function sourceOf(thread: ThreadView): string {
-  const agent = agentOf(thread.agentId);
-  const name = agentName(thread.agentId);
+  const agent = agentOf(thread.agentId, thread.envId);
+  const name = agentName(thread.agentId, thread.envId);
   const withModel = thread.modelId ? t("sidebar.agentModel", { agent: name, model: modelName(agent, thread.modelId) }) : name;
   return thread.effort ? t("sidebar.agentModel", { agent: withModel, model: thread.effort }) : withModel;
 }
@@ -56,13 +56,13 @@ function timingOf(thread: ThreadView, full: boolean): string {
   return formatAge(thread.createdAt, Date.now(), !full);
 }
 
-function Face(props: { agentId: string; state: CrewState; size: "small" | "large" }) {
+function Face(props: { agentId: string; envId: string; state: CrewState; size: "small" | "large" }) {
   return (
     <View
       class="relative shrink-0 items-center justify-center rounded-full border border-line-2 bg-raised"
       classList={{ "size-5": props.size === "small", "size-6": props.size === "large" }}
     >
-      <AgentLogo kind={agentKind(props.agentId)} size={props.size === "small" ? 12 : 14} pulse={props.state === "running"} />
+      <AgentLogo kind={agentKind(props.agentId, props.envId)} size={props.size === "small" ? 12 : 14} pulse={props.state === "running"} />
       <View class="absolute -bottom-0.5 -right-0.5 size-2 rounded-full border border-raised" classList={dotClass(props.state)} />
     </View>
   );
@@ -113,7 +113,7 @@ function MemberCard(props: { member: Member; waitingCount: number }) {
         {titleOf(thread())}
       </Txt>
       <View class="flex-row items-center gap-1.5">
-        <AgentLogo kind={agentKind(thread().agentId)} size={12} />
+        <AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={12} />
         <Txt size="small" tone="2" lines={1} shrink>
           {sourceOf(thread())}
         </Txt>
@@ -160,7 +160,7 @@ function MemberRow(props: { member: Member }) {
         <Each of={props.member.rails}>{(on) => <Rail on={on()} />}</Each>
         <Elbow last={props.member.last} state={props.member.state} />
         <View class="relative h-full w-6 shrink-0 items-center justify-center">
-          <Face agentId={thread().agentId} state={props.member.state} size="large" />
+          <Face agentId={thread().agentId} envId={thread().envId} state={props.member.state} size="large" />
           <If when={props.member.branches}>
             <View class="absolute bottom-0 left-1/2 top-[34px] w-px bg-dot" />
           </If>
@@ -195,7 +195,7 @@ function LeadRow(props: { thread: ThreadView; state: CrewState }) {
   return (
     <View class="h-8 w-full flex-row items-center px-2.5" testID="crew-lead">
       <View class="relative h-full w-6 shrink-0 items-center justify-center">
-        <Face agentId={props.thread.agentId} state={props.state} size="large" />
+        <Face agentId={props.thread.agentId} envId={props.thread.envId} state={props.state} size="large" />
         <View class="absolute bottom-0 left-1/2 top-7 w-px bg-dot" />
       </View>
       <View class="min-w-0 flex-1 pl-2">

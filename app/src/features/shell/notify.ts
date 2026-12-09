@@ -29,7 +29,7 @@ function describe(approval: ApprovalView): { title: string; body: string } {
   const thread = threads().find((candidate) => candidate.threadId === approval.threadId);
   const subject = approvalSubject(approval);
   return {
-    title: t("notify.approval", { agent: agentName(thread?.agentId ?? "") }),
+    title: t("notify.approval", { agent: thread ? agentName(thread.agentId, thread.envId) : "" }),
     body: thread?.title ? t("notify.approvalBody", { thread: thread.title, subject }) : subject,
   };
 }
@@ -71,17 +71,19 @@ export function watchFinished(reveal: () => void) {
     void permitted().then((ok) => {
       if (!ok) return;
       for (const thread of done) {
-        const agent = agentName(thread.agentId);
+        const agent = agentName(thread.agentId, thread.envId);
         const title = thread.status === "failed" ? t("notify.failed", { agent }) : t("notify.done", { agent });
-        Notifications.show({ id: `${donePrefix}${thread.threadId}`, title, body: thread.title }).catch(() => {});
+        Notifications.show({ id: `${donePrefix}${thread.envId}/${thread.threadId}`, title, body: thread.title }).catch(() => {});
       }
     });
   });
   try {
     Notifications.on("press", (press) => {
       if (!press.id.startsWith(donePrefix)) return;
+      const [envId, threadId] = press.id.slice(donePrefix.length).split("/", 2);
+      if (!envId || !threadId) return;
       reveal();
-      openThread(press.id.slice(donePrefix.length));
+      openThread(threadId, envId);
     });
   } catch {
     return;

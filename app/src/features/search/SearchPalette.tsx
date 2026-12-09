@@ -7,8 +7,8 @@ import { detailsOpen, toggleDetails } from "../../shared/layout";
 import { focusWorktreeSettings, openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
 import { openWorkbench, toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
-import { currentThread, currentThreadId, isComposingNew, newThreadProject, startNewThread } from "../../store/selection";
-import { LOCAL, agents, environmentOf, isLive, projectKey, projectOf, source, threads, workspaces } from "../../store/session";
+import { currentThread, currentThreadId, isComposingNew, newThreadProject, startNewThread, startNewThreadHere } from "../../store/selection";
+import { LOCAL, agentsIn, environmentOf, environments, isLive, projectKey, projectOf, source, threads, workspaces } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
@@ -57,7 +57,7 @@ function chatCommands(): PaletteCommand[] {
   return threads().filter((thread) => thread.creationSource !== "sideChat").map((thread) => ({
     id: `thread:${thread.threadId}`,
     label: threadTitle(thread),
-    keywords: [agentName(thread.agentId), workspaceName(projectOf(thread))],
+    keywords: [agentName(thread.agentId, thread.envId), workspaceName(projectOf(thread))],
     group: t("search.chats"),
     icon: "chat",
     thread,
@@ -75,19 +75,19 @@ function workspaceCommands(): PaletteCommand[] {
     group: t("search.workspaces"),
     disabled: source() === "pending",
     icon: "folder",
-    run: () => startNewThread(project.projectId, undefined, project.envId),
+    run: () => startNewThread({ envId: project.envId, projectId: project.projectId }),
   }));
 }
 
 function providerCommands(): PaletteCommand[] {
-  return agents().map((agent) => ({
-    id: `provider:${agent.agentId}`,
-    label: agent.name,
+  return environments().flatMap((env) => agentsIn(env.envId).map((agent) => ({
+    id: `provider:${env.envId}/${agent.agentId}`,
+    label: env.envId === LOCAL ? agent.name : t("search.providerOn", { name: agent.name, env: environmentName(env) }),
     keywords: [agent.agentId, agent.kind, t("settings.page.providers")],
     group: t("settings.page.providers"),
     icon: "settings",
-    run: () => openProviderSettings(agent.agentId),
-  }));
+    run: () => openProviderSettings({ envId: env.envId, agentId: agent.agentId }),
+  })));
 }
 
 function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
@@ -132,7 +132,7 @@ function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
 function appCommands(): PaletteCommand[] {
   const group = t("search.actions");
   return [
-    { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: () => startNewThread() },
+    { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: startNewThreadHere },
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: () => pickProject() },
     { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: openNewProject },
     { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openPairDialog },

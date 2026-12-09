@@ -1,14 +1,15 @@
 import { signal, View } from "nsh";
 import { task } from "../../lib/reactive";
 import { t } from "nsh/i18n";
-import { settings } from "../../store/session";
-import { updateSettings } from "../../store/settings";
+import { settingsIn } from "../../store/session";
+import { updateSettingsIn } from "../../store/settings";
+import type { SettingsView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 
-type Price = ReturnType<typeof settings>["usagePriceOverrides"][number];
+type Price = SettingsView["usagePriceOverrides"][number];
 const fields = ["input", "output", "cache_read", "cache_write"] as const;
 type Rate = typeof fields[number];
 type Draft = { model: string; locked: boolean } & Record<Rate, string>;
@@ -51,7 +52,7 @@ function parse(draft: Draft) {
   return { model, price: { input, output, cache_read, cache_write } };
 }
 
-export function UsagePrices() {
+export function UsagePrices(props: { envId: string }) {
   const draft = signal<Draft | null>(null);
   const error = signal(false);
   function edit(price?: Price) {
@@ -61,7 +62,7 @@ export function UsagePrices() {
   const savePrice = task(async (model: string, price: Record<Rate, number | null> | null) => {
     error.set(false);
     try {
-      const result = await updateSettings({ usage_price_overrides: { [model]: price } });
+      const result = await updateSettingsIn(props.envId, { usage_price_overrides: { [model]: price } });
       if (!result.ok) error.set(true);
       else draft.set(null);
     } catch {
@@ -83,7 +84,7 @@ export function UsagePrices() {
       <SettingBlock>
         <Txt size="small" tone="3">{t("usage.price.hint")}</Txt>
       </SettingBlock>
-      <Each of={settings().usagePriceOverrides} key={(price) => price.model}>
+      <Each of={settingsIn(props.envId).usagePriceOverrides} key={(price) => price.model}>
         {(price) => (
           <SettingRow title={price().model} description={t("usage.price.rates", { input: price().input, output: price().output })}>
             <Button label={t("usage.price.edit")} testID="usage-price-edit" disabled={busy()} onPress={() => edit(price())} />

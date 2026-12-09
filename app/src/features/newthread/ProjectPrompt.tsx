@@ -2,7 +2,7 @@ import { signal, View, type KeyEvent, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
-import { localOnline, settings, workspaces } from "../../store/session";
+import { LOCAL, localOnline, settings, workspaces } from "../../store/session";
 import { githubAppAccess } from "../../store/settings";
 import { cloneProject, createNamedProject, lookupSourceRepository } from "../../store/threads";
 import type { ActionResult, ProjectView } from "../../store/types";
@@ -151,7 +151,7 @@ export function ProjectPromptHost() {
     }
     busy.set(false);
     close();
-    newChat(result.id);
+    newChat({ envId: LOCAL, projectId: result.id });
   };
   const create = async () => {
     const result = await createNamedProject(name().trim());
@@ -168,7 +168,7 @@ export function ProjectPromptHost() {
     }
     busy.set(false);
     close();
-    newChat(result.projectId);
+    newChat({ envId: LOCAL, projectId: result.projectId });
   };
   const submit = async () => {
     if (!ready()) return;

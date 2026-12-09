@@ -1,7 +1,6 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { reportAsync } from "../../shared/feedback";
-import { LOCAL } from "../../store/session";
 import { retryUpdates, updateBusy, updateMachine, updates } from "../../store/updates";
 import type { AgentMaintenanceView, UpdateMachineView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -113,18 +112,18 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
   );
 }
 
-export function AgentMaintenanceRows(props: { localAgent?: string }) {
+export function AgentMaintenanceRows(props: { envId: string; agentId?: string }) {
   const rows = () => updates().machines.flatMap((machine) => {
-    const localAgent = props.localAgent;
-    if (localAgent && machine.envId !== LOCAL) return [];
-    const candidates = localAgent ? machine.agents.filter((agent) => agent.agentId === localAgent) : machine.agents;
+    if (machine.envId !== props.envId) return [];
+    const agentId = props.agentId;
+    const candidates = agentId ? machine.agents.filter((agent) => agent.agentId === agentId) : machine.agents;
     return candidates.map((agent) => ({ machine, agent }));
   });
   return (
     <If when={rows().length > 0}>
       <SettingGroup label={t("updates.group")} testID="settings-agent-updates-group">
         <Each of={rows()} key={({ machine, agent }) => `${machine.envId}/${agent.agentId}`}>{(row) => (
-          <AgentUpdateRow machine={row().machine} agent={row().agent} showMachine={!props.localAgent} />
+          <AgentUpdateRow machine={row().machine} agent={row().agent} showMachine={!props.agentId} />
         )}</Each>
       </SettingGroup>
     </If>

@@ -3,7 +3,7 @@ import { isRenaming, startRename } from "../../../shared/rename";
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText, SwitchRow, Target } from "../rows";
-import { agentOf, agentsIn, environmentOf, LOCAL, projectKey, settings, workspaces, isLive } from "../../../store/session";
+import { agentOf, agentsIn, environmentOf, LOCAL, projectKey, settings, settingsIn, workspaces, isLive } from "../../../store/session";
 import { saveWorktreeLaunch, saveWorktreesDirectory, updateSettings } from "../../../store/settings";
 import { setProjectAgent, setProjectSparsePatterns } from "../../../store/threads";
 import type { FailureCode, ProjectView, WorktreeSubmodules } from "../../../store/types";
@@ -49,7 +49,7 @@ const submoduleWireValues: Record<WorktreeSubmodules, string> = {
 export const workspacesRows = () => [branchNamingEntry, addWorkspace, ...workspaces().flatMap((project) => [workspaceEntry(project), sparsePatternsEntry(project)]), cloneBase, cloneLayout, location, startFromOrigin, submodulesEntry, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
-  const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
+  const fallbackAgent = () => agentOf(settingsIn(props.project.envId).defaultAgentId, props.project.envId)?.name ?? "";
   return (
     <Row
       entry={workspaceEntry(props.project)}

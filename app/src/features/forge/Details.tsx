@@ -82,7 +82,7 @@ function DetailActions(props: { row: ForgeEntryView; kind: ForgeListKind }) {
     const workspace = project();
     if (!workspace) return;
     if (props.kind === "pullRequests") openPullRequestThread(workspace, props.row.url);
-    else startNewThreadFromIssue(workspace.projectId, props.row.url);
+    else startNewThreadFromIssue(workspace, props.row.url);
   }
   return (
     <View class="flex-row flex-wrap gap-1">
