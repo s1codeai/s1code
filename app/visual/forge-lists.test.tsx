@@ -19,6 +19,7 @@ for (const scenario of [
     await app.press("id:thread-pr-chip");
     await app.waitFor("id:pr-description");
     await app.screenshot(`${shots}-pr-entry-${scenario.locale}.png`);
+    await app.press("id:pr-panel-options");
     await app.press("id:pr-view-all");
     await app.waitFor("id:forge-page-pullRequests");
     await app.waitFor(`id:forge-row >> text:${pr}`);
@@ -101,6 +102,7 @@ test("save a view and retry a failed GitHub search", async () => {
   await app.waitFor("id:thread-issue-chip", { timeout: 10000 });
   await app.press("id:thread-issue-chip");
   await app.waitFor("id:issue-panel");
+  await app.press("id:issue-panel-options");
   await app.press("id:issue-view-all");
   await app.waitFor("id:forge-page-issues");
   await app.waitFor(`id:forge-row >> text:${issue}`);

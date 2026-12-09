@@ -19,6 +19,26 @@ meaning = "文件树开关"
 family = "window"
 
 [[icon]]
+name = "diff-stacked"
+meaning = "上下差异视图"
+family = "window"
+
+[[icon]]
+name = "diff-split"
+meaning = "左右差异视图"
+family = "window"
+
+[[icon]]
+name = "wrap-lines"
+meaning = "自动换行"
+family = "action"
+
+[[icon]]
+name = "ignore-whitespace"
+meaning = "忽略空白"
+family = "action"
+
+[[icon]]
 name = "maximize"
 meaning = "最大化面板"
 family = "window"
@@ -162,6 +182,11 @@ family = "action"
 [[icon]]
 name = "collapse-all"
 meaning = "全部折叠"
+family = "action"
+
+[[icon]]
+name = "expand-all"
+meaning = "全部展开"
 family = "action"
 
 [[icon]]
