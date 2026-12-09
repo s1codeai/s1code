@@ -6,8 +6,8 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use crate::live_tests;
 use crate::source::{files, relative};
+use crate::{changes, live_tests};
 
 pub const NSH_VERSION: &str = "0.7.2";
 const APP: &str = "app";
@@ -15,6 +15,12 @@ pub const NATIVE: &str = "app/ext/s1-native/Cargo.toml";
 const TARGET_DIR: &str = "app/target";
 const BUILD_OUT: &str = "app/.nsh/out";
 const ON_DEMAND: [&str; 3] = ["ext", ".nsh", "visual"];
+const TYPED_INPUTS: [&str; 4] = [
+    "app/",
+    "crates/s1-client-core/",
+    "crates/s1-protocol/",
+    "crates/s1-transport/",
+];
 const EXPECTED_WARNINGS: [&str; 2] = [
     "without a doc comment, which TSX sees in its declarations",
     "WebKitGTK 6.0 is not installed",
@@ -45,6 +51,41 @@ fn nsh_version() -> Result<String> {
         .find(|word| word.starts_with(|c: char| c.is_ascii_digit()))
         .map(str::to_owned)
         .context("could not read the version from `nsh --version`")
+}
+
+fn require_nsh() -> Result<()> {
+    let version = nsh_version()?;
+    if version != NSH_VERSION {
+        bail!(
+            "nsh {version} is installed but app/ext/s1-native pins nsh-core ={NSH_VERSION}. {}",
+            install_hint()
+        );
+    }
+    Ok(())
+}
+
+fn typecheck(root: &Path) -> Result<bool> {
+    step(
+        "nsh check app",
+        Command::new("nsh").args(["check", APP]).current_dir(root),
+    )
+}
+
+pub fn typecheck_changes(root: &Path) -> Result<bool> {
+    if env::var_os("CI").is_some() {
+        println!("nsh check: the CI App job runs it in check-app");
+        return Ok(true);
+    }
+    let Some(changes) = changes::since_upstream(root) else {
+        println!("nsh check: skipped, no merge base with origin/main");
+        return Ok(true);
+    };
+    if !changes.touches(&TYPED_INPUTS) {
+        println!("nsh check: skipped, nothing under app/ or the crates s1-native uses changed");
+        return Ok(true);
+    }
+    require_nsh()?;
+    typecheck(root)
 }
 
 fn cargo() -> Command {
@@ -195,7 +236,7 @@ pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool>
         } else {
             None
         };
-    let mut passed = true;
+    let mut failed = Vec::new();
     for file in selected {
         if live_tests::LIVE_TESTS.contains(&file.as_str()) {
             let mut runner = Command::new(root.join("scripts/shots.sh"));
@@ -203,7 +244,10 @@ pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool>
             if let Some(target) = &target {
                 runner.arg(target);
             }
-            passed &= step(&format!("isolated {file}"), &mut runner)?;
+            let label = format!("isolated {file}");
+            if !step(&label, &mut runner)? {
+                failed.push(label);
+            }
             continue;
         }
         let home = tempfile::Builder::new().prefix("s1.").tempdir_in("/tmp")?;
@@ -221,28 +265,28 @@ pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool>
             command.args(["--target", target]);
             label.push_str(&format!(" --target {target}"));
         }
-        passed &= step(&label, &mut command)?;
+        if !step(&label, &mut command)? {
+            failed.push(label);
+        }
     }
-    Ok(passed)
+    if !failed.is_empty() {
+        eprintln!("check-app: {} test file(s) failed:", failed.len());
+        for label in &failed {
+            eprintln!("  {label}");
+        }
+    }
+    Ok(failed.is_empty())
 }
 
 pub fn run(root: &Path) -> Result<bool> {
-    let version = nsh_version()?;
-    if version != NSH_VERSION {
-        bail!(
-            "nsh {version} is installed but app/ext/s1-native pins nsh-core ={NSH_VERSION}. {}",
-            install_hint()
-        );
-    }
+    require_nsh()?;
     let passed = step(
         "cargo fmt (s1-native)",
         cargo()
             .args(["fmt", "--check", "--manifest-path", NATIVE])
             .current_dir(root),
-    )? && step(
-        "nsh check app",
-        Command::new("nsh").args(["check", APP]).current_dir(root),
-    )? && build(root)?
+    )? && typecheck(root)?
+        && build(root)?
         && step(
             "cargo clippy (s1-native)",
             cargo()
