@@ -459,7 +459,7 @@ export function DiffPanel(props: { width: number }) {
         )}
       </If>
       <If when={currentThread()}>
-        {(thread) => <View class="min-h-10 shrink-0 flex-row items-center gap-2 border-b border-line-1 py-1 pl-3 pr-2">
+        {(thread) => <View class="h-10 shrink-0 flex-row items-center gap-2 border-b border-line-1 pl-3 pr-2">
           <If when={totals().added + totals().removed > 0}>
             <View testID="diff-totals" class="min-w-0 shrink flex-row items-center gap-2">
               <Txt size="small" tone="3" lines={1} shrink>{tn("thread.filesChanged", loaded()?.files.length ?? 0)}</Txt>
@@ -467,7 +467,7 @@ export function DiffPanel(props: { width: number }) {
             </View>
           </If>
           <View class="flex-1" />
-          <View class="w-[220px] min-w-0 shrink"><GitActions thread={thread()} changes /></View>
+          <View class="min-w-0 shrink flex-row justify-end"><GitActions thread={thread()} changes /></View>
         </View>}
       </If>
       <If when={loaded()} else={

@@ -25,12 +25,25 @@ export function MoreNote(props: { count: number }) {
 
 const rowSurface = "rounded-lg transition-colors duration-100 hover:bg-surface-2 active:bg-surface-2 aria-expanded:bg-surface-2";
 const splitSurface = "rounded-lg transition-colors duration-100";
+const pillSurface = "group h-7 max-w-full shrink flex-row items-center rounded-full border border-line-2 bg-raised";
 const rowFocus = `${focusRing} ring-inset ring-offset-1`;
 
-function RowChevron() {
+function RowChevron(props: { compact?: boolean }) {
   return (
-    <View class="min-h-8 w-8 shrink-0 items-center justify-center">
-      <Icon name="chevron-down" size={16} tone="4" />
+    <View class="shrink-0 items-center justify-center" classList={{ "min-h-8 w-8": !props.compact, "h-[26px] w-7": props.compact === true }}>
+      <Icon name="chevron-down" size={props.compact ? 14 : 16} tone={props.compact ? "3" : "4"} />
+    </View>
+  );
+}
+
+function PillBody(props: { icon: IconName; label: string; detail?: JSX.Element; busy?: boolean; success?: boolean }) {
+  return (
+    <View class="h-[26px] min-w-0 flex-row items-center gap-1.5 pl-2.5 pr-2">
+      <If when={props.busy} else={<Icon name={props.icon} size={14} tone={props.success ? "success" : "3"} hoverTone="1" />}>
+        <Glyph kind="spin" />
+      </If>
+      <Txt tone="2" hoverTone="1" lines={1} shrink>{props.label}</Txt>
+      {props.detail}
     </View>
   );
 }
@@ -160,6 +173,7 @@ export function SplitRow(props: {
   busy?: boolean;
   success?: boolean;
   middle?: boolean;
+  compact?: boolean;
   detail?: JSX.Element;
   onPress?: () => void;
   renderControl?: (body: JSX.Element) => JSX.Element;
@@ -167,20 +181,28 @@ export function SplitRow(props: {
 }) {
   const open = signal(false);
   const menuOpen = () => open() && !props.menuDisabled;
-  const body = <RowBody icon={props.icon} label={props.label} subtitle={props.subtitle}
-    detail={props.detail} busy={props.busy} success={props.success} middle={props.middle} />;
+  const compact = () => props.compact === true;
+  const body = compact()
+    ? <PillBody icon={props.icon} label={props.label} detail={props.detail} busy={props.busy} success={props.success} />
+    : <RowBody icon={props.icon} label={props.label} subtitle={props.subtitle}
+      detail={props.detail} busy={props.busy} success={props.success} middle={props.middle} />;
   const menuTip = () => props.menuTooltip && !menuOpen() ? <Tip label={props.menuTooltip} detailRow /> : undefined;
+  const tip = () => {
+    const text = props.tooltip ?? (compact() ? props.subtitle : undefined);
+    return text && text !== props.label ? text : undefined;
+  };
   return (
-    <View class={`group w-full flex-row items-center ${splitSurface}`} classList={{ "bg-surface-2": props.busy === true }}>
-      <View class="min-h-8 min-w-0 flex-1 flex-row items-stretch">
+    <View class={compact() ? pillSurface : `group w-full flex-row items-center ${splitSurface}`}
+      classList={{ "bg-surface-2": props.busy === true && !compact() }}>
+      <View class="min-w-0 flex-row items-stretch" classList={{ "min-h-8 flex-1": !compact(), shrink: compact() }}>
         <If when={props.renderControl} else={
           <Pressable
-            shape="detailPrimary"
+            shape={compact() ? "pillPrimary" : "detailPrimary"}
             keepDisabledOpacity={props.busy || Boolean(props.subtitle)}
             label={props.accessibilityLabel ?? props.label}
             testID={props.testID}
             disabled={props.disabled}
-            tooltip={props.tooltip ? <Tip label={props.tooltip} detailRow /> : undefined}
+            tooltip={tip() ? <Tip label={tip() ?? ""} detailRow={!compact()} /> : undefined}
             onPress={() => { if (!props.disabled) props.onPress?.(); }}
           >
             {body}
@@ -189,8 +211,8 @@ export function SplitRow(props: {
           {(render) => render()(body)}
         </If>
       </View>
-      <View class="h-4 w-px shrink-0 bg-line-1 transition-opacity duration-100 group-hover:opacity-100"
-        classList={{ "opacity-0": !menuOpen() }} />
+      <View class="h-4 w-px shrink-0 bg-line-1 transition-opacity duration-100"
+        classList={{ "opacity-0": !compact() && !menuOpen(), "group-hover:opacity-100": !compact() }} />
       <If when={props.menuDisabled} else={
         <Menu
           label={props.menuLabel}
@@ -199,16 +221,17 @@ export function SplitRow(props: {
           onOpenChange={open.set}
           trigger={
             <View testID={props.triggerTestID} accessibilityLabel={props.menuLabel} tooltip={menuTip()}
-              class={`shrink-0 rounded-r-lg transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 ${rowFocus}`}>
-              <RowChevron />
+              class={`shrink-0 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 ${rowFocus}`}
+              classList={{ "rounded-r-lg": !compact(), "rounded-r-full": compact() }}>
+              <RowChevron compact={compact()} />
             </View>
           }
         >
           {props.children}
         </Menu>
       }>
-        <Pressable shape="detailArrow" label={props.menuLabel} disabled testID={props.triggerTestID} tooltip={menuTip()} onPress={() => {}}>
-          <RowChevron />
+        <Pressable shape={compact() ? "pillArrow" : "detailArrow"} label={props.menuLabel} disabled testID={props.triggerTestID} tooltip={menuTip()} onPress={() => {}}>
+          <RowChevron compact={compact()} />
         </Pressable>
       </If>
     </View>
