@@ -50,7 +50,8 @@ impl Engine {
         &self,
         params: ProjectCreateParams,
     ) -> Result<ProjectSummary, RpcError> {
-        let root = canonical_dir(&params.workspace_root, std::env::var_os("HOME").as_deref())?;
+        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+        let root = canonical_dir(&params.workspace_root, home.as_deref())?;
         let name = params.name.unwrap_or_else(|| {
             Path::new(&root)
                 .file_name()

@@ -151,12 +151,13 @@ impl Credentials {
     pub(super) fn gh(&self, env: &Env) -> GitCommand {
         let cwd = env
             .get("HOME")
+            .or_else(|| env.get("USERPROFILE"))
             .map(Path::new)
             .filter(|p| p.is_dir())
-            .unwrap_or(Path::new("/"));
+            .unwrap_or(Path::new(if cfg!(windows) { "." } else { "/" }));
         let mut command = GitCommand::gh(cwd);
         command = command.env("PATH", self.path().unwrap_or_default());
-        for key in ["HOME", "GH_CONFIG_DIR"] {
+        for key in ["HOME", "USERPROFILE", "APPDATA", "GH_CONFIG_DIR"] {
             if let Some(value) = env.get(key) {
                 command = command.env(key, value);
             }

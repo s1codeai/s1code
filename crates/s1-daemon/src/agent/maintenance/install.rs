@@ -441,7 +441,7 @@ fn npm_prefix(real: &Path, package: &str) -> Option<PathBuf> {
 }
 
 fn absolute_home(env: &Env) -> Option<PathBuf> {
-    let home = PathBuf::from(env.get("HOME")?);
+    let home = PathBuf::from(env.get("HOME").or_else(|| env.get("USERPROFILE"))?);
     home.is_absolute().then_some(home)
 }
 

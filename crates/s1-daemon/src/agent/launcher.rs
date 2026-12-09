@@ -181,7 +181,7 @@ impl Launcher {
         if matches!(
             spec.kind,
             AgentKind::Claude | AgentKind::Agy | AgentKind::Codex
-        ) && let Some(home) = env.get("HOME")
+        ) && let Some(home) = env.get("HOME").or_else(|| env.get("USERPROFILE"))
             && let Some(path) = s1_provider::shell_env::merge_path_entries(
                 env.get("PATH").map(String::as_str),
                 Some(&Path::new(home).join(".local/bin").to_string_lossy()),

@@ -473,6 +473,7 @@ fn scan(engine: &Engine) -> Scan {
             .launcher()
             .env()
             .get("HOME")
+            .or_else(|| engine.launcher().env().get("USERPROFILE"))
             .map(PathBuf::from)
             .map(|p| p.canonicalize().unwrap_or(p)),
         base: engine.home().canonicalize().ok(),

@@ -271,6 +271,7 @@ impl Engine {
             .launcher()
             .env()
             .get("HOME")
+            .or_else(|| self.launcher().env().get("USERPROFILE"))
             .map(PathBuf::from)
             .filter(|path| path.is_dir())
             .unwrap_or_else(|| self.home());
