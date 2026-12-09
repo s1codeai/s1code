@@ -1,6 +1,6 @@
 import { View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { translate } from "../../i18n/locale";
+import { desktopText, translate } from "../../i18n/locale";
 import { persist, reveal } from "../../shared/feedback";
 import type { ActionResult } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
@@ -139,7 +139,7 @@ export function PathRow(props: { entry: SettingEntry; path: string; display?: st
       </View>
       <CopyIconButton size={26} iconSize={14} label={t("settings.env.copy")} tip={{ placement: "top" }} text={() => props.path} />
       <If when={props.reveal !== false}>
-        <IconButton icon="external" size={26} iconSize={14} label={t("settings.env.reveal")} tip={{ placement: "top" }} onPress={() => reveal(props.path)} />
+        <IconButton icon="external" size={26} iconSize={14} label={desktopText("settings.env.reveal")} tip={{ placement: "top" }} onPress={() => reveal(props.path)} />
       </If>
     </Row>
   );

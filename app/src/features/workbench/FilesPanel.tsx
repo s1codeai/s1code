@@ -1,5 +1,6 @@
 import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
+import { desktopText } from "../../i18n/locale";
 import { watch } from "../../lib/reactive";
 import { currentThread } from "../../store/selection";
 import { absolutePath, rootOf } from "../../store/session";
@@ -35,7 +36,7 @@ function FileMenu(props: { thread: ThreadView; path: string; dir: boolean }) {
         <MenuItem label={t("files.openInEditor")} onSelect={() => openInEditor(props.thread, undefined, props.path)} />
       </If>
       <If when={opensLocally(props.thread)}>
-        <MenuItem label={t("files.revealInFinder")} onSelect={() => openInEditor(props.thread, "finder", props.path)} />
+        <MenuItem label={desktopText("files.revealInFinder")} onSelect={() => openInEditor(props.thread, "finder", props.path)} />
       </If>
       <If when={canOpenEditor(props.thread)}>
         <MenuSeparator />

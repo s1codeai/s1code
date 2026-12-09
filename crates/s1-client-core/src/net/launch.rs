@@ -23,17 +23,26 @@ pub async fn with_application_home<T>(home: PathBuf, task: impl Future<Output = 
 }
 
 pub fn application_home() -> Option<PathBuf> {
+    let with_fake = option_env!("S1_MACOS_PACKAGE") == Some("demo")
+        || (cfg!(windows)
+            && (option_env!("S1_PACKAGE_FLAVOR") == Some("demo")
+                || option_env!("S1_WINDOWS_PACKAGE") == Some("demo")));
     CLIENT_HOME
         .try_with(Clone::clone)
         .ok()
-        .or_else(|| default_home(option_env!("S1_MACOS_PACKAGE") == Some("demo")))
+        .or_else(|| default_home(with_fake))
 }
 
 pub fn default_home(with_fake: bool) -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("S1_HOME").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(home));
     }
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(home_directory(with_fake)))
+    let home = std::env::var_os("HOME");
+    #[cfg(windows)]
+    let home = home
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()));
+    home.map(|home| PathBuf::from(home).join(home_directory(with_fake)))
 }
 
 fn home_directory(with_fake: bool) -> &'static str {
@@ -53,9 +62,15 @@ pub fn find_program(candidates: &[PathBuf], name: &str) -> Option<PathBuf> {
     if let Some(found) = candidates.iter().find(|p| p.is_file()) {
         return Some(found.clone());
     }
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let executable = if cfg!(windows) && !name.to_ascii_lowercase().ends_with(suffix) {
+        std::borrow::Cow::Owned(format!("{name}{suffix}"))
+    } else {
+        std::borrow::Cow::Borrowed(name)
+    };
     std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path)
-            .map(|dir| dir.join(name))
+            .map(|dir| dir.join(executable.as_ref()))
             .find(|p| p.is_file())
     })
 }
@@ -84,6 +99,13 @@ pub fn spawn_daemon(launch: &DaemonLaunch, socket: &Path) -> std::io::Result<()>
     {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
     }
     let mut child = command.spawn()?;
     std::thread::Builder::new()

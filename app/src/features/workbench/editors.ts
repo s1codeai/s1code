@@ -1,10 +1,11 @@
-import { openUrl, signal } from "nsh";
+import { openUrl, platform, signal } from "nsh";
 import { t } from "nsh/i18n";
+import { desktopText } from "../../i18n/locale";
 import { persisted } from "../../lib/persisted";
 import { task } from "../../lib/reactive";
 import type { ThreadView, EditorKind, EditorView } from "../../store/types";
 import { editorList, editorOpen } from "../../store/workbench";
-import { reportAsync } from "../../shared/feedback";
+import { reportAsync, reveal } from "../../shared/feedback";
 import { absolutePath, environmentOf, LOCAL, rootOf } from "../../store/session";
 import { showToast } from "../../ui/Toast";
 
@@ -16,7 +17,7 @@ const editorLabels: Record<EditorKind, () => string> = {
   xcode: () => t("editor.xcode"),
   sublime: () => t("editor.sublime"),
   intellij: () => t("editor.intellij"),
-  finder: () => t("editor.finder"),
+  finder: () => desktopText("editor.finder"),
   terminal: () => t("editor.terminal"),
 };
 
@@ -133,5 +134,10 @@ export function openInEditor(thread: ThreadView, kind?: EditorKind, path?: strin
   }
   const chosen: EditorKind = kind ?? preferredEditor()?.kind ?? "finder";
   if (remember) preferred.set(chosen);
+  if (chosen === "finder" && platform.os === "windows") {
+    const target = path === undefined ? rootOf(thread) : absolutePath(thread, path);
+    if (target) reveal(target);
+    return;
+  }
   void reportAsync(editorOpen(thread, chosen, path));
 }

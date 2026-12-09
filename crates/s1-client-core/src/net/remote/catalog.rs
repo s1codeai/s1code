@@ -76,14 +76,14 @@ mod platform {
         Ok(dir.join(format!("{id}.json")))
     }
     fn lock(dir: &Path) -> Result<std::fs::File, Failure> {
+        #[cfg(unix)]
         use std::os::unix::fs::OpenOptionsExt;
         std::fs::create_dir_all(dir).map_err(|_| Failure::Storage)?;
-        let lock = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let lock = options
             .open(dir.join(".lock"))
             .map_err(|_| Failure::Storage)?;
         lock.lock().map_err(|_| Failure::Storage)?;
@@ -151,6 +151,7 @@ mod platform {
         use super::*;
         #[test]
         fn reloads_and_repairs_one_private_file_per_identity() {
+            #[cfg(unix)]
             use std::os::unix::fs::PermissionsExt;
             let dir = tempfile::tempdir().unwrap();
             let mut row = Saved {
@@ -178,6 +179,7 @@ mod platform {
             let rows = read(dir.path()).unwrap().entries;
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].label, "Renamed");
+            #[cfg(unix)]
             assert_eq!(
                 file(dir.path(), &row.id)
                     .unwrap()

@@ -100,6 +100,10 @@ env.local:
   en: "This Mac"
   zh-CN: "本机"
 
+env.thisPC:
+  en: "This PC"
+  zh-CN: "此电脑"
+
 top.openSidebar:
   en: "Open sidebar"
   zh-CN: "打开左栏"
@@ -3134,6 +3138,10 @@ editor.finder:
   en: "Finder"
   zh-CN: "访达"
 
+editor.explorer:
+  en: "File Explorer"
+  zh-CN: "文件资源管理器"
+
 editor.terminal:
   en: "Terminal"
   zh-CN: "终端"
@@ -3368,6 +3376,10 @@ files.openInEditor:
 files.revealInFinder:
   en: "Reveal in Finder"
   zh-CN: "在访达中显示"
+
+files.revealInExplorer:
+  en: "Show in File Explorer"
+  zh-CN: "在文件资源管理器中显示"
 
 files.copyPath:
   en: "Copy path"
@@ -5155,6 +5167,10 @@ settings.provider.variableCount:
 
 settings.provider.detected:
   en: "Detected on this Mac"
+  zh-CN: "本机已检测到"
+
+settings.provider.detectedOnPC:
+  en: "Detected on this PC"
   zh-CN: "本机已检测到"
 
 settings.provider.notInstalledGroup:

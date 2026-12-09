@@ -24,24 +24,24 @@ pub fn history_failed(error: RpcError) -> ActionResult {
 }
 
 #[cfg(debug_assertions)]
-fn dev_candidates(list: &mut Vec<PathBuf>) {
+fn dev_candidates(list: &mut Vec<PathBuf>, executable: &str) {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    list.push(root.join("target/debug/s1-daemon"));
-    list.push(root.join("target/release/s1-daemon"));
+    list.push(root.join("target/debug").join(executable));
+    list.push(root.join("target/release").join(executable));
 }
 
 #[cfg(not(debug_assertions))]
-fn dev_candidates(_list: &mut Vec<PathBuf>) {}
+fn dev_candidates(_list: &mut Vec<PathBuf>, _executable: &str) {}
 
-fn candidates() -> Vec<PathBuf> {
+fn candidates(executable: &str) -> Vec<PathBuf> {
     let mut list = Vec::new();
     if let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(PathBuf::from))
     {
-        list.push(dir.join("s1-daemon"));
+        list.push(dir.join(executable));
     }
-    dev_candidates(&mut list);
+    dev_candidates(&mut list, executable);
     list
 }
 
@@ -60,8 +60,9 @@ pub fn start() -> ActionResult {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| net::default_socket_path(&home));
-    let program =
-        net::find_program(&candidates(), "s1-daemon").unwrap_or_else(|| PathBuf::from("s1-daemon"));
+    let executable = format!("s1-daemon{}", std::env::consts::EXE_SUFFIX);
+    let program = net::find_program(&candidates(&executable), &executable)
+        .unwrap_or_else(|| PathBuf::from(executable));
     let config = SessionConfig {
         socket,
         launch: Some(DaemonLaunch::new(program, home)),

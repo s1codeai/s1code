@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { platform, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText } from "../rows";
 import { agents, settings, isLive } from "../../../store/session";
@@ -8,6 +8,8 @@ import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { permissionHint, permissionLabel } from "../../composer/Composer";
 import { supportedMode } from "../../composer/permission";
 import { persist } from "../../../shared/feedback";
+import { sendShortcuts } from "../../../shared/shortcuts";
+import { keyParts } from "../../../ui/keys";
 import { defaultPrefs, prefs, setPref } from "../prefs";
 
 const rows = {
@@ -74,7 +76,7 @@ export function ChatPage() {
             value={prefs().sendKey}
             options={[
               { value: "enter", label: t("settings.sendEnter"), testID: "send-enter" },
-              { value: "mod-enter", label: t("settings.sendModEnter"), testID: "send-mod-enter" },
+              { value: "mod-enter", label: platform.os === "windows" ? keyParts(sendShortcuts["mod-enter"]).join("+") : t("settings.sendModEnter"), testID: "send-mod-enter" },
             ]}
             onChange={(value) => persist(setPref("sendKey", value))}
           />

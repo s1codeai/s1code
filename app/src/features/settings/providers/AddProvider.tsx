@@ -1,5 +1,6 @@
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { desktopText } from "../../../i18n/locale";
 import { task, watch } from "../../../lib/reactive";
 import { saveProvider } from "../../../store/settings";
 import { agents, localOnline } from "../../../store/session";
@@ -141,7 +142,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
       </If>
       <If when={stage() === "choose"}>
         <View class="gap-5" testID="provider-choose">
-          <DriverTiles title={t("settings.provider.detected")} kinds={drivers.filter((driver) => firstInstance(driver)?.health?.installed && !missing(driver))} select={select} />
+          <DriverTiles title={desktopText("settings.provider.detected")} kinds={drivers.filter((driver) => firstInstance(driver)?.health?.installed && !missing(driver))} select={select} />
           <DriverTiles title={t("settings.provider.notInstalledGroup")} kinds={drivers.filter(missing)} select={select} />
           <DriverTiles title={t("settings.provider.localDrivers")} kinds={drivers.filter(unknown)} select={select} />
         </View>

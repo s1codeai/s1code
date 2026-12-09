@@ -810,7 +810,13 @@ impl Client {
             .arg(&path)
             .spawn()
             .is_ok();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        return std::process::Command::new("explorer.exe")
+            .arg("/select,")
+            .arg(path.replace('/', "\\"))
+            .spawn()
+            .is_ok();
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             let _ = path;
             false

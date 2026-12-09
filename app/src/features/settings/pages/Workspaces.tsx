@@ -1,7 +1,8 @@
 import { showWorktreeSettingsFirst } from "../../../shared/dialogs";
 import { isRenaming, startRename } from "../../../shared/rename";
-import { View } from "nsh";
+import { platform, View } from "nsh";
 import { t } from "nsh/i18n";
+import { desktopText } from "../../../i18n/locale";
 import { Row, SelectRow, settingText, SwitchRow, Target } from "../rows";
 import { agentOf, agentsIn, environmentOf, LOCAL, projectKey, settings, workspaces, isLive } from "../../../store/session";
 import { saveWorktreeLaunch, saveWorktreesDirectory, updateSettings } from "../../../store/settings";
@@ -28,7 +29,11 @@ const addWorkspace = settingText("settings.workspace.add");
 const workspaceEntry = (project: ProjectView) => settingText("settings.workspace.agent", {
   scope: project.projectId,
   context: project.name,
-  aliases: ["settings.workspace.rename", "settings.workspace.reveal", "settings.workspace.remove"],
+  aliases: [
+    "settings.workspace.rename",
+    platform.os === "windows" ? "files.revealInExplorer" : "settings.workspace.reveal",
+    "settings.workspace.remove",
+  ],
   keywords: [project.name],
 });
 const sparsePatternsEntry = (project: ProjectView) => settingText("settings.workspace.sparsePatterns", {
@@ -92,7 +97,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
       >
         <MenuItem label={t("settings.workspace.rename")} disabled={!isLive()} onSelect={() => startRename(props.project.projectId, "settings")} />
         <If when={props.project.envId === LOCAL}>
-          <MenuItem label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
+          <MenuItem label={desktopText("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
           <MenuItem label={t("settings.repository.title")} onSelect={() => openRepositorySettings(props.project.projectId)} />
           <MenuItem label={sparsePatternsEntry(props.project).label()} testID="workspace-menu-sparse-patterns"
             onSelect={() => openSetting("workspaces", sparsePatternsEntry(props.project).id)} />

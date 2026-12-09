@@ -1,5 +1,6 @@
-import { View } from "nsh";
+import { platform, View } from "nsh";
 import { t } from "nsh/i18n";
+import { desktopText } from "../../../i18n/locale";
 import { PathRow, Row, settingText, SwitchRow, Target } from "../rows";
 import { formatDuration } from "../../../i18n/format";
 import { saveMaintenance } from "../../../store/settings";
@@ -24,7 +25,7 @@ import { MachineUpdateButton, UpdateSubtitle } from "../../updates/SettingsUpdat
 import { useRelayAvailability } from "../../environments/map/relayAvailability";
 
 const rows = {
-  restart: settingText("settings.env.restart", { aliases: ["settings.env.thisMac"] }),
+  restart: settingText("settings.env.restart", { aliases: [platform.os === "windows" ? "env.thisPC" : "settings.env.thisMac"] }),
   process: settingText("settings.env.process", { keywords: ["pid"] }),
   dataDir: settingText("settings.env.dataDir", { aliases: ["settings.env.details"] }),
   file: settingText("settings.env.settingsFile"),
@@ -82,7 +83,7 @@ function LocalDetails() {
   return (
     <Row
       entry={rows.restart}
-      title={t("settings.env.thisMac")}
+      title={desktopText("settings.env.thisMac")}
       detail={
         <View class="gap-0.5">
           <View class="flex-row items-center gap-1.5">

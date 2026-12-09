@@ -1,5 +1,6 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { desktopText } from "../../i18n/locale";
 import { toggled } from "../../lib/collections";
 import {
   agentsIn,
@@ -73,7 +74,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
     <>
       <MenuItem icon="new-chat" label={t("nav.newChat")} disabled={source() === "pending"} onSelect={() => newChat(props.project.projectId, props.project.envId)} testID="workspace-menu-new" />
       <If when={props.project.envId === LOCAL}>
-        <MenuItem icon="external" label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} testID="workspace-menu-reveal" />
+        <MenuItem icon="external" label={desktopText("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} testID="workspace-menu-reveal" />
       </If>
       <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(props.project.workspaceRoot)} testID="workspace-menu-copy" />
       <MenuItem icon="rename" label={t("settings.workspace.rename")} disabled={!isLive()} onSelect={() => startRename(props.project.projectId, "row")} testID="workspace-menu-rename" />
