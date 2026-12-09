@@ -32,7 +32,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
-          APP_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|lib/(web-proxy|dev-instance)\.mjs)|app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|xtask/src/(check_app|live_tests|test_ids|source)\.rs$|Cargo\.(toml|lock)$|\.cargo/config\.toml$|\.github/workflows/ci\.yml$)
+          APP_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|package-windows\.ps1|lib/(web-proxy|dev-instance)\.mjs)|app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|xtask/src/(check_app|live_tests|test_ids|source)\.rs$|Cargo\.(toml|lock)$|\.cargo/config\.toml$|\.github/workflows/ci\.yml$)
         run: |
           range=""
           if [ "$EVENT" = pull_request ]; then
@@ -134,9 +134,7 @@ jobs:
   windows:
     name: Windows
     runs-on: windows-latest
-    timeout-minutes: 45
-    env:
-      NSH_VERSION: 0.7.2
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -151,6 +149,21 @@ jobs:
       - name: Test workspace on Windows
         shell: pwsh
         run: cargo test --locked -p s1-wire -p s1-protocol -p s1-transport -p s1-provider -p s1-client-core -p s1-claude -p s1-codex -p s1-opencode -p s1-acp -p s1-pi -p s1-daemon
+
+  windows-app:
+    name: Windows App
+    needs: changes
+    if: needs.changes.outputs.app != 'false'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      NSH_VERSION: 0.7.2
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-app
       - id: nsh-cache-win
         uses: actions/cache@v4
         with:
@@ -176,8 +189,9 @@ jobs:
       - name: Package Windows desktop app
         shell: pwsh
         env:
-          CARGO_PROFILE_RELEASE_LTO: thin
+          CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+          NSH_VERBOSE: "1"
         run: |
           & scripts/package-windows.ps1
           & target\windows\s1code\s1-daemon.exe --version
@@ -191,7 +205,7 @@ jobs:
   check:
     name: Check
     if: always()
-    needs: [changes, rust, app, windows]
+    needs: [changes, rust, app, windows, windows-app]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -205,4 +219,6 @@ jobs:
             and .windows.result == "success"
             and (.app.result == "success"
               or (.app.result == "skipped" and .changes.outputs.app == "false"))
+            and (."windows-app".result == "success"
+              or (."windows-app".result == "skipped" and .changes.outputs.app == "false"))
           ' > /dev/null
