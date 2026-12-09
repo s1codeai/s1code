@@ -257,7 +257,13 @@ pub(super) async fn development_edit(
     after: &str,
     turn: u32,
 ) -> io::Result<(String, String)> {
-    let source = development_read(cwd, path).await?.replace("\r\n", "\n");
+    let raw = development_read(cwd, path).await?;
+    let crlf = raw.contains("\r\n");
+    let source = if crlf {
+        raw.replace("\r\n", "\n")
+    } else {
+        raw.clone()
+    };
     if source.contains(after) {
         return Ok((source.clone(), source));
     }
@@ -265,7 +271,12 @@ pub(super) async fn development_edit(
         return Err(io::Error::other("The baseline no longer matches this edit"));
     }
     let updated = source.replacen(before, after, 1);
-    development_write(cwd, path, updated.as_bytes(), turn).await?;
+    let written = if crlf {
+        updated.replace('\n', "\r\n")
+    } else {
+        updated.clone()
+    };
+    development_write(cwd, path, written.as_bytes(), turn).await?;
     Ok((source, updated))
 }
 

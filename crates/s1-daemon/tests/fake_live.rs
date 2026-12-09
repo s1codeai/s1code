@@ -179,6 +179,10 @@ fn copy_tree(src: &Path, dst: &Path) {
             let entry = entry.unwrap();
             copy_tree(&entry.path(), &dst.join(entry.file_name()));
         }
+    } else if src.file_name().and_then(|name| name.to_str()) != Some("crlf.env")
+        && let Ok(text) = std::fs::read_to_string(src)
+    {
+        std::fs::write(dst, text.replace("\r\n", "\n")).unwrap();
     } else {
         std::fs::copy(src, dst).unwrap();
     }
