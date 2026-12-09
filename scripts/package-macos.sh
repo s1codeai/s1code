@@ -25,9 +25,9 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 case "$arch" in
-  arm64) targets=(aarch64-apple-darwin) ;;
-  x86_64) targets=(x86_64-apple-darwin) ;;
-  universal) targets=(aarch64-apple-darwin x86_64-apple-darwin) ;;
+  arm64) targets=(aarch64-apple-darwin); label=arm64 ;;
+  x86_64) targets=(x86_64-apple-darwin); label=x64 ;;
+  universal) targets=(aarch64-apple-darwin x86_64-apple-darwin); label=universal ;;
   *) echo "$usage" >&2; exit 2 ;;
 esac
 if [[ "$(uname -s)" != Darwin ]]; then
@@ -63,7 +63,8 @@ for target in "${targets[@]}"; do
   daemons+=("$build/$target/release/s1-daemon")
 done
 lipo -create "${daemons[@]}" -output "$stage/s1-daemon"
-CARGO_TARGET_DIR="$build" CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=true \
+CARGO_TARGET_DIR="$build" CARGO_PROFILE_RELEASE_LTO="${CARGO_PROFILE_RELEASE_LTO:-fat}" \
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-1}" CARGO_PROFILE_RELEASE_STRIP=true \
   S1_MACOS_PACKAGE="$flavor" nsh package app --out "$stage" --arch "$arch" \
   --app-version "$version" --build "${S1_APP_BUILD:-1}" "${package_args[@]}"
 
@@ -84,5 +85,5 @@ fi
 mv "$bundle" "$out/"
 printf '%s\n' "$out/$name.app"
 if [[ "$dmg" == true ]]; then
-  "$root/scripts/package-dmg.sh" "$out/$name.app" "$out/s1code-macos-$arch.dmg"
+  "$root/scripts/package-dmg.sh" "$out/$name.app" "$out/s1code-macos-$label.dmg"
 fi
