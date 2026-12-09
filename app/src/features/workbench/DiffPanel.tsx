@@ -66,7 +66,7 @@ function ScopeMenu(props: { retry: () => void }) {
   const turns = () => panelTurns();
   const commits = () => history()?.commits ?? [];
   return (
-    <Menu label={t("diff.scope.label")} width="narrow" testID="diff-scope" trigger={<MenuTrigger variant="inline" label={scopeLabel()} testID="diff-scope-trigger" />}>
+    <Menu label={t("diff.scope.label")} width="narrow" testID="diff-scope" trigger={<MenuTrigger variant="toolbar" label={scopeLabel()} testID="diff-scope-trigger" />}>
       <MenuItem label={t("diff.scope.base")} checkable checked={scope() === "base"} testID="diff-scope-base" onSelect={() => requestDiffScope("base")} />
       <MenuItem label={t("diff.scope.uncommitted")} checkable checked={scope() === "uncommitted"} testID="diff-scope-uncommitted" onSelect={() => requestDiffScope("uncommitted")} />
       <MenuItem label={t("diff.scope.latestTurn")} checkable checked={scope() === "turn" && turnId() === null} testID="diff-scope-turn" onSelect={() => requestDiffScope("turn")} />
@@ -125,11 +125,8 @@ function BaseMenu(props: { thread: ThreadView; retry: () => void }) {
     });
   };
   return (
-    <View class="min-w-0 shrink flex-row items-center gap-1">
-      <Txt size="small" tone="4">
-        {t("diff.against")}
-      </Txt>
-      <Menu label={t("diff.base")} width="narrow" testID="diff-base" trigger={<MenuTrigger variant="inline" label={current() || t("diff.auto")} testID="diff-base-trigger" />}>
+    <View class="min-w-0 shrink flex-row items-center">
+      <Menu label={t("diff.base")} width="narrow" testID="diff-base" trigger={<MenuTrigger variant="toolbar" leading={<Txt size="small" tone="4">{t("diff.against")}</Txt>} label={current() || t("diff.auto")} testID="diff-base-trigger" />}>
         <MenuItem label={t("diff.auto")} description={refs()?.defaultBase ?? undefined} checkable checked={baseFor(props.thread) === undefined} onSelect={() => choose(null)} />
         <If when={refs()?.error}>
           <MenuItem label={t("diff.retryRefs")} onSelect={props.retry} />
@@ -179,7 +176,7 @@ function DiffMenuItems(props: { items: DiffCommand[] }) {
   return (
     <Each of={props.items} key={(item) => item.id}>
       {(item) => <MenuItem label={item().menuLabel?.() ?? item().label()} checkable={item().selected !== undefined} checked={item().selected?.()}
-        disabled={item().disabled?.()} trailing={<Kbd keys={item().shortcut} />} closeOnSelect={item().selected === undefined}
+        disabled={item().disabled?.()} trailing={<Kbd keys={item().shortcut} />} checkSlot closeOnSelect={item().selected === undefined}
         onSelect={item().run} testID={item().id} />}
     </Each>
   );
@@ -448,10 +445,12 @@ export function DiffPanel(props: { width: number }) {
       <If when={currentThread()}>
         {(thread) => (
           <PanelBar testID="diff-toolbar">
-            <ScopeMenu retry={reloadMenus} />
-            <If when={scope() === "base"}>
-              <BaseMenu thread={thread()} retry={reloadMenus} />
-            </If>
+            <View class="-ml-0.5 min-w-0 shrink flex-row items-center gap-0.5">
+              <ScopeMenu retry={reloadMenus} />
+              <If when={scope() === "base"}>
+                <BaseMenu thread={thread()} retry={reloadMenus} />
+              </If>
+            </View>
             <View class="flex-1" />
             <DiffIconControl item={refreshCommand} icon="refresh" />
             <If when={selection()}>
