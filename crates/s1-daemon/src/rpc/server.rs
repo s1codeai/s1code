@@ -18,6 +18,7 @@ use crate::engine::Engine;
 tokio::task_local! { pub(crate) static SETUP_OWNER: String; }
 
 const SNAPSHOT_ITEMS: u32 = 50;
+const REPLY_FLUSH_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 static DETACHED: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
 const CATCHUP_LIMIT: u64 = 2000;
 
@@ -94,7 +95,7 @@ pub(crate) async fn handle(
     let (out, mut out_rx) = mpsc::channel::<ServerMessage>(128);
     let (handoffs, mut handoff_rx) = mpsc::channel::<(ServerMessage, String)>(1);
     let response_engine = engine.clone();
-    let writer_task = tokio::spawn(async move {
+    let mut writer_task = tokio::spawn(async move {
         loop {
             tokio::select! {
                 message = out_rx.recv() => {
@@ -158,8 +159,13 @@ pub(crate) async fn handle(
         task.abort();
     }
     drop(client);
-    writer_task.abort();
-    let _ = writer_task.await;
+    if tokio::time::timeout(REPLY_FLUSH_GRACE, &mut writer_task)
+        .await
+        .is_err()
+    {
+        writer_task.abort();
+        let _ = writer_task.await;
+    }
     drop(closing);
 }
 

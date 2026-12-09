@@ -15,6 +15,7 @@ import {
   newThreadProject as chosenProject,
   newThreadSelection,
   newThreadUsesScratch as noWorkspace,
+  preferredProject,
   setNewThreadEnv,
   setPreferredProject,
 } from "../../store/selection";
@@ -75,8 +76,12 @@ function chosenModel(): ModelSelectionView | undefined {
 }
 
 function chooseNoWorkspace() {
+  const previous = preferredProject();
   setPreferredProject(NO_WORKSPACE);
-  reportAsync(ensureScratchProject(chosenEnv()));
+  reportAsync(ensureScratchProject(chosenEnv()).then((result) => {
+    if (!result.ok && preferredProject() === NO_WORKSPACE) setPreferredProject(previous);
+    return result;
+  }));
 }
 
 function chosenAgent(): AgentView | undefined {

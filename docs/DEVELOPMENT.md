@@ -20,7 +20,8 @@ Run the narrowest command that covers the change. Commits and pushes run no full
 | Rust CI | `cargo xtask ci` | `lint`, then production clippy, `clippy --locked -D warnings` for all targets, and `test --locked` for the workspace |
 | App CI | `cargo xtask check-app` | `s1-native` clippy (all targets, then production), `nsh check`, `nsh build` with the warning gate, headless tests |
 | Native window | `./scripts/native.sh <port>` | Window, focus, shortcuts, IME. Only when the developer asks |
-| Local release | `./scripts/package-macos.sh` | Ad hoc signed `target/macos/s1code.app`. Only when the developer asks |
+| Local release | `./scripts/package-macos.sh [--arch universal] [--dmg]` | Ad hoc signed `target/macos/s1code.app`, plus `s1code-macos-<arch>.dmg` with `--dmg`. Only when the developer asks |
+| Size and speed | `swift scripts/bench-macos.swift <App.app>...` | On-disk size, launch to first window, idle memory after 10 s. Quit other instances of the app first |
 
 Run `cargo xtask ci` or `cargo xtask check-app` locally only to reproduce a CI failure or when the developer asks.
 
@@ -102,7 +103,7 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 
 There are three lockfiles. The root `Cargo.lock` serves the workspace. `app/ext/s1-native/Cargo.lock` serves `cargo` commands run inside that crate. `app/.nsh/rust/Cargo.lock` is the one the NSH host workspace builds releases from; it is tracked because regenerating it resolves to the latest versions. CI does not compare versions across them, so `s1-native` pins `nsh-core`, `serde`, and `serde_json` with `=`: check NSH's version before upgrading any of them.
 
-The static daemon archives include the Web site in `web/` beside the binary. macOS packages ship it in `Contents/Resources/web/`. For a standalone daemon, run `./scripts/package-web.sh target/site` and set `S1_WEB_ROOT` to `target/site/s1code` as an absolute path. A QR invitation opens the daemon’s `/pair` page, which offers the installed app and the same-origin Web client.
+The Web client is a development surface only: release archives and the macOS app do not ship it. A QR invitation opens the daemon’s `/pair` page, which offers the installed app. To make a development daemon also serve the Web client, run `./scripts/package-web.sh target/site` and set `S1_WEB_ROOT` to `target/site/s1code` as an absolute path.
 
 The client's wasm dependency graph must not contain `wasm-bindgen` (ARCHITECTURE §13.5). Verify with `cargo tree -p s1-client-core --target wasm32-unknown-unknown`.
 
@@ -129,7 +130,7 @@ The client's wasm dependency graph must not contain `wasm-bindgen` (ARCHITECTURE
 
 ### 5.3 Native Builds
 
-Only when the developer asks. `./scripts/native.sh <port>` rejects `8790`, creates a fresh `S1_HOME` and a private socket, and seeds the same replay as Web. `./scripts/package-macos.sh` builds the production app without the Fake driver; `--with-fake` builds `s1code Demo.app` with its own bundle identifier and data directory.
+Only when the developer asks. `./scripts/native.sh <port>` rejects `8790`, creates a fresh `S1_HOME` and a private socket, and seeds the same replay as Web. `./scripts/package-macos.sh` builds the production app without the Fake driver and fails if the bundled daemon contains it; `--dmg` also writes the installer from `app/assets/installer/`; `--with-fake` builds `s1code Demo.app` with its own bundle identifier and data directory.
 
 | Variable | Read by | Purpose |
 | :--- | :--- | :--- |

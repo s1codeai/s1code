@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::future::Future;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -24,7 +24,6 @@ use crate::{http, process};
 const REPOSITORY: &str = "s1codeai/s1code";
 const ARCHIVE_LIMIT: u64 = 512 * 1024 * 1024;
 const EXPANDED_LIMIT: u64 = 1024 * 1024 * 1024;
-const MAX_ENTRIES: usize = 50_000;
 const CHECKSUM_LIMIT: u64 = 64 * 1024;
 const RELEASE_LIMIT: u64 = 20 * 1024 * 1024;
 const CACHE_TTL: Duration = Duration::from_secs(60);
@@ -519,40 +518,19 @@ fn contents(mut file: File) -> io::Result<Vec<u8>> {
 fn unpack(file: File, root: &Path) -> io::Result<()> {
     let invalid = io::ErrorKind::InvalidData;
     let mut tar = tar::Archive::new(GzDecoder::new(file).take(EXPANDED_LIMIT));
-    for (index, entry) in tar.entries()?.enumerate() {
-        if index >= MAX_ENTRIES {
-            return Err(invalid.into());
-        }
+    for entry in tar.entries()? {
         let mut entry = entry?;
-        let path = entry.path()?.into_owned();
-        let binary = path == Path::new("s1-daemon");
-        if path
-            .components()
-            .any(|part| !matches!(part, Component::Normal(_)))
-            || !(binary || path.starts_with("web"))
-        {
+        if entry.path()? != Path::new("s1-daemon") || !entry.header().entry_type().is_file() {
             return Err(invalid.into());
         }
-        let path = root.join(path);
-        let kind = entry.header().entry_type();
-        if kind.is_dir() && !binary {
-            fs::create_dir_all(path)?;
-        } else if kind.is_file() {
-            let parent = path.parent().ok_or(invalid)?;
-            fs::create_dir_all(parent)?;
-            let mut output = File::create_new(path)?;
-            if binary {
-                output.set_permissions(fs::Permissions::from_mode(0o755))?;
-            }
-            if io::copy(&mut entry, &mut output)? != entry.size() {
-                return Err(invalid.into());
-            }
-            output.sync_all()?;
-        } else {
+        let mut output = File::create_new(root.join("s1-daemon"))?;
+        output.set_permissions(fs::Permissions::from_mode(0o755))?;
+        if io::copy(&mut entry, &mut output)? != entry.size() {
             return Err(invalid.into());
         }
+        output.sync_all()?;
     }
-    if !root.join("s1-daemon").is_file() || !root.join("web/index.html").is_file() {
+    if !root.join("s1-daemon").is_file() {
         return Err(invalid.into());
     }
     Ok(())

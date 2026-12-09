@@ -15,8 +15,8 @@ const ID_TAIL: usize = 8;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScratchError {
-    #[error("the scratch folder {} is inside a Git checkout", .0.display())]
-    InsideCheckout(PathBuf),
+    #[error("the scratch folder {} is inside the Git checkout {}", .root.display(), .repository.display())]
+    InsideCheckout { root: PathBuf, repository: PathBuf },
     #[error("no free scratch folder name under {}", .0.display())]
     NoFolder(PathBuf),
     #[error(transparent)]
@@ -28,9 +28,11 @@ pub enum ScratchError {
 impl From<ScratchError> for RpcError {
     fn from(err: ScratchError) -> Self {
         match err {
-            ScratchError::InsideCheckout(path) => RpcError::new(ErrorCode::InvalidParams)
-                .with("reason", "scratch_inside_checkout")
-                .with("path", path.display().to_string()),
+            ScratchError::InsideCheckout { root, repository } => {
+                RpcError::new(ErrorCode::ScratchInsideCheckout)
+                    .with("path", root.display().to_string())
+                    .with("repository", repository.display().to_string())
+            }
             ScratchError::Store(err) => err.into(),
             other @ (ScratchError::NoFolder(_) | ScratchError::Io(_)) => RpcError::internal(other),
         }
@@ -56,24 +58,24 @@ pub async fn ensure_project(
 ) -> Result<Ensured, ScratchError> {
     let root = root(home);
     tokio::fs::create_dir_all(&root).await?;
-    if inside_checkout(&root).await {
-        return Err(ScratchError::InsideCheckout(root));
+    if let Some(repository) = enclosing_checkout(&root).await {
+        return Err(ScratchError::InsideCheckout { root, repository });
     }
     let (project, changed) =
         store.ensure_scratch_project(&root.to_string_lossy(), PROJECT_NAME, at)?;
     Ok(Ensured { project, changed })
 }
 
-async fn inside_checkout(root: &Path) -> bool {
+async fn enclosing_checkout(root: &Path) -> Option<PathBuf> {
     for dir in root.ancestors() {
         if tokio::fs::try_exists(dir.join(".git"))
             .await
             .unwrap_or(false)
         {
-            return true;
+            return Some(dir.to_owned());
         }
     }
-    false
+    None
 }
 
 pub fn slug(text: &str) -> String {
@@ -188,7 +190,12 @@ mod tests {
             .await
             .err()
             .unwrap();
-        assert!(matches!(err, ScratchError::InsideCheckout(_)));
+        let err = RpcError::from(err);
+        assert_eq!(err.code, ErrorCode::ScratchInsideCheckout);
+        assert_eq!(
+            err.params["repository"],
+            dir.path().display().to_string().as_str()
+        );
         assert!(store.projects().unwrap().is_empty());
     }
 }

@@ -230,6 +230,7 @@ mirror!(
         WorktreeCreateFailed,
         WorktreeSparsePatternsUnavailable,
         WorktreeNoCommits,
+        ScratchInsideCheckout,
         AlreadyResolved,
         PermissionExpired,
         AgentNotFound,

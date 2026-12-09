@@ -165,25 +165,6 @@ fn refused_targets_do_not_record_pending_state() {
 }
 
 #[test]
-fn installing_from_a_macos_bundle_preserves_the_served_web_client() {
-    let temp = tempfile::tempdir().unwrap();
-    let contents = temp.path().join("s1code.app/Contents");
-    let macos = contents.join("MacOS");
-    let web = contents.join("Resources/web");
-    fs::create_dir_all(&macos).unwrap();
-    fs::create_dir_all(&web).unwrap();
-    let source = install_script(&macos, "s1-daemon", "#!/bin/sh\nexit 0\n");
-    fs::write(web.join("index.html"), b"bundled client").unwrap();
-    let home = temp.path().join("home");
-    install_launcher(&home, &source).unwrap();
-    let program = executable(&home.join("runtime"), VERSION).unwrap();
-    assert_eq!(
-        fs::read(program.with_file_name("web").join("index.html")).unwrap(),
-        b"bundled client"
-    );
-}
-
-#[test]
 fn recovery_revalidates_the_database_after_the_data_home_moves() {
     let (temp, mut service) = setup("#!/bin/sh\nexit 0\n");
     let update = pending(&mut service);

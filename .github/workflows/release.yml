@@ -1,0 +1,281 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  schedule:
+    - cron: '28 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  NSH_VERSION: 0.7.2
+  KEEP_NIGHTLIES: 3
+
+jobs:
+  version:
+    if: github.repository == 's1codeai/s1code' && (github.event_name == 'push' || github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      nightly: ${{ steps.release.outputs.nightly }}
+      skip: ${{ steps.release.outputs.skip }}
+    env:
+      PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: release
+        run: |
+          [[ "$PUBLIC_KEY" =~ ^[0-9a-f]{64}$ ]]
+          core='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+          base=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          [[ "$base" =~ ^$core$ ]]
+          skip=false
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$base" ]] || { echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml $base"; exit 1; }
+            version="$base"
+            nightly=false
+          else
+            version="$base-nightly.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
+            nightly=true
+            last=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isPrerelease -q '[.[] | select(.isPrerelease)][0].tagName // ""')
+            if [[ "$GITHUB_EVENT_NAME" == schedule && -n "$last" ]] \
+              && [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$last" -q .sha)" == "$GITHUB_SHA" ]]; then
+              echo "No commits since $last."
+              skip=true
+            fi
+          fi
+          printf 'version=%s\nnightly=%s\nskip=%s\n' "$version" "$nightly" "$skip" >> "$GITHUB_OUTPUT"
+
+  linux-daemon:
+    name: Daemon (${{ matrix.target }})
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    env:
+      TARGET: ${{ matrix.target }}
+      TARGET_CC: musl-gcc
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+      S1_DAEMON_VERSION: ${{ needs.version.outputs.version }}
+      S1_RELEASE_PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --locked --release --target "$TARGET" -p s1-daemon --no-default-features
+      - name: Verify and archive
+        run: |
+          binary="target/$TARGET/release/s1-daemon"
+          readelf -lW "$binary" > "$RUNNER_TEMP/segments"
+          readelf -dW "$binary" > "$RUNNER_TEMP/dynamic"
+          if grep -w INTERP "$RUNNER_TEMP/segments" || grep -F '(NEEDED)' "$RUNNER_TEMP/dynamic"; then
+            exit 1
+          fi
+          if grep -aq S1_FAKE_AGENT_UPDATE_EXIT_CODE "$binary"; then
+            exit 1
+          fi
+          [[ "$("$binary" --version)" == "s1-daemon $S1_DAEMON_VERSION" ]]
+          tar -czf "s1-daemon-$TARGET.tar.gz" -C "target/$TARGET/release" s1-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: s1-daemon-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  macos:
+    name: macOS app
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    outputs:
+      notarized: ${{ steps.notarize.outputs.notarized }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      S1_DAEMON_VERSION: ${{ needs.version.outputs.version }}
+      S1_RELEASE_PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
+      S1_APP_BUILD: ${{ github.run_number }}
+      CERTIFICATE: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target/macos/production
+            app/.nsh/rust -> target/macos/production
+      - id: nsh-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
+      - if: steps.nsh-cache.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 3 https://nsh.dev/install.sh | NSH_VERSION="v$NSH_VERSION" sh
+      - run: echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Import Developer ID certificate
+        if: env.CERTIFICATE != ''
+        env:
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 16)
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+          echo "S1_MACOS_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+      - run: ./scripts/package-macos.sh --arch universal --dmg
+      - name: Verify the bundle
+        run: |
+          app=target/macos/s1code.app
+          [[ "$("$app/Contents/MacOS/s1-daemon" --version)" == "s1-daemon $VERSION" ]]
+          [[ "$(lipo -archs "$app/Contents/MacOS/s1-daemon")" == *x86_64*arm64* ]]
+          [[ ! -e "$app/Contents/Resources/web" ]]
+      - id: notarize
+        name: Notarize
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          dmg=target/macos/s1code-macos-universal.dmg
+          if [[ -z "${S1_MACOS_SIGN_IDENTITY:-}" || -z "$APPLE_ID" ]]; then
+            echo "notarized=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          codesign --force --sign "$S1_MACOS_SIGN_IDENTITY" --timestamp "$dmg"
+          xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple "$dmg"
+          echo "notarized=true" >> "$GITHUB_OUTPUT"
+      - name: Archive macOS daemons
+        run: |
+          mkdir -p dist
+          mv target/macos/s1code-macos-universal.dmg dist/
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            work="$RUNNER_TEMP/$target"
+            mkdir -p "$work"
+            install -m 755 "target/macos/production/$target/release/s1-daemon" "$work/s1-daemon"
+            if [[ -n "${S1_MACOS_SIGN_IDENTITY:-}" ]]; then
+              codesign --force --sign "$S1_MACOS_SIGN_IDENTITY" --timestamp --options runtime "$work/s1-daemon"
+            else
+              codesign --force --sign - "$work/s1-daemon"
+            fi
+            COPYFILE_DISABLE=1 tar -czf "dist/s1-daemon-$target.tar.gz" -C "$work" s1-daemon
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [version, linux-daemon, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      NIGHTLY: ${{ needs.version.outputs.nightly }}
+      NOTARIZED: ${{ needs.macos.outputs.notarized }}
+      PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Sign SHA256SUMS
+        working-directory: dist
+        env:
+          SIGNING_KEY: ${{ secrets.S1_RELEASE_SIGNING_KEY }}
+        run: |
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          unset SIGNING_KEY
+          spki=$(openssl pkey -in "$key" -pubout -outform DER | xxd -p -c 256)
+          [[ "$spki" == "302a300506032b6570032100$PUBLIC_KEY" ]]
+          daemons=(s1-daemon-*.tar.gz)
+          [[ "${#daemons[@]}" == 4 ]]
+          sha256sum s1code-macos-universal.dmg "${daemons[@]}" > SHA256SUMS
+          openssl pkeyutl -sign -rawin -inkey "$key" -in SHA256SUMS -out SHA256SUMS.sig
+          (( $(wc -c < SHA256SUMS.sig) == 64 ))
+      - name: Write release notes
+        working-directory: dist
+        run: |
+          size=$(du -k s1code-macos-universal.dmg | awk '{printf "%.1f MB", $1 / 1024}')
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/s1code-macos-universal.dmg"
+          {
+            echo "## Download"
+            echo
+            echo "| Platform | Installer |"
+            echo "| :--- | :--- |"
+            echo "| macOS 14+ (Apple silicon and Intel) | [s1code-macos-universal.dmg]($url) · $size |"
+            echo "| Windows, Linux desktop | Coming soon |"
+            echo
+            echo "Open the disk image and drag **s1code** onto **Applications**."
+            if [[ "$NOTARIZED" != true ]]; then
+              echo
+              echo "> This build is not notarized yet. On first launch macOS blocks it: open **System Settings → Privacy & Security** and click **Open Anyway**."
+            fi
+            echo
+            echo "<details><summary>Other files</summary>"
+            echo
+            echo "- \`s1-daemon-*.tar.gz\`: the headless daemon for remote Linux and macOS machines. Paired machines update themselves from these."
+            echo "- \`SHA256SUMS\`: checksums of every file, signed with the release key in \`SHA256SUMS.sig\` (Ed25519)."
+            echo
+            echo "</details>"
+          } > "$RUNNER_TEMP/notes.md"
+      - name: Publish GitHub Release
+        working-directory: dist
+        run: |
+          args=(--verify-tag --title "s1code $VERSION")
+          if [[ "$NIGHTLY" == true ]]; then
+            args=(--prerelease --latest=false --target "$GITHUB_SHA" --title "s1code nightly $VERSION")
+          fi
+          gh release create "v$VERSION" s1code-macos-universal.dmg s1-daemon-*.tar.gz SHA256SUMS SHA256SUMS.sig \
+            --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes "${args[@]}"
+      - name: Prune old nightlies
+        if: needs.version.outputs.nightly == 'true'
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isPrerelease \
+            -q '[.[] | select(.isPrerelease) | .tagName] | .[(env.KEEP_NIGHTLIES | tonumber):] | .[]' \
+            | while read -r tag; do
+                gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+              done

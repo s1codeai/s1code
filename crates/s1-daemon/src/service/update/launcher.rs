@@ -19,7 +19,7 @@ use super::state::{
     sync_directory,
 };
 use super::{VERSION, prune};
-use crate::atomic_file::{parent_directory, write_atomic_new};
+use crate::atomic_file::write_atomic_new;
 use crate::engine::RESTART_EXIT_STATUS;
 use crate::{process, store::Store};
 
@@ -81,9 +81,6 @@ pub(in crate::service) fn install_launcher(home: &Path, source: &Path) -> Result
     if executable(&root, VERSION).is_err() {
         let staging = tempfile::tempdir_in(versions(&root))?;
         copy_file(source, &staging.path().join("s1-daemon"))?;
-        if let Some(web) = crate::remote::bundled_web(parent_directory(source)) {
-            copy_tree(&web, &staging.path().join("web"))?;
-        }
         publish(staging.path(), &root, VERSION)?;
     }
     write_atomic_new(&installed, |launcher| {
@@ -100,21 +97,6 @@ pub(in crate::service) fn install_launcher(home: &Path, source: &Path) -> Result
 fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     fs::copy(source, target)?;
     File::open(target)?.sync_all()
-}
-
-fn copy_tree(source: &Path, target: &Path) -> io::Result<()> {
-    fs::create_dir(target)?;
-    for entry in source.read_dir()? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            copy_tree(&entry.path(), &target.join(entry.file_name()))?;
-        } else if entry.file_type()?.is_file() {
-            copy_file(&entry.path(), &target.join(entry.file_name()))?;
-        } else {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-    }
-    Ok(())
 }
 
 struct Service {
