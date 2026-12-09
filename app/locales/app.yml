@@ -2033,8 +2033,8 @@ settings.workspace.add:
   zh-CN: "添加工作区"
 
 settings.workspace.agent:
-  en: "Default provider for this workspace"
-  zh-CN: "此工作区的默认提供方"
+  en: "Default provider"
+  zh-CN: "默认提供方"
 
 settings.workspace.agentDefault:
   en: "Default provider"
@@ -3874,6 +3874,9 @@ system.worktreeSubmodulesFailed:
 new.worktree.current:
   en: "Current checkout"
   zh-CN: "当前检出"
+new.worktree.currentBranch:
+  en: "On branch %{branch}"
+  zh-CN: "当前分支 %{branch}"
 new.worktree.new:
   en: "New worktree"
   zh-CN: "新建 Worktree"
