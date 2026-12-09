@@ -8,7 +8,6 @@ import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
 import { UsageCard } from "../usage/UsageCard";
 import { compactNumber, speedOf } from "../usage/usage";
 import { openUsageSettings } from "../../shared/dialogs";
-import { setSettingsTarget } from "../environments/target";
 import { revealContext } from "../../shared/layout";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 
@@ -63,9 +62,7 @@ export function ContextRing() {
     return thread && agentOf(thread.agentId, thread.envId);
   };
   function openThreadUsage(section: "limits" | "tokens") {
-    const thread = scope.thread();
-    if (thread) setSettingsTarget(thread.envId);
-    openUsageSettings(section);
+    openUsageSettings(section, scope.thread()?.envId);
   }
   function showContext() {
     const thread = scope.thread();

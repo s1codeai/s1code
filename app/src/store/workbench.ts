@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
 import { LOCAL } from "./session";
-import type { EditorKind, GitStackedActionOptions, GitDiffOptions, HistoryLanesView, ProjectView, PublishRepositoryOptions, ThreadRef, ThreadView } from "./types";
+import type { EditorKind, GitStackedActionOptions, GitDiffOptions, HistoryLanesView, ProjectView, PublishRepositoryOptions, ThreadRef, ThreadView, UsageView } from "./types";
 
 export const gitSummary = (thread: ThreadRef) => Client.gitSummary(thread.envId, thread.threadId);
 export const gitDiff = (thread: ThreadRef, options: GitDiffOptions) => Client.gitDiff(thread.envId, thread.threadId, options);
@@ -47,5 +47,5 @@ export const forkThread = (parent: ThreadRef, title?: string) => Client.forkThre
 export const rollbackCheckpoint = (thread: ThreadRef, turnId: string, restoreFiles: boolean) =>
   Client.rollbackCheckpoint(thread.envId, thread.threadId, turnId, restoreFiles);
 export const threadContext = (thread: ThreadRef) => Client.threadContext(thread.envId, thread.threadId);
-export const usageSummary = (envId: string, since: number, bucketStarts: number[], historyStarts: number[]) =>
-  Client.usageSummary(envId, since, historyStarts[0] ?? null, bucketStarts, historyStarts);
+export const usageSummary = (envIds: string[], since: number, bucketStarts: number[], historyStarts: number[], progress: (view: UsageView) => void) =>
+  Client.usageSummary(envIds, since, historyStarts[0] ?? null, bucketStarts, historyStarts, progress);

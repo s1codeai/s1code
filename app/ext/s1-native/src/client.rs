@@ -56,7 +56,7 @@ use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
     GitAutoPullView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView,
-    GitStackedActionOptions, GitSummaryView, RollbackView, UsageSummaryView, WorkspaceCatalogView,
+    GitStackedActionOptions, GitSummaryView, RollbackView, UsageView, WorkspaceCatalogView,
     WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workspace::{self, FileTextView};
@@ -1216,13 +1216,22 @@ impl Client {
     }
 
     pub async fn usage_summary(
-        env_id: String,
+        env_ids: Vec<String>,
         since: f64,
         history_since: Option<f64>,
         bucket_starts: Vec<f64>,
         history_starts: Vec<f64>,
-    ) -> UsageSummaryView {
-        workbench::usage_summary(&env_id, since, history_since, bucket_starts, history_starts).await
+        #[args(usage)] progress: Callback<UsageView>,
+    ) -> UsageView {
+        workbench::usage_summary(
+            env_ids,
+            since,
+            history_since,
+            bucket_starts,
+            history_starts,
+            progress,
+        )
+        .await
     }
 
     pub async fn thread_context(env_id: String, thread_id: String) -> ContextReportView {

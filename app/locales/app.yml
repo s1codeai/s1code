@@ -2437,8 +2437,64 @@ usage.planName:
   zh-CN: "%{plan} 套餐"
 
 usage.pageHint:
-  en: "Local Claude Code, Codex, and Antigravity logs plus s1code usage"
-  zh-CN: "本机 Claude Code、Codex、Antigravity 日志与 s1code 用量"
+  en: "Claude Code, Codex, and Antigravity logs plus s1code usage"
+  zh-CN: "Claude Code、Codex、Antigravity 日志与 s1code 用量"
+
+usage.machine.filter:
+  en: "Filter usage by machine"
+  zh-CN: "按机器筛选用量"
+
+usage.machine.separator:
+  en: "/"
+  zh-CN: "/"
+
+usage.machine.all:
+  en: "All machines"
+  zh-CN: "所有机器"
+
+usage.machine.none:
+  en: "No machines"
+  zh-CN: "未选机器"
+
+usage.machine.count:
+  en: "%{count} machines"
+  zh-CN: "%{count} 台机器"
+
+usage.machine.select:
+  en: "Select at least one machine to see usage"
+  zh-CN: "选择至少一台机器以查看用量"
+
+usage.machine.scanning:
+  en: "Scanning…"
+  zh-CN: "正在扫描…"
+
+usage.machine.offline:
+  en: "Offline"
+  zh-CN: "离线"
+
+usage.machine.ready:
+  en: "Ready"
+  zh-CN: "已读取"
+
+usage.machine.partial:
+  en: "Some logs could not be read"
+  zh-CN: "部分日志无法读取"
+
+usage.machine.partialTotals:
+  en: "Totals include the usage available so far."
+  zh-CN: "合计仅包含目前可读取的用量。"
+
+usage.machine.previousTotals:
+  en: "Showing previous usage while the selected machines report."
+  zh-CN: "正在读取所选机器，暂时显示上一次的用量。"
+
+usage.machine.updateRequired:
+  en: "Update required"
+  zh-CN: "需要更新"
+
+usage.machine.duplicates:
+  en: "Shared log directories counted once"
+  zh-CN: "共用日志目录只统计一次"
 
 usage.group.limits:
   en: "Plan limits"
@@ -2475,10 +2531,6 @@ usage.loading:
 usage.unavailable:
   en: "Couldn’t load usage"
   zh-CN: "暂时无法读取用量"
-
-usage.unavailableHint:
-  en: "Make sure the local daemon is connected, then try again"
-  zh-CN: "请确认本机 Daemon 已连接后重试"
 
 usage.empty:
   en: "No usage recorded in this period."
@@ -4727,8 +4779,12 @@ usage.price.add:
   zh-CN: "添加价格"
 
 usage.price.hint:
-  en: "USD per 1M tokens; applies to local usage including past sessions."
-  zh-CN: "美元 / 百万 Token；对该模型的本机及历史会话用量生效。"
+  en: "USD per 1M tokens. Applies to this machine, including past sessions."
+  zh-CN: "单位为美元 / 百万 Token，也适用于这台机器上的历史会话。"
+
+usage.price.pickMachine:
+  en: "Select one machine to edit its prices."
+  zh-CN: "选择一台机器以编辑它的价格。"
 
 usage.price.model:
   en: "Model ID"

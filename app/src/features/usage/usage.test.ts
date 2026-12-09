@@ -1,9 +1,24 @@
 import { expect, test } from "nsh/test";
 import type { TurnView, UsageBucketView } from "../../store/types";
+import { selectedMachines, toggleUsageMachine } from "./machines";
 import { axisCost, cacheHitRate, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitRows, percent, resetsIn, shareOf, speedOf, summarize, totalTokens, trendStarts, trendTotals } from "./usage";
 
 const turn = (outputTokens: number | null, streamMs: number | null): TurnView =>
   ({ turnId: "t", startedAt: 0, endedAt: 1, contextTokens: null, contextWindow: null, outputTokens, streamMs, checkpointFiles: null }) as TurnView;
+
+test("Usage follows new machines in all mode and keeps explicit selections", () => {
+  const local = { envId: "local" };
+  const remote = { envId: "remote" };
+  const added = { envId: "added" };
+  const machines = [local, remote];
+  expect(selectedMachines(machines, null)).toEqual(machines);
+  const onlyRemote = toggleUsageMachine(machines.length, ["local", "remote"], "local");
+  expect(selectedMachines([...machines, added], onlyRemote)).toEqual([remote]);
+  expect(toggleUsageMachine(machines.length, ["remote"], "local")).toBeNull();
+  const empty = toggleUsageMachine(machines.length, ["remote"], "remote");
+  expect(selectedMachines(machines, empty)).toEqual([]);
+  expect(selectedMachines([local], onlyRemote)).toEqual([local]);
+});
 
 test("speed uses the last measured turn and the weighted session average", () => {
   expect(speedOf([turn(null, null), turn(10, 100)])).toBeNull();
