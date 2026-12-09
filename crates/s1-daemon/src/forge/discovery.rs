@@ -89,7 +89,8 @@ async fn probe(forge: &Forge, cli: Cli) -> SourceControlDiscoveryFields {
         return probe;
     }
     let command = match cli {
-        Cli::Git => GitCommand::new(Path::new("/")).env("PATH", path.unwrap_or_default()),
+        Cli::Git => GitCommand::new(Path::new(if cfg!(windows) { "." } else { "/" }))
+            .env("PATH", path.unwrap_or_default()),
         Cli::Gh => forge.credentials.gh(&forge.env),
     };
     let result = command
