@@ -14,7 +14,7 @@ import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
 import { openAddProject } from "../../newthread/actions";
-import { persist, reveal, saveSetting } from "../../../shared/feedback";
+import { persist, reveal } from "../../../shared/feedback";
 import { failureText } from "../../../shared/failures";
 import { environmentName, shortPath } from "../../../shared/names";
 import { InlineInput } from "../../../ui/InlineInput";
@@ -117,7 +117,7 @@ function SparsePatternsRow(props: { project: ProjectView }) {
       reset={{ visible: !!props.project.worktreeSparsePatternsPath, disabled: !isLive(), save: () => save(null) }}>
       <TextField testID="setting-worktree-sparse-patterns" label={entry().label()}
         value={props.project.worktreeSparsePatternsPath ?? ""} placeholder={t("settings.workspace.sparsePatternsPlaceholder")}
-        mono width="small" disabled={!isLive()} onCommit={(value) => saveSetting(save(value.trim() || null))} />
+        mono width="small" disabled={!isLive()} onCommit={(value) => persist(save(value.trim() || null))} />
     </Row>
   );
 }
@@ -126,7 +126,7 @@ function WorktreeLocation() {
   const locationFailure = (code: FailureCode | null | undefined) =>
     code === "invalidParams" ? t("settings.worktree.invalidLocation") : failureText(code);
   const commit = (value: string) => {
-    if (isLive()) saveSetting(saveWorktreesDirectory(value), locationFailure);
+    if (isLive()) persist(saveWorktreesDirectory(value), locationFailure);
   };
   const reset = () => {
     if (isLive()) persist(saveWorktreesDirectory(""), locationFailure);

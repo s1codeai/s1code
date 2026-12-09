@@ -1,7 +1,6 @@
 import { cleanup, openUrl, platform, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { failureText } from "../../shared/failures";
-import { copyText } from "../../shared/feedback";
 import {
   cancelProviderAuth,
   cancelProviderInstall,
@@ -23,6 +22,7 @@ import { Glyph } from "../../ui/Glyph";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { LoginTerminal } from "../settings/providers/Login";
+import { CopyButton } from "../../shared/CopyButton";
 
 export const FIRST_CLASS: AgentKind[] = ["claude", "codex", "agy"];
 
@@ -96,7 +96,7 @@ function AuthPanel(props: { agent: AgentView; view: AuthView }) {
         {(code) => (
           <View class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-2 px-2.5 py-1.5">
             <Txt size="title" weight="medium" grow testID={`welcome-auth-code-${props.agent.agentId}`}>{code()}</Txt>
-            <Button icon="copy" label={t("connect.copyCode")} onPress={() => copyText(code())} />
+            <CopyButton label={t("connect.copyCode")} text={code} />
           </View>
         )}
       </If>

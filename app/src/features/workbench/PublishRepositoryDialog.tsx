@@ -1,7 +1,6 @@
 import { openUrl, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
-import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { shortPath } from "../../shared/names";
 import { openSettings } from "../../shared/dialogs";
@@ -14,6 +13,7 @@ import { Segmented } from "../../ui/Segmented";
 import { TextField } from "../../ui/TextField";
 import { showToast } from "../../ui/Toast";
 import { MiddleTxt, Txt } from "../../ui/Txt";
+import { CopyButton } from "../../shared/CopyButton";
 
 type PublishTarget = { envId: string; cwd: string };
 type Readiness =
@@ -107,8 +107,11 @@ export function PublishRepositoryDialog(props: {
       const name = outcome.repository?.nameWithOwner ?? repository().trim();
       const branch = outcome.branch ?? "";
       const url = outcome.repository?.url ?? outcome.repositoryUrl;
-      showToast(() => t("repository.publishedToast", { repository: name }), () => t("repository.publishedDetail", { branch }),
-        url ? { label: () => t("repository.open"), onPress: () => void openUrl(url) } : undefined);
+      showToast(() => t("repository.publishedToast", { repository: name }), {
+        tone: "success",
+        detail: () => t("repository.publishedDetail", { branch }),
+        action: url ? { label: () => t("repository.open"), onPress: () => void openUrl(url) } : undefined,
+      });
       props.onClose();
       return;
     }
@@ -248,7 +251,7 @@ export function PublishRepositoryDialog(props: {
                 <GitHubLogo size={14} tone="3" />
                 <MiddleTxt size="code" grow value={name()} />
                 <If when={result()?.remoteUrl}>
-                  {(url) => <Button icon="copy" label={t("repository.copyRemoteUrl")} onPress={() => copyText(url())} />}
+                  {(url) => <CopyButton label={t("repository.copyRemoteUrl")} text={url} />}
                 </If>
               </View>
             )}
@@ -258,7 +261,7 @@ export function PublishRepositoryDialog(props: {
               <DialogNotice tone="neutral" title={t("repository.pushFromFolder", { path: shortPath(props.target?.cwd ?? "") })}>
                 <Txt size="code">{command()}</Txt>
                 <View class="-ml-1.5 flex-row pt-1">
-                  <Button icon="copy" label={t("repository.copyPushCommand")} onPress={() => copyText(command())} />
+                  <CopyButton label={t("repository.copyPushCommand")} text={command} />
                 </View>
               </DialogNotice>
             )}

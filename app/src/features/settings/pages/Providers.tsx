@@ -24,7 +24,7 @@ import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { askConfirm } from "../../../shared/confirm";
-import { persist, report, saveSetting } from "../../../shared/feedback";
+import { persist, report } from "../../../shared/feedback";
 import { configuredModel, defaultEffortOf, modelName } from "../../../store/models";
 import { effortLabel } from "../../../shared/models";
 import { targetRow } from "../navigation";
@@ -153,7 +153,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
   const rename = signal(false);
   const signingIn = signal(props.action === "signIn");
   const patch = (change: Partial<AgentSettingsView>) => saveProvider("patch", id(), props.agent.kind, change);
-  const save = (change: Partial<AgentSettingsView>) => saveSetting(patch(change));
+  const save = (change: Partial<AgentSettingsView>) => persist(patch(change));
   const entries = () => providerRows(props.agent);
   const reveal = (entries: SettingEntry[]) => entries.some((entry) => targetRow() === entry.id);
   const loginReady = () => props.agent.enabled && !!props.agent.health?.installed;

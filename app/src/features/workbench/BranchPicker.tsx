@@ -52,9 +52,9 @@ async function choose(thread: ThreadRef, name: string, create: boolean): Promise
   try {
     const action = await pickBranch(thread, name, create);
     if (!action.error) return true;
-    showToast(action.reason ? branchFailures[action.reason] : () => failureText(action.error));
+    showToast(action.reason ? branchFailures[action.reason] : () => failureText(action.error), { tone: "error" });
   } catch {
-    showToast(() => t("failure.generic"));
+    showToast(() => t("failure.generic"), { tone: "error" });
   }
   return false;
 }
@@ -105,7 +105,7 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => v
     if (!current) return;
     const next = await loadBranchPicker(props.checkout, query(), true, false);
     if (current !== key() || !next) return;
-    if (next.error) showToast(() => failureText(next.error));
+    if (next.error) showToast(() => failureText(next.error), { tone: "error" });
     else page.mutate({ key: current, value: next });
   });
   const busy = () => {

@@ -7,7 +7,6 @@ import { Button } from "../../../ui/Button";
 import { SettingGroup, SettingHeroRow, SettingsHeader } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { providerSummary } from "../providers/status";
-import { copyText } from "../../../shared/feedback";
 import { currentDaemonInfo } from "../daemon";
 import { closeSettings } from "../navigation";
 import { LOCAL } from "../../../store/session";
@@ -16,6 +15,7 @@ import { openUpdates } from "../../updates/dialog";
 import { MachineUpdateButton, UpdateSubtitle } from "../../updates/SettingsUpdates";
 import { updateChannel } from "../../updates/presentation";
 import { openWelcome } from "../../welcome/Welcome";
+import { CopyButton } from "../../../shared/CopyButton";
 
 function Value(props: { text: string }) {
   return (
@@ -62,7 +62,7 @@ export function AboutPage() {
       <SettingGroup>
         <SettingHeroRow leading={<AppMark />} title={t("settings.about.product")} description={appVersion()}>
           <Target entry={copy}>
-            <Button variant="outline" icon="copy" label={copy.label()} onPress={() => copyText(diagnostics())} testID="about-copy" />
+            <CopyButton variant="outline" label={copy.label()} text={diagnostics} testID="about-copy" />
           </Target>
         </SettingHeroRow>
         <Row entry={setup} description={t("welcome.reopenHint")}>

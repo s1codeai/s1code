@@ -57,7 +57,7 @@ function SendButton(props: { busy: boolean; disabled: boolean; testID: string; s
         />
       }
     >
-      <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} onPress={() => props.onStop?.()} testID={props.stopTestID ?? "stop"} />
+      <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} tip={{ placement: "top" }} onPress={() => props.onStop?.()} testID={props.stopTestID ?? "stop"} />
     </If>
   );
 }

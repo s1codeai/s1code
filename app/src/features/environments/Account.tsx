@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { formatAge, formatDuration, tn } from "../../i18n/format";
 import { askConfirm } from "../../shared/confirm";
 import { connectConfigured } from "../../shared/connectConfig";
-import { copyText, reportAsync } from "../../shared/feedback";
+import { reportAsync } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
@@ -19,6 +19,7 @@ import { Txt } from "../../ui/Txt";
 import { account, accountName, cancelSignIn, signedIn, signIn, signInAttempt, signInError, signOut } from "./accountState";
 import { refreshCloudEnvironments } from "./CloudRows";
 import { TunnelUsage } from "./TunnelUsage";
+import { CopyButton } from "../../shared/CopyButton";
 
 const accountOpen = signal(false);
 const listRevision = signal(0);
@@ -140,7 +141,7 @@ export function SignInDialog() {
             {(code) => (
               <View class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-1 px-2.5 py-2">
                 <Txt testID="connect-code" size="title" weight="medium" grow>{code()}</Txt>
-                <Button label={t("connect.copyCode")} icon="copy" onPress={() => copyText(code())} />
+                <CopyButton label={t("connect.copyCode")} text={code} />
               </View>
             )}
           </If>

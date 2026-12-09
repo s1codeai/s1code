@@ -19,6 +19,7 @@ import { Txt } from "./Txt";
 type Presentation = { sheet: boolean; close: () => void };
 
 const MenuContext = context<Presentation>({ sheet: false, close: () => {} });
+const TriggerContext = context<{ label?: string; open: () => boolean }>({ open: () => false });
 
 export type MenuProps = {
   trigger: JSX.Element;
@@ -39,41 +40,43 @@ export function Menu(props: MenuProps) {
     props.onOpenChange?.(next);
   };
   return (
-    <If
-      when={isNarrow()}
-      else={
-        <BaseMenu
-          onOpenChange={(event) => changeOpen(event.open)}
-          offset={6}
-          align={props.align ?? "start"}
-          placement={props.placement ?? "bottom"}
-          trigger={props.trigger}
-          popupClass={`rounded-(--radius-menu) ${raised} p-[5px] shadow-lg transition-all duration-100`}
-          popupStartingClass="opacity-0 -translate-y-1"
-          popupEndingClass="opacity-0"
-          backdropClass="bg-scrim"
-        >
-          <View
-            classList={{
-              "w-[286px]": props.width === undefined || props.width === "default",
-              "w-[330px]": props.width === "wide",
-              "w-[220px]": props.width === "narrow",
-            }}
+    <TriggerContext.Provider value={{ label: props.label, open }}>
+      <If
+        when={isNarrow()}
+        else={
+          <BaseMenu
+            onOpenChange={(event) => changeOpen(event.open)}
+            offset={6}
+            align={props.align ?? "start"}
+            placement={props.placement ?? "bottom"}
+            trigger={props.trigger}
+            popupClass={`rounded-(--radius-menu) ${raised} p-[5px] shadow-lg transition-all duration-100`}
+            popupStartingClass="opacity-0 -translate-y-1"
+            popupEndingClass="opacity-0"
+            backdropClass="bg-scrim"
           >
-            {props.children}
-          </View>
-        </BaseMenu>
-      }
-    >
-      <BaseButton testID={props.testID} accessibilityLabel={props.label} hitSlop={props.hitSlop} onPress={() => changeOpen(true)} class={`cursor-pointer rounded-full ${focusRing}`}>
-        {props.trigger}
-      </BaseButton>
-      <Sheet open={open()} label={props.label} onOpenChange={changeOpen}>
-        <MenuContext.Provider value={{ sheet: true, close: () => changeOpen(false) }}>
-          <View class="px-2">{props.children}</View>
-        </MenuContext.Provider>
-      </Sheet>
-    </If>
+            <View
+              classList={{
+                "w-[286px]": props.width === undefined || props.width === "default",
+                "w-[330px]": props.width === "wide",
+                "w-[220px]": props.width === "narrow",
+              }}
+            >
+              {props.children}
+            </View>
+          </BaseMenu>
+        }
+      >
+        <BaseButton testID={props.testID} accessibilityLabel={props.label} hitSlop={props.hitSlop} onPress={() => changeOpen(true)} class={`cursor-pointer rounded-full ${focusRing}`}>
+          {props.trigger}
+        </BaseButton>
+        <Sheet open={open()} label={props.label} onOpenChange={changeOpen}>
+          <MenuContext.Provider value={{ sheet: true, close: () => changeOpen(false) }}>
+            <View class="px-2">{props.children}</View>
+          </MenuContext.Provider>
+        </Sheet>
+      </If>
+    </TriggerContext.Provider>
   );
 }
 
@@ -222,10 +225,17 @@ const iconTriggerLooks: Record<MenuIconTriggerVariant, string> = {
 
 export function MenuIconTrigger(props: MenuIconTriggerProps) {
   const variant = () => props.variant ?? "plain";
+  const menu = TriggerContext();
+  const label = () => props.label ?? menu.label;
+  const tip = () => {
+    const text = label();
+    return text && !menu.open() ? <Tip label={text} /> : undefined;
+  };
   return (
     <View
       testID={props.testID}
-      accessibilityLabel={props.label}
+      accessibilityLabel={label()}
+      tooltip={tip()}
       accessibilityDescription={props.description}
       class={classes("group shrink-0 items-center justify-center", boxSize[props.size ?? 28], iconTriggerLooks[variant()])}
       classList={{ "bg-surface-2": variant() === "plain" && props.active === true }}

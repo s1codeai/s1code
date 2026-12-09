@@ -894,6 +894,10 @@ toast.copyFailed:
   en: "Could not copy"
   zh-CN: "复制失败"
 
+toast.pasteFailed:
+  en: "Couldn't read the clipboard"
+  zh-CN: "无法读取剪贴板"
+
 toast.revealFailed:
   en: "Couldn't show this location"
   zh-CN: "无法显示这个位置"
@@ -5094,10 +5098,6 @@ settings.effect.runtime:
 settings.resetNamed:
   en: "Reset %{setting} to default"
   zh-CN: "将「%{setting}」恢复默认"
-
-settings.saved:
-  en: "Setting saved"
-  zh-CN: "设置已保存"
 
 settings.provider.account:
   en: "Account"

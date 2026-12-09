@@ -4,7 +4,7 @@ import { persisted } from "../../lib/persisted";
 import { task } from "../../lib/reactive";
 import type { ThreadView, EditorKind, EditorView } from "../../store/types";
 import { editorList, editorOpen } from "../../store/workbench";
-import { report } from "../../shared/feedback";
+import { reportAsync } from "../../shared/feedback";
 import { absolutePath, environmentOf, LOCAL, rootOf } from "../../store/session";
 import { showToast } from "../../ui/Toast";
 
@@ -118,7 +118,7 @@ function openRemote(thread: ThreadView, kind: EditorKind | undefined, path: stri
   const chosen = choices.find((editor) => editor.kind === (kind ?? preferred())) ?? choices[0];
   const scheme = chosen ? remoteSchemes[chosen.kind] : null;
   if (!ssh || !chosen || !scheme) {
-    showToast(() => (ssh ? t("editor.noRemoteEditor") : t("editor.noSsh")));
+    showToast(() => (ssh ? t("editor.noRemoteEditor") : t("editor.noSsh")), { tone: "error" });
     return;
   }
   void openUrl(remoteUrl(scheme, ssh, path ? absolutePath(thread, path) : (rootOf(thread) ?? ""), path !== undefined));
@@ -133,5 +133,5 @@ export function openInEditor(thread: ThreadView, kind?: EditorKind, path?: strin
   }
   const chosen: EditorKind = kind ?? preferredEditor()?.kind ?? "finder";
   if (remember) preferred.set(chosen);
-  editorOpen(thread, chosen, path).then(report).catch(() => {});
+  void reportAsync(editorOpen(thread, chosen, path));
 }

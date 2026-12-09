@@ -1,33 +1,56 @@
-import { signal, View } from "nsh";
-import { pending } from "../lib/timers";
+import { signal, untracked, View } from "nsh";
 import { Button as BaseButton, Toast as BaseToast, ToastManager, ToastStack, type ToastEntry } from "nsh/base";
+import { pending } from "../lib/timers";
+import { windowFocused } from "../lib/windowFocus";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 import { focusRing } from "./styles";
 import { Txt } from "./Txt";
+
+export type ToastTone = "info" | "success" | "error";
+export type ToastAction = { label: () => string; onPress: () => void };
+export type ToastOptions = {
+  tone?: ToastTone;
+  detail?: () => string;
+  action?: ToastAction;
+  key?: string;
+};
+
+type ToastContent = { title: () => string; detail?: () => string; action?: ToastAction; tone: ToastTone };
+
+const toneTimeouts: Record<ToastTone, number> = { info: 3000, success: 3000, error: 6000 };
+const toneIcons: Record<ToastTone, IconName | null> = { info: null, success: "check-circle", error: "alert-circle" };
+const ACTION_TIMEOUT = 8000;
+const VISIBLE_LIMIT = 3;
 
 const manager = new ToastManager();
 const entries = signal<ToastEntry[]>([]);
 const ticker = pending();
-let counter = 0;
-let paused = false;
-export type ToastAction = { label: () => string; onPress: () => void };
-const texts = new Map<string, { title: () => string; detail?: () => string; action?: ToastAction }>();
+const contents = new Map<string, ToastContent>();
+let expanded = false;
 
 function refresh() {
-  entries.set(manager.visible(3));
+  entries.set(manager.visible(VISIBLE_LIMIT));
 }
 
 function tick() {
-  const step = manager.advance(paused);
-  for (const removed of step.removed) texts.delete(removed.id);
+  const step = manager.advance(expanded || !untracked(windowFocused));
+  for (const removed of step.removed) contents.delete(removed.id);
   if (step.changed) refresh();
   if (manager.isEmpty()) ticker.cancel();
 }
 
-export function showToast(title: () => string, detail?: () => string, action?: ToastAction) {
-  counter += 1;
-  const id = `toast-${counter}`;
-  texts.set(id, { title, detail, action });
-  manager.push(id, id, { timeout: action ? 8000 : 2600 });
+function dismiss(id: string) {
+  manager.dismiss(id);
+  refresh();
+}
+
+export function showToast(title: () => string, options: ToastOptions = {}) {
+  const tone = options.tone ?? "info";
+  const id = options.key ?? `${tone}:${title()}\n${options.detail?.() ?? ""}`;
+  contents.set(id, { title, detail: options.detail, action: options.action, tone });
+  const timeout = options.action ? Math.max(ACTION_TIMEOUT, toneTimeouts[tone]) : toneTimeouts[tone];
+  manager.push(id, id, { timeout });
   refresh();
   if (!ticker.waiting()) ticker.every(100, tick);
 }
@@ -40,59 +63,60 @@ export function ToastHost() {
           class="w-full items-center"
           style={{ pointerEvents: "box-none" }}
           placement="bottomCenter"
-          onExpandedChange={(event) => (paused = event.expanded)}
+          onExpandedChange={(event) => (expanded = event.expanded)}
           onCancel={() => {
-            const newest = entries().at(-1);
-            if (newest) manager.dismiss(newest.id);
-            refresh();
+            const newest = entries().filter((entry) => entry.status !== "ending").at(-1);
+            if (newest) dismiss(newest.id);
           }}
         >
           <Each of={entries()} key={(entry) => entry.id}>
-            {(entry) => (
-              <BaseToast
-                testID="toast"
-                transitionStatus={entry().status}
-                swipeDirection="down"
-                onDismissRequest={() => {
-                  manager.dismiss(entry().id);
-                  refresh();
-                }}
-                startingClass="opacity-0 translate-y-1.5"
-                endingClass="opacity-0"
-                class="max-w-[560px] flex-row items-center gap-3 self-center bg-ink py-1.5 pl-[13px] shadow-lg transition-all duration-150"
-                classList={{
-                  "rounded-full": !texts.get(entry().id)?.detail,
-                  "rounded-xl": Boolean(texts.get(entry().id)?.detail),
-                  "pr-[13px]": !texts.get(entry().id)?.action,
-                  "pr-2": Boolean(texts.get(entry().id)?.action),
-                }}
-              >
-                <View class="min-w-0 shrink">
-                  <Txt tone="on-ink" lines={1}>
-                    {texts.get(entry().id)?.title() ?? ""}
-                  </Txt>
-                  <If when={texts.get(entry().id)?.detail?.()}>
-                    {(detail) => <Txt size="small" tone="on-ink" lines={2}>{detail()}</Txt>}
+            {(entry) => {
+              const content = () => contents.get(entry().id);
+              return (
+                <BaseToast
+                  testID="toast"
+                  transitionStatus={entry().status}
+                  swipeDirection="down"
+                  onDismissRequest={() => dismiss(entry().id)}
+                  startingClass="opacity-0 translate-y-1.5"
+                  endingClass="opacity-0"
+                  class="max-w-[560px] flex-row items-center gap-2 self-center bg-ink py-1.5 pl-[13px] shadow-lg transition-all duration-150"
+                  classList={{
+                    "rounded-full": !content()?.detail,
+                    "rounded-xl": Boolean(content()?.detail),
+                    "pr-[13px]": !content()?.action,
+                    "pr-2": Boolean(content()?.action),
+                  }}
+                >
+                  <If when={toneIcons[content()?.tone ?? "info"]}>
+                    {(icon) => <Icon testID={`toast-icon-${content()?.tone}`} name={icon()} tone="on-ink" />}
                   </If>
-                </View>
-                <If when={texts.get(entry().id)?.action}>
-                  {(action) => (
-                    <BaseButton
-                      testID="toast-action"
-                      accessibilityLabel={action().label()}
-                      onPress={() => {
-                        action().onPress();
-                        manager.dismiss(entry().id);
-                        refresh();
-                      }}
-                      class={`h-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-on-ink/15 px-2.5 hover:bg-on-ink/25 ${focusRing}`}
-                    >
-                      <Txt size="small" weight="medium" tone="on-ink">{action().label()}</Txt>
-                    </BaseButton>
-                  )}
-                </If>
-              </BaseToast>
-            )}
+                  <View class="min-w-0 shrink">
+                    <Txt tone="on-ink" lines={1} testID="toast-title">
+                      {content()?.title() ?? ""}
+                    </Txt>
+                    <If when={content()?.detail?.()}>
+                      {(detail) => <Txt size="small" tone="on-ink" lines={3}>{detail()}</Txt>}
+                    </If>
+                  </View>
+                  <If when={content()?.action}>
+                    {(action) => (
+                      <BaseButton
+                        testID="toast-action"
+                        accessibilityLabel={action().label()}
+                        onPress={() => {
+                          action().onPress();
+                          dismiss(entry().id);
+                        }}
+                        class={`ml-1 h-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-on-ink/15 px-2.5 hover:bg-on-ink/25 ${focusRing}`}
+                      >
+                        <Txt size="small" weight="medium" tone="on-ink">{action().label()}</Txt>
+                      </BaseButton>
+                    )}
+                  </If>
+                </BaseToast>
+              );
+            }}
           </Each>
         </ToastStack>
       </View>

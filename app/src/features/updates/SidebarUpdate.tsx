@@ -43,7 +43,7 @@ export function UpdateResults() {
         machine: updateMachineName(row.envId, row.label), failure: updateFailure(failed),
       })] : [];
     }).concat(run.appError ? [updateFailure(run.appError)] : []));
-    if (run.failed || run.agentsUpdated || run.daemonsUpdated) showToast(result, run.failed ? detail : undefined);
+    if (run.failed || run.agentsUpdated || run.daemonsUpdated) showToast(result, run.failed ? { tone: "error", detail } : { tone: "success" });
   });
   return null;
 }

@@ -5,7 +5,6 @@ import { persisted } from "../../lib/persisted";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
-import { copyText } from "../../shared/feedback";
 import { openPullRequest } from "../../shared/panes";
 import { isOnline, settings } from "../../store/session";
 import { loadPullRequestPanel, loadPullRequestStack, markPullRequestReady, mergePullRequest, preferredMergeMethod } from "../../store/threads";
@@ -21,6 +20,7 @@ import { Txt } from "../../ui/Txt";
 import { prState, pullRequestTone, showPullRequests } from "../thread/PullRequests";
 import { openForgePage } from "../shell/navigation";
 import { PullRequestStack, stackPin, usePullRequestStack } from "./PullRequestStack";
+import { CopyIconButton } from "../../shared/CopyButton";
 
 export const pullRequestPanelTabs: PullRequestPanelTab[] = ["description", "changes", "commits", "checks", "reviews"];
 export const pullRequestPanelTabLabel: Record<PullRequestPanelTab, () => string> = {
@@ -281,7 +281,7 @@ export function PullRequestPanel(props: Target) {
             onPress={() => openForgePage("pullRequests")} />
           <IconButton icon="plus" label={t("pr.addToChat")} testID="pr-add-to-chat" tip
             disabled={props.thread.archived} onPress={() => addToComposer(props.thread, props.pr.url)} />
-          <IconButton icon="copy" label={t("pr.copyLink")} testID="pr-copy-link" tip onPress={() => copyText(props.pr.url)} />
+          <CopyIconButton label={t("pr.copyLink")} testID="pr-copy-link" text={() => props.pr.url} />
           <IconButton icon="refresh" label={t("pr.refresh")} testID="pr-refresh" tip
             disabled={refreshing() || !isOnline(props.thread.envId)} onPress={refresh} />
           <Menu label={t("pr.options")} align="end" width="narrow"

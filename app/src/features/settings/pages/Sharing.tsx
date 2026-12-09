@@ -2,7 +2,7 @@ import { Image, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, formatDuration } from "../../../i18n/format";
 import { askConfirm } from "../../../shared/confirm";
-import { copyText, reportAsync } from "../../../shared/feedback";
+import { reportAsync } from "../../../shared/feedback";
 import { failureText } from "../../../shared/failures";
 import { networkNames } from "../../../shared/connection";
 import { environmentName } from "../../../shared/names";
@@ -45,7 +45,6 @@ import { Button } from "../../../ui/Button";
 import { Checkbox } from "../../../ui/Checkbox";
 import { Dialog } from "../../../ui/Dialog";
 import { Glyph, type GlyphKind } from "../../../ui/Glyph";
-import { IconButton } from "../../../ui/IconButton";
 import { Segmented } from "../../../ui/Segmented";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
@@ -57,6 +56,7 @@ import { openAccount } from "../../environments/Account";
 import { signedIn, signIn, signInError } from "../../environments/accountState";
 import { refreshCloudEnvironments, useCloudEnvironments } from "../../environments/CloudRows";
 import { type LinkFailure, LinkFailureNotice } from "../../environments/TunnelUsage";
+import { CopyButton, CopyIconButton } from "../../../shared/CopyButton";
 
 const rows = {
   target: settingText("sharing.environment"),
@@ -100,9 +100,9 @@ function EndpointShare(props: { endpoint: PairingEndpointView; code: string | nu
           <Txt size="code" tone="1" lines={1} shrink>{props.endpoint.origin}</Txt>
           <Txt size="small" tone={props.endpoint.state === "ready" ? "3" : "warning"}>{endpointStates[props.endpoint.state]()}</Txt>
         </View>
-        <Button label={t("sharing.copyLink")} icon="copy" onPress={() => copyText(props.endpoint.link)} testID="sharing-copy-link" />
+        <CopyButton label={t("sharing.copyLink")} text={() => props.endpoint.link} testID="sharing-copy-link" />
         <If when={props.code}>
-          {(code) => <Button label={t("sharing.copyCode")} onPress={() => copyText(code())} testID="sharing-copy-code" />}
+          {(code) => <CopyButton label={t("sharing.copyCode")} text={code} testID="sharing-copy-code" />}
         </If>
         <If when={props.endpoint.qrSvg}>
           <Button label={showQr() ? t("sharing.hideQr") : t("sharing.showQr")} onPress={() => showQr.set(!showQr())} testID="sharing-show-qr" />
@@ -394,7 +394,7 @@ function Address(props: { value: string; testID?: string }) {
       <View class="max-w-[280px] shrink">
         <MiddleTxt size="code" tone="3" shrink value={props.value} testID={props.testID} />
       </View>
-      <IconButton icon="copy" size={26} iconSize={14} label={t("settings.env.copy")} tip={{ placement: "top" }} onPress={() => copyText(props.value)} />
+      <CopyIconButton size={26} iconSize={14} label={t("settings.env.copy")} tip={{ placement: "top" }} text={() => props.value} />
     </>
   );
 }

@@ -11,7 +11,7 @@ import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { showToast } from "../../../ui/Toast";
-import { persist, saveSetting } from "../../../shared/feedback";
+import { persist } from "../../../shared/feedback";
 import { settingText, Target } from "../rows";
 
 export const cleanupEntry = settingText("worktree.cleanup.label", {
@@ -42,10 +42,10 @@ function RetentionRule(props: {
   const save = (value: string) => {
     const days = Number(value.trim());
     if (!value.trim() || !Number.isInteger(days) || days < props.minimum || days > unit().max) {
-      showToast(unit().invalid);
+      showToast(unit().invalid, { tone: "error" });
       return;
     }
-    saveSetting(props.save(days));
+    persist(props.save(days));
   };
   const toggle = (on: boolean) => {
     draft.set(on);

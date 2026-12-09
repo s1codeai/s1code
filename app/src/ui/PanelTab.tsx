@@ -3,6 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
+import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
 
@@ -54,6 +55,7 @@ export function PanelTab(props: PanelTabProps) {
           <BaseButton
             testID={props.testID ? `${props.testID}-close` : undefined}
             accessibilityLabel={props.closeLabel}
+            tooltip={props.closeLabel ? <Tip label={props.closeLabel} /> : undefined}
             onPress={props.onClose}
             class="size-4 items-center justify-center rounded-[4px] hover:bg-surface-3"
           >

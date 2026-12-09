@@ -17,7 +17,7 @@ import type { Tone } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { searchOpen } from "../../shared/dialogs";
-import { copyText, persist } from "../../shared/feedback";
+import { persist } from "../../shared/feedback";
 import { openFileInWorkbench, selectedFile } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { DiffCounts } from "../thread/FileList";
@@ -59,6 +59,7 @@ import { GitActions } from "./GitActions";
 import { SelectionMenu } from "./SelectionMenu";
 import { diffRecord } from "./selection";
 import { trackSelection } from "./selectionState";
+import { CopyIconButton } from "../../shared/CopyButton";
 
 function ScopeMenu(props: { retry: () => void }) {
   const turns = () => panelTurns();
@@ -259,8 +260,8 @@ function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
       <View class="shrink-0 transition-opacity duration-100" classList={{
         "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow(),
       }}>
-        <IconButton icon="copy" size={24} iconSize={14} tip label={t("files.copyPath")}
-          testID={`diff-file-copy-${props.file.path}`} onPress={() => copyText(props.file.path)} />
+        <CopyIconButton size={24} iconSize={14} label={t("files.copyPath")}
+          testID={`diff-file-copy-${props.file.path}`} text={() => props.file.path} />
       </View>
       <Pressable shape="fill" label={label()} onPress={props.onToggle}>
         <View class="flex-1" />

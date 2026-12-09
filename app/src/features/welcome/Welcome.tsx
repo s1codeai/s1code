@@ -142,8 +142,8 @@ export function WelcomePage() {
     await saveImportSelection(LOCAL, null).catch(() => {});
     dismissed.set(true);
     reopened.set(false);
-    if (imported > 0) showToast(() => tn("welcome.imported", imported));
-    if (skipped > 0) showToast(() => t("welcome.importPartial"));
+    if (imported > 0) showToast(() => tn("welcome.imported", imported), { tone: "success" });
+    if (skipped > 0) showToast(() => t("welcome.importPartial"), { tone: "error" });
   });
   const startLabel = () => {
     if (finish.busy()) return selection().size > 0 ? t("welcome.importing") : t("welcome.starting");

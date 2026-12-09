@@ -109,7 +109,7 @@ export function WorktreeManagement() {
   const listStatus = signal<"loading" | "ready" | "error">("loading");
   const operation = task((action: () => Promise<void>) => action());
   const busy = operation.busy;
-  const failed = () => showToast(() => t("worktree.operationFailed"));
+  const failed = () => showToast(() => t("worktree.operationFailed"), { tone: "error" });
   const groups = () => {
     const focused = focusedWorktree();
     const current = listed()?.groups ?? [];
@@ -185,8 +185,8 @@ export function WorktreeManagement() {
     if (!confirmed) return;
     const result = await removeWorktree(entry.path);
     if (!result) failed();
-    else if (result.detail) showToast(() => result.detail ?? t("worktree.operationFailed"));
-    else if (result.reason) showToast(() => protectionText(result.reason) ?? t("worktree.operationFailed"));
+    else if (result.detail) showToast(() => result.detail ?? t("worktree.operationFailed"), { tone: "error" });
+    else if (result.reason) showToast(() => protectionText(result.reason) ?? t("worktree.operationFailed"), { tone: "error" });
     await refresh();
   });
 

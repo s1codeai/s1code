@@ -90,7 +90,7 @@ export function trackAutoPull() {
     return onGitAutoPull(({ projectId, result }) => {
       const project = workspaces().find((workspace) => workspace.projectId === projectId);
       const feedback = pullFeedback[result.status](result, project?.name);
-      showToast(feedback.title, feedback.description);
+      showToast(feedback.title, { tone: "success", detail: feedback.description, key: `auto-pull:${projectId}` });
       const thread = currentThread();
       if (thread?.projectId === projectId && !thread.worktreePath) refreshGitState(thread);
     });
@@ -223,7 +223,7 @@ export function createGitActions(thread: () => ThreadView) {
     const diff = await gitDiff(current.thread, { scope: "uncommitted", ignoreWhitespace: false });
     if (!isCurrent(current.key)) return;
     if (diff.error) {
-      showToast(() => failureText(diff.error));
+      showToast(() => failureText(diff.error), { tone: "error" });
       return;
     }
     if (info() !== options) return;
@@ -274,12 +274,14 @@ export function createGitActions(thread: () => ThreadView) {
         description: () => pr.title,
       });
       openPullRequest(changed.thread, pr);
+    } else if (outcome.ok && options.action === "commit" && !outcome.commitSha) {
+      if (isCurrent(key)) showToast(() => t("git.action.error.noChanges"));
     } else if (outcome.ok) {
       const subject = outcome.message;
       const upstream = outcome.upstreamBranch;
       showSuccess(key, {
         title: () => {
-          if (options.action === "commit") return outcome.commitSha ? t("git.action.committed") : t("git.action.error.noChanges");
+          if (options.action === "commit") return t("git.action.committed");
           return outcome.commitSha ? t("git.action.committedAndPushed") : t("git.action.pushed");
         },
         description: () => subject ?? (upstream ? t("git.action.upstream", { branch: upstream }) : ""),
@@ -333,7 +335,7 @@ export function createGitActions(thread: () => ThreadView) {
     }
     if (outcome && !outcome.ok) {
       const failure = outcome;
-      showToast(() => errorText(failure));
+      showToast(() => errorText(failure), { tone: "error" });
     }
   };
 
@@ -346,7 +348,7 @@ export function createGitActions(thread: () => ThreadView) {
       const branch = outcome.committedBranch;
       if (!branch) {
         if (target()) result.set(outcome);
-        else showToast(() => errorText(outcome));
+        else showToast(() => errorText(outcome), { tone: "error" });
         return;
       }
       const nextAction = action === "commitPushPr" ? "createPr" : "push";
@@ -424,7 +426,7 @@ export function createGitActions(thread: () => ThreadView) {
       const outcome = await gitPull(pulled);
       refreshAfterMutation(pulled, key);
       if (!outcome.ok) {
-        showToast(() => errorText(outcome));
+        showToast(() => errorText(outcome), { tone: "error" });
       } else if (outcome.pull) {
         showSuccess(key, pullFeedback[outcome.pull.status](outcome.pull));
       }
