@@ -125,23 +125,10 @@ impl Engine {
             return stop(InspectionFailed);
         };
         let root = path.to_path_buf();
-        let removed = tokio::task::spawn_blocking(
-            move || -> Result<(u64, Option<WorktreeProtection>), WorktreeProtection> {
-                let fd = nix::fcntl::open(root.as_path(), DIRECTORY_FLAGS, Mode::empty())
-                    .map_err(|_| InspectionFailed)?;
-                let mut contents = 0u64;
-                let mut failure = None;
-                for folder in folders {
-                    if let Err(reason) = remove_cache_directory(&fd, &folder, &mut contents) {
-                        failure = Some(reason);
-                    }
-                }
-                Ok((contents, failure))
-            },
-        )
-        .await
-        .ok()
-        .and_then(Result::ok);
+        let removed = tokio::task::spawn_blocking(move || remove_cache_directories(&root, folders))
+            .await
+            .ok()
+            .and_then(Result::ok);
         self.worktree_sizes.invalidate(path);
         removed.ok_or(Halt::Stop(InspectionFailed))
     }

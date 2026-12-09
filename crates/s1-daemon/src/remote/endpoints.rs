@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use nix::ifaddrs::getifaddrs;
 use s1_protocol::remote::{DirectEndpoint, Network};
 use std::collections::BTreeSet;
@@ -81,14 +82,10 @@ fn isolated_bridge_in(root: &Path, name: &str) -> bool {
         })
 }
 
-pub(super) fn advertised(
-    bind: SocketAddr,
-    dual_stack: bool,
-    cloud: bool,
-) -> std::io::Result<Vec<DirectEndpoint>> {
-    if bind.ip().is_loopback() {
-        return Ok(Vec::new());
-    }
+type HostInterfaces = (Vec<(String, IpAddr)>, BTreeSet<String>);
+
+#[cfg(unix)]
+fn host_interfaces() -> std::io::Result<HostInterfaces> {
     let mut interfaces = Vec::new();
     let mut tailscale = BTreeSet::new();
     for entry in getifaddrs()? {
@@ -107,6 +104,40 @@ pub(super) fn advertised(
         {
             interfaces.push((entry.interface_name, ip));
         }
+    }
+    Ok((interfaces, tailscale))
+}
+
+#[cfg(not(unix))]
+fn host_interfaces() -> std::io::Result<HostInterfaces> {
+    let mut interfaces = Vec::new();
+    for remote in ["8.8.8.8:80", "[2001:4860:4860::8888]:80"] {
+        let bind = if remote.starts_with('[') {
+            "[::]:0"
+        } else {
+            "0.0.0.0:0"
+        };
+        if let Ok(socket) = std::net::UdpSocket::bind(bind)
+            && socket.connect(remote).is_ok()
+            && let Ok(local) = socket.local_addr()
+        {
+            interfaces.push(("default".to_owned(), local.ip()));
+        }
+    }
+    Ok((interfaces, BTreeSet::new()))
+}
+
+pub(super) fn advertised(
+    bind: SocketAddr,
+    dual_stack: bool,
+    cloud: bool,
+) -> std::io::Result<Vec<DirectEndpoint>> {
+    if bind.ip().is_loopback() {
+        return Ok(Vec::new());
+    }
+    let (mut interfaces, tailscale) = host_interfaces()?;
+    if !bind.ip().is_unspecified() && !interfaces.iter().any(|(_, ip)| *ip == bind.ip()) {
+        interfaces.push(("bind".to_owned(), bind.ip()));
     }
     let mut seen = BTreeSet::new();
     Ok(interfaces

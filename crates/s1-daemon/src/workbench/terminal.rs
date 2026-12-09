@@ -18,6 +18,7 @@ pub const REPLAY_BYTES: usize = 512 * 1024;
 const READ_CHUNK: usize = 16 * 1024;
 const LIVE_CAPACITY: usize = 1024;
 const DRAIN_GRACE: Duration = Duration::from_millis(500);
+#[cfg(unix)]
 const FALLBACK_SHELL: &str = "/bin/zsh";
 
 #[derive(Debug, Default)]
@@ -200,6 +201,7 @@ impl Terminal {
         if self.output.locked().exited.is_some() {
             return;
         }
+        #[cfg(unix)]
         if let Some(leader) = self.master.locked().process_group_leader()
             && self
                 .shell_pid
@@ -214,6 +216,7 @@ impl Terminal {
     }
 }
 
+#[cfg(unix)]
 fn process_name(pid: i32) -> Option<String> {
     let raw = std::fs::read_to_string(format!("/proc/{pid}/comm"))
         .ok()
@@ -231,6 +234,29 @@ fn process_name(pid: i32) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
+#[cfg(not(unix))]
+fn process_name(_pid: i32) -> Option<String> {
+    None
+}
+
+fn default_shell_command(env: &Env) -> CommandBuilder {
+    #[cfg(windows)]
+    {
+        let path_env = env.get("PATH").map(String::as_str);
+        if let Some(pwsh) = crate::agent::path::find_executable("pwsh.exe", path_env)
+            .or_else(|| crate::agent::path::find_executable("powershell.exe", path_env))
+        {
+            return CommandBuilder::new(pwsh);
+        }
+        CommandBuilder::new_default_prog()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = env;
+        CommandBuilder::new_default_prog()
+    }
+}
+
 #[derive(Default)]
 pub struct Terminals {
     sessions: Mutex<HashMap<TerminalId, Arc<Terminal>>>,
@@ -245,13 +271,8 @@ impl Terminals {
         cols: u16,
         rows: u16,
     ) -> Result<TerminalSummary, RpcError> {
-        self.open_pty(
-            thread_id,
-            cwd,
-            env,
-            (cols, rows),
-            CommandBuilder::new_default_prog(),
-        )
+        let command = default_shell_command(env);
+        self.open_pty(thread_id, cwd, env, (cols, rows), command)
     }
 
     pub fn open_login(
@@ -287,6 +308,7 @@ impl Terminals {
         for (key, value) in env {
             command.env(key, value);
         }
+        #[cfg(unix)]
         if env.get("SHELL").is_none_or(|shell| shell.trim().is_empty()) {
             command.env("SHELL", FALLBACK_SHELL);
         }

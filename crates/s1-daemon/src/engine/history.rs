@@ -2,7 +2,6 @@ use std::{
     collections::{BTreeMap, HashSet},
     fs::{File, Metadata},
     io::{self, BufRead, BufReader, Read},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::Arc,
     time::UNIX_EPOCH,
@@ -65,11 +64,29 @@ impl Session {
     }
 
     fn matches(&self, m: &Metadata) -> bool {
+        let (device, inode, mtime_ns) = metadata_stamp(m);
         self.size == m.len()
-            && self.device == m.dev()
-            && self.inode == m.ino()
-            && self.mtime_ns == m.mtime_nsec()
+            && self.device == device
+            && self.inode == inode
+            && self.mtime_ns == mtime_ns
             && millis(m) == Some(self.at)
+    }
+}
+
+fn metadata_stamp(m: &Metadata) -> (u64, u64, i64) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        (m.dev(), m.ino(), m.mtime_nsec())
+    }
+    #[cfg(not(unix))]
+    {
+        let nanos = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| i64::from(d.subsec_nanos()));
+        (0, 0, nanos)
     }
 }
 
@@ -84,10 +101,18 @@ fn millis(m: &Metadata) -> Option<i64> {
 }
 
 fn open(path: &Path) -> io::Result<(Box<dyn BufRead>, Metadata)> {
-    let file = File::options()
-        .read(true)
-        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
-        .open(path)?;
+    #[cfg(not(unix))]
+    if path.symlink_metadata()?.file_type().is_symlink() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK,
+    );
+    let file = options.open(path)?;
     let stat = file.metadata()?;
     if !stat.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -312,6 +337,7 @@ fn metadata(
         if context.scratch(&checkout.root) || context.owned(&checkout.root) {
             return None;
         }
+        let (device, inode, mtime_ns) = metadata_stamp(&m);
         return Some(Session {
             location: location.clone(),
             file,
@@ -321,9 +347,9 @@ fn metadata(
             native,
             at: millis(&m)?,
             size: m.len(),
-            device: m.dev(),
-            inode: m.ino(),
-            mtime_ns: m.mtime_nsec(),
+            device,
+            inode,
+            mtime_ns,
         });
     }
     if budget.bytes == META_LIMIT

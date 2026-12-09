@@ -113,7 +113,7 @@ pub(crate) fn managed_location(path: &Path, root: &Path) -> Option<PathBuf> {
     (root.parent().is_some() && relative.components().count() == 2).then_some(real)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

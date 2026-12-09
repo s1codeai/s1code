@@ -1,11 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(unix)]
 use std::ffi::OsStr;
 use std::io::ErrorKind;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 
+#[cfg(unix)]
 use nix::dir::{Dir, Type};
+#[cfg(unix)]
 use nix::fcntl::{AtFlags, OFlag, openat};
+#[cfg(unix)]
 use nix::sys::stat::{Mode, SFlag, fstat, fstatat};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -54,6 +60,7 @@ pub(crate) use inspect::inspect_repositories;
 const DAY_MS: i64 = 86_400_000;
 const REPORT_LIMIT: usize = 200;
 const INSPECTION_LIMIT: usize = 65_536;
+#[cfg(unix)]
 const DIRECTORY_FLAGS: OFlag = OFlag::O_RDONLY
     .union(OFlag::O_CLOEXEC)
     .union(OFlag::O_DIRECTORY)
@@ -260,6 +267,18 @@ struct Registration {
     owner: String,
 }
 
+fn path_identity(meta: &std::fs::Metadata) -> (u64, u64) {
+    #[cfg(unix)]
+    {
+        (meta.dev(), meta.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        (0, 0)
+    }
+}
+
 fn registration(path: &Path, common: &Path, owner: &str) -> Option<Registration> {
     let admin = registration::admin_directory(path, common)?;
     if !registration::has_provision(&admin, owner) {
@@ -269,8 +288,8 @@ fn registration(path: &Path, common: &Path, owner: &str) -> Option<Registration>
     let checkout_metadata = std::fs::symlink_metadata(path).ok()?;
     (admin_metadata.is_dir() && checkout_metadata.is_dir()).then_some(Registration {
         admin,
-        admin_id: (admin_metadata.dev(), admin_metadata.ino()),
-        checkout_id: (checkout_metadata.dev(), checkout_metadata.ino()),
+        admin_id: path_identity(&admin_metadata),
+        checkout_id: path_identity(&checkout_metadata),
         owner: owner.to_owned(),
     })
 }
@@ -313,6 +332,21 @@ fn disk_severe(free: u64, total: u64, already_severe: bool) -> bool {
     free < threshold
 }
 
+#[cfg(unix)]
+fn filesystem_usage(path: &Path) -> Option<(u64, u64)> {
+    let stats = nix::sys::statvfs::statvfs(path).ok()?;
+    let block_size = stats.fragment_size();
+    Some((
+        allocated_blocks(stats.blocks_available(), block_size),
+        allocated_blocks(stats.blocks(), block_size),
+    ))
+}
+
+#[cfg(not(unix))]
+fn filesystem_usage(_path: &Path) -> Option<(u64, u64)> {
+    None
+}
+
 fn sample_disk_pressure(
     roots: BTreeSet<PathBuf>,
     previous: Option<&WorktreeDiskPressure>,
@@ -330,10 +364,7 @@ fn sample_disk_pressure(
         .iter()
         .filter_map(|root| {
             let path = root.ancestors().find(|path| path.is_dir())?;
-            let stats = nix::sys::statvfs::statvfs(path).ok()?;
-            let block_size = stats.fragment_size();
-            let total = allocated_blocks(stats.blocks(), block_size);
-            let free = allocated_blocks(stats.blocks_available(), block_size);
+            let (free, total) = filesystem_usage(path)?;
             let path = root.to_string_lossy().into_owned();
             disk_severe(
                 free,

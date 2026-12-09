@@ -111,8 +111,7 @@ pub async fn prepare(engine: &Arc<Engine>, bind: SocketAddr, home: &Path) -> io:
         serve: tailscale::Serve::load(home)?,
         identity,
         address,
-        dual_stack: address.is_ipv6()
-            && !nix::sys::socket::getsockopt(&listener, nix::sys::socket::sockopt::Ipv6V6Only)?,
+        dual_stack: address.is_ipv6() && is_dual_stack(&listener)?,
         cloud: address.ip().is_unspecified()
             && tokio::time::timeout(
                 Duration::from_millis(300),
@@ -139,6 +138,21 @@ pub async fn prepare(engine: &Arc<Engine>, bind: SocketAddr, home: &Path) -> io:
         tunnel,
         address,
     })
+}
+
+fn is_dual_stack(listener: &TcpListener) -> io::Result<bool> {
+    #[cfg(unix)]
+    {
+        Ok(!nix::sys::socket::getsockopt(
+            listener,
+            nix::sys::socket::sockopt::Ipv6V6Only,
+        )?)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = listener;
+        Ok(false)
+    }
 }
 
 async fn bind_retained(mut bind: SocketAddr, port_file: &Path) -> io::Result<TcpListener> {

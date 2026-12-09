@@ -1,7 +1,21 @@
 use std::fs;
 use std::io::{Error, ErrorKind, Result};
-use std::os::unix::fs::symlink;
 use std::path::Path;
+
+fn create_symlink(target: &Path, link: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link)
+    }
+    #[cfg(windows)]
+    {
+        if target.is_dir() {
+            std::os::windows::fs::symlink_dir(target, link)
+        } else {
+            std::os::windows::fs::symlink_file(target, link)
+        }
+    }
+}
 
 const SHARED_DIRECTORIES: &[&str] = &[
     "sessions",
@@ -59,7 +73,7 @@ pub fn prepare(shared: &Path, shadow: &Path) -> Result<()> {
         }
         let target = shared.join(&name);
         let link = shadow.join(&name);
-        match symlink(&target, &link) {
+        match create_symlink(&target, &link) {
             Ok(()) => {}
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                 if fs::read_link(&link).is_ok_and(|existing| shadow.join(existing) == target) {

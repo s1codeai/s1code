@@ -7,7 +7,7 @@ mod limits;
 mod listing;
 pub(crate) mod pull_requests;
 mod repositories;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
 
 use std::sync::Arc;

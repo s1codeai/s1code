@@ -131,10 +131,64 @@ jobs:
           path: tests/web/test-results
           retention-days: 7
 
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      NSH_VERSION: 0.7.2
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+      - name: Clippy workspace on Windows
+        shell: pwsh
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test workspace on Windows
+        shell: pwsh
+        run: cargo test --locked -p s1-wire -p s1-protocol -p s1-transport -p s1-provider -p s1-client-core -p s1-claude -p s1-codex -p s1-opencode -p s1-acp -p s1-pi -p s1-daemon
+      - id: nsh-cache-win
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/nsh
+          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
+      - name: Install NSH on Windows
+        if: steps.nsh-cache-win.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $env:NSH_VERSION = "v$env:NSH_VERSION"
+          for ($attempt = 1; $attempt -le 4; $attempt++) {
+            try {
+              irm https://nsh.dev/install.ps1 | iex
+              exit 0
+            } catch {
+              if ($attempt -eq 4) { throw }
+              Start-Sleep -Seconds ($attempt * 15)
+            }
+          }
+      - shell: pwsh
+        run: '"$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append'
+      - name: Package Windows desktop app
+        shell: pwsh
+        run: |
+          & scripts/package-windows.ps1
+          & target\windows\s1code\s1-daemon.exe --version
+          & target\windows\s1code\s1-daemon.exe --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s1code-windows-x86_64
+          path: target/windows/s1code-windows-x86_64.zip
+          if-no-files-found: error
+
   check:
     name: Check
     if: always()
-    needs: [changes, rust, app]
+    needs: [changes, rust, app, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -145,6 +199,7 @@ jobs:
           echo "$RESULTS" | jq -e '
             .changes.result == "success"
             and .rust.result == "success"
+            and .windows.result == "success"
             and (.app.result == "success"
               or (.app.result == "skipped" and .changes.outputs.app == "false"))
           ' > /dev/null

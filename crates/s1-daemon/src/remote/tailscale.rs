@@ -298,10 +298,7 @@ pub(super) async fn ssh_targets() -> Vec<s1_protocol::remote::SshTarget> {
         listens(std::net::Ipv4Addr::LOCALHOST.into()),
         listens(std::net::Ipv6Addr::LOCALHOST.into())
     );
-    let username = nix::unistd::User::from_uid(nix::unistd::Uid::current())
-        .ok()
-        .flatten()
-        .map(|u| u.name);
+    let username = current_username();
     let mut targets = Vec::new();
     let executable = Path::new(process::TAILSCALE);
     if let Ok(raw) = output(executable, &["status", "--json"], STATUS_TIMEOUT).await
@@ -341,7 +338,7 @@ pub(super) async fn ssh_targets() -> Vec<s1_protocol::remote::SshTarget> {
         }
     }
     if (v4 || v6)
-        && let Ok(host) = nix::unistd::gethostname()
+        && let Some(host) = crate::environment_label::system_hostname()
         && let Some(short) = host
             .to_str()
             .and_then(|s| s.split('.').next())
@@ -354,6 +351,22 @@ pub(super) async fn ssh_targets() -> Vec<s1_protocol::remote::SshTarget> {
         });
     }
     targets
+}
+
+fn current_username() -> Option<String> {
+    #[cfg(unix)]
+    {
+        nix::unistd::User::from_uid(nix::unistd::Uid::current())
+            .ok()
+            .flatten()
+            .map(|u| u.name)
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::var("USERNAME")
+            .ok()
+            .filter(|name| !name.is_empty())
+    }
 }
 
 async fn origin(executable: &Path, port: u16) -> Result<String, TailnetFailure> {
@@ -550,7 +563,6 @@ impl Serve {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn status_preserves_unknown_https_capability() {
@@ -577,8 +589,10 @@ mod tests {
         assert_eq!(status.origin(443), Err(TailnetFailure::NotRunning));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn serve_uses_only_an_available_root_on_the_fake_cli() {
+        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("tailscale");
         let log = dir.path().join("calls");

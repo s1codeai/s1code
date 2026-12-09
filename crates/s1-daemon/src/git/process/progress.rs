@@ -3,11 +3,14 @@ use std::io;
 use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 
+#[cfg(unix)]
 use command_fds::{CommandFdExt, FdMapping};
 use regex::Regex;
 use s1_protocol::git_action::{GitActionProgressKind, GitActionProgressStream};
 use serde::Deserialize;
+#[cfg(unix)]
 use tokio::io::AsyncReadExt;
+#[cfg(unix)]
 use tokio::net::unix::pipe::{self, Receiver};
 use tokio::process::Command;
 
@@ -15,22 +18,43 @@ use crate::sync::LockExt;
 
 use super::CommitHookFailure;
 
+#[cfg(unix)]
 const TRACE_FD: i32 = 3;
 const MAX_RECORD_BYTES: usize = 64 * 1024;
 const MAX_OUTPUT_CHARS: usize = 1_024;
 
 pub(in crate::git) type Reporter<'a> = &'a (dyn Fn(GitActionProgressKind) + Send + Sync);
 
-pub(super) fn trace_pipe(command: &mut Command) -> io::Result<Receiver> {
-    let (sender, receiver) = pipe::pipe()?;
-    command.env("GIT_TRACE2_EVENT", TRACE_FD.to_string());
-    command
-        .fd_mappings(vec![FdMapping {
-            parent_fd: sender.into_blocking_fd()?,
-            child_fd: TRACE_FD,
-        }])
-        .map_err(io::Error::other)?;
-    Ok(receiver)
+#[cfg(unix)]
+pub(super) struct TraceStream(Receiver);
+
+#[cfg(not(unix))]
+pub(super) struct TraceStream {
+    path: tempfile::TempPath,
+}
+
+pub(super) fn trace_pipe(command: &mut Command) -> io::Result<TraceStream> {
+    #[cfg(unix)]
+    {
+        let (sender, receiver) = pipe::pipe()?;
+        command.env("GIT_TRACE2_EVENT", TRACE_FD.to_string());
+        command
+            .fd_mappings(vec![FdMapping {
+                parent_fd: sender.into_blocking_fd()?,
+                child_fd: TRACE_FD,
+            }])
+            .map_err(io::Error::other)?;
+        Ok(TraceStream(receiver))
+    }
+    #[cfg(not(unix))]
+    {
+        let path = tempfile::Builder::new()
+            .prefix("s1-git-trace-")
+            .tempfile()?
+            .into_temp_path();
+        command.env("GIT_TRACE2_EVENT", path.as_os_str());
+        Ok(TraceStream { path })
+    }
 }
 
 static REDACTIONS: LazyLock<[(Regex, &'static str); 5]> = LazyLock::new(|| {
@@ -154,16 +178,26 @@ impl<'a> HookProgress<'a> {
         }
     }
 
-    pub(super) async fn read_trace(&self, mut stream: Receiver) -> io::Result<()> {
+    #[cfg(unix)]
+    pub(super) async fn read_trace(&self, mut stream: TraceStream) -> io::Result<()> {
         let mut lines = Lines::default();
         let mut bytes = vec![0; 8192];
         loop {
-            let read = stream.read(&mut bytes).await?;
+            let read = stream.0.read(&mut bytes).await?;
             if read == 0 {
                 lines.finish(|line| self.trace(line));
                 return Ok(());
             }
             lines.write(&bytes[..read], |line| self.trace(line));
+        }
+    }
+
+    #[cfg(not(unix))]
+    pub(super) fn drain_trace_file(&self, stream: &TraceStream) {
+        if let Ok(bytes) = std::fs::read(&stream.path) {
+            let mut lines = Lines::default();
+            lines.write(&bytes, |line| self.trace(line));
+            lines.finish(|line| self.trace(line));
         }
     }
 

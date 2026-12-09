@@ -1,6 +1,5 @@
 use std::fs::{DirBuilder, File, TryLockError};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -18,9 +17,10 @@ const UPDATE_SAMPLE: Duration = Duration::from_secs(1);
 
 fn working_directory(env: &Env) -> &Path {
     env.get("HOME")
+        .or_else(|| env.get("USERPROFILE"))
         .map(Path::new)
         .filter(|home| home.is_absolute() && home.is_dir())
-        .unwrap_or_else(|| Path::new("/"))
+        .unwrap_or_else(|| Path::new(if cfg!(windows) { "." } else { "/" }))
 }
 
 pub(super) async fn probe(
@@ -54,25 +54,54 @@ pub(super) async fn probe(
 }
 
 pub(super) fn lock_file(key: &str) -> io::Result<File> {
-    let uid = nix::unistd::Uid::effective().as_raw();
-    let directory = std::env::temp_dir().join(format!("s1code-agent-updates-{uid}"));
-    if let Err(error) = DirBuilder::new().mode(0o700).create(&directory)
-        && error.kind() != io::ErrorKind::AlreadyExists
+    #[cfg(unix)]
     {
-        return Err(error);
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+        let uid = nix::unistd::Uid::effective().as_raw();
+        let directory = std::env::temp_dir().join(format!("s1code-agent-updates-{uid}"));
+        if let Err(error) = DirBuilder::new().mode(0o700).create(&directory)
+            && error.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(error);
+        }
+        let metadata = directory.symlink_metadata()?;
+        if !metadata.is_dir() || metadata.uid() != uid || metadata.mode() & 0o077 != 0 {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        let digest = Sha256::digest(key.as_bytes());
+        File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+            .open(directory.join(format!("{digest:x}")))
     }
-    let metadata = directory.symlink_metadata()?;
-    if !metadata.is_dir() || metadata.uid() != uid || metadata.mode() & 0o077 != 0 {
-        return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+    #[cfg(not(unix))]
+    {
+        let directory = std::env::temp_dir().join("s1code-agent-updates");
+        if let Err(error) = DirBuilder::new().create(&directory)
+            && error.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(error);
+        }
+        let metadata = directory.symlink_metadata()?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        let digest = Sha256::digest(key.as_bytes());
+        let path = directory.join(format!("{digest:x}"));
+        if let Ok(existing) = path.symlink_metadata()
+            && existing.file_type().is_symlink()
+        {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)
     }
-    let digest = Sha256::digest(key.as_bytes());
-    File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .mode(0o600)
-        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
-        .open(directory.join(format!("{digest:x}")))
 }
 
 pub(super) async fn machine_lock(file: File) -> io::Result<File> {

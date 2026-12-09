@@ -1,5 +1,4 @@
 use std::io::ErrorKind;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use s1_protocol::ops::{ProjectCreateNewParams, ProjectCreateNewResult, ProjectCreateParams};
@@ -38,9 +37,7 @@ impl Engine {
                 .is_ok_and(|owner| owner.is_none())
             && tokio::fs::symlink_metadata(&root)
                 .await
-                .is_ok_and(|current| {
-                    current.dev() == identity.dev() && current.ino() == identity.ino()
-                })
+                .is_ok_and(|current| same_directory(&current, &identity))
             && let Err(error) = tokio::fs::remove_dir_all(&root).await
         {
             tracing::warn!(%error, "could not remove an incomplete new project");
@@ -75,6 +72,20 @@ impl Engine {
             workspace_root: project.workspace_root,
             commit_error,
         })
+    }
+}
+
+fn same_directory(current: &std::fs::Metadata, identity: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        current.dev() == identity.dev() && current.ino() == identity.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        !current.file_type().is_symlink()
+            && current.is_dir()
+            && current.created().ok() == identity.created().ok()
     }
 }
 

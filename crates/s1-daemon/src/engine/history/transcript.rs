@@ -324,10 +324,19 @@ fn inherited(
                 });
             }
         }
-        use std::os::unix::fs::MetadataExt;
         let after = path.symlink_metadata().ok()?;
-        if before.dev() != after.dev()
-            || before.ino() != after.ino()
+        let same_inode = {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                before.dev() == after.dev() && before.ino() == after.ino()
+            }
+            #[cfg(not(unix))]
+            {
+                !after.file_type().is_symlink() && before.created().ok() == after.created().ok()
+            }
+        };
+        if !same_inode
             || before.len() != after.len()
             || before.modified().ok() != after.modified().ok()
         {

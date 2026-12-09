@@ -4,7 +4,6 @@ use std::{
     collections::HashMap,
     fs::File,
     io::{BufRead, BufReader, Seek, SeekFrom},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::OnceLock,
 };
@@ -79,11 +78,11 @@ fn project_roots(home: &Path) -> rusqlite::Result<HashMap<String, PathBuf>> {
 
 fn names(home: &Path) -> Option<HashMap<String, String>> {
     const LIMIT: u64 = 1024 * 1024;
-    let file = File::options()
-        .read(true)
-        .custom_flags(nix::libc::O_NONBLOCK)
-        .open(home.join("session_index.jsonl"))
-        .ok()?;
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, nix::libc::O_NONBLOCK);
+    let file = options.open(home.join("session_index.jsonl")).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }

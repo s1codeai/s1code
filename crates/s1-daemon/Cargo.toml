@@ -67,11 +67,13 @@ time.workspace = true
 jsonschema.workspace = true
 unicode-normalization.workspace = true
 portable-pty.workspace = true
-nix = { workspace = true, features = ["dir", "hostname", "net", "poll", "term"] }
-command-fds.workspace = true
 notify = "8.2"
 memchr = "2"
 tempfile.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["dir", "hostname", "net", "poll", "term"] }
+command-fds.workspace = true
 
 [dev-dependencies]
 s1-provider = { workspace = true, features = ["fake-agent", "testing"] }

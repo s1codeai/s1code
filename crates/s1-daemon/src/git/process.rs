@@ -5,18 +5,19 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use crate::process::capture::{self, Captured, ExchangeError, Limits, Observe};
-use crate::process::kill_group;
+use crate::process::{configure_group, configure_no_window, kill_group};
 use tokio::process::{Child, Command};
 use tokio::sync::Semaphore;
 
 mod progress;
 
 pub(super) use progress::Reporter;
-use progress::{HookProgress, trace_pipe};
+use progress::{HookProgress, TraceStream, trace_pipe};
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_OUTPUT_BYTES: usize = 1_000_000;
 const CONCURRENCY: usize = 8;
+#[cfg(unix)]
 const FORCE_KILL_AFTER: Duration = Duration::from_secs(1);
 const COUNT_KEY: &str = "GIT_CONFIG_COUNT";
 
@@ -348,7 +349,9 @@ impl GitCommand {
         let grouped = cancellation.is_some();
         let mut command = self.command();
         if grouped {
-            command.process_group(0);
+            configure_group(&mut command);
+        } else {
+            configure_no_window(&mut command);
         }
         let trace = reporter
             .map(|_| trace_pipe(&mut command))
@@ -507,7 +510,7 @@ async fn exchange(
     child: &mut Child,
     input: Option<Vec<u8>>,
     limits: Limits,
-    trace: Option<(tokio::net::unix::pipe::Receiver, Reporter<'_>)>,
+    trace: Option<(TraceStream, Reporter<'_>)>,
 ) -> Result<Exchange, GitProcessError> {
     use s1_protocol::git_action::GitActionProgressStream::{Stderr, Stdout};
 
@@ -527,16 +530,25 @@ async fn exchange(
     let mut stdout = StreamLines::new(&progress, Stdout);
     let mut stderr = StreamLines::new(&progress, Stderr);
     let output = capture::exchange(child, input, limits, &mut stdout, &mut stderr);
-    tokio::pin!(output);
-    let result = tokio::select! {
-        biased;
-        result = progress.read_trace(trace) => {
-            if let Err(error) = result {
-                tracing::debug!(%error, "Git hook trace unavailable");
+    #[cfg(unix)]
+    let result = {
+        tokio::pin!(output);
+        tokio::select! {
+            biased;
+            result = progress.read_trace(trace) => {
+                if let Err(error) = result {
+                    tracing::debug!(%error, "Git hook trace unavailable");
+                }
+                output.await
             }
-            output.await
+            result = &mut output => result,
         }
-        result = &mut output => result,
+    };
+    #[cfg(not(unix))]
+    let result = {
+        let result = output.await;
+        progress.drain_trace_file(&trace);
+        result
     };
     progress.finish_open_hooks();
     result
@@ -549,6 +561,7 @@ async fn exchange(
 }
 
 async fn terminate(child: &mut Child) {
+    #[cfg(unix)]
     if let Some(pid) = child.id().and_then(|id| i32::try_from(id).ok()) {
         let _ = nix::sys::signal::kill(
             nix::unistd::Pid::from_raw(pid),

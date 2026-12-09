@@ -1,10 +1,12 @@
 use std::future::Future;
 use std::net::SocketAddr;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
@@ -20,6 +22,7 @@ pub struct Loopback {
 }
 
 impl Loopback {
+    #[cfg(unix)]
     pub fn start(socket: &Path, upstream: PathBuf) -> Self {
         let listener = Arc::new(UnixListener::bind(socket).unwrap());
         Self::forward(
