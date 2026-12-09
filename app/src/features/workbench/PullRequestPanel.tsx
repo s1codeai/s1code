@@ -62,9 +62,9 @@ function openWeb(url: string) {
 }
 
 function addToComposer(thread: ThreadView, message: string) {
-  const current = draftOf(thread.threadId).trimEnd();
-  setDraft(thread.threadId, current ? `${current}\n\n${message}` : message);
-  requestDraftFocus(thread.threadId);
+  const current = draftOf(thread).trimEnd();
+  setDraft(thread, current ? `${current}\n\n${message}` : message);
+  requestDraftFocus(thread);
 }
 
 function canMerge(panel: PullRequestPanelView) {

@@ -3998,6 +3998,9 @@ git.action.pulled:
 git.action.autoPulled:
   en: "Pulled %{project}"
   zh-CN: "已拉取 %{project}"
+git.action.autoPulledOn:
+  en: "Pulled %{project} on %{env}"
+  zh-CN: "已拉取 %{env} 的 %{project}"
 git.action.pulledFrom:
   en: "Updated %{ref} from %{upstream}"
   zh-CN: "已从 %{upstream} 更新 %{ref}"
@@ -4447,6 +4450,9 @@ worktree.keptAfterDelete:
 sidebar.lowDisk:
   en: "Low disk space · %{free} free"
   zh-CN: "磁盘空间不足 · 可用 %{free}"
+sidebar.lowDiskOn:
+  en: "Low disk space on %{env} · %{free} free"
+  zh-CN: "%{env} 磁盘空间不足 · 可用 %{free}"
 sidebar.checkoutLocation:
   en: "%{checkout} · %{path}"
   zh-CN: "%{checkout} · %{path}"
@@ -7685,6 +7691,13 @@ forge.projects:
 forge.allProjects:
   en: "Show all workspaces"
   zh-CN: "显示所有工作区"
+new.promptOn:
+  en: "%{title} on %{env}"
+  zh-CN: "%{title}（%{env}）"
+
+forge.projectOn:
+  en: "%{name} on %{env}"
+  zh-CN: "%{env} 的 %{name}"
 
 forge.host:
   en: "Host"

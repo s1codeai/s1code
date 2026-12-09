@@ -44,12 +44,16 @@ export const catalogReady = () => catalogReadySignal();
 const sourceSignal = signal<"pending" | "live">("pending");
 const seenApprovals = new Set<string>();
 
-const connectionChanged = listeners<[connection: Connection]>();
+const connectionChanged = listeners<[envId: string, connection: Connection]>();
 const threadsArrived = listeners<[]>();
 const threadsChanged = listeners<[previous: ThreadView[], next: ThreadView[]]>();
 const approvalsChanged = listeners<[added: ApprovalView[], removed: string[]]>();
 
-export const onLocalConnectionChanged = connectionChanged.add;
+export const onConnectionChanged = (envId: string, listener: (connection: Connection) => void) =>
+  connectionChanged.add((changed, connection) => {
+    if (changed === envId) listener(connection);
+  });
+export const onLocalConnectionChanged = (listener: (connection: Connection) => void) => onConnectionChanged(LOCAL, listener);
 export const onThreadsArrived = threadsArrived.add;
 export const onThreadsChanged = threadsChanged.add;
 export const onApprovalsChanged = approvalsChanged.add;
@@ -161,6 +165,30 @@ function receiveThreads(envId: string, next: ThreadView[]) {
 
 const subscriptions = new Map<string, () => void>();
 
+type EnvironmentHook = { start: (envId: string) => () => void; stops: Map<string, () => void> };
+const environmentHooks = new Set<EnvironmentHook>();
+
+function startHooks(envId: string) {
+  for (const hook of environmentHooks) if (!hook.stops.has(envId)) hook.stops.set(envId, hook.start(envId));
+}
+
+function stopHooks(envId: string) {
+  for (const hook of environmentHooks) {
+    hook.stops.get(envId)?.();
+    hook.stops.delete(envId);
+  }
+}
+
+export function eachEnvironment(start: (envId: string) => () => void): () => void {
+  const hook: EnvironmentHook = { start, stops: new Map() };
+  environmentHooks.add(hook);
+  for (const envId of [LOCAL, ...subscriptions.keys()]) hook.stops.set(envId, start(envId));
+  return () => {
+    environmentHooks.delete(hook);
+    for (const stop of hook.stops.values()) stop();
+  };
+}
+
 function subscribe(envId: string) {
   const stops = [
     Client.onProjects(envId, (next) => projectsByEnv.set(envId, next)),
@@ -175,6 +203,7 @@ function subscribe(envId: string) {
   subscriptions.set(envId, () => {
     for (const stop of stops) stop();
   });
+  startHooks(envId);
 }
 
 function syncSubscriptions(next: EnvironmentView[]) {
@@ -184,6 +213,7 @@ function syncSubscriptions(next: EnvironmentView[]) {
     if (wanted.has(envId)) continue;
     stop();
     subscriptions.delete(envId);
+    stopHooks(envId);
     batch(() => {
       projectsByEnv.drop(envId);
       agentsByEnv.drop(envId);
@@ -196,11 +226,10 @@ function syncSubscriptions(next: EnvironmentView[]) {
 }
 
 Client.onEnvironments((next) => {
-  const before = localEnvironment()?.connection;
+  const before = new Map(environmentsSignal().map((env) => [env.envId, env.connection]));
   environmentsSignal.set(next);
   syncSubscriptions(next);
-  const after = localEnvironment()?.connection;
-  if (after !== undefined && after !== before) connectionChanged.emit(after);
+  for (const env of next) if (env.connection !== before.get(env.envId)) connectionChanged.emit(env.envId, env.connection);
 });
 syncSubscriptions(environmentsSignal());
 Client.onProjects(LOCAL, (next) => projectsByEnv.set(LOCAL, next));

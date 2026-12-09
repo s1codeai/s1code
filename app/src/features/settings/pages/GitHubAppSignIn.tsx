@@ -4,6 +4,7 @@ import { formatClock } from "../../../i18n/format";
 import { task } from "../../../lib/reactive";
 import { failureText } from "../../../shared/failures";
 import { copyText, report, reportAsync } from "../../../shared/feedback";
+import { LOCAL } from "../../../store/session";
 import { cancelGitHubAppSignIn, startGitHubAppSignIn, waitGitHubAppSignIn } from "../../../store/settings";
 import type { AppDevicePromptView, AppSignInFailure, AppSignInView } from "../../../store/types";
 import { Glyph } from "../../../ui/Glyph";
@@ -58,20 +59,20 @@ export function GitHubAppSignIn(props: { signedIn: boolean; account?: string | n
   const error = signal<AppSignInView | null>(null);
   const start = task(async () => {
     error.set(null);
-    const result = await startGitHubAppSignIn();
+    const result = await startGitHubAppSignIn(LOCAL);
     if (!result.prompt) {
       error.set(result);
       return;
     }
     prompt.set(result.prompt);
-    const completed = await waitGitHubAppSignIn();
+    const completed = await waitGitHubAppSignIn(LOCAL);
     prompt.set(null);
     if (!completed.account && completed.reason !== "cancelled") error.set(completed);
     if (completed.reason !== "cancelled") props.onChanged();
   });
-  const cancel = () => reportAsync(cancelGitHubAppSignIn(false));
+  const cancel = () => reportAsync(cancelGitHubAppSignIn(LOCAL, false));
   const signOut = task(async () => {
-    const result = await cancelGitHubAppSignIn(true);
+    const result = await cancelGitHubAppSignIn(LOCAL, true);
     if (result.ok) props.onChanged();
     else report(result);
   });

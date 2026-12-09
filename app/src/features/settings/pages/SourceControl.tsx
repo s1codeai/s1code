@@ -1,7 +1,7 @@
 import { resource, View } from "nsh";
 import { t } from "nsh/i18n";
 import { discoverSourceControl } from "../../../store/settings";
-import { localOnline, settings } from "../../../store/session";
+import { LOCAL, localOnline, settings } from "../../../store/session";
 import type { SourceControlAuthStatus, SourceControlGitHubView, SourceControlToolView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Glyph } from "../../../ui/Glyph";
@@ -100,7 +100,7 @@ function GitHubRow(props: { github: SourceControlGitHubView; onChanged: () => vo
 }
 
 export function SourceControlPage() {
-  const scan = resource(localOnline, discoverSourceControl);
+  const scan = resource(localOnline, () => discoverSourceControl(LOCAL));
   const result = () => localOnline() && !scan()?.error ? scan() : undefined;
   const loading = () => localOnline() && scan.loading() && !scan();
   return (

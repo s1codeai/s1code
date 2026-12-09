@@ -314,7 +314,7 @@ fn post_thread(env_id: &str, thread_id: &ThreadId, ids: Vec<String>, turns: Vec<
     post(
         |s| &s.git_progress,
         &key,
-        &git_progress_list(LOCAL, thread_id.as_str()),
+        &git_progress_list(env_id, thread_id.as_str()),
     );
 }
 
@@ -330,6 +330,8 @@ fn publish_all(env_id: &str) {
     post(|s| &s.threads, &env_key, &threads);
     post(|s| &s.agents, &env_key, &agents);
     post(|s| &s.settings, &env_key, &settings);
+    post(|s| &s.worktrees, &env_key, &cleanup_report(env_id));
+    post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
     post(|s| &s.approvals, &(), &approvals);
     for thread_id in previous_threads(env_id) {
         let ids = item_ids(env_id, thread_id.as_str());
@@ -377,7 +379,7 @@ fn publish_items(env_id: &str, change: &FrameChange) {
             post(
                 |s| &s.git_progress,
                 &key,
-                &git_progress_list(LOCAL, thread_id.as_str()),
+                &git_progress_list(env_id, thread_id.as_str()),
             );
         }
         for item_id in &thread_change.items {

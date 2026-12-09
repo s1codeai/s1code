@@ -127,11 +127,11 @@ export const acpRegistrySearch = (query: string, envId: string) => Client.acpReg
 export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean, envId: string) =>
   Client.acpRegistryPrepareIn(envId, agent.agentId, agent.version, agent.distribution, install);
 export const connectDefaults = () => Client.connectDefaults();
-export const discoverSourceControl = () => Client.discoverSourceControl(LOCAL);
-export const startGitHubAppSignIn = () => Client.startGithubAppSignIn(LOCAL);
-export const waitGitHubAppSignIn = () => Client.waitGithubAppSignIn(LOCAL);
-export const cancelGitHubAppSignIn = (signOut: boolean) => Client.cancelGithubAppSignIn(LOCAL, signOut);
-export const githubAppAccess = (repository: string) => Client.githubAppAccess(LOCAL, repository);
+export const discoverSourceControl = (envId: string) => Client.discoverSourceControl(envId);
+export const startGitHubAppSignIn = (envId: string) => Client.startGithubAppSignIn(envId);
+export const waitGitHubAppSignIn = (envId: string) => Client.waitGithubAppSignIn(envId);
+export const cancelGitHubAppSignIn = (envId: string, signOut: boolean) => Client.cancelGithubAppSignIn(envId, signOut);
+export const githubAppAccess = (envId: string, repository: string) => Client.githubAppAccess(envId, repository);
 
 export function saveChatDefaults(change: { agentId?: string; permission?: PermissionMode; followUp?: FollowUp }): Promise<ActionResult> {
   const current = settings();

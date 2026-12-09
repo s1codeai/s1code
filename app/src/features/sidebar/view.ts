@@ -160,7 +160,7 @@ export function rowState(thread: ThreadView): RowState {
   const fromStatus = statusState[thread.status];
   if (fromStatus) return fromStatus;
   if (isUnread(thread)) return "unread";
-  if (draftOf(thread.threadId).trim().length > 0) return "draft";
+  if (draftOf(thread).trim().length > 0) return "draft";
   return "done";
 }
 

@@ -125,26 +125,32 @@ export function Composer() {
     if (!outcome.ok && outcome.code !== "worktreeUnavailable") report(outcome);
   });
   const busy = () => scope.thread()?.busy ?? false;
-  const draft = () => draftOf(scope.threadId());
+  const draftTarget = () => {
+    const threadId = scope.threadId();
+    const envId = scope.envId();
+    return threadId && envId ? { envId, threadId } : null;
+  };
+  const draft = () => draftOf(draftTarget());
   const deliver = task(async (text: string) => {
     const threadId = scope.threadId();
+    const target = draftTarget();
     const side = scope === mainScope ? sideQuestion(text) : null;
     try {
       if (side !== null) {
-        if (await newSideChat(side) && draftOf(threadId) === text) setDraft(threadId, "");
+        if (await newSideChat(side) && draftOf(target) === text) setDraft(target, "");
         return;
       }
       if (threadId && isClearCommand(text)) {
         if (freshAvailable(scope)) {
           armFresh(threadId);
-          setDraft(threadId, "");
+          setDraft(target, "");
         }
         return;
       }
       const arm = freshArm(threadId);
       const result = await scope.sendMessage(text, arm !== undefined);
       if (result.ok) {
-        if (draftOf(threadId) === text) setDraft(threadId, "");
+        if (draftOf(target) === text) setDraft(target, "");
         if (threadId && arm !== undefined) disarmFresh(threadId, arm);
       } else report(result);
     } catch {
@@ -188,7 +194,7 @@ export function Composer() {
       </If>
       <View class="w-full">
         <ComposerBar
-          envId={scope.thread()?.envId ?? ""}
+          envId={scope.thread()?.envId ?? scope.envId() ?? ""}
           project={projectOf(scope.thread())}
           threadId={scope.threadId()}
           agentId={scope.thread()?.agentId}
@@ -212,7 +218,7 @@ export function Composer() {
           stopID={id("stop")}
           attachments={agent()?.capabilities.attachments === true}
           draft={draft()}
-          onChange={(value) => setDraft(scope.threadId(), value)}
+          onChange={(value) => setDraft(draftTarget(), value)}
           placeholder={placeholder()}
           busy={busy()}
           disabled={!draft().trim() || deliver.busy() || !!setup() || blocked() || !reachable()}
