@@ -213,6 +213,7 @@ fn exit_code(items: &[Item]) -> Option<i32> {
     })
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
     use s1_protocol::Request;
@@ -340,6 +341,7 @@ async fn publishing_an_unborn_branch_creates_a_private_repo_and_adds_its_remote(
 }
 
 #[cfg(feature = "fake-agent")]
+#[cfg(unix)]
 #[tokio::test]
 async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone() {
     use s1_protocol::event::TurnTrigger;
@@ -457,6 +459,7 @@ async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone
 }
 
 #[cfg(feature = "fake-agent")]
+#[cfg(unix)]
 #[tokio::test]
 async fn mcp_pull_request_push_requires_approval_when_hooks_are_present() {
     use s1_protocol::event::TurnTrigger;
@@ -2700,6 +2703,7 @@ async fn git_init_refreshes_threads_in_the_plain_sandbox() {
     assert!(!Path::new(&scratch.workspace_root).join(".git").exists());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
     use s1_protocol::rpc::Request;
@@ -2823,6 +2827,7 @@ async fn git_commit_requires_resolved_merge_and_commits_the_whole_index() {
     assert_eq!(git(&repo, &["show", "HEAD:merge.txt"]), "resolved\n");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn git_push_publishes_its_own_branch_and_preserves_hook_output() {
     use s1_protocol::rpc::Request;
@@ -3377,6 +3382,7 @@ async fn git_pull_fast_forwards_to_the_configured_upstream() {
     assert_eq!(git(&repo, &["for-each-ref", "refs/s1/pull"]), "");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn git_commit_push_survives_disconnect_and_does_not_delay_sends() {
     use std::fs::OpenOptions;

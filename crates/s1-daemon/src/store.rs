@@ -174,6 +174,7 @@ impl Store {
         Self::from_connection(Connection::open(path)?)
     }
 
+    #[cfg(unix)]
     pub(crate) fn check_update_schema(
         path: &Path,
     ) -> Result<(), s1_protocol::update::DaemonUpdateFailure> {

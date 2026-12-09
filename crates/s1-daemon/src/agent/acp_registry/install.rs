@@ -45,6 +45,7 @@ async fn npm_commands(
     name: &str,
     version: &str,
 ) -> Result<Vec<String>, RegistryError> {
+    #[cfg(not(windows))]
     let manifest = root
         .join("lib/node_modules")
         .join(name)

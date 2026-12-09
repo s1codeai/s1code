@@ -42,7 +42,7 @@ mod portable {
 
     pub const LAUNCHER_CONTEXT_ENV: &str = "S1_SERVICE_LAUNCHER_CONTEXT";
 
-    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
     pub struct RuntimeStatus {
         pub disk_bytes: u64,
         pub retained_versions: Vec<String>,
@@ -58,7 +58,7 @@ mod portable {
         pub(crate) async fn get(
             &self,
             _source: &GitHub,
-            _channel: Option<ReleaseChannel>,
+            _channel: ReleaseChannel,
         ) -> Result<Option<DaemonRelease>, DaemonUpdateFailure> {
             Ok(None)
         }

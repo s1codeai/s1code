@@ -184,17 +184,25 @@ impl Terminal {
     }
 
     fn foreground(&self) -> Option<String> {
-        if self.output.locked().exited.is_some() {
-            return None;
-        }
-        let leader = self.master.locked().process_group_leader()?;
-        if self
-            .shell_pid
-            .is_some_and(|pid| i64::from(pid) == i64::from(leader))
+        #[cfg(unix)]
         {
-            return None;
+            if self.output.locked().exited.is_some() {
+                return None;
+            }
+            let leader = self.master.locked().process_group_leader()?;
+            if self
+                .shell_pid
+                .is_some_and(|pid| i64::from(pid) == i64::from(leader))
+            {
+                return None;
+            }
+            process_name(leader)
         }
-        process_name(leader)
+        #[cfg(not(unix))]
+        {
+            let _ = (&self.master, &self.shell_pid);
+            None
+        }
     }
 
     fn kill(&self) {
@@ -232,11 +240,6 @@ fn process_name(pid: i32) -> Option<String> {
     let name = name.rsplit('/').next().unwrap_or(name);
     let name = name.trim_start_matches('-');
     (!name.is_empty()).then(|| name.to_owned())
-}
-
-#[cfg(not(unix))]
-fn process_name(_pid: i32) -> Option<String> {
-    None
 }
 
 fn default_shell_command(env: &Env) -> CommandBuilder {

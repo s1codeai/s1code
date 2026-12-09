@@ -25,6 +25,7 @@ use tokio::sync::mpsc;
 
 mod common;
 #[path = "settings/onboarding.rs"]
+#[cfg(unix)]
 mod onboarding;
 
 struct Harness {
@@ -956,6 +957,7 @@ async fn thread_create_prepares_and_registers_a_worktree() {
     assert_eq!(h.store.thread(&thread.thread_id).unwrap(), thread);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
     let h = harness(Duration::ZERO).await;
@@ -1056,6 +1058,7 @@ async fn a_project_exposes_checkout_refs_before_a_thread_exists() {
     assert!(h.store.threads().unwrap().is_empty());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
     use s1_protocol::ops::WorkspaceStrategy;
@@ -1184,6 +1187,7 @@ async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
     assert!(merge.is_file());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn an_interrupted_removal_keeps_registration_and_can_be_retried() {
     use s1_protocol::ops::{WorkspaceStrategy, WorktreeList};
@@ -1255,6 +1259,7 @@ async fn an_interrupted_removal_keeps_registration_and_can_be_retried() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
     use s1_protocol::ops::WorkspaceStrategy;
@@ -2028,6 +2033,7 @@ async fn a_worktree_rename_refreshes_all_members_and_delete_offers_last_owner() 
     assert!(std::path::Path::new(path).is_dir());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn worktree_storage_only_counts_untracked_ignored_artifact_directories() {
     use s1_protocol::ops::{TerminalClose, TerminalOpen, WorkspaceStrategy, WorktreeList};
