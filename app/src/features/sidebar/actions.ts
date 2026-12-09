@@ -82,7 +82,7 @@ export async function deleteWithConfirm(thread: ThreadView) {
   }
   const removed = await removeWorktree(worktree);
   if (removed?.outcome !== "removed") {
-    showToast(() => removed?.detail || protectionText(removed?.reason) || t("worktree.operationFailed"));
+    showToast(() => removed?.detail || protectionText(removed?.reason) || t("worktree.operationFailed"), { tone: "error" });
   }
 }
 

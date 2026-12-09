@@ -1,4 +1,5 @@
 import { context } from "nsh";
+import { report } from "../../shared/feedback";
 import { mainFeed, sideFeed, type ThreadFeed } from "../../store/feed";
 import { answerQuestion, cancelRun, implementPlan, sendMessage, updateModel, updatePermission } from "../../store/threads";
 import type { ActionResult, AnswerView, ItemView, ModelSelectionView, PermissionMode, ThreadRef, ThreadView, TurnView } from "../../store/types";
@@ -46,7 +47,7 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
       return thread ? implementPlan(thread, text) : missing();
     },
     answerQuestion: withThread(({ envId, threadId }, requestId: string, answers: AnswerView[]) => answerQuestion(envId, threadId, requestId, answers)),
-    loadOlder: feed.loadOlder,
+    loadOlder: () => feed.loadOlder(report),
   };
 }
 

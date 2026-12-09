@@ -5,7 +5,6 @@ import { task } from "../../lib/reactive";
 import { isOnline } from "../../store/session";
 import { loadIssue, setIssueState } from "../../store/threads";
 import type { IssueDetailView, IssueFailure, IssueStateView, ThreadIssueView, ThreadView } from "../../store/types";
-import { Button } from "../../ui/Button";
 import { openForgePage } from "../shell/navigation";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -110,12 +109,14 @@ export function IssuePanel(props: { thread: ThreadView; issue: ThreadIssueView }
         <View class="min-w-0 flex-row items-center gap-1">
           <Icon name="info" size={16} tone="3" />
           <Txt grow shrink size="small" lines={1} tone="3">{props.issue.key.scope} {props.issue.displayKey}</Txt>
-          <Button label={t("forge.viewAll")} accessibilityLabel={t("forge.viewAllIssues")} testID="issue-view-all"
-            onPress={() => openForgePage("issues")} />
           <IconButton icon="external" label={t("pr.openOnGitHub")} tip onPress={() => openWeb(props.issue.url)} />
           <IconButton icon="refresh" label={t("pr.refresh")} tip disabled={!online() || data.loading()}
             onPress={() => { error.set(null); data.refetch(); }} />
-          <IconButton icon="more" label={t("issue.manage")} tip onPress={() => showIssues(props.thread)} />
+          <Menu label={t("issue.options")} align="end"
+            trigger={<MenuIconTrigger icon="more" label={t("issue.options")} testID="issue-panel-options" />}>
+            <MenuItem label={t("forge.viewAllIssues")} icon="arrow-right" testID="issue-view-all" onSelect={() => openForgePage("issues")} />
+            <MenuItem label={t("issue.manage")} icon="info" testID="issue-panel-manage" onSelect={() => showIssues(props.thread)} />
+          </Menu>
         </View>
         <Txt weight="medium" testID="issue-title">{detail()?.title ?? props.issue.title}</Txt>
         <If when={detail()}>

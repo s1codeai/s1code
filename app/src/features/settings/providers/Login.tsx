@@ -7,7 +7,7 @@ import { terminalClose, terminalFeed, terminalResize, terminalWrite } from "../.
 import { Button } from "../../../ui/Button";
 import { Terminal } from "../../../ui/Terminal";
 import { Txt } from "../../../ui/Txt";
-import { report } from "../../../shared/feedback";
+import { report, reportAsync } from "../../../shared/feedback";
 
 export const supportsLogin = (kind: AgentKind) => kind !== "acp" && kind !== "dsh" && kind !== "fake";
 
@@ -30,7 +30,7 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
           report({ ok: false, code: terminal.error });
         }
       } else if (!mounted()) {
-        void terminalClose(terminal.terminalId);
+        void reportAsync(terminalClose(terminal.terminalId));
       } else {
         exit.set(null);
         active.set(terminal.terminalId);
@@ -56,7 +56,7 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
               <LoginTerminal id={id()} onExit={(code) => {
                 exit.set(code ?? -1);
                 props.onRunning?.(false);
-                void refreshProvider(props.id);
+                void reportAsync(refreshProvider(props.id));
               }} />
               <If when={exit() !== null}>
                 <Txt size="small" tone="3">{t("terminal.exited", { code: String(exit()) })}</Txt>

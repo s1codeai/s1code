@@ -894,6 +894,10 @@ toast.copyFailed:
   en: "Could not copy"
   zh-CN: "复制失败"
 
+toast.pasteFailed:
+  en: "Couldn't read the clipboard"
+  zh-CN: "无法读取剪贴板"
+
 toast.revealFailed:
   en: "Couldn't show this location"
   zh-CN: "无法显示这个位置"
@@ -3203,9 +3207,6 @@ diff.split:
   en: "Side by side"
   zh-CN: "左右"
 
-diff.splitShort:
-  en: "Split"
-  zh-CN: "左右"
 
 diff.ignoreWhitespace:
   en: "Ignore whitespace"
@@ -3215,13 +3216,7 @@ diff.wrap:
   en: "Wrap lines"
   zh-CN: "自动换行"
 
-diff.wrapShort:
-  en: "Wrap"
-  zh-CN: "换行"
 
-diff.whitespaceShort:
-  en: "Ignore space"
-  zh-CN: "忽略空白"
 
 diff.collapseAll:
   en: "Collapse all files"
@@ -5094,10 +5089,6 @@ settings.effect.runtime:
 settings.resetNamed:
   en: "Reset %{setting} to default"
   zh-CN: "将「%{setting}」恢复默认"
-
-settings.saved:
-  en: "Setting saved"
-  zh-CN: "设置已保存"
 
 settings.provider.account:
   en: "Account"
@@ -7451,6 +7442,10 @@ issue.issues:
 issue.manage:
   en: "Manage linked issues"
   zh-CN: "管理关联议题"
+
+issue.options:
+  en: "Issue options"
+  zh-CN: "议题选项"
 issue.open:
   en: "Open linked issue"
   zh-CN: "打开关联议题"
@@ -7555,9 +7550,6 @@ forge.issues:
   en: "Issues"
   zh-CN: "议题"
 
-forge.viewAll:
-  en: "View all"
-  zh-CN: "查看全部"
 
 forge.viewAllPullRequests:
   en: "View all pull requests"

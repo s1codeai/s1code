@@ -1,12 +1,10 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp } from "../../i18n/format";
-import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
-import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
-import { copyText } from "../../shared/feedback";
+import { CopyIconButton } from "../../shared/CopyButton";
 import { scopedTestId, ThreadScopeContext, type ThreadScope } from "./scope";
 
 const hoveredTurn = signal<string | null>(null);
@@ -22,7 +20,6 @@ export function turnHover(scope: ThreadScope, turnId: () => string | undefined) 
 
 export function Footer(props: { itemId: string; endedAt: number }) {
   const scope = ThreadScopeContext();
-  const copy = () => copyText(scope.item(props.itemId)?.text ?? "");
   const turnId = () => scope.item(props.itemId)?.turnId;
   const latest = () => scope.turns().at(-1)?.turnId === turnId();
   const shown = () => isNarrow() || latest() || hoveredTurn() === turnKey(scope, turnId());
@@ -32,13 +29,12 @@ export function Footer(props: { itemId: string; endedAt: number }) {
       classList={{ "opacity-0": !shown(), "pb-5": isNarrow() && !latest() }}
       {...turnHover(scope, turnId)}
     >
-      <IconButton
-        icon="copy"
+      <CopyIconButton
         iconSize={14}
         size={24}
         label={t("thread.copy")}
-        tooltip={<Tip label={t("thread.copy")} placement="bottom" />}
-        onPress={copy}
+        tip={{ placement: "bottom" }}
+        text={() => scope.item(props.itemId)?.text ?? ""}
         testID={scopedTestId(scope, "copy-answer")}
       />
       <View class="pl-1">

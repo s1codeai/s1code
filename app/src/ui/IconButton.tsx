@@ -17,7 +17,7 @@ export type IconButtonProps = {
   disabled?: boolean;
   selected?: boolean;
   tooltip?: JSX.Element;
-  tip?: true | Omit<TipProps, "label">;
+  tip?: boolean | Omit<TipProps, "label">;
   testID?: string;
   onPress?: () => void;
 };
@@ -33,8 +33,8 @@ export function IconButton(props: IconButtonProps) {
   const restTone = () => (props.selected ? "1" : "3");
   const tooltip = () => {
     const tip = props.tip;
-    if (tip === undefined) return props.tooltip;
-    return tip === true ? <Tip label={props.label} /> : <Tip label={props.label} {...tip} />;
+    if (props.tooltip !== undefined || tip === false) return props.tooltip;
+    return tip === undefined || tip === true ? <Tip label={props.label} /> : <Tip label={props.label} {...tip} />;
   };
   return (
     <BaseButton

@@ -2,6 +2,7 @@ import { View, type JSX } from "nsh";
 import { Command, Dialog as BaseDialog, type CommandEntry, type CommandItem } from "nsh/base";
 import { Icon } from "./Icon";
 import { floating } from "./styles";
+import { DialogToasts } from "./Toast";
 
 export type { CommandEntry, CommandItem };
 
@@ -60,6 +61,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         backdropClass="bg-scrim"
       >
         {list}
+        <If when={props.open}><DialogToasts /></If>
       </BaseDialog>
     }>
       <View testID={props.testID} class="w-[320px] max-w-full">{list}</View>

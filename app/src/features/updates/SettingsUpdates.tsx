@@ -1,6 +1,6 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { copyText, reportAsync } from "../../shared/feedback";
+import { reportAsync } from "../../shared/feedback";
 import { LOCAL } from "../../store/session";
 import { retryUpdates, updateBusy, updateMachine, updates } from "../../store/updates";
 import type { AgentMaintenanceView, UpdateMachineView } from "../../store/types";
@@ -11,6 +11,7 @@ import { Txt } from "../../ui/Txt";
 import { SettingBlock, SettingGroup } from "../../ui/Setting";
 import { openUpdates } from "./dialog";
 import { agentStatusText, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
+import { CopyButton } from "../../shared/CopyButton";
 
 export function FleetUpdateButton(props: { agents?: boolean }) {
   return (
@@ -90,7 +91,7 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
           </View>
           <If when={props.agent.oneClick} else={
             <If when={updating() ? undefined : props.agent.command}>
-              {(command) => <Button variant="outline" icon="copy" label={t("updates.copyCommand")} onPress={() => copyText(command())} />}
+              {(command) => <CopyButton variant="outline" label={t("updates.copyCommand")} text={command} />}
             </If>
           }>
             <Button variant="outline" label={props.agent.status === "failed" ? t("updates.retry") : t("updates.confirm")} disabled={updateBusy()}

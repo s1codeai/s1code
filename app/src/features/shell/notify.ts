@@ -6,16 +6,12 @@ import { openThread } from "../../store/selection";
 import type { ApprovalView, ThreadStatus, ThreadView } from "../../store/types";
 import { approvalSubject } from "../composer/approvalText";
 import { agentName } from "../../shared/names";
+import { windowFocused } from "../../lib/windowFocus";
 
 const prefix = "approval:";
 const donePrefix = "done:";
 const finished: ReadonlySet<ThreadStatus> = new Set(["completed", "failed"]);
-let focused = true;
 let allowed: boolean | null = null;
-
-export function setWindowFocused(value: boolean) {
-  focused = value;
-}
 
 async function permitted(): Promise<boolean> {
   if (allowed !== null) return allowed;
@@ -41,7 +37,7 @@ function describe(approval: ApprovalView): { title: string; body: string } {
 export function watchApprovals(reveal: () => void) {
   onApprovalsChanged((added, removed) => {
     for (const id of removed) Notifications.close(`${prefix}${id}`).catch(() => {});
-    if (focused || added.length === 0 || !prefs().notifyApproval) return;
+    if (windowFocused() || added.length === 0 || !prefs().notifyApproval) return;
     void permitted().then((ok) => {
       if (!ok) return;
       for (const approval of added) {
@@ -69,7 +65,7 @@ function finishedThreads(previous: ThreadView[], next: ThreadView[]): ThreadView
 
 export function watchFinished(reveal: () => void) {
   onThreadsChanged((previous, next) => {
-    if (focused || !prefs().notifyDone) return;
+    if (windowFocused() || !prefs().notifyDone) return;
     const done = finishedThreads(previous, next);
     if (done.length === 0) return;
     void permitted().then((ok) => {

@@ -1,7 +1,7 @@
 import { cleanup, openUrl, platform, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { failureText } from "../../shared/failures";
-import { copyText } from "../../shared/feedback";
+import { reportAsync } from "../../shared/feedback";
 import {
   cancelProviderAuth,
   cancelProviderInstall,
@@ -16,13 +16,14 @@ import {
   turnOnProvider,
 } from "../../store/onboarding";
 import { LOCAL } from "../../store/session";
-import type { AgentKind, AgentStatus, AgentView, AuthPhase, AuthView, InstallPhase, InstallView, SetupFailure } from "../../store/types";
+import type { AgentKind, AgentStatus, AgentView, AuthPhase, AuthView, FailureCode, InstallPhase, InstallView, SetupFailure } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Button } from "../../ui/Button";
 import { Glyph } from "../../ui/Glyph";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { LoginTerminal } from "../settings/providers/Login";
+import { CopyButton } from "../../shared/CopyButton";
 
 export const FIRST_CLASS: AgentKind[] = ["claude", "codex", "agy"];
 
@@ -67,6 +68,10 @@ const setupFailures: Record<SetupFailure, () => string> = {
 };
 
 const finishedInstall = (phase: InstallPhase | null | undefined) => phase === "succeeded" || phase === "failed" || phase === "cancelled";
+function reportSetup(pending: Promise<{ error?: FailureCode | null }>): Promise<void> {
+  return reportAsync(pending.then((view) => (view.error ? { ok: false, code: view.error } : { ok: true })));
+}
+
 const finishedAuth = (phase: AuthPhase | null | undefined) => phase === "succeeded" || phase === "failed" || phase === "cancelled";
 
 function AuthPanel(props: { agent: AgentView; view: AuthView }) {
@@ -78,8 +83,9 @@ function AuthPanel(props: { agent: AgentView; view: AuthView }) {
     if (!current || !flow || !answer().trim()) return;
     const value = answer().trim();
     answer.set("");
-    if (current.field) void respondProviderAuth(LOCAL, props.agent.agentId, flow, current.id, current.field, value);
-    else void completeProviderAuth(LOCAL, props.agent.agentId, flow, value);
+    void reportSetup(current.field
+      ? respondProviderAuth(LOCAL, props.agent.agentId, flow, current.id, current.field, value)
+      : completeProviderAuth(LOCAL, props.agent.agentId, flow, value));
   };
   return (
     <View class="gap-2" testID={`welcome-auth-${props.agent.agentId}`}>
@@ -96,7 +102,7 @@ function AuthPanel(props: { agent: AgentView; view: AuthView }) {
         {(code) => (
           <View class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-2 px-2.5 py-1.5">
             <Txt size="title" weight="medium" grow testID={`welcome-auth-code-${props.agent.agentId}`}>{code()}</Txt>
-            <Button icon="copy" label={t("connect.copyCode")} onPress={() => copyText(code())} />
+            <CopyButton label={t("connect.copyCode")} text={code} />
           </View>
         )}
       </If>
@@ -172,8 +178,8 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
   const cancel = () => {
     const installing = install();
     const signing = auth();
-    if (installing?.operationId) void cancelProviderInstall(LOCAL, props.agent.agentId, installing.operationId);
-    if (signing?.flowId) void cancelProviderAuth(LOCAL, props.agent.agentId, signing.flowId);
+    if (installing?.operationId) void reportSetup(cancelProviderInstall(LOCAL, props.agent.agentId, installing.operationId));
+    if (signing?.flowId) void reportSetup(cancelProviderAuth(LOCAL, props.agent.agentId, signing.flowId));
     install.set(null);
     auth.set(null);
     terminal.set(null);

@@ -124,13 +124,15 @@ test("global search opens the Git fetch interval setting and saves changes", asy
   await expect(input).toHaveValue("30");
   await input.fill("0");
   await input.press("Enter");
-  await expect(page.getByText("Setting saved", { exact: true })).toBeVisible();
+  await expect(id("git-fetch-off")).toBeVisible();
+  await expect(id("toast")).toHaveCount(0);
   await page.reload();
   await openFetchSetting();
   await expect(input).toHaveValue("0");
   await input.fill("30");
   await input.press("Enter");
-  await expect(page.getByText("Setting saved", { exact: true })).toBeVisible();
+  await expect(id("git-fetch-off")).toBeHidden();
+  await expect(id("toast")).toHaveCount(0);
 });
 
 test("repository defaults override and inherit across a reload", async ({ page, baseURL }) => {
