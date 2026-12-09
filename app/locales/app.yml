@@ -3203,9 +3203,6 @@ diff.split:
   en: "Side by side"
   zh-CN: "左右"
 
-diff.splitShort:
-  en: "Split"
-  zh-CN: "左右"
 
 diff.ignoreWhitespace:
   en: "Ignore whitespace"

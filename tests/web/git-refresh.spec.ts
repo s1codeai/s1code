@@ -114,7 +114,7 @@ test("diff preferences update an open panel and the layout persists", async ({ p
     await id("toggle-workbench").click();
     await id("launch-changes").click();
     await expect(id("diff-layout-stacked")).toBeVisible();
-    await expect(id("diff-wrap")).toHaveCount(0);
+    await expect(id("diff-options-trigger")).toHaveCount(0);
     await expect(id("diff-collapse-all")).toHaveAccessibleName("Expand all files");
     await expect(line).toHaveCount(0);
 

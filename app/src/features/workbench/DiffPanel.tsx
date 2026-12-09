@@ -159,9 +159,9 @@ const layoutLabels: Record<DiffLayout, () => string> = {
   stacked: () => t("diff.stacked"),
   split: () => t("diff.split"),
 };
-const layoutCaptions: Record<DiffLayout, () => string> = {
-  stacked: () => t("diff.stacked"),
-  split: () => t("diff.splitShort"),
+const layoutIcons: Record<DiffLayout, IconName> = {
+  stacked: "diff-stacked",
+  split: "diff-split",
 };
 const layoutKeys: Record<DiffLayout, string> = {
   stacked: shortcuts.diffStacked,
@@ -185,34 +185,39 @@ function DiffMenuItems(props: { items: DiffCommand[] }) {
   );
 }
 
-function DiffControls(props: { narrow: boolean; layout: DiffCommand[]; buttons: DiffCommand[]; options: DiffCommand[] }) {
+function DiffControls(props: { narrow: boolean; layout: DiffCommand[]; buttons: DiffCommand[] }) {
   const layoutValue = () => layoutModes.find((mode) => settings().diff.layout === mode) ?? "stacked";
   return (
-    <View class="shrink-0 flex-row items-center gap-0.5">
-      <If when={!props.narrow}>
+    <If when={props.narrow} else={
+      <View class="shrink-0 flex-row items-center gap-0.5">
         <Segmented<DiffLayout>
           label={t("diff.layout")}
+          iconOnly
           value={layoutValue()}
           disabled={!localOnline()}
-          options={layoutModes.map((mode) => ({ value: mode, label: layoutCaptions[mode](), testID: `diff-layout-${mode}` }))}
+          options={layoutModes.map((mode) => ({
+            value: mode,
+            label: layoutLabels[mode](),
+            icon: layoutIcons[mode],
+            tooltip: <Tip label={layoutLabels[mode]()} shortcut={layoutKeys[mode]} />,
+            testID: `diff-layout-${mode}`,
+          }))}
           onChange={(mode) => props.layout.find((item) => item.id === `diff-layout-${mode}`)?.run()}
         />
         <View class="w-1" />
         <Each of={props.buttons} key={(item) => item.id}>
           {(item) => <If when={item().icon?.()}>{(icon) => <DiffIconControl item={item()} icon={icon()} />}</If>}
         </Each>
-      </If>
+      </View>
+    }>
       <Menu label={t("diff.options")} align="end" testID="diff-options"
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("diff.options")} testID="diff-options-trigger" />}>
-        <If when={props.narrow}>
-          <MenuNote text={t("diff.layout")} />
-          <DiffMenuItems items={props.layout} />
-          <MenuSeparator />
-          <DiffMenuItems items={props.buttons} />
-        </If>
-        <DiffMenuItems items={props.options} />
+        <MenuNote text={t("diff.layout")} />
+        <DiffMenuItems items={props.layout} />
+        <MenuSeparator />
+        <DiffMenuItems items={props.buttons} />
       </Menu>
-    </View>
+    </If>
   );
 }
 
@@ -394,10 +399,11 @@ export function DiffPanel(props: { width: number }) {
     disabled: () => loading() || !currentThread(),
     run: refresh,
   };
-  const options: DiffCommand[] = [
+  const buttons: DiffCommand[] = [
     {
       id: "diff-wrap",
       label: () => t("diff.wrap"),
+      icon: () => "wrap-lines",
       shortcut: shortcuts.diffWrap,
       selected: wrapLines,
       run: () => wrapOverride.set(!wrapLines()),
@@ -405,13 +411,12 @@ export function DiffPanel(props: { width: number }) {
     {
       id: "diff-whitespace",
       label: () => t("diff.ignoreWhitespace"),
+      icon: () => "ignore-whitespace",
       shortcut: shortcuts.diffWhitespace,
       selected: () => !fromHunks() && ignoreWhitespace(),
       disabled: fromHunks,
       run: () => whitespaceOverride.set(!ignoreWhitespace()),
     },
-  ];
-  const buttons: DiffCommand[] = [
     {
       id: "diff-collapse-all",
       label: () => allCollapsed() ? t("diff.expandAll") : t("diff.collapseAll"),
@@ -431,7 +436,7 @@ export function DiffPanel(props: { width: number }) {
       run: () => tree.set({ tree: !tree().tree }),
     },
   ];
-  keymap.bind(Object.fromEntries([...layout, ...buttons, ...options, refreshCommand].map((command) => [
+  keymap.bind(Object.fromEntries([...layout, ...buttons, refreshCommand].map((command) => [
     command.shortcut,
     () => {
       if (!searchOpen() && !command.disabled?.()) command.run();
@@ -454,7 +459,7 @@ export function DiffPanel(props: { width: number }) {
                 <SelectionMenu record={selection} testID="diff" />
               </Menu>
             </If>
-            <DiffControls narrow={narrow()} layout={layout} buttons={buttons} options={options} />
+            <DiffControls narrow={narrow()} layout={layout} buttons={buttons} />
           </PanelBar>
         )}
       </If>
