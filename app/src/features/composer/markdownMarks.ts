@@ -22,7 +22,7 @@ function inlineSpans(line: string, base: number, out: MarkdownSpan[]) {
   const taken: [number, number][] = [];
   for (const match of line.matchAll(/(`+)([^`]|[^`].*?[^`])\1(?!`)/g)) {
     const start = match.index;
-    const fence = match[1].length;
+    const fence = (match[1] ?? "").length;
     const end = start + match[0].length;
     taken.push([start, end]);
     out.push({ from: base + start, to: base + start + fence, style: "syntax" });
@@ -34,7 +34,7 @@ function inlineSpans(line: string, base: number, out: MarkdownSpan[]) {
     const end = start + match[0].length;
     if (covered(taken, start, end)) continue;
     taken.push([start, end]);
-    const label = match[1].length;
+    const label = (match[1] ?? "").length;
     out.push({ from: base + start, to: base + start + 1, style: "syntax" });
     out.push({ from: base + start + 1, to: base + start + 1 + label, style: "link" });
     out.push({ from: base + start + 1 + label, to: base + end, style: "syntax" });
@@ -71,9 +71,9 @@ export function markdownSpans(lines: string[], offsets: number[]): MarkdownSpan[
     const base = offsets[index] ?? 0;
     const end = base + line.length;
     punctuationSpans(line, base, out);
-    const fenceMatch = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    const fenceRun = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? null;
     if (fence !== null) {
-      if (fenceMatch && fenceMatch[1][0] === fence[0] && fenceMatch[1].length >= fence.length && line.trim() === fenceMatch[1]) {
+      if (fenceRun !== null && fenceRun[0] === fence[0] && fenceRun.length >= fence.length && line.trim() === fenceRun) {
         out.push({ from: base, to: end, style: "syntax" });
         fence = null;
       } else if (line.length > 0) {
@@ -81,22 +81,22 @@ export function markdownSpans(lines: string[], offsets: number[]): MarkdownSpan[
       }
       return;
     }
-    if (fenceMatch) {
-      fence = fenceMatch[1];
+    if (fenceRun !== null) {
+      fence = fenceRun;
       out.push({ from: base, to: end, style: "syntax" });
       return;
     }
-    const heading = /^(#{1,6})(\s+)\S/.exec(line);
+    const heading = /^#{1,6}\s+(?=\S)/.exec(line);
     if (heading) {
-      const marker = heading[1].length + heading[2].length;
+      const marker = heading[0].length;
       out.push({ from: base, to: base + marker, style: "syntax" });
       out.push({ from: base + marker, to: end, style: "heading" });
       inlineSpans(line.slice(marker), base + marker, out);
       return;
     }
-    const quote = /^(\s{0,3}>\s?)/.exec(line);
+    const quote = /^\s{0,3}>\s?/.exec(line);
     if (quote) {
-      const marker = quote[1].length;
+      const marker = quote[0].length;
       out.push({ from: base, to: base + marker, style: "syntax" });
       if (end > base + marker) out.push({ from: base + marker, to: end, style: "quote" });
       inlineSpans(line.slice(marker), base + marker, out);
@@ -104,11 +104,12 @@ export function markdownSpans(lines: string[], offsets: number[]): MarkdownSpan[
     }
     const list = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(\[[ xX]\]\s+)?/.exec(line);
     if (list && !/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
-      const indent = list[1].length;
-      const marker = list[2].length;
+      const [, lead = "", bullet = "", gap = ""] = list;
+      const indent = lead.length;
+      const marker = bullet.length;
       out.push({ from: base + indent, to: base + indent + marker, style: "marker" });
       if (list[4]) {
-        const box = indent + marker + list[3].length;
+        const box = indent + marker + gap.length;
         out.push({ from: base + box, to: base + box + 3, style: "marker" });
       }
       inlineSpans(line.slice(list[0].length), base + list[0].length, out);
