@@ -516,6 +516,32 @@ fn uninstall(id: &str) {
     topics::publish_reset(id, previous);
 }
 
+fn apply_remote(live: &mut Live, status: Status) -> Option<(bool, bool)> {
+    let remote = live.remote.as_mut()?;
+    let online = status.phase == Phase::Connected && remote.status.phase != Phase::Connected;
+    live.link = match status.phase {
+        Phase::Connected => Link::Online,
+        Phase::Connecting | Phase::Available => Link::Connecting,
+        Phase::Offline | Phase::Blocked | Phase::Backoff => {
+            Link::Offline(OfflineReason::Disconnected)
+        }
+    };
+    let changed = remote.status != status;
+    remote.label = status.label.clone();
+    if status.phase == Phase::Connected
+        || status
+            .maintenance
+            .as_ref()
+            .is_some_and(|data| data.update.self_update && !data.update.daemon_update_denied)
+    {
+        remote.ready.send_replace(Some(Ok(())));
+    } else if let Some(error) = status.failure {
+        remote.ready.send_replace(Some(Err(error)));
+    }
+    remote.status = status;
+    Some((changed, online))
+}
+
 pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Update>) {
     while let Some(first) = rx.recv().await {
         let mut batch = vec![first];
@@ -560,28 +586,9 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                         continue;
                     }
                     Update::Remote(status) => {
-                        let remote = live.remote.as_mut()?;
-                        online |= status.phase == Phase::Connected
-                            && remote.status.phase != Phase::Connected;
-                        live.link = match status.phase {
-                            Phase::Connected => Link::Online,
-                            Phase::Connecting | Phase::Available => Link::Connecting,
-                            Phase::Offline | Phase::Blocked | Phase::Backoff => {
-                                Link::Offline(OfflineReason::Disconnected)
-                            }
-                        };
-                        links |= remote.status != status;
-                        remote.label = status.label.clone();
-                        if status.phase == Phase::Connected
-                            || status.maintenance.as_ref().is_some_and(|data| {
-                                data.update.self_update && !data.update.daemon_update_denied
-                            })
-                        {
-                            remote.ready.send_replace(Some(Ok(())));
-                        } else if let Some(error) = status.failure {
-                            remote.ready.send_replace(Some(Err(error)));
-                        }
-                        remote.status = status;
+                        let (changed, connected) = apply_remote(live, status)?;
+                        links |= changed;
+                        online |= connected;
                         continue;
                     }
                     Update::Link(link) => {
