@@ -429,7 +429,7 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ✅ 已完成 | `M4b.1` | **签名的 macOS 应用**：Developer ID 签名与公证的 macOS 应用，`nsh package` 产物经 CI 发布到 GitHub Releases<br>[PR](https://github.com/s1codeai/s1code/pull/84)<br>备注：等待 Apple Developer Program 审核 | M | CI、scripts |
+| ✅ 已完成 | `M4b.1` | **签名的 macOS 应用**：Developer ID 签名与公证的 macOS 应用，`nsh package` 产物经 CI 发布到 GitHub Releases<br>[PR](https://github.com/s1codeai/s1code/pull/84)<br>备注：Developer ID 签名与 Apple 公证装订已配置并随 v0.1.0 发布 | M | CI、scripts |
 | ⬜ 未开始 | `M4b.2` | **应用自更新与通道**：`nsh-updater` 的 `github` 源加公钥：`stable` 与 `nightly` 两个通道、签名 `latest.json`、增量补丁与 `.nshpkg` 代码包；关于页切换通道、查看更新说明；应用升级后按包内版本重启本机 Daemon<br>备注：依赖 M4b.1 的 Developer ID | M | CI、N、A |
 | ⬜ 未开始 | `M4b.3` | **Keychain 存储私钥**：Keychain 存储私钥 | S | N |
 | 🔄 进行中 | `M4b.4` | **Daemon launcher 与远程自更新**：照 T3 `serviceLauncher`、`selfUpdate`：GitHub Release 归档下载与 `SHA256SUMS`、签名校验，预检，数据库快照，试运行 `prepared` 握手，持久提交与回滚；`server.update`（含 `stage_only` 与进度事件）与握手结果里的 `update_outcome`<br>备注：t3/remote-updates-installer | L | P、D、C |
@@ -464,9 +464,9 @@ flowchart LR
 
 **验收。** 假发布源与沙盒 launcher：正常升级、预检失败、试运行未就绪回滚并恢复快照、升级期间断线重连、主版本不兼容时经维护连接一键更新、连续两次升级后只剩应保留的运行文件；校验和或签名被篡改的归档被拒；假安装器下各安装方式的 Agent CLI 升级与手动兜底；双 Daemon 测试架上从客户端一键更新本机与远端。
 
-**风险。** 签名私钥保管（离线根密钥加发布密钥，照 `nsh certify`）；macOS 签名与公证依赖开发者的 Apple Developer 账号（2026-12-08 已申请，待审核）。
+**风险。** 签名私钥保管（离线根密钥加发布密钥，照 `nsh certify`）。Developer ID Application 证书与公证凭证已于 2026-12-09 配置到 GitHub Actions。
 
-**v0.1（2026-12-09）。** 开发者确认先发 v0.1：`release.yml` 打 tag 时发布 Apple 芯片与 Intel 两个 DMG（两台 runner 并行构建，每个下载约 30 MB）、四个平台的 Daemon 归档（`s1-daemon-<linux|macos>-<x64|arm64>.tar.gz`）与签名的 `SHA256SUMS`；仓库配置了 Apple 证书与公证账号时同一条流水线自动签名公证，否则发布说明提示首次打开要在「隐私与安全性」里放行。发布产物不带 Fake Agent，也不带 Web 静态资源：Web 只服务开发环境，Daemon 归档里只有二进制。下载入口固定为 `releases/latest/download/s1code-macos-arm64.dmg` 与 `s1code-macos-x64.dmg`。
+**v0.1（2026-12-09）。** 开发者确认发布 v0.1：`release.yml` 打 tag 时发布经 Developer ID 签名与 Apple 公证装订的 Apple 芯片与 Intel 两个 DMG（两台 runner 并行构建，每个下载约 30 MB）、四个平台的 Daemon 归档（`s1-daemon-<linux|macos>-<x64|arm64>.tar.gz`）与签名的 `SHA256SUMS`。发布产物不带 Fake Agent，也不带 Web 静态资源：Web 只服务开发环境，Daemon 归档里只有二进制。下载入口固定为 `releases/latest/download/s1code-macos-arm64.dmg` 与 `s1code-macos-x64.dmg`。
 
 ### M17：全平台：Windows 与 Linux 桌面
 
@@ -751,11 +751,11 @@ flowchart LR
 
 #### r14「v0.1 发布与全平台移植」（2026-12-09，草案，自 r13 分叉）
 
-发布 v0.1：通用 macOS DMG 安装包与精简的发布流水线（不带 Fake Agent、不带 Web）先于 Developer ID 上线；Windows 与 Linux 桌面从 `LATER.7` 拆为 M17 全平台移植，v0.1 之后再开工。
+发布 v0.1：经 Developer ID 签名与 Apple 公证的 macOS DMG 安装包及精简的发布流水线（不带 Fake Agent、不带 Web）；Windows 与 Linux 桌面从 `LATER.7` 拆为 M17 全平台移植，v0.1 之后再开工。
 
 | 类型 | 对象 | 原因 |
 | :--- | :--- | :--- |
-| 调整范围 | `M4b` | 开发者 2026-12-09 要求正式发布 v0.1：未公证的 Apple 芯片与 Intel 两个 DMG 先上线，Developer ID 到位后由同一条流水线自动签名公证；Web 只是开发环境，不再进入任何发布产物 |
+| 调整范围 | `M4b` | 开发者 2026-12-09 要求正式发布 v0.1：Developer ID 已到位，Apple 芯片与 Intel 两个 DMG 经签名、Apple 公证与装订后发布；Web 只是开发环境，不再进入任何发布产物 |
 | 调整范围 | `M4b.7` | 发布流水线改为同时产出 macOS 安装包，归档只含 Daemon 二进制；夜间版没有新提交时跳过并只保留最近三个 |
 | 调整范围 | `M4b.10` | DMG 安装包与安装界面在 v0.1 先做；远端一行安装脚本与手动更新命令拆到 M4b.11 |
 | 新增 | `M4b.11` | 从 M4b.10 拆出，仍等签名安装包上线 |
