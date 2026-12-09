@@ -80,7 +80,7 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r14「v0.1 发布与全平台移植」**（草案，待开发者采纳，2026-12-09）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：⛔ 受阻 · 已完成 118/162，进行中 11，受阻 2。
+**窗口内总进度**：⛔ 受阻 · 已完成 118/155，进行中 11，受阻 2。
 
 ### 执行顺序
 
@@ -95,7 +95,7 @@
 | [M3a：远程客户端：WebSocket、配对、Noise、Tailscale](#m3a远程客户端websocket配对noisetailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | ✅ 已完成 · 已完成 8/8 |
 | [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | 🔄 进行中 · 已完成 6/7，进行中 1 |
 | [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | ⛔ 受阻 · 已完成 0/12，进行中 7，受阻 2 |
-| [M17：全平台：Windows 与 Linux 桌面](#m17全平台windows-与-linux-桌面) | 关键路径 | 第 3–7 周（12-15 → 01-18） | M3a | ⬜ 未开始 · 已完成 0/7 |
+| [M17：全平台：Windows 与 Linux 桌面](#m17全平台windows-与-linux-桌面) | 窗口之后 | 窗口之后 | M3a | ⬜ 未开始 · 已完成 0/7 |
 | [M12：右侧工作台：详情卡、五类面板与工具视图](#m12右侧工作台详情卡五类面板与工具视图) | 界面轨道 | 第 1 周（12-01 → 12-07） | M2、M11 | ✅ 已完成 · 已完成 10/10 |
 | [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 1–6 周（12-01 → 01-11） | M11 | 🔄 进行中 · 已完成 13/15，进行中 1 |
 | [M13：用量监控](#m13用量监控) | 接入轨道 | 第 5–7 周（12-29 → 01-18） | M8 | 🔄 进行中 · 已完成 3/6，进行中 2 |
@@ -125,9 +125,6 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `B12` 日常顺手度 | ⬜ 未开始 · 已完成 0/7 | — | `M9.1` `M9.2` `M9.4` `M9.5` `M9.7` `M9.8` `M9.9` | M9 剩余各项互不依赖，可按条目再拆给多个 Agent。 |
 | `B13` Provider 与用量收尾 | 🔄 进行中 · 已完成 0/4，进行中 3 | — | `M8.1` `M8.8` `M13.H1` `M13.3` | 能力声明剩余字段、编排指令包装、`/usage` 场景与阈值提示。 |
-| `B16` 全平台底座 | ⬜ 未开始 · 已完成 0/2 | — | `M17.1` `M17.2` | Windows 编译关口加本机 IPC：先让编译器列出全部缺口，再打通客户端与 Daemon 的本机连接。 |
-| `B17` 进程、文件与 Agent | ⬜ 未开始 · 已完成 0/3 | `B16` | `M17.3` `M17.4` `M17.5` | 进程树、文件系统与 shell、各 Agent 的 Windows 探测；集中在 Daemon 与 provider crate。 |
-| `B18` Windows 发布 | ⬜ 未开始 · 已完成 0/2 | `B17` | `M17.6` `M17.7` | 常驻服务、自更新与 Windows、Linux 安装包，接进 `release.yml`。 |
 
 ### 依赖图
 
@@ -144,7 +141,7 @@ flowchart LR
     M3a["M3a：远程客户端：WebSocket、配对、Noise、Tailscale"]
     M4a["M4a：S1 Connect 中继（`s1code.dev`）"]
     M4b["M4b：打包、常驻与一键更新"]
-    M17["M17：全平台：Windows 与 Linux 桌面"]
+    M17["M17：全平台：Windows 与 Linux 桌面（窗口之后）"]
     M12["M12：右侧工作台：详情卡、五类面板与工具视图"]
     M8["M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode"]
     M13["M13：用量监控"]
@@ -168,7 +165,7 @@ flowchart LR
     M2 ==> M3a
     M3a ==> M4a
     M3a ==> M4b
-    M3a ==> M17
+    M3a --> M17
     M2 --> M12
     M11 --> M12
     M11 --> M8
@@ -473,7 +470,7 @@ flowchart LR
 
 ### M17：全平台：Windows 与 Linux 桌面
 
-**轨道**：关键路径 · **周次**：第 3–7 周（12-15 → 01-18） · **依赖**：M3a · **进度**：⬜ 未开始 · 已完成 0/7
+**轨道**：窗口之后 · **周次**：窗口之后 · **依赖**：M3a · **进度**：⬜ 未开始 · 已完成 0/7
 
 **目标。** Windows 与 Linux 桌面拥有与 macOS 相同的全部能力：本机 Daemon、Agent、终端、Git、常驻服务、远程与一键更新，每个平台都能一键安装。
 
@@ -488,6 +485,8 @@ flowchart LR
 | ⬜ 未开始 | `M17.5` | **Agent 在 Windows 上的探测与升级**：七个驱动逐个核对：可执行文件解析（`.cmd`、`.ps1`、`PATHEXT`）、启动参数、权限与 CLI 升级方式 | M | D |
 | ⬜ 未开始 | `M17.6` | **Windows 常驻服务与自更新**：照 launchd 与 systemd 的契约加 Windows 计划任务；launcher 支持 `.exe` 与 zip 归档，发布资产加 `s1-daemon-x86_64-pc-windows-msvc` | M | D、CI |
 | ⬜ 未开始 | `M17.7` | **Windows 与 Linux 安装包**：`nsh package --target windows` 加安装器、`--target linux --format appimage`；接入 `release.yml` 与发布说明 | M | CI、scripts |
+
+**节奏（2026-12-09）。** 开发者确认 v0.1 先只发 macOS，M17 暂不开工；开工时按「编译关口与本机 IPC」「进程、文件与 Agent」「常驻服务与安装包」三块依次分派。
 
 **背景（2026-12-09）。** 界面由 NSH 从同一套 TSX 出端，`nsh package` 已支持 Windows 与 Linux；缺口全在 Daemon 与传输层：直接调用了 `nix`、`std::os::unix`、`UnixStream`、进程组与信号，常驻服务只有 launchd 与 systemd。移植不换技术路线，在每个缺口加一层平台抽象，Unix 与 Windows 各一份实现，界面代码不动。
 
@@ -752,7 +751,7 @@ flowchart LR
 
 #### r14「v0.1 发布与全平台移植」（2026-12-09，草案，自 r13 分叉）
 
-发布 v0.1：通用 macOS DMG 安装包与精简的发布流水线（不带 Fake Agent、不带 Web）先于 Developer ID 上线；Windows 与 Linux 桌面从 `LATER.7` 提为 M17 全平台移植，切成三个并行开发块。
+发布 v0.1：通用 macOS DMG 安装包与精简的发布流水线（不带 Fake Agent、不带 Web）先于 Developer ID 上线；Windows 与 Linux 桌面从 `LATER.7` 拆为 M17 全平台移植，v0.1 之后再开工。
 
 | 类型 | 对象 | 原因 |
 | :--- | :--- | :--- |
@@ -761,7 +760,7 @@ flowchart LR
 | 调整范围 | `M4b.10` | DMG 安装包与安装界面在 v0.1 先做；远端一行安装脚本与手动更新命令拆到 M4b.11 |
 | 新增 | `M4b.11` | 从 M4b.10 拆出，仍等签名安装包上线 |
 | 新增 | `M4b.12` | 开发者要验证「比 T3 更小更快」这一卖点，需要可复现的对比脚本，发布说明附数字 |
-| 新增 | `M17` | 开发者 2026-12-09 要求所有能力全平台可用；界面已由 NSH 跨端，缺的是 Daemon 与传输层的 Windows 实现，因此从 `LATER.7` 提入窗口 |
+| 新增 | `M17` | 开发者 2026-12-09 要求所有能力最终全平台可用，并确认 v0.1 之后再开工；界面已由 NSH 跨端，缺的是 Daemon 与传输层的 Windows 实现，因此从 `LATER.7` 拆成独立里程碑，暂列窗口之后 |
 | 调整范围 | `LATER.7` | Windows 与 Linux 桌面移入 M17，`LATER.7` 只留移动端 |
 | 新增 | `M17.1` | 先让编译器列出全部 Windows 缺口 |
 | 新增 | `M17.2` | 本机连接是客户端与 Daemon 在 Windows 上的第一道缺口 |

@@ -3,7 +3,7 @@ title = "v0.1 发布与全平台移植"
 date = "2026-12-09"
 state = "draft"
 parent = 13
-summary = "发布 v0.1：通用 macOS DMG 安装包与精简的发布流水线（不带 Fake Agent、不带 Web）先于 Developer ID 上线；Windows 与 Linux 桌面从 `LATER.7` 提为 M17 全平台移植，切成三个并行开发块。"
+summary = "发布 v0.1：通用 macOS DMG 安装包与精简的发布流水线（不带 Fake Agent、不带 Web）先于 Developer ID 上线；Windows 与 Linux 桌面从 `LATER.7` 拆为 M17 全平台移植，v0.1 之后再开工。"
 window_start = "2026-12-01"
 window_weeks = 12
 next = ["M16.H1", "M16.1", "M16.2", "M7.H1", "M16.6", "M16.7", "M16.3", "M7.1", "M16.8", "M16.9", "M3a.H1", "M16.5", "M16.4", "M16.10", "M16.11", "M16.12", "M3a.1", "M7.H2", "M16.15", "M7.2", "M16.13", "M3a.7", "M3a.2", "M16.14", "M7.3"]
@@ -37,7 +37,7 @@ why = "开发者要验证「比 T3 更小更快」这一卖点，需要可复现
 [[changes]]
 kind = "added"
 target = "M17"
-why = "开发者 2026-12-09 要求所有能力全平台可用；界面已由 NSH 跨端，缺的是 Daemon 与传输层的 Windows 实现，因此从 `LATER.7` 提入窗口"
+why = "开发者 2026-12-09 要求所有能力最终全平台可用，并确认 v0.1 之后再开工；界面已由 NSH 跨端，缺的是 Daemon 与传输层的 Windows 实现，因此从 `LATER.7` 拆成独立里程碑，暂列窗口之后"
 
 [[changes]]
 kind = "rescoped"
@@ -181,26 +181,6 @@ id = "B15"
 name = "ACP 注册表"
 goal = "Daemon 拉取与缓存注册表、安装、协议与客户端，加添加页的「更多智能体」与「自定义命令」；与 B14 只在添加页的挂载点上冲突，合并时解决。"
 items = ["M8.12"]
-
-[[blocks]]
-id = "B16"
-name = "全平台底座"
-goal = "Windows 编译关口加本机 IPC：先让编译器列出全部缺口，再打通客户端与 Daemon 的本机连接。"
-items = ["M17.1", "M17.2"]
-
-[[blocks]]
-id = "B17"
-name = "进程、文件与 Agent"
-goal = "进程树、文件系统与 shell、各 Agent 的 Windows 探测；集中在 Daemon 与 provider crate。"
-items = ["M17.3", "M17.4", "M17.5"]
-after = ["B16"]
-
-[[blocks]]
-id = "B18"
-name = "Windows 发布"
-goal = "常驻服务、自更新与 Windows、Linux 安装包，接进 `release.yml`。"
-items = ["M17.6", "M17.7"]
-after = ["B17"]
 
 [[tracks]]
 id = "critical"
@@ -1316,12 +1296,13 @@ layers = ["scripts"]
 [[milestones]]
 id = "M17"
 name = "全平台：Windows 与 Linux 桌面"
-track = "critical"
-weeks = [3, 7]
+track = "later"
 depends = ["M3a"]
 goal = "Windows 与 Linux 桌面拥有与 macOS 相同的全部能力：本机 Daemon、Agent、终端、Git、常驻服务、远程与一键更新，每个平台都能一键安装。"
 result = "Release 页面同时提供 macOS DMG、Windows 安装包与 Linux AppImage；三个平台的 CI 都跑全量测试。"
 notes = """
+**节奏（2026-12-09）。** 开发者确认 v0.1 先只发 macOS，M17 暂不开工；开工时按「编译关口与本机 IPC」「进程、文件与 Agent」「常驻服务与安装包」三块依次分派。
+
 **背景（2026-12-09）。** 界面由 NSH 从同一套 TSX 出端，`nsh package` 已支持 Windows 与 Linux；缺口全在 Daemon 与传输层：直接调用了 `nix`、`std::os::unix`、`UnixStream`、进程组与信号，常驻服务只有 launchd 与 systemd。移植不换技术路线，在每个缺口加一层平台抽象，Unix 与 Windows 各一份实现，界面代码不动。
 
 **做法。** 先在 CI 加 `windows-latest` 的 `cargo check`，让编译器列出全部缺口，再按开发块逐个消除；`portable-pty` 已支持 ConPTY，`tokio` 有命名管道，进程树用 Job Object。每块合入时 Windows 上对应的测试转绿；最后一块把 Windows 与 Linux 安装包接进 `release.yml`。照 T3 的 Windows 行为核对 Agent 探测与路径处理。
