@@ -266,7 +266,8 @@ pub(crate) fn admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {
     }
     let backlink = read_pointer(&admin.join("gitdir"))?;
     let gitfile = admin.join(backlink.trim());
-    (gitfile.file_name()? == ".git" && gitfile.parent()?.canonicalize().ok()?.as_path() == path)
+    let canonical_path = path.canonicalize().ok()?;
+    (gitfile.file_name()? == ".git" && gitfile.parent()?.canonicalize().ok()? == canonical_path)
         .then_some(admin)
 }
 
