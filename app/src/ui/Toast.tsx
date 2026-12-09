@@ -80,6 +80,7 @@ export function DialogToasts() {
 }
 
 function Toasts(props: { closeOnEscape: boolean }) {
+  cleanup(() => (expanded = false));
   return (
     <ToastStack
       class="w-full items-center"

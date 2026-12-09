@@ -68,3 +68,32 @@ test("a toast stays visible over an open dialog and Escape closes the dialog fir
   await app.waitFor("id:search-dialog", { state: "gone" });
   expect(app.shows("id:toast")).toBe(true);
 });
+
+test("the About page copies diagnostics in place", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:about-copy");
+  await app.press("id:about-copy");
+  await app.waitUntil(() => app.accessibility("id:about-copy")?.label === "Copied");
+  expect(app.clipboard()).not.toBe(null);
+  expect(app.shows("id:toast")).toBe(false);
+});
+
+test("a toast dismissed while hovered does not pause the next one", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.rightClick("id:sidebar >> text:fix parser");
+  await app.press("id:thread-menu-copy");
+  await app.waitFor("id:toast");
+  await app.hover("id:toast");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:toast", { state: "gone" });
+  await app.hover("id:sidebar >> text:sandbox");
+  await app.rightClick("id:sidebar >> text:fix parser");
+  await app.press("id:thread-menu-copy");
+  await app.waitFor("id:toast");
+  await app.hover("id:sidebar >> text:sandbox");
+  await app.waitFor("id:toast", { state: "gone", timeout: 6000 });
+});
