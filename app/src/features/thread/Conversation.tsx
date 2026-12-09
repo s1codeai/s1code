@@ -45,13 +45,13 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
     case "explored":
       return <ExploredStep rowKey={as<"explored">().key} itemIds={as<"explored">().itemIds} open={as<"explored">().open} />;
     case "text":
-      return <AgentText itemId={as<"text">().itemId} endedAt={as<"text">().endedAt} />;
+      return <AgentText itemId={as<"text">().itemId} footer={as<"text">().footer} />;
     case "plan":
       return <PlanCard itemId={as<"plan">().itemId} />;
     case "thinking":
       return <ThinkingStep />;
     case "files":
-      return <FileList files={as<"files">().files} turnId={as<"files">().turnId} />;
+      return <FileList files={as<"files">().files} turnId={as<"files">().turnId} footer={as<"files">().footer} />;
     case "rule":
       return <ContextRule itemId={as<"rule">().itemId} />;
   }

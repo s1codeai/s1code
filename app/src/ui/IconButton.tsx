@@ -3,7 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
-import { boxSize, classes, focusRing, raised } from "./styles";
+import { boxSize, classes, focusRing, floating } from "./styles";
 import { Tip, type TipProps } from "./Tip";
 
 type IconButtonVariant = "plain" | "solid";
@@ -12,7 +12,7 @@ export type IconButtonProps = {
   icon: IconName;
   label: string;
   variant?: IconButtonVariant;
-  size?: 24 | 26 | 28;
+  size?: 20 | 24 | 26 | 28;
   iconSize?: 14 | 16 | 18;
   disabled?: boolean;
   selected?: boolean;
@@ -54,7 +54,7 @@ export function IconButton(props: IconButtonProps) {
 
 export function FloatingIconButton(props: Omit<IconButtonProps, "variant" | "size">) {
   return (
-    <View class={`overflow-hidden rounded-full ${raised} shadow-md`}>
+    <View class={`overflow-hidden rounded-full ${floating} shadow-md`}>
       <IconButton {...props} variant="plain" />
     </View>
   );

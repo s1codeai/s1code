@@ -5,7 +5,7 @@ import { Button } from "./Button";
 import { isNarrow } from "./layout";
 import { Sheet } from "./Sheet";
 import { Txt } from "./Txt";
-import { raised } from "./styles";
+import { floating } from "./styles";
 import { DialogToasts } from "./Toast";
 
 export type DialogSize = "small" | "default" | "wide";
@@ -123,7 +123,7 @@ export function Dialog(props: DialogProps) {
           closeOnBackdropPress={props.busy !== true}
           onOpen={onOpen}
           onOpenChange={(event) => change(event.open)}
-          class={`mx-auto mt-[14%] mb-auto ${widths[props.size ?? "default"]} max-w-[92%] max-h-[70%] overflow-hidden rounded-(--radius-menu) ${raised} shadow-xl`}
+          class={`mx-auto mt-[14%] mb-auto ${widths[props.size ?? "default"]} max-w-[92%] max-h-[70%] overflow-hidden rounded-(--radius-menu) ${floating} shadow-xl`}
           backdropClass="bg-scrim"
         >
           <Content {...props} onOpenChange={change} />

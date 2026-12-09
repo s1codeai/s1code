@@ -1,12 +1,13 @@
 import { type JSX } from "nsh";
 import { Popover as BasePopover } from "nsh/base";
-import { raised } from "./styles";
+import { floating } from "./styles";
 
 export type PopoverProps = {
   open: boolean;
   trigger: JSX.Element;
   placement?: "top" | "bottom";
   align?: "start" | "end";
+  offset?: number;
   children: JSX.Element;
   onOpenChange: (open: boolean) => void;
 };
@@ -18,9 +19,9 @@ export function Popover(props: PopoverProps) {
       onOpenChange={(event) => props.onOpenChange(event.open)}
       placement={props.placement ?? "bottom"}
       align={props.align ?? "start"}
-      offset={8}
+      offset={props.offset ?? 8}
       trigger={props.trigger}
-      popupClass={`overflow-hidden rounded-(--radius-menu) ${raised} shadow-lg transition-all duration-100`}
+      popupClass={`overflow-hidden rounded-(--radius-menu) ${floating} shadow-lg transition-all duration-100`}
       popupStartingClass="opacity-0 translate-y-1"
       popupEndingClass="opacity-0"
     >

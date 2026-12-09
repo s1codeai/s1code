@@ -20,7 +20,7 @@
 
 导航顶部有搜索框，中英文名称都可搜索。宽屏在右侧显示结果，窄屏在搜索框下方显示结果。选择结果会打开页面、滚动到对应行并聚焦；窄屏返回时焦点回到原来的分组或搜索结果。分组列表支持 `↑`、`↓`、`Home` 和 `End`。
 
-导航按用途分五组：基础（General、Shortcuts）、智能体（Providers、Usage、Chat）、代码（Workspaces、Source Control、Diffs & pull requests）、连接（Environments、Sharing & access）、其他（Archived、About）。
+导航按用途分五组：基础（General、Shortcuts）、智能体（Providers、Usage、Chat）、代码（Workspaces、Source control、Diffs & pull requests）、连接（Environments、Sharing & access）、其他（Archived、About）。
 
 ## 3. 页面与设置项
 

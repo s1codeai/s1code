@@ -135,11 +135,32 @@ test("turns, speakers, related actions and answer controls have distinct spacing
   expect(gaps(true)).toEqual([
     ["bubble", 0], ["worked", 24], ["step", 8], ["step", 4], ["delegates", 8],
     ["delegation", 0], ["delegation", 0], ["text", 16],
-    ["bubble", 32], ["text", 24],
+    ["bubble", 4], ["text", 24],
   ]);
   expect(gaps(false)).toEqual([
     ["bubble", 0], ["worked", 24], ["delegates", 8], ["delegation", 0], ["delegation", 0], ["text", 16],
-    ["bubble", 32], ["text", 24],
+    ["bubble", 4], ["text", 24],
+  ]);
+});
+
+test("answer controls close the turn and their height comes out of the next turn gap", () => {
+  const items = [
+    { itemId: "0", turnId: "one", kind: "userMsg", status: "completed" },
+    { itemId: "1", turnId: "one", kind: "editDiff", status: "completed", path: "a.txt", added: 1, removed: 0 },
+    { itemId: "2", turnId: "one", kind: "agentMsg", status: "completed" },
+    { itemId: "3", turnId: "two", kind: "userMsg", status: "completed" },
+    { itemId: "4", turnId: "two", kind: "execCommand", status: "cancelled" },
+    { itemId: "5", turnId: "three", kind: "userMsg", status: "completed" },
+  ] as ItemView[];
+  const rows = buildRows({
+    ids: items.map((item) => item.itemId), item: (id: string) => items[Number(id)],
+    turns: ["one", "two", "three"].map((turnId) => ({ turnId, startedAt: 0, endedAt: 100 } as TurnView)),
+    isToggled: () => false,
+  });
+  expect(rows.map((row) => [row.kind, row.gap, "footer" in row && row.footer !== undefined])).toEqual([
+    ["bubble", 0, false], ["worked", 24, false], ["text", 16, false], ["files", 12, true],
+    ["bubble", 4, false], ["worked", 24, false],
+    ["bubble", 32, false],
   ]);
 });
 

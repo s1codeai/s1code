@@ -80,14 +80,14 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
   return (
     <SettingBlock testID={`update-agent-${props.machine.envId}-${props.agent.agentId}`}>
       <View class="min-w-0 gap-1">
-        <View class="flex-row flex-wrap items-start justify-between gap-2">
+        <View class="flex-row flex-wrap items-center justify-between gap-2">
           <View class="min-w-[135px] flex-1 gap-1">
             <If when={props.showMachine}>
               <Txt size="small" weight="medium" shrink>{t("updates.agentMachine", {
                 machine: updateMachineName(props.machine.envId, props.machine.label), name: props.agent.name,
               })}</Txt>
             </If>
-            <If when={description()}>{(description) => <Txt size="small" tone={props.agent.latest ? "warning" : "3"}>{description()}</Txt>}</If>
+            <If when={description()}>{(description) => <Txt size="small" tone="3">{description()}</Txt>}</If>
           </View>
           <If when={props.agent.oneClick} else={
             <If when={updating() ? undefined : props.agent.command}>

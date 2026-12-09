@@ -1,7 +1,7 @@
 import { reduceMotion, Text, token, View, type JSX } from "nsh";
 import { classes, textTone, type Tone } from "./styles";
 
-export type TxtSize = "ui" | "small" | "kbd" | "step" | "code" | "title" | "heading" | "display";
+export type TxtSize = "ui" | "small" | "kbd" | "step" | "code" | "title" | "heading" | "hero" | "display";
 
 export type TxtProps = {
   children?: JSX.Element;
@@ -29,6 +29,7 @@ const sizes: Record<TxtSize, string> = {
   code: "font-mono text-[12px] leading-[19px]",
   title: "text-[14px] leading-5",
   heading: "text-[17px] leading-[22px]",
+  hero: "text-[22px] leading-7 tracking-tight",
   display: "text-[42px] leading-[46px] tracking-tight",
 };
 

@@ -2,7 +2,7 @@ import { View } from "nsh";
 import { Tooltip as BaseTooltip } from "nsh/base";
 import { Kbd } from "./Kbd";
 import { Txt } from "./Txt";
-import { raised } from "./styles";
+import { floating } from "./styles";
 
 export type TipProps = {
   label: string;
@@ -19,8 +19,8 @@ export function Tip(props: TipProps) {
       offset={6}
       delay={props.detailRow ? 600 : 450}
       class={props.detailRow
-        ? `flex-row items-center gap-3 rounded-md ${raised} px-2 py-1 shadow-md transition-all duration-100`
-        : `flex-row items-center gap-3 rounded-lg ${raised} py-[5px] shadow-md transition-opacity duration-100`}
+        ? `flex-row items-center gap-3 rounded-md ${floating} px-2 py-1 shadow-md transition-all duration-100`
+        : `flex-row items-center gap-3 rounded-lg ${floating} py-[5px] shadow-md transition-opacity duration-100`}
       classList={{ "pl-[9px] pr-[7px]": props.shortcut !== undefined, "px-[9px]": props.shortcut === undefined && !props.detailRow, "py-1.5": props.detail !== undefined }}
       startingClass={props.detailRow ? "opacity-0 scale-[0.98]" : "opacity-0"}
       endingClass={props.detailRow ? "opacity-0 scale-[0.98]" : "opacity-0"}

@@ -1,7 +1,7 @@
 import { View, type JSX } from "nsh";
 import { Command, Dialog as BaseDialog, type CommandEntry, type CommandItem } from "nsh/base";
 import { Icon } from "./Icon";
-import { raised } from "./styles";
+import { floating } from "./styles";
 import { DialogToasts } from "./Toast";
 
 export type { CommandEntry, CommandItem };
@@ -38,7 +38,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         accessibilityLabel={props.accessibilityLabel}
         searchBarClass="h-11 flex-row items-center gap-2 border-b border-line-1 px-3.5"
         searchClass="flex-1 text-[14px] leading-5 text-fg-1 placeholder:text-fg-4 caret-fg-1"
-        listClass="max-h-[344px] p-[5px]"
+        listClass="max-h-[362px] p-[5px]"
         itemClass="rounded-(--radius-row) px-2 focus:bg-surface-2 disabled:opacity-40"
         groupClass="px-2 pt-2.5 pb-1 text-[12px] leading-[18px] text-fg-3"
         searchPrefix={<Icon name="search" tone="3" />}
@@ -57,7 +57,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         animation="fade"
         accessibilityLabel={props.accessibilityLabel}
         onOpenChange={(event) => props.onOpenChange(event.open)}
-        class={`mx-auto mt-[14%] mb-auto w-[520px] max-w-[92%] overflow-hidden rounded-(--radius-menu) ${raised} shadow-xl`}
+        class={`mx-auto mt-[14%] mb-auto w-[520px] max-w-[92%] overflow-hidden rounded-(--radius-menu) ${floating} shadow-xl`}
         backdropClass="bg-scrim"
       >
         {list}

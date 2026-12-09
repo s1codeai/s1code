@@ -130,7 +130,7 @@ function OutputImage(props: { source: ImageSource; label: string; description?: 
   return (
     <View
       class="min-w-0 justify-center"
-      classList={{ "h-[160px] w-[200px] shrink-0": props.thumbnail === true, "h-[256px] w-full": !props.thumbnail }}
+      classList={{ "h-[120px] w-[168px] shrink-0 rounded-(--radius-box) bg-surface-1 p-2": props.thumbnail === true, "h-[256px] w-full": !props.thumbnail }}
     >
       <If when={src()} else={<If when={src() === null}><Txt size="small" tone="4">{t("detail.imageUnavailable")}</Txt></If>}>
         {(image) => (

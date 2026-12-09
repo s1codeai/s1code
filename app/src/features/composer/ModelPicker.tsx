@@ -23,6 +23,7 @@ import { permissionHint, permissionLabel, permissionModes, supportedMode } from 
 
 export type ModelPickerProps = {
   open?: Signal<boolean>;
+  offset?: number;
   catalog: AgentView[];
   selection?: ModelSelectionView;
   permission?: PermissionMode;
@@ -438,6 +439,7 @@ export function ModelPicker(props: ModelPickerProps) {
       onOpenChange={(next) => open.set(next)}
       placement={props.onPermission ? "top" : "bottom"}
       align="end"
+      offset={props.offset}
       trigger={
         <MenuTrigger
           variant="picker"

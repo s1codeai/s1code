@@ -7,7 +7,7 @@ import { copyFeedback } from "./feedback";
 type CopyIconButtonProps = {
   label: string;
   text: () => string;
-  size?: 24 | 26 | 28;
+  size?: 20 | 24 | 26 | 28;
   iconSize?: 14 | 16 | 18;
   tip?: Omit<TipProps, "label">;
   testID?: string;

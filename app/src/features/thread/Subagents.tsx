@@ -101,7 +101,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
     >
       <View class="h-9 justify-center"><Avatar agentId={agentId()} status={status()} /></View>
       <View class="min-h-9 min-w-0 flex-1 justify-center">
-        <Txt size="ui" weight="semibold" lines={1}>{title()}</Txt>
+        <Txt size="ui" weight="medium" lines={1}>{title()}</Txt>
         <If when={secondary()}>
           {(summary) => (
             <If

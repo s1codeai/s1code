@@ -9,7 +9,8 @@ import { Txt } from "../../ui/Txt";
 import { activeWorkbenchPane, openWorkbench, selectedFile } from "../../shared/panes";
 import { requestDiffScope } from "../workbench/diff";
 import { relativePath } from "./paths";
-import type { FileChange } from "./rows";
+import { Footer, turnHover } from "./Footer";
+import type { FileChange, TurnFooter } from "./rows";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
 export function DiffCounts(props: { added: number; removed: number; showZero?: boolean }) {
@@ -55,24 +56,29 @@ function FileRow(props: { file: FileChange; turnId: string; testID?: string }) {
   );
 }
 
-export function FileList(props: { files: FileChange[]; turnId: string }) {
+export function FileList(props: { files: FileChange[]; turnId: string; footer?: TurnFooter }) {
   const scope = ThreadScopeContext();
   return (
-    <ReviewPanel
-      title={tn("thread.filesChanged", props.files.length)}
-      testID={scopedTestId(scope, "file-list")}
-      trailing={
-        <Pressable shape="inline" label={t("thread.review")} onPress={() => {
-          requestDiffScope("turn", props.turnId);
-          openWorkbench("changes", props.files[0]?.path);
-        }} testID={scopedTestId(scope, "review-files")}>
-          <Txt tone="2" hoverTone="1">{t("thread.review")}</Txt>
-        </Pressable>
-      }
-    >
-      <Each of={props.files} key={(file) => file.path}>
-        {(file) => <FileRow file={file()} turnId={props.turnId} testID={scopedTestId(scope, `file-${file().path}`)} />}
-      </Each>
-    </ReviewPanel>
+    <View class="w-full gap-1" {...turnHover(scope, () => props.turnId)}>
+      <ReviewPanel
+        title={tn("thread.filesChanged", props.files.length)}
+        testID={scopedTestId(scope, "file-list")}
+        trailing={
+          <Pressable shape="inline" label={t("thread.review")} onPress={() => {
+            requestDiffScope("turn", props.turnId);
+            openWorkbench("changes", props.files[0]?.path);
+          }} testID={scopedTestId(scope, "review-files")}>
+            <Txt tone="2" hoverTone="1">{t("thread.review")}</Txt>
+          </Pressable>
+        }
+      >
+        <Each of={props.files} key={(file) => file.path}>
+          {(file) => <FileRow file={file()} turnId={props.turnId} testID={scopedTestId(scope, `file-${file().path}`)} />}
+        </Each>
+      </ReviewPanel>
+      <If when={props.footer}>
+        {(footer) => <Footer itemId={footer().itemId} endedAt={footer().endedAt} />}
+      </If>
+    </View>
   );
 }

@@ -117,43 +117,47 @@ export function Bubble(props: { itemId: string }) {
           </Txt>
         )}
       </If>
-      <If when={(value()?.text ?? "").length > 0}>
-        <View testID={scopedTestId(scope, `bubble-${props.itemId}`)} class="max-w-[86%] rounded-(--radius-bubble) bg-bubble px-3 py-2">
-          <MessageText parts={parts()} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
+      <View class="w-full flex-row items-end justify-end gap-1">
+        <If when={rewindable()}>
+          <View class="shrink-0 pb-1.5" classList={{ "opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow() }}>
+            <IconButton
+              icon="rename"
+              iconSize={14}
+              size={24}
+              label={rewindLabel()}
+              disabled={busy()}
+              tooltip={<Tip label={rewindLabel()} placement="bottom" />}
+              onPress={rewind}
+              testID={scopedTestId(scope, `rewind-${props.itemId}`)}
+            />
+          </View>
+        </If>
+        <View class="max-w-[86%] shrink items-end gap-1">
+          <If when={(value()?.text ?? "").length > 0}>
+            <View testID={scopedTestId(scope, `bubble-${props.itemId}`)} class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
+              <MessageText parts={parts()} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
+            </View>
+          </If>
+          <If when={(value()?.attachments.length ?? 0) > 0}>
+            <View class="max-w-full flex-row flex-wrap justify-end gap-1.5" testID={scopedTestId(scope, `attachments-${props.itemId}`)}>
+              <Each of={value()?.attachments ?? []} key="index">
+                {(attachment) => (
+                  <View class="h-7 flex-row items-center gap-1.5 rounded-full border border-line-2 bg-raised px-3">
+                    <Txt size="small" tone="4">
+                      {attachment().kind === "image" ? t("attachment.image") : t("attachment.file")}
+                    </Txt>
+                    <Txt size="small" lines={1} shrink>
+                      {attachment().name}
+                    </Txt>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </If>
         </View>
-      </If>
-      <If when={(value()?.attachments.length ?? 0) > 0}>
-        <View class="max-w-[86%] flex-row flex-wrap justify-end gap-1.5" testID={scopedTestId(scope, `attachments-${props.itemId}`)}>
-          <Each of={value()?.attachments ?? []} key="index">
-            {(attachment) => (
-              <View class="h-7 flex-row items-center gap-1.5 rounded-full border border-line-2 bg-raised px-3">
-                <Txt size="small" tone="4">
-                  {attachment().kind === "image" ? t("attachment.image") : t("attachment.file")}
-                </Txt>
-                <Txt size="small" lines={1} shrink>
-                  {attachment().name}
-                </Txt>
-              </View>
-            )}
-          </Each>
-        </View>
-      </If>
+      </View>
       <If when={pending()}>
         <Txt testID={scopedTestId(scope, "pending-user-message")} size="small" tone="4">{t("delegation.queued")}</Txt>
-      </If>
-      <If when={rewindable()}>
-        <View classList={{ "opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow() }}>
-          <IconButton
-            icon="rename"
-            iconSize={14}
-            size={24}
-            label={rewindLabel()}
-            disabled={busy()}
-            tooltip={<Tip label={rewindLabel()} placement="bottom" />}
-            onPress={rewind}
-            testID={scopedTestId(scope, `rewind-${props.itemId}`)}
-          />
-        </View>
       </If>
     </View>
   );

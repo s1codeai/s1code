@@ -1,6 +1,6 @@
 import { Overlay, signal, View, type JSX, type ViewRef } from "nsh";
 import { pending } from "../lib/timers";
-import { focusRing, raised } from "./styles";
+import { focusRing, floating } from "./styles";
 
 export function InteractiveHoverCard(props: {
   label: string;
@@ -112,7 +112,7 @@ export function InteractiveHoverCard(props: {
           }}
           onMouseEnter={hold}
           onMouseLeave={leave}
-          class={`rounded-xl ${raised} shadow-lg`}
+          class={`rounded-xl ${floating} shadow-lg`}
           testID={props.cardID}
         >
           {props.children(activate, (button) => { first = button; })}

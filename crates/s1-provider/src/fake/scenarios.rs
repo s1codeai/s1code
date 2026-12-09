@@ -450,6 +450,58 @@ flowchart LR
 <article><h1>Parser report</h1><p>Three checks passed.</p></article>
 ```
 
+### Syntax
+
+1. Ordered item with `inline code` and a [link](https://example.org/parser).
+2. Nested items:
+   - Child bullet
+     - Grandchild bullet
+3. Third item.
+
+- [x] Parse pairs
+- [ ] Report duplicate keys
+
+> Diagnostics keep the original line number.
+
+> [!NOTE]
+> Blank lines are skipped.
+
+> [!WARNING]
+> Duplicate keys overwrite earlier values.
+
+The scan is $O(n \log n)$ in the worst case:
+
+$$
+\sum_{i=1}^{n} \frac{1}{i^2} \le \frac{\pi^2}{6}
+$$
+
+Press <kbd>Ctrl</kbd> <kbd>K</kbd> to search. Water is H<sub>2</sub>O, ~~removed~~ and <mark>highlighted</mark>.
+
+| Stage | Input | Output | Cost |
+| :--- | :--- | :--- | ---: |
+| Split | `x = y` | `["x", "y"]` | 12 ns |
+| Trim | `[" x ", " y "]` | `["x", "y"]` | 8 ns |
+
+```rust
+pub fn parse_line(line: &str) -> Result<(String, String), ParseError> {
+    let (key, value) = line.split_once('=').ok_or(ParseError::MissingSeparator { line: line.to_owned() })?;
+    Ok((key.trim().to_owned(), value.trim().to_owned()))
+}
+```
+
+<details>
+<summary>Raw trace</summary>
+
+Line 3 has no separator.
+
+</details>
+
+---
+
+The parser reads each byte once[^1].
+
+[^1]: Measured on the bundled fixtures.
+
 "#;
 
 impl Turn<'_> {

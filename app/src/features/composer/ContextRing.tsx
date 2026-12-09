@@ -18,7 +18,7 @@ function percent(usage: ContextUsage): number | null {
 
 function Ring(props: { usage: ContextUsage }) {
   const share = () => percent(props.usage);
-  const stroke = () => {
+  const fill = () => {
     const value = props.usage.max ? (props.usage.used / props.usage.max) * 100 : 0;
     if (value > 90) return token("destructive");
     if (value > 80) return token("warning");
@@ -29,20 +29,21 @@ function Ring(props: { usage: ContextUsage }) {
       class="size-3.5"
       draw={(cx, size) => {
         const center = size.width / 2;
-        const radius = center - 1.5;
-        if (radius <= 0) return;
-        cx.lineWidth = 2;
-        cx.strokeStyle = token("line-2");
+        const radius = center - 0.75;
+        if (radius <= 2) return;
+        cx.lineWidth = 1.25;
+        cx.strokeStyle = token("fg-4");
         cx.beginPath();
         cx.arc(center, center, radius, 0, Math.PI * 2);
         cx.stroke();
         const value = share();
         if (value === null || value <= 0) return;
-        cx.strokeStyle = stroke();
-        cx.lineCap = "round";
+        cx.fillStyle = fill();
         cx.beginPath();
-        cx.arc(center, center, radius, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * Math.max(value, 3)) / 100);
-        cx.stroke();
+        cx.moveTo(center, center);
+        cx.arc(center, center, radius - 2, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * Math.max(value, 6)) / 100);
+        cx.closePath();
+        cx.fill();
       }}
     />
   );
