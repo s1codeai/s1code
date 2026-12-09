@@ -1,5 +1,6 @@
 import { computed, keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { tn } from "../../i18n/format";
 import { latest, watch } from "../../lib/reactive";
 import { currentThread, currentTurns } from "../../store/selection";
 import { localOnline, settings, threadKey } from "../../store/session";
@@ -13,6 +14,7 @@ import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, MenuTrigger, 
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { PatchView, type DiffFile, type DiffLineRange, type DiffViewRef } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
+import { Segmented } from "../../ui/Segmented";
 import type { Tone } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -65,7 +67,7 @@ function ScopeMenu(props: { retry: () => void }) {
   const turns = () => panelTurns();
   const commits = () => history()?.commits ?? [];
   return (
-    <Menu label={t("diff.scope.label")} width="narrow" testID="diff-scope" trigger={<MenuTrigger variant="inline" label={scopeLabel()} testID="diff-scope-trigger" />}>
+    <Menu label={t("diff.scope.label")} width="narrow" testID="diff-scope" trigger={<MenuTrigger variant="toolbar" label={scopeLabel()} testID="diff-scope-trigger" />}>
       <MenuItem label={t("diff.scope.base")} checkable checked={scope() === "base"} testID="diff-scope-base" onSelect={() => requestDiffScope("base")} />
       <MenuItem label={t("diff.scope.uncommitted")} checkable checked={scope() === "uncommitted"} testID="diff-scope-uncommitted" onSelect={() => requestDiffScope("uncommitted")} />
       <MenuItem label={t("diff.scope.latestTurn")} checkable checked={scope() === "turn" && turnId() === null} testID="diff-scope-turn" onSelect={() => requestDiffScope("turn")} />
@@ -124,11 +126,8 @@ function BaseMenu(props: { thread: ThreadView; retry: () => void }) {
     });
   };
   return (
-    <View class="min-w-0 shrink flex-row items-center gap-1">
-      <Txt size="small" tone="4">
-        {t("diff.against")}
-      </Txt>
-      <Menu label={t("diff.base")} width="narrow" testID="diff-base" trigger={<MenuTrigger variant="inline" label={current() || t("diff.auto")} testID="diff-base-trigger" />}>
+    <View class="min-w-0 shrink flex-row items-center">
+      <Menu label={t("diff.base")} width="narrow" testID="diff-base" trigger={<MenuTrigger variant="toolbar" leading={<Txt size="small" tone="4">{t("diff.against")}</Txt>} label={current() || t("diff.auto")} testID="diff-base-trigger" />}>
         <MenuItem label={t("diff.auto")} description={refs()?.defaultBase ?? undefined} checkable checked={baseFor(props.thread) === undefined} onSelect={() => choose(null)} />
         <If when={refs()?.error}>
           <MenuItem label={t("diff.retryRefs")} onSelect={props.retry} />
@@ -148,7 +147,6 @@ type DiffCommand = {
   shortcut: string;
   run: () => void;
   icon?: () => IconName;
-  caption?: () => string;
   menuLabel?: () => string;
   disabled?: () => boolean;
   selected?: () => boolean;
@@ -159,48 +157,63 @@ const layoutLabels: Record<DiffLayout, () => string> = {
   stacked: () => t("diff.stacked"),
   split: () => t("diff.split"),
 };
+const layoutIcons: Record<DiffLayout, IconName> = {
+  stacked: "diff-stacked",
+  split: "diff-split",
+};
 const layoutKeys: Record<DiffLayout, string> = {
   stacked: shortcuts.diffStacked,
   split: shortcuts.diffSplit,
 };
 
-function DiffControl(props: { item: DiffCommand }) {
-  const item = () => props.item;
+function DiffIconControl(props: { item: DiffCommand; icon: IconName }) {
   return (
-    <If when={item().icon?.()} else={
-      <Pressable shape="chip" label={item().label()} selected={item().selected?.()} disabled={item().disabled?.()}
-        tooltip={<Tip label={item().label()} shortcut={item().shortcut} />} testID={item().id} onPress={item().run}>
-        <Txt size="small" tone={item().selected?.() ? "1" : "3"} hoverTone="1">{item().caption?.() ?? item().label()}</Txt>
-      </Pressable>
-    }>
-      {(icon) => <IconButton icon={icon()} size={26} iconSize={14} label={item().label()} disabled={item().disabled?.()}
-        selected={item().selected?.()} tip={{ shortcut: item().shortcut }} onPress={item().run} testID={item().id} />}
-    </If>
+    <IconButton icon={props.icon} size={26} iconSize={14} label={props.item.label()} disabled={props.item.disabled?.()}
+      selected={props.item.selected?.()} tip={{ shortcut: props.item.shortcut }} onPress={props.item.run} testID={props.item.id} />
   );
 }
 
-function DiffControls(props: { narrow: boolean; layout: DiffCommand[]; toggles: DiffCommand[] }) {
+function DiffMenuItems(props: { items: DiffCommand[] }) {
+  return (
+    <Each of={props.items} key={(item) => item.id}>
+      {(item) => <MenuItem label={item().menuLabel?.() ?? item().label()} checkable={item().selected !== undefined} checked={item().selected?.()}
+        disabled={item().disabled?.()} trailing={<Kbd keys={item().shortcut} />} checkSlot closeOnSelect={item().selected === undefined}
+        onSelect={item().run} testID={item().id} />}
+    </Each>
+  );
+}
+
+function DiffControls(props: { narrow: boolean; layout: DiffCommand[]; buttons: DiffCommand[] }) {
+  const layoutValue = () => layoutModes.find((mode) => settings().diff.layout === mode) ?? "stacked";
   return (
     <If when={props.narrow} else={
       <View class="shrink-0 flex-row items-center gap-0.5">
-        <View accessibilityLabel={t("diff.layout")} class="shrink-0 flex-row rounded-lg bg-surface-2 px-0.5">
-          <Each of={props.layout} key={(item) => item.id}>{(item) => <DiffControl item={item()} />}</Each>
-        </View>
-        <Each of={props.toggles} key={(item) => item.id}>{(item) => <DiffControl item={item()} />}</Each>
+        <Segmented<DiffLayout>
+          label={t("diff.layout")}
+          iconOnly
+          value={layoutValue()}
+          disabled={!localOnline()}
+          options={layoutModes.map((mode) => ({
+            value: mode,
+            label: layoutLabels[mode](),
+            icon: layoutIcons[mode],
+            tooltip: <Tip label={layoutLabels[mode]()} shortcut={layoutKeys[mode]} />,
+            testID: `diff-layout-${mode}`,
+          }))}
+          onChange={(mode) => props.layout.find((item) => item.id === `diff-layout-${mode}`)?.run()}
+        />
+        <View class="w-1" />
+        <Each of={props.buttons} key={(item) => item.id}>
+          {(item) => <If when={item().icon?.()}>{(icon) => <DiffIconControl item={item()} icon={icon()} />}</If>}
+        </Each>
       </View>
     }>
       <Menu label={t("diff.options")} align="end" testID="diff-options"
-        trigger={<MenuIconTrigger icon="more" iconSize={14} label={t("diff.options")} testID="diff-options-trigger" />}>
+        trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("diff.options")} testID="diff-options-trigger" />}>
         <MenuNote text={t("diff.layout")} />
-        <Each of={props.layout} key={(item) => item.id}>
-          {(item) => <MenuItem label={item().label()} checkable checked={item().selected?.()} disabled={item().disabled?.()}
-            trailing={<Kbd keys={item().shortcut} />} onSelect={item().run} testID={item().id} />}
-        </Each>
+        <DiffMenuItems items={props.layout} />
         <MenuSeparator />
-        <Each of={props.toggles} key={(item) => item.id}>
-          {(item) => <MenuItem label={item().menuLabel?.() ?? item().label()} checkable={item().selected !== undefined} checked={item().selected?.()}
-            disabled={item().disabled?.()} trailing={<Kbd keys={item().shortcut} />} onSelect={item().run} testID={item().id} />}
-        </Each>
+        <DiffMenuItems items={props.buttons} />
       </Menu>
     </If>
   );
@@ -370,7 +383,6 @@ export function DiffPanel(props: { width: number }) {
   const layout: DiffCommand[] = layoutModes.map((value) => ({
     id: `diff-layout-${value}`,
     label: layoutLabels[value],
-    caption: value === "split" ? () => t("diff.splitShort") : undefined,
     shortcut: layoutKeys[value],
     selected: () => settings().diff.layout === value,
     disabled: () => !localOnline(),
@@ -380,17 +392,16 @@ export function DiffPanel(props: { width: number }) {
   }));
   const refreshCommand: DiffCommand = {
     id: "diff-refresh",
-    icon: () => "refresh",
     label: () => loading() ? t("diff.loading") : t("diff.refresh"),
     shortcut: shortcuts.refreshDiff,
     disabled: () => loading() || !currentThread(),
     run: refresh,
   };
-  const toggles: DiffCommand[] = [
+  const buttons: DiffCommand[] = [
     {
       id: "diff-wrap",
       label: () => t("diff.wrap"),
-      caption: () => t("diff.wrapShort"),
+      icon: () => "wrap-lines",
       shortcut: shortcuts.diffWrap,
       selected: wrapLines,
       run: () => wrapOverride.set(!wrapLines()),
@@ -398,7 +409,7 @@ export function DiffPanel(props: { width: number }) {
     {
       id: "diff-whitespace",
       label: () => t("diff.ignoreWhitespace"),
-      caption: () => t("diff.whitespaceShort"),
+      icon: () => "ignore-whitespace",
       shortcut: shortcuts.diffWhitespace,
       selected: () => !fromHunks() && ignoreWhitespace(),
       disabled: fromHunks,
@@ -407,7 +418,7 @@ export function DiffPanel(props: { width: number }) {
     {
       id: "diff-collapse-all",
       label: () => allCollapsed() ? t("diff.expandAll") : t("diff.collapseAll"),
-      icon: () => allCollapsed() ? "chevron-down" : "collapse-all",
+      icon: () => allCollapsed() ? "expand-all" : "collapse-all",
       shortcut: shortcuts.diffCollapse,
       disabled: () => files().length === 0,
       run: toggleCollapsed,
@@ -423,7 +434,7 @@ export function DiffPanel(props: { width: number }) {
       run: () => tree.set({ tree: !tree().tree }),
     },
   ];
-  keymap.bind(Object.fromEntries([...layout, ...toggles, refreshCommand].map((command) => [
+  keymap.bind(Object.fromEntries([...layout, ...buttons, refreshCommand].map((command) => [
     command.shortcut,
     () => {
       if (!searchOpen() && !command.disabled?.()) command.run();
@@ -435,29 +446,33 @@ export function DiffPanel(props: { width: number }) {
       <If when={currentThread()}>
         {(thread) => (
           <PanelBar testID="diff-toolbar">
-            <ScopeMenu retry={reloadMenus} />
-            <If when={scope() === "base"}>
-              <BaseMenu thread={thread()} retry={reloadMenus} />
-            </If>
+            <View class="-ml-0.5 min-w-0 shrink flex-row items-center gap-0.5">
+              <ScopeMenu retry={reloadMenus} />
+              <If when={scope() === "base"}>
+                <BaseMenu thread={thread()} retry={reloadMenus} />
+              </If>
+            </View>
             <View class="flex-1" />
-            <If when={(narrow() || (props.width >= 536 && !selection())) && totals().added + totals().removed > 0}>
-              <View testID="diff-totals">
-                <DiffCounts added={totals().added} removed={totals().removed} />
-              </View>
-            </If>
-            <DiffControl item={refreshCommand} />
+            <DiffIconControl item={refreshCommand} icon="refresh" />
             <If when={selection()}>
               <Menu label={t("context.selectionActions")} trigger={<MenuIconTrigger icon="chat" label={t("context.selectionActions")} testID="diff-selection-actions" />}>
                 <SelectionMenu record={selection} testID="diff" />
               </Menu>
             </If>
-            <DiffControls narrow={narrow()} layout={layout} toggles={toggles} />
+            <DiffControls narrow={narrow()} layout={layout} buttons={buttons} />
           </PanelBar>
         )}
       </If>
       <If when={currentThread()}>
-        {(thread) => <View class="shrink-0 items-end border-b border-line-1 px-2 py-1">
-          <View class="w-[240px] max-w-full"><GitActions thread={thread()} changes /></View>
+        {(thread) => <View class="h-10 shrink-0 flex-row items-center gap-2 border-b border-line-1 pl-3 pr-2">
+          <If when={totals().added + totals().removed > 0}>
+            <View testID="diff-totals" class="min-w-0 shrink flex-row items-center gap-2">
+              <Txt size="small" tone="3" lines={1} shrink>{tn("thread.filesChanged", loaded()?.files.length ?? 0)}</Txt>
+              <DiffCounts added={totals().added} removed={totals().removed} />
+            </View>
+          </If>
+          <View class="flex-1" />
+          <View class="min-w-0 shrink flex-row justify-end"><GitActions thread={thread()} changes /></View>
         </View>}
       </If>
       <If when={loaded()} else={

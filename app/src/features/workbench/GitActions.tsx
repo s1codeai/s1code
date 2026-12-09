@@ -78,8 +78,9 @@ export function GitActions(props: { thread: ThreadView; changes?: boolean }) {
   const initTarget = () => git.choice() === "initialize" ? threadGitInitTarget(props.thread) : undefined;
   const repositoryActions = (
     <If when={git.info()?.repo || (git.checkoutKey() && !git.info())}>
-      <View class="w-full" testID={props.changes ? "changes-git-actions" : "details-git-actions"}>
+      <View class="min-w-0" classList={{ "w-full": !props.changes }} testID={props.changes ? "changes-git-actions" : "details-git-actions"}>
         <SplitRow
+          compact={props.changes}
           icon={git.success() ? "check" : quick().icon}
           label={title()}
           subtitle={subtitle()}

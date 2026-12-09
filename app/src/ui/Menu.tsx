@@ -147,7 +147,7 @@ export function HoverCard(props: HoverCardProps) {
   );
 }
 
-type MenuTriggerVariant = "picker" | "control" | "inline";
+type MenuTriggerVariant = "picker" | "control" | "inline" | "toolbar";
 
 export type MenuTriggerProps = {
   label?: string;
@@ -169,6 +169,11 @@ const triggerLooks: Record<MenuTriggerVariant, { frame: string; clipped: boolean
     quiet: false,
   },
   control: { frame: "h-7 gap-1.5 rounded-full px-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2", clipped: false, quiet: true },
+  toolbar: {
+    frame: "h-6 min-w-0 shrink gap-1 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    clipped: true,
+    quiet: true,
+  },
   inline: {
     frame: "-mx-1.5 h-6 min-w-0 shrink gap-1 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
     clipped: true,
@@ -269,6 +274,7 @@ export type MenuItemProps = {
   hint?: string;
   checked?: boolean;
   checkable?: boolean;
+  checkSlot?: boolean;
   disabled?: boolean;
   testID?: string;
   onSelect?: () => void;
@@ -298,7 +304,7 @@ function ItemBody(props: MenuItemProps) {
       <If when={props.trailing}>
         <View class="shrink-0 flex-row items-center gap-1.5 self-center">{props.trailing}</View>
       </If>
-      <If when={props.checkable === true}>
+      <If when={props.checkable === true || props.checkSlot === true}>
         <View class="w-3 shrink-0 items-center justify-center self-center">
           <If when={props.checked === true}>
             <Icon name="check" size={12} tone="1" />

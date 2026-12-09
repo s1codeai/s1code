@@ -15,12 +15,12 @@ import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { PatchView } from "../../ui/PatchView";
-import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestTone, showPullRequests } from "../thread/PullRequests";
 import { openForgePage } from "../shell/navigation";
 import { PullRequestStack, stackPin, usePullRequestStack } from "./PullRequestStack";
 import { CopyIconButton } from "../../shared/CopyButton";
+import { DetailRow } from "./DetailsParts";
 
 export const pullRequestPanelTabs: PullRequestPanelTab[] = ["description", "changes", "commits", "checks", "reviews"];
 export const pullRequestPanelTabLabel: Record<PullRequestPanelTab, () => string> = {
@@ -277,16 +277,16 @@ export function PullRequestPanel(props: Target) {
           <Txt grow shrink size="small" lines={1} tone="3">
             {loaded() ? t("pr.branches", { head: loaded()?.headBranch ?? "", base: loaded()?.baseBranch ?? "" }) : props.pr.repository}
           </Txt>
-          <Button label={t("forge.viewAll")} accessibilityLabel={t("forge.viewAllPullRequests")} testID="pr-view-all"
-            onPress={() => openForgePage("pullRequests")} />
-          <IconButton icon="plus" label={t("pr.addToChat")} testID="pr-add-to-chat" tip
-            disabled={props.thread.archived} onPress={() => addToComposer(props.thread, props.pr.url)} />
+          <IconButton icon="external" label={t("pr.openOnGitHub")} testID="pr-open-web" tip onPress={() => openWeb(props.pr.url)} />
           <CopyIconButton label={t("pr.copyLink")} testID="pr-copy-link" text={() => props.pr.url} />
           <IconButton icon="refresh" label={t("pr.refresh")} testID="pr-refresh" tip
             disabled={refreshing() || !isOnline(props.thread.envId)} onPress={refresh} />
-          <Menu label={t("pr.options")} align="end" width="narrow"
-            trigger={<MenuIconTrigger icon="more" size={26} testID="pr-panel-options" />}>
-            <MenuItem label={t("pr.openOnGitHub")} icon="external" onSelect={() => openWeb(props.pr.url)} />
+          <Menu label={t("pr.options")} align="end"
+            trigger={<MenuIconTrigger icon="more" label={t("pr.options")} testID="pr-panel-options" />}>
+            <MenuItem label={t("pr.addToChat")} icon="chat" testID="pr-add-to-chat" disabled={props.thread.archived}
+              onSelect={() => addToComposer(props.thread, props.pr.url)} />
+            <MenuItem label={t("forge.viewAllPullRequests")} icon="arrow-right" testID="pr-view-all"
+              onSelect={() => openForgePage("pullRequests")} />
             <MenuItem label={t("pr.manage")} testID="pr-panel-manage" icon="pull-request"
               onSelect={() => showPullRequests(props.thread)} />
           </Menu>
@@ -315,10 +315,11 @@ export function PullRequestPanel(props: Target) {
         {(panel) => <PullRequestPanelContent panel={panel()} tab={tab()} />}
       </If>
       <If when={pages().length > 1 || loaded()?.nextCursor}>
-        <View class="flex-row justify-end gap-0.5 border-t border-line-1 px-2 py-1">
-          <Button label={t("pr.previousPage")} disabled={pages().length < 2 || data.loading()}
-            onPress={() => pages.update((current) => current.slice(0, -1))} />
-          <Button label={t("pr.nextPage")} disabled={!loaded()?.nextCursor || data.loading()} onPress={nextPage} />
+        <View class="flex-row items-center justify-end gap-0.5 border-t border-line-1 px-2 py-1">
+          <IconButton icon="chevron-left" iconSize={14} label={t("pr.previousPage")} tip testID="pr-previous-page"
+            disabled={pages().length < 2 || data.loading()} onPress={() => pages.update((current) => current.slice(0, -1))} />
+          <IconButton icon="chevron-right" iconSize={14} label={t("pr.nextPage")} tip testID="pr-next-page"
+            disabled={!loaded()?.nextCursor || data.loading()} onPress={nextPage} />
         </View>
       </If>
       <If when={loaded()}>
@@ -400,20 +401,19 @@ export function PullRequestDetailsRow(props: Target) {
     return kind ? { label: labels[kind](), press: () => act(kind) } : null;
   };
   return (
-    <View class="h-8 min-w-0 flex-row items-center gap-0.5 pr-1" testID="details-pr-row">
-      <View class="h-8 min-w-0 flex-1 flex-row">
-        <Pressable shape="fill" label={t("pr.openPanel")} testID="details-pr-open" onPress={open}>
-          <View class="min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-2.5 hover:bg-surface-2">
-            <Icon name="pull-request" size={14} tone={pullRequestTone(panel() ?? props.pr)} />
-            <Txt lines={1} shrink tone="2">{panel()?.title ?? props.pr.title ?? props.pr.repository}</Txt>
-            <Txt size="small" tone="3">{t("pr.number", { number: props.pr.number })}</Txt>
-          </View>
-        </Pressable>
-      </View>
-      <If when={pill()}>
-        {(current) => <Button label={current().label} testID="details-pr-action" busy={action.run.busy() || prepareMerge.busy()}
-          disabled={action.run.busy() || prepareMerge.busy()} onPress={current().press} />}
-      </If>
-    </View>
+    <DetailRow
+      icon="pull-request"
+      iconTone={pullRequestTone(panel() ?? props.pr)}
+      label={panel()?.title ?? props.pr.title ?? props.pr.repository}
+      accessibilityLabel={t("pr.openPanel")}
+      testID="details-pr-open"
+      rowTestID="details-pr-row"
+      detail={<Txt size="small" tone="3">{t("pr.number", { number: props.pr.number })}</Txt>}
+      action={pill() ? (
+        <Button label={pill()?.label ?? ""} testID="details-pr-action" busy={action.run.busy() || prepareMerge.busy()}
+          disabled={action.run.busy() || prepareMerge.busy()} onPress={() => pill()?.press()} />
+      ) : undefined}
+      onPress={open}
+    />
   );
 }
