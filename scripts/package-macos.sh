@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage="usage: scripts/package-macos.sh [--with-fake] [--arch arm64|x86_64|universal] [--dmg]"
+usage="usage: scripts/package-macos.sh [--with-fake] [--arch arm64|x86_64|universal] [--dmg] [--notarize]"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 flavor=production
 name=s1code
 arch="$(uname -m)"
 dmg=false
+notarize=false
 daemon_args=(--no-default-features)
 package_args=(--target macos)
 while [[ $# -gt 0 ]]; do
@@ -20,6 +21,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --arch) arch="${2:-}"; shift ;;
     --dmg) dmg=true ;;
+    --notarize) notarize=true ;;
     *) echo "$usage" >&2; exit 2 ;;
   esac
   shift
@@ -38,8 +40,25 @@ if [[ "$flavor" == demo && "$dmg" == true ]]; then
   echo "The Fake driver never ships in a disk image" >&2
   exit 2
 fi
+if [[ "$notarize" == true && "$dmg" != true ]]; then
+  echo "--notarize requires --dmg" >&2
+  exit 2
+fi
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
 identity="${S1_MACOS_SIGN_IDENTITY:--}"
+if [[ "$notarize" == true && "$identity" == - ]]; then
+  found=()
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && found+=("$line")
+  done < <(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | awk '!seen[$0]++')
+  if [[ "${#found[@]}" -eq 1 ]]; then
+    identity="${found[0]}"
+  fi
+fi
+if [[ "$notarize" == true && "$identity" == - ]]; then
+  echo "--notarize requires S1_MACOS_SIGN_IDENTITY (or one Developer ID Application identity in Keychain)" >&2
+  exit 2
+fi
 sign_args=(--force --sign "$identity" --timestamp=none)
 if [[ "$identity" != - ]]; then
   sign_args=(--force --sign "$identity" --timestamp --options runtime)
@@ -78,6 +97,13 @@ fi
 codesign "${sign_args[@]}" "$daemon"
 codesign "${sign_args[@]}" --preserve-metadata=entitlements,flags "$bundle"
 codesign --verify --deep --strict "$bundle"
+if [[ "$identity" != - ]]; then
+  daemon_sig="$(codesign -dvv "$daemon" 2>&1)"
+  bundle_sig="$(codesign -dvv "$bundle" 2>&1)"
+  [[ "$daemon_sig" == *"runtime)"* ]]
+  [[ "$bundle_sig" == *"runtime)"* ]]
+  [[ "$bundle_sig" != *"TeamIdentifier=not set"* ]]
+fi
 
 if [[ -d "$out/$name.app" ]]; then
   mv "$out/$name.app" "$stage/previous.app"
@@ -85,5 +111,39 @@ fi
 mv "$bundle" "$out/"
 printf '%s\n' "$out/$name.app"
 if [[ "$dmg" == true ]]; then
-  "$root/scripts/package-dmg.sh" "$out/$name.app" "$out/s1code-macos-$label.dmg"
+  dmg_path="$out/s1code-macos-$label.dmg"
+  "$root/scripts/package-dmg.sh" "$out/$name.app" "$dmg_path"
+  if [[ "$identity" != - ]]; then
+    codesign --force --sign "$identity" --timestamp "$dmg_path"
+    codesign --verify --strict "$dmg_path"
+  fi
+  if [[ "$notarize" == true ]]; then
+    if [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_PASSWORD:-}" ]]; then
+      notary_auth=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD")
+    else
+      notary_auth=(--keychain-profile "${S1_NOTARY_PROFILE:-s1code-notary}")
+    fi
+    notary_out="$stage/notary.json"
+    if ! xcrun notarytool submit "$dmg_path" "${notary_auth[@]}" --wait --output-format json > "$notary_out"; then
+      sub_id="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("id", ""))' "$notary_out" 2>/dev/null || true)"
+      if [[ -n "$sub_id" ]]; then
+        xcrun notarytool log "$sub_id" "${notary_auth[@]}" >&2 || true
+      fi
+      exit 1
+    fi
+    read -r sub_status sub_id < <(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d.get("status", "unknown"), d.get("id", ""))' "$notary_out")
+    if [[ "$sub_status" != "Accepted" ]]; then
+      echo "notarization failed with status $sub_status ($sub_id)" >&2
+      if [[ -n "$sub_id" ]]; then
+        xcrun notarytool log "$sub_id" "${notary_auth[@]}" >&2 || true
+      fi
+      exit 1
+    fi
+    xcrun stapler staple "$dmg_path"
+    xcrun stapler validate "$dmg_path"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg_path"
+    if [[ "$arch" == "universal" || "$arch" == "$(uname -m)" ]]; then
+      spctl --assess --type exec --verbose=2 "$out/$name.app"
+    fi
+  fi
 fi

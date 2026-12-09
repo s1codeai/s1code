@@ -426,7 +426,7 @@ date = "2026-12-08"
 [items."M4b.1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/84"
-note = "等待 Apple Developer Program 审核"
+note = "Developer ID 签名与 Apple 公证装订已配置并随 v0.1.0 发布"
 date = "2026-12-09"
 
 [items."M4b.10"]
