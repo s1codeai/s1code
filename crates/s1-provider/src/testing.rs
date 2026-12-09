@@ -1,10 +1,16 @@
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
-use tokio::io::{AsyncReadExt, BufReader, DuplexStream, ReadHalf, WriteHalf};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::io::{BufReader, DuplexStream, ReadHalf, WriteHalf};
+#[cfg(unix)]
+use tokio::{
+    io::AsyncReadExt,
+    net::{UnixListener, UnixStream},
+};
 
 use crate::driver::{DriverCommand, DriverEvent, DriverHandle};
 use crate::stdio::JsonLines;
@@ -50,6 +56,7 @@ impl AgentEnd {
     }
 }
 
+#[cfg(unix)]
 pub fn install_script(dir: &Path, name: &str, contents: &str) -> PathBuf {
     let path = dir.join(name);
     let current = std::fs::read_to_string(&path).ok();
@@ -112,8 +119,10 @@ pub async fn shutdown(mut handle: DriverHandle) {
     assert!(closed.is_ok(), "event channel closes after shutdown");
 }
 
+#[cfg(unix)]
 pub struct Lifelines(UnixListener);
 
+#[cfg(unix)]
 impl Lifelines {
     pub fn bind(path: &Path) -> Self {
         Self(UnixListener::bind(path).expect("lifeline socket binds"))
@@ -128,8 +137,10 @@ impl Lifelines {
     }
 }
 
+#[cfg(unix)]
 pub struct Lifeline(UnixStream);
 
+#[cfg(unix)]
 impl Lifeline {
     pub async fn pulse(&mut self) -> bool {
         let mut byte = [0u8; 1];

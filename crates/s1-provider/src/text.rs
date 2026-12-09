@@ -2,9 +2,9 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+use crate::process::agent_command;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::Command;
 
 use crate::shell_env::Env;
 
@@ -50,7 +50,7 @@ pub async fn run_cli(
     stdin: &str,
     cli: &str,
 ) -> Result<CliOutput, TextError> {
-    let mut child = Command::new(program)
+    let mut child = agent_command(program, &request.env)
         .args(args)
         .env_clear()
         .envs(&request.env)

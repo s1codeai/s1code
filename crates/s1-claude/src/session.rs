@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nix::sys::signal::Signal;
 use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::item::SystemCode;
 use s1_protocol::permission::PermissionMode;
@@ -23,7 +22,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::attachments::{self, Budget};
 use crate::launch::{LaunchSpec, SessionEnv, session_args, session_environment};
 use crate::normalize::{Ctx, TailRequest, Turn};
-use crate::process::{ExitInfo, push_tail, schedule_close_escalation, signal_group, spawn_group};
+use crate::process::{ExitInfo, kill_group, push_tail, schedule_close_escalation, spawn_group};
 use crate::result::{conversation_missing, signed_out_message};
 use crate::tail::{TailHandle, spawn_tail, task_output_root};
 use crate::tasks::{TaskState, fresh_tasks, task_store_dir};
@@ -87,6 +86,14 @@ struct Process {
 }
 
 impl Process {
+    fn kill(&self) {
+        #[cfg(windows)]
+        if self.exited.load(Ordering::SeqCst) {
+            return;
+        }
+        kill_group(self.pid);
+    }
+
     fn stderr_tail(&self) -> String {
         self.stderr.lock().map(|t| t.clone()).unwrap_or_default()
     }
@@ -291,7 +298,12 @@ impl Session {
         let stderr_tail = Arc::new(Mutex::new(String::new()));
 
         let writer_tx = Self::spawn_stdin_writer(spawned.pipes.stdin);
-        let status_rx = Self::spawn_exit_waiter(spawned.child, pid, exited.clone());
+        let status_rx = Self::spawn_exit_waiter(
+            spawned.child,
+            #[cfg(unix)]
+            pid,
+            exited.clone(),
+        );
         Self::spawn_stderr_tail(spawned.pipes.stderr, stderr_tail.clone());
         Self::spawn_stdout_reader(
             spawned.pipes.stdout,
@@ -382,14 +394,15 @@ impl Session {
 
     fn spawn_exit_waiter(
         mut child: Child,
-        pid: i32,
+        #[cfg(unix)] pid: i32,
         exited: Arc<AtomicBool>,
     ) -> oneshot::Receiver<ExitInfo> {
         let (status_tx, status_rx) = oneshot::channel::<ExitInfo>();
         tokio::spawn(async move {
             let status = child.wait().await.ok();
             exited.store(true, Ordering::SeqCst);
-            signal_group(pid, Signal::SIGKILL);
+            #[cfg(unix)]
+            kill_group(pid);
             let _ = status_tx.send(ExitInfo::from_status(status));
         });
         status_rx
@@ -448,7 +461,7 @@ impl Session {
 
     fn kill_all(&mut self) {
         for process in self.process.iter().chain(self.retired.iter()) {
-            signal_group(process.pid, Signal::SIGKILL);
+            process.kill();
         }
     }
 
@@ -804,7 +817,7 @@ impl Session {
                     }
                     Timer::StopConfirm => {
                         if let Some(process) = self.process.as_ref() {
-                            signal_group(process.pid, Signal::SIGKILL);
+                            process.kill();
                         }
                     }
                     Timer::Idle(epoch) => {

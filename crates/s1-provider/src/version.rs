@@ -1,7 +1,7 @@
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::process::Command;
+use crate::process::agent_command;
 
 use crate::LaunchCommand;
 
@@ -10,7 +10,7 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 pub async fn cli_version(command: &LaunchCommand) -> Option<String> {
     let output = tokio::time::timeout(
         VERSION_TIMEOUT,
-        Command::new(&command.program)
+        agent_command(&command.program, &command.env)
             .arg("--version")
             .env_clear()
             .envs(&command.env)
@@ -35,7 +35,7 @@ fn first_line(bytes: &[u8]) -> Option<String> {
         .map(str::to_owned)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

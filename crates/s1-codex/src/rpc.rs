@@ -88,6 +88,7 @@ enum Trigger {
 
 pub struct AppServer {
     id: u64,
+    #[cfg(unix)]
     pid: Option<u32>,
     out: mpsc::UnboundedSender<String>,
     state: Mutex<State>,
@@ -116,6 +117,7 @@ impl AppServer {
     }
 
     fn start(child: Child, pipes: ChildPipes) -> Arc<Self> {
+        #[cfg(unix)]
         let pid = child.id();
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let (trigger_tx, trigger_rx) = mpsc::unbounded_channel();
@@ -125,6 +127,7 @@ impl AppServer {
         let tail = Arc::new(Mutex::new(String::new()));
         let server = Arc::new(AppServer {
             id: NEXT_SERVER_ID.fetch_add(1, Ordering::Relaxed),
+            #[cfg(unix)]
             pid,
             out: out_tx,
             state: Mutex::new(State::default()),
@@ -137,7 +140,16 @@ impl AppServer {
             default_model: OnceCell::new(),
             login_completed: tokio::sync::broadcast::channel(8).0,
         });
-        tokio::spawn(wait_child(child, pid, exit_tx));
+        #[cfg(windows)]
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(wait_child(
+            child,
+            #[cfg(unix)]
+            pid,
+            #[cfg(windows)]
+            stop_rx,
+            exit_tx,
+        ));
         tokio::spawn(drain_stderr(pipes.stderr, tail, drained_tx));
         tokio::spawn(write_lines(pipes.stdin, out_rx, trigger_tx.clone()));
         tokio::spawn(read_lines(
@@ -151,6 +163,8 @@ impl AppServer {
             exit_rx,
             drained_rx,
             term_tx,
+            #[cfg(windows)]
+            stop_tx,
         ));
         server
     }
@@ -159,6 +173,7 @@ impl AppServer {
         self.id
     }
 
+    #[cfg(unix)]
     pub fn pid(&self) -> Option<u32> {
         self.pid
     }

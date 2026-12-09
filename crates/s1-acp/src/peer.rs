@@ -41,6 +41,15 @@ pub(crate) struct Peer<W, R> {
     bridge_replies: JoinSet<Option<Value>>,
 }
 
+#[cfg(windows)]
+impl<W, R> Drop for Peer<W, R> {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self._child {
+            s1_provider::process::kill_tree_on_drop(child);
+        }
+    }
+}
+
 impl<W, R> Peer<W, R>
 where
     W: AsyncWrite + Unpin + Send,

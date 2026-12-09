@@ -10,6 +10,7 @@ pub const POLL: Duration = Duration::from_millis(250);
 const MAX_LOCATE_ATTEMPTS: usize = 40;
 const MAX_READ_BYTES: u64 = 256 * 1024;
 
+#[cfg(unix)]
 pub fn task_output_root(env: &Env, cwd: &Path) -> PathBuf {
     let uid = nix::unistd::getuid().as_raw();
     let fallback = if cfg!(target_os = "macos") {
@@ -26,6 +27,20 @@ pub fn task_output_root(env: &Env, cwd: &Path) -> PathBuf {
         .filter(|v| !v.is_empty())
         .unwrap_or(fallback);
     cwd.join(base).join(format!("claude-{uid}"))
+}
+
+#[cfg(windows)]
+pub fn task_output_root(env: &Env, cwd: &Path) -> PathBuf {
+    let base = ["CLAUDE_CODE_TMPDIR", "TEMP", "TMP"]
+        .iter()
+        .find_map(|name| {
+            env.get(*name)
+                .map(|value| value.trim())
+                .filter(|value| !value.is_empty())
+        })
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    cwd.join(base).join("claude")
 }
 
 fn locate(root: &Path, session_id: &str, task_id: &str) -> Option<PathBuf> {
@@ -165,6 +180,7 @@ async fn pause(stop: &mut oneshot::Receiver<()>, stopped: &mut bool) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn root_prefers_claude_tmpdir() {
         let env: Env = [("CLAUDE_CODE_TMPDIR".to_owned(), " /var/x ".to_owned())]

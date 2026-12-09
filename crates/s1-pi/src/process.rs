@@ -1,10 +1,11 @@
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
+use s1_provider::process::{agent_command, kill_child};
 use s1_provider::{SessionConfig, StartError, spawn_piped, start_error};
 use serde_json::Value;
 use tokio::io::BufReader;
-use tokio::process::{ChildStdin, ChildStdout, Command};
+use tokio::process::{ChildStdin, ChildStdout};
 
 use crate::launch::{self, Purpose, mode_token, write_bridge};
 use crate::normalize::split_model_ref;
@@ -108,7 +109,7 @@ fn opened(cwd: &Path, requested: &Path, id: &str) -> bool {
 
 async fn fork_into_cwd(config: &SessionConfig, source: &Path) -> Option<PathBuf> {
     let args = launch::args(&config.args, Purpose::Session).ok()?;
-    let mut command = Command::new(&config.program);
+    let mut command = agent_command(&config.program, &config.env);
     command
         .args(["--mode", "rpc"])
         .args(args)
@@ -122,7 +123,7 @@ async fn fork_into_cwd(config: &SessionConfig, source: &Path) -> Option<PathBuf>
         tokio::time::timeout(STARTUP_TIMEOUT, request(&mut io, "fork-state", "get_state")).await;
     io.close_writer().await;
     let _ = tokio::time::timeout(EXIT_GRACE, child.wait()).await;
-    let _ = child.kill().await;
+    kill_child(&mut child).await;
     let file = PathBuf::from(state.ok()?.ok()?["sessionFile"].as_str()?);
     (file != source && file.is_file()).then_some(file)
 }
@@ -153,7 +154,7 @@ fn spawn(
 
     let args = launch::args(&config.args, Purpose::Session)
         .map_err(|error| StartError::Failed(error.into()))?;
-    let mut command = Command::new(&config.program);
+    let mut command = agent_command(&config.program, &config.env);
     command
         .args(["--mode", "rpc"])
         .args(args)

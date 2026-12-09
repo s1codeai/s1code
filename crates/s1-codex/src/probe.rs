@@ -1,11 +1,15 @@
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use s1_protocol::model::ProviderCatalog;
+use s1_provider::process::{agent_command, configure_background_group};
 use s1_provider::{Env, LaunchCommand, ProviderAccount, ProviderStatus, expand_home};
 use serde_json::{Value, json};
+#[cfg(unix)]
 use tokio::process::Command;
 
 use crate::catalog;
@@ -15,7 +19,9 @@ use crate::wire;
 
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 pub const VERSION_TIMEOUT: Duration = Duration::from_secs(4);
+#[cfg(unix)]
 pub const STARTUP_WORK_GRACE: Duration = Duration::from_secs(60);
+#[cfg(unix)]
 pub const STARTUP_WORK_POLL: Duration = Duration::from_millis(500);
 
 pub fn not_installed_message(program: &str) -> String {
@@ -182,7 +188,8 @@ pub async fn probe(command: &LaunchCommand) -> ProviderStatus {
 }
 
 async fn cli_version(env: &Env, program: &str) -> Option<String> {
-    let mut command = Command::new(expand_home(program, env));
+    let mut command = agent_command(&expand_home(program, env), env);
+    configure_background_group(&mut command);
     command
         .arg("--version")
         .env_clear()
@@ -190,7 +197,6 @@ async fn cli_version(env: &Env, program: &str) -> Option<String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .process_group(0)
         .kill_on_drop(true);
     let output = tokio::time::timeout(VERSION_TIMEOUT, command.output())
         .await
@@ -202,6 +208,7 @@ async fn cli_version(env: &Env, program: &str) -> Option<String> {
     catalog::cli_version(&String::from_utf8_lossy(&output.stdout))
 }
 
+#[cfg(unix)]
 async fn group_busy(pid: u32) -> bool {
     let output = Command::new("pgrep")
         .arg("-g")
@@ -220,6 +227,7 @@ async fn group_busy(pid: u32) -> bool {
 }
 
 async fn stop_after_startup_work(server: Arc<AppServer>) {
+    #[cfg(unix)]
     if let Some(pid) = server.pid() {
         let started = Instant::now();
         while server.is_alive() && started.elapsed() < STARTUP_WORK_GRACE && group_busy(pid).await {

@@ -1,6 +1,7 @@
 use std::io;
 use std::time::Duration;
 
+use s1_provider::process::kill_child;
 use s1_provider::{JsonLines, SessionConfig, StartError};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -74,6 +75,15 @@ pub(crate) struct Peer<W, R> {
     pub serial: u64,
 }
 
+#[cfg(windows)]
+impl<W, R> Drop for Peer<W, R> {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.child {
+            s1_provider::process::kill_tree_on_drop(child);
+        }
+    }
+}
+
 impl<W, R> Peer<W, R>
 where
     W: AsyncWrite + Unpin + Send,
@@ -113,7 +123,7 @@ where
                 .await
                 .is_err()
         {
-            let _ = child.kill().await;
+            kill_child(child).await;
         }
     }
 

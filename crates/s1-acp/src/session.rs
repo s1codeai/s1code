@@ -6,13 +6,14 @@ use std::time::Duration;
 use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::shell::is_compact_command;
+use s1_provider::process::agent_command;
 use s1_provider::{
     DriverCommand, DriverEvent, DriverHandle, EventSink, JsonLines, SessionConfig, StartError,
     spawn_piped, start_error, wrap_instructions,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncWrite};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::sync::mpsc;
 
 use crate::agy::mirror::{CHILD_POLL, Subagents, ToolCalls};
@@ -33,7 +34,7 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const RESTART_FOR_MODE: &str = "ACP agent restarts to apply the permission mode";
 
 pub async fn start(profile: AcpProfile, config: SessionConfig) -> Result<DriverHandle, StartError> {
-    let mut command = Command::new(&config.program);
+    let mut command = agent_command(&config.program, &config.env);
     command
         .args(&profile.subcommand)
         .args(&config.args)

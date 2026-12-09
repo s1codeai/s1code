@@ -11,7 +11,6 @@ getrandom.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client", "http1"] }
-nix.workspace = true
 s1-protocol.workspace = true
 s1-provider.workspace = true
 serde_json.workspace = true
@@ -19,6 +18,9 @@ sha2.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 url = "2"
+
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
 
 [dev-dependencies]
 s1-provider = { workspace = true, features = ["testing"] }

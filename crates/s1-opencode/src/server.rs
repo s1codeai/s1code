@@ -8,10 +8,14 @@ use std::time::Duration;
 
 use base64::Engine;
 use http_body_util::BodyExt;
+#[cfg(windows)]
+use s1_provider::process::agent_command;
 use s1_provider::process::{stop_group, watch_group};
 use s1_provider::{LaunchCommand, StartError};
 use serde_json::Value;
-use tokio::process::{Child, Command};
+use tokio::process::Child;
+#[cfg(unix)]
+use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep, timeout};
 
@@ -22,6 +26,7 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const TERMINATE_GRACE: Duration = Duration::from_secs(1);
 const RECONNECT_INTERVAL: Duration = Duration::from_millis(250);
 const READY_POLL: Duration = Duration::from_millis(100);
+#[cfg(unix)]
 const GROUP_WATCH_SCRIPT: &str = concat!(
     "read -r _ <&4 || exit 1\n",
     "exec 4<&-\n",
@@ -212,24 +217,30 @@ fn spawn_process(
         "Basic {}",
         base64::engine::general_purpose::STANDARD.encode(format!("opencode:{password}"))
     );
-    let mut cmd = Command::new("/bin/sh");
-    cmd.args(["-c", GROUP_WATCH_SCRIPT, "s1-opencode", &command.program])
-        .args([
-            "serve",
-            "--hostname",
-            "127.0.0.1",
-            "--port",
-            &port.to_string(),
-        ])
-        .args(&command.args)
-        .env_clear()
-        .envs(&command.env)
-        .env_remove("OPENCODE_SERVER_PASSWORD")
-        .env("OPENCODE_PASSWORD", password)
-        .kill_on_drop(true)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    #[cfg(unix)]
+    let mut cmd = {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", GROUP_WATCH_SCRIPT, "s1-opencode", &command.program]);
+        cmd
+    };
+    #[cfg(windows)]
+    let mut cmd = agent_command(&command.program, &command.env);
+    cmd.args([
+        "serve",
+        "--hostname",
+        "127.0.0.1",
+        "--port",
+        &port.to_string(),
+    ])
+    .args(&command.args)
+    .env_clear()
+    .envs(&command.env)
+    .env_remove("OPENCODE_SERVER_PASSWORD")
+    .env("OPENCODE_PASSWORD", password)
+    .kill_on_drop(true)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
@@ -379,6 +390,7 @@ async fn wait_ready(client: &Client, child: &mut Child) -> Result<String, StartE
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use nix::unistd::Pid;
 
     use super::*;
@@ -407,6 +419,7 @@ mod tests {
         assert_eq!(*ownership.borrow(), None);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     #[ignore = "requires a locally installed opencode 2.x CLI"]
     async fn managed_process_exit_closes_subscriptions() {
@@ -451,6 +464,7 @@ mod tests {
         );
         assert!(server.borrow().is_none());
     }
+    #[cfg(unix)]
     #[tokio::test]
     async fn watchdog_terminates_a_server_after_owner_pipe_closes() {
         let temp = tempfile::tempdir().unwrap();

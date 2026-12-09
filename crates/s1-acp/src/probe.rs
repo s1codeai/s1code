@@ -4,6 +4,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use s1_protocol::model::ModelInfo;
+use s1_provider::process::{agent_command, kill_child};
 use s1_provider::{LaunchCommand, ProviderAccount, ProviderStatus, cli_version, spawn_piped};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncWrite};
@@ -16,7 +17,10 @@ use crate::protocol::{error_message, initialize, is_v2, parse_session_meta, sess
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 const MODELS_TIMEOUT: Duration = Duration::from_secs(10);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(2);
-const DSH_EXECUTABLES: [&str; 3] = ["dsh", "dsh.cmd", "dsh.exe"];
+#[cfg(unix)]
+const DSH_EXECUTABLES: &[&str] = &["dsh", "dsh.cmd", "dsh.exe"];
+#[cfg(windows)]
+const DSH_EXECUTABLES: &[&str] = &["dsh", "dsh.cmd", "dsh.exe", "dsh.bat", "dsh.ps1"];
 const AUTH_WORDS: [&str; 8] = [
     "authenticate",
     "authenticated",
@@ -52,7 +56,7 @@ async fn probe_models_command(command: LaunchCommand, args: &[String]) -> Provid
     } else {
         ("oauth-personal", "Google account")
     };
-    let output = Command::new(&command.program)
+    let output = agent_command(&command.program, &command.env)
         .args(args)
         .args(&command.args)
         .env_clear()
@@ -118,7 +122,7 @@ pub(crate) async fn probe_acp_handshake(
         discover(&mut peer, &work, version.clone(), verify_login),
     )
     .await;
-    let _ = child.kill().await;
+    kill_child(&mut child).await;
     match result {
         Ok(Some(status)) => status,
         _ => ProviderStatus {
@@ -135,7 +139,7 @@ fn handshake_command(
     root: &Path,
     history: ProbeHistory,
 ) -> io::Result<Command> {
-    let mut cmd = Command::new(&command.program);
+    let mut cmd = agent_command(&command.program, &command.env);
     let args: Vec<_> = profile.subcommand.iter().chain(&command.args).collect();
     let separator = args
         .iter()
@@ -377,6 +381,21 @@ mod tests {
         assert_eq!(account.kind.as_deref(), Some("env_var"));
         assert_eq!(account.label.as_deref(), Some("Access token"));
         assert_eq!(account.email, None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn recognizes_explicit_dsh_shims_for_generic_acp_probes() {
+        let subcommand = "acp".to_owned();
+        for program in [
+            r"C:\Program Files\dsh\DSH.EXE",
+            r"C:
+pm\dsh.cmd",
+            "dsh.bat",
+            "dsh.ps1",
+        ] {
+            assert!(launches_dsh_acp(program, &[&subcommand]));
+        }
     }
 
     #[test]
