@@ -1301,6 +1301,9 @@ failure.gitCommitHookFailed:
 failure.gitInitFailed:
   en: "Git initialization failed"
   zh-CN: "Git 初始化失败"
+failure.scratchInsideCheckout:
+  en: "No workspace is off: s1code's data folder is inside the Git repository %{repository}. If that repository was created by mistake, move its .git folder away; otherwise set S1_HOME to a folder outside it and restart s1code."
+  zh-CN: "无法使用「无工作区」：s1code 的数据目录位于 Git 仓库 %{repository} 内。如果这个仓库是误建的，把其中的 .git 移走；否则把 S1_HOME 设到它之外的文件夹，再重启 s1code。"
 failure.checkoutBusy:
   en: "Another operation is using this checkout. Wait for it to finish and try again."
   zh-CN: "另一项操作正在使用此检出目录，请等待完成后重试。"

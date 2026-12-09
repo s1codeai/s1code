@@ -6,7 +6,7 @@ const permissionNotPending = () => t("failure.permissionNotPending");
 const unknownThread = () => t("failure.unknownThread");
 const agentStartFailed = () => t("failure.agentStartFailed");
 
-const texts: Record<FailureCode, () => string> = {
+const texts: Record<FailureCode, (detail?: string | null) => string> = {
   permissionNotPending,
   alreadyResolved: permissionNotPending,
   permissionExpired: permissionNotPending,
@@ -18,6 +18,7 @@ const texts: Record<FailureCode, () => string> = {
   worktreeCreateFailed: () => t("new.worktree.createFailed"),
   worktreeSparsePatternsUnavailable: () => t("worktree.setup.sparsePatternsUnavailable"),
   worktreeNoCommits: () => t("new.worktree.noCommits"),
+  scratchInsideCheckout: (repository) => t("failure.scratchInsideCheckout", { repository: repository ?? "~" }),
   worktreeUnavailable: () => t("thread.worktreeUnavailable"),
   checkoutBusy: () => t("failure.checkoutBusy"),
   gitCommitHookFailed: () => t("failure.gitCommitHookFailed"),
@@ -74,6 +75,6 @@ const texts: Record<FailureCode, () => string> = {
   tailnetUnavailable: () => t("failure.tailnetUnavailable"),
 };
 
-export function failureText(code: FailureCode | null | undefined): string {
-  return code ? texts[code]() : generic();
+export function failureText(code: FailureCode | null | undefined, detail?: string | null): string {
+  return code ? texts[code](detail) : generic();
 }

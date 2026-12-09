@@ -19,12 +19,17 @@ use crate::view::thread::ThreadOptions;
 
 pub fn failed(failure: Failure) -> ActionResult {
     let mut result = ActionResult::failed(failure.code);
-    if matches!(
+    let detail = if matches!(
         failure.code,
         FailureCode::WorktreeFetchFailed | FailureCode::WorktreeCreateFailed
     ) {
-        result.detail = failure.text("detail").map(str::to_owned);
-    }
+        failure.text("detail")
+    } else if failure.code == FailureCode::ScratchInsideCheckout {
+        failure.text("repository")
+    } else {
+        None
+    };
+    result.detail = detail.map(str::to_owned);
     result
 }
 
@@ -245,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn only_worktree_creation_failures_carry_their_detail() {
+    fn worktree_and_scratch_failures_carry_their_detail() {
         let fetch = failed(failure(ErrorCode::WorktreeFetchFailed));
         assert_eq!(fetch.code, Some(FailureCode::WorktreeFetchFailed));
         assert_eq!(fetch.detail.as_deref(), Some("fatal: no such ref"));
@@ -255,6 +260,13 @@ mod tests {
         let plain = done_without_detail::<()>(Err(failure(ErrorCode::WorktreeFetchFailed)));
         assert_eq!(plain.code, Some(FailureCode::WorktreeFetchFailed));
         assert_eq!(plain.detail, None);
+        let scratch = failed(
+            RpcError::new(ErrorCode::ScratchInsideCheckout)
+                .with("repository", "/Users/me")
+                .into(),
+        );
+        assert_eq!(scratch.code, Some(FailureCode::ScratchInsideCheckout));
+        assert_eq!(scratch.detail.as_deref(), Some("/Users/me"));
     }
 
     #[test]

@@ -20,6 +20,7 @@ string_enum! {
         WorktreeCreateFailed => "worktree_create_failed",
         WorktreeSparsePatternsUnavailable => "worktree_sparse_patterns_unavailable",
         WorktreeNoCommits => "worktree_no_commits",
+        ScratchInsideCheckout => "scratch_inside_checkout",
 
         AlreadyResolved => "already_resolved",
         PermissionExpired => "permission_expired",

@@ -10,10 +10,10 @@ function failed() {
   showToast(() => failureText(null), { tone: "error" });
 }
 
-export type FailureWording = (code: FailureCode | null | undefined) => string;
+export type FailureWording = (code: FailureCode | null | undefined, detail?: string | null) => string;
 
 export function report(result: ActionResult, wording: FailureWording = failureText) {
-  if (!result.ok) showToast(() => wording(result.code), { tone: "error" });
+  if (!result.ok) showToast(() => wording(result.code, result.detail), { tone: "error" });
 }
 
 export function reportAsync(pending: Promise<ActionResult>, wording: FailureWording = failureText): Promise<void> {
