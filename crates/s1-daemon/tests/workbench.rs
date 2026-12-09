@@ -40,6 +40,8 @@ struct Harness {
 }
 
 fn git(dir: &Path, args: &[&str]) {
+    let null_path = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    let hooks_path = format!("core.hooksPath={null_path}");
     let status = Command::new("git")
         .args([
             "-c",
@@ -49,11 +51,13 @@ fn git(dir: &Path, args: &[&str]) {
             "-c",
             "commit.gpgsign=false",
             "-c",
-            "core.hooksPath=/dev/null",
+            "core.autocrlf=false",
+            "-c",
+            &hooks_path,
         ])
         .args(args)
         .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", null_path)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

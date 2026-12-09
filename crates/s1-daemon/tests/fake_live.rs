@@ -155,6 +155,7 @@ async fn next(
         .unwrap()
 }
 
+#[cfg(unix)]
 fn sandbox() -> (tempfile::TempDir, PathBuf) {
     let temp = tempfile::tempdir().unwrap();
     let output = Command::new("../../scripts/sandbox-repo.sh")
@@ -170,13 +171,118 @@ fn sandbox() -> (tempfile::TempDir, PathBuf) {
     (temp, path)
 }
 
+#[cfg(windows)]
+fn copy_tree(src: &Path, dst: &Path) {
+    if src.is_dir() {
+        std::fs::create_dir_all(dst).unwrap();
+        for entry in std::fs::read_dir(src).unwrap() {
+            let entry = entry.unwrap();
+            copy_tree(&entry.path(), &dst.join(entry.file_name()));
+        }
+    } else {
+        std::fs::copy(src, dst).unwrap();
+    }
+}
+
+#[cfg(windows)]
+fn sandbox() -> (tempfile::TempDir, PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("s1sandbox");
+    let origin = root.join("origin.git");
+    let repo = root.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let sandbox_git = |args: &[&str]| {
+        let output = Command::new("git")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "NUL")
+            .args([
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "core.hooksPath=NUL",
+                "-c",
+                "user.name=S1 Fake Agent",
+                "-c",
+                "user.email=fake@example.invalid",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let origin_str = origin.to_str().unwrap();
+    let repo_str = repo.to_str().unwrap();
+    sandbox_git(&[
+        "init",
+        "--quiet",
+        "--bare",
+        "--initial-branch=main",
+        "--template=",
+        origin_str,
+    ]);
+    sandbox_git(&[
+        "init",
+        "--quiet",
+        "--initial-branch=main",
+        "--template=",
+        repo_str,
+    ]);
+    let fixtures = Path::new("../../scripts/sandbox-project");
+    for entry in [
+        ".gitignore",
+        "Cargo.toml",
+        "README.md",
+        "app",
+        "docs",
+        "fixture",
+        "src",
+        "tests",
+        "tools",
+    ] {
+        copy_tree(&fixtures.join(entry), &repo.join(entry));
+    }
+    std::fs::write(repo.join(".s1-fake-sandbox"), "s1-fake-sandbox-v1\n").unwrap();
+    std::fs::write(repo.join("fixture/modify.txt"), "Original text\n").unwrap();
+    std::fs::write(repo.join("fixture/delete.txt"), "Delete this\n").unwrap();
+    std::fs::write(repo.join("fixture/before.txt"), "Rename this\n").unwrap();
+    sandbox_git(&["-C", repo_str, "config", "core.autocrlf", "false"]);
+    sandbox_git(&["-C", repo_str, "config", "core.hooksPath", "NUL"]);
+    sandbox_git(&["-C", repo_str, "config", "core.fsmonitor", "false"]);
+    sandbox_git(&["-C", repo_str, "add", "--", "."]);
+    sandbox_git(&[
+        "-C",
+        repo_str,
+        "commit",
+        "--quiet",
+        "-m",
+        "Initialize fake sandbox",
+    ]);
+    sandbox_git(&["-C", repo_str, "branch", "alternate"]);
+    sandbox_git(&["-C", repo_str, "remote", "add", "origin", origin_str]);
+    sandbox_git(&[
+        "-C",
+        repo_str,
+        "push",
+        "--quiet",
+        "origin",
+        "main",
+        "alternate",
+    ]);
+    (temp, repo)
+}
+
 async fn github_fixture(temp: &Path) -> (tokio::process::Child, PathBuf, String) {
     use std::process::Stdio;
     use tokio::io::{AsyncBufReadExt, BufReader};
 
     let state = temp.join("github.json");
     std::fs::copy("../../scripts/fixtures/fake-github/state.json", &state).unwrap();
-    let mut server = tokio::process::Command::new("python3")
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let mut server = tokio::process::Command::new(python)
         .arg("../../scripts/fake-github.py")
         .arg(&state)
         .stdout(Stdio::piped())
