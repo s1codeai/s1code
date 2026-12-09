@@ -10,7 +10,7 @@ A minimal, text-first workbench for supervising many coding agents from one wind
 | macOS 14+ on Intel | [s1code-macos-x64.dmg](https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-x64.dmg) |
 | Windows, Linux desktop | In progress ([roadmap M17](docs/ROADMAP.md)) |
 
-Open the disk image and drag **s1code** onto **Applications**. Until builds are notarized, macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**.
+Open the disk image and drag **s1code** onto **Applications**. Builds are signed with Developer ID and notarized by Apple.
 
 s1code drives the agent CLIs you already have installed and inherits their configuration: Claude Code, Codex, Gemini (`agy`), DeepSeek Harness, pi, OpenCode, and any ACP agent.
 

@@ -80,7 +80,7 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r14「v0.1 发布与全平台移植」**（草案，待开发者采纳，2026-12-09）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：⛔ 受阻 · 已完成 118/155，进行中 11，受阻 2。
+**窗口内总进度**：🔄 进行中 · 已完成 122/155，进行中 8。
 
 ### 执行顺序
 
@@ -94,7 +94,7 @@
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 自动化轨道 | 第 2–5 周（12-08 → 01-04） | M6 | ✅ 已完成 · 已完成 9/9 |
 | [M3a：远程客户端：WebSocket、配对、Noise、Tailscale](#m3a远程客户端websocket配对noisetailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | ✅ 已完成 · 已完成 8/8 |
 | [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | 🔄 进行中 · 已完成 6/7，进行中 1 |
-| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | ⛔ 受阻 · 已完成 0/12，进行中 7，受阻 2 |
+| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | 🔄 进行中 · 已完成 4/12，进行中 4 |
 | [M17：全平台：Windows 与 Linux 桌面](#m17全平台windows-与-linux-桌面) | 窗口之后 | 窗口之后 | M3a | ⬜ 未开始 · 已完成 0/7 |
 | [M12：右侧工作台：详情卡、五类面板与工具视图](#m12右侧工作台详情卡五类面板与工具视图) | 界面轨道 | 第 1 周（12-01 → 12-07） | M2、M11 | ✅ 已完成 · 已完成 10/10 |
 | [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 1–6 周（12-01 → 01-11） | M11 | 🔄 进行中 · 已完成 13/15，进行中 1 |
@@ -421,7 +421,7 @@ flowchart LR
 
 ### M4b：打包、常驻与一键更新
 
-**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：⛔ 受阻 · 已完成 0/12，进行中 7，受阻 2
+**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：🔄 进行中 · 已完成 4/12，进行中 4
 
 **目标。** s1code 以签名的 macOS 应用发布并自动升级；客户端照 T3 一键更新所有已连接机器上的 Agent CLI、Daemon 与本机应用，Daemon 失败自动回滚。
 
@@ -429,18 +429,18 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ⛔ 受阻 | `M4b.1` | **签名的 macOS 应用**：Developer ID 签名与公证的 macOS 应用，`nsh package` 产物经 CI 发布到 GitHub Releases<br>备注：等待 Apple Developer Program 审核 | M | CI、scripts |
-| ⛔ 受阻 | `M4b.2` | **应用自更新与通道**：`nsh-updater` 的 `github` 源加公钥：`stable` 与 `nightly` 两个通道、签名 `latest.json`、增量补丁与 `.nshpkg` 代码包；关于页切换通道、查看更新说明；应用升级后按包内版本重启本机 Daemon<br>备注：依赖 M4b.1 的 Developer ID | M | CI、N、A |
+| ✅ 已完成 | `M4b.1` | **签名的 macOS 应用**：Developer ID 签名与公证的 macOS 应用，`nsh package` 产物经 CI 发布到 GitHub Releases<br>[PR](https://github.com/s1codeai/s1code/pull/84)<br>备注：等待 Apple Developer Program 审核 | M | CI、scripts |
+| ⬜ 未开始 | `M4b.2` | **应用自更新与通道**：`nsh-updater` 的 `github` 源加公钥：`stable` 与 `nightly` 两个通道、签名 `latest.json`、增量补丁与 `.nshpkg` 代码包；关于页切换通道、查看更新说明；应用升级后按包内版本重启本机 Daemon<br>备注：依赖 M4b.1 的 Developer ID | M | CI、N、A |
 | ⬜ 未开始 | `M4b.3` | **Keychain 存储私钥**：Keychain 存储私钥 | S | N |
 | 🔄 进行中 | `M4b.4` | **Daemon launcher 与远程自更新**：照 T3 `serviceLauncher`、`selfUpdate`：GitHub Release 归档下载与 `SHA256SUMS`、签名校验，预检，数据库快照，试运行 `prepared` 握手，持久提交与回滚；`server.update`（含 `stage_only` 与进度事件）与握手结果里的 `update_outcome`<br>备注：t3/remote-updates-installer | L | P、D、C |
 | 🔄 进行中 | `M4b.5` | **一键更新入口与版本兼容**：照 T3 `SidebarUpdatePill`、`UpdateEverythingDialog`、`SidebarUpdateCapsule`：侧栏更新入口、逐机确认框、逐机进度、失败重试、本机应用倒计时与「稍后」；设置里环境、Agent、关于三页的更新动作；版本落后提示<br>备注：t3/remote-updates-installer；维护连接在 t3/update-compat | L | C、N、A |
 | 🔄 进行中 | `M4b.6` | **Agent CLI 一键升级**：照 T3 `maintenanceResolver`、`providerMaintenanceRunner`：按安装方式升级各驱动的 CLI，手动兜底；`agent.update` 与 Agent 快照里的版本提示与升级状态；设置开关关闭最新版本检查<br>备注：t3/remote-updates-installer | L | P、D、C、A |
-| 🔄 进行中 | `M4b.7` | **Daemon 发布流水线**：`release.yml`：打 tag 发布稳定版，默认分支每日发布夜间版（无新提交时跳过，只保留最近三个）；产出 arm64 与 x64 两个 DMG、Linux 静态与 macOS 的 `s1-daemon` 归档（只含二进制、按平台命名）、覆盖全部文件的 `SHA256SUMS` 与签名；发布前等待该提交的 CI 通过，夜间版用 thin LTO<br>备注：t3/prepare-v0-1-release：release.yml | M | CI、scripts |
+| ✅ 已完成 | `M4b.7` | **Daemon 发布流水线**：`release.yml`：打 tag 发布稳定版，默认分支每日发布夜间版（无新提交时跳过，只保留最近三个）；产出 arm64 与 x64 两个 DMG、Linux 静态与 macOS 的 `s1-daemon` 归档（只含二进制、按平台命名）、覆盖全部文件的 `SHA256SUMS` 与签名；发布前等待该提交的 CI 通过，夜间版用 thin LTO<br>[PR](https://github.com/s1codeai/s1code/pull/84)<br>备注：t3/prepare-v0-1-release：release.yml | M | CI、scripts |
 | ⬜ 未开始 | `M4b.8` | **重启后继续线程**：照 T3 `RestartContinuation`：Daemon 更新、崩溃或重启后，自动继续受支持的运行中线程；归档、已停止或等待审批的线程不继续，同一轮连续恢复最多 3 次 | M | D、A |
 | 🔄 进行中 | `M4b.9` | **旧版本运行文件清理**：照 T3 `pinnedRuntime` 的清理：launcher 在提交、回滚落定与启动时清理旧运行文件、废弃暂存与已落定的数据库快照，保留当前与上一个版本及被引用的版本；`service status` 报告占用<br>备注：t3/update-prune | M | D |
-| 🔄 进行中 | `M4b.10` | **DMG 安装包与安装界面**：`scripts/package-dmg.sh` 用 `dmgbuild` 按架构生成 DMG：极简的拖入「应用程序」安装界面（`app/assets/installer/`），卷图标与窗口布局固定；有 Developer ID 时签名并公证<br>备注：t3/prepare-v0-1-release | M | CI、scripts |
+| ✅ 已完成 | `M4b.10` | **DMG 安装包与安装界面**：`scripts/package-dmg.sh` 用 `dmgbuild` 按架构生成 DMG：极简的拖入「应用程序」安装界面（`app/assets/installer/`），卷图标与窗口布局固定；有 Developer ID 时签名并公证<br>[PR](https://github.com/s1codeai/s1code/pull/83)<br>备注：t3/prepare-v0-1-release | M | CI、scripts |
 | ⬜ 未开始 | `M4b.11` | **远端一行安装与首次启动**：远端机器一行安装脚本（结尾给出配对链接）、正式的手动更新命令、应用不在「应用程序」里运行时的提示；依赖 M4b.1 的 Developer ID | M | scripts、N、A |
-| 🔄 进行中 | `M4b.12` | **体积与速度对比**：`scripts/bench-macos.swift` 对任意 `.app` 测磁盘占用、启动到首个窗口的时间与空闲 10 秒后的进程树内存，用来与 T3 Code 对比；数字写进发布说明<br>备注：t3/prepare-v0-1-release | S | scripts |
+| ✅ 已完成 | `M4b.12` | **体积与速度对比**：`scripts/bench-macos.swift` 对任意 `.app` 测磁盘占用、启动到首个窗口的时间与空闲 10 秒后的进程树内存，用来与 T3 Code 对比；数字写进发布说明<br>[PR](https://github.com/s1codeai/s1code/pull/83)<br>备注：t3/prepare-v0-1-release | S | scripts |
 
 **范围调整（2026-12-06）。** 开发者确认多端以 Mac 为主，移动端与其他桌面维持在 `LATER.7`；远程开发需要远端 Daemon 可远程更新，因此 M4b 从窗口之后提前，并吸收远程更新。
 
