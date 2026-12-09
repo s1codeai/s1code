@@ -198,6 +198,14 @@ function WorktreePickers(props: {
             })} />}
         </If>
       </Menu>
+      <If when={mode() === "root" ? props.options.currentBranch : undefined}>
+        {(branch) => (
+          <View testID="new-current-branch" class="min-w-0 shrink flex-row items-center gap-1" accessibilityLabel={t("new.worktree.currentBranch", { branch: branch() })}>
+            <Icon name="branch" size={14} tone="3" />
+            <Txt size="small" tone="3" lines={1} shrink>{branch()}</Txt>
+          </View>
+        )}
+      </If>
       <If when={mode() === "worktree"}>
         <Menu label={t("new.worktree.selectRef")} align="start" placement="bottom" testID="new-worktree-base"
           trigger={<MenuTrigger variant="inline" testID="new-worktree-base" icon="branch" label={refLabel()} />}
@@ -336,7 +344,7 @@ function Compose() {
   };
   return (
     <View class="relative w-full gap-2">
-      <View class="pb-4 pl-[15px]">
+      <View class="pb-4">
         <Txt testID="new-title" size="hero" weight="semibold">
           {t("new.title")}
         </Txt>
@@ -460,7 +468,7 @@ export function NewThread(props: { gutter: number }) {
   return (
     <>
       <MainTitleBar />
-      <View class="flex-1 items-center justify-center pb-36" style={{ paddingHorizontal: props.gutter }}>
+      <View class="flex-1 items-center justify-center pb-16" style={{ paddingHorizontal: props.gutter }}>
         <View class="w-full max-w-[640px]">
           <Compose />
         </View>

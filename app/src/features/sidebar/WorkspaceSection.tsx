@@ -166,6 +166,7 @@ function Workspace(props: { project: ProjectView }) {
   const id = () => props.project.projectId;
   const open = () => !collapsed().has(id());
   const all = () => listed(allThreadsOf(props.project));
+  const menuOpen = signal(false);
   const row = () => (
     <ListItem
       testID={`workspace-${id()}`}
@@ -173,6 +174,7 @@ function Workspace(props: { project: ProjectView }) {
       icon={open() ? "folder-open" : "folder"}
       hoverIcon={open() ? "chevron-down" : "chevron-right"}
       trailing={props.project.envId === LOCAL ? undefined : <RemoteTag envId={props.project.envId} />}
+      actionsPinned={menuOpen()}
       editor={
         isRenaming(id(), "row") ? (
           <InlineInput
@@ -189,6 +191,7 @@ function Workspace(props: { project: ProjectView }) {
             label={t("settings.workspace.more")}
             align="start"
             width="narrow"
+            onOpenChange={(open) => menuOpen.set(open)}
             trigger={<MenuIconTrigger icon="more" size={24} variant="row" testID={`workspace-more-menu-${id()}`} />}
           >
             <WorkspaceMenu project={props.project} />
@@ -234,7 +237,7 @@ export function ChatsSection() {
           open={chatsOpen()}
           testID="chats-toggle"
           onToggle={() => chatsOpen.set(!chatsOpen())}
-          trailing={
+          trailing={workspaces().length > 0 ? (
             <IconButton
               icon="plus"
               size={24}
@@ -244,7 +247,7 @@ export function ChatsSection() {
               onPress={() => newChat(scratch()?.projectId ?? NO_WORKSPACE, LOCAL)}
               testID="chats-new"
             />
-          }
+          ) : undefined}
         />
         <If when={chatsOpen()}>
           <Threads id={NO_WORKSPACE} all={all()} />

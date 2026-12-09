@@ -650,7 +650,7 @@ fn upgrade(
                 .or_default() += 1;
             crate::rpc::server::handle(
                 engine.clone(),
-                s1_transport::websocket::connection(socket),
+                s1_transport::websocket::connection(socket, engine.closing()),
                 Principal::PairedClient {
                     grants: session.grants,
                     session: session.id.clone(),

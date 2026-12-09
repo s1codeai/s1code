@@ -4,7 +4,7 @@ import { Txt } from "./Txt";
 
 export function SettingsHeader(props: { title?: string; description?: string; trailing?: JSX.Element }) {
   return (
-    <View class="flex-row flex-wrap items-start gap-x-3 gap-y-2 px-3">
+    <View class="flex-row flex-wrap items-start gap-x-3 gap-y-2">
       <View class="min-w-[180px] flex-1">
         <If when={props.title}>
           {(title) => <View class="h-7 justify-center"><Txt size="heading" weight="medium" lines={1}>{title()}</Txt></View>}
@@ -22,7 +22,7 @@ export function SettingGroup(props: { label?: string; trailing?: JSX.Element; te
   return (
     <View testID={props.testID} class="w-full">
       <If when={props.label || props.trailing} else={<View class="h-5" />}>
-        <View class="min-h-7 flex-row items-end gap-2 px-3 pt-6 pb-2">
+        <View class="min-h-7 flex-row items-end gap-2 pt-6 pb-2">
           <Txt size="small" tone="3" grow lines={1}>{props.label ?? ""}</Txt>
           <If when={props.trailing}>
             <View class="-my-1 shrink-0 flex-row items-center gap-1.5">{props.trailing}</View>
