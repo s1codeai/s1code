@@ -478,6 +478,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:file-list");
     await app.press("id:nav-new");
     await app.waitFor("id:new-starters");
+    await app.waitFor("id:new-git-initialize");
     expect(app.texts()).toContain(locale === "en" ? "What should we work on?" : "这次要做什么？");
     expect(app.texts()).toContain(locale === "en" ? "Review my uncommitted changes" : "审查未提交的改动");
     expect(missingKeys(app.texts())).toEqual([]);
@@ -678,6 +679,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
     await app.press("id:nav-new");
     await app.waitFor("id:new-starters");
+    await app.waitFor("id:new-git-initialize");
     await app.press("id:new-project-menu");
     await app.press("id:new-no-workspace");
     await app.waitFor(`id:new-status-line >> text:${none}`);
