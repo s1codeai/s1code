@@ -85,7 +85,7 @@
 - Variable `S1_RELEASE_PUBLIC_KEY` 保存对应的原始 32 字节公钥，编码为 64 位小写十六进制。工作流在编译时把公钥嵌入二进制，并在签名之前核对密钥是否匹配。
 - 允许发布 job 的 `GITHUB_TOKEN` 使用 `contents: write` 创建标签和 GitHub Release。
 
-可选的 Apple 签名与公证（Developer ID 审核通过后配置；缺任何一项时产出 ad hoc 签名的 DMG，发布说明会提示首次打开需在「隐私与安全性」里放行）：
+Apple 签名与公证（2026-12-09 起已配置；缺任何一项时退回 ad hoc 签名，发布说明会提示首次打开需在「隐私与安全性」里放行）：
 
 | Secret | 内容 |
 | :--- | :--- |

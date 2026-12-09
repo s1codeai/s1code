@@ -424,24 +424,27 @@ pr = "https://github.com/s1codeai/s1code/pull/77"
 date = "2026-12-08"
 
 [items."M4b.1"]
-status = "blocked"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/84"
 note = "等待 Apple Developer Program 审核"
-date = "2026-12-08"
+date = "2026-12-09"
 
 [items."M4b.10"]
-status = "doing"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/83"
 note = "t3/prepare-v0-1-release"
 date = "2026-12-09"
 
 [items."M4b.12"]
-status = "doing"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/83"
 note = "t3/prepare-v0-1-release"
 date = "2026-12-09"
 
 [items."M4b.2"]
-status = "blocked"
+status = "todo"
 note = "依赖 M4b.1 的 Developer ID"
-date = "2026-12-08"
+date = "2026-12-09"
 
 [items."M4b.4"]
 status = "doing"
@@ -459,7 +462,8 @@ note = "t3/remote-updates-installer"
 date = "2026-12-08"
 
 [items."M4b.7"]
-status = "doing"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/84"
 note = "t3/prepare-v0-1-release：release.yml"
 date = "2026-12-09"
 
