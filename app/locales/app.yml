@@ -3215,13 +3215,7 @@ diff.wrap:
   en: "Wrap lines"
   zh-CN: "自动换行"
 
-diff.wrapShort:
-  en: "Wrap"
-  zh-CN: "换行"
 
-diff.whitespaceShort:
-  en: "Ignore space"
-  zh-CN: "忽略空白"
 
 diff.collapseAll:
   en: "Collapse all files"
@@ -7451,6 +7445,10 @@ issue.issues:
 issue.manage:
   en: "Manage linked issues"
   zh-CN: "管理关联议题"
+
+issue.options:
+  en: "Issue options"
+  zh-CN: "议题选项"
 issue.open:
   en: "Open linked issue"
   zh-CN: "打开关联议题"
@@ -7555,9 +7553,6 @@ forge.issues:
   en: "Issues"
   zh-CN: "议题"
 
-forge.viewAll:
-  en: "View all"
-  zh-CN: "查看全部"
 
 forge.viewAllPullRequests:
   en: "View all pull requests"

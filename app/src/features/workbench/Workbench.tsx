@@ -96,6 +96,11 @@ function PullRequestPane(props: { pane: Extract<WorkbenchPane, { kind: "pr" }> }
   );
 }
 
+function tabTip(pane: WorkbenchPane) {
+  const label = filePane(pane)?.path ?? (chatPane(pane) ? describePane(pane).label : null);
+  return label ? <Tip label={label} placement="bottom" /> : undefined;
+}
+
 function isTerminalPane(pane: WorkbenchPane): pane is TerminalPane {
   return pane.kind === "terminal";
 }
@@ -176,7 +181,7 @@ function Strip() {
                     preview={filePane(pane())?.preview ?? false}
                     badge={paneBadge(pane())}
                     selected={workbenchActiveId() === pane().id}
-                    tooltip={<Tip label={filePane(pane())?.path ?? describePane(pane()).label} placement="bottom" />}
+                    tooltip={tabTip(pane())}
                     onPress={() => selectWorkbenchPane(pane().id)}
                     onClose={() => void closePane(pane())}
                   />
