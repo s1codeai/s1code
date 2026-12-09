@@ -54,7 +54,7 @@ function Dock() {
   );
 }
 
-function ThreadPicker(props: { open: Signal<boolean> }) {
+function ThreadPicker(props: { open: Signal<boolean>; lift: () => number }) {
   const scope = ThreadScopeContext();
   const thread = () => scope.thread();
   const parent = () => {
@@ -79,6 +79,7 @@ function ThreadPicker(props: { open: Signal<boolean> }) {
   return (
     <ModelPicker
       open={props.open}
+      offset={props.lift()}
       catalog={agents()}
       testID={scopedTestId(scope, "agent-menu")}
       agentTestID={scopedTestId(scope, "agent")}
@@ -212,7 +213,7 @@ export function Composer() {
           disabled={!draft().trim() || deliver.busy() || !!setup() || blocked() || !reachable()}
           onSend={send}
           onStop={() => reportAsync(scope.cancelRun())}
-          picker={(open) => <ThreadPicker open={open} />}
+          picker={(open, lift) => <ThreadPicker open={open} lift={lift} />}
           accessory={<ContextRing />}
           statusLeading={
             <If when={scope.thread()?.branchPickerAvailable ? scope.thread() : null}>

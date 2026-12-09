@@ -242,10 +242,10 @@ function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
   const name = () => baseName(props.file.path);
   const folder = () => props.file.path.slice(0, -(name().length + 1));
   return (
-    <View class="group h-8 w-full min-w-0 flex-row items-center gap-1 px-2 hover:bg-surface-1" testID={`diff-file-${props.file.path}`}>
+    <View class="group h-5 w-full min-w-0 flex-row items-center gap-1 px-2 hover:bg-surface-1" testID={`diff-file-${props.file.path}`}>
       <IconButton
         icon={props.file.collapsed ? "chevron-right" : "chevron-down"}
-        size={24} iconSize={14} tip label={label()} onPress={props.onToggle}
+        size={20} iconSize={14} tip label={label()} onPress={props.onToggle}
         testID={`diff-file-toggle-${props.file.path}`}
       />
       <View class="min-w-0 shrink flex-row items-center gap-1">
@@ -259,7 +259,7 @@ function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
       <View class="shrink-0 transition-opacity duration-100" classList={{
         "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow(),
       }}>
-        <IconButton icon="copy" size={24} iconSize={14} tip label={t("files.copyPath")}
+        <IconButton icon="copy" size={20} iconSize={14} tip label={t("files.copyPath")}
           testID={`diff-file-copy-${props.file.path}`} onPress={() => copyText(props.file.path)} />
       </View>
       <Pressable shape="fill" label={label()} onPress={props.onToggle}>

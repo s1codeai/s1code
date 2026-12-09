@@ -216,7 +216,7 @@ function WorktreePickers(props: {
 
 function Starters(props: { onPick: (prompt: string) => void }) {
   return (
-    <View testID="new-starters" class="absolute left-0 right-0 top-full px-1 pt-4">
+    <View testID="new-starters" class="px-[7px] pt-2">
       <Each of={starters} key={(starter) => starter.id}>
         {(starter) => (
           <ListItem
@@ -331,8 +331,8 @@ function Compose() {
   };
   return (
     <View class="relative w-full gap-2">
-      <View class="pb-3 pl-[15px]">
-        <Txt testID="new-title" size="heading" weight="semibold">
+      <View class="pb-4 pl-[15px]">
+        <Txt testID="new-title" size="hero" weight="semibold">
           {t("new.title")}
         </Txt>
       </View>
@@ -399,52 +399,54 @@ function Compose() {
           {(available) => <WorktreePickers options={available()} workspace={workspace()} onChange={chooseWorkspace} />}
         </If>
       </View>
-      <If when={optionsExpected() && options() == null}>
-        <View class="flex-row flex-wrap items-center gap-2">
-          <Txt size="small" tone={options() === null ? "warning" : "3"} shrink>
-            {options() === null ? t("new.worktree.optionsFailed") : t("new.worktree.loading")}
-          </Txt>
-          <If when={options() === null}>
-            <Button label={t("new.worktree.retry")} onPress={refetch} />
-          </If>
-          <If when={workspace().mode !== "root"}>
-            <Button label={t("new.worktree.current")} onPress={() => chooseWorkspace({ mode: "root" })} />
-          </If>
-        </View>
-      </If>
-      <If when={initTarget()}>
-        {(target) => (
-          <View class="flex-row flex-wrap items-center gap-2">
-            <Txt size="small" tone="3">{t("new.git.notRepository")}</Txt>
-            <Button testID="new-git-initialize" label={initializeGit.busy() ? t("git.action.initializing") : t("git.action.initialize")}
-              disabled={initializeGit.busy()} onPress={() => void initializeGit(target())} />
-          </View>
-        )}
-      </If>
-      <If when={options()?.repository && options()?.branches.length === 0}>
-        <Txt size="small" tone="3">{t("new.worktree.noCommits")}</Txt>
-      </If>
-      <If when={stage()}>
-        {(value) => <Txt size="small" tone="3" testID="new-launch-stage">{stageText(value())}</Txt>}
-      </If>
-      <If when={error()}>
-        {(problem) => <View class="gap-1" testID="new-launch-error">
-          <Txt size="small" tone="warning">{problem().text}</Txt>
-          <If when={problem().detail}>{(detail) => <Txt size="code" tone="3">{detail()}</Txt>}</If>
-          <View class="flex-row flex-wrap items-center gap-2">
-            <Button label={t("new.worktree.retry")} disabled={!ready()} onPress={() => void submit()} />
-            <If when={problem().localFallback}>
-              <Button testID="new-worktree-use-local-base" label={t("new.worktree.useLocalBase")} onPress={() => {
-                chooseWorkspace({ ...workspace(), startFromOrigin: false });
-                void submit();
-              }} />
+      <View class="absolute left-0 right-0 top-full gap-2 pt-2">
+        <If when={optionsExpected() && options() == null}>
+          <View class="flex-row flex-wrap items-center gap-2 px-[15px]">
+            <Txt size="small" tone={options() === null ? "warning" : "3"} shrink>
+              {options() === null ? t("new.worktree.optionsFailed") : t("new.worktree.loading")}
+            </Txt>
+            <If when={options() === null}>
+              <Button label={t("new.worktree.retry")} onPress={refetch} />
+            </If>
+            <If when={workspace().mode !== "root"}>
+              <Button label={t("new.worktree.current")} onPress={() => chooseWorkspace({ mode: "root" })} />
             </If>
           </View>
-        </View>}
-      </If>
-      <If when={draft().length === 0 && !noWorkspace()}>
-        <Starters onPick={(text) => insertion.set({ id: (insertion()?.id ?? 0) + 1, text })} />
-      </If>
+        </If>
+        <If when={initTarget()}>
+          {(target) => (
+            <View class="flex-row flex-wrap items-center gap-2 px-[15px]">
+              <Txt size="small" tone="3">{t("new.git.notRepository")}</Txt>
+              <Button testID="new-git-initialize" label={initializeGit.busy() ? t("git.action.initializing") : t("git.action.initialize")}
+                disabled={initializeGit.busy()} onPress={() => void initializeGit(target())} />
+            </View>
+          )}
+        </If>
+        <If when={options()?.repository && options()?.branches.length === 0}>
+          <View class="px-[15px]"><Txt size="small" tone="3">{t("new.worktree.noCommits")}</Txt></View>
+        </If>
+        <If when={stage()}>
+          {(value) => <View class="px-[15px]"><Txt size="small" tone="3" testID="new-launch-stage">{stageText(value())}</Txt></View>}
+        </If>
+        <If when={error()}>
+          {(problem) => <View class="gap-1 px-[15px]" testID="new-launch-error">
+            <Txt size="small" tone="warning">{problem().text}</Txt>
+            <If when={problem().detail}>{(detail) => <Txt size="code" tone="3">{detail()}</Txt>}</If>
+            <View class="flex-row flex-wrap items-center gap-2">
+              <Button label={t("new.worktree.retry")} disabled={!ready()} onPress={() => void submit()} />
+              <If when={problem().localFallback}>
+                <Button testID="new-worktree-use-local-base" label={t("new.worktree.useLocalBase")} onPress={() => {
+                  chooseWorkspace({ ...workspace(), startFromOrigin: false });
+                  void submit();
+                }} />
+              </If>
+            </View>
+          </View>}
+        </If>
+        <If when={draft().length === 0 && !noWorkspace()}>
+          <Starters onPick={(text) => insertion.set({ id: (insertion()?.id ?? 0) + 1, text })} />
+        </If>
+      </View>
     </View>
   );
 }
@@ -453,7 +455,7 @@ export function NewThread(props: { gutter: number }) {
   return (
     <>
       <MainTitleBar />
-      <View class="flex-1 items-center justify-center pb-28" style={{ paddingHorizontal: props.gutter }}>
+      <View class="flex-1 items-center justify-center pb-36" style={{ paddingHorizontal: props.gutter }}>
         <View class="w-full max-w-[640px]">
           <Compose />
         </View>

@@ -33,13 +33,13 @@ export function TitleLabel(props: TitleLabelProps) {
       onPress={(event) => {
         if (event.clickCount === 2 && !props.editing) props.onDoublePress?.();
       }}
-      class="h-[30px] min-w-0 shrink flex-row items-center rounded-lg border border-line-1 bg-surface-2 px-2.5"
-      classList={{ "w-[320px]": props.editing === true }}
+      class="h-7 min-w-0 shrink flex-row items-center rounded-(--radius-row) px-2 transition-colors duration-100"
+      classList={{ "w-[320px] bg-surface-2": props.editing === true, "hover:bg-surface-2": props.onDoublePress !== undefined && !props.editing }}
     >
       <If
         when={props.editing}
         else={
-          <Txt lines={1} shrink>
+          <Txt weight="medium" lines={1} shrink>
             {props.text}
           </Txt>
         }

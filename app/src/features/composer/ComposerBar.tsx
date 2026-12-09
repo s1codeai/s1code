@@ -93,11 +93,13 @@ export function ComposerBar(props: {
   onChange: (text: string) => void;
   onSend: (text: string) => void;
   onStop?: () => void;
-  picker: (open: Signal<boolean>) => JSX.Element;
+  picker: (open: Signal<boolean>, lift: () => number) => JSX.Element;
 }) {
   const stacked = signal(false);
   const highlighted = signal(0);
   const width = signal(0);
+  const height = signal(0);
+  const lift = () => (props.controlsBelow ? Math.max(8, height() - 16) : 8);
   const pickerOpen = signal(false);
   const tall = () => props.roomy === true || stacked();
   const editor = createComposerEditor({
@@ -239,7 +241,7 @@ export function ComposerBar(props: {
     }
   });
   return (
-    <View class="relative w-full" onLayout={({ bounds }) => width.set(bounds.size.width)}>
+    <View class="relative w-full" onLayout={({ bounds }) => { width.set(bounds.size.width); height.set(bounds.size.height); }}>
       <View class="absolute left-0 top-0">
         <Popover open={listOpen()} placement="top" trigger={<View class="size-px" />} onOpenChange={(open) => { if (!open) editor.closeList(); }}>
           <MentionList width={width()} suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
@@ -297,7 +299,7 @@ export function ComposerBar(props: {
           <If when={!props.controlsBelow}>
             {props.accessory}
             <View class="min-w-0 shrink">
-              {props.picker(pickerOpen)}
+              {props.picker(pickerOpen, lift)}
             </View>
           </If>
           <SendButton
@@ -316,7 +318,7 @@ export function ComposerBar(props: {
             {props.statusLeading}
           </View>
           <View class="min-w-0 shrink">
-            {props.picker(pickerOpen)}
+            {props.picker(pickerOpen, lift)}
           </View>
           {props.accessory}
         </View>

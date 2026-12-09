@@ -18,7 +18,7 @@ test("pairing through the dialog adds a remote environment that restores after r
     expect(new URL(landing.url()).hash).toBe(invitation.hash);
     await landing.close();
     await page.goto("/");
-    await page.getByTestId("sidebar").getByRole("button", { name: "New Chat", exact: true }).click();
+    await page.getByTestId("sidebar").getByRole("button", { name: "New chat", exact: true }).click();
     await page.getByTestId("new-project-menu").click();
     await page.getByTestId("new-add-environment").click();
     const dialog = page.getByTestId("pair-dialog");

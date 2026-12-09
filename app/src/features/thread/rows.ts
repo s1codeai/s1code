@@ -10,6 +10,8 @@ export type Gap = 0 | 4 | 8 | 12 | 16 | 24 | 32;
 
 export type FileChange = { path: string; added: number; removed: number; itemIds: string[] };
 
+export type TurnFooter = { itemId: string; endedAt: number };
+
 export type Row =
   | { kind: "worktreeSetup"; key: string; gap: Gap }
   | { kind: "bubble"; key: string; gap: Gap; itemId: string }
@@ -18,10 +20,10 @@ export type Row =
   | { kind: "delegation"; key: string; gap: Gap; itemId: string }
   | { kind: "delegates"; key: string; gap: Gap; itemIds: string[]; open: boolean }
   | { kind: "explored"; key: string; gap: Gap; itemIds: string[]; open: boolean }
-  | { kind: "text"; key: string; gap: Gap; itemId: string; endedAt?: number }
+  | { kind: "text"; key: string; gap: Gap; itemId: string; footer?: TurnFooter }
   | { kind: "plan"; key: string; gap: Gap; itemId: string }
   | { kind: "thinking"; key: string; gap: Gap }
-  | { kind: "files"; key: string; gap: Gap; turnId: string; files: FileChange[] }
+  | { kind: "files"; key: string; gap: Gap; turnId: string; files: FileChange[]; footer?: TurnFooter }
   | { kind: "rule"; key: string; gap: Gap; itemId: string };
 
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -115,11 +117,15 @@ function groupByTurn(input: RowInput, turns: Map<string, TurnView>): Group[] {
   return groups;
 }
 
+function endsWithFooter(row: Row): boolean {
+  return (row.kind === "text" || row.kind === "files") && row.footer !== undefined;
+}
+
 function rowGap(previous: Row | undefined, kind: Row["kind"], newTurn: boolean): Gap {
   if (!previous) return 0;
   if (kind === "rule") return 24;
   if (previous.kind === "rule") return 16;
-  if (newTurn) return 32;
+  if (newTurn) return endsWithFooter(previous) ? 4 : 32;
   if (previous.kind === "bubble") return kind === "bubble" ? 8 : 24;
   if (kind === "files") return 12;
   if (previous.kind === "worked") return !previous.open && kind === "text" ? 16 : 8;
@@ -232,10 +238,12 @@ export function buildRows(input: RowInput): Row[] {
       if (running && !busy) builder.add({ kind: "thinking", key: `thinking:${group.turnId}` });
     }
     for (const plan of plans) builder.add({ kind: "plan", key: `plan:${plan.itemId}`, itemId: plan.itemId });
-    if (final) builder.add({ kind: "text", key: `text:${final.itemId}`, itemId: final.itemId, endedAt: turn?.endedAt ?? 0 });
-    if (outcome) builder.add({ kind: "step", key: `step:${outcome.itemId}`, itemId: outcome.itemId, nested: false });
     const files = turn?.checkpointFiles ? checkpointChanges(turn.checkpointFiles) : fileChanges(rest);
-    if (ended && files.length > 0) builder.add({ kind: "files", key: `files:${group.turnId}`, turnId: group.turnId, files });
+    const listed = ended && files.length > 0;
+    const footer = final && turn?.endedAt ? { footer: { itemId: final.itemId, endedAt: turn.endedAt } } : {};
+    if (final) builder.add({ kind: "text", key: `text:${final.itemId}`, itemId: final.itemId, ...(listed ? {} : footer) });
+    if (outcome) builder.add({ kind: "step", key: `step:${outcome.itemId}`, itemId: outcome.itemId, nested: false });
+    if (listed) builder.add({ kind: "files", key: `files:${group.turnId}`, turnId: group.turnId, files, ...footer });
   }
   return builder.rows;
 }

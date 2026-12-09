@@ -9,7 +9,7 @@ app.lang:
   zh-CN: "zh-CN"
 
 nav.newChat:
-  en: "New Chat"
+  en: "New chat"
   zh-CN: "新对话"
 
 nav.search:
@@ -41,7 +41,7 @@ sidebar.workspaces:
   zh-CN: "工作区"
 
 sidebar.openWorkspace:
-  en: "Open Workspace"
+  en: "Open workspace"
   zh-CN: "打开工作区"
 
 sidebar.newChatIn:
@@ -2174,7 +2174,7 @@ settings.about.product:
   zh-CN: "s1code"
 
 state.attention:
-  en: "Needs Attention"
+  en: "Needs attention"
   zh-CN: "需要处理"
 
 state.error:
@@ -2214,7 +2214,7 @@ thread.markUnread:
   zh-CN: "标为未读"
 
 thread.copyTitle:
-  en: "Copy Title"
+  en: "Copy title"
   zh-CN: "复制标题"
 
 thread.unarchive:
@@ -2238,7 +2238,7 @@ thread.more:
   zh-CN: "对话操作"
 
 workspace.copyPath:
-  en: "Copy Path"
+  en: "Copy path"
   zh-CN: "复制路径"
 
 sidebar.resize:
@@ -6830,7 +6830,7 @@ branchPicker.error.notFound:
   zh-CN: "此分支已不存在。"
 
 settings.page.sourceControl:
-  en: "Source Control"
+  en: "Source control"
   zh-CN: "源码托管"
 
 settings.page.diffs:
@@ -7397,7 +7397,7 @@ prThread.local:
   zh-CN: "本地检出"
 
 prThread.worktree:
-  en: "Open in Worktree"
+  en: "Open in worktree"
   zh-CN: "在 Worktree 中打开"
 
 prThread.preview:

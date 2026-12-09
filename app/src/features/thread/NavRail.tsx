@@ -97,7 +97,7 @@ export function NavRail(props: { anchors: Anchor[]; active: number; onJump: (anc
   };
   return (
     <If when={props.anchors.length >= 2}>
-      <View testID="nav-rail" class="absolute bottom-0 left-0 top-0 justify-center" style={{ pointerEvents: "box-none" }}>
+      <View testID="nav-rail" class="absolute bottom-0 left-2 top-0 justify-center" style={{ pointerEvents: "box-none" }}>
         <Each of={window().list} key={(anchor) => anchor.itemId}>
           {(anchor) => {
             const position = () => window().start + window().list.indexOf(anchor());

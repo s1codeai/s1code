@@ -4,6 +4,9 @@ export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "warning" | "success" | "d
 
 export const focusRing = "focus-visible:ring-2 focus-visible:ring-focus";
 export const raised = "border border-line-1 bg-raised";
+export const floating = "border border-line-2 bg-raised";
+export const well = "rounded-(--radius-box) bg-surface-1";
+export const panel = "rounded-(--radius-card) border border-line-1 bg-raised";
 
 export const textTone: Record<Tone, string> = {
   "1": "text-fg-1",
@@ -40,7 +43,8 @@ export const iconSize: Record<12 | 14 | 16 | 18, string> = {
   18: "size-[18px]",
 };
 
-export const boxSize: Record<24 | 26 | 28, string> = {
+export const boxSize: Record<20 | 24 | 26 | 28, string> = {
+  20: "size-5",
   24: "size-6",
   26: "size-[26px]",
   28: "size-7",

@@ -1,3 +1,4 @@
+import { floating } from "../../ui/styles";
 import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { environmentOf, isOnline, LOCAL, projectOf, rootOf } from "../../store/session";
@@ -284,7 +285,7 @@ export function DetailsCard(props: { maxHeight: number }) {
       {(thread) => (
         <ContextMenu
           trigger={
-            <View testID="details-card" class="w-[296px] overflow-hidden rounded-(--radius-dock) border border-line-1 bg-raised shadow-lg" style={{ maxHeight: Math.max(120, props.maxHeight) }}>
+            <View testID="details-card" class={`w-[296px] overflow-hidden rounded-(--radius-dock) shadow-lg ${floating}`} style={{ maxHeight: Math.max(120, props.maxHeight) }}>
               <Scroll testID="details-scroll" class="min-h-0 shrink" contentClass="p-1.5">
                 <If when={detailsRowVisible("location")}>
                   <EnvironmentRow thread={thread()} />

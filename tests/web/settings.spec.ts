@@ -228,9 +228,9 @@ test("source control loads and rescans through the Web connection", async ({ pag
   });
   const id = (key: string) => page.getByTestId(key);
   await id("nav-search").click();
-  await id("search-command").getByRole("textbox").fill("Source Control");
+  await id("search-command").getByRole("textbox").fill("Source control");
   const first = discoveryRequest();
-  await id("search-dialog").getByText("Source Control", { exact: true }).click();
+  await id("search-dialog").getByText("Source control", { exact: true }).click();
   await first;
   await expect(id("settings-source-control-git")).toBeVisible();
   await expect(id("settings-source-control-github")).toBeVisible();

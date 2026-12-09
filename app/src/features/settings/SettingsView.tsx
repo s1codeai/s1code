@@ -1,3 +1,4 @@
+import { sidebarWidth } from "../sidebar/view";
 import { computed, effect, keymap, Scroll, View, type JSX, type KeyEvent, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { SidebarHeader } from "../shell/Chrome";
@@ -286,7 +287,7 @@ export function SettingsView() {
     <View testID="settings" class="h-full flex-1 flex-row bg-background">
       <If when={isNarrow()} else={
         <>
-          <View class="h-full shrink-0" classList={{ "w-[240px]": !isCompact(), "w-[204px]": isCompact() }}>
+          <View class="h-full shrink-0" style={{ width: isCompact() ? 204 : sidebarWidth() }}>
             <Nav />
           </View>
           <Content />

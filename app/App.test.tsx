@@ -56,7 +56,7 @@ test("the sidebar lists workspaces with their chats and folds them", async () =>
   const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   const texts = app.texts();
-  for (const expected of ["New Chat", "Search", "Workspaces", "sandbox"]) {
+  for (const expected of ["New chat", "Search", "Workspaces", "sandbox"]) {
     expect(texts).toContain(expected);
   }
   expect(app.accessibility("id:nav-settings")?.label).toBe("Settings");
@@ -91,21 +91,21 @@ test("search opens from the sidebar and the shortcut, and jumps to a chat", asyn
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-search");
   await app.waitFor("id:search-dialog");
-  for (const expected of ["Chats", "Workspaces", "Actions", "Add environment", "Open Workspace"]) {
+  for (const expected of ["Chats", "Workspaces", "Actions", "Add environment", "Open workspace"]) {
     expect(app.texts()).toContain(expected);
   }
   await app.type("id:search-command", "sandbox");
   await app.waitFor("text:New chat in sandbox");
   await app.clear("id:search-command");
   await app.type("id:search-command", "pars");
-  await app.waitFor("text:Open Workspace", { state: "gone" });
+  await app.waitFor("text:Open workspace", { state: "gone" });
   expect(app.shows("text:Chats")).toBe(true);
   await app.keyboard.press("enter");
   await app.waitFor("id:search-dialog", { state: "gone" });
   expect(app.shows("id:thread-title")).toBe(true);
   await app.keyboard.press("mod+k");
   await app.waitFor("id:search-dialog");
-  expect(app.shows("text:Open Workspace")).toBe(true);
+  expect(app.shows("text:Open workspace")).toBe(true);
   await app.type("id:search-command", "zzzz");
   await app.waitFor("text:No results");
   await app.keyboard.press("mod+k");
@@ -179,7 +179,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:settings", { state: "gone" });
     await app.keyboard.press("mod+k");
     await app.waitFor("id:search-dialog");
-    const sourceControl = locale === "en" ? "Source Control" : "源码托管";
+    const sourceControl = locale === "en" ? "Source control" : "源码托管";
     await app.type("id:search-command", sourceControl);
     await app.waitFor(`id:search-dialog >> text:${sourceControl}`);
     await app.keyboard.press("enter");
@@ -616,7 +616,7 @@ test("a parent folds its subagents from the leading chevron without opening and 
   await app.type("id:new-input", "Delegate the review");
   await app.press("id:new-send");
   await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
-  await app.waitFor("id:sidebar >> label:Needs Attention", { timeout: 15000 });
+  await app.waitFor("id:sidebar >> label:Needs attention", { timeout: 15000 });
   await app.press("id:sidebar >> text:fix parser");
   await app.waitFor("id:thread-title >> text:fix parser");
   expect(app.shows("label:Collapse subagents")).toBe(false);
@@ -626,7 +626,7 @@ test("a parent folds its subagents from the leading chevron without opening and 
   expect(app.shows("id:thread-title >> text:fix parser")).toBe(true);
   await app.waitUntil(() => JSON.parse(app.storage()["sidebar.folded"] ?? "[]").length === 1);
   await app.hover("id:sidebar >> text:fix parser");
-  await app.waitFor("id:sidebar >> label:Needs Attention");
+  await app.waitFor("id:sidebar >> label:Needs attention");
   await app.rightClick("id:sidebar >> text:Delegate the review");
   await app.press("id:thread-menu-fold");
   await app.waitFor("id:sidebar >> text:Sandbox approvals");

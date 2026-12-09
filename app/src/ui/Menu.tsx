@@ -12,7 +12,7 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Sheet } from "./Sheet";
-import { boxSize, classes, focusRing, raised } from "./styles";
+import { boxSize, classes, focusRing, floating } from "./styles";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 
@@ -48,7 +48,7 @@ export function Menu(props: MenuProps) {
           align={props.align ?? "start"}
           placement={props.placement ?? "bottom"}
           trigger={props.trigger}
-          popupClass={`rounded-(--radius-menu) ${raised} p-[5px] shadow-lg transition-all duration-100`}
+          popupClass={`rounded-(--radius-menu) ${floating} p-[5px] shadow-lg transition-all duration-100`}
           popupStartingClass="opacity-0 -translate-y-1"
           popupEndingClass="opacity-0"
           backdropClass="bg-scrim"
@@ -91,7 +91,7 @@ export function ContextMenu(props: ContextMenuProps) {
       offset={2}
       trigger={props.trigger}
       onOpenChange={(event) => props.onOpenChange?.(event.open)}
-      popupClass={`rounded-(--radius-menu) ${raised} p-[5px] shadow-lg transition-opacity duration-100`}
+      popupClass={`rounded-(--radius-menu) ${floating} p-[5px] shadow-lg transition-opacity duration-100`}
       popupStartingClass="opacity-0"
       popupEndingClass="opacity-0"
       backdropClass="bg-scrim"
@@ -123,8 +123,8 @@ export function HoverCard(props: HoverCardProps) {
       trigger={props.trigger}
       popupClass={
         props.compact
-          ? `rounded-lg ${raised} px-2.5 py-2 shadow-md transition-opacity duration-75`
-          : `rounded-(--radius-menu) ${raised} px-3 py-2.5 shadow-lg transition-opacity duration-100`
+          ? `rounded-lg ${floating} px-2.5 py-2 shadow-md transition-opacity duration-75`
+          : `rounded-(--radius-menu) ${floating} px-3 py-2.5 shadow-lg transition-opacity duration-100`
       }
       popupStartingClass="opacity-0"
       popupEndingClass="opacity-0"

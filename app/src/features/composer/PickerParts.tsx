@@ -30,9 +30,6 @@ export function RailTile(props: RailTileProps) {
         {props.children}
         <If when={props.showName}><Txt size="small" lines={1} grow>{props.label}</Txt></If>
       </Pressable>
-      <If when={props.selected}>
-        <View class="absolute right-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-fg-1" />
-      </If>
     </View>
   );
 }

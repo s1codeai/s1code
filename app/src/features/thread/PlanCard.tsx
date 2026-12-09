@@ -5,6 +5,7 @@ import { isLive } from "../../store/session";
 import { Button } from "../../ui/Button";
 import { reportAsync } from "../../shared/feedback";
 import { Markdown } from "../../ui/Markdown";
+import { panel } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { openLink } from "./open";
 import { scopedTestId, ThreadScopeContext } from "./scope";
@@ -18,7 +19,7 @@ export function PlanCard(props: { itemId: string }) {
   };
   const implement = task(() => reportAsync(scope.implementPlan(t("plan.implementPrompt"))));
   return (
-    <View testID={scopedTestId(scope, `plan-${props.itemId}`)} class="w-full gap-2 rounded-(--radius-card) border border-line-2 px-3 py-3">
+    <View testID={scopedTestId(scope, `plan-${props.itemId}`)} class={`w-full gap-2 px-3 py-3 ${panel}`}>
       <Txt size="small" tone="3" weight="medium">
         {t("plan.proposed")}
       </Txt>

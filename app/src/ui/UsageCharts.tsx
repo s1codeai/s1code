@@ -1,7 +1,7 @@
 import { computed, signal, token, View } from "nsh";
 import { Area, Cell, Grid, Plot, PlotAxis } from "nsh/base/plot";
 import { Txt } from "./Txt";
-import { focusRing, raised } from "./styles";
+import { focusRing, floating } from "./styles";
 
 const agentColors = {
   claude: "usage-agent-claude",
@@ -78,7 +78,7 @@ function PlotReading(props: { reading?: ChartReading; point?: TrendPoint; series
   });
   const showTotal = () => Boolean(props.point) && (rows().length === 0 || (props.series?.length ?? 0) > 1);
   return (
-    <View class={`min-w-[148px] max-w-[260px] gap-0.5 rounded-lg ${raised} px-2.5 py-1.5 shadow-md`} testID="usage-chart-reading">
+    <View class={`min-w-[148px] max-w-[260px] gap-0.5 rounded-lg ${floating} px-2.5 py-1.5 shadow-md`} testID="usage-chart-reading">
       <Txt size="small" weight="medium" lines={1}>{reading()?.label ?? ""}</Txt>
       <If when={props.point} else={<Txt size="small" tone="2" tabular lines={1}>{reading()?.detail ?? ""}</Txt>}>
         <Each of={rows()} key={(row) => row.item.id}>

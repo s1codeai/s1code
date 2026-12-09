@@ -1,10 +1,11 @@
 import { View, type JSX } from "nsh";
-import { raised } from "../../ui/styles";
+import { floating, raised } from "../../ui/styles";
 
-export type FrameKind = "dock" | "composer" | "composer-stacked";
+export type FrameKind = "dock" | "dock-flush" | "composer" | "composer-stacked";
 
 const frames: Record<FrameKind, string> = {
-  dock: "w-full rounded-(--radius-dock) border border-line-2 bg-raised p-3 shadow-sm",
+  dock: `w-full rounded-(--radius-dock) ${floating} p-3 shadow-sm`,
+  "dock-flush": `w-full rounded-(--radius-dock) ${floating} shadow-sm`,
   composer: `w-full relative flex-row items-end gap-1 overflow-hidden rounded-[21px] ${raised} px-2 py-2`,
   "composer-stacked": `w-full relative flex-col overflow-hidden rounded-[21px] ${raised} pt-2.5 pb-2`,
 };

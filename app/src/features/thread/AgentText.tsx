@@ -3,10 +3,11 @@ import { rootOf } from "../../store/session";
 import { Markdown, type MarkdownTag } from "../../ui/Markdown";
 import { Mention } from "../../ui/Mention";
 import { fileTarget, LINK_TAG, tagInternalLinks, threadTarget } from "./links";
-import { Footer } from "./Footer";
+import { Footer, turnHover } from "./Footer";
 import { openLink } from "./open";
 import { safeDecode } from "./paths";
 import { fileHint, threadHint } from "./references";
+import type { TurnFooter } from "./rows";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
 export function LinkReference(props: { node: MarkdownTag; root: string | undefined; size?: "body" | "small" }) {
@@ -33,12 +34,12 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
   );
 }
 
-export function AgentText(props: { itemId: string; endedAt?: number }) {
+export function AgentText(props: { itemId: string; footer?: TurnFooter }) {
   const scope = ThreadScopeContext();
   const value = () => scope.item(props.itemId);
   const root = () => rootOf(scope.thread());
   return (
-    <View class="group w-full gap-1">
+    <View class="w-full gap-1" {...turnHover(scope, () => value()?.turnId)}>
       <View testID={scopedTestId(scope, `answer-${props.itemId}`)} class="w-full">
         <Markdown
           text={tagInternalLinks(value()?.text ?? "", root())}
@@ -48,8 +49,8 @@ export function AgentText(props: { itemId: string; endedAt?: number }) {
           renderTag={(node) => <LinkReference node={node} root={root()} />}
         />
       </View>
-      <If when={props.endedAt}>
-        {(endedAt) => <Footer itemId={props.itemId} endedAt={endedAt()} />}
+      <If when={props.footer}>
+        {(footer) => <Footer itemId={footer().itemId} endedAt={footer().endedAt} />}
       </If>
     </View>
   );

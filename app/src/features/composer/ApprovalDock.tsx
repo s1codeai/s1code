@@ -4,14 +4,15 @@ import { threads, isOnline } from "../../store/session";
 import { resolveApproval } from "../../store/threads";
 import type { ApprovalView, Decision } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import { composerOverhang } from "../../ui/layout";
-import { ReviewPanel } from "../../ui/ReviewPanel";
 import { Txt } from "../../ui/Txt";
 import { reportAsync } from "../../shared/feedback";
 import { agentName } from "../../shared/names";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { approvalIcon, approvalRequest, approvalSubject } from "./approvalText";
+import { Frame } from "./Frame";
 
 export type ApprovalDockProps = {
   approval: ApprovalView;
@@ -40,19 +41,17 @@ export function ApprovalDock(props: ApprovalDockProps) {
   };
   return (
     <View class="w-full" style={{ paddingHorizontal: composerOverhang }}>
-      <ReviewPanel
-        testID={scopedTestId(threadScope, "approval-dock")}
-        titleTestID={scopedTestId(threadScope, "approval-request")}
-        title={approvalRequest(props.approval, agent())}
-        trailing={
+      <Frame kind="dock-flush" testID={scopedTestId(threadScope, "approval-dock")}>
+        <View class="min-h-9 flex-row items-center gap-2 px-3 pt-1">
+          <Glyph kind="warning" />
+          <Txt testID={scopedTestId(threadScope, "approval-request")} weight="medium" grow>{approvalRequest(props.approval, agent())}</Txt>
           <If when={sourceTitle()}>
             {(title) => <View class="max-w-[40%] shrink"><Txt size="small" tone="3" lines={1}>{title()}</Txt></View>}
           </If>
-        }
-      >
-        <Scroll testID="approval-details" class="max-h-[120px]" contentClass="px-[7px] py-1">
+        </View>
+        <Scroll testID="approval-details" class="max-h-[120px]" contentClass="px-3 pb-2.5">
           <View class="min-w-0 flex-row items-start gap-2">
-            <View class="h-[19px] shrink-0 items-center justify-center"><Icon name={approvalIcon(props.approval)} size={14} tone="3" /></View>
+            <View class="h-[19px] w-3.5 shrink-0 items-center justify-center"><Icon name={approvalIcon(props.approval)} size={14} tone="3" /></View>
             <View class="min-w-0 flex-1 gap-1">
               <Txt size={props.approval.command || props.approval.path ? "code" : "ui"} testID="approval-command">
                 {approvalSubject(props.approval)}
@@ -67,9 +66,9 @@ export function ApprovalDock(props: ApprovalDockProps) {
           </View>
         </Scroll>
         <If when={!reachable()}>
-          <View class="px-[7px] py-1"><Txt size="small" tone="warning" testID="approval-offline">{t("approval.afterReconnect")}</Txt></View>
+          <View class="px-3 pb-2 pl-[34px]"><Txt size="small" tone="warning" testID="approval-offline">{t("approval.afterReconnect")}</Txt></View>
         </If>
-        <View class="mt-1 flex-row items-center gap-1 border-t border-line-1 px-0.5 pt-1">
+        <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.5">
           <Button label={t("approval.deny")} disabled={locked()} onPress={() => decide("deny")} testID="approval-deny" />
           <View class="min-w-0 flex-1 flex-row items-center justify-end">
             <If when={props.approval.offersSession}>
@@ -83,9 +82,9 @@ export function ApprovalDock(props: ApprovalDockProps) {
               />
             </If>
           </View>
-          <Button variant="outline" label={t("approval.allowOnce")} disabled={locked()} onPress={() => decide("allowOnce")} testID="approval-once" />
+          <Button variant="solid" label={t("approval.allowOnce")} disabled={locked()} onPress={() => decide("allowOnce")} testID="approval-once" />
         </View>
-      </ReviewPanel>
+      </Frame>
     </View>
   );
 }

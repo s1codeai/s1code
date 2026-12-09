@@ -21,7 +21,7 @@ for (const locale of ["en", "zh-CN"]) {
       await app.press(first ? "id:new-send" : "id:send");
       await app.waitUntil(() => app.texts().some(text => text.includes(result)), { timeout: 15000 });
     }
-    expect(app.texts()).toContain(locale === "en" ? "New Chat" : "新对话");
+    expect(app.texts()).toContain(locale === "en" ? "New chat" : "新对话");
   });
 }
 
