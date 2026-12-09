@@ -88,21 +88,29 @@ export type ContextMenuProps = {
 };
 
 export function ContextMenu(props: ContextMenuProps) {
+  const open = signal(false);
   return (
-    <BaseContextMenu
-      open={props.open}
-      offset={2}
-      trigger={props.trigger}
-      onOpenChange={(event) => props.onOpenChange?.(event.open)}
-      popupClass={`rounded-(--radius-menu) ${raised} p-[5px] shadow-lg transition-opacity duration-100`}
-      popupStartingClass="opacity-0"
-      popupEndingClass="opacity-0"
-      backdropClass="bg-scrim"
-    >
-      <View class="w-[200px]">{props.children}</View>
-    </BaseContextMenu>
+    <TriggerContext.Provider value={{ open: () => props.open ?? open() }}>
+      <BaseContextMenu
+        open={props.open}
+        offset={2}
+        trigger={props.trigger}
+        onOpenChange={(event) => {
+          open.set(event.open);
+          props.onOpenChange?.(event.open);
+        }}
+        popupClass={`rounded-(--radius-menu) ${raised} p-[5px] shadow-lg transition-opacity duration-100`}
+        popupStartingClass="opacity-0"
+        popupEndingClass="opacity-0"
+        backdropClass="bg-scrim"
+      >
+        <View class="w-[200px]">{props.children}</View>
+      </BaseContextMenu>
+    </TriggerContext.Provider>
   );
 }
+
+export const menuTriggerOpen = () => TriggerContext().open();
 
 export type HoverCardProps = {
   open: boolean;

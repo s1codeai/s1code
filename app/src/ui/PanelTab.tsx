@@ -3,6 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
+import { menuTriggerOpen } from "./Menu";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
@@ -23,13 +24,15 @@ export type PanelTabProps = {
 
 export function PanelTab(props: PanelTabProps) {
   const hovered = signal(false);
+  const closeHovered = signal(false);
   const showClose = () => hovered() || isNarrow();
+  const tooltip = () => (closeHovered() || menuTriggerOpen() ? undefined : props.tooltip);
   return (
     <BaseButton
       testID={props.testID}
       selected={props.selected}
       accessibilityLabel={props.label}
-      tooltip={props.tooltip}
+      tooltip={tooltip()}
       onPress={props.onPress}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
@@ -56,6 +59,8 @@ export function PanelTab(props: PanelTabProps) {
             testID={props.testID ? `${props.testID}-close` : undefined}
             accessibilityLabel={props.closeLabel}
             tooltip={props.closeLabel ? <Tip label={props.closeLabel} /> : undefined}
+            onMouseEnter={() => closeHovered.set(true)}
+            onMouseLeave={() => closeHovered.set(false)}
             onPress={props.onClose}
             class="size-4 items-center justify-center rounded-[4px] hover:bg-surface-3"
           >

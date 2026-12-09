@@ -97,3 +97,23 @@ test("a toast dismissed while hovered does not pause the next one", async () => 
   await app.hover("id:sidebar >> text:sandbox");
   await app.waitFor("id:toast", { state: "gone", timeout: 6000 });
 });
+
+test("a workbench tab hides its tooltip while its close button or context menu is in use", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.keyboard.press("mod+shift+d");
+  await app.waitFor("id:tab-changes");
+  const labels = () => app.count("text:Diff");
+  const resting = labels();
+  await app.hover("id:tab-changes");
+  await app.waitUntil(() => labels() > resting);
+  await app.hover("id:tab-changes-close");
+  await app.waitFor("text:Close");
+  await app.waitUntil(() => labels() === resting);
+  await app.hover("id:sidebar >> text:sandbox");
+  await app.hover("id:tab-changes");
+  await app.waitUntil(() => labels() > resting);
+  await app.rightClick("id:tab-changes");
+  await app.waitFor("id:tab-menu-close");
+  await app.waitUntil(() => labels() === resting);
+});
