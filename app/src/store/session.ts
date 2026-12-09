@@ -87,6 +87,10 @@ export function agentOf(agentId: string | null | undefined, envId: string) {
 export const isScratch = (project: ProjectView | undefined) => project?.kind === "scratch";
 export const projectKey = (project: ProjectView) => `${project.envId}/${project.projectId}`;
 export const workspaces = () => projectsSignal().filter((project) => !isScratch(project));
+export function projectGroups() {
+  projectsSignal();
+  return Client.projectGroups();
+}
 export const workspacesIn = (envId: string) => projectsByEnv.of(envId).filter((project) => !isScratch(project));
 export const scratchProjectIn = (envId: string) => projectsByEnv.of(envId).find((project) => isScratch(project));
 export const scratchProject = () => scratchProjectIn(LOCAL);

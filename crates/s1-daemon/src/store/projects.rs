@@ -24,6 +24,7 @@ impl Store {
             name: name.to_owned(),
             workspace_root: workspace_root.to_owned(),
             kind: ProjectKind::Workspace,
+            repository_identity: None,
             default_agent_id: default_agent_id.map(str::to_owned),
             worktree_sparse_patterns_path: None,
             created_at: at,

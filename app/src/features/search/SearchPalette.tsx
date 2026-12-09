@@ -7,8 +7,8 @@ import { detailsOpen, toggleDetails } from "../../shared/layout";
 import { focusWorktreeSettings, openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
 import { openWorkbench, toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
-import { currentThread, currentThreadId, isComposingNew, newThreadProject, startNewThread, startNewThreadHere } from "../../store/selection";
-import { LOCAL, agentsIn, environmentOf, environments, isLive, projectKey, projectOf, source, threads, workspaces } from "../../store/session";
+import { currentThread, currentThreadId, isComposingNew, newThreadProject, preferredGroupProject, startNewThread, startNewThreadHere } from "../../store/selection";
+import { LOCAL, agentsIn, environmentOf, environments, isLive, projectGroups, projectOf, source, threads } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
@@ -66,17 +66,20 @@ function chatCommands(): PaletteCommand[] {
 }
 
 function workspaceCommands(): PaletteCommand[] {
-  return workspaces().map((project) => ({
-    id: `workspace:${projectKey(project)}`,
-    label: project.envId === LOCAL
-      ? t("sidebar.newChatIn", { name: project.name })
-      : t("sidebar.newChatInOn", { name: project.name, env: environmentName(environmentOf(project.envId)) }),
-    keywords: [project.name, project.workspaceRoot],
-    group: t("search.workspaces"),
-    disabled: source() === "pending",
-    icon: "folder",
-    run: () => startNewThread({ envId: project.envId, projectId: project.projectId }),
-  }));
+  return projectGroups().map((group) => {
+    const project = preferredGroupProject(group);
+    return {
+      id: `workspace:${group.key}`,
+      label: project.envId === LOCAL
+        ? t("sidebar.newChatIn", { name: group.name })
+        : t("sidebar.newChatInOn", { name: group.name, env: environmentName(environmentOf(project.envId), project.envId) }),
+      keywords: group.members.flatMap((member) => [member.name, member.workspaceRoot, environmentName(environmentOf(member.envId), member.envId)]),
+      group: t("search.workspaces"),
+      disabled: source() === "pending",
+      icon: "folder",
+      run: () => startNewThread(project),
+    };
+  });
 }
 
 function providerCommands(): PaletteCommand[] {

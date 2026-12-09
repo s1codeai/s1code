@@ -38,6 +38,15 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "project-grouping",
+        pattern: r"\bfn build_project_groups\b",
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/project_grouping.rs"],
+        fix: "use the shared repository grouping in client-core",
+    },
+    Home {
         name: "daemon-runtime-artifact-lock",
         pattern: r#""runtime-artifacts\.lock""#,
         scan: &["crates/s1-daemon/src"],

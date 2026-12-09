@@ -3,7 +3,7 @@ import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
 import { threadModel } from "./models";
 import { agentsIn, allThreads, connect, environmentOf, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
-import type { ForgeListKind, ModelSelectionView, ProjectView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
+import type { ForgeListKind, ModelSelectionView, ProjectGroupView, ProjectView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
 
 export const forgePage = signal<ForgeListKind | null>(null);
 
@@ -85,6 +85,14 @@ export function startNewThread(target?: ProjectTarget, providerId?: string) {
     mainFeed.close();
     composingNew.set(true);
   });
+}
+
+export function preferredGroupProject(group: ProjectGroupView) {
+  const viewed = currentThread();
+  const target = viewed ?? newThreadTarget();
+  return group.members.find((project) => project.projectId === target.projectId && project.envId === target.envId)
+    ?? group.targets.find((project) => project.envId === target.envId)
+    ?? group.representative;
 }
 
 export function startNewThreadHere() {

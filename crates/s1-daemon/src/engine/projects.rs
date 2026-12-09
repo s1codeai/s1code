@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use s1_protocol::event::EnvEvent;
-use s1_protocol::ids::ThreadId;
+use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::{ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::ops::{ProjectCreateParams, ProjectRef, ProjectUpdateParams};
 use s1_protocol::workbench::ProjectWorktreeRefs;
@@ -10,6 +10,41 @@ use s1_protocol::{ErrorCode, RpcError};
 use super::Engine;
 
 impl Engine {
+    pub(super) async fn snapshot_projects(&self) -> Result<Vec<ProjectSummary>, RpcError> {
+        let mut projects = self.store().projects()?;
+        let mut queries = tokio::task::JoinSet::new();
+        for batch in projects.chunks_mut(8) {
+            for (index, project) in batch
+                .iter()
+                .enumerate()
+                .filter(|(_, project)| !project.is_scratch())
+            {
+                let git = self.git_at(Path::new(&project.workspace_root));
+                queries.spawn(async move { (index, git.repository_identity().await) });
+            }
+            while let Some(resolved) = queries.join_next().await {
+                let (index, identity) = resolved.map_err(RpcError::internal)?;
+                batch[index].repository_identity = identity;
+            }
+        }
+        Ok(projects)
+    }
+
+    pub(crate) async fn refresh_project_repository_identity(&self, id: &ProjectId, root: &Path) {
+        let identity = self.git_at(root).repository_identity().await;
+        match self.store().project(id) {
+            Ok(mut project) => {
+                project.repository_identity = identity;
+                self.hub()
+                    .publish_env(&EnvEvent::ProjectUpserted { project });
+            }
+            Err(crate::store::StoreError::NotFound(_)) => {}
+            Err(error) => {
+                tracing::warn!(project = %id, %error, "could not refresh project repository identity")
+            }
+        }
+    }
+
     pub async fn ensure_scratch_project(&self) -> Result<ProjectSummary, RpcError> {
         let ensured = crate::scratch::ensure_project(self.store(), &self.home(), now_ms()).await?;
         if ensured.changed {
@@ -46,7 +81,7 @@ impl Engine {
         }
     }
 
-    pub(crate) fn create_project(
+    pub(crate) async fn create_project(
         &self,
         params: ProjectCreateParams,
     ) -> Result<ProjectSummary, RpcError> {
@@ -57,19 +92,21 @@ impl Engine {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| root.clone())
         });
-        let project = self.store().create_project(
+        let identity = self.git_at(Path::new(&root)).repository_identity().await;
+        let mut project = self.store().create_project(
             &root,
             &name,
             params.default_agent_id.as_deref(),
             now_ms(),
         )?;
+        project.repository_identity = identity;
         self.hub().publish_env(&EnvEvent::ProjectUpserted {
             project: project.clone(),
         });
         Ok(project)
     }
 
-    pub(crate) fn update_project(
+    pub(crate) async fn update_project(
         &self,
         params: ProjectUpdateParams,
     ) -> Result<ProjectSummary, RpcError> {
@@ -82,9 +119,8 @@ impl Engine {
         if name.is_some_and(str::is_empty) {
             return Err(RpcError::invalid_params("name is empty"));
         }
-        if (name.is_some() || sparse.is_some())
-            && self.store().project(&params.project_id)?.is_scratch()
-        {
+        let existing = self.store().project(&params.project_id)?;
+        if (name.is_some() || sparse.is_some()) && existing.is_scratch() {
             return Err(scratch_refused());
         }
         if let Some(agent) = params.default_agent_id.as_deref().filter(|a| !a.is_empty())
@@ -92,13 +128,21 @@ impl Engine {
         {
             return Err(RpcError::new(ErrorCode::AgentNotFound).with("agent_id", agent));
         }
-        let project = self.store().update_project(
+        let identity = if existing.is_scratch() {
+            None
+        } else {
+            self.git_at(Path::new(&existing.workspace_root))
+                .repository_identity()
+                .await
+        };
+        let mut project = self.store().update_project(
             &params.project_id,
             name,
             params.default_agent_id.as_deref(),
             sparse.as_ref().map(|value| value.as_deref()),
             now_ms(),
         )?;
+        project.repository_identity = identity;
         self.hub().publish_env(&EnvEvent::ProjectUpserted {
             project: project.clone(),
         });
