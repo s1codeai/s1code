@@ -1197,7 +1197,11 @@ async fn launch_and_create_threads_follow_t3() {
     assert_eq!(thread.created_by, s1_protocol::model::Actor::Agent);
     let worktree = thread.worktree_path.clone().unwrap();
     let managed = std::fs::canonicalize(home.path().join("worktrees")).unwrap();
-    assert!(std::path::Path::new(&worktree).starts_with(managed));
+    assert!(
+        std::fs::canonicalize(&worktree)
+            .unwrap()
+            .starts_with(managed)
+    );
     assert!(thread.branch.as_deref().unwrap().starts_with("s1code/"));
     let replay = call(
         &h,

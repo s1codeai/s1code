@@ -774,7 +774,10 @@ mod tests {
         assert!(Arc::ptr_eq(&work, &again));
         assert_eq!(command.program, "codex");
         assert_eq!(work_command.program, "/opt/codex-work");
-        assert_eq!(work_command.env["CODEX_HOME"], "/Users/me/work-codex");
+        assert_eq!(
+            Path::new(&work_command.env["CODEX_HOME"]),
+            PathBuf::from("/Users/me").join("work-codex")
+        );
     }
 
     #[tokio::test]
@@ -807,12 +810,18 @@ mod tests {
         let recorded = calls.lock().unwrap().clone();
         assert_eq!(recorded.len(), 1);
         let (program, args, probe_env) = &recorded[0];
-        assert_eq!(program, "/Users/me/bin/claude");
+        assert_eq!(
+            Path::new(program),
+            PathBuf::from("/Users/me").join("bin/claude")
+        );
         assert_eq!(
             args,
             &vec!["--fallback-model".to_owned(), "sonnet".to_owned()]
         );
-        assert_eq!(probe_env["CLAUDE_CONFIG_DIR"], "/Users/me/.claude-work");
+        assert_eq!(
+            Path::new(&probe_env["CLAUDE_CONFIG_DIR"]),
+            PathBuf::from("/Users/me").join(".claude-work")
+        );
         assert_eq!(probe_env["FOO"], "bar");
         let agents = launcher.agents();
         let claude = agents.iter().find(|a| a.agent_id == "claude").unwrap();

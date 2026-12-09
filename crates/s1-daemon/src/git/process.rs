@@ -454,7 +454,9 @@ fn config_count(text: &str) -> Option<usize> {
 
 fn spawn_error(err: io::Error, cwd: &Path) -> GitProcessError {
     match err.kind() {
-        io::ErrorKind::NotFound if !cwd.is_dir() => GitProcessError::MissingCwd,
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory if !cwd.is_dir() => {
+            GitProcessError::MissingCwd
+        }
         io::ErrorKind::NotFound => GitProcessError::NotInstalled,
         _ => GitProcessError::Spawn(err),
     }

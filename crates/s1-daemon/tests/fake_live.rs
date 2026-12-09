@@ -2005,7 +2005,7 @@ async fn fake_worktree_writes_in_two_separate_managed_checkouts() {
     for task in tasks {
         let child = store.thread(&task.child_thread_id.unwrap()).unwrap();
         let path = PathBuf::from(child.worktree_path.unwrap());
-        assert!(path.starts_with(&root));
+        assert!(std::fs::canonicalize(&path).unwrap().starts_with(&root));
         contents.insert(std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap());
         paths.insert(path);
     }
@@ -3294,7 +3294,11 @@ async fn worktrees_at_current_and_previous_roots_keep_edits_isolated() {
         let reply = h.engine.handle(&create).await.unwrap();
         let created: s1_protocol::ThreadSummary = serde_json::from_value(reply).unwrap();
         let path = PathBuf::from(created.worktree_path.unwrap());
-        assert!(path.starts_with(directory.canonicalize().unwrap()));
+        assert!(
+            std::fs::canonicalize(&path)
+                .unwrap()
+                .starts_with(directory.canonicalize().unwrap())
+        );
         let mut events = h.engine.hub().subscribe_thread(&created.thread_id);
         h.engine
             .send_message(

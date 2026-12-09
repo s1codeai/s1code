@@ -739,6 +739,7 @@ pub(crate) mod tests {
     pub async fn repository(commit: bool) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         git(dir.path(), &["init", "-q", "-b", "main"]).await;
+        git(dir.path(), &["config", "core.autocrlf", "false"]).await;
         std::fs::write(dir.path().join(".gitignore"), "ignored.log\n").unwrap();
         std::fs::write(dir.path().join("kept.txt"), "kept\n").unwrap();
         std::fs::write(dir.path().join("staged.txt"), "one\n").unwrap();

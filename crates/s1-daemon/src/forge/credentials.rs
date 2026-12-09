@@ -10,6 +10,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use tokio::time::Instant;
 
 use super::{Error, GitHubHost};
+use crate::agent::path::find_executable;
 use crate::git::process::{GitCommand, GitProcessError};
 use crate::sync::LockExt;
 
@@ -166,6 +167,9 @@ impl Credentials {
     }
 
     async fn fetch(&self, host: &GitHubHost, env: &Env) -> Result<Held, Error> {
+        if find_executable("gh", self.path().as_deref()).is_none() {
+            return Err(Error::CliMissing);
+        }
         let output = self
             .gh(env)
             .args(["auth", "token", "--hostname", host.as_str()])

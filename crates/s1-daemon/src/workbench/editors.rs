@@ -306,9 +306,18 @@ mod tests {
         );
         let none = Detected::default();
         let reveal = command(EditorKind::Finder, &none, root, Some(file), None).unwrap();
-        assert_eq!(args(&reveal), vec!["-R", "/ws/a.rs"]);
         let term = command(EditorKind::Terminal, &none, root, Some(file), None).unwrap();
-        assert_eq!(args(&term), vec!["-a", "Terminal", "/ws"]);
+        #[cfg(windows)]
+        {
+            assert_eq!(reveal.program, PathBuf::from("explorer.exe"));
+            assert_eq!(args(&reveal), vec!["/select,/ws/a.rs"]);
+            assert_eq!(term.program, PathBuf::from("cmd.exe"));
+        }
+        #[cfg(not(windows))]
+        {
+            assert_eq!(args(&reveal), vec!["-R", "/ws/a.rs"]);
+            assert_eq!(args(&term), vec!["-a", "Terminal", "/ws"]);
+        }
         assert!(command(EditorKind::Zed, &none, root, None, None).is_none());
     }
 

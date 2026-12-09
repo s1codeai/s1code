@@ -276,8 +276,11 @@ async fn vcs_ref_pages_search_filter_refresh_and_describe_worktrees() {
     assert_eq!(first.refs[0].name, "feat");
     assert!(first.refs[0].current);
     assert_eq!(
-        first.refs[0].worktree_path.as_deref().map(Path::new),
-        Some(root.canonicalize().unwrap().as_path())
+        first.refs[0]
+            .worktree_path
+            .as_deref()
+            .map(|p| std::fs::canonicalize(p).unwrap()),
+        Some(root.canonicalize().unwrap())
     );
     let second = h
         .list_refs(|params| {
@@ -297,8 +300,11 @@ async fn vcs_ref_pages_search_filter_refresh_and_describe_worktrees() {
         .await;
     assert_eq!(search.total_count, 1);
     assert_eq!(
-        search.refs[0].worktree_path.as_deref().map(Path::new),
-        Some(linked.canonicalize().unwrap().as_path())
+        search.refs[0]
+            .worktree_path
+            .as_deref()
+            .map(|p| std::fs::canonicalize(p).unwrap()),
+        Some(linked.canonicalize().unwrap())
     );
     assert!(!search.refs[0].current);
 
@@ -662,8 +668,11 @@ async fn picker_reuses_a_verified_worktree_and_remembers_intentional_local_branc
         .unwrap();
     let selected = h.branch_update(Some("topic")).await;
     assert_eq!(
-        selected.worktree_path.as_deref().map(Path::new),
-        Some(linked.canonicalize().unwrap().as_path())
+        selected
+            .worktree_path
+            .as_deref()
+            .map(|p| std::fs::canonicalize(p).unwrap()),
+        Some(linked.canonicalize().unwrap())
     );
     h.client.request::<ThreadSelectBranch>(&main).await.unwrap();
     let selected = h.branch_update(Some("main")).await;

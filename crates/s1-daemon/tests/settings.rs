@@ -1000,7 +1000,11 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
                 .await
                 .unwrap();
             let path = std::path::PathBuf::from(thread.worktree_path.unwrap());
-            assert!(path.starts_with(std::fs::canonicalize(value).unwrap()));
+            assert!(
+                std::fs::canonicalize(&path)
+                    .unwrap()
+                    .starts_with(std::fs::canonicalize(value).unwrap())
+            );
             created.push(path);
         }
     }

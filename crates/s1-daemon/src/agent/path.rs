@@ -171,14 +171,16 @@ mod tests {
     fn agent_home_reads_the_variable_or_the_fallback() {
         let env: Env = [("HOME".to_owned(), "/Users/me".to_owned())].into();
         assert_eq!(
-            agent_home(AgentKind::Codex, &env).as_deref(),
-            Some("/Users/me/.codex")
+            agent_home(AgentKind::Codex, &env).as_deref().map(Path::new),
+            Some(PathBuf::from("/Users/me").join(".codex").as_path())
         );
         let mut configured = env.clone();
         configured.insert("CLAUDE_CONFIG_DIR".into(), "~/work".into());
         assert_eq!(
-            agent_home(AgentKind::Claude, &configured).as_deref(),
-            Some("/Users/me/work")
+            agent_home(AgentKind::Claude, &configured)
+                .as_deref()
+                .map(Path::new),
+            Some(PathBuf::from("/Users/me").join("work").as_path())
         );
         assert_eq!(agent_home(AgentKind::Agy, &env), None);
     }

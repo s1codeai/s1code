@@ -76,7 +76,10 @@ pub fn prepare(shared: &Path, shadow: &Path) -> Result<()> {
         match create_symlink(&target, &link) {
             Ok(()) => {}
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                if fs::read_link(&link).is_ok_and(|existing| shadow.join(existing) == target) {
+                if fs::read_link(&link).is_ok_and(|existing| {
+                    shadow.join(&existing) == target
+                        || fs::canonicalize(&link).is_ok_and(|resolved| resolved == target)
+                }) {
                     continue;
                 }
                 return Err(conflict(&link));

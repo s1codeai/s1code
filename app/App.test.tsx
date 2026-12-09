@@ -892,6 +892,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.type("id:picker-search", "context");
+    await app.waitFor("id:model-context", { timeout: 10000 });
     await app.press("id:model-context");
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
@@ -948,6 +949,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.type("id:picker-search", "context");
+    await app.waitFor("id:model-context", { timeout: 10000 });
     await app.press("id:model-context");
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
