@@ -352,10 +352,7 @@ async fn running_executables(_root: &Path) -> Result<Vec<PathBuf>> {
                 if matches!(
                     error.kind(),
                     io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
-                ) =>
-            {
-                ()
-            }
+                ) => {}
             Err(error) => return Err(error).with_context(|| entry.path().display().to_string()),
         }
     }
