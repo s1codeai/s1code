@@ -4924,6 +4924,7 @@ dependencies = [
  "ring",
  "s1-protocol",
  "s1-transport",
+ "semver",
  "serde",
  "serde_json",
  "serde_urlencoded",
@@ -4970,6 +4971,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "futures",
+ "nix",
  "s1-wire",
  "serde",
  "serde_json",

@@ -22,7 +22,11 @@ impl Engine {
         });
     }
 
-    fn apply_settings_change(self: &Arc<Self>, change: crate::settings::Change) {
+    fn apply_settings_change(
+        self: &Arc<Self>,
+        change: crate::settings::Change,
+        checks_changed: bool,
+    ) {
         self.shared
             .fetches
             .set_interval(change.settings.git.automatic_git_fetch_interval);
@@ -50,11 +54,15 @@ impl Engine {
         if change.maintenance {
             self.health_interval_changed.notify_one();
         }
-        if !change.relaunch.is_empty() {
+        let recheck_all = checks_changed && change.settings.maintenance.agent_update_checks();
+        if recheck_all {
+            self.launcher().maintenance.reset_checks();
+        }
+        if recheck_all || !change.relaunch.is_empty() {
             let engine = self.clone();
-            let ids = change.relaunch.clone();
+            let ids = (!recheck_all).then_some(change.relaunch);
             tokio::spawn(async move {
-                engine.run_provider_checks(Some(ids)).await;
+                engine.run_provider_checks(ids).await;
             });
         }
     }
@@ -108,6 +116,7 @@ impl Engine {
     }
 
     pub(crate) async fn refresh_all_agents(&self) -> Result<Vec<AgentInfo>, RpcError> {
+        self.launcher().maintenance.reset_checks();
         self.launcher().forget_catalogs();
         self.refresh_agents().await;
         Ok(self.agents())
@@ -122,6 +131,7 @@ impl Engine {
                 RpcError::new(ErrorCode::AgentNotFound).with("agent_id", params.instance_id)
             );
         }
+        self.launcher().maintenance.reset_checks();
         self.launcher().forget_catalogs();
         self.run_provider_checks(Some(vec![params.instance_id]))
             .await;
@@ -193,6 +203,7 @@ impl Engine {
                     ..Default::default()
                 };
         let _update = self.settings_updates.locked();
+        let checked = self.settings().maintenance.agent_update_checks();
         let change = self
             .shared
             .launcher
@@ -204,7 +215,10 @@ impl Engine {
                 settings: Box::new(settings.clone()),
             });
         } else {
-            self.apply_settings_change(change);
+            self.apply_settings_change(
+                change,
+                checked != settings.maintenance.agent_update_checks(),
+            );
         }
         Ok(settings)
     }

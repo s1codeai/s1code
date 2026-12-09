@@ -2,6 +2,7 @@ mod context;
 mod development;
 mod display;
 mod github;
+pub mod maintenance;
 mod orchestration;
 mod sandbox;
 mod scenarios;

@@ -150,3 +150,28 @@ pub(crate) async fn run_bounded(
         stderr: String::from_utf8(stderr.bytes)?,
     })
 }
+
+pub(crate) fn service_child(
+    program: &Path,
+    home: &Path,
+    socket: &Path,
+    bind: std::net::SocketAddr,
+    context_variable: &str,
+    context: &str,
+    channel: std::os::unix::net::UnixStream,
+) -> io::Result<Child> {
+    let channel: std::os::fd::OwnedFd = channel.into();
+    Command::new(program)
+        .arg("--home")
+        .arg(home)
+        .arg("--socket")
+        .arg(socket)
+        .arg("serve")
+        .arg("--remote-bind")
+        .arg(bind.to_string())
+        .env(context_variable, context)
+        .stdin(Stdio::from(channel))
+        .process_group(0)
+        .kill_on_drop(true)
+        .spawn()
+}

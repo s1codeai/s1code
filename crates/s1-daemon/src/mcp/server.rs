@@ -18,9 +18,7 @@ use crate::engine::Engine;
 
 type Service = StreamableHttpService<Handler, NeverSessionManager>;
 
-pub async fn start(engine: Arc<Engine>) -> std::io::Result<String> {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
-    let port = listener.local_addr()?.port();
+pub(super) fn start(engine: Arc<Engine>, listener: TcpListener, port: u16) -> String {
     let endpoint = format!("http://127.0.0.1:{port}/mcp");
     let factory_engine = engine.clone();
     let service: Service = StreamableHttpService::new(
@@ -62,7 +60,7 @@ pub async fn start(engine: Arc<Engine>) -> std::io::Result<String> {
             });
         }
     });
-    Ok(endpoint)
+    endpoint
 }
 
 fn plain(status: StatusCode, body: &'static str) -> Response<BoxBody<Bytes, Infallible>> {

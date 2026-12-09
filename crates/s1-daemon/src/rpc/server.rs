@@ -3,8 +3,9 @@ use std::sync::Arc;
 
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
-    Empty, EnvSubscribe, Hello, HistoryPage, TerminalAttach, TerminalDetach, ThreadHistory,
-    ThreadSubscribe, ThreadSubscription, ThreadUnsubscribe,
+    DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonUpdate, Empty, EnvSubscribe, Hello,
+    HistoryPage, TerminalAttach, TerminalDetach, ThreadHistory, ThreadSubscribe,
+    ThreadSubscription, ThreadUnsubscribe,
 };
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
 use s1_protocol::{ErrorCode, RpcError};
@@ -78,13 +79,38 @@ pub async fn handle_as(
     principal: Principal,
     invalid: impl Future<Output = ()>,
 ) {
+    handle(engine, conn, principal, invalid, false).await;
+}
+
+pub(crate) async fn handle(
+    engine: Arc<Engine>,
+    conn: Connection,
+    principal: Principal,
+    invalid: impl Future<Output = ()>,
+    maintenance: bool,
+) {
     tokio::pin!(invalid);
     let (mut writer, mut reader) = conn.split();
     let (out, mut out_rx) = mpsc::channel::<ServerMessage>(128);
+    let (handoffs, mut handoff_rx) = mpsc::channel::<(ServerMessage, String)>(1);
+    let response_engine = engine.clone();
     let writer_task = tokio::spawn(async move {
-        while let Some(message) = out_rx.recv().await {
-            if writer.send_json(&message).await.is_err() {
-                break;
+        loop {
+            tokio::select! {
+                message = out_rx.recv() => {
+                    let Some(message) = message else { break; };
+                    if writer.send_json(&message).await.is_err() {
+                        break;
+                    }
+                }
+                handoff = handoff_rx.recv() => {
+                    let Some((message, id)) = handoff else { break; };
+                    let result = writer.send_json(&message).await;
+                    response_engine.update_response_written(id).await;
+                    if result.is_err() {
+                        break;
+                    }
+                }
             }
         }
     });
@@ -93,8 +119,11 @@ pub async fn handle_as(
     let mut client = Client {
         engine,
         out,
+        handoffs,
         operations: Arc::new(tokio::sync::Semaphore::new(16)),
         greeted: false,
+        incompatible: false,
+        maintenance,
         principal,
         subscriptions: HashMap::new(),
         lagged: lagged.clone(),
@@ -138,7 +167,10 @@ struct Client {
     engine: Arc<Engine>,
     out: mpsc::Sender<ServerMessage>,
     operations: Arc<tokio::sync::Semaphore>,
+    handoffs: mpsc::Sender<(ServerMessage, String)>,
     greeted: bool,
+    incompatible: bool,
+    maintenance: bool,
     principal: Principal,
     subscriptions: HashMap<StreamId, JoinHandle<()>>,
     lagged: Arc<Notify>,
@@ -180,8 +212,25 @@ impl Client {
         }
     }
 
+    fn permits_op(&self, op: &str) -> bool {
+        if op == Hello::NAME || self.greeted && !self.maintenance {
+            return true;
+        }
+        if self.incompatible
+            && matches!(self.principal, Principal::LocalOwner)
+            && op == DaemonRestart::NAME
+        {
+            return true;
+        }
+        (self.incompatible || self.maintenance && self.greeted)
+            && matches!(
+                op,
+                DaemonInfoGet::NAME | DaemonReleaseGet::NAME | DaemonUpdate::NAME
+            )
+    }
+
     async fn on_request(&mut self, request: Request) {
-        if !self.greeted && request.op != Hello::NAME {
+        if !self.permits_op(&request.op) {
             self.reply(
                 &request.id,
                 Err(RpcError::new(ErrorCode::HandshakeRequired)),
@@ -347,29 +396,70 @@ impl Client {
         };
         let engine = self.engine.clone();
         let out = self.out.downgrade();
+        let handoffs = self.handoffs.downgrade();
         tokio::spawn(async move {
             let _permits = permits;
             if out.strong_count() == 0 {
                 return;
             }
             let result = SETUP_OWNER.scope(owner, engine.handle(&request)).await;
-            if let Some(out) = out.upgrade() {
-                let _ = out.send(response(&request.id, result)).await;
+            let update_id = (request.op == DaemonUpdate::NAME)
+                .then(|| {
+                    result
+                        .as_ref()
+                        .ok()?
+                        .get("update_id")?
+                        .as_str()
+                        .map(str::to_owned)
+                })
+                .flatten();
+            let response = response(&request.id, result);
+            if let Some(id) = update_id {
+                if let Some(handoffs) = handoffs.upgrade() {
+                    let _ = handoffs.send((response, id)).await;
+                }
+            } else if let Some(out) = out.upgrade() {
+                let _ = out.send(response).await;
             }
         });
     }
 
     fn hello(&mut self, request: &Request) {
+        use s1_protocol::{PROTOCOL_VERSION, remote::Scope, update::ProtocolMismatchData};
+        let restrict = |update: &mut s1_protocol::update::UpdateCapabilities| {
+            if let Principal::PairedClient { grants, .. } = &self.principal {
+                update.agent_update_denied = !grants.contains(Scope::Providers);
+                update.daemon_update_denied = !grants.contains(Scope::Maintain);
+            }
+        };
         let result = request
             .params::<Hello>()
             .and_then(|p| self.engine.hello(p))
+            .map_err(|error| {
+                if error.code != ErrorCode::ProtocolMismatch {
+                    return error;
+                }
+                let mut update = self.engine.update_capabilities();
+                restrict(&mut update);
+                ProtocolMismatchData {
+                    daemon_version: s1_protocol::update::VERSION.to_owned(),
+                    protocol_version: PROTOCOL_VERSION,
+                    update,
+                }
+                .add_to_error(error)
+                .unwrap_or_else(RpcError::internal)
+            })
             .and_then(|mut hello| {
                 if let Principal::PairedClient { grants, .. } = &self.principal {
-                    hello.settings_write = grants.contains(s1_protocol::remote::Scope::Settings);
+                    hello.settings_write = grants.contains(Scope::Settings);
                 }
+                restrict(&mut hello.update);
                 serde_json::to_value(hello).map_err(RpcError::internal)
             });
         self.greeted = result.is_ok();
+        self.incompatible = result
+            .as_ref()
+            .is_err_and(|error| error.code == ErrorCode::ProtocolMismatch);
         self.reply(&request.id, result);
     }
 

@@ -9,7 +9,7 @@ import type { ConnectEnvironmentView, EnvironmentView } from "../../store/types"
 import { Glyph } from "../../ui/Glyph";
 import { IconButton } from "../../ui/IconButton";
 import { Segmented } from "../../ui/Segmented";
-import { SettingCard, SettingGroup, SettingsHeader } from "../../ui/Setting";
+import { SettingCard, SettingGroup, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
 import { targetRow } from "../settings/navigation";
 import { Row, settingText } from "../settings/rows";
@@ -17,6 +17,7 @@ import { CloudRow } from "./CloudRow";
 import { RemoteActions, RemoteBody, RemoveUnlinked } from "./EnvironmentDetails";
 import { EnvironmentsMap } from "./map/EnvironmentsMap";
 import { relayStatus, type RelayAvailability } from "./map/relayAvailability";
+import { FleetUpdateButton, MachineUpdateButton, UpdateSubtitle } from "../updates/SettingsUpdates";
 import { RemoteStatus } from "./RemoteStatus";
 
 type Mode = "map" | "list";
@@ -26,8 +27,8 @@ const expanded = signal(new Set<string>());
 
 export const remoteEntry = (env: EnvironmentView) => settingText("settings.group.remote", { scope: env.envId, label: environmentName(env) });
 
-function RemoteRow(props: { env: EnvironmentView }) {
-  const open = () => expanded().has(props.env.envId);
+function RemoteRow(props: { env: EnvironmentView; details?: boolean }) {
+  const open = () => props.details || expanded().has(props.env.envId);
   return (
     <Row
       entry={remoteEntry(props.env)}
@@ -36,52 +37,40 @@ function RemoteRow(props: { env: EnvironmentView }) {
       detail={
         <View class="items-start">
           <RemoteStatus env={props.env} />
-          <RemoveUnlinked env={props.env} />
+          <UpdateSubtitle envId={props.env.envId} version />
         </View>
       }
       body={open() ? <RemoteBody env={props.env} /> : undefined}
     >
-      <RemoteActions env={props.env}>
-        <IconButton
-          icon={open() ? "chevron-down" : "chevron-right"}
-          size={26}
-          iconSize={14}
-          label={open() ? t("remote.hideDetails") : t("remote.showDetails")}
-          onPress={() => expanded.update((current) => toggled(current, props.env.envId))}
-          testID={`env-remote-toggle-${props.env.envId}`}
-        />
+      <RemoveUnlinked env={props.env} />
+      <RemoteActions env={props.env} details={props.details}>
+        <MachineUpdateButton envId={props.env.envId} />
+        <If when={!props.details}>
+          <IconButton
+            icon={open() ? "chevron-down" : "chevron-right"}
+            size={26}
+            iconSize={14}
+            label={open() ? t("remote.hideDetails") : t("remote.showDetails")}
+            onPress={() => expanded.update((current) => toggled(current, props.env.envId))}
+            testID={`env-remote-toggle-${props.env.envId}`}
+          />
+        </If>
       </RemoteActions>
     </Row>
   );
 }
 
-function RemoteDetails(props: { env: EnvironmentView }) {
-  return (
-    <View class="min-w-0 gap-3 p-3">
-      <View class="min-w-0 gap-0.5">
-        <Txt weight="semibold" shrink>{environmentName(props.env)}</Txt>
-        <RemoteStatus env={props.env} />
-      </View>
-      <View class="flex-row flex-wrap items-center gap-1.5">
-        <RemoteActions env={props.env} details />
-        <RemoveUnlinked env={props.env} />
-      </View>
-      <RemoteBody env={props.env} />
-    </View>
-  );
-}
-
 function OfferedDetails(props: { env: ConnectEnvironmentView; availability?: RelayAvailability }) {
-  const status = () => relayStatus(props.availability);
+  const status = () => relayStatus(props.availability, true);
   return (
-    <View class="gap-1 p-3">
-      <Txt weight="semibold">{props.env.label}</Txt>
-      <View class="min-w-0 flex-row items-center gap-1">
-        <Glyph kind={status().glyph} />
-        <Txt size="small" tone="3" shrink>{status().text}</Txt>
-      </View>
-      <If when={status().reason}>{(reason) => <Txt size="small" tone="destructive" shrink>{reason()}</Txt>}</If>
-    </View>
+    <SettingRow
+      title={props.env.label}
+      description={status().reason ?? undefined}
+      leading={<Glyph kind={status().glyph} />}
+      testID={`env-offered-${props.env.envId}`}
+    >
+      <Txt size="small" tone="3" lines={1}>{status().text}</Txt>
+    </SettingRow>
   );
 }
 
@@ -90,8 +79,10 @@ export function EnvironmentsSection(props: {
   remote: EnvironmentView[];
   cloud: ConnectEnvironmentView[];
   relayAvailability: ReadonlyMap<string, RelayAvailability>;
-  localDetails: (stacked: boolean) => JSX.Element;
+  localDetails: () => JSX.Element;
   add: JSX.Element;
+  account?: JSX.Element;
+  onAdd?: () => void;
 }) {
   const width = signal(0);
   const picked = signal<Mode | null>(null);
@@ -103,7 +94,6 @@ export function EnvironmentsSection(props: {
     reveal.frame(() => detailsView?.reveal({ vertical: "nearest", animated: false }));
   };
   const roomForMap = () => width() >= 600;
-  const sidePanel = () => width() >= 840;
   const showMap = () => roomForMap() && picked() !== "list";
   const pinned = computed(() => props.remote.filter((env) => env.pinned));
   const others = computed(() => props.remote.filter((env) => !env.pinned));
@@ -116,28 +106,30 @@ export function EnvironmentsSection(props: {
   });
   return (
     <View onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <View class="flex-row flex-wrap items-center justify-between gap-2 pb-3">
-        <View class="min-w-[240px] flex-1">
-          <SettingsHeader title={t("settings.page.environment")} description={t("settings.environmentHint")} />
-        </View>
-        <View class="shrink-0 flex-row items-center gap-2 px-2">
-          <If when={roomForMap()}>
-            <Segmented<Mode>
-              label={t("env.map.view")}
-              value={showMap() ? "map" : "list"}
-              options={[
-                { value: "map", label: t("env.map.mode"), testID: "env-show-map" },
-                { value: "list", label: t("env.map.list"), testID: "env-show-list" },
-              ]}
-              onChange={(value) => picked.set(value)}
-            />
-          </If>
-          {props.add}
-        </View>
-      </View>
+      <SettingsHeader
+        title={t("settings.page.environment")}
+        trailing={
+          <>
+            <If when={roomForMap()}>
+              <Segmented<Mode>
+                label={t("env.map.view")}
+                value={showMap() ? "map" : "list"}
+                options={[
+                  { value: "map", label: t("env.map.mode"), testID: "env-show-map" },
+                  { value: "list", label: t("env.map.list"), testID: "env-show-list" },
+                ]}
+                onChange={(value) => picked.set(value)}
+              />
+            </If>
+            <FleetUpdateButton />
+            {props.add}
+          </>
+        }
+      />
+      {props.account}
       <If when={showMap()} else={
         <View testID="env-list">
-          <SettingCard>{props.localDetails(false)}</SettingCard>
+          <SettingGroup label={t("settings.env.thisMac")}>{props.localDetails()}</SettingGroup>
           <If when={pinned().length > 0}>
             <SettingGroup label={t("env.pinned")} testID="env-pinned-group">
               <Each of={pinned()} key={(env) => env.envId}>{(env) => <RemoteRow env={env()} />}</Each>
@@ -155,25 +147,24 @@ export function EnvironmentsSection(props: {
           </SettingGroup>
         </View>
       }>
-        <View class="gap-3" classList={{ "flex-row items-start": sidePanel() }}>
-          <View class="min-w-0" classList={{ "flex-1": sidePanel() }}>
-            <EnvironmentsMap
-              local={props.local}
-              remote={[...pinned(), ...others()]}
-              cloud={props.cloud}
-              availability={props.relayAvailability}
-              selected={activeId()}
-              onSelect={select}
-            />
-          </View>
-          <View testID="env-map-details" ref={(view) => { detailsView = view; }} class="min-w-0" classList={{ "w-[310px] shrink-0": sidePanel() }}>
+        <View class="gap-3 pt-5">
+          <EnvironmentsMap
+            local={props.local}
+            remote={[...pinned(), ...others()]}
+            cloud={props.cloud}
+            availability={props.relayAvailability}
+            selected={activeId()}
+            onSelect={select}
+            onAdd={props.onAdd}
+          />
+          <View testID="env-map-details" ref={(view) => { detailsView = view; }} class="min-w-0">
             <SettingCard>
               <If when={remote()} else={
-                <If when={offered()} else={props.localDetails(sidePanel())}>
+                <If when={offered()} else={props.localDetails()}>
                   {(env) => <OfferedDetails env={env()} availability={props.relayAvailability.get(env().envId)} />}
                 </If>
               }>
-                {(env) => <RemoteDetails env={env()} />}
+                {(env) => <RemoteRow env={env()} details />}
               </If>
             </SettingCard>
           </View>

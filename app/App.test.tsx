@@ -56,9 +56,10 @@ test("the sidebar lists workspaces with their chats and folds them", async () =>
   const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   const texts = app.texts();
-  for (const expected of ["New Chat", "Search", "Workspaces", "sandbox", "Settings"]) {
+  for (const expected of ["New Chat", "Search", "Workspaces", "sandbox"]) {
     expect(texts).toContain(expected);
   }
+  expect(app.accessibility("id:nav-settings")?.label).toBe("Settings");
   expect(app.count("id:sidebar >> text:fix parser")).toBe(1);
   await app.press("id:sidebar >> text:sandbox");
   await app.waitUntil(() => app.count("id:sidebar >> text:fix parser") === 0);
@@ -115,9 +116,10 @@ test("the live conversation is translated", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN" } });
   await app.waitFor("text:用时", { timeout: 10000 });
   const texts = app.texts();
-  for (const expected of ["sandbox", "设置", "1 个文件已更改", "新对话", "搜索", "工作区"]) {
+  for (const expected of ["sandbox", "1 个文件已更改", "新对话", "搜索", "工作区"]) {
     expect(texts).toContain(expected);
   }
+  expect(app.accessibility("id:nav-settings")?.label).toBe("设置");
   expect(texts).not.toContain("Worked for");
   expect(texts).not.toContain("审批");
   expect(missingKeys(texts)).toEqual([]);
@@ -140,6 +142,8 @@ test("settings switch the language at run time", async () => {
   await app.waitFor("text:界面语言");
   expect(app.storage().locale).toBe("zh-CN");
   await app.press("id:settings-nav-environment");
+  await app.waitFor("id:settings-page-environment");
+  await app.press("id:env-details");
   await app.waitFor("id:env-path-home");
   await app.press("id:settings-nav-general");
   await app.press("id:setting-locale");
@@ -196,6 +200,7 @@ for (const [locale, reason] of [
     await app.waitFor("id:env-map");
     await app.waitFor(`text:${reason}`);
     expect(app.enabled("id:env-restart")).toBe(false);
+    await app.press("id:env-details");
     await app.waitUntil(() => app.texts().some((text) => /PID \d+/.test(text)));
   });
 }
@@ -223,7 +228,7 @@ test("the environment map shows route states and opens the selected environment 
   await app.waitFor(`${details} >> text:/retrying in \\d+s · attempt 3/`);
   expect(app.shows(`${details} >> id:env-remote-retry-build`)).toBe(true);
   expect(app.shows(`${details} >> id:env-route-add-build`)).toBe(true);
-  expect(app.layout(details)!.x).toBeGreaterThan(app.layout("id:env-map")!.x);
+  expect(app.layout(details)!.y).toBeGreaterThan(app.layout("id:env-map")!.y);
   await app.press("id:env-show-list");
   await app.waitFor("id:env-list");
   await app.waitFor("id:env-map", { state: "gone" });

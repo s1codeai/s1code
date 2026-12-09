@@ -815,6 +815,7 @@ mod tests {
                     maintenance: Some(Maintenance {
                         keep_awake: true,
                         health_check_minutes: Some(15),
+                        agent_update_checks: None,
                     }),
                     ..SettingsUpdateParams::default()
                 },
@@ -877,6 +878,7 @@ mod tests {
                 maintenance: Some(Maintenance {
                     keep_awake: false,
                     health_check_minutes: Some(MAX_HEALTH_MINUTES + 1),
+                    agent_update_checks: None,
                 }),
                 ..SettingsUpdateParams::default()
             },

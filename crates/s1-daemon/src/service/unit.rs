@@ -91,7 +91,8 @@ impl Unit {
             .remote_bind
             .unwrap_or(Self::installed_bind(manager, previous)?);
         let home_env = self.home_env(manager)?;
-        let program = path_text(&self.launch.program)?;
+        let launcher = super::update::launcher_path(&self.launch.home);
+        let program = path_text(&launcher)?;
         let socket = self.socket.as_deref().map(path_text).transpose()?;
         let log = path_text(&self.launch.log)?;
         Ok(match manager {

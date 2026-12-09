@@ -38,6 +38,8 @@ string_enum! {
         TunnelLimit => "tunnel_limit",
         LocalOwnerRequired => "local_owner_required",
         RestartUnsupported => "restart_unsupported",
+        UpdateUnsupported => "update_unsupported",
+        UpdateFailed => "update_failed",
         Internal => "internal",
     }
 }

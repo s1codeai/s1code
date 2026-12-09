@@ -423,6 +423,41 @@ status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/77"
 date = "2026-12-08"
 
+[items."M4b.1"]
+status = "blocked"
+note = "等待 Apple Developer Program 审核"
+date = "2026-12-08"
+
+[items."M4b.2"]
+status = "blocked"
+note = "依赖 M4b.1 的 Developer ID"
+date = "2026-12-08"
+
+[items."M4b.4"]
+status = "doing"
+note = "t3/remote-updates-installer"
+date = "2026-12-08"
+
+[items."M4b.5"]
+status = "doing"
+note = "t3/remote-updates-installer；维护连接在 t3/update-compat"
+date = "2026-12-08"
+
+[items."M4b.6"]
+status = "doing"
+note = "t3/remote-updates-installer"
+date = "2026-12-08"
+
+[items."M4b.7"]
+status = "doing"
+note = "t3/remote-updates-installer"
+date = "2026-12-08"
+
+[items."M4b.9"]
+status = "doing"
+note = "t3/update-prune"
+date = "2026-12-08"
+
 [items."M5.1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/29"

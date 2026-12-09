@@ -1,3 +1,5 @@
+import { openUpdates } from "../updates/dialog";
+import { updates } from "../../store/updates";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
@@ -136,6 +138,8 @@ function appCommands(): PaletteCommand[] {
     { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openPairDialog },
     { id: "action:browse-prs", label: t("forge.pullRequests"), group, icon: "pull-request", run: () => openForgePage("pullRequests") },
     { id: "action:browse-issues", label: t("forge.issues"), group, icon: "info", run: () => openForgePage("issues") },
+    { id: "action:check-updates", label: t("updates.check"), group, icon: "refresh", run: () => openUpdates("everything", undefined, undefined, true) },
+    ...(updates().hasUpdates ? [{ id: "action:update-everything", label: t("updates.everything"), group, icon: "arrow-down" as const, run: () => openUpdates() }] : []),
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },

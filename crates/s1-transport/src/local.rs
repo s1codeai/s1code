@@ -40,7 +40,14 @@ impl LocalListener {
     }
 
     pub async fn accept(&self) -> Result<Connection, TransportError> {
+        self.accept_owner(nix::unistd::geteuid().as_raw()).await
+    }
+
+    async fn accept_owner(&self, owner: u32) -> Result<Connection, TransportError> {
         let (stream, _) = self.listener.accept().await?;
+        if stream.peer_cred()?.uid() != owner {
+            return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+        }
         Ok(Connection::new(stream))
     }
 
@@ -98,6 +105,17 @@ mod tests {
         assert_eq!(mode, 0o600);
         drop(server.await.unwrap());
         assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn local_owner_admission_requires_matching_peer_credentials() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("daemon.sock");
+        let listener = LocalListener::bind(&path).await.unwrap();
+        let peer = UnixStream::connect(&path).await.unwrap();
+        let different_owner = peer.peer_cred().unwrap().uid() ^ 1;
+        assert!(matches!(listener.accept_owner(different_owner).await,
+            Err(TransportError::Io(error)) if error.kind() == std::io::ErrorKind::PermissionDenied));
     }
 
     #[tokio::test]

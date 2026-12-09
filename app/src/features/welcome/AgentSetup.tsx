@@ -96,7 +96,7 @@ function AuthPanel(props: { agent: AgentView; view: AuthView }) {
         {(code) => (
           <View class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-2 px-2.5 py-1.5">
             <Txt size="title" weight="medium" grow testID={`welcome-auth-code-${props.agent.agentId}`}>{code()}</Txt>
-            <Button icon="copy" label={t("sharing.copyCode")} onPress={() => copyText(code())} />
+            <Button icon="copy" label={t("connect.copyCode")} onPress={() => copyText(code())} />
           </View>
         )}
       </If>

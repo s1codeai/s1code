@@ -2686,6 +2686,7 @@ dependencies = [
  "ring",
  "s1-protocol",
  "s1-transport",
+ "semver",
  "serde",
  "serde_json",
  "serde_urlencoded",
@@ -2752,6 +2753,7 @@ dependencies = [
  "s1-protocol",
  "s1-provider",
  "s1-transport",
+ "semver",
  "serde",
  "serde_json",
  "serde_urlencoded",
@@ -2848,6 +2850,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "futures",
+ "nix 0.32.0",
  "s1-wire",
  "serde",
  "serde_json",
@@ -2931,6 +2934,12 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "semver"
+version = "1.0.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "seq-macro"
@@ -3894,6 +3903,7 @@ checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
  "getrandom 0.4.3",
  "js-sys",
+ "serde_core",
  "wasm-bindgen",
 ]
 

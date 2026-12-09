@@ -220,17 +220,29 @@ impl Host {
         })
     }
 
-    pub(super) fn start(&self, engine: Arc<Engine>) -> Result<(), AuthError> {
-        let previous = self.change.borrow().clone();
-        if let Some(link) = previous.filter(|l| l.disabled) {
+    pub(super) fn prepare(&self, engine: &Engine) -> Result<(), AuthError> {
+        if self
+            .change
+            .borrow()
+            .as_ref()
+            .is_some_and(|link| link.disabled)
+        {
             engine.store().withdraw_connect(engine.clock().now_ms())?;
-            if link.remote_revoked {
-                self.save(None).map_err(|_| AuthError::Unavailable)?;
-            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn start(&self, engine: Arc<Engine>) {
+        let clear = self
+            .change
+            .borrow()
+            .as_ref()
+            .is_some_and(|link| link.disabled && link.remote_revoked);
+        if clear && let Err(error) = self.save(None) {
+            tracing::error!(%error, "could not clear revoked connect link");
         }
         tokio::spawn(enrollment::supervise(engine.clone()));
         tokio::spawn(tunnel::supervise(engine, self.change.subscribe()));
-        Ok(())
     }
 
     pub(super) fn notify(&self) {
@@ -289,7 +301,7 @@ impl Host {
     fn descriptor(engine: &Engine, origin: &Origin) -> Value {
         let (os, arch) = Self::platform();
         json!({"environmentId":origin.identity.id.to_string(),"label":engine.name(),"platform":{"os":os,"arch":arch},
-            "serverVersion":env!("CARGO_PKG_VERSION"),"orchestrationProtocolVersion":s1_protocol::PROTOCOL_VERSION.major,"capabilities":{"repositoryIdentity":false,"accessTokenRenewal":true}})
+            "serverVersion":crate::service::update::VERSION,"orchestrationProtocolVersion":s1_protocol::PROTOCOL_VERSION.major,"capabilities":{"repositoryIdentity":false,"accessTokenRenewal":true}})
     }
 
     async fn link(

@@ -3,7 +3,7 @@ set -euo pipefail
 
 target=()
 case "${1:-}" in
-  settings|polish|picker|branch-picker|composer|conversation|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|github-app-sign-in|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
+  settings|settings-audit|polish|picker|branch-picker|composer|conversation|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|github-app-sign-in|updates|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
   app/*.test.tsx) file="$1" ;;
   *) echo "usage: scripts/shots.sh <suite> [macos]" >&2; exit 2 ;;
 esac
@@ -14,6 +14,10 @@ case "${2:-}" in
   *) exit 2 ;;
 esac
 source "$(dirname "$0")/lib/daemon.sh"
+export S1_TEST_RELEASE_VERSION=""
+if [ "$file" = "app/visual/updates.test.tsx" ]; then
+  export S1_FAKE_AGENT_UPDATE_EXIT_CODE=7
+fi
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi

@@ -216,6 +216,14 @@ async fn revert_after(server: &AppServer, thread_id: &str, kept: &str) -> Result
     }
 }
 
+impl Drop for Pool {
+    fn drop(&mut self) {
+        if let Some(server) = self.proc.get_mut().take() {
+            server.retire(STOPPED_DETAIL.to_owned());
+        }
+    }
+}
+
 impl Pool {
     pub(crate) fn new(idle_timeout: Duration) -> Self {
         Self {

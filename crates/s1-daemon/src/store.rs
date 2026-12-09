@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -161,6 +161,10 @@ pub struct Store {
 }
 
 impl Store {
+    pub fn path(home: &Path) -> PathBuf {
+        home.join("s1code.db")
+    }
+
     pub fn open(path: &Path) -> StoreResult<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
@@ -168,6 +172,21 @@ impl Store {
             })?;
         }
         Self::from_connection(Connection::open(path)?)
+    }
+
+    pub(crate) fn check_update_schema(
+        path: &Path,
+    ) -> Result<(), s1_protocol::update::DaemonUpdateFailure> {
+        use s1_protocol::update::DaemonUpdateFailure as Failure;
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|_| Failure::PreflightFailed)?;
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|_| Failure::PreflightFailed)?;
+        if version > schema::SCHEMA_VERSION {
+            return Err(Failure::DatabaseAhead);
+        }
+        Ok(())
     }
 
     pub fn open_in_memory() -> StoreResult<Self> {

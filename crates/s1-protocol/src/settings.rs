@@ -53,9 +53,15 @@ pub struct Maintenance {
     pub keep_awake: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health_check_minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_update_checks: Option<bool>,
 }
 
 impl Maintenance {
+    pub fn agent_update_checks(&self) -> bool {
+        self.agent_update_checks.unwrap_or(true)
+    }
+
     pub fn health_check_minutes(&self) -> u32 {
         self.health_check_minutes.unwrap_or(HEALTH_CHECK_MINUTES)
     }

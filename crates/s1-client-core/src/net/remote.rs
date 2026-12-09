@@ -2,9 +2,10 @@ use std::{collections::BTreeMap, time::Duration};
 
 use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
 use s1_protocol::remote::{
-    self, Descriptor, DirectEndpoint, Exchange, Network, SessionToken, Ticket,
+    self, Descriptor, DirectEndpoint, Exchange, Network, SessionToken, Ticket, UpgradeQuery,
 };
-use s1_protocol::{ErrorCode, PROTOCOL_VERSION};
+use s1_protocol::update::ProtocolMismatchData;
+use s1_protocol::{ErrorCode, PROTOCOL_VERSION, ProtocolVersion, RpcError};
 use s1_protocol::{
     Request, ServerMessage,
     ops::{Empty, EnvSnapshot, EnvSubscribe, EnvironmentDescribe},
@@ -27,6 +28,7 @@ mod catalog;
 mod connect;
 pub use connect::Discovery;
 pub mod host_requests;
+pub(crate) mod maintenance;
 mod proof;
 pub use catalog::{Catalog, CatalogCleanup, CatalogRow, load, load_report, pin_local, remove};
 
@@ -50,6 +52,10 @@ pub enum Failure {
     Permission,
     #[error("unsupported")]
     Unsupported,
+    #[error("daemon_update_required")]
+    DaemonUpdateRequired,
+    #[error("client_update_required")]
+    ClientUpdateRequired,
     #[error("identity_mismatch")]
     IdentityMismatch,
     #[error("endpoint_unavailable")]
@@ -98,7 +104,7 @@ pub enum RouteNetwork {
     Public,
 }
 
-fn network(origin: &str) -> RouteNetwork {
+pub fn network(origin: &str) -> RouteNetwork {
     let Ok(url) = Url::parse(origin) else {
         return RouteNetwork::Public;
     };
@@ -204,6 +210,9 @@ impl RenameAccess {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
+    pub hello: Option<std::sync::Arc<s1_protocol::ops::HelloResult>>,
+    pub maintenance: Option<ProtocolMismatchData>,
+    pub connection_epoch: u64,
     rename_access: RenameAccess,
     pub revision: u64,
     pub outcomes: BTreeMap<String, RouteOutcome>,
@@ -222,6 +231,36 @@ pub struct Status {
 }
 
 impl Status {
+    fn route_outcome(&mut self, route: &Route, hop: Hop, failure: Option<Failure>) {
+        if failure.is_some() {
+            self.failed_hop = Some(hop);
+        }
+        self.outcomes
+            .insert(route.id.clone(), RouteOutcome { hop, failure });
+    }
+
+    fn connecting(&mut self) {
+        self.attempt = self.attempt.saturating_add(1);
+        self.phase = Phase::Connecting;
+        self.active_route = None;
+        self.retry_at = None;
+        self.failure = None;
+        self.failed_hop = None;
+        self.maintenance = None;
+        self.hello = None;
+    }
+
+    fn retrying(&mut self, failure: Failure, blocked: bool, wait: Duration) {
+        self.phase = if blocked {
+            Phase::Blocked
+        } else {
+            Phase::Backoff
+        };
+        self.active_route = None;
+        self.failure = Some(failure);
+        self.retry_at = (!blocked).then(|| now() + wait.as_millis() as i64);
+    }
+
     pub fn rename_access(&self) -> RenameAccess {
         if self.phase == Phase::Connected {
             self.rename_access
@@ -387,6 +426,9 @@ impl Saved {
             ssh_targets: self.ssh_targets.clone(),
             label: self.label.clone(),
             rename_access: RenameAccess::HostTooOld,
+            hello: None,
+            maintenance: None,
+            connection_epoch: 0,
             phase: Phase::Available,
             attempt: 0,
             retry_at: None,
@@ -578,7 +620,15 @@ async fn response<T: serde::de::DeserializeOwned>(
         403 => Err(Failure::Permission),
         400 if code.as_deref() == Some("invalid_scope") => Err(Failure::Permission),
         426 if authenticated_ticket && code.as_deref() == Some("protocol_mismatch") => {
-            Err(Failure::Unsupported)
+            #[derive(Deserialize)]
+            struct Rejection {
+                protocol_version: Option<ProtocolVersion>,
+            }
+            let major = serde_json::from_slice::<Rejection>(&bytes)
+                .map_err(|_| Failure::InvalidResponse)?
+                .protocol_version
+                .map(|version| version.major);
+            Err(mismatch_failure(major))
         }
         409 if code.as_deref() == Some("environment_mismatch") => Err(Failure::IdentityMismatch),
         200 => serde_json::from_slice(&bytes).map_err(|_| Failure::InvalidResponse),
@@ -634,9 +684,7 @@ async fn descriptor(client: &Http, origin: &str) -> Result<Descriptor, Failure> 
 pub async fn preview(raw: &str) -> Result<Invitation, Failure> {
     let (origin, code) = parse(raw)?;
     let descriptor = descriptor(&http()?, &origin).await?;
-    PROTOCOL_VERSION
-        .negotiate(descriptor.protocol_version)
-        .map_err(|_| Failure::Unsupported)?;
+    check_pairing_major(PROTOCOL_VERSION.major, descriptor.protocol_version.major)?;
     Ok(Invitation {
         descriptor,
         origin,
@@ -658,9 +706,7 @@ async fn redeem(
     if desc.environment_id != invitation.descriptor.environment_id {
         return Err(Failure::IdentityMismatch);
     }
-    PROTOCOL_VERSION
-        .negotiate(desc.protocol_version)
-        .map_err(|_| Failure::Unsupported)?;
+    check_pairing_major(PROTOCOL_VERSION.major, desc.protocol_version.major)?;
     let target = format!("{}{}", invitation.origin, remote::TOKEN);
     let proof = if transport.is_some() {
         Some(proof::sign("POST", &target, None).await?)
@@ -972,7 +1018,12 @@ async fn native_socket(url: &str) -> Result<Connection, Failure> {
         .await
         .map_err(|e| match &e {
             s1_transport::websocket::Error::Http(reply) if reply.status().as_u16() == 426 => {
-                Failure::Unsupported
+                let major = reply
+                    .headers()
+                    .get(remote::PROTOCOL_MAJOR)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.parse().ok());
+                mismatch_failure(major)
             }
             s1_transport::websocket::Error::Http(reply) if reply.status().as_u16() == 409 => {
                 Failure::IdentityMismatch
@@ -982,13 +1033,13 @@ async fn native_socket(url: &str) -> Result<Connection, Failure> {
         })
 }
 
-async fn dial(
+async fn dial_socket(
     client: &Http,
     entry: &Saved,
     route: &Route,
     hop: &mut Hop,
-    mut descriptor: Descriptor,
-) -> Result<Lease, Failure> {
+    maintenance: bool,
+) -> Result<(Connection, String), Failure> {
     let credential = entry.credential_for(route).ok_or(Failure::Permission)?;
     let bound = credential.proof_expires_at.is_some();
     let target = format!("{}{}", route.origin, remote::RPC_TICKET);
@@ -1010,6 +1061,9 @@ async fn dial(
             proof::sign("POST", &target, Some(&credential.token)).await?,
         ));
     }
+    if maintenance {
+        headers.push((remote::MAINTENANCE.into(), remote::MAINTENANCE_VALUE.into()));
+    }
     *hop = Hop::Ticket;
     let ticket: Ticket = response(client, "POST", target, headers, vec![]).await?;
     use sha2::{Digest, Sha256};
@@ -1018,21 +1072,30 @@ async fn dial(
     url.set_scheme(if url.scheme() == "https" { "wss" } else { "ws" })
         .map_err(|_| Failure::InvalidLink)?;
     url.set_path(remote::SOCKET);
-    url.query_pairs_mut()
-        .append_pair("wsTicket", &ticket.ticket)
-        .append_pair("protocolMajor", &PROTOCOL_VERSION.major.to_string())
-        .append_pair("environmentId", &entry.id);
-    if bound {
-        let signed = proof::sign(
-            "GET",
-            &format!("{}{}", route.origin, remote::SOCKET),
-            Some(&ticket.ticket),
+    let dpop = if bound {
+        Some(
+            proof::sign(
+                "GET",
+                &format!("{}{}", route.origin, remote::SOCKET),
+                Some(&ticket.ticket),
+            )
+            .await?,
         )
-        .await?;
-        url.query_pairs_mut().append_pair("dpop", &signed);
-    }
+    } else {
+        None
+    };
+    let query = UpgradeQuery {
+        ws_ticket: ticket.ticket,
+        dpop,
+        protocol_major: Some(PROTOCOL_VERSION.major),
+        environment_id: Some(entry.id.clone()),
+        maintenance,
+    };
+    url.set_query(Some(
+        &serde_urlencoded::to_string(query).map_err(|_| Failure::InvalidResponse)?,
+    ));
     *hop = Hop::Socket;
-    let mut conn = bounded(
+    let conn = bounded(
         async {
             #[cfg(not(target_arch = "wasm32"))]
             {
@@ -1046,41 +1109,86 @@ async fn dial(
         Duration::from_secs(15),
     )
     .await?;
+    Ok((conn, namespace))
+}
+
+async fn dial(
+    client: &Http,
+    entry: &Saved,
+    route: &Route,
+    hop: &mut Hop,
+    mut descriptor: Descriptor,
+) -> Result<Lease, Failure> {
+    let (mut conn, namespace) = dial_socket(client, entry, route, hop, false).await?;
     *hop = Hop::Hello;
     let hello = bounded(
         async {
             super::session::greet(
                 &mut conn,
                 "s1code",
-                env!("CARGO_PKG_VERSION"),
+                s1_protocol::update::VERSION,
                 Some(&entry.id),
+                PROTOCOL_VERSION,
             )
             .await
-            .map_err(|e| match e {
-                OfflineReason::Rejected(ErrorCode::ProtocolMismatch) => Failure::Unsupported,
-                OfflineReason::Rejected(ErrorCode::InvalidParams) => Failure::IdentityMismatch,
-                OfflineReason::Rejected(ErrorCode::InsufficientScope) => Failure::Permission,
-                _reason => Failure::InvalidResponse,
-            })
+            .map_err(|error| hello_failure(&error))
         },
         Duration::from_secs(15),
     )
     .await?;
     *hop = Hop::Snapshot;
     let reply = bounded(snapshot(&mut conn), Duration::from_secs(75)).await?;
-    let rename_access = RenameAccess::connected(&hello);
     if let Some(machine) = &hello.machine_label {
         descriptor.label = reply.settings.environment_label(machine).to_owned();
     }
-    descriptor.server_version = Some(hello.daemon_version);
+    descriptor.server_version = Some(hello.daemon_version.clone());
     Ok(Lease {
         conn,
-        rename_access,
+        hello,
         nonce: namespace,
         snapshot: reply,
         route: route.clone(),
         descriptor,
     })
+}
+
+fn major_mismatch(client: u16, daemon: u16) -> Option<Failure> {
+    use std::cmp::Ordering;
+    match daemon.cmp(&client) {
+        Ordering::Less => Some(Failure::DaemonUpdateRequired),
+        Ordering::Equal => None,
+        Ordering::Greater => Some(Failure::ClientUpdateRequired),
+    }
+}
+
+fn check_pairing_major(client: u16, daemon: u16) -> Result<(), Failure> {
+    if major_mismatch(client, daemon) == Some(Failure::ClientUpdateRequired) {
+        return Err(Failure::ClientUpdateRequired);
+    }
+    Ok(())
+}
+
+fn mismatch_failure(daemon: Option<u16>) -> Failure {
+    daemon
+        .and_then(|major| major_mismatch(PROTOCOL_VERSION.major, major))
+        .unwrap_or(Failure::Unsupported)
+}
+
+pub(super) fn hello_failure(error: &RpcError) -> Failure {
+    if error.code == ErrorCode::ProtocolMismatch {
+        let major = error
+            .params
+            .get("local_major")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|major| u16::try_from(major).ok());
+        mismatch_failure(major)
+    } else if error.code == ErrorCode::InvalidParams {
+        Failure::IdentityMismatch
+    } else if error.code == ErrorCode::InsufficientScope {
+        Failure::Permission
+    } else {
+        Failure::InvalidResponse
+    }
 }
 
 async fn snapshot(conn: &mut Connection) -> Result<EnvSnapshot, Failure> {
@@ -1117,7 +1225,7 @@ async fn snapshot(conn: &mut Connection) -> Result<EnvSnapshot, Failure> {
         .map_err(|_| Failure::InvalidResponse)
 }
 struct Lease {
-    rename_access: RenameAccess,
+    hello: s1_protocol::ops::HelloResult,
     conn: Connection,
     nonce: String,
     route: Route,
@@ -1219,7 +1327,12 @@ async fn renew_direct(
     })
 }
 
-async fn open(entry: &mut Saved, status: &mut Status) -> Result<Lease, Failure> {
+async fn open(
+    entry: &mut Saved,
+    status: &mut Status,
+    recovery: &mut Option<Route>,
+    recovering: bool,
+) -> Result<Lease, Failure> {
     let client = http()?;
     let candidates = entry.routes.clone();
     let mut probes = FuturesUnordered::new();
@@ -1239,51 +1352,34 @@ async fn open(entry: &mut Saved, status: &mut Status) -> Result<Lease, Failure> 
             (i, checked)
         });
     }
-    let mut ready = std::collections::BTreeMap::new();
+    let mut ready = BTreeMap::<usize, Descriptor>::new();
     let mut preferred_pending = true;
     let head_start = delay(Duration::from_millis(500)).fuse();
     futures::pin_mut!(head_start);
     let mut failure = Failure::EndpointUnavailable;
+    let mut older = BTreeMap::new();
+    let mut newer = None;
     while !probes.is_empty() || !ready.is_empty() {
         if !ready.is_empty() && (!preferred_pending || probes.is_empty()) {
             let Some((i, desc)) = ready.pop_first() else {
                 continue;
             };
-            let route: &Route = &candidates[i];
-            if let Err(error) = renew(&client, entry, route).await {
-                failure = error;
-                status.failed_hop = Some(Hop::Ticket);
-                status.outcomes.insert(
-                    route.id.clone(),
-                    RouteOutcome {
-                        hop: Hop::Ticket,
-                        failure: Some(error),
-                    },
-                );
-                continue;
-            }
-            let mut hop = Hop::Ticket;
-            match dial(&client, entry, route, &mut hop, desc).await {
+            let route = &candidates[i];
+            let mut hop = Hop::Discovery;
+            let server_version = desc.server_version.clone();
+            match open_route(&client, entry, route, &mut hop, desc).await {
                 Ok(lease) => {
-                    status.outcomes.insert(
-                        route.id.clone(),
-                        RouteOutcome {
-                            hop: Hop::Live,
-                            failure: None,
-                        },
-                    );
+                    status.route_outcome(route, Hop::Live, None);
                     return Ok(lease);
                 }
                 Err(error) => {
-                    status.failed_hop = Some(hop);
-                    status.outcomes.insert(
-                        route.id.clone(),
-                        RouteOutcome {
-                            hop,
-                            failure: Some(error),
-                        },
-                    );
+                    if error == Failure::DaemonUpdateRequired {
+                        older.insert(i, (hop, server_version));
+                    } else if error == Failure::ClientUpdateRequired {
+                        newer = Some((hop, server_version));
+                    }
                     failure = error;
+                    status.route_outcome(route, hop, Some(error));
                     continue;
                 }
             }
@@ -1298,6 +1394,9 @@ async fn open(entry: &mut Saved, status: &mut Status) -> Result<Lease, Failure> 
                 match checked {
                     Ok(desc) => { ready.insert(i, desc); }
                     Err(error) => {
+                        if error == Failure::ClientUpdateRequired {
+                            newer = Some((Hop::Discovery, None));
+                        }
                         status.outcomes.insert(candidates[i].id.clone(), RouteOutcome { hop: Hop::Discovery, failure: Some(error) });
                         if status.failed_hop.is_none() || failure == Failure::IdentityMismatch {
                             failure = error;
@@ -1308,7 +1407,44 @@ async fn open(entry: &mut Saved, status: &mut Status) -> Result<Lease, Failure> 
             }
         }
     }
+    if let Some((hop, version)) = newer {
+        status.failed_hop = Some(hop);
+        status.server_version = version;
+        return Err(Failure::ClientUpdateRequired);
+    }
+    if let Some((_, (hop, version))) = older.first_key_value() {
+        status.failed_hop = Some(*hop);
+        status.server_version.clone_from(version);
+        let failure = if recovering {
+            Failure::DaemonUpdateRequired
+        } else {
+            maintenance::diagnose(
+                &client,
+                entry,
+                older.keys().map(|&i| &candidates[i]),
+                status,
+                recovery,
+            )
+            .await
+        };
+        return Err(failure);
+    }
     Err(failure)
+}
+
+async fn open_route(
+    client: &Http,
+    entry: &mut Saved,
+    route: &Route,
+    hop: &mut Hop,
+    descriptor: Descriptor,
+) -> Result<Lease, Failure> {
+    if let Some(error) = major_mismatch(PROTOCOL_VERSION.major, descriptor.protocol_version.major) {
+        return Err(error);
+    }
+    *hop = Hop::Ticket;
+    renew(client, entry, route).await?;
+    dial(client, entry, route, hop, descriptor).await
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1372,6 +1508,7 @@ fn connected(status: &mut Status, entry: &Saved, route: &Route) {
     status.server_version = base.server_version;
     status.ssh_targets = base.ssh_targets;
     status.phase = Phase::Connected;
+    status.maintenance = None;
     status.active_route = Some(route.id.clone());
     status.failure = None;
     status.failed_hop = None;
@@ -1461,12 +1598,20 @@ async fn monitor(
     }
 }
 
-fn retry_delay(failure: Failure, quick: bool, failures: u32, id: &str) -> (bool, Duration) {
+fn retry_delay(
+    failure: Failure,
+    quick: bool,
+    failures: u32,
+    id: &str,
+    recovering: bool,
+) -> (bool, Duration) {
     let blocked = matches!(
         failure,
         Failure::Authentication
             | Failure::Permission
             | Failure::Unsupported
+            | Failure::ClientUpdateRequired
+            | Failure::DaemonUpdateRequired
             | Failure::IdentityMismatch
             | Failure::InvalidLink
     );
@@ -1475,7 +1620,11 @@ fn retry_delay(failure: Failure, quick: bool, failures: u32, id: &str) -> (bool,
     } else {
         backoff(failures, jitter(id, failures))
     };
-    (blocked, wait)
+    if recovering && failure != Failure::ClientUpdateRequired {
+        (false, wait.min(Duration::from_secs(5)))
+    } else {
+        (blocked, wait)
+    }
 }
 async fn wait_for_network(
     wake: &mut watch::Receiver<Wake>,
@@ -1487,6 +1636,7 @@ async fn wait_for_network(
 ) -> bool {
     if !wake.borrow().online {
         status.phase = Phase::Offline;
+        status.maintenance = None;
         status.active_route = None;
         status.retry_at = None;
         status.failure = Some(Failure::EndpointUnavailable);
@@ -1532,12 +1682,14 @@ impl Lease {
             nonce,
             route,
             descriptor,
-            rename_access,
+            hello,
             snapshot,
         } = self;
         learn(entry, &descriptor, &route);
         let mut wire = Wire::new(conn);
-        status.rename_access = rename_access;
+        status.rename_access = RenameAccess::connected(&hello);
+        status.hello = Some(std::sync::Arc::new(hello));
+        status.connection_epoch += 1;
         wire.initial = Some(snapshot);
         wire.generation = inbox.generation.clone();
         inbox.set_namespace(nonce);
@@ -1551,9 +1703,6 @@ fn live_failure(result: Outcome, status: &mut Status, route: &Route) -> Option<F
         Outcome::Closed => return None,
         Outcome::Failed(OfflineReason::Rejected(ErrorCode::InsufficientScope)) => {
             Failure::Permission
-        }
-        Outcome::Failed(OfflineReason::Rejected(ErrorCode::ProtocolMismatch)) => {
-            Failure::Unsupported
         }
         Outcome::Failed(_) => status
             .outcomes
@@ -1582,6 +1731,7 @@ pub async fn supervise(
     let mut status = entry.status();
     let mut promoted = None;
     let mut persisted = entry.clone();
+    let mut restart_deadline = 0;
     loop {
         if !wait_for_network(
             &mut wake,
@@ -1595,24 +1745,22 @@ pub async fn supervise(
         {
             return;
         }
-        status.attempt = status.attempt.saturating_add(1);
-        status.phase = Phase::Connecting;
-        status.active_route = None;
-        status.retry_at = None;
-        status.failure = None;
+        status.connecting();
         if updates.send(Update::Remote(status.clone())).await.is_err() {
             return;
         }
-        status.failed_hop = None;
+        let recovering = now() < restart_deadline;
+        let mut recovery = None;
         let opened = match promoted.take() {
             Some(lease) => Ok(lease),
             None => {
-                tokio::select! {r=open(&mut entry,&mut status)=>r,r=wake.changed()=>{if r.is_err(){return}continue}}
+                tokio::select! {r=open(&mut entry,&mut status,&mut recovery,recovering)=>r,r=wake.changed()=>{if r.is_err(){return}continue}}
             }
         };
         let mut quick = false;
         let failure = match opened {
             Ok(lease) => {
+                restart_deadline = 0;
                 let (mut wire, route) = lease.start(&mut entry, &inbox, &mut status);
                 let Some(handle) = inbox.probe_handle() else {
                     return;
@@ -1645,18 +1793,22 @@ pub async fn supervise(
             }
             Err(error) => error,
         };
-        let (blocked, wait) = retry_delay(failure, quick, failures, &entry.id);
+        let (blocked, wait) = retry_delay(failure, quick, failures, &entry.id, recovering);
         failures = failures.saturating_add(1);
-        status.phase = if blocked {
-            Phase::Blocked
-        } else {
-            Phase::Backoff
-        };
-        status.active_route = None;
-        status.failure = Some(failure);
-        status.retry_at = (!blocked).then(|| now() + wait.as_millis() as i64);
+        status.retrying(failure, blocked, wait);
         if updates.send(Update::Remote(status.clone())).await.is_err() {
             return;
+        }
+        if let Some(route) = recovery {
+            match maintenance::wait(&mut entry, &route, &mut wake, &mut inbox, &mut watched).await {
+                maintenance::Next::Closed => return,
+                maintenance::Next::Wake => failures = 0,
+                maintenance::Next::Restarting => {
+                    restart_deadline = now() + crate::updates::RECONNECT_TIMEOUT.as_millis() as i64;
+                    failures = 0;
+                }
+            }
+            continue;
         }
         if !retry_or_wake(
             wait,
@@ -1724,6 +1876,36 @@ mod tests {
             .await,
             Err(Failure::Timeout)
         ));
+
+        let (network, mut offline) = watch::channel(Wake {
+            online: false,
+            revision: 1,
+        });
+        let (_session, mut inbox) = super::super::remote_channel();
+        let (updates, mut rx) = mpsc::channel(1);
+        status.maintenance = Some(ProtocolMismatchData {
+            daemon_version: "1.0.0".into(),
+            protocol_version: ProtocolVersion { major: 0, minor: 0 },
+            update: Default::default(),
+        });
+        let mut watched = Watched::new();
+        let mut failures = 0;
+        let waiting = wait_for_network(
+            &mut offline,
+            &mut status,
+            &updates,
+            &mut inbox,
+            &mut watched,
+            &mut failures,
+        );
+        let observe = async {
+            let Some(Update::Remote(offline)) = rx.recv().await else {
+                panic!("expected offline status");
+            };
+            assert!(offline.maintenance.is_none());
+            drop(network);
+        };
+        assert!(!tokio::join!(waiting, observe).0);
     }
 
     #[tokio::test]

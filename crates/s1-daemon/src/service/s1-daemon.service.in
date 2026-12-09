@@ -8,7 +8,7 @@ Type=exec
 WorkingDirectory=%h
 {home_env}
 Environment="S1_REMOTE_BIND={bind}"
-ExecStart={program}{socket} serve --supervised
+ExecStart={program}{socket} service-launcher
 KillMode=mixed
 OOMPolicy=continue
 Restart=always

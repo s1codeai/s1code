@@ -55,8 +55,11 @@ fn access(op: &str) -> Option<Access> {
         | RunCancel::NAME
         | PermissionResolve::NAME
         | QuestionAnswer::NAME => Access::Scope(Operate),
-        DaemonInfoGet::NAME | UsageSummaryGet::NAME => Access::Scope(Diagnostics),
-        AgentRefresh::NAME
+        DaemonInfoGet::NAME | DaemonReleaseGet::NAME | UsageSummaryGet::NAME => {
+            Access::Scope(Diagnostics)
+        }
+        AgentUpdate::NAME
+        | AgentRefresh::NAME
         | ProviderInstallStart::NAME
         | ProviderInstallState::NAME
         | ProviderInstallCancel::NAME
@@ -89,7 +92,9 @@ fn access(op: &str) -> Option<Access> {
         | WorktreeRemove::NAME
         | WorktreeRestore::NAME
         | WorktreeBulkRemove::NAME => Access::Scope(SourceControl),
-        WorktreeClearCaches::NAME | WorktreeCleanup::NAME => Access::Scope(Maintain),
+        DaemonUpdate::NAME | WorktreeClearCaches::NAME | WorktreeCleanup::NAME => {
+            Access::Scope(Maintain)
+        }
         ProviderSetupTerminal::NAME
         | TerminalOpen::NAME
         | TerminalWrite::NAME
@@ -205,6 +210,9 @@ mod tests {
     fn shell_reads_file_reads_terminal_observation_and_mutations_have_distinct_authority() {
         for (op, expected) in [
             (GitSummaryGet::NAME, Scope::Read),
+            (AgentUpdate::NAME, Scope::Providers),
+            (DaemonReleaseGet::NAME, Scope::Diagnostics),
+            (DaemonUpdate::NAME, Scope::Maintain),
             (GitRefsList::NAME, Scope::Read),
             (GitDiffGet::NAME, Scope::FilesRead),
             (EditorOpen::NAME, Scope::Operate),

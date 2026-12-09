@@ -55,6 +55,8 @@ crate::string_enum! {
 
 pub const EXPECTED_ENVIRONMENT: &str = "x-s1-environment";
 pub const PROTOCOL_MAJOR: &str = "x-s1-protocol-major";
+pub const MAINTENANCE: &str = "x-s1-maintenance";
+pub const MAINTENANCE_VALUE: &str = "true";
 pub const DESCRIPTOR: &str = "/.well-known/s1/environment";
 pub const PAIR: &str = "/pair";
 pub const TOKEN: &str = "/oauth/token";
@@ -234,6 +236,20 @@ pub struct Ticket {
     pub expires_at: String,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeQuery {
+    pub ws_ticket: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dpop: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol_major: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maintenance: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct PairingGrant {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -333,5 +349,22 @@ crate::string_enum! {
         NotInstalled=>"not_installed",NotRunning=>"not_running",MagicDnsMissing=>"magic_dns_missing",
         HttpsDisabled=>"https_disabled",PortOccupied=>"port_occupied",OperatorRequired=>"operator_required",
         UnsupportedTarget=>"unsupported_target",Timeout=>"timeout",CommandFailed=>"command_failed",InvalidStatus=>"invalid_status",Persistence=>"persistence_failed",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maintenance_endpoints_and_headers_are_frozen() {
+        assert_eq!(
+            (MAINTENANCE, MAINTENANCE_VALUE),
+            ("x-s1-maintenance", "true")
+        );
+        assert_eq!(RPC_TICKET, "/api/auth/websocket-ticket/rpc");
+        assert_eq!(SOCKET, "/ws");
+        assert_eq!(PROTOCOL_MAJOR, "x-s1-protocol-major");
+        assert_eq!(EXPECTED_ENVIRONMENT, "x-s1-environment");
     }
 }

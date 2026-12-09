@@ -7,7 +7,7 @@ import { restoreThread } from "../../../store/threads";
 import type { ThreadView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
-import { SettingCard, SettingsHeader } from "../../../ui/Setting";
+import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { persist } from "../../../shared/feedback";
 import { threadTitle, workspaceName } from "../../../shared/names";
 import { deleteWithConfirm } from "../../sidebar/actions";
@@ -57,15 +57,13 @@ export function ArchivedPage() {
   return (
     <View testID="settings-page-archived">
       <SettingsHeader title={t("settings.page.archived")} description={t("settings.archivedHint")} />
-      <View class="pt-6">
-        <SettingCard>
-          <If when={list().length > 0} else={<Row entry={noArchived} description={t("settings.archived.noneHint")} />}>
-            <Each of={list()} key={(thread) => thread.threadId}>
-              {(thread) => <ArchivedRow thread={thread()} />}
-            </Each>
-          </If>
-        </SettingCard>
-      </View>
+      <SettingGroup>
+        <If when={list().length > 0} else={<Row entry={noArchived} description={t("settings.archived.noneHint")} />}>
+          <Each of={list()} key={(thread) => thread.threadId}>
+            {(thread) => <ArchivedRow thread={thread()} />}
+          </Each>
+        </If>
+      </SettingGroup>
     </View>
   );
 }

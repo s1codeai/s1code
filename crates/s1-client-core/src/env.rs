@@ -7,6 +7,7 @@ use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::project_clone::ProjectCloneSnapshot;
 use s1_protocol::pull_request::PullRequestMergeMethod;
 use s1_protocol::settings::Settings;
+use s1_protocol::update::DaemonUpdateState;
 use s1_protocol::workbench::GitPullResult;
 use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
 
@@ -22,6 +23,7 @@ pub struct EnvChange {
     pub settings: bool,
     pub worktrees: bool,
     pub disk_pressure: bool,
+    pub daemon_update: bool,
     pub auto_pulls: Vec<(ProjectId, GitPullResult)>,
 }
 
@@ -36,6 +38,7 @@ impl EnvChange {
             settings: true,
             worktrees: true,
             disk_pressure: true,
+            daemon_update: true,
             auto_pulls: Vec::new(),
         }
     }
@@ -48,6 +51,7 @@ impl EnvChange {
         self.settings |= other.settings;
         self.worktrees |= other.worktrees;
         self.disk_pressure |= other.disk_pressure;
+        self.daemon_update |= other.daemon_update;
         self.auto_pulls.extend(other.auto_pulls);
         for id in other.threads {
             push_unique(&mut self.threads, id);
@@ -67,6 +71,7 @@ pub struct EnvState {
     settings: Settings,
     worktree_cleanup: Option<WorktreeCleanupReport>,
     disk_pressure: Option<WorktreeDiskPressure>,
+    daemon_update: Option<DaemonUpdateState>,
 }
 
 impl EnvState {
@@ -94,6 +99,7 @@ impl EnvState {
             settings: snapshot.settings,
             worktree_cleanup: snapshot.worktree_cleanup.map(|report| *report),
             disk_pressure: snapshot.worktree_disk_pressure.map(|pressure| *pressure),
+            daemon_update: snapshot.daemon_update,
         }
     }
 
@@ -183,6 +189,10 @@ impl EnvState {
         self.disk_pressure.as_ref()
     }
 
+    pub fn daemon_update(&self) -> Option<&DaemonUpdateState> {
+        self.daemon_update.as_ref()
+    }
+
     pub fn apply(&mut self, seq: u64, event: EnvEvent) -> EnvChange {
         let mut change = EnvChange::default();
         if !advance(&mut self.env_seq, seq) {
@@ -242,6 +252,10 @@ impl EnvState {
             EnvEvent::GitAutoPulled { project_id, result } => {
                 change.auto_pulls.push((project_id, result));
             }
+            EnvEvent::DaemonUpdateChanged { update } => {
+                change.daemon_update = self.daemon_update != update;
+                self.daemon_update = update;
+            }
             EnvEvent::SettingsChanged { settings } => {
                 change.settings = self.settings != *settings;
                 self.settings = *settings;
@@ -287,6 +301,7 @@ mod tests {
             project_clones: vec![snapshot.clone()],
             worktree_cleanup: None,
             worktree_disk_pressure: None,
+            daemon_update: None,
         });
         assert_eq!(env.project_clone(&id), Some(&snapshot));
         assert!(
@@ -446,6 +461,7 @@ mod tests {
             project_clones: vec![],
             worktree_cleanup: None,
             worktree_disk_pressure: None,
+            daemon_update: None,
         };
         let mut env = EnvState::from_snapshot(snapshot(settings.clone()));
         let methods = [Merge, Squash, Rebase];
@@ -520,6 +536,7 @@ mod tests {
             agents: vec![],
             worktree_cleanup: None,
             worktree_disk_pressure: None,
+            daemon_update: None,
         });
         assert_eq!(
             env.settings().provider_instances["codex-work"]

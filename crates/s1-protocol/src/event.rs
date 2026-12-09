@@ -225,6 +225,9 @@ pub enum EnvEvent {
         project_id: ProjectId,
         result: crate::workbench::GitPullResult,
     },
+    DaemonUpdateChanged {
+        update: Option<crate::update::DaemonUpdateState>,
+    },
 }
 
 #[cfg(test)]

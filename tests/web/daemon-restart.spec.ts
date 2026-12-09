@@ -29,7 +29,8 @@ test("Restart daemon in Settings shows the new process once the page is back", a
   await page.getByTestId("nav-settings").click();
   await page.getByTestId("settings-nav-environment").click();
   const before = await call<Info>(origin, "daemon.info");
-  const status = page.getByTestId("env-status");
+  await page.getByTestId("env-details").click();
+  const status = page.getByTestId("env-process");
   await expect(status).toContainText(`PID ${before.result?.pid}`);
   const restart = page.getByTestId("env-restart");
   await expect(restart).toBeEnabled();

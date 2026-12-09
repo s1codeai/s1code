@@ -39,6 +39,8 @@ const remoteFailureTexts: Record<RemoteFailure, () => string> = {
   invalidLink: () => t("failure.invalidPairingLink"),
   authentication: () => t("failure.remoteAuthentication"),
   unsupported: () => t("connection.protocolMismatch"),
+  daemonUpdateRequired: () => t("connection.daemonUpdateRequired"),
+  clientUpdateRequired: () => t("connection.clientUpdateRequired"),
   identityMismatch: () => t("failure.environmentMismatch"),
   endpointUnavailable: unreachable,
   originUnreachable: () => t("remote.failure.originUnreachable"),

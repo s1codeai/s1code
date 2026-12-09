@@ -16,6 +16,8 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/Conversation.test.tsx",
     "app/Picker.test.tsx",
     "app/Scenes.test.tsx",
+    "app/Updates.test.tsx",
+    "app/visual/updates.test.tsx",
     "app/visual/commit-writing.test.tsx",
     "app/visual/composer.test.tsx",
     "app/visual/conversation.test.tsx",
@@ -38,6 +40,7 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/visual/issue-links.test.tsx",
     "app/visual/picker.test.tsx",
     "app/visual/polish.test.tsx",
+    "app/visual/settings-audit.test.tsx",
     "app/visual/project-clone.test.tsx",
     "app/visual/project-repository.test.tsx",
     "app/visual/settings.test.tsx",
@@ -59,6 +62,8 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/visual/worktree-send.test.tsx",
     "app/visual/worktree-toolbar.test.tsx",
 ];
+const WEB_FIXTURES: &[&str] = &["app/visual/updates-web.test.tsx"];
+
 #[derive(Debug)]
 pub struct Open {
     pub line: usize,
@@ -132,7 +137,7 @@ pub fn check_file(root: &Path, path: &Path) -> Result<Vec<String>> {
     let shown = relative(root, path);
     let source = fs::read_to_string(path).with_context(|| format!("reading {shown}"))?;
     let found = opens(&source, SourceType::from_path(path)?).map_err(anyhow::Error::msg)?;
-    if LIVE_TESTS.contains(&shown.as_str()) {
+    if LIVE_TESTS.contains(&shown.as_str()) || WEB_FIXTURES.contains(&shown.as_str()) {
         return Ok(Vec::new());
     }
     Ok(found.into_iter().map(|open| format!("{shown}:{}:{}: register the live app test in LIVE_TESTS to run it with an isolated daemon", open.line, open.col)).collect())

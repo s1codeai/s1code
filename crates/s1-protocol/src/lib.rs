@@ -26,6 +26,7 @@ pub mod shell;
 pub mod source_control;
 pub mod task;
 pub mod terminal;
+pub mod update;
 pub mod version;
 pub mod workbench;
 pub mod worktree;

@@ -57,7 +57,6 @@ function WorkspaceRow(props: { project: ProjectView }) {
       description={props.project.envId === LOCAL
         ? shortPath(props.project.workspaceRoot)
         : t("settings.workspace.onEnvironment", { env: environmentName(environmentOf(props.project.envId)), path: props.project.workspaceRoot })}
-      clamp
       editor={
         isRenaming(props.project.projectId, "settings") ? (
           <InlineInput
@@ -185,7 +184,7 @@ function WorktreeLocation() {
 
 function CloneLocation() {
   return (
-    <SettingGroup>
+    <SettingGroup label={t("clone.group")}>
       <Row entry={cloneBase} description={t("clone.baseDirectoryHint")}>
         <TextField testID="setting-clone-base" label={cloneBase.label()} placeholder={t("clone.basePlaceholder")}
           width="small" mono value={settings().addProjectBaseDirectory} disabled={!isLive()}
@@ -201,17 +200,17 @@ function CloneLocation() {
 export function WorkspacesPage() {
   return (
     <View testID="settings-page-workspaces">
-      <SettingsHeader title={t("settings.page.workspaces")} description={t("settings.workspacesHint")} />
-      <If when={showWorktreeSettingsFirst()}><WorktreeManagement /></If>
-      <WorktreeLocation />
-      <BranchNaming />
-      <SettingGroup
+      <SettingsHeader
+        title={t("settings.page.workspaces")}
+        description={t("settings.workspacesHint")}
         trailing={
           <Target entry={addWorkspace}>
             <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={!isLive()} onPress={openAddProject} testID="workspace-add" />
           </Target>
         }
-      >
+      />
+      <If when={showWorktreeSettingsFirst()}><WorktreeManagement /></If>
+      <SettingGroup>
         <If when={workspaces().length > 0} else={<SettingRow title={t("settings.workspace.none")} description={t("settings.workspace.noneHint")} />}>
           <Each of={workspaces()} key={projectKey}>
             {(project) => (
@@ -226,6 +225,8 @@ export function WorkspacesPage() {
         </If>
       </SettingGroup>
       <CloneLocation />
+      <WorktreeLocation />
+      <BranchNaming />
       <If when={!showWorktreeSettingsFirst()}><WorktreeManagement /></If>
     </View>
   );

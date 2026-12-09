@@ -296,6 +296,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         rx,
         conn: None,
         turn: None,
+        provider_work: None,
         stream: None,
         pending_delta: String::new(),
         flush_at: None,
@@ -323,6 +324,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
 }
 
 struct Conn {
+    installation_revision: u64,
     agent_id: String,
     steer: bool,
     commands: mpsc::UnboundedSender<DriverCommand>,
@@ -356,6 +358,7 @@ struct Runtime {
     rx: mpsc::UnboundedReceiver<Command>,
     conn: Option<Conn>,
     turn: Option<TurnId>,
+    provider_work: Option<crate::agent::maintenance::Work>,
     stream: Option<Stream>,
     pending_delta: String,
     flush_at: Option<Instant>,

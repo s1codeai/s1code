@@ -1,5 +1,6 @@
 mod manager;
 mod unit;
+pub mod update;
 
 #[cfg(test)]
 mod tests;
@@ -35,6 +36,7 @@ pub struct ServiceStatus {
     pub installed: bool,
     pub loaded: bool,
     pub running: bool,
+    pub runtime: update::RuntimeStatus,
 }
 
 struct Service {
@@ -156,6 +158,7 @@ impl Service {
             installed,
             loaded: state.loaded,
             running: state.running,
+            runtime: update::runtime_status(&self.unit.launch.home)?,
         })
     }
 
@@ -163,6 +166,7 @@ impl Service {
         let contents = self
             .unit
             .render(&self.manager.kind, definition.unwrap_or_default())?;
+        update::install_launcher(&self.unit.launch.home, &self.unit.launch.program)?;
         let replace = Some(contents.as_str()) != definition;
         fs::create_dir_all(parent_directory(&self.unit.launch.log))?;
         if replace {

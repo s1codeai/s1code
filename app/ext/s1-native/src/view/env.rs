@@ -137,6 +137,18 @@ pub enum RouteNetwork {
     Lan,
     Tailnet,
 }
+impl From<s1_client_core::net::remote::RouteNetwork> for RouteNetwork {
+    fn from(network: s1_client_core::net::remote::RouteNetwork) -> Self {
+        use s1_client_core::net::remote::RouteNetwork as Network;
+        match network {
+            Network::Loopback => Self::Loopback,
+            Network::Vpn => Self::Vpn,
+            Network::Public => Self::Public,
+            Network::Lan => Self::Lan,
+            Network::Tailnet => Self::Tailnet,
+        }
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum EnvironmentPhase {
     Available,
@@ -152,6 +164,8 @@ pub enum RemoteFailure {
     InvalidLink,
     Authentication,
     Unsupported,
+    DaemonUpdateRequired,
+    ClientUpdateRequired,
     IdentityMismatch,
     EndpointUnavailable,
     Storage,
@@ -202,7 +216,7 @@ fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<Recove
             RecoveryStep::CheckNetwork,
             RecoveryStep::Retry,
         ],
-        None => vec![],
+        None | Some(Failure::DaemonUpdateRequired | Failure::ClientUpdateRequired) => vec![],
     }
 }
 pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> EnvironmentView {
@@ -282,13 +296,7 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
                 learned: r.learned,
                 in_use: status.active_route.as_ref() == Some(&r.id),
                 origin: r.origin.clone(),
-                network: match r.network {
-                    s1_client_core::net::remote::RouteNetwork::Loopback => RouteNetwork::Loopback,
-                    s1_client_core::net::remote::RouteNetwork::Vpn => RouteNetwork::Vpn,
-                    s1_client_core::net::remote::RouteNetwork::Public => RouteNetwork::Public,
-                    s1_client_core::net::remote::RouteNetwork::Lan => RouteNetwork::Lan,
-                    s1_client_core::net::remote::RouteNetwork::Tailnet => RouteNetwork::Tailnet,
-                },
+                network: r.network.into(),
             })
             .collect(),
     }
@@ -471,6 +479,7 @@ pub struct SettingsView {
     pub default_follow_up: FollowUp,
     pub keep_awake: bool,
     pub health_check_minutes: u32,
+    pub agent_update_checks: bool,
     pub automatic_git_fetch_seconds: f64,
     pub diff: DiffSettingsView,
     pub diff_defaults: DiffSettingsView,
@@ -578,13 +587,21 @@ pub struct ProjectCloneView {
     pub error_detail: Option<String>,
 }
 
-fn offline(reason: Offline) -> (OfflineReason, Option<FailureCode>) {
+pub(crate) fn offline(reason: Offline) -> (OfflineReason, Option<FailureCode>) {
     match reason {
         Offline::DaemonUnreachable => (OfflineReason::DaemonUnreachable, None),
         Offline::DaemonMissing => (OfflineReason::DaemonMissing, None),
         Offline::DaemonStartFailed => (OfflineReason::DaemonStartFailed, None),
         Offline::DaemonStartTimeout => (OfflineReason::DaemonStartTimeout, None),
         Offline::Disconnected => (OfflineReason::Disconnected, None),
+        Offline::DaemonUpdateRequired => (
+            OfflineReason::Rejected,
+            Some(FailureCode::DaemonUpdateRequired),
+        ),
+        Offline::ClientUpdateRequired => (
+            OfflineReason::Rejected,
+            Some(FailureCode::ClientUpdateRequired),
+        ),
         Offline::Rejected(code) => (OfflineReason::Rejected, Some(code.into())),
     }
 }
@@ -809,6 +826,7 @@ pub fn settings(s: &Settings) -> SettingsView {
         default_follow_up: s1_protocol::settings::FollowUp::default().into(),
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
+        agent_update_checks: s.maintenance.agent_update_checks(),
         automatic_git_fetch_seconds: s.git.automatic_git_fetch_interval.0 as f64 / 1_000.0,
         diff: s.diff.into(),
         diff_defaults: DiffSettings::default().into(),
@@ -901,6 +919,8 @@ fn failure_view(f: s1_client_core::net::remote::Failure) -> RemoteFailure {
         Failure::Permission => RemoteFailure::Permission,
         Failure::Authentication => RemoteFailure::Authentication,
         Failure::Unsupported => RemoteFailure::Unsupported,
+        Failure::DaemonUpdateRequired => RemoteFailure::DaemonUpdateRequired,
+        Failure::ClientUpdateRequired => RemoteFailure::ClientUpdateRequired,
         Failure::IdentityMismatch => RemoteFailure::IdentityMismatch,
         Failure::EndpointUnavailable => RemoteFailure::EndpointUnavailable,
         Failure::Storage => RemoteFailure::Storage,

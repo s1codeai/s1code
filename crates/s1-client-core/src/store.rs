@@ -373,6 +373,7 @@ mod tests {
             project_clones: vec![],
             worktree_cleanup: None,
             worktree_disk_pressure: None,
+            daemon_update: None,
         });
         let pruned = reset.thread(&gone).unwrap();
         assert!(pruned.list_changed && pruned.turns_changed);

@@ -15,6 +15,7 @@ use s1_provider::{
 
 use s1_protocol::shell::split_words;
 
+use crate::agent::maintenance::{Maintenance, Request, Target, Work};
 use crate::agent::path::{agent_home, prepend_path};
 use crate::settings::SettingsStore;
 use crate::sync::LockExt;
@@ -61,6 +62,7 @@ pub struct Launcher {
     factories: HashMap<AgentKind, ProviderFactory>,
     managed: Mutex<HashMap<(String, AgentKind), Arc<dyn Provider>>>,
     statuses: Arc<Mutex<StatusCache>>,
+    pub(crate) maintenance: Arc<Maintenance>,
     homes: Mutex<()>,
     limits: Limits,
     catalogs: Catalogs,
@@ -77,6 +79,7 @@ impl Launcher {
             factories: HashMap::new(),
             managed: Mutex::default(),
             statuses: Arc::default(),
+            maintenance: Arc::default(),
             homes: Mutex::default(),
             limits: Arc::default(),
             catalogs: Mutex::default(),
@@ -185,6 +188,9 @@ impl Launcher {
             )
         {
             env.insert("PATH".into(), path);
+        }
+        if spec.kind == AgentKind::Agy {
+            env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
         }
         let program = settings
             .binary()
@@ -328,16 +334,71 @@ impl Launcher {
             }
         };
         let cwd = cwd.to_path_buf();
-        cell.get_or_init(|| provider.workspace_catalog(command, cwd))
-            .await
-            .clone()
+        cell.get_or_init(|| async {
+            let _work = self.maintenance.work(agent_id, Some(&command)).await;
+            provider.workspace_catalog(command, cwd).await
+        })
+        .await
+        .clone()
     }
 
     pub fn forget_catalogs(&self) {
         self.catalogs.locked().clear();
     }
 
+    pub(crate) fn maintenance_target(&self, id: &str) -> Option<Target> {
+        let settings = self.settings.get();
+        let spec = self.spec_with_settings(id, &settings)?;
+        let agent = settings.agent_or_default(id);
+        if !agent.enabled {
+            return None;
+        }
+        Some(Target {
+            kind: spec.kind,
+            command: self.command(&spec, &settings).ok()?,
+            custom: agent.binary().is_some() || spec.command != spec.kind.as_str(),
+        })
+    }
+
+    pub(crate) fn maintenance_siblings(&self, kind: AgentKind) -> Vec<(String, LaunchCommand)> {
+        let settings = self.settings.get();
+        self.specs(&settings)
+            .into_iter()
+            .filter(|spec| spec.kind == kind && settings.agent_or_default(&spec.id).enabled)
+            .filter_map(|spec| Some((spec.id.clone(), self.command(&spec, &settings).ok()?)))
+            .collect()
+    }
+
+    pub(crate) fn recycle_providers<'a>(
+        &self,
+        ids: impl Iterator<Item = &'a str>,
+        kind: AgentKind,
+    ) {
+        let mut managed = self.managed.locked();
+        for id in ids {
+            managed.remove(&(id.to_owned(), kind));
+        }
+    }
+
+    pub(crate) fn maintenance_request(&self, id: &str, kind: AgentKind) -> Option<Request> {
+        self.statuses
+            .locked()
+            .results
+            .get(id)?
+            .inspection
+            .as_ref()?
+            .request(kind)
+    }
+
+    pub(crate) async fn provider_work(&self, id: &str) -> Work {
+        let target = self.maintenance_target(id);
+        self.maintenance
+            .work(id, target.as_ref().map(|target| &target.command))
+            .await
+    }
+
     pub fn forget(&self, agent_id: &str) {
+        self.maintenance.forget(agent_id);
         let mut statuses = self.statuses.locked();
         if let Some(probe) = statuses.results.remove(agent_id)
             && !probe.status.models.is_empty()
@@ -404,6 +465,21 @@ impl Launcher {
                     .or_else(|| retained.get(&spec.id).map(Vec::as_slice))
                     .unwrap_or_default();
                 let efforts = union_efforts(provider_efforts, catalog);
+                let advisory = entry
+                    .and_then(|probe| probe.inspection.as_ref())
+                    .filter(|_| agent.enabled)
+                    .map(|inspection| {
+                        let mut advisory = inspection.advisory.clone();
+                        if !settings.maintenance.agent_update_checks() {
+                            advisory.latest_version = None;
+                            advisory.checked_at = None;
+                            advisory.status = s1_protocol::update::VersionStatus::Unknown;
+                            if spec.kind == AgentKind::Agy {
+                                advisory.can_update = false;
+                            }
+                        }
+                        advisory
+                    });
                 AgentInfo {
                     text_model: provider
                         .as_ref()
@@ -413,7 +489,15 @@ impl Launcher {
                     agent_id: spec.id.clone(),
                     name: spec.name.clone(),
                     available: status == AgentStatus::Ready,
-                    version: entry.and_then(|probe| probe.status.version.clone()),
+                    version: if spec.kind == AgentKind::Fake {
+                        advisory
+                            .as_ref()
+                            .and_then(|advisory| advisory.current_version.clone())
+                    } else {
+                        entry.and_then(|probe| probe.status.version.clone())
+                    },
+                    version_advisory: advisory,
+                    update: self.maintenance.state(&spec.id),
                     models: merge_models(catalog, &agent, &efforts, spec.kind),
                     probe_pending: agent.enabled && pending.contains_key(&spec.id),
                     status,
@@ -534,6 +618,7 @@ mod tests {
             checked_at: 1,
             shadow_home_invalid: false,
             location: ProbeLocation::default(),
+            inspection: None,
         };
         let health = provider_health(AgentKind::Codex, true, Some(&result)).unwrap();
         assert_eq!(health.state, ProviderState::Ready);
@@ -577,6 +662,7 @@ mod tests {
                 checked_at: 1,
                 shadow_home_invalid: false,
                 location: ProbeLocation::default(),
+                inspection: None,
             }),
         )
         .unwrap();

@@ -10,7 +10,9 @@ pub struct State {
     pub primary_expected: bool,
     pub local_pinned: bool,
     pub restore_error: Option<crate::codes::FailureCode>,
+    pub primary_epoch: u64,
     pub primary: Option<s1_protocol::ops::HelloResult>,
+    pub primary_mismatch: Option<s1_protocol::update::ProtocolMismatchData>,
     pub slots: BTreeMap<String, Live>,
     serial: u64,
 }
@@ -28,7 +30,11 @@ pub fn primary(hello: s1_protocol::ops::HelloResult) {
         STATE.with_borrow_mut(|s| s.slots.remove(id));
         crate::topics::publish_reset(id, previous);
     }
-    STATE.with_borrow_mut(|s| s.primary = Some(hello));
+    STATE.with_borrow_mut(|s| {
+        s.primary_epoch += 1;
+        s.primary = Some(hello);
+        s.primary_mismatch = None;
+    });
     crate::topics::post_environments();
 }
 pub fn primary_id() -> Option<String> {
@@ -93,6 +99,8 @@ mod tests {
             machine_label: None,
             capabilities: Default::default(),
             settings_write: false,
+            update: Default::default(),
+            update_outcome: None,
             environment_id: Some(local.into()),
             daemon_name: "Same machine".into(),
             daemon_version: "test".into(),

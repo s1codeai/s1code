@@ -141,7 +141,7 @@ impl Client {
                 .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
                 .expect("session ended");
             match update {
-                Update::Primary(_) => (),
+                Update::Primary(_) | Update::PrimaryMismatch(_) => (),
                 Update::Remote(status) => {
                     self.remote_label = status.label;
                     self.active_route = status.active_route;
@@ -928,6 +928,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .await
         .unwrap();
     assert_eq!(bootstrap.send().await.unwrap().status(), 401);
+    check_maintenance_admission(&http, &format!("http://{address}"), &token.access_token).await;
     let connect = || async {
         let ticket: Ticket = http
             .post(format!("http://{address}{RPC_TICKET}"))
@@ -1335,6 +1336,136 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             .unwrap()
             .0,
         namespace
+    );
+}
+
+async fn check_maintenance_admission(http: &reqwest::Client, origin: &str, token: &str) {
+    use s1_client_core::net::DaemonClient;
+    use s1_protocol::ops::{DaemonInfoGet, DaemonUpdate, Empty, EnvSubscribe, Hello, HelloParams};
+    use s1_protocol::remote::{
+        MAINTENANCE, MAINTENANCE_VALUE, PROTOCOL_MAJOR, RPC_TICKET, Ticket, UpgradeQuery,
+    };
+    use s1_protocol::update::{DaemonUpdateParams, ProtocolMismatchData};
+    use s1_protocol::{PROTOCOL_VERSION, ProtocolVersion};
+    use s1_transport::websocket::{Error, connect};
+
+    let wrong = ProtocolVersion {
+        major: PROTOCOL_VERSION.major + 1,
+        minor: 0,
+    };
+    let ticket = |major: u16, maintenance: bool| {
+        let request = http
+            .post(format!("{origin}{RPC_TICKET}"))
+            .bearer_auth(token)
+            .header(PROTOCOL_MAJOR, major);
+        if maintenance {
+            request.header(MAINTENANCE, MAINTENANCE_VALUE)
+        } else {
+            request
+        }
+    };
+    assert_eq!(
+        ticket(wrong.major, false).send().await.unwrap().status(),
+        426
+    );
+    let normal: Ticket = ticket(PROTOCOL_VERSION.major, false)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let maintenance: Ticket = ticket(wrong.major, true)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let upgrade = |ticket: &Ticket, maintenance, major| {
+        let query = UpgradeQuery {
+            ws_ticket: ticket.ticket.clone(),
+            dpop: None,
+            protocol_major: Some(major),
+            environment_id: None,
+            maintenance,
+        };
+        let query = serde_urlencoded::to_string(query).unwrap();
+        format!(
+            "ws://{}/ws?{query}",
+            origin.strip_prefix("http://").unwrap()
+        )
+    };
+    for (url, status) in [
+        (upgrade(&normal, false, wrong.major), 426),
+        (upgrade(&normal, true, wrong.major), 401),
+        (upgrade(&maintenance, false, PROTOCOL_VERSION.major), 401),
+    ] {
+        assert!(
+            matches!(connect(&url).await, Err(Error::Http(reply)) if reply.status().as_u16() == status)
+        );
+    }
+
+    let wire = connect(&upgrade(&maintenance, true, wrong.major))
+        .await
+        .unwrap();
+    let (client, _events) = DaemonClient::over(wire);
+    assert_eq!(
+        client
+            .request::<DaemonInfoGet>(&Empty {})
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::HandshakeRequired
+    );
+    let error = client
+        .request::<Hello>(&HelloParams {
+            version: wrong,
+            client_name: "test".into(),
+            client_version: "2.0.0".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ProtocolMismatch);
+    let data = ProtocolMismatchData::from_error(error).unwrap();
+    assert_eq!(data.protocol_version, PROTOCOL_VERSION);
+    assert_eq!(
+        client
+            .request::<DaemonInfoGet>(&Empty {})
+            .await
+            .unwrap()
+            .daemon_version,
+        data.daemon_version
+    );
+    let update = client
+        .request::<DaemonUpdate>(&DaemonUpdateParams {
+            target_version: "9.0.0".into(),
+            stage_only: false,
+            channel: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(update.code, ErrorCode::UpdateUnsupported);
+    assert_eq!(
+        client
+            .request::<EnvSubscribe>(&Empty {})
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::HandshakeRequired
+    );
+    client.hello("same major").await.unwrap();
+    assert_eq!(
+        client
+            .request::<EnvSubscribe>(&Empty {})
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::HandshakeRequired
     );
 }
 

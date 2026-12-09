@@ -17,16 +17,17 @@ import { routeState, routeStyles, type RouteState } from "./routeState";
 const clientWidth = 112;
 const cardWidth = 238;
 const cardHeight = 88;
-const laneHeight = 34;
+const laneHeight = 30;
 const cardGap = 8;
 
-type Wire = { id: string; network?: string; state: RouteState };
+type Wire = { id: string; network?: string; state: RouteState; bare?: boolean };
 type FoldGroup = "offline" | "off" | "offered";
 
 type Node =
   | { kind: "local"; id: string; wires: Wire[] }
   | { kind: "remote"; id: string; env: EnvironmentView; wires: Wire[] }
   | { kind: "offered"; id: string; env: ConnectEnvironmentView; wires: Wire[] }
+  | { kind: "add"; id: string; wires: Wire[] }
   | { kind: "group"; id: string; group: FoldGroup; count: number; expanded: boolean; wires: Wire[] };
 
 const groups: Record<FoldGroup, (count: number) => string> = {
@@ -95,9 +96,11 @@ function MapNode(props: {
   selected: string | null;
   availability: ReadonlyMap<string, RelayAvailability>;
   onSelect: (id: string) => void;
+  onAdd?: () => void;
   onToggleGroup: (node: Extract<Node, { kind: "group" }>) => void;
 }) {
   const offered = () => props.node.kind === "offered" ? props.node : undefined;
+  const adding = () => props.node.kind === "add";
   const remote = () => props.node.kind === "remote" ? props.node.env : undefined;
   const group = () => props.node.kind === "group" ? props.node : undefined;
   const label = () => {
@@ -105,18 +108,19 @@ function MapNode(props: {
     const stack = group();
     if (env) return environmentName(env);
     if (stack) return groups[stack.group](stack.count);
-    return t("settings.env.thisMac");
+    return adding() ? t("remote.add") : t("settings.env.thisMac");
   };
   const selected = () => props.selected === props.node.id;
   const expanded = () => group()?.expanded;
   const icon = () => {
     if (group()) return expanded() ? "chevron-down" : "chevron-right";
+    if (adding()) return "plus";
     return remote() ? "cloud" : "laptop";
   };
   return (
     <If when={offered()} else={
-      <View class="h-full justify-center rounded-lg border bg-raised"
-        classList={{ "border-focus": selected(), "border-line-2": !selected() }}>
+      <View class="h-full justify-center rounded-lg border"
+        classList={{ "border-focus": selected(), "border-line-2": !selected(), "bg-raised": !adding(), "border-dashed": adding() }}>
         <Pressable
           shape="fill"
           label={label()}
@@ -126,14 +130,16 @@ function MapNode(props: {
           onPress={() => {
             const stack = group();
             if (stack) props.onToggleGroup(stack);
+            else if (adding()) props.onAdd?.();
             else props.onSelect(props.node.id);
           }}
         >
           <View class="min-w-0 flex-1 gap-0.5 px-3">
             <View class="min-w-0 flex-row items-center gap-2">
               <Icon name={icon()} size={16} tone="3" />
-              <Txt lines={1} weight="medium" shrink>{label()}</Txt>
+              <Txt lines={1} weight="medium" tone={adding() ? "2" : "1"} shrink>{label()}</Txt>
             </View>
+            <If when={adding()}><Txt size="small" tone="3" lines={2}>{t("env.map.addHint")}</Txt></If>
             <If when={remote()}>{(env) => <RemoteStatus env={env()} compact />}</If>
             <If when={props.node.kind === "local"}>
               <View class="flex-row items-center gap-1">
@@ -157,6 +163,7 @@ export function EnvironmentsMap(props: {
   availability: ReadonlyMap<string, RelayAvailability>;
   selected: string | null;
   onSelect: (id: string) => void;
+  onAdd?: () => void;
 }) {
   const opened = signal(new Set<string>());
   const localState = (): RouteState => {
@@ -173,6 +180,9 @@ export function EnvironmentsMap(props: {
       ...props.cloud.map((env): Node => ({
         kind: "offered", id: env.envId, env, wires: [{ id: "offer", network: t("route.connect"), state: "offered" }],
       })),
+      ...(props.onAdd && props.remote.length + props.cloud.length === 0
+        ? [{ kind: "add", id: "add", wires: [{ id: "add", state: "offered", bare: true }] } satisfies Node]
+        : []),
     ];
     return layout(foldNodes(nodes, opened(), props.selected));
   });
@@ -181,7 +191,7 @@ export function EnvironmentsMap(props: {
     return Math.min(height / 2, 300);
   });
   return (
-    <View testID="env-map" class="min-w-0 gap-2 rounded-(--radius-card) border border-line-1 bg-background p-3">
+    <View testID="env-map" class="min-w-0 gap-2 rounded-(--radius-card) bg-surface-1 px-4 pt-3 pb-4">
       <View class="flex-row justify-between">
         <Txt size="small" tone="3">{t("env.map.thisApp")}</Txt>
         <View style={{ width: cardWidth }}><Txt size="small" tone="3">{t("settings.page.environment")}</Txt></View>
@@ -217,16 +227,18 @@ export function EnvironmentsMap(props: {
           <Each of={rows()} key={(row) => row.node.id}>
             {(row) => (
               <View class="flex-row items-center" style={{ height: row().height, paddingLeft: clientWidth }}>
-                <View class="min-w-0 flex-1 items-end justify-center pr-3 pl-1">
+                <View class="min-w-0 flex-1 items-end justify-center pr-4 pl-1">
                   <Each of={row().wires} key={(wire) => wire.id}>
                     {(wire) => (
-                      <View class="max-w-full justify-center rounded-md bg-background px-1.5"
-                        style={{ height: laneHeight - 1, marginBottom: 1 }}
-                        testID={`env-map-wire-${row().node.id}-${wire().id}-${wire().state}`}>
-                        <If when={wire().network}>
-                          {(network) => <Txt size="kbd" tone="2" weight="medium" lines={1} shrink>{network()}</Txt>}
-                        </If>
-                        <Txt size="kbd" tone={routeStyles[wire().state].tone} lines={1} shrink>{routeStyles[wire().state].label()}</Txt>
+                      <View class="max-w-full justify-center" style={{ height: laneHeight }} classList={{ hidden: wire().bare === true }}>
+                        <View class="h-[22px] max-w-full flex-row items-center gap-1.5 rounded-full border bg-raised px-2"
+                          classList={{ "border-success": wire().state === "in-use", "border-line-1": wire().state !== "in-use" }}
+                          testID={`env-map-wire-${row().node.id}-${wire().id}-${wire().state}`}>
+                          <If when={wire().network}>
+                            {(network) => <Txt size="kbd" tone="1" weight="medium" lines={1} shrink>{network()}</Txt>}
+                          </If>
+                          <Txt size="kbd" tone={routeStyles[wire().state].tone} lines={1} shrink>{routeStyles[wire().state].label()}</Txt>
+                        </View>
                       </View>
                     )}
                   </Each>
@@ -238,6 +250,7 @@ export function EnvironmentsMap(props: {
                     selected={props.selected}
                     availability={props.availability}
                     onSelect={props.onSelect}
+                    onAdd={props.onAdd}
                     onToggleGroup={(stack) => {
                       if (stack.expanded && groupOf(rowForSelection()) === stack.group) props.onSelect(LOCAL);
                       if (opened().has(stack.group) === stack.expanded) opened.update((current) => toggled(current, stack.group));

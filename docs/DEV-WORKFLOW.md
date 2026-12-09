@@ -65,3 +65,16 @@
 | 页面没更新 | 刷新浏览器；还不行就 `./scripts/dev.sh restart` |
 | 改了 `locales/app.yml` 没刷新 | NSH 的限制：随便保存一个 TSX 文件，或 `./scripts/dev.sh restart` |
 | 日志里出现另一个 `open in a browser` 地址 | 那是 NSH 的内部端口，连不上 Daemon，忽略它 |
+
+
+## Daemon 发布
+
+`daemon-release.yml` 在推送 `vX.Y.Z` 标签时发布稳定版，在默认分支定时或手动触发时发布 `X.Y.Z-nightly.YYYYMMDD.N` 预发行版。夜间版本以 `Cargo.toml` 的工作区版本为基线。发布归档包含四个平台的 Daemon 二进制与配套 Web 静态资源。Linux 二进制使用静态 `musl` 链接。
+
+在 `s1codeai/s1code` 的 GitHub Actions 中配置以下值后才能发布：
+
+- Secret `S1_RELEASE_SIGNING_KEY` 保存专用于发布的 Ed25519 私钥，格式为未加密的 PKCS#8 PEM。
+- Variable `S1_RELEASE_PUBLIC_KEY` 保存对应的原始 32 字节公钥，编码为 64 位小写十六进制。工作流在编译时把公钥嵌入二进制，并在签名之前核对密钥是否匹配。
+- 确认 Actions 可运行发布矩阵，并允许发布 job 的 `GITHUB_TOKEN` 使用 `contents: write` 创建预发行标签和 GitHub Release。
+
+`SHA256SUMS.sig` 是对 `SHA256SUMS` 的 64 字节二进制 Ed25519 签名。已有主机信任安装时嵌入的公钥。轮换签名密钥需要先让主机获得信任新公钥的版本。服务主机首次启用自更新时，用签名发布归档中的二进制运行 `service install`。

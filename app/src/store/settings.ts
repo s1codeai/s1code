@@ -141,12 +141,13 @@ export function saveChatDefaults(change: { agentId?: string; permission?: Permis
   );
 }
 
-export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinutes?: number }): Promise<ActionResult> {
+export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinutes?: number; agentUpdateChecks?: boolean }): Promise<ActionResult> {
   const current = settings();
   return updateSettings({
     maintenance: {
       keep_awake: change.keepAwake ?? current.keepAwake,
       health_check_minutes: change.healthCheckMinutes ?? current.healthCheckMinutes,
+      agent_update_checks: change.agentUpdateChecks ?? current.agentUpdateChecks,
     },
   });
 }
