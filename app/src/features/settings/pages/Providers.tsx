@@ -191,7 +191,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
     <View testID={`provider-detail-${id()}`}>
       <ProviderBreadcrumb title={props.agent.name} back={showProviders} />
       <Target entry={entries().provider}>
-        <View class="min-h-14 flex-row items-center gap-3 px-3 pt-1">
+        <View class="min-h-14 flex-row items-center gap-3 pt-1">
           <View class="size-10 shrink-0 items-center justify-center rounded-(--radius-card) bg-surface-1">
             <AgentLogo kind={props.agent.kind} size={18} />
           </View>

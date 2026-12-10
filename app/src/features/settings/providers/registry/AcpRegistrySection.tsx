@@ -78,7 +78,7 @@ export function AcpRegistrySection(props: {
   return (
     <If when={props.active}>
       <View class="gap-2" testID="provider-registry">
-        <View class="px-3"><Txt size="small" tone="3">{t("settings.registry.heading")}</Txt></View>
+        <Txt size="small" tone="3">{t("settings.registry.heading")}</Txt>
         <View class="rounded-(--radius-card) bg-surface-1 px-3">
           <View class="min-w-0 flex-row items-center gap-1 py-1.5">
             <SearchField

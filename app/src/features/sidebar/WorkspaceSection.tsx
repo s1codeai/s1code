@@ -197,7 +197,7 @@ function GroupMenu(props: { group: ProjectGroupView }) {
   );
 }
 
-function GroupNewChat(props: { group: ProjectGroupView; id: string }) {
+function GroupNewChat(props: { group: ProjectGroupView; id: string; onOpenChange: (open: boolean) => void }) {
   const label = () => t("sidebar.newChatIn", { name: props.group.name });
   const preferred = () => preferredGroupProject(props.group);
   const choices = () => [preferred(), ...props.group.targets.filter((target) => target.envId !== preferred().envId)];
@@ -213,7 +213,7 @@ function GroupNewChat(props: { group: ProjectGroupView; id: string }) {
         testID={`workspace-new-${props.id}`}
       />
     }>
-      <Menu label={label()} align="start" trigger={<MenuIconTrigger icon="plus" size={24} variant="row" testID={`workspace-new-${props.id}`} />}>
+      <Menu label={label()} align="start" onOpenChange={props.onOpenChange} trigger={<MenuIconTrigger icon="plus" size={24} variant="row" testID={`workspace-new-${props.id}`} />}>
         <MenuNote text={label()} />
         <Each of={choices()} key={(project) => project.envId}>
           {(project) => (
@@ -240,6 +240,7 @@ function Workspace(props: { group: ProjectGroupView }) {
   const open = () => !collapsed().has(props.group.key);
   const all = () => listed(props.group.members.flatMap(allThreadsOf));
   const spansMachines = () => props.group.targets.length > 1;
+  const menuOpen = signal(false);
   const editor = () => {
     const project = props.group.members.find((member) => isRenaming(projectKey(member), "row"));
     if (!project) return undefined;
@@ -269,6 +270,7 @@ function Workspace(props: { group: ProjectGroupView }) {
         </View>
       ) : undefined}
       trailing={spansMachines() || representative().envId === LOCAL ? undefined : <MachineTag envId={representative().envId} />}
+      actionsPinned={menuOpen()}
       editor={editor()}
       actions={
         <>
@@ -276,11 +278,12 @@ function Workspace(props: { group: ProjectGroupView }) {
             label={t("settings.workspace.more")}
             align="start"
             width="narrow"
+            onOpenChange={(open) => menuOpen.set(open)}
             trigger={<MenuIconTrigger icon="more" size={24} variant="row" testID={`workspace-more-menu-${id()}`} />}
           >
             <GroupMenu group={props.group} />
           </Menu>
-          <GroupNewChat group={props.group} id={id()} />
+          <GroupNewChat group={props.group} id={id()} onOpenChange={(open) => menuOpen.set(open)} />
         </>
       }
       onPress={() => collapsed.update((current) => toggled(current, props.group.key))}
@@ -313,7 +316,7 @@ export function ChatsSection() {
           open={chatsOpen()}
           testID="chats-toggle"
           onToggle={() => chatsOpen.set(!chatsOpen())}
-          trailing={
+          trailing={workspaces().length > 0 ? (
             <IconButton
               icon="plus"
               size={24}
@@ -323,7 +326,7 @@ export function ChatsSection() {
               onPress={() => newChat({ envId: LOCAL, projectId: scratch()?.projectId ?? NO_WORKSPACE })}
               testID="chats-new"
             />
-          }
+          ) : undefined}
         />
         <If when={chatsOpen()}>
           <Threads id={NO_WORKSPACE} all={all()} />

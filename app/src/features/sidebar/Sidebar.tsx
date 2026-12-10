@@ -83,8 +83,8 @@ export function Sidebar() {
       </Each>
       <Scroll class="min-h-0 flex-1" contentClass="gap-4 pt-4 pb-2">
         <Pinned />
-        <ChatsSection />
         <WorkspaceSection />
+        <ChatsSection />
       </Scroll>
       <SidebarVersionNotice closeDrawer={() => setDrawerOpen(false)} />
       <View class="min-h-7 flex-row items-center gap-1">

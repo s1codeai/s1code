@@ -213,7 +213,7 @@ impl Engine {
         self.restart.notified().await;
     }
 
-    pub(crate) fn closing(&self) -> tokio::sync::watch::Receiver<bool> {
+    pub fn closing(&self) -> tokio::sync::watch::Receiver<bool> {
         self.closing.subscribe()
     }
 

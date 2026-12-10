@@ -18,6 +18,7 @@ import {
 } from "../../ui/RichEditor";
 import type { Suggestion } from "./mentions";
 import { MentionChip } from "./MentionPanel";
+import { markdownDecorations } from "./markdownMarks";
 import { docToDraft, draftToDoc, mentionId, mentionLabel } from "./richDraft";
 
 export type MentionQuery = { key: "mention" | "slash"; query: string; range: RichRange; open: boolean };
@@ -63,6 +64,7 @@ function mentionNode(envId: () => string) {
 export function createComposerEditor(options: EditorOptions): ComposerEditor {
   const enter = new RichEditorPlugin("send-enter").captureKeys(["Enter"], () => options.onSend());
   const modEnter = new RichEditorPlugin("send-mod-enter").captureKeys(["Mod-Enter"], () => options.onSend());
+  const markdown = new RichEditorPlugin("markdown-preview");
   const keys = defineExtension({
     name: "composerKeys",
     priority: 1000,
@@ -70,6 +72,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
       ...triggers.map((key) => suggestion({ key, char: key === "mention" ? "@" : "/", captureKeys: ["ArrowUp", "ArrowDown", "Enter", "Tab"] })),
       enter,
       modEnter,
+      markdown,
     ],
   });
   const session = createRichEditor({
@@ -78,7 +81,15 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
   const mention = signal<MentionQuery | null>(null);
   const captured = signal<CapturedKey>({ key: "", count: 0 });
   let loaded = "";
+  let decorated = "";
   const text = () => docToDraft(session.getJSON());
+  const decorate = () => {
+    const doc = session.getJSON();
+    const shape = JSON.stringify(doc);
+    if (shape === decorated) return;
+    decorated = shape;
+    session.setDecorations(markdown.key, markdownDecorations(doc));
+  };
   const counts = { mention: 0, slash: 0 };
   session.on("revision", () => {
     let active: MentionQuery | null = null;
@@ -94,6 +105,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
       counts[key] = state.keyCount;
     }
     mention.set(active);
+    decorate();
     const next = text();
     if (next !== loaded) {
       loaded = next;

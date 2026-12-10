@@ -44,6 +44,7 @@ pub struct WorktreeOptionsView {
     pub branches: Vec<GitRefView>,
     pub previous_path: Option<String>,
     pub previous_branch: Option<String>,
+    pub current_branch: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -761,6 +762,7 @@ pub async fn project_worktree_options(
             branches: refs.refs.branches.clone().bridge(),
             previous_path,
             previous_branch,
+            current_branch: refs.current_branch.clone(),
         }
     })
 }

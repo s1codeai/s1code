@@ -17,10 +17,27 @@ export {
   replaceSuggestion,
   setSuggestionOpen,
   suggestion,
+  type RichDecoration,
   type RichEditorSession,
   type RichNodeViewProps,
   type RichRange,
 } from "nsh/base";
+
+export type MarkdownStyle = "syntax" | "strong" | "emphasis" | "strike" | "code" | "heading" | "quote" | "marker" | "link" | "fence" | "cjkPunctuation";
+
+export const markdownClasses: Record<MarkdownStyle, string> = {
+  syntax: "text-fg-4",
+  strong: "font-semibold",
+  emphasis: "italic",
+  strike: "line-through",
+  code: "rounded-[5px] bg-surface-2 font-mono text-[13.5px]",
+  heading: "font-semibold",
+  quote: "text-fg-3",
+  marker: "text-fg-3",
+  link: "text-focus",
+  fence: "font-mono text-[13.5px] text-fg-2",
+  cjkPunctuation: "font-[family-name:PingFang_SC,Hiragino_Sans_GB,Microsoft_YaHei,Noto_Sans_CJK_SC,sans-serif]",
+};
 
 export type RichEditorProps = {
   editor: RichEditorSession;

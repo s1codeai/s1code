@@ -83,7 +83,7 @@ export function DriverTiles(props: { title: string; kinds: BuiltIn[]; select: (k
   return (
     <If when={props.kinds.length}>
       <View class="gap-2">
-        <View class="px-3"><Txt size="small" tone="3">{props.title}</Txt></View>
+        <Txt size="small" tone="3">{props.title}</Txt>
         <Each of={pairs()} key={(pair) => pair.join(":")}>
           {(pair) => (
             <View class="flex-row gap-2">
