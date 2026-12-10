@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { setLocale, t } from "nsh/i18n";
 import agyEdit from "../../../../crates/s1-acp/tests/fixtures/agy-edit.json";
 import type { ApprovalView, ItemView, ThreadView } from "../../store/types";
-import { childStatus, describeItem, exploredSummary, subagentActive } from "./describe";
+import { childStatus, describeItem, exploredSummary, subagentActive, thoughtLine } from "./describe";
 
 function withLocale<T>(locale: string, run: () => T): T {
   setLocale(locale);
@@ -117,6 +117,26 @@ test("thought formatting preserves English briefly and stays concise in zh-CN", 
     expect(describeItem(brief, undefined)).toMatchObject({ verb: "已思考", object: undefined });
     expect(describeItem(timed, undefined)).toMatchObject({ verb: "已思考", object: "3.2 秒" });
   });
+});
+
+test("a running thought previews its latest heading or first sentence and hides the preview once opened", () => {
+  expect(thoughtLine("**Tracing the reader**\n\nThe loop owns accumulation.\n\n**Pinning the output**\n\nNext")).toBe("Pinning the output");
+  expect(thoughtLine("\nThe buffering boundary is Import, not BufReader. A visitor should own each event.")).toBe("The buffering boundary is Import, not BufReader.");
+  expect(thoughtLine("I should **carefully** check v1.2 first")).toBe("I should **carefully** check v1.2 first");
+  expect(thoughtLine("")).toBe("");
+  const running = { kind: "thought", status: "running", text: "Checking the build. Then the tests." } as ItemView;
+  expect(describeItem(running, undefined)).toMatchObject({ verb: "Thinking", object: "Checking the build.", live: true, expandable: true });
+  expect(describeItem(running, undefined, true).object).toBeUndefined();
+  expect(describeItem({ ...running, text: "" }, undefined)).toMatchObject({ verb: "Thinking", object: undefined, expandable: false });
+});
+
+test("a segment summary leaves thoughts out unless it holds nothing else", () => {
+  const thought = { kind: "thought", status: "completed", text: "" } as ItemView;
+  const mixed = exploredSummary([thought, read("read", "a", "completed"), thought, read("read", "b", "completed")]);
+  expect(mixed.verb).toBe(t("explore.reads.other", { count: 2 }));
+  expect(exploredSummary([thought, thought]).verb).toBe(t("explore.thoughts.other", { count: 2 }));
+  const live = exploredSummary([read("read", "a", "completed"), { ...thought, status: "running", text: "Comparing both paths." }]);
+  expect(live).toMatchObject({ verb: "Thinking", object: "Comparing both paths.", live: true, expandable: true });
 });
 
 test("zh-CN trace labels compose full lines cleanly across step kinds", () => {

@@ -49,6 +49,9 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:viewed-image-thumbnail");
     await capture("thumbnail");
     await app.press("id:worked");
+    await app.waitUntil(() => app.count("id:trace-segment") === 2);
+    await app.press("id:trace-segment >> nth=0");
+    await app.press("id:trace-segment >> nth=1");
 
     const tasks = locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure";
     const read = locale === "en" ? "Read parser-flow.svg" : "读取 parser-flow.svg";

@@ -206,7 +206,12 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
               <Icon name="branch" size={14} tone={props.thread.worktreeRecovery ? "2" : "4"} />
             </View>}
           </If>
-          <Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>
+          <If
+            when={rowState(props.thread) === "working"}
+            else={<Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>}
+          >
+            <Txt size="small" tone="focus" testID={`thread-working-${props.thread.threadId}`}>{t("state.working")}</Txt>
+          </If>
         </View>
       }
       onPress={() => {

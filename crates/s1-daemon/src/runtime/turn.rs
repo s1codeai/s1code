@@ -460,6 +460,7 @@ impl Runtime {
             self.report_to_parent(stop);
         }
         self.tools.clear();
+        self.ended_text.clear();
         self.dirty_tools.clear();
         self.approved_tools.clear();
         if std::mem::take(&mut self.reload_pending) {

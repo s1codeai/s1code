@@ -8,7 +8,7 @@ import { canOpenEditor, editorChoicesFor, editorLabel, loadEditors, openInEditor
 import { Icon } from "../../ui/Icon";
 import { ContextMenu, Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
-import { DiffCounts } from "../thread/FileList";
+import { DiffCounts } from "../../shared/DiffCounts";
 import { activeRoute, connectionDetail, connectionState, networkNames } from "../../shared/connection";
 import { openSettings } from "../../shared/dialogs";
 import { retry } from "../environments/actions";

@@ -3,7 +3,7 @@ set -euo pipefail
 
 target=()
 case "${1:-}" in
-  settings|settings-audit|polish|picker|branch-picker|composer|conversation|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|github-app-sign-in|updates|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
+  settings|settings-audit|polish|picker|branch-picker|composer|conversation|live-trace|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|github-app-sign-in|updates|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
   app/*.test.tsx) file="$1" ;;
   *) echo "usage: scripts/shots.sh <suite> [macos]" >&2; exit 2 ;;
 esac
@@ -230,6 +230,9 @@ PYTHON
   app/visual/pr-links.test.tsx|app/visual/pr-panel.test.tsx|app/visual/pr-row.test.tsx|app/visual/pr-stack.test.tsx|app/visual/issue-links.test.tsx|app/visual/forge-lists.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
     git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git ;;
+  app/visual/live-trace.test.tsx)
+    live_source="$("$root/scripts/sandbox-repo.sh" "$work")"
+    "$daemon" --home "$work/home" --socket "$socket" chat --agent fake --project "$live_source" --approve once "fix parser" >"$work/seed.log" 2>&1 ;;
   app/visual/project-clone.test.tsx)
     clone_source="$("$root/scripts/sandbox-repo.sh" "$work")"
     "$daemon" --home "$work/home" --socket "$socket" chat --agent fake --project "$clone_source" --approve once "Clone sandbox" >"$work/seed.log" 2>&1 ;;
