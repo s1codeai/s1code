@@ -323,7 +323,6 @@ fn exit_code(items: &[Item]) -> Option<i32> {
     })
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn project_summary_identifies_the_checkout_remote() {
     use s1_protocol::Request;
@@ -389,6 +388,7 @@ async fn project_summary_identifies_the_checkout_remote() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
     use s1_protocol::Request;
