@@ -1,10 +1,11 @@
 import { SidebarUpdate, SidebarVersionNotice } from "../updates/SidebarUpdate";
 import { effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
-import { allThreads, source, localOnline, LOCAL, threadKey } from "../../store/session";
+import { allThreads, environmentOf, isOnline, LOCAL, source, threadKey } from "../../store/session";
 import { currentThread, currentThreadId } from "../../store/selection";
 import { storageSize } from "../../i18n/format";
-import { worktreeDiskPressure } from "../../store/worktrees";
+import { worktreeDiskPressures } from "../../store/worktrees";
+import { environmentName } from "../../shared/names";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
 import { ListItem } from "../../ui/ListItem";
@@ -70,14 +71,16 @@ export function Sidebar() {
           }}
         />
       </View>
-      <If when={localOnline() ? worktreeDiskPressure() : null}>
-        {(pressure) => <ListItem testID="sidebar-low-disk" icon="alert-circle"
-          label={t("sidebar.lowDisk", { free: storageSize(pressure().freeBytes) })}
+      <Each of={worktreeDiskPressures().filter(({ envId }) => isOnline(envId))} key={({ envId }) => envId}>
+        {(entry) => <ListItem testID={entry().envId === LOCAL ? "sidebar-low-disk" : `sidebar-low-disk-${entry().envId}`} icon="alert-circle"
+          label={entry().envId === LOCAL
+            ? t("sidebar.lowDisk", { free: storageSize(entry().pressure.freeBytes) })
+            : t("sidebar.lowDiskOn", { free: storageSize(entry().pressure.freeBytes), env: environmentName(environmentOf(entry().envId), entry().envId) })}
           onPress={() => {
             setDrawerOpen(false);
-            openWorktreeSettings(LOCAL);
+            openWorktreeSettings(entry().envId);
           }} />}
-      </If>
+      </Each>
       <Scroll class="min-h-0 flex-1" contentClass="gap-4 pt-4 pb-2">
         <Pinned />
         <ChatsSection />

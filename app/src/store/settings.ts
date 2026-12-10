@@ -131,7 +131,7 @@ export const discoverSourceControl = (envId: string) => Client.discoverSourceCon
 export const startGitHubAppSignIn = (envId: string) => Client.startGithubAppSignIn(envId);
 export const waitGitHubAppSignIn = (envId: string) => Client.waitGithubAppSignIn(envId);
 export const cancelGitHubAppSignIn = (envId: string, signOut: boolean) => Client.cancelGithubAppSignIn(envId, signOut);
-export const githubAppAccess = (repository: string) => Client.githubAppAccess(LOCAL, repository);
+export const githubAppAccess = (envId: string, repository: string) => Client.githubAppAccess(envId, repository);
 
 export type ChatDefaultsPatch = {
   agent_id?: string | null;

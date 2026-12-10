@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
-import { LOCAL } from "./session";
-import type { EditorKind, GitStackedActionOptions, GitDiffOptions, HistoryLanesView, ProjectView, PublishRepositoryOptions, ThreadRef, ThreadView, UsageView } from "./types";
+import { eachEnvironment } from "./session";
+import type { EditorKind, GitAutoPullView, GitStackedActionOptions, GitDiffOptions, HistoryLanesView, ProjectView, PublishRepositoryOptions, ThreadRef, ThreadView, UsageView } from "./types";
 
 export const gitSummary = (thread: ThreadRef) => Client.gitSummary(thread.envId, thread.threadId);
 export const gitDiff = (thread: ThreadRef, options: GitDiffOptions) => Client.gitDiff(thread.envId, thread.threadId, options);
@@ -25,7 +25,8 @@ export const gitRunStackedAction = (thread: ThreadView, options: Omit<GitStacked
   });
 export const gitCommitMessage = (thread: ThreadView, filePaths: string[]) => Client.gitCommitMessage(thread.envId, thread.threadId, filePaths);
 export const gitPull = (thread: ThreadView) => Client.gitPull(thread.envId, thread.threadId);
-export const onGitAutoPull = (listener: Parameters<typeof Client.onGitAutoPull>[1]) => Client.onGitAutoPull(LOCAL, listener);
+export const onGitAutoPull = (listener: (envId: string, pull: GitAutoPullView) => void) =>
+  eachEnvironment((envId) => Client.onGitAutoPull(envId, (pull) => listener(envId, pull)));
 export const newGitActionId = (envId: string) => Client.newGitActionId(envId);
 export const gitProgress = (thread: ThreadRef) => Client.gitProgress(thread.envId, thread.threadId);
 export const onGitProgress = (thread: ThreadRef, listener: Parameters<typeof Client.onGitProgress>[2]) =>
@@ -39,7 +40,7 @@ export const composerSearch = (project: ProjectView, threadId: string | null, qu
 export const workspaceCatalog = (project: ProjectView, threadId: string | null, agentId: string) =>
   Client.workspaceCatalog(project.envId, agentId, project.projectId, threadId);
 
-export const editorList = (envId: string = LOCAL) => Client.editorList(envId);
+export const editorList = (envId: string) => Client.editorList(envId);
 export const editorOpen = (thread: ThreadRef, editor: EditorKind, path?: string, line?: number) =>
   Client.editorOpen(thread.envId, thread.threadId, editor, path ?? null, line ?? null);
 

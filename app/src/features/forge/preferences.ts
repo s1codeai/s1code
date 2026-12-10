@@ -1,6 +1,20 @@
 import { t } from "nsh/i18n";
 import { json, persisted } from "../../lib/persisted";
-import type { ForgeListKind, ForgeListOptions, ForgeListSort } from "../../store/types";
+import { environmentName } from "../../shared/names";
+import { environmentOf, LOCAL } from "../../store/session";
+import type { ForgeListKind, ForgeListOptions, ForgeListSort, ForgeRepositoryView } from "../../store/types";
+
+export const repositoryKey = (repository: Pick<ForgeRepositoryView, "envId" | "projectId">) =>
+  `${repository.envId}/${repository.projectId}`;
+
+export const machineLabel = (envId: string) => envId === LOCAL ? null : environmentName(environmentOf(envId), envId);
+
+export function repositoryLabel(repository: ForgeRepositoryView): string {
+  const machine = machineLabel(repository.envId);
+  return machine ? t("forge.projectOn", { name: repository.projectName, env: machine }) : repository.projectName;
+}
+
+const projectKeyOf = (value: string) => value.includes("/") ? value : `${LOCAL}/${value}`;
 
 export const listTitle: Record<ForgeListKind, () => string> = {
   pullRequests: () => t("forge.pullRequests"),
@@ -48,9 +62,11 @@ function readOptions(kind: ForgeListKind, value: unknown): ForgeListOptions | un
   const involvement = option(involvements[kind], value.involvement);
   const sort = option(sorts[kind], value.sort);
   if (!state || !involvement || !sort || typeof value.query !== "string") return undefined;
+  const project = text(value.projectId);
   return {
     kind, state, involvement, sort, query: value.query.slice(0, 200),
-    projectId: text(value.projectId), excludedProjects: list(value.excludedProjects, 100),
+    projectId: project === undefined ? undefined : projectKeyOf(project),
+    excludedProjects: list(value.excludedProjects, 100).map(projectKeyOf),
     host: text(value.host), draft: typeof value.draft === "boolean" ? value.draft : undefined,
     review: option(["approved", "changes_requested", "required", "none"], value.review),
     checks: option(["success", "failure"], value.checks),

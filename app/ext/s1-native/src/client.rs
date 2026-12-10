@@ -1279,33 +1279,24 @@ impl Client {
         issues::unlink(&env_id, thread_id, key).await
     }
 
-    pub async fn forge_list(
-        env_id: String,
-        options: ForgeListOptions,
-        more: bool,
-    ) -> ForgeListView {
-        forge_list::list(&env_id, options, more).await
+    pub async fn forge_list(options: ForgeListOptions, more: bool) -> ForgeListView {
+        forge_list::list(options, more).await
     }
 
-    pub fn forge_threads(
-        env_id: String,
-        kind: ForgeListKind,
-        target: ForgeTargetView,
-    ) -> Vec<ForgeThreadView> {
-        forge_list::threads(&env_id, kind, target)
+    pub fn forge_threads(kind: ForgeListKind, target: ForgeTargetView) -> Vec<ForgeThreadView> {
+        forge_list::threads(kind, target)
     }
 
     pub async fn forge_pull_request(
-        env_id: String,
         target: ForgeTargetView,
         tab: PullRequestPanelTab,
         cursor: Option<String>,
     ) -> PullRequestPanelLoad {
-        forge_list::pull_request(&env_id, target, tab, cursor).await
+        forge_list::pull_request(target, tab, cursor).await
     }
 
-    pub async fn forge_issue(env_id: String, target: ForgeTargetView) -> IssueLoad {
-        forge_list::issue(&env_id, target).await
+    pub async fn forge_issue(target: ForgeTargetView) -> IssueLoad {
+        forge_list::issue(target).await
     }
 
     pub async fn issue_detail(env_id: String, thread_id: String, key: IssueKeyView) -> IssueLoad {

@@ -72,7 +72,9 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
       else localOpen.update((open) => !open);
       return;
     }
-    openSideChat(id, child()?.envId ?? scope.envId() ?? undefined);
+    const envId = child()?.envId ?? scope.envId();
+    if (!envId) return;
+    openSideChat(id, envId);
     props.onNavigate?.();
   };
   const role = () => {

@@ -96,6 +96,7 @@ export function ComposerBar(props: {
   onStop?: () => void;
   picker: (open: Signal<boolean>, lift: () => number) => JSX.Element;
 }) {
+  const draftTarget = () => (props.threadId && props.envId ? { envId: props.envId, threadId: props.threadId } : null);
   const stacked = signal(false);
   const highlighted = signal(0);
   const width = signal(0);
@@ -106,7 +107,7 @@ export function ComposerBar(props: {
   const editor = createComposerEditor({
     envId: () => props.envId,
     modelLabel: (id, model) => modelName(agentOf(id, props.envId), model),
-    contextOffsets: (text) => draftReferenceOffsets(props.threadId, text),
+    contextOffsets: (text) => draftReferenceOffsets(draftTarget(), text),
     onChange: (text) => {
       props.onChange(text);
       highlighted.set(0);
@@ -125,10 +126,10 @@ export function ComposerBar(props: {
   });
   effect(() => editor.setSendKey(prefs().sendKey));
   effect(() => {
-    const threadId = props.threadId;
-    if (!threadId || !draftFocusRequested(threadId)) return;
+    const target = draftTarget();
+    if (!target || !draftFocusRequested(target)) return;
     nextFrame(() => {
-      if (takeDraftFocus(threadId)) editor.session.run(focus("end"));
+      if (takeDraftFocus(target)) editor.session.run(focus("end"));
     });
   });
   watch(

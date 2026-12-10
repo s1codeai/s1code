@@ -128,7 +128,7 @@ function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
       disabled: !canOpenBranchPicker(active),
       run: () => openBranchPicker(active),
     }] : []),
-    ...(active?.envId === LOCAL && active.worktreePath ? [manage] : []),
+    ...(active?.worktreePath ? [manage] : []),
     ...(active && hasLocalCheckout(active) ? [move] : []),
   ];
 }
