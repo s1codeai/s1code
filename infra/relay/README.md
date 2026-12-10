@@ -34,3 +34,5 @@ npm run deploy -- --stage <stage> --yes --no-input
 ```
 
 `migrate` reads `RELAY_DATABASE_MIGRATION_URL`. `deploy` reads `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_JWT_AUDIENCE`, `S1CODE_CLERK_CLIENT_ID`, `S1CODE_RELAY_HYPERDRIVE_ID`, `S1CODE_RELAY_ZONE_OWNER_STAGE`, `S1CODE_RELAY_CLIENT_CONFIG_ENV` and, when set, `CLERK_WEBHOOK_SIGNING_SECRET`. The first deploy in an account needs `npx alchemy state bootstrap --backend cloudflare`. The `Deploy S1 Connect relay` workflow runs both steps with the stage's `relay-<stage>` GitHub Environment.
+
+The production Google OAuth consent screen links to the home and privacy pages on `s1code.dev`, so keep them in step with what the relay stores. They live in `infra/site/` and deploy with `npx wrangler deploy` from that directory, using the same Cloudflare account and token.

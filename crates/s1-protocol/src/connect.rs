@@ -121,7 +121,7 @@ pub const BUILT_IN_RELAY: &str = "https://relay.s1code.dev";
 #[cfg(not(any(debug_assertions, target_arch = "wasm32")))]
 pub const BUILT_IN_CLERK: &str = "https://clerk.s1code.dev";
 #[cfg(not(any(debug_assertions, target_arch = "wasm32")))]
-pub const BUILT_IN_CLIENT_ID: &str = "S1CODE_PROD_CLIENT_ID";
+pub const BUILT_IN_CLIENT_ID: &str = "d81CgNpaHB9alEnz";
 
 pub const MANAGED_TUNNEL_LIMIT: u32 = 10;
 pub const MANAGED_TUNNEL_PROVIDER: &str = "cloudflare_tunnel";
