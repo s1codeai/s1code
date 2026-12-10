@@ -430,6 +430,17 @@ pub fn resolve(root: &Path, requested: &str) -> Result<PathBuf, RpcError> {
     let relative = Path::new(requested);
     if requested.is_empty()
         || relative.is_absolute()
+        || relative.has_root()
+        || requested.starts_with('/')
+        || requested.starts_with('\\')
+        || relative.components().any(|component| {
+            matches!(
+                component,
+                std::path::Component::Prefix(_)
+                    | std::path::Component::RootDir
+                    | std::path::Component::ParentDir
+            )
+        })
         || requested.split('/').any(|part| part == "..")
         || requested.split('\\').any(|part| part == "..")
     {
@@ -527,10 +538,23 @@ mod tests {
     #[test]
     fn refuses_paths_outside_the_workspace() {
         let (_dir, root) = sandbox();
-        assert!(read(&root, "").is_err());
-        assert!(read(&root, "../etc/passwd").is_err());
-        assert!(read(&root, "/etc/passwd").is_err());
-        assert!(read(&root, "missing.rs").is_err());
+        assert_eq!(read(&root, "").unwrap_err().code, ErrorCode::InvalidParams);
+        assert_eq!(
+            read(&root, "../etc/passwd").unwrap_err().code,
+            ErrorCode::InvalidParams
+        );
+        assert_eq!(
+            read(&root, "/etc/passwd").unwrap_err().code,
+            ErrorCode::InvalidParams
+        );
+        assert_eq!(
+            read(&root, r"\Windows\win.ini").unwrap_err().code,
+            ErrorCode::InvalidParams
+        );
+        assert_eq!(
+            read(&root, "missing.rs").unwrap_err().code,
+            ErrorCode::NotFound
+        );
     }
 
     #[test]

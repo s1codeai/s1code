@@ -54,6 +54,21 @@ pub(crate) fn available_target(path: &Path) -> bool {
     }
 }
 
+pub(crate) fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(text) = path.to_str() {
+            if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+                return PathBuf::from(format!(r"\\{unc}"));
+            }
+            if let Some(drive) = text.strip_prefix(r"\\?\") {
+                return PathBuf::from(drive);
+            }
+        }
+    }
+    path
+}
+
 pub(crate) fn real_location(path: &Path) -> Option<PathBuf> {
     let mut ancestor = path;
     let mut missing = Vec::new();
@@ -64,7 +79,7 @@ pub(crate) fn real_location(path: &Path) -> Option<PathBuf> {
                     return None;
                 }
                 real.extend(missing.into_iter().rev());
-                return Some(real);
+                return Some(strip_verbatim_prefix(real));
             }
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 if std::fs::symlink_metadata(ancestor).is_ok() {
@@ -113,7 +128,7 @@ pub(crate) fn managed_location(path: &Path, root: &Path) -> Option<PathBuf> {
     (root.parent().is_some() && relative.components().count() == 2).then_some(real)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use std::{
     fs::File,
     io,
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -164,12 +163,11 @@ impl Enrollment {
     async fn lock(&self) -> io::Result<File> {
         let path = self.path().with_extension("lock");
         tokio::task::spawn_blocking(move || {
-            let file = File::options()
-                .create(true)
-                .write(true)
-                .truncate(false)
-                .mode(0o600)
-                .open(path)?;
+            let mut options = File::options();
+            options.create(true).write(true).truncate(false);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            let file = options.open(path)?;
             file.lock()?;
             Ok(file)
         })
@@ -317,7 +315,7 @@ pub async fn create(home: &Path, relay: &str, address: &str) -> anyhow::Result<O
     let now = Clock::default().now_ms() / 1000;
     let previous = enrollment.read()?;
     let (platform, arch) = Host::platform();
-    let name = nix::unistd::gethostname()?;
+    let name = crate::environment_label::system_hostname().unwrap_or_default();
     let name = name.to_string_lossy();
     let reported = Reported {
         host_name: if name.trim().is_empty() {

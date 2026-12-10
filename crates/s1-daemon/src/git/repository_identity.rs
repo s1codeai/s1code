@@ -39,7 +39,7 @@ impl Git {
             .repository_identity_query(&["rev-parse", "--show-toplevel"])
             .await
         {
-            Some(root) => root.strip_suffix('\n').unwrap_or(&root).to_owned(),
+            Some(root) => native_root(root.strip_suffix('\n').unwrap_or(&root)),
             None => {
                 let bare = self
                     .repository_identity_query(&[
@@ -48,7 +48,7 @@ impl Git {
                         "--absolute-git-dir",
                     ])
                     .await?;
-                bare.strip_prefix("true\n")?.strip_suffix('\n')?.to_owned()
+                native_root(bare.strip_prefix("true\n")?.strip_suffix('\n')?)
             }
         };
         Some(RepositoryIdentity {
@@ -71,6 +71,18 @@ impl Git {
             return None;
         }
         String::from_utf8(output.stdout).ok()
+    }
+}
+
+fn native_root(path: &str) -> String {
+    match std::fs::canonicalize(path) {
+        Ok(real) => crate::worktree::directory::strip_verbatim_prefix(real)
+            .to_string_lossy()
+            .into_owned(),
+        Err(error) => {
+            tracing::debug!(%error, path, "could not resolve the repository root");
+            path.to_owned()
+        }
     }
 }
 

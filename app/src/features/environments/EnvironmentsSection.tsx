@@ -1,5 +1,6 @@
 import { computed, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { desktopText } from "../../i18n/locale";
 import { toggled } from "../../lib/collections";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
@@ -129,7 +130,7 @@ export function EnvironmentsSection(props: {
       {props.account}
       <If when={showMap()} else={
         <View testID="env-list">
-          <SettingGroup label={t("settings.env.thisMac")}>{props.localDetails()}</SettingGroup>
+          <SettingGroup label={desktopText("settings.env.thisMac")}>{props.localDetails()}</SettingGroup>
           <If when={pinned().length > 0}>
             <SettingGroup label={t("env.pinned")} testID="env-pinned-group">
               <Each of={pinned()} key={(env) => env.envId}>{(env) => <RemoteRow env={env()} />}</Each>

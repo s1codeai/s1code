@@ -1,5 +1,6 @@
 import { Canvas, computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { desktopText } from "../../../i18n/locale";
 import { toggled } from "../../../lib/collections";
 import { environmentName } from "../../../shared/names";
 import { LOCAL } from "../../../store/session";
@@ -108,7 +109,7 @@ function MapNode(props: {
     const stack = group();
     if (env) return environmentName(env);
     if (stack) return groups[stack.group](stack.count);
-    return adding() ? t("remote.add") : t("settings.env.thisMac");
+    return adding() ? t("remote.add") : desktopText("settings.env.thisMac");
   };
   const selected = () => props.selected === props.node.id;
   const expanded = () => group()?.expanded;

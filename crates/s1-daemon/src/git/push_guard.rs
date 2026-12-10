@@ -1,5 +1,4 @@
 use std::io::ErrorKind;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use s1_protocol::RpcError;
@@ -194,6 +193,19 @@ fn parse_config(raw: &str) -> Result<Vec<Configured>, RpcError> {
     Ok(hooks)
 }
 
+fn has_execute_permission(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        true
+    }
+}
+
 async fn read_hook(path: &Path, executable: bool) -> Result<Option<Vec<u8>>, RpcError> {
     let metadata = match tokio::fs::metadata(path).await {
         Ok(metadata) => metadata,
@@ -202,7 +214,7 @@ async fn read_hook(path: &Path, executable: bool) -> Result<Option<Vec<u8>>, Rpc
         }
         Err(_) => return Err(unavailable()),
     };
-    if !metadata.is_file() || executable && metadata.permissions().mode() & 0o111 == 0 {
+    if !metadata.is_file() || executable && !has_execute_permission(&metadata) {
         return Ok(None);
     }
     tokio::fs::read(path)
@@ -271,8 +283,12 @@ impl Hooks {
             let file = directory.path().join(name);
             std::fs::write(&file, format!("#!/bin/sh\nexec '{target}' \"$@\"\n"))
                 .map_err(|_| unavailable())?;
-            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o700))
-                .map_err(|_| unavailable())?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o700))
+                    .map_err(|_| unavailable())?;
+            }
         }
         Ok(directory)
     }

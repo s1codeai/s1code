@@ -1,4 +1,4 @@
-#![cfg(feature = "fake-agent")]
+#![cfg(all(unix, feature = "fake-agent"))]
 
 mod common;
 

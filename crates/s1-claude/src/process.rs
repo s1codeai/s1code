@@ -5,13 +5,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use nix::sys::signal::{Signal, kill, killpg};
-use nix::unistd::Pid;
+#[cfg(unix)]
+use nix::sys::signal::Signal;
 use s1_provider::Env;
-use s1_provider::process::watch_group;
+#[cfg(windows)]
+use s1_provider::process::agent_command;
+use s1_provider::process::{Termination, signal_group as signal_tree, watch_group};
 use s1_provider::stdio::{ChildPipes, take_pipes};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
+#[cfg(unix)]
+use tokio::process::Command;
 
+#[cfg(unix)]
 pub const WRAPPER_ARGV0: &str = "s1-claude";
 
 pub const STDERR_TAIL_LENGTH: usize = 2048;
@@ -20,6 +25,7 @@ pub const CLOSE_TERM_DELAY: Duration = Duration::from_millis(2000);
 
 pub const CLOSE_KILL_DELAY: Duration = Duration::from_millis(5000);
 
+#[cfg(unix)]
 pub const GROUP_WATCH_SCRIPT: &str = concat!(
     "read -r _ <&4 || exit 1\n",
     "exec 4<&-\n",
@@ -30,6 +36,7 @@ pub const GROUP_WATCH_SCRIPT: &str = concat!(
     "exec \"$@\" 3<&-",
 );
 
+#[cfg(unix)]
 pub fn wrapper_cwd(cwd: &Path) -> String {
     let text = cwd.display().to_string();
     if text.starts_with('/') {
@@ -39,6 +46,7 @@ pub fn wrapper_cwd(cwd: &Path) -> String {
     }
 }
 
+#[cfg(unix)]
 pub fn wrapper_args(cwd: &Path, program: &str, args: &[String]) -> Vec<String> {
     let mut argv = vec![
         "-c".to_owned(),
@@ -59,15 +67,25 @@ pub struct Spawned {
 }
 
 pub fn spawn_group(cwd: &Path, program: &str, args: &[String], env: &Env) -> io::Result<Spawned> {
-    let mut command = Command::new("/bin/sh");
+    #[cfg(unix)]
+    let mut command = {
+        let mut command = Command::new("/bin/sh");
+        command.args(wrapper_args(cwd, program, args));
+        command
+    };
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = agent_command(program, env);
+        command.current_dir(cwd).args(args);
+        command
+    };
     command
-        .args(wrapper_args(cwd, program, args))
         .env_clear()
         .envs(env)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(false);
+        .kill_on_drop(cfg!(windows));
     let gate = watch_group(&mut command)?;
     let mut child = command.spawn()?;
     drop(command);
@@ -89,15 +107,18 @@ pub fn spawn_group(cwd: &Path, program: &str, args: &[String], env: &Env) -> io:
     }
 }
 
-pub fn signal_process(pid: i32, exited: &AtomicBool, signal: Signal) {
+pub fn signal_process(pid: i32, exited: &AtomicBool, termination: Termination) {
     if pid > 1 && !exited.load(Ordering::SeqCst) {
-        let _ = kill(Pid::from_raw(pid), signal);
+        #[cfg(unix)]
+        s1_provider::process::signal_process(pid as u32, termination);
+        #[cfg(windows)]
+        signal_tree(pid as u32, termination);
     }
 }
 
-pub fn signal_group(pid: i32, signal: Signal) {
+pub fn kill_group(pid: i32) {
     if pid > 1 {
-        let _ = killpg(Pid::from_raw(pid), signal);
+        signal_tree(pid as u32, Termination::Force);
     }
 }
 
@@ -107,9 +128,9 @@ pub fn schedule_close_escalation(pid: i32, exited: Arc<AtomicBool>) {
         if exited.load(Ordering::SeqCst) {
             return;
         }
-        signal_process(pid, &exited, Signal::SIGTERM);
+        signal_process(pid, &exited, Termination::Graceful);
         tokio::time::sleep(CLOSE_KILL_DELAY).await;
-        signal_process(pid, &exited, Signal::SIGKILL);
+        signal_process(pid, &exited, Termination::Force);
     });
 }
 
@@ -135,11 +156,15 @@ pub struct ExitInfo {
 
 impl ExitInfo {
     pub fn from_status(status: Option<std::process::ExitStatus>) -> Self {
+        #[cfg(unix)]
         use std::os::unix::process::ExitStatusExt;
         match status {
             Some(status) => Self {
                 code: status.code(),
+                #[cfg(unix)]
                 signal: status.signal(),
+                #[cfg(windows)]
+                signal: None,
             },
             None => Self {
                 code: None,
@@ -160,9 +185,12 @@ impl ExitInfo {
                 format!("Claude Code process exited with code {code}{suffix}")
             }
             (_, Some(signal)) => {
+                #[cfg(unix)]
                 let name = Signal::try_from(signal)
                     .map(|s| s.as_str().to_owned())
                     .unwrap_or_else(|_| signal.to_string());
+                #[cfg(windows)]
+                let name = signal.to_string();
                 format!("Claude Code process terminated by signal {name}{suffix}")
             }
             _ => format!("Claude Code process exited{suffix}"),
@@ -174,6 +202,7 @@ impl ExitInfo {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn wrapper_argv_matches_t3_layout() {
         let argv = wrapper_args(Path::new("/work/repo"), "claude", &["--verbose".to_owned()]);
@@ -210,10 +239,12 @@ mod tests {
             exit.describe(" boom \n"),
             "Claude Code process exited with code 1. stderr: boom"
         );
+        #[cfg(unix)]
         let killed = ExitInfo {
             code: None,
             signal: Some(9),
         };
+        #[cfg(unix)]
         assert_eq!(
             killed.describe(""),
             "Claude Code process terminated by signal SIGKILL"

@@ -1,6 +1,7 @@
 import { floating } from "../../ui/styles";
 import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
+import { desktopText } from "../../i18n/locale";
 import { environmentOf, isOnline, LOCAL, projectOf, rootOf } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
@@ -31,7 +32,7 @@ import { BranchPopover, canOpenBranchPicker } from "./BranchPicker";
 function EnvironmentRow(props: { thread: ThreadView }) {
   const env = () => environmentOf(props.thread.envId);
   const local = () => props.thread.envId === LOCAL;
-  const label = () => (local() ? t("details.thisMac") : environmentName(env(), props.thread.envId));
+  const label = () => (local() ? desktopText("details.thisMac") : environmentName(env(), props.thread.envId));
   const online = () => isOnline(props.thread.envId);
   const route = () => {
     const current = env();
@@ -161,7 +162,7 @@ function CheckoutRow(props: { thread: ThreadView }) {
             <MenuSeparator />
           </If>
           <If when={opensLocally(props.thread)}>
-            <MenuItem icon="external" label={t("settings.workspace.reveal")} testID="details-location-reveal" onSelect={() => reveal(path())} />
+            <MenuItem icon="external" label={desktopText("settings.workspace.reveal")} testID="details-location-reveal" onSelect={() => reveal(path())} />
           </If>
           <MenuItem icon="copy" label={t("workspace.copyPath")} testID="details-location-copy" onSelect={() => copyText(path())} />
           <If when={summaryOf(props.thread)?.repo || props.thread.gitStatus}>

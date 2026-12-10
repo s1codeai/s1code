@@ -131,10 +131,38 @@ jobs:
           path: tests/web/test-results
           retention-days: 7
 
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+          workspaces: |
+            . -> target
+            app/ext/s1-native -> target
+      - name: Clippy workspace on Windows
+        shell: pwsh
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Clippy s1-native on Windows
+        shell: pwsh
+        run: cargo clippy --locked --manifest-path app/ext/s1-native/Cargo.toml --target-dir target --all-targets -- -D warnings
+      - name: Test workspace on Windows
+        shell: pwsh
+        run: cargo test --locked -p s1-wire -p s1-protocol -p s1-transport -p s1-provider -p s1-client-core -p s1-claude -p s1-codex -p s1-opencode -p s1-acp -p s1-pi -p s1-daemon --lib --bins --tests
+
   check:
     name: Check
     if: always()
-    needs: [changes, rust, app]
+    needs: [changes, rust, app, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -145,6 +173,7 @@ jobs:
           echo "$RESULTS" | jq -e '
             .changes.result == "success"
             and .rust.result == "success"
+            and .windows.result == "success"
             and (.app.result == "success"
               or (.app.result == "skipped" and .changes.outputs.app == "false"))
           ' > /dev/null

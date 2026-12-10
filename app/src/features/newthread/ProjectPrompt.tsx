@@ -1,4 +1,4 @@
-import { signal, View, type KeyEvent, type ViewRef } from "nsh";
+import { platform, signal, View, type KeyEvent, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
@@ -24,6 +24,9 @@ function isRepositoryShorthand(value: string): boolean {
 
 function remotePath(value: string): { host?: string; segments: string[] } {
   const text = value.trim();
+  if (platform.os === "windows" && /^(?:[a-z]:[\\/]|\\\\)/i.test(text)) {
+    return { segments: text.split(/[\\/]/).filter(Boolean) };
+  }
   if (isRepositoryShorthand(text)) return { host: "github.com", segments: text.split("/") };
   if (text.includes("://")) {
     try {
@@ -46,7 +49,9 @@ function cloneLocation(url: string, envId: string) {
   if (!name || name === "." || name === "..") return { name: "", path: "" };
   const settings = settingsIn(envId);
   const base = settings.addProjectBaseDirectory.trim();
-  const root = /^(?:~(?:\/|$)|\/|\.{1,2}\/)/.test(base) ? base : "~/" + base;
+  const directory = platform.os === "windows" ? base.replace(/\\/g, "/") : base;
+  const absoluteDrivePath = platform.os === "windows" && /^[a-z]:\//i.test(directory);
+  const root = absoluteDrivePath || /^(?:~(?:\/|$)|\/|\.{1,2}\/)/.test(directory) ? directory : "~/" + directory;
   const safeParts = safePathSegments(segments) && host && safePathSegments([host]);
   const folder = settings.ghqCloneLayout && safeParts ? [host, ...segments.slice(0, -1), name].join("/") : name;
   return { name, path: root.replace(/\/+$/, "") + "/" + folder };
@@ -148,7 +153,7 @@ export function ProjectPromptHost() {
       url = lookup.repository.sshUrl;
       path = chosen ?? cloneLocation(lookup.repository.url, target).path;
     }
-    const title = path.split("/").filter(Boolean).at(-1) ?? suggestion().name;
+    const title = path.split(platform.os === "windows" ? /[\\/]/ : "/").filter(Boolean).at(-1) ?? suggestion().name;
     const result = await cloneProject(target, url, path, title);
     if (!result.ok || !result.id) {
       error.set(cloneFailure(result));

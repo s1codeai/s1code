@@ -85,7 +85,8 @@ impl Engine {
         &self,
         params: ProjectCreateParams,
     ) -> Result<ProjectSummary, RpcError> {
-        let root = canonical_dir(&params.workspace_root, std::env::var_os("HOME").as_deref())?;
+        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+        let root = canonical_dir(&params.workspace_root, home.as_deref())?;
         let name = params.name.unwrap_or_else(|| {
             Path::new(&root)
                 .file_name()
@@ -229,18 +230,21 @@ fn canonical_dir(path: &str, home: Option<&std::ffi::OsStr>) -> Result<String, R
             "workspace_root is not a directory",
         ));
     }
-    Ok(canonical.display().to_string())
+    Ok(crate::worktree::directory::strip_verbatim_prefix(canonical)
+        .display()
+        .to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::canonical_dir;
+    use crate::worktree::directory::strip_verbatim_prefix;
 
     #[test]
     fn canonical_dir_expands_tilde_paths_only() {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir(home.path().join("app")).unwrap();
-        let real = std::fs::canonicalize(home.path()).unwrap();
+        let real = strip_verbatim_prefix(std::fs::canonicalize(home.path()).unwrap());
         let home_dir = Some(home.path().as_os_str());
         assert_eq!(
             canonical_dir("~", home_dir).unwrap(),
@@ -257,16 +261,19 @@ mod tests {
     #[test]
     fn canonical_dir_keeps_surrounding_spaces_in_the_name() {
         let parent = tempfile::tempdir().unwrap();
-        let real = std::fs::canonicalize(parent.path()).unwrap();
+        let real = strip_verbatim_prefix(std::fs::canonicalize(parent.path()).unwrap());
         std::fs::create_dir(real.join("repo")).unwrap();
-        std::fs::create_dir(real.join("repo ")).unwrap();
         std::fs::create_dir(real.join(" lead")).unwrap();
-        let spaced = format!("{}/repo ", real.display());
-        assert_eq!(canonical_dir(&spaced, None).unwrap(), spaced);
-        let leading = format!("{}/ lead", real.display());
+        let leading = real.join(" lead").display().to_string();
         assert_eq!(canonical_dir(&leading, None).unwrap(), leading);
-        let missing = format!("{}/app ", real.display());
-        std::fs::create_dir(real.join("app")).unwrap();
-        assert!(canonical_dir(&missing, None).is_err());
+        #[cfg(not(windows))]
+        {
+            std::fs::create_dir(real.join("repo ")).unwrap();
+            let spaced = real.join("repo ").display().to_string();
+            assert_eq!(canonical_dir(&spaced, None).unwrap(), spaced);
+            let missing = real.join("app ").display().to_string();
+            std::fs::create_dir(real.join("app")).unwrap();
+            assert!(canonical_dir(&missing, None).is_err());
+        }
     }
 }

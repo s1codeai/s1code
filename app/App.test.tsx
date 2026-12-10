@@ -500,6 +500,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:worked", { timeout: 10000 });
     await app.press("id:nav-new");
     await app.waitFor("id:new-starters");
+    await app.waitFor("id:new-git-initialize");
     expect(app.texts()).toContain(locale === "en" ? "What should we work on?" : "这次要做什么？");
     expect(app.texts()).toContain(locale === "en" ? "Review my uncommitted changes" : "审查未提交的改动");
     expect(missingKeys(app.texts())).toEqual([]);
@@ -699,6 +700,7 @@ for (const locale of ["en", "zh-CN"]) {
     const prompt = zh ? "随便聊聊旅行计划" : "Chat about weekend plans";
     await newChatInSandbox(app, zh);
     await app.waitFor("id:new-starters");
+    await app.waitFor("id:new-git-initialize");
     await app.press("id:new-project-menu");
     await app.press("id:new-no-workspace-local");
     await app.waitFor(`id:new-status-line >> text:${none}`);
@@ -927,6 +929,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.type("id:picker-search", "context");
+    await app.waitFor("id:model-context", { timeout: 10000 });
     await app.press("id:model-context");
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
@@ -983,6 +986,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.type("id:picker-search", "context");
+    await app.waitFor("id:model-context", { timeout: 10000 });
     await app.press("id:model-context");
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");

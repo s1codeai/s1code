@@ -1,20 +1,30 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
+#[cfg(unix)]
 use std::io::Read;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 pub type Env = BTreeMap<String, String>;
 
+#[cfg(unix)]
 pub const LOGIN_SHELL_ENV_NAMES: &[&str] =
     &["PATH", "__MISE_DIFF", "FNM_MULTISHELL_PATH", "JAVA_HOME"];
+#[cfg(unix)]
 const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(unix)]
 const SLOW_LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(20);
+#[cfg(unix)]
 const LAUNCHCTL_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg(unix)]
 const DEBUG_TRAP_SHELLS: &[&str] = &["bash", "zsh", "sh", "ksh", "ksh93"];
+#[cfg(unix)]
 const PRINTENV_LOOKUP_COMMAND: &str = "/bin/sh -c 'command -v printenv || { [ -n \"$1\" ] && PATH=\"$1\" command -v printenv; } || printf %s /usr/bin/printenv' t3";
 
+#[cfg(unix)]
 #[derive(Debug)]
 pub enum ReadError {
     Timeout,
@@ -22,14 +32,23 @@ pub enum ReadError {
 }
 
 pub fn expand_home(path: &str, env: &Env) -> String {
-    expand_home_in(path, env.get("HOME").map(OsStr::new))
+    #[cfg(unix)]
+    let home = env.get("HOME").map(String::as_str);
+    #[cfg(windows)]
+    let home = windows_env(env, "HOME")
+        .filter(|home| !home.trim().is_empty())
+        .or_else(|| windows_env(env, "USERPROFILE"));
+    expand_home_in(path, home.map(OsStr::new))
         .to_string_lossy()
         .into_owned()
 }
 
 pub fn expand_home_in(path: &str, home: Option<&OsStr>) -> PathBuf {
     let home = home.filter(|home| !home.is_empty()).map(Path::new);
-    match (home, path.strip_prefix("~/")) {
+    let relative = path.strip_prefix("~/");
+    #[cfg(windows)]
+    let relative = relative.or_else(|| path.strip_prefix("~\\"));
+    match (home, relative) {
         (Some(home), _) if path == "~" => home.to_owned(),
         (Some(home), Some(rest)) => home.join(rest.trim_start_matches('/')),
         _ => PathBuf::from(path),
@@ -37,17 +56,22 @@ pub fn expand_home_in(path: &str, home: Option<&OsStr>) -> PathBuf {
 }
 
 pub fn inherited() -> Env {
-    std::env::vars_os()
+    let env = std::env::vars_os()
         .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
-        .collect()
+        .collect();
+    #[cfg(windows)]
+    let env = fix_path(env);
+    env
 }
 
+#[cfg(unix)]
 pub fn fix_path(mut env: Env) -> Env {
     hydrate_home(&mut env);
     hydrate_path(&mut env);
     env
 }
 
+#[cfg(unix)]
 fn trim_non_empty(value: Option<&str>) -> Option<String> {
     value
         .map(str::trim)
@@ -55,12 +79,14 @@ fn trim_non_empty(value: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
+#[cfg(unix)]
 fn passwd_user() -> Option<nix::unistd::User> {
     nix::unistd::User::from_uid(nix::unistd::Uid::current())
         .ok()
         .flatten()
 }
 
+#[cfg(unix)]
 fn hydrate_home(env: &mut Env) {
     if env.get("HOME").is_some_and(|h| !h.trim().is_empty()) {
         return;
@@ -73,6 +99,7 @@ fn hydrate_home(env: &mut Env) {
     }
 }
 
+#[cfg(unix)]
 pub fn login_shell_candidates(shell: Option<&str>, user_shell: Option<String>) -> Vec<String> {
     let fallback = if cfg!(target_os = "macos") {
         Some("/bin/zsh".to_owned())
@@ -93,10 +120,12 @@ pub fn login_shell_candidates(shell: Option<&str>, user_shell: Option<String>) -
     seen
 }
 
+#[cfg(unix)]
 fn user_login_shell() -> Option<String> {
     passwd_user().and_then(|u| trim_non_empty(Some(&u.shell.display().to_string())))
 }
 
+#[cfg(unix)]
 fn read_login_shell(shell: &str, env: &Env, slow_retry: &mut Option<Duration>) -> Option<Env> {
     let read =
         |timeout| read_environment_from_login_shell(shell, LOGIN_SHELL_ENV_NAMES, env, timeout);
@@ -113,6 +142,7 @@ fn read_login_shell(shell: &str, env: &Env, slow_retry: &mut Option<Duration>) -
         .ok()
 }
 
+#[cfg(unix)]
 fn hydrate_path(env: &mut Env) {
     let mut shell_env = Env::new();
     let mut slow_retry = Some(SLOW_LOGIN_SHELL_TIMEOUT);
@@ -132,6 +162,7 @@ fn hydrate_path(env: &mut Env) {
     apply_login_shell_environment(env, &shell_env, launchctl_path);
 }
 
+#[cfg(unix)]
 pub fn apply_login_shell_environment(
     env: &mut Env,
     shell_env: &Env,
@@ -177,6 +208,7 @@ pub fn apply_login_shell_environment(
     }
 }
 
+#[cfg(unix)]
 pub fn merge_path_entries(preferred: Option<&str>, inherited: Option<&str>) -> Option<String> {
     let mut merged: Vec<&str> = Vec::new();
     for value in [preferred, inherited].into_iter().flatten() {
@@ -190,14 +222,17 @@ pub fn merge_path_entries(preferred: Option<&str>, inherited: Option<&str>) -> O
     (!merged.is_empty()).then(|| merged.join(":"))
 }
 
+#[cfg(unix)]
 fn env_capture_start(name: &str) -> String {
     format!("__T3CODE_ENV_{name}_START__")
 }
 
+#[cfg(unix)]
 fn env_capture_end(name: &str) -> String {
     format!("__T3CODE_ENV_{name}_END__")
 }
 
+#[cfg(unix)]
 fn posix_resolve(entry: &str, cwd: &Path) -> String {
     let joined = if entry.starts_with('/') {
         PathBuf::from(entry)
@@ -217,6 +252,7 @@ fn posix_resolve(entry: &str, cwd: &Path) -> String {
     format!("/{}", parts.join("/"))
 }
 
+#[cfg(unix)]
 pub fn build_environment_capture_command(
     shell: &str,
     names: &[&str],
@@ -291,6 +327,7 @@ pub fn build_environment_capture_command(
     }
 }
 
+#[cfg(unix)]
 fn extract_environment_value(output: &str, name: &str) -> Option<String> {
     let start_marker = env_capture_start(name);
     let end_marker = env_capture_end(name);
@@ -308,6 +345,7 @@ fn extract_environment_value(output: &str, name: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
 }
 
+#[cfg(unix)]
 pub fn extract_environment_values(output: &str, names: &[&str]) -> Env {
     names
         .iter()
@@ -315,6 +353,7 @@ pub fn extract_environment_values(output: &str, names: &[&str]) -> Env {
         .collect()
 }
 
+#[cfg(unix)]
 fn run_capturing(
     program: &str,
     args: &[&str],
@@ -360,6 +399,7 @@ fn run_capturing(
     Ok(String::from_utf8_lossy(&output).into_owned())
 }
 
+#[cfg(unix)]
 pub fn read_environment_from_login_shell(
     shell: &str,
     names: &[&str],
@@ -375,6 +415,7 @@ pub fn read_environment_from_login_shell(
     Ok(extract_environment_values(&output, names))
 }
 
+#[cfg(unix)]
 fn read_path_from_launchctl(env: &Env) -> Option<String> {
     run_capturing(
         "/bin/launchctl",
@@ -386,6 +427,7 @@ fn read_path_from_launchctl(env: &Env) -> Option<String> {
     .and_then(|out| trim_non_empty(Some(&out)))
 }
 
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -502,4 +544,130 @@ mod tests {
         let fixed = fix_path(env);
         println!("elapsed={:?}\nPATH={}", started.elapsed(), fixed["PATH"]);
     }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_path_and_uses_user_profile_as_home() {
+        let env = fix_path(Env::from([
+            (
+                "Path".into(),
+                r#""C:\Program Files\Node";c:\program files\node;;D:\bin"#.into(),
+            ),
+            ("UserProfile".into(), r"C:\Users\test".into()),
+        ]));
+        assert_eq!(env["PATH"], r"C:\Program Files\Node;D:\bin");
+        assert_eq!(
+            expand_home(r"~\bin\claude", &env),
+            r"C:\Users\test\bin\claude"
+        );
+    }
+
+    #[test]
+    fn resolves_shims_in_pathext_order_within_each_path_directory() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let script = first.path().join("agent.PS1");
+        let batch = first.path().join("agent.CMD");
+        let exe = second.path().join("agent.EXE");
+        for file in [&script, &batch, &exe] {
+            std::fs::write(file, "").unwrap();
+        }
+        let path = std::env::join_paths([first.path(), second.path()]).unwrap();
+        let env = Env::from([
+            ("Path".into(), path.into_string().unwrap()),
+            ("PathExt".into(), ".EXE;.PS1;.CMD".into()),
+        ]);
+        assert_eq!(resolve_executable("agent", &env), Some(script));
+        assert_eq!(resolve_executable("agent.CMD", &env), Some(batch));
+        assert_eq!(
+            resolve_executable(second.path().join("agent").to_str().unwrap(), &env),
+            Some(exe)
+        );
+    }
+}
+
+#[cfg(windows)]
+fn windows_env<'a>(env: &'a Env, name: &str) -> Option<&'a str> {
+    env.get(name)
+        .or_else(|| {
+            env.iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value)
+        })
+        .map(String::as_str)
+}
+
+#[cfg(windows)]
+pub fn fix_path(env: Env) -> Env {
+    let mut env: Env = env
+        .into_iter()
+        .map(|(key, value)| (key.to_ascii_uppercase(), value))
+        .collect();
+    if !env.get("HOME").is_some_and(|home| !home.trim().is_empty())
+        && let Some(profile) = env.get("USERPROFILE").cloned()
+    {
+        env.insert("HOME".into(), profile);
+    }
+    let path = merge_path_entries(env.get("PATH").map(String::as_str), None);
+    if let Some(path) = path {
+        env.insert("PATH".into(), path);
+    } else {
+        env.remove("PATH");
+    }
+    env
+}
+
+#[cfg(windows)]
+pub fn merge_path_entries(preferred: Option<&str>, inherited: Option<&str>) -> Option<String> {
+    let mut seen = std::collections::HashSet::new();
+    let paths: Vec<_> = [preferred, inherited]
+        .into_iter()
+        .flatten()
+        .flat_map(windows_path_entries)
+        .filter(|path| seen.insert(path.to_string_lossy().to_lowercase()))
+        .collect();
+    (!paths.is_empty())
+        .then(|| std::env::join_paths(paths).ok()?.into_string().ok())
+        .flatten()
+}
+
+#[cfg(windows)]
+fn windows_path_entries(path: &str) -> impl Iterator<Item = PathBuf> + '_ {
+    std::env::split_paths(path).filter_map(|path| {
+        let entry = path.to_str()?.trim();
+        (!entry.is_empty()).then(|| PathBuf::from(entry))
+    })
+}
+
+#[cfg(windows)]
+pub fn resolve_executable(program: &str, env: &Env) -> Option<PathBuf> {
+    let program = Path::new(program);
+    let name = program.file_name()?.to_str()?;
+    let extensions = windows_env(env, "PATHEXT").unwrap_or(".COM;.EXE;.BAT;.CMD;.PS1");
+    let extensions: Vec<_> = extensions
+        .split(';')
+        .map(|ext| ext.trim().trim_start_matches('.'))
+        .filter(|ext| !ext.is_empty() && ext.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+        .collect();
+    let find = |directory: &Path| {
+        let explicit = directory.join(name);
+        if program.extension().is_some() && explicit.is_file() {
+            return std::path::absolute(explicit).ok();
+        }
+        extensions.iter().find_map(|ext| {
+            let candidate = directory.join(format!("{name}.{ext}"));
+            candidate
+                .is_file()
+                .then(|| std::path::absolute(candidate).ok())
+                .flatten()
+        })
+    };
+    if let Some(parent) = program.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        return find(parent);
+    }
+    windows_path_entries(windows_env(env, "PATH").unwrap_or_default()).find_map(|dir| find(&dir))
 }

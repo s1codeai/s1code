@@ -487,9 +487,9 @@ fn host_digest(domain: &[u8]) -> Sha256 {
         {
             return id.trim().to_owned();
         }
-        nix::unistd::gethostname()
+        crate::environment_label::system_hostname()
             .map(|host| host.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| uuid::Uuid::new_v4().to_string())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
     });
     Sha256::new()
         .chain_update(domain)

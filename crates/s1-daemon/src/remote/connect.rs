@@ -46,14 +46,12 @@ impl Binding {
     }
 
     fn open(home: &Path) -> io::Result<Self> {
-        use std::os::unix::fs::OpenOptionsExt;
         let path = Self::path(home);
-        let owner = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .write(true)
-            .open(path.with_file_name("connect-owner.lock"))?;
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).truncate(false).write(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let owner = options.open(path.with_file_name("connect-owner.lock"))?;
         owner.try_lock().map_err(io::Error::from)?;
         Ok(Self {
             path,

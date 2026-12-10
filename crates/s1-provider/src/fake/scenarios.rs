@@ -1235,7 +1235,8 @@ mod tests {
         let mut traces = 0;
         for scenario in SCENARIOS {
             if let [Development(session)] = scenario.steps {
-                let trace = session.parse().unwrap();
+                let raw = session.normalized();
+                let trace = development::Session::parse(&raw).unwrap();
                 assert!(!trace.plan.is_empty(), "{}", scenario.name);
                 assert!(!trace.steps.is_empty(), "{}", scenario.name);
                 traces += 1;

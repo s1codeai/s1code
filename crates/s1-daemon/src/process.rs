@@ -5,25 +5,73 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
+#[cfg(unix)]
 use nix::sys::signal::{Signal, killpg};
+#[cfg(unix)]
 use nix::unistd::Pid;
 use tokio::process::{Child, Command};
 
 use capture::{ExchangeError, Limits, exchange};
 
+#[cfg(unix)]
 pub(crate) const LOGINCTL: &str = "loginctl";
+#[cfg(unix)]
 pub(crate) const BUSCTL: &str = "busctl";
 pub(crate) const HOSTNAMECTL: &str = "hostnamectl";
+#[cfg(unix)]
 pub(crate) const LAUNCHCTL: &str = "/bin/launchctl";
 pub(crate) const SCUTIL: &str = "scutil";
 pub(crate) const TAILSCALE: &str = "tailscale";
+#[cfg(unix)]
 pub(crate) const SYSTEMCTL: &str = "systemctl";
 const OUTPUT_LIMIT: usize = 64 * 1024;
 
+#[cfg(windows)]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+pub(crate) fn configure_group(command: &mut Command) {
+    #[cfg(unix)]
+    {
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+    }
+}
+
+pub(crate) fn configure_no_window(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = command;
+    }
+}
+
 pub(crate) async fn kill_group(child: &mut Child) {
+    #[cfg(unix)]
     if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
         let _ = killpg(Pid::from_raw(pid), Signal::SIGKILL);
         let _ = child.wait().await;
+    }
+    #[cfg(windows)]
+    {
+        if let Some(pid) = child.id() {
+            let mut killer = Command::new("taskkill");
+            killer
+                .args(["/T", "/F", "/PID", &pid.to_string()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW);
+            let _ = killer.status().await;
+        }
+        let _ = child.kill().await;
     }
 }
 
@@ -91,9 +139,9 @@ pub(crate) fn connector(program: &Path, token: &str, http2: bool) -> io::Result<
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .process_group(0)
-        .spawn()
+        .kill_on_drop(true);
+    configure_group(&mut command);
+    command.spawn()
 }
 
 pub(crate) async fn run(
@@ -110,20 +158,20 @@ pub(crate) async fn run_bounded(
     timeout: Duration,
     bytes: usize,
 ) -> Result<CommandOutput, ProcessError> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .env("LC_ALL", "C")
         .env("LANGUAGE", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .process_group(0)
-        .spawn()
-        .map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => ProcessError::NotInstalled,
-            _ => ProcessError::Spawn(error),
-        })?;
+        .kill_on_drop(true);
+    configure_group(&mut command);
+    let mut child = command.spawn().map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => ProcessError::NotInstalled,
+        _ => ProcessError::Spawn(error),
+    })?;
     let limits = Limits {
         bytes,
         marker: false,
@@ -151,6 +199,7 @@ pub(crate) async fn run_bounded(
     })
 }
 
+#[cfg(unix)]
 pub(crate) fn service_child(
     program: &Path,
     home: &Path,

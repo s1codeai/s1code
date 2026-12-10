@@ -405,6 +405,7 @@ async fn serve_until_shutdown(
         database,
         log: log.exists().then_some(log),
     });
+    #[cfg(unix)]
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let remote = s1_daemon::remote::prepare(&engine, remote_bind, home).await?;
     let mcp = match s1_daemon::mcp::prepare().await {
@@ -440,7 +441,16 @@ async fn serve_until_shutdown(
             tracing::info!("shutting down");
             false
         }
-        _ = terminate.recv() => {
+        _ = async {
+            #[cfg(unix)]
+            {
+                let _ = terminate.recv().await;
+            }
+            #[cfg(not(unix))]
+            {
+                std::future::pending::<()>().await;
+            }
+        } => {
             tracing::info!("terminated");
             false
         }

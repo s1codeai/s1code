@@ -4,8 +4,11 @@ use s1_provider::{LaunchCommand, setup::AuthContext};
 use serde_json::json;
 use std::sync::Arc;
 
+#[cfg(unix)]
 pub const INSTALL: &str =
     "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh";
+#[cfg(windows)]
+pub const INSTALL: &str = "npm install -g @openai/codex";
 pub const METHODS: &[&str] = &["chatgpt", "apiKey"];
 
 struct Login {

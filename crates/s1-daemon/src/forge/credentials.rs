@@ -10,6 +10,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use tokio::time::Instant;
 
 use super::{Error, GitHubHost};
+use crate::agent::path::find_executable;
 use crate::git::process::{GitCommand, GitProcessError};
 use crate::sync::LockExt;
 
@@ -151,12 +152,13 @@ impl Credentials {
     pub(super) fn gh(&self, env: &Env) -> GitCommand {
         let cwd = env
             .get("HOME")
+            .or_else(|| env.get("USERPROFILE"))
             .map(Path::new)
             .filter(|p| p.is_dir())
-            .unwrap_or(Path::new("/"));
+            .unwrap_or(Path::new(if cfg!(windows) { "." } else { "/" }));
         let mut command = GitCommand::gh(cwd);
         command = command.env("PATH", self.path().unwrap_or_default());
-        for key in ["HOME", "GH_CONFIG_DIR"] {
+        for key in ["HOME", "USERPROFILE", "APPDATA", "GH_CONFIG_DIR"] {
             if let Some(value) = env.get(key) {
                 command = command.env(key, value);
             }
@@ -165,6 +167,9 @@ impl Credentials {
     }
 
     async fn fetch(&self, host: &GitHubHost, env: &Env) -> Result<Held, Error> {
+        if find_executable("gh", self.path().as_deref()).is_none() {
+            return Err(Error::CliMissing);
+        }
         let output = self
             .gh(env)
             .args(["auth", "token", "--hostname", host.as_str()])

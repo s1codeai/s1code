@@ -8,6 +8,7 @@ use s1_client_core::net::{
 };
 use s1_daemon::agent::launcher::Launcher;
 use s1_daemon::engine::Engine;
+#[cfg(unix)]
 use s1_daemon::git::process::GitCommand;
 use s1_daemon::rpc::server;
 use s1_daemon::settings::SettingsStore;
@@ -36,11 +37,13 @@ use tokio::sync::mpsc;
 
 mod common;
 
+#[cfg(any(unix, feature = "fake-agent"))]
 #[path = "common/loopback.rs"]
 mod loopback;
 
 struct Daemon {
     runtime: Option<Runtime>,
+    #[cfg(unix)]
     remote: std::net::SocketAddr,
 }
 
@@ -80,8 +83,10 @@ impl Daemon {
             server::serve(engine, listener).await;
         });
         let remote = started.recv_timeout(Duration::from_secs(10)).unwrap();
+        let _ = remote;
         Self {
             runtime: Some(runtime),
+            #[cfg(unix)]
             remote,
         }
     }
@@ -308,6 +313,7 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     drop(restarted);
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_reconnect_rebuilds_the_checkout_watch() {
     let home = tempfile::tempdir_in("/tmp").unwrap();
@@ -805,6 +811,7 @@ async fn failed_thread_subscription_is_reported_and_can_be_retried() {
     drop(daemon);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     if std::env::var_os("S1_TEST_REMOTE_CHILD").is_none() {
@@ -1339,6 +1346,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     );
 }
 
+#[cfg(unix)]
 async fn check_maintenance_admission(http: &reqwest::Client, origin: &str, token: &str) {
     use s1_client_core::net::DaemonClient;
     use s1_protocol::ops::{DaemonInfoGet, DaemonUpdate, Empty, EnvSubscribe, Hello, HelloParams};

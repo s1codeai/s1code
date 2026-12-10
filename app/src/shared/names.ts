@@ -1,4 +1,5 @@
 import { t } from "nsh/i18n";
+import { desktopText } from "../i18n/locale";
 import { agentOf, isScratch, LOCAL } from "../store/session";
 import type { EnvironmentKind, EnvironmentView, ProjectView, ThreadView } from "../store/types";
 
@@ -11,7 +12,7 @@ export function threadTitle(thread: Pick<ThreadView, "title">): string {
 }
 
 const environmentNames: Record<EnvironmentKind, (env: EnvironmentView | undefined) => string> = {
-  local: () => t("env.local"),
+  local: () => desktopText("env.local"),
   remote: (env) => env?.label || env?.advertisedLabel || t("env.remote"),
 };
 

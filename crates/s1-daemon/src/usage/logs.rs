@@ -545,6 +545,7 @@ mod tests {
         summary.finish().buckets
     }
 
+    #[cfg(unix)]
     #[test]
     fn separated_scan_has_one_source_for_a_directory_and_its_symlink() {
         let (temp, roots) = fixture();

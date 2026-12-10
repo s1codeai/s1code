@@ -54,9 +54,13 @@ impl Driver {
 
     fn installer(&self) -> Result<LaunchCommand, RpcError> {
         let script = self.script.ok_or(ErrorCode::InvalidParams)?;
+        #[cfg(unix)]
+        let (program, args) = ("/bin/sh".into(), vec!["-c".into(), script.into()]);
+        #[cfg(windows)]
+        let (program, args) = ("cmd.exe".into(), vec!["/C".into(), script.into()]);
         Ok(LaunchCommand {
-            program: "/bin/sh".into(),
-            args: vec!["-c".into(), script.into()],
+            program,
+            args,
             env: self.launch.env.clone(),
         })
     }
@@ -79,8 +83,11 @@ impl Driver {
             s.phase = InstallPhase::Downloading;
         });
         let launch = self.installer().ok()?;
-        let mut cmd =
-            s1_provider::setup::command(&launch, std::path::Path::new(launch.env.get("HOME")?));
+        let home = launch
+            .env
+            .get("HOME")
+            .or_else(|| launch.env.get("USERPROFILE"))?;
+        let mut cmd = s1_provider::setup::command(&launch, std::path::Path::new(home));
         let mut child = SetupChild::spawn(&mut cmd).ok()?;
         if !child.0.wait().await.ok()?.success() {
             return None;
@@ -94,7 +101,13 @@ impl Driver {
 
     fn credential_home(&self) -> String {
         agent_home(self.kind, &self.launch.env)
-            .or_else(|| self.launch.env.get("HOME").cloned())
+            .or_else(|| {
+                self.launch
+                    .env
+                    .get("HOME")
+                    .or_else(|| self.launch.env.get("USERPROFILE"))
+                    .cloned()
+            })
             .unwrap_or_default()
     }
 
@@ -350,6 +363,7 @@ impl Engine {
         };
         let cwd = env
             .get("HOME")
+            .or_else(|| env.get("USERPROFILE"))
             .map(std::path::PathBuf::from)
             .filter(|p| p.is_dir())
             .unwrap_or_else(|| self.home());

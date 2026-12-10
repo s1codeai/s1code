@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(unix)]
 use nix::sys::stat::FileStat;
 
 #[derive(Default)]
@@ -102,13 +103,16 @@ pub(super) struct CheckoutScan {
 pub(super) struct CacheDirectory {
     relative: PathBuf,
     pub(super) bytes: u64,
+    #[cfg(unix)]
     pub(super) identity: (nix::libc::dev_t, nix::libc::ino_t),
 }
 
+#[cfg(unix)]
 fn allocated(stat: &FileStat) -> u64 {
     (stat.st_blocks.max(0) as u64).saturating_mul(512)
 }
 
+#[cfg(unix)]
 fn is_directory(stat: &FileStat) -> bool {
     stat.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits()
 }
@@ -138,6 +142,7 @@ pub(super) enum ScanMode {
     Measure,
 }
 
+#[cfg(unix)]
 fn scan_directory(
     fd: &std::os::fd::OwnedFd,
     relative: &Path,
@@ -235,6 +240,7 @@ fn scan_directory(
     Ok(result)
 }
 
+#[cfg(unix)]
 pub(super) fn scan_checkout(
     path: &Path,
     mode: ScanMode,
@@ -244,6 +250,113 @@ pub(super) fn scan_checkout(
         nix::fcntl::open(path, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| InspectionFailed)?;
     let device = fstat(&fd).map_err(|_| InspectionFailed)?.st_dev;
     scan_directory(&fd, Path::new(""), device, 0, &mut 1_000_000, mode)
+}
+
+#[cfg(not(unix))]
+fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x0400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[cfg(not(unix))]
+fn scan_directory_portable(
+    dir: &Path,
+    relative: &Path,
+    depth: usize,
+    remaining: &mut usize,
+    mode: ScanMode,
+) -> Result<CheckoutScan, WorktreeProtection> {
+    use WorktreeProtection::InspectionFailed;
+    let measure = mode == ScanMode::Measure;
+    if depth > 256 {
+        return Err(InspectionFailed);
+    }
+    let meta = std::fs::symlink_metadata(dir).map_err(|_| InspectionFailed)?;
+    if !meta.is_dir() || is_reparse_or_symlink(&meta) {
+        return Err(InspectionFailed);
+    }
+    let mut result = CheckoutScan::default();
+    let mut bare_markers = BareMarkers::default();
+    let mut local_nested = false;
+    let entries = std::fs::read_dir(dir).map_err(|_| InspectionFailed)?;
+    for entry in entries {
+        let entry = entry.map_err(|_| InspectionFailed)?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        let bytes = name_str.as_bytes();
+        *remaining = remaining.checked_sub(1).ok_or(InspectionFailed)?;
+        if bytes.eq_ignore_ascii_case(b".git") {
+            local_nested |= depth != 0;
+        }
+        bare_markers.note(bytes);
+        local_nested |= bare_markers.complete();
+        if !measure && local_nested {
+            result.nested = true;
+            return Ok(result);
+        }
+        if !measure && depth == 0 && bytes.eq_ignore_ascii_case(b".git") {
+            continue;
+        }
+        let child_path = entry.path();
+        let child_meta = std::fs::symlink_metadata(&child_path).map_err(|_| InspectionFailed)?;
+        if child_meta.is_dir() && !is_reparse_or_symlink(&child_meta) {
+            let child_relative = relative.join(&name);
+            let mut child_scan =
+                scan_directory_portable(&child_path, &child_relative, depth + 1, remaining, mode)?;
+            result.nested |= child_scan.nested;
+            if !measure && result.nested {
+                return Ok(result);
+            }
+            result.bytes = result.bytes.saturating_add(child_scan.bytes);
+            if measure
+                && !child_scan.nested
+                && !local_nested
+                && BUILD_CACHE_DIRECTORIES.contains(&name_str.as_ref())
+            {
+                result.caches.push(CacheDirectory {
+                    relative: child_relative,
+                    bytes: child_scan.bytes,
+                });
+            }
+            result.caches.append(&mut child_scan.caches);
+        } else if measure {
+            result.bytes = result.bytes.saturating_add(child_meta.len());
+        }
+    }
+    if local_nested {
+        result.nested = true;
+        result.caches.clear();
+    }
+    Ok(result)
+}
+
+#[cfg(not(unix))]
+pub(super) fn scan_checkout(
+    path: &Path,
+    mode: ScanMode,
+) -> Result<CheckoutScan, WorktreeProtection> {
+    scan_directory_portable(path, Path::new(""), 0, &mut 1_000_000, mode)
+}
+
+fn relative_git_bytes(path: &Path) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        path.as_os_str().as_bytes().to_vec()
+    }
+    #[cfg(not(unix))]
+    {
+        path.to_string_lossy().replace('\\', "/").into_bytes()
+    }
 }
 
 pub(super) async fn ignored_caches(
@@ -256,12 +369,12 @@ pub(super) async fn ignored_caches(
     const MAX_LIST: usize = 16 * 1024 * 1024;
     let mut input = Vec::new();
     for directory in &candidates {
-        let bytes = directory.relative.as_os_str().as_bytes();
+        let bytes = relative_git_bytes(&directory.relative);
         if input.len().saturating_add(bytes.len() + 3) >= MAX_LIST {
             return None;
         }
         input.extend_from_slice(b"./");
-        input.extend_from_slice(bytes);
+        input.extend_from_slice(&bytes);
         input.push(0);
     }
     let ignored = GitCommand::new(path)
@@ -293,11 +406,12 @@ pub(super) async fn ignored_caches(
     candidates.sort_by(|left, right| left.relative.cmp(&right.relative));
     let mut eligible: Vec<CacheDirectory> = Vec::new();
     for folder in candidates {
-        let raw = folder.relative.as_os_str().as_bytes();
+        let raw_buf = relative_git_bytes(&folder.relative);
+        let raw = raw_buf.as_slice();
         if !ignored.contains(raw) || tracked.contains(raw) {
             continue;
         }
-        let mut prefix = raw.to_vec();
+        let mut prefix = raw_buf;
         prefix.push(b'/');
         if tracked
             .range::<[u8], _>((
@@ -317,7 +431,26 @@ pub(super) async fn ignored_caches(
     Some(eligible)
 }
 
-pub(super) fn remove_cache_directory(
+#[cfg(unix)]
+pub(super) fn remove_cache_directories(
+    root: &Path,
+    folders: Vec<CacheDirectory>,
+) -> Result<(u64, Option<WorktreeProtection>), WorktreeProtection> {
+    use WorktreeProtection::InspectionFailed;
+    let fd =
+        nix::fcntl::open(root, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| InspectionFailed)?;
+    let mut contents = 0u64;
+    let mut failure = None;
+    for folder in folders {
+        if let Err(reason) = remove_cache_directory(&fd, &folder, &mut contents) {
+            failure = Some(reason);
+        }
+    }
+    Ok((contents, failure))
+}
+
+#[cfg(unix)]
+fn remove_cache_directory(
     root: &std::os::fd::OwnedFd,
     folder: &CacheDirectory,
     recovered: &mut u64,
@@ -379,6 +512,7 @@ pub(super) fn remove_cache_directory(
     Ok(())
 }
 
+#[cfg(unix)]
 fn unlink_contents(
     directory: &std::os::fd::OwnedFd,
     device: nix::libc::dev_t,
@@ -440,6 +574,7 @@ fn unlink_contents(
     Ok(())
 }
 
+#[cfg(unix)]
 pub(super) fn erase_worktree(path: &Path, expected: (u64, u64)) -> std::io::Result<()> {
     use nix::unistd::{UnlinkatFlags, unlinkat};
     use std::io::Write;
@@ -488,6 +623,110 @@ pub(super) fn erase_worktree(path: &Path, expected: (u64, u64)) -> std::io::Resu
     Ok(())
 }
 
+#[cfg(not(unix))]
+fn unlink_contents_portable(
+    dir: &Path,
+    depth: usize,
+    limit: &mut usize,
+    recovered: &mut u64,
+) -> std::io::Result<()> {
+    if depth > 256 {
+        return Err(std::io::Error::other("directory depth exceeded"));
+    }
+    if depth != 0 && dir.join(".git").symlink_metadata().is_ok() {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    if ["HEAD", "objects", "refs"]
+        .iter()
+        .all(|name| dir.join(name).symlink_metadata().is_ok())
+    {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if depth == 0 && name_str.eq_ignore_ascii_case(".git") {
+            continue;
+        }
+        if name_str.eq_ignore_ascii_case(".git") {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        *limit = limit
+            .checked_sub(1)
+            .ok_or_else(|| std::io::Error::other("entry limit exceeded"))?;
+        let child = entry.path();
+        let meta = std::fs::symlink_metadata(&child)?;
+        if meta.is_dir() && !is_reparse_or_symlink(&meta) {
+            unlink_contents_portable(&child, depth + 1, limit, recovered)?;
+            std::fs::remove_dir(&child)?;
+        } else if meta.is_dir() {
+            std::fs::remove_dir(&child)?;
+        } else {
+            *recovered = recovered.saturating_add(meta.len());
+            std::fs::remove_file(&child)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub(super) fn remove_cache_directories(
+    root: &Path,
+    folders: Vec<CacheDirectory>,
+) -> Result<(u64, Option<WorktreeProtection>), WorktreeProtection> {
+    use WorktreeProtection::*;
+    let root_meta = std::fs::symlink_metadata(root).map_err(|_| InspectionFailed)?;
+    if !root_meta.is_dir() || is_reparse_or_symlink(&root_meta) {
+        return Err(InspectionFailed);
+    }
+    let mut contents = 0u64;
+    let mut failure = None;
+    for folder in folders {
+        let target = root.join(&folder.relative);
+        let Ok(meta) = std::fs::symlink_metadata(&target) else {
+            failure = Some(ChangedSinceCheck);
+            continue;
+        };
+        if !meta.is_dir() || is_reparse_or_symlink(&meta) {
+            failure = Some(ChangedSinceCheck);
+            continue;
+        }
+        let mut limit = 1_000_000;
+        if unlink_contents_portable(&target, 1, &mut limit, &mut contents).is_err()
+            || std::fs::remove_dir(&target).is_err()
+        {
+            failure = Some(InspectionFailed);
+        }
+    }
+    Ok((contents, failure))
+}
+
+#[cfg(not(unix))]
+pub(super) fn erase_worktree(path: &Path, _expected: (u64, u64)) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir() || is_reparse_or_symlink(&meta) {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let gitfile_path = path.join(".git");
+    let gitfile_meta = std::fs::symlink_metadata(&gitfile_path)?;
+    if !gitfile_meta.is_file() || is_reparse_or_symlink(&gitfile_meta) {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let gitfile = std::fs::read(&gitfile_path)?;
+    if gitfile.len() > 8192 || !gitfile.starts_with(b"gitdir: ") {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    unlink_contents_portable(path, 0, &mut 1_000_000, &mut 0)?;
+    std::fs::remove_file(&gitfile_path)?;
+    if let Err(error) = std::fs::remove_dir(path) {
+        let _ = std::fs::write(&gitfile_path, &gitfile);
+        return Err(error);
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
 pub(super) fn allocated_blocks(blocks: impl Into<u64>, size: impl Into<u64>) -> u64 {
     blocks.into().saturating_mul(size.into())
 }

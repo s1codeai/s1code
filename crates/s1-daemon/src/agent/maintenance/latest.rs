@@ -111,7 +111,7 @@ impl Default for Endpoints {
 }
 
 impl Endpoints {
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn fixture(client: Option<reqwest::Client>, root: &str) -> Self {
         Self {
             client,

@@ -1,6 +1,5 @@
 use std::fs::DirBuilder;
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 
 use ring::{
@@ -26,10 +25,11 @@ impl Identity {
             .and_then(|text| Uuid::parse_str(text.trim()).ok())
             .ok_or(io::ErrorKind::InvalidData)?;
         let secrets = home.join("secrets");
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&secrets)?;
+        let mut builder = DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&secrets)?;
         let der = read_or_create(&secrets.join("environment-ed25519.pk8"), || {
             Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
                 .map(|key| key.as_ref().to_vec())
@@ -50,7 +50,6 @@ impl Identity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     #[test]
     fn persisted_identity_verifies_a_challenge_across_restarts() {
         let dir = tempfile::tempdir().unwrap();
@@ -61,15 +60,19 @@ mod tests {
             ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, next.public_key());
         key.verify(b"challenge", &first.sign(b"challenge")).unwrap();
         assert!(key.verify(b"different", &first.sign(b"challenge")).is_err());
-        assert_eq!(
-            dir.path()
-                .join("secrets/environment-ed25519.pk8")
-                .metadata()
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600
-        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                dir.path()
+                    .join("secrets/environment-ed25519.pk8")
+                    .metadata()
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
     }
 }

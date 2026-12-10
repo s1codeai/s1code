@@ -1,11 +1,15 @@
-use s1_pi::{Dialect, PiProvider, launch::APPROVAL_PREFIX, session};
+use s1_pi::PiProvider;
+use s1_pi::{Dialect, launch::APPROVAL_PREFIX, session};
 use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
-use s1_protocol::permission::{Decision, PermissionMode};
-use s1_provider::testing::{install_script, pipe};
-use s1_provider::{
-    DriverCommand, DriverEvent, Env, LaunchCommand, Provider, SessionConfig, TurnOptions,
-};
+use s1_protocol::permission::Decision;
+#[cfg(unix)]
+use s1_protocol::permission::PermissionMode;
+#[cfg(unix)]
+use s1_provider::testing::install_script;
+use s1_provider::testing::pipe;
+use s1_provider::{DriverCommand, DriverEvent, SessionConfig, TurnOptions};
+use s1_provider::{Env, LaunchCommand, Provider};
 use serde_json::{Value, json};
 
 fn base_config() -> SessionConfig {
@@ -442,12 +446,14 @@ async fn replays_real_pi_turns_with_mcp_and_confirmation() {
     }
 }
 
+#[cfg(unix)]
 fn script(directory: &std::path::Path, body: &str) -> String {
     install_script(directory, "pi", &format!("#!/bin/sh\n{body}"))
         .to_string_lossy()
         .into_owned()
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn probe_declines_project_trust_and_keeps_slash_model_provider() {
     let dir = tempfile::tempdir().unwrap();
@@ -486,6 +492,7 @@ done
     assert_eq!(status.models[0].model_id, "gateway/org/model");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn resume_falls_back_and_mode_change_reopens_the_session() {
     let dir = tempfile::tempdir().unwrap();
@@ -559,6 +566,7 @@ done
     handle.send(DriverCommand::Shutdown);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn resume_from_another_workspace_forks_into_the_current_one() {
     let origin = tempfile::tempdir().unwrap();

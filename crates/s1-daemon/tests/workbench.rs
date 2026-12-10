@@ -41,6 +41,8 @@ struct Harness {
 }
 
 fn git(dir: &Path, args: &[&str]) {
+    let null_path = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    let hooks_path = format!("core.hooksPath={null_path}");
     let status = Command::new("git")
         .args([
             "-c",
@@ -50,11 +52,13 @@ fn git(dir: &Path, args: &[&str]) {
             "-c",
             "commit.gpgsign=false",
             "-c",
-            "core.hooksPath=/dev/null",
+            "core.autocrlf=false",
+            "-c",
+            &hooks_path,
         ])
         .args(args)
         .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", null_path)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -277,8 +281,11 @@ async fn vcs_ref_pages_search_filter_refresh_and_describe_worktrees() {
     assert_eq!(first.refs[0].name, "feat");
     assert!(first.refs[0].current);
     assert_eq!(
-        first.refs[0].worktree_path.as_deref().map(Path::new),
-        Some(root.canonicalize().unwrap().as_path())
+        first.refs[0]
+            .worktree_path
+            .as_deref()
+            .map(|p| std::fs::canonicalize(p).unwrap()),
+        Some(root.canonicalize().unwrap())
     );
     let second = h
         .list_refs(|params| {
@@ -298,8 +305,11 @@ async fn vcs_ref_pages_search_filter_refresh_and_describe_worktrees() {
         .await;
     assert_eq!(search.total_count, 1);
     assert_eq!(
-        search.refs[0].worktree_path.as_deref().map(Path::new),
-        Some(linked.canonicalize().unwrap().as_path())
+        search.refs[0]
+            .worktree_path
+            .as_deref()
+            .map(|p| std::fs::canonicalize(p).unwrap()),
+        Some(linked.canonicalize().unwrap())
     );
     assert!(!search.refs[0].current);
 
@@ -683,8 +693,11 @@ async fn picker_reuses_a_verified_worktree_and_remembers_intentional_local_branc
         .unwrap();
     let selected = h.branch_update(Some("topic")).await;
     assert_eq!(
-        selected.worktree_path.as_deref().map(Path::new),
-        Some(linked.canonicalize().unwrap().as_path())
+        selected
+            .worktree_path
+            .as_deref()
+            .map(|p| std::fs::canonicalize(p).unwrap()),
+        Some(linked.canonicalize().unwrap())
     );
     h.client.request::<ThreadSelectBranch>(&main).await.unwrap();
     let selected = h.branch_update(Some("main")).await;
@@ -831,6 +844,7 @@ async fn auto_pull_checks_unviewed_projects_and_preserves_dirty_checkouts() {
     git(origin.path(), &["init", "--bare", "-q", "-b", "main"]);
     let mut h = setup(|root| {
         git(root, &["init", "-q", "-b", "main"]);
+        git(root, &["config", "core.autocrlf", "false"]);
         git(root, &["commit", "-q", "--allow-empty", "-m", "Initial"]);
         git(
             root,

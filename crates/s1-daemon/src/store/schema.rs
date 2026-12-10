@@ -1,5 +1,6 @@
 use rusqlite::{Connection, Transaction};
 
+#[cfg(any(unix, test))]
 pub(super) const SCHEMA_VERSION: i64 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";

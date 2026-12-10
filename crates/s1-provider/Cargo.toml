@@ -9,12 +9,10 @@ fake-agent = []
 testing = []
 
 [dependencies]
-command-fds.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client"] }
 hyper-util.workspace = true
-nix.workspace = true
 s1-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -23,6 +21,10 @@ thiserror.workspace = true
 tokio.workspace = true
 toml.workspace = true
 tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+command-fds.workspace = true
+nix.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

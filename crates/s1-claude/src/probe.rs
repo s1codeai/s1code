@@ -5,20 +5,23 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use nix::sys::signal::Signal;
 use s1_protocol::model::{
     ModelInfo, ProviderCatalog, ProviderSkill, ServiceTier, SkillScope, SlashCommand,
     SlashCommandInput,
 };
 use s1_provider::json::str_of;
+#[cfg(unix)]
+use s1_provider::process::Termination;
+use s1_provider::process::agent_command;
 use s1_provider::stdio::{ChildPipes, take_pipes};
 use s1_provider::{Env, LaunchCommand, ProviderAccount, ProviderStatus, expand_home};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
 
 use crate::launch::{apply_sdk_environment, claude_environment};
-use crate::process::{schedule_close_escalation, signal_process};
+use crate::process::schedule_close_escalation;
+#[cfg(unix)]
+use crate::process::signal_process;
 use crate::wire::{control_request_id, probe_initialize_frame};
 
 pub const VERSION_TIMEOUT: Duration = Duration::from_secs(20);
@@ -27,6 +30,8 @@ const PROBE_FORCE_KILL_AFTER: Duration = Duration::from_secs(1);
 const MCP_CONFIG_FLAG: &str = "--mcp-config";
 const MANAGED_MCP_CONFIG: &str = if cfg!(target_os = "macos") {
     "/Library/Application Support/ClaudeCode/managed-mcp.json"
+} else if cfg!(windows) {
+    r"C:\Program Files\ClaudeCode\managed-mcp.json"
 } else {
     "/etc/claude-code/managed-mcp.json"
 };
@@ -85,7 +90,7 @@ enum VersionOutcome {
 }
 
 async fn run_version(program: &str, env: &Env) -> VersionOutcome {
-    let mut command = Command::new(program);
+    let mut command = agent_command(program, env);
     command
         .arg("--version")
         .env_clear()
@@ -98,6 +103,7 @@ async fn run_version(program: &str, env: &Env) -> VersionOutcome {
         Err(error) if error.kind() == ErrorKind::NotFound => return VersionOutcome::Missing,
         Err(_) => return VersionOutcome::SpawnFailed,
     };
+    #[cfg(unix)]
     let pid = child.id().map(|p| p as i32).unwrap_or_default();
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
@@ -125,12 +131,17 @@ async fn run_version(program: &str, env: &Env) -> VersionOutcome {
             stderr: String::from_utf8_lossy(&err).into_owned(),
         },
         Err(_) => {
-            let exited = Arc::new(AtomicBool::new(false));
-            signal_process(pid, &exited, Signal::SIGTERM);
-            tokio::spawn(async move {
-                tokio::time::sleep(PROBE_FORCE_KILL_AFTER).await;
-                signal_process(pid, &exited, Signal::SIGKILL);
-            });
+            #[cfg(unix)]
+            {
+                let exited = Arc::new(AtomicBool::new(false));
+                signal_process(pid, &exited, Termination::Graceful);
+                tokio::spawn(async move {
+                    tokio::time::sleep(PROBE_FORCE_KILL_AFTER).await;
+                    signal_process(pid, &exited, Termination::Force);
+                });
+            }
+            #[cfg(windows)]
+            s1_provider::process::stop_group(&mut child, PROBE_FORCE_KILL_AFTER).await;
             VersionOutcome::TimedOut
         }
     }
@@ -324,7 +335,7 @@ async fn probe_account(
     let managed = Path::new(MANAGED_MCP_CONFIG);
     let managed = managed.exists().then_some(managed);
     let env = capabilities_environment(base);
-    let mut command = Command::new(program);
+    let mut command = agent_command(program, &env);
     command
         .args(capabilities_args(managed, launch_args))
         .env_clear()

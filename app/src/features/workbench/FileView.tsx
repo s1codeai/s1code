@@ -1,5 +1,6 @@
 import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
+import { desktopText } from "../../i18n/locale";
 import { currentThread } from "../../store/selection";
 import { absolutePath } from "../../store/session";
 import { Button } from "../../ui/Button";
@@ -90,7 +91,7 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
         </If>
         <If when={opensLocally(currentThread())}>
           <MenuItem
-            label={t("files.revealInFinder")}
+            label={desktopText("files.revealInFinder")}
             onSelect={() => {
               const thread = currentThread();
               if (thread) openInEditor(thread, "finder", props.path);

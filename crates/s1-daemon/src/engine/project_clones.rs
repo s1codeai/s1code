@@ -492,7 +492,8 @@ fn destination_path(input: &str) -> Result<PathBuf, RpcError> {
     if input.is_empty() || input.chars().any(char::is_control) {
         return Err(error());
     }
-    let expanded = s1_provider::expand_home_in(input, std::env::var_os("HOME").as_deref());
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    let expanded = s1_provider::expand_home_in(input, home.as_deref());
     let path = std::path::absolute(&expanded).map_err(|_| error())?;
     let path = crate::worktree::directory::real_location(&path).ok_or_else(error)?;
     if path.parent().is_none() {

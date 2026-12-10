@@ -25,6 +25,7 @@ use tokio::sync::mpsc;
 
 mod common;
 #[path = "settings/onboarding.rs"]
+#[cfg(unix)]
 mod onboarding;
 
 struct Harness {
@@ -291,7 +292,16 @@ async fn custom_provider_routing_and_login_use_the_instance_configuration() {
     let instance_id = "codex-work".to_owned();
     let mut instance = ProviderInstance::new(AgentKind::Codex);
     instance.display_name = Some("Work account".into());
-    instance.config.binary_path = Some("/bin/echo".into());
+    #[cfg(unix)]
+    {
+        instance.config.binary_path = Some("/bin/echo".into());
+    }
+    #[cfg(windows)]
+    {
+        let echo = h._dir.path().join("login-echo.cmd");
+        std::fs::write(&echo, "@echo %*\r\n").unwrap();
+        instance.config.binary_path = Some(echo.display().to_string());
+    }
     let mutate = |mutation| SettingsUpdateParams {
         provider_instance_mutation: Some(mutation),
         ..SettingsUpdateParams::default()
@@ -1037,6 +1047,7 @@ async fn thread_create_prepares_and_registers_a_worktree() {
     assert_eq!(h.store.thread(&thread.thread_id).unwrap(), thread);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
     let h = harness(Duration::ZERO).await;
@@ -1079,7 +1090,11 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
                 .await
                 .unwrap();
             let path = std::path::PathBuf::from(thread.worktree_path.unwrap());
-            assert!(path.starts_with(std::fs::canonicalize(value).unwrap()));
+            assert!(
+                std::fs::canonicalize(&path)
+                    .unwrap()
+                    .starts_with(std::fs::canonicalize(value).unwrap())
+            );
             created.push(path);
         }
     }
@@ -1137,6 +1152,7 @@ async fn a_project_exposes_checkout_refs_before_a_thread_exists() {
     assert!(h.store.threads().unwrap().is_empty());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
     use s1_protocol::ops::WorkspaceStrategy;
@@ -1265,6 +1281,7 @@ async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
     assert!(merge.is_file());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn an_interrupted_removal_keeps_registration_and_can_be_retried() {
     use s1_protocol::ops::{WorkspaceStrategy, WorktreeList};
@@ -1336,6 +1353,7 @@ async fn an_interrupted_removal_keeps_registration_and_can_be_retried() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
     use s1_protocol::ops::WorkspaceStrategy;
@@ -1680,7 +1698,7 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
     use s1_protocol::ops::WorkspaceStrategy;
     use s1_protocol::rpc::Request;
 
-    let h = harness(Duration::ZERO).await;
+    let mut h = harness(Duration::ZERO).await;
     seed_git(&h);
     h.engine.set_paths(DaemonPaths {
         home: h._dir.path().join("daemon"),
@@ -1760,7 +1778,15 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
         params: serde_json::json!({ "thread_id": owned.thread_id }),
     };
     h.engine.handle(&restore).await.unwrap();
-    assert!(git(&["worktree", "list", "--porcelain"]).contains(unrelated.to_str().unwrap()));
+    assert!(
+        git(&["worktree", "list", "--porcelain"])
+            .lines()
+            .any(|line| {
+                line.strip_prefix("worktree ").is_some_and(|entry| {
+                    std::path::Path::new(entry).file_name() == unrelated.file_name()
+                })
+            })
+    );
     git(&["worktree", "remove", path.to_str().unwrap()]);
     let other = h._dir.path().join("other");
     git(&[
@@ -1773,7 +1799,15 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
     let error = h.engine.handle(&restore).await.unwrap_err();
     assert_eq!(error.params["status"], "branch_in_use");
     assert!(!path.exists());
-    assert!(git(&["worktree", "list", "--porcelain"]).contains(other.to_str().unwrap()));
+    assert!(
+        git(&["worktree", "list", "--porcelain"])
+            .lines()
+            .any(|line| {
+                line.strip_prefix("worktree ").is_some_and(|entry| {
+                    std::path::Path::new(entry).file_name() == other.file_name()
+                })
+            })
+    );
     git(&["worktree", "remove", other.to_str().unwrap()]);
     h.engine.handle(&restore).await.unwrap();
     let summary = h.store.thread(&owned.thread_id).unwrap();
@@ -1802,6 +1836,7 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
         "-m",
         "Advance default",
     ]);
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
     let accepted = h.engine.handle(&send).await.unwrap();
     assert_eq!(accepted["duplicate"], false);
     assert!(path.join(".git").is_file());
@@ -1840,6 +1875,46 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
         Some("running" | "session_open")
     ));
     assert!(path.join(".git").is_file());
+    let mut status = h.store.thread(&owned.thread_id).unwrap().status;
+    if matches!(
+        status,
+        s1_protocol::model::ThreadStatus::Idle | s1_protocol::model::ThreadStatus::Running
+    ) && let EnvEvent::ThreadUpserted { thread } = env_event(&mut h.events, |event| {
+        matches!(
+            event,
+            EnvEvent::ThreadUpserted { thread }
+                if thread.thread_id == owned.thread_id
+                    && !matches!(
+                        thread.status,
+                        s1_protocol::model::ThreadStatus::Idle
+                            | s1_protocol::model::ThreadStatus::Running
+                    )
+        )
+    })
+    .await
+    {
+        status = thread.status;
+    }
+    if status.is_busy() {
+        h.client
+            .request::<s1_protocol::ops::RunCancel>(&ThreadRef {
+                thread_id: owned.thread_id.clone(),
+            })
+            .await
+            .unwrap();
+        if h.store.thread(&owned.thread_id).unwrap().status.is_busy() {
+            env_event(&mut h.events, |event| {
+                matches!(
+                    event,
+                    EnvEvent::ThreadUpserted { thread }
+                        if thread.thread_id == owned.thread_id && !thread.status.is_busy()
+                )
+            })
+            .await;
+        }
+    }
+    h.engine.checkpoints().settle(&owned.thread_id).await;
+    h.engine.handle(&restore).await.unwrap();
     std::fs::rename(&path, h._dir.path().join("removed-again")).unwrap();
     let replay = h.engine.handle(&send).await.unwrap();
     assert_eq!(replay["item_id"], accepted["item_id"]);
@@ -2109,6 +2184,7 @@ async fn a_worktree_rename_refreshes_all_members_and_delete_offers_last_owner() 
     assert!(std::path::Path::new(path).is_dir());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn worktree_storage_only_counts_untracked_ignored_artifact_directories() {
     use s1_protocol::ops::{TerminalClose, TerminalOpen, WorkspaceStrategy, WorktreeList};

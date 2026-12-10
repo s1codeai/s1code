@@ -128,8 +128,6 @@ pub(super) async fn inspect_files(
 
 fn inspect_index(path: &Path, index: &[u8]) -> Option<WorktreeProtection> {
     use WorktreeProtection::*;
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
     use std::path::Component;
     for record in index.split(|byte| *byte == 0) {
         if record
@@ -144,7 +142,13 @@ fn inspect_index(path: &Path, index: &[u8]) -> Option<WorktreeProtection> {
         let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {
             return Some(InspectionFailed);
         };
-        let submodule = Path::new(OsStr::from_bytes(&record[tab + 1..]));
+        let raw = &record[tab + 1..];
+        #[cfg(unix)]
+        let submodule = Path::new(std::ffi::OsStr::from_bytes(raw));
+        #[cfg(not(unix))]
+        let Ok(submodule) = std::str::from_utf8(raw).map(Path::new) else {
+            return Some(InspectionFailed);
+        };
         if submodule.as_os_str().is_empty()
             || submodule
                 .components()

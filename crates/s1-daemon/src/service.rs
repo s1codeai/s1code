@@ -1,21 +1,32 @@
+#[cfg(unix)]
 mod manager;
+#[cfg(unix)]
 mod unit;
 pub mod update;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
 
+#[cfg(unix)]
 use std::fs::{self, File};
+#[cfg(unix)]
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
+#[cfg(unix)]
+use anyhow::{Context, ensure};
 use clap::Subcommand;
+#[cfg(unix)]
 use nix::fcntl::{Flock, FlockArg};
+#[cfg(unix)]
 use s1_client_core::net::DaemonLaunch;
 
+#[cfg(unix)]
 use crate::atomic_file::{parent_directory, write_atomic};
+#[cfg(unix)]
 use manager::{Controller, Manager, State};
+#[cfg(unix)]
 use unit::Unit;
 
 #[derive(Clone, Copy, Subcommand)]
@@ -39,11 +50,13 @@ pub struct ServiceStatus {
     pub runtime: update::RuntimeStatus,
 }
 
+#[cfg(unix)]
 struct Service {
     manager: Controller,
     unit: Unit,
 }
 
+#[cfg(unix)]
 impl Service {
     async fn current(home: &Path, socket: Option<&Path>) -> Result<Self> {
         let user_home = std::env::var_os("HOME")
@@ -230,5 +243,13 @@ pub async fn run(
     home: &Path,
     socket: Option<&Path>,
 ) -> Result<ServiceStatus> {
-    Service::current(home, socket).await?.apply(command).await
+    #[cfg(unix)]
+    {
+        Service::current(home, socket).await?.apply(command).await
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (command, home, socket);
+        anyhow::bail!("user services require macOS or Linux")
+    }
 }

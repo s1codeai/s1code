@@ -739,6 +739,7 @@ pub(crate) mod tests {
     pub async fn repository(commit: bool) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         git(dir.path(), &["init", "-q", "-b", "main"]).await;
+        git(dir.path(), &["config", "core.autocrlf", "false"]).await;
         std::fs::write(dir.path().join(".gitignore"), "ignored.log\n").unwrap();
         std::fs::write(dir.path().join("kept.txt"), "kept\n").unwrap();
         std::fs::write(dir.path().join("staged.txt"), "one\n").unwrap();
@@ -919,6 +920,7 @@ pub(crate) mod tests {
         assert!(!tree.contains("vendor"));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn unreadable_files_fail_the_capture_instead_of_leaving_them_out() {
         use std::os::unix::fs::PermissionsExt;
@@ -935,6 +937,7 @@ pub(crate) mod tests {
         assert!(leftover_indexes(cwd).is_empty());
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn unreadable_folders_fail_the_capture_even_when_git_only_warns() {
         use std::os::unix::fs::PermissionsExt;

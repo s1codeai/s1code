@@ -19,14 +19,53 @@ pub(crate) fn is_executable_file(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|file| is_executable(&file))
 }
 
+#[cfg(windows)]
+fn candidate_names(program: &str) -> Vec<String> {
+    if Path::new(program).extension().is_some() {
+        return vec![program.to_owned()];
+    }
+    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned());
+    let mut names = vec![program.to_owned()];
+    for ext in exts.split(';').filter(|ext| !ext.trim().is_empty()) {
+        names.push(format!("{program}{}", ext.trim()));
+    }
+    names
+}
+
 pub(crate) fn find_executable(program: &str, path_env: Option<&str>) -> Option<PathBuf> {
-    let candidates: Vec<PathBuf> = if program.contains(std::path::MAIN_SEPARATOR) {
-        vec![PathBuf::from(program)]
+    let candidates: Vec<PathBuf> = if program.contains(std::path::MAIN_SEPARATOR)
+        || (cfg!(windows) && program.contains('/'))
+    {
+        #[cfg(windows)]
+        {
+            candidate_names(program)
+                .into_iter()
+                .map(PathBuf::from)
+                .collect()
+        }
+        #[cfg(not(windows))]
+        {
+            vec![PathBuf::from(program)]
+        }
     } else {
+        #[cfg(windows)]
+        let names = candidate_names(program);
         path_env
             .into_iter()
             .flat_map(std::env::split_paths)
-            .map(|directory| directory.join(program))
+            .flat_map(|directory| {
+                #[cfg(windows)]
+                {
+                    names
+                        .iter()
+                        .map(|name| directory.join(name))
+                        .collect::<Vec<_>>()
+                }
+                #[cfg(not(windows))]
+                {
+                    vec![directory.join(program)]
+                }
+            })
             .collect()
     };
     candidates
@@ -74,6 +113,8 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
         }
+        #[cfg(not(unix))]
+        let _ = mode;
         path
     }
 
@@ -130,14 +171,16 @@ mod tests {
     fn agent_home_reads_the_variable_or_the_fallback() {
         let env: Env = [("HOME".to_owned(), "/Users/me".to_owned())].into();
         assert_eq!(
-            agent_home(AgentKind::Codex, &env).as_deref(),
-            Some("/Users/me/.codex")
+            agent_home(AgentKind::Codex, &env).as_deref().map(Path::new),
+            Some(PathBuf::from("/Users/me").join(".codex").as_path())
         );
         let mut configured = env.clone();
         configured.insert("CLAUDE_CONFIG_DIR".into(), "~/work".into());
         assert_eq!(
-            agent_home(AgentKind::Claude, &configured).as_deref(),
-            Some("/Users/me/work")
+            agent_home(AgentKind::Claude, &configured)
+                .as_deref()
+                .map(Path::new),
+            Some(PathBuf::from("/Users/me").join("work").as_path())
         );
         assert_eq!(agent_home(AgentKind::Agy, &env), None);
     }

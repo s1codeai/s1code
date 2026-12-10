@@ -15,8 +15,19 @@ struct Host<'a> {
     cwd: Option<&'a Path>,
 }
 
+pub(crate) fn system_hostname() -> Option<std::ffi::OsString> {
+    #[cfg(unix)]
+    {
+        nix::unistd::gethostname().ok()
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::var_os("COMPUTERNAME")
+    }
+}
+
 pub async fn resolve() -> String {
-    let hostname = nix::unistd::gethostname().ok();
+    let hostname = system_hostname();
     let distro = std::env::var("WSL_DISTRO_NAME").ok();
     let cwd = std::env::current_dir().ok();
     Host {

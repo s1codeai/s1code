@@ -3,13 +3,18 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
 use s1_provider::expand_home;
 use s1_provider::output::Utf8Carry;
+#[cfg(windows)]
+use s1_provider::process::stop_group;
+#[cfg(unix)]
+use s1_provider::process::{Termination, signal_group};
+use s1_provider::process::{agent_command, configure_background_group};
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
+#[cfg(windows)]
+use tokio::sync::oneshot;
 use tokio::sync::{mpsc, watch};
 
 use super::exit::exit_message;
@@ -20,7 +25,8 @@ use super::{
 use crate::wire;
 
 pub fn spawn_command(program: &str, args: &[&str], env: &s1_provider::Env) -> Command {
-    let mut command = Command::new(expand_home(program, env));
+    let mut command = agent_command(&expand_home(program, env), env);
+    configure_background_group(&mut command);
     command
         .args(args)
         .env_clear()
@@ -28,7 +34,6 @@ pub fn spawn_command(program: &str, args: &[&str], env: &s1_provider::Env) -> Co
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0)
         .kill_on_drop(true);
     command
 }
@@ -42,15 +47,26 @@ pub fn app_server_env(env: &s1_provider::Env) -> s1_provider::Env {
 
 pub(super) async fn wait_child(
     mut child: Child,
-    pid: Option<u32>,
+    #[cfg(unix)] pid: Option<u32>,
+    #[cfg(windows)] stop: oneshot::Receiver<()>,
     exit: watch::Sender<Option<ExitStatus>>,
 ) {
+    #[cfg(unix)]
     let status = child.wait().await;
+    #[cfg(windows)]
+    let status = tokio::select! {
+        status = child.wait() => status,
+        _ = stop => {
+            stop_group(&mut child, FORCE_KILL_AFTER).await;
+            child.wait().await
+        }
+    };
     if let Ok(status) = status {
+        #[cfg(unix)]
         if status.code().is_some_and(|code| code != 0)
             && let Some(pid) = pid
         {
-            let _ = killpg(Pid::from_raw(pid as i32), Signal::SIGTERM);
+            signal_group(pid, Termination::Graceful);
         }
         let _ = exit.send(Some(status));
     }
@@ -184,8 +200,10 @@ pub(super) async fn supervise(
     mut exit: watch::Receiver<Option<ExitStatus>>,
     mut drained: watch::Receiver<bool>,
     terminated: watch::Sender<Option<String>>,
+    #[cfg(windows)] stop: oneshot::Sender<()>,
 ) {
     let first = trigger.recv().await.unwrap_or(Trigger::Ended);
+    #[cfg(unix)]
     let pid = server.upgrade().and_then(|s| s.pid());
     let detail = match first {
         Trigger::Retire(detail) | Trigger::Failed(detail) => detail,
@@ -206,9 +224,12 @@ pub(super) async fn supervise(
         server.terminate(detail.clone());
     }
     let _ = terminated.send(Some(detail));
+    #[cfg(unix)]
     if let Some(pid) = pid {
         kill_group(pid, &mut exit).await;
     }
+    #[cfg(windows)]
+    let _ = stop.send(());
 }
 
 pub(super) async fn wait_exit(
@@ -219,11 +240,11 @@ pub(super) async fn wait_exit(
     exited.ok()?.ok().and_then(|status| *status)
 }
 
+#[cfg(unix)]
 pub async fn kill_group(pid: u32, exit: &mut watch::Receiver<Option<ExitStatus>>) {
-    let group = Pid::from_raw(pid as i32);
-    let _ = killpg(group, Signal::SIGTERM);
+    signal_group(pid, Termination::Graceful);
     if wait_exit(exit, FORCE_KILL_AFTER).await.is_none() {
-        let _ = killpg(group, Signal::SIGKILL);
+        signal_group(pid, Termination::Force);
     }
 }
 

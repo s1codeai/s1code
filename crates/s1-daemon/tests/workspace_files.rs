@@ -176,6 +176,7 @@ async fn workspace_image_read_checks_the_worktree_boundary_type_and_size() {
         .unwrap();
     let outside = h.project_dir.path().join("outside.png");
     std::fs::write(&outside, b"outside").unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, root.join("link.png")).unwrap();
 
     let read = |path: &str| {
@@ -204,13 +205,15 @@ async fn workspace_image_read_checks_the_worktree_boundary_type_and_size() {
     );
     file.set_len(MAX_IMAGE_BYTES + 1).unwrap();
 
-    for path in [
+    let invalid: &[&str] = &[
         "mockup.PNG",
+        #[cfg(unix)]
         "link.png",
         "../outside.png",
         "notes.txt",
         outside.to_str().unwrap(),
-    ] {
+    ];
+    for &path in invalid {
         assert_eq!(
             read(path).await.unwrap_err().code,
             ErrorCode::InvalidParams,

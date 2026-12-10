@@ -18,6 +18,7 @@ pub const REPLAY_BYTES: usize = 512 * 1024;
 const READ_CHUNK: usize = 16 * 1024;
 const LIVE_CAPACITY: usize = 1024;
 const DRAIN_GRACE: Duration = Duration::from_millis(500);
+#[cfg(unix)]
 const FALLBACK_SHELL: &str = "/bin/zsh";
 
 #[derive(Debug, Default)]
@@ -166,7 +167,7 @@ pub struct Terminal {
     cwd: String,
     shell_pid: Option<u32>,
     master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     output: SharedOutput,
 }
@@ -183,23 +184,32 @@ impl Terminal {
     }
 
     fn foreground(&self) -> Option<String> {
-        if self.output.locked().exited.is_some() {
-            return None;
-        }
-        let leader = self.master.locked().process_group_leader()?;
-        if self
-            .shell_pid
-            .is_some_and(|pid| i64::from(pid) == i64::from(leader))
+        #[cfg(unix)]
         {
-            return None;
+            if self.output.locked().exited.is_some() {
+                return None;
+            }
+            let leader = self.master.locked().process_group_leader()?;
+            if self
+                .shell_pid
+                .is_some_and(|pid| i64::from(pid) == i64::from(leader))
+            {
+                return None;
+            }
+            process_name(leader)
         }
-        process_name(leader)
+        #[cfg(not(unix))]
+        {
+            let _ = (&self.master, &self.shell_pid);
+            None
+        }
     }
 
     fn kill(&self) {
         if self.output.locked().exited.is_some() {
             return;
         }
+        #[cfg(unix)]
         if let Some(leader) = self.master.locked().process_group_leader()
             && self
                 .shell_pid
@@ -214,6 +224,7 @@ impl Terminal {
     }
 }
 
+#[cfg(unix)]
 fn process_name(pid: i32) -> Option<String> {
     let raw = std::fs::read_to_string(format!("/proc/{pid}/comm"))
         .ok()
@@ -231,6 +242,30 @@ fn process_name(pid: i32) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
+fn default_shell_command(env: &Env) -> CommandBuilder {
+    #[cfg(windows)]
+    {
+        let path_env = env.get("PATH").map(String::as_str);
+        if let Some(pwsh) = crate::agent::path::find_executable("pwsh.exe", path_env)
+            .or_else(|| crate::agent::path::find_executable("powershell.exe", path_env))
+        {
+            return CommandBuilder::new(pwsh);
+        }
+        let comspec = env
+            .get("COMSPEC")
+            .cloned()
+            .or_else(|| std::env::var("COMSPEC").ok())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".to_owned());
+        CommandBuilder::new(comspec)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = env;
+        CommandBuilder::new_default_prog()
+    }
+}
+
 #[derive(Default)]
 pub struct Terminals {
     sessions: Mutex<HashMap<TerminalId, Arc<Terminal>>>,
@@ -245,13 +280,8 @@ impl Terminals {
         cols: u16,
         rows: u16,
     ) -> Result<TerminalSummary, RpcError> {
-        self.open_pty(
-            thread_id,
-            cwd,
-            env,
-            (cols, rows),
-            CommandBuilder::new_default_prog(),
-        )
+        let command = default_shell_command(env);
+        self.open_pty(thread_id, cwd, env, (cols, rows), command)
     }
 
     pub fn open_login(
@@ -261,8 +291,37 @@ impl Terminals {
         cols: u16,
         rows: u16,
     ) -> Result<TerminalSummary, RpcError> {
-        let mut command = CommandBuilder::new(&launch.program);
-        command.args(&launch.args);
+        #[cfg(windows)]
+        let command = {
+            let resolved = s1_provider::shell_env::resolve_executable(&launch.program, &launch.env)
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_else(|| launch.program.clone());
+            let lower = resolved.to_ascii_lowercase();
+            if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+                let comspec = launch
+                    .env
+                    .get("COMSPEC")
+                    .cloned()
+                    .or_else(|| std::env::var("COMSPEC").ok())
+                    .filter(|value| !value.trim().is_empty())
+                    .unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".to_owned());
+                let mut command = CommandBuilder::new(comspec);
+                command.arg("/C");
+                command.arg(&resolved);
+                command.args(&launch.args);
+                command
+            } else {
+                let mut command = CommandBuilder::new(&resolved);
+                command.args(&launch.args);
+                command
+            }
+        };
+        #[cfg(not(windows))]
+        let command = {
+            let mut command = CommandBuilder::new(&launch.program);
+            command.args(&launch.args);
+            command
+        };
         self.open_pty(ThreadId::new(), cwd, &launch.env, (cols, rows), command)
     }
 
@@ -287,6 +346,17 @@ impl Terminals {
         for (key, value) in env {
             command.env(key, value);
         }
+        #[cfg(windows)]
+        for key in ["SYSTEMROOT", "WINDIR", "COMSPEC"] {
+            if !env
+                .keys()
+                .any(|existing| existing.eq_ignore_ascii_case(key))
+                && let Some(value) = std::env::var_os(key)
+            {
+                command.env(key, value);
+            }
+        }
+        #[cfg(unix)]
         if env.get("SHELL").is_none_or(|shell| shell.trim().is_empty()) {
             command.env("SHELL", FALLBACK_SHELL);
         }
@@ -299,7 +369,11 @@ impl Terminals {
             .map_err(RpcError::internal)?;
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().map_err(RpcError::internal)?;
-        let writer = pair.master.take_writer().map_err(RpcError::internal)?;
+        let writer = Arc::new(Mutex::new(
+            pair.master.take_writer().map_err(RpcError::internal)?,
+        ));
+        #[cfg(windows)]
+        let dsr_writer = Arc::downgrade(&writer);
         let output = Arc::new(Mutex::new(Output {
             ring: Ring::new(REPLAY_BYTES),
             exited: None,
@@ -311,7 +385,7 @@ impl Terminals {
             cwd: cwd.display().to_string(),
             shell_pid: child.process_id(),
             master: Mutex::new(pair.master),
-            writer: Mutex::new(writer),
+            writer,
             killer: Mutex::new(child.clone_killer()),
             output: output.clone(),
         });
@@ -319,7 +393,15 @@ impl Terminals {
         let reading = output.clone();
         std::thread::Builder::new()
             .name("s1-terminal-read".into())
-            .spawn(move || pump(reader, &reading, drained_tx))
+            .spawn(move || {
+                pump(
+                    reader,
+                    &reading,
+                    drained_tx,
+                    #[cfg(windows)]
+                    dsr_writer,
+                )
+            })
             .map_err(RpcError::internal)?;
         let waiting = output;
         std::thread::Builder::new()
@@ -471,13 +553,25 @@ fn pump(
     mut reader: Box<dyn Read + Send>,
     output: &Mutex<Output>,
     drained: std::sync::mpsc::Sender<()>,
+    #[cfg(windows)] mut dsr_writer: std::sync::Weak<Mutex<Box<dyn Write + Send>>>,
 ) {
     let mut decoder = Utf8Stream::default();
     let mut buf = vec![0u8; READ_CHUNK];
     loop {
         match reader.read(&mut buf) {
             Ok(0) => break,
-            Ok(n) => append(output, &decoder.push(&buf[..n])),
+            Ok(n) => {
+                let chunk = &buf[..n];
+                #[cfg(windows)]
+                if chunk.windows(4).any(|window| window == b"\x1b[6n")
+                    && let Some(writer) = dsr_writer.upgrade()
+                {
+                    let mut guard = writer.locked();
+                    let _ = guard.write_all(b"\x1b[1;1R").and_then(|()| guard.flush());
+                    dsr_writer = std::sync::Weak::new();
+                }
+                append(output, &decoder.push(chunk));
+            }
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         }

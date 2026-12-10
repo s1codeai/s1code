@@ -61,8 +61,12 @@ pub(super) enum TraceStep<'a> {
 }
 
 impl Session {
-    pub(super) fn parse(self) -> Option<Trace<'static>> {
-        let mut blocks = self.0.trim().split("\n@@ ");
+    pub(super) fn normalized(self) -> String {
+        self.0.replace("\r\n", "\n")
+    }
+
+    pub(super) fn parse(raw: &str) -> Option<Trace<'_>> {
+        let mut blocks = raw.trim().split("\n@@ ");
         let plan = blocks.next().unwrap_or_default().lines().collect();
         let steps = blocks.map(parse_step).collect::<Option<_>>()?;
         Some(Trace { plan, steps })
@@ -164,7 +168,8 @@ impl Turn<'_> {
         if sandbox::sandbox_repo(self.cwd).await.is_none() {
             return self.message(sandbox::REQUIRED).await;
         }
-        let Some(trace) = session.parse() else {
+        let raw = session.normalized();
+        let Some(trace) = Session::parse(&raw) else {
             return Err(Stop::Failure(
                 SystemCode::AgentError,
                 "Invalid development trace",

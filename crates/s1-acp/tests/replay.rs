@@ -4,7 +4,9 @@ use s1_acp::{AcpProfile, AcpProvider, session};
 use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::permission::{Decision, PermissionMode};
-use s1_provider::testing::{AgentEnd, install_script, pipe};
+#[cfg(unix)]
+use s1_provider::testing::install_script;
+use s1_provider::testing::{AgentEnd, pipe};
 use s1_provider::{
     DriverCommand, DriverEvent, Env, Instruction, LaunchCommand, McpServerConfig, Provider,
     SessionConfig,

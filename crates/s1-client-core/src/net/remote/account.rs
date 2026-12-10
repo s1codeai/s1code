@@ -303,20 +303,21 @@ impl Storage {
         let new = encode(new)?;
         #[cfg(not(target_arch = "wasm32"))]
         {
-            use std::{
-                io::Write,
-                os::unix::fs::{DirBuilderExt, OpenOptionsExt},
-            };
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&self.dir)
-                .map_err(|_| Failure::Storage)?;
-            let lock = std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .mode(0o600)
+            use std::io::Write;
+            #[cfg(unix)]
+            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+            let mut dir = std::fs::DirBuilder::new();
+            dir.recursive(true);
+            #[cfg(unix)]
+            dir.mode(0o700);
+            dir.create(&self.dir).map_err(|_| Failure::Storage)?;
+
+            let mut options = std::fs::OpenOptions::new();
+            options.create(true).truncate(false).write(true);
+            #[cfg(unix)]
+            options.mode(0o600);
+            let lock = options
                 .open(self.dir.join("connect-account.lock"))
                 .map_err(|_| Failure::Storage)?;
             lock.lock().map_err(|_| Failure::Storage)?;

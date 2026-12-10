@@ -1,9 +1,28 @@
-import { signal } from "nsh";
+import { platform, signal } from "nsh";
 import { readStored, writeStored } from "../lib/persisted";
 import { setLocale, t } from "nsh/i18n";
 
 export function translate(key: string, options: Parameters<typeof t>[1]) {
   return t(key, options);
+}
+
+const thisPC = () => t("env.thisPC");
+const revealInExplorer = () => t("files.revealInExplorer");
+
+const desktopLabels = {
+  "env.local": [thisPC, () => t("env.local")],
+  "details.thisMac": [thisPC, () => t("details.thisMac")],
+  "settings.env.thisMac": [thisPC, () => t("settings.env.thisMac")],
+  "settings.provider.detected": [() => t("settings.provider.detectedOnPC"), () => t("settings.provider.detected")],
+  "editor.finder": [() => t("editor.explorer"), () => t("editor.finder")],
+  "files.revealInFinder": [revealInExplorer, () => t("files.revealInFinder")],
+  "settings.env.reveal": [revealInExplorer, () => t("settings.env.reveal")],
+  "settings.workspace.reveal": [revealInExplorer, () => t("settings.workspace.reveal")],
+} satisfies Record<string, readonly [windows: () => string, other: () => string]>;
+
+export function desktopText(key: keyof typeof desktopLabels): string {
+  const [windows, other] = desktopLabels[key];
+  return platform.os === "windows" ? windows() : other();
 }
 
 export type LocaleChoice = "en" | "zh-CN" | "system";

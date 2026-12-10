@@ -84,7 +84,9 @@ impl Locator {
     }
 
     pub fn system(path_env: Option<&str>) -> Self {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from);
         Self::new(home.as_deref(), path_env)
     }
 
@@ -106,7 +108,8 @@ impl Locator {
 
     pub fn detect(&self, kind: EditorKind) -> Option<Detected> {
         if matches!(kind, EditorKind::Finder | EditorKind::Terminal) {
-            return cfg!(target_os = "macos").then(Detected::default);
+            return (cfg!(target_os = "macos") || cfg!(target_os = "windows"))
+                .then(Detected::default);
         }
         let spec = SPECS.iter().find(|spec| spec.kind == kind)?;
         let detected = Detected {
@@ -157,6 +160,16 @@ pub fn command(
     let open = PathBuf::from("open");
     match kind {
         EditorKind::Finder => {
+            if cfg!(target_os = "windows") {
+                let args = match file {
+                    Some(file) => vec![format!("/select,{}", text(file))],
+                    None => vec![text(root)],
+                };
+                return Some(Launch {
+                    program: PathBuf::from("explorer.exe"),
+                    args,
+                });
+            }
             let args = match file {
                 Some(file) => vec!["-R".into(), text(file)],
                 None => vec![text(root)],
@@ -168,6 +181,23 @@ pub fn command(
         }
         EditorKind::Terminal => {
             let dir = file.and_then(Path::parent).unwrap_or(root);
+            if cfg!(target_os = "windows") {
+                return Some(Launch {
+                    program: PathBuf::from("cmd.exe"),
+                    args: vec![
+                        "/C".into(),
+                        "start".into(),
+                        "".into(),
+                        "powershell.exe".into(),
+                        "-NoExit".into(),
+                        "-Command".into(),
+                        format!(
+                            "Set-Location -LiteralPath '{}'",
+                            text(dir).replace('\'', "''")
+                        ),
+                    ],
+                });
+            }
             return Some(Launch {
                 program: open,
                 args: vec!["-a".into(), "Terminal".into(), text(dir)],
@@ -276,9 +306,18 @@ mod tests {
         );
         let none = Detected::default();
         let reveal = command(EditorKind::Finder, &none, root, Some(file), None).unwrap();
-        assert_eq!(args(&reveal), vec!["-R", "/ws/a.rs"]);
         let term = command(EditorKind::Terminal, &none, root, Some(file), None).unwrap();
-        assert_eq!(args(&term), vec!["-a", "Terminal", "/ws"]);
+        #[cfg(windows)]
+        {
+            assert_eq!(reveal.program, PathBuf::from("explorer.exe"));
+            assert_eq!(args(&reveal), vec!["/select,/ws/a.rs"]);
+            assert_eq!(term.program, PathBuf::from("cmd.exe"));
+        }
+        #[cfg(not(windows))]
+        {
+            assert_eq!(args(&reveal), vec!["-R", "/ws/a.rs"]);
+            assert_eq!(args(&term), vec!["-a", "Terminal", "/ws"]);
+        }
         assert!(command(EditorKind::Zed, &none, root, None, None).is_none());
     }
 

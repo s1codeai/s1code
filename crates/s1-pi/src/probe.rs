@@ -2,8 +2,8 @@ use std::io;
 use std::time::Duration;
 
 use s1_protocol::model::ModelInfo;
+use s1_provider::process::{agent_command, kill_child};
 use s1_provider::{LaunchCommand, ProviderAccount, ProviderStatus, cli_version, spawn_piped};
-use tokio::process::Command;
 
 use crate::launch::{self, Purpose};
 use crate::normalize::parse_models;
@@ -62,7 +62,7 @@ async fn inventory(
     version: &str,
     trust: ProjectTrust,
 ) -> io::Result<Vec<ModelInfo>> {
-    let mut cmd = Command::new(&command.program);
+    let mut cmd = agent_command(&command.program, &command.env);
     let args = launch::args(&command.args, Purpose::Probe).map_err(io::Error::other)?;
     cmd.args(["--mode", "rpc", "--no-session"])
         .args(args)
@@ -78,6 +78,6 @@ async fn inventory(
     let state = request(&mut io, "p-state", "get_state").await?;
     let models = request(&mut io, "p-models", "get_available_models").await?;
     drop(io);
-    let _ = child.kill().await;
+    kill_child(&mut child).await;
     parse_models(&models, &state).ok_or_else(|| io::Error::other("Invalid pi model inventory"))
 }

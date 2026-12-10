@@ -1,5 +1,4 @@
 use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -235,11 +234,18 @@ async fn owns_registration(repository: &Path, worktree: &Worktree) -> bool {
 
 fn read_pointer(path: &Path) -> Option<String> {
     const LIMIT: u64 = 8192;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
-        .open(path)
-        .ok()?;
+    #[cfg(not(unix))]
+    if path.symlink_metadata().ok()?.file_type().is_symlink() {
+        return None;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK,
+    );
+    let file = options.open(path).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -260,8 +266,9 @@ pub(crate) fn admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {
     }
     let backlink = read_pointer(&admin.join("gitdir"))?;
     let gitfile = admin.join(backlink.trim());
-    (gitfile.file_name()? == ".git" && gitfile.parent()?.canonicalize().ok()?.as_path() == path)
-        .then_some(admin)
+    let canonical_path = path.canonicalize().ok()?;
+    (gitfile.file_name()? == ".git" && gitfile.parent()?.canonicalize().ok()? == canonical_path)
+        .then(|| crate::worktree::directory::strip_verbatim_prefix(admin))
 }
 
 pub(crate) fn stale_admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {

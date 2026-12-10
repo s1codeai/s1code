@@ -1,5 +1,4 @@
 use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -280,9 +279,22 @@ impl CloneExit for GitOutput {
     }
 }
 
+fn dir_identity(meta: &std::fs::Metadata) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some((meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        None
+    }
+}
+
 pub(crate) struct CloneDestination {
     pub(crate) path: PathBuf,
-    identity: (u64, u64),
+    identity: Option<(u64, u64)>,
 }
 
 impl CloneDestination {
@@ -303,7 +315,7 @@ impl CloneDestination {
         }
         Ok(Self {
             path,
-            identity: (directory.dev(), directory.ino()),
+            identity: dir_identity(&directory),
         })
     }
 
@@ -361,7 +373,10 @@ impl CloneDestination {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(true),
             Err(error) => return Err(CloneFailure::Destination(error)),
         };
-        if !directory.is_dir() || (directory.dev(), directory.ino()) != self.identity {
+        if !directory.is_dir()
+            || directory.file_type().is_symlink()
+            || dir_identity(&directory) != self.identity
+        {
             return Ok(false);
         }
         let git_dir = self.path.join(".git");

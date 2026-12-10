@@ -342,11 +342,27 @@ impl Registry {
     ) -> AcpRegistryResult<PathBuf> {
         #[cfg(any(test, feature = "fake-agent"))]
         if let Some(source) = &self.fixture_executable {
-            let executable = root.join("fixture");
-            fs::copy(source, &executable)
-                .await
-                .map_err(|error| failure(error.into(), AcpRegistryFailure::InstallFailed))?;
-            return Ok(executable);
+            #[cfg(unix)]
+            {
+                let executable = root.join("fixture");
+                fs::copy(source, &executable)
+                    .await
+                    .map_err(|error| failure(error.into(), AcpRegistryFailure::InstallFailed))?;
+                return Ok(executable);
+            }
+            #[cfg(windows)]
+            {
+                let script = root.join("fixture.py");
+                fs::copy(source, &script)
+                    .await
+                    .map_err(|error| failure(error.into(), AcpRegistryFailure::InstallFailed))?;
+                let executable = root.join("fixture.cmd");
+                let wrapper = "@echo off\r\nwhere python3 >nul 2>&1\r\nif %ERRORLEVEL%==0 (\r\n  python3 \"%~dp0fixture.py\" %*\r\n) else (\r\n  python \"%~dp0fixture.py\" %*\r\n)\r\n";
+                fs::write(&executable, wrapper)
+                    .await
+                    .map_err(|error| failure(error.into(), AcpRegistryFailure::InstallFailed))?;
+                return Ok(executable);
+            }
         }
         match distribution {
             Distribution::Binary(binary) => archive::binary(&self.client, binary, root)

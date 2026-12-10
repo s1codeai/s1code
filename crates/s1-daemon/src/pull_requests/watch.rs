@@ -79,7 +79,7 @@ pub(crate) fn spawn(engine: &Arc<Engine>) {
     ));
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) async fn poll_once(engine: &Arc<Engine>) -> StoreResult<()> {
     Sweep::default().poll(engine).await.map(|_| ())
 }

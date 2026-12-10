@@ -1,5 +1,6 @@
 import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { desktopText } from "../../../i18n/locale";
 import { latest, task, watch } from "../../../lib/reactive";
 import { storageSize, tn } from "../../../i18n/format";
 import { isOnline, LOCAL, settingsIn } from "../../../store/session";
@@ -90,7 +91,7 @@ function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; busy: b
         </View>
       }>
       <If when={props.envId === LOCAL}>
-        <IconButton icon="external" label={t("settings.workspace.reveal")} onPress={() => reveal(entry().path)} />
+        <IconButton icon="external" label={desktopText("settings.workspace.reveal")} onPress={() => reveal(entry().path)} />
       </If>
       <If when={(entry().reclaimableBytes ?? 0) > 0}>
         <Button variant="outline" label={t("worktree.cache.clear")}

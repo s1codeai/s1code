@@ -155,6 +155,7 @@ async fn next(
         .unwrap()
 }
 
+#[cfg(unix)]
 fn sandbox() -> (tempfile::TempDir, PathBuf) {
     let temp = tempfile::tempdir().unwrap();
     let output = Command::new("../../scripts/sandbox-repo.sh")
@@ -170,13 +171,122 @@ fn sandbox() -> (tempfile::TempDir, PathBuf) {
     (temp, path)
 }
 
+#[cfg(windows)]
+fn copy_tree(src: &Path, dst: &Path) {
+    if src.is_dir() {
+        std::fs::create_dir_all(dst).unwrap();
+        for entry in std::fs::read_dir(src).unwrap() {
+            let entry = entry.unwrap();
+            copy_tree(&entry.path(), &dst.join(entry.file_name()));
+        }
+    } else if src.file_name().and_then(|name| name.to_str()) != Some("crlf.env")
+        && let Ok(text) = std::fs::read_to_string(src)
+    {
+        std::fs::write(dst, text.replace("\r\n", "\n")).unwrap();
+    } else {
+        std::fs::copy(src, dst).unwrap();
+    }
+}
+
+#[cfg(windows)]
+fn sandbox() -> (tempfile::TempDir, PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("s1sandbox");
+    let origin = root.join("origin.git");
+    let repo = root.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let sandbox_git = |args: &[&str]| {
+        let output = Command::new("git")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "NUL")
+            .args([
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "core.hooksPath=NUL",
+                "-c",
+                "user.name=S1 Fake Agent",
+                "-c",
+                "user.email=fake@example.invalid",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let origin_str = origin.to_str().unwrap();
+    let repo_str = repo.to_str().unwrap();
+    sandbox_git(&[
+        "init",
+        "--quiet",
+        "--bare",
+        "--initial-branch=main",
+        "--template=",
+        origin_str,
+    ]);
+    sandbox_git(&[
+        "init",
+        "--quiet",
+        "--initial-branch=main",
+        "--template=",
+        repo_str,
+    ]);
+    let fixtures = Path::new("../../scripts/sandbox-project");
+    for entry in [
+        ".gitignore",
+        "Cargo.toml",
+        "README.md",
+        "app",
+        "docs",
+        "fixture",
+        "src",
+        "tests",
+        "tools",
+    ] {
+        copy_tree(&fixtures.join(entry), &repo.join(entry));
+    }
+    std::fs::write(repo.join(".s1-fake-sandbox"), "s1-fake-sandbox-v1\n").unwrap();
+    std::fs::write(repo.join("fixture/modify.txt"), "Original text\n").unwrap();
+    std::fs::write(repo.join("fixture/delete.txt"), "Delete this\n").unwrap();
+    std::fs::write(repo.join("fixture/before.txt"), "Rename this\n").unwrap();
+    sandbox_git(&["-C", repo_str, "config", "core.autocrlf", "false"]);
+    sandbox_git(&["-C", repo_str, "config", "core.hooksPath", "NUL"]);
+    sandbox_git(&["-C", repo_str, "config", "core.fsmonitor", "false"]);
+    sandbox_git(&["-C", repo_str, "add", "--", "."]);
+    sandbox_git(&[
+        "-C",
+        repo_str,
+        "commit",
+        "--quiet",
+        "-m",
+        "Initialize fake sandbox",
+    ]);
+    sandbox_git(&["-C", repo_str, "branch", "alternate"]);
+    sandbox_git(&["-C", repo_str, "remote", "add", "origin", origin_str]);
+    sandbox_git(&[
+        "-C",
+        repo_str,
+        "push",
+        "--quiet",
+        "origin",
+        "main",
+        "alternate",
+    ]);
+    (temp, repo)
+}
+
 async fn github_fixture(temp: &Path) -> (tokio::process::Child, PathBuf, String) {
     use std::process::Stdio;
     use tokio::io::{AsyncBufReadExt, BufReader};
 
     let state = temp.join("github.json");
     std::fs::copy("../../scripts/fixtures/fake-github/state.json", &state).unwrap();
-    let mut server = tokio::process::Command::new("python3")
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let mut server = tokio::process::Command::new(python)
         .arg("../../scripts/fake-github.py")
         .arg(&state)
         .stdout(Stdio::piped())
@@ -258,9 +368,10 @@ async fn project_summary_identifies_the_checkout_remote() {
         project["repository_identity"]["origin_key"],
         "github.com/octo/fork"
     );
+    let workspace = project["workspace_root"].as_str().unwrap();
     assert_eq!(
         project["repository_identity"]["root_path"],
-        repo.canonicalize().unwrap().to_str().unwrap()
+        Path::new(workspace).parent().unwrap().to_str().unwrap()
     );
 
     git(&repo, &["remote", "remove", "upstream"]);
@@ -278,6 +389,7 @@ async fn project_summary_identifies_the_checkout_remote() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
     use s1_protocol::Request;
@@ -405,6 +517,7 @@ async fn publishing_an_unborn_branch_creates_a_private_repo_and_adds_its_remote(
 }
 
 #[cfg(feature = "fake-agent")]
+#[cfg(unix)]
 #[tokio::test]
 async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone() {
     use s1_protocol::event::TurnTrigger;
@@ -531,6 +644,7 @@ async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone
 }
 
 #[cfg(feature = "fake-agent")]
+#[cfg(unix)]
 #[tokio::test]
 async fn mcp_pull_request_push_requires_approval_when_hooks_are_present() {
     use s1_protocol::event::TurnTrigger;
@@ -1498,10 +1612,15 @@ async fn sandbox_edits_commit_and_push_are_real_and_unmarked_repositories_are_un
     counts.dedup();
     assert_eq!(counts, [7, 0]);
 
-    git(&repo, &["mv", "fixture/added.txt", "fixture/? renamed.txt"]);
+    let renamed = if cfg!(windows) {
+        "fixture/! renamed.txt"
+    } else {
+        "fixture/? renamed.txt"
+    };
+    git(&repo, &["mv", "fixture/added.txt", renamed]);
     assert_eq!(exit_code(&h.run("push-rejected").await), Some(1));
     assert_git_status(&h, 1);
-    git(&repo, &["mv", "fixture/? renamed.txt", "fixture/added.txt"]);
+    git(&repo, &["mv", renamed, "fixture/added.txt"]);
 
     std::fs::remove_file(repo.join(".s1-fake-sandbox")).unwrap();
     let status = git(&repo, &["status", "--porcelain"]);
@@ -2075,7 +2194,7 @@ async fn fake_worktree_writes_in_two_separate_managed_checkouts() {
     for task in tasks {
         let child = store.thread(&task.child_thread_id.unwrap()).unwrap();
         let path = PathBuf::from(child.worktree_path.unwrap());
-        assert!(path.starts_with(&root));
+        assert!(std::fs::canonicalize(&path).unwrap().starts_with(&root));
         contents.insert(std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap());
         paths.insert(path);
     }
@@ -2777,6 +2896,7 @@ async fn git_init_refreshes_threads_in_the_plain_sandbox() {
     assert!(!Path::new(&scratch.workspace_root).join(".git").exists());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
     use s1_protocol::rpc::Request;
@@ -2900,6 +3020,7 @@ async fn git_commit_requires_resolved_merge_and_commits_the_whole_index() {
     assert_eq!(git(&repo, &["show", "HEAD:merge.txt"]), "resolved\n");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn git_push_publishes_its_own_branch_and_preserves_hook_output() {
     use s1_protocol::rpc::Request;
@@ -3366,7 +3487,11 @@ async fn worktrees_at_current_and_previous_roots_keep_edits_isolated() {
         let reply = h.engine.handle(&create).await.unwrap();
         let created: s1_protocol::ThreadSummary = serde_json::from_value(reply).unwrap();
         let path = PathBuf::from(created.worktree_path.unwrap());
-        assert!(path.starts_with(directory.canonicalize().unwrap()));
+        assert!(
+            std::fs::canonicalize(&path)
+                .unwrap()
+                .starts_with(directory.canonicalize().unwrap())
+        );
         let mut events = h.engine.hub().subscribe_thread(&created.thread_id);
         h.engine
             .send_message(
@@ -3454,6 +3579,7 @@ async fn git_pull_fast_forwards_to_the_configured_upstream() {
     assert_eq!(git(&repo, &["for-each-ref", "refs/s1/pull"]), "");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn git_commit_push_survives_disconnect_and_does_not_delay_sends() {
     use std::fs::OpenOptions;
