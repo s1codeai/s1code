@@ -21,7 +21,7 @@ fi
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
-if [[ "$file" =~ ^app/visual/(pr-(links|panel|thread|stack)|issue-links|forge-lists|git-pr|project-repository|github-app-sign-in)\.test\.tsx$ ]]; then
+if [[ "$file" =~ ^app/visual/(pr-(links|panel|row|thread|stack)|issue-links|forge-lists|git-pr|git-states|project-repository|github-app-sign-in)\.test\.tsx$ ]]; then
   cp "$root/scripts/fixtures/fake-github/state.json" "$work/github.json"
   python3 - "$root/scripts/fake-github.py" "$work/github.json" "$file" <<'PYTHON'
 import json
@@ -41,16 +41,20 @@ repository = runpy.run_path(sys.argv[1])["Repository"](state["values"])
 panel = sys.argv[3].endswith(("/pr-panel.test.tsx", "/forge-lists.test.tsx"))
 checkout = sys.argv[3].endswith("/pr-thread.test.tsx")
 stack = sys.argv[3].endswith("/pr-stack.test.tsx")
+states = sys.argv[3].endswith("/git-states.test.tsx")
+row = sys.argv[3].endswith("/pr-row.test.tsx")
 pull = repository.create({
-    "head": "review/parser" if checkout else "main",
-    "base": "main" if checkout else "alternate",
-    "title": "Repair parser",
+    "head": "review/parser" if checkout else "with-pr" if states else "main",
+    "base": "main" if checkout or states else "alternate",
+    "title": "Repair parser whitespace handling around the delimiter" if row else "Repair parser",
     "body": "Trim whitespace on both sides of the delimiter.",
     "draft": panel,
 })
 if panel or stack:
     repository.set_check("success")
     repository.review("The parser handles empty keys.")
+if row:
+    repository.set_check("failure")
 if stack:
     pull["base"]["ref"] = "review/tokens"
     state["values"]["stacks"] = [{
@@ -155,6 +159,9 @@ else
   start_daemon
 fi
 case "$file" in
+  app/visual/git-states.test.tsx)
+    source "$root/scripts/lib/git-states.sh"
+    seed_git_states ;;
   app/visual/git-history.test.tsx)
     export GIT_CONFIG_GLOBAL="$work/git-history-config"
     export GIT_CONFIG_NOSYSTEM=1
@@ -220,7 +227,7 @@ PYTHON
     git -C "$work/sandbox" switch -q main
     git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git
     git -C "$work/sandbox" config "url.file://$work/pr-origin.git.insteadOf" https://github.com/s1-test/demo.git ;;
-  app/visual/pr-links.test.tsx|app/visual/pr-panel.test.tsx|app/visual/pr-stack.test.tsx|app/visual/issue-links.test.tsx|app/visual/forge-lists.test.tsx)
+  app/visual/pr-links.test.tsx|app/visual/pr-panel.test.tsx|app/visual/pr-row.test.tsx|app/visual/pr-stack.test.tsx|app/visual/issue-links.test.tsx|app/visual/forge-lists.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
     git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git ;;
   app/visual/project-clone.test.tsx)

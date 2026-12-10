@@ -5,6 +5,7 @@ import { currentThread } from "../../store/selection";
 import type { ThreadView, GitSummaryView } from "../../store/types";
 import { gitSummary, refreshGitStatus, vcsInit } from "../../store/workbench";
 import { isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
+import { windowFocused } from "../../lib/windowFocus";
 
 const summaries = signal<Map<string, GitSummaryView>>(new Map());
 const revisions = signal(0);
@@ -63,5 +64,10 @@ export function trackGit() {
     const key = threadKey(thread);
     if (!last || last.key !== key || (last.busy && !thread.busy)) refreshGit(thread);
     last = { key, busy: thread.busy };
+  });
+  let away = false;
+  watch(windowFocused, (focused) => {
+    if (focused && away) refreshGitState();
+    away = !focused;
   });
 }

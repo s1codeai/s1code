@@ -2982,6 +2982,10 @@ details.against:
   en: "vs %{base}"
   zh-CN: "对比 %{base}"
 
+details.uncommitted:
+  en: "Uncommitted"
+  zh-CN: "未提交"
+
 details.subagents:
   en: "Subagents"
   zh-CN: "子任务"
@@ -4006,12 +4010,10 @@ git.action.pulledFromUpstream:
 git.action.pullUpToDate:
   en: "Already up to date"
   zh-CN: "已是最新"
-git.action.pullSynchronized:
-  en: "%{ref} is already synchronized."
-  zh-CN: "%{ref} 已同步。"
 git.action.busy:
   en: "Git action in progress."
   zh-CN: "Git 操作进行中。"
+
 git.action.unavailable:
   en: "Git status is unavailable."
   zh-CN: "无法获取 Git 状态。"
@@ -4129,6 +4131,42 @@ git.progress.committing:
 git.progress.pushing:
   en: "Pushing..."
   zh-CN: "正在推送…"
+
+git.progress.pulling:
+  en: "Pulling..."
+  zh-CN: "正在拉取…"
+
+git.tip.commit:
+  en: "Commit all changes, message generated"
+  zh-CN: "提交全部改动，自动生成提交信息"
+
+git.tip.commitPush:
+  en: "Commit all changes, then push"
+  zh-CN: "提交全部改动并推送"
+
+git.tip.commitPushPr:
+  en: "Commit all, push, and open a PR"
+  zh-CN: "提交全部改动、推送并创建 PR"
+
+git.tip.pushCreatePr:
+  en: "Push this branch and open a PR"
+  zh-CN: "推送当前分支并创建 PR"
+
+git.tip.createPr:
+  en: "Open a PR for this branch"
+  zh-CN: "为当前分支创建 PR"
+
+git.tip.push:
+  en: "Push local commits to the remote"
+  zh-CN: "把本地提交推送到远端"
+
+git.tip.pull:
+  en: "Fast-forward to the upstream branch"
+  zh-CN: "快进到上游分支"
+
+git.tip.publish:
+  en: "Create a GitHub repository and push"
+  zh-CN: "创建 GitHub 仓库并推送"
 git.progress.generatingPr:
   en: "Writing pull request..."
   zh-CN: "正在撰写拉取请求…"
@@ -4186,6 +4224,10 @@ git.action.commitSucceeded:
 git.action.createPr:
   en: "Create PR"
   zh-CN: "创建 PR"
+
+git.action.pushCreatePr:
+  en: "Push & create PR"
+  zh-CN: "推送并创建 PR"
 git.action.prCreated:
   en: "Pull request created"
   zh-CN: "已创建拉取请求"
@@ -4225,6 +4267,14 @@ git.menu.detached:
 git.menu.behind:
   en: "Branch is behind upstream. Pull/rebase before pushing."
   zh-CN: "分支落后于上游。推送前请先拉取或变基。"
+
+git.menu.behindNotice:
+  en: "Behind upstream. Pull first."
+  zh-CN: "分支落后于上游，请先拉取。"
+
+git.menu.detachedNotice:
+  en: "Detached HEAD: check out a branch to commit, push, or open a pull request."
+  zh-CN: "HEAD 处于游离状态：请先检出分支，再提交、推送或创建拉取请求。"
 
 git.menu.prUnavailable:
   en: "Creating a PR needs a GitHub remote and a branch with commits to propose."
@@ -7272,6 +7322,10 @@ pr.fastForward:
 pr.resolveConflicts:
   en: "Resolve"
   zh-CN: "解决冲突"
+
+pr.conflicts:
+  en: "Merge conflicts"
+  zh-CN: "存在合并冲突"
 
 pr.fixChecks:
   en: "Fix checks"

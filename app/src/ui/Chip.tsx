@@ -6,17 +6,37 @@ import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
 
-export function Chip(props: { label: string; accessibilityLabel: string; trailingIcon?: MicroIconName; tooltip?: JSX.Element; testID?: string; onPress: () => void }) {
+export function Chip(props: {
+  label: string;
+  accessibilityLabel: string;
+  tone?: "default" | "destructive";
+  trailingIcon?: MicroIconName;
+  tooltip?: JSX.Element;
+  busy?: boolean;
+  disabled?: boolean;
+  testID?: string;
+  onPress: () => void;
+}) {
+  const destructive = () => props.tone === "destructive";
   return (
     <BaseButton
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       tooltip={props.tooltip}
+      busy={props.busy}
+      disabled={props.disabled}
       hitSlop={isNarrow() ? 10 : 0}
       onPress={props.onPress}
-      class={`group h-6 shrink-0 flex-row items-center gap-1 rounded-full bg-surface-2 pl-2 pr-1.5 transition-colors duration-100 hover:bg-surface-3 ${focusRing}`}
+      class={`group h-6 shrink-0 flex-row items-center gap-1 rounded-full pl-2 transition-colors duration-100 disabled:opacity-40 ${focusRing}`}
+      classList={{
+        "cursor-pointer": props.disabled !== true,
+        "pr-1.5": props.trailingIcon !== undefined,
+        "pr-2": props.trailingIcon === undefined,
+        "bg-surface-2 hover:bg-surface-3 active:bg-surface-4": !destructive(),
+        "bg-destructive/10 hover:bg-destructive/20 active:bg-destructive/20": destructive(),
+      }}
     >
-      <Txt size="small" tone="2" hoverTone="1">{props.label}</Txt>
+      <Txt size="small" weight={destructive() ? "medium" : "normal"} tone={destructive() ? "destructive" : "2"} hoverTone={destructive() ? undefined : "1"}>{props.label}</Txt>
       <If when={props.trailingIcon}>{(name) => <Icon name={name()} size={12} tone="3" hoverTone="1" />}</If>
     </BaseButton>
   );

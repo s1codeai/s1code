@@ -26,7 +26,7 @@ export type MenuProps = {
   label: string;
   align?: "start" | "end";
   placement?: "top" | "bottom";
-  width?: "default" | "wide" | "narrow";
+  width?: "default" | "wide" | "narrow" | "details";
   hitSlop?: number;
   onOpenChange?: (open: boolean) => void;
   testID?: string;
@@ -60,6 +60,7 @@ export function Menu(props: MenuProps) {
                 "w-[286px]": props.width === undefined || props.width === "default",
                 "w-[330px]": props.width === "wide",
                 "w-[220px]": props.width === "narrow",
+                "w-[272px]": props.width === "details",
               }}
             >
               {props.children}
@@ -365,10 +366,10 @@ export function MenuSeparator() {
   );
 }
 
-export function MenuNote(props: { text: string }) {
+export function MenuNote(props: { text: string; tone?: "3" | "warning"; testID?: string }) {
   return (
-    <View class="px-[9px] pt-1.5 pb-1">
-      <Txt size="small" tone="3">
+    <View testID={props.testID} class="px-[9px] pt-1.5 pb-1">
+      <Txt size="small" tone={props.tone ?? "3"}>
         {props.text}
       </Txt>
     </View>

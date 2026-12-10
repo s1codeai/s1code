@@ -81,11 +81,12 @@ export function Txt(props: TxtProps) {
 }
 
 
-export function MiddleTxt(props: Pick<TxtProps, "size" | "tone" | "weight" | "grow" | "shrink" | "hoverTone" | "testID"> & { value: string }) {
+export function MiddleTxt(props: Pick<TxtProps, "size" | "tone" | "weight" | "grow" | "shrink" | "hoverTone" | "testID"> & { value: string; tail?: number }) {
   const parts = () => {
     const characters = Array.from(props.value);
-    if (characters.length <= 24) return { start: props.value, end: "" };
-    const endLength = Math.min(18, Math.floor(characters.length / 2));
+    const tail = props.tail ?? 18;
+    if (characters.length <= tail + 6) return { start: props.value, end: "" };
+    const endLength = Math.min(tail, Math.floor(characters.length / 2));
     return { start: characters.slice(0, -endLength).join(""), end: characters.slice(-endLength).join("") };
   };
   return (
