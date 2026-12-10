@@ -5,6 +5,7 @@ use std::hash::Hash;
 use nsh_core::element::CallbackArgs;
 use nsh_core::prelude::*;
 use s1_client_core::FrameChange;
+use s1_client_core::project_grouping::{ProjectMember, build_project_groups};
 use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::settings::Settings;
 
@@ -13,7 +14,9 @@ use crate::codes::ItemUpdateKind;
 use crate::live;
 use crate::state::{LOCAL, STATE, with_store};
 use crate::updates::{self, UpdatesView};
-use crate::view::env::{self, AgentView, EnvironmentView, ProjectView, SettingsView};
+use crate::view::env::{
+    self, AgentView, EnvironmentView, ProjectGroupView, ProjectView, SettingsView,
+};
 use crate::view::item::{self, ItemUpdate, ItemView};
 use crate::view::thread::{self, ApprovalView, ThreadView, TurnView};
 use crate::workbench::{GitActionProgressView, GitAutoPullView};
@@ -200,6 +203,46 @@ pub fn project_list(env_id: &str) -> Vec<ProjectView> {
     .unwrap_or_default()
 }
 
+pub fn project_groups() -> Vec<ProjectGroupView> {
+    STATE.with_borrow(|state| {
+        let primary = state.slots.get_key_value(LOCAL);
+        let others = state
+            .slots
+            .iter()
+            .filter(|(env_id, _)| env_id.as_str() != LOCAL);
+        let groups = build_project_groups(
+            primary
+                .into_iter()
+                .chain(others)
+                .flat_map(|(env_id, slot)| {
+                    slot.store
+                        .env()
+                        .projects()
+                        .filter(|project| !project.is_scratch())
+                        .map(|project| ProjectMember { env_id, project })
+                }),
+            LOCAL,
+        );
+        let view = |member: ProjectMember<'_>| {
+            let clone = state
+                .slots
+                .get(member.env_id)
+                .and_then(|slot| slot.store.env().project_clone(&member.project.project_id));
+            env::project(member.env_id, member.project, clone)
+        };
+        groups
+            .into_iter()
+            .map(|group| ProjectGroupView {
+                key: group.key,
+                name: group.name.to_owned(),
+                representative: view(group.representative),
+                members: group.members.into_iter().map(view).collect(),
+                targets: group.targets.into_iter().map(view).collect(),
+            })
+            .collect()
+    })
+}
+
 pub fn thread_list(env_id: &str) -> Vec<ThreadView> {
     with_store(env_id, |s| {
         let counts = s.env().worktree_member_counts();
@@ -314,7 +357,7 @@ fn post_thread(env_id: &str, thread_id: &ThreadId, ids: Vec<String>, turns: Vec<
     post(
         |s| &s.git_progress,
         &key,
-        &git_progress_list(LOCAL, thread_id.as_str()),
+        &git_progress_list(env_id, thread_id.as_str()),
     );
 }
 
@@ -330,6 +373,8 @@ fn publish_all(env_id: &str) {
     post(|s| &s.threads, &env_key, &threads);
     post(|s| &s.agents, &env_key, &agents);
     post(|s| &s.settings, &env_key, &settings);
+    post(|s| &s.worktrees, &env_key, &cleanup_report(env_id));
+    post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
     post(|s| &s.approvals, &(), &approvals);
     for thread_id in previous_threads(env_id) {
         let ids = item_ids(env_id, thread_id.as_str());
@@ -377,7 +422,7 @@ fn publish_items(env_id: &str, change: &FrameChange) {
             post(
                 |s| &s.git_progress,
                 &key,
-                &git_progress_list(LOCAL, thread_id.as_str()),
+                &git_progress_list(env_id, thread_id.as_str()),
             );
         }
         for item_id in &thread_change.items {

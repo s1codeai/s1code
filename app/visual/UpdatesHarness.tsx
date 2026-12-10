@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { Window } from "nsh/desktop";
 import { webOpened, webReceived, webClosed } from "../src/store/web";
 import { UpdateDialogHost, UpdatePlan } from "../src/features/updates/dialog";
-import { SidebarUpdate, UpdateResults } from "../src/features/updates/SidebarUpdate";
+import { SidebarUpdate, SidebarVersionNotice, UpdateResults } from "../src/features/updates/SidebarUpdate";
 import { AgentUpdateRow, ComposerUpdateStatus, MachineUpdateButton, UpdateSubtitle } from "../src/features/updates/SettingsUpdates";
 import { restoreLocale } from "../src/i18n/locale";
 import { readStored } from "../src/lib/persisted";
@@ -128,7 +128,10 @@ function WebFixture() {
         committed = true;
         connect();
       }} />
-      <View class="w-[250px]"><SidebarUpdate closeDrawer={() => {}} /></View>
+      <View class="w-[250px]">
+        <SidebarVersionNotice closeDrawer={() => {}} />
+        <SidebarUpdate closeDrawer={() => {}} />
+      </View>
       <UpdateSubtitle envId={LOCAL} version />
       <MachineUpdateButton envId={LOCAL} />
       <ComposerUpdateStatus envId={LOCAL} testID="web-composer-update" />

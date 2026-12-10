@@ -161,7 +161,8 @@ impl Engine {
                 .map_err(CloneFailure::rpc)?;
             return Err(error);
         }
-        let project = self.store().insert_project(
+        let identity = self.git_at(Path::new(&job.cwd)).repository_identity().await;
+        let mut project = self.store().insert_project(
             job.id.clone(),
             &job.cwd,
             Path::new(&job.cwd)
@@ -171,6 +172,7 @@ impl Engine {
             None,
             self.clock().now_ms(),
         )?;
+        project.repository_identity = identity;
         self.hub()
             .publish_env(&EnvEvent::ProjectUpserted { project });
         Ok(ProjectCloneToolResult {

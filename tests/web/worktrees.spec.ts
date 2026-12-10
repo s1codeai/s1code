@@ -24,6 +24,14 @@ test("Worktrees is reachable from search and a retention switch saves the days i
   await page.reload();
   await openWorktrees(page);
   await expect(daysInput).toHaveValue("8");
+  await daysInput.fill("90");
+  await daysInput.press("Enter");
+  await page.getByTestId("settings-back").click();
+  await openWorktrees(page);
+  await expect(daysInput).toHaveValue("90");
+  await page.reload();
+  await openWorktrees(page);
+  await expect(daysInput).toHaveValue("90");
   await retention.click();
   await expect(days).toHaveCount(0);
   await page.reload();

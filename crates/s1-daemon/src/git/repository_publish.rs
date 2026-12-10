@@ -79,6 +79,20 @@ impl Engine {
         } {
             tracing::warn!(%error, "could not refresh checkout after repository publication");
         }
+        match self.store().projects() {
+            Ok(projects) => {
+                for project in projects.into_iter().filter(|project| !project.is_scratch()) {
+                    let workspace = Path::new(&project.workspace_root);
+                    if workspace.starts_with(&root) {
+                        self.refresh_project_repository_identity(&project.project_id, workspace)
+                            .await;
+                    }
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not read projects after repository publication")
+            }
+        }
         result
     }
 }

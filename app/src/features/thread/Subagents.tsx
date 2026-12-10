@@ -32,8 +32,8 @@ const statusDots: Record<SubagentStatus, string> = {
   dispatched: "bg-dot",
 };
 
-function Avatar(props: { agentId: string; status?: SubagentStatus; compact?: boolean }) {
-  const kind = () => agentOf(props.agentId)?.kind ?? props.agentId;
+function Avatar(props: { agentId: string; envId: string; status?: SubagentStatus; compact?: boolean }) {
+  const kind = () => agentOf(props.agentId, props.envId)?.kind ?? props.agentId;
   return (
     <View class="relative shrink-0 items-center justify-center rounded-full border border-line-1 bg-background" classList={{ "size-6": !props.compact, "size-4": props.compact }}>
       <AgentLogo kind={kind()} size={props.compact ? 12 : 16} />
@@ -54,10 +54,11 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   const child = computed(() => props.thread ?? (props.value && childFor(props.value)));
   const threadId = () => child()?.threadId;
   const agentId = () => providerId(scope.thread()?.agentId ?? "", props.value, child());
-  const title = () => props.value?.target || child()?.title || agentName(agentId()) || tn("delegation.group", 1);
+  const envId = () => child()?.envId ?? scope.thread()?.envId ?? "";
+  const title = () => props.value?.target || child()?.title || agentName(agentId(), envId()) || tn("delegation.group", 1);
   const result = () => (props.value?.conclusion || child()?.delegationResult?.preview || props.value?.preview || "").trim();
   const preview = computed(() => resultPreview(result()));
-  const secondary = () => preview().text || (agentName(agentId()) !== title() ? agentName(agentId()) : "");
+  const secondary = () => preview().text || (agentName(agentId(), envId()) !== title() ? agentName(agentId(), envId()) : "");
   const truncated = () => preview().more;
   const status = () => visibleStatus(props.value, child());
   const label = () => delegationStatus(status());
@@ -71,7 +72,9 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
       else localOpen.update((open) => !open);
       return;
     }
-    openSideChat(id, child()?.envId ?? scope.envId() ?? undefined);
+    const envId = child()?.envId ?? scope.envId();
+    if (!envId) return;
+    openSideChat(id, envId);
     props.onNavigate?.();
   };
   const role = () => {
@@ -99,7 +102,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
       accessibilityState={interactive() && !threadId() ? { expanded: expanded() } : undefined}
       onPress={interactive() ? navigate : undefined}
     >
-      <View class="h-9 justify-center"><Avatar agentId={agentId()} status={status()} /></View>
+      <View class="h-9 justify-center"><Avatar agentId={agentId()} envId={envId()} status={status()} /></View>
       <View class="min-h-9 min-w-0 flex-1 justify-center">
         <Txt size="ui" weight="medium" lines={1}>{title()}</Txt>
         <If when={secondary()}>
@@ -156,7 +159,7 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
           <Each of={values().slice(0, 2)} key={(value) => value.itemId}>
             {(value, index) => (
               <View class="absolute" classList={{ "left-0 top-0": index() === 0, "bottom-0 right-0": index() !== 0 }}>
-                <Avatar agentId={providerId(scope.thread()?.agentId ?? "", value(), childFor(value()))} compact />
+                <Avatar agentId={providerId(scope.thread()?.agentId ?? "", value(), childFor(value()))} envId={childFor(value())?.envId ?? scope.thread()?.envId ?? ""} compact />
               </View>
             )}
           </Each>

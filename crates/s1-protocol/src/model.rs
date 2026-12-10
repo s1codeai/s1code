@@ -50,11 +50,21 @@ pub struct ProjectSummary {
     #[serde(default)]
     pub kind: ProjectKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository_identity: Option<RepositoryIdentity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_agent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_sparse_patterns_path: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryIdentity {
+    pub canonical_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_key: Option<String>,
+    pub root_path: String,
 }
 
 impl ProjectSummary {

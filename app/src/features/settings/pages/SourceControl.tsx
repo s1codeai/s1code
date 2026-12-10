@@ -1,7 +1,9 @@
 import { resource, View } from "nsh";
 import { t } from "nsh/i18n";
 import { discoverSourceControl } from "../../../store/settings";
-import { localOnline, settings } from "../../../store/session";
+import { isOnline } from "../../../store/session";
+import { scopedSettings, settingsProject, settingsProjectId, settingsTarget } from "../../environments/target";
+import { SettingsScopeSentence } from "../SettingsScopeSentence";
 import type { SourceControlAuthStatus, SourceControlGitHubView, SourceControlToolView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Glyph } from "../../../ui/Glyph";
@@ -14,13 +16,13 @@ import { SettingDisclosure } from "../SettingDisclosure";
 import { CommitWriting, commitWritingRows } from "./CommitWriting";
 import { GitFetchInterval, gitFetchIntervalEntry } from "./GitFetch";
 import { GitHubAppSignIn, githubAppEntry } from "./GitHubAppSignIn";
-import { RepositoryDefaults, repositoryDefaultsRows } from "./RepositoryDefaults";
+import { RepositoryDefaults, repositoryDefaultsRows, repositoryScope } from "./RepositoryDefaults";
 
 const gitEntry = settingText("settings.sourceControl.git");
 const githubEntry = settingText("settings.sourceControl.github", { keywords: ["gh", "account", "token"] });
 
 export const sourceControlRows = () => [
-  gitEntry, githubEntry, gitFetchIntervalEntry, ...(settings().githubAppConfigured ? [githubAppEntry] : []),
+  gitEntry, githubEntry, gitFetchIntervalEntry, ...(scopedSettings().githubAppConfigured ? [githubAppEntry] : []),
   ...repositoryDefaultsRows, ...commitWritingRows(),
 ];
 
@@ -63,7 +65,7 @@ function DiscoverySkeleton() {
   );
 }
 
-function GitHubRow(props: { github: SourceControlGitHubView; onChanged: () => void }) {
+function GitHubRow(props: { envId: string; github: SourceControlGitHubView; onChanged: () => void }) {
   const available = () => props.github.auth === "authenticated";
   return (
     <Target entry={githubEntry}>
@@ -92,33 +94,33 @@ function GitHubRow(props: { github: SourceControlGitHubView; onChanged: () => vo
           </If>
         </SettingBlock>
         <If when={props.github.appSignIn}>
-          <GitHubAppSignIn signedIn={props.github.appSession} account={props.github.account} onChanged={props.onChanged} />
+          <GitHubAppSignIn envId={props.envId} signedIn={props.github.appSession} account={props.github.account} onChanged={props.onChanged} />
         </If>
       </SettingDisclosure>
     </Target>
   );
 }
 
-export function SourceControlPage() {
-  const scan = resource(localOnline, discoverSourceControl);
-  const result = () => localOnline() && !scan()?.error ? scan() : undefined;
-  const loading = () => localOnline() && scan.loading() && !scan();
+function MachineSourceControl(props: { envId: string }) {
+  const online = () => isOnline(props.envId);
+  const scan = resource(online, (ready) => ready ? discoverSourceControl(props.envId) : undefined);
+  const result = () => online() && !scan()?.error ? scan() : undefined;
+  const loading = () => online() && scan.loading() && !scan();
   return (
-    <View testID="settings-page-source-control">
-      <SettingsHeader title={t("settings.page.sourceControl")} />
+    <>
       <SettingGroup
         label={t("settings.sourceControl.versionControl")}
         trailing={<Button variant="outline" icon="refresh" label={t("settings.sourceControl.scan")}
           testID="settings-source-control-scan" accessibilityLabel={t("settings.sourceControl.rescan")}
-          disabled={!localOnline() || scan.loading()} busy={scan.loading()} onPress={() => scan.refetch()} />}
+          disabled={!online() || scan.loading()} busy={scan.loading()} onPress={() => scan.refetch()} />}
       >
-        <If when={!localOnline()}><SettingRow title={t("settings.sourceControl.offline")} /></If>
+        <If when={!online()}><SettingRow title={t("settings.sourceControl.offline")} /></If>
         <If when={loading()}>
           <View testID="settings-source-control-loading" accessibilityLabel={t("settings.sourceControl.scanning")}>
             <DiscoverySkeleton />
           </View>
         </If>
-        <If when={localOnline() && scan()?.error}>
+        <If when={online() && scan()?.error}>
           <SettingRow title={t("settings.sourceControl.scanFailed")} />
         </If>
         <If when={result()?.git}>{(git) =>
@@ -132,13 +134,32 @@ export function SourceControlPage() {
       <If when={loading() || result()?.github}>
         <SettingGroup label={t("settings.sourceControl.providers")}>
           <If when={result()?.github} else={<DiscoverySkeleton />}>{(github) =>
-            <GitHubRow github={github()} onChanged={() => scan.refetch()} />
+            <GitHubRow envId={props.envId} github={github()} onChanged={() => scan.refetch()} />
           }</If>
         </SettingGroup>
       </If>
       <RepositoryDefaults />
       <GitFetchInterval />
       <CommitWriting />
+    </>
+  );
+}
+
+export function SourceControlPage() {
+  return (
+    <View testID="settings-page-source-control">
+      <SettingsHeader title={t("settings.page.sourceControl")} />
+      <Target entry={repositoryScope}><SettingsScopeSentence projectTestID="setting-repository-scope" /></Target>
+      <If when={settingsProjectId() === null}>
+        <Each of={[settingsTarget()]} key={(id) => id}>
+          {(envId) => <MachineSourceControl envId={envId()} />}
+        </Each>
+      </If>
+      <If when={settingsProjectId() !== null}>
+        <If when={settingsProject()} else={<SettingGroup><SettingRow title={t("settings.scope.unavailable")} /></SettingGroup>}>
+          <RepositoryDefaults />
+        </If>
+      </If>
     </View>
   );
 }

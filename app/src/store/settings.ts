@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
-import { LOCAL, settings } from "./session";
-import type { ActionResult, AgentKind, AgentSettingsView, DiffSettingsView, FollowUp, ModelSelectionView, PermissionMode, RegistryAgentView } from "./types";
+import { LOCAL, settingsIn } from "./session";
+import type { ActionResult, AgentKind, AgentSettingsView, DiffSettingsView, FollowUp, ModelSelectionView, RegistryAgentView, ThreadView } from "./types";
 
 export type ModelTier = "main" | "more" | "off";
 
@@ -13,9 +13,9 @@ type ProviderChange = Partial<Pick<AgentSettingsView,
   "displayName" | "enabled" | "env" | "binaryPath" | "homeDir" | "launchArgs" | "shadowHomePath"
 >>;
 
-export function agentSettings(agentId: string): AgentSettingsView {
+export function agentSettings(agentId: string, envId: string): AgentSettingsView {
   return (
-    settings().agents.find((agent) => agent.agentId === agentId) ?? {
+    settingsIn(envId).agents.find((agent) => agent.agentId === agentId) ?? {
       agentId,
       displayName: "",
       shadowHomePath: "",
@@ -38,17 +38,18 @@ export function agentSettings(agentId: string): AgentSettingsView {
   );
 }
 
-export const rememberModel = (selection: ModelSelectionView, optionsOnly: boolean) => Client.rememberModel(LOCAL, selection, optionsOnly);
+export const rememberModel = (selection: ModelSelectionView, optionsOnly: boolean, envId: string) => Client.rememberModel(envId, selection, optionsOnly);
 
-export const updateSettings = (patch: Record<string, unknown>) => Client.updateSettings(LOCAL, JSON.stringify(patch));
+export const updateSettingsIn = (envId: string, patch: Record<string, unknown>) => Client.updateSettings(envId, JSON.stringify(patch));
+export const updateSettings = (patch: Record<string, unknown>) => updateSettingsIn(LOCAL, patch);
 
 const diffColorSchemes: Record<DiffSettingsView["colorScheme"], string> = {
   redGreen: "red-green",
   blueOrange: "blue-orange",
 };
 
-export function saveDiffSettings(patch: Partial<DiffSettingsView>) {
-  return updateSettings({
+export function saveDiffSettings(envId: string, patch: Partial<DiffSettingsView>) {
+  return updateSettingsIn(envId, {
     diff: {
       layout: patch.layout,
       color_scheme: patch.colorScheme && diffColorSchemes[patch.colorScheme],
@@ -61,11 +62,11 @@ export function saveDiffSettings(patch: Partial<DiffSettingsView>) {
   });
 }
 
-export const saveProjectAutoPull = (projectId: string, enabled: boolean | null) =>
-  updateSettings({ project_auto_pull: { project_id: projectId, enabled } });
+export const saveProjectAutoPull = (projectId: string, enabled: boolean | null, envId: string) =>
+  updateSettingsIn(envId, { project_auto_pull: { project_id: projectId, enabled } });
 
-export function saveAgentSettings(agentId: string, change: AgentModelChange): Promise<ActionResult> {
-  return updateSettings({
+export function saveAgentSettings(agentId: string, change: AgentModelChange, envId: string): Promise<ActionResult> {
+  return updateSettingsIn(envId, {
     agent_model_patch: {
       agent_id: agentId,
       custom_models: change.customModels,
@@ -106,44 +107,51 @@ export function saveProvider(
   instanceId: string,
   driver: AgentKind,
   fields: ProviderChange,
+  envId: string,
   registry?: RegistryAgentView,
 ): Promise<ActionResult> {
-  return updateSettings({
+  return updateSettingsIn(envId, {
     provider_instance_mutation: operation === "create"
       ? providerCreation(instanceId, driver, fields, registry)
       : { operation, instance_id: instanceId, driver, patch: providerPatch(fields) },
   });
 }
 
-export const removeProvider = (instanceId: string) =>
-  updateSettings({ provider_instance_mutation: { operation: "remove", instance_id: instanceId } });
-export const refreshProvider = (instanceId: string) => Client.refreshProvider(LOCAL, instanceId);
-export const providerLogin = (instanceId: string, envId: string = LOCAL) => Client.providerLogin(envId, instanceId);
-export const providerUsesRegistryAgent = (agentId: string) => settings().agents.some((instance) => instance.registryAgentId === agentId);
+export const removeProvider = (instanceId: string, envId: string) =>
+  updateSettingsIn(envId, { provider_instance_mutation: { operation: "remove", instance_id: instanceId } });
+export const refreshProvider = (instanceId: string, envId: string) => Client.refreshProvider(envId, instanceId);
+export const providerLogin = (instanceId: string, envId: string) => Client.providerLogin(envId, instanceId);
+export const providerUsesRegistryAgent = (agentId: string, envId: string) => settingsIn(envId).agents.some((instance) => instance.registryAgentId === agentId);
 
-export const acpRegistrySearch = (query: string, envId: string = LOCAL) => Client.acpRegistrySearchIn(envId, query);
-export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean, envId: string = LOCAL) =>
+export const acpRegistrySearch = (query: string, envId: string) => Client.acpRegistrySearchIn(envId, query);
+export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean, envId: string) =>
   Client.acpRegistryPrepareIn(envId, agent.agentId, agent.version, agent.distribution, install);
 export const connectDefaults = () => Client.connectDefaults();
-export const discoverSourceControl = () => Client.discoverSourceControl(LOCAL);
-export const startGitHubAppSignIn = () => Client.startGithubAppSignIn(LOCAL);
-export const waitGitHubAppSignIn = () => Client.waitGithubAppSignIn(LOCAL);
-export const cancelGitHubAppSignIn = (signOut: boolean) => Client.cancelGithubAppSignIn(LOCAL, signOut);
-export const githubAppAccess = (repository: string) => Client.githubAppAccess(LOCAL, repository);
+export const discoverSourceControl = (envId: string) => Client.discoverSourceControl(envId);
+export const startGitHubAppSignIn = (envId: string) => Client.startGithubAppSignIn(envId);
+export const waitGitHubAppSignIn = (envId: string) => Client.waitGithubAppSignIn(envId);
+export const cancelGitHubAppSignIn = (envId: string, signOut: boolean) => Client.cancelGithubAppSignIn(envId, signOut);
+export const githubAppAccess = (envId: string, repository: string) => Client.githubAppAccess(envId, repository);
 
-export function saveChatDefaults(change: { agentId?: string; permission?: PermissionMode; followUp?: FollowUp }): Promise<ActionResult> {
-  const current = settings();
-  return Client.updateChatDefaults(
-    LOCAL,
-    change.agentId ?? current.defaultAgentId,
-    change.permission ?? current.defaultPermission,
-    change.followUp ?? current.followUp,
-  );
+export type ChatDefaultsPatch = {
+  agent_id?: string | null;
+  permission_mode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access" | null;
+  follow_up?: FollowUp | null;
+  mode?: "local" | "worktree" | null;
+  start_from_origin?: boolean | null;
+};
+
+export function projectFollowUp(thread: ThreadView): FollowUp {
+  settingsIn(thread.envId);
+  return Client.projectFollowUp(thread.envId, thread.projectId);
 }
 
-export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinutes?: number; agentUpdateChecks?: boolean }): Promise<ActionResult> {
-  const current = settings();
-  return updateSettings({
+export const saveChatDefaults = (envId: string, change: ChatDefaultsPatch, projectId?: string) =>
+  updateSettingsIn(envId, { chat_defaults: { project_id: projectId, ...change } });
+
+export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinutes?: number; agentUpdateChecks?: boolean }, envId: string): Promise<ActionResult> {
+  const current = settingsIn(envId);
+  return updateSettingsIn(envId, {
     maintenance: {
       keep_awake: change.keepAwake ?? current.keepAwake,
       health_check_minutes: change.healthCheckMinutes ?? current.healthCheckMinutes,
@@ -152,21 +160,10 @@ export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinute
   });
 }
 
-export const saveGitFetchInterval = (seconds: number) => Client.updateGitFetchInterval(LOCAL, seconds);
+export const saveGitFetchInterval = (envId: string, seconds: number) => Client.updateGitFetchInterval(envId, seconds);
 
-export function saveWorktreeLaunch(change: { mode?: "local" | "worktree"; startFromOrigin?: boolean }): Promise<ActionResult> {
-  const current = settings();
-  const launchMode = current.defaultToWorktree ? "worktree" : "local";
-  return updateSettings({
-    worktree_launch: {
-      mode: change.mode ?? launchMode,
-      start_from_origin: change.startFromOrigin ?? current.newWorktreesStartFromOrigin,
-    },
-  });
-}
+export const saveWorktreesDirectory = (envId: string, directory: string) => updateSettingsIn(envId, { worktrees_directory: directory });
 
-export const saveWorktreesDirectory = (directory: string) => updateSettings({ worktrees_directory: directory });
-
-export const refreshAgents = () => Client.refreshAgents(LOCAL);
+export const refreshAgents = (envId: string) => Client.refreshAgents(envId);
 export const restartDaemon = () => Client.restartDaemon(LOCAL);
-export const daemonInfo = () => Client.daemonInfo(LOCAL).then((info) => info ?? null);
+export const daemonInfo = (envId = LOCAL) => Client.daemonInfo(envId).then((info) => info ?? null);

@@ -63,7 +63,7 @@ function selectionLabel(segment: Extract<MessageSegment, { kind: "context" }>) {
   return segment.label;
 }
 
-function part(segment: MessageSegment, records: SelectionContextView[]): MessagePart {
+function part(segment: MessageSegment, records: SelectionContextView[], envId: string): MessagePart {
   if (segment.kind === "context") {
     const record = records.find((entry) => entry.contextId === segment.contextId);
     if (record) return { kind: "custom", copyText: selectionLabel(segment), render: () => <SelectionChip segment={segment} record={record} /> };
@@ -75,8 +75,8 @@ function part(segment: MessageSegment, records: SelectionContextView[]): Message
       mention: "thread",
       label: segment.title,
       copyText: plainContextText(segment.text),
-      hint: threadHint(threadId, segment.title),
-      onPress: () => openThread(threadId),
+      hint: threadHint({ envId, threadId }, segment.title),
+      onPress: () => openThread(threadId, envId),
     };
   }
   if (segment.kind === "file") {
@@ -84,21 +84,21 @@ function part(segment: MessageSegment, records: SelectionContextView[]): Message
     return { kind: "mention", mention: "file", label: segment.label, copyText: segment.text, hint: fileHint(path), onPress: () => openFileInWorkbench(path) };
   }
   if (segment.kind === "model") {
-    const model = modelReference(segment.agentId, segment.modelId);
+    const model = modelReference(segment.agentId, segment.modelId, envId);
     if (model) return { kind: "mention", mention: "model", label: model.label, copyText: segment.text, agentKind: model.agentKind, hint: model.hint };
   }
   return { kind: "text", text: plainContextText(segment.text) };
 }
 
-export function messageParts(text: string, records: SelectionContextView[] = []): MessagePart[] {
+export function messageParts(text: string, envId: string, records: SelectionContextView[] = []): MessagePart[] {
   const offsets = new Set(records.flatMap((record) => record.offsets));
-  return messageSegments(text, offsets).map((segment) => part(segment, records));
+  return messageSegments(text, offsets).map((segment) => part(segment, records, envId));
 }
 
 export function Bubble(props: { itemId: string }) {
   const scope = ThreadScopeContext();
   const value = () => scope.item(props.itemId);
-  const parts = () => messageParts(value()?.text ?? "", value()?.selectionContext);
+  const parts = () => messageParts(value()?.text ?? "", scope.thread()?.envId ?? "", value()?.selectionContext);
   const pending = () => value()?.status === "pending";
   const rewindable = () => !pending() && canRewind(scope.thread()) && (value()?.turnId ?? "") !== "";
   const busy = () => scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "");
@@ -113,7 +113,7 @@ export function Bubble(props: { itemId: string }) {
       <If when={value()?.delegatedBy}>
         {(agent) => (
           <Txt size="small" tone="4">
-            {t("thread.delegatedBy", { agent: agentName(agent()) })}
+            {t("thread.delegatedBy", { agent: agentName(agent(), scope.thread()?.envId ?? "") })}
           </Txt>
         )}
       </If>

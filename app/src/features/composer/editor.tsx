@@ -36,6 +36,7 @@ type ComposerEditor = {
 };
 
 export type EditorOptions = {
+  envId: () => string;
   modelLabel: (instanceId: string, model: string) => string;
   contextOffsets: (text: string) => ReadonlySet<number>;
   onChange: (text: string) => void;
@@ -44,7 +45,7 @@ export type EditorOptions = {
 
 const triggers = ["mention", "slash"] as const;
 
-function mentionNode() {
+function mentionNode(envId: () => string) {
   return defineExtension({
     name: "mention",
     node: {
@@ -55,7 +56,7 @@ function mentionNode() {
       attrs: { id: { default: null }, label: { default: null }, mentionSuggestionChar: { default: "@" } },
     },
     addNodeView: () => (props: RichNodeViewProps) => (
-      <MentionChip id={String(props.node.attrs.id ?? "")} label={String(props.node.attrs.label ?? "")} />
+      <MentionChip id={String(props.node.attrs.id ?? "")} label={String(props.node.attrs.label ?? "")} envId={envId()} />
     ),
   });
 }
@@ -75,7 +76,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
     ],
   });
   const session = createRichEditor({
-    extensions: [Document, Paragraph, richExtension("text"), HardBreak, History, mentionNode(), keys],
+    extensions: [Document, Paragraph, richExtension("text"), HardBreak, History, mentionNode(options.envId), keys],
   });
   const mention = signal<MentionQuery | null>(null);
   const captured = signal<CapturedKey>({ key: "", count: 0 });

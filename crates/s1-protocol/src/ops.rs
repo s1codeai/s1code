@@ -160,9 +160,11 @@ pub struct UsageSummaryParams {
     pub bucket_starts: Vec<Timestamp>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history_starts: Vec<Timestamp>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_source: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageBucket {
     pub agent_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -210,6 +212,33 @@ pub struct UsageSummary {
     pub history: Vec<UsageDay>,
     #[serde(default)]
     pub sessions: std::collections::BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<UsageSources>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageSources {
+    pub read_at: Timestamp,
+    pub logs: Vec<UsageSource>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageSource {
+    pub id: String,
+    pub path: String,
+    pub agent_id: String,
+    pub status: UsageSourceStatus,
+    pub session_ids: Vec<String>,
+    pub buckets: Vec<UsageBucket>,
+    pub history: Vec<UsageDay>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageSourceStatus {
+    Ok,
+    Partial,
+    Failed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

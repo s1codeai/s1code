@@ -1,9 +1,9 @@
 import { t } from "nsh/i18n";
 import type { IconName } from "../../ui/icons";
 import { threadOf } from "../../store/session";
-import { composerDrafts, cancelRun, deleteThread, sendMessage } from "../../store/threads";
+import { cancelRun, deleteThread, sendMessage } from "../../store/threads";
 import { currentThread } from "../../store/selection";
-import type { ThreadView } from "../../store/types";
+import type { ThreadRef, ThreadView } from "../../store/types";
 import { openTerminal, terminalClose, terminalList } from "../../store/terminal";
 import { forkThread } from "../../store/workbench";
 import { askChoice, askConfirm } from "../../shared/confirm";
@@ -20,7 +20,7 @@ import {
   toggleActiveKind,
   type WorkbenchPane,
 } from "../../shared/panes";
-import { appendDraftContext, draftOf, setDraft, requestDraftFocus } from "../../shared/drafts";
+import { appendDraftContext, draftContext, draftOf, setDraft, requestDraftFocus } from "../../shared/drafts";
 import { sideScope } from "../thread/scope";
 import type { SelectionRecord } from "./selection";
 import { activeSelection } from "./selectionState";
@@ -76,7 +76,7 @@ export async function newSideChat(question?: string): Promise<boolean> {
   const thread = currentThread();
   if (!thread || launcherBlocked("side")) return false;
   const text = question?.trim();
-  const context = text ? composerDrafts.context(thread.threadId, text) : undefined;
+  const context = text ? draftContext(thread, text) : undefined;
   const threadId = await createSideChat(thread);
   if (!threadId) return false;
   openSideChat(threadId, thread.envId, thread.threadId);
@@ -133,7 +133,7 @@ export async function closePane(pane: WorkbenchPane) {
       if (!ok) return;
     }
     closeWorkbenchPane(pane.id);
-    void reportAsync(terminalClose(pane.terminalId, thread?.envId));
+    if (thread) void reportAsync(terminalClose(pane.terminalId, thread.envId));
     return;
   }
   if (pane.kind === "chat") {
@@ -141,7 +141,7 @@ export async function closePane(pane: WorkbenchPane) {
     if (thread && isSideChat(thread) && !thread.hasActivity && !thread.busy) {
       closeWorkbenchPane(pane.id);
       forgetPane(pane.id);
-      setDraft(pane.threadId, "");
+      setDraft(thread, "");
       void reportAsync(deleteThread(thread));
       return;
     }
@@ -166,17 +166,17 @@ export function sideQuestion(text: string): string | null {
   return (match[2] ?? "").trim();
 }
 
-function addSelection(threadId: string, record: SelectionRecord) {
-  if (appendDraftContext(threadId, { ...record, version: 1, contextId: "" })) {
-    requestDraftFocus(threadId);
+function addSelection(target: ThreadRef, record: SelectionRecord) {
+  if (appendDraftContext(target, { ...record, version: 1, contextId: "" })) {
+    requestDraftFocus(target);
   } else {
     report({ ok: false }, () => t("context.addFailed"));
   }
 }
 
 export function addToChat(record: SelectionRecord) {
-  const threadId = currentThread()?.threadId;
-  if (threadId) addSelection(threadId, record);
+  const thread = currentThread();
+  if (thread) addSelection(thread, record);
 }
 
 export async function addToSideChat(record: SelectionRecord, alwaysNew = false) {
@@ -189,7 +189,7 @@ export async function addToSideChat(record: SelectionRecord, alwaysNew = false) 
   const threadId = existing?.threadId ?? await createSideChat(parent);
   if (!threadId) return;
   openSideChat(threadId, parent.envId, parent.threadId);
-  addSelection(threadId, record);
+  addSelection({ envId: parent.envId, threadId }, record);
 }
 
 export function sideChatAnswer(): string {
@@ -206,14 +206,14 @@ function quoteLead(draft: string): string {
 }
 
 export function bringToMainChat(title: string) {
-  const threadId = currentThread()?.threadId ?? null;
+  const thread = currentThread();
   const answer = sideChatAnswer();
-  if (!threadId || !answer) return;
+  if (!thread || !answer) return;
   const quoted = answer
     .split("\n")
     .map((line) => (line.length > 0 ? `> ${line}` : ">"))
     .join("\n");
-  const draft = draftOf(threadId);
+  const draft = draftOf(thread);
   const lead = quoteLead(draft);
-  setDraft(threadId, `${draft}${lead}${t("sideChat.fromSideChat", { title })}\n${quoted}\n\n`);
+  setDraft(thread, `${draft}${lead}${t("sideChat.fromSideChat", { title })}\n${quoted}\n\n`);
 }

@@ -1,11 +1,11 @@
 import { t } from "nsh/i18n";
-import { LOCAL, isLive, threadKey } from "../../store/session";
+import { isLive, threadKey } from "../../store/session";
 import { startNewThreadOnBranch } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "./worktree";
 import { copyText } from "../../shared/feedback";
-import { focusWorktreeSettings } from "../../shared/dialogs";
+import { openWorktreeSettings } from "../environments/target";
 import { startRename, type RenamePlace } from "../../shared/rename";
 import { showPullRequests } from "../thread/PullRequests";
 import { showIssues } from "../thread/Issues";
@@ -54,17 +54,17 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
             onSelect={() => showIssues(props.thread)} />
         </>
       </If>
-      <If when={props.thread.envId === LOCAL ? props.thread.worktreePath : null}>
+      <If when={props.thread.worktreePath}>
         {(path) => <MenuItem testID="thread-menu-worktree-settings" icon="branch" label={t("worktree.openManagement")}
-          onSelect={() => focusWorktreeSettings(path())} />}
+          onSelect={() => openWorktreeSettings(props.thread.envId, path())} />}
       </If>
       <MenuItem testID="thread-menu-copy" icon="copy" label={t("thread.copyTitle")} onSelect={() => copyText(props.thread.title)} />
       <If when={props.foldable === true}>
         <MenuItem
           testID="thread-menu-fold"
-          icon={isFolded(props.thread.threadId) ? "chevron-down" : "chevron-right"}
-          label={isFolded(props.thread.threadId) ? t("sidebar.expandChildren") : t("sidebar.collapseChildren")}
-          onSelect={() => toggleFolded(props.thread.threadId)}
+          icon={isFolded(props.thread) ? "chevron-down" : "chevron-right"}
+          label={isFolded(props.thread) ? t("sidebar.expandChildren") : t("sidebar.collapseChildren")}
+          onSelect={() => toggleFolded(props.thread)}
         />
       </If>
       <MenuSeparator />

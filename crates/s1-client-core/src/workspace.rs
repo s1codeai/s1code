@@ -30,7 +30,7 @@ pub fn worktree_options(
     project_id: &ProjectId,
     refs: &ProjectWorktreeRefs,
 ) -> WorktreeOptions {
-    let settings = &env.settings().worktree_launch;
+    let settings = env.settings().project_worktree_launch(project_id);
     let base_ref = [
         (refs.refs.default_base.as_ref(), refs.default_remote),
         (refs.current_branch.as_ref(), false),

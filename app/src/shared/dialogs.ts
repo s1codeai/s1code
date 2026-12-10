@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { batch, signal } from "nsh";
 
 export type SettingsPage =
   | "general"
@@ -25,13 +25,16 @@ export const searchOpen = () => searchDialog();
 export const setSearchOpen = (open: boolean) => searchDialog.set(open);
 export const settingsOpen = () => settingsDialog();
 
-const usageFocus = signal<"limits" | "tokens" | null>(null);
+const usageFocus = signal<{ section: "limits" | "tokens"; envId?: string } | null>(null);
 
-export const usageSettingsFocus = () => usageFocus();
+export const usageSettingsRequest = () => usageFocus();
+export const usageSettingsFocus = () => usageFocus()?.section;
 
-export function openUsageSettings(section: "limits" | "tokens") {
-  openSettings("usage");
-  usageFocus.set(section);
+export function openUsageSettings(section: "limits" | "tokens", envId?: string) {
+  batch(() => {
+    openSettings("usage");
+    usageFocus.set({ section, envId });
+  });
 }
 
 const worktreeFocus = signal<string | true | null>(null);

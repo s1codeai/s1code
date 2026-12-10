@@ -1,7 +1,8 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { rootOf, settings } from "../../store/session";
+import { currentEnvId } from "../../store/selection";
+import { LOCAL, rootOf, settingsIn } from "../../store/session";
 import { diffColors } from "../../ui/PatchView";
 import { ReviewPanel } from "../../ui/ReviewPanel";
 import { Pressable } from "../../ui/Pressable";
@@ -13,8 +14,8 @@ import { Footer, turnHover } from "./Footer";
 import type { FileChange, TurnFooter } from "./rows";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
-export function DiffCounts(props: { added: number; removed: number; showZero?: boolean }) {
-  const colors = () => diffColors[settings().diff.colorScheme];
+export function DiffCounts(props: { added: number; removed: number; showZero?: boolean; envId?: string | null }) {
+  const colors = () => diffColors[settingsIn(props.envId ?? currentEnvId() ?? LOCAL).diff.colorScheme];
   return (
     <View class="shrink-0 flex-row gap-[5px]">
       <If when={props.showZero || props.added > 0 || props.removed === 0}>
@@ -50,7 +51,7 @@ function FileRow(props: { file: FileChange; turnId: string; testID?: string }) {
         <Txt tone={selected() ? "1" : "2"} hoverTone="1" lines={1} grow>
           {relativePath(props.file.path, root())}
         </Txt>
-        <DiffCounts added={props.file.added} removed={props.file.removed} />
+        <DiffCounts added={props.file.added} removed={props.file.removed} envId={scope.envId()} />
       </View>
     </Pressable>
   );

@@ -52,6 +52,10 @@ sidebar.newChatInOn:
   en: "New chat in %{name} on %{env}"
   zh-CN: "在 %{env} 的 %{name} 中新建对话"
 
+search.providerOn:
+  en: "%{name} on %{env}"
+  zh-CN: "%{env} 的 %{name}"
+
 sidebar.threadSource:
   en: "%{agent} · %{env}"
   zh-CN: "%{agent} · %{env}"
@@ -1952,14 +1956,6 @@ settings.branchNaming:
   en: "Worktree branch naming"
   zh-CN: "Worktree 分支命名"
 
-settings.branchNamingScope:
-  en: "Branch naming scope"
-  zh-CN: "分支命名范围"
-
-settings.branchNamingDefaults:
-  en: "All projects"
-  zh-CN: "所有项目"
-
 settings.branchNamingInherited:
   en: "Inherit (%{mode})"
   zh-CN: "继承（%{mode}）"
@@ -2433,8 +2429,64 @@ usage.planName:
   zh-CN: "%{plan} 套餐"
 
 usage.pageHint:
-  en: "Local Claude Code, Codex, and Antigravity logs plus s1code usage"
-  zh-CN: "本机 Claude Code、Codex、Antigravity 日志与 s1code 用量"
+  en: "Claude Code, Codex, and Antigravity logs plus s1code usage"
+  zh-CN: "Claude Code、Codex、Antigravity 日志与 s1code 用量"
+
+usage.machine.filter:
+  en: "Filter usage by machine"
+  zh-CN: "按机器筛选用量"
+
+usage.machine.separator:
+  en: "/"
+  zh-CN: "/"
+
+usage.machine.all:
+  en: "All machines"
+  zh-CN: "所有机器"
+
+usage.machine.none:
+  en: "No machines"
+  zh-CN: "未选机器"
+
+usage.machine.count:
+  en: "%{count} machines"
+  zh-CN: "%{count} 台机器"
+
+usage.machine.select:
+  en: "Select at least one machine to see usage"
+  zh-CN: "选择至少一台机器以查看用量"
+
+usage.machine.scanning:
+  en: "Scanning…"
+  zh-CN: "正在扫描…"
+
+usage.machine.offline:
+  en: "Offline"
+  zh-CN: "离线"
+
+usage.machine.ready:
+  en: "Ready"
+  zh-CN: "已读取"
+
+usage.machine.partial:
+  en: "Some logs could not be read"
+  zh-CN: "部分日志无法读取"
+
+usage.machine.partialTotals:
+  en: "Totals include the usage available so far."
+  zh-CN: "合计仅包含目前可读取的用量。"
+
+usage.machine.previousTotals:
+  en: "Showing previous usage while the selected machines report."
+  zh-CN: "正在读取所选机器，暂时显示上一次的用量。"
+
+usage.machine.updateRequired:
+  en: "Update required"
+  zh-CN: "需要更新"
+
+usage.machine.duplicates:
+  en: "Shared log directories counted once"
+  zh-CN: "共用日志目录只统计一次"
 
 usage.group.limits:
   en: "Plan limits"
@@ -2471,10 +2523,6 @@ usage.loading:
 usage.unavailable:
   en: "Couldn’t load usage"
   zh-CN: "暂时无法读取用量"
-
-usage.unavailableHint:
-  en: "Make sure the local daemon is connected, then try again"
-  zh-CN: "请确认本机 Daemon 已连接后重试"
 
 usage.empty:
   en: "No usage recorded in this period."
@@ -4001,6 +4049,9 @@ git.action.pulled:
 git.action.autoPulled:
   en: "Pulled %{project}"
   zh-CN: "已拉取 %{project}"
+git.action.autoPulledOn:
+  en: "Pulled %{project} on %{env}"
+  zh-CN: "已拉取 %{env} 的 %{project}"
 git.action.pulledFrom:
   en: "Updated %{ref} from %{upstream}"
   zh-CN: "已从 %{upstream} 更新 %{ref}"
@@ -4496,6 +4547,9 @@ worktree.keptAfterDelete:
 sidebar.lowDisk:
   en: "Low disk space · %{free} free"
   zh-CN: "磁盘空间不足 · 可用 %{free}"
+sidebar.lowDiskOn:
+  en: "Low disk space on %{env} · %{free} free"
+  zh-CN: "%{env} 磁盘空间不足 · 可用 %{free}"
 sidebar.checkoutLocation:
   en: "%{checkout} · %{path}"
   zh-CN: "%{checkout} · %{path}"
@@ -4776,8 +4830,12 @@ usage.price.add:
   zh-CN: "添加价格"
 
 usage.price.hint:
-  en: "USD per 1M tokens; applies to local usage including past sessions."
-  zh-CN: "美元 / 百万 Token；对该模型的本机及历史会话用量生效。"
+  en: "USD per 1M tokens. Applies to this machine, including past sessions."
+  zh-CN: "单位为美元 / 百万 Token，也适用于这台机器上的历史会话。"
+
+usage.price.pickMachine:
+  en: "Select one machine to edit its prices."
+  zh-CN: "选择一台机器以编辑它的价格。"
 
 usage.price.model:
   en: "Model ID"
@@ -5855,7 +5913,35 @@ settings.page.sharing:
   en: "Sharing & access"
   zh-CN: "共享与访问"
 
-sharing.environment:
+settings.scope.for:
+  en: "Applying settings for"
+  zh-CN: "设置应用于"
+
+settings.scope.on:
+  en: "on"
+  zh-CN: "在"
+
+settings.scope.onMachine:
+  en: "Applying settings on"
+  zh-CN: "设置应用于"
+
+settings.scope.project:
+  en: "Project scope"
+  zh-CN: "项目范围"
+
+settings.scope.unavailable:
+  en: "Unavailable selection"
+  zh-CN: "所选范围不可用"
+
+settings.scope.inherit:
+  en: "Inherit machine default"
+  zh-CN: "继承机器默认"
+
+settings.scope.inherited:
+  en: "Machine default · %{value}"
+  zh-CN: "机器默认 · %{value}"
+
+settings.target:
   en: "Environment"
   zh-CN: "环境"
 
@@ -6319,7 +6405,7 @@ sharing.createTitle:
   en: "Create pairing link"
   zh-CN: "创建配对链接"
 
-sharing.offline:
+settings.targetOffline:
   en: "Offline"
   zh-CN: "离线"
 
@@ -7738,6 +7824,13 @@ forge.projects:
 forge.allProjects:
   en: "Show all workspaces"
   zh-CN: "显示所有工作区"
+new.promptOn:
+  en: "%{title} on %{env}"
+  zh-CN: "%{title}（%{env}）"
+
+forge.projectOn:
+  en: "%{name} on %{env}"
+  zh-CN: "%{env} 的 %{name}"
 
 forge.host:
   en: "Host"

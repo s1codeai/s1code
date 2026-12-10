@@ -2,7 +2,7 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText } from "../rows";
 import { formatStamp } from "../../../i18n/format";
-import { archivedThreads, projectOf, isLive } from "../../../store/session";
+import { archivedThreads, projectOf, isOnline } from "../../../store/session";
 import { restoreThread } from "../../../store/threads";
 import type { ThreadView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
@@ -12,6 +12,8 @@ import { persist } from "../../../shared/feedback";
 import { threadTitle, workspaceName } from "../../../shared/names";
 import { deleteWithConfirm } from "../../sidebar/actions";
 import { prefs } from "../prefs";
+import { settingsTarget } from "../../environments/target";
+import { SettingsScopeSentence } from "../SettingsScopeSentence";
 
 const archivedEntry = (thread: ThreadView) => settingText("settings.archived.restore", {
   scope: thread.threadId,
@@ -22,7 +24,8 @@ const archivedEntry = (thread: ThreadView) => settingText("settings.archived.res
 
 const noArchived = settingText("settings.archived.none", { aliases: ["settings.archived.restore", "settings.archived.delete"] });
 
-export const archivedRows = () => archivedThreads().length ? archivedThreads().map(archivedEntry) : [noArchived];
+const scopedThreads = () => archivedThreads().filter((thread) => thread.envId === settingsTarget());
+export const archivedRows = () => scopedThreads().length ? scopedThreads().map(archivedEntry) : [noArchived];
 
 function ArchivedRow(props: { thread: ThreadView }) {
   const meta = () => {
@@ -35,7 +38,7 @@ function ArchivedRow(props: { thread: ThreadView }) {
       <Button
         variant="outline"
         label={t("settings.archived.restore")}
-        disabled={!isLive()}
+        disabled={!isOnline(props.thread.envId)}
         onPress={() => persist(restoreThread(props.thread))}
         testID={`archived-${props.thread.threadId}-restore`}
       />
@@ -44,7 +47,7 @@ function ArchivedRow(props: { thread: ThreadView }) {
         size={26}
         iconSize={14}
         label={t("settings.archived.delete")}
-        disabled={!isLive()}
+        disabled={!isOnline(props.thread.envId)}
         onPress={() => void deleteWithConfirm(props.thread)}
         testID={`archived-${props.thread.threadId}-delete`}
       />
@@ -53,10 +56,11 @@ function ArchivedRow(props: { thread: ThreadView }) {
 }
 
 export function ArchivedPage() {
-  const list = () => [...archivedThreads()].sort((a, b) => b.updatedAt - a.updatedAt);
+  const list = () => scopedThreads().sort((a, b) => b.updatedAt - a.updatedAt);
   return (
     <View testID="settings-page-archived">
       <SettingsHeader title={t("settings.page.archived")} description={t("settings.archivedHint")} />
+      <SettingsScopeSentence />
       <SettingGroup>
         <If when={list().length > 0} else={<Row entry={noArchived} description={t("settings.archived.noneHint")} />}>
           <Each of={list()} key={(thread) => thread.threadId}>

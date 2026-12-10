@@ -56,6 +56,19 @@ pub fn rename_access(id: &str) -> s1_client_core::net::remote::RenameAccess {
     })
 }
 
+pub fn online_ids() -> Vec<String> {
+    STATE.with_borrow(|s| {
+        let mut ids: Vec<String> = s
+            .slots
+            .iter()
+            .filter(|(_, live)| live.link == s1_client_core::Link::Online)
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.sort_by_key(|id| id != LOCAL);
+        ids
+    })
+}
+
 pub fn known(id: &str) -> bool {
     id == LOCAL || STATE.with_borrow(|s| s.slots.contains_key(id))
 }

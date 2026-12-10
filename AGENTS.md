@@ -57,12 +57,20 @@ lint 管不到、靠判断的部分：
 - **局部迭代**：`cargo test -p <crate>` · `cargo xtask test-app app/App.test.tsx` · `./scripts/live-e2e.sh` · `./scripts/shots.sh <name>`。
 - **CI 等价**：`cargo xtask ci`、`cargo xtask check-app`，只在复现 CI 失败或开发者要求时本地跑。
 
+push 前按改动补跑 lint 管不到的项（每条都打红过 CI）：
+
+- **改 Rust**：对改动的 crate 跑 `cargo clippy -p <crate> --all-targets -- -D warnings` 与 `cargo test -p <crate>`，再跑 `docs/DEVELOPMENT.md` §2 的生产 clippy（函数不超 100 行、无 `unwrap()`）。`#[cfg(target_os = …)]` 下的代码本机不编译，只有 CI 查，提交前重读一遍。
+- **改界面行为或布局**：`tests/web` 只在 CI 跑，本地用 `npm --prefix tests/web test -- <spec>` 跑受影响的 spec；`app/visual` 不进 CI，改到对应界面就用 `cargo xtask test-app <file> --target macos` 跑那个文件。
+- **改 MCP 工具描述或编排 prompt**：`Agent Context Budget` 会拦字节增长；先删减文字，确需增长请开发者加 `agent-context-increase` 标签。
+
 测试原则：
 
 - 在最低层测会坏的行为，优先扩展已有用例；修逻辑、状态、协议 bug 先写失败复现再修；纯视觉问题用前后截图验证。
 - 不用真实 `sleep`、轮询或重试。每个带异步效果的操作（关菜单、开对话框、改尺寸、开始一轮）之后，先等到那个具体状态，再做下一步或测量。
 - 测试不依赖开发机：不假设全局 Git 身份、已有上游分支或某个平台的按键行为。
 - 改文案或布局常量时，在同一个提交里搜测试中的旧值。
+- CI 跑在 Linux：GTK 下 `Escape` 到不了模态 `Dialog`，测试里用 `id:dialog-close` 关闭；并行测试不要写完脚本立刻执行（`ETXTBSY`），可执行 fixture 直接提交进仓库。
+- 断言具体成员，不断言注册表或路由的总数，否则每加一项都要改测试。
 
 ## 6. 从哪开始与文档
 

@@ -2737,6 +2737,7 @@ dependencies = [
  "memchr",
  "nix 0.32.0",
  "notify",
+ "percent-encoding",
  "portable-pty",
  "qrcode",
  "regex",

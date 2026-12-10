@@ -567,7 +567,7 @@ mod tests {
 
     #[test]
     fn worktree_options_use_listed_refs_and_the_latest_available_checkout() {
-        use s1_protocol::settings::{ThreadEnvMode, WorktreeLaunchSettings};
+        use s1_protocol::settings::{ProjectChatDefaults, ThreadEnvMode, WorktreeLaunchSettings};
         use s1_protocol::workbench::{GitRef, GitRefs, ProjectWorktreeRefs};
 
         let mut env = EnvState::default();
@@ -642,6 +642,29 @@ mod tests {
                 .map(|branch| branch.name.as_str()),
             Some("origin/main")
         );
+        let mut settings = env.settings().clone();
+        settings.project_chat_defaults.insert(
+            project.clone(),
+            ProjectChatDefaults {
+                worktree_launch: WorktreeLaunchSettings {
+                    mode: Some(ThreadEnvMode::Local),
+                    start_from_origin: Some(true),
+                },
+                ..Default::default()
+            },
+        );
+        env.apply(
+            6,
+            EnvEvent::SettingsChanged {
+                settings: Box::new(settings),
+            },
+        );
+        let options = crate::workspace::worktree_options(&env, &project, &refs);
+        assert!(!options.prefer_worktree);
+        assert!(options.start_from_origin);
+        let other = crate::workspace::worktree_options(&env, &ProjectId::from_raw("other"), &refs);
+        assert!(other.prefer_worktree);
+        assert!(!other.start_from_origin);
         refs.refs.branches.clear();
         assert!(!crate::workspace::worktree_options(&env, &project, &refs).prefer_worktree);
     }

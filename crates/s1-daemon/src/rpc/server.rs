@@ -292,7 +292,7 @@ impl Client {
                 self.reply(&request.id, result);
             }
             Hello::NAME => self.hello(&request),
-            EnvSubscribe::NAME => self.subscribe_env(&request, redact),
+            EnvSubscribe::NAME => self.subscribe_env(&request, redact).await,
             s1_protocol::ops::SettingsGet::NAME | s1_protocol::ops::SettingsUpdate::NAME
                 if redact =>
             {
@@ -469,10 +469,10 @@ impl Client {
         self.reply(&request.id, result);
     }
 
-    fn subscribe_env(&mut self, request: &Request, redact: bool) {
+    async fn subscribe_env(&mut self, request: &Request, redact: bool) {
         let mut live = self.engine.hub().subscribe_env();
         let env_seq = self.engine.hub().env_seq();
-        let mut snapshot = match self.engine.env_snapshot(env_seq) {
+        let mut snapshot = match self.engine.env_snapshot(env_seq).await {
             Ok(snapshot) => snapshot,
             Err(err) => return self.reply(&request.id, Err(err)),
         };

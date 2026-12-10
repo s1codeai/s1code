@@ -2,7 +2,7 @@ import { computed, effect, resource, signal, View, type JSX, type Signal } from 
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { nextFrame, wait } from "../../lib/timers";
-import { agents, projectOf, threads, agentOf } from "../../store/session";
+import { agentsIn, projectOf, threads, agentOf } from "../../store/session";
 import type { ProjectView } from "../../store/types";
 import { composerSearch, workspaceCatalog } from "../../store/workbench";
 import { Chip } from "../../ui/Chip";
@@ -65,6 +65,7 @@ function SendButton(props: { busy: boolean; disabled: boolean; testID: string; s
 type PlanControl = { active: boolean; onChange: (plan: boolean) => void };
 
 export function ComposerBar(props: {
+  envId: string;
   project?: ProjectView;
   files?: boolean;
   agentId?: string;
@@ -95,6 +96,7 @@ export function ComposerBar(props: {
   onStop?: () => void;
   picker: (open: Signal<boolean>, lift: () => number) => JSX.Element;
 }) {
+  const draftTarget = () => (props.threadId && props.envId ? { envId: props.envId, threadId: props.threadId } : null);
   const stacked = signal(false);
   const highlighted = signal(0);
   const width = signal(0);
@@ -103,8 +105,9 @@ export function ComposerBar(props: {
   const pickerOpen = signal(false);
   const tall = () => props.roomy === true || stacked();
   const editor = createComposerEditor({
-    modelLabel: (id, model) => modelName(agentOf(id), model),
-    contextOffsets: (text) => draftReferenceOffsets(props.threadId, text),
+    envId: () => props.envId,
+    modelLabel: (id, model) => modelName(agentOf(id, props.envId), model),
+    contextOffsets: (text) => draftReferenceOffsets(draftTarget(), text),
     onChange: (text) => {
       props.onChange(text);
       highlighted.set(0);
@@ -123,10 +126,10 @@ export function ComposerBar(props: {
   });
   effect(() => editor.setSendKey(prefs().sendKey));
   effect(() => {
-    const threadId = props.threadId;
-    if (!threadId || !draftFocusRequested(threadId)) return;
+    const target = draftTarget();
+    if (!target || !draftFocusRequested(target)) return;
     nextFrame(() => {
-      if (takeDraftFocus(threadId)) editor.session.run(focus("end"));
+      if (takeDraftFocus(target)) editor.session.run(focus("end"));
     });
   });
   watch(
@@ -180,7 +183,7 @@ export function ComposerBar(props: {
           : { name: "plan", detail: t("composer.cmd.plan"), token: "", atStartOnly: true, run: () => props.plan?.onChange(true) });
       }
       if (props.onClear) builtins.push({ name: "clear", detail: t("composer.cmd.clear"), token: "", atStartOnly: true, run: () => props.onClear?.() });
-      if (props.threadId && agentOf(props.agentId)?.capabilities.compact) {
+      if (props.threadId && agentOf(props.agentId, props.envId)?.capabilities.compact) {
         builtins.push({ name: "compact", detail: t("composer.cmd.compact"), token: "/compact", atStartOnly: true });
       }
       if (props.sideCommand) {
@@ -199,11 +202,11 @@ export function ComposerBar(props: {
     }
     return [
       ...threadSuggestions(
-        threads().map((thread) => ({ threadId: thread.threadId, title: thread.title, workspace: projectOf(thread)?.name })),
+        threads().filter((thread) => thread.envId === props.envId).map((thread) => ({ threadId: thread.threadId, title: thread.title, workspace: projectOf(thread)?.name })),
         active.query,
         props.threadId ?? undefined,
       ),
-      ...modelSuggestions(agents(), active.query),
+      ...modelSuggestions(agentsIn(props.envId), active.query),
       ...(searchedPaths() ?? []),
     ];
   });

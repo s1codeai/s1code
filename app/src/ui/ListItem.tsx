@@ -19,6 +19,7 @@ export type ListItemProps = {
   hoverIcon?: IconName;
   leading?: JSX.Element;
   description?: JSX.Element;
+  accessory?: JSX.Element;
   trailing?: JSX.Element;
   actions?: JSX.Element;
   actionsPinned?: boolean;
@@ -110,6 +111,7 @@ function ListButton(props: ListItemProps) {
           {props.description}
         </View>
       </If>
+      {props.accessory}
       <If when={showActions()}>
         <View class="shrink-0 flex-row items-center">{props.actions}</View>
       </If>

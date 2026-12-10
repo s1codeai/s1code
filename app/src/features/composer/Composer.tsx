@@ -7,7 +7,8 @@ import { Txt } from "../../ui/Txt";
 import { View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
-import { agents, approvalsFor, isOnline, projectOf, settings, threads, agentOf } from "../../store/session";
+import { projectFollowUp } from "../../store/settings";
+import { agentsIn, approvalsFor, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { EnvironmentNotice } from "../../shared/EnvironmentNotice";
 import { setThreadPlan, switchAgent } from "../../store/threads";
 import { pendingQuestion } from "./questions";
@@ -67,7 +68,7 @@ function ThreadPicker(props: { open: Signal<boolean>; lift: () => number }) {
   };
   const choose = (choice: ModelSelectionView) => {
     const current = thread();
-    const next = agentOf(choice.agentId);
+    const next = current && agentOf(choice.agentId, current.envId);
     if (!current || !next) return;
     if (current.agentId === choice.agentId) reportAsync(scope.updateModel(choice));
     else reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), choice));
@@ -80,7 +81,8 @@ function ThreadPicker(props: { open: Signal<boolean>; lift: () => number }) {
     <ModelPicker
       open={props.open}
       offset={props.lift()}
-      catalog={agents()}
+      envId={thread()?.envId ?? ""}
+      catalog={agentsIn(thread()?.envId ?? "")}
       testID={scopedTestId(scope, "agent-menu")}
       agentTestID={scopedTestId(scope, "agent")}
       selection={selection()}
@@ -106,7 +108,10 @@ const worktreeMessages: Record<WorktreeRecovery, () => string> = {
 
 export function Composer() {
   const scope = ThreadScopeContext();
-  const agent = () => agentOf(scope.thread()?.agentId, scope.thread()?.envId);
+  const agent = () => {
+    const thread = scope.thread();
+    return thread && agentOf(thread.agentId, thread.envId);
+  };
   const reachable = () => {
     const thread = scope.thread();
     return !thread || isOnline(thread.envId);
@@ -121,26 +126,32 @@ export function Composer() {
     if (!outcome.ok && outcome.code !== "worktreeUnavailable") report(outcome);
   });
   const busy = () => scope.thread()?.busy ?? false;
-  const draft = () => draftOf(scope.threadId());
+  const draftTarget = () => {
+    const threadId = scope.threadId();
+    const envId = scope.envId();
+    return threadId && envId ? { envId, threadId } : null;
+  };
+  const draft = () => draftOf(draftTarget());
   const deliver = task(async (text: string) => {
     const threadId = scope.threadId();
+    const target = draftTarget();
     const side = scope === mainScope ? sideQuestion(text) : null;
     try {
       if (side !== null) {
-        if (await newSideChat(side) && draftOf(threadId) === text) setDraft(threadId, "");
+        if (await newSideChat(side) && draftOf(target) === text) setDraft(target, "");
         return;
       }
       if (threadId && isClearCommand(text)) {
         if (freshAvailable(scope)) {
           armFresh(threadId);
-          setDraft(threadId, "");
+          setDraft(target, "");
         }
         return;
       }
       const arm = freshArm(threadId);
       const result = await scope.sendMessage(text, arm !== undefined);
       if (result.ok) {
-        if (draftOf(threadId) === text) setDraft(threadId, "");
+        if (draftOf(target) === text) setDraft(target, "");
         if (threadId && arm !== undefined) disarmFresh(threadId, arm);
       } else report(result);
     } catch {
@@ -152,7 +163,9 @@ export function Composer() {
   };
   const placeholder = () => {
     if (!busy()) return t("composer.followUp");
-    return settings().followUp === "steer" && agent()?.capabilities.steer ? t("composer.steer") : t("composer.queue");
+    const thread = scope.thread();
+    return thread && agent()?.capabilities.steer && projectFollowUp(thread) === "steer"
+      ? t("composer.steer") : t("composer.queue");
   };
   const id = (name: string) => scopedTestId(scope, name);
   return (
@@ -184,6 +197,7 @@ export function Composer() {
       </If>
       <View class="w-full">
         <ComposerBar
+          envId={scope.thread()?.envId ?? scope.envId() ?? ""}
           project={projectOf(scope.thread())}
           threadId={scope.threadId()}
           agentId={scope.thread()?.agentId}
@@ -207,7 +221,7 @@ export function Composer() {
           stopID={id("stop")}
           attachments={agent()?.capabilities.attachments === true}
           draft={draft()}
-          onChange={(value) => setDraft(scope.threadId(), value)}
+          onChange={(value) => setDraft(draftTarget(), value)}
           placeholder={placeholder()}
           busy={busy()}
           disabled={!draft().trim() || deliver.busy() || !!setup() || blocked() || !reachable()}

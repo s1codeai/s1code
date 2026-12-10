@@ -33,14 +33,15 @@ Every diagnostic names its rule and the fix, so this table only says where each 
 | :--- | :--- | :--- |
 | `cargo fmt --check` | Unformatted Rust in the workspace or `app/ext/s1-native` | `rustfmt.toml` |
 | `check-comments` | Any comment in code, config, or a docs code block | `xtask/src/comments/` |
-| `check-i18n` | User-facing literals, non-literal keys, a key missing in `en` or `zh-CN`, unused keys | `xtask/src/i18n/` |
+| `check-i18n` | User-facing literals, non-literal keys, a key missing in `en` or `zh-CN`, unused keys, `{name}` written without `%`, a `t()` or `tn()` call that does not pass every placeholder | `xtask/src/i18n/` |
 | `check-deps` | A crate edge outside `ALLOWED`; `s1-native` lints that differ from the workspace | `xtask/src/check_deps.rs` |
 | `check-homes` | A construct used outside the one file that owns it | `xtask/src/homes.rs` |
-| `lint-app` | oxlint findings, app tests outside the isolated runner, color-role violations, a test that names a missing `testID`, an item page without its turns | `app/.oxlintrc.json`, `xtask/src/{live_tests,colors,test_ids,item_pages}.rs` |
+| `lint-app` | oxlint findings, app tests outside the isolated runner, color-role violations, a test that names a missing `testID`, a test that still expects copy removed from `app/locales/app.yml` since `origin/main`, an item page without its turns | `app/.oxlintrc.json`, `xtask/src/{live_tests,colors,test_ids,stale_copy,item_pages}.rs` |
 | `dev-commands` | Unsafe commands in `scripts/` and workflows | `xtask/src/dev_commands.rs` |
 | `check-docs` | Docs in the wrong language for their reader; a repository path that does not exist | `xtask/src/{doc_lang,doc_paths}.rs` |
 | `roadmap check` | Stale generated roadmap, edits to a sealed revision | `xtask/src/roadmap/` |
 | `check-icons` | Icon format, margins, registry sync, unused icons, stale generated files | `xtask/src/icons/`, [ICONS.md](./ICONS.md) |
+| `nsh check app` | TypeScript errors, run only when `app/` or a crate `s1-native` uses changed since `origin/main`; skipped under `CI`, where `check-app` runs it. The first run in a worktree builds `s1-native` (about 3 minutes) | `xtask/src/check_app.rs` |
 
 Production clippy is a second pass over library and binary targets only, so tests stay free to use `unwrap()` and long scenarios. Its lints are `PRODUCTION_LINTS` in `xtask/src/ci.rs`: no function over 100 lines, no `unwrap()`, and no `_` arm that stands for a single enum variant. Run it alone with `cargo clippy --workspace --lib --bins -- -D clippy::too_many_lines -D clippy::unwrap_used -D clippy::match_wildcard_for_single_variants`.
 

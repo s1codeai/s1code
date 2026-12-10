@@ -65,11 +65,13 @@ impl Engine {
         write_scaffold_file(&root.join("README.md"), &readme).await?;
         write_scaffold_file(&root.join("assets/icon.svg"), &icon_svg(name)).await?;
         let commit_error = git.commit_project_scaffold().await?;
-        let project = self.create_project(ProjectCreateParams {
-            workspace_root: path.to_owned(),
-            name: Some(name.to_owned()),
-            default_agent_id: None,
-        })?;
+        let project = self
+            .create_project(ProjectCreateParams {
+                workspace_root: path.to_owned(),
+                name: Some(name.to_owned()),
+                default_agent_id: None,
+            })
+            .await?;
         Ok(ProjectCreateNewResult {
             project_id: project.project_id,
             workspace_root: project.workspace_root,

@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { visibleTimer } from "../../lib/windowFocus";
-import { isLive, isOnline, rootOf, workspaces } from "../../store/session";
+import { environmentOf, isLive, isOnline, LOCAL, rootOf, workspacesIn } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitDiffFileView, GitPullResultView, GitPullStatus, GitQuickAction, GitStackedActionOptions } from "../../store/types";
 import { gitActionInfo, gitCommitMessage, gitDiff, gitProgress, gitPull, gitRunStackedAction, newGitActionId, onGitAutoPull, onGitProgress } from "../../store/workbench";
@@ -12,7 +12,7 @@ import { showToast } from "../../ui/Toast";
 import { askChoice, askConfirm } from "../../shared/confirm";
 import { openPullRequest } from "../../shared/panes";
 import { failureText } from "../../shared/failures";
-import { shortPath, shortRef } from "../../shared/names";
+import { environmentName, shortPath, shortRef } from "../../shared/names";
 import { gitInfoRevision, refreshGit, refreshGitState } from "./git";
 
 type QuickLook = { icon: IconName; label: () => string; hint?: () => string; tip?: () => string; pushHint: () => string };
@@ -72,9 +72,18 @@ export function errorText(result: GitActionView): string {
 
 type ActionFeedback = { title: () => string; description?: () => string };
 
-const pullFeedback: Record<GitPullStatus, (result: GitPullResultView, project?: string) => ActionFeedback> = {
+type PulledProject = { name: string; env?: string };
+
+function pulledTitle(project?: PulledProject) {
+  if (!project) return t("git.action.pulled");
+  return project.env
+    ? t("git.action.autoPulledOn", { project: project.name, env: project.env })
+    : t("git.action.autoPulled", { project: project.name });
+}
+
+const pullFeedback: Record<GitPullStatus, (result: GitPullResultView, project?: PulledProject) => ActionFeedback> = {
   pulled: ({ refName, upstreamRef }, project) => ({
-    title: () => project ? t("git.action.autoPulled", { project }) : t("git.action.pulled"),
+    title: () => pulledTitle(project),
     description: () => upstreamRef
       ? t("git.action.pulledFrom", { ref: refName, upstream: upstreamRef })
       : t("git.action.pulledFromUpstream", { ref: refName }),
@@ -85,12 +94,16 @@ const pullFeedback: Record<GitPullStatus, (result: GitPullResultView, project?: 
 export function trackAutoPull() {
   watch(isLive, (live) => {
     if (!live) return;
-    return onGitAutoPull(({ projectId, result }) => {
-      const project = workspaces().find((workspace) => workspace.projectId === projectId);
-      const feedback = pullFeedback[result.status](result, project?.name);
-      showToast(feedback.title, { tone: "success", detail: feedback.description, key: `auto-pull:${projectId}` });
+    return onGitAutoPull((envId, { projectId, result }) => {
+      const project = workspacesIn(envId).find((workspace) => workspace.projectId === projectId);
+      const pulled = project && {
+        name: project.name,
+        env: envId === LOCAL ? undefined : environmentName(environmentOf(envId), envId),
+      };
+      const feedback = pullFeedback[result.status](result, pulled);
+      showToast(feedback.title, { tone: "success", detail: feedback.description, key: `auto-pull:${envId}/${projectId}` });
       const thread = currentThread();
-      if (thread?.projectId === projectId && !thread.worktreePath) refreshGitState(thread);
+      if (thread?.envId === envId && thread.projectId === projectId && !thread.worktreePath) refreshGitState(thread);
     });
   });
 }

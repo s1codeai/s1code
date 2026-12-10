@@ -12,7 +12,6 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:worktrees-location", "/tmp");
     await app.keyboard.press("enter");
     await app.waitFor("id:worktrees-location-reset");
-    await app.waitFor(locale === "en" ? "text:Setting saved" : "text:设置已保存");
     await app.screenshot(`app/shots/worktree-location-${locale}.png`);
     await app.press("id:worktrees-location-reset");
     await app.waitFor("id:worktrees-location-reset", { state: "gone" });
