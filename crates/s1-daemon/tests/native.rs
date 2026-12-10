@@ -74,6 +74,42 @@ fn fake_driver(log: Log) -> DriverHandle {
         while let Some(cmd) = rx.recv().await {
             log.lock().unwrap().push(cmd.clone());
             match cmd {
+                DriverCommand::Prompt { text, .. } if text.contains("late end") => {
+                    let streamed = [
+                        ("late:reasoning", DeltaChannel::Thought, "Plan", "Plan"),
+                        (
+                            "late:text",
+                            DeltaChannel::Message,
+                            "Reading firs",
+                            "Reading first",
+                        ),
+                    ];
+                    for (key, channel, delta, _) in streamed {
+                        let _ = tx.send(DriverEvent::Text {
+                            key: key.into(),
+                            channel,
+                            delta: delta.into(),
+                        });
+                    }
+                    let _ = tx.send(DriverEvent::Tool {
+                        key: "late-tool".into(),
+                        status: ItemStatus::Completed,
+                        body: exec("ls", "README.md", Some(0)),
+                        urgent: true,
+                    });
+                    for (key, channel, _, text) in streamed {
+                        let _ = tx.send(DriverEvent::TextDone {
+                            key: key.into(),
+                            channel,
+                            text: Some(text.into()),
+                        });
+                    }
+                    let _ = tx.send(DriverEvent::TurnEnded {
+                        stop: StopReason::EndTurn,
+                        failure: None,
+                        usage: Usage::default(),
+                    });
+                }
                 DriverCommand::Prompt { text, .. } => {
                     turn += 1;
                     let kind_wide = text.contains("kind");
@@ -407,6 +443,34 @@ async fn a_fresh_message_starts_a_new_session_and_marks_the_boundary() {
     let configs = h.configs.lock().unwrap();
     assert_eq!(configs.len(), 2);
     assert!(configs.last().unwrap().resume.is_none());
+}
+
+#[tokio::test]
+async fn text_that_ends_after_a_later_tool_stays_one_item_with_its_final_text() {
+    let mut h = harness().await;
+    h.send("late end").await;
+    let (events, _) = h.turn(None).await;
+    let mut texts: Vec<(String, &'static str, String)> = Vec::new();
+    for event in &events {
+        let (item, kind) = match event {
+            ThreadEvent::AgentMsg { item } => (item, "message"),
+            ThreadEvent::Thought { item } => (item, "thought"),
+            _ => continue,
+        };
+        let (ItemBody::AgentMsg { text } | ItemBody::Thought { text, .. }) = &item.body else {
+            continue;
+        };
+        let id = item.item_id.to_string();
+        match texts.iter_mut().find(|(known, _, _)| *known == id) {
+            Some(entry) => entry.2 = text.clone(),
+            None => texts.push((id, kind, text.clone())),
+        }
+    }
+    let texts: Vec<(&str, &str)> = texts
+        .iter()
+        .map(|(_, kind, text)| (*kind, text.as_str()))
+        .collect();
+    assert_eq!(texts, [("thought", "Plan"), ("message", "Reading first")]);
 }
 
 #[tokio::test]
