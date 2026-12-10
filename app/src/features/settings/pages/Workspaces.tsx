@@ -3,7 +3,7 @@ import { isRenaming, startRename } from "../../../shared/rename";
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText, SwitchRow, Target } from "../rows";
-import { agentOf, agentsIn, environmentOf, LOCAL, projectKey, settings, settingsIn, workspaces, isLive } from "../../../store/session";
+import { agentOf, agentsIn, environmentOf, LOCAL, projectGroups, projectKey, settings, settingsIn, workspaces, isLive } from "../../../store/session";
 import { saveWorktreeLaunch, saveWorktreesDirectory, updateSettings } from "../../../store/settings";
 import { setProjectAgent, setProjectSparsePatterns } from "../../../store/threads";
 import type { FailureCode, ProjectView, WorktreeSubmodules } from "../../../store/types";
@@ -13,6 +13,7 @@ import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
+import { Txt } from "../../../ui/Txt";
 import { openAddProject } from "../../newthread/actions";
 import { persist, reveal } from "../../../shared/feedback";
 import { failureText } from "../../../shared/failures";
@@ -48,17 +49,17 @@ const submoduleWireValues: Record<WorktreeSubmodules, string> = {
 
 export const workspacesRows = () => [branchNamingEntry, addWorkspace, ...workspaces().flatMap((project) => [workspaceEntry(project), sparsePatternsEntry(project)]), cloneBase, cloneLayout, location, startFromOrigin, submodulesEntry, ...worktreeRows()];
 
-function WorkspaceRow(props: { project: ProjectView }) {
+function WorkspaceRow(props: { project: ProjectView; showMachine: boolean }) {
   const fallbackAgent = () => agentOf(settingsIn(props.project.envId).defaultAgentId, props.project.envId)?.name ?? "";
   return (
     <Row
       entry={workspaceEntry(props.project)}
       title={props.project.name}
-      description={props.project.envId === LOCAL
-        ? shortPath(props.project.workspaceRoot)
-        : t("settings.workspace.onEnvironment", { env: environmentName(environmentOf(props.project.envId)), path: props.project.workspaceRoot })}
+      description={props.showMachine || props.project.envId !== LOCAL
+        ? t("settings.workspace.onEnvironment", { env: environmentName(environmentOf(props.project.envId), props.project.envId), path: props.project.workspaceRoot })
+        : shortPath(props.project.workspaceRoot)}
       editor={
-        isRenaming(props.project.projectId, "settings") ? (
+        isRenaming(projectKey(props.project), "settings") ? (
           <InlineInput
             testID={`workspace-${props.project.projectId}-rename`}
             value={props.project.name}
@@ -90,7 +91,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} testID={`workspace-${props.project.projectId}-more`} />}
         testID={`workspace-${props.project.projectId}-more`}
       >
-        <MenuItem label={t("settings.workspace.rename")} disabled={!isLive()} onSelect={() => startRename(props.project.projectId, "settings")} />
+        <MenuItem label={t("settings.workspace.rename")} disabled={!isLive()} onSelect={() => startRename(projectKey(props.project), "settings")} />
         <If when={props.project.envId === LOCAL}>
           <MenuItem label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
           <MenuItem label={t("settings.repository.title")} onSelect={() => openRepositorySettings(props.project.projectId)} />
@@ -212,13 +213,22 @@ export function WorkspacesPage() {
       <If when={showWorktreeSettingsFirst()}><WorktreeManagement /></If>
       <SettingGroup>
         <If when={workspaces().length > 0} else={<SettingRow title={t("settings.workspace.none")} description={t("settings.workspace.noneHint")} />}>
-          <Each of={workspaces()} key={projectKey}>
-            {(project) => (
+          <Each of={projectGroups()} key={(group) => group.key}>
+            {(group) => (
               <>
-                <WorkspaceRow project={project()} />
-                <If when={project().envId === LOCAL && targetRow() === sparsePatternsEntry(project()).id}>
-                  <SparsePatternsRow project={project()} />
+                <If when={group().members.length > 1}>
+                  <View class="px-3 py-2"><Txt size="small" tone="3">{group().name}</Txt></View>
                 </If>
+                <Each of={group().members} key={projectKey}>
+                  {(project) => (
+                    <>
+                      <WorkspaceRow project={project()} showMachine={group().targets.length > 1} />
+                      <If when={project().envId === LOCAL && targetRow() === sparsePatternsEntry(project()).id}>
+                        <SparsePatternsRow project={project()} />
+                      </If>
+                    </>
+                  )}
+                </Each>
               </>
             )}
           </Each>

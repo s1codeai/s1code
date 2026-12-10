@@ -62,9 +62,9 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
       <If when={props.foldable === true}>
         <MenuItem
           testID="thread-menu-fold"
-          icon={isFolded(props.thread.threadId) ? "chevron-down" : "chevron-right"}
-          label={isFolded(props.thread.threadId) ? t("sidebar.expandChildren") : t("sidebar.collapseChildren")}
-          onSelect={() => toggleFolded(props.thread.threadId)}
+          icon={isFolded(props.thread) ? "chevron-down" : "chevron-right"}
+          label={isFolded(props.thread) ? t("sidebar.expandChildren") : t("sidebar.collapseChildren")}
+          onSelect={() => toggleFolded(props.thread)}
         />
       </If>
       <MenuSeparator />

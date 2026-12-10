@@ -42,6 +42,7 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/visual/picker.test.tsx",
     "app/visual/polish.test.tsx",
     "app/visual/settings-audit.test.tsx",
+    "app/visual/sidebar-repositories.test.tsx",
     "app/visual/project-clone.test.tsx",
     "app/visual/project-repository.test.tsx",
     "app/visual/settings.test.tsx",

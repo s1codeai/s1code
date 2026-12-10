@@ -49,7 +49,8 @@ use crate::state::known;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::updates::UpdatesView;
 use crate::view::env::{
-    AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectView, SettingsView,
+    AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectGroupView, ProjectView,
+    SettingsView,
 };
 use crate::view::item::{AnswerView, ItemUpdate, ItemView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
@@ -509,6 +510,10 @@ impl Client {
 
     pub fn projects(env_id: String) -> Vec<ProjectView> {
         topics::project_list(&env_id)
+    }
+
+    pub fn project_groups() -> Vec<ProjectGroupView> {
+        topics::project_groups()
     }
 
     pub fn on_projects(

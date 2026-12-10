@@ -2,8 +2,8 @@ import { signal } from "nsh";
 import { clamp } from "../../lib/collections";
 import { flag, json, persisted, readStored, writeStored, type Codec } from "../../lib/persisted";
 import { isCompact } from "../../ui/layout";
-import { approvalsFor } from "../../store/session";
-import { currentThreadId } from "../../store/selection";
+import { approvalsFor, LOCAL, threadKey } from "../../store/session";
+import { currentEnvId, currentThreadId } from "../../store/selection";
 import type { ThreadStatus, ThreadView } from "../../store/types";
 import { draftOf } from "../../shared/drafts";
 
@@ -68,10 +68,13 @@ export const sidebarWidth = () => widthState() ?? (isCompact() ? SIDEBAR_MIN_WID
 export const setSidebarWidth = (width: number) => widthState.set(clampWidth(width));
 export const setSidebarCollapsed = (collapsed: boolean) => collapsedState.set(collapsed);
 
-export const isFolded = (threadId: string) => foldedState().includes(threadId);
+const sidebarThreadKey = (thread: ThreadView) => thread.envId === LOCAL ? thread.threadId : threadKey(thread);
 
-export function toggleFolded(threadId: string) {
-  foldedState.update((current) => (current.includes(threadId) ? current.filter((id) => id !== threadId) : [...current, threadId]));
+export const isFolded = (thread: ThreadView) => foldedState().includes(sidebarThreadKey(thread));
+
+export function toggleFolded(thread: ThreadView) {
+  const key = sidebarThreadKey(thread);
+  foldedState.update((current) => (current.includes(key) ? current.filter((id) => id !== key) : [...current, key]));
 }
 
 function saveSeen() {
@@ -122,14 +125,15 @@ export async function restoreSeen() {
 
 export function markSeen(thread: ThreadView) {
   const seen = seenState();
-  if (seen.threads[thread.threadId] === thread.updatedAt) return;
-  seenState.set({ since: seen.since, threads: { ...seen.threads, [thread.threadId]: thread.updatedAt } });
+  const key = sidebarThreadKey(thread);
+  if (seen.threads[key] === thread.updatedAt) return;
+  seenState.set({ since: seen.since, threads: { ...seen.threads, [key]: thread.updatedAt } });
   saveSeen();
 }
 
 export function markUnread(thread: ThreadView) {
   const seen = seenState();
-  seenState.set({ since: seen.since, threads: { ...seen.threads, [thread.threadId]: -1 } });
+  seenState.set({ since: seen.since, threads: { ...seen.threads, [sidebarThreadKey(thread)]: -1 } });
   saveSeen();
 }
 
@@ -139,9 +143,9 @@ export function markAllRead() {
 }
 
 export function isUnread(thread: ThreadView): boolean {
-  if (currentThreadId() === thread.threadId) return false;
+  if (currentThreadId() === thread.threadId && currentEnvId() === thread.envId) return false;
   const seen = seenState();
-  const mark = seen.threads[thread.threadId] ?? seen.since;
+  const mark = seen.threads[sidebarThreadKey(thread)] ?? seen.since;
   return thread.updatedAt > mark;
 }
 
@@ -169,7 +173,7 @@ export function childrenOf(root: ThreadView, all: ThreadView[]): ThreadView[] {
 }
 
 export function withChildren(roots: ThreadView[], all: ThreadView[]): ThreadView[] {
-  return roots.flatMap((root) => (isFolded(root.threadId) ? [root] : [root, ...childrenOf(root, all)]));
+  return roots.flatMap((root) => (isFolded(root) ? [root] : [root, ...childrenOf(root, all)]));
 }
 
 export function hiddenUrgency(children: ThreadView[]): RowState | null {

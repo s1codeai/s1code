@@ -1,7 +1,7 @@
 import { SidebarUpdate, SidebarVersionNotice } from "../updates/SidebarUpdate";
 import { effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
-import { allThreads, source, localOnline } from "../../store/session";
+import { allThreads, source, localOnline, threadKey } from "../../store/session";
 import { currentThread, currentThreadId } from "../../store/selection";
 import { storageSize } from "../../i18n/format";
 import { worktreeDiskPressure } from "../../store/worktrees";
@@ -31,7 +31,7 @@ function Pinned() {
       <View class="gap-1">
         <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
         <If when={pinnedOpen()}>
-          <Each of={pinned()} key={(thread) => thread.threadId}>
+          <Each of={pinned()} key={threadKey}>
             {(thread) => <ThreadRow thread={thread()} />}
           </Each>
         </If>

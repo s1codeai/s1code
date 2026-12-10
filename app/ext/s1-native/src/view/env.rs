@@ -572,9 +572,26 @@ pub struct ProjectView {
     pub name: String,
     pub workspace_root: String,
     pub kind: ProjectKind,
+    pub repository_identity: Option<RepositoryIdentityView>,
     pub default_agent_id: Option<String>,
     pub worktree_sparse_patterns_path: Option<String>,
     pub clone_status: Option<ProjectCloneView>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RepositoryIdentityView {
+    pub canonical_key: String,
+    pub origin_key: Option<String>,
+    pub root_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProjectGroupView {
+    pub key: String,
+    pub name: String,
+    pub representative: ProjectView,
+    pub members: Vec<ProjectView>,
+    pub targets: Vec<ProjectView>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -656,6 +673,13 @@ pub fn project(
         name: p.name.clone(),
         workspace_root: p.workspace_root.clone(),
         kind: p.kind.into(),
+        repository_identity: p.repository_identity.as_ref().map(|identity| {
+            RepositoryIdentityView {
+                canonical_key: identity.canonical_key.clone(),
+                origin_key: identity.origin_key.clone(),
+                root_path: identity.root_path.clone(),
+            }
+        }),
         default_agent_id: p.default_agent_id.clone(),
         worktree_sparse_patterns_path: p.worktree_sparse_patterns_path.clone(),
         clone_status: clone_status.map(|status| ProjectCloneView {
