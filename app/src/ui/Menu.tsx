@@ -10,7 +10,7 @@ import {
 } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
-import { isNarrow } from "./layout";
+import { isNarrow, popupMargin } from "./layout";
 import { Sheet } from "./Sheet";
 import { boxSize, classes, focusRing, floating } from "./styles";
 import { Tip } from "./Tip";
@@ -26,7 +26,7 @@ export type MenuProps = {
   label: string;
   align?: "start" | "end";
   placement?: "top" | "bottom";
-  width?: "default" | "wide" | "narrow";
+  width?: "default" | "wide" | "narrow" | "details";
   hitSlop?: number;
   onOpenChange?: (open: boolean) => void;
   testID?: string;
@@ -47,6 +47,7 @@ export function Menu(props: MenuProps) {
           <BaseMenu
             onOpenChange={(event) => changeOpen(event.open)}
             offset={6}
+            margin={popupMargin()}
             align={props.align ?? "start"}
             placement={props.placement ?? "bottom"}
             trigger={props.trigger}
@@ -60,6 +61,7 @@ export function Menu(props: MenuProps) {
                 "w-[286px]": props.width === undefined || props.width === "default",
                 "w-[330px]": props.width === "wide",
                 "w-[220px]": props.width === "narrow",
+                "w-[272px]": props.width === "details",
               }}
             >
               {props.children}
@@ -94,6 +96,7 @@ export function ContextMenu(props: ContextMenuProps) {
       <BaseContextMenu
         open={props.open}
         offset={2}
+        margin={popupMargin()}
         trigger={props.trigger}
         onOpenChange={(event) => {
           open.set(event.open);
@@ -129,6 +132,7 @@ export function HoverCard(props: HoverCardProps) {
       placement={props.placement ?? "right"}
       align={props.compact ? "center" : "start"}
       offset={props.compact ? 6 : 10}
+      margin={popupMargin()}
       openDelay={props.compact ? 0 : 550}
       closeDelay={props.compact ? 0 : 60}
       trigger={props.trigger}
@@ -273,7 +277,7 @@ export type MenuItemProps = {
   description?: string;
   hint?: string;
   checked?: boolean;
-  checkable?: boolean;
+  checkable?: boolean | "multiple";
   checkSlot?: boolean;
   disabled?: boolean;
   testID?: string;
@@ -317,6 +321,10 @@ function ItemBody(props: MenuItemProps) {
 
 export function MenuItem(props: MenuItemProps) {
   const presentation = MenuContext();
+  const role = () => {
+    if (props.checkable === "multiple") return "menuitemcheckbox";
+    return props.checkable ? "menuitemradio" : "menuitem";
+  };
   return (
     <If
       when={presentation.sheet}
@@ -324,7 +332,7 @@ export function MenuItem(props: MenuItemProps) {
         <BaseMenuItem
           testID={props.testID}
           checked={props.checkable ? props.checked === true : undefined}
-          role={props.checkable ? "menuitemradio" : "menuitem"}
+          role={role()}
           disabled={props.disabled}
           closeOnSelect={props.closeOnSelect}
           onSelect={props.onSelect}
@@ -345,7 +353,7 @@ export function MenuItem(props: MenuItemProps) {
         accessibilityLabel={props.label}
         onPress={() => {
           props.onSelect?.();
-          presentation.close();
+          if (props.checkable !== "multiple" || props.closeOnSelect !== false) presentation.close();
         }}
         class={`min-h-11 flex-row items-center gap-2 rounded-(--radius-row) px-[9px] py-2 active:bg-surface-2 ${focusRing} disabled:opacity-40`}
       >
@@ -365,12 +373,14 @@ export function MenuSeparator() {
   );
 }
 
-export function MenuNote(props: { text: string }) {
+export function MenuNote(props: { text: string; tone?: "3" | "warning"; leading?: JSX.Element; detail?: string; testID?: string }) {
   return (
-    <View class="px-[9px] pt-1.5 pb-1">
-      <Txt size="small" tone="3">
+    <View testID={props.testID} class="flex-row items-center gap-1.5 px-[9px] pt-1.5 pb-1">
+      <If when={props.leading}>{props.leading}</If>
+      <Txt size="small" tone={props.tone ?? "3"} shrink lines={props.tone === "warning" ? undefined : 1}>
         {props.text}
       </Txt>
+      <If when={props.detail}>{(detail) => <Txt size="small" tone="warning" shrink lines={1}>{detail()}</Txt>}</If>
     </View>
   );
 }

@@ -14,7 +14,7 @@ const rewinding = signal<ReadonlySet<string>>(new Set());
 export const isRewinding = (threadId: string) => rewinding().has(threadId);
 
 export function canRewind(thread: ThreadView | undefined): boolean {
-  return thread !== undefined && agentOf(thread.agentId)?.capabilities.rollback === true;
+  return thread !== undefined && agentOf(thread.agentId, thread.envId)?.capabilities.rollback === true;
 }
 
 const reasonTexts: Record<RollbackReason, () => string> = {

@@ -33,7 +33,7 @@ const preferred = persisted<EditorKind | null>("preferred-editor", null, {
 
 export const loadEditors = task(async () => {
   if (list() !== null) return;
-  await editorList()
+  await editorList(LOCAL)
     .then((editors) => list.set(editors.editors))
     .catch(() => list.set([]));
 });

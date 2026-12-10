@@ -1,8 +1,9 @@
 import { t } from "nsh/i18n";
 import { persist } from "../../../shared/feedback";
-import { pickerSelection } from "../../../store/models";
-import { agents, isLive, settings } from "../../../store/session";
-import { updateSettings } from "../../../store/settings";
+import { pickerSelection, type SelectionResolver } from "../../../store/models";
+import { agentsIn } from "../../../store/session";
+import { scopedSettings, settingsOnline, settingsTarget } from "../../environments/target";
+import { updateSettingsIn } from "../../../store/settings";
 import type { ModelSelectionView, SourceControlWritingStyleMode } from "../../../store/types";
 import { SettingGroup } from "../../../ui/Setting";
 import { Select } from "../../../ui/Select";
@@ -28,10 +29,10 @@ const wireModes: Record<SourceControlWritingStyleMode, string> = {
   custom: "custom",
 };
 
-const textProviders = () => agents().filter((agent) => !!agent.textModel);
+const textProviders = () => agentsIn(settingsTarget()).filter((agent) => !!agent.textModel);
 
-const resolveTextModel: typeof pickerSelection = (agentId, modelId, current) => {
-  const selection = pickerSelection(agentId, modelId, current);
+const resolveTextModel: SelectionResolver = (agentId, modelId, current) => {
+  const selection = pickerSelection(settingsTarget(), agentId, modelId, current);
   const defaultModel = textProviders().find((agent) => agent.agentId === agentId)?.textModel;
   return { ...selection, modelId: selection.modelId || defaultModel || "" };
 };
@@ -51,8 +52,8 @@ function TextModelRow(props: {
     const agent = first();
     return agent && resolveTextModel(agent.agentId, agent.textModel ?? undefined);
   };
-  const available = () => !!first() && isLive();
-  const save = (selection?: ModelSelectionView) => updateSettings({
+  const available = () => !!first() && settingsOnline();
+  const save = (selection?: ModelSelectionView) => updateSettingsIn(settingsTarget(), {
     [props.field]: selection ? {
       agent_id: selection.agentId,
       model_id: selection.modelId,
@@ -63,10 +64,11 @@ function TextModelRow(props: {
     <Row
       entry={props.entry}
       description={props.description}
-      reset={{ visible: !!props.selection, disabled: !isLive(), save: () => save() }}
+      reset={{ visible: !!props.selection, disabled: !settingsOnline(), save: () => save() }}
     >
       <If when={available()} else={<Txt size="small" tone="3">{props.selection?.modelId ?? props.fallback}</Txt>}>
         <ModelPicker
+          envId={settingsTarget()}
           catalog={textProviders()}
           testID={props.testID}
           agentTestID={`${props.testID}-provider`}
@@ -84,8 +86,8 @@ function TextModelRow(props: {
 }
 
 export function CommitWriting() {
-  const mode = () => settings().sourceControlWritingMode;
-  const instructions = () => settings().sourceControlCustomInstructions;
+  const mode = () => scopedSettings().sourceControlWritingMode;
+  const instructions = () => scopedSettings().sourceControlCustomInstructions;
   const descriptions: Record<SourceControlWritingStyleMode, () => string> = {
     repoConventions: () => t("settings.commit.repositoryHint"),
     conventionalCommits: () => t("settings.commit.conventionalHint"),
@@ -98,8 +100,8 @@ export function CommitWriting() {
         description={descriptions[mode()]()}
         reset={{
           visible: mode() !== "repoConventions" || !!instructions(),
-          disabled: !isLive(),
-          save: () => updateSettings({ source_control_writing_style: { mode: "repo_conventions", custom_instructions: "" } }),
+          disabled: !settingsOnline(),
+          save: () => updateSettingsIn(settingsTarget(), { source_control_writing_style: { mode: "repo_conventions", custom_instructions: "" } }),
         }}
         body={mode() === "custom" ? (
           <TextField
@@ -109,8 +111,8 @@ export function CommitWriting() {
             label={t("settings.commit.custom")}
             placeholder={t("settings.commit.customPlaceholder")}
             value={instructions()}
-            disabled={!isLive()}
-            onCommit={(value) => persist(updateSettings({ source_control_writing_style: { custom_instructions: value } }))}
+            disabled={!settingsOnline()}
+            onCommit={(value) => persist(updateSettingsIn(settingsTarget(), { source_control_writing_style: { custom_instructions: value } }))}
           />
         ) : undefined}
       >
@@ -118,13 +120,13 @@ export function CommitWriting() {
           testID="setting-commit-style"
           label={style.label()}
           value={mode()}
-          disabled={!isLive()}
+          disabled={!settingsOnline()}
           options={[
             { value: "repoConventions", label: t("settings.commit.repository") },
             { value: "conventionalCommits", label: t("settings.commit.conventional") },
             { value: "custom", label: t("settings.commit.custom") },
           ]}
-          onChange={(value) => persist(updateSettings({ source_control_writing_style: { mode: wireModes[value] } }))}
+          onChange={(value) => persist(updateSettingsIn(settingsTarget(), { source_control_writing_style: { mode: wireModes[value] } }))}
         />
       </Row>
       <SettingDisclosure title={t("settings.provider.advanced")} testID="settings-writing-advanced"
@@ -133,16 +135,16 @@ export function CommitWriting() {
           entry={templates}
           testID="setting-follow-pr-templates"
           description={t("settings.commit.followPrTemplatesHint")}
-          checked={settings().followChangeRequestTemplates}
-          disabled={!isLive()}
-          save={(value) => updateSettings({ source_control_writing_style: { follow_change_request_templates: value } })}
+          checked={scopedSettings().followChangeRequestTemplates}
+          disabled={!settingsOnline()}
+          save={(value) => updateSettingsIn(settingsTarget(), { source_control_writing_style: { follow_change_request_templates: value } })}
         />
         <TextModelRow
           entry={writerModel}
           description={t("settings.commit.writerModelHint")}
           testID="setting-commit-writer-model"
           field="source_control_writer_model_selection"
-          selection={settings().sourceControlWriterModelSelection}
+          selection={scopedSettings().sourceControlWriterModelSelection}
           fallback={t("settings.commit.useTextModel")}
         />
         <TextModelRow
@@ -150,7 +152,7 @@ export function CommitWriting() {
           description={t("settings.commit.textModelHint")}
           testID="setting-commit-text-model"
           field="text_generation_model_selection"
-          selection={settings().textGenerationModelSelection}
+          selection={scopedSettings().textGenerationModelSelection}
           fallback={t("settings.commit.useAgentModel")}
         />
       </SettingDisclosure>

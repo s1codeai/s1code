@@ -17,7 +17,7 @@ import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { isNarrow } from "../../ui/layout";
-import { DiffCounts } from "../thread/FileList";
+import { DiffCounts } from "../../shared/DiffCounts";
 import { prState, pullRequestTone } from "../thread/PullRequests";
 import { baseName } from "../thread/paths";
 import { commit, requestDiffScope } from "./diff";

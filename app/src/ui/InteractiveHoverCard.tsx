@@ -1,5 +1,6 @@
 import { Overlay, signal, View, type JSX, type ViewRef } from "nsh";
 import { pending } from "../lib/timers";
+import { popupMargin } from "./layout";
 import { focusRing, floating } from "./styles";
 
 export function InteractiveHoverCard(props: {
@@ -103,7 +104,7 @@ export function InteractiveHoverCard(props: {
           placement={props.placement ?? "top"}
           align="end"
           offset={5}
-          margin={8}
+          margin={Math.max(8, popupMargin())}
           onPressOutside={close}
           onCancel={() => {
             const restoreFocus = focusWithin || openedWithKeyboard;

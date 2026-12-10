@@ -1,4 +1,12 @@
-import { open, test } from "nsh/test";
+import { expect, open, test, type App } from "nsh/test";
+
+function expectPullRequestRowInPlace(app: App) {
+  const row = app.layout("id:details-pr-open")!;
+  const checkout = app.layout("id:details-checkout")!;
+  const changes = app.layout("id:details-changes")!;
+  expect(row.y).toBeGreaterThanOrEqual(checkout.y + checkout.height);
+  expect(row.y + row.height).toBeLessThanOrEqual(changes.y);
+}
 
 for (const locale of ["en", "zh-CN"]) {
   test(`the PR panel opens each read-only view in ${locale}`, async () => {
@@ -28,6 +36,7 @@ test("mark ready and merge only after the second click", async () => {
     storage: { locale: "en", "details-card": "1" },
   });
   await app.waitFor("id:details-pr-action", { timeout: 10000 });
+  expectPullRequestRowInPlace(app);
   await app.press("id:details-pr-open");
   await app.waitFor("id:pr-mark-ready");
   await app.press("id:pr-mark-ready");
@@ -39,4 +48,6 @@ test("mark ready and merge only after the second click", async () => {
   await app.press("id:pr-merge");
   await app.waitFor("text:Merged");
   await app.waitFor("id:pr-merge", { state: "gone" });
+  await app.waitFor("id:details-pr-action", { state: "gone" });
+  expectPullRequestRowInPlace(app);
 }, 30000);

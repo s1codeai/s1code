@@ -15,7 +15,7 @@ use s1_protocol::project_clone::{ProjectCloneActionParams, ProjectCloneStartPara
 use s1_protocol::pull_request::{
     ThreadLinkPullRequestParams, ThreadPullRequestKey, ThreadUnlinkPullRequestParams,
 };
-use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
+use s1_protocol::settings::SettingsUpdateParams;
 use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
 use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 
@@ -45,18 +45,19 @@ use crate::source_control::{
     self, AppSignInView, NewProjectView, PublishPreviewView, PublishRepositoryOptions,
     PublishRepositoryView, RepositoryLookupView, SourceControlDiscoveryView,
 };
-use crate::state::{LOCAL, known};
+use crate::state::known;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::updates::UpdatesView;
 use crate::view::env::{
-    AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectView, SettingsView,
+    AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectGroupView, ProjectView,
+    SettingsView,
 };
 use crate::view::item::{AnswerView, ItemUpdate, ItemView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
     GitAutoPullView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView,
-    GitStackedActionOptions, GitSummaryView, RollbackView, UsageSummaryView, WorkspaceCatalogView,
+    GitStackedActionOptions, GitSummaryView, RollbackView, UsageView, WorkspaceCatalogView,
     WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workspace::{self, FileTextView};
@@ -511,6 +512,10 @@ impl Client {
         topics::project_list(&env_id)
     }
 
+    pub fn project_groups() -> Vec<ProjectGroupView> {
+        topics::project_groups()
+    }
+
     pub fn on_projects(
         env_id: String,
         #[args(projects)] listener: Callback<Vec<ProjectView>>,
@@ -543,14 +548,6 @@ impl Client {
 
     pub fn on_settings(env_id: String, #[args(settings)] listener: Callback<SettingsView>) -> Stop {
         topics::listen(|s| &mut s.settings, env_id, listener)
-    }
-
-    pub fn picker_selection(
-        agent_id: String,
-        model_id: Option<String>,
-        current: Option<ModelSelectionView>,
-    ) -> ModelSelectionView {
-        Self::picker_selection_in(LOCAL.into(), agent_id, model_id, current)
     }
 
     pub fn picker_selection_in(
@@ -592,33 +589,53 @@ impl Client {
         })
     }
 
-    pub fn new_thread_selection(
-        project_agent: Option<String>,
-        forced_agent: Option<String>,
-        carried: Option<ModelSelectionView>,
-    ) -> Option<ModelSelectionView> {
-        Self::new_thread_selection_in(LOCAL.into(), project_agent, forced_agent, carried)
-    }
-
     pub fn new_thread_selection_in(
         env_id: String,
-        project_agent: Option<String>,
+        project_id: Option<String>,
         forced_agent: Option<String>,
         carried: Option<ModelSelectionView>,
     ) -> Option<ModelSelectionView> {
         let carried = carried.map(Into::into);
         crate::state::with_store(&env_id, |store| {
             let env = store.env();
+            let project_agent = project_id.as_deref().and_then(|id| {
+                env.projects()
+                    .find(|project| project.project_id.as_str() == id)
+                    .and_then(|project| project.default_agent_id.as_deref())
+            });
             s1_client_core::model_picker::new_thread_selection(
                 env.settings(),
                 env.agents(),
-                project_agent.as_deref(),
+                project_agent,
                 forced_agent.as_deref(),
                 carried.as_ref(),
             )
             .map(Into::into)
         })
         .flatten()
+    }
+
+    pub fn new_thread_permission(env_id: String, project_id: Option<String>) -> PermissionMode {
+        crate::state::with_store(&env_id, |store| {
+            let settings = store.env().settings();
+            project_id.map_or_else(
+                || settings.permission_mode(),
+                |id| settings.project_permission_mode(&ProjectId::from_raw(id)),
+            )
+        })
+        .unwrap_or(s1_protocol::permission::PermissionMode::ApprovalRequired)
+        .into()
+    }
+
+    pub fn project_follow_up(env_id: String, project_id: String) -> FollowUp {
+        crate::state::with_store(&env_id, |store| {
+            store
+                .env()
+                .settings()
+                .project_follow_up(&ProjectId::from_raw(project_id))
+        })
+        .unwrap_or_default()
+        .into()
     }
 
     pub async fn remember_model(
@@ -687,29 +704,6 @@ impl Client {
         actions::perform::<SettingsUpdate>(&env_id, &params).await
     }
 
-    pub async fn update_chat_defaults(
-        env_id: String,
-        agent_id: String,
-        permission_mode: PermissionMode,
-        follow_up: FollowUp,
-    ) -> ActionResult {
-        let defaults = ChatDefaults {
-            agent_id: Some(agent_id).filter(|id| !id.trim().is_empty()),
-            permission_mode: Some(permission_mode.into()),
-            follow_up: Some(follow_up.into())
-                .filter(|mode| *mode != s1_protocol::settings::FollowUp::default()),
-        };
-        let params = SettingsUpdateParams {
-            defaults: Some(defaults),
-            ..SettingsUpdateParams::default()
-        };
-        actions::perform::<SettingsUpdate>(&env_id, &params).await
-    }
-
-    pub async fn acp_registry_search(query: String) -> RegistryCatalogView {
-        acp_registry::search(LOCAL, &query).await
-    }
-
     pub async fn discover_source_control(env_id: String) -> SourceControlDiscoveryView {
         source_control::discover(&env_id).await
     }
@@ -757,15 +751,6 @@ impl Client {
         options: PublishRepositoryOptions,
     ) -> PublishRepositoryView {
         source_control::publish(&env_id, cwd, options).await
-    }
-
-    pub async fn acp_registry_prepare(
-        agent_id: String,
-        version: String,
-        distribution: RegistryDistribution,
-        install: bool,
-    ) -> Option<RegistryFailure> {
-        acp_registry::prepare(LOCAL, agent_id, version, distribution, install).await
     }
 
     pub async fn acp_registry_prepare_in(
@@ -1251,13 +1236,22 @@ impl Client {
     }
 
     pub async fn usage_summary(
-        env_id: String,
+        env_ids: Vec<String>,
         since: f64,
         history_since: Option<f64>,
         bucket_starts: Vec<f64>,
         history_starts: Vec<f64>,
-    ) -> UsageSummaryView {
-        workbench::usage_summary(&env_id, since, history_since, bucket_starts, history_starts).await
+        #[args(usage)] progress: Callback<UsageView>,
+    ) -> UsageView {
+        workbench::usage_summary(
+            env_ids,
+            since,
+            history_since,
+            bucket_starts,
+            history_starts,
+            progress,
+        )
+        .await
     }
 
     pub async fn thread_context(env_id: String, thread_id: String) -> ContextReportView {
@@ -1291,33 +1285,24 @@ impl Client {
         issues::unlink(&env_id, thread_id, key).await
     }
 
-    pub async fn forge_list(
-        env_id: String,
-        options: ForgeListOptions,
-        more: bool,
-    ) -> ForgeListView {
-        forge_list::list(&env_id, options, more).await
+    pub async fn forge_list(options: ForgeListOptions, more: bool) -> ForgeListView {
+        forge_list::list(options, more).await
     }
 
-    pub fn forge_threads(
-        env_id: String,
-        kind: ForgeListKind,
-        target: ForgeTargetView,
-    ) -> Vec<ForgeThreadView> {
-        forge_list::threads(&env_id, kind, target)
+    pub fn forge_threads(kind: ForgeListKind, target: ForgeTargetView) -> Vec<ForgeThreadView> {
+        forge_list::threads(kind, target)
     }
 
     pub async fn forge_pull_request(
-        env_id: String,
         target: ForgeTargetView,
         tab: PullRequestPanelTab,
         cursor: Option<String>,
     ) -> PullRequestPanelLoad {
-        forge_list::pull_request(&env_id, target, tab, cursor).await
+        forge_list::pull_request(target, tab, cursor).await
     }
 
-    pub async fn forge_issue(env_id: String, target: ForgeTargetView) -> IssueLoad {
-        forge_list::issue(&env_id, target).await
+    pub async fn forge_issue(target: ForgeTargetView) -> IssueLoad {
+        forge_list::issue(target).await
     }
 
     pub async fn issue_detail(env_id: String, thread_id: String, key: IssueKeyView) -> IssueLoad {
@@ -1906,7 +1891,7 @@ mod tests {
         let older = wait(Client::load_older(FOREIGN.into(), id()));
         assert_eq!(older.code, Some(FailureCode::UnknownEnvironment));
         assert!(wait(Client::load_older(LOCAL.into(), id())).ok);
-        let registry = wait(Client::acp_registry_search(String::new()));
+        let registry = wait(Client::acp_registry_search_in(LOCAL.into(), String::new()));
         assert_eq!(registry.error, Some(RegistryFailure::Disconnected));
     }
 }

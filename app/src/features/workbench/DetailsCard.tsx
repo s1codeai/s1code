@@ -9,7 +9,7 @@ import { canOpenEditor, editorChoicesFor, editorLabel, loadEditors, openInEditor
 import { Icon } from "../../ui/Icon";
 import { ContextMenu, Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
-import { DiffCounts } from "../thread/FileList";
+import { DiffCounts } from "../../shared/DiffCounts";
 import { activeRoute, connectionDetail, connectionState, networkNames } from "../../shared/connection";
 import { openSettings } from "../../shared/dialogs";
 import { retry } from "../environments/actions";
@@ -49,8 +49,8 @@ function EnvironmentRow(props: { thread: ThreadView }) {
   };
   const trigger = (
     <MenuRow testID="details-location">
-      <EnvIndicator envId={props.thread.envId} />
-      <Txt tone="2" hoverTone="1" lines={1} grow>
+      <EnvIndicator envId={props.thread.envId} size={16} />
+      <Txt tone="1" lines={1} grow>
         {label()}
       </Txt>
       <If when={status()}>
@@ -63,7 +63,7 @@ function EnvironmentRow(props: { thread: ThreadView }) {
     </MenuRow>
   );
   return (
-    <Menu label={t("envbar.runOn")} align="end" testID="details-location-menu" trigger={trigger}>
+    <Menu label={t("envbar.runOn")} align="end" width="details" testID="details-location-menu" trigger={trigger}>
       <MenuNote text={t("details.runsOn", { name: label() })} />
       <If when={!online()}>
         <MenuNote text={connectionDetail(env())} />
@@ -117,26 +117,26 @@ function CheckoutRow(props: { thread: ThreadView }) {
   const inWorktree = () => props.thread.worktreePath != null;
   const place = () => (inWorktree() ? t("details.checkout.worktree") : t("details.checkout.local"));
   const isRepo = () => branch() !== undefined;
-  const placeLabel = <Txt testID="details-checkout-place" size="small" tone="3" lines={1}>{place()}</Txt>;
+  const placeLabel = () => <Txt testID="details-checkout-place" size="small" tone="3" lines={1}>{place()}</Txt>;
   const trigger = (
     <MenuRow testID="details-checkout">
       <Icon name={isRepo() ? "branch" : "folder"} size={16} tone="3" hoverTone="1" />
       <If
         when={branch()}
         else={
-          <Txt tone="2" hoverTone="1" lines={1} grow>
+          <Txt tone="1" lines={1} grow>
             {workspaceName(projectOf(props.thread))}
           </Txt>
         }
       >
         {(name) => (
-          <Txt testID="details-branch" tone="2" hoverTone="1" lines={1} grow>
+          <Txt testID="details-branch" tone="1" lines={1} grow>
             {name()}
           </Txt>
         )}
       </If>
       <If when={isRepo()}>
-        {placeLabel}
+        {placeLabel()}
       </If>
     </MenuRow>
   );
@@ -177,7 +177,7 @@ function CheckoutRow(props: { thread: ThreadView }) {
     <If when={root()}>
       {(path) => (
         <If when={props.thread.branchPickerAvailable} else={
-          <Menu label={t("details.checkout.menu")} align="end" testID="details-checkout-menu" trigger={trigger}>
+          <Menu label={t("details.checkout.menu")} align="end" width="details" testID="details-checkout-menu" trigger={trigger}>
             {menuItems(path)}
           </Menu>
         }>
@@ -187,7 +187,7 @@ function CheckoutRow(props: { thread: ThreadView }) {
               middle
               label={branch() ?? t("envbar.detached")}
               accessibilityLabel={t("branchPicker.switch")}
-              detail={placeLabel}
+              detail={placeLabel()}
               disabled={!canOpenBranchPicker(props.thread)}
               menuLabel={t("details.checkout.menu")}
               menuTestID="details-checkout-menu"
@@ -195,7 +195,7 @@ function CheckoutRow(props: { thread: ThreadView }) {
               renderControl={(body) => (
                 <BranchPopover thread={props.thread} placement="bottom" trigger={
                   <View testID="details-branch-picker" accessibilityLabel={t("branchPicker.switch")}
-                    class="min-w-0 flex-1 rounded-l-lg hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus ring-inset ring-offset-1"
+                    class="min-w-0 flex-1 rounded-l-lg transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus ring-inset ring-offset-1"
                     classList={{ "opacity-65": !canOpenBranchPicker(props.thread) }}>
                     {body}
                   </View>
@@ -213,32 +213,38 @@ function CheckoutRow(props: { thread: ThreadView }) {
 
 function ChangesRow(props: { thread: ThreadView }) {
   const summary = () => summaryOf(props.thread);
-  const changes = () => props.thread.gitStatus?.branchChanges;
-  const baseRef = () => changes()?.baseRef ?? summary()?.baseRef;
-  const inserted = () => changes()?.lines.insertions ?? summary()?.againstBase.additions ?? 0;
-  const deleted = () => changes()?.lines.deletions ?? summary()?.againstBase.deletions ?? 0;
+  const totals = () => {
+    const status = props.thread.gitStatus;
+    const fallback = summary();
+    if (!status) {
+      return { baseRef: fallback?.baseRef, insertions: fallback?.againstBase.additions ?? 0, deletions: fallback?.againstBase.deletions ?? 0 };
+    }
+    const branch = status.branchChanges ? { baseRef: status.branchChanges.baseRef, ...status.branchChanges.lines } : undefined;
+    const tree = status.workingTree ? { baseRef: undefined, ...status.workingTree } : undefined;
+    const changed = (lines: { insertions: number; deletions: number } | undefined) => Boolean(lines && lines.insertions + lines.deletions > 0);
+    const selected = [branch, tree].find(changed) ?? branch ?? tree;
+    return { baseRef: selected?.baseRef, insertions: selected?.insertions ?? 0, deletions: selected?.deletions ?? 0 };
+  };
+  const base = () => {
+    const ref = totals().baseRef;
+    const name = ref ? shortRef(ref) : undefined;
+    return name && name !== props.thread.gitStatus?.branch ? name : undefined;
+  };
+  const note = () => {
+    const against = base();
+    return against ? t("details.against", { base: against }) : t("details.uncommitted");
+  };
   return (
     <If when={summary()?.repo || props.thread.gitStatus}>
       <DetailRow
         icon="diff"
         label={t("details.changes")}
+        note={note()}
+        tooltip={note()}
         testID="details-changes"
-        detail={
-          <View class="shrink-0 flex-row items-center gap-2">
-            <If when={baseRef()}>
-              {(base) => (
-                <Txt size="small" tone="4" lines={1}>
-                  {t("details.against", { base: shortRef(base()) })}
-                </Txt>
-              )}
-            </If>
-            <If when={inserted() + deleted() > 0}>
-              <DiffCounts added={inserted()} removed={deleted()} />
-            </If>
-          </View>
-        }
+        detail={<DiffCounts added={totals().insertions} removed={totals().deletions} showZero />}
         onPress={() => {
-          requestDiffScope(baseRef() ? "base" : "uncommitted");
+          requestDiffScope(base() ? "base" : "uncommitted");
           openWorkbench("changes");
         }}
       />
@@ -258,7 +264,7 @@ const rowLabels: Record<DetailsRow, () => string> = {
   context: () => t("details.row.context"),
 };
 
-const ROWS: DetailsRow[] = ["location", "editor", "branch", "pr", "issues", "changes", "git", "subagents", "context"];
+const ROWS: DetailsRow[] = ["location", "editor", "branch", "pr", "issues", "git", "changes", "subagents", "context"];
 
 function RowsMenu() {
   return (
@@ -294,7 +300,7 @@ export function DetailsCard(props: { maxHeight: number }) {
                 <If when={detailsRowVisible("editor") && canOpenEditor(thread())}>
                   <EditorRow thread={thread()} />
                 </If>
-                <If when={detailsRowVisible("branch") || detailsRowVisible("changes")}>
+                <If when={detailsRowVisible("branch") || detailsRowVisible("git") || detailsRowVisible("changes")}>
                   <Divider />
                 </If>
                 <If when={detailsRowVisible("branch")}>
@@ -308,11 +314,11 @@ export function DetailsCard(props: { maxHeight: number }) {
                     {(link) => <IssueDetailsRow thread={thread()} issue={link()} />}
                   </Each>
                 </If>
-                <If when={detailsRowVisible("changes")}>
-                  <ChangesRow thread={thread()} />
-                </If>
                 <If when={detailsRowVisible("git")}>
                   <GitActions thread={thread()} />
+                </If>
+                <If when={detailsRowVisible("changes")}>
+                  <ChangesRow thread={thread()} />
                 </If>
                 <If when={detailsRowVisible("subagents")}>
                   <Crew thread={thread()} />

@@ -106,7 +106,7 @@ async fn stalled_clone_is_visible_in_snapshots_and_can_be_cancelled_and_retried(
         .unwrap_err();
     assert_eq!(overlapping.code, ErrorCode::CheckoutBusy);
     let stalled = phase(&mut events, id, |snapshot| snapshot.stalled == Some(true)).await;
-    let env = engine.env_snapshot(engine.hub().env_seq()).unwrap();
+    let env = engine.env_snapshot(engine.hub().env_seq()).await.unwrap();
     assert_eq!(env.project_clones, [stalled]);
     assert_eq!(engine.store().project(id).unwrap().created_at, 42);
 
@@ -184,6 +184,7 @@ async fn clone_rejects_nonempty_folders_and_removes_failed_snapshots_with_the_pr
     assert!(
         engine
             .env_snapshot(engine.hub().env_seq())
+            .await
             .unwrap()
             .project_clones
             .is_empty()

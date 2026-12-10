@@ -3,7 +3,8 @@ import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { task, watch } from "../../../lib/reactive";
 import { saveProvider } from "../../../store/settings";
-import { agents, localOnline } from "../../../store/session";
+import { agentsIn, isOnline } from "../../../store/session";
+import { settingsTarget as env } from "../../environments/target";
 import type { AgentKind, RegistryAgentView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
@@ -46,7 +47,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
   const editingId = signal(false);
   const preparing = signal(false);
   const selected = computed(() => {
-    const same = agents().filter((entry) => entry.kind === kind());
+    const same = agentsIn(env()).filter((entry) => entry.kind === kind());
     const chosen = drafts()[draftKey()]?.accountId;
     if (chosen) return same.find((entry) => entry.agentId === chosen);
     return same.find((entry) => entry.health?.authStatus === "authenticated")
@@ -56,7 +57,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
   const updateDraft = (change: Partial<Draft>) => drafts.set({ ...drafts(), [draftKey()]: { ...draft(), ...change } });
   const instance = signal<Created | null>(null);
   const attempted = signal<Created | null>(null);
-  const taken = (value: string) => agents().some(({ agentId }) => agentId === value);
+  const taken = (value: string) => agentsIn(env()).some(({ agentId }) => agentId === value);
   const id = () => draft().idOverride ?? suggestedId(kind(), draft().name, taken);
   const error = () => {
     if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(id())) return t("settings.provider.idHint");
@@ -64,7 +65,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
     return "";
   };
   const commandMissing = () => kind() === "acp" && !registry() && !draft().runtime.binaryPath.trim();
-  const readyToSave = () => localOnline() && !saving() && !error() && !!draft().name.trim() && !commandMissing();
+  const readyToSave = () => isOnline(env()) && !saving() && !error() && !!draft().name.trim() && !commandMissing();
   const finish = (created: Created) => {
     if (props.inline) props.begin();
     instance.set(created);
@@ -73,8 +74,8 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
   };
   const savedAttempt = () => {
     const pending = attempted();
-    if (!pending || !localOnline()) return null;
-    return agents().some((agent) => agent.agentId === pending.id && agent.kind === pending.kind && agent.name === pending.name) ? pending : null;
+    if (!pending || !isOnline(env())) return null;
+    return agentsIn(env()).some((agent) => agent.agentId === pending.id && agent.kind === pending.kind && agent.name === pending.name) ? pending : null;
   };
   watch(savedAttempt, (saved) => {
     if (saved) finish(saved);
@@ -85,7 +86,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
     attempted.set(created);
     const result = await saveProvider("create", created.id, created.kind, {
       ...runtimeFor(created.id, created.kind, current), displayName: created.name, env: current.env,
-    }, created.kind === "acp" ? registry() ?? undefined : undefined);
+    }, env(), created.kind === "acp" ? registry() ?? undefined : undefined);
     if (result.ok) finish(created);
     else if (!instance()) {
       if (result.code !== "disconnected") attempted.set(null);
@@ -104,7 +105,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
     attempted.set(null);
     if (!drafts()[draftKey()]) updateDraft({ ...defaultDraft(driver, selected()), name: agent?.name ?? driverName(driver) });
     stage.set("account");
-    if (driver !== "acp" && !agents().some((entry) => entry.kind === driver)) void save();
+    if (driver !== "acp" && !agentsIn(env()).some((entry) => entry.kind === driver)) void save();
   };
   const chooseAccount = (another: boolean) => {
     if (saving() || draft().another === another) return;

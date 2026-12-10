@@ -1,0 +1,114 @@
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context, Result};
+
+use crate::changes;
+use crate::i18n::{LOCALES, catalog_texts};
+use crate::test_ids::test_sources;
+
+const SHORTEST: usize = 6;
+
+fn fragments(text: &str) -> impl Iterator<Item = &str> {
+    text.split("%{")
+        .enumerate()
+        .map(|(i, part)| {
+            if i == 0 {
+                part
+            } else {
+                part.split_once('}').map_or(part, |(_, rest)| rest)
+            }
+        })
+        .map(str::trim)
+        .filter(|fragment| fragment.chars().count() >= SHORTEST)
+}
+
+pub fn retired(before: &[String], now: &[String]) -> BTreeSet<String> {
+    let current: BTreeSet<&str> = now.iter().map(String::as_str).collect();
+    before
+        .iter()
+        .filter(|text| !current.contains(text.as_str()))
+        .flat_map(|text| fragments(text))
+        .filter(|fragment| !now.iter().any(|text| text.contains(fragment)))
+        .map(str::to_owned)
+        .collect()
+}
+
+pub fn stale(path: &str, source: &str, retired: &BTreeSet<String>) -> Vec<String> {
+    source
+        .lines()
+        .enumerate()
+        .flat_map(|(i, line)| {
+            retired
+                .iter()
+                .filter(move |text| line.contains(text.as_str()))
+                .map(move |text| {
+                    format!(
+                        "{path}:{}: the test expects \"{text}\", which {LOCALES} no longer has [stale-copy]. Match the new text or a testID.",
+                        i + 1
+                    )
+                })
+        })
+        .collect()
+}
+
+pub fn check(root: &Path) -> Result<Vec<String>> {
+    let Some(changes) = changes::since_upstream(root) else {
+        return Ok(Vec::new());
+    };
+    if !changes.touches(&[LOCALES]) {
+        return Ok(Vec::new());
+    }
+    let Some(before) = changes.file_at_base(root, LOCALES) else {
+        return Ok(Vec::new());
+    };
+    let now =
+        fs::read_to_string(root.join(LOCALES)).with_context(|| format!("reading {LOCALES}"))?;
+    let retired = retired(&catalog_texts(&before), &catalog_texts(&now));
+    if retired.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(test_sources(root)?
+        .iter()
+        .flat_map(|(path, source)| stale(path, source, &retired))
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn texts(items: &[&str]) -> Vec<String> {
+        items.iter().map(|text| (*text).to_owned()).collect()
+    }
+
+    #[test]
+    fn removed_and_reworded_texts_are_retired_unless_still_shown() {
+        let before = texts(&[
+            "Setting saved",
+            "Connected via %{route}",
+            "Pull request",
+            "Open",
+            "Keep me",
+        ]);
+        let now = texts(&["Connected", "Pull request merged", "Keep me"]);
+        let found: Vec<_> = retired(&before, &now).into_iter().collect();
+        assert_eq!(found, ["Connected via", "Setting saved"]);
+    }
+
+    #[test]
+    fn stale_lines_name_the_retired_text() {
+        let retired: BTreeSet<String> = ["Setting saved".to_owned()].into();
+        assert_eq!(
+            stale(
+                "tests/web/settings.spec.ts",
+                "await input.press(\"Enter\");\nawait expect(page.getByText(\"Setting saved\")).toBeVisible();\n",
+                &retired
+            ),
+            [
+                "tests/web/settings.spec.ts:2: the test expects \"Setting saved\", which app/locales/app.yml no longer has [stale-copy]. Match the new text or a testID."
+            ]
+        );
+    }
+}

@@ -1,5 +1,5 @@
 import { View } from "nsh";
-import { rootOf } from "../../store/session";
+import { LOCAL, rootOf } from "../../store/session";
 import { Markdown, type MarkdownTag } from "../../ui/Markdown";
 import { Mention } from "../../ui/Mention";
 import { fileTarget, LINK_TAG, tagInternalLinks, threadTarget } from "./links";
@@ -10,14 +10,14 @@ import { fileHint, threadHint } from "./references";
 import type { TurnFooter } from "./rows";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
-export function LinkReference(props: { node: MarkdownTag; root: string | undefined; size?: "body" | "small" }) {
+export function LinkReference(props: { node: MarkdownTag; root: string | undefined; envId: string; size?: "body" | "small" }) {
   const url = () => safeDecode(props.node.attributes?.href ?? "");
   const label = () => props.node.text ?? "";
-  const thread = () => threadTarget(url());
+  const thread = () => threadTarget(url(), props.envId);
   const file = () => (thread() ? null : fileTarget(url(), props.root));
   const hint = () => {
     const target = thread();
-    if (target) return threadHint(target.threadId, label());
+    if (target) return threadHint(target, label());
     const path = file();
     return path ? fileHint(path.path, path.line) : undefined;
   };
@@ -39,14 +39,14 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter }) {
   const value = () => scope.item(props.itemId);
   const root = () => rootOf(scope.thread());
   return (
-    <View class="w-full gap-1" {...turnHover(scope, () => value()?.turnId)}>
+    <View testID={scopedTestId(scope, "answer-row")} class="w-full gap-1" {...turnHover(scope, () => value()?.turnId)}>
       <View testID={scopedTestId(scope, `answer-${props.itemId}`)} class="w-full">
         <Markdown
           text={tagInternalLinks(value()?.text ?? "", root())}
           streaming={value()?.status === "running"}
           onLinkPress={openLink}
           tags={[LINK_TAG]}
-          renderTag={(node) => <LinkReference node={node} root={root()} />}
+          renderTag={(node) => <LinkReference node={node} root={root()} envId={scope.thread()?.envId ?? LOCAL} />}
         />
       </View>
       <If when={props.footer}>

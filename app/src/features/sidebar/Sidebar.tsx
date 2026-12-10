@@ -1,17 +1,19 @@
 import { SidebarUpdate, SidebarVersionNotice } from "../updates/SidebarUpdate";
 import { effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
-import { allThreads, source, localOnline } from "../../store/session";
+import { allThreads, environmentOf, isOnline, LOCAL, source, threadKey } from "../../store/session";
 import { currentThread, currentThreadId } from "../../store/selection";
 import { storageSize } from "../../i18n/format";
-import { worktreeDiskPressure } from "../../store/worktrees";
+import { worktreeDiskPressures } from "../../store/worktrees";
+import { environmentName } from "../../shared/names";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
 import { ListItem } from "../../ui/ListItem";
 import { Tip } from "../../ui/Tip";
 import { openSearch } from "../search/SearchPalette";
 import { SidebarHeader } from "../shell/Chrome";
-import { focusWorktreeSettings, setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
+import { openWorktreeSettings } from "../environments/target";
+import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { newChat } from "./actions";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
@@ -31,7 +33,7 @@ function Pinned() {
       <View class="gap-1">
         <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
         <If when={pinnedOpen()}>
-          <Each of={pinned()} key={(thread) => thread.threadId}>
+          <Each of={pinned()} key={threadKey}>
             {(thread) => <ThreadRow thread={thread()} />}
           </Each>
         </If>
@@ -69,18 +71,20 @@ export function Sidebar() {
           }}
         />
       </View>
-      <If when={localOnline() ? worktreeDiskPressure() : null}>
-        {(pressure) => <ListItem testID="sidebar-low-disk" icon="alert-circle"
-          label={t("sidebar.lowDisk", { free: storageSize(pressure().freeBytes) })}
+      <Each of={worktreeDiskPressures().filter(({ envId }) => isOnline(envId))} key={({ envId }) => envId}>
+        {(entry) => <ListItem testID={entry().envId === LOCAL ? "sidebar-low-disk" : `sidebar-low-disk-${entry().envId}`} icon="alert-circle"
+          label={entry().envId === LOCAL
+            ? t("sidebar.lowDisk", { free: storageSize(entry().pressure.freeBytes) })
+            : t("sidebar.lowDiskOn", { free: storageSize(entry().pressure.freeBytes), env: environmentName(environmentOf(entry().envId), entry().envId) })}
           onPress={() => {
             setDrawerOpen(false);
-            focusWorktreeSettings();
+            openWorktreeSettings(entry().envId);
           }} />}
-      </If>
+      </Each>
       <Scroll class="min-h-0 flex-1" contentClass="gap-4 pt-4 pb-2">
         <Pinned />
-        <ChatsSection />
         <WorkspaceSection />
+        <ChatsSection />
       </Scroll>
       <SidebarVersionNotice closeDrawer={() => setDrawerOpen(false)} />
       <View class="min-h-7 flex-row items-center gap-1">

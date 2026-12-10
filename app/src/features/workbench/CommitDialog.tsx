@@ -9,7 +9,7 @@ import { TextField } from "../../ui/TextField";
 import { MiddleTxt, Txt } from "../../ui/Txt";
 import { tn } from "../../i18n/format";
 import { shortPath } from "../../shared/names";
-import { DiffCounts } from "../thread/FileList";
+import { DiffCounts } from "../../shared/DiffCounts";
 import { errorText, type GitActionsState } from "./gitFlow";
 
 export function CommandOutput(props: { result: GitActionView }) {

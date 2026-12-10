@@ -58,14 +58,14 @@ export function MentionList(props: { width: number; suggestions: Suggestion[]; h
   );
 }
 
-export function MentionChip(props: { id: string; label: string }) {
+export function MentionChip(props: { id: string; label: string; envId: string }) {
   const terminal = () => props.id.includes("](s1-context://v1/terminal/");
   const review = () => props.id.includes("](s1-context://v1/review-comment/");
   const file = () => /^\[.*\]\(s1-context:\/\/v1\/(?:mention|review-comment)\//.test(props.id);
   const model = () => /^model:([^\s/]+)\/(\S+)$/.exec(props.id);
   const agent = () => {
     const match = model();
-    return match ? agentOf(match[1]) : undefined;
+    return match ? agentOf(match[1], props.envId) : undefined;
   };
   const kind = (): MentionKind => {
     if (model()) return "model";

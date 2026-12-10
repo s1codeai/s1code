@@ -19,8 +19,10 @@ export type ListItemProps = {
   hoverIcon?: IconName;
   leading?: JSX.Element;
   description?: JSX.Element;
+  accessory?: JSX.Element;
   trailing?: JSX.Element;
   actions?: JSX.Element;
+  actionsPinned?: boolean;
   tooltip?: JSX.Element;
   tone?: "1" | "2" | "3";
   hint?: JSX.Element;
@@ -62,7 +64,7 @@ export function ListItem(props: ListItemProps) {
 
 function ListButton(props: ListItemProps) {
   const hovered = signal(false);
-  const showActions = () => props.actions !== undefined && (hovered() || isNarrow());
+  const showActions = () => props.actions !== undefined && (hovered() || isNarrow() || props.actionsPinned === true);
   return (
     <BaseButton
       ref={props.buttonRef}
@@ -109,6 +111,7 @@ function ListButton(props: ListItemProps) {
           {props.description}
         </View>
       </If>
+      {props.accessory}
       <If when={showActions()}>
         <View class="shrink-0 flex-row items-center">{props.actions}</View>
       </If>

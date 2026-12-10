@@ -31,6 +31,7 @@ for (const locale of ["en", "zh-CN"]) {
     await thumbnail.screenshot({ path: testInfo.outputPath("thumbnail.png") });
     await expect(worked).not.toContainText(/failed|失败/i);
     await worked.click();
+    await openSegments(page);
     await expect(page.getByTestId("conversation").getByText(locale === "en" ? /exit 1/ : /退出码 1/)).toBeVisible();
     const tasks = page.getByRole("button", { name: locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure" });
     const searchRow = page.getByRole("button", { name: locale === "en" ? "Searched parser documentation" : "搜索 parser documentation", exact: true });
@@ -98,7 +99,7 @@ for (const locale of ["en", "zh-CN"]) {
   });
 }
 
-test("streaming keeps one command row and preserves its disclosure until cancellation", async ({ page }) => {
+test("a streaming command stays folded until opened, follows its output, and the working row lasts until cancellation", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(page.getByTestId("agent-menu")).toBeVisible();
@@ -110,21 +111,28 @@ test("streaming keeps one command row and preserves its disclosure until cancell
   await page.locator("textarea").fill("Stream the test output");
   await page.getByTestId("new-send").click();
   const running = page.getByRole("button", { name: /Running cargo test/ });
+  const output = page.getByText(/batch_\d+::parser_/);
+  const working = page.getByTestId("working").filter({ visible: true });
   await expect(running).toHaveCount(1);
-  await expect(page.getByText(/batch_2::parser_/).last()).toBeVisible();
+  await expect(running).toHaveAttribute("aria-expanded", "false");
+  await expect(output).toHaveCount(0);
+  await expect(working).toBeVisible();
+  await expect(working).toContainText("Working for");
   await expect(page.getByTestId("conversation").getByText("cargo test", { exact: true }).filter({ visible: true })).toHaveCount(1);
   const original = await running.elementHandle();
   await running.focus();
   await running.press("Enter");
-  await expect(running).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByText(/batch_2::parser_/)).toHaveCount(0);
+  await expect(running).toHaveAttribute("aria-expanded", "true");
+  await expect(output.last()).toBeVisible();
   await running.press("Space");
-  await expect(page.getByText(/batch_4::parser_/).last()).toBeVisible();
+  await expect(running).toHaveAttribute("aria-expanded", "false");
+  await expect(output).toHaveCount(0);
   await expect(running).toHaveCount(1);
   expect(await original?.evaluate((element) => element.isConnected)).toBe(true);
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByTestId("worked")).toBeVisible();
   await expect(running).toHaveCount(0);
+  await expect(working).toHaveCount(0);
 });
 
 test("a terminal error stays visible when its trace is folded", async ({ page }) => {
@@ -138,7 +146,7 @@ test("a terminal error stays visible when its trace is folded", async ({ page })
   await page.getByTestId("model-error").click();
   await page.locator("textarea").fill("检查失败状态");
   await page.getByTestId("new-send").click();
-  const outcome = page.getByTestId(/^step-itm_/);
+  const outcome = page.getByTestId(/^step-itm_/).filter({ visible: true });
   await expect(page.getByTestId("worked")).toHaveAttribute("aria-expanded", "false");
   await expect(outcome).toHaveCount(1);
   await expect(outcome).toContainText(/[\u3400-\u9fff]/);
@@ -182,6 +190,12 @@ async function startScenario(page: Page, model: string, prompt: string) {
   await page.getByTestId("new-send").click();
 }
 
+async function openSegments(page: Page) {
+  const folded = page.getByTestId("conversation").locator('[data-testid="trace-segment"][aria-expanded="false"]').filter({ visible: true });
+  await expect(folded.first()).toBeVisible();
+  for (let left = await folded.count(); left > 0; left = await folded.count()) await folded.first().click();
+}
+
 async function expandWorked(worked: Locator) {
   await expect(worked).toHaveAttribute("aria-expanded", "false", { timeout: 15000 });
   await worked.click();
@@ -221,7 +235,7 @@ test("delegated results expand in place and keep their state when the right pane
   await expect(task).toHaveAttribute("aria-expanded", "true");
   await expect(task).toContainText("Whitespace around the");
   await expect(task).not.toContainText("**");
-  await expect(transcript.getByText(/^Reviewed all three cases\./)).toHaveCount(1);
+  await expect(transcript.getByText(/^Reviewed all three cases\./).filter({ visible: true })).toHaveCount(1);
   expect(await title.boundingBox()).toEqual(titleBefore);
   const expanded = await result.boundingBox();
   expect(expanded?.x).toBe(previewBefore.x);
@@ -231,7 +245,7 @@ test("delegated results expand in place and keep their state when the right pane
   await page.screenshot({ path: testInfo.outputPath("subagent-full-result.png") });
   await worked.click();
   await expect(task).toHaveCount(0);
-  await expect(transcript.getByTestId("trace-segment")).toHaveCount(0);
+  await expect(transcript.getByTestId("trace-segment").filter({ visible: true })).toHaveCount(0);
   await expandWorked(worked);
   await expect(task).toHaveAttribute("aria-expanded", "true");
   await page.getByTestId("toggle-workbench").click();

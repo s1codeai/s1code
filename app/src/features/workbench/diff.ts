@@ -2,8 +2,8 @@ import { computed, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { json, persisted } from "../../lib/persisted";
 import { latest, watch } from "../../lib/reactive";
-import { currentItemIds, currentThread, currentTurns, item } from "../../store/selection";
-import { isOnline, rootOf, settings, threadKey } from "../../store/session";
+import { currentEnvId, currentItemIds, currentThread, currentTurns, item } from "../../store/selection";
+import { isOnline, LOCAL, rootOf, settingsIn, threadKey } from "../../store/session";
 import type { DiffScope, FailureCode, GitCommitView, GitDiffOptions, GitDiffView, ItemView, ThreadView } from "../../store/types";
 import { gitCommits, gitDiff, gitRefs } from "../../store/workbench";
 import { gitRevision } from "./git";
@@ -22,12 +22,14 @@ export const tree = persisted("diff-options", { tree: false }, json((data) => {
 }));
 export const wrapOverride = signal<boolean | null>(null);
 export const whitespaceOverride = signal<boolean | null>(null);
-export const wrapLines = () => wrapOverride() ?? settings().diff.wrapLines;
-export const ignoreWhitespace = () => whitespaceOverride() ?? settings().diff.ignoreWhitespace;
+export const diffEnvironment = () => currentEnvId() ?? LOCAL;
+export const diffSettings = () => settingsIn(diffEnvironment()).diff;
+export const wrapLines = () => wrapOverride() ?? diffSettings().wrapLines;
+export const ignoreWhitespace = () => whitespaceOverride() ?? diffSettings().ignoreWhitespace;
 
 export function trackDiffDefaults() {
-  watch(computed(() => settings().diff.ignoreWhitespace), () => whitespaceOverride.set(null));
-  watch(computed(() => settings().diff.wrapLines), () => wrapOverride.set(null));
+  watch(computed(() => [diffEnvironment(), diffSettings().ignoreWhitespace].join(":")), () => whitespaceOverride.set(null));
+  watch(computed(() => [diffEnvironment(), diffSettings().wrapLines].join(":")), () => wrapOverride.set(null));
 }
 
 const result = signal<Loaded | null>(null);

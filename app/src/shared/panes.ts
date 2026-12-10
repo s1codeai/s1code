@@ -1,7 +1,6 @@
 import { signal } from "nsh";
 import { json, persisted } from "../lib/persisted";
 import { currentThreadId } from "../store/selection";
-import { LOCAL } from "../store/session";
 import type { PullRequestView, ThreadIssueView, ThreadRef } from "../store/types";
 
 export type WorkbenchPane =
@@ -318,7 +317,7 @@ export function replaceTerminalPane(oldId: string, newId: string) {
   saveThreadWorkbench();
 }
 
-export function openSideChat(threadId: string, envId: string = LOCAL, parentThreadId?: string | null) {
+export function openSideChat(threadId: string, envId: string, parentThreadId?: string | null) {
   openWorkbenchPane({ id: `chat:${threadId}`, kind: "chat", envId, threadId }, parentThreadId);
 }
 

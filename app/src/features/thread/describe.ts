@@ -92,6 +92,13 @@ function firstLine(text: string): string {
   return text.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "";
 }
 
+export function thoughtLine(text: string): string {
+  const heading = Array.from(text.matchAll(/^\*\*(.+?)\*\*\s*$/gm)).at(-1)?.[1]?.trim();
+  if (heading) return heading;
+  const line = firstLine(text).replace(/^#+\s+/, "");
+  return /^.+?[.!?。！？](?=\s|$)/.exec(line)?.[0] ?? line;
+}
+
 const delegationStatuses: Record<SubagentStatus, { text: () => string; tone: TrailerTone }> = {
   dispatched: { text: () => t("delegation.dispatched"), tone: "4" },
   queued: { text: () => t("delegation.queued"), tone: "4" },
@@ -175,7 +182,10 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
   const outcomeTone = item.status === "failed" ? "destructive" : "4";
   switch (item.kind) {
     case "thought": {
-      if (live) return { verb: t("step.thinking"), live: true, expandable: item.text.length > 0 };
+      if (live) {
+        const preview = expanded ? "" : thoughtLine(item.text);
+        return { verb: t("step.thinking"), object: preview || undefined, live: true, expandable: item.text.length > 0 };
+      }
       if (item.durationMs != null && item.durationMs >= 1000) {
         return { verb: t("step.thought"), object: formatDuration(item.durationMs), live: false, expandable: item.text.length > 0 };
       }
@@ -280,7 +290,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       const status = delegationStatus(child);
       return {
         verb: actionVerb("delegate", live),
-        who: agentName(item.agentId),
+        who: agentName(item.agentId, childFor(item)?.envId ?? currentThread()?.envId ?? ""),
         object: item.target,
         trailer: status.text,
         trailerTone: status.tone,
@@ -332,10 +342,15 @@ function countLabel(item: ItemView): CountLabel {
 
 const summaryParts = 3;
 
-export function exploredSummary(items: ItemView[], approval?: ApprovalView, ended = false): StepText {
+export function activeItem(items: ItemView[], approval?: ApprovalView, ended = false): ItemView | undefined {
   const waiting = approval && items.find((item) => item.itemId === approval.itemId);
-  const active = waiting ?? (!ended && items.findLast((item) =>
-    item.kind !== "plan" && (item.status === "running" || item.status === "pending")));
+  if (waiting || ended) return waiting;
+  return items.findLast((item) => item.kind !== "plan" && (item.status === "running" || item.status === "pending"));
+}
+
+export function exploredSummary(items: ItemView[], approval?: ApprovalView, ended = false): StepText {
+  const active = activeItem(items, approval, ended);
+  const waiting = active !== undefined && active.itemId === approval?.itemId;
 
   const failures = items.filter((item) => failedItem(item) ||
     (item.kind === "delegation" && childStatus(item) === "failed")).length;
@@ -344,8 +359,9 @@ export function exploredSummary(items: ItemView[], approval?: ApprovalView, ende
     const label = describeItem(active, waiting ? approval : undefined);
     return { ...label, expandable: true, trailer: failure ?? label.trailer, trailerTone: failure ? "destructive" : label.trailerTone };
   }
+  const tools = items.filter((item) => item.kind !== "thought");
   const counts = new Map<CountLabel, number>();
-  for (const item of items) {
+  for (const item of tools.length > 0 ? tools : items) {
     const key = countLabel(item);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }

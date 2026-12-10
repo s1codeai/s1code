@@ -6,15 +6,24 @@ function missingKeys(texts: string[]): string[] {
   return texts.filter((text) => text.startsWith("en.") || text.startsWith("zh-CN."));
 }
 
-test("a completed fake turn ends with a collapsed turn, the answer and its files", async () => {
+async function newChatInSandbox(app: App, zh: boolean) {
+  const command = zh ? "在 sandbox 中新建对话" : "New chat in sandbox";
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-search");
+  await app.type("id:search-command", "sandbox");
+  await app.press(`id:search-dialog >> text:${command}`);
+  await app.waitFor("id:search-dialog", { state: "gone" });
+}
+
+test("a completed fake turn ends with a collapsed turn and the answer, without a file card", async () => {
   const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
-  await app.waitFor("id:file-list");
+  await app.waitFor("id:copy-answer");
   const texts = app.texts();
   expect(texts).toContain("fix parser");
-  expect(texts).toContain("fix parser");
-  expect(texts).toContain("1 file changed");
-  expect(texts).toContain("src/parser.rs");
+  expect(texts).not.toContain("1 file changed");
+  expect(app.count("id:file-list")).toBe(0);
+  expect(app.count("id:working")).toBe(0);
   expect(app.shows("id:context-ring")).toBe(true);
   const ring = app.layout("id:context-ring")!;
   const sendButton = app.layout("id:send")!;
@@ -32,21 +41,29 @@ test("a completed fake turn ends with a collapsed turn, the answer and its files
   expect(missingKeys(texts)).toEqual([]);
 });
 
-test("expanding the turn shows individual tool rows on either side of prose", async () => {
+test("expanding the turn shows prose between segment summaries, and each summary opens its steps", async () => {
   const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("id:worked");
   await app.press("id:worked");
-  expect(app.count("id:trace-segment")).toBe(0);
+  await app.waitFor("text:Read 1 file, Searched 1 time");
+  expect(app.count("id:trace-segment")).toBe(2);
+  const folded = app.texts();
+  for (const expected of ["Thought", "Tasks 3/3", "Edited 1 file, Ran 1 command"]) {
+    expect(folded).toContain(expected);
+  }
+  expect(folded.some((text) => text.includes("The test expects keys and values to be trimmed"))).toBe(true);
+  expect(folded).not.toContain("cargo test");
+  await app.press("text:Read 1 file, Searched 1 time");
+  await app.waitFor("text:2 matches in 2 files");
+  expect(app.texts()).toContain("Searched");
+  await app.press("text:Edited 1 file, Ran 1 command");
+  await app.waitFor("text:cargo test");
   const texts = app.texts();
-  for (const expected of ["Thought", "Tasks 3/3", "Edited", "parser.rs", "Ran", "cargo test", "+1", "−1"]) {
+  for (const expected of ["Edited", "parser.rs", "Ran", "+1", "−1"]) {
     expect(texts).toContain(expected);
   }
-  expect(texts.some((text) => text.includes("The test expects keys and values to be trimmed"))).toBe(true);
   expect(texts.filter((text) => /^\d+ steps?$/.test(text)).length).toBe(0);
   expect(texts).not.toContain("+0");
-  await app.waitFor("text:Read");
-  expect(app.texts()).toContain("Searched");
-  expect(app.texts()).toContain("2 matches in 2 files");
   await app.press("text:cargo test");
   await app.waitUntil(() => app.texts().some((text) => text.includes("trims_key_and_value")), { timeout: 3000 });
   expect(missingKeys(app.texts())).toEqual([]);
@@ -116,7 +133,7 @@ test("the live conversation is translated", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN" } });
   await app.waitFor("text:用时", { timeout: 10000 });
   const texts = app.texts();
-  for (const expected of ["sandbox", "1 个文件已更改", "新对话", "搜索", "工作区"]) {
+  for (const expected of ["sandbox", "新对话", "搜索", "工作区"]) {
     expect(texts).toContain(expected);
   }
   expect(app.accessibility("id:nav-settings")?.label).toBe("设置");
@@ -124,7 +141,10 @@ test("the live conversation is translated", async () => {
   expect(texts).not.toContain("审批");
   expect(missingKeys(texts)).toEqual([]);
   await app.press("id:worked");
-  expect(app.count("id:trace-segment")).toBe(0);
+  await app.waitFor("text:读取 1 个文件，搜索 1 次");
+  await app.press("text:读取 1 个文件，搜索 1 次");
+  await app.press("text:编辑 1 个文件，运行 1 条命令");
+  await app.waitFor("text:2 个文件 2 处匹配");
   for (const expected of ["已思考", "任务 3/3", "编辑", "运行", "2 个文件 2 处匹配"]) {
     expect(app.texts()).toContain(expected);
   }
@@ -378,8 +398,10 @@ test("the sidebar omits cross-thread approval inbox and the workbench resizes an
 
 test("the right panel and its tabs come back after a reload", async () => {
   const first = await open("./App.tsx", { ...wide, storage: {} });
-  await first.waitFor("id:review-files", { timeout: 10000 });
-  await first.press("id:review-files");
+  await first.waitFor("id:worked", { timeout: 10000 });
+  await first.press("id:toggle-workbench");
+  await first.waitFor("id:workbench-launcher");
+  await first.press("id:launch-changes");
   await first.waitFor("id:diff-panel");
   await first.waitUntil(() => (first.storage()["workbench-by-thread"] ?? "").includes('"open":true'));
   const reloaded = await open("./App.tsx", { ...wide, storage: first.storage() });
@@ -475,7 +497,7 @@ test("closing the window keeps the app running until it is reopened", async () =
 for (const locale of ["en", "zh-CN"]) {
   test(`a starter fills the roomy new chat composer in ${locale}`, async () => {
     const app = await open("./App.tsx", { ...wide, storage: { locale } });
-    await app.waitFor("id:file-list");
+    await app.waitFor("id:worked", { timeout: 10000 });
     await app.press("id:nav-new");
     await app.waitFor("id:new-starters");
     await app.waitFor("id:new-git-initialize");
@@ -583,9 +605,9 @@ test("the new side chat shortcut carries selected file lines and closing the uns
 for (const locale of ["en", "zh-CN"]) {
   test(`a real fake turn accepts or denies an approval in ${locale}`, async () => {
     const app = await open("./App.tsx", { ...wide, storage: { locale } });
-    await app.waitFor("id:file-list");
+    await app.waitFor("id:copy-answer", { timeout: 10000 });
     if (locale === "en") await app.setViewport(360, 720);
-    const files = app.layout("id:file-list");
+    const answer = app.layout("id:answer-row");
     if (locale === "en") await app.press("id:open-drawer");
     await app.press("id:nav-new");
     await app.type("id:new-input", "Check the parser again");
@@ -593,11 +615,11 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:approval-dock", { timeout: 12000 });
     const panel = app.layout("id:approval-dock");
     const composer = app.layout("id:composer-bar");
-    if (!panel || !files || !composer) throw new Error("Review panel missing");
-    expect(panel.x).toBe(files.x);
-    expect(panel.width).toBe(files.width);
-    expect(composer.x).toBe(files.x - 13);
-    expect(composer.width).toBe(files.width + 26);
+    if (!panel || !answer || !composer) throw new Error("Review panel missing");
+    expect(panel.x).toBe(answer.x);
+    expect(panel.width).toBe(answer.width);
+    expect(composer.x).toBe(answer.x - 13);
+    expect(composer.width).toBe(answer.width + 26);
     const deny = locale === "zh-CN";
     expect(app.texts()).toContain(deny ? "拒绝" : "Allow once");
     await app.press(deny ? "id:approval-deny" : "id:approval-once");
@@ -676,12 +698,11 @@ for (const locale of ["en", "zh-CN"]) {
     const zh = locale === "zh-CN";
     const none = zh ? "无工作区" : "No workspace";
     const prompt = zh ? "随便聊聊旅行计划" : "Chat about weekend plans";
-    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
-    await app.press("id:nav-new");
+    await newChatInSandbox(app, zh);
     await app.waitFor("id:new-starters");
     await app.waitFor("id:new-git-initialize");
     await app.press("id:new-project-menu");
-    await app.press("id:new-no-workspace");
+    await app.press("id:new-no-workspace-local");
     await app.waitFor(`id:new-status-line >> text:${none}`);
     expect(app.shows("id:new-starters")).toBe(false);
     await app.type("id:new-input", prompt);
@@ -698,6 +719,24 @@ for (const locale of ["en", "zh-CN"]) {
   });
 }
 
+test("a new chat starts in the project of the chat being viewed", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { locale: "en" } });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-project-menu");
+  await app.press("id:new-no-workspace-local");
+  await app.waitFor("id:new-status-line >> text:No workspace");
+  await app.type("id:new-input", "Scratch question");
+  await app.press("id:new-send");
+  await app.waitFor("id:thread-title >> text:Scratch question", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-project-menu >> text:No workspace");
+  await app.press("id:sidebar >> text:fix parser");
+  await app.waitFor("id:thread-title >> text:fix parser");
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-project-menu >> text:sandbox");
+});
+
 for (const locale of ["en", "zh-CN"]) {
   test(`rewinding to a message returns its prompt to the composer in ${locale}`, async () => {
     const zh = locale === "zh-CN";
@@ -705,8 +744,7 @@ for (const locale of ["en", "zh-CN"]) {
     const entry = `label:${zh ? "从这里编辑" : "Edit from here"}`;
     const app = await open("./App.tsx", { ...wide, storage: { locale } });
     const ready = () => app.shows(entry) && app.enabled(entry);
-    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
-    await app.press("id:nav-new");
+    await newChatInSandbox(app, zh);
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
     await app.waitFor("id:approval-dock", { timeout: 15000 });
@@ -728,8 +766,7 @@ for (const locale of ["en", "zh-CN"]) {
   test(`clear arms a fresh session that the next message starts in ${locale}`, async () => {
     const zh = locale === "zh-CN";
     const app = await open("./App.tsx", { ...wide, storage: { locale } });
-    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
-    await app.press("id:nav-new");
+    await newChatInSandbox(app, zh);
     await app.type("id:new-input", zh ? "清空前的问题" : "Question before clearing");
     await app.press("id:new-send");
     await app.waitFor("id:approval-dock", { timeout: 15000 });
@@ -991,6 +1028,7 @@ test("Usage follows Providers and saves and removes a price override", async () 
   expect(app.layout("id:settings-nav-usage")!.y).toBeLessThan(app.layout("id:settings-nav-chat")!.y);
   await app.type("id:settings-search", "price overrides");
   await app.press("id:settings-result-usage.group.prices");
+  await app.waitUntil(() => app.enabled("id:usage-price-add"));
   await app.press("id:usage-price-add");
   await app.type("id:usage-price-model", "example-test-model");
   await app.type("id:usage-price-input", "1.25");

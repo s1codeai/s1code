@@ -18,17 +18,20 @@ export type SettingEntry = {
   label: (locale?: SettingsLocale) => string;
   context?: string;
   terms: (locale: SettingsLocale) => string[];
+  projectScoped?: boolean;
   open?: () => void;
 };
 
 export function settingText(
   key: string,
-  options: { scope?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: string[]; keywords?: string[] } = {},
+  options: { scope?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: string[]; keywords?: string[]; projectScoped?: boolean; open?: () => void } = {},
 ): SettingEntry {
   return {
     id: options.scope ? `${key}-${options.scope}` : key,
     label: (locale) => options.label ?? translate(key, locale ? { ...options.args, locale } : options.args),
     context: options.context,
+    projectScoped: options.projectScoped,
+    open: options.open,
     terms: (locale) => [translate(key, { ...options.args, locale }), ...(options.aliases ?? []).map((alias) => translate(alias, { locale })), ...(options.keywords ?? [])],
   };
 }

@@ -1,10 +1,11 @@
 import { Client } from "s1-native";
-import { currentEnvId, currentThreadId, openThread, preferredProject, setPreferredProject, startNewThread } from "./selection";
+import { currentEnvId, currentThreadId, openThread, preferredProject, setNewThreadTarget, setPreferredProject, startNewThread } from "./selection";
 import { EFFORT_LEVELS, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE, settings } from "./session";
 import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export const composerDrafts = {
+  key: (envId: string, threadId: string) => Client.draftKey(envId, threadId),
   restore: (json: string) => Client.draftsRestore(json),
   snapshot: () => Client.draftsSnapshot(),
   text: (threadId: string) => Client.draftText(threadId),
@@ -80,7 +81,7 @@ export function sendMessage(
   threadId: string,
   text: string,
   freshContext = false,
-  context = composerDrafts.context(threadId, text),
+  context = composerDrafts.context(composerDrafts.key(envId, threadId), text),
 ): Promise<ActionResult> {
   return Client.sendMessage(envId, threadId, text, freshContext, context);
 }
@@ -111,23 +112,23 @@ export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
   return result;
 }
 
-export async function addProjectAt(path: string, envId: string = LOCAL): Promise<ActionResult> {
+export async function addProjectAt(path: string, envId: string): Promise<ActionResult> {
   const result = await Client.createProject(envId, path);
-  if (result.ok && result.id) setPreferredProject(result.id);
+  if (result.ok && result.id) setNewThreadTarget({ envId, projectId: result.id });
   return result;
 }
 
 export async function addProject(title: string): Promise<ActionResult | null> {
   const path = await Client.pickFolder(title);
-  return path ? addProjectAt(path) : null;
+  return path ? addProjectAt(path, LOCAL) : null;
 }
 
-export function cloneProject(remote: string, destination: string, title: string): Promise<ActionResult> {
-  return Client.startProjectClone(LOCAL, remote, destination, title, Date.now());
+export function cloneProject(envId: string, remote: string, destination: string, title: string): Promise<ActionResult> {
+  return Client.startProjectClone(envId, remote, destination, title, Date.now());
 }
 
-export const createNamedProject = (name: string) => Client.createNamedProject(LOCAL, name);
-export const lookupSourceRepository = (repository: string) => Client.lookupSourceRepository(LOCAL, repository);
+export const createNamedProject = (envId: string, name: string) => Client.createNamedProject(envId, name);
+export const lookupSourceRepository = (envId: string, repository: string) => Client.lookupSourceRepository(envId, repository);
 
 export function cancelProjectClone(project: ProjectView): Promise<ActionResult> {
   return Client.cancelProjectClone(project.envId, project.projectId);
@@ -137,7 +138,7 @@ export function retryProjectClone(project: ProjectView): Promise<ActionResult> {
   return Client.retryProjectClone(project.envId, project.projectId);
 }
 
-export async function ensureScratchProject(envId: string = LOCAL): Promise<ActionResult> {
+export async function ensureScratchProject(envId: string): Promise<ActionResult> {
   const result = await Client.ensureScratchProject(envId);
   if (result.ok && result.id && preferredProject() === NO_WORKSPACE) setPreferredProject(result.id);
   return result;
@@ -145,18 +146,18 @@ export async function ensureScratchProject(envId: string = LOCAL): Promise<Actio
 
 const EFFORT_SUFFIX = new RegExp(` \\((?:${EFFORT_LEVELS.join("|")})\\)$`, "i");
 
-function readableTokens(text: string): string {
+function readableTokens(text: string, envId: string): string {
   return plainContextText(text)
     .replace(/\[([^[\]\n]{0,512})\]\(\.\/[^)\s]+\)/g, "$1")
     .replace(/model:([^\s/]+)\/(\S+)/g, (token: string, agentId: string, modelId: string) => {
-      const name = modelOf(agentOf(agentId), modelId)?.name;
+      const name = modelOf(agentOf(agentId, envId), modelId)?.name;
       return name ? name.replace(EFFORT_SUFFIX, "") : token;
     })
     .replace(/\s+/g, " ");
 }
 
-function titleFrom(text: string): string {
-  const line = readableTokens(text.trim().split("\n")[0] ?? "").trim();
+function titleFrom(text: string, envId: string): string {
+  const line = readableTokens(text.trim().split("\n")[0] ?? "", envId).trim();
   return line.length > 60 ? `${line.slice(0, 57)}...` : line;
 }
 
@@ -180,7 +181,7 @@ export async function createThreadFromDraft(choice: ThreadChoice, text: string):
     model: choice.model,
     effort: choice.effort,
     serviceTier: choice.serviceTier,
-    title: titleFrom(text),
+    title: titleFrom(text, choice.envId),
     initialMessage: text,
     workspace: choice.workspace,
   });

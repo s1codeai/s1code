@@ -1,22 +1,51 @@
 import { signal } from "nsh";
 import { Client } from "s1-native";
-import { LOCAL, settings } from "./session";
+import { eachEnvironment, LOCAL, settingsIn } from "./session";
 import type { ThreadView, WorktreeBulkEntryView, WorktreeCleanupReportView, WorktreeCleanupRulesView, WorktreeDiskPressureView } from "./types";
 
-export const worktreeDiskPressure = signal<WorktreeDiskPressureView | null>(null);
-Client.onWorktreeDiskPressure(LOCAL, (pressure) => worktreeDiskPressure.set(pressure ?? null));
+function perEnvironment<T>() {
+  const store = signal<Record<string, T>>({});
+  return {
+    all: () => store(),
+    put(envId: string, value: T | null | undefined) {
+      const next = { ...store() };
+      if (value) next[envId] = value;
+      else delete next[envId];
+      store.set(next);
+    },
+  };
+}
 
-export const worktreeCleanupReport = signal<WorktreeCleanupReportView | null>(null);
-Client.onWorktreeCleanup(LOCAL, (report) => worktreeCleanupReport.set(report ?? null));
+const diskPressure = perEnvironment<WorktreeDiskPressureView>();
+const cleanupReports = perEnvironment<WorktreeCleanupReportView>();
 
-export const managedWorktrees = (refreshSizes = false) => Client.managedWorktrees(LOCAL, refreshSizes);
-export const removeWorktree = (path: string) => Client.removeWorktree(LOCAL, path);
-export const previewBulkWorktrees = (projectId: string) => Client.previewBulkWorktrees(LOCAL, projectId);
-export const removeBulkWorktrees = (projectId: string, entries: WorktreeBulkEntryView[]) => Client.removeBulkWorktrees(LOCAL, projectId, entries);
-export const clearWorktreeCaches = (path?: string, projectId?: string) => Client.clearWorktreeCaches(LOCAL, path, projectId);
-export const runWorktreeCleanup = () => Client.runWorktreeCleanup(LOCAL);
-export const saveWorktreeCleanup = (patch: Partial<WorktreeCleanupRulesView>) =>
-  Client.updateWorktreeCleanup(LOCAL, { ...settings().worktreeCleanup, ...patch });
+eachEnvironment((envId) => {
+  const stops = [
+    Client.onWorktreeDiskPressure(envId, (pressure) => diskPressure.put(envId, pressure)),
+    Client.onWorktreeCleanup(envId, (report) => cleanupReports.put(envId, report)),
+  ];
+  return () => {
+    for (const stop of stops) stop();
+    diskPressure.put(envId, null);
+    cleanupReports.put(envId, null);
+  };
+});
+
+export const worktreeDiskPressures = () => Object.entries(diskPressure.all()).map(([envId, pressure]) => ({ envId, pressure }));
+export const worktreeCleanupReportIn = (envId: string) => cleanupReports.all()[envId] ?? null;
+export const worktreeCleanupReport = () => worktreeCleanupReportIn(LOCAL);
+
+export const onWorktreeCleanupIn = (envId: string, receive: (report: WorktreeCleanupReportView | null | undefined) => void) =>
+  Client.onWorktreeCleanup(envId, receive);
+
+export const managedWorktrees = (envId: string, refreshSizes = false) => Client.managedWorktrees(envId, refreshSizes);
+export const removeWorktree = (path: string, envId: string) => Client.removeWorktree(envId, path);
+export const previewBulkWorktrees = (envId: string, projectId: string) => Client.previewBulkWorktrees(envId, projectId);
+export const removeBulkWorktrees = (envId: string, projectId: string, entries: WorktreeBulkEntryView[]) => Client.removeBulkWorktrees(envId, projectId, entries);
+export const clearWorktreeCaches = (envId: string, path?: string, projectId?: string) => Client.clearWorktreeCaches(envId, path, projectId);
+export const runWorktreeCleanup = (envId: string) => Client.runWorktreeCleanup(envId);
+export const saveWorktreeCleanup = (envId: string, patch: Partial<WorktreeCleanupRulesView>) =>
+  Client.updateWorktreeCleanup(envId, { ...settingsIn(envId).worktreeCleanup, ...patch });
 
 export const moveToWorktree = (thread: ThreadView) => Client.moveToWorktree(thread.envId, thread.threadId);
 

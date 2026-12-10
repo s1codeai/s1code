@@ -45,7 +45,6 @@ impl Engine {
             .ok_or(ErrorCode::NotARepository)?;
         let _remote = self.runtime_shared().reserve_remote_checkout(&root).await;
         let checkout = self.checkout_lock(&root).lock_owned().await;
-        self.assert_checkout_idle(&root, None).await?;
         let git = self.git_at(&root);
         let branch = repo::current_branch(&root)
             .await
@@ -79,6 +78,20 @@ impl Engine {
             Err(error) => Err(error),
         } {
             tracing::warn!(%error, "could not refresh checkout after repository publication");
+        }
+        match self.store().projects() {
+            Ok(projects) => {
+                for project in projects.into_iter().filter(|project| !project.is_scratch()) {
+                    let workspace = Path::new(&project.workspace_root);
+                    if workspace.starts_with(&root) {
+                        self.refresh_project_repository_identity(&project.project_id, workspace)
+                            .await;
+                    }
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not read projects after repository publication")
+            }
         }
         result
     }

@@ -9,14 +9,13 @@ import { isExpanded, lastToggled } from "./expanded";
 import { AgentText } from "./AgentText";
 import { Bubble } from "./Bubble";
 import { WorktreeSetup } from "./WorktreeSetup";
-import { FileList } from "./FileList";
 import { PlanCard } from "./PlanCard";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
 import { subagentActive } from "./describe";
 import { buildRows, type Gap, type Row } from "./rows";
 import { scopedTestId, ThreadScopeContext, type ThreadScope } from "./scope";
 import { SubagentGroup, SubagentRow } from "./Subagents";
-import { ContextRule, ExploredStep, ItemStep, ThinkingStep, WorkedStep } from "./Steps";
+import { ContextRule, ExploredStep, ItemStep, ThinkingStep, WorkedStep, WorkingStep } from "./Steps";
 
 type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
 
@@ -41,24 +40,24 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
     case "delegates":
       return <SubagentGroup rowKey={as<"delegates">().key} itemIds={as<"delegates">().itemIds} open={as<"delegates">().open} />;
     case "step":
-      return <ItemStep itemId={as<"step">().itemId} nested={as<"step">().nested} />;
+      return <ItemStep itemId={as<"step">().itemId} nested={as<"step">().nested} tail={as<"step">().tail === true} />;
     case "explored":
-      return <ExploredStep rowKey={as<"explored">().key} itemIds={as<"explored">().itemIds} open={as<"explored">().open} />;
+      return <ExploredStep rowKey={as<"explored">().key} itemIds={as<"explored">().itemIds} open={as<"explored">().open} tail={as<"explored">().tail === true} />;
     case "text":
       return <AgentText itemId={as<"text">().itemId} footer={as<"text">().footer} />;
     case "plan":
       return <PlanCard itemId={as<"plan">().itemId} />;
+    case "working":
+      return <WorkingStep startedAt={as<"working">().startedAt} />;
     case "thinking":
       return <ThinkingStep />;
-    case "files":
-      return <FileList files={as<"files">().files} turnId={as<"files">().turnId} footer={as<"files">().footer} />;
     case "rule":
       return <ContextRule itemId={as<"rule">().itemId} />;
   }
 }
 
 function RowView(props: { scope: ThreadScope; row: () => Row; gutter: number }) {
-  const kind = computed<Row["kind"]>((previous) => props.row()?.kind ?? previous ?? "thinking");
+  const kind = computed<Row["kind"]>((previous) => props.row()?.kind ?? previous ?? "working");
   const gap = computed<Gap>((previous) => props.row()?.gap ?? previous ?? 0);
   return (
     <View
@@ -102,7 +101,12 @@ export function Conversation(props: { gutter: number }) {
   let pinned = true;
   let settling = false;
   let reading: { index: number; offset: number } | null = null;
+  let lastScroll: { y: number; height: number } | null = null;
   const follow = signal(true);
+  const pin = (next: boolean) => {
+    pinned = next;
+    follow.set(next);
+  };
   const track = () => {
     void list?.measureScrollPosition().then((position) => {
       if (!settling) reading = position;
@@ -112,17 +116,18 @@ export function Conversation(props: { gutter: number }) {
   let lastBubble = untracked(() => rows().findLast((row) => row.kind === "bubble")?.key);
   effect(() => {
     const thread = scope.threadId();
+    const bubble = rows().findLast((row) => row.kind === "bubble")?.key;
     if (thread !== lastThread) {
       lastThread = thread;
+      lastScroll = null;
       above.set(false);
       below.set(false);
       away.set(false);
+      pin(true);
     }
-    const bubble = rows().findLast((row) => row.kind === "bubble")?.key;
     if (bubble !== lastBubble) {
       lastBubble = bubble;
-      pinned = true;
-      follow.set(true);
+      pin(true);
     }
     void Promise.resolve().then(() => {
       if (pinned) list?.scrollToEnd({ animated: false });
@@ -133,9 +138,8 @@ export function Conversation(props: { gutter: number }) {
   watch(lastToggled, (toggle) => {
     if (!toggle || toggle.serial <= seen || toggle.threadId !== scope.threadId()) return;
     const kept = reading;
-    pinned = false;
     settling = true;
-    follow.set(false);
+    pin(false);
     void list
       ?.measureScrollPosition()
       .then((after) => {
@@ -172,10 +176,14 @@ export function Conversation(props: { gutter: number }) {
         }}
         onScroll={(event) => {
           const remaining = event.contentSize.height - event.offset.y - event.size.height;
+          const previous = lastScroll;
+          lastScroll = { y: event.offset.y, height: event.contentSize.height };
           away.set(remaining > 240);
           if (!settling) {
-            pinned = remaining <= pinSlack;
-            follow.set(pinned);
+            const scrolledUp = previous !== null && event.offset.y < previous.y - 1 && event.contentSize.height >= previous.height - 1;
+            if (remaining <= pinSlack) pin(true);
+            else if (scrolledUp) pin(false);
+            else if (pinned) list?.scrollToEnd({ animated: false });
           }
           above.set(event.offset.y > 1);
           below.set(remaining > 1);
@@ -198,7 +206,10 @@ export function Conversation(props: { gutter: number }) {
             iconSize={16}
             label={t("thread.scrollToBottom")}
             tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
-            onPress={() => list?.scrollToEnd({ animated: true })}
+            onPress={() => {
+              pin(true);
+              list?.scrollToEnd({ animated: true });
+            }}
             testID={scopedTestId(scope, "scroll-bottom")}
           />
         </View>

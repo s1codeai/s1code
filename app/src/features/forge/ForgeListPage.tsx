@@ -3,9 +3,9 @@ import { t } from "nsh/i18n";
 import { browseForge } from "../../store/forge";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { localEnvironment, localOnline, workspaces } from "../../store/session";
+import { environments, workspaces } from "../../store/session";
 import type { ForgeEntryView, ForgeListFailureReason, ForgeListKind, ForgeListOptions, ForgeListView } from "../../store/types";
-import { DiffCounts } from "../thread/FileList";
+import { DiffCounts } from "../../shared/DiffCounts";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -23,7 +23,7 @@ import { pullRequestTone } from "../thread/PullRequests";
 import { issueStateName } from "../workbench/IssuePanel";
 import { ForgeFilters, ForgeHost, ForgeSort, ForgeViews } from "./Controls";
 import { ForgeChecks, ForgeDetail } from "./Details";
-import { listTitle, preferences, viewKey } from "./preferences";
+import { listTitle, machineLabel, preferences, repositoryKey, viewKey } from "./preferences";
 
 const failedLabels: Record<ForgeListFailureReason, () => string> = {
   missingTool: () => t("prThread.missingTool"),
@@ -134,6 +134,7 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
   };
   const metadata = () => [
     `${props.row.target.repository} #${props.row.target.number}`,
+    machineLabel(props.row.target.envId),
     props.row.author,
     props.row.issueState ? issueStateName(props.row.issueState) : null,
     props.row.labels.join(", "),
@@ -164,6 +165,9 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
 }
 
 const needsSignIn = (reason: ForgeListFailureReason) => reason === "missingTool" || reason === "unauthenticated";
+const onlineIds = () => environments().filter((env) => env.connection === "online").map((env) => env.envId);
+const anyOnline = () => onlineIds().length > 0;
+const anyConnecting = () => environments().some((env) => env.connection === "connecting");
 
 export function ForgeListPage(props: { kind: ForgeListKind }) {
   const options = () => preferences[props.kind].options();
@@ -175,9 +179,10 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
     settle.after(250, () => settled.set(value));
     return settle.cancel;
   });
-  const request = computed(() => localOnline() ? {
+  const request = computed(() => anyOnline() ? {
     options: settled(),
-    key: JSON.stringify([viewKey(settled()), workspaces().map((project) => [project.projectId, project.workspaceRoot, project.name])]),
+    key: JSON.stringify([viewKey(settled()), onlineIds(),
+      workspaces().map((project) => [project.envId, project.projectId, project.workspaceRoot, project.name])]),
   } : null);
   const result = resource(request, ({ options }) => browseForge(options));
   const appended = signal<{ key: string; value: ForgeListView } | null>(null);
@@ -206,16 +211,16 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
   const pick = (row: ForgeEntryView) => selected.set(row);
   const close = () => selected.set(null);
   const hosts = () => [...new Set(data()?.repositories.map((repo) => repo.host) ?? [])];
-  const pendingList = () => localEnvironment()?.connection === "connecting"
-    || (localOnline() && result.loading() && !data()?.rows.length);
+  const pendingList = () => (!anyOnline() && anyConnecting())
+    || (anyOnline() && result.loading() && !data()?.rows.length);
   const state = (): EmptyKind => {
     const page = data();
-    if (!localOnline()) return "offline";
+    if (!anyOnline()) return "offline";
     if (!page || page.error) return "error";
     if (page.failures.length) return page.failures.every((failure) => needsSignIn(failure.reason)) ? "auth" : "error";
     if (!page.projectCount && props.kind === "pullRequests") return "projects";
     if (!page.repositories.length) return "trackers";
-    if (props.kind === "issues" && page.repositories.every((repo) => settled().excludedProjects.includes(repo.projectId))) return "hidden";
+    if (props.kind === "issues" && page.repositories.every((repo) => settled().excludedProjects.includes(repositoryKey(repo)))) return "hidden";
     if (settled().query.trim()) return "results";
     const filter = settled();
     if (filter.projectId || filter.excludedProjects.length || filter.host || filter.state !== "open"
@@ -223,10 +228,10 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
       || filter.author || filter.assignee || filter.labels.some(Boolean)) return "filtered";
     return "empty";
   };
-  const showList = () => localOnline() && Boolean(data()?.rows.length);
+  const showList = () => anyOnline() && Boolean(data()?.rows.length);
   const title = () => listTitle[props.kind]();
   const refreshControl = () => <IconButton icon="refresh" label={t("forge.refresh")} testID="forge-refresh" tip
-    disabled={!localOnline() || result.loading() || more.busy()} onPress={refresh} />;
+    disabled={!anyOnline() || result.loading() || more.busy()} onPress={refresh} />;
   return (
     <View class="relative h-full min-w-0 flex-1 flex-col bg-background" testID={`forge-page-${props.kind}`}>
       <MainTitleBar>
@@ -263,7 +268,7 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
                 <If when={data()?.failures.length || data()?.error}>
                   <View class="mx-1 my-2 gap-1 rounded-lg border border-line-1 bg-raised p-2.5" testID="forge-partial-error">
                     <Txt tone="warning" size="small">{t("forge.partialError")}</Txt>
-                    <Each of={data()?.failures ?? []} key={(failure) => failure.repository.projectId}>
+                    <Each of={data()?.failures ?? []} key={(failure) => repositoryKey(failure.repository)}>
                       {(failure) => <Txt tone="3" size="small">{t("forge.repositoryFailure", { repository: failure().repository.name, reason: failedLabels[failure().reason]() })}</Txt>}
                     </Each>
                     <View class="flex-row gap-1">

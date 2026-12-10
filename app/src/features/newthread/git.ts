@@ -1,6 +1,6 @@
 import { resource } from "nsh";
 import { newThreadProject } from "../../store/selection";
-import { isLive, isOnline, isScratch } from "../../store/session";
+import { isLive, isOnline, isScratch, projectKey, settingsIn } from "../../store/session";
 import { projectWorktreeOptions } from "../../store/threads";
 import { gitInfoRevision, type GitInitTarget } from "../workbench/git";
 import { pendingClone } from "./CloneProgress";
@@ -12,6 +12,7 @@ export function createNewThreadGitOptions(active = () => true) {
   };
   const loaded = resource(() => {
     const current = project();
+    if (current) settingsIn(current.envId);
     return {
       project: current && isOnline(current.envId) ? current : null,
       revision: gitInfoRevision(),
@@ -19,13 +20,14 @@ export function createNewThreadGitOptions(active = () => true) {
   }, async ({ project }) => {
     if (!project) return null;
     return {
-      projectId: project.projectId,
+      key: projectKey(project),
       options: await projectWorktreeOptions(project).then((value) => value ?? null, () => null),
     };
   });
   const options = () => {
     const found = loaded();
-    return !loaded.loading() && found?.projectId === project()?.projectId ? found?.options : undefined;
+    const current = project();
+    return !loaded.loading() && current && found?.key === projectKey(current) ? found.options : undefined;
   };
   const initTarget = (): GitInitTarget | undefined => {
     const current = project();
@@ -33,5 +35,5 @@ export function createNewThreadGitOptions(active = () => true) {
       ? { envId: current.envId, cwd: current.workspaceRoot }
       : undefined;
   };
-  return { options, initTarget, expected: () => project() !== null, refetch: loaded.refetch };
+  return { options, initTarget, expected: () => project() !== null, loading: loaded.loading, refetch: loaded.refetch };
 }

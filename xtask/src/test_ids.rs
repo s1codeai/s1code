@@ -27,7 +27,7 @@ static BY_TEST_ID: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"getByTestId\(\s*["'`]([A-Za-z0-9_.:-]+)"#).expect("getByTestId pattern")
 });
 
-fn is_test(path: &str) -> bool {
+pub fn is_test(path: &str) -> bool {
     path.ends_with(".test.ts")
         || path.ends_with(".test.tsx")
         || path.ends_with(".spec.ts")
@@ -180,26 +180,11 @@ fn stale(shown: &str, source: &str, known: &BTreeSet<String>) -> Vec<String> {
     found
 }
 
-pub fn check(root: &Path) -> Result<Vec<String>> {
+pub fn test_sources(root: &Path) -> Result<Vec<(String, String)>> {
     let skipped: Vec<_> = SKIPPED.iter().map(|path| root.join(path)).collect();
-    let mut known = BTreeSet::new();
     let mut tests = Vec::new();
-    for path in files(&root.join(APP), &skipped) {
-        let shown = relative(root, &path);
-        if !is_script(&shown) {
-            continue;
-        }
-        let source = fs::read_to_string(&path).with_context(|| format!("reading {shown}"))?;
-        if is_test(&shown) {
-            tests.push((shown, source));
-            continue;
-        }
-        let kind = SourceType::from_path(&path)?;
-        literals(&source, kind, &mut known)
-            .map_err(|message| anyhow::anyhow!("{shown}: {message}"))?;
-    }
-    for start in OUTSIDE_TESTS {
-        for path in files(&root.join(start), &[]) {
+    for start in [APP].iter().chain(OUTSIDE_TESTS.iter()) {
+        for path in files(&root.join(start), &skipped) {
             let shown = relative(root, &path);
             if is_test(&shown) {
                 let source =
@@ -208,7 +193,23 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
             }
         }
     }
-    Ok(tests
+    Ok(tests)
+}
+
+pub fn check(root: &Path) -> Result<Vec<String>> {
+    let skipped: Vec<_> = SKIPPED.iter().map(|path| root.join(path)).collect();
+    let mut known = BTreeSet::new();
+    for path in files(&root.join(APP), &skipped) {
+        let shown = relative(root, &path);
+        if !is_script(&shown) || is_test(&shown) {
+            continue;
+        }
+        let source = fs::read_to_string(&path).with_context(|| format!("reading {shown}"))?;
+        let kind = SourceType::from_path(&path)?;
+        literals(&source, kind, &mut known)
+            .map_err(|message| anyhow::anyhow!("{shown}: {message}"))?;
+    }
+    Ok(test_sources(root)?
         .iter()
         .flat_map(|(shown, source)| stale(shown, source, &known))
         .collect())

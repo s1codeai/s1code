@@ -18,14 +18,15 @@ pub fn config() -> WebSocketConfig {
 pub async fn connect(url: &str) -> Result<Connection, Error> {
     let (socket, _) =
         tokio_tungstenite::connect_async_with_config(url, Some(config()), true).await?;
-    Ok(connection(socket))
+    Ok(connection(socket, ()))
 }
 
-pub fn connection<S: Io>(socket: WebSocketStream<S>) -> Connection {
+pub fn connection<S: Io, H: Send + 'static>(socket: WebSocketStream<S>, hold: H) -> Connection {
     let (rpc, bridge) = tokio::io::duplex(crate::SOCKET_CHUNK);
     let (mut reader, mut writer) = tokio::io::split(bridge);
     let (mut outgoing, mut incoming) = socket.split();
     tokio::spawn(async move {
+        let _hold = hold;
         let uploading = async {
             let mut chunk = vec![0; crate::SOCKET_CHUNK];
             loop {

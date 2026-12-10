@@ -1,7 +1,9 @@
+use std::collections::BTreeSet;
+
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, CallExpression, Expression, JSXAttribute, JSXAttributeName, JSXAttributeValue,
-    JSXChild, JSXExpression, JSXText, TemplateLiteral,
+    JSXChild, JSXExpression, JSXText, ObjectExpression, ObjectPropertyKind, TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -17,10 +19,48 @@ pub struct Located {
     pub text: String,
 }
 
+pub enum Given {
+    Nothing,
+    Names(BTreeSet<String>),
+    Unknown,
+}
+
+pub struct Call {
+    pub at: Located,
+    pub plural: bool,
+    pub given: Given,
+}
+
 #[derive(Default)]
 pub struct FileScan {
     pub keys: Vec<Located>,
+    pub calls: Vec<Call>,
     pub problems: Vec<Located>,
+}
+
+fn names(object: &ObjectExpression<'_>) -> Given {
+    let mut found = BTreeSet::new();
+    for property in &object.properties {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            return Given::Unknown;
+        };
+        let Some(name) = property.key.static_name() else {
+            return Given::Unknown;
+        };
+        let Some(name) = name.as_str() else {
+            return Given::Unknown;
+        };
+        found.insert(name.to_owned());
+    }
+    Given::Names(found)
+}
+
+fn given(call: &CallExpression<'_>, index: usize) -> Given {
+    match call.arguments.get(index) {
+        None => Given::Nothing,
+        Some(Argument::ObjectExpression(object)) => names(object),
+        Some(_) => Given::Unknown,
+    }
 }
 
 pub fn scan(source: &str, kind: SourceType, dynamic_keys: bool) -> FileScan {
@@ -79,6 +119,14 @@ impl Collector<'_> {
             _ => None,
         });
         let span = first.map_or(call.span, |argument| argument.span());
+        if let Some(key) = &key
+            && matches!(name, "t" | "tn")
+        {
+            let plural = name == "tn";
+            let at = self.locate(span.start as usize, key.clone());
+            let given = given(call, if plural { 2 } else { 1 });
+            self.found.calls.push(Call { at, plural, given });
+        }
         match key {
             Some(key) if name == "tn" => {
                 self.key(span, format!("{key}.one"));

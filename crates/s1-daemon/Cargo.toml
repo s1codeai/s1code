@@ -57,6 +57,7 @@ qrcode = { version = "0.14", default-features = false }
 subtle = "2"
 ring = "0.17"
 url = "2"
+percent-encoding = "2"
 serde_urlencoded = "0.7"
 sha2.workspace = true
 hmac.workspace = true

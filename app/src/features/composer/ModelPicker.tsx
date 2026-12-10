@@ -1,7 +1,7 @@
 import { computed, keymap, Scroll, signal, type Signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { agentSettings, saveAgentSettings } from "../../store/settings";
-import { modelName, modelOf, pickerSelection, visibleModels } from "../../store/models";
+import { modelName, modelOf, pickerSelection, visibleModels, type SelectionResolver } from "../../store/models";
 import type { AgentView, ModelSelectionView, ModelView, PermissionMode } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { AgentLogo } from "../../ui/AgentLogo";
@@ -24,6 +24,7 @@ import { permissionHint, permissionLabel, permissionModes, supportedMode } from 
 export type ModelPickerProps = {
   open?: Signal<boolean>;
   offset?: number;
+  envId: string;
   catalog: AgentView[];
   selection?: ModelSelectionView;
   permission?: PermissionMode;
@@ -33,7 +34,7 @@ export type ModelPickerProps = {
   testID: string;
   agentTestID: string;
   triggerLabel?: string;
-  resolveSelection?: typeof pickerSelection;
+  resolveSelection?: SelectionResolver;
   onChoose: (selection: ModelSelectionView) => void;
   onPermission?: (mode: PermissionMode) => void;
 };
@@ -205,17 +206,21 @@ function rowKey(row: ModelRow): string {
   return `${row.agent.agentId}/${row.choice.modelId}`;
 }
 
-function agentRows(agent: AgentView): ModelRow[] {
+function agentRows(agent: AgentView, envId: string): ModelRow[] {
   const models = visibleModels(agent);
-  const favorites = agentSettings(agent.agentId).favoriteModels;
+  const favorites = agentSettings(agent.agentId, envId).favoriteModels;
   return modelChoices(models).map((choice) => {
     const favoriteId = [choice.modelId, ...choice.variants.map((variant) => variant.modelId)].find((id) => favorites.includes(id));
     return { agent, choice, favoriteId: favoriteId ?? defaultVariant(choice, models), favorite: favoriteId !== undefined };
   }).sort((left, right) => Number(right.favorite) - Number(left.favorite));
 }
 
+function selectionResolver(props: ModelPickerProps): SelectionResolver {
+  return props.resolveSelection ?? ((agentId, modelId, current) => pickerSelection(props.envId, agentId, modelId, current));
+}
+
 function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
-  const resolve = props.resolveSelection ?? pickerSelection;
+  const resolve = selectionResolver(props);
   const catalog = computed(() => props.catalog.filter((agent) => agent.enabled));
   const currentId = () => props.selection?.agentId;
   const current = computed(() => props.selection
@@ -223,7 +228,7 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
     : undefined);
   const selectable = (agent: AgentView) => agent.available && (!props.agentLockReason || agent.agentId === currentId());
   const favorites = computed(() => catalog().filter((agent) => agent.available).flatMap((agent) => {
-    const ids = agentSettings(agent.agentId).favoriteModels;
+    const ids = agentSettings(agent.agentId, props.envId).favoriteModels;
     return visibleModels(agent).filter((model) => ids.includes(model.modelId)).map((model): ModelRow => ({
       agent, favoriteId: model.modelId, favorite: true, exact: true,
       choice: { modelId: model.modelId, name: model.name, variants: [] },
@@ -251,7 +256,7 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
   };
   const rows = computed(() => {
     const current = agent();
-    return current ? agentRows(current) : [];
+    return current ? agentRows(current, props.envId) : [];
   });
   const more = computed(() => rows().filter((row) =>
     !row.favorite && modelOf(row.agent, row.choice.modelId)?.more));
@@ -259,7 +264,7 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
   const direct = computed(() => {
     const term = needle();
     if (term) {
-      return catalog().filter((agent) => agent.available).flatMap(agentRows)
+      return catalog().filter((agent) => agent.available).flatMap((agent) => agentRows(agent, props.envId))
         .map((row) => ({ row, rank: modelMatchRank(row.choice, term) }))
         .filter(({ rank }) => rank > 0)
         .sort((a, b) => b.rank - a.rank || Number(b.row.favorite) - Number(a.row.favorite))
@@ -325,7 +330,7 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
             label={favoriteLabel()}
             onPress={() => persist(saveAgentSettings(entry().agent.agentId, {
               modelFavorite: { modelId: entry().favoriteId, favorite: !entry().favorite },
-            }))}
+            }, props.envId))}
           />
         }
         onPress={() => pick(entry())}
@@ -428,7 +433,7 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
 export function ModelPicker(props: ModelPickerProps) {
   const open = props.open ?? signal(false);
   const agent = () => props.catalog.find((entry) => entry.agentId === props.selection?.agentId);
-  const resolve = props.resolveSelection ?? pickerSelection;
+  const resolve = selectionResolver(props);
   const current = computed(() => props.selection ? resolve(props.selection.agentId, undefined, props.selection) : undefined);
   const model = () => current()?.modelId ?? "";
   const effort = () => effectiveEffort(agent(), current());

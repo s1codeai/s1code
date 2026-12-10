@@ -258,7 +258,9 @@ impl Runtime {
             .as_ref()
             .is_some_and(|s| s.key.as_deref() == Some(key.as_str()));
         if !streaming {
-            if let Some(text) = text.filter(|t| !t.is_empty()) {
+            if self.ended_text.contains_key(&key) {
+                self.correct_ended_text(&key, text);
+            } else if let Some(text) = text.filter(|t| !t.is_empty()) {
                 self.stream_text(channel, text, Some(key));
                 self.end_stream();
             }
@@ -274,6 +276,38 @@ impl Runtime {
             *acc = final_text;
         }
         self.end_stream();
+    }
+
+    fn correct_ended_text(&mut self, key: &str, text: Option<String>) {
+        let (Some(final_text), Some(item)) = (text, self.ended_text.get_mut(key)) else {
+            return;
+        };
+        let (ItemBody::AgentMsg { text: acc } | ItemBody::Thought { text: acc, .. }) =
+            &mut item.body
+        else {
+            return;
+        };
+        if *acc == final_text {
+            return;
+        }
+        *acc = final_text;
+        item.updated_at = now_ms();
+        let item = item.clone();
+        self.publish_message(item);
+    }
+
+    fn publish_message(&mut self, item: Item) {
+        if let ItemBody::AgentMsg { text } = &item.body
+            && self.mirroring
+            && !text.trim().is_empty()
+        {
+            self.last_message = Some(text.clone());
+        }
+        let appended = self
+            .store()
+            .finish_message(&self.thread_id, &item, now_ms());
+        let event = ThreadEvent::for_item(item);
+        self.publish(&self.thread_id, appended, &event, "finish");
     }
 
     pub(super) fn flush_delta(&mut self) {
@@ -313,17 +347,10 @@ impl Runtime {
         if let ItemBody::Thought { duration_ms, .. } = &mut stream.item.body {
             *duration_ms = Some(stream.started.elapsed().as_millis() as u64);
         }
-        if let ItemBody::AgentMsg { text } = &stream.item.body
-            && self.mirroring
-            && !text.trim().is_empty()
-        {
-            self.last_message = Some(text.clone());
+        if let Some(key) = stream.key {
+            self.ended_text.insert(key, stream.item.clone());
         }
-        let appended = self
-            .store()
-            .finish_message(&self.thread_id, &stream.item, now_ms());
-        let event = ThreadEvent::for_item(stream.item);
-        self.publish(&self.thread_id, appended, &event, "finish");
+        self.publish_message(stream.item);
     }
 
     pub(super) fn on_tool(

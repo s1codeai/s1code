@@ -366,6 +366,11 @@ impl Engine {
                 .run_project_clone(&id, &remote, &attempt, first_attempt)
                 .await;
             let (phase, error) = finish_clone(&remote, &attempt.destination, result).await;
+            if phase == ProjectClonePhase::Done {
+                engine
+                    .refresh_project_repository_identity(&id, &attempt.destination.path)
+                    .await;
+            }
             let Attempt {
                 closed, _checkout, ..
             } = attempt;

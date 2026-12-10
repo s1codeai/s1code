@@ -159,7 +159,7 @@ async function startDaemon() {
     if (backend !== back || stopping) return;
     backend = undefined;
     upstream.daemon = undefined;
-    setDaemonOnline(false);
+    setDaemonOnline(false, false);
     if (code === restartExitStatus) {
       restartDaemon();
       return;

@@ -734,7 +734,6 @@ impl Engine {
         }
         self.thread_workspace(thread_id)?;
         let git = self.git_at(&root);
-        self.assert_checkout_idle(&root, None).await?;
         let status = git
             .live_status()
             .await?
@@ -795,7 +794,6 @@ impl Engine {
                 return Err(failure(GitActionFailure::BranchChanged));
             }
             git.require_branch(&branch).await?;
-            self.assert_checkout_idle(&root, None).await?;
             if git
                 .live_status()
                 .await?

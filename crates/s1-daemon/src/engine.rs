@@ -213,7 +213,7 @@ impl Engine {
         self.restart.notified().await;
     }
 
-    pub(crate) fn closing(&self) -> tokio::sync::watch::Receiver<bool> {
+    pub fn closing(&self) -> tokio::sync::watch::Receiver<bool> {
         self.closing.subscribe()
     }
 
@@ -405,10 +405,10 @@ impl Engine {
         })
     }
 
-    pub fn env_snapshot(&self, env_seq: u64) -> Result<EnvSnapshot, RpcError> {
+    pub async fn env_snapshot(&self, env_seq: u64) -> Result<EnvSnapshot, RpcError> {
         Ok(EnvSnapshot {
             env_seq,
-            projects: self.store().projects()?,
+            projects: self.snapshot_projects().await?,
             threads: self.store().threads()?,
             permissions: self.store().pending_permissions()?,
             agents: self.agents(),

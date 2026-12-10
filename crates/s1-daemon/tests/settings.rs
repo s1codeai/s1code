@@ -219,6 +219,67 @@ async fn repository_defaults_preserve_explicit_project_values_and_restore_inheri
 }
 
 #[tokio::test]
+async fn project_chat_defaults_preserve_independent_overrides_and_restore_inheritance() {
+    let h = harness(Duration::ZERO).await;
+    let project = h.project.project_id.clone();
+    let patch =
+        |fields| serde_json::from_value(serde_json::json!({ "chat_defaults": fields })).unwrap();
+    update(
+        &h,
+        patch(serde_json::json!({
+            "permission_mode": "full-access",
+            "follow_up": "steer",
+            "mode": "worktree",
+            "start_from_origin": true,
+        })),
+    )
+    .await;
+    update(
+        &h,
+        patch(serde_json::json!({
+            "project_id": project,
+            "permission_mode": "approval-required",
+            "follow_up": "queue",
+            "start_from_origin": false,
+        })),
+    )
+    .await;
+    let thread = h.client.request::<ThreadCreate>(&create(&h)).await.unwrap();
+    assert_eq!(thread.permission_mode, PermissionMode::ApprovalRequired);
+    update(
+        &h,
+        patch(serde_json::json!({
+            "project_id": project,
+            "permission_mode": null,
+        })),
+    )
+    .await;
+    let thread = h.client.request::<ThreadCreate>(&create(&h)).await.unwrap();
+    assert_eq!(thread.permission_mode, PermissionMode::FullAccess);
+    let settings = h.client.request::<SettingsGet>(&Empty {}).await.unwrap();
+    let json = serde_json::to_value(settings).unwrap();
+    let saved = &json["project_chat_defaults"][project.to_string()];
+    assert_eq!(saved["follow_up"], "queue");
+    assert_eq!(saved["start_from_origin"], false);
+    assert!(saved.get("permission_mode").is_none());
+    update(
+        &h,
+        patch(serde_json::json!({
+            "project_id": project,
+            "follow_up": null,
+            "start_from_origin": null,
+        })),
+    )
+    .await;
+    let settings = h.client.request::<SettingsGet>(&Empty {}).await.unwrap();
+    assert!(
+        serde_json::to_value(settings).unwrap()["project_chat_defaults"]
+            .get(project.to_string())
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn custom_provider_routing_and_login_use_the_instance_configuration() {
     use s1_protocol::model::AgentKind;
     use s1_protocol::ops::{ProviderLogin, TerminalAttach, TerminalClose};
@@ -843,7 +904,7 @@ async fn restart_needs_a_supervisor_and_then_closes_every_connection() {
     assert_eq!(after.code, ErrorCode::Disconnected);
 }
 
-async fn second_message_turn(follow_up: FollowUp) -> bool {
+async fn second_message_turn(follow_up: FollowUp, project: Option<FollowUp>) -> bool {
     let mut h = harness(Duration::from_millis(150)).await;
     update(
         &h,
@@ -856,6 +917,20 @@ async fn second_message_turn(follow_up: FollowUp) -> bool {
         },
     )
     .await;
+    if let Some(follow_up) = project {
+        update(
+            &h,
+            SettingsUpdateParams {
+                chat_defaults: Some(s1_protocol::settings::ChatDefaultsUpdate {
+                    project_id: Some(h.project.project_id.clone()),
+                    follow_up: Some(Some(follow_up)),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+        .await;
+    }
     let t = h
         .client
         .request::<ThreadCreate>(&ThreadCreateParams {
@@ -907,13 +982,19 @@ async fn second_message_turn(follow_up: FollowUp) -> bool {
 #[tokio::test]
 async fn follow_ups_queue_by_default_and_steer_when_asked() {
     assert!(
-        !second_message_turn(FollowUp::Queue).await,
+        !second_message_turn(FollowUp::Queue, None).await,
         "queued message should start its own turn"
     );
     assert!(
-        second_message_turn(FollowUp::Steer).await,
+        second_message_turn(FollowUp::Steer, None).await,
         "steered message should join the running turn"
     );
+}
+
+#[tokio::test]
+async fn project_follow_up_overrides_the_machine_in_both_directions() {
+    assert!(second_message_turn(FollowUp::Queue, Some(FollowUp::Steer)).await);
+    assert!(!second_message_turn(FollowUp::Steer, Some(FollowUp::Queue)).await);
 }
 
 fn seed_git(h: &Harness) {

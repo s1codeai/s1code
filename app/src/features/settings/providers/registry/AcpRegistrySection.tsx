@@ -1,7 +1,8 @@
 import { openUrl, resource, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { acpRegistrySearch, acpRegistryPrepare, providerUsesRegistryAgent } from "../../../../store/settings";
-import { localOnline } from "../../../../store/session";
+import { isOnline } from "../../../../store/session";
+import { settingsTarget as env } from "../../../environments/target";
 import type { RegistryAgentView, RegistryCatalogView, RegistryFailure } from "../../../../store/types";
 import { Button } from "../../../../ui/Button";
 import { IconButton } from "../../../../ui/IconButton";
@@ -35,7 +36,7 @@ export function AcpRegistrySection(props: {
   const confirmation = signal<RegistryAgentView | null>(null);
   const preparing = signal<string | null>(null);
   const failure = signal<RegistryFailure | null>(null);
-  const search = resource(() => props.active && localOnline() && { text: query() }, ({ text }) => acpRegistrySearch(text));
+  const search = resource(() => props.active && isOnline(env()) && { text: query() }, ({ text }) => acpRegistrySearch(text, env()));
   const catalog = (): RegistryCatalogView | null => search() ?? null;
 
   const results = () => catalog()?.agents ?? [];
@@ -56,7 +57,7 @@ export function AcpRegistrySection(props: {
     preparing.set(agent.agentId);
     props.onPreparing(true);
     try {
-      const error = await acpRegistryPrepare(agent, install);
+      const error = await acpRegistryPrepare(agent, install, env());
       if (error) {
         failure.set(error);
         if (error === "confirmationRequired") confirmation.set(agent);
@@ -77,7 +78,7 @@ export function AcpRegistrySection(props: {
   return (
     <If when={props.active}>
       <View class="gap-2" testID="provider-registry">
-        <View class="px-3"><Txt size="small" tone="3">{t("settings.registry.heading")}</Txt></View>
+        <Txt size="small" tone="3">{t("settings.registry.heading")}</Txt>
         <View class="rounded-(--radius-card) bg-surface-1 px-3">
           <View class="min-w-0 flex-row items-center gap-1 py-1.5">
             <SearchField
@@ -92,16 +93,16 @@ export function AcpRegistrySection(props: {
             <Button icon="terminal" label={t("settings.registry.custom")} disabled={!!preparing()}
               testID="provider-registry-custom" onPress={props.onCustom} />
           </View>
-          <If when={localOnline() && catalog() === null}>
+          <If when={isOnline(env()) && catalog() === null}>
             <RegistryLine><Txt tone="3" size="small" pulse>{t("settings.registry.loading")}</Txt></RegistryLine>
           </If>
-          <If when={localOnline() ? catalog()?.error : undefined}>{(error) => (
+          <If when={isOnline(env()) ? catalog()?.error : undefined}>{(error) => (
             <RegistryLine>
               <Txt grow tone="destructive" size="small">{failureLabel(error())}</Txt>
               <Button label={t("settings.registry.retry")} onPress={reload} />
             </RegistryLine>
           )}</If>
-          <If when={localOnline() && !catalog()?.error && catalog() && !results().length}>
+          <If when={isOnline(env()) && !catalog()?.error && catalog() && !results().length}>
             <RegistryLine><Txt tone="3" size="small">{t("settings.registry.empty")}</Txt></RegistryLine>
           </If>
           <If when={confirmation()} else={
@@ -110,7 +111,7 @@ export function AcpRegistrySection(props: {
                 <RegistryLine><Txt tone="destructive" size="small">{failureLabel(error())}</Txt></RegistryLine>
               )}</If>
               <Each of={visible()} key={(agent) => agent.agentId}>{(agent) => (
-                <RegistryRow agent={agent()} preparing={preparing()} online={localOnline()} choose={() => {
+                <RegistryRow agent={agent()} preparing={preparing()} online={isOnline(env())} choose={() => {
                   if (agent().availability === "installed") void prepare(agent(), false);
                   else { failure.set(null); confirmation.set(agent()); }
                 }} />
@@ -132,7 +133,7 @@ export function AcpRegistrySection(props: {
                 <Button label={t("common.cancel")} disabled={!!preparing()}
                   testID="provider-registry-cancel-install" onPress={() => { confirmation.set(null); failure.set(null); }} />
                 <Button label={preparing() ? t("settings.registry.installing") : t("settings.provider.install")}
-                  busy={!!preparing()} disabled={!!preparing() || !localOnline()} variant="solid"
+                  busy={!!preparing()} disabled={!!preparing() || !isOnline(env())} variant="solid"
                   testID="provider-registry-install" onPress={() => void prepare(agent(), true)} />
               </View>
             </View>
@@ -149,7 +150,7 @@ function RegistryLine(props: { children: JSX.Element }) {
 
 function RegistryRow(props: { agent: RegistryAgentView; preparing: string | null; online: boolean; choose: () => void }) {
   const agent = () => props.agent;
-  const added = () => providerUsesRegistryAgent(agent().agentId);
+  const added = () => providerUsesRegistryAgent(agent().agentId, env());
   const installed = () => agent().availability === "installed";
   const needsRunner = () => agent().availability === "runnerUnavailable";
   const pending = () => props.preparing === agent().agentId;

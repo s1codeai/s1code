@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { ItemView, TurnView } from "../../store/types";
-import { buildRows, fileChanges } from "./rows";
+import { buildRows } from "./rows";
 
 test("a direct answer has no empty disclosure", () => {
   const answer = { itemId: "answer", turnId: "turn", kind: "agentMsg" } as ItemView;
@@ -11,11 +11,6 @@ test("a direct answer has no empty disclosure", () => {
     isToggled: () => false,
   });
   expect(rows.map((row) => row.kind)).toEqual(["text"]);
-});
-
-test("a denied edit does not contribute to changed files", () => {
-  const edit = { itemId: "edit", kind: "editDiff", path: "alpha.txt", status: "cancelled", added: 2, removed: 2 } as ItemView;
-  expect(fileChanges([edit])).toEqual([]);
 });
 
 test("prose separates mixed segments and failure stays in its segment", () => {
@@ -133,7 +128,7 @@ test("turns, speakers, related actions and answer controls have distinct spacing
   };
   const gaps = (open: boolean) => buildRows({ ...input, isToggled: (key) => key === "turn:one" && open }).map((row) => [row.kind, row.gap]);
   expect(gaps(true)).toEqual([
-    ["bubble", 0], ["worked", 24], ["step", 8], ["step", 4], ["delegates", 8],
+    ["bubble", 0], ["worked", 24], ["explored", 8], ["delegates", 8],
     ["delegation", 0], ["delegation", 0], ["text", 16],
     ["bubble", 4], ["text", 24],
   ]);
@@ -158,7 +153,7 @@ test("answer controls close the turn and their height comes out of the next turn
     isToggled: () => false,
   });
   expect(rows.map((row) => [row.kind, row.gap, "footer" in row && row.footer !== undefined])).toEqual([
-    ["bubble", 0, false], ["worked", 24, false], ["text", 16, false], ["files", 12, true],
+    ["bubble", 0, false], ["worked", 24, false], ["text", 16, true],
     ["bubble", 4, false], ["worked", 24, false],
     ["bubble", 32, false],
   ]);
@@ -174,24 +169,6 @@ test("a turn with only delegations has a single disclosure", () => {
   expect(rows.map((row) => row.kind)).toEqual(["delegates", "delegation", "delegation"]);
 });
 
-test("turn files come from the checkpoint and fall back to reported edits", () => {
-  const items = [
-    { itemId: "edit", turnId: "t", kind: "editDiff", path: "/repo/reported.txt", status: "completed", added: 1, removed: 0 },
-    { itemId: "answer", turnId: "t", kind: "agentMsg" },
-  ] as ItemView[];
-  const files = (turn: TurnView) =>
-    buildRows({
-      ids: items.map((item) => item.itemId),
-      item: (id) => items.find((item) => item.itemId === id),
-      turns: [turn],
-      isToggled: () => false,
-    }).flatMap((row) => (row.kind === "files" ? row.files.map((file) => [file.path, file.added, file.removed]) : []));
-  const ended = { turnId: "t", startedAt: 0, endedAt: 1 } as TurnView;
-  expect(files(ended)).toEqual([["/repo/reported.txt", 1, 0]]);
-  expect(files({ ...ended, checkpointFiles: [{ path: "src/real.rs", additions: 3, deletions: 2 }] })).toEqual([["src/real.rs", 3, 2]]);
-  expect(files({ ...ended, checkpointFiles: [] })).toEqual([]);
-});
-
 test("a provider failure stays visible when a plan settles after it", () => {
   const items = [
     { itemId: "failure", turnId: "turn", kind: "system", systemCode: "agentError" },
@@ -204,4 +181,66 @@ test("a provider failure stays visible when a plan settles after it", () => {
     isToggled: () => false,
   });
   expect(rows.map((row) => row.key)).toEqual(["turn:turn", "step:failure"]);
+});
+
+test("a running turn opens with the working row, folds thoughts and tools between prose, and keeps its last line alive", () => {
+  const kinds = ["userMsg", "thought", "readSearch", "thought", "execCommand", "agentMsg", "thought", "editDiff"];
+  const build = (last: string, isToggled: (key: string) => boolean = () => false) => {
+    const items = kinds.map((kind, index) => ({
+      itemId: String(index), turnId: "turn", kind, status: index === 7 ? last : "completed",
+    } as ItemView));
+    return buildRows({
+      ids: items.map((item) => item.itemId), item: (id: string) => items[Number(id)],
+      turns: [{ turnId: "turn", startedAt: 5 } as TurnView], isToggled,
+    });
+  };
+  const folded = build("running");
+  expect(folded.map((row) => row.kind)).toEqual(["bubble", "working", "explored", "text", "explored"]);
+  expect(folded[1]).toEqual({ kind: "working", key: "turn:turn", gap: 24, startedAt: 5 });
+  expect(folded.flatMap((row) => (row.kind === "explored" ? [[row.itemIds, row.tail === true]] : [])))
+    .toEqual([[["1", "2", "3", "4"], false], [["6", "7"], true]]);
+  expect(build("completed").at(-1)).toMatchObject({ kind: "explored", tail: true });
+  expect(build("failed").map((row) => row.kind).slice(-2)).toEqual(["explored", "thinking"]);
+  const opened = build("completed", (key) => key === "explore:6");
+  expect(opened.map((row) => (row.kind === "step" ? `${row.itemId}${row.tail ? "*" : ""}` : row.kind)))
+    .toEqual(["bubble", "working", "explored", "text", "explored", "6", "7*"]);
+});
+
+test("a running turn shows thinking only when its last row shows no progress of its own", () => {
+  const rowsOf = (kinds: string[], status = "running", endedAt?: number) => {
+    const items = kinds.map((kind, index) => ({
+      itemId: String(index), turnId: "turn", kind, status: index === kinds.length - 1 ? status : "completed",
+    } as ItemView));
+    return buildRows({
+      ids: items.map((item) => item.itemId), item: (id) => items[Number(id)],
+      turns: [{ turnId: "turn", startedAt: 0, endedAt } as TurnView], isToggled: () => false,
+    }).map((row) => row.kind);
+  };
+  expect(rowsOf([])).toEqual([]);
+  expect(rowsOf(["userMsg"], "completed")).toEqual(["bubble", "working", "thinking"]);
+  expect(rowsOf(["userMsg", "agentMsg"])).toEqual(["bubble", "working", "text"]);
+  expect(rowsOf(["userMsg", "agentMsg"], "completed")).toEqual(["bubble", "working", "text", "thinking"]);
+  expect(rowsOf(["userMsg", "execCommand"])).toEqual(["bubble", "working", "step"]);
+  expect(rowsOf(["userMsg", "execCommand"], "completed")).toEqual(["bubble", "working", "step"]);
+  expect(rowsOf(["userMsg", "execCommand"], "cancelled")).toEqual(["bubble", "working", "step", "thinking"]);
+  expect(rowsOf(["userMsg", "execCommand", "plan"])).toEqual(["bubble", "working", "step", "step", "thinking"]);
+  expect(rowsOf(["userMsg", "question"])).toEqual(["bubble", "working", "step"]);
+  expect(rowsOf(["userMsg", "agentMsg"], "completed", 10)).toEqual(["bubble", "text"]);
+});
+
+test("an opened turn keeps the segments it showed while running, and a turn that is one segment lists its steps", () => {
+  const rowsOf = (kinds: string[]) => {
+    const items = kinds.map((kind, index) => ({ itemId: String(index), turnId: "turn", kind, status: "completed" } as ItemView));
+    const input = {
+      ids: items.map((item) => item.itemId), item: (id: string) => items[Number(id)],
+      turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
+    };
+    return (open: string[]) => buildRows({ ...input, isToggled: (key) => open.includes(key) })
+      .map((row) => (row.kind === "step" ? row.itemId : row.kind));
+  };
+  const mixed = rowsOf(["thought", "readSearch", "agentMsg", "editDiff", "execCommand", "thought", "agentMsg"]);
+  expect(mixed([])).toEqual(["worked", "text"]);
+  expect(mixed(["turn:turn"])).toEqual(["worked", "explored", "text", "explored", "text"]);
+  expect(mixed(["turn:turn", "explore:3"])).toEqual(["worked", "explored", "text", "explored", "3", "4", "5", "text"]);
+  expect(rowsOf(["thought", "readSearch", "execCommand", "agentMsg"])(["turn:turn"])).toEqual(["worked", "0", "1", "2", "text"]);
 });

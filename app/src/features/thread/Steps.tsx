@@ -1,7 +1,8 @@
-import { createMotion, Image, resource, Scroll, View } from "nsh";
+import { createMotion, Image, resource, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatDuration } from "../../i18n/format";
-import { approvals, isOnline, rootOf } from "../../store/session";
+import { formatDuration, formatElapsed } from "../../i18n/format";
+import { pending } from "../../lib/timers";
+import { approvals, approvalsFor, isOnline, rootOf } from "../../store/session";
 import { toolOutputImageRead, workspaceImageRead } from "../../store/threads";
 import type { ContextResetReason, ItemKind, ItemView, PlanEntryStatus } from "../../store/types";
 import { Icon } from "../../ui/Icon";
@@ -11,7 +12,7 @@ import { Txt } from "../../ui/Txt";
 import { isExpanded, toggleExpanded } from "./expanded";
 import { openFileInWorkbench } from "../../shared/panes";
 import { answerSummary } from "../composer/questions";
-import { describeItem, exploredSummary } from "./describe";
+import { activeItem, describeItem, exploredSummary, type StepText } from "./describe";
 import { CodeText, CommandOutput, prettyStructured, ToolDetail } from "./ToolDetail";
 import { DiffBlock } from "./DiffBlock";
 import { relativePath } from "./paths";
@@ -274,20 +275,20 @@ function Detail(props: { value: ItemView }) {
   );
 }
 
-export function ItemStep(props: { itemId: string; nested: boolean }) {
+function alive(text: StepText, tail: boolean): StepText {
+  return tail && !text.waiting ? { ...text, live: true } : text;
+}
+
+export function ItemStep(props: { itemId: string; nested: boolean; tail: boolean }) {
   const scope = ThreadScopeContext();
   const value = () => scope.item(props.itemId);
   return (
     <If when={value()}>
       {(current) => {
         const approval = () => approvalFor(current());
-        const liveDetail = () => current().kind === "execCommand"
-          ? current().status === "running"
-          : current().kind === "plan" && scope.turns().some((turn) => turn.turnId === current().turnId && turn.endedAt == null);
-        const automatic = () => isProviderFailure(current()) || liveDetail();
-        const key = () => liveDetail() ? `live:${itemKey(props.itemId)}` : itemKey(props.itemId);
-        const open = () => automatic() !== isExpanded(scope.threadId(), key());
-        const text = () => describeItem(current(), approval(), open());
+        const key = () => itemKey(props.itemId);
+        const open = () => isProviderFailure(current()) !== isExpanded(scope.threadId(), key());
+        const text = () => alive(describeItem(current(), approval(), open()), props.tail);
         return (
           <View class="relative w-full">
             <If when={props.nested}>
@@ -311,15 +312,20 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
   );
 }
 
-export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: boolean }) {
+export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: boolean; tail: boolean }) {
   const scope = ThreadScopeContext();
   const values = () => props.itemIds.map((id) => scope.item(id)).filter((value): value is ItemView => value !== undefined);
+  const approval = () => approvals().find((entry) => entry.itemId != null && props.itemIds.includes(entry.itemId));
+  const icon = (): IconName => {
+    const active = props.open ? undefined : activeItem(values(), approval());
+    return active ? stepIcons[active.kind](active) : "tool";
+  };
   return (
     <View>
       <StepLine
         testID={scopedTestId(scope, "trace-segment")}
-        icon="tool"
-        text={props.open ? { verb: t("explore.tools"), live: false, expandable: true } : exploredSummary(values())}
+        icon={icon()}
+        text={props.open ? { verb: t("explore.tools"), live: false, expandable: true } : alive(exploredSummary(values(), approval()), props.tail)}
         open={props.open}
         onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
       />
@@ -328,19 +334,23 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
   );
 }
 
+const turnHeader = "w-full border-b border-line-1 pb-2";
+
 export function WorkedStep(props: { rowKey: string; durationMs: number; arriving: boolean; open: boolean; itemIds: string[] }) {
   const scope = ThreadScopeContext();
   const motion = createMotion({ enter: props.arriving
     ? { duration: 220, keyframes: { opacity: [0, 1] } }
     : undefined });
   return (
-    <View style={motion.style}>
-      <StepLine
-        testID={scopedTestId(scope, "worked")}
-        text={{ verb: t("step.worked"), object: formatDuration(props.durationMs), live: false, expandable: true }}
-        open={props.open}
-        onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
-      />
+    <View style={motion.style} class="w-full">
+      <View class={turnHeader}>
+        <StepLine
+          testID={scopedTestId(scope, "worked")}
+          text={{ verb: t("step.worked"), object: formatDuration(props.durationMs), live: false, expandable: true }}
+          open={props.open}
+          onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
+        />
+      </View>
       <If when={!props.open}><ViewedImages itemIds={props.itemIds} /></If>
     </View>
   );
@@ -349,7 +359,26 @@ export function WorkedStep(props: { rowKey: string; durationMs: number; arriving
 export function ThinkingStep() {
   const scope = ThreadScopeContext();
   return (
-    <StepLine testID={scopedTestId(scope, "thinking")} text={{ verb: t("step.thinking"), live: true, expandable: false }} />
+    <StepLine testID={scopedTestId(scope, "thinking")} icon="chat" text={{ verb: t("step.thinking"), live: true, expandable: false }} />
+  );
+}
+
+export function WorkingStep(props: { startedAt: number }) {
+  const scope = ThreadScopeContext();
+  const now = signal(Date.now());
+  pending().every(1000, () => now.set(Date.now()));
+  const waiting = () => approvalsFor(scope.threadId()).length > 0;
+  return (
+    <View class={turnHeader}>
+      <View testID={scopedTestId(scope, "working")} class="flex-row items-start gap-1.5 py-px">
+        <Txt size="step" tone={waiting() ? "warning" : "1"} lines={1}>
+          {waiting() ? t("step.awaitingApproval") : t("step.working")}
+        </Txt>
+        <Txt size="step" tone="3" tabular>
+          {formatElapsed(now() - props.startedAt)}
+        </Txt>
+      </View>
+    </View>
   );
 }
 

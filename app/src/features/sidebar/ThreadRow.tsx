@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { currentThreadId } from "../../store/selection";
+import { currentEnvId, currentThreadId } from "../../store/selection";
 import { agentOf, environmentOf, isLive, isOnline, LOCAL, rootOf, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
@@ -15,6 +15,7 @@ import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { modelName } from "../../store/models";
 import { agentName, environmentName, shortPath, threadTitle } from "../../shared/names";
+import { EnvIndicator } from "../../shared/EnvIndicator";
 import { revealThread } from "../shell/navigation";
 import { activeSideChat } from "../../shared/panes";
 import { isRenaming } from "../../shared/rename";
@@ -25,8 +26,8 @@ import { ThreadMenu } from "./ThreadMenu";
 import { hiddenUrgency, isFolded, rowState, toggleFolded, type RowState } from "./view";
 
 function agentSource(thread: ThreadView): string {
-  const agent = agentOf(thread.agentId);
-  const name = agentName(thread.agentId);
+  const agent = agentOf(thread.agentId, thread.envId);
+  const name = agentName(thread.agentId, thread.envId);
   return thread.modelId ? t("sidebar.agentModel", { agent: name, model: modelName(agent, thread.modelId) }) : name;
 }
 
@@ -111,7 +112,7 @@ function markTone(state: RowState): LogoTone {
 
 function ChildMark(props: { thread: ThreadView }) {
   const state = () => rowState(props.thread);
-  const kind = () => agentOf(props.thread.agentId)?.kind ?? props.thread.agentId;
+  const kind = () => agentOf(props.thread.agentId, props.thread.envId)?.kind ?? props.thread.agentId;
   return (
     <If when={state() !== "attention"} else={<StatusGlyph state="attention" testID={`glyph-${props.thread.threadId}`} />}>
       <AgentLogo kind={kind()} mono={markTone(state())} pulse={state() === "working"} testID={`glyph-${props.thread.threadId}`} />
@@ -135,10 +136,16 @@ function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
   );
 }
 
-export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthreads?: ThreadView[] }) {
+export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthreads?: ThreadView[]; showMachine?: boolean }) {
   const child = () => props.thread.parentThreadId != null;
   const foldable = () => !child() && (props.subthreads?.length ?? 0) > 0;
-  const folded = () => foldable() && isFolded(props.thread.threadId);
+  const folded = () => foldable() && isFolded(props.thread);
+  const selected = () => {
+    const { envId, threadId } = props.thread;
+    const side = activeSideChat();
+    return (currentThreadId() === threadId && currentEnvId() === envId) || (side?.threadId === threadId && side.envId === envId);
+  };
+  const machineName = () => environmentName(environmentOf(props.thread.envId), props.thread.envId);
   const state = () => leadingState(rowState(props.thread), folded() ? hiddenUrgency(props.subthreads ?? []) : null);
   const menuOpen = signal(false);
   const cardOpen = signal(false);
@@ -163,7 +170,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
         ) : undefined
       }
       tone={props.thread.archived || child() ? "3" : "2"}
-      selected={currentThreadId() === props.thread.threadId || activeSideChat()?.threadId === props.thread.threadId}
+      selected={selected()}
       leading={
         <View class="w-4 shrink-0 items-center">
           <If when={!child()} else={<ChildMark thread={props.thread} />}>
@@ -177,15 +184,20 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
               open: !folded(),
               label: folded() ? t("sidebar.expandChildren") : t("sidebar.collapseChildren"),
               testID: `thread-fold-${props.thread.threadId}`,
-              onToggle: () => toggleFolded(props.thread.threadId),
+              onToggle: () => toggleFolded(props.thread),
             }
           : undefined
       }
       actions={actions()}
+      accessory={props.showMachine ? (
+        <View class="shrink-0" tooltip={<Tip label={machineName()} />}>
+          <EnvIndicator envId={props.thread.envId} testID={`thread-env-${props.thread.threadId}`} />
+        </View>
+      ) : undefined}
       trailing={
         <View class="flex-row items-center gap-1.5">
-          <If when={props.thread.envId !== LOCAL && !child()}>
-            <View testID={`thread-env-${props.thread.threadId}`} accessibilityLabel={t("top.environment", { name: environmentName(environmentOf(props.thread.envId), props.thread.envId) })}>
+          <If when={!props.showMachine && props.thread.envId !== LOCAL && !child()}>
+            <View testID={`thread-env-${props.thread.threadId}`} accessibilityLabel={t("top.environment", { name: machineName() })}>
               <Icon name="cloud" size={14} tone={isOnline(props.thread.envId) ? "4" : "warning"} />
             </View>
           </If>
@@ -194,7 +206,12 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
               <Icon name="branch" size={14} tone={props.thread.worktreeRecovery ? "2" : "4"} />
             </View>}
           </If>
-          <Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>
+          <If
+            when={rowState(props.thread) === "working"}
+            else={<Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>}
+          >
+            <Txt size="small" tone="focus" testID={`thread-working-${props.thread.threadId}`}>{t("state.working")}</Txt>
+          </If>
         </View>
       }
       onPress={() => {

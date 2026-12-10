@@ -288,9 +288,23 @@ impl Runtime {
         let Some(turn_id) = self.turn.clone() else {
             return;
         };
-        if self.conn.as_ref().is_none_or(|conn| !conn.steer)
-            || self.interrupting
-            || self.shared.launcher.settings().get().follow_up() != FollowUp::Steer
+        if self.conn.as_ref().is_none_or(|conn| !conn.steer) || self.interrupting {
+            return;
+        }
+        let project_id = match self.store().thread(&self.thread_id) {
+            Ok(thread) => thread.project_id,
+            Err(err) => {
+                tracing::error!(thread = %self.thread_id, "thread read failed: {err}");
+                return;
+            }
+        };
+        if self
+            .shared
+            .launcher
+            .settings()
+            .get()
+            .project_follow_up(&project_id)
+            != FollowUp::Steer
         {
             return;
         }
@@ -452,6 +466,7 @@ impl Runtime {
             self.report_to_parent(stop);
         }
         self.tools.clear();
+        self.ended_text.clear();
         self.dirty_tools.clear();
         self.approved_tools.clear();
         if std::mem::take(&mut self.reload_pending) {

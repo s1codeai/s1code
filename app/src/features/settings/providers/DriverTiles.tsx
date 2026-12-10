@@ -1,6 +1,7 @@
 import { openUrl, View } from "nsh";
 import { t } from "nsh/i18n";
-import { agentOf, agents, localOnline } from "../../../store/session";
+import { agentOf, agentsIn, isOnline } from "../../../store/session";
+import { settingsTarget as env } from "../../environments/target";
 import type { AgentKind, AgentView } from "../../../store/types";
 import { AgentLogo } from "../../../ui/AgentLogo";
 import { Glyph } from "../../../ui/Glyph";
@@ -22,7 +23,7 @@ const installGuides: Record<BuiltIn, string> = {
 };
 
 export function firstInstance(kind: AgentKind): AgentView | undefined {
-  const agent = agentOf(kind);
+  const agent = agentOf(kind, env());
   return agent?.kind === kind ? agent : undefined;
 }
 
@@ -47,7 +48,7 @@ function tileCaption(kind: BuiltIn, current: AgentView | undefined): string {
 
 function DriverTile(props: { kind: BuiltIn; select: (kind: BuiltIn) => void }) {
   const agent = () => firstInstance(props.kind);
-  const count = () => agents().filter((entry) => entry.kind === props.kind).length;
+  const count = () => agentsIn(env()).filter((entry) => entry.kind === props.kind).length;
   const checking = () => {
     const current = agent();
     return current !== undefined && providerChecking(current);
@@ -68,7 +69,7 @@ function DriverTile(props: { kind: BuiltIn; select: (kind: BuiltIn) => void }) {
           </View>
         ) : undefined}
         trailing={trailing()}
-        disabled={!localOnline()} onPress={() => props.select(props.kind)} />
+        disabled={!isOnline(env())} onPress={() => props.select(props.kind)} />
     </View>
   );
 }
@@ -82,7 +83,7 @@ export function DriverTiles(props: { title: string; kinds: BuiltIn[]; select: (k
   return (
     <If when={props.kinds.length}>
       <View class="gap-2">
-        <View class="px-3"><Txt size="small" tone="3">{props.title}</Txt></View>
+        <Txt size="small" tone="3">{props.title}</Txt>
         <Each of={pairs()} key={(pair) => pair.join(":")}>
           {(pair) => (
             <View class="flex-row gap-2">
