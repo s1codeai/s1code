@@ -5787,7 +5787,7 @@ remote.route.confirmTitle:
 
 remote.route.hint:
   en: "Pair this machine over another address, like its Tailscale name, to add a backup connection instead of a duplicate."
-  zh-CN: "用另一个地址（如 Tailscale 名称）再次配对同一台机器，添加备用连接方式，而不是重复添加环境。"
+  zh-CN: "用另一个地址（如 Tailscale 名称）再次配对这台机器，可添加备用连接方式，不会新建重复环境。"
 
 remote.route.inUse:
   en: "In use"
@@ -5935,7 +5935,7 @@ sharing.tailscale:
 
 sharing.tailscaleHint:
   en: "Devices on your tailnet can connect over HTTPS"
-  zh-CN: "你 tailnet 中的设备可以通过 HTTPS 连接"
+  zh-CN: "tailnet 中的设备可以通过 HTTPS 连接"
 
 sharing.links:
   en: "Pairing links"
@@ -6162,7 +6162,7 @@ connect.awaitingCode:
   zh-CN: "等待宿主机批准 · 验证码 %{code}"
 
 connect.hostHint:
-  en: "Run s1-daemon connect link on that machine, or turn it on from a device that can manage it"
+  en: "Run s1-daemon connect link on that machine, or turn on S1 Connect from a device that can manage it"
   zh-CN: "在那台机器上运行 s1-daemon connect link，或到有管理权限的设备上开启"
 
 connect.requireApproval:
@@ -6230,12 +6230,12 @@ connect.tunnels.usage:
   zh-CN: "%{used} / %{limit} 台机器已开启 S1 Connect"
 
 connect.tunnels.limitTitle:
-  en: "Every S1 Connect slot is in use"
+  en: "S1 Connect limit reached"
   zh-CN: "S1 Connect 名额已用完"
 
 connect.tunnels.limitBody:
   en: "Unlink a machine you no longer use, or connect over Tailscale instead."
-  zh-CN: "解除不再使用的机器，或改用 Tailscale 连接。"
+  zh-CN: "解除不再使用机器的关联，或改用 Tailscale 连接。"
 
 connect.tunnels.manage:
   en: "Manage machines"
@@ -8427,7 +8427,7 @@ sharing.networkHint:
 
 sharing.networkLocked:
   en: "Set by the daemon's launch options"
-  zh-CN: "由 Daemon 的启动参数决定"
+  zh-CN: "由 Daemon 启动参数决定"
 
 sharing.networkOnTitle:
   en: "Turn on network access?"
@@ -8458,12 +8458,12 @@ sharing.otherAddresses:
   zh-CN: "其他地址"
 
 sharing.onlyThisMachine:
-  en: "Only this computer can open this link. Turn on network access, Tailscale HTTPS or S1 Connect first."
-  zh-CN: "这个链接只能在本机打开。请先开启局域网访问、Tailscale HTTPS 或 S1 Connect。"
+  en: "Only this machine can open this link. Turn on network access or Tailscale HTTPS first, or use S1 Connect instead."
+  zh-CN: "这个链接只能在这台机器上打开。请先开启局域网访问或 Tailscale HTTPS，或改用 S1 Connect。"
 
 connect.relayChanged:
   en: "Turn S1 Connect on again so your devices can keep reaching this machine"
-  zh-CN: "需要重新开启 S1 Connect，你的设备才能继续连到这台机器"
+  zh-CN: "请重新开启 S1 Connect，让你的设备继续连接这台机器"
 
 settings.env.restarting:
   en: "Restarting…"
@@ -8475,23 +8475,23 @@ settings.env.local:
 
 settings.env.local.onHint:
   en: "Runs agents on this computer. Turn off to use only remote environments."
-  zh-CN: "在本机上运行智能体。关闭后只使用远程环境。"
+  zh-CN: "在本机运行智能体。关闭后仅使用远程环境。"
 
 settings.env.local.offHint:
-  en: "Off. Agents run only in remote environments."
-  zh-CN: "已关闭。智能体只在远程环境中运行。"
+  en: "Agents run only in remote environments"
+  zh-CN: "仅在远程环境中运行智能体"
 
 settings.env.local.offTitle:
   en: "Turn off the local environment?"
   zh-CN: "关闭本地环境？"
 
 settings.env.local.offBody:
-  en: "s1code restarts and stops running its daemon on this computer. Agents and terminals running here stop, and other devices can no longer reach it. Your projects, history and remote environments stay."
-  zh-CN: "s1code 将重启，不再在本机上运行 Daemon。本机上运行的智能体和终端会停止，其他设备也无法再连接本机。你的项目、历史记录和远程环境不受影响。"
+  en: "s1code restarts and stops the daemon on this computer. Agents and terminals running here stop, and other devices can no longer reach this computer. Your projects, history and remote environments stay."
+  zh-CN: "s1code 将重启并停止本机 Daemon。正在运行的智能体和终端会停止，其他设备也无法再连接本机。你的项目、历史记录和远程环境不受影响。"
 
 settings.env.local.serviceBody:
-  en: "The background service installed on this computer keeps running. Run s1-daemon service uninstall to stop it."
-  zh-CN: "本机安装的后台服务会继续运行。如需停止，请运行 s1-daemon service uninstall。"
+  en: "s1code restarts without connecting to this computer. Its daemon runs as a background service and keeps running; run s1-daemon service uninstall to stop it. Your projects, history and remote environments stay."
+  zh-CN: "s1code 将重启，不再连接本机。本机 Daemon 作为后台服务运行，不会停止；如需停止，请运行 s1-daemon service uninstall。你的项目、历史记录和远程环境不受影响。"
 
 settings.env.local.turnOff:
   en: "Restart and turn off"
@@ -8502,20 +8502,20 @@ settings.env.local.onTitle:
   zh-CN: "开启本地环境？"
 
 settings.env.local.onBody:
-  en: "s1code restarts and runs its daemon on this computer again."
-  zh-CN: "s1code 将重启，并重新在本机上运行 Daemon。"
+  en: "s1code restarts and starts the daemon on this computer."
+  zh-CN: "s1code 将重启并启动本机 Daemon。"
 
 settings.env.local.turnOn:
   en: "Restart and turn on"
   zh-CN: "重启并开启"
 
 empty.computerOff.title:
-  en: "This computer is off"
-  zh-CN: "此电脑已停用"
+  en: "Local environment is off"
+  zh-CN: "本地环境已关闭"
 
 empty.computerOff.body:
-  en: "Turn this computer back on, or connect another one."
-  zh-CN: "重新启用此电脑，或连接另一台电脑。"
+  en: "Turn it back on, or add a remote environment."
+  zh-CN: "重新开启本地环境，或添加远程环境。"
 
 empty.computerOff.settings:
   en: "Open environment settings"
@@ -8530,9 +8530,9 @@ failure.relayChanged:
   zh-CN: "更新后需要重新登录 S1 Connect"
 
 failure.stopUnsupported:
-  en: "This daemon runs as a background service, so it keeps running"
-  zh-CN: "这个 Daemon 作为后台服务运行，会继续运行"
+  en: "This daemon runs as a background service and can't be stopped here"
+  zh-CN: "这个 Daemon 作为后台服务运行，无法在这里停止"
 
 failure.unsupported:
   en: "Not available here"
-  zh-CN: "这里不支持此操作"
+  zh-CN: "当前不支持此操作"

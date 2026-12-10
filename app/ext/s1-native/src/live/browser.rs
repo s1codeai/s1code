@@ -31,7 +31,6 @@ pub fn initialize(system: System) {
 }
 
 impl Host for Browser {
-    #[cfg(debug_assertions)]
     fn relay_override(&self) -> Result<Option<String>, Failure> {
         #[derive(serde::Deserialize)]
         struct Override {

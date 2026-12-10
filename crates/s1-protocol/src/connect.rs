@@ -110,17 +110,17 @@ pub struct ListedEnvironment {
     pub linked_at: String,
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, target_arch = "wasm32"))]
 pub const BUILT_IN_RELAY: &str = "https://relay-dev-owner.s1code.dev";
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, target_arch = "wasm32"))]
 pub const BUILT_IN_CLERK: &str = "https://unbiased-raptor-7301.clerk.accounts.dev";
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, target_arch = "wasm32"))]
 pub const BUILT_IN_CLIENT_ID: &str = "BWKQg36ZPUOToRK4";
-#[cfg(not(debug_assertions))]
+#[cfg(not(any(debug_assertions, target_arch = "wasm32")))]
 pub const BUILT_IN_RELAY: &str = "https://relay.s1code.dev";
-#[cfg(not(debug_assertions))]
+#[cfg(not(any(debug_assertions, target_arch = "wasm32")))]
 pub const BUILT_IN_CLERK: &str = "https://clerk.s1code.dev";
-#[cfg(not(debug_assertions))]
+#[cfg(not(any(debug_assertions, target_arch = "wasm32")))]
 pub const BUILT_IN_CLIENT_ID: &str = "S1CODE_PROD_CLIENT_ID";
 
 pub const MANAGED_TUNNEL_LIMIT: u32 = 10;

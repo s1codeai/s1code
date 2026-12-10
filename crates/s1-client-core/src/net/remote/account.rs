@@ -26,7 +26,7 @@ impl Default for Config {
 }
 
 pub fn configured_relay() -> Result<String, Failure> {
-    #[cfg(all(debug_assertions, target_arch = "wasm32"))]
+    #[cfg(target_arch = "wasm32")]
     if let Some(relay) = super::web::host()?.relay_override()? {
         return secure_origin(&relay);
     }

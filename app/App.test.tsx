@@ -232,7 +232,7 @@ test("without a local environment the environments page lists only remote machin
   await app.press("id:env-show-list");
   await app.waitFor("id:env-list");
   expect(app.shows("id:harness-local-details")).toBe(false);
-  await app.waitFor("id:computer-off >> text:This computer is off");
+  await app.waitFor("id:computer-off >> text:Local environment is off");
   expect(app.shows("id:computer-off-settings")).toBe(true);
   expect(app.shows("id:computer-off-add")).toBe(true);
 });

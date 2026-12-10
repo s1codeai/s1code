@@ -364,7 +364,7 @@ flowchart LR
 | ✅ 已完成 | `M3a.6` | **Tailscale 路由与 `tailscale serve`**：照 T3 `packages/tailscale`：探测 MagicDNS 名与 HTTPS 能力，`pair --tailscale` 托管 `tailscale serve`，配对链接携带局域网与 tailnet 两条路由，客户端按路由列表故障切换；设置 › 环境显示当前路由<br>[PR](https://github.com/s1codeai/s1code/pull/77) | M | D、s1-transport、C、A |
 | ✅ 已完成 | `M3a.7` | **`s1-daemon service` 常驻服务**：`service install\|uninstall\|status`：launchd 与 systemd 用户单元，开机与登录后自动运行、崩溃退避重启；照 T3 避开 Linux 单元的 `uresourced` 循环（T3 #25185）<br>[PR](https://github.com/s1codeai/s1code/pull/77) | S | D、scripts |
 | ⬜ 未开始 | `M3a.8` | **局域网访问开关**：照 T3 的 Network access：本机的偏好开启时绑定通配地址并沿用保存的端口，切换后重启 Daemon；显式 `--remote-bind` 或 `S1_REMOTE_BIND` 锁定偏好 | S | P、D、N、A |
-| ⬜ 未开始 | `M3a.9` | **本地环境开关**：照 T3「此应用 › 本地环境」：关闭时停止应用拉起的 Daemon（新增 `daemon.stop`，后台服务除外）并重启应用，之后只使用远程环境；新对话、添加项目、设置范围、`⌘K` 与连接图不再默认本机，没有环境时显示「此电脑已停用」 | L | P、D、C、N、A |
+| ⬜ 未开始 | `M3a.9` | **本地环境开关**：照 T3「此应用 › 本地环境」：关闭时停止应用拉起的 Daemon（新增 `daemon.stop`，后台服务除外）并重启应用，之后只使用远程环境；新对话、添加项目、设置范围、`⌘K` 与连接图不再默认本机，没有环境时显示「本地环境已关闭」 | L | P、D、C、N、A |
 
 **节奏（2026-12-06 开发者调整）。** 开发者希望尽早在远程用 s1code 开发 s1code，r7 将 M3a 提前到关键路径前列，M4a 紧随其后。r9 起 Git 管理追平 T3（M16）排在最前，M3a 顺延到第 3–4 周。M3a 不依赖任何外部账号，是最快能用上的远程路径。
 

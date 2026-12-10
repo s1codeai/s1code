@@ -21,10 +21,7 @@ export const localEnvironmentAvailable = () => platform.os !== "web";
 
 const changing = signal(false);
 
-function offBody(): string {
-  const body = t("settings.env.local.offBody");
-  return currentDaemonInfo()?.stopUnavailable ? `${body}\n\n${t("settings.env.local.serviceBody")}` : body;
-}
+const offBody = () => (currentDaemonInfo()?.stopUnavailable ? t("settings.env.local.serviceBody") : t("settings.env.local.offBody"));
 
 async function change(next: boolean) {
   const body = next ? t("settings.env.local.onBody") : offBody();
