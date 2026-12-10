@@ -425,6 +425,8 @@ pub struct DaemonInfo {
     pub shell_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart_unavailable: Option<crate::ErrorCode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_unavailable: Option<crate::ErrorCode>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -508,6 +510,7 @@ op_table! {
     OtherSessionsRevoke = "remote.sessions.revokeOthers": Empty => Empty;
     DevicesList = "remote.devices": Empty => Vec<crate::remote::Device>;
     DeviceRevoke = "remote.revoke": crate::remote::DeviceRef => Empty;
+    DaemonStop = "daemon.stop": Empty => Empty;
     DaemonRestart = "daemon.restart": Empty => Empty;
     DaemonReleaseGet = "daemon.release": crate::update::DaemonReleaseQuery => Option<crate::update::DaemonRelease>;
     DaemonUpdate = "daemon.update": crate::update::DaemonUpdateParams => crate::update::DaemonUpdateAccepted;

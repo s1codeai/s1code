@@ -460,6 +460,7 @@ async fn serve_until_shutdown(
                 None => std::future::pending().await,
             }
         } => false,
+        () = engine.stop_requested() => false,
         () = engine.restart_requested() => {
             tracing::info!("restarting");
             true
