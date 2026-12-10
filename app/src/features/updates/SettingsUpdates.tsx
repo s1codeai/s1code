@@ -27,15 +27,15 @@ export function UpdateSubtitle(props: { envId: string; version?: boolean }) {
     <If when={row()}>
       {(machine) => (
         <View class="min-w-0 gap-0.5">
-          <If when={props.version && machine().current}>
-            <Txt size="small" tone="3">{t("updates.daemonVersion", { version: machine().current })}</Txt>
+          <If when={props.version ? machine().current : undefined}>
+            {(version) => <Txt size="small" tone="3">{t("updates.daemonVersion", { version: version() })}</Txt>}
           </If>
           <If when={machine().action === "restartBundled"}>
-            <Txt size="small" tone="warning">{t("updates.restartBundled", { target: machine().target })}</Txt>
+            <Txt size="small" tone="warning">{t("updates.restartBundled", { target: machine().target ?? "—" })}</Txt>
           </If>
           <If when={machine().updateAvailable && machine().action !== "restartBundled"}>
             <Txt size="small" tone="warning" testID={`update-available-${machine().envId}`}>
-              {t("updates.available", { current: machine().current, target: machine().target })}
+              {t("updates.available", { current: machine().current ?? "—", target: machine().target ?? "—" })}
             </Txt>
           </If>
           <If when={machine().updateAvailable && machine().skip && !machine().failure}>

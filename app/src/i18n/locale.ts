@@ -2,8 +2,10 @@ import { platform, signal } from "nsh";
 import { readStored, writeStored } from "../lib/persisted";
 import { setLocale, t } from "nsh/i18n";
 
-export function translate(key: string, options: Parameters<typeof t>[1]) {
-  return t(key, options);
+const dynamicT = t as (key: string, options?: Record<string, unknown>) => string;
+
+export function translate(key: string, options?: Record<string, unknown>) {
+  return dynamicT(key, options);
 }
 
 const thisPC = () => t("env.thisPC");

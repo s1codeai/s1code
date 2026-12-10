@@ -126,9 +126,12 @@ function ProgressCapsule(props: { run: UpdateRunView }) {
                 <Txt size="small" tone={row().progress === "failed" ? "destructive" : "3"}>{progressText(row().progress)}</Txt>
               </View>
               <If when={row().progress !== "done" && row().progress !== "failed" && row().progress !== "waiting"}>
-                <Txt size="small" tone="4" tabular>{row().percent != null && row().progress === "downloading"
-                  ? t("updates.percent", { percent: row().percent })
-                  : formatDuration(Math.max(0, now() - row().startedAt))}</Txt>
+                <Txt size="small" tone="4" tabular>{(() => {
+                  const percent = row().percent;
+                  return percent != null && row().progress === "downloading"
+                    ? t("updates.percent", { percent })
+                    : formatDuration(Math.max(0, now() - row().startedAt));
+                })()}</Txt>
               </If>
               <If when={row().daemonError}>{(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}</If>
               <If when={row().agentError}>{(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}</If>
@@ -165,7 +168,7 @@ export function SidebarVersionNotice(props: { closeDrawer: () => void }) {
         <View testID="updates-version-skew" class="gap-1 px-2 pb-1.5">
           <Txt size="small" tone="warning">{t("updates.versionSkew", {
             machine: updateMachineName(machine().envId, machine().label),
-            server: machine().current, client: updates().appVersion,
+            server: machine().current ?? "—", client: updates().appVersion,
           })}</Txt>
           <View class="flex-row flex-wrap gap-1">
             <Button label={t("updates.check")} onPress={() => {
