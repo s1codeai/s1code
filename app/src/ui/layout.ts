@@ -1,4 +1,5 @@
 import { windowSize } from "nsh";
+import { titleBar } from "nsh/desktop";
 
 function widthClass(): "wide" | "compact" | "narrow" {
   const width = windowSize().width;
@@ -6,6 +7,8 @@ function widthClass(): "wide" | "compact" | "narrow" {
   if (width >= 600) return "compact";
   return "narrow";
 }
+
+export const popupMargin = () => titleBar().height;
 
 export const isNarrow = () => widthClass() === "narrow";
 export const isCompact = () => widthClass() === "compact";

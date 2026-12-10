@@ -210,6 +210,9 @@ pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool>
         if target.as_deref() == Some("web") && live_tests::LIVE_TESTS.contains(&shown.as_str()) {
             bail!("live Chromium tests run with npm --prefix tests/web test");
         }
+        if target.as_deref() != Some("web") && live_tests::WEB_FIXTURES.contains(&shown.as_str()) {
+            bail!("{shown} drives the Web bridge: run it with --target web");
+        }
         let problems = live_tests::check_file(root, &root.join(&shown))?;
         if !problems.is_empty() {
             bail!("{}", problems.join("\n"));
