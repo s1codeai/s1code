@@ -13,6 +13,7 @@ use crate::bridge::Bridge;
 use crate::codes::ItemUpdateKind;
 use crate::live;
 use crate::state::{LOCAL, STATE, with_store};
+use crate::steward::{self, ProposalView, StewardDigestView, StewardSummaryView};
 use crate::updates::{self, UpdatesView};
 use crate::view::env::{
     self, AgentView, EnvironmentView, ProjectGroupView, ProjectView, SettingsView,
@@ -90,6 +91,9 @@ pub struct Subscribers {
     pub git_progress: Keyed<ThreadKey, Vec<GitActionProgressView>>,
     pub git_auto_pull: Keyed<String, GitAutoPullView>,
     pub item: Keyed<ThreadKey, ItemUpdate>,
+    pub stewards: Keyed<String, Vec<StewardSummaryView>>,
+    pub steward_digest: Keyed<String, StewardDigestView>,
+    pub steward_proposal: Keyed<String, ProposalView>,
 }
 
 thread_local! {
@@ -341,6 +345,17 @@ fn disk_pressure(env_id: &str) -> Option<WorktreeDiskPressureView> {
         .map(Into::into)
 }
 
+pub fn steward_list(env_id: &str) -> Vec<StewardSummaryView> {
+    with_store(env_id, |store| {
+        store
+            .env()
+            .stewards()
+            .map(|item| steward::summary(env_id, item.clone()))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
 pub fn post_environments() {
     post(|s| &s.environments, &(), &environment_list());
     updates::changed();
@@ -368,6 +383,7 @@ fn publish_all(env_id: &str) {
     let agents = agent_list(env_id);
     let settings = settings_view(env_id);
     let approvals = approval_list();
+    let stewards = steward_list(env_id);
     post_environments();
     post(|s| &s.projects, &env_key, &projects);
     post(|s| &s.threads, &env_key, &threads);
@@ -375,6 +391,7 @@ fn publish_all(env_id: &str) {
     post(|s| &s.settings, &env_key, &settings);
     post(|s| &s.worktrees, &env_key, &cleanup_report(env_id));
     post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
+    post(|s| &s.stewards, &env_key, &stewards);
     post(|s| &s.approvals, &(), &approvals);
     for thread_id in previous_threads(env_id) {
         let ids = item_ids(env_id, thread_id.as_str());
@@ -473,6 +490,23 @@ pub fn publish(env_id: &str, change: &FrameChange) {
     }
     if change.env.disk_pressure {
         post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
+    }
+    if change.env.stewards {
+        post(|s| &s.stewards, &env_key, &steward_list(env_id));
+    }
+    for digest in &change.env.steward_digests {
+        post(
+            |s| &s.steward_digest,
+            &env_key,
+            &steward::digest(env_id, digest.clone()),
+        );
+    }
+    for proposal in &change.env.steward_proposals {
+        post(
+            |s| &s.steward_proposal,
+            &env_key,
+            &steward::proposal(env_id, proposal.clone()),
+        );
     }
     for (project_id, result) in &change.env.auto_pulls {
         post(

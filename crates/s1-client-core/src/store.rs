@@ -374,11 +374,139 @@ mod tests {
             worktree_cleanup: None,
             worktree_disk_pressure: None,
             daemon_update: None,
+            stewards: vec![],
         });
         let pruned = reset.thread(&gone).unwrap();
         assert!(pruned.list_changed && pruned.turns_changed);
         assert!(reset.thread(&kept).is_none());
         assert!(store.thread(&gone).is_none());
         assert!(store.thread(&kept).is_some());
+    }
+
+    #[test]
+    fn reset_rebuilds_stewards_and_merged_frame_changes_keep_latest_proposals_and_digests() {
+        use s1_protocol::ids::ProposalId;
+        use s1_protocol::steward::{
+            Proposal, ProposalActionKind, ProposalPayload, ProposalStatus, StewardDigest,
+            StewardStatus, StewardSummary,
+        };
+
+        let mut store = ClientStore::default();
+        let stale_project = ProjectId::from_raw("prj_stale");
+        let active_project = ProjectId::from_raw("prj_active");
+        let stale_summary = StewardSummary {
+            project_id: stale_project.clone(),
+            enabled: true,
+            status: StewardStatus::Idle,
+            open_proposal_count: 0,
+            thread_id: None,
+            last_patrol_at: None,
+            next_patrol_at: None,
+            last_digest: None,
+        };
+        let active_summary = StewardSummary {
+            project_id: active_project.clone(),
+            enabled: true,
+            status: StewardStatus::NeedsAttention,
+            open_proposal_count: 1,
+            thread_id: Some(ThreadId::from_raw("thr_stew")),
+            last_patrol_at: Some(50),
+            next_patrol_at: Some(110),
+            last_digest: None,
+        };
+
+        let mut merged = FrameChange::default();
+        merged.merge(store.apply_frame(&EventFrame::env(
+            1,
+            &EnvEvent::StewardUpdated {
+                summary: stale_summary,
+            },
+        )));
+        merged.merge(store.apply_frame(&EventFrame::env(
+            2,
+            &EnvEvent::StewardProposalUpdated {
+                proposal: Box::new(Proposal {
+                    proposal_id: ProposalId::from_raw("prp_1"),
+                    project_id: active_project.clone(),
+                    fingerprint: "cache:target".into(),
+                    action_kind: ProposalActionKind::ClearBuildCaches,
+                    payload: ProposalPayload::BuildCaches {
+                        path: "/repo/target".into(),
+                        bytes: 1024,
+                    },
+                    status: ProposalStatus::Open,
+                    snoozed_until: None,
+                    child_thread_id: None,
+                    error_code: None,
+                    first_seen_at: 10,
+                    last_seen_at: 10,
+                    updated_at: 10,
+                }),
+            },
+        )));
+        merged.merge(store.apply_frame(&EventFrame::env(
+            3,
+            &EnvEvent::StewardProposalUpdated {
+                proposal: Box::new(Proposal {
+                    proposal_id: ProposalId::from_raw("prp_1"),
+                    project_id: active_project.clone(),
+                    fingerprint: "cache:target".into(),
+                    action_kind: ProposalActionKind::ClearBuildCaches,
+                    payload: ProposalPayload::BuildCaches {
+                        path: "/repo/target".into(),
+                        bytes: 1024,
+                    },
+                    status: ProposalStatus::Executed,
+                    snoozed_until: None,
+                    child_thread_id: None,
+                    error_code: None,
+                    first_seen_at: 10,
+                    last_seen_at: 20,
+                    updated_at: 20,
+                }),
+            },
+        )));
+        merged.merge(store.apply_frame(&EventFrame::env(
+            4,
+            &EnvEvent::StewardDigestReady {
+                digest: StewardDigest {
+                    project_id: active_project.clone(),
+                    generated_at: 50,
+                    open_count: 1,
+                    auto_executed_count: 0,
+                    failed_ci_count: 0,
+                    reclaimable_bytes: 1024,
+                    stale_branch_count: 0,
+                    stale_worktree_count: 0,
+                    review_requested_count: 0,
+                    new_issue_count: 0,
+                },
+            },
+        )));
+        assert!(merged.env.stewards);
+        assert_eq!(merged.env.steward_proposals.len(), 1);
+        assert_eq!(
+            merged.env.steward_proposals[0].status,
+            ProposalStatus::Executed
+        );
+        assert_eq!(merged.env.steward_digests.len(), 1);
+
+        let reset = store.reset_env(EnvSnapshot {
+            env_seq: 5,
+            projects: Vec::new(),
+            threads: Vec::new(),
+            permissions: Vec::new(),
+            agents: Vec::new(),
+            settings: Default::default(),
+            project_clones: vec![],
+            worktree_cleanup: None,
+            worktree_disk_pressure: None,
+            daemon_update: None,
+            stewards: vec![active_summary.clone()],
+        });
+        assert!(reset.env.stewards);
+        assert!(store.env().steward(&stale_project).is_none());
+        assert_eq!(store.env().steward(&active_project), Some(&active_summary));
+        assert_eq!(store.env().stewards().count(), 1);
     }
 }

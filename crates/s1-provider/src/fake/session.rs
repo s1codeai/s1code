@@ -28,6 +28,7 @@ pub(super) fn spawn(config: SessionConfig, pace: Duration, profile: Profile) -> 
 enum Script {
     Wake,
     Compact,
+    Patrol,
     Parser,
     RevisedPlan,
     GitHubCommand(github::Action),
@@ -44,6 +45,7 @@ async fn play(mut turn: Turn<'_>, script: Script) -> Option<Ended> {
     let outcome = match script {
         Script::Wake => turn.wake().await,
         Script::Compact => turn.compact().await,
+        Script::Patrol => turn.patrol().await,
         Script::Parser => turn.repair_parser().await,
         Script::RevisedPlan => turn.revised_plan().await,
         Script::GitHubCommand(action) => turn.github(action, false).await,
@@ -136,6 +138,8 @@ impl Session {
                         Script::Wake
                     } else if compacting {
                         Script::Compact
+                    } else if text.trim().starts_with("/patrol") {
+                        Script::Patrol
                     } else if let Some(action) = github::Action::from_prompt(&text) {
                         Script::GitHubCommand(action)
                     } else {

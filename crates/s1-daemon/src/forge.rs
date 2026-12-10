@@ -234,13 +234,13 @@ pub struct Forge {
     clock: Clock,
     #[cfg(test)]
     test_transport: std::sync::OnceLock<(std::net::SocketAddr, Client)>,
-    #[cfg(feature = "fake-agent")]
+    #[cfg(any(debug_assertions, feature = "fake-agent"))]
     fixture: Option<Result<(Url, Client), Error>>,
 }
 
 impl Forge {
     pub fn new(env: Env, clock: Clock, github_app_client_id: Option<String>) -> Self {
-        #[cfg(feature = "fake-agent")]
+        #[cfg(any(debug_assertions, feature = "fake-agent"))]
         let fixture = env.get("S1_FAKE_GITHUB_URL").map(|value| fixture(value));
         Self {
             client: crate::http::direct()
@@ -263,7 +263,7 @@ impl Forge {
             clock,
             #[cfg(test)]
             test_transport: std::sync::OnceLock::new(),
-            #[cfg(feature = "fake-agent")]
+            #[cfg(any(debug_assertions, feature = "fake-agent"))]
             fixture,
         }
     }
@@ -393,7 +393,7 @@ impl Forge {
                 .map_err(|_| Error::Invalid)?;
             return Ok((client, fixture));
         }
-        #[cfg(feature = "fake-agent")]
+        #[cfg(any(debug_assertions, feature = "fake-agent"))]
         if let Some(fixture) = &self.fixture {
             let (origin, client) = fixture.as_ref().map_err(|error| *error)?;
             if _host.as_str() != "github.com" {
@@ -567,7 +567,7 @@ impl Forge {
     }
 
     async fn personal_credential(&self, host: &GitHubHost) -> Result<Held, Error> {
-        #[cfg(feature = "fake-agent")]
+        #[cfg(any(debug_assertions, feature = "fake-agent"))]
         if self.fixture.is_some() {
             return credentials::Held::parse("s1-test-github-token");
         }
@@ -575,7 +575,7 @@ impl Forge {
     }
 }
 
-#[cfg(feature = "fake-agent")]
+#[cfg(any(debug_assertions, feature = "fake-agent"))]
 fn fixture(value: &str) -> Result<(Url, Client), Error> {
     let url = Url::parse(value).map_err(|_| Error::Invalid)?;
     if url.scheme() != "http"

@@ -19,6 +19,7 @@ pub mod runtime;
 pub mod scratch;
 pub mod service;
 pub mod settings;
+pub mod steward;
 pub mod store;
 mod sync;
 pub mod titles;

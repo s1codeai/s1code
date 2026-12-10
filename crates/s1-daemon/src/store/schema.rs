@@ -337,6 +337,38 @@ const MIGRATIONS: &[(i64, Step)] = &[
         INSERT INTO connect_policy VALUES(1,0);
         CREATE TABLE connect_devices (key TEXT PRIMARY KEY, label TEXT, requested_at INTEGER NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','approved','denied')));
         CREATE TABLE connect_replays (marker TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);")),
+    (34, Step::Sql("CREATE TABLE project_stewards (
+            project_id               TEXT PRIMARY KEY REFERENCES projects(project_id) ON DELETE CASCADE,
+            enabled                  INTEGER NOT NULL DEFAULT 0,
+            agent_id                 TEXT,
+            patrol_interval_minutes  INTEGER NOT NULL DEFAULT 60,
+            weekdays_json            TEXT NOT NULL DEFAULT '[1,2,3,4,5]',
+            triage_enabled           INTEGER NOT NULL DEFAULT 0,
+            auto_approve_json        TEXT NOT NULL DEFAULT '[]',
+            thread_id                TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
+            last_patrol_at           INTEGER,
+            next_patrol_at           INTEGER,
+            last_digest_at           INTEGER,
+            last_digest_json         TEXT,
+            status                   TEXT NOT NULL DEFAULT 'disabled',
+            updated_at               INTEGER NOT NULL
+        );
+        CREATE TABLE steward_proposals (
+            proposal_id     TEXT PRIMARY KEY,
+            project_id      TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+            fingerprint     TEXT NOT NULL,
+            action_kind     TEXT NOT NULL,
+            payload_json    TEXT NOT NULL,
+            status          TEXT NOT NULL,
+            snoozed_until   INTEGER,
+            child_thread_id TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
+            error_code      TEXT,
+            first_seen_at   INTEGER NOT NULL,
+            last_seen_at    INTEGER NOT NULL,
+            updated_at      INTEGER NOT NULL,
+            UNIQUE (project_id, fingerprint)
+        );
+        CREATE INDEX idx_steward_proposals_project ON steward_proposals(project_id, status, updated_at);")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -654,7 +686,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 25);
+        assert_eq!(tables, 27);
         let effort: i64 = conn
             .query_row(
                 "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",

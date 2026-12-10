@@ -33,6 +33,7 @@ pub(crate) mod remote;
 mod rollback;
 mod row;
 mod schema;
+pub(crate) mod steward;
 mod tasks;
 mod threads;
 mod transfers;

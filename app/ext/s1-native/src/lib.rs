@@ -17,6 +17,7 @@ mod pr_thread;
 mod rpc;
 mod source_control;
 mod state;
+mod steward;
 mod terminal;
 mod topics;
 mod updates;

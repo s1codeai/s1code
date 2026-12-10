@@ -1,5 +1,5 @@
 use nsh_core::prelude::*;
-use s1_protocol::ids::{ProjectId, TerminalId, ThreadId, TurnId};
+use s1_protocol::ids::{ProjectId, ProposalId, TerminalId, ThreadId, TurnId};
 
 use crate::codes::FailureCode;
 
@@ -66,6 +66,7 @@ bridge_with! {
     u64 => f64: count,
     i64 => f64: timestamp,
     ProjectId => String: ProjectId::into_string,
+    ProposalId => String: ProposalId::into_string,
     TerminalId => String: TerminalId::into_string,
     ThreadId => String: ThreadId::into_string,
     TurnId => String: TurnId::into_string,

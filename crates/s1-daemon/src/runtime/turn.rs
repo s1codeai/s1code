@@ -258,10 +258,32 @@ impl Runtime {
     }
 
     pub(super) fn session_config(&self, thread: &ThreadSummary, kind: AgentKind) -> SessionConfig {
-        let (mcp, instructions) = match self.shared.mcp.mount(thread, kind) {
-            Some(mount) => (Some(mount.server), mount.instructions),
-            None => (None, Vec::new()),
+        let supports_mcp = self
+            .shared
+            .launcher
+            .capabilities(&thread.agent_id)
+            .is_none_or(|caps| caps.mcp);
+        let (mcp, mut instructions) = if supports_mcp {
+            match self.shared.mcp.mount(thread, kind) {
+                Some(mount) => (Some(mount.server), mount.instructions),
+                None => (None, Vec::new()),
+            }
+        } else {
+            (None, Vec::new())
         };
+        if self
+            .store()
+            .is_steward_thread(&thread.project_id, &thread.thread_id)
+            .unwrap_or(false)
+            && let Some(engine) = self.shared.engine.upgrade()
+            && let Ok(files) =
+                crate::steward::memory::read_memory_files(&engine.home(), &thread.project_id)
+        {
+            instructions.extend(crate::steward::memory::format_steward_instructions(
+                &files.soul,
+                &files.memory,
+            ));
+        }
         SessionConfig {
             thread_key: self.thread_id.to_string(),
             cwd: self.cwd.clone(),

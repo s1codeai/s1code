@@ -134,7 +134,7 @@ impl RefSnapshots {
         );
     }
 
-    pub(super) fn invalidate(&self, common: &Path) {
+    pub(crate) fn invalidate(&self, common: &Path) {
         self.0.locked().remove(common);
     }
 }

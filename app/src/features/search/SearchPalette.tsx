@@ -9,7 +9,8 @@ import { openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from ".
 import { openWorkbench, toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, isComposingNew, newThreadProject, preferredGroupProject, startNewThread, startNewThreadHere } from "../../store/selection";
-import { LOCAL, agentsIn, environmentOf, environments, isLive, projectGroups, projectOf, source, threads } from "../../store/session";
+import { LOCAL, agentsIn, environmentOf, environments, isLive, isOnline, isScratch, projectGroups, projectOf, source, threads, workspaces } from "../../store/session";
+import { askSteward, openStewardDialog, runStewardPatrol } from "../../store/steward";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
@@ -259,11 +260,46 @@ function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | unde
   return [...actions, ...worktreeCommands(active), ...initializeCommand(active, draft)];
 }
 
+function stewardCommands(active: ThreadView | undefined): PaletteCommand[] {
+  const project = (active ? projectOf(active) : newThreadProject()) ?? workspaces()[0];
+  if (!project || isScratch(project)) return [];
+  const group = t("search.actions");
+  const online = isOnline(project.envId);
+  return [
+    {
+      id: "action:steward-ask",
+      label: t("steward.askCommand"),
+      keywords: ["steward", project.name],
+      group,
+      icon: "chat",
+      disabled: !online,
+      run: () => void reportAsync(askSteward(project.envId, project.projectId)),
+    },
+    {
+      id: "action:steward-open",
+      label: t("steward.openCommand"),
+      keywords: ["steward", project.name],
+      group,
+      icon: "shield",
+      run: () => openStewardDialog(project.envId, project.projectId),
+    },
+    {
+      id: "action:steward-patrol",
+      label: t("steward.patrolCommand"),
+      keywords: ["steward", "patrol", project.name],
+      group,
+      icon: "refresh",
+      disabled: !online,
+      run: () => void reportAsync(runStewardPatrol(project.envId, project.projectId)),
+    },
+  ];
+}
+
 function paletteCommands(draft: GitInitTarget | undefined): PaletteCommand[] {
   const active = currentThread();
   return [
     ...appCommands(), ...gitSettings(), ...gitCommands(active, draft), ...diffSettings(),
-    ...chatCommands(), ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(),
+    ...chatCommands(), ...workspaceCommands(), ...workbenchCommands(active), ...stewardCommands(active), ...providerCommands(),
   ];
 }
 

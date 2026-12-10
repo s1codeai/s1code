@@ -70,6 +70,7 @@ impl ClientMsgId {
     }
 }
 prefixed_id!(TerminalId, "term_");
+prefixed_id!(ProposalId, "prp_");
 
 #[cfg(test)]
 mod tests {

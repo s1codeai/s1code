@@ -228,6 +228,15 @@ pub enum EnvEvent {
     DaemonUpdateChanged {
         update: Option<crate::update::DaemonUpdateState>,
     },
+    StewardUpdated {
+        summary: crate::steward::StewardSummary,
+    },
+    StewardProposalUpdated {
+        proposal: Box<crate::steward::Proposal>,
+    },
+    StewardDigestReady {
+        digest: crate::steward::StewardDigest,
+    },
 }
 
 #[cfg(test)]

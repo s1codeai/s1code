@@ -39,7 +39,8 @@ fn access(op: &str) -> Option<Access> {
         | ProjectWorktreeRefsGet::NAME
         | WorktreeList::NAME
         | WorktreeRefresh::NAME
-        | EditorList::NAME => Access::Scope(Read),
+        | EditorList::NAME
+        | StewardGet::NAME => Access::Scope(Read),
         ProjectCreate::NAME
         | AgentSessionImport::NAME
         | ProjectUpdate::NAME
@@ -54,7 +55,10 @@ fn access(op: &str) -> Option<Access> {
         | MessageSend::NAME
         | RunCancel::NAME
         | PermissionResolve::NAME
-        | QuestionAnswer::NAME => Access::Scope(Operate),
+        | QuestionAnswer::NAME
+        | StewardPatrolRun::NAME
+        | StewardMemoryUpdate::NAME
+        | StewardAsk::NAME => Access::Scope(Operate),
         DaemonInfoGet::NAME | DaemonReleaseGet::NAME | UsageSummaryGet::NAME => {
             Access::Scope(Diagnostics)
         }
@@ -132,7 +136,8 @@ fn source_control_access(op: &str) -> Option<Access> {
         SourceControlSignInStart::NAME
         | SourceControlSignInWait::NAME
         | SourceControlSignInCancel::NAME
-        | SourceControlSignOut::NAME => Access::Scope(Settings),
+        | SourceControlSignOut::NAME
+        | StewardConfigure::NAME => Access::Scope(Settings),
         GitRunStackedAction::NAME
         | GitPreparePullRequestThread::NAME
         | VcsCreateRef::NAME
@@ -145,7 +150,8 @@ fn source_control_access(op: &str) -> Option<Access> {
         | SourceControlPublishRepository::NAME
         | PullRequestPanelAct::NAME
         | PullRequestStackRebase::NAME
-        | ThreadIssueSetState::NAME => Access::Scope(SourceControl),
+        | ThreadIssueSetState::NAME
+        | StewardProposalAct::NAME => Access::Scope(SourceControl),
         _unknown => return None,
     })
 }

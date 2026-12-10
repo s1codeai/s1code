@@ -399,6 +399,10 @@ PYTHON
       seed "plain-search-$locale" "Plain search $locale"
       seed "plain-new-$locale" "Plain new $locale"
     done ;;
+  app/Steward.test.tsx)
+    SEED_GIT=1 seed sandbox "fix parser"
+    git -C "$work/sandbox" branch merged-cleanup-a
+    git -C "$work/sandbox" branch merged-cleanup-b ;;
   *) seed sandbox "fix parser" ;;
 esac
 mkdir -p "$root/app/shots"

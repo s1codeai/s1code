@@ -1,6 +1,6 @@
 import { batch, signal } from "nsh";
 import { Client } from "s1-native";
-import type { AgentView, ApprovalView, Connection, EnvironmentView, ProjectView, SettingsView, ThreadRef, ThreadView } from "./types";
+import type { AgentView, ApprovalView, Connection, EnvironmentView, ProjectView, SettingsView, StewardSummaryView, ThreadRef, ThreadView } from "./types";
 import { connectWeb } from "./web";
 
 export const LOCAL = "local";
@@ -35,6 +35,7 @@ const environmentsSignal = signal<EnvironmentView[]>(Client.environments());
 const projectsByEnv = perEnv<ProjectView>(Client.projects(LOCAL));
 const threadsByEnv = perEnv<ThreadView>(Client.threads(LOCAL));
 const agentsByEnv = perEnv<AgentView>(Client.agents(LOCAL));
+const stewardsByEnv = perEnv<StewardSummaryView>(Client.stewards(LOCAL));
 const projectsSignal = projectsByEnv.all;
 const threadsSignal = threadsByEnv.all;
 const settingsByEnv = signal<Record<string, SettingsView>>({ [LOCAL]: Client.settings(LOCAL) });
@@ -83,6 +84,7 @@ export const environments = () => environmentsSignal();
 export const remoteEnvironments = () => environmentsSignal().filter((env) => env.kind === "remote");
 
 export const agentsIn = agentsByEnv.of;
+export const stewardsIn = stewardsByEnv.of;
 export const agents = () => agentsIn(LOCAL);
 export function agentOf(agentId: string | null | undefined, envId: string) {
   return agentsIn(envId).find((agent) => agent.agentId === agentId);
@@ -199,10 +201,12 @@ function subscribe(envId: string) {
     Client.onThreads(envId, (next) => receiveThreads(envId, next)),
     Client.onAgents(envId, (next) => agentsByEnv.set(envId, next)),
     Client.onSettings(envId, (next) => receiveSettings(envId, next)),
+    Client.listenStewards(envId, (next) => stewardsByEnv.set(envId, next)),
   ];
   receiveSettings(envId, Client.settings(envId));
   projectsByEnv.set(envId, Client.projects(envId));
   agentsByEnv.set(envId, Client.agents(envId));
+  stewardsByEnv.set(envId, Client.stewards(envId));
   receiveThreads(envId, Client.threads(envId));
   subscriptions.set(envId, () => {
     for (const stop of stops) stop();
@@ -221,6 +225,7 @@ function syncSubscriptions(next: EnvironmentView[]) {
     batch(() => {
       projectsByEnv.drop(envId);
       agentsByEnv.drop(envId);
+      stewardsByEnv.drop(envId);
       settingsByEnv.set(Object.fromEntries(Object.entries(settingsByEnv()).filter(([key]) => key !== envId)));
       const previous = threadsSignal();
       threadsByEnv.drop(envId);
@@ -240,6 +245,7 @@ Client.onProjects(LOCAL, (next) => projectsByEnv.set(LOCAL, next));
 Client.onThreads(LOCAL, (next) => receiveThreads(LOCAL, next));
 Client.onAgents(LOCAL, (next) => agentsByEnv.set(LOCAL, next));
 Client.onSettings(LOCAL, (next) => receiveSettings(LOCAL, next));
+Client.listenStewards(LOCAL, (next) => stewardsByEnv.set(LOCAL, next));
 Client.onApprovals((next) => {
   approvalsSignal.set(next);
   const current = new Set(next.map((approval) => approval.requestId));

@@ -1,8 +1,10 @@
 import { floating } from "../../ui/styles";
 import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
+import { tn } from "../../i18n/format";
 import { desktopText } from "../../i18n/locale";
-import { environmentOf, isOnline, LOCAL, projectOf, rootOf } from "../../store/session";
+import { environmentOf, isOnline, isScratch, LOCAL, projectOf, rootOf } from "../../store/session";
+import { openStewardDialog, stewardOf } from "../../store/steward";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { canOpenEditor, editorChoicesFor, editorLabel, loadEditors, openInEditor, opensLocally, preferredEditorFor } from "./editors";
@@ -27,6 +29,7 @@ import { PullRequestDetailsRow } from "./PullRequestPanel";
 import { IssueDetailsRow } from "../thread/Issues";
 import { DetailRow, Divider, MenuRow, SplitRow } from "./DetailsParts";
 import { canMoveToWorktree, moveThreadToWorktree } from "../sidebar/worktree";
+import { stewardStatusMeta } from "../steward/stewardPresentation";
 import { BranchPopover, canOpenBranchPicker } from "./BranchPicker";
 
 function EnvironmentRow(props: { thread: ThreadView }) {
@@ -261,10 +264,11 @@ const rowLabels: Record<DetailsRow, () => string> = {
   changes: () => t("details.row.changes"),
   git: () => t("git.action.label"),
   subagents: () => t("details.row.subagents"),
+  steward: () => t("steward.title"),
   context: () => t("details.row.context"),
 };
 
-const ROWS: DetailsRow[] = ["location", "editor", "branch", "pr", "issues", "git", "changes", "subagents", "context"];
+const ROWS: DetailsRow[] = ["location", "editor", "branch", "pr", "issues", "git", "changes", "subagents", "steward", "context"];
 
 function RowsMenu() {
   return (
@@ -283,6 +287,33 @@ function RowsMenu() {
       <MenuSeparator />
       <MenuItem label={t("details.resetRows")} onSelect={resetDetailsRows} />
     </>
+  );
+}
+
+function StewardDetailsRow(props: { thread: ThreadView }) {
+  const project = () => projectOf(props.thread);
+  const summary = () => stewardOf(props.thread.envId, props.thread.projectId);
+  const detailText = () => {
+    const current = summary();
+    if (!current || !current.enabled) return t("steward.off");
+    if (current.openProposalCount > 0) return tn("steward.openCount", current.openProposalCount);
+    return stewardStatusMeta[current.status].label();
+  };
+  const detailTone = () => {
+    const current = summary();
+    if (!current || !current.enabled) return "3" as const;
+    return stewardStatusMeta[current.status].tone;
+  };
+  return (
+    <If when={project() && !isScratch(project())}>
+      <DetailRow
+        icon="shield"
+        label={t("steward.title")}
+        testID="details-steward"
+        detail={<Txt size="small" tone={detailTone()}>{detailText()}</Txt>}
+        onPress={() => openStewardDialog(props.thread.envId, props.thread.projectId)}
+      />
+    </If>
   );
 }
 
@@ -323,6 +354,9 @@ export function DetailsCard(props: { maxHeight: number }) {
                 <If when={detailsRowVisible("subagents")}>
                   <Crew thread={thread()} />
                   <SideChats thread={thread()} />
+                </If>
+                <If when={detailsRowVisible("steward")}>
+                  <StewardDetailsRow thread={thread()} />
                 </If>
                 <If when={detailsRowVisible("context")}>
                   <ContextRow thread={thread()} />

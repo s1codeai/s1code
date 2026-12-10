@@ -123,6 +123,20 @@ impl Provider for FakeProvider {
     }
 
     fn generate(&self, request: TextRequest) -> BoxFuture<Result<serde_json::Value, TextError>> {
+        if request.schema["properties"]["priority"].is_object() {
+            let summary = if request.prompt.contains('#') {
+                "Read-only triage: reproducible issue needing maintainer attention."
+            } else {
+                "Read-only triage summary."
+            };
+            return Box::pin(async move {
+                Ok(serde_json::json!({
+                    "priority": "high",
+                    "duplicate_of": null,
+                    "summary": summary
+                }))
+            });
+        }
         if request.schema["properties"]["branch"].is_object() {
             let branch = if request.prompt.contains("Use a semantic prefix and slash") {
                 "fix/parser"

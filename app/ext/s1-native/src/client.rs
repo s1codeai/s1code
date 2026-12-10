@@ -46,6 +46,10 @@ use crate::source_control::{
     PublishRepositoryView, RepositoryLookupView, SourceControlDiscoveryView,
 };
 use crate::state::known;
+use crate::steward::{
+    self, ProposalView, StewardAskResultView, StewardConfigureOptions, StewardDigestView,
+    StewardPatrolReportView, StewardProposalResultView, StewardStateView, StewardSummaryView,
+};
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::updates::UpdatesView;
 use crate::view::env::{
@@ -1755,6 +1759,97 @@ impl Client {
     pub async fn terminal_detach(env_id: String, terminal_id: String) -> ActionResult {
         terminal::detach(&env_id, terminal_id).await
     }
+
+    pub fn stewards(env_id: String) -> Vec<StewardSummaryView> {
+        topics::steward_list(&env_id)
+    }
+
+    pub fn listen_stewards(
+        env_id: String,
+        #[args(stewards)] listener: Callback<Vec<StewardSummaryView>>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.stewards, env_id, listener)
+    }
+
+    pub fn listen_steward_digest(
+        env_id: String,
+        #[args(digest)] listener: Callback<StewardDigestView>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.steward_digest, env_id, listener)
+    }
+
+    pub fn listen_steward_proposal(
+        env_id: String,
+        #[args(proposal)] listener: Callback<ProposalView>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.steward_proposal, env_id, listener)
+    }
+
+    pub async fn steward_get(env_id: String, project_id: String) -> StewardStateView {
+        steward::get(&env_id, project_id).await
+    }
+
+    pub async fn steward_configure(
+        env_id: String,
+        project_id: String,
+        options: StewardConfigureOptions,
+    ) -> StewardStateView {
+        steward::configure(&env_id, project_id, options).await
+    }
+
+    pub async fn steward_patrol(env_id: String, project_id: String) -> StewardPatrolReportView {
+        steward::patrol(&env_id, project_id).await
+    }
+
+    pub async fn steward_approve_proposal(
+        env_id: String,
+        proposal_id: String,
+    ) -> StewardProposalResultView {
+        steward::act_proposal(
+            &env_id,
+            proposal_id,
+            s1_protocol::steward::StewardProposalAction::Approve,
+        )
+        .await
+    }
+
+    pub async fn steward_dismiss_proposal(
+        env_id: String,
+        proposal_id: String,
+        reason: Option<String>,
+    ) -> StewardProposalResultView {
+        steward::act_proposal(
+            &env_id,
+            proposal_id,
+            s1_protocol::steward::StewardProposalAction::Dismiss { reason },
+        )
+        .await
+    }
+
+    pub async fn steward_snooze_proposal(
+        env_id: String,
+        proposal_id: String,
+        until: f64,
+    ) -> StewardProposalResultView {
+        steward::snooze_proposal(&env_id, proposal_id, until).await
+    }
+
+    pub async fn steward_update_memory(
+        env_id: String,
+        project_id: String,
+        target: String,
+        content: String,
+    ) -> ActionResult {
+        steward::update_memory(&env_id, project_id, target, content).await
+    }
+
+    pub async fn steward_ask(
+        env_id: String,
+        project_id: String,
+        prompt: Option<String>,
+    ) -> StewardAskResultView {
+        steward::ask(&env_id, project_id, prompt).await
+    }
 }
 
 #[cfg(test)]
@@ -1893,5 +1988,41 @@ mod tests {
         assert!(wait(Client::load_older(LOCAL.into(), id())).ok);
         let registry = wait(Client::acp_registry_search_in(LOCAL.into(), String::new()));
         assert_eq!(registry.error, Some(RegistryFailure::Disconnected));
+    }
+
+    #[test]
+    fn steward_calls_validate_environments_and_parameters() {
+        let foreign_state = wait(Client::steward_get(FOREIGN.into(), id()));
+        assert!(!foreign_state.ok);
+        assert_eq!(foreign_state.code, Some(FailureCode::UnknownEnvironment));
+
+        let offline_state = wait(Client::steward_get(LOCAL.into(), id()));
+        assert!(!offline_state.ok);
+        assert_eq!(offline_state.code, Some(FailureCode::Disconnected));
+
+        let bad_weekdays = wait(Client::steward_configure(
+            LOCAL.into(),
+            id(),
+            StewardConfigureOptions {
+                weekdays: Some(vec![7]),
+                ..StewardConfigureOptions::default()
+            },
+        ));
+        assert_eq!(bad_weekdays.code, Some(FailureCode::InvalidParams));
+
+        let bad_memory = wait(Client::steward_update_memory(
+            LOCAL.into(),
+            id(),
+            "other".into(),
+            "x".into(),
+        ));
+        assert_eq!(bad_memory.code, Some(FailureCode::InvalidParams));
+
+        let bad_snooze = wait(Client::steward_snooze_proposal(LOCAL.into(), id(), -1.0));
+        assert_eq!(bad_snooze.code, Some(FailureCode::InvalidParams));
+
+        let foreign_ask = wait(Client::steward_ask(FOREIGN.into(), id(), None));
+        assert!(!foreign_ask.ok);
+        assert_eq!(foreign_ask.code, Some(FailureCode::UnknownEnvironment));
     }
 }

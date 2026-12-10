@@ -1,5 +1,6 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { tn } from "../../i18n/format";
 import { desktopText } from "../../i18n/locale";
 import { toggled } from "../../lib/collections";
 import {
@@ -26,15 +27,19 @@ import { EnvIndicator } from "../../shared/EnvIndicator";
 import { environmentName, shortPath } from "../../shared/names";
 import { currentThread, preferredGroupProject } from "../../store/selection";
 import { saveProjectAutoPull } from "../../store/settings";
+import { askSteward, openStewardDialog, stewardForGroup } from "../../store/steward";
 import { setProjectAgent } from "../../store/threads";
-import type { ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
+import type { ProjectGroupView, ProjectView, StewardSummaryView, ThreadView } from "../../store/types";
+import { Glyph } from "../../ui/Glyph";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
+import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
+import { stewardStatusMeta } from "../steward/stewardPresentation";
 import { openAddProject } from "../newthread/actions";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
@@ -108,6 +113,8 @@ function WorkspaceMenu(props: { project: ProjectView; inGroup?: boolean }) {
         </Each>
       </SubMenu>
       <ProjectAutoPullMenu project={props.project} />
+      <MenuItem icon="shield" label={t("steward.openMenu")} onSelect={() => openStewardDialog(props.project.envId, props.project.projectId)} testID="workspace-menu-steward" />
+      <MenuItem icon="chat" label={t("steward.ask")} disabled={!online()} onSelect={() => void reportAsync(askSteward(props.project.envId, props.project.projectId))} testID="workspace-menu-ask-steward" />
       <MenuItem icon="settings" label={t("settings.repository.projectSettings")} onSelect={() => openRepositorySettings(props.project.envId, props.project.projectId)} testID="workspace-menu-settings" />
       <MenuSeparator />
       <MenuItem
@@ -235,12 +242,40 @@ function GroupNewChat(props: { group: ProjectGroupView; id: string; onOpenChange
   );
 }
 
+function StewardBadge(props: { steward: StewardSummaryView; id: string }) {
+  const meta = () => stewardStatusMeta[props.steward.status];
+  const tip = () => props.steward.openProposalCount > 0
+    ? tn("steward.openCount", props.steward.openProposalCount)
+    : meta().label();
+  return (
+    <Pressable
+      shape="chip"
+      testID={`workspace-steward-${props.id}`}
+      label={t("steward.open")}
+      tooltip={<Tip label={tip()} placement="top" />}
+      onPress={() => openStewardDialog(props.steward.envId, props.steward.projectId)}
+    >
+      <View class="flex-row items-center gap-1">
+        <Glyph kind={meta().glyph} />
+        <If when={props.steward.openProposalCount > 0}>
+          <Txt size="small" tone="2" tabular>{String(props.steward.openProposalCount)}</Txt>
+        </If>
+      </View>
+    </Pressable>
+  );
+}
+
 function Workspace(props: { group: ProjectGroupView }) {
   const representative = () => props.group.representative;
   const id = () => props.group.members.length === 1 ? representative().projectId : props.group.key;
   const open = () => !collapsed().has(props.group.key);
   const all = () => listed(props.group.members.flatMap(allThreadsOf));
   const spansMachines = () => props.group.targets.length > 1;
+  const steward = () => stewardForGroup(props.group);
+  const showSteward = () => {
+    const current = steward();
+    return Boolean(current && (current.enabled || current.openProposalCount > 0));
+  };
   const menuOpen = signal(false);
   const editor = () => {
     const project = props.group.members.find((member) => isRenaming(projectKey(member), "row"));
@@ -260,14 +295,21 @@ function Workspace(props: { group: ProjectGroupView }) {
       label={props.group.name}
       icon={open() ? "folder-open" : "folder"}
       hoverIcon={open() ? "chevron-down" : "chevron-right"}
-      accessory={spansMachines() ? (
-        <View
-          class="min-w-0 flex-row items-center gap-1"
-          classList={{ "max-w-[80px]": isNarrow(), "max-w-[116px] group-hover:max-w-[80px]": !isNarrow() }}
-        >
-          <Each of={props.group.targets} key={(project) => project.envId}>
-            {(project) => <MachineTag envId={project().envId} chip />}
-          </Each>
+      accessory={spansMachines() || showSteward() ? (
+        <View class="min-w-0 flex-row items-center gap-1">
+          <If when={spansMachines()}>
+            <View
+              class="min-w-0 flex-row items-center gap-1"
+              classList={{ "max-w-[80px]": isNarrow(), "max-w-[116px] group-hover:max-w-[80px]": !isNarrow() }}
+            >
+              <Each of={props.group.targets} key={(project) => project.envId}>
+                {(project) => <MachineTag envId={project().envId} chip />}
+              </Each>
+            </View>
+          </If>
+          <If when={showSteward() ? steward() : undefined}>
+            {(current) => <StewardBadge steward={current()} id={id()} />}
+          </If>
         </View>
       ) : undefined}
       trailing={spansMachines() || representative().envId === LOCAL ? undefined : <MachineTag envId={representative().envId} />}

@@ -389,6 +389,8 @@ pub struct Capabilities {
     pub compact: bool,
     #[serde(default)]
     pub auto_compact: bool,
+    #[serde(default = "enabled_by_default")]
+    pub mcp: bool,
 }
 
 impl Capabilities {
@@ -405,6 +407,7 @@ impl Capabilities {
             rollback: true,
             compact: true,
             auto_compact: true,
+            mcp: true,
         }
     }
 
@@ -420,17 +423,20 @@ impl Capabilities {
             },
             AgentKind::Acp | AgentKind::Dsh => Self {
                 permission_modes: native.permission_modes,
+                mcp: true,
                 ..Self::default()
             },
             AgentKind::Agy => Self {
                 permission_modes: native.permission_modes,
                 compact: true,
+                mcp: true,
                 ..Self::default()
             },
             AgentKind::Pi => Self {
                 permission_modes: vec![ApprovalRequired, AutoAcceptEdits, FullAccess],
                 steer: true,
                 attachments: vec![Image],
+                mcp: true,
                 ..Self::default()
             },
             AgentKind::Opencode => Self {
@@ -704,6 +710,7 @@ mod tests {
             rollback: true,
             compact: true,
             auto_compact: true,
+            mcp: true,
         };
         let acp = Capabilities {
             permission_modes: every_mode.clone(),
@@ -715,6 +722,7 @@ mod tests {
             rollback: false,
             compact: false,
             auto_compact: false,
+            mcp: true,
         };
         let expected = [
             (AgentKind::Claude, native.clone()),
@@ -756,6 +764,7 @@ mod tests {
                     rollback: false,
                     compact: false,
                     auto_compact: false,
+                    mcp: true,
                 },
             ),
         ];

@@ -107,6 +107,8 @@ pub struct EnvSnapshot {
     pub worktree_disk_pressure: Option<Box<crate::worktree::WorktreeDiskPressure>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daemon_update: Option<crate::update::DaemonUpdateState>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stewards: Vec<crate::steward::StewardSummary>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -631,6 +633,13 @@ op_table! {
     TerminalClose = "terminal.close": TerminalRef => Empty;
     TerminalAttach = "terminal.attach": TerminalAttachParams => TerminalAttachment;
     TerminalDetach = "terminal.detach": TerminalRef => Empty;
+
+    StewardGet = "steward.get": crate::steward::StewardGetParams => crate::steward::StewardState;
+    StewardConfigure = "steward.configure": crate::steward::StewardConfigureParams => crate::steward::StewardState;
+    StewardPatrolRun = "steward.patrol": crate::steward::StewardPatrolRunParams => crate::steward::StewardPatrolReport;
+    StewardProposalAct = "steward.proposal.act": crate::steward::StewardProposalActParams => crate::steward::Proposal;
+    StewardMemoryUpdate = "steward.memory.update": crate::steward::StewardMemoryUpdateParams => crate::steward::StewardMemoryFiles;
+    StewardAsk = "steward.ask": crate::steward::StewardAskParams => ThreadSummary;
 }
 
 #[cfg(test)]

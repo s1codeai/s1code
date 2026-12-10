@@ -12,13 +12,14 @@ use s1_protocol::ops::{
     ProviderAuthCancel, ProviderAuthComplete, ProviderAuthRespond, ProviderAuthStart,
     ProviderAuthState, ProviderInstallCancel, ProviderInstallStart, ProviderInstallState,
     ProviderLogin, ProviderRefresh, ProviderSetupTerminal, QuestionAnswer, RunCancel, SettingsGet,
-    SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
-    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
-    ThreadProvision, ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet,
-    VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead,
-    WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove,
-    WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
-    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    SettingsUpdate, StewardAsk, StewardConfigure, StewardGet, StewardMemoryUpdate,
+    StewardPatrolRun, StewardProposalAct, TerminalClose, TerminalList, TerminalOpen,
+    TerminalResize, TerminalWrite, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork,
+    ThreadMoveToWorktree, ThreadProvision, ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead,
+    UsageSummaryGet, VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef, WorkspaceEntriesList,
+    WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview,
+    WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh,
+    WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::ops::{ForgeIssueGet, ForgeList, ForgePullRequestGet};
@@ -170,6 +171,8 @@ routes! {
             ready(done(e.terminals().resize(&p.terminal_id, p.cols, p.rows)))
         },
         TerminalClose => |e, p| ready(done(e.terminals().close(&p.terminal_id))),
+        StewardGet => |e, p| ready(e.steward_get(p)),
+        StewardMemoryUpdate => |e, p| ready(e.steward_memory_update(p)),
     }
     blocking {
         WorkspaceFileRead => |e: &Engine, p| e.read_workspace_file(&p),
@@ -256,6 +259,10 @@ routes! {
         WorktreeBulkRemove => |e, p| e.remove_previewed_worktrees(p),
         WorktreeClearCaches => |e, p| e.clear_worktree_caches(p),
         WorktreeCleanup => |e, _| e.run_manual_worktree_cleanup(),
+        StewardConfigure => |e, p| async move { e.steward_configure(p).await },
+        StewardPatrolRun => |e, p| e.steward_patrol(p),
+        StewardProposalAct => |e, p| e.steward_proposal_act(p),
+        StewardAsk => |e, p| async move { e.steward_ask(p).await },
     }
 }
 

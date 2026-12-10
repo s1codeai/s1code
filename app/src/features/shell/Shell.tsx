@@ -26,6 +26,8 @@ import { localOnline, source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
 import { IssueDialogHost } from "../thread/Issues";
+import { StewardDialogHost } from "../steward/StewardDialog";
+import { trackStewardDigests } from "../../store/steward";
 import { FolderPromptHost } from "../newthread/FolderPrompt";
 import { PairDialogHost } from "../environments/PairDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
@@ -108,6 +110,7 @@ export function Shell() {
   });
   trackDiffDefaults();
   trackProactivePanels();
+  trackStewardDigests();
   watch(activeSideChat, (target) => {
     if (target) watchSubagent(target.threadId, target.envId);
     else unwatchSubagent();
@@ -166,6 +169,7 @@ export function Shell() {
       <PullRequestThreadHost />
       <PullRequestDialogHost />
       <IssueDialogHost />
+      <StewardDialogHost />
       <FolderPromptHost />
       <PairDialogHost />
       <SignInDialog />
