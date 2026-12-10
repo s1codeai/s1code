@@ -368,9 +368,10 @@ async fn project_summary_identifies_the_checkout_remote() {
         project["repository_identity"]["origin_key"],
         "github.com/octo/fork"
     );
+    let workspace = project["workspace_root"].as_str().unwrap();
     assert_eq!(
         project["repository_identity"]["root_path"],
-        repo.canonicalize().unwrap().to_str().unwrap()
+        Path::new(workspace).parent().unwrap().to_str().unwrap()
     );
 
     git(&repo, &["remote", "remove", "upstream"]);
