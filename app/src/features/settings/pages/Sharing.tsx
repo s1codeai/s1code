@@ -377,7 +377,7 @@ function ConnectRows(props: { envId: string; host: ConnectHostState }) {
       >
         <If when={current() && !current()?.error ? current() : undefined}>
           {(view) => (
-            <If when={signedIn() || isLinked(view())} else={
+            <If when={signedIn() || linked()} else={
               <Button variant="outline" label={t("connect.signIn")} busy={signIn.busy()} disabled={signIn.busy()} onPress={() => void signIn()} testID="sharing-connect-sign-in" />
             }>
               <Switch
