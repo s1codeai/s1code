@@ -337,6 +337,42 @@ const MIGRATIONS: &[(i64, Step)] = &[
         INSERT INTO connect_policy VALUES(1,0);
         CREATE TABLE connect_devices (key TEXT PRIMARY KEY, label TEXT, requested_at INTEGER NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','approved','denied')));
         CREATE TABLE connect_replays (marker TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);")),
+    (34, Step::Sql("CREATE TABLE scheduled_tasks (
+            task_id             TEXT PRIMARY KEY,
+            project_id          TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+            thread_id           TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
+            title               TEXT NOT NULL,
+            prompt              TEXT NOT NULL,
+            schedule_json       TEXT NOT NULL,
+            timezone            TEXT NOT NULL,
+            enabled             INTEGER NOT NULL DEFAULT 1,
+            fresh_session       INTEGER NOT NULL DEFAULT 0,
+            client_request_id   TEXT,
+            next_run_at         INTEGER,
+            last_scheduled_for  INTEGER,
+            last_run_at         INTEGER,
+            last_status         TEXT,
+            last_thread_id      TEXT,
+            last_error          TEXT,
+            created_at          INTEGER NOT NULL,
+            updated_at          INTEGER NOT NULL,
+            UNIQUE(project_id, client_request_id)
+        );
+        CREATE INDEX scheduled_tasks_due ON scheduled_tasks(enabled, next_run_at);
+        CREATE TABLE scheduled_task_runs (
+            run_id         TEXT PRIMARY KEY,
+            task_id        TEXT NOT NULL REFERENCES scheduled_tasks(task_id) ON DELETE CASCADE,
+            scheduled_for  INTEGER NOT NULL,
+            started_at     INTEGER,
+            ended_at       INTEGER,
+            status         TEXT NOT NULL,
+            thread_id      TEXT,
+            turn_id        TEXT,
+            error          TEXT,
+            UNIQUE(task_id, scheduled_for)
+        );
+        CREATE INDEX scheduled_task_runs_status ON scheduled_task_runs(status);
+        CREATE INDEX scheduled_task_runs_task_started ON scheduled_task_runs(task_id, started_at);")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -654,7 +690,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 25);
+        assert_eq!(tables, 27);
         let effort: i64 = conn
             .query_row(
                 "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",

@@ -435,6 +435,7 @@ async fn serve_until_shutdown(
     engine.start_project_auto_pull();
     engine.start_worktree_cleanup();
     s1_daemon::awake::spawn(engine.clone());
+    s1_daemon::scheduler::spawn(&engine);
     let restart = tokio::select! {
         _ = server::serve(engine.clone(), listener) => false,
         _ = tokio::signal::ctrl_c() => {
@@ -565,6 +566,10 @@ async fn recover_on_startup(
         .reconcile_worktrees_on_startup()
         .await
         .map_err(|error| anyhow::anyhow!("worktree reconciliation failed: {error}"))?;
+    engine
+        .recover_schedules()
+        .await
+        .map_err(|error| anyhow::anyhow!("schedule recovery failed: {error}"))?;
     tracing::info!(
         interrupted = report.interrupted_threads.len(),
         expired = report.expired_permissions.len(),

@@ -229,7 +229,7 @@ impl Runtime {
             tracing::error!(thread = %self.thread_id, "mirrored turn insert failed: {err}");
             return;
         }
-        self.announce_turn(&turn_id, at);
+        self.announce_turn(&turn_id, TurnTrigger::User, at);
         self.turn = Some(turn_id);
         self.output_window = None;
         self.mirroring = true;

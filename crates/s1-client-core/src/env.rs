@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
 use s1_protocol::event::EnvEvent;
-use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
+use s1_protocol::ids::{ProjectId, RequestId, ScheduledTaskId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::project_clone::ProjectCloneSnapshot;
 use s1_protocol::pull_request::PullRequestMergeMethod;
+use s1_protocol::schedule::ScheduledTaskSummary;
 use s1_protocol::settings::Settings;
 use s1_protocol::update::DaemonUpdateState;
 use s1_protocol::workbench::GitPullResult;
@@ -24,6 +25,7 @@ pub struct EnvChange {
     pub worktrees: bool,
     pub disk_pressure: bool,
     pub daemon_update: bool,
+    pub scheduled_tasks: bool,
     pub auto_pulls: Vec<(ProjectId, GitPullResult)>,
 }
 
@@ -39,6 +41,7 @@ impl EnvChange {
             worktrees: true,
             disk_pressure: true,
             daemon_update: true,
+            scheduled_tasks: true,
             auto_pulls: Vec::new(),
         }
     }
@@ -52,6 +55,7 @@ impl EnvChange {
         self.worktrees |= other.worktrees;
         self.disk_pressure |= other.disk_pressure;
         self.daemon_update |= other.daemon_update;
+        self.scheduled_tasks |= other.scheduled_tasks;
         self.auto_pulls.extend(other.auto_pulls);
         for id in other.threads {
             push_unique(&mut self.threads, id);
@@ -72,6 +76,7 @@ pub struct EnvState {
     worktree_cleanup: Option<WorktreeCleanupReport>,
     disk_pressure: Option<WorktreeDiskPressure>,
     daemon_update: Option<DaemonUpdateState>,
+    scheduled_tasks: BTreeMap<ScheduledTaskId, ScheduledTaskSummary>,
 }
 
 impl EnvState {
@@ -100,6 +105,11 @@ impl EnvState {
             worktree_cleanup: snapshot.worktree_cleanup.map(|report| *report),
             disk_pressure: snapshot.worktree_disk_pressure.map(|pressure| *pressure),
             daemon_update: snapshot.daemon_update,
+            scheduled_tasks: snapshot
+                .scheduled_tasks
+                .into_iter()
+                .map(|t| (t.task_id.clone(), t))
+                .collect(),
         }
     }
 
@@ -193,6 +203,14 @@ impl EnvState {
         self.daemon_update.as_ref()
     }
 
+    pub fn scheduled_tasks(&self) -> impl Iterator<Item = &ScheduledTaskSummary> {
+        self.scheduled_tasks.values()
+    }
+
+    pub fn scheduled_task(&self, id: &ScheduledTaskId) -> Option<&ScheduledTaskSummary> {
+        self.scheduled_tasks.get(id)
+    }
+
     pub fn apply(&mut self, seq: u64, event: EnvEvent) -> EnvChange {
         let mut change = EnvChange::default();
         if !advance(&mut self.env_seq, seq) {
@@ -214,9 +232,13 @@ impl EnvState {
                 let threads = &self.threads;
                 self.permissions
                     .retain(|_, p| threads.contains_key(&p.thread_id));
+                let tasks_before = self.scheduled_tasks.len();
+                self.scheduled_tasks
+                    .retain(|_, t| t.project_id != project_id);
                 change.projects = true;
                 change.thread_list = true;
                 change.permissions = true;
+                change.scheduled_tasks = self.scheduled_tasks.len() != tasks_before;
             }
             EnvEvent::ThreadUpserted { thread } => {
                 let id = thread.thread_id.clone();
@@ -226,6 +248,12 @@ impl EnvState {
             EnvEvent::ThreadRemoved { thread_id } => {
                 self.threads.remove(&thread_id);
                 self.permissions.retain(|_, p| p.thread_id != thread_id);
+                for task in self.scheduled_tasks.values_mut() {
+                    if task.thread_id.as_ref() == Some(&thread_id) {
+                        task.thread_id = None;
+                        change.scheduled_tasks = true;
+                    }
+                }
                 change.thread_list = true;
                 change.permissions = true;
             }
@@ -259,6 +287,13 @@ impl EnvState {
             EnvEvent::SettingsChanged { settings } => {
                 change.settings = self.settings != *settings;
                 self.settings = *settings;
+            }
+            EnvEvent::ScheduledTaskUpserted { task } => {
+                self.scheduled_tasks.insert(task.task_id.clone(), *task);
+                change.scheduled_tasks = true;
+            }
+            EnvEvent::ScheduledTaskDeleted { task_id } => {
+                change.scheduled_tasks = self.scheduled_tasks.remove(&task_id).is_some();
             }
         }
         change
@@ -302,6 +337,7 @@ mod tests {
             worktree_cleanup: None,
             worktree_disk_pressure: None,
             daemon_update: None,
+            scheduled_tasks: vec![],
         });
         assert_eq!(env.project_clone(&id), Some(&snapshot));
         assert!(
@@ -462,6 +498,7 @@ mod tests {
             worktree_cleanup: None,
             worktree_disk_pressure: None,
             daemon_update: None,
+            scheduled_tasks: vec![],
         };
         let mut env = EnvState::from_snapshot(snapshot(settings.clone()));
         let methods = [Merge, Squash, Rebase];
@@ -537,6 +574,7 @@ mod tests {
             worktree_cleanup: None,
             worktree_disk_pressure: None,
             daemon_update: None,
+            scheduled_tasks: vec![],
         });
         assert_eq!(
             env.settings().provider_instances["codex-work"]
@@ -693,5 +731,62 @@ mod tests {
         assert!(change.permissions);
         assert_eq!(env.threads().count(), 0);
         assert_eq!(env.permissions().count(), 0);
+    }
+
+    #[test]
+    fn scheduled_tasks_fold_upserts_deletes_and_cascades() {
+        use s1_protocol::schedule::{ScheduledRunStatus, TaskSchedule};
+
+        let mut env = EnvState::default();
+        let task = ScheduledTaskSummary {
+            task_id: ScheduledTaskId::from_raw("sch_1"),
+            project_id: ProjectId::from_raw("prj_1"),
+            thread_id: Some(ThreadId::from_raw("thr_1")),
+            title: "Check".into(),
+            prompt: "Run check".into(),
+            schedule: TaskSchedule::Interval { every_ms: 60_000 },
+            timezone: "UTC".into(),
+            enabled: true,
+            fresh_session: false,
+            client_request_id: None,
+            next_run_at: Some(120_000),
+            last_scheduled_for: None,
+            last_run_at: None,
+            last_status: Some(ScheduledRunStatus::Pending),
+            last_thread_id: None,
+            last_error: None,
+            created_at: 1,
+            updated_at: 1,
+        };
+        assert!(
+            env.apply(
+                1,
+                EnvEvent::ScheduledTaskUpserted {
+                    task: Box::new(task.clone()),
+                },
+            )
+            .scheduled_tasks
+        );
+        assert_eq!(env.scheduled_tasks().count(), 1);
+        assert!(
+            env.apply(
+                2,
+                EnvEvent::ThreadRemoved {
+                    thread_id: ThreadId::from_raw("thr_1"),
+                },
+            )
+            .scheduled_tasks
+        );
+        assert_eq!(env.scheduled_task(&task.task_id).unwrap().thread_id, None);
+        assert!(
+            env.apply(
+                3,
+                EnvEvent::ScheduledTaskDeleted {
+                    task_id: task.task_id.clone(),
+                },
+            )
+            .scheduled_tasks
+        );
+        assert_eq!(env.scheduled_tasks().count(), 0);
     }
 }

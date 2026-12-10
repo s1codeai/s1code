@@ -111,7 +111,7 @@ impl Engine {
         });
     }
 
-    pub(super) fn known_agent(&self, agent_id: &str) -> bool {
+    pub(crate) fn known_agent(&self, agent_id: &str) -> bool {
         self.shared.launcher.spec(agent_id).is_some()
     }
 

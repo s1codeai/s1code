@@ -32,6 +32,7 @@ mod recovery;
 pub(crate) mod remote;
 mod rollback;
 mod row;
+mod scheduled_tasks;
 mod schema;
 mod tasks;
 mod threads;
@@ -41,6 +42,7 @@ pub(crate) mod worktree;
 
 pub(crate) use queue::QueueMutation;
 pub use queue::{Enqueued, NewMessage, Placement, QueuedMessage};
+pub use scheduled_tasks::{NewScheduledTask, ScheduledTaskUpdate, stop_reason_to_status};
 pub use tasks::{DelegatedTask, TaskUpdate};
 pub use threads::UpdatedAt;
 pub(crate) use threads::{BranchName, ThreadInitialization};

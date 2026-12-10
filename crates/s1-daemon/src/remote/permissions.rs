@@ -39,7 +39,8 @@ fn access(op: &str) -> Option<Access> {
         | ProjectWorktreeRefsGet::NAME
         | WorktreeList::NAME
         | WorktreeRefresh::NAME
-        | EditorList::NAME => Access::Scope(Read),
+        | EditorList::NAME
+        | ScheduleList::NAME => Access::Scope(Read),
         ProjectCreate::NAME
         | AgentSessionImport::NAME
         | ProjectUpdate::NAME
@@ -54,7 +55,10 @@ fn access(op: &str) -> Option<Access> {
         | MessageSend::NAME
         | RunCancel::NAME
         | PermissionResolve::NAME
-        | QuestionAnswer::NAME => Access::Scope(Operate),
+        | QuestionAnswer::NAME
+        | ScheduleUpsert::NAME
+        | ScheduleDelete::NAME
+        | ScheduleRunNow::NAME => Access::Scope(Operate),
         DaemonInfoGet::NAME | DaemonReleaseGet::NAME | UsageSummaryGet::NAME => {
             Access::Scope(Diagnostics)
         }

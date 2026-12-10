@@ -20,10 +20,10 @@ use crate::runtime::Command;
 use crate::store::{ContextTransfer, NewThread};
 use crate::sync::LockExt;
 
-struct ThreadPlan {
-    project: ProjectSummary,
-    new: NewThread,
-    strategy: WorkspaceStrategy,
+pub(crate) struct ThreadPlan {
+    pub(crate) project: ProjectSummary,
+    pub(crate) new: NewThread,
+    pub(crate) strategy: WorkspaceStrategy,
 }
 
 impl ThreadPlan {
@@ -80,12 +80,18 @@ impl Engine {
         self.terminals.close_thread(thread_id);
         let (_, _reservation) = self.reserve_thread(thread_id).await?;
         let thread = self.store().thread(thread_id)?;
+        let bound_schedules = self.store().scheduled_tasks(None, Some(thread_id), None)?;
         let children = self.store().delete_thread(thread_id)?;
         self.request_worktree_cleanup();
         self.clean_up_checkpoints();
         self.hub().publish_env(&EnvEvent::ThreadRemoved {
             thread_id: thread_id.clone(),
         });
+        for schedule in bound_schedules {
+            if let Ok(updated) = self.store().scheduled_task(&schedule.task_id) {
+                crate::scheduler::exec::publish_task(self, updated);
+            }
+        }
         for child in children {
             if let Ok(thread) = self.store().thread(&child) {
                 self.hub().thread_upserted(&thread);
@@ -389,7 +395,7 @@ impl Engine {
         self.create_in_place(plan).await
     }
 
-    fn plan_thread(&self, params: ThreadCreateParams) -> Result<ThreadPlan, RpcError> {
+    pub(crate) fn plan_thread(&self, params: ThreadCreateParams) -> Result<ThreadPlan, RpcError> {
         if self.project_clones.running(&params.project_id) {
             return Err(RpcError::new(ErrorCode::CheckoutBusy).with("reason", "project_cloning"));
         }

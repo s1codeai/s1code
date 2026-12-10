@@ -135,7 +135,9 @@ fn affects_binding(event: EnvEvent, id: &ThreadId, project_id: &ProjectId) -> bo
         | EnvEvent::GitAutoPulled { .. }
         | EnvEvent::WorktreeCleanupUpdated { .. }
         | EnvEvent::WorktreeDiskPressureChanged { .. }
-        | EnvEvent::DaemonUpdateChanged { .. } => false,
+        | EnvEvent::DaemonUpdateChanged { .. }
+        | EnvEvent::ScheduledTaskUpserted { .. }
+        | EnvEvent::ScheduledTaskDeleted { .. } => false,
     }
 }
 

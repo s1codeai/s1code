@@ -30,6 +30,10 @@ use crate::pull_request::{
     ThreadUnlinkPullRequestParams,
 };
 use crate::rpc::Op;
+use crate::schedule::{
+    ScheduleDeleteParams, ScheduleListParams, ScheduleListResult, ScheduleRunNowParams,
+    ScheduleRunNowResult, ScheduleUpsertParams, ScheduledTaskSummary,
+};
 use crate::settings::{Settings, SettingsUpdateParams};
 use crate::source_control::{
     SourceControlAppAccess, SourceControlAppAccessInput, SourceControlDiscoveryResult,
@@ -107,6 +111,8 @@ pub struct EnvSnapshot {
     pub worktree_disk_pressure: Option<Box<crate::worktree::WorktreeDiskPressure>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daemon_update: Option<crate::update::DaemonUpdateState>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scheduled_tasks: Vec<ScheduledTaskSummary>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -631,6 +637,11 @@ op_table! {
     TerminalClose = "terminal.close": TerminalRef => Empty;
     TerminalAttach = "terminal.attach": TerminalAttachParams => TerminalAttachment;
     TerminalDetach = "terminal.detach": TerminalRef => Empty;
+
+    ScheduleList = "schedule.list": ScheduleListParams => ScheduleListResult;
+    ScheduleUpsert = "schedule.upsert": ScheduleUpsertParams => ScheduledTaskSummary;
+    ScheduleDelete = "schedule.delete": ScheduleDeleteParams => Empty;
+    ScheduleRunNow = "schedule.run_now": ScheduleRunNowParams => ScheduleRunNowResult;
 }
 
 #[cfg(test)]

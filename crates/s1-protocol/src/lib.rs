@@ -21,6 +21,7 @@ pub mod project_clone;
 pub mod pull_request;
 pub mod remote;
 pub mod rpc;
+pub mod schedule;
 pub mod settings;
 pub mod shell;
 pub mod source_control;
@@ -33,7 +34,10 @@ pub mod worktree;
 
 pub use error::{ErrorCode, RpcError};
 pub use event::{EnvEvent, PermissionOutcome, ThreadEvent};
-pub use ids::{ClientMsgId, ItemId, ProjectId, RequestId, TaskId, ThreadId, TurnId};
+pub use ids::{
+    ClientMsgId, ItemId, ProjectId, RequestId, ScheduledRunId, ScheduledTaskId, TaskId, ThreadId,
+    TurnId,
+};
 pub use item::{ActionCode, Item, ItemBody, ItemStatus};
 pub use model::{
     AgentInfo, AgentKind, AgentStatus, LimitWindow, LimitWindowKind, ModelInfo, PendingPermission,
