@@ -65,6 +65,7 @@ base64.workspace = true
 getrandom.workspace = true
 uuid = { workspace = true, features = ["serde"] }
 time.workspace = true
+jiff.workspace = true
 jsonschema.workspace = true
 unicode-normalization.workspace = true
 portable-pty.workspace = true

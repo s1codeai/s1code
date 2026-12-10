@@ -1,6 +1,6 @@
-import { effect, signal, type ViewRef } from "nsh";
+import { batch, effect, signal, type ViewRef } from "nsh";
 import { settingsTarget, setProjectSettingsTarget, setSettingsTarget } from "../environments/target";
-import { setSettingsOpen, setSettingsPage, type SettingsPage } from "../../shared/dialogs";
+import { openAutomationsSettings, setSettingsOpen, setSettingsPage, type AutomationsFocus, type SettingsPage } from "../../shared/dialogs";
 import type { SettingEntry } from "./rows";
 
 export const query = signal("");
@@ -40,6 +40,14 @@ export function openRepositorySettings(envId: string, projectId: string) {
   setProjectSettingsTarget(envId, projectId);
   openSetting("source-control", "settings.repository.scope");
   setSettingsOpen(true);
+}
+
+export function openAutomations(envId: string, focus?: Omit<AutomationsFocus, "envId">) {
+  batch(() => {
+    setSettingsTarget(envId);
+    openSetting("automations");
+    openAutomationsSettings(focus && (focus.taskId || focus.threadId) ? { ...focus, envId } : undefined);
+  });
 }
 
 export function backToSettingsNav() {

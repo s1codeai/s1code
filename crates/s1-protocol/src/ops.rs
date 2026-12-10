@@ -30,6 +30,10 @@ use crate::pull_request::{
     ThreadUnlinkPullRequestParams,
 };
 use crate::rpc::Op;
+use crate::schedule::{
+    ScheduleDeleteParams, ScheduleListParams, ScheduleListResult, ScheduleRunNowParams,
+    ScheduleRunNowResult, ScheduleUpsertParams, ScheduledTaskSummary,
+};
 use crate::settings::{Settings, SettingsUpdateParams};
 use crate::source_control::{
     SourceControlAppAccess, SourceControlAppAccessInput, SourceControlDiscoveryResult,
@@ -109,6 +113,8 @@ pub struct EnvSnapshot {
     pub daemon_update: Option<crate::update::DaemonUpdateState>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stewards: Vec<crate::steward::StewardSummary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scheduled_tasks: Vec<ScheduledTaskSummary>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -640,6 +646,11 @@ op_table! {
     StewardProposalAct = "steward.proposal.act": crate::steward::StewardProposalActParams => crate::steward::Proposal;
     StewardMemoryUpdate = "steward.memory.update": crate::steward::StewardMemoryUpdateParams => crate::steward::StewardMemoryFiles;
     StewardAsk = "steward.ask": crate::steward::StewardAskParams => ThreadSummary;
+
+    ScheduleList = "schedule.list": ScheduleListParams => ScheduleListResult;
+    ScheduleUpsert = "schedule.upsert": ScheduleUpsertParams => ScheduledTaskSummary;
+    ScheduleDelete = "schedule.delete": ScheduleDeleteParams => Empty;
+    ScheduleRunNow = "schedule.run_now": ScheduleRunNowParams => ScheduleRunNowResult;
 }
 
 #[cfg(test)]

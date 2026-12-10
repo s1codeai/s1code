@@ -8868,3 +8868,243 @@ steward.digest.detailOpen:
 steward.digest.review:
   en: "Review"
   zh-CN: "查看"
+
+settings.page.automations:
+  en: "Automations"
+  zh-CN: "定时任务"
+
+details.row.automations:
+  en: "Automations"
+  zh-CN: "定时任务"
+
+automations.hint:
+  en: "Scheduled tasks managed by agents on this machine"
+  zh-CN: "此机器上由智能体管理的定时任务"
+
+automations.searchTask:
+  en: "Automation"
+  zh-CN: "定时任务"
+
+automations.none:
+  en: "No automations yet"
+  zh-CN: "暂无定时任务"
+
+automations.noneHint:
+  en: "Ask an agent in any chat to schedule a recurring or one-time task."
+  zh-CN: "可在任意对话中让智能体创建定期或单次任务。"
+
+automations.noneForThread:
+  en: "No automations bound to this chat"
+  zh-CN: "此对话暂无关联的定时任务"
+
+automations.noneForThreadHint:
+  en: "Show all automations to manage tasks on this machine."
+  zh-CN: "选择「显示全部」可管理此机器上的所有任务。"
+
+automations.filteredByThread:
+  en: "Filtered by chat: %{thread}"
+  zh-CN: "按对话筛选：%{thread}"
+
+automations.unknownThread:
+  en: "Deleted chat"
+  zh-CN: "已删除对话"
+
+automations.showAll:
+  en: "Show all"
+  zh-CN: "显示全部"
+
+automations.focused:
+  en: "Selected"
+  zh-CN: "已定位"
+
+automations.meta:
+  en: "%{schedule} · %{workspace}"
+  zh-CN: "%{schedule} · %{workspace}"
+
+automations.nextRunLine:
+  en: "Next run: %{next}"
+  zh-CN: "下次运行：%{next}"
+
+automations.nextRun.paused:
+  en: "Paused"
+  zh-CN: "已暂停"
+
+automations.nextRun.completed:
+  en: "Completed"
+  zh-CN: "已完成"
+
+automations.nextRun.none:
+  en: "—"
+  zh-CN: "—"
+
+automations.boundThread:
+  en: "Chat: %{thread}"
+  zh-CN: "对话：%{thread}"
+
+automations.openLastRun:
+  en: "Last run: %{thread}"
+  zh-CN: "上次运行：%{thread}"
+
+automations.runNow:
+  en: "Run now"
+  zh-CN: "立即运行"
+
+automations.runStarted:
+  en: "Automation started"
+  zh-CN: "已触发运行"
+
+automations.openThread:
+  en: "Open chat"
+  zh-CN: "打开对话"
+
+automations.pause:
+  en: "Pause"
+  zh-CN: "暂停"
+
+automations.resume:
+  en: "Resume"
+  zh-CN: "恢复"
+
+automations.delete:
+  en: "Delete"
+  zh-CN: "删除"
+
+automations.deleteTitle:
+  en: "Delete automation?"
+  zh-CN: "删除定时任务？"
+
+automations.deleteBody:
+  en: "This removes the schedule and stops future runs. Existing chats are kept."
+  zh-CN: "这会移除该定时计划并停止后续运行，已有对话会保留。"
+
+automations.openInSettings:
+  en: "Open in Automations"
+  zh-CN: "在定时任务中打开"
+
+automations.actions:
+  en: "Automation actions"
+  zh-CN: "定时任务操作"
+
+automations.schedule.once:
+  en: "Once · %{when}"
+  zh-CN: "单次 · %{when}"
+
+automations.schedule.onceSimple:
+  en: "Once"
+  zh-CN: "单次"
+
+automations.schedule.interval:
+  en: "Every %{span}"
+  zh-CN: "每%{span}"
+
+automations.schedule.intervalSimple:
+  en: "Recurring"
+  zh-CN: "定期"
+
+automations.schedule.daily:
+  en: "Daily at %{time}"
+  zh-CN: "每天 %{time}"
+
+automations.schedule.weekly:
+  en: "%{days} at %{time}"
+  zh-CN: "%{days} %{time}"
+
+automations.span.days:
+  en: "%{n}d"
+  zh-CN: "%{n} 天"
+
+automations.span.hours:
+  en: "%{n}h"
+  zh-CN: "%{n} 小时"
+
+automations.span.minutes:
+  en: "%{n}m"
+  zh-CN: "%{n} 分钟"
+
+automations.span.hoursMinutes:
+  en: "%{h}h %{m}m"
+  zh-CN: "%{h} 小时 %{m} 分钟"
+
+automations.weekday.sun:
+  en: "Sun"
+  zh-CN: "周日"
+
+automations.weekday.mon:
+  en: "Mon"
+  zh-CN: "周一"
+
+automations.weekday.tue:
+  en: "Tue"
+  zh-CN: "周二"
+
+automations.weekday.wed:
+  en: "Wed"
+  zh-CN: "周三"
+
+automations.weekday.thu:
+  en: "Thu"
+  zh-CN: "周四"
+
+automations.weekday.fri:
+  en: "Fri"
+  zh-CN: "周五"
+
+automations.weekday.sat:
+  en: "Sat"
+  zh-CN: "周六"
+
+automations.weekdaySeparator:
+  en: ", "
+  zh-CN: "、"
+
+automations.status.pending:
+  en: "Pending"
+  zh-CN: "待运行"
+
+automations.status.running:
+  en: "Running"
+  zh-CN: "运行中"
+
+automations.status.succeeded:
+  en: "Succeeded"
+  zh-CN: "成功"
+
+automations.status.failed:
+  en: "Failed"
+  zh-CN: "失败"
+
+automations.status.missed:
+  en: "Missed"
+  zh-CN: "已错过"
+
+automations.status.cancelled:
+  en: "Cancelled"
+  zh-CN: "已取消"
+
+automations.lastResult.withTime:
+  en: "%{status} · %{when}"
+  zh-CN: "%{status} · %{when}"
+
+automations.lastResult.failed:
+  en: "%{status}: %{reason}"
+  zh-CN: "%{status}：%{reason}"
+
+automations.lastResult.failedWithTime:
+  en: "%{status}: %{reason} · %{when}"
+  zh-CN: "%{status}：%{reason} · %{when}"
+
+automations.error.turnFailed:
+  en: "Turn failed"
+  zh-CN: "本轮执行失败"
+
+automations.error.threadUnavailable:
+  en: "Bound chat is archived or removed"
+  zh-CN: "关联对话已归档或不可用"
+
+automations.error.noAvailableAgent:
+  en: "No enabled agent available"
+  zh-CN: "没有可用的已启用智能体"
+
+automations.error.unknown:
+  en: "Error: %{code}"
+  zh-CN: "错误：%{code}"

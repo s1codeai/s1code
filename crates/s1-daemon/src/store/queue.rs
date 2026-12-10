@@ -1,7 +1,7 @@
 use rusqlite::{OptionalExtension, Row, params};
 use s1_protocol::attachment::Attachment;
 use s1_protocol::context::MessageContext;
-use s1_protocol::event::ThreadEvent;
+use s1_protocol::event::{ThreadEvent, TurnTrigger};
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
 use s1_protocol::item::{ContextResetReason, DelegatedFrom, Item, ItemBody, ItemStatus};
 use s1_protocol::model::Timestamp;
@@ -27,6 +27,7 @@ pub struct QueuedMessage {
     pub own_turn: bool,
     pub attachments: Vec<Attachment>,
     pub context: Option<MessageContext>,
+    pub trigger: TurnTrigger,
     pub created_at: Timestamp,
 }
 
@@ -99,6 +100,8 @@ struct QueuePayload {
     attachments: Vec<Attachment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     context: Option<MessageContext>,
+    #[serde(default)]
+    trigger: TurnTrigger,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +127,7 @@ pub struct NewMessage {
     pub attachments: Vec<Attachment>,
     pub context: Option<MessageContext>,
     pub placement: Placement,
+    pub trigger: TurnTrigger,
 }
 
 impl NewMessage {
@@ -173,6 +177,7 @@ impl QueueRow {
             own_turn: payload.own_turn,
             attachments: payload.attachments,
             context: payload.context,
+            trigger: payload.trigger,
             created_at: self.created_at,
         })
     }
@@ -189,6 +194,7 @@ fn payload_of(entry: &QueuedMessage) -> QueuePayload {
         own_turn: entry.own_turn,
         attachments: entry.attachments.clone(),
         context: entry.context.clone(),
+        trigger: entry.trigger,
     }
 }
 
@@ -281,6 +287,7 @@ impl Store {
             output_schema: message.output_schema,
             attachments: message.attachments,
             context: message.context,
+            trigger: message.trigger,
             created_at: at,
         };
         let position: i64 = match message.placement {

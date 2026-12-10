@@ -5,6 +5,7 @@ mod onboarding;
 mod project_clones;
 mod project_create;
 mod projects;
+mod schedules;
 mod threads;
 mod updates;
 mod workbench;
@@ -64,6 +65,7 @@ pub struct Engine {
     pub(crate) pull_requests: crate::pull_requests::BranchCache,
     pub(crate) project_clones: project_clones::ProjectClones,
     pub(crate) pr_watches: crate::pull_requests::watch::WatchPoller,
+    scheduler: crate::scheduler::Scheduler,
     acp_registry: crate::agent::acp_registry::Registry,
     usage_scanner: Arc<Mutex<crate::usage::logs::Scanner>>,
     usage_pricing: crate::usage::pricing::Pricing,
@@ -145,6 +147,7 @@ impl Engine {
             pull_requests: Default::default(),
             project_clones: Default::default(),
             pr_watches: Default::default(),
+            scheduler: Default::default(),
             acp_registry,
             usage_scanner: Arc::default(),
             usage_pricing: crate::usage::pricing::Pricing::default(),
@@ -424,6 +427,7 @@ impl Engine {
             worktree_disk_pressure: self.disk_pressure.locked().clone().map(Box::new),
             daemon_update: self.updates.state.locked().clone(),
             stewards: self.steward_summaries()?,
+            scheduled_tasks: self.store().scheduled_tasks(None, None, None)?,
         })
     }
 

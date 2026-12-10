@@ -1,13 +1,13 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use s1_protocol::model::Timestamp;
+use s1_protocol::schedule::{MIN_INTERVAL_MS, TaskSchedule};
 use s1_protocol::steward::{MIN_PATROL_INTERVAL_MINUTES, StewardRecord};
 use time::{OffsetDateTime, Time};
 
 use crate::engine::Engine;
 
-const SCHEDULER_TICK: Duration = Duration::from_secs(60);
+const STEWARD_PATROL_JOB_ID: &str = "steward:patrol";
 const DAY_SECONDS: i64 = 86_400;
 
 pub(crate) fn weekday_utc(ts_ms: Timestamp) -> Option<u8> {
@@ -76,26 +76,21 @@ impl Engine {
     }
 
     pub fn start_steward_patrol(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let mut closing = self.closing();
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = closing.wait_for(|closed| *closed) => {}
-                () = run_steward_loop(weak) => {}
-            }
-        });
-    }
-}
-
-async fn run_steward_loop(weak: std::sync::Weak<Engine>) {
-    let mut interval = tokio::time::interval(SCHEDULER_TICK);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        interval.tick().await;
-        let Some(engine) = weak.upgrade() else {
-            break;
-        };
-        engine.patrol_due_stewards().await;
+        if let Err(error) = self.scheduler().register_internal_job(
+            STEWARD_PATROL_JOB_ID,
+            TaskSchedule::Interval {
+                every_ms: MIN_INTERVAL_MS,
+            },
+            Some("UTC".to_owned()),
+            self.clock().now_ms(),
+            Arc::new(|engine| {
+                Box::pin(async move {
+                    engine.patrol_due_stewards().await;
+                })
+            }),
+        ) {
+            tracing::warn!(%error, "could not register steward patrol job");
+        }
     }
 }
 

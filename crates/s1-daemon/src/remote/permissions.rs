@@ -40,7 +40,8 @@ fn access(op: &str) -> Option<Access> {
         | WorktreeList::NAME
         | WorktreeRefresh::NAME
         | EditorList::NAME
-        | StewardGet::NAME => Access::Scope(Read),
+        | StewardGet::NAME
+        | ScheduleList::NAME => Access::Scope(Read),
         ProjectCreate::NAME
         | AgentSessionImport::NAME
         | ProjectUpdate::NAME
@@ -58,7 +59,10 @@ fn access(op: &str) -> Option<Access> {
         | QuestionAnswer::NAME
         | StewardPatrolRun::NAME
         | StewardMemoryUpdate::NAME
-        | StewardAsk::NAME => Access::Scope(Operate),
+        | StewardAsk::NAME
+        | ScheduleUpsert::NAME
+        | ScheduleDelete::NAME
+        | ScheduleRunNow::NAME => Access::Scope(Operate),
         DaemonInfoGet::NAME | DaemonReleaseGet::NAME | UsageSummaryGet::NAME => {
             Access::Scope(Diagnostics)
         }

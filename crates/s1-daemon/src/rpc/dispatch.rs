@@ -32,6 +32,7 @@ use s1_protocol::ops::{
     ThreadIssueSetState, ThreadLinkIssue, ThreadLinkPullRequest, ThreadUnlinkIssue,
     ThreadUnlinkPullRequest,
 };
+use s1_protocol::ops::{ScheduleDelete, ScheduleList, ScheduleRunNow, ScheduleUpsert};
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
@@ -173,6 +174,9 @@ routes! {
         TerminalClose => |e, p| ready(done(e.terminals().close(&p.terminal_id))),
         StewardGet => |e, p| ready(e.steward_get(p)),
         StewardMemoryUpdate => |e, p| ready(e.steward_memory_update(p)),
+        ScheduleList => |e, p| ready(e.list_schedules(p)),
+        ScheduleUpsert => |e, p| ready(e.upsert_schedule(p)),
+        ScheduleDelete => |e, p| ready(done(e.delete_schedule(p))),
     }
     blocking {
         WorkspaceFileRead => |e: &Engine, p| e.read_workspace_file(&p),
@@ -263,6 +267,7 @@ routes! {
         StewardPatrolRun => |e, p| e.steward_patrol(p),
         StewardProposalAct => |e, p| e.steward_proposal_act(p),
         StewardAsk => |e, p| async move { e.steward_ask(p).await },
+        ScheduleRunNow => |e, p| e.run_schedule_now(p),
     }
 }
 

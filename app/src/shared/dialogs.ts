@@ -6,6 +6,7 @@ export type SettingsPage =
   | "source-control"
   | "diffs"
   | "chat"
+  | "automations"
   | "workspaces"
   | "archived"
   | "usage"
@@ -13,6 +14,8 @@ export type SettingsPage =
   | "environment"
   | "sharing"
   | "about";
+
+export type AutomationsFocus = { envId?: string; taskId?: string; threadId?: string };
 
 const drawer = signal(false);
 const searchDialog = signal(false);
@@ -26,14 +29,24 @@ export const setSearchOpen = (open: boolean) => searchDialog.set(open);
 export const settingsOpen = () => settingsDialog();
 
 const usageFocus = signal<{ section: "limits" | "tokens"; envId?: string } | null>(null);
+const automationsFocus = signal<AutomationsFocus | null>(null);
 
 export const usageSettingsRequest = () => usageFocus();
 export const usageSettingsFocus = () => usageFocus()?.section;
+export const automationsSettingsFocus = () => automationsFocus();
+export const clearAutomationsFocus = () => automationsFocus.set(null);
 
 export function openUsageSettings(section: "limits" | "tokens", envId?: string) {
   batch(() => {
     openSettings("usage");
     usageFocus.set({ section, envId });
+  });
+}
+
+export function openAutomationsSettings(focus?: AutomationsFocus) {
+  batch(() => {
+    openSettings("automations");
+    automationsFocus.set(focus ?? null);
   });
 }
 
@@ -50,6 +63,7 @@ export const setSettingsOpen = (open: boolean) => {
   if (!open) {
     worktreeFocus.set(null);
     usageFocus.set(null);
+    automationsFocus.set(null);
   }
   settingsDialog.set(open);
 };
@@ -63,11 +77,13 @@ export const settingsPage = () => settingsSection();
 
 export function openSettings(page?: SettingsPage) {
   usageFocus.set(null);
+  automationsFocus.set(null);
   if (page) settingsSection.set(page);
   settingsDialog.set(true);
 }
 
 export function setSettingsPage(page: SettingsPage) {
   usageFocus.set(null);
+  automationsFocus.set(null);
   settingsSection.set(page);
 }

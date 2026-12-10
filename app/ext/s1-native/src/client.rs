@@ -57,6 +57,7 @@ use crate::view::env::{
     SettingsView,
 };
 use crate::view::item::{AnswerView, ItemUpdate, ItemView};
+use crate::view::schedule::{ScheduleRunNowResultView, ScheduledTaskView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
@@ -544,6 +545,36 @@ impl Client {
 
     pub fn on_agents(env_id: String, #[args(agents)] listener: Callback<Vec<AgentView>>) -> Stop {
         topics::listen(|s| &mut s.agents, env_id, listener)
+    }
+
+    pub fn scheduled_tasks(env_id: String) -> Vec<ScheduledTaskView> {
+        topics::scheduled_task_list(&env_id)
+    }
+
+    pub fn on_scheduled_tasks(
+        env_id: String,
+        #[args(tasks)] listener: Callback<Vec<ScheduledTaskView>>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.scheduled_tasks, env_id, listener)
+    }
+
+    pub async fn set_scheduled_task_enabled(
+        env_id: String,
+        task_id: String,
+        enabled: bool,
+    ) -> ActionResult {
+        actions::set_scheduled_task_enabled(&env_id, task_id, enabled).await
+    }
+
+    pub async fn run_scheduled_task_now(
+        env_id: String,
+        task_id: String,
+    ) -> ScheduleRunNowResultView {
+        actions::run_scheduled_task_now(&env_id, task_id).await
+    }
+
+    pub async fn delete_scheduled_task(env_id: String, task_id: String) -> ActionResult {
+        actions::delete_scheduled_task(&env_id, task_id).await
     }
 
     pub fn settings(env_id: String) -> SettingsView {
@@ -1911,6 +1942,33 @@ mod tests {
         assert_eq!(settings.code, Some(FailureCode::InvalidParams));
         let settings = wait(Client::update_settings(FOREIGN.into(), "not json".into()));
         assert_eq!(settings.code, Some(FailureCode::UnknownEnvironment));
+        let toggle_foreign = wait(Client::set_scheduled_task_enabled(
+            FOREIGN.into(),
+            " ".into(),
+            false,
+        ));
+        assert_eq!(toggle_foreign.code, Some(FailureCode::UnknownEnvironment));
+        let toggle_invalid = wait(Client::set_scheduled_task_enabled(
+            LOCAL.into(),
+            " ".into(),
+            false,
+        ));
+        assert_eq!(toggle_invalid.code, Some(FailureCode::InvalidParams));
+        let toggle_offline = wait(Client::set_scheduled_task_enabled(
+            LOCAL.into(),
+            id(),
+            false,
+        ));
+        assert_eq!(toggle_offline.code, Some(FailureCode::Disconnected));
+        let delete_offline = wait(Client::delete_scheduled_task(LOCAL.into(), id()));
+        assert_eq!(delete_offline.code, Some(FailureCode::Disconnected));
+        let run_foreign = wait(Client::run_scheduled_task_now(FOREIGN.into(), id()));
+        assert_eq!(run_foreign.error, Some(FailureCode::UnknownEnvironment));
+        assert!(!run_foreign.ok && !run_foreign.started);
+        let run_invalid = wait(Client::run_scheduled_task_now(LOCAL.into(), " ".into()));
+        assert_eq!(run_invalid.error, Some(FailureCode::InvalidParams));
+        let run_offline = wait(Client::run_scheduled_task_now(LOCAL.into(), id()));
+        assert_eq!(run_offline.error, Some(FailureCode::Disconnected));
     }
 
     #[test]

@@ -138,7 +138,9 @@ fn affects_binding(event: EnvEvent, id: &ThreadId, project_id: &ProjectId) -> bo
         | EnvEvent::DaemonUpdateChanged { .. }
         | EnvEvent::StewardUpdated { .. }
         | EnvEvent::StewardProposalUpdated { .. }
-        | EnvEvent::StewardDigestReady { .. } => false,
+        | EnvEvent::StewardDigestReady { .. }
+        | EnvEvent::ScheduledTaskUpserted { .. }
+        | EnvEvent::ScheduledTaskDeleted { .. } => false,
     }
 }
 

@@ -63,13 +63,14 @@ impl Runtime {
         next: Next,
         checkout: tokio::sync::OwnedMutexGuard<()>,
     ) {
-        let (turn_id, fresh, schema) = match &next {
+        let (turn_id, fresh, schema, trigger) = match &next {
             Next::Queued(entry) => (
                 entry.turn_id.clone(),
                 entry.fresh_context,
                 entry.output_schema.as_ref(),
+                entry.trigger,
             ),
-            Next::Rejected(..) => (TurnId::new(), false, None),
+            Next::Rejected(..) => (TurnId::new(), false, None, TurnTrigger::User),
         };
         if fresh {
             self.reset_driver();
@@ -78,7 +79,7 @@ impl Runtime {
         let at = now_ms();
         if let Err(err) = self
             .store()
-            .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
+            .start_turn(&self.thread_id, &turn_id, trigger, at)
             .and_then(|()| self.store().record_turn_request(&turn_id, fresh, schema))
         {
             tracing::error!(thread = %self.thread_id, "turn insert failed: {err}");
@@ -87,7 +88,7 @@ impl Runtime {
             }
             return;
         }
-        self.announce_turn(&turn_id, at);
+        self.announce_turn(&turn_id, trigger, at);
         let wake = match &next {
             Next::Queued(entry) => crate::mcp::wake::is_wake(entry),
             Next::Rejected(carried) => carried.wake,
@@ -509,6 +510,9 @@ impl Runtime {
         self.shared.worktree_sizes.invalidate(&self.cwd);
         self.request_checkout_cleanup();
         self.shared.mcp.notices.turn_ended(&self.thread_id, stop);
+        if let Some(engine) = self.shared.engine.upgrade() {
+            crate::scheduler::exec::on_turn_finished(&engine, turn, stop, at);
+        }
     }
 
     pub(super) async fn checkpoint_baseline(&self, turn: &TurnId) {

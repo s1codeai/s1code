@@ -16,6 +16,7 @@ mod pull_requests;
 pub mod remote;
 pub mod rpc;
 pub mod runtime;
+pub mod scheduler;
 pub mod scratch;
 pub mod service;
 pub mod settings;

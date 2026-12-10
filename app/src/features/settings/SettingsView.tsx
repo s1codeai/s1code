@@ -13,9 +13,10 @@ import { Txt } from "../../ui/Txt";
 import { localOnline } from "../../store/session";
 import { settingsTarget, setSettingsTarget } from "../environments/target";
 import { shortcuts } from "../../shared/shortcuts";
-import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettingsFocus, type SettingsPage } from "../../shared/dialogs";
+import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettingsFocus, automationsSettingsFocus, type SettingsPage } from "../../shared/dialogs";
 import { AboutPage, aboutRows } from "./pages/About";
 import { ArchivedPage, archivedRows } from "./pages/Archived";
+import { AutomationsPage, automationsRows } from "./pages/Automations";
 import { ChatPage, chatRows } from "./pages/Chat";
 import { DiffsPage, diffSettingsPage, diffSettingsRows } from "./pages/Diffs";
 import { loadDaemonInfo } from "./daemon";
@@ -68,6 +69,7 @@ const sections: Section[] = [
   { page: "providers", group: "agents", icon: "agent", label: settingText("settings.page.providers").label, rows: providersRows, view: () => <ProvidersPage /> },
   { page: "usage", group: "agents", icon: "usage", label: settingText("settings.page.usage").label, rows: usageRows, view: () => <UsagePage /> },
   { page: "chat", group: "agents", icon: "chat", label: settingText("settings.page.chat").label, rows: chatRows, view: () => <ChatPage /> },
+  { page: "automations", group: "agents", icon: "zap", label: settingText("settings.page.automations").label, rows: automationsRows, view: () => <AutomationsPage /> },
   { page: "workspaces", group: "code", icon: "folder", label: settingText("settings.page.workspaces").label, rows: workspacesRows, view: () => <WorkspacesPage /> },
   { page: "source-control", group: "code", icon: "branch", label: settingText("settings.page.sourceControl").label, rows: sourceControlRows, view: () => <SourceControlPage /> },
   { page: "diffs", group: "code", icon: "diff", label: diffSettingsPage.label, rows: diffSettingsRows, view: () => <DiffsPage /> },
@@ -281,7 +283,7 @@ export function SettingsView() {
     if (online()) loadDaemonInfo();
   });
   effect(() => {
-    if (showWorktreeSettingsFirst() || usageSettingsFocus()) narrowNav.set(false);
+    if (showWorktreeSettingsFirst() || usageSettingsFocus() || automationsSettingsFocus()) narrowNav.set(false);
   });
   keymap.bind(shortcuts.close, () => {
     if (query()) updateSearch("");

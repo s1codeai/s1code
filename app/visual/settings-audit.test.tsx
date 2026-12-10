@@ -7,6 +7,7 @@ const pages = [
   ["providers", "id:setting-health-interval"],
   ["usage", "id:usage-total"],
   ["chat", "id:setting-send-key"],
+  ["automations", "id:settings-page-automations"],
   ["workspaces", "id:workspace-add"],
   ["source-control", "id:settings-source-control-git"],
   ["diffs", "id:setting-diff-layout"],

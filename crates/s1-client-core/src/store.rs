@@ -375,6 +375,7 @@ mod tests {
             worktree_disk_pressure: None,
             daemon_update: None,
             stewards: vec![],
+            scheduled_tasks: vec![],
         });
         let pruned = reset.thread(&gone).unwrap();
         assert!(pruned.list_changed && pruned.turns_changed);
@@ -503,6 +504,7 @@ mod tests {
             worktree_disk_pressure: None,
             daemon_update: None,
             stewards: vec![active_summary.clone()],
+            scheduled_tasks: vec![],
         });
         assert!(reset.env.stewards);
         assert!(store.env().steward(&stale_project).is_none());

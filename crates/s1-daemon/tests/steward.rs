@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use s1_daemon::agent::launcher::Launcher;
-use s1_daemon::clock::Clock;
+use s1_daemon::clock::{Clock, ManualClock};
 use s1_daemon::engine::{DaemonPaths, Engine};
 use s1_daemon::store::Store;
 use s1_protocol::event::{EnvEvent, StopReason, ThreadEvent};
@@ -460,7 +460,7 @@ struct TestHarness {
     github_state: PathBuf,
     repo: PathBuf,
     daemon_home: PathBuf,
-    clock: Clock,
+    clock: ManualClock,
     engine: Arc<Engine>,
     project_id: ProjectId,
     events: broadcast::Receiver<s1_protocol::rpc::EventFrame>,
@@ -487,14 +487,9 @@ impl TestHarness {
             launcher =
                 launcher.with_instance(AgentSpec::new(&id, &id, AgentKind::Acp, &id), provider);
         }
-        let clock = Clock::manual(BASE_TIME_MS);
+        let (clock, manual_clock) = Clock::manual(BASE_TIME_MS);
         let store = Arc::new(Store::open(&daemon_home.join("daemon.db")).unwrap());
-        let engine = Engine::with_clock(
-            store.clone(),
-            Arc::new(launcher),
-            "steward-test",
-            clock.clone(),
-        );
+        let engine = Engine::with_clock(store.clone(), Arc::new(launcher), "steward-test", clock);
         engine.set_paths(DaemonPaths {
             home: daemon_home.clone(),
             database: daemon_home.join("daemon.db"),
@@ -513,7 +508,7 @@ impl TestHarness {
             github_state,
             repo,
             daemon_home,
-            clock,
+            clock: manual_clock,
             engine,
             project_id: project.project_id,
             events,
@@ -626,7 +621,7 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
         find_proposal(&state1.proposals, expected);
     }
 
-    h.clock.advance_ms(3_600_000);
+    h.clock.advance(Duration::from_millis(3_600_000));
     let report2 = rpc::<StewardPatrolRun>(
         &h.engine,
         &StewardPatrolRunParams {
@@ -650,7 +645,7 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
     .unwrap();
     assert_eq!(state2.proposals.len(), state1.proposals.len());
 
-    h.clock.advance_ms(23 * 3_600_000 + 1);
+    h.clock.advance(Duration::from_millis(23 * 3_600_000 + 1));
     let report3 = rpc::<StewardPatrolRun>(
         &h.engine,
         &StewardPatrolRunParams {
@@ -690,7 +685,16 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
     assert_eq!(wt_done.status, ProposalStatus::Executed);
     assert!(!wt_path.exists());
 
-    let branch_prop = find_proposal(&state2.proposals, ProposalActionKind::DeleteMergedBranch);
+    let branch_prop = state2
+        .proposals
+        .iter()
+        .find(|proposal| {
+            matches!(
+                &proposal.payload,
+                ProposalPayload::MergedBranch { branch, .. } if branch == "feat/merged"
+            )
+        })
+        .expect("missing DeleteMergedBranch proposal for feat/merged");
     let branch_done = rpc::<StewardProposalAct>(
         &h.engine,
         &StewardProposalActParams {
@@ -783,7 +787,7 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
     assert_eq!(snoozed.status, ProposalStatus::Snoozed);
 
     write_github_routes(&h.github_state, "SUCCESS", false, true);
-    h.clock.advance_ms(60_000);
+    h.clock.advance(Duration::from_millis(60_000));
     rpc::<StewardPatrolRun>(
         &h.engine,
         &StewardPatrolRunParams {
@@ -817,7 +821,7 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
         ProposalStatus::Snoozed
     );
 
-    h.clock.advance_ms(3_600_000);
+    h.clock.advance(Duration::from_millis(3_600_000));
     rpc::<StewardPatrolRun>(
         &h.engine,
         &StewardPatrolRunParams {
@@ -1192,12 +1196,8 @@ async fn steward_thread_injects_bounded_memory_supports_fake_patrol_and_handles_
         non_mcp,
     );
     let store2 = Arc::new(Store::open(&home2.join("daemon.db")).unwrap());
-    let engine2 = Engine::with_clock(
-        store2.clone(),
-        Arc::new(launcher2),
-        "no-mcp-test",
-        Clock::manual(BASE_TIME_MS),
-    );
+    let (clock2, _manual2) = Clock::manual(BASE_TIME_MS);
+    let engine2 = Engine::with_clock(store2.clone(), Arc::new(launcher2), "no-mcp-test", clock2);
     engine2.set_paths(DaemonPaths {
         home: home2.clone(),
         database: home2.join("daemon.db"),
@@ -1263,4 +1263,57 @@ async fn steward_thread_injects_bounded_memory_supports_fake_patrol_and_handles_
     .await
     .unwrap();
     assert_eq!(executed.status, ProposalStatus::Executed);
+}
+
+#[tokio::test]
+async fn shared_scheduler_triggers_due_steward_patrol_end_to_end() {
+    let h = TestHarness::new(None).await;
+    run_git(&h.repo, &["branch", "merged-via-scheduler"]).await;
+
+    let configured = rpc::<StewardConfigure>(
+        &h.engine,
+        &StewardConfigureParams {
+            project_id: h.project_id.clone(),
+            enabled: Some(true),
+            agent_id: Some(Some("fake".into())),
+            patrol_interval_minutes: Some(15),
+            weekdays: Some(vec![0, 1, 2, 3, 4, 5, 6]),
+            triage_enabled: Some(false),
+            auto_approve: Some(vec![]),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(configured.record.last_patrol_at, None);
+    let first_due_at = configured.record.next_patrol_at.unwrap();
+
+    h.engine.start_steward_patrol();
+    h.engine.start_steward_patrol();
+
+    s1_daemon::scheduler::tick_once(&h.engine).await.unwrap();
+    let before = rpc::<StewardGet>(
+        &h.engine,
+        &StewardGetParams {
+            project_id: h.project_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(before.record.last_patrol_at, None);
+
+    let delta_ms = (first_due_at - h.clock.now_ms()).max(60_000) as u64;
+    h.clock.advance(Duration::from_millis(delta_ms));
+    s1_daemon::scheduler::tick_once(&h.engine).await.unwrap();
+
+    let after = rpc::<StewardGet>(
+        &h.engine,
+        &StewardGetParams {
+            project_id: h.project_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(after.record.last_patrol_at, Some(h.clock.now_ms()));
+    assert!(after.record.next_patrol_at.unwrap() > h.clock.now_ms());
+    find_proposal(&after.proposals, ProposalActionKind::DeleteMergedBranch);
 }
