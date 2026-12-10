@@ -1,3 +1,18 @@
+[items."M10.1"]
+status = "done"
+commit = "dab6b6ad"
+date = "2026-12-10"
+
+[items."M10.2"]
+status = "done"
+commit = "dab6b6ad"
+date = "2026-12-10"
+
+[items."M10.3"]
+status = "done"
+commit = "a7136422"
+date = "2026-12-10"
+
 [items."M11.1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/13"
@@ -161,6 +176,36 @@ status = "doing"
 pr = "https://github.com/s1codeai/s1code/pull/36"
 note = "Fake 上下文画像已上报额度窗口并在轮次中更新；带 exhausted 等分支的 /usage 场景与虚拟时钟尚未实现。"
 date = "2026-12-06"
+
+[items."M14.1"]
+status = "done"
+commit = "068d1fed"
+date = "2026-12-10"
+
+[items."M14.2"]
+status = "done"
+commit = "068d1fed"
+date = "2026-12-10"
+
+[items."M14.3"]
+status = "done"
+commit = "068d1fed"
+date = "2026-12-10"
+
+[items."M14.4"]
+status = "done"
+commit = "068d1fed"
+date = "2026-12-10"
+
+[items."M14.5"]
+status = "done"
+commit = "068d1fed"
+date = "2026-12-10"
+
+[items."M14.H1"]
+status = "done"
+commit = "068d1fed"
+date = "2026-12-10"
 
 [items."M16.1"]
 status = "done"
