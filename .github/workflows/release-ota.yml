@@ -1,0 +1,177 @@
+name: Publish OTA package
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_tag:
+        description: Existing full macOS release tag
+        type: string
+        required: true
+      version:
+        description: OTA package version (semver)
+        type: string
+        required: true
+      build:
+        description: OTA build number (positive integer)
+        type: number
+        required: true
+      notes:
+        description: Release notes for the update
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NSH_VERSION: 0.9.0
+
+jobs:
+  publish:
+    if: github.repository == 's1codeai/s1code'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-release
+      cancel-in-progress: false
+    env:
+      BASE_TAG: ${{ inputs.base_tag }}
+      VERSION: ${{ inputs.version }}
+      BUILD: ${{ inputs.build }}
+      NOTES: ${{ inputs.notes }}
+      GH_TOKEN: ${{ github.token }}
+      S1_UPDATER_PUBLIC_KEY: ${{ vars.S1_UPDATER_PUBLIC_KEY }}
+      S1_NSHPKG_ROOT_PUBLIC_KEY: ${{ vars.S1_NSHPKG_ROOT_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check compatibility with the base release
+        run: |
+          number='(0|[1-9][0-9]*)'
+          core="$number\.$number\.$number"
+          identifier="$number|[0-9]*[A-Za-z-][0-9A-Za-z-]*"
+          [[ "$BASE_TAG" =~ ^v$core(-nightly\.[0-9]{8}\.$number)?$ ]] || { echo "::error::Expected a versioned full release tag"; exit 1; }
+          [[ "$VERSION" =~ ^$core(-($identifier)(\.($identifier))*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] || { echo "::error::Expected a semantic version"; exit 1; }
+          [[ "$BUILD" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Expected a positive integer build number"; exit 1; }
+          git merge-base --is-ancestor "refs/tags/$BASE_TAG" HEAD || { echo "::error::The base tag must be an ancestor of the OTA commit"; exit 1; }
+          git diff --exit-code "refs/tags/$BASE_TAG..HEAD" -- crates/ app/ext/ Cargo.toml Cargo.lock app/nsh.lock
+          base_nsh=$(git show "refs/tags/$BASE_TAG:.github/workflows/release.yml" | awk '/^  NSH_VERSION: / {print $2}')
+          release_nsh=$(awk '/^  NSH_VERSION: / {print $2}' .github/workflows/release.yml)
+          [[ "$base_nsh" == "$NSH_VERSION" && "$release_nsh" == "$NSH_VERSION" ]] || { echo "::error::NSH_VERSION differs from the base release"; exit 1; }
+          diff -u <(git show "refs/tags/$BASE_TAG:app/nsh.json" | jq -S '{id, dependencies}') \
+            <(jq -S '{id, dependencies}' app/nsh.json)
+      - id: nsh-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
+      - if: steps.nsh-cache.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 3 https://nsh.dev/install.sh | NSH_VERSION="v$NSH_VERSION" sh
+      - run: echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Download and verify the base release
+        env:
+          RELEASE_PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
+        run: |
+          : "${S1_UPDATER_PUBLIC_KEY:?Configure S1_UPDATER_PUBLIC_KEY}"
+          : "${S1_NSHPKG_ROOT_PUBLIC_KEY:?Configure S1_NSHPKG_ROOT_PUBLIC_KEY}"
+          [[ "$RELEASE_PUBLIC_KEY" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$(gh release view "$BASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isImmutable \
+            --jq '(.isDraft or .isImmutable) | not')" == true ]] || { echo "::error::Expected a published release with editable assets"; exit 1; }
+          base_version=${BASE_TAG#v}
+          arm="s1code-$base_version-macos-aarch64.tar.gz"
+          intel="s1code-$base_version-macos-x86_64.tar.gz"
+          gh release download "$BASE_TAG" --repo "$GITHUB_REPOSITORY" --dir base \
+            --pattern "$arm" --pattern "$intel" --pattern latest.json --pattern latest.json.sig --pattern 'SHA256SUMS*'
+          printf '302a300506032b6570032100%s' "$RELEASE_PUBLIC_KEY" | xxd -r -p > "$RUNNER_TEMP/release.der"
+          (
+            cd base
+            openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$RUNNER_TEMP/release.der" \
+              -in SHA256SUMS -sigfile SHA256SUMS.sig
+            for asset in "$arm" "$intel" latest.json latest.json.sig; do
+              awk -v asset="$asset" '$2 == asset {print; found++} END {if (found != 1) exit 1}' SHA256SUMS |
+                sha256sum --check
+            done
+          )
+          python3 - "base/$arm" "base/$intel" <<'PY'
+          import json
+          import os
+          import sys
+          import tarfile
+
+          deployed = json.load(open("base/latest.json"))
+          build = int(os.environ["BUILD"])
+          if build >= 2**53:
+              raise SystemExit("OTA build must fit in a JavaScript safe integer")
+          configs = []
+          for filename in sys.argv[1:]:
+              with tarfile.open(filename, "r:gz") as archive:
+                  config = json.load(archive.extractfile("s1code.app/Contents/Resources/assets/nsh-updater.json"))
+              if config["version"] != os.environ["BASE_TAG"][1:] or config.get("source") != "runtime":
+                  raise SystemExit(f"{filename}: base release version or updater source differs")
+              if config["publicKey"].strip() != os.environ["S1_UPDATER_PUBLIC_KEY"].strip():
+                  raise SystemExit(f"{filename}: embedded updater key differs from S1_UPDATER_PUBLIC_KEY")
+              packages = config.get("packages", {})
+              if packages.get("source") != "runtime" or os.environ["S1_NSHPKG_ROOT_PUBLIC_KEY"].strip() not in packages.get("roots", []):
+                  raise SystemExit(f"{filename}: base release does not trust this OTA root with a runtime source")
+              if build <= max(config["build"], (deployed.get("package") or {}).get("build", 0)):
+                  raise SystemExit("OTA build must exceed the base app and previously published OTA builds")
+              configs.append(config)
+          if configs[0] != configs[1]:
+              raise SystemExit("Base app updater configurations differ across architectures")
+          PY
+      - name: Build and sign OTA assets
+        env:
+          PACKAGE_KEY: ${{ secrets.S1_NSHPKG_SIGNING_KEY }}
+          PACKAGE_CERT: ${{ secrets.S1_NSHPKG_CERT }}
+          UPDATE_KEY: ${{ secrets.S1_UPDATER_SIGNING_KEY }}
+          RELEASE_KEY: ${{ secrets.S1_RELEASE_SIGNING_KEY }}
+        run: |
+          : "${PACKAGE_KEY:?Configure S1_NSHPKG_SIGNING_KEY}" "${PACKAGE_CERT:?Configure S1_NSHPKG_CERT}"
+          : "${UPDATE_KEY:?Configure S1_UPDATER_SIGNING_KEY}" "${RELEASE_KEY:?Configure S1_RELEASE_SIGNING_KEY}"
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$PACKAGE_KEY" > "$keys/package.secret"
+          printf '%s' "$PACKAGE_CERT" | base64 --decode > "$keys/package.cert"
+          printf '%s\n' "$UPDATE_KEY" > "$keys/update.secret"
+          printf '%s\n' "$RELEASE_KEY" > "$keys/release.pem"
+          unset PACKAGE_KEY PACKAGE_CERT UPDATE_KEY RELEASE_KEY
+          printf '%s\n' "$S1_NSHPKG_ROOT_PUBLIC_KEY" > "$keys/root.pub"
+          openssl pkey -in "$keys/release.pem" -pubout -outform DER | cmp - "$RUNNER_TEMP/release.der"
+
+          base_version=${BASE_TAG#v}
+          jq --arg version "$base_version" --arg repository "$GITHUB_REPOSITORY" \
+            --arg key "$S1_UPDATER_PUBLIC_KEY" --arg root "$S1_NSHPKG_ROOT_PUBLIC_KEY" '
+              .version = $version |
+              .updater = {github: $repository, source: "runtime", publicKey: $key,
+                packages: {source: "runtime", roots: [$root]}}
+            ' app/nsh.json > "$RUNNER_TEMP/nsh.json"
+          mv "$RUNNER_TEMP/nsh.json" app/nsh.json
+
+          mkdir dist
+          package="dev.s1code.app-$BUILD.nshpkg"
+          nsh publish app --key "$keys/package.secret" --cert "$keys/package.cert" \
+            --app-version "$VERSION" --build "$BUILD" -o "dist/$package"
+          nsh verify --root "$keys/root.pub" "dist/$package"
+          printf '%s\n' "${NOTES:-s1code $VERSION}" > "$RUNNER_TEMP/notes.md"
+          nsh update-manifest "base/s1code-$base_version-macos-aarch64.tar.gz" "base/s1code-$base_version-macos-x86_64.tar.gz" \
+            --entry app --package "dist/$package" --key "$keys/update.secret" --notes "$RUNNER_TEMP/notes.md" \
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$BASE_TAG" -o dist
+
+          cd dist
+          awk '$2 != "latest.json" && $2 != "latest.json.sig"' ../base/SHA256SUMS > SHA256SUMS
+          sha256sum "$package" latest.json latest.json.sig >> SHA256SUMS
+          openssl pkeyutl -sign -rawin -inkey "$keys/release.pem" -in SHA256SUMS -out SHA256SUMS.sig
+      - name: Publish OTA assets to the base release
+        working-directory: dist
+        run: |
+          gh release upload "$BASE_TAG" --repo "$GITHUB_REPOSITORY" "dev.s1code.app-$BUILD.nshpkg"
+          gh release upload "$BASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            latest.json latest.json.sig SHA256SUMS SHA256SUMS.sig

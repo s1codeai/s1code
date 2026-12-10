@@ -21,6 +21,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   NSH_VERSION: 0.9.0
+  S1_UPDATER_PUBLIC_KEY: ${{ vars.S1_UPDATER_PUBLIC_KEY }}
+  S1_NSHPKG_ROOT_PUBLIC_KEY: ${{ vars.S1_NSHPKG_ROOT_PUBLIC_KEY }}
   KEEP_NIGHTLIES: 3
 
 jobs:
@@ -43,12 +45,14 @@ jobs:
       - id: release
         run: |
           [[ "$PUBLIC_KEY" =~ ^[0-9a-f]{64}$ ]]
+          : "${S1_UPDATER_PUBLIC_KEY:?Configure S1_UPDATER_PUBLIC_KEY}"
           core='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
           base=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
           [[ "$base" =~ ^$core$ ]]
           skip=false
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             [[ "$GITHUB_REF_NAME" == "v$base" ]] || { echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml $base"; exit 1; }
+            [[ "$(jq -r .version app/nsh.json)" == "$base" ]] || { echo "::error::app/nsh.json version must match Cargo.toml $base"; exit 1; }
             version="$base"
             nightly=false
           else
@@ -149,12 +153,16 @@ jobs:
         include:
           - arch: arm64
             package: arm64
+            updater_arch: aarch64
             target: aarch64-apple-darwin
           - arch: x64
             package: x86_64
+            updater_arch: x86_64
             target: x86_64-apple-darwin
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      S1_APP_VERSION: ${{ needs.version.outputs.version }}
+      UPDATE_ARCHIVE: s1code-${{ needs.version.outputs.version }}-macos-${{ matrix.updater_arch }}.tar.gz
       DMG: s1code-macos-${{ matrix.arch }}.dmg
       ARCHIVE: s1-daemon-macos-${{ matrix.arch }}.tar.gz
       CARGO_PROFILE_RELEASE_LTO: ${{ needs.version.outputs.nightly == 'true' && 'thin' || 'fat' }}
@@ -200,6 +208,17 @@ jobs:
           rm "$RUNNER_TEMP/certificate.p12"
           security find-identity -v -p codesigning "$keychain" | grep -Fq "$IDENTITY"
           echo "S1_MACOS_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+      - name: Configure app version and updater
+        run: |
+          jq --arg version "$VERSION" --argjson build "$S1_APP_BUILD" \
+            --arg repository "$GITHUB_REPOSITORY" --arg key "$S1_UPDATER_PUBLIC_KEY" \
+            --arg root "$S1_NSHPKG_ROOT_PUBLIC_KEY" '
+              .version = $version | .build = $build |
+              .updater //= ({github: $repository, source: "runtime", publicKey: $key} +
+                (if $root == "" then {} else {packages: {source: "runtime", roots: [$root]}} end)) |
+              if .updater.publicKey == $key then . else error("Updater public key differs from S1_UPDATER_PUBLIC_KEY") end
+            ' app/nsh.json > "$RUNNER_TEMP/nsh.json"
+          mv "$RUNNER_TEMP/nsh.json" app/nsh.json
       - name: Package and notarize
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -218,12 +237,14 @@ jobs:
             [[ "$("$daemon" --version)" == "s1-daemon $VERSION" ]]
           fi
           [[ ! -e "$app/Contents/Resources/web" ]]
+          [[ "$(jq -r .version "$app/Contents/Resources/assets/nsh-updater.json")" == "$VERSION" ]]
+          [[ "$(jq -r .build "$app/Contents/Resources/assets/nsh-updater.json")" == "$S1_APP_BUILD" ]]
           test -f "target/macos/$DMG"
       - name: Archive the macOS daemon
         run: |
           [[ -n "${S1_MACOS_SIGN_IDENTITY:-}" ]]
           mkdir -p dist "$RUNNER_TEMP/daemon"
-          mv "target/macos/$DMG" dist/
+          mv "target/macos/$DMG" "target/macos/$UPDATE_ARCHIVE" dist/
           install -m 755 "target/macos/production/${{ matrix.target }}/release/s1-daemon" "$RUNNER_TEMP/daemon/s1-daemon"
           codesign --force --sign "$S1_MACOS_SIGN_IDENTITY" --timestamp --options runtime "$RUNNER_TEMP/daemon/s1-daemon"
           codesign --verify --strict "$RUNNER_TEMP/daemon/s1-daemon"
@@ -312,32 +333,61 @@ jobs:
       NIGHTLY: ${{ needs.version.outputs.nightly }}
       PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
       GH_TOKEN: ${{ github.token }}
+    concurrency:
+      group: publish-release
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v5
+      - id: nsh-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
+      - if: steps.nsh-cache.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 3 https://nsh.dev/install.sh | NSH_VERSION="v$NSH_VERSION" sh
+      - run: echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Configure app version and updater
+        run: |
+          jq --arg version "$VERSION" --argjson build "$GITHUB_RUN_NUMBER" \
+            --arg repository "$GITHUB_REPOSITORY" --arg key "$S1_UPDATER_PUBLIC_KEY" \
+            --arg root "$S1_NSHPKG_ROOT_PUBLIC_KEY" '
+              .version = $version | .build = $build |
+              .updater //= ({github: $repository, source: "runtime", publicKey: $key} +
+                (if $root == "" then {} else {packages: {source: "runtime", roots: [$root]}} end)) |
+              if .updater.publicKey == $key then . else error("Updater public key differs from S1_UPDATER_PUBLIC_KEY") end
+            ' app/nsh.json > "$RUNNER_TEMP/nsh.json"
+          mv "$RUNNER_TEMP/nsh.json" app/nsh.json
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
           path: dist
           merge-multiple: true
-      - name: Sign SHA256SUMS
-        working-directory: dist
-        env:
-          SIGNING_KEY: ${{ secrets.S1_RELEASE_SIGNING_KEY }}
+      - name: Download previous app archives
+        id: previous
         run: |
-          umask 077
-          key=$(mktemp)
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$SIGNING_KEY" > "$key"
-          unset SIGNING_KEY
-          spki=$(openssl pkey -in "$key" -pubout -outform DER | xxd -p -c 256)
-          [[ "$spki" == "302a300506032b6570032100$PUBLIC_KEY" ]]
-          files=(s1code-macos-arm64.dmg s1code-macos-x64.dmg s1code-windows-x64.zip s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz s1-daemon-windows-x64.zip)
-          ls "${files[@]}" > /dev/null
-          sha256sum "${files[@]}" > SHA256SUMS
-          openssl pkeyutl -sign -rawin -inkey "$key" -in SHA256SUMS -out SHA256SUMS.sig
-          (( $(wc -c < SHA256SUMS.sig) == 64 ))
+          mkdir -p previous
+          if ! previous_tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isPrerelease,isDraft \
+            --jq '[.[] | select((.isDraft | not) and (.isPrerelease == (env.NIGHTLY == "true")) and
+              (.tagName != ("v" + env.VERSION)))][0].tagName // ""'); then
+            echo "::warning::Could not list earlier releases; skipping delta patches"
+          elif [[ -n "$previous_tag" ]] && ! gh release download "$previous_tag" --repo "$GITHUB_REPOSITORY" \
+            --pattern 's1code-*-macos-*.tar.gz' --dir previous; then
+            echo "::warning::Could not download app archives from $previous_tag; skipping delta patches"
+            rm -f previous/*.tar.gz
+          fi
+          printf 'tag=%s\n' "$previous_tag" >> "$GITHUB_OUTPUT"
       - name: Write release notes
         working-directory: dist
+        env:
+          PREVIOUS_TAG: ${{ steps.previous.outputs.tag }}
         run: |
+          notes_args=()
+          if [[ -n "$PREVIOUS_TAG" ]]; then
+            notes_args+=(-f "previous_tag_name=$PREVIOUS_TAG")
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" --method POST \
+            -f "tag_name=v$VERSION" -f "target_commitish=$GITHUB_SHA" "${notes_args[@]}" --jq .body \
+            > "$RUNNER_TEMP/changes.md"
           size() { du -k "$1" | awk '{printf "%.0f MB", $1 / 1024}'; }
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
           {
@@ -359,7 +409,45 @@ jobs:
             echo "- \`SHA256SUMS\`: checksums of every file, signed with the release key in \`SHA256SUMS.sig\` (Ed25519)."
             echo
             echo "</details>"
+            echo
+            cat "$RUNNER_TEMP/changes.md"
           } > "$RUNNER_TEMP/notes.md"
+      - name: Sign the updater manifest
+        env:
+          UPDATE_KEY: ${{ secrets.S1_UPDATER_SIGNING_KEY }}
+        run: |
+          : "${UPDATE_KEY:?Configure S1_UPDATER_SIGNING_KEY}"
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$UPDATE_KEY" > "$key"
+          unset UPDATE_KEY
+          shopt -s nullglob
+          previous_args=()
+          for archive in previous/*.tar.gz; do
+            previous_args+=(--previous "$archive")
+          done
+          nsh update-manifest "dist/s1code-$VERSION-macos-aarch64.tar.gz" "dist/s1code-$VERSION-macos-x86_64.tar.gz" \
+            --entry app --key "$key" "${previous_args[@]}" --notes "$RUNNER_TEMP/changes.md" \
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION" -o dist
+      - name: Sign SHA256SUMS
+        working-directory: dist
+        env:
+          SIGNING_KEY: ${{ secrets.S1_RELEASE_SIGNING_KEY }}
+        run: |
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          unset SIGNING_KEY
+          spki=$(openssl pkey -in "$key" -pubout -outform DER | xxd -p -c 256)
+          [[ "$spki" == "302a300506032b6570032100$PUBLIC_KEY" ]]
+          files=(s1code-macos-arm64.dmg s1code-macos-x64.dmg s1code-windows-x64.zip s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz s1-daemon-windows-x64.zip)
+          shopt -s nullglob
+          files+=("s1code-$VERSION-macos-aarch64.tar.gz" "s1code-$VERSION-macos-x86_64.tar.gz" *.patch latest.json latest.json.sig)
+          sha256sum "${files[@]}" > SHA256SUMS
+          openssl pkeyutl -sign -rawin -inkey "$key" -in SHA256SUMS -out SHA256SUMS.sig
+          (( $(wc -c < SHA256SUMS.sig) == 64 ))
       - name: Publish GitHub Release
         working-directory: dist
         run: |
@@ -367,8 +455,10 @@ jobs:
           if [[ "$NIGHTLY" == true ]]; then
             args=(--prerelease --latest=false --target "$GITHUB_SHA" --title "s1code nightly $VERSION")
           fi
-          gh release create "v$VERSION" s1code-macos-*.dmg s1code-windows-*.zip s1-daemon-*.tar.gz s1-daemon-*.zip SHA256SUMS SHA256SUMS.sig \
-            --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes "${args[@]}"
+          shopt -s nullglob
+          gh release create "v$VERSION" s1code-macos-*.dmg s1code-windows-*.zip s1-daemon-*.tar.gz s1-daemon-*.zip \
+            s1code-*-macos-*.tar.gz *.patch latest.json latest.json.sig SHA256SUMS SHA256SUMS.sig \
+            --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" "${args[@]}"
       - name: Prune old nightlies
         if: needs.version.outputs.nightly == 'true'
         run: |

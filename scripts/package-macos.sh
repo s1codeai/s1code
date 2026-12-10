@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage="usage: scripts/package-macos.sh [--with-fake] [--arch arm64|x86_64|universal] [--dmg] [--notarize]"
+usage="usage: scripts/package-macos.sh [--with-fake] [--arch arm64|x86_64|universal] [--dmg] [--notarize] [--update-archive]"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 flavor=production
@@ -9,6 +9,7 @@ name=s1code
 arch="$(uname -m)"
 dmg=false
 notarize=false
+update_archive=false
 daemon_args=(--no-default-features)
 package_args=(--target macos)
 while [[ $# -gt 0 ]]; do
@@ -22,29 +23,33 @@ while [[ $# -gt 0 ]]; do
     --arch) arch="${2:-}"; shift ;;
     --dmg) dmg=true ;;
     --notarize) notarize=true ;;
+    --update-archive) update_archive=true ;;
     *) echo "$usage" >&2; exit 2 ;;
   esac
   shift
 done
 case "$arch" in
-  arm64) targets=(aarch64-apple-darwin); label=arm64 ;;
-  x86_64) targets=(x86_64-apple-darwin); label=x64 ;;
-  universal) targets=(aarch64-apple-darwin x86_64-apple-darwin); label=universal ;;
+  arm64) targets=(aarch64-apple-darwin); label=arm64; platforms=(macos-aarch64) ;;
+  x86_64) targets=(x86_64-apple-darwin); label=x64; platforms=(macos-x86_64) ;;
+  universal) targets=(aarch64-apple-darwin x86_64-apple-darwin); label=universal; platforms=(macos-aarch64 macos-x86_64) ;;
   *) echo "$usage" >&2; exit 2 ;;
 esac
 if [[ "$(uname -s)" != Darwin ]]; then
   echo "Run scripts/package-macos.sh on macOS" >&2
   exit 2
 fi
-if [[ "$flavor" == demo && "$dmg" == true ]]; then
-  echo "The Fake driver never ships in a disk image" >&2
+if [[ "$dmg" == true ]]; then
+  update_archive=true
+fi
+if [[ "$flavor" == demo && "$update_archive" == true ]]; then
+  echo "The Fake driver never ships in a disk image or updater archive" >&2
   exit 2
 fi
 if [[ "$notarize" == true && "$dmg" != true ]]; then
   echo "--notarize requires --dmg" >&2
   exit 2
 fi
-version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+version="${S1_APP_VERSION:-${S1_DAEMON_VERSION:-$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)}}"
 identity="${S1_MACOS_SIGN_IDENTITY:--}"
 if [[ "$notarize" == true && "$identity" == - ]]; then
   found=()
@@ -90,6 +95,9 @@ CARGO_TARGET_DIR="$build" CARGO_PROFILE_RELEASE_LTO="${CARGO_PROFILE_RELEASE_LTO
 bundle="$stage/$name.app"
 daemon="$bundle/Contents/MacOS/s1-daemon"
 install -m 755 "$stage/s1-daemon" "$daemon"
+if [[ "$flavor" == demo ]]; then
+  rm -f "$bundle/Contents/Resources/assets/nsh-updater.json"
+fi
 if [[ "$flavor" == production ]] && grep -aq S1_FAKE_AGENT_UPDATE_EXIT_CODE "$daemon"; then
   echo "the production daemon must not contain the Fake driver" >&2
   exit 1
@@ -141,9 +149,24 @@ if [[ "$dmg" == true ]]; then
     fi
     xcrun stapler staple "$dmg_path"
     xcrun stapler validate "$dmg_path"
+    xcrun stapler staple "$out/$name.app"
+    xcrun stapler validate "$out/$name.app"
     spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg_path"
     if [[ "$arch" == "universal" || "$arch" == "$(uname -m)" ]]; then
       spctl --assess --type exec --verbose=2 "$out/$name.app"
     fi
   fi
+fi
+if [[ "$update_archive" == true ]]; then
+  archive="$stage/s1code-$version-${platforms[0]}.tar.gz"
+  COPYFILE_DISABLE=1 tar -czf "$archive" -C "$out" "$name.app"
+  COPYFILE_DISABLE=1 tar -tf "$archive" > "$stage/archive-entries"
+  if grep -E '(^|/)\._' "$stage/archive-entries"; then
+    echo "The updater archive must not contain AppleDouble entries" >&2
+    exit 1
+  fi
+  for platform in "${platforms[@]}"; do
+    cp "$archive" "$out/s1code-$version-$platform.tar.gz"
+    printf '%s\n' "$out/s1code-$version-$platform.tar.gz"
+  done
 fi

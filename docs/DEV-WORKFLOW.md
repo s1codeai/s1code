@@ -48,7 +48,7 @@
 只在你明确要求时：
 
 - `./scripts/native.sh <port>`：检查原生窗口、焦点、快捷键、输入法。
-- `./scripts/package-macos.sh [--arch arm64|x86_64|universal] [--dmg] [--notarize]`：打正式包，`--dmg` 生成安装包，`--notarize` 用 Developer ID 签名并提交 Apple 公证与装订。
+- `./scripts/package-macos.sh [--arch arm64|x86_64|universal] [--dmg] [--notarize] [--update-archive]`：打正式包，`--dmg` 生成安装包和更新归档，`--update-archive` 可单独生成更新归档，`--notarize` 用 Developer ID 签名并提交 Apple 公证与装订。
 
 ## Worktree
 
@@ -69,13 +69,15 @@
 
 ## 发布
 
-`release.yml` 在推送 `vX.Y.Z` 标签时发布稳定版（标签必须等于 `Cargo.toml` 的工作区版本），在默认分支每日定时或手动触发时发布 `X.Y.Z-nightly.YYYYMMDD.N` 预发行版；定时触发时若自上一个夜间版以来没有新提交则跳过，发布后只保留最近三个夜间版。发布不重跑测试：开始构建前等待这个提交在 `ci.yml` 上的运行，没有成功的就不发。
+`release.yml` 在推送 `vX.Y.Z` 标签时发布稳定版（标签版本必须与 `Cargo.toml` 和 `app/nsh.json` 一致），在默认分支每日定时或手动触发时发布 `X.Y.Z-nightly.YYYYMMDD.N` 预发行版；定时触发时若自上一个夜间版以来没有新提交则跳过，发布后只保留最近三个夜间版。两个通道都使用各自的 `v<版本>` 标签，应用用 `nsh 0.9.0` 的 `source: "runtime"` 读取所选通道的签名清单。发布不重跑测试：开始构建前等待这个提交在 `ci.yml` 上的运行，没有成功的就不发。
 
 每个版本的产物：
 
 - `s1code-macos-arm64.dmg`、`s1code-macos-x64.dmg`：Apple 芯片与 Intel 各一个经 Developer ID 签名与 Apple 公证装订的安装包，在两台 macOS runner 上并行由 `./scripts/package-macos.sh --arch arm64|x86_64 --dmg --notarize` 生成。最新稳定版的固定下载地址是 `https://github.com/s1codeai/s1code/releases/latest/download/<文件名>`。
 - `s1-daemon-linux-x64.tar.gz`、`s1-daemon-linux-arm64.tar.gz`、`s1-daemon-macos-arm64.tar.gz`、`s1-daemon-macos-x64.tar.gz`：无头 Daemon，只含二进制，给远端机器安装与自更新用（更新器按 `release.rs` 的 `asset_for` 拼文件名）。Linux 为静态 `musl` 链接，macOS 二进制使用同一 Developer ID 签名。
-- `SHA256SUMS` 与 `SHA256SUMS.sig`：覆盖以上全部文件。
+- `s1code-<版本>-macos-aarch64.tar.gz`、`s1code-<版本>-macos-x86_64.tar.gz`：应用更新用的完整 `.app` 归档，包含已验证的 Apple 公证票据。若能取得上一份同通道归档且能节省下载量，`nsh update-manifest` 会生成对应的 zstd 增量补丁 `*.patch`。
+- `latest.json` 与 `latest.json.sig`：应用更新清单和签名，记录版本、更新说明、归档及可用补丁。下载地址固定在该版本的 GitHub Release。
+- `SHA256SUMS` 与 `SHA256SUMS.sig`：校验安装包、Daemon 归档、应用更新归档、补丁和清单文件。
 
 稳定版用 fat LTO 加 `codegen-units = 1`，体积最小；夜间版用 thin LTO 加并行代码生成，构建更快、体积略大。发布产物从不包含 Fake Agent（打包脚本与工作流都会检查二进制），也不包含 Web 静态资源：Web 只服务开发环境。
 
@@ -97,3 +99,31 @@ Apple 签名与公证（`release.yml` 必需，缺任何一项直接失败）：
 本机试装：`./scripts/package-macos.sh --dmg` 在 `target/macos/` 生成本机架构的 DMG，与发布的同名文件一致；加 `--notarize` 自动使用钥匙串里的 Developer ID 与 `s1code-notary`（可用 `S1_NOTARY_PROFILE` 覆盖）完成签名、公证、装订与 `spctl` 校验。打开 DMG 把 `s1code` 拖进「应用程序」即可，正式版用 `~/.s1code`。
 
 `SHA256SUMS.sig` 是对 `SHA256SUMS` 的 64 字节二进制 Ed25519 签名。已有主机信任安装时嵌入的公钥。轮换签名密钥需要先让主机获得信任新公钥的版本。服务主机首次启用自更新时，用签名发布归档中的二进制运行 `service install`。
+
+### 应用更新签名
+
+在受控机器上用 `nsh 0.9.0` 生成三套密钥。用离线的 `root.secret` 为 `release.pub` 签发允许发布 `dev.s1code.app` 的证书，证书到期前重新签发。
+
+```bash
+mkdir -p keys
+nsh keygen keys/update
+nsh keygen keys/root
+nsh keygen keys/release
+nsh certify --root keys/root.secret --key keys/release.pub --apps dev.s1code.app -o keys/release.cert
+```
+
+| GitHub Actions 配置 | 内容 |
+| :--- | :--- |
+| Secret `S1_UPDATER_SIGNING_KEY` | `update.secret` 内容，签署应用更新清单，完整发布及 OTA 均必需 |
+| Variable `S1_UPDATER_PUBLIC_KEY` | `update.pub` 内容，打进应用以验证清单，完整发布及 OTA 均必需 |
+| Secret `S1_NSHPKG_SIGNING_KEY` | `release.secret` 内容，签署 OTA 包 |
+| Secret `S1_NSHPKG_CERT` | `release.cert` 的 base64 编码，附在 OTA 包内 |
+| Variable `S1_NSHPKG_ROOT_PUBLIC_KEY` | `root.pub` 内容。想让某个完整版本支持 OTA，要在打包前配置，使应用内置此信任根 |
+
+`root.secret` 留在离线机器。清单密钥与 Daemon 所用的 `S1_RELEASE_SIGNING_KEY` 各自独立。
+
+### 发布 TSX 热更新
+
+从包含 TSX 改动的分支手动运行 `.github/workflows/release-ota.yml`。用 `base_tag` 指定同通道当前对外提供的完整版本，填入新的语义版本 `version`、递增的整数 `build` 和可选的 `notes`。完整应用和 OTA 共用构建号顺序。OTA 的构建号必须大于基线应用和该发布上已有的 OTA，完整应用使用 `release.yml` 的 `GITHUB_RUN_NUMBER`，后续完整发布时应确认该运行编号已经超过已发布的 OTA 构建号。
+
+如果相对 `base_tag` 更改了 Rust、原生扩展、依赖锁文件或 `NSH_VERSION`，工作流会拒绝发布。它用 `nsh publish` 签署 `.nshpkg`，按基线应用内置的信任根验证，再把包附到 `base_tag` 的 GitHub Release 并更新签名清单与校验文件。该发布需允许替换清单附件。清单继续指向该标签下的完整归档，`package` 条目单独记录 TSX 版本和构建号。OTA 更新后的清单沿用完整归档地址，完整应用更新可直接下载归档。
