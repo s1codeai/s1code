@@ -1,12 +1,13 @@
 use s1_protocol::Op;
 use s1_protocol::context::MessageContext;
-use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId};
+use s1_protocol::ids::{ClientMsgId, ProjectId, ScheduledTaskId, ThreadId};
 use s1_protocol::ops::{
     DaemonInfoGet, DaemonRestart, Empty, MessageSend, MessageSendParams, ProjectCreate,
-    ProjectCreateParams, ProjectUpdate, ProjectUpdateParams, SettingsUpdate, ThreadCreate,
-    ThreadCreateParams, ThreadDelete, ThreadFork, ThreadProvision, ThreadProvisionParams,
-    ThreadUpdate, ThreadUpdateParams, WorkspaceStrategy,
+    ProjectCreateParams, ProjectUpdate, ProjectUpdateParams, ScheduleDelete, ScheduleRunNow,
+    ScheduleUpsert, SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadFork,
+    ThreadProvision, ThreadProvisionParams, ThreadUpdate, ThreadUpdateParams, WorkspaceStrategy,
 };
+use s1_protocol::schedule::{ScheduleDeleteParams, ScheduleRunNowParams, ScheduleUpsertParams};
 use s1_protocol::settings::SettingsUpdateParams;
 use s1_protocol::workbench::ThreadForkParams;
 
@@ -15,6 +16,7 @@ use crate::codes::FailureCode;
 use crate::live;
 use crate::rpc::{self, Failure, thread_ref};
 use crate::view::env::{self, DaemonInfoView};
+use crate::view::schedule::{self, ScheduleRunNowResultView};
 use crate::view::thread::ThreadOptions;
 
 pub fn failed(failure: Failure) -> ActionResult {
@@ -235,6 +237,57 @@ pub async fn restart_daemon(env_id: &str) -> ActionResult {
         Ok(_) => ActionResult::ok(),
         Err(failure) => failed(failure),
     }
+}
+
+pub async fn set_scheduled_task_enabled(
+    env_id: &str,
+    task_id: String,
+    enabled: bool,
+) -> ActionResult {
+    if let Err(failure) = rpc::environment(env_id) {
+        return failed(failure);
+    }
+    let trimmed = task_id.trim();
+    if trimmed.is_empty() {
+        return ActionResult::failed(FailureCode::InvalidParams);
+    }
+    let params = ScheduleUpsertParams {
+        task_id: Some(ScheduledTaskId::from_raw(trimmed)),
+        enabled: Some(enabled),
+        ..ScheduleUpsertParams::default()
+    };
+    perform::<ScheduleUpsert>(env_id, &params).await
+}
+
+pub async fn run_scheduled_task_now(env_id: &str, task_id: String) -> ScheduleRunNowResultView {
+    if let Err(failure) = rpc::environment(env_id) {
+        return schedule::run_now_err(failure);
+    }
+    let trimmed = task_id.trim();
+    if trimmed.is_empty() {
+        return schedule::run_now_err(FailureCode::InvalidParams.into());
+    }
+    let params = ScheduleRunNowParams {
+        task_id: ScheduledTaskId::from_raw(trimmed),
+    };
+    match rpc::call::<ScheduleRunNow>(env_id, &params).await {
+        Ok(result) => schedule::run_now_ok(result),
+        Err(failure) => schedule::run_now_err(failure),
+    }
+}
+
+pub async fn delete_scheduled_task(env_id: &str, task_id: String) -> ActionResult {
+    if let Err(failure) = rpc::environment(env_id) {
+        return failed(failure);
+    }
+    let trimmed = task_id.trim();
+    if trimmed.is_empty() {
+        return ActionResult::failed(FailureCode::InvalidParams);
+    }
+    let params = ScheduleDeleteParams {
+        task_id: ScheduledTaskId::from_raw(trimmed),
+    };
+    perform::<ScheduleDelete>(env_id, &params).await
 }
 
 #[cfg(test)]

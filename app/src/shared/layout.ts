@@ -2,7 +2,7 @@ import { windowSize } from "nsh";
 import { clamp, toggled } from "../lib/collections";
 import { flag, json, number, persisted } from "../lib/persisted";
 
-export type DetailsRow = "location" | "editor" | "branch" | "pr" | "issues" | "changes" | "git" | "subagents" | "context";
+export type DetailsRow = "location" | "editor" | "branch" | "pr" | "issues" | "changes" | "git" | "subagents" | "automations" | "context";
 
 const DEFAULT_WORKBENCH_WIDTH = 540;
 const MIN_WORKBENCH_WIDTH = 360;

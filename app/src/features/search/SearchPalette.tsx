@@ -4,7 +4,7 @@ import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import { detailsOpen, toggleDetails } from "../../shared/layout";
-import { openWorktreeSettings } from "../environments/target";
+import { openWorktreeSettings, settingsTarget } from "../environments/target";
 import { openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
 import { openWorkbench, toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
@@ -26,7 +26,7 @@ import { sourceControlRows } from "../settings/pages/SourceControl";
 import { submodulesEntry } from "../settings/pages/Workspaces";
 import { branchNamingEntry } from "../settings/pages/BranchNaming";
 import { openForgePage } from "../shell/navigation";
-import { openSetting, openSettingEntry } from "../settings/navigation";
+import { openSetting, openSettingEntry, openAutomations } from "../settings/navigation";
 import type { SettingsPage } from "../../shared/dialogs";
 import type { SettingEntry } from "../settings/rows";
 import { reportAsync } from "../../shared/feedback";
@@ -147,6 +147,14 @@ function appCommands(): PaletteCommand[] {
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
+    {
+      id: "action:automations",
+      label: t("settings.page.automations"),
+      keywords: ["Automations", "schedule", "定时任务", "自动化"],
+      group,
+      icon: "zap",
+      run: () => openAutomations(currentThread()?.envId ?? settingsTarget()),
+    },
   ];
 }
 

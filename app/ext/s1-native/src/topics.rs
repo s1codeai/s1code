@@ -18,6 +18,7 @@ use crate::view::env::{
     self, AgentView, EnvironmentView, ProjectGroupView, ProjectView, SettingsView,
 };
 use crate::view::item::{self, ItemUpdate, ItemView};
+use crate::view::schedule::{self, ScheduledTaskView};
 use crate::view::thread::{self, ApprovalView, ThreadView, TurnView};
 use crate::workbench::{GitActionProgressView, GitAutoPullView};
 use crate::worktree::{WorktreeCleanupReportView, WorktreeDiskPressureView};
@@ -81,6 +82,7 @@ pub struct Subscribers {
     pub projects: Keyed<String, Vec<ProjectView>>,
     pub threads: Keyed<String, Vec<ThreadView>>,
     pub agents: Keyed<String, Vec<AgentView>>,
+    pub scheduled_tasks: Keyed<String, Vec<ScheduledTaskView>>,
     pub settings: Keyed<String, SettingsView>,
     pub worktrees: Keyed<String, Option<WorktreeCleanupReportView>>,
     pub disk_pressure: Keyed<String, Option<WorktreeDiskPressureView>>,
@@ -272,6 +274,23 @@ pub fn agent_list(env_id: &str) -> Vec<AgentView> {
     .unwrap_or_default()
 }
 
+pub fn scheduled_task_list(env_id: &str) -> Vec<ScheduledTaskView> {
+    with_store(env_id, |s| {
+        let mut list: Vec<ScheduledTaskView> = s
+            .env()
+            .scheduled_tasks()
+            .map(|task| schedule::scheduled_task(env_id, task))
+            .collect();
+        list.sort_by(|a, b| {
+            a.created_at
+                .total_cmp(&b.created_at)
+                .then_with(|| a.task_id.cmp(&b.task_id))
+        });
+        list
+    })
+    .unwrap_or_default()
+}
+
 pub fn settings_view(env_id: &str) -> SettingsView {
     with_store(env_id, |s| env::settings(s.env().settings()))
         .unwrap_or_else(|| env::settings(&Settings::default()))
@@ -366,12 +385,14 @@ fn publish_all(env_id: &str) {
     let projects = project_list(env_id);
     let threads = thread_list(env_id);
     let agents = agent_list(env_id);
+    let scheduled_tasks = scheduled_task_list(env_id);
     let settings = settings_view(env_id);
     let approvals = approval_list();
     post_environments();
     post(|s| &s.projects, &env_key, &projects);
     post(|s| &s.threads, &env_key, &threads);
     post(|s| &s.agents, &env_key, &agents);
+    post(|s| &s.scheduled_tasks, &env_key, &scheduled_tasks);
     post(|s| &s.settings, &env_key, &settings);
     post(|s| &s.worktrees, &env_key, &cleanup_report(env_id));
     post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
@@ -448,6 +469,13 @@ pub fn publish(env_id: &str, change: &FrameChange) {
     }
     if change.env.agents {
         post(|s| &s.agents, &env_key, &agent_list(env_id));
+    }
+    if change.env.scheduled_tasks {
+        post(
+            |s| &s.scheduled_tasks,
+            &env_key,
+            &scheduled_task_list(env_id),
+        );
     }
     if change.env.settings {
         if env_id == LOCAL {

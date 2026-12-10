@@ -5,7 +5,7 @@ use s1_protocol::{
     acp_registry, checkpoint, context, git_action, item, model, permission, project_clone,
     pull_request, settings, source_control, task, workbench, worktree,
 };
-use s1_protocol::{forge_list, issue, pull_request::panel};
+use s1_protocol::{forge_list, issue, pull_request::panel, schedule};
 
 use crate::bridge::Bridge;
 
@@ -937,5 +937,23 @@ mirror!(
         Succeeded,
         Failed,
         Unchanged
+    }
+);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ScheduleKind {
+    Once,
+    Interval,
+    FixedTime,
+}
+
+mirror!(
+    ScheduledRunStatus = schedule::ScheduledRunStatus {
+        Pending,
+        Running,
+        Succeeded,
+        Failed,
+        Missed,
+        Cancelled,
     }
 );

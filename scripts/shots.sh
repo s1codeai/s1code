@@ -399,6 +399,73 @@ PYTHON
       seed "plain-search-$locale" "Plain search $locale"
       seed "plain-new-$locale" "Plain new $locale"
     done ;;
+  app/Automations.test.tsx)
+    seed sandbox "fix parser"
+    python3 - "$socket" <<'PYTHON'
+import json
+import socket
+import struct
+import sys
+
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(sys.argv[1])
+
+def recv_exact(n):
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise RuntimeError("daemon closed")
+        buf.extend(chunk)
+    return bytes(buf)
+
+def call(req_id, op, params):
+    payload = json.dumps({"id": req_id, "op": op, "params": params}).encode("utf-8")
+    frame = struct.pack(">IBBQ", 10 + len(payload), 1, 2, 0) + payload
+    sock.sendall(frame)
+    while True:
+        header = recv_exact(4)
+        body_len = struct.unpack(">I", header)[0]
+        body = recv_exact(body_len)
+        _version, kind, _session = struct.unpack(">BBQ", body[:10])
+        if kind != 2:
+            continue
+        msg = json.loads(body[10:].decode("utf-8"))
+        if msg.get("id") == req_id:
+            if not msg.get("ok"):
+                raise RuntimeError(f"{op} failed: {msg}")
+            return msg["result"]
+
+call("1", "hello", {"version": {"major": 1, "minor": 0}, "client_name": "shots-seed", "client_version": "0"})
+snap = call("2", "env.subscribe", {})
+project_id = next(p["project_id"] for p in snap["projects"] if p["name"] == "sandbox")
+thread_id = next(t["thread_id"] for t in snap["threads"] if t["title"] == "fix parser")
+call("3", "thread.update", {
+    "thread_id": thread_id,
+    "model_id": "profile",
+})
+call("4", "schedule.upsert", {
+    "project_id": project_id,
+    "thread_id": thread_id,
+    "title": "Check parser regressions",
+    "prompt": "Run parser tests and report any regressions.",
+    "schedule": {"type": "interval", "every_ms": 900000},
+    "timezone": "UTC",
+    "enabled": True,
+    "fresh_session": False,
+})
+call("5", "schedule.upsert", {
+    "project_id": project_id,
+    "title": "Morning triage",
+    "prompt": "Summarize open parser tasks.",
+    "schedule": {"type": "fixed_time", "time_of_day": "09:30", "weekdays": [1, 3, 5]},
+    "timezone": "UTC",
+    "enabled": True,
+    "fresh_session": True,
+})
+sock.close()
+PYTHON
+    ;;
   *) seed sandbox "fix parser" ;;
 esac
 mkdir -p "$root/app/shots"

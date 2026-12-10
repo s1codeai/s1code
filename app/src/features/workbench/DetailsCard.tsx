@@ -21,6 +21,7 @@ import { openWorkbench } from "../../shared/panes";
 import { summaryOf } from "./git";
 import { requestDiffScope } from "./diff";
 import { Crew, SideChats } from "./AgentCrew";
+import { AutomationsRow } from "./AutomationsRow";
 import { ContextRow } from "./ContextRow";
 import { GitActions } from "./GitActions";
 import { PullRequestDetailsRow } from "./PullRequestPanel";
@@ -261,10 +262,11 @@ const rowLabels: Record<DetailsRow, () => string> = {
   changes: () => t("details.row.changes"),
   git: () => t("git.action.label"),
   subagents: () => t("details.row.subagents"),
+  automations: () => t("details.row.automations"),
   context: () => t("details.row.context"),
 };
 
-const ROWS: DetailsRow[] = ["location", "editor", "branch", "pr", "issues", "git", "changes", "subagents", "context"];
+const ROWS: DetailsRow[] = ["location", "editor", "branch", "pr", "issues", "git", "changes", "subagents", "automations", "context"];
 
 function RowsMenu() {
   return (
@@ -323,6 +325,9 @@ export function DetailsCard(props: { maxHeight: number }) {
                 <If when={detailsRowVisible("subagents")}>
                   <Crew thread={thread()} />
                   <SideChats thread={thread()} />
+                </If>
+                <If when={detailsRowVisible("automations")}>
+                  <AutomationsRow thread={thread()} />
                 </If>
                 <If when={detailsRowVisible("context")}>
                   <ContextRow thread={thread()} />

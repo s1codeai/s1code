@@ -6,6 +6,7 @@ import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "./worktree";
 import { copyText } from "../../shared/feedback";
 import { openWorktreeSettings } from "../environments/target";
+import { openAutomations } from "../settings/navigation";
 import { startRename, type RenamePlace } from "../../shared/rename";
 import { showPullRequests } from "../thread/PullRequests";
 import { showIssues } from "../thread/Issues";
@@ -58,6 +59,12 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
         {(path) => <MenuItem testID="thread-menu-worktree-settings" icon="branch" label={t("worktree.openManagement")}
           onSelect={() => openWorktreeSettings(props.thread.envId, path())} />}
       </If>
+      <MenuItem
+        testID="thread-menu-automations"
+        icon="zap"
+        label={t("automations.openInSettings")}
+        onSelect={() => openAutomations(props.thread.envId, { threadId: props.thread.threadId })}
+      />
       <MenuItem testID="thread-menu-copy" icon="copy" label={t("thread.copyTitle")} onSelect={() => copyText(props.thread.title)} />
       <If when={props.foldable === true}>
         <MenuItem
