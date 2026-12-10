@@ -54,6 +54,7 @@ pub struct Engine {
     supervised: std::sync::atomic::AtomicBool,
     updates: updates::DaemonUpdates,
     restart: tokio::sync::Notify,
+    stop: tokio::sync::Notify,
     closing: tokio::sync::watch::Sender<bool>,
     health_interval_changed: tokio::sync::Notify,
     settings_updates: Mutex<()>,
@@ -131,6 +132,7 @@ impl Engine {
             supervised: std::sync::atomic::AtomicBool::new(false),
             updates: Default::default(),
             restart: tokio::sync::Notify::new(),
+            stop: tokio::sync::Notify::new(),
             closing: tokio::sync::watch::Sender::new(false),
             health_interval_changed: tokio::sync::Notify::new(),
             settings_updates: Mutex::default(),
@@ -213,6 +215,22 @@ impl Engine {
         self.restart.notified().await;
     }
 
+    pub(crate) fn stop_unavailable(&self) -> Option<ErrorCode> {
+        self.updates.child.get().map(|_| ErrorCode::StopUnsupported)
+    }
+
+    pub(crate) fn request_stop(&self) -> Result<(), RpcError> {
+        if let Some(code) = self.stop_unavailable() {
+            return Err(code.into());
+        }
+        self.stop.notify_one();
+        Ok(())
+    }
+
+    pub async fn stop_requested(&self) {
+        self.stop.notified().await;
+    }
+
     pub fn closing(&self) -> tokio::sync::watch::Receiver<bool> {
         self.closing.subscribe()
     }
@@ -251,6 +269,7 @@ impl Engine {
             log_path: paths.log.as_deref().map(text),
             shell_path: self.shared.launcher.env().get("PATH").cloned(),
             restart_unavailable: self.restart_unavailable(),
+            stop_unavailable: self.stop_unavailable(),
         }
     }
 

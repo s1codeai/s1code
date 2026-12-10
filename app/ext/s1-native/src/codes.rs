@@ -247,11 +247,13 @@ mirror!(
         TailnetUnavailable,
         TunnelLimit,
         LocalOwnerRequired,
+        StopUnsupported,
         RestartUnsupported,
         UpdateUnsupported,
         UpdateFailed,
         Internal,
     } + {
+        Unsupported,
         EmptyMessage,
         HomeUnknown,
         LiveUnavailable,

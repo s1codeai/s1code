@@ -38,6 +38,7 @@ string_enum! {
         TailnetUnavailable => "tailnet_unavailable",
         TunnelLimit => "tunnel_limit",
         LocalOwnerRequired => "local_owner_required",
+        StopUnsupported => "stop_unsupported",
         RestartUnsupported => "restart_unsupported",
         UpdateUnsupported => "update_unsupported",
         UpdateFailed => "update_failed",

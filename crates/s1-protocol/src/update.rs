@@ -260,7 +260,8 @@ impl ProtocolMismatchData {
 mod tests {
     use super::*;
     use crate::ops::{
-        DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonUpdate, Hello, HelloResult,
+        DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonStop, DaemonUpdate, Hello,
+        HelloResult,
     };
     use crate::remote::{Ticket, UpgradeQuery};
     use crate::{ErrorCode, Op, ProtocolVersion, RpcError};
@@ -278,6 +279,13 @@ mod tests {
         round_trip::<<Hello as Op>::Params>(json!({
             "version":{"major":2,"minor":0},"client_name":"s1code","client_version":"2.1.0"
         }));
+        assert_eq!(DaemonStop::NAME, "daemon.stop");
+        round_trip::<<DaemonStop as Op>::Params>(json!({}));
+        round_trip::<<DaemonStop as Op>::Output>(json!({}));
+        assert_eq!(
+            serde_json::to_value(ErrorCode::StopUnsupported).unwrap(),
+            "stop_unsupported"
+        );
         assert_eq!(DaemonRestart::NAME, "daemon.restart");
         round_trip::<<DaemonRestart as Op>::Params>(json!({}));
         round_trip::<<DaemonRestart as Op>::Output>(json!({}));

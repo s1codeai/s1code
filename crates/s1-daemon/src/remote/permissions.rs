@@ -27,7 +27,8 @@ fn access(op: &str) -> Option<Access> {
         NetworkAccessConfigure::NAME
         | ServeConfigure::NAME
         | DeviceRevoke::NAME
-        | DaemonRestart::NAME => Access::Owner,
+        | DaemonRestart::NAME
+        | DaemonStop::NAME => Access::Owner,
         EnvSubscribe::NAME
         | AgentList::NAME
         | AgentWorkspaceCatalog::NAME
@@ -254,12 +255,14 @@ mod tests {
             .code,
             ErrorCode::InsufficientScope
         );
-        assert!(
-            authorize(
-                &Grants::standard(),
-                &Request::new::<DaemonRestart>("3", &Empty {}).unwrap()
-            )
-            .is_err()
-        );
+        for request in [
+            Request::new::<DaemonRestart>("3", &Empty {}).unwrap(),
+            Request::new::<DaemonStop>("4", &Empty {}).unwrap(),
+        ] {
+            assert_eq!(
+                authorize(&Grants::standard(), &request).unwrap_err().code,
+                ErrorCode::LocalOwnerRequired
+            );
+        }
     }
 }

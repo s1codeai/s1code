@@ -303,16 +303,14 @@ pub async fn sign_out() -> ActionResult {
 }
 
 pub async fn list() -> ConnectListView {
-    let primary = crate::state::primary_id();
+    let primary = match crate::state::primary_id() {
+        Ok(primary) => primary,
+        Err(code) => return ConnectListView::failed(code.into()),
+    };
     let pending_primary = crate::state::STATE
         .with_borrow(|s| !s.discovery_ready || (s.primary_expected && primary.is_none()));
     let result = perform(async move {
         let account = Storage::local()?.active().await?;
-        #[cfg(not(target_arch = "wasm32"))]
-        let primary = match primary {
-            Some(id) => Some(id),
-            None => s1_client_core::net::remote::local_environment_id()?,
-        };
         Ok((account.listing().await?, primary))
     })
     .await;
@@ -424,8 +422,8 @@ pub async fn check(id: String) -> ActionResult {
 }
 
 pub async fn join(id: String, label: String) -> ActionResult {
-    if crate::state::is_primary(&id) {
-        return ActionResult::with_id(crate::state::LOCAL.into());
+    if let Some(result) = crate::state::primary_action(&id) {
+        return result;
     }
     let result = perform(async move {
         let account = Storage::local()?.active().await?;

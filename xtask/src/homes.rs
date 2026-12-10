@@ -142,6 +142,15 @@ const HOMES: &[Home] = &[
         fix: "use the vendor installer supplied by the provider setup service",
     },
     Home {
+        name: "local-daemon-stop",
+        pattern: r"\b(?:request|call|new)::<DaemonStop>",
+        scan: &["crates/s1-client-core/src", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/net/session.rs"],
+        fix: "use stop_local_daemon to stop the local daemon without launching a new one",
+    },
+    Home {
         name: "connect-connector-process",
         pattern: r#""TUNNEL_TOKEN""#,
         scan: &["crates"],

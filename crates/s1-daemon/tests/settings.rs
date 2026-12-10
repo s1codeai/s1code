@@ -10,8 +10,8 @@ use s1_protocol::ids::ClientMsgId;
 use s1_protocol::item::ItemBody;
 use s1_protocol::model::AgentStatus;
 use s1_protocol::ops::{
-    AgentList, AgentRefresh, DaemonInfoGet, DaemonRestart, Empty, EnvSubscribe, MessageSend,
-    MessageSendParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
+    AgentList, AgentRefresh, DaemonInfoGet, DaemonRestart, DaemonStop, Empty, EnvSubscribe,
+    MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
     ProjectUpdate, ProjectUpdateParams, SettingsGet, SettingsUpdate, ThreadCreate,
     ThreadCreateParams, ThreadDelete, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
     ThreadUpdate, ThreadUpdateParams,
@@ -926,6 +926,46 @@ async fn restart_needs_a_supervisor_and_then_closes_every_connection() {
         .await
         .unwrap_err();
     assert_eq!(after.code, ErrorCode::Disconnected);
+}
+
+#[tokio::test]
+async fn daemon_stop_cancels_a_running_turn_before_exit() {
+    let mut h = harness(Duration::ZERO).await;
+    let thread = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            model_id: Some("approvals".into()),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    h.client
+        .request::<MessageSend>(&MessageSendParams {
+            thread_id: thread.thread_id.clone(),
+            client_msg_id: ClientMsgId::new(),
+            text: "review".into(),
+            fresh_context: false,
+            context: None,
+        })
+        .await
+        .unwrap();
+    env_event(&mut h.events, |event| {
+        matches!(event, EnvEvent::PermissionPending { .. })
+    })
+    .await;
+    let engine = h.engine.clone();
+    let shutdown = tokio::spawn(async move {
+        engine.stop_requested().await;
+        engine.close_connections().await;
+        engine.shutdown().await;
+    });
+    h.client.request::<DaemonStop>(&Empty {}).await.unwrap();
+    shutdown.await.unwrap();
+    assert_eq!(
+        h.store.runs(&thread.thread_id).unwrap()[0].stop_reason,
+        Some(s1_protocol::event::StopReason::Cancelled)
+    );
 }
 
 async fn second_message_turn(follow_up: FollowUp, project: Option<FollowUp>) -> bool {
