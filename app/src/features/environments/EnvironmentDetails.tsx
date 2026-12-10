@@ -1,15 +1,17 @@
-import { View, type JSX } from "nsh";
+import { signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { connectionDetail, failureDetail } from "../../shared/connection";
 import { copyText } from "../../shared/feedback";
 import { environmentName } from "../../shared/names";
 import type { ConnectionHop, EnvironmentView, RecoveryStep, RouteView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
-import { MiddleTxt, Txt } from "../../ui/Txt";
+import { Pressable } from "../../ui/Pressable";
+import { Txt } from "../../ui/Txt";
 import type { Tone } from "../../ui/styles";
 import { copyDiagnostics, forget, moveRoute, openAddRoute, removeRoute, retry, saveSshAlias, toggleEnabled, togglePinned } from "./actions";
 import { openSharing } from "../settings/navigation";
@@ -60,19 +62,16 @@ function RouteLine(props: { env: EnvironmentView; route: RouteView; index: numbe
       <View class="w-[104px] shrink-0">
         <Txt size="small" tone={props.route.inUse ? "1" : "2"} lines={1}>{routeNetworkName(props.route)}</Txt>
       </View>
-      <MiddleTxt size="code" tone="3" grow value={props.route.origin} />
-      <If when={flags()}>
-        {(text) => (
-          <View class="max-w-[45%] shrink">
-            <Txt size="small" tone={routeTone(props.route)} lines={1} shrink>{text()}</Txt>
-          </View>
-        )}
-      </If>
+      <View class="min-w-0 flex-1">
+        <If when={flags()}>
+          {(text) => <Txt size="small" tone={routeTone(props.route)} lines={1} shrink>{text()}</Txt>}
+        </If>
+      </View>
       <Menu label={t("remote.route.menu")} align="end" width="narrow"
         trigger={<MenuIconTrigger icon="more" size={24} label={t("remote.route.menu")} testID={`env-route-menu-${props.route.id}`} />}>
         <MenuItem label={t("remote.route.moveUp")} disabled={props.index === 0} onSelect={() => moveRoute(props.env, props.route, -1)} />
         <MenuItem label={t("remote.route.moveDown")} disabled={props.index === props.env.routes.length - 1} onSelect={() => moveRoute(props.env, props.route, 1)} />
-        <MenuItem label={t("files.copyPath")} icon="copy" onSelect={() => copyText(props.route.origin)} />
+        <MenuItem label={t("remote.route.copy")} icon="copy" onSelect={() => copyText(props.route.origin)} testID={`env-route-copy-${props.route.id}`} />
         <MenuSeparator />
         <MenuItem
           label={t("remote.route.remove")}
@@ -116,6 +115,7 @@ function Diagnosis(props: { env: EnvironmentView }) {
 
 export function RemoteBody(props: { env: EnvironmentView }) {
   const advertisedSsh = () => props.env.sshTargets[0];
+  const advanced = signal(false);
   return (
     <View testID={`env-remote-body-${props.env.envId}`} class="gap-3">
       <View class="gap-0.5">
@@ -128,18 +128,28 @@ export function RemoteBody(props: { env: EnvironmentView }) {
         </Each>
       </View>
       <Diagnosis env={props.env} />
-      <View class="flex-row flex-wrap items-center gap-x-3 gap-y-1">
-        <View class="min-w-[140px] flex-1">
-          <Txt size="small" tone="3" lines={1}>{t("remote.ssh.title")}</Txt>
-        </View>
-        <TextField
-          testID={`env-ssh-${props.env.envId}`}
-          label={t("remote.ssh.title")}
-          placeholder={advertisedSsh() ? sshText(advertisedSsh()) : t("remote.ssh.placeholder")}
-          value={props.env.sshAlias ?? ""}
-          mono
-          onCommit={(value) => saveSshAlias(props.env, value)}
-        />
+      <View class="gap-1">
+        <Pressable shape="chip" label={t("remote.advanced")} expanded={advanced()} onPress={() => advanced.update((open) => !open)} testID={`env-advanced-${props.env.envId}`}>
+          <View class="flex-row items-center gap-1">
+            <Txt size="small" tone="3">{t("remote.advanced")}</Txt>
+            <Icon name={advanced() ? "chevron-down" : "chevron-right"} size={12} tone="3" />
+          </View>
+        </Pressable>
+        <If when={advanced()}>
+          <View class="flex-row flex-wrap items-center gap-x-3 gap-y-1">
+            <View class="min-w-[140px] flex-1">
+              <Txt size="small" tone="3" lines={1}>{t("remote.ssh.title")}</Txt>
+            </View>
+            <TextField
+              testID={`env-ssh-${props.env.envId}`}
+              label={t("remote.ssh.title")}
+              placeholder={advertisedSsh() ? sshText(advertisedSsh()) : t("remote.ssh.placeholder")}
+              value={props.env.sshAlias ?? ""}
+              mono
+              onCommit={(value) => saveSshAlias(props.env, value)}
+            />
+          </View>
+        </If>
       </View>
     </View>
   );

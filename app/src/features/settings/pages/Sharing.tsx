@@ -4,7 +4,6 @@ import { formatAge, formatDuration } from "../../../i18n/format";
 import { askConfirm } from "../../../shared/confirm";
 import { reportAsync } from "../../../shared/feedback";
 import { failureText } from "../../../shared/failures";
-import { networkNames } from "../../../shared/connection";
 import { environmentName } from "../../../shared/names";
 import {
   createPairingLink,
@@ -12,9 +11,10 @@ import {
   revokeAuthorizedClient,
   revokeOtherClients,
   revokePairingLink,
+  setNetworkAccess,
   setTailscaleServe,
 } from "../../../store/environments";
-import { environmentOf } from "../../../store/session";
+import { environmentOf, LOCAL } from "../../../store/session";
 import { settingsTarget as targetEnv } from "../../environments/target";
 import { SettingsScopeSentence } from "../SettingsScopeSentence";
 import type {
@@ -27,9 +27,9 @@ import type {
   ConnectTunnelState,
   EndpointState,
   IssuedPairingLink,
+  NetworkAccessView,
   PairingEndpointView,
   PairingLinkView,
-  ShareEndpointView,
 } from "../../../store/types";
 import {
   approveConnectDevice,
@@ -50,17 +50,19 @@ import { Segmented } from "../../../ui/Segmented";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
-import { MiddleTxt, Txt } from "../../../ui/Txt";
+import { Icon } from "../../../ui/Icon";
+import { Pressable } from "../../../ui/Pressable";
+import { Txt } from "../../../ui/Txt";
 import { Row, settingText, Target } from "../rows";
 import { openAccount } from "../../environments/Account";
 import { signedIn, signIn, signInError } from "../../environments/accountState";
-import { refreshCloudEnvironments, useCloudEnvironments } from "../../environments/CloudRows";
+import { refreshCloudEnvironments } from "../../environments/CloudRows";
 import { type LinkFailure, LinkFailureNotice } from "../../environments/TunnelUsage";
-import { CopyButton, CopyIconButton } from "../../../shared/CopyButton";
+import { CopyButton } from "../../../shared/CopyButton";
 
 const rows = {
   target: settingText("settings.target"),
-  endpoints: settingText("sharing.endpoints", { keywords: ["lan", "address", "url"] }),
+  network: settingText("sharing.network", { keywords: ["lan", "local network", "address", "bind"] }),
   tailscale: settingText("sharing.tailscale", { keywords: ["tailscale", "https", "serve"] }),
   create: settingText("sharing.invite", { aliases: ["sharing.create", "sharing.links"], keywords: ["pair", "qr", "invite", "code"] }),
   clients: settingText("sharing.clients", { aliases: ["connect.devices"], keywords: ["device", "revoke", "session", "approve"] }),
@@ -123,7 +125,26 @@ function EndpointShare(props: { endpoint: PairingEndpointView; code: string | nu
   );
 }
 
-function CreateLinkDialog(props: { envId: string; canServe: boolean; onClose: () => void }) {
+function OtherEndpoints(props: { endpoints: PairingEndpointView[]; code: string | null | undefined }) {
+  const open = signal(false);
+  return (
+    <View class="gap-1">
+      <Pressable shape="chip" label={t("sharing.otherAddresses")} expanded={open()} onPress={() => open.update((value) => !value)} testID="sharing-other-addresses">
+        <View class="flex-row items-center gap-1">
+          <Txt size="small" tone="3">{t("sharing.otherAddresses")}</Txt>
+          <Icon name={open() ? "chevron-down" : "chevron-right"} size={12} tone="3" />
+        </View>
+      </Pressable>
+      <If when={open()}>
+        <Each of={props.endpoints} key={(endpoint) => endpoint.origin}>
+          {(endpoint) => <EndpointShare endpoint={endpoint()} code={props.code} first={false} />}
+        </Each>
+      </If>
+    </View>
+  );
+}
+
+function CreateLinkDialog(props: { envId: string; onClose: () => void }) {
   const label = signal("");
   const access = signal<Access>("standard");
   const error = signal<string | null>(null);
@@ -191,9 +212,6 @@ function CreateLinkDialog(props: { envId: string; canServe: boolean; onClose: ()
             />
             <Txt size="small" tone="3">{access() === "readOnly" ? t("sharing.access.readOnlyHint") : t("sharing.access.standardHint")}</Txt>
           </View>
-          <If when={!props.canServe}>
-            <Txt size="small" tone="3">{t("sharing.cliHint")}</Txt>
-          </If>
           <If when={error()}>
             {(message) => <Txt size="small" tone="destructive" testID="sharing-create-error">{message()}</Txt>}
           </If>
@@ -204,9 +222,15 @@ function CreateLinkDialog(props: { envId: string; canServe: boolean; onClose: ()
             <Txt size="small" tone="3">
               {issuedLink().expiresAt ? t("sharing.expiresIn", { duration: formatDuration(Math.max(0, (issuedLink().expiresAt ?? 0) - Date.now())) }) : t("sharing.issued")}
             </Txt>
-            <Each of={issuedLink().endpoints} key={(endpoint) => endpoint.origin}>
-              {(endpoint, index) => <EndpointShare endpoint={endpoint()} code={issuedLink().code} first={index() === 0} />}
-            </Each>
+            <If when={issuedLink().endpoints[0]}>
+              {(endpoint) => <EndpointShare endpoint={endpoint()} code={issuedLink().code} first />}
+            </If>
+            <If when={issuedLink().endpoints.every((endpoint) => endpoint.state === "loopback")}>
+              <Txt size="small" tone="warning" testID="sharing-only-local">{t("sharing.onlyThisMachine")}</Txt>
+            </If>
+            <If when={issuedLink().endpoints.length > 1}>
+              <OtherEndpoints endpoints={issuedLink().endpoints.slice(1)} code={issuedLink().code} />
+            </If>
             <If when={issuedLink().tailnetReason}>
               {(reason) => <Txt size="small" tone="warning">{reason()}</Txt>}
             </If>
@@ -328,20 +352,18 @@ const tunnelGlyphs: Record<ConnectTunnelState, GlyphKind> = {
 };
 
 function ConnectRows(props: { envId: string; host: ConnectHostState }) {
-  const cloud = useCloudEnvironments();
   const current = () => props.host.view();
-  const linked = () => isLinked(current());
-  const usage = () => {
-    const list = signedIn() && linked() ? cloud.loaded() : undefined;
-    return list && list.tunnelLimit > 0 ? t("connect.tunnels.usage", { used: list.tunnelsInUse, limit: list.tunnelLimit }) : null;
-  };
+  const relayChanged = () => current()?.relayChanged === true;
+  const linked = () => isLinked(current()) && !relayChanged();
   const description = () => {
     const view = current();
     if (!view) return t("sharing.loading");
     if (view.error) return t("connect.hostHint");
+    if (relayChanged()) return t("connect.relayChanged");
     if (!signedIn() && !linked()) return signInError() ?? t("connect.host.signedOut");
-    return [connectDescriptions[view.tunnel ?? "unlinked"](), usage()].filter((part) => part !== null).join(" · ");
+    return connectDescriptions[view.tunnel ?? "unlinked"]();
   };
+  const glyph = (): GlyphKind => (relayChanged() ? "warning" : tunnelGlyphs[current()?.tunnel ?? "unlinked"]);
   const toggle = (on: boolean) => props.host.apply(on ? linkConnectHost(props.envId) : unlinkConnectHost(props.envId));
   return (
     <>
@@ -349,16 +371,13 @@ function ConnectRows(props: { envId: string; host: ConnectHostState }) {
         entry={rows.connect}
         title={t("connect.title")}
         description={description()}
-        leading={<Glyph kind={tunnelGlyphs[current()?.tunnel ?? "unlinked"]} />}
+        leading={<Glyph kind={glyph()} />}
         detail={<LinkFailureNotice failure={props.host.failure()} onManage={openAccount} testID="sharing-connect-error" />}
         testID="sharing-connect-state"
       >
-        <If when={linked() ? current()?.origin : undefined}>
-          {(origin) => <Address value={origin()} testID="sharing-connect-origin" />}
-        </If>
         <If when={current() && !current()?.error ? current() : undefined}>
           {(view) => (
-            <If when={signedIn() || linked()} else={
+            <If when={signedIn() || isLinked(view())} else={
               <Button variant="outline" label={t("connect.signIn")} busy={signIn.busy()} disabled={signIn.busy()} onPress={() => void signIn()} testID="sharing-connect-sign-in" />
             }>
               <Switch
@@ -387,33 +406,30 @@ function ConnectRows(props: { envId: string; host: ConnectHostState }) {
   );
 }
 
-function Address(props: { value: string; testID?: string }) {
-  return (
-    <>
-      <View class="max-w-[280px] shrink">
-        <MiddleTxt size="code" tone="3" shrink value={props.value} testID={props.testID} />
-      </View>
-      <CopyIconButton size={26} iconSize={14} label={t("settings.env.copy")} tip={{ placement: "top" }} text={() => props.value} />
-    </>
-  );
-}
-
-const endpointGlyphs: Record<EndpointState, GlyphKind> = {
-  ready: "success",
-  httpsPending: "spin",
-  loopback: "ring",
-};
-
-function EndpointRow(props: { endpoint: ShareEndpointView }) {
+function NetworkRow(props: { envId: string; access: NetworkAccessView; machine: string }) {
+  const change = async (enabled: boolean) => {
+    const accepted = await askConfirm({
+      title: enabled ? t("sharing.networkOnTitle") : t("sharing.networkOffTitle"),
+      target: { icon: "laptop", name: props.machine },
+      body: enabled ? t("sharing.networkOnBody") : t("sharing.networkOffBody"),
+      action: enabled ? t("sharing.networkOn") : t("sharing.networkOff"),
+    });
+    if (accepted) after(setNetworkAccess(props.envId, enabled));
+  };
   return (
     <Row
-      entry={rows.endpoints}
-      title={networkNames[props.endpoint.network]()}
-      description={endpointStates[props.endpoint.state]()}
-      leading={<Glyph kind={endpointGlyphs[props.endpoint.state]} />}
-      testID="sharing-endpoint"
+      entry={rows.network}
+      description={props.access.locked ? t("sharing.networkLocked") : t("sharing.networkHint")}
+      leading={<Glyph kind={props.access.active ? "success" : "ring"} />}
+      testID="sharing-network-row"
     >
-      <Address value={props.endpoint.origin} />
+      <Switch
+        testID="sharing-network"
+        label={rows.network.label()}
+        checked={props.access.enabled}
+        disabled={props.access.locked}
+        onChange={(checked) => void change(checked)}
+      />
     </Row>
   );
 }
@@ -503,7 +519,7 @@ export function SharingPage() {
   const access = resource(() => ({ envId: targetEnv(), revision: revision(), online: environmentOf(targetEnv())?.connection }), ({ envId }) => hostAccess(envId));
   const host = useConnectHost(targetEnv);
   const connectDevices = useConnectDevices(targetEnv, host);
-  const creating = signal<{ envId: string; canServe: boolean } | null>(null);
+  const creating = signal<string | null>(null);
   const current = () => (access.loading() ? undefined : access());
   const tailnetServed = () => current()?.endpoints.some((endpoint) => endpoint.network === "tailnet") ?? false;
   const activeClients = () => (current()?.clients ?? []).filter((client) => client.revokedAt == null);
@@ -528,9 +544,9 @@ export function SharingPage() {
             </SettingGroup>
           }>
             <SettingGroup label={t("sharing.reach", { name: machineName() })} testID="sharing-machine">
-              <Each of={view().endpoints} key={(endpoint) => endpoint.origin}>
-                {(endpoint) => <EndpointRow endpoint={endpoint()} />}
-              </Each>
+              <If when={targetEnv() === LOCAL ? view().networkAccess : undefined}>
+                {(network) => <NetworkRow envId={targetEnv()} access={network()} machine={machineName()} />}
+              </If>
               <If when={view().canConfigureServe}>
                 <Row entry={rows.tailscale} description={t("sharing.tailscaleHint")} leading={<Glyph kind={tailnetServed() ? "success" : "ring"} />}>
                   <Switch
@@ -555,7 +571,7 @@ export function SharingPage() {
                     </Target>
                   </If>
                   <Target entry={rows.create}>
-                    <Button variant="outline" icon="plus" label={rows.create.label()} onPress={() => creating.set({ envId: targetEnv(), canServe: view().canConfigureServe })} testID="sharing-create" />
+                    <Button variant="outline" icon="plus" label={rows.create.label()} onPress={() => creating.set(targetEnv())} testID="sharing-create" />
                   </Target>
                 </>
               }
@@ -581,7 +597,7 @@ export function SharingPage() {
         )}
       </If>
       <If when={creating()}>
-        {(target) => <CreateLinkDialog envId={target().envId} canServe={target().canServe} onClose={() => creating.set(null)} />}
+        {(envId) => <CreateLinkDialog envId={envId()} onClose={() => creating.set(null)} />}
       </If>
     </View>
   );

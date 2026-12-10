@@ -1,7 +1,7 @@
 import { platform, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { addProject, addProjectAt } from "../../store/threads";
-import { LOCAL } from "../../store/session";
+import { defaultEnvId, LOCAL } from "../../store/session";
 import type { ActionResult, FailureCode } from "../../store/types";
 import { failureText } from "../../shared/failures";
 import { reportAsync } from "../../shared/feedback";
@@ -16,9 +16,9 @@ function openProjectPrompt(kind: "add" | "clone" | "new", envId: string) {
 }
 
 export const addProjectIn = (envId: string) => openProjectPrompt("add", envId);
-export const openAddProject = () => addProjectIn(LOCAL);
-export const openCloneProject = () => openProjectPrompt("clone", LOCAL);
-export const openNewProject = () => openProjectPrompt("new", LOCAL);
+export const openAddProject = () => addProjectIn(defaultEnvId());
+export const openCloneProject = () => openProjectPrompt("clone", defaultEnvId());
+export const openNewProject = () => openProjectPrompt("new", defaultEnvId());
 
 export function folderFailure(code: FailureCode | null | undefined): string {
   if (code === "invalidParams") return t("failure.invalidFolder");
@@ -27,7 +27,7 @@ export function folderFailure(code: FailureCode | null | undefined): string {
   return failureText(code);
 }
 
-export function pickProject(envId: string = LOCAL) {
+export function pickProject(envId: string = defaultEnvId()) {
   if (platform.os === "web" || envId !== LOCAL) {
     folderPromptEnv.set(envId);
     return;
@@ -39,5 +39,5 @@ export function pickProject(envId: string = LOCAL) {
 }
 
 export function openFolderPath(path: string): Promise<ActionResult> {
-  return addProjectAt(path.trim(), folderPromptEnv() ?? LOCAL);
+  return addProjectAt(path.trim(), folderPromptEnv() ?? defaultEnvId());
 }

@@ -11,6 +11,8 @@ import { ToastHost } from "../../ui/Toast";
 import { ForgeListPage } from "../forge/ForgeListPage";
 import { Composer } from "../composer/Composer";
 import { NewThread } from "../newthread/NewThread";
+import { ComputerOff } from "../environments/LocalEnvironment";
+import { localEnvironmentEnabled } from "../../store/environments";
 import { SearchPalette, toggleSearch } from "../search/SearchPalette";
 import { BranchPickerHost } from "../workbench/BranchPicker";
 import { PullRequestThreadHost } from "../newthread/PullRequestThreadDialog";
@@ -22,7 +24,7 @@ import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, forgePage, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
-import { localOnline, source } from "../../store/session";
+import { catalogReady, environments, localOnline, source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
 import { IssueDialogHost } from "../thread/Issues";
@@ -61,6 +63,8 @@ import { WaitingBanner } from "../workbench/WaitingBanner";
 const DETAILS_TOP = 44;
 const DETAILS_BOTTOM = 12;
 
+const computerOff = () => !localEnvironmentEnabled() && catalogReady() && environments().length === 0;
+
 function Main() {
   const width = signal(0);
   const height = signal(0);
@@ -74,7 +78,7 @@ function Main() {
         height.set(bounds.size.height);
       }}
     >
-      <If when={currentThreadId() !== null} else={<NewThread gutter={gutter()} />}>
+      <If when={currentThreadId() !== null} else={<If when={computerOff()} else={<NewThread gutter={gutter()} />}><ComputerOff /></If>}>
         <Topbar />
         <View class="min-h-0 flex-1 flex-col">
           <Conversation gutter={gutter()} />
@@ -103,8 +107,8 @@ export function Shell() {
   trackContext();
   watch(currentThreadId, restoreWorkbenchForThread);
   trackFirstRun();
-  watch(localOnline, (online) => {
-    if (online) void refreshAccount();
+  watch(() => localOnline() || (catalogReady() && !localEnvironmentEnabled()), (ready) => {
+    if (ready) void refreshAccount();
   });
   trackDiffDefaults();
   trackProactivePanels();

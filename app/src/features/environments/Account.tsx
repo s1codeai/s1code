@@ -65,10 +65,11 @@ export function ConnectCard(props: { list?: ConnectListView }) {
     const named = account()?.identity ? t("connect.title") : null;
     if (list?.error) return failureText(list.error);
     if (!list) return named ?? undefined;
+    const full = list.tunnelLimit > 0 && list.tunnelsInUse >= list.tunnelLimit;
     return [
       named,
       tn("connect.machines", list.environments.length),
-      list.tunnelLimit > 0 ? t("connect.tunnels.usage", { used: list.tunnelsInUse, limit: list.tunnelLimit }) : null,
+      full ? t("connect.tunnels.usage", { used: list.tunnelsInUse, limit: list.tunnelLimit }) : null,
     ].filter((part) => part !== null).join(" · ");
   };
   return (
@@ -80,7 +81,7 @@ export function ConnectCard(props: { list?: ConnectListView }) {
             else={
               <SettingRow
                 title={t("connect.title")}
-                description={signInError() ?? t("connect.pitch")}
+                description={signInError() ?? (account()?.error ? failureText(account()?.error) : t("connect.pitch"))}
                 leading={<View class="size-7 shrink-0 items-center justify-center rounded-full bg-surface-3"><Icon name="cloud" size={16} tone="2" /></View>}
               >
                 <Button variant="solid" label={t("connect.signIn")} busy={signIn.busy()} disabled={signIn.busy()} onPress={() => void signIn()} testID="connect-account-sign-in" />
@@ -170,11 +171,7 @@ function RegisteredRow(props: { env: ConnectEnvironmentView }) {
   };
   const linked = () => {
     const at = Date.parse(props.env.linkedAt);
-    const parts = [
-      Number.isFinite(at) ? t("connect.linkedAt", { age: formatAge(at, Date.now()) }) : null,
-      props.env.managedTunnel ? t("connect.tunnels.managed") : null,
-    ].filter((part) => part !== null);
-    return parts.length > 0 ? parts.join(" · ") : undefined;
+    return Number.isFinite(at) ? t("connect.linkedAt", { age: formatAge(at, Date.now()) }) : undefined;
   };
   return (
     <SettingRow
@@ -272,9 +269,6 @@ export function AccountDialog() {
           <Txt size="small" tone="3" grow>{t("connect.accountHint")}</Txt>
           <IconButton icon="refresh" size={26} iconSize={14} label={t("connect.refresh")} onPress={refreshList} testID="connect-account-refresh" />
         </View>
-        <If when={account()?.relay}>
-          {(relay) => <Txt size="small" tone="4">{t("connect.signedInVia", { relay: relay() })}</Txt>}
-        </If>
         <If when={loaded() && !loaded()?.error ? loaded() : undefined}>
           {(view) => <TunnelUsage used={view().tunnelsInUse} limit={view().tunnelLimit} />}
         </If>

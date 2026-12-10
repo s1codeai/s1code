@@ -163,8 +163,7 @@ test("settings switch the language at run time", async () => {
   expect(app.storage().locale).toBe("zh-CN");
   await app.press("id:settings-nav-environment");
   await app.waitFor("id:settings-page-environment");
-  await app.press("id:env-details");
-  await app.waitFor("id:env-path-home");
+  await app.waitFor("text:智能体运行时保持唤醒");
   await app.press("id:settings-nav-general");
   await app.press("id:setting-locale");
   await app.press("id:setting-locale-en");
@@ -218,10 +217,9 @@ for (const [locale, reason] of [
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-environment");
     await app.waitFor("id:env-map");
+    await app.press("id:env-local-menu");
     await app.waitFor(`text:${reason}`);
     expect(app.enabled("id:env-restart")).toBe(false);
-    await app.press("id:env-details");
-    await app.waitUntil(() => app.texts().some((text) => /PID \d+/.test(text)));
   });
 }
 
@@ -239,7 +237,7 @@ test("the environment map shows route states and opens the selected environment 
   ];
   for (const [id, label] of routes) await app.waitFor(`id:env-map-wire-${id} >> text:${label}`);
   await app.waitFor("id:connect-env-status-spare");
-  expect(app.texts()).toContain("Not added · Relay online");
+  expect(app.texts()).toContain("Not added · Online");
   expect(app.accessibility("id:env-show-map")?.selected).toBe(true);
   await app.press("id:env-map-node-build");
   const details = "id:env-map-details";
