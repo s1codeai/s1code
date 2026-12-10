@@ -1,5 +1,6 @@
 import { t } from "nsh/i18n";
 import { agentSettings } from "../../../store/settings";
+import { settingsTarget as env } from "../../environments/target";
 import type { AgentKind, AgentSettingsView, AgentView } from "../../../store/types";
 import { driverName, emptyRuntime, type RuntimeValues } from "./runtime";
 
@@ -27,7 +28,7 @@ export function runtimeFor(id: string, kind: AgentKind, draft: Draft): RuntimeVa
 }
 
 export function defaultDraft(kind: AgentKind, existing?: AgentView): Draft {
-  const config = existing && kind !== "acp" ? agentSettings(existing.agentId) : undefined;
+  const config = existing && kind !== "acp" ? agentSettings(existing.agentId, env()) : undefined;
   return {
     accountId: existing?.agentId ?? null,
     idOverride: null,

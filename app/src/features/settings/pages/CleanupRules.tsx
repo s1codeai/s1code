@@ -1,6 +1,6 @@
 import { effect, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { settings, isLive } from "../../../store/session";
+import { isOnline, settingsIn } from "../../../store/session";
 import { saveWorktreeCleanup } from "../../../store/worktrees";
 import type { ActionResult, WorktreeKeepWhen } from "../../../store/types";
 import { Button } from "../../../ui/Button";
@@ -67,32 +67,32 @@ function RetentionRule(props: {
   );
 }
 
-export function CleanupRules(props: { busy: boolean; run: () => void }) {
-  const rules = () => settings().worktreeCleanup;
-  const disabled = () => !isLive() || props.busy;
+export function CleanupRules(props: { envId: string; busy: boolean; run: () => void }) {
+  const rules = () => settingsIn(props.envId).worktreeCleanup;
+  const disabled = () => !isOnline(props.envId) || props.busy;
   const advanced = signal(false);
   return (
     <Target entry={cleanupEntry}>
     <SettingGroup label={t("worktree.cleanup.label")}>
       <SettingRow title={t("worktree.cleanup.onDelete")}>
         <Switch testID="worktree-cleanup-on-delete" label={t("worktree.cleanup.onDelete")} disabled={disabled()}
-          checked={rules().onDelete} onChange={(onDelete) => persist(saveWorktreeCleanup({ onDelete }))} />
+          checked={rules().onDelete} onChange={(onDelete) => persist(saveWorktreeCleanup(props.envId, { onDelete }))} />
       </SettingRow>
       <SettingRow title={t("worktree.cleanup.onMerge")}>
         <Switch label={t("worktree.cleanup.onMerge")} disabled={disabled()}
-          checked={rules().onMerge} onChange={(onMerge) => persist(saveWorktreeCleanup({ onMerge }))} />
+          checked={rules().onMerge} onChange={(onMerge) => persist(saveWorktreeCleanup(props.envId, { onMerge }))} />
       </SettingRow>
       <RetentionRule label={t("worktree.cleanup.afterDays")} unit="days" fieldTestID="worktree-cleanup-after-days"
         switchTestID="worktree-cleanup-enable-inactive" minimum={1} value={rules().afterDays}
-        disabled={disabled()} save={(afterDays) => saveWorktreeCleanup({ afterDays })} />
+        disabled={disabled()} save={(afterDays) => saveWorktreeCleanup(props.envId, { afterDays })} />
       <RetentionRule label={t("worktree.cache.idleRule")} unit="days" fieldTestID="worktree-cache-idle-days"
         switchTestID="worktree-cache-idle" minimum={1}
         value={rules().cacheAfterDays} disabled={disabled()}
-        save={(cacheAfterDays) => saveWorktreeCleanup({ cacheAfterDays })} />
+        save={(cacheAfterDays) => saveWorktreeCleanup(props.envId, { cacheAfterDays })} />
       <RetentionRule label={t("worktree.budget.rule")} unit="budget" fieldTestID="worktree-budget-days"
         switchTestID="worktree-budget" minimum={1}
         value={rules().storageBudgetGb} disabled={disabled()}
-        save={(storageBudgetGb) => saveWorktreeCleanup({ storageBudgetGb })} />
+        save={(storageBudgetGb) => saveWorktreeCleanup(props.envId, { storageBudgetGb })} />
       <SettingRow title={t("worktree.cleanup.advanced")}>
         <IconButton icon={advanced() ? "chevron-down" : "chevron-right"} testID="worktree-cleanup-advanced"
           label={t("worktree.cleanup.advanced")} selected={advanced()} onPress={() => advanced.update((open) => !open)} />
@@ -100,10 +100,10 @@ export function CleanupRules(props: { busy: boolean; run: () => void }) {
       <If when={advanced()}>
         <RetentionRule label={t("worktree.cleanup.afterSettledDays")} unit="days" fieldTestID="worktree-cleanup-settled-days"
           minimum={0} value={rules().settledAfterDays}
-          disabled={disabled()} save={(settledAfterDays) => saveWorktreeCleanup({ settledAfterDays })} />
+          disabled={disabled()} save={(settledAfterDays) => saveWorktreeCleanup(props.envId, { settledAfterDays })} />
       <SettingRow title={t("worktree.cleanup.onUnchanged")} description={t("worktree.cleanup.unchangedHint")}>
         <Switch label={t("worktree.cleanup.onUnchanged")} disabled={disabled()}
-          checked={rules().unchanged} onChange={(unchanged) => persist(saveWorktreeCleanup({ unchanged }))} />
+          checked={rules().unchanged} onChange={(unchanged) => persist(saveWorktreeCleanup(props.envId, { unchanged }))} />
       </SettingRow>
       <SettingRow title={t("worktree.cleanup.keepWhen")}
         description={rules().keepWhen === "trackedChanges" ? t("worktree.cleanup.trackedHint") : undefined}>
@@ -113,7 +113,7 @@ export function CleanupRules(props: { busy: boolean; run: () => void }) {
             { value: "uncommittedChanges", label: t("worktree.cleanup.uncommitted") },
             { value: "trackedChanges", label: t("worktree.cleanup.tracked") },
           ]}
-          onChange={(keepWhen) => persist(saveWorktreeCleanup({ keepWhen }))} />
+          onChange={(keepWhen) => persist(saveWorktreeCleanup(props.envId, { keepWhen }))} />
       </SettingRow>
       </If>
       <SettingRow title={t("worktree.cleanup.deleteNow")}>

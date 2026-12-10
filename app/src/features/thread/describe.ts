@@ -290,7 +290,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       const status = delegationStatus(child);
       return {
         verb: actionVerb("delegate", live),
-        who: agentName(item.agentId),
+        who: agentName(item.agentId, childFor(item)?.envId ?? currentThread()?.envId ?? ""),
         object: item.target,
         trailer: status.text,
         trailerTone: status.tone,

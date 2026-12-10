@@ -37,19 +37,23 @@ const threadsByEnv = perEnv<ThreadView>(Client.threads(LOCAL));
 const agentsByEnv = perEnv<AgentView>(Client.agents(LOCAL));
 const projectsSignal = projectsByEnv.all;
 const threadsSignal = threadsByEnv.all;
-const settingsSignal = signal<SettingsView>(Client.settings(LOCAL));
+const settingsByEnv = signal<Record<string, SettingsView>>({ [LOCAL]: Client.settings(LOCAL) });
 const approvalsSignal = signal<ApprovalView[]>(Client.approvals());
 const catalogReadySignal = signal(false);
 export const catalogReady = () => catalogReadySignal();
 const sourceSignal = signal<"pending" | "live">("pending");
 const seenApprovals = new Set<string>();
 
-const connectionChanged = listeners<[connection: Connection]>();
+const connectionChanged = listeners<[envId: string, connection: Connection]>();
 const threadsArrived = listeners<[]>();
 const threadsChanged = listeners<[previous: ThreadView[], next: ThreadView[]]>();
 const approvalsChanged = listeners<[added: ApprovalView[], removed: string[]]>();
 
-export const onLocalConnectionChanged = connectionChanged.add;
+export const onConnectionChanged = (envId: string, listener: (connection: Connection) => void) =>
+  connectionChanged.add((changed, connection) => {
+    if (changed === envId) listener(connection);
+  });
+export const onLocalConnectionChanged = (listener: (connection: Connection) => void) => onConnectionChanged(LOCAL, listener);
 export const onThreadsArrived = threadsArrived.add;
 export const onThreadsChanged = threadsChanged.add;
 export const onApprovalsChanged = approvalsChanged.add;
@@ -66,7 +70,9 @@ export async function connect() {
 export const source = () => sourceSignal();
 export const isLive = () => sourceSignal() === "live";
 export const appVersion = () => Client.appVersion();
-export const settings = () => settingsSignal();
+export const settingsIn = (envId: string): SettingsView => settingsByEnv()[envId] ?? Client.settings(envId);
+export const settings = () => settingsIn(LOCAL);
+const receiveSettings = (envId: string, next: SettingsView) => settingsByEnv.set({ ...settingsByEnv(), [envId]: next });
 export const approvals = () => approvalsSignal();
 
 export const environmentOf = (envId: string) => environmentsSignal().find((env) => env.envId === envId);
@@ -78,14 +84,17 @@ export const remoteEnvironments = () => environmentsSignal().filter((env) => env
 
 export const agentsIn = agentsByEnv.of;
 export const agents = () => agentsIn(LOCAL);
-export function agentOf(agentId: string | null | undefined, envId: string = LOCAL) {
-  return agentsIn(envId).find((agent) => agent.agentId === agentId)
-    ?? (envId === LOCAL ? undefined : agents().find((agent) => agent.agentId === agentId));
+export function agentOf(agentId: string | null | undefined, envId: string) {
+  return agentsIn(envId).find((agent) => agent.agentId === agentId);
 }
 
 export const isScratch = (project: ProjectView | undefined) => project?.kind === "scratch";
 export const projectKey = (project: ProjectView) => `${project.envId}/${project.projectId}`;
 export const workspaces = () => projectsSignal().filter((project) => !isScratch(project));
+export function projectGroups() {
+  projectsSignal();
+  return Client.projectGroups();
+}
 export const workspacesIn = (envId: string) => projectsByEnv.of(envId).filter((project) => !isScratch(project));
 export const scratchProjectIn = (envId: string) => projectsByEnv.of(envId).find((project) => isScratch(project));
 export const scratchProject = () => scratchProjectIn(LOCAL);
@@ -160,18 +169,45 @@ function receiveThreads(envId: string, next: ThreadView[]) {
 
 const subscriptions = new Map<string, () => void>();
 
+type EnvironmentHook = { start: (envId: string) => () => void; stops: Map<string, () => void> };
+const environmentHooks = new Set<EnvironmentHook>();
+
+function startHooks(envId: string) {
+  for (const hook of environmentHooks) if (!hook.stops.has(envId)) hook.stops.set(envId, hook.start(envId));
+}
+
+function stopHooks(envId: string) {
+  for (const hook of environmentHooks) {
+    hook.stops.get(envId)?.();
+    hook.stops.delete(envId);
+  }
+}
+
+export function eachEnvironment(start: (envId: string) => () => void): () => void {
+  const hook: EnvironmentHook = { start, stops: new Map() };
+  environmentHooks.add(hook);
+  for (const envId of [LOCAL, ...subscriptions.keys()]) hook.stops.set(envId, start(envId));
+  return () => {
+    environmentHooks.delete(hook);
+    for (const stop of hook.stops.values()) stop();
+  };
+}
+
 function subscribe(envId: string) {
   const stops = [
     Client.onProjects(envId, (next) => projectsByEnv.set(envId, next)),
     Client.onThreads(envId, (next) => receiveThreads(envId, next)),
     Client.onAgents(envId, (next) => agentsByEnv.set(envId, next)),
+    Client.onSettings(envId, (next) => receiveSettings(envId, next)),
   ];
+  receiveSettings(envId, Client.settings(envId));
   projectsByEnv.set(envId, Client.projects(envId));
   agentsByEnv.set(envId, Client.agents(envId));
   receiveThreads(envId, Client.threads(envId));
   subscriptions.set(envId, () => {
     for (const stop of stops) stop();
   });
+  startHooks(envId);
 }
 
 function syncSubscriptions(next: EnvironmentView[]) {
@@ -181,9 +217,11 @@ function syncSubscriptions(next: EnvironmentView[]) {
     if (wanted.has(envId)) continue;
     stop();
     subscriptions.delete(envId);
+    stopHooks(envId);
     batch(() => {
       projectsByEnv.drop(envId);
       agentsByEnv.drop(envId);
+      settingsByEnv.set(Object.fromEntries(Object.entries(settingsByEnv()).filter(([key]) => key !== envId)));
       const previous = threadsSignal();
       threadsByEnv.drop(envId);
       if (isLive()) threadsChanged.emit(previous, threadsSignal());
@@ -192,17 +230,16 @@ function syncSubscriptions(next: EnvironmentView[]) {
 }
 
 Client.onEnvironments((next) => {
-  const before = localEnvironment()?.connection;
+  const before = new Map(environmentsSignal().map((env) => [env.envId, env.connection]));
   environmentsSignal.set(next);
   syncSubscriptions(next);
-  const after = localEnvironment()?.connection;
-  if (after !== undefined && after !== before) connectionChanged.emit(after);
+  for (const env of next) if (env.connection !== before.get(env.envId)) connectionChanged.emit(env.envId, env.connection);
 });
 syncSubscriptions(environmentsSignal());
 Client.onProjects(LOCAL, (next) => projectsByEnv.set(LOCAL, next));
 Client.onThreads(LOCAL, (next) => receiveThreads(LOCAL, next));
 Client.onAgents(LOCAL, (next) => agentsByEnv.set(LOCAL, next));
-Client.onSettings(LOCAL, (next) => settingsSignal.set(next));
+Client.onSettings(LOCAL, (next) => receiveSettings(LOCAL, next));
 Client.onApprovals((next) => {
   approvalsSignal.set(next);
   const current = new Set(next.map((approval) => approval.requestId));

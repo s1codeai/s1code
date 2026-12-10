@@ -1,8 +1,11 @@
 use std::cell::RefCell;
 use std::num::NonZeroU32;
 
+use futures::future::join_all;
 use nsh_core::prelude::*;
-use s1_client_core::forge_list::{ForgeListing, linked_threads};
+use s1_client_core::forge_list::{
+    EnvironmentListings, ForgeListStep, linked_threads, merge_environments,
+};
 use s1_protocol::ProjectId;
 use s1_protocol::forge_list::{
     ForgeListEntry, ForgeListFailure, ForgeListFilters, ForgeListItem, ForgeListRepository,
@@ -10,7 +13,7 @@ use s1_protocol::forge_list::{
 };
 use s1_protocol::ops::{ForgeIssueGet, ForgeList, ForgePullRequestGet};
 
-use crate::bridge::{Bridge, view_from};
+use crate::bridge::Bridge;
 use crate::codes::{
     FailureCode, ForgeListFailureReason, ForgeListInvolvement, ForgeListKind, ForgeListSort,
     ForgeListState, PullRequestChecksState, PullRequestPanelTab, PullRequestState,
@@ -18,7 +21,7 @@ use crate::codes::{
 use crate::issues::{IssueLoad, IssueStateView};
 use crate::pr_panel::PullRequestPanelLoad;
 use crate::rpc;
-use crate::state::with_store;
+use crate::state::{online_ids, with_store};
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ForgeListOptions {
@@ -38,40 +41,60 @@ pub struct ForgeListOptions {
     pub labels: Vec<String>,
 }
 
-impl From<ForgeListOptions> for ForgeListFilters {
-    fn from(options: ForgeListOptions) -> Self {
-        Self {
-            kind: options.kind.into(),
-            state: options.state.into(),
-            involvement: options.involvement.into(),
-            sort: options.sort.into(),
-            query: options.query,
-            project_id: options.project_id.map(ProjectId::from_raw),
-            excluded_projects: options
+fn project_in<'a>(key: &'a str, env_id: &str) -> Option<&'a str> {
+    key.split_once('/')
+        .filter(|(env, _)| *env == env_id)
+        .map(|(_, project)| project)
+}
+
+impl ForgeListOptions {
+    fn filters_for(&self, env_id: &str) -> Option<ForgeListFilters> {
+        let project_id = match &self.project_id {
+            Some(key) => Some(ProjectId::from_raw(project_in(key, env_id)?)),
+            None => None,
+        };
+        Some(ForgeListFilters {
+            kind: self.kind.into(),
+            state: self.state.into(),
+            involvement: self.involvement.into(),
+            sort: self.sort.into(),
+            query: self.query.clone(),
+            project_id,
+            excluded_projects: self
                 .excluded_projects
-                .into_iter()
+                .iter()
+                .filter_map(|key| project_in(key, env_id))
                 .map(ProjectId::from_raw)
                 .collect(),
-            host: options.host,
-            draft: options.draft,
-            review: options.review,
-            checks: options.checks,
-            author: options.author,
-            assignee: options.assignee,
-            labels: options.labels,
-        }
+            host: self.host.clone(),
+            draft: self.draft,
+            review: self.review.clone(),
+            checks: self.checks.clone(),
+            author: self.author.clone(),
+            assignee: self.assignee.clone(),
+            labels: self.labels.clone(),
+        })
     }
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ForgeRepositoryView {
+    pub env_id: String,
     pub project_id: String,
     pub project_name: String,
     pub host: String,
     pub name: String,
 }
 
-view_from!(ForgeListRepository => ForgeRepositoryView { project_id, project_name, host, name });
+fn repository_view(env_id: String, repository: ForgeListRepository) -> ForgeRepositoryView {
+    ForgeRepositoryView {
+        env_id,
+        project_id: repository.project_id.into_string(),
+        project_name: repository.project_name,
+        host: repository.host,
+        name: repository.name,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ForgeListErrorView {
@@ -79,10 +102,16 @@ pub struct ForgeListErrorView {
     pub reason: ForgeListFailureReason,
 }
 
-view_from!(ForgeListFailure => ForgeListErrorView { repository, reason });
+fn failure_view(env_id: String, failure: ForgeListFailure) -> ForgeListErrorView {
+    ForgeListErrorView {
+        repository: repository_view(env_id, failure.repository),
+        reason: failure.reason.bridge(),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ForgeTargetView {
+    pub env_id: String,
     pub project_id: String,
     pub host: String,
     pub repository: String,
@@ -116,7 +145,7 @@ pub struct ForgeEntryView {
     pub deletions: Option<u32>,
 }
 
-fn row(entry: ForgeListEntry) -> ForgeEntryView {
+fn row(env_id: String, entry: ForgeListEntry) -> ForgeEntryView {
     let ForgeListRepository {
         project_id,
         host,
@@ -124,6 +153,7 @@ fn row(entry: ForgeListEntry) -> ForgeEntryView {
         ..
     } = entry.repository;
     let target = |number| ForgeTargetView {
+        env_id,
         project_id: project_id.into_string(),
         host,
         repository,
@@ -174,7 +204,7 @@ pub struct ForgeListView {
 rpc::fallible!(ForgeListView);
 
 thread_local! {
-    static LISTS: RefCell<[ForgeListing; 2]> = RefCell::default();
+    static LISTS: RefCell<[EnvironmentListings; 2]> = RefCell::default();
 }
 
 fn list_slot(kind: ForgeListKind) -> usize {
@@ -184,22 +214,63 @@ fn list_slot(kind: ForgeListKind) -> usize {
     }
 }
 
-pub async fn list(env_id: &str, options: ForgeListOptions, more: bool) -> ForgeListView {
+pub async fn list(options: ForgeListOptions, more: bool) -> ForgeListView {
     let slot = list_slot(options.kind);
-    let read = LISTS.with_borrow_mut(|lists| lists[slot].begin(options.into(), more));
-    let input = read.input.clone();
-    rpc::read::<ForgeList, _>(env_id, &input, |page| {
-        let page = LISTS.with_borrow_mut(|lists| lists[slot].finish(read, page));
-        ForgeListView {
-            project_count: page.project_count,
-            repositories: page.repositories.bridge(),
-            rows: page.entries.into_iter().map(row).collect(),
-            failures: page.failures.bridge(),
-            has_more: !page.next_cursors.is_empty(),
-            error: None,
-        }
-    })
-    .await
+    let environments: Vec<_> = online_ids()
+        .into_iter()
+        .filter_map(|env_id| {
+            options
+                .filters_for(&env_id)
+                .map(|filters| (env_id, filters))
+        })
+        .collect();
+    let Some((_, order)) = environments.first().cloned() else {
+        return ForgeListView::default();
+    };
+    let steps = LISTS.with_borrow_mut(|lists| lists[slot].begin(environments, more));
+    let answers = join_all(steps.into_iter().map(|(env_id, step)| async move {
+        let read = match step {
+            ForgeListStep::Settled(page) => return (env_id, Ok(page)),
+            ForgeListStep::Read(read) => read,
+        };
+        let answer = rpc::call::<ForgeList>(&env_id, &read.input).await;
+        let page = answer
+            .map(|page| LISTS.with_borrow_mut(|lists| lists[slot].finish(&env_id, *read, page)));
+        (env_id, page)
+    }))
+    .await;
+    let mut error = None;
+    let pages = answers
+        .into_iter()
+        .filter_map(|(env_id, answer)| match answer {
+            Ok(page) => Some((env_id, page)),
+            Err(failure) => {
+                error.get_or_insert(failure.code);
+                None
+            }
+        })
+        .collect();
+    let merged = merge_environments(pages, &order);
+    ForgeListView {
+        project_count: merged.project_count,
+        repositories: merged
+            .repositories
+            .into_iter()
+            .map(|(env_id, repository)| repository_view(env_id, repository))
+            .collect(),
+        rows: merged
+            .entries
+            .into_iter()
+            .map(|(env_id, entry)| row(env_id, entry))
+            .collect(),
+        failures: merged
+            .failures
+            .into_iter()
+            .map(|(env_id, failure)| failure_view(env_id, failure))
+            .collect(),
+        has_more: merged.has_more,
+        error,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -208,14 +279,15 @@ pub struct ForgeThreadView {
     pub title: String,
 }
 
-pub fn threads(env_id: &str, kind: ForgeListKind, target: ForgeTargetView) -> Vec<ForgeThreadView> {
-    if rpc::environment(env_id).is_err() {
+pub fn threads(kind: ForgeListKind, target: ForgeTargetView) -> Vec<ForgeThreadView> {
+    let env_id = target.env_id.clone();
+    if rpc::environment(&env_id).is_err() {
         return Vec::new();
     }
     let Some(target) = target.target() else {
         return Vec::new();
     };
-    with_store(env_id, |store| {
+    with_store(&env_id, |store| {
         linked_threads(store.env().threads(), target, kind.into())
             .into_iter()
             .map(|thread| ForgeThreadView {
@@ -228,11 +300,11 @@ pub fn threads(env_id: &str, kind: ForgeListKind, target: ForgeTargetView) -> Ve
 }
 
 pub async fn pull_request(
-    env_id: &str,
     target: ForgeTargetView,
     tab: PullRequestPanelTab,
     cursor: Option<String>,
 ) -> PullRequestPanelLoad {
+    let env_id = target.env_id.clone();
     let Some(target) = target.target() else {
         return PullRequestPanelLoad {
             panel: None,
@@ -240,7 +312,7 @@ pub async fn pull_request(
         };
     };
     let result = rpc::call::<ForgePullRequestGet>(
-        env_id,
+        &env_id,
         &ForgePullRequestInput {
             target,
             tab: tab.into(),
@@ -260,14 +332,15 @@ pub async fn pull_request(
     }
 }
 
-pub async fn issue(env_id: &str, target: ForgeTargetView) -> IssueLoad {
+pub async fn issue(target: ForgeTargetView) -> IssueLoad {
+    let env_id = target.env_id.clone();
     let Some(target) = target.target() else {
         return IssueLoad {
             detail: None,
             error: Some(crate::issues::IssueFailure::Reference),
         };
     };
-    match rpc::call::<ForgeIssueGet>(env_id, &target).await {
+    match rpc::call::<ForgeIssueGet>(&env_id, &target).await {
         Ok(detail) => IssueLoad {
             detail: Some((*detail).into()),
             error: None,
@@ -276,5 +349,57 @@ pub async fn issue(env_id: &str, target: ForgeTargetView) -> IssueLoad {
             detail: None,
             error: Some(error.into()),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(project_id: Option<&str>, excluded: &[&str]) -> ForgeListOptions {
+        ForgeListOptions {
+            kind: ForgeListKind::Issues,
+            state: ForgeListState::Open,
+            involvement: ForgeListInvolvement::All,
+            sort: ForgeListSort::Updated,
+            query: String::new(),
+            project_id: project_id.map(str::to_owned),
+            excluded_projects: excluded.iter().map(|key| (*key).to_owned()).collect(),
+            host: None,
+            draft: None,
+            review: None,
+            checks: None,
+            author: None,
+            assignee: None,
+            labels: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn project_filters_reach_only_the_machine_that_owns_the_project() {
+        let chosen = options(Some("machine-b/same"), &[]);
+        assert!(chosen.filters_for("local").is_none());
+        let remote = chosen.filters_for("machine-b").unwrap();
+        assert_eq!(remote.project_id.unwrap().as_str(), "same");
+
+        let hidden = options(None, &["local/same", "machine-b/other"]);
+        let local = hidden.filters_for("local").unwrap();
+        assert_eq!(
+            local
+                .excluded_projects
+                .iter()
+                .map(ProjectId::as_str)
+                .collect::<Vec<_>>(),
+            ["same"]
+        );
+        let remote = hidden.filters_for("machine-b").unwrap();
+        assert_eq!(
+            remote
+                .excluded_projects
+                .iter()
+                .map(ProjectId::as_str)
+                .collect::<Vec<_>>(),
+            ["other"]
+        );
     }
 }

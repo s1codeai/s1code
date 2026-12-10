@@ -5,7 +5,7 @@ import { ModelPicker } from "./src/features/composer/ModelPicker";
 import { messageParts } from "./src/features/thread/Bubble";
 import { restoreLocale } from "./src/i18n/locale";
 import { modelOf, pickerSelection } from "./src/store/models";
-import { agents } from "./src/store/session";
+import { agents, LOCAL } from "./src/store/session";
 import { boot } from "./src/store/selection";
 import type { AgentView, ModelSelectionView, PermissionMode } from "./src/store/types";
 import { restoreTheme } from "./src/ui/appearance";
@@ -41,7 +41,7 @@ function catalog(): AgentView[] {
 }
 
 function resolveSelection(agentId: string, modelId?: string, current?: ModelSelectionView): ModelSelectionView {
-  if (agentId !== "agy-preview" && agentId !== "acp-preview") return pickerSelection(agentId, modelId, current);
+  if (agentId !== "agy-preview" && agentId !== "acp-preview") return pickerSelection(LOCAL, agentId, modelId, current);
   if (current?.agentId === agentId && (modelId === undefined || current.modelId === modelId)) return current;
   const agent = catalog().find((entry) => entry.agentId === agentId);
   const model = modelId === undefined ? agent?.models[0] : modelOf(agent, modelId);
@@ -57,11 +57,12 @@ mount(() => (
     <View class="h-full w-full flex-col justify-between bg-background p-4">
       <View class="items-end">
         <View testID="harness-bubble" class="max-w-[86%] rounded-(--radius-bubble) bg-bubble px-3 py-2">
-          <MessageText parts={messageParts(sample)} testID="harness-message" />
+          <MessageText parts={messageParts(sample, LOCAL)} testID="harness-message" />
         </View>
       </View>
       <View class="flex-row justify-end">
         <ModelPicker
+          envId={LOCAL}
           catalog={catalog()}
           testID="harness-menu"
           agentTestID="harness"

@@ -217,7 +217,6 @@ impl Engine {
         hooks: PushHooks<'_>,
     ) -> Result<OpenedChangeRequest, RpcError> {
         let mut checkout = ActionCheckout::for_thread(self, thread)?;
-        checkout.active_caller = Some(thread.clone());
         if let Some(head) = input.head.as_deref() {
             checkout.root = self.git_at(&checkout.root).head_worktree(head).await?;
             checkout.thread_id = None;

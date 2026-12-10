@@ -43,17 +43,22 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/visual/picker.test.tsx",
     "app/visual/polish.test.tsx",
     "app/visual/settings-audit.test.tsx",
+    "app/visual/sidebar-repositories.test.tsx",
     "app/visual/project-clone.test.tsx",
     "app/visual/project-repository.test.tsx",
     "app/visual/settings.test.tsx",
+    "app/visual/usage.test.tsx",
+    "app/visual/settings-scope.test.tsx",
     "app/visual/connect.test.tsx",
     "app/visual/walk.test.tsx",
     "app/visual/workbench.test.tsx",
     "app/visual/pr-links.test.tsx",
     "app/visual/pr-panel.test.tsx",
+    "app/visual/pr-row.test.tsx",
     "app/visual/pr-stack.test.tsx",
     "app/visual/pr-thread.test.tsx",
     "app/visual/git-pr.test.tsx",
+    "app/visual/git-states.test.tsx",
     "app/visual/branch-picker.test.tsx",
     "app/visual/worktree-location.test.tsx",
     "app/visual/worktree-management.test.tsx",
@@ -64,7 +69,7 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/visual/worktree-send.test.tsx",
     "app/visual/worktree-toolbar.test.tsx",
 ];
-const WEB_FIXTURES: &[&str] = &["app/visual/updates-web.test.tsx"];
+pub const WEB_FIXTURES: &[&str] = &["app/visual/updates-web.test.tsx"];
 
 #[derive(Debug)]
 pub struct Open {

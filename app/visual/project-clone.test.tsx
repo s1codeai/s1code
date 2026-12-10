@@ -27,7 +27,7 @@ for (const locale of ["en", "zh-CN"]) {
       await app.press("id:nav-new");
       await app.waitFor("id:new-project-menu");
       await app.press("id:new-project-menu");
-      await app.press("id:new-add-project");
+      await app.press("id:new-add-project-local");
     }
     await app.press("id:project-clone-option");
     await app.waitFor("id:clone-url");

@@ -166,6 +166,10 @@ impl Engine {
         self.attach_registry_launch(&mut params).await?;
         let projects = [
             params
+                .chat_defaults
+                .as_ref()
+                .and_then(|update| update.project_id.as_ref()),
+            params
                 .project_auto_pull
                 .as_ref()
                 .map(|update| &update.project_id),

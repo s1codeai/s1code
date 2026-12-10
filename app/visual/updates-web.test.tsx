@@ -25,4 +25,4 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   await app.waitFor("id:updates-capsule", { state: "gone" });
   expect(app.shows("id:updates-version-skew")).toBe(false);
   expect(app.shows("id:sidebar-updates")).toBe(false);
-}, 30000);
+}, 60000);

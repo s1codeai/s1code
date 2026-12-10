@@ -21,8 +21,8 @@ export type ApprovalDockProps = {
 export function ApprovalDock(props: ApprovalDockProps) {
   const threadScope = ThreadScopeContext();
   const deciding = signal<string | null>(null);
-  const thread = () => threads().find((candidate) => candidate.threadId === props.approval.threadId);
-  const agent = () => agentName(thread()?.agentId ?? "");
+  const thread = () => threads().find((candidate) => candidate.threadId === props.approval.threadId && candidate.envId === props.approval.envId);
+  const agent = () => agentName(thread()?.agentId ?? "", props.approval.envId);
   const sourceTitle = () => props.approval.threadId !== threadScope.threadId() ? thread()?.title : undefined;
   const scope = () => props.approval.scopeLabel ?? "";
   const extendedScope = () => props.approval.offersSession && (scope().length > 24 || scope().includes("\n"));

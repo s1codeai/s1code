@@ -2,8 +2,8 @@ import { batch, signal } from "nsh";
 import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
 import { threadModel } from "./models";
-import { agentsIn, allThreads, connect, environmentOf, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settings, workspacesIn } from "./session";
-import type { ForgeListKind, ModelSelectionView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
+import { agentsIn, allThreads, connect, environmentOf, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
+import type { ForgeListKind, ModelSelectionView, PermissionMode, ProjectGroupView, ProjectView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
 
 export const forgePage = signal<ForgeListKind | null>(null);
 
@@ -11,8 +11,8 @@ const composingNew = signal(false);
 const issueSeed = signal<{ projectId: string; url: string } | null>(null);
 export const draftIssue = () => issueSeed();
 export const clearDraftIssue = () => issueSeed.set(null);
-const preferredProjectSignal = signal<string | null>(null);
-const newThreadEnvSignal = signal<string>(LOCAL);
+export type ProjectTarget = { envId: string; projectId: string | null };
+const newThreadTarget = signal<ProjectTarget>({ envId: LOCAL, projectId: null });
 const workspaceSeed = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
 const draftAgent = signal<string | null>(null);
 const draftRevision = signal(0);
@@ -26,18 +26,20 @@ export const currentTurns = mainFeed.turns;
 export const item = mainFeed.item;
 
 export const isComposingNew = () => composingNew();
-export const preferredProject = () => preferredProjectSignal();
-export const setPreferredProject = (projectId: string | null) => preferredProjectSignal.set(projectId);
 export function newThreadEnv(): string {
-  const envId = newThreadEnvSignal();
+  const envId = newThreadTarget().envId;
   return environmentOf(envId) ? envId : LOCAL;
 }
-export function setNewThreadEnv(envId: string) {
-  if (envId === newThreadEnvSignal()) return;
+export const preferredProject = () => (newThreadTarget().envId === newThreadEnv() ? newThreadTarget().projectId : null);
+export const setPreferredProject = (projectId: string | null) => newThreadTarget.set({ envId: newThreadEnv(), projectId });
+export function setNewThreadTarget(target: ProjectTarget) {
   batch(() => {
-    newThreadEnvSignal.set(envId);
-    preferredProjectSignal.set(null);
-    workspaceSeed.set(null);
+    if (target.envId !== newThreadTarget().envId) {
+      workspaceSeed.set(null);
+      draftAgent.set(null);
+      carriedModel.set(undefined);
+    }
+    newThreadTarget.set(target);
   });
 }
 
@@ -60,13 +62,18 @@ export const draftAgentId = () => draftAgent();
 export const newDraftRevision = () => draftRevision();
 export const clearDraftAgent = () => draftAgent.set(null);
 
-export function newThreadSelection(projectAgent?: string, envId: string = LOCAL): ModelSelectionView | undefined {
+export function newThreadSelection(projectId: string | undefined, envId: string): ModelSelectionView | undefined {
   agentsIn(envId);
-  settings();
-  return Client.newThreadSelectionIn(envId, projectAgent, draftAgent() ?? undefined, carriedModel()) ?? undefined;
+  settingsIn(envId);
+  return Client.newThreadSelectionIn(envId, projectId, draftAgent() ?? undefined, carriedModel()) ?? undefined;
 }
 
-export function openThread(threadId: string, envId: string = LOCAL) {
+export function newThreadPermission(envId: string, projectId?: string): PermissionMode {
+  settingsIn(envId);
+  return Client.newThreadPermission(envId, projectId);
+}
+
+export function openThread(threadId: string, envId: string) {
   batch(() => {
     forgePage.set(null);
     composingNew.set(false);
@@ -74,25 +81,37 @@ export function openThread(threadId: string, envId: string = LOCAL) {
   });
 }
 
-export function startNewThread(projectId?: string, providerId?: string, envId?: string) {
+export function startNewThread(target?: ProjectTarget, providerId?: string) {
   batch(() => {
     forgePage.set(null);
     const thread = currentThread();
-    carriedModel.set(thread ? threadModel(thread) : undefined);
+    if (target) newThreadTarget.set(target);
+    carriedModel.set(thread && thread.envId === newThreadEnv() ? threadModel(thread) : undefined);
     draftAgent.set(providerId ?? null);
     draftRevision.update((revision) => revision + 1);
     workspaceSeed.set(null);
     clearDraftIssue();
-    if (envId) newThreadEnvSignal.set(envId);
-    if (projectId) preferredProjectSignal.set(projectId);
     mainFeed.close();
     composingNew.set(true);
   });
 }
 
+export function preferredGroupProject(group: ProjectGroupView) {
+  const viewed = currentThread();
+  const target = viewed ?? newThreadTarget();
+  return group.members.find((project) => project.projectId === target.projectId && project.envId === target.envId)
+    ?? group.targets.find((project) => project.envId === target.envId)
+    ?? group.representative;
+}
+
+export function startNewThreadHere() {
+  const thread = currentThread();
+  startNewThread(thread ? { envId: thread.envId, projectId: thread.projectId } : undefined);
+}
+
 export function startNewThreadOnBranch(thread: ThreadView) {
   batch(() => {
-    startNewThread(thread.projectId, undefined, thread.envId);
+    startNewThread({ envId: thread.envId, projectId: thread.projectId });
     workspaceSeed.set({
       projectId: thread.projectId,
       request: {
@@ -105,9 +124,10 @@ export function startNewThreadOnBranch(thread: ThreadView) {
   });
 }
 
-export function startNewThreadFromPullRequest(projectId: string, checkout: PullRequestCheckoutView) {
+export function startNewThreadFromPullRequest(project: ProjectView, checkout: PullRequestCheckoutView) {
+  const projectId = project.projectId;
   batch(() => {
-    startNewThread(projectId);
+    startNewThread({ envId: project.envId, projectId });
     workspaceSeed.set({
       projectId,
       request: {
@@ -120,10 +140,10 @@ export function startNewThreadFromPullRequest(projectId: string, checkout: PullR
   });
 }
 
-export function startNewThreadFromIssue(projectId: string, url: string) {
+export function startNewThreadFromIssue(project: ProjectView, url: string) {
   batch(() => {
-    startNewThread(projectId);
-    issueSeed.set({ projectId, url });
+    startNewThread({ envId: project.envId, projectId: project.projectId });
+    issueSeed.set({ projectId: project.projectId, url });
   });
 }
 
@@ -143,7 +163,7 @@ export function refreshCurrentGitStatus() {
   if (thread) void Client.refreshGitStatus(thread.envId, thread.threadId);
 }
 
-export function watchSubagent(threadId: string, envId: string = LOCAL) {
+export function watchSubagent(threadId: string, envId: string) {
   sideFeed.watch(envId, threadId);
 }
 

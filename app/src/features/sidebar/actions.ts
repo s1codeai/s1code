@@ -2,7 +2,7 @@ import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { allThreadsOf } from "../../store/session";
 import { deleteThread, removeProject, renameProject, renameThread, restoreThread, setPinned } from "../../store/threads";
-import { startNewThread } from "../../store/selection";
+import { startNewThread, startNewThreadHere, type ProjectTarget } from "../../store/selection";
 import type { ProjectView, ThreadView } from "../../store/types";
 import { removeWorktree } from "../../store/worktrees";
 import type { IconName } from "../../ui/icons";
@@ -16,9 +16,10 @@ import { renamed, endRename } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { threadTitle } from "../../shared/names";
 
-export function newChat(projectId?: string, envId?: string) {
+export function newChat(target?: ProjectTarget) {
   setDrawerOpen(false);
-  startNewThread(projectId, undefined, envId);
+  if (target) startNewThread(target);
+  else startNewThreadHere();
 }
 
 function togglePin(thread: ThreadView) {
@@ -80,7 +81,7 @@ export async function deleteWithConfirm(thread: ThreadView) {
     showToast(() => t("worktree.keptAfterDelete"));
     return;
   }
-  const removed = await removeWorktree(worktree);
+  const removed = await removeWorktree(worktree, thread.envId);
   if (removed?.outcome !== "removed") {
     showToast(() => removed?.detail || protectionText(removed?.reason) || t("worktree.operationFailed"), { tone: "error" });
   }

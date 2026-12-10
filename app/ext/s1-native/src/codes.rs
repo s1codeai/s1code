@@ -756,11 +756,11 @@ mirror!(
     GitQuickAction = git_actions::GitQuickAction {
         Unavailable,
         Initialize,
-        Busy,
         Detached,
         Commit,
         CommitPush,
         CommitPushPr,
+        PushCreatePr,
         CreatePr,
         Push,
         Pull,

@@ -2,7 +2,7 @@ import { watch } from "../../lib/reactive";
 import { settingsOpen } from "../../shared/dialogs";
 import { openPullRequest, openWorkbench, workbenchChoice, workbenchOpen } from "../../shared/panes";
 import { currentThread, currentTurns } from "../../store/selection";
-import { isOnline, settings, threadKey } from "../../store/session";
+import { isOnline, settingsIn, threadKey } from "../../store/session";
 import { requestDiffScope } from "./diff";
 
 type Observation = {
@@ -21,7 +21,7 @@ export function trackProactivePanels() {
       thread,
       turn: currentTurns().at(-1),
       online: Boolean(thread && isOnline(thread.envId)),
-      enabled: settings().diff.proactivePanels,
+      enabled: thread && settingsIn(thread.envId).diff.proactivePanels,
       inSettings: settingsOpen(),
     };
   }, ({ thread, turn, online, enabled, inSettings }) => {

@@ -134,9 +134,9 @@ function ContextBreakdown(props: { report: ContextReportView }) {
 }
 
 function CompactControls(props: { thread: ThreadView }) {
-  const agent = () => agentOf(props.thread.agentId);
+  const agent = () => agentOf(props.thread.agentId, props.thread.envId);
   const name = () => agent()?.name ?? props.thread.agentId;
-  const auto = () => agentSettings(props.thread.agentId).autoCompact;
+  const auto = () => agentSettings(props.thread.agentId, props.thread.envId).autoCompact;
   const compact = task(async () => {
     const result = await compactThread(props.thread);
     if (!result.ok) report(result);
@@ -177,7 +177,7 @@ function CompactControls(props: { thread: ThreadView }) {
             testID="context-auto-compact"
             label={t("context.autoCompact")}
             checked={auto()}
-            onChange={(checked) => persist(saveAgentSettings(props.thread.agentId, { autoCompact: checked }))}
+            onChange={(checked) => persist(saveAgentSettings(props.thread.agentId, { autoCompact: checked }, props.thread.envId))}
           />
         </If>
       </View>
@@ -192,7 +192,7 @@ export function ContextRow(props: { thread: ThreadView }) {
       {(value) => {
         const share = () => Math.min(1, value().used / value().window);
         const report = () => value().report;
-        const canExpand = () => (report()?.slices.length ?? 0) > 0 || agentOf(props.thread.agentId) !== undefined;
+        const canExpand = () => (report()?.slices.length ?? 0) > 0 || agentOf(props.thread.agentId, props.thread.envId) !== undefined;
         const open = () => canExpand() && contextExpanded();
         return (
           <View class="w-full" testID="details-context">

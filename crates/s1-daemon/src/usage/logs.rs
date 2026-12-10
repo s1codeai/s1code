@@ -8,7 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use s1_protocol::event::Usage;
 use s1_protocol::model::{AgentKind, Timestamp};
-use s1_protocol::ops::{UsageBucket, UsageDay, UsageSummary, UsageSummaryParams};
+use s1_protocol::ops::{
+    UsageBucket, UsageDay, UsageSource, UsageSourceStatus, UsageSources, UsageSummary,
+    UsageSummaryParams,
+};
 use s1_protocol::settings::UsagePrice;
 use s1_provider::shell_env::expand_home;
 use serde::{Deserialize, Serialize};
@@ -159,6 +162,12 @@ impl SummaryRequest {
         let oldest = s1_protocol::model::now_ms() - 372 * 86_400_000;
         let history_since = params.history_since.map(|at| at.max(oldest));
         let mut summary = Summary::new(params.since, history_since);
+        if params.by_source {
+            summary.sources = Some(UsageSources {
+                read_at: 0,
+                logs: Vec::new(),
+            });
+        }
         if params.bucket_starts.len() <= 100 && params.history_starts.len() <= 371 {
             summary = summary.with_boundaries(params.bucket_starts, params.history_starts);
         }
@@ -182,6 +191,9 @@ impl SummaryRequest {
             let mut scanner = scanner.locked();
             scanner.set_home(&home);
             scanner.add(&roots, &rates, &overrides, &mut summary);
+        }
+        if let Some(sources) = &mut summary.sources {
+            sources.read_at = s1_protocol::model::now_ms();
         }
         Ok(summary.finish())
     }
@@ -305,6 +317,7 @@ pub(crate) struct Summary {
     buckets: BTreeMap<(i64, String, Option<String>), UsageBucket>,
     history: BTreeMap<i64, UsageDay>,
     sessions: BTreeMap<String, HashSet<String>>,
+    sources: Option<UsageSources>,
 }
 
 impl Summary {
@@ -317,6 +330,7 @@ impl Summary {
             buckets: BTreeMap::new(),
             history: BTreeMap::new(),
             sessions: BTreeMap::new(),
+            sources: None,
         }
     }
 
@@ -456,6 +470,7 @@ impl Summary {
                 .into_iter()
                 .map(|(agent, ids)| (agent, ids.len() as u64))
                 .collect(),
+            sources: self.sources,
         }
     }
 }
@@ -528,6 +543,43 @@ mod tests {
         let mut summary = Summary::new(0, None);
         scanner.add(roots, &Table::default(), &BTreeMap::new(), &mut summary);
         summary.finish().buckets
+    }
+
+    #[test]
+    fn separated_scan_has_one_source_for_a_directory_and_its_symlink() {
+        let (temp, roots) = fixture();
+        let path = &roots[1].1;
+        let alias = temp.path().join("other-sessions");
+        std::os::unix::fs::symlink(path, &alias).unwrap();
+        fs::write(
+            path.join("rollout.jsonl"),
+            concat!(
+                "{\"type\":\"session_meta\",\"payload\":{\"id\":\"session\"}}\n",
+                "{\"type\":\"token_usage_record\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"payload\":{\"response_id\":\"one\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}\n"
+            ),
+        )
+        .unwrap();
+        let scan = |roots: &[(Source, PathBuf)]| {
+            let mut summary = Summary::new(0, Some(0));
+            summary.sources = Some(UsageSources {
+                read_at: 1,
+                logs: Vec::new(),
+            });
+            Scanner::default().add(roots, &Table::default(), &BTreeMap::new(), &mut summary);
+            let result = summary.finish();
+            assert!(result.buckets.is_empty());
+            let [source] = result.sources.unwrap().logs.try_into().unwrap();
+            source
+        };
+        let first = scan(&[
+            (Source::Codex, path.to_owned()),
+            (Source::Codex, alias.clone()),
+        ]);
+        let second = scan(&[(Source::Codex, alias)]);
+        assert_eq!(first, second);
+        assert_eq!(first.buckets[0].input_tokens, 10);
+        assert_eq!(first.history[0].tokens, 15);
+        assert_eq!(first.status, UsageSourceStatus::Ok);
     }
 
     #[test]
@@ -660,6 +712,14 @@ mod tests {
         let disk = cache_file(&home.join(SCAN_CACHE), Source::Codex, &path);
         assert_eq!(FileCache::load(&disk).records.len(), 1);
         assert_eq!(scan(&mut warm, &roots), original);
+
+        let mut separated = Summary::new(0, None);
+        separated.sources = Some(UsageSources {
+            read_at: 1,
+            logs: Vec::new(),
+        });
+        warm.add(&roots, &Table::default(), &BTreeMap::new(), &mut separated);
+        assert_eq!(FileCache::load(&disk).records.len(), 1);
 
         writeln!(
             fs::OpenOptions::new().append(true).open(&path).unwrap(),

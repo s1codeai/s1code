@@ -2,12 +2,17 @@ import { View, type JSX, type ViewRef } from "nsh";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 
-export function SettingsHeader(props: { title?: string; description?: string; trailing?: JSX.Element }) {
+export function SettingsHeader(props: { title?: string; description?: string; titleTrailing?: JSX.Element; trailing?: JSX.Element }) {
   return (
     <View class="flex-row flex-wrap items-start gap-x-3 gap-y-2">
       <View class="min-w-[180px] flex-1">
-        <If when={props.title}>
-          {(title) => <View class="h-7 justify-center"><Txt size="heading" weight="medium" lines={1}>{title()}</Txt></View>}
+        <If when={props.title || props.titleTrailing}>
+          <View class={props.titleTrailing ? "h-7 flex-row items-center gap-2" : "h-7 justify-center"}>
+            <If when={props.title}>
+              {(title) => <Txt size="heading" weight="medium" lines={1}>{title()}</Txt>}
+            </If>
+            {props.titleTrailing}
+          </View>
         </If>
         <If when={props.description}>{(text) => <Txt tone="3" lines={isNarrow() ? undefined : 1}>{text()}</Txt>}</If>
       </View>

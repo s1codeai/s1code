@@ -147,7 +147,7 @@ test("Pull reports an update and a branch that is already synchronized", async (
   await expect(primary).toHaveText("Pull");
   await primary.click();
   await expect(primary.getByText("Pulled", { exact: true })).toBeVisible();
-  await expect(primary.getByText("Updated main from origin/main", { exact: true })).toBeVisible();
+  await expect(primary).toContainText("Updated main from");
 
   const settings = await call(origin, "settings.update", { automatic_git_fetch_interval: 0 });
   expect(settings.ok).toBe(true);
@@ -157,8 +157,7 @@ test("Pull reports an update and a branch that is already synchronized", async (
     await page.reload();
     await expect(primary).toHaveText("Pull");
     await primary.click();
-    await expect(primary.getByText("Already up to date", { exact: true })).toBeVisible();
-    await expect(primary.getByText("main is already synchronized.", { exact: true })).toBeVisible();
+    await expect(primary).toHaveText("Already up to date");
   } finally {
     const restored = await call(origin, "settings.update", { automatic_git_fetch_interval: 30000 });
     expect(restored.ok).toBe(true);

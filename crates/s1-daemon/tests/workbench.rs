@@ -9,13 +9,14 @@ use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
 use s1_protocol::event::EnvEvent;
+use s1_protocol::git_action::{GitCommitStep, GitRunStackedActionParams, GitStackedAction};
 use s1_protocol::model::ThreadSummary;
 use s1_protocol::ops::{
     AgentWorkspaceCatalog, EditorList, EditorOpen, Empty, EnvSubscribe, GitCommitsList, GitDiffGet,
-    GitRefsList, GitSummaryGet, MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams,
-    SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadMoveToWorktree, ThreadRef,
-    ThreadSelectBranch, ThreadSubscribe, ThreadSubscribeParams, ThreadUnsubscribe, VcsCreateRef,
-    VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceSearchQuery,
+    GitRefsList, GitRunStackedAction, GitSummaryGet, MessageSend, MessageSendParams, ProjectCreate,
+    ProjectCreateParams, SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadMoveToWorktree,
+    ThreadRef, ThreadSelectBranch, ThreadSubscribe, ThreadSubscribeParams, ThreadUnsubscribe,
+    VcsCreateRef, VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::settings::{GitFetchInterval, ProjectAutoPullUpdate, SettingsUpdateParams};
@@ -553,7 +554,7 @@ async fn vcs_ref_switch_preserves_dirty_and_option_like_paths() {
 }
 
 #[tokio::test]
-async fn vcs_ref_mutations_report_the_busy_thread_for_a_project_checkout() {
+async fn a_running_thread_blocks_ref_changes_on_its_checkout_but_not_commits() {
     let mut h = setup(repo).await;
     h.subscribe().await;
     h.client
@@ -599,6 +600,26 @@ async fn vcs_ref_mutations_report_the_busy_thread_for_a_project_checkout() {
         assert_eq!(error.code, ErrorCode::ThreadBusy);
         assert_eq!(error.params["thread_id"], h.thread.as_str());
     }
+    git(h.dir.path(), &["config", "user.name", "Tester"]);
+    git(h.dir.path(), &["config", "user.email", "t@example.com"]);
+    let committed = h
+        .client
+        .request::<GitRunStackedAction>(&GitRunStackedActionParams {
+            action_id: "commit-during-turn".into(),
+            cwd: h.dir.path().display().to_string(),
+            action: GitStackedAction::Commit,
+            commit_message: Some("Save work in progress".into()),
+            feature_branch: None,
+            expected_branch: Some("feat".into()),
+            confirm_default: true,
+            confirm_destination: None,
+            file_paths: None,
+            thread_id: Some(h.thread.clone()),
+            project_id: None,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(committed.commit, GitCommitStep::Created { .. }));
 }
 
 #[tokio::test]
