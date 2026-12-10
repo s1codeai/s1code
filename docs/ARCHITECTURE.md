@@ -178,7 +178,7 @@ Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode �
 
 部署由 `infra/relay/alchemy.run.ts` 描述，状态存放在 `Cloudflare` 账号中的 `Alchemy` 状态库。`prod` stage 部署到 `relay.s1code.dev`，使用 `Clerk` 正式实例和 `Neon` 的 `prod` 分支；`dev-owner` 是开发 stage，持有 `s1code.dev` 区域，`prod` 只引用它。每个 stage 有自己的 `Hyperdrive` 配置，迁移以单独的迁移角色执行，运行时角色只有读写数据的权限。`Clerk` 开发实例拒绝不带开发浏览器令牌的浏览器来源请求，客户端遇到这个错误时先领取令牌再重试，原生客户端不受影响；Web 客户端只用于开发，连的是开发实例。
 
-端点是构建期常量：release 构建内置正式中继、`Clerk` 正式实例和对应的公开 Client ID，debug 构建内置 `dev-owner`，测试通过环境变量覆盖。发布流水线拒绝含开发端点字符串的产物。客户端保存的账号与构建的中继不一致时作废并提示一次重新登录。主机的关联属于另一个中继时，客户端提示重新开启；重新开启用新账号关联并替换旧关联，旧隧道尽力释放。
+端点是构建期常量：release 构建内置正式中继、`Clerk` 正式实例和对应的公开 Client ID，debug 构建和只用于开发的 Web 客户端内置 `dev-owner`，测试通过环境变量覆盖。发布流水线拒绝含开发端点字符串的产物。客户端保存的账号与构建的中继不一致时作废并提示一次重新登录。主机的关联属于另一个中继时，客户端提示重新开启；重新开启用新账号关联并替换旧关联，旧隧道尽力释放。
 
 ### 6.4 Daemon 之间
 

@@ -138,7 +138,7 @@ Only when the developer asks. `./scripts/native.sh <port>` rejects `8790`, creat
 | `S1_HOME` | App and daemon CLI | Overrides the build's default data directory |
 | `S1_SOCKET` | App only | Overrides the socket the client connects to |
 | `S1_DAEMON_BIN` | App | Explicit path to `s1-daemon` |
-| `S1CODE_RELAY_URL`, `S1CODE_CLERK_URL`, `S1CODE_CLERK_CLIENT_ID` | Daemon CLI and tests | Override the S1 Connect endpoints; release builds embed `relay.s1code.dev` and the Clerk production instance, debug builds embed `dev-owner` |
+| `S1CODE_RELAY_URL`, `S1CODE_CLERK_URL`, `S1CODE_CLERK_CLIENT_ID` | Daemon CLI and tests | Override the S1 Connect endpoints; release builds embed `relay.s1code.dev` and the Clerk production instance, debug builds and the Web client embed `dev-owner` |
 
 ### 5.4 App Tests
 
