@@ -16,6 +16,9 @@ export default mount(() => (
   <Window id="remote-only-harness" title={t("app.title")}>
     <Scroll class="h-full bg-background" contentClass="items-center">
       <View class="w-full max-w-[760px] gap-6 p-6">
+        <View class="h-[240px] rounded-(--radius-card) bg-surface-1">
+          <ComputerOff />
+        </View>
         <EnvironmentsSection
           remote={remote}
           cloud={cloud}
@@ -23,9 +26,6 @@ export default mount(() => (
           localDetails={() => <SettingRow title={t("settings.env.thisMac")} testID="harness-local-details" />}
           add={<Button variant="outline" icon="plus" label={t("remote.add")} />}
         />
-        <View class="h-[320px] rounded-(--radius-card) bg-surface-1">
-          <ComputerOff />
-        </View>
       </View>
     </Scroll>
   </Window>
