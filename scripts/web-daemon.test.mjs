@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
@@ -285,6 +285,45 @@ test("only a supervised daemon accepts a restart, and it answers before it exits
   const accepted = await supervised.call("daemon.restart");
   assert.equal(accepted.ok, true, JSON.stringify(accepted.error));
   assert.deepEqual(await supervised.closed, [75, null]);
+});
+
+test("a reply the daemon sends as it exits still reaches the browser", { timeout: 10_000 }, async (t) => {
+  const upstream = {};
+  const { proxy, setDaemonOnline } = createProxy(randomBytes(32).toString("hex"), upstream);
+  const daemon = createServer((socket) => {
+    socket.on("error", () => {});
+    let handshake = "";
+    socket.on("data", function upgrade(chunk) {
+      handshake += chunk.toString("latin1");
+      if (!handshake.includes("\r\n\r\n")) return;
+      socket.off("data", upgrade);
+      const key = /sec-websocket-key: (\S+)/i.exec(handshake)[1];
+      const accept = createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+      socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+      socket.once("data", () => {
+        const reply = Buffer.from(JSON.stringify({ id: "restart", ok: true }));
+        socket.end(Buffer.concat([Buffer.from([0x81, reply.length]), reply]));
+        setDaemonOnline(false, false);
+      });
+    });
+  });
+  daemon.listen(0, "127.0.0.1");
+  proxy.listen(0, "127.0.0.1");
+  await Promise.all([once(daemon, "listening"), once(proxy, "listening")]);
+  t.after(() => {
+    daemon.close();
+    proxy.close();
+  });
+  upstream.daemon = daemon.address().port;
+  const origin = `http://127.0.0.1:${proxy.address().port}`;
+  const ticket = await (await fetch(origin + "/s1-dev/ticket", { headers: { "X-S1-Dev": "1" } })).text();
+  const socket = new WebSocket(`${origin.replace("http:", "ws:")}/s1-dev/socket?ticket=${ticket}`, { headers: { Origin: origin } });
+  const replies = [];
+  socket.addEventListener("message", (event) => replies.push(JSON.parse(event.data)));
+  await once(socket, "open", { signal: AbortSignal.timeout(5000) });
+  socket.send(JSON.stringify({ id: "restart", op: "daemon.restart", params: {} }));
+  await once(socket, "close", { signal: AbortSignal.timeout(5000) });
+  assert.deepEqual(replies, [{ id: "restart", ok: true }]);
 });
 
 function upgradeStatus(port, path, headers) {

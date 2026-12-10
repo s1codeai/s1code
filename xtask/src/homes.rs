@@ -139,6 +139,15 @@ const HOMES: &[Home] = &[
         fix: "derive pairing and verification codes using the protocol alphabet",
     },
     Home {
+        name: "popup-title-bar-margin",
+        pattern: r"\btitleBar\(\)",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/layout.ts"],
+        fix: "keep popups out of the hidden title bar strip with popupMargin() from app/src/ui/layout.ts; macOS gives presses there to window dragging",
+    },
+    Home {
         name: "browser-remote-storage",
         pattern: r"\b(?:indexedDB\.open|crypto\.subtle\.(?:sign|generateKey))\s*\(",
         scan: APP,

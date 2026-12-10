@@ -10,7 +10,7 @@ import {
 } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
-import { isNarrow } from "./layout";
+import { isNarrow, popupMargin } from "./layout";
 import { Sheet } from "./Sheet";
 import { boxSize, classes, focusRing, floating } from "./styles";
 import { Tip } from "./Tip";
@@ -47,6 +47,7 @@ export function Menu(props: MenuProps) {
           <BaseMenu
             onOpenChange={(event) => changeOpen(event.open)}
             offset={6}
+            margin={popupMargin()}
             align={props.align ?? "start"}
             placement={props.placement ?? "bottom"}
             trigger={props.trigger}
@@ -94,6 +95,7 @@ export function ContextMenu(props: ContextMenuProps) {
       <BaseContextMenu
         open={props.open}
         offset={2}
+        margin={popupMargin()}
         trigger={props.trigger}
         onOpenChange={(event) => {
           open.set(event.open);
@@ -129,6 +131,7 @@ export function HoverCard(props: HoverCardProps) {
       placement={props.placement ?? "right"}
       align={props.compact ? "center" : "start"}
       offset={props.compact ? 6 : 10}
+      margin={popupMargin()}
       openDelay={props.compact ? 0 : 550}
       closeDelay={props.compact ? 0 : 60}
       trigger={props.trigger}

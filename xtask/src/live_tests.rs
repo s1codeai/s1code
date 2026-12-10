@@ -63,7 +63,7 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/visual/worktree-send.test.tsx",
     "app/visual/worktree-toolbar.test.tsx",
 ];
-const WEB_FIXTURES: &[&str] = &["app/visual/updates-web.test.tsx"];
+pub const WEB_FIXTURES: &[&str] = &["app/visual/updates-web.test.tsx"];
 
 #[derive(Debug)]
 pub struct Open {

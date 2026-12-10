@@ -1,3 +1,4 @@
+mod changes;
 mod check_app;
 mod check_deps;
 mod ci;
@@ -15,6 +16,7 @@ mod lint_app;
 mod live_tests;
 mod roadmap;
 mod source;
+mod stale_copy;
 mod test_ids;
 
 use std::env;

@@ -120,11 +120,11 @@ export function createProxy(secret, upstream, health = async () => ({})) {
     }
   });
 
-  function setDaemonOnline(value) {
+  function setDaemonOnline(value, cut = true) {
     online = value;
     if (!online) {
       tickets.clear();
-      for (const socket of daemonSockets) socket.destroy();
+      if (cut) for (const socket of daemonSockets) socket.destroy();
     }
   }
   return { proxy, setDaemonOnline };
@@ -156,7 +156,7 @@ function pipeUpgrade(browser, head, port, path, headers) {
   internal.on("upgrade", (response, socket, upstreamHead) => {
     socket.setTimeout(0);
     browser.on("close", () => socket.destroy());
-    socket.on("close", () => browser.destroy());
+    socket.on("close", () => browser.end());
     socket.on("error", () => browser.destroy());
     let handshake = `HTTP/1.1 ${response.statusCode} ${response.statusMessage}\r\n`;
     for (let i = 0; i < response.rawHeaders.length; i += 2) {

@@ -17,7 +17,7 @@ export function loadDaemonInfo() {
   if (!isLive()) return;
   const current = newest();
   void daemonInfo().then((next) => {
-    if (current()) info.set(next);
+    if (current() && next) info.set(next);
   });
 }
 

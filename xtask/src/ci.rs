@@ -33,6 +33,7 @@ enum Step {
     Deps,
     Homes,
     LintApp,
+    Typecheck,
 }
 
 const CARGO_STEPS: [Step; 3] = [
@@ -49,7 +50,7 @@ const CARGO_STEPS: [Step; 3] = [
     Step::Cargo(&["test", "--locked", "--workspace"]),
 ];
 
-const STATIC_STEPS: [Step; 11] = [
+const STATIC_STEPS: [Step; 12] = [
     Step::Cargo(&["fmt", "--all", "--", "--check"]),
     Step::Cargo(&["fmt", "--check", "--manifest-path", check_app::NATIVE]),
     Step::DevCommands,
@@ -61,6 +62,7 @@ const STATIC_STEPS: [Step; 11] = [
     Step::Deps,
     Step::Homes,
     Step::LintApp,
+    Step::Typecheck,
 ];
 
 impl Step {
@@ -91,6 +93,9 @@ impl Step {
             Step::Deps => "cargo xtask check-deps".to_owned(),
             Step::Homes => "cargo xtask check-homes".to_owned(),
             Step::LintApp => "cargo xtask lint-app".to_owned(),
+            Step::Typecheck => {
+                "nsh check app (when app/ or the crates s1-native uses changed)".to_owned()
+            }
         }
     }
 
@@ -110,6 +115,7 @@ impl Step {
             Step::Deps => check_deps::run(root),
             Step::Homes => homes::run(root),
             Step::LintApp => lint_app::run(root),
+            Step::Typecheck => check_app::typecheck_changes(root),
         }
     }
 }
