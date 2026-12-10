@@ -6,6 +6,7 @@ use std::time::Duration;
 use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::shell::is_compact_command;
+use s1_provider::process::AgentChild;
 use s1_provider::process::agent_command;
 use s1_provider::{
     DriverCommand, DriverEvent, DriverHandle, EventSink, JsonLines, SessionConfig, StartError,
@@ -13,7 +14,6 @@ use s1_provider::{
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncWrite};
-use tokio::process::Child;
 use tokio::sync::mpsc;
 
 use crate::agy::mirror::{CHILD_POLL, Subagents, ToolCalls};
@@ -66,7 +66,7 @@ async fn start_peer<W, R>(
     profile: AcpProfile,
     config: SessionConfig,
     io: JsonLines<W, R>,
-    child: Option<Child>,
+    child: Option<AgentChild>,
 ) -> Result<DriverHandle, StartError>
 where
     W: AsyncWrite + Unpin + Send + 'static,

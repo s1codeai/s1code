@@ -1,5 +1,4 @@
-use std::io::{self, ErrorKind};
-use std::os::windows::ffi::OsStrExt;
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -9,23 +8,60 @@ use tokio::time::{Instant, sleep};
 
 use crate::conn::{Connection, TransportError};
 
+const PIPE_PREFIX: &str = r"\\.\pipe\s1code-";
+const PIPE_NAME_LENGTH: usize = PIPE_PREFIX.len() + 32;
 const ERROR_PIPE_BUSY: i32 = 231;
 
 pub fn default_socket_path(home: &Path) -> PathBuf {
     home.join("run").join("daemon.sock")
 }
 
-fn pipe_name(path: &Path) -> String {
-    const FNV_OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
-    const FNV_PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
-    let hash = path
-        .as_os_str()
-        .encode_wide()
-        .flat_map(u16::to_le_bytes)
-        .fold(FNV_OFFSET, |hash, byte| {
-            (hash ^ u128::from(byte)).wrapping_mul(FNV_PRIME)
-        });
-    format!(r"\\.\pipe\s1code-{hash:032x}")
+fn random_pipe_name() -> io::Result<String> {
+    let mut random = [0; 16];
+    getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
+    Ok(format!("{PIPE_PREFIX}{:032x}", u128::from_be_bytes(random)))
+}
+
+fn read_pipe_name(path: &Path) -> io::Result<String> {
+    let mut name = String::new();
+    std::fs::File::open(path)?
+        .take((PIPE_NAME_LENGTH + 1) as u64)
+        .read_to_string(&mut name)?;
+    if name.is_empty() {
+        return Err(ErrorKind::NotFound.into());
+    }
+    if !name.strip_prefix(PIPE_PREFIX).is_some_and(|suffix| {
+        suffix.len() == 32 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }) {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "invalid local pipe name",
+        ));
+    }
+    Ok(name)
+}
+
+fn check_stale_pipe(path: &Path) -> io::Result<()> {
+    match read_pipe_name(path) {
+        Ok(name) => match create_pipe(&name, true) {
+            Ok(_) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                Err(io::Error::new(ErrorKind::AddrInUse, error))
+            }
+            Err(error) => Err(error),
+        },
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn publish_pipe_name(path: &Path, name: &str) -> io::Result<()> {
+    let parent = path.parent().ok_or(ErrorKind::InvalidInput)?;
+    std::fs::create_dir_all(parent)?;
+    let mut pointer = tempfile::NamedTempFile::new_in(parent)?;
+    pointer.write_all(name.as_bytes())?;
+    pointer.persist(path).map_err(|error| error.error)?;
+    Ok(())
 }
 
 fn create_pipe(name: &str, first: bool) -> io::Result<NamedPipeServer> {
@@ -43,14 +79,10 @@ pub struct LocalListener {
 
 impl LocalListener {
     pub async fn bind(path: &Path) -> Result<Self, TransportError> {
-        let name = pipe_name(path);
-        let pending = create_pipe(&name, true).map_err(|error| {
-            if error.kind() == ErrorKind::PermissionDenied {
-                io::Error::new(ErrorKind::AddrInUse, error)
-            } else {
-                error
-            }
-        })?;
+        check_stale_pipe(path)?;
+        let name = random_pipe_name()?;
+        let pending = create_pipe(&name, true)?;
+        publish_pipe_name(path, &name)?;
         Ok(Self {
             pending: Mutex::new(pending),
             name,
@@ -72,8 +104,19 @@ impl LocalListener {
     }
 }
 
+impl Drop for LocalListener {
+    fn drop(&mut self) {
+        if read_pipe_name(&self.path).is_ok_and(|name| name == self.name)
+            && let Err(error) = std::fs::remove_file(&self.path)
+            && error.kind() != ErrorKind::NotFound
+        {
+            tracing::warn!(%error, path = %self.path.display(), "could not remove local pipe pointer");
+        }
+    }
+}
+
 pub async fn connect_local(path: &Path) -> Result<Connection, TransportError> {
-    let name = pipe_name(path);
+    let name = read_pipe_name(path)?;
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
         match ClientOptions::new().open(&name) {

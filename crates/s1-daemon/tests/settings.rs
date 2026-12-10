@@ -1152,13 +1152,11 @@ async fn a_project_exposes_checkout_refs_before_a_thread_exists() {
     assert!(h.store.threads().unwrap().is_empty());
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
     use s1_protocol::ops::WorkspaceStrategy;
     use s1_protocol::rpc::Request;
     use s1_protocol::worktree::{WorktreeCleanupRules, WorktreeKeepWhen};
-    use std::os::unix::fs::PermissionsExt;
 
     let h = harness(Duration::ZERO).await;
     seed_git(&h);
@@ -1224,18 +1222,23 @@ async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
         },
     )
     .await;
+    let shell_path = |path: &std::path::Path| {
+        let path = path.to_string_lossy();
+        #[cfg(windows)]
+        let path = path.replace('\\', "/");
+        format!("'{}'", path.replace('\'', "'\"'\"'"))
+    };
     let upload_pack = h._dir.path().join("upload-pack");
     let fetched = h._dir.path().join("fetched");
     std::fs::write(&upload_pack, format!(
-        "#!/bin/sh\nif test -e '{fetched}'; then printf edited > '{tracked}'; else touch '{fetched}'; fi\nexec git-upload-pack \"$@\"\n",
-        fetched = fetched.display(),
-        tracked = path.join("tracked").display(),
+        "#!/bin/sh\nif test -e {fetched}; then printf edited > {tracked}; else touch {fetched}; fi\nexec git-upload-pack \"$@\"\n",
+        fetched = shell_path(&fetched),
+        tracked = shell_path(&path.join("tracked")),
     )).unwrap();
-    std::fs::set_permissions(&upload_pack, std::fs::Permissions::from_mode(0o755)).unwrap();
     git(&[
         "config",
         "remote.origin.uploadpack",
-        upload_pack.to_str().unwrap(),
+        &format!("sh {}", shell_path(&upload_pack)),
     ]);
     let result = h
         .engine
@@ -1269,8 +1272,8 @@ async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
     assert!(merge.status.success());
     let merge = std::path::PathBuf::from(String::from_utf8(merge.stdout).unwrap().trim());
     std::fs::write(&upload_pack, format!(
-        "#!/bin/sh\nif test -e '{}'; then git -C '{}' rev-parse HEAD > '{}'; else touch '{}'; fi\nexec git-upload-pack \"$@\"\n",
-        fetched.display(), path.display(), merge.display(), fetched.display(),
+        "#!/bin/sh\nif test -e {}; then git -C {} rev-parse HEAD > {}; else touch {}; fi\nexec git-upload-pack \"$@\"\n",
+        shell_path(&fetched), shell_path(&path), shell_path(&merge), shell_path(&fetched),
     )).unwrap();
     let report = h
         .client
@@ -1281,13 +1284,16 @@ async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
     assert!(merge.is_file());
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn an_interrupted_removal_keeps_registration_and_can_be_retried() {
     use s1_protocol::ops::{WorkspaceStrategy, WorktreeList};
     use s1_protocol::rpc::Request;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::OpenOptionsExt;
 
+    #[cfg(unix)]
     if nix::unistd::geteuid().is_root() {
         return;
     }
@@ -1315,13 +1321,23 @@ async fn an_interrupted_removal_keeps_registration_and_can_be_retried() {
     std::fs::write(blocked.join("artifact"), "cache").unwrap();
     let root = std::path::Path::new(&h.project.workspace_root);
     std::fs::write(root.join(".git/info/exclude"), "blocked/\n").unwrap();
+    #[cfg(unix)]
     std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    #[cfg(windows)]
+    let deletion_blocker = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x0000_0003)
+        .open(blocked.join("artifact"))
+        .unwrap();
     let remove = Request {
         id: "remove".into(),
         op: "worktree.remove".into(),
         params: serde_json::json!({ "path": path }),
     };
     let failure = h.engine.handle(&remove).await;
+    #[cfg(windows)]
+    drop(deletion_blocker);
+    #[cfg(unix)]
     std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(failure.unwrap()["reason"], "removal_incomplete");
     assert!(path.join(".git").is_file());
@@ -1353,7 +1369,6 @@ async fn an_interrupted_removal_keeps_registration_and_can_be_retried() {
     );
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
     use s1_protocol::ops::WorkspaceStrategy;
@@ -1474,6 +1489,7 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
         "nested_repository"
     );
     std::fs::remove_dir_all(&cache).unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&common, &cache).unwrap();
     update(
         &h,
@@ -1512,11 +1528,14 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
         "external"
     );
     assert!(external.is_dir());
-    let alias = std::path::Path::new(path).with_file_name("symlink");
-    std::os::unix::fs::symlink(path, &alias).unwrap();
     let mut check = remove.clone();
-    check.params["path"] = serde_json::json!(alias);
-    assert_eq!(h.engine.handle(&check).await.unwrap()["reason"], "symlink");
+    #[cfg(unix)]
+    {
+        let alias = std::path::Path::new(path).with_file_name("symlink");
+        std::os::unix::fs::symlink(path, &alias).unwrap();
+        check.params["path"] = serde_json::json!(alias);
+        assert_eq!(h.engine.handle(&check).await.unwrap()["reason"], "symlink");
+    }
     check.params["path"] = serde_json::json!(h._dir.path().join("outside"));
     assert_eq!(
         h.engine.handle(&check).await.unwrap()["reason"],
@@ -2184,7 +2203,6 @@ async fn a_worktree_rename_refreshes_all_members_and_delete_offers_last_owner() 
     assert!(std::path::Path::new(path).is_dir());
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn worktree_storage_only_counts_untracked_ignored_artifact_directories() {
     use s1_protocol::ops::{TerminalClose, TerminalOpen, WorkspaceStrategy, WorktreeList};
@@ -2233,6 +2251,7 @@ async fn worktree_storage_only_counts_untracked_ignored_artifact_directories() {
     let external = h._dir.path().join("external-cache");
     std::fs::create_dir(&external).unwrap();
     std::fs::write(external.join("keep"), "outside").unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&external, path.join("target/linked")).unwrap();
     let request = s1_protocol::rpc::Request {
         id: "clear".into(),

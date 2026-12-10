@@ -4,8 +4,6 @@ use std::ffi::OsStr;
 use std::io::ErrorKind;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
 
 #[cfg(unix)]
 use nix::dir::{Dir, Type};
@@ -262,20 +260,42 @@ struct CheckoutIdentity {
 #[derive(PartialEq, Eq)]
 struct Registration {
     admin: PathBuf,
-    admin_id: (u64, u64),
-    checkout_id: (u64, u64),
+    admin_id: DirectoryIdentity,
+    checkout_id: DirectoryIdentity,
     owner: String,
 }
 
-fn path_identity(meta: &std::fs::Metadata) -> (u64, u64) {
+#[cfg(unix)]
+type DirectoryIdentity = (u64, u64);
+#[cfg(windows)]
+type DirectoryIdentity = (u64, u128);
+
+fn path_identity(path: &Path) -> std::io::Result<DirectoryIdentity> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
     #[cfg(unix)]
     {
-        (meta.dev(), meta.ino())
+        use std::os::unix::fs::MetadataExt;
+        Ok((metadata.dev(), metadata.ino()))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = meta;
-        (0, 0)
+        if disk::is_reparse_or_symlink(&metadata) {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        match file_id::get_file_id(path)? {
+            file_id::FileId::HighRes {
+                volume_serial_number,
+                file_id,
+            } => Ok((volume_serial_number, file_id)),
+            file_id::FileId::LowRes {
+                volume_serial_number,
+                file_index,
+            } => Ok((u64::from(volume_serial_number), u128::from(file_index))),
+            file_id::FileId::Inode { .. } => Err(std::io::ErrorKind::InvalidData.into()),
+        }
     }
 }
 
@@ -284,12 +304,10 @@ fn registration(path: &Path, common: &Path, owner: &str) -> Option<Registration>
     if !registration::has_provision(&admin, owner) {
         return None;
     }
-    let admin_metadata = std::fs::symlink_metadata(&admin).ok()?;
-    let checkout_metadata = std::fs::symlink_metadata(path).ok()?;
-    (admin_metadata.is_dir() && checkout_metadata.is_dir()).then_some(Registration {
+    Some(Registration {
+        admin_id: path_identity(&admin).ok()?,
+        checkout_id: path_identity(path).ok()?,
         admin,
-        admin_id: path_identity(&admin_metadata),
-        checkout_id: path_identity(&checkout_metadata),
         owner: owner.to_owned(),
     })
 }
@@ -342,9 +360,10 @@ fn filesystem_usage(path: &Path) -> Option<(u64, u64)> {
     ))
 }
 
-#[cfg(not(unix))]
-fn filesystem_usage(_path: &Path) -> Option<(u64, u64)> {
-    None
+#[cfg(windows)]
+fn filesystem_usage(path: &Path) -> Option<(u64, u64)> {
+    let stats = fs4::statvfs(path).ok()?;
+    Some((stats.available_space(), stats.total_space()))
 }
 
 fn sample_disk_pressure(
