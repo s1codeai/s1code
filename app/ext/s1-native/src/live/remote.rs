@@ -630,5 +630,8 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
         if online {
             crate::terminal::reattach(&id)
         }
+        if id == LOCAL && (online || links) {
+            crate::updates::maybe_auto_restart_bundled();
+        }
     }
 }

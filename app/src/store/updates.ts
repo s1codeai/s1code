@@ -15,3 +15,5 @@ export const startUpdates = Client.startUpdates;
 export const retryUpdates = Client.retryUpdates;
 export const dismissUpdates = Client.dismissUpdates;
 export const laterUpdates = Client.laterUpdates;
+export const setUpdateChannel = Client.setUpdateChannel;
+export { appBuildInfo, displayAppVersion, initAppUpdater } from "./appUpdater";

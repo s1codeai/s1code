@@ -87,6 +87,7 @@ fn updates_plan_ranks_bundle_daemons_agent_only_and_skipped() {
     local.bundled_here = true;
     let fleet = plan(
         "1.2.0",
+        ReleaseChannel::Stable,
         None,
         None,
         &[off, agents, machine("Server", &old), local],
@@ -131,7 +132,7 @@ fn updates_plan_skips_in_availability_order() {
         row.daemon_updates = false;
         row.daemon_update = Some(&busy);
         assert_eq!(
-            plan("1.2.0", None, None, &[row]).machines[0].skip,
+            plan("1.2.0", ReleaseChannel::Stable, None, None, &[row]).machines[0].skip,
             Some(expected)
         );
     }
@@ -150,7 +151,7 @@ fn updates_plan_skips_in_availability_order() {
         let mut row = machine("Host", hello);
         row.daemon_update = state;
         assert_eq!(
-            plan("1.2.0", None, None, &[row]).machines[0].skip,
+            plan("1.2.0", ReleaseChannel::Stable, None, None, &[row]).machines[0].skip,
             Some(expected)
         );
     }
@@ -169,14 +170,22 @@ fn updates_only_use_newer_releases_on_the_active_channel() {
         ("not-a-version", ReleaseChannel::Stable, "1.2.0"),
     ] {
         assert_eq!(
-            plan("1.2.0", None, Some(&release(version, channel)), &[]).target,
+            plan(
+                "1.2.0",
+                ReleaseChannel::Stable,
+                None,
+                Some(&release(version, channel)),
+                &[]
+            )
+            .target,
             expected
         );
     }
-    let app = AppUpdate {
-        version: "1.4.0".into(),
-    };
-    assert_eq!(plan("1.2.0", Some(app), None, &[]).target, "1.4.0");
+    let app = AppUpdate::app("1.4.0");
+    assert_eq!(
+        plan("1.2.0", ReleaseChannel::Stable, Some(app), None, &[]).target,
+        "1.4.0"
+    );
 }
 
 #[test]
@@ -190,7 +199,7 @@ fn updates_agent_groups_require_the_same_actionable_command() {
         let agents = [agent("First", "install", true), second];
         let mut host = machine("Agent host", &daemon);
         host.agents = &agents;
-        let fleet = plan("1.2.0", None, None, &[host]);
+        let fleet = plan("1.2.0", ReleaseChannel::Stable, None, None, &[host]);
         assert!(
             fleet.machines[0]
                 .agents
@@ -599,7 +608,13 @@ async fn older_daemon_updates_over_maintenance_then_commits_on_normal_hello() {
         old.daemon_update = Some(&previous_download);
         let mut newer = machine("newer", &prior);
         newer.connection = Connection::incompatible(protocol.major, 3).unwrap();
-        let fleet = plan("1.2.0", None, release.as_ref(), &[old, newer]);
+        let fleet = plan(
+            "1.2.0",
+            ReleaseChannel::Stable,
+            None,
+            release.as_ref(),
+            &[old, newer],
+        );
         assert_eq!(fleet.machines[0].daemon.as_ref().unwrap().version, "1.2.0");
         assert!(fleet.machines[0].agents.is_empty());
         assert_eq!(fleet.machines[1].skip, Some(Skip::ClientUpdateRequired));
@@ -636,6 +651,7 @@ async fn updates_stage_during_agents_then_finish_daemons_and_restart_bundle_last
     remote.agents = &agents;
     let plan = plan(
         "1.2.0",
+        ReleaseChannel::Stable,
         None,
         None,
         &[local, remote, machine("failed", &daemon)],
@@ -713,10 +729,14 @@ async fn updates_stage_during_agents_then_finish_daemons_and_restart_bundle_last
 #[tokio::test]
 async fn updates_app_downloads_with_fleet_and_later_defers_installation() {
     let daemon = hello("1.0.0");
-    let app = AppUpdate {
-        version: "1.2.0".into(),
-    };
-    let plan = plan("1.1.0", Some(app), None, &[machine("remote", &daemon)]);
+    let app = AppUpdate::app("1.2.0");
+    let plan = plan(
+        "1.1.0",
+        ReleaseChannel::Stable,
+        Some(app),
+        None,
+        &[machine("remote", &daemon)],
+    );
     for restart in [false, true] {
         let host = Script::new(&plan, restart);
         execute(&host, &plan).await;
@@ -766,7 +786,13 @@ async fn updates_find_releases_through_connected_hosts_when_the_primary_cannot_c
 #[test]
 fn updates_show_live_daemon_progress_after_a_previous_run_finishes() {
     let daemon = hello("1.0.0");
-    let plan = plan("1.2.0", None, None, &[machine("host", &daemon)]);
+    let plan = plan(
+        "1.2.0",
+        ReleaseChannel::Stable,
+        None,
+        None,
+        &[machine("host", &daemon)],
+    );
     let mut run = Run::new(&plan, 0);
     let update = DaemonUpdateState {
         target_version: "1.3.0".into(),
@@ -799,4 +825,122 @@ async fn updates_stop_waiting_when_the_agent_is_removed_from_a_live_snapshot() {
             s1_protocol::update::AgentUpdateFailure::Interrupted
         ))
     );
+}
+
+#[test]
+fn updates_support_forward_channel_switch_and_ota_packages() {
+    let nightly_app = AppUpdate::app("0.1.1-nightly.20261210.1");
+    let switched = plan(
+        "0.1.0",
+        ReleaseChannel::Nightly,
+        Some(nightly_app.clone()),
+        None,
+        &[],
+    );
+    assert_eq!(switched.channel, ReleaseChannel::Nightly);
+    assert_eq!(switched.app.as_ref(), Some(&nightly_app));
+    assert_eq!(switched.target, "0.1.1-nightly.20261210.1");
+
+    let graduated = plan(
+        "0.1.1-nightly.20261210.1",
+        ReleaseChannel::Stable,
+        Some(AppUpdate::app("0.1.1")),
+        None,
+        &[],
+    );
+    assert_eq!(graduated.channel, ReleaseChannel::Stable);
+    assert_eq!(
+        graduated.app.as_ref().map(|a| a.version.as_str()),
+        Some("0.1.1")
+    );
+
+    let downgrade = plan(
+        "0.1.1-nightly.20261210.1",
+        ReleaseChannel::Stable,
+        Some(AppUpdate::app("0.1.0")),
+        None,
+        &[],
+    );
+    assert!(downgrade.app.is_none());
+
+    let mut manual = AppUpdate::app("0.2.0");
+    manual.can_install = false;
+    manual.url = "https://github.com/s1codeai/s1code/releases/tag/v0.2.0".into();
+    let manual_plan = plan("0.1.0", ReleaseChannel::Stable, Some(manual), None, &[]);
+    assert!(manual_plan.app.is_some());
+    assert!(!manual_plan.has_updates());
+
+    let ota = AppUpdate {
+        version: "0.1.1".into(),
+        kind: AppUpdateKind::Package,
+        notes: Some("UI fix".into()),
+        url: String::new(),
+        can_install: true,
+        shell: false,
+    };
+    let mut bundle = hello("0.1.0");
+    bundle.update.installation = Some(DaemonInstallation::AppBundled);
+    let mut local = machine("local", &bundle);
+    local.bundled_here = true;
+    let ota_plan = plan("0.1.1", ReleaseChannel::Stable, Some(ota), None, &[local]);
+    assert!(ota_plan.has_updates());
+    assert_eq!(
+        ota_plan.machines[0]
+            .daemon
+            .as_ref()
+            .map(|target| target.action),
+        Some(DaemonAction::RestartBundled)
+    );
+}
+
+#[test]
+fn auto_restart_bundled_policy_respects_upgrade_marker_and_busy_turns() {
+    assert!(should_auto_restart_bundled(
+        "0.2.0",
+        "0.1.0",
+        Some(DaemonInstallation::AppBundled),
+        Connection::Connected,
+        0,
+        None,
+    ));
+    assert!(!should_auto_restart_bundled(
+        "0.2.0",
+        "0.1.0",
+        Some(DaemonInstallation::AppBundled),
+        Connection::Connected,
+        2,
+        None,
+    ));
+    assert!(should_auto_restart_bundled(
+        "0.2.0",
+        "0.1.0",
+        Some(DaemonInstallation::AppBundled),
+        Connection::Connected,
+        2,
+        Some("0.2.0"),
+    ));
+    assert!(should_auto_restart_bundled(
+        "0.2.0",
+        "0.1.0",
+        Some(DaemonInstallation::AppBundled),
+        Connection::DaemonUpdateRequired,
+        3,
+        None,
+    ));
+    assert!(!should_auto_restart_bundled(
+        "0.2.0",
+        "0.2.0",
+        Some(DaemonInstallation::AppBundled),
+        Connection::Connected,
+        0,
+        Some("0.2.0"),
+    ));
+    assert!(!should_auto_restart_bundled(
+        "0.2.0",
+        "0.1.0",
+        Some(DaemonInstallation::Service),
+        Connection::Connected,
+        0,
+        Some("0.2.0"),
+    ));
 }

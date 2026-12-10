@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use futures::{FutureExt, channel::oneshot, future::join_all, stream};
 use nsh_core::prelude::*;
@@ -21,8 +22,8 @@ use tokio::sync::watch;
 use crate::{
     bridge::ActionResult,
     codes::{
-        AgentMaintenanceStatus, FailureCode, UpdateChannel, UpdateDaemonAction, UpdateProgress,
-        UpdateRunPhase, UpdateSelection, UpdateSkip,
+        AgentMaintenanceStatus, AppUpdateKind, FailureCode, UpdateChannel, UpdateDaemonAction,
+        UpdateProgress, UpdateRunPhase, UpdateSelection, UpdateSkip,
     },
     live::Live,
     state::{LOCAL, STATE, State},
@@ -192,6 +193,32 @@ pub struct UpdateRunMachineView {
     pub agent_error: Option<UpdateFailureView>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
+pub enum AppUpdateOpKind {
+    Check,
+    Download,
+    Install,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct AppUpdateOffer {
+    pub version: String,
+    pub kind: AppUpdateKind,
+    pub notes: Option<String>,
+    pub url: String,
+    pub can_install: bool,
+    pub shell: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct AppUpdateOp {
+    pub id: u32,
+    pub op: AppUpdateOpKind,
+    pub channel: UpdateChannel,
+    pub kind: Option<AppUpdateKind>,
+    pub release_version: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct UpdateRunView {
     pub id: u32,
@@ -203,14 +230,22 @@ pub struct UpdateRunView {
     pub done: u32,
     pub agents_updated: u32,
     pub daemons_updated: u32,
+    pub app_target: Option<String>,
+    pub app_percent: Option<u32>,
     pub app_error: Option<UpdateFailureView>,
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct UpdatesView {
     pub app_version: String,
+    pub shell_version: String,
     pub app_target: Option<String>,
+    pub app_notes: Option<String>,
+    pub app_url: Option<String>,
+    pub app_can_install: bool,
+    pub app_kind: Option<AppUpdateKind>,
     pub channel: UpdateChannel,
+    pub can_switch_channel: bool,
     pub target: String,
     pub machines: Vec<UpdateMachineView>,
     pub run: Option<UpdateRunView>,
@@ -218,14 +253,27 @@ pub struct UpdatesView {
     pub has_agents: bool,
     pub has_daemons: bool,
     pub loading_release: bool,
+    pub loading_app: bool,
     pub connected: bool,
     pub release_failure: Option<UpdateFailureView>,
+    pub app_failure: Option<UpdateFailureView>,
 }
 
 struct Fleet {
+    channel: s1_protocol::update::ReleaseChannel,
     release: Option<DaemonRelease>,
     loading_release: bool,
+    app: Option<core::AppUpdate>,
+    loading_app: bool,
+    app_failure: Option<Problem>,
+    can_switch_channel: bool,
+    upgraded_to: Option<String>,
+    auto_restarted: Option<String>,
+    app_driver: Option<Callback<AppUpdateOp>>,
+    app_op_id: u32,
+    pending_app_ops: HashMap<u32, oneshot::Sender<Result<(), Problem>>>,
     run: Option<Run>,
+    run_app_target: Option<String>,
     run_id: u32,
     release_failure: Option<Problem>,
     changed: watch::Sender<()>,
@@ -235,9 +283,20 @@ struct Fleet {
 impl Default for Fleet {
     fn default() -> Self {
         Self {
+            channel: core::channel(VERSION),
             release: None,
             loading_release: false,
+            app: None,
+            loading_app: false,
+            app_failure: None,
+            can_switch_channel: false,
+            upgraded_to: None,
+            auto_restarted: None,
+            app_driver: None,
+            app_op_id: 0,
+            pending_app_ops: HashMap::new(),
             run: None,
+            run_app_target: None,
             run_id: 0,
             release_failure: None,
             changed: watch::channel(()).0,
@@ -339,7 +398,13 @@ fn plan(state: &State, fleet: &Fleet) -> Plan {
             }
         })
         .collect::<Vec<_>>();
-    core::plan(VERSION, None, fleet.release.as_ref(), &machines)
+    core::plan(
+        VERSION,
+        fleet.channel,
+        fleet.app.clone(),
+        fleet.release.as_ref(),
+        &machines,
+    )
 }
 
 fn connected(state: &State, id: &str) -> bool {
@@ -503,6 +568,8 @@ pub fn view() -> UpdatesView {
                 agents_updated: run.machines.iter().map(|row| row.agents_updated).sum(),
                 daemons_updated: run.machines.iter().filter(|row| row.daemon_updated).count()
                     as u32,
+                app_target: fleet.run_app_target.clone(),
+                app_percent: run.app_percent.map(u32::from),
                 app_error: run.app_failure.clone().map(Into::into),
                 done: run
                     .machines
@@ -510,10 +577,20 @@ pub fn view() -> UpdatesView {
                     .filter(|machine| machine.progress == Progress::Done)
                     .count() as u32,
             });
+            let app = plan.app;
             UpdatesView {
-                app_version: plan.app_version,
-                app_target: plan.app.map(|app| app.version),
+                app_version: plan.app_version.clone(),
+                shell_version: plan.app_version,
+                app_target: app.as_ref().map(|item| item.version.clone()),
+                app_notes: app.as_ref().and_then(|item| item.notes.clone()),
+                app_url: app
+                    .as_ref()
+                    .filter(|item| !item.url.is_empty())
+                    .map(|item| item.url.clone()),
+                app_can_install: app.as_ref().is_some_and(|item| item.can_install),
+                app_kind: app.as_ref().map(|item| item.kind.into()),
                 channel: plan.channel.into(),
+                can_switch_channel: fleet.can_switch_channel,
                 machines: plan
                     .machines
                     .into_iter()
@@ -528,8 +605,10 @@ pub fn view() -> UpdatesView {
                 has_agents,
                 has_daemons,
                 loading_release: fleet.loading_release,
+                loading_app: fleet.loading_app,
                 connected: state.slots.values().any(release_host),
                 release_failure: fleet.release_failure.clone().map(Into::into),
+                app_failure: fleet.app_failure.clone().map(Into::into),
             }
         })
     })
@@ -576,7 +655,221 @@ fn recovery_required(env: &str) -> bool {
     })
 }
 
+fn problem_from_kind(kind: UpdateFailureKind) -> Problem {
+    use s1_protocol::update::{AgentUpdateFailure, DaemonUpdateFailure};
+    match kind {
+        UpdateFailureKind::Rpc => Problem::Rpc(ErrorCode::UpdateFailed),
+        UpdateFailureKind::AgentNotUpdatable => Problem::Agent(AgentUpdateFailure::NotUpdatable),
+        UpdateFailureKind::InstallationChanged => {
+            Problem::Agent(AgentUpdateFailure::InstallationChanged)
+        }
+        UpdateFailureKind::CommandFailed => {
+            Problem::Agent(AgentUpdateFailure::CommandFailed { exit_code: None })
+        }
+        UpdateFailureKind::StillOutdated => Problem::Agent(AgentUpdateFailure::StillOutdated),
+        UpdateFailureKind::Interrupted => Problem::Agent(AgentUpdateFailure::Interrupted),
+        UpdateFailureKind::NotSupported => Problem::Daemon(DaemonUpdateFailure::NotSupported {
+            installation: DaemonInstallation::AppBundled,
+        }),
+        UpdateFailureKind::NotNewer => Problem::Daemon(DaemonUpdateFailure::NotNewer),
+        UpdateFailureKind::ReleaseNotFound => Problem::Daemon(DaemonUpdateFailure::ReleaseNotFound),
+        UpdateFailureKind::DownloadFailed => Problem::Daemon(DaemonUpdateFailure::DownloadFailed),
+        UpdateFailureKind::ChecksumMismatch => {
+            Problem::Daemon(DaemonUpdateFailure::ChecksumMismatch)
+        }
+        UpdateFailureKind::SignatureInvalid => {
+            Problem::Daemon(DaemonUpdateFailure::SignatureInvalid)
+        }
+        UpdateFailureKind::PreflightFailed => Problem::Daemon(DaemonUpdateFailure::PreflightFailed),
+        UpdateFailureKind::DatabaseAhead => Problem::Daemon(DaemonUpdateFailure::DatabaseAhead),
+        UpdateFailureKind::InsufficientDisk => {
+            Problem::Daemon(DaemonUpdateFailure::InsufficientDisk)
+        }
+        UpdateFailureKind::AlreadyUpdating => Problem::Daemon(DaemonUpdateFailure::AlreadyUpdating),
+        UpdateFailureKind::LauncherRejected => {
+            Problem::Daemon(DaemonUpdateFailure::LauncherRejected)
+        }
+        UpdateFailureKind::RolledBack => Problem::RolledBack(None),
+        UpdateFailureKind::OutcomeFailed => Problem::OutcomeFailed(None),
+        UpdateFailureKind::InvalidReply => Problem::InvalidReply,
+        UpdateFailureKind::WrongVersion => Problem::WrongVersion,
+        UpdateFailureKind::Timeout => Problem::Timeout,
+    }
+}
+
+pub fn install_app_updater(
+    can_switch_channel: bool,
+    upgraded_to: Option<String>,
+    driver: Callback<AppUpdateOp>,
+) {
+    FLEET.with_borrow_mut(|fleet| {
+        fleet.can_switch_channel = can_switch_channel;
+        fleet.upgraded_to = upgraded_to.filter(|value| !value.is_empty());
+        fleet.app_driver = Some(driver);
+    });
+    changed();
+    maybe_auto_restart_bundled();
+}
+
+pub fn set_channel(channel: UpdateChannel) -> ActionResult {
+    let target: s1_protocol::update::ReleaseChannel = channel.into();
+    let changed_channel = FLEET.with_borrow_mut(|fleet| {
+        if busy(fleet) {
+            return Err(ErrorCode::AlreadyExists);
+        }
+        if fleet.channel == target {
+            return Ok(false);
+        }
+        fleet.channel = target;
+        fleet.release = None;
+        fleet.release_failure = None;
+        fleet.app = None;
+        fleet.app_failure = None;
+        Ok(true)
+    });
+    match changed_channel {
+        Ok(true) => {
+            changed();
+            check(false);
+            ActionResult::ok()
+        }
+        Ok(false) => ActionResult::ok(),
+        Err(code) => ActionResult::failed(code),
+    }
+}
+
+pub fn report_app_check(offer: Option<AppUpdateOffer>, failure: Option<UpdateFailureKind>) {
+    FLEET.with_borrow_mut(|fleet| {
+        fleet.loading_app = false;
+        match (offer, failure) {
+            (_, Some(kind)) => {
+                fleet.app_failure = Some(problem_from_kind(kind));
+            }
+            (Some(offer), None) => {
+                fleet.app = Some(core::AppUpdate {
+                    version: offer.version,
+                    kind: offer.kind.into(),
+                    notes: offer.notes,
+                    url: offer.url,
+                    can_install: offer.can_install,
+                    shell: offer.shell,
+                });
+                fleet.app_failure = None;
+            }
+            (None, None) => {
+                fleet.app = None;
+                fleet.app_failure = None;
+            }
+        }
+    });
+    changed();
+}
+
+pub fn report_app_progress(percent: Option<u32>) {
+    let clamped = percent.map(|value| value.min(100) as u8);
+    FLEET.with_borrow_mut(|fleet| {
+        if let Some(run) = &mut fleet.run {
+            run.apply(Event::AppProgress(clamped), now());
+        }
+    });
+    changed();
+}
+
+pub fn finish_app_op(id: u32, ok: bool, failure: Option<UpdateFailureKind>) {
+    let waiter = FLEET.with_borrow_mut(|fleet| fleet.pending_app_ops.remove(&id));
+    if let Some(sender) = waiter {
+        let result = if ok {
+            Ok(())
+        } else {
+            Err(problem_from_kind(
+                failure.unwrap_or(UpdateFailureKind::DownloadFailed),
+            ))
+        };
+        let _ = sender.send(result);
+    }
+}
+
+fn dispatch_app_check(
+    channel: s1_protocol::update::ReleaseChannel,
+    release_version: Option<String>,
+) {
+    let driver = FLEET.with_borrow_mut(|fleet| {
+        let driver = fleet.app_driver.clone()?;
+        fleet.loading_app = true;
+        fleet.app_op_id = fleet.app_op_id.wrapping_add(1);
+        Some((driver, fleet.app_op_id))
+    });
+    if let Some((driver, id)) = driver {
+        changed();
+        driver.post(AppUpdateOp {
+            id,
+            op: AppUpdateOpKind::Check,
+            channel: channel.into(),
+            kind: None,
+            release_version,
+        });
+    }
+}
+
+pub fn maybe_auto_restart_bundled() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let key = STATE.with_borrow(|state| {
+        let live = state.slots.get(LOCAL)?;
+        let conn = connection(live);
+        let handshake = hello(state, live);
+        let mismatch = maintenance(state, live);
+        let (daemon_version, installation) = if conn == Connection::DaemonUpdateRequired {
+            let data = mismatch?;
+            (data.daemon_version.as_str(), data.update.installation)
+        } else {
+            let h = handshake?;
+            (h.daemon_version.as_str(), h.update.installation)
+        };
+        let running = if conn == Connection::DaemonUpdateRequired {
+            0
+        } else {
+            live.store
+                .env()
+                .threads()
+                .filter(|thread| !thread.archived && live.store.status(thread).is_busy())
+                .count() as u32
+        };
+        FLEET.with_borrow(|fleet| {
+            if busy(fleet) {
+                return None;
+            }
+            if !core::should_auto_restart_bundled(
+                VERSION,
+                daemon_version,
+                installation,
+                conn,
+                running,
+                fleet.upgraded_to.as_deref(),
+            ) {
+                return None;
+            }
+            let key = format!("{VERSION}:{daemon_version}");
+            (fleet.auto_restarted.as_deref() != Some(key.as_str())).then_some(key)
+        })
+    });
+    let Some(key) = key else {
+        return;
+    };
+    FLEET.with_borrow_mut(|fleet| {
+        fleet.auto_restarted = Some(key);
+        fleet.upgraded_to = None;
+    });
+    background_update(async move {
+        if let Err(error) = core::UpdateHost::restart(&Host, LOCAL).await {
+            eprintln!("bundled daemon auto-restart failed: {error}");
+        }
+    });
+}
+
 pub fn check(refresh_agents: bool) {
+    let active_channel = FLEET.with_borrow(|fleet| fleet.channel);
     if refresh_agents {
         let ids = STATE.with_borrow(|state| {
             state
@@ -613,14 +906,18 @@ pub fn check(refresh_agents: bool) {
     if hosts.is_empty() {
         FLEET.with_borrow_mut(|fleet| fleet.loading_release = false);
         changed();
+        dispatch_app_check(active_channel, None);
         return;
     }
     changed();
+    if active_channel == s1_protocol::update::ReleaseChannel::Stable {
+        dispatch_app_check(active_channel, None);
+    }
     background_update(async move {
         let result = core::check_release(hosts, |id| async move {
             let epoch = handshake(&id).epoch;
             let params = DaemonReleaseQuery {
-                channel: core::channel(VERSION),
+                channel: active_channel,
             };
             let release = if recovery_required(&id) {
                 maintenance_session(&id)?
@@ -635,17 +932,30 @@ pub fn check(refresh_agents: bool) {
             Ok(release)
         })
         .await;
-        FLEET.with_borrow_mut(|fleet| {
+        let nightly_version = FLEET.with_borrow_mut(|fleet| {
             fleet.loading_release = false;
+            if fleet.channel != active_channel {
+                return None;
+            }
             match result {
                 Ok(release) => {
+                    let found = release.as_ref().map(|item| item.version.clone());
                     fleet.release = release;
                     fleet.release_failure = None;
+                    found
                 }
-                Err(error) => fleet.release_failure = Some(error),
+                Err(error) => {
+                    fleet.release_failure = Some(error);
+                    None
+                }
             }
         });
         changed();
+        if active_channel == s1_protocol::update::ReleaseChannel::Nightly
+            && FLEET.with_borrow(|fleet| fleet.channel == active_channel)
+        {
+            dispatch_app_check(active_channel, nightly_version);
+        }
     });
 }
 
@@ -680,6 +990,11 @@ pub fn start(
     };
     FLEET.with_borrow_mut(|fleet| {
         fleet.run_id = fleet.run_id.wrapping_add(1);
+        fleet.run_app_target = plan
+            .app
+            .as_ref()
+            .filter(|app| app.can_install)
+            .map(|app| app.version.clone());
         fleet.run = Some(Run::new(&plan, now()));
     });
     changed();
@@ -715,6 +1030,7 @@ pub fn dismiss() {
     FLEET.with_borrow_mut(|fleet| {
         if !busy(fleet) {
             fleet.run = None;
+            fleet.run_app_target = None;
         }
     });
     changed();
@@ -855,4 +1171,34 @@ impl core::UpdateHost for Host {
         FLEET.with_borrow_mut(|fleet| fleet.later = None);
         restart
     }
+
+    async fn download_app(&self, app: &core::AppUpdate) -> Result<(), Problem> {
+        run_app_op(AppUpdateOpKind::Download, app).await
+    }
+
+    async fn install_app(&self, app: &core::AppUpdate) -> Result<(), Problem> {
+        run_app_op(AppUpdateOpKind::Install, app).await
+    }
+}
+
+async fn run_app_op(op: AppUpdateOpKind, app: &core::AppUpdate) -> Result<(), Problem> {
+    let (send, receive) = oneshot::channel();
+    let dispatched = FLEET.with_borrow_mut(|fleet| {
+        let driver = fleet.app_driver.clone()?;
+        fleet.app_op_id = fleet.app_op_id.wrapping_add(1);
+        let id = fleet.app_op_id;
+        fleet.pending_app_ops.insert(id, send);
+        Some((driver, id, fleet.channel))
+    });
+    let Some((driver, id, channel)) = dispatched else {
+        return Err(Problem::Rpc(ErrorCode::UpdateUnsupported));
+    };
+    driver.post(AppUpdateOp {
+        id,
+        op,
+        channel: channel.into(),
+        kind: Some(app.kind.into()),
+        release_version: Some(app.version.clone()),
+    });
+    receive.await.unwrap_or(Err(Problem::InvalidReply))
 }
