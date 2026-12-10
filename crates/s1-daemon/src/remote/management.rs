@@ -139,12 +139,7 @@ pub(crate) async fn admin(
             serde_json::to_value(grant)
         }
         NetworkAccessConfigure::NAME => {
-            if caller.is_some() {
-                return Err(ErrorCode::LocalOwnerRequired.into());
-            }
-            if let Some(code) = engine.restart_unavailable() {
-                return Err(code.into());
-            }
+            network_access_permission(engine, caller.is_none())?;
             let options = request.params::<NetworkAccessConfigure>()?;
             origin.network_access.configure(options.enabled)?;
             serde_json::to_value(Empty {})
@@ -200,6 +195,13 @@ pub(crate) async fn admin(
     .map_err(RpcError::internal)
 }
 
+fn network_access_permission(engine: &Engine, owner: bool) -> Result<(), ErrorCode> {
+    if !owner {
+        return Err(ErrorCode::LocalOwnerRequired);
+    }
+    engine.restart_unavailable().map_or(Ok(()), Err)
+}
+
 fn snapshot(
     engine: &Engine,
     origin: &Origin,
@@ -218,7 +220,7 @@ fn snapshot(
         .snapshot(
             origin.address,
             origin.dual_stack,
-            caller.is_none() && engine.restart_unavailable().is_none(),
+            network_access_permission(engine, caller.is_none()).is_ok(),
         )
         .map_err(RpcError::internal)?;
     let sockets = origin.sockets.locked();
