@@ -45,7 +45,6 @@ impl Engine {
             .ok_or(ErrorCode::NotARepository)?;
         let _remote = self.runtime_shared().reserve_remote_checkout(&root).await;
         let checkout = self.checkout_lock(&root).lock_owned().await;
-        self.assert_checkout_idle(&root, None).await?;
         let git = self.git_at(&root);
         let branch = repo::current_branch(&root)
             .await

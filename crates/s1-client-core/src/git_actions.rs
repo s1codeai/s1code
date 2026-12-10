@@ -5,11 +5,11 @@ pub enum GitQuickAction {
     #[default]
     Unavailable,
     Initialize,
-    Busy,
     Detached,
     Commit,
     CommitPush,
     CommitPushPr,
+    PushCreatePr,
     CreatePr,
     Push,
     Pull,
@@ -20,12 +20,21 @@ pub enum GitQuickAction {
 }
 
 pub fn can_commit(info: &GitActionInfo) -> bool {
-    info.repo && !info.busy && info.branch.is_some() && (info.dirty_files > 0 || info.merging)
+    info.repo && info.branch.is_some() && (info.dirty_files > 0 || info.merging)
+}
+
+pub fn can_pull(info: &GitActionInfo) -> bool {
+    info.repo
+        && info.branch.is_some()
+        && info.has_upstream
+        && info.behind > 0
+        && info.ahead == 0
+        && info.dirty_files == 0
+        && !info.merging
 }
 
 pub fn can_push(info: &GitActionInfo) -> bool {
     info.repo
-        && !info.busy
         && info.branch.is_some()
         && info.has_remote
         && info.behind == 0
@@ -33,7 +42,7 @@ pub fn can_push(info: &GitActionInfo) -> bool {
 }
 
 pub fn can_publish(info: &GitActionInfo) -> bool {
-    info.repo && !info.busy && info.branch.is_some() && !info.has_remote && !info.merging
+    info.repo && info.branch.is_some() && !info.has_remote && !info.merging
 }
 
 fn pr_branch(info: &GitActionInfo) -> bool {
@@ -43,7 +52,6 @@ fn pr_branch(info: &GitActionInfo) -> bool {
 pub fn can_create_pr(info: &GitActionInfo) -> bool {
     pr_branch(info)
         && info.repo
-        && !info.busy
         && info.branch.is_some()
         && !info.merging
         && (info.ahead > 0 || info.ahead_of_default > 0)
@@ -51,9 +59,6 @@ pub fn can_create_pr(info: &GitActionInfo) -> bool {
 
 pub fn resolve_quick_action(info: &GitActionInfo) -> GitQuickAction {
     use GitQuickAction::*;
-    if info.busy {
-        return Busy;
-    }
     if !info.repo {
         return Initialize;
     }
@@ -73,7 +78,11 @@ pub fn resolve_quick_action(info: &GitActionInfo) -> GitQuickAction {
         return NoRemote;
     }
     if can_create_pr(info) {
-        return CreatePr;
+        return if info.ahead > 0 || !info.has_upstream {
+            PushCreatePr
+        } else {
+            CreatePr
+        };
     }
     if !info.has_upstream {
         return if info.ahead > 0 || info.ahead_of_default > 0 {
@@ -170,10 +179,40 @@ mod tests {
         assert!(!can_push(&info));
         info.repo = false;
         assert_eq!(resolve_quick_action(&info), GitQuickAction::Initialize);
-        info.busy = true;
-        assert_eq!(resolve_quick_action(&info), GitQuickAction::Busy);
-        assert!(!can_commit(&info));
-        assert!(!can_push(&info));
+    }
+
+    #[test]
+    fn a_running_turn_leaves_every_action_available() {
+        let dirty = GitActionInfo {
+            repo: true,
+            has_remote: true,
+            has_upstream: true,
+            branch: Some("topic".into()),
+            dirty_files: 1,
+            ahead: 1,
+            busy: true,
+            ..Default::default()
+        };
+        assert_eq!(resolve_quick_action(&dirty), GitQuickAction::CommitPush);
+        assert!(can_commit(&dirty));
+        assert!(can_push(&dirty));
+        let behind = GitActionInfo {
+            dirty_files: 0,
+            ahead: 0,
+            behind: 1,
+            ..dirty.clone()
+        };
+        assert_eq!(resolve_quick_action(&behind), GitQuickAction::Pull);
+        assert!(can_pull(&behind));
+        let local = GitActionInfo {
+            has_remote: false,
+            has_upstream: false,
+            dirty_files: 0,
+            ahead: 0,
+            ..dirty
+        };
+        assert_eq!(resolve_quick_action(&local), GitQuickAction::NoRemote);
+        assert!(can_publish(&local));
     }
 
     #[test]
@@ -192,6 +231,12 @@ mod tests {
         assert_eq!(resolve_quick_action(&info), CommitPushPr);
         info.dirty_files = 0;
         assert_eq!(resolve_quick_action(&info), CreatePr);
+        info.ahead = 1;
+        assert_eq!(resolve_quick_action(&info), PushCreatePr);
+        info.ahead = 0;
+        info.has_upstream = false;
+        assert_eq!(resolve_quick_action(&info), PushCreatePr);
+        info.has_upstream = true;
         info.can_create_pr = false;
         assert_eq!(resolve_quick_action(&info), UpToDate);
     }
