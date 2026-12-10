@@ -438,12 +438,16 @@ impl Runtime {
         self.capture_checkpoint(turn);
         let shared = self.shared.clone();
         let thread = self.thread_id.clone();
-        let cwd = self.cwd.clone();
-        let reservation = shared.checkout_lock(&cwd).try_lock_owned().ok();
+        #[cfg(windows)]
+        let reservation = (
+            self.cwd.clone(),
+            shared.checkout_lock(&self.cwd).try_lock_owned().ok(),
+        );
         tokio::spawn(async move {
+            #[cfg(windows)]
             let _reservation = match reservation {
-                Some(guard) => guard,
-                None => shared.checkout_lock(&cwd).lock_owned().await,
+                (_, Some(guard)) => guard,
+                (cwd, None) => shared.checkout_lock(&cwd).lock_owned().await,
             };
             if let Err(error) = crate::git::thread_status::refresh_thread(&shared, &thread).await {
                 tracing::debug!(%thread, "unable to refresh Git status: {error}");
