@@ -223,6 +223,20 @@ for (const [locale, reason] of [
   });
 }
 
+test("without a local environment the environments page lists only remote machines and the empty state offers a way back", async () => {
+  const app = await open("./RemoteOnlyHarness.tsx", { ...wide, storage: { locale: "en" } });
+  await app.waitFor("id:env-map");
+  await app.waitFor("id:env-map-details >> id:env-remote-studio");
+  expect(app.shows("id:env-map-node-local")).toBe(false);
+  expect(app.shows("id:harness-local-details")).toBe(false);
+  await app.press("id:env-show-list");
+  await app.waitFor("id:env-list");
+  expect(app.shows("id:harness-local-details")).toBe(false);
+  await app.waitFor("id:computer-off >> text:This computer is off");
+  expect(app.shows("id:computer-off-settings")).toBe(true);
+  expect(app.shows("id:computer-off-add")).toBe(true);
+});
+
 test("the environment map shows route states and opens the selected environment details", async () => {
   const app = await open("./EnvironmentHarness.tsx", { ...wide, storage: { locale: "en" } });
   await app.waitFor("id:env-map");
