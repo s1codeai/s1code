@@ -25,7 +25,7 @@ test("expanding Worked for in a short thread keeps the line in place and opens t
 });
 
 test("expanding a visible Worked for while pinned to the bottom keeps the line in place", async () => {
-  const app = await open("./App.tsx", { width: 1000, height: 400, storage: {} });
+  const app = await open("./App.tsx", { width: 1000, height: 340, storage: {} });
   await app.waitFor("id:worked", { timeout: 10000 });
   await app.waitUntil(() => app.viewStyle("id:fade-top")?.opacity === 1 && app.viewStyle("id:fade-bottom")?.opacity === 0);
   const list = app.layout("id:conversation");
@@ -43,15 +43,16 @@ test("expanding a visible Worked for while pinned to the bottom keeps the line i
   expect(Math.abs(top(app, "id:worked") - before)).toBeLessThan(1);
 });
 
-test("a completed live turn is pinned to its final files", async () => {
+test("a completed live turn is pinned to the end of its answer", async () => {
   const app = await open("./App.tsx", { ...tall, storage: {} });
-  await app.waitFor("id:file-list", { timeout: 15000 });
-  await app.wait(300);
+  await app.waitFor("id:copy-answer", { timeout: 15000 });
+  await app.waitUntil(() => app.viewStyle("id:fade-bottom")?.opacity === 0);
   const list = app.layout("id:conversation");
-  const files = app.layout("id:file-list");
-  if (!list || !files) throw new Error("conversation or file list missing");
-  expect(files.y + files.height).toBeLessThanOrEqual(list.y + list.height + 1);
-  expect(files.y).toBeGreaterThan(list.y);
+  const footer = app.layout("id:copy-answer");
+  if (!list || !footer) throw new Error("conversation or answer footer missing");
+  expect(footer.y + footer.height).toBeLessThanOrEqual(list.y + list.height + 1);
+  expect(footer.y).toBeGreaterThan(list.y);
+  expect(app.count("id:file-list")).toBe(0);
 });
 
 test("edge fades show only where content is scrolled beyond the edge", async () => {
@@ -69,12 +70,43 @@ test("edge fades show only where content is scrolled beyond the edge", async () 
 
 test("a long draft leaves the previous reply readable in a short window", async () => {
   const app = await open("./App.tsx", { width: 600, height: 480, storage: {} });
+  await app.waitFor("id:worked", { timeout: 10000 });
   await app.waitFor("id:composer-input");
   await app.type("id:composer-input", "Document the relevant parser behavior. ".repeat(48));
+  await app.waitUntil(() => (app.layout("id:composer-input")?.height ?? 0) > 24);
   const editor = app.layout("id:composer-input");
   const conversation = app.layout("id:conversation");
   if (!editor || !conversation) throw new Error("composer or conversation missing");
   expect(editor.height).toBeGreaterThan(24);
   expect(editor.height).toBeLessThanOrEqual(160);
   expect(conversation.height).toBeGreaterThan(192);
+});
+
+test("a long streamed answer stays pinned to its end, and sending again brings back a reader who scrolled away", async () => {
+  const app = await open("./App.tsx", { ...short, storage: {} });
+  await app.waitFor("id:worked", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.waitFor("id:new-agent-fake");
+  await app.press("id:new-agent-fake");
+  await app.waitFor("id:picker-search");
+  await app.type("id:picker-search", "markdown");
+  await app.waitFor("id:model-markdown");
+  await app.press("id:model-markdown");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:picker-search", { state: "gone" });
+  await app.type("id:new-input", "Render the sample");
+  await app.press("id:new-send");
+  const atEnd = () => app.viewStyle("id:fade-bottom")?.opacity === 0 && app.viewStyle("id:fade-top")?.opacity === 1;
+  await app.waitFor("id:working", { timeout: 10000 });
+  await app.waitFor("id:copy-answer", { timeout: 20000 });
+  await app.waitUntil(atEnd);
+  expect(app.count("id:working")).toBe(0);
+  await app.scroll("id:conversation", -100000);
+  await app.waitUntil(() => app.viewStyle("id:fade-top")?.opacity === 0 && app.viewStyle("id:fade-bottom")?.opacity === 1);
+  await app.type("id:composer-input", "Render it again");
+  await app.press("id:send");
+  await app.waitFor("id:working", { timeout: 10000 });
+  await app.waitFor("id:working", { state: "gone", timeout: 20000 });
+  await app.waitUntil(atEnd);
 });

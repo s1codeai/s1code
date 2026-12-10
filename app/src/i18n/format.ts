@@ -12,12 +12,19 @@ function pad(value: number): string {
 export function formatDuration(ms: number): string {
   if (ms < 1000) return t("time.milliseconds", { ms: Math.max(0, Math.round(ms)) });
   if (ms < 9950) return t("time.seconds", { s: (ms / 1000).toFixed(1) });
-  const total = Math.round(ms / 1000);
+  return formatSeconds(Math.round(ms / 1000));
+}
+
+function formatSeconds(total: number): string {
   if (total < 60) return t("time.seconds", { s: total });
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   if (hours > 0) return t("time.hoursMinutes", { h: hours, m: pad(minutes) });
   return t("time.minutesSeconds", { m: minutes, s: pad(total % 60) });
+}
+
+export function formatElapsed(ms: number): string {
+  return formatSeconds(Math.max(0, Math.floor(ms / 1000)));
 }
 
 export function formatAge(fromMs: number, nowMs: number, compact = false): string {

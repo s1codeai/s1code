@@ -17,6 +17,9 @@ for (const width of [1180, 420]) {
     await page.setViewportSize({ width, height: 980 });
     const transcript = page.getByTestId("conversation");
     await transcript.getByTestId("worked").first().click();
+    const folded = transcript.locator('[data-testid="trace-segment"][aria-expanded="false"]').filter({ visible: true });
+    await expect(folded.first()).toBeVisible();
+    for (let left = await folded.count(); left > 0; left = await folded.count()) await folded.first().click();
     const editor = page.getByTestId("composer-input");
     const placeholder = await horizontalBounds(editor.getByText("Send a follow-up", { exact: false }).filter({ visible: true }).last());
     const draft = "Check the reading axes";
@@ -24,14 +27,11 @@ for (const width of [1180, 420]) {
     const typed = editor.getByText(draft, { exact: true }).filter({ visible: true });
     await expect(typed).toBeVisible();
     const prose = await horizontalBounds(transcript.getByText(/^The context menu owns/).first());
-    const files = await horizontalBounds(transcript.getByTestId("file-list").first());
     const composer = await horizontalBounds(page.getByTestId("composer-bar"));
     const task = await horizontalBounds(transcript.getByText("Verify sidebar interactions", { exact: true }).first());
     const user = await horizontalBounds(transcript.getByTestId(/^bubble-itm_/).first());
     const send = await horizontalBounds(page.getByTestId("send"));
     const ring = await horizontalBounds(page.getByTestId("context-ring").locator("canvas"));
-    expect(composer.left).toBe(files.left - 13);
-    expect(composer.right).toBe(files.right + 13);
     expect(composer.left).toBe(prose.left - 13);
     expect(composer.right).toBe(user.right + 13);
     expect(ring.center).toBe(send.center);

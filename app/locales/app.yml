@@ -132,10 +132,6 @@ thread.copy:
   en: "Copy"
   zh-CN: "复制"
 
-thread.review:
-  en: "Review"
-  zh-CN: "查看"
-
 thread.filesChanged.one:
   en: "%{count} file changed"
   zh-CN: "%{count} 个文件已更改"
@@ -171,6 +167,10 @@ step.thoughtBriefly:
 step.thinking:
   en: "Thinking"
   zh-CN: "思考中"
+
+step.working:
+  en: "Working for"
+  zh-CN: "已工作"
 
 step.tasks:
   en: "Tasks %{done}/%{total}"

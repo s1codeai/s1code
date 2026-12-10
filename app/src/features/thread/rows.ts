@@ -8,22 +8,20 @@ export function isProviderFailure(item: ItemView): boolean {
 
 export type Gap = 0 | 4 | 8 | 12 | 16 | 24 | 32;
 
-export type FileChange = { path: string; added: number; removed: number; itemIds: string[] };
-
 export type TurnFooter = { itemId: string; endedAt: number };
 
 export type Row =
   | { kind: "worktreeSetup"; key: string; gap: Gap }
   | { kind: "bubble"; key: string; gap: Gap; itemId: string }
   | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; arriving: boolean; open: boolean; itemIds: string[] }
-  | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean }
+  | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean; tail?: true }
   | { kind: "delegation"; key: string; gap: Gap; itemId: string }
   | { kind: "delegates"; key: string; gap: Gap; itemIds: string[]; open: boolean }
-  | { kind: "explored"; key: string; gap: Gap; itemIds: string[]; open: boolean }
+  | { kind: "explored"; key: string; gap: Gap; itemIds: string[]; open: boolean; tail?: true }
   | { kind: "text"; key: string; gap: Gap; itemId: string; footer?: TurnFooter }
   | { kind: "plan"; key: string; gap: Gap; itemId: string }
+  | { kind: "working"; key: string; gap: Gap; startedAt: number }
   | { kind: "thinking"; key: string; gap: Gap }
-  | { kind: "files"; key: string; gap: Gap; turnId: string; files: FileChange[]; footer?: TurnFooter }
   | { kind: "rule"; key: string; gap: Gap; itemId: string };
 
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -58,9 +56,24 @@ function isDelegation(item: ItemView | undefined): boolean {
   return item?.kind === "delegation" || (item?.kind === "generic" && item.action === "delegate");
 }
 
-function compactTool(item: ItemView | undefined): boolean {
-  return !!item && !isDelegation(item) && !isLive(item) && (item.kind === "readSearch" || item.kind === "editDiff" ||
-    item.kind === "execCommand" || item.kind === "generic");
+const isTrace: Record<ItemKind, boolean> = {
+  userMsg: false,
+  proposedPlan: false,
+  question: false,
+  agentMsg: false,
+  contextReset: false,
+  thought: true,
+  plan: false,
+  readSearch: true,
+  editDiff: true,
+  execCommand: true,
+  delegation: false,
+  generic: true,
+  system: false,
+};
+
+function traceItem(item: ItemView | undefined): boolean {
+  return !!item && !isDelegation(item) && isTrace[item.kind];
 }
 
 export function failedItem(item: ItemView): boolean {
@@ -75,24 +88,6 @@ export function isLive(item: ItemView): boolean {
 const turnKey = (turnId: string) => `turn:${turnId}`;
 export const itemKey = (itemId: string) => `item:${itemId}`;
 const exploreKey = (firstId: string) => `explore:${firstId}`;
-
-export function fileChanges(items: ItemView[]): FileChange[] {
-  const byPath = new Map<string, FileChange>();
-  for (const item of items) {
-    if (item.kind !== "editDiff" || item.status !== "completed") continue;
-    const path = item.newPath ?? item.path;
-    const entry = byPath.get(path) ?? { path, added: 0, removed: 0, itemIds: [] };
-    entry.added += item.added;
-    entry.removed += item.removed;
-    entry.itemIds.push(item.itemId);
-    byPath.set(path, entry);
-  }
-  return [...byPath.values()];
-}
-
-function checkpointChanges(files: NonNullable<TurnView["checkpointFiles"]>): FileChange[] {
-  return files.map((file) => ({ path: file.path, added: file.additions, removed: file.deletions, itemIds: [] }));
-}
 
 type Group = { turnId: string; items: ItemView[] };
 
@@ -118,7 +113,7 @@ function groupByTurn(input: RowInput, turns: Map<string, TurnView>): Group[] {
 }
 
 function endsWithFooter(row: Row): boolean {
-  return (row.kind === "text" || row.kind === "files") && row.footer !== undefined;
+  return row.kind === "text" && row.footer !== undefined;
 }
 
 function rowGap(previous: Row | undefined, kind: Row["kind"], newTurn: boolean): Gap {
@@ -127,7 +122,8 @@ function rowGap(previous: Row | undefined, kind: Row["kind"], newTurn: boolean):
   if (previous.kind === "rule") return 16;
   if (newTurn) return endsWithFooter(previous) ? 4 : 32;
   if (previous.kind === "bubble") return kind === "bubble" ? 8 : 24;
-  if (kind === "files") return 12;
+  if (previous.kind === "working") return kind === "text" || kind === "plan" ? 16 : 8;
+  if (kind === "thinking") return previous.kind === "text" || previous.kind === "plan" ? 12 : 8;
   if (previous.kind === "worked") return !previous.open && kind === "text" ? 16 : 8;
   if (kind === "text" || kind === "plan") return 16;
   if (previous.kind === "text" || previous.kind === "plan") return 12;
@@ -159,7 +155,7 @@ function processRows(
   builder: Builder,
   items: ItemView[],
   isToggled: (key: string) => boolean,
-  mode: "live" | "history" | "delegations",
+  mode: "grouped" | "flat" | "delegations",
   keep: (item: ItemView) => boolean = () => true,
 ) {
   const shown = (item: ItemView | undefined) => !!item && isDelegation(item) && (mode !== "delegations" || keep(item));
@@ -174,10 +170,10 @@ function processRows(
     }
     const grouped = delegate
       ? shown(items[index + 1])
-      : mode === "live" && compactTool(current) && compactTool(items[index + 1]);
+      : mode === "grouped" && traceItem(current) && traceItem(items[index + 1]);
     if (grouped) {
       let end = index + 1;
-      while (delegate ? shown(items[end + 1]) : compactTool(items[end + 1])) end++;
+      while (delegate ? shown(items[end + 1]) : traceItem(items[end + 1])) end++;
       const run = items.slice(index, end + 1);
       const key = delegate ? `delegates:${current.itemId}` : exploreKey(current.itemId);
       const open = delegate ? !isToggled(key) : isToggled(key);
@@ -198,6 +194,46 @@ function processRows(
     else if (current.kind === "proposedPlan") builder.add({ kind: "plan", key: `plan:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "contextReset") builder.add({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
     index += 1;
+  }
+}
+
+function settled(item: ItemView | undefined): boolean {
+  return !item || failedItem(item) || item.status === "cancelled";
+}
+
+function showsProgress(row: Row | undefined, item: RowInput["item"], active: (entry: ItemView) => boolean): boolean {
+  if (!row) return false;
+  switch (row.kind) {
+    case "text":
+      return item(row.itemId)?.status === "running";
+    case "step": {
+      const value = item(row.itemId);
+      if (!traceItem(value)) return !!value && value.kind !== "plan" && isLive(value);
+      if (settled(value)) return false;
+      row.tail = true;
+      return true;
+    }
+    case "explored":
+      if (settled(item(row.itemIds.at(-1) ?? ""))) return false;
+      row.tail = true;
+      return true;
+    case "delegation": {
+      const value = item(row.itemId);
+      return !!value && active(value);
+    }
+    case "delegates":
+      return row.itemIds.some((id) => {
+        const value = item(id);
+        return !!value && active(value);
+      });
+    case "worktreeSetup":
+    case "bubble":
+    case "worked":
+    case "plan":
+    case "working":
+    case "thinking":
+    case "rule":
+      return false;
   }
 }
 
@@ -230,20 +266,19 @@ export function buildRows(input: RowInput): Row[] {
         durationMs: Math.max(0, (turn.endedAt ?? turn.startedAt) - turn.startedAt),
         open,
       });
-      processRows(builder, process, input.isToggled, open ? "history" : "delegations", active);
+      const view = process.every(traceItem) ? "flat" : "grouped";
+      processRows(builder, process, input.isToggled, open ? view : "delegations", active);
+    } else if (turn && !ended) {
+      builder.add({ kind: "working", key: turnKey(turn.turnId), startedAt: turn.startedAt });
+      processRows(builder, process, input.isToggled, "grouped");
+      if (!showsProgress(builder.rows.at(-1), input.item, active)) builder.add({ kind: "thinking", key: `thinking:${group.turnId}` });
     } else {
-      processRows(builder, process, input.isToggled, "live");
-      const running = turn !== undefined && !ended;
-      const busy = rest.some((i) => i.kind !== "plan" && isLive(i));
-      if (running && !busy) builder.add({ kind: "thinking", key: `thinking:${group.turnId}` });
+      processRows(builder, process, input.isToggled, "grouped");
     }
     for (const plan of plans) builder.add({ kind: "plan", key: `plan:${plan.itemId}`, itemId: plan.itemId });
-    const files = turn?.checkpointFiles ? checkpointChanges(turn.checkpointFiles) : fileChanges(rest);
-    const listed = ended && files.length > 0;
     const footer = final && turn?.endedAt ? { footer: { itemId: final.itemId, endedAt: turn.endedAt } } : {};
-    if (final) builder.add({ kind: "text", key: `text:${final.itemId}`, itemId: final.itemId, ...(listed ? {} : footer) });
+    if (final) builder.add({ kind: "text", key: `text:${final.itemId}`, itemId: final.itemId, ...footer });
     if (outcome) builder.add({ kind: "step", key: `step:${outcome.itemId}`, itemId: outcome.itemId, nested: false });
-    if (listed) builder.add({ kind: "files", key: `files:${group.turnId}`, turnId: group.turnId, files, ...footer });
   }
   return builder.rows;
 }

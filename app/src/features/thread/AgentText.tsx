@@ -39,7 +39,7 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter }) {
   const value = () => scope.item(props.itemId);
   const root = () => rootOf(scope.thread());
   return (
-    <View class="w-full gap-1" {...turnHover(scope, () => value()?.turnId)}>
+    <View testID={scopedTestId(scope, "answer-row")} class="w-full gap-1" {...turnHover(scope, () => value()?.turnId)}>
       <View testID={scopedTestId(scope, `answer-${props.itemId}`)} class="w-full">
         <Markdown
           text={tagInternalLinks(value()?.text ?? "", root())}

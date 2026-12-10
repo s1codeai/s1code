@@ -22,7 +22,7 @@ import { searchOpen } from "../../shared/dialogs";
 import { persist } from "../../shared/feedback";
 import { openFileInWorkbench, selectedFile } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
-import { DiffCounts } from "../thread/FileList";
+import { DiffCounts } from "../../shared/DiffCounts";
 import { baseName } from "../thread/paths";
 import {
   baseFor,
