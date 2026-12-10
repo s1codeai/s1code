@@ -80,7 +80,7 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r14「v0.1 发布与全平台移植」**（草案，待开发者采纳，2026-12-09）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 122/155，进行中 8。
+**窗口内总进度**：🔄 进行中 · 已完成 122/155，进行中 9。
 
 ### 执行顺序
 
@@ -94,7 +94,7 @@
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 自动化轨道 | 第 2–5 周（12-08 → 01-04） | M6 | ✅ 已完成 · 已完成 9/9 |
 | [M3a：远程客户端：WebSocket、配对、Noise、Tailscale](#m3a远程客户端websocket配对noisetailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | ✅ 已完成 · 已完成 8/8 |
 | [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | 🔄 进行中 · 已完成 6/7，进行中 1 |
-| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | 🔄 进行中 · 已完成 4/12，进行中 4 |
+| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | 🔄 进行中 · 已完成 4/12，进行中 5 |
 | [M17：全平台：Windows 与 Linux 桌面](#m17全平台windows-与-linux-桌面) | 窗口之后 | 窗口之后 | M3a | ⬜ 未开始 · 已完成 0/7 |
 | [M12：右侧工作台：详情卡、五类面板与工具视图](#m12右侧工作台详情卡五类面板与工具视图) | 界面轨道 | 第 1 周（12-01 → 12-07） | M2、M11 | ✅ 已完成 · 已完成 10/10 |
 | [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 1–6 周（12-01 → 01-11） | M11 | 🔄 进行中 · 已完成 13/15，进行中 1 |
@@ -421,7 +421,7 @@ flowchart LR
 
 ### M4b：打包、常驻与一键更新
 
-**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：🔄 进行中 · 已完成 4/12，进行中 4
+**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：🔄 进行中 · 已完成 4/12，进行中 5
 
 **目标。** s1code 以签名的 macOS 应用发布并自动升级；客户端照 T3 一键更新所有已连接机器上的 Agent CLI、Daemon 与本机应用，Daemon 失败自动回滚。
 
@@ -430,7 +430,7 @@ flowchart LR
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
 | ✅ 已完成 | `M4b.1` | **签名的 macOS 应用**：Developer ID 签名与公证的 macOS 应用，`nsh package` 产物经 CI 发布到 GitHub Releases<br>[PR](https://github.com/s1codeai/s1code/pull/84)<br>备注：Developer ID 签名与 Apple 公证装订已配置并随 v0.1.0 发布 | M | CI、scripts |
-| ⬜ 未开始 | `M4b.2` | **应用自更新与通道**：`nsh-updater` 的 `github` 源加公钥：`stable` 与 `nightly` 两个通道、签名 `latest.json`、增量补丁与 `.nshpkg` 代码包；关于页切换通道、查看更新说明；应用升级后按包内版本重启本机 Daemon<br>备注：依赖 M4b.1 的 Developer ID | M | CI、N、A |
+| 🔄 进行中 | `M4b.2` | **应用自更新与通道**：`nsh-updater` 的 `github` 源加公钥：`stable` 与 `nightly` 两个通道、签名 `latest.json`、增量补丁与 `.nshpkg` 代码包；关于页切换通道、查看更新说明；应用升级后按包内版本重启本机 Daemon<br>备注：t3/b2c8c96b | M | CI、N、A |
 | ⬜ 未开始 | `M4b.3` | **Keychain 存储私钥**：Keychain 存储私钥 | S | N |
 | 🔄 进行中 | `M4b.4` | **Daemon launcher 与远程自更新**：照 T3 `serviceLauncher`、`selfUpdate`：GitHub Release 归档下载与 `SHA256SUMS`、签名校验，预检，数据库快照，试运行 `prepared` 握手，持久提交与回滚；`server.update`（含 `stage_only` 与进度事件）与握手结果里的 `update_outcome`<br>备注：t3/remote-updates-installer | L | P、D、C |
 | 🔄 进行中 | `M4b.5` | **一键更新入口与版本兼容**：照 T3 `SidebarUpdatePill`、`UpdateEverythingDialog`、`SidebarUpdateCapsule`：侧栏更新入口、逐机确认框、逐机进度、失败重试、本机应用倒计时与「稍后」；设置里环境、Agent、关于三页的更新动作；版本落后提示<br>备注：t3/remote-updates-installer；维护连接在 t3/update-compat | L | C、N、A |
