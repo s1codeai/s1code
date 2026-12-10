@@ -44,7 +44,7 @@
 
 ## 4. 总体拓扑
 
-- **客户端**：桌面端启动时拉起并托管本机 `s1-daemon`（已在运行则复用），同时可连接任意多个远程 Daemon（称为环境）。关闭窗口不中断任何任务。
+- **客户端**：桌面端启动时拉起并托管本机 `s1-daemon`（已在运行则复用），同时可连接任意多个远程 Daemon（称为环境）。关闭窗口不中断任何任务。「本地环境」关闭时桌面端不连接也不拉起本机 Daemon，只恢复远程环境（见 [设置 §3.8](./SETTINGS.md)）。
 - **`s1-daemon`**：单二进制，负责 Agent 进程生命周期、归一化、本机编排调度（§8）、权限裁决与 SQLite 持久化。
 - **`S1 Connect`**：中继处理账号和环境授权。会话流量经过独立的 `Cloudflare Tunnel`。
 
@@ -456,7 +456,9 @@ Agent 进程随 Daemon 一起结束（Claude 由看护脚本在 Daemon 退出后
 | `pending` 的权限请求 | 标记 `expired`，界面明确提示 |
 | 队列中的消息 | 保留，Thread 恢复可用后继续发送 |
 
-主动重启走 `daemon.restart`：由服务 launcher 或以 `serve --supervised` 启动的 Daemon 才接受，否则回 `restart_unsupported`，`daemon.info` 的 `restart_unavailable` 同样给出这个错误码，设置页据此禁用按钮并说明原因。接受后 Daemon 先回复，再关闭所有连接，以退出码 `75` 结束；Web 预览的看护进程（`scripts/web-daemon.mjs`）见到 `75` 就重新拉起，macOS 客户端在重连时自己重新拉起 Daemon（`crates/s1-client-core/src/net/launch.rs` 以 `--supervised` 启动）。客户端重连后重取 `daemon.info`，显示新的 PID。
+主动重启走 `daemon.restart`：由服务 launcher 或以 `serve --supervised` 启动的 Daemon 才接受，否则回 `restart_unsupported`，`daemon.info` 的 `restart_unavailable` 同样给出这个错误码，设置页据此禁用按钮并说明原因。接受后 Daemon 先回复，再关闭所有连接，以退出码 `75` 结束；Web 预览的看护进程（`scripts/web-daemon.mjs`）见到 `75` 就重新拉起，macOS 客户端在重连时自己重新拉起 Daemon（`crates/s1-client-core/src/net/launch.rs` 以 `--supervised` 启动）。客户端重连后重取 `daemon.info`。
+
+关闭「本地环境」走 `daemon.stop`：同样先回复，再取消运行中的轮次、关闭终端、远程监听器和 Connect 隧道，以退出码 `0` 结束，看护进程和客户端都不会重新拉起；客户端在发请求前先停止本机连接的重连。作为服务运行的 Daemon 回 `stop_unsupported`，`daemon.info` 的 `stop_unavailable` 给出同一个错误码，客户端保留服务、照常关闭本地环境。
 
 通过 `service install` 安装的 `systemd` 或 `launchd` 服务启动固定的 launcher。已有服务重跑安装命令后切换到这条路径。launcher 持有独占锁，只有它写入 `runtime/service-state.json`。Daemon 按指定版本下载 GitHub Release 归档，验证已签名的 `SHA256SUMS`，再启动候选二进制以只读方式核对数据库和 launcher 协议。预检成功才原子发布 `runtime/versions/<version>/`。单独暂存只走到这一步。
 
