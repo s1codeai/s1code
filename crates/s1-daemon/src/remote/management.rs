@@ -2,8 +2,8 @@ use super::*;
 use s1_protocol::{
     ErrorCode, Op, RpcError,
     ops::{
-        AccessGet, DeviceRevoke, DevicesList, Empty, OtherSessionsRevoke, PairIssue, PairRevoke,
-        SessionRevoke,
+        AccessGet, ConnectProof, DeviceRevoke, DevicesList, Empty, NetworkAccessConfigure,
+        OtherSessionsRevoke, PairIssue, PairRevoke, SessionRevoke,
     },
 };
 
@@ -101,20 +101,18 @@ pub(crate) async fn admin(
     use s1_protocol::ops::ServeConfigure;
     let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
     match request.op.as_str() {
-        s1_protocol::ops::ConnectProof::NAME => {
-            let p = request.params::<s1_protocol::ops::ConnectProof>()?;
-            serde_json::to_value(origin.connect.link_proof(
-                engine,
-                origin,
-                &p.relay,
-                &p.challenge,
-            )?)
+        ConnectProof::NAME => {
+            let p = request.params::<ConnectProof>()?;
+            let proof = origin
+                .connect
+                .link_proof(engine, origin, &p.relay, &p.challenge)?;
+            serde_json::to_value(proof)
         }
         s1_protocol::ops::ConnectInstall::NAME => {
             let config = request.params::<s1_protocol::ops::ConnectInstall>()?;
             let relay = config.relay_issuer.clone();
             let _gate = origin.connect.gate.lock().await;
-            origin.connect.install(origin, &relay, config)?;
+            origin.connect.install(engine, origin, &relay, config)?;
             serde_json::to_value(Empty {})
         }
         s1_protocol::ops::ConnectHost::NAME => {
@@ -139,6 +137,17 @@ pub(crate) async fn admin(
             )
             .await?;
             serde_json::to_value(grant)
+        }
+        NetworkAccessConfigure::NAME => {
+            if caller.is_some() {
+                return Err(ErrorCode::LocalOwnerRequired.into());
+            }
+            if let Some(code) = engine.restart_unavailable() {
+                return Err(code.into());
+            }
+            let options = request.params::<NetworkAccessConfigure>()?;
+            origin.network_access.configure(options.enabled)?;
+            serde_json::to_value(Empty {})
         }
         ServeConfigure::NAME => {
             if caller.is_some() {
@@ -204,6 +213,14 @@ fn snapshot(
         .map_err(rpc_error)?;
     snapshot.endpoints = origin.share_endpoints(engine).map_err(rpc_error)?.1;
     snapshot.can_configure_serve = caller.is_none();
+    snapshot.network_access = origin
+        .network_access
+        .snapshot(
+            origin.address,
+            origin.dual_stack,
+            caller.is_none() && engine.restart_unavailable().is_none(),
+        )
+        .map_err(RpcError::internal)?;
     let sockets = origin.sockets.locked();
     for client in &mut snapshot.clients {
         client.connected = sockets.contains_key(&client.id);

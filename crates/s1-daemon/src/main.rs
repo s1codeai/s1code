@@ -41,13 +41,13 @@ enum Cmd {
         dev_ws: bool,
         #[arg(long)]
         supervised: bool,
-        #[arg(long, env = "S1_REMOTE_BIND", default_value = "127.0.0.1:0")]
-        remote_bind: std::net::SocketAddr,
+        #[arg(long, env = "S1_REMOTE_BIND")]
+        remote_bind: Option<std::net::SocketAddr>,
     },
     #[command(hide = true)]
     ServiceLauncher {
-        #[arg(long, env = "S1_REMOTE_BIND", default_value = "127.0.0.1:0")]
-        remote_bind: std::net::SocketAddr,
+        #[arg(long, env = "S1_REMOTE_BIND")]
+        remote_bind: Option<std::net::SocketAddr>,
     },
     #[command(hide = true)]
     ServicePreflight {
@@ -355,7 +355,7 @@ async fn serve(
     home: &Path,
     socket: &Path,
     supervised: bool,
-    remote_bind: std::net::SocketAddr,
+    remote_bind: Option<std::net::SocketAddr>,
     #[cfg(all(debug_assertions, feature = "dev-ws"))] access: Option<dev_ws::Access>,
 ) -> anyhow::Result<ExitCode> {
     std::fs::create_dir_all(home)?;
@@ -380,7 +380,7 @@ async fn serve_until_shutdown(
     home: &Path,
     socket: &Path,
     supervised: bool,
-    remote_bind: std::net::SocketAddr,
+    remote_bind: Option<std::net::SocketAddr>,
     service: Option<Arc<update::ServiceChild>>,
     #[cfg(all(debug_assertions, feature = "dev-ws"))] access: Option<dev_ws::Access>,
 ) -> anyhow::Result<ExitCode> {

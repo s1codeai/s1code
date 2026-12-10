@@ -501,6 +501,7 @@ op_table! {
     ConnectInstall = "connect.install": crate::connect::Link => Empty;
     ConnectHost = "connect.host": crate::connect::HostAction => crate::connect::HostStatus;
     PairIssue = "remote.pair": crate::remote::PairOptions => crate::remote::PairingGrant;
+    NetworkAccessConfigure = "remote.network_access.configure": crate::remote::NetworkAccessOptions => Empty;
     ServeConfigure = "remote.serve.configure": crate::remote::ServeOptions => Empty;
     AccessGet = "remote.access": Empty => crate::remote::AccessSnapshot;
     PairRevoke = "remote.link.revoke": crate::remote::DeviceRef => Empty;

@@ -204,20 +204,23 @@ pub(crate) fn service_child(
     program: &Path,
     home: &Path,
     socket: &Path,
-    bind: std::net::SocketAddr,
+    bind: Option<std::net::SocketAddr>,
     context_variable: &str,
     context: &str,
     channel: std::os::unix::net::UnixStream,
 ) -> io::Result<Child> {
     let channel: std::os::fd::OwnedFd = channel.into();
-    Command::new(program)
+    let mut command = Command::new(program);
+    command
         .arg("--home")
         .arg(home)
         .arg("--socket")
         .arg(socket)
-        .arg("serve")
-        .arg("--remote-bind")
-        .arg(bind.to_string())
+        .arg("serve");
+    if let Some(bind) = bind {
+        command.arg("--remote-bind").arg(bind.to_string());
+    }
+    command
         .env(context_variable, context)
         .stdin(Stdio::from(channel))
         .process_group(0)

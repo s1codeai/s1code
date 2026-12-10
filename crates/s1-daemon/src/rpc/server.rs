@@ -32,6 +32,7 @@ pub(crate) const SESSION_OPS: &[&str] = &[
     s1_protocol::ops::PairIssue::NAME,
     s1_protocol::ops::AccessGet::NAME,
     s1_protocol::ops::ServeConfigure::NAME,
+    s1_protocol::ops::NetworkAccessConfigure::NAME,
     s1_protocol::ops::PairRevoke::NAME,
     s1_protocol::ops::SessionRevoke::NAME,
     s1_protocol::ops::OtherSessionsRevoke::NAME,
@@ -260,6 +261,7 @@ impl Client {
             | s1_protocol::ops::ConnectHost::NAME
             | s1_protocol::ops::PairIssue::NAME
             | s1_protocol::ops::AccessGet::NAME
+            | s1_protocol::ops::NetworkAccessConfigure::NAME
             | s1_protocol::ops::ServeConfigure::NAME
             | s1_protocol::ops::PairRevoke::NAME
             | s1_protocol::ops::SessionRevoke::NAME

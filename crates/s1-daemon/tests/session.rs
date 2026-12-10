@@ -43,7 +43,6 @@ mod loopback;
 
 struct Daemon {
     runtime: Option<Runtime>,
-    #[cfg(unix)]
     remote: std::net::SocketAddr,
 }
 
@@ -53,6 +52,16 @@ impl Daemon {
     }
 
     fn start_with(db: &Path, socket: &Path, launcher: Arc<Launcher>) -> Self {
+        Self::start_configured(db, socket, launcher, None, false)
+    }
+
+    fn start_configured(
+        db: &Path,
+        socket: &Path,
+        launcher: Arc<Launcher>,
+        bind: Option<std::net::SocketAddr>,
+        supervised: bool,
+    ) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -69,27 +78,106 @@ impl Daemon {
                 "test",
                 s1_daemon::clock::Clock::fixed(std::time::SystemTime::now()),
             );
+            engine.set_supervised(supervised);
             engine.recover().unwrap();
             engine.refresh_agents().await;
             engine.start_mcp().await.unwrap();
-            let address = s1_daemon::remote::listen(
-                engine.clone(),
-                ([127, 0, 0, 1], 0).into(),
-                db.parent().unwrap(),
-            )
-            .await
-            .unwrap();
+            let address = s1_daemon::remote::prepare(&engine, bind, db.parent().unwrap())
+                .await
+                .unwrap()
+                .activate(engine.clone());
             ready.send(address).unwrap();
             server::serve(engine, listener).await;
         });
         let remote = started.recv_timeout(Duration::from_secs(10)).unwrap();
-        let _ = remote;
         Self {
             runtime: Some(runtime),
-            #[cfg(unix)]
             remote,
         }
     }
+}
+
+#[tokio::test]
+async fn network_access_survives_restart_preserving_the_port_and_explicit_bind() {
+    use s1_protocol::ops::{AccessGet, Empty, NetworkAccessConfigure};
+    use s1_protocol::remote::NetworkAccessOptions;
+    let home = tempfile::tempdir().unwrap();
+    let socket = home.path().join("d.sock");
+    let db = home.path().join("db");
+    let start = |bind, supervised| {
+        Daemon::start_configured(
+            &db,
+            &socket,
+            common::fake_launcher(Duration::ZERO),
+            bind,
+            supervised,
+        )
+    };
+    let connect = || async {
+        let (client, _events) = s1_client_core::net::DaemonClient::connect(&socket)
+            .await
+            .unwrap();
+        client.hello("test").await.unwrap();
+        client
+    };
+    let status = async |client: &s1_client_core::net::DaemonClient| {
+        let s = client
+            .request::<AccessGet>(&Empty {})
+            .await
+            .unwrap()
+            .network_access;
+        (s.enabled, s.active, s.locked)
+    };
+    let daemon = start(None, true);
+    let client = connect().await;
+    let port = daemon.remote.port();
+    assert!(daemon.remote.ip().is_loopback());
+    assert_eq!(status(&client).await, (false, false, false));
+    client
+        .request::<NetworkAccessConfigure>(&NetworkAccessOptions { enabled: true })
+        .await
+        .unwrap();
+    assert_eq!(status(&client).await, (true, false, false));
+    drop((client, daemon));
+    let daemon = start(None, true);
+    let client = connect().await;
+    assert!(daemon.remote.ip().is_unspecified());
+    assert_eq!(daemon.remote.port(), port);
+    assert_eq!(status(&client).await, (true, true, false));
+    drop((client, daemon));
+    let daemon = start(Some(([127, 0, 0, 1], 0).into()), true);
+    let client = connect().await;
+    assert_eq!(status(&client).await, (true, false, true));
+    let disable = NetworkAccessOptions { enabled: false };
+    assert_eq!(
+        client
+            .request::<NetworkAccessConfigure>(&disable)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InvalidParams
+    );
+    drop((client, daemon));
+    let daemon = start(None, true);
+    let client = connect().await;
+    client
+        .request::<NetworkAccessConfigure>(&disable)
+        .await
+        .unwrap();
+    assert_eq!(status(&client).await, (false, true, false));
+    drop((client, daemon));
+    let daemon = start(None, false);
+    let client = connect().await;
+    assert_eq!(status(&client).await, (false, false, true));
+    assert_eq!(daemon.remote.port(), port);
+    assert_eq!(
+        client
+            .request::<NetworkAccessConfigure>(&NetworkAccessOptions { enabled: true })
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::RestartUnsupported
+    );
 }
 
 impl Drop for Daemon {
@@ -956,6 +1044,24 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         (client, events)
     };
     let (viewer, mut events) = connect().await;
+    assert!(
+        viewer
+            .request::<s1_protocol::ops::AccessGet>(&s1_protocol::ops::Empty {})
+            .await
+            .unwrap()
+            .network_access
+            .locked
+    );
+    assert_eq!(
+        viewer
+            .request::<s1_protocol::ops::NetworkAccessConfigure>(
+                &s1_protocol::remote::NetworkAccessOptions { enabled: true }
+            )
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::LocalOwnerRequired
+    );
     remote_link.set_online(false).await;
     assert!(events.recv().await.is_none());
     assert!(viewer.hello("peer").await.is_err());
@@ -1481,30 +1587,29 @@ async fn check_maintenance_admission(http: &reqwest::Client, origin: &str, token
 #[tokio::test]
 async fn saved_direct_and_connect_routes_fail_over_and_resume_the_preferred_socket() {
     use s1_client_core::net::{remote, remote_channel, with_application_home};
-    use std::process::Stdio;
-    use tokio::io::{AsyncBufReadExt, BufReader};
     #[derive(serde::Deserialize)]
     struct Fixture {
         viewer: std::path::PathBuf,
         connect: String,
         link: String,
     }
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/connect/peers.mjs");
-    let mut fixture = tokio::process::Command::new("node")
-        .arg(script)
-        .env("S1_CONNECT_TEST_BINARY", env!("CARGO_BIN_EXE_s1-daemon"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let control = fixture.stdin.take().unwrap();
-    let mut lines = BufReader::new(fixture.stdout.take().unwrap()).lines();
-    let line = tokio::time::timeout(Duration::from_secs(30), lines.next_line())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    let info: Fixture = serde_json::from_str(&line).unwrap();
+    let Ok(fixture) = std::env::var("S1_CONNECT_ROUTE_FIXTURE") else {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/connect/peers.mjs");
+        let status = tokio::process::Command::new("node")
+            .arg(script)
+            .arg(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "saved_direct_and_connect_routes_fail_over_and_resume_the_preferred_socket",
+            ])
+            .env("S1_CONNECT_TEST_BINARY", env!("CARGO_BIN_EXE_s1-daemon"))
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+        return;
+    };
+    let info: Fixture = serde_json::from_str(&fixture).unwrap();
     let link = url::Url::parse(&info.link).unwrap();
     let target = link.socket_addrs(|| None).unwrap()[0];
     let (direct, address) = loopback::Loopback::tcp(target).await;
@@ -1572,6 +1677,4 @@ async fn saved_direct_and_connect_routes_fail_over_and_resume_the_preferred_sock
         let _ = task.await;
     })
     .await;
-    drop(control);
-    assert!(fixture.wait().await.unwrap().success());
 }

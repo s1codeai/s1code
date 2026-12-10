@@ -102,7 +102,7 @@ fn systemd_unit_preserves_paths_and_limits_crash_restarts() {
     let unit = service.unit.render(&service.manager.kind, "").unwrap();
     assert!(unit.contains("Environment=\"S1_HOME="));
     assert!(unit.contains("data & <test> 50%%\"\n"));
-    assert!(unit.contains("S1_REMOTE_BIND=127.0.0.1:0"));
+    assert!(!unit.contains("S1_REMOTE_BIND"));
     assert!(unit.contains("ExecStart=\":/"));
     assert!(unit.contains("50%%/runtime/s1-launcher\" --socket \""));
     assert!(unit.contains(r#"a \"quoted\" ${path} %%s.sock" service-launcher"#));
@@ -326,6 +326,13 @@ async fn durable_bind_and_linger_survive_service_reinstall() {
     for kind in [Manager::Systemd, launchd()] {
         let (tmp, mut service) = fixture(kind);
         fs::write(tmp.path().join("no-linger"), "").unwrap();
+        assert!(
+            !service
+                .unit
+                .render(&service.manager.kind, "")
+                .unwrap()
+                .contains("S1_REMOTE_BIND")
+        );
         service.unit.remote_bind = Some("0.0.0.0:0".parse().unwrap());
         service.apply(ServiceCommand::Install).await.unwrap();
         service.unit.remote_bind = None;

@@ -444,6 +444,17 @@ impl Client {
         live::remote::forget(env_id).await
     }
 
+    pub async fn set_network_access(env_id: String, enabled: bool) -> ActionResult {
+        match rpc::call::<s1_protocol::ops::NetworkAccessConfigure>(
+            &env_id,
+            &s1_protocol::remote::NetworkAccessOptions { enabled },
+        )
+        .await
+        {
+            Ok(_) => actions::restart_daemon(&env_id).await,
+            Err(e) => ActionResult::failed(e.code),
+        }
+    }
     pub async fn set_tailscale_serve(
         env_id: String,
         enabled: bool,

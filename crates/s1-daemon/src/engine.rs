@@ -196,7 +196,7 @@ impl Engine {
             .store(supervised, std::sync::atomic::Ordering::Relaxed);
     }
 
-    fn restart_unavailable(&self) -> Option<ErrorCode> {
+    pub(crate) fn restart_unavailable(&self) -> Option<ErrorCode> {
         (!self.supervised.load(std::sync::atomic::Ordering::Relaxed))
             .then_some(ErrorCode::RestartUnsupported)
     }

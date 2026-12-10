@@ -89,7 +89,7 @@ pub(crate) enum Command {
 
 pub(crate) async fn run(home: &Path, socket: &Path, args: Args) -> anyhow::Result<()> {
     if let Some(address) = args.address {
-        let relay = std::env::var("S1CODE_RELAY_URL").unwrap_or_else(|_| BUILT_IN_RELAY.into());
+        let relay = account::configured_relay()?;
         if let Some(record) = enrollment::create(home, &relay, &address).await? {
             let service = ensure_polling(home, socket).await;
             print_request(&record, args.json, Some(&service));
@@ -292,4 +292,31 @@ async fn disconnect(home: &Path, socket: &Path, storage: &Storage) -> anyhow::Re
         println!("{}", serde_json::json!({"tunnel":tunnel}));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn device_commands_accept_hyphen_leading_thumbprints() {
+        let thumbprint = format!("-0{}", "a".repeat(41));
+        for command in ["approve", "deny", "revoke"] {
+            let cli =
+                crate::Cli::try_parse_from(["s1-daemon", "connect", command, &thumbprint]).unwrap();
+            let crate::Cmd::Connect(Args {
+                command: Some(action),
+                ..
+            }) = cli.command
+            else {
+                panic!("expected a Connect device command")
+            };
+            let key = match action {
+                Command::Approve { key } | Command::Deny { key } | Command::Revoke { key } => key,
+                _other => panic!("expected a device key"),
+            };
+            assert_eq!(key, thumbprint);
+        }
+    }
 }

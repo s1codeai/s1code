@@ -24,7 +24,10 @@ fn access(op: &str) -> Option<Access> {
         ConnectInstall::NAME | ConnectProof::NAME => Access::Scope(RelayConfigure),
         ConnectWait::NAME => Access::Scope(RelayRead),
         ConnectHost::NAME => Access::Connect,
-        ServeConfigure::NAME | DeviceRevoke::NAME | DaemonRestart::NAME => Access::Owner,
+        NetworkAccessConfigure::NAME
+        | ServeConfigure::NAME
+        | DeviceRevoke::NAME
+        | DaemonRestart::NAME => Access::Owner,
         EnvSubscribe::NAME
         | AgentList::NAME
         | AgentWorkspaceCatalog::NAME

@@ -151,6 +151,15 @@ const HOMES: &[Home] = &[
         fix: "start the managed tunnel through the connector process helper",
     },
     Home {
+        name: "daemon-network-access-preference",
+        pattern: r#""network-access\.json""#,
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/remote/network_access.rs"],
+        fix: "use the daemon network access preference to resolve and persist the listener setting",
+    },
+    Home {
         name: "connect-built-in-config",
         pattern: r"relay(?:-dev-owner)?\.s1code\.dev|\.clerk\.accounts\.dev",
         scan: &["crates", "app/src", "app/ext/s1-native/src"],

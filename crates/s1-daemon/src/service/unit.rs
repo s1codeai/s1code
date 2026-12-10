@@ -68,7 +68,7 @@ impl Unit {
     pub(super) fn installed_bind(
         manager: &Manager,
         definition: &str,
-    ) -> Result<std::net::SocketAddr> {
+    ) -> Result<Option<std::net::SocketAddr>> {
         let value = definition
             .lines()
             .map(str::trim)
@@ -81,15 +81,15 @@ impl Unit {
                     .and_then(|v| v.strip_suffix("</string>")),
             });
         value
-            .unwrap_or("127.0.0.1:0")
-            .parse()
+            .map(str::parse)
+            .transpose()
             .context("invalid service remote bind")
     }
 
     pub(super) fn render(&self, manager: &Manager, previous: &str) -> Result<String> {
         let bind = self
             .remote_bind
-            .unwrap_or(Self::installed_bind(manager, previous)?);
+            .or(Self::installed_bind(manager, previous)?);
         let home_env = self.home_env(manager)?;
         let launcher = super::update::launcher_path(&self.launch.home);
         let program = path_text(&launcher)?;
@@ -109,7 +109,9 @@ impl Unit {
                         .unwrap_or_default(),
                     log = log.replace('%', "%%"),
                     home_env = home_env,
-                    bind = bind,
+                    bind = bind
+                        .map(|a| format!("\nEnvironment=\"S1_REMOTE_BIND={a}\""))
+                        .unwrap_or_default(),
                 )
             }
             Manager::Launchd { .. } => {
@@ -132,7 +134,9 @@ impl Unit {
                         .unwrap_or_default(),
                     log = xml(log),
                     home_env = home_env,
-                    bind = bind,
+                    bind = bind
+                        .map(|a| format!("\n    <key>S1_REMOTE_BIND</key><string>{a}</string>"))
+                        .unwrap_or_default(),
                 )
             }
         })

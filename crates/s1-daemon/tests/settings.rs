@@ -70,6 +70,30 @@ async fn harness_with_launcher(launcher: Arc<s1_daemon::agent::launcher::Launche
     }
 }
 
+#[tokio::test]
+async fn debug_web_cannot_configure_the_daemon_listener() {
+    use s1_daemon::rpc::server::{Principal, handle_as};
+    use s1_protocol::{ops::NetworkAccessConfigure, remote::NetworkAccessOptions};
+    let h = harness(Duration::ZERO).await;
+    let (client_io, server_io) = tokio::io::duplex(1 << 16);
+    let (close, closed) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(handle_as(
+        h.engine,
+        Connection::new(server_io),
+        Principal::DebugWeb,
+        async { closed.await.unwrap() },
+    ));
+    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("browser").await.unwrap();
+    let error = client
+        .request::<NetworkAccessConfigure>(&NetworkAccessOptions { enabled: true })
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::LocalOwnerRequired);
+    close.send(()).unwrap();
+    task.await.unwrap();
+}
+
 fn create(h: &Harness) -> ThreadCreateParams {
     ThreadCreateParams {
         workspace_strategy: None,

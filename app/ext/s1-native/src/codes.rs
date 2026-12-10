@@ -262,6 +262,7 @@ mirror!(
         LearnedEnvironmentRoute,
         LastEnvironmentRoute,
         RemoteAuthentication,
+        RelayChanged,
         RemoteClockSkew,
         RemoteDns,
         RemoteTls,

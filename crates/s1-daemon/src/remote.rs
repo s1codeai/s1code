@@ -4,6 +4,7 @@ mod dpop;
 mod endpoints;
 mod identity;
 mod management;
+pub(crate) mod network_access;
 pub use connect::{enrollment, unlink_offline};
 pub(crate) use management::admin;
 pub(crate) mod permissions;
@@ -73,6 +74,7 @@ pub struct Origin {
     connect: connect::Host,
     signer: access::Signer,
     serve: tailscale::Serve,
+    network_access: network_access::Preference,
     ssh_targets: std::sync::RwLock<Vec<SshTarget>>,
     pub identity: Identity,
     pub address: SocketAddr,
@@ -89,10 +91,16 @@ pub struct Prepared {
 }
 
 pub async fn listen(engine: Arc<Engine>, bind: SocketAddr, home: &Path) -> io::Result<SocketAddr> {
-    Ok(prepare(&engine, bind, home).await?.activate(engine))
+    Ok(prepare(&engine, Some(bind), home).await?.activate(engine))
 }
 
-pub async fn prepare(engine: &Arc<Engine>, bind: SocketAddr, home: &Path) -> io::Result<Prepared> {
+pub async fn prepare(
+    engine: &Arc<Engine>,
+    explicit: Option<SocketAddr>,
+    home: &Path,
+) -> io::Result<Prepared> {
+    let network_access = network_access::Preference::at(home, explicit);
+    let bind = network_access.bind()?;
     if !endpoints::private(bind.ip()) && !bind.ip().is_unspecified() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -110,6 +118,7 @@ pub async fn prepare(engine: &Arc<Engine>, bind: SocketAddr, home: &Path) -> io:
         ssh_targets: Default::default(),
         signer: access::Signer::load(home)?,
         serve: tailscale::Serve::load(home)?,
+        network_access,
         identity,
         address,
         dual_stack: address.is_ipv6() && is_dual_stack(&listener)?,
