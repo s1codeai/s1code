@@ -50,6 +50,15 @@ for (const locale of ["en", "zh-CN"]) {
   }, 60000);
 }
 
+for (const locale of ["en", "zh-CN"]) {
+  test(`remote-only environments and the empty state in ${locale}`, async () => {
+    const app = await open("../RemoteOnlyHarness.tsx", { width: 1200, height: 1500, storage: { locale } });
+    await app.waitFor("id:env-map");
+    await app.waitFor("id:computer-off");
+    await app.screenshot(`${shots}-remote-only-${locale}.png`);
+  }, 60000);
+}
+
 for (const [name, width, height] of [["compact", 760, 800], ["narrow", 400, 820]] as const) {
   test(`sidebar footer, environments and sharing at ${name} width`, async () => {
     const app = await open("../App.tsx", { width, height, storage: { locale: "en" } });
