@@ -263,6 +263,7 @@ jobs:
           workspaces: |
             . -> target/windows/production
             app/.nsh/rust -> target/windows/production
+            app/ext/s1-native -> target/windows/production
       - id: nsh-cache-win
         uses: actions/cache@v4
         with:
