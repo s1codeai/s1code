@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       app: ${{ steps.detect.outputs.app }}
+      windows: ${{ steps.detect.outputs.windows }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -33,6 +34,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           APP_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|lib/(web-proxy|dev-instance)\.mjs)|app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|xtask/src/(check_app|live_tests|test_ids|source)\.rs$|Cargo\.(toml|lock)$|\.cargo/config\.toml$|\.github/workflows/ci\.yml$)
+          WINDOWS_PATHS: ^(crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$|app/ext/s1-native/|scripts/package-windows\.ps1$|\.github/workflows/ci\.yml$|xtask/)
         run: |
           range=""
           if [ "$EVENT" = pull_request ]; then
@@ -41,13 +43,18 @@ jobs:
             range="$BEFORE HEAD"
           fi
           app=true
+          windows=true
           if [ -n "$range" ] && files=$(git diff --name-only $range); then
             printf '%s\n' "$files"
             if ! printf '%s\n' "$files" | grep -Eq "$APP_PATHS"; then
               app=false
             fi
+            if ! printf '%s\n' "$files" | grep -Eq "$WINDOWS_PATHS"; then
+              windows=false
+            fi
           fi
           echo "app=$app" | tee -a "$GITHUB_OUTPUT"
+          echo "windows=$windows" | tee -a "$GITHUB_OUTPUT"
 
   rust:
     name: Rust
@@ -133,6 +140,8 @@ jobs:
 
   windows:
     name: Windows
+    needs: changes
+    if: needs.changes.outputs.windows != 'false'
     runs-on: windows-latest
     timeout-minutes: 25
     env:
@@ -173,7 +182,8 @@ jobs:
           echo "$RESULTS" | jq -e '
             .changes.result == "success"
             and .rust.result == "success"
-            and .windows.result == "success"
+            and (.windows.result == "success"
+              or (.windows.result == "skipped" and .changes.outputs.windows == "false"))
             and (.app.result == "success"
               or (.app.result == "skipped" and .changes.outputs.app == "false"))
           ' > /dev/null

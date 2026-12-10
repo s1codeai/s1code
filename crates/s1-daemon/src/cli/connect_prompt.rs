@@ -101,9 +101,7 @@ fn open_browser(url: &str) -> std::io::Result<tokio::process::Child> {
     }
     #[cfg(target_os = "windows")]
     {
-        tokio::process::Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .spawn()
+        windows_browser_command(url).spawn()
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
@@ -135,5 +133,40 @@ pub(super) async fn authorize(login: BrowserLogin) -> anyhow::Result<Option<Acco
                 _ => (),
             }
         }
+    }
+}
+
+#[cfg(any(windows, test))]
+fn windows_browser_command(url: &str) -> tokio::process::Command {
+    let program = std::env::var_os("SystemRoot")
+        .map(|root| {
+            std::path::PathBuf::from(root)
+                .join("System32")
+                .join("rundll32.exe")
+        })
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| "rundll32.exe".into());
+    let mut command = tokio::process::Command::new(program);
+    command.args(["url.dll,FileProtocolHandler", url]);
+    command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_browser_launch_preserves_the_full_login_url() {
+        let url = "https://example.com/authorize?client_id=s1&state=abc&port=1234";
+        let command = windows_browser_command(url);
+        let command = command.as_std();
+        assert_eq!(
+            std::path::Path::new(command.get_program()).file_name(),
+            Some(std::ffi::OsStr::new("rundll32.exe"))
+        );
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            ["url.dll,FileProtocolHandler", url]
+        );
     }
 }

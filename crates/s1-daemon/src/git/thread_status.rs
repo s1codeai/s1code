@@ -4,8 +4,10 @@ use std::path::{Path, PathBuf};
 use s1_protocol::RpcError;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::{GitStatus, ProjectSummary, ThreadSummary};
+use tokio::sync::OwnedMutexGuard;
 
 use super::{Git, branch_name, git_failed, repo};
+use crate::forge::pull_requests::Repository;
 use crate::runtime::{Shared, checkout_of};
 use crate::worktree::{directory::real_location, registration};
 
@@ -147,7 +149,11 @@ pub(super) async fn refresh_checkout(
     if let Some(status) = &mut status {
         status.refs_revision = revision;
     }
-    attach_pull_request(shared, git, status.as_mut(), &members).await;
+    if let Some(status) = status.as_mut()
+        && let Some(repo) = pull_request_repository(git, status).await
+    {
+        attach_pull_request(shared, &repo, status, &members).await;
+    }
     let _reservation = shared.checkout_lock(root).lock_owned().await;
     let current = match (observed, &status) {
         (CheckoutHead::Repository(branch), Some(status)) if *branch == status.branch => {
@@ -196,6 +202,14 @@ pub(crate) async fn refresh_thread(
     shared: &Shared,
     id: &ThreadId,
 ) -> Result<Option<GitStatus>, RpcError> {
+    refresh_thread_reserved(shared, id, None).await
+}
+
+pub(crate) async fn refresh_thread_reserved(
+    shared: &Shared,
+    id: &ThreadId,
+    reservation: Option<OwnedMutexGuard<()>>,
+) -> Result<Option<GitStatus>, RpcError> {
     let thread = shared.store.thread(id)?;
     if thread.worktree_removed {
         return Ok(None);
@@ -219,10 +233,10 @@ pub(crate) async fn refresh_thread(
             .into_iter()
             .filter(|member| {
                 !member.worktree_removed
-                    && member.worktree_path.as_deref().is_some_and(|path| {
-                        Path::new(path) == root
-                            || Path::new(path).canonicalize().ok().as_deref() == Some(&root)
-                    })
+                    && member
+                        .worktree_path
+                        .as_deref()
+                        .is_some_and(|path| same_checkout(Path::new(path), &root))
             })
             .collect::<Vec<_>>()
     } else {
@@ -232,7 +246,21 @@ pub(crate) async fn refresh_thread(
     if status.is_none() && fake_status {
         return Ok(shared.store.thread(id)?.git_status);
     }
-    attach_pull_request(shared, &git, status.as_mut(), &members).await;
+    let _reservation = if let Some(status) = status.as_mut()
+        && let Some(repo) = pull_request_repository(&git, status).await
+    {
+        let lock = reservation
+            .as_ref()
+            .map(|guard| OwnedMutexGuard::mutex(guard).clone());
+        drop(reservation);
+        attach_pull_request(shared, &repo, status, &members).await;
+        match lock {
+            Some(lock) => Some(lock.lock_owned().await),
+            None => None,
+        }
+    } else {
+        reservation
+    };
     let live_branch = status.as_ref().and_then(|status| status.branch.as_deref());
     let mut updates = Vec::new();
     for member in &members {
@@ -259,23 +287,24 @@ pub(crate) async fn refresh_thread(
     Ok(shared.store.thread(id)?.git_status)
 }
 
+async fn pull_request_repository(git: &Git, status: &GitStatus) -> Option<Repository> {
+    status.branch.as_ref()?;
+    git.github_repository().await
+}
+
 async fn attach_pull_request(
     shared: &Shared,
-    git: &Git,
-    status: Option<&mut GitStatus>,
+    repo: &Repository,
+    status: &mut GitStatus,
     members: &[ThreadSummary],
 ) {
-    let Some(status) = status else { return };
     let Some(branch) = status.branch.as_deref() else {
         return;
     };
     let Some(engine) = shared.engine.upgrade() else {
         return;
     };
-    let Some(repo) = git.github_repository().await else {
-        return;
-    };
-    status.pr = match engine.branch_pull_request(&repo, branch).await {
+    status.pr = match engine.branch_pull_request(repo, branch).await {
         Ok(pr) => pr.map(Box::new),
         Err(error) => {
             tracing::debug!(reason = %error.reason(), "could not read branch pull request");
@@ -293,6 +322,10 @@ async fn attach_pull_request(
     };
 }
 
+fn same_checkout(path: &Path, root: &Path) -> bool {
+    path == root || real_location(path).is_some_and(|path| real_location(root) == Some(path))
+}
+
 fn resolved_branch<'a>(stored: Option<&'a str>, live: Option<&'a str>) -> Option<&'a str> {
     match (stored, live) {
         (Some(stored), Some(live))
@@ -308,6 +341,16 @@ fn resolved_branch<'a>(stored: Option<&'a str>, live: Option<&'a str>) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matches_checkout_paths_with_different_spellings() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("checkout");
+        std::fs::create_dir(&root).unwrap();
+        let alias = root.join("..").join("checkout");
+        assert!(same_checkout(&alias, &root));
+        assert!(!same_checkout(parent.path(), &root));
+    }
 
     #[test]
     fn preserves_semantic_names_when_live_status_is_detached_or_temporary() {
