@@ -1,3 +1,5 @@
+use s1_protocol::platform::canonicalize;
+
 mod fs;
 #[cfg(test)]
 mod tests;
@@ -329,7 +331,7 @@ async fn runtime_references(root: &Path) -> Result<Vec<PathBuf>> {
         .await
         .context("list running executables")?;
     let launcher = launcher_path(crate::atomic_file::parent_directory(root));
-    references.extend(fs::present(launcher.canonicalize()).context("resolve daemon launcher")?);
+    references.extend(fs::present(canonicalize(launcher)).context("resolve daemon launcher")?);
     Ok(references)
 }
 

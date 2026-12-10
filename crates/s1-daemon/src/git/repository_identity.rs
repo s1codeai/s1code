@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use s1_protocol::model::RepositoryIdentity;
+use s1_protocol::platform::canonicalize;
 use url::{Host, Url};
 
 use super::Git;
@@ -75,10 +76,8 @@ impl Git {
 }
 
 fn native_root(path: &str) -> String {
-    match std::fs::canonicalize(path) {
-        Ok(real) => crate::worktree::directory::strip_verbatim_prefix(real)
-            .to_string_lossy()
-            .into_owned(),
+    match canonicalize(path) {
+        Ok(real) => real.to_string_lossy().into_owned(),
         Err(error) => {
             tracing::debug!(%error, path, "could not resolve the repository root");
             path.to_owned()

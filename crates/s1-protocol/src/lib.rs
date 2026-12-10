@@ -17,6 +17,7 @@ pub mod model_selection;
 pub mod onboarding;
 pub mod ops;
 pub mod permission;
+pub mod platform;
 pub mod project_clone;
 pub mod pull_request;
 pub mod remote;

@@ -100,12 +100,8 @@ pub fn configure_background_group(command: &mut Command) {
 }
 
 #[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-#[cfg(windows)]
 pub fn configure_background_group(command: &mut Command) {
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+    command.creation_flags(s1_protocol::platform::BACKGROUND_PROCESS_FLAGS);
 }
 
 #[cfg(unix)]
@@ -133,6 +129,22 @@ pub fn spawn_watched(command: &mut Command) -> io::Result<(AgentChild, GroupWatc
 
 #[cfg(windows)]
 mod windows_job;
+
+#[cfg(windows)]
+pub fn taskkill(pid: u32, termination: Termination) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = std::process::Command::new(system_tool("taskkill.exe"));
+    command
+        .args(["/T", "/PID", &pid.to_string()])
+        .creation_flags(s1_protocol::platform::CREATE_NO_WINDOW)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    if let Termination::Force = termination {
+        command.arg("/F");
+    }
+    command
+}
 
 #[cfg(windows)]
 pub use windows_job::{AgentChild, GroupWatch, spawn_agent, spawn_watched, stop_group};

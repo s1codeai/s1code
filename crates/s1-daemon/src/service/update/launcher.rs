@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use nix::fcntl::{Flock, FlockArg};
+use s1_protocol::platform::canonicalize;
 use s1_protocol::update::{DaemonUpdateFailure as Failure, RollbackReason, UpdateOutcomeStatus};
 use tokio::process::Child;
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -116,7 +117,7 @@ pub async fn launch(home: &Path, socket: &Path, bind: Option<SocketAddr>) -> Res
         signal(SignalKind::terminate())?,
         signal(SignalKind::interrupt())?,
     );
-    let home = home.canonicalize()?;
+    let home = canonicalize(home)?;
     let root = home.join("runtime");
     let lock =
         lock(&root.join(LAUNCHER_LOCK)).context("another service launcher owns this data home")?;
@@ -232,9 +233,8 @@ impl Service {
         }
         target_version(&target, &self.state.active_version, None)?;
         executable(&self.root, &target).map_err(|_| Failure::LauncherRejected)?;
-        let database = Store::path(&self.home)
-            .canonicalize()
-            .map_err(|_| Failure::LauncherRejected)?;
+        let database =
+            canonicalize(Store::path(&self.home)).map_err(|_| Failure::LauncherRejected)?;
         if !snapshot_fits(&self.backups, &database, self.free)
             .map_err(|_| Failure::LauncherRejected)?
         {
@@ -317,7 +317,7 @@ impl Service {
 
     fn validate_database(&self, pending: &Pending) -> Result<()> {
         let path = Store::path(&self.home);
-        let current = match path.canonicalize() {
+        let current = match canonicalize(&path) {
             Ok(current) => current,
             Err(error) if error.kind() == io::ErrorKind::NotFound => path,
             Err(error) => return Err(error.into()),

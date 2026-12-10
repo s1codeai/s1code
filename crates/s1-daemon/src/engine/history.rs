@@ -9,6 +9,7 @@ use std::{
 
 use super::{Engine, blocking};
 use crate::agent::path::agent_home;
+use s1_protocol::platform::canonicalize;
 use s1_protocol::{AgentKind, ErrorCode, RpcError, ThreadId, Timestamp, now_ms, onboarding::*};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -163,7 +164,7 @@ fn locations(engine: &Engine) -> Vec<Location> {
                 | AgentKind::Fake
                 | AgentKind::Opencode => return None,
             };
-            let directory = dir.canonicalize().ok()?;
+            let directory = canonicalize(&dir).ok()?;
             seen.insert((spec.kind, directory.clone()))
                 .then(|| Location {
                     codex: (source == Source::Codex).then(|| Arc::new(codex::Index::read(&dir))),
@@ -300,20 +301,12 @@ fn metadata(
             return None;
         }
         let recorded_cwd = PathBuf::from(cwd);
-        let actual = recorded_cwd
-            .canonicalize()
-            .unwrap_or_else(|_| recorded_cwd.clone());
+        let actual = canonicalize(&recorded_cwd).unwrap_or_else(|_| recorded_cwd.clone());
         if context.owned(&actual) {
             return None;
         }
         let cwd = if context.scratch(&actual) {
-            location
-                .codex
-                .as_ref()?
-                .roots
-                .get(id)?
-                .canonicalize()
-                .ok()?
+            canonicalize(location.codex.as_ref()?.roots.get(id)?).ok()?
         } else {
             actual
         };
@@ -469,14 +462,10 @@ fn scan_homes(
 fn scan(engine: &Engine) -> Scan {
     let mut context = ScanContext {
         checkouts: Default::default(),
-        home: engine
-            .launcher()
-            .env()
-            .get("HOME")
-            .or_else(|| engine.launcher().env().get("USERPROFILE"))
+        home: s1_provider::shell_env::home_from_env(engine.launcher().env())
             .map(PathBuf::from)
-            .map(|p| p.canonicalize().unwrap_or(p)),
-        base: engine.home().canonicalize().ok(),
+            .map(|p| canonicalize(&p).unwrap_or(p)),
+        base: canonicalize(engine.home()).ok(),
     };
     let mut groups = BTreeMap::<_, Vec<_>>::new();
     for location in locations(engine) {

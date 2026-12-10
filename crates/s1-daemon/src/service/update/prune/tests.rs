@@ -1,3 +1,5 @@
+use s1_protocol::platform::canonicalize;
+
 use std::fs as std_fs;
 use std::process::Stdio;
 
@@ -19,7 +21,7 @@ impl Fixture {
             .prefix("s1 存储 ")
             .tempdir()
             .unwrap();
-        let root = temp.path().canonicalize().unwrap().join("runtime");
+        let root = canonicalize(temp.path()).unwrap().join("runtime");
         for directory in [VERSIONS_DIR, BACKUPS_DIR] {
             std_fs::create_dir_all(root.join(directory)).unwrap();
         }

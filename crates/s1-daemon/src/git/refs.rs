@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use s1_protocol::platform::canonicalize;
 use s1_protocol::workbench::{
     ThreadSelectBranchParams, VcsCreateRefParams, VcsCreateRefResult, VcsListRefsParams,
     VcsListRefsResult, VcsRef, VcsRefFailure, VcsRefKind, VcsSwitchRefParams, VcsSwitchRefResult,
@@ -247,9 +248,7 @@ impl Git {
     pub(super) async fn ref_common_dir(&self) -> Result<PathBuf, RpcError> {
         let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
         let dir = self.line(&args).await.ok_or_else(|| git_failed(&args))?;
-        Path::new(&dir)
-            .canonicalize()
-            .map_err(|_| git_failed(&args))
+        canonicalize(&dir).map_err(|_| git_failed(&args))
     }
 
     async fn ref_records(&self, patterns: &[&str]) -> Result<Vec<RefRecord>, RpcError> {
@@ -304,7 +303,7 @@ impl Git {
         Ok(registered
             .iter()
             .find(|entry| !entry.prunable && entry.branch.as_deref() == Some(full_ref))
-            .and_then(|entry| entry.path.canonicalize().ok()))
+            .and_then(|entry| canonicalize(&entry.path).ok()))
     }
 
     async fn selected_ref_is_default(
@@ -595,7 +594,10 @@ impl Engine {
             .filter_map(|tree| {
                 Some((
                     tree.branch.as_deref()?,
-                    tree.path.to_string_lossy().into_owned(),
+                    canonicalize(&tree.path)
+                        .unwrap_or_else(|_| tree.path.clone())
+                        .to_string_lossy()
+                        .into_owned(),
                 ))
             })
             .collect();

@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use super::install::{Installation, Packager, Source};
 use super::process::probe;
 use super::version;
-use crate::agent::path::find_executable;
+use crate::agent::path::find_executable_in_env;
 use crate::sync::LockExt;
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(4);
@@ -141,7 +141,7 @@ impl Endpoints {
 
     async fn package(&self, install: &Installation, package: &str) -> Option<Version> {
         let env = &install.env;
-        if let Some(npm) = find_executable("npm", env.get("PATH").map(String::as_str)) {
+        if let Some(npm) = find_executable_in_env("npm", env) {
             let spec = format!("{package}@latest");
             let output = probe(
                 &npm,

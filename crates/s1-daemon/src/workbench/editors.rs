@@ -84,9 +84,7 @@ impl Locator {
     }
 
     pub fn system(path_env: Option<&str>) -> Self {
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from);
+        let home = std::env::home_dir();
         Self::new(home.as_deref(), path_env)
     }
 

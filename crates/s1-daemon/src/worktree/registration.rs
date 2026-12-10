@@ -1,3 +1,5 @@
+use s1_protocol::platform::canonicalize;
+
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -224,10 +226,9 @@ async fn owns_registration(repository: &Path, worktree: &Worktree) -> bool {
     let Ok(entries) = registered(repository).await else {
         return false;
     };
-    let want = std::fs::canonicalize(&worktree.path).unwrap_or_else(|_| worktree.path.clone());
+    let want = canonicalize(&worktree.path).unwrap_or_else(|_| worktree.path.clone());
     entries.iter().any(|entry| {
-        (entry.path == worktree.path
-            || std::fs::canonicalize(&entry.path).is_ok_and(|path| path == want))
+        (entry.path == worktree.path || canonicalize(&entry.path).is_ok_and(|path| path == want))
             && entry.lock.as_deref() == Some(worktree.lock_reason.as_str())
     })
 }
@@ -256,19 +257,16 @@ fn read_pointer(path: &Path) -> Option<String> {
 
 pub(crate) fn admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {
     let pointer = read_pointer(&path.join(".git"))?;
-    let admin = path
-        .join(pointer.trim().strip_prefix("gitdir: ")?)
-        .canonicalize()
-        .ok()?;
-    let registrations = common.join("worktrees").canonicalize().ok()?;
+    let admin = canonicalize(path.join(pointer.trim().strip_prefix("gitdir: ")?)).ok()?;
+    let registrations = canonicalize(common.join("worktrees")).ok()?;
     if admin.parent() != Some(&registrations) {
         return None;
     }
     let backlink = read_pointer(&admin.join("gitdir"))?;
     let gitfile = admin.join(backlink.trim());
-    let canonical_path = path.canonicalize().ok()?;
-    (gitfile.file_name()? == ".git" && gitfile.parent()?.canonicalize().ok()? == canonical_path)
-        .then(|| crate::worktree::directory::strip_verbatim_prefix(admin))
+    let canonical_path = canonicalize(path).ok()?;
+    (gitfile.file_name()? == ".git" && canonicalize(gitfile.parent()?).ok()? == canonical_path)
+        .then_some(admin)
 }
 
 pub(crate) fn stale_admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {

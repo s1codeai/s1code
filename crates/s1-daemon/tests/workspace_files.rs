@@ -11,6 +11,7 @@ use s1_protocol::ops::{
     ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, WorkspaceEntriesList,
     WorkspaceFileParams, WorkspaceFileRead, WorkspaceImageRead,
 };
+use s1_protocol::platform::canonicalize;
 use s1_protocol::workbench::WorkspaceEntriesParams;
 use s1_protocol::{ProjectSummary, ThreadSummary};
 use s1_transport::Connection;
@@ -124,7 +125,7 @@ async fn thread_worktree_path_takes_precedence_over_project_workspace_root() {
     let worktree_dir = tempfile::tempdir().unwrap();
     std::fs::write(worktree_dir.path().join("worktree_only.txt"), "wt").unwrap();
     std::fs::write(worktree_dir.path().join("shared.txt"), "from-worktree").unwrap();
-    let worktree_root = std::fs::canonicalize(worktree_dir.path())
+    let worktree_root = canonicalize(worktree_dir.path())
         .unwrap()
         .display()
         .to_string();
@@ -170,7 +171,7 @@ async fn workspace_image_read_checks_the_worktree_boundary_type_and_size() {
     let h = setup().await;
     let thread = create_thread(&h).await;
     let worktree = tempfile::tempdir().unwrap();
-    let root = worktree.path().canonicalize().unwrap();
+    let root = canonicalize(worktree.path()).unwrap();
     h.store
         .set_worktree(&thread.thread_id, root.to_str().unwrap(), None)
         .unwrap();

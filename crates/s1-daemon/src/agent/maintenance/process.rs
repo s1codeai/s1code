@@ -16,8 +16,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const UPDATE_SAMPLE: Duration = Duration::from_secs(1);
 
 fn working_directory(env: &Env) -> &Path {
-    env.get("HOME")
-        .or_else(|| env.get("USERPROFILE"))
+    s1_provider::shell_env::home_from_env(env)
         .map(Path::new)
         .filter(|home| home.is_absolute() && home.is_dir())
         .unwrap_or_else(|| Path::new(if cfg!(windows) { "." } else { "/" }))

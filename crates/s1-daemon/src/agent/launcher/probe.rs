@@ -8,7 +8,7 @@ use s1_provider::{BoxFuture, LaunchCommand, ProviderStatus};
 
 use super::{Launcher, Limits};
 use crate::agent::maintenance::Inspection;
-use crate::agent::path::{agent_home, find_executable};
+use crate::agent::path::{agent_home, find_executable_in_env};
 use crate::sync::LockExt;
 
 #[derive(Clone)]
@@ -29,11 +29,8 @@ pub(super) struct ProbeLocation {
 impl ProbeLocation {
     fn read(kind: AgentKind, command: &LaunchCommand) -> Self {
         Self {
-            executable: find_executable(
-                &command.program,
-                command.env.get("PATH").map(String::as_str),
-            )
-            .map(|path| path.to_string_lossy().into_owned()),
+            executable: find_executable_in_env(&command.program, &command.env)
+                .map(|path| path.to_string_lossy().into_owned()),
             config_dir: agent_home(kind, &command.env),
         }
     }

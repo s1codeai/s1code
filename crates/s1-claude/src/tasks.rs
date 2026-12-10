@@ -204,7 +204,7 @@ pub fn task_store_dir(env: &Env, cwd: &Path, session_id: &str) -> Option<PathBuf
         .filter(|d| !d.is_empty())
     {
         Some(dir) => cwd.join(dir),
-        None => PathBuf::from(env.get("HOME")?).join(".claude"),
+        None => PathBuf::from(s1_provider::shell_env::home_from_env(env)?).join(".claude"),
     };
     let list_id = env
         .get("CLAUDE_CODE_TASK_LIST_ID")

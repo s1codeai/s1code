@@ -4,6 +4,7 @@ use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::{ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::ops::{ProjectCreateParams, ProjectRef, ProjectUpdateParams};
+use s1_protocol::platform::canonicalize;
 use s1_protocol::workbench::ProjectWorktreeRefs;
 use s1_protocol::{ErrorCode, RpcError};
 
@@ -85,8 +86,8 @@ impl Engine {
         &self,
         params: ProjectCreateParams,
     ) -> Result<ProjectSummary, RpcError> {
-        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-        let root = canonical_dir(&params.workspace_root, home.as_deref())?;
+        let home = std::env::home_dir();
+        let root = canonical_dir(&params.workspace_root, home.as_deref().map(Path::as_os_str))?;
         let name = params.name.unwrap_or_else(|| {
             Path::new(&root)
                 .file_name()
@@ -202,7 +203,7 @@ impl Engine {
             .filter(|thread| thread.project_id == project.project_id)
         {
             if let Some(path) = thread.worktree_path
-                && let Ok(real) = Path::new(&path).canonicalize()
+                && let Ok(real) = canonicalize(Path::new(&path))
                 && let Some(real) = real.to_str()
                 && path != real
                 && refs
@@ -223,28 +224,24 @@ pub(super) fn scratch_refused() -> RpcError {
 
 fn canonical_dir(path: &str, home: Option<&std::ffi::OsStr>) -> Result<String, RpcError> {
     let expanded = s1_provider::expand_home_in(path, home);
-    let canonical =
-        std::fs::canonicalize(expanded).map_err(|_| RpcError::not_found("directory", path))?;
+    let canonical = canonicalize(expanded).map_err(|_| RpcError::not_found("directory", path))?;
     if !canonical.is_dir() {
         return Err(RpcError::invalid_params(
             "workspace_root is not a directory",
         ));
     }
-    Ok(crate::worktree::directory::strip_verbatim_prefix(canonical)
-        .display()
-        .to_string())
+    Ok(canonical.display().to_string())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::canonical_dir;
-    use crate::worktree::directory::strip_verbatim_prefix;
+    use super::{canonical_dir, canonicalize};
 
     #[test]
     fn canonical_dir_expands_tilde_paths_only() {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir(home.path().join("app")).unwrap();
-        let real = strip_verbatim_prefix(std::fs::canonicalize(home.path()).unwrap());
+        let real = canonicalize(home.path()).unwrap();
         let home_dir = Some(home.path().as_os_str());
         assert_eq!(
             canonical_dir("~", home_dir).unwrap(),
@@ -261,7 +258,7 @@ mod tests {
     #[test]
     fn canonical_dir_keeps_surrounding_spaces_in_the_name() {
         let parent = tempfile::tempdir().unwrap();
-        let real = strip_verbatim_prefix(std::fs::canonicalize(parent.path()).unwrap());
+        let real = canonicalize(parent.path()).unwrap();
         std::fs::create_dir(real.join("repo")).unwrap();
         std::fs::create_dir(real.join(" lead")).unwrap();
         let leading = real.join(" lead").display().to_string();

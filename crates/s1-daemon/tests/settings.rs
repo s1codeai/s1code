@@ -17,6 +17,7 @@ use s1_protocol::ops::{
     ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::platform::canonicalize;
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::settings::{AgentSettings, ChatDefaults, FollowUp, SettingsUpdateParams};
 use s1_protocol::{ErrorCode, ProjectSummary, ThreadSummary};
@@ -1122,7 +1123,6 @@ async fn thread_create_prepares_and_registers_a_worktree() {
     assert_eq!(h.store.thread(&thread.thread_id).unwrap(), thread);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
     let h = harness(Duration::ZERO).await;
@@ -1130,8 +1130,14 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
     let locations = tempfile::tempdir().unwrap();
     let a = locations.path().join("a").display().to_string();
     let b = locations.path().join("b").display().to_string();
-    let alias = locations.path().join("root-link");
-    std::os::unix::fs::symlink("/", &alias).unwrap();
+    let native = canonicalize(locations.path()).unwrap();
+    let root = native.ancestors().last().unwrap();
+    #[cfg(unix)]
+    let alias = {
+        let alias = locations.path().join("root-link");
+        std::os::unix::fs::symlink(root, &alias).unwrap();
+        alias
+    };
     let set = |directory: &str| {
         let params = serde_json::from_value(serde_json::json!({
             "worktrees_directory": directory,
@@ -1165,10 +1171,11 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
                 .await
                 .unwrap();
             let path = std::path::PathBuf::from(thread.worktree_path.unwrap());
-            assert!(
-                std::fs::canonicalize(&path)
-                    .unwrap()
-                    .starts_with(std::fs::canonicalize(value).unwrap())
+            let parent = canonicalize(value).unwrap();
+            let relative = path.strip_prefix(&parent).unwrap();
+            assert_eq!(
+                path.as_os_str(),
+                canonicalize(parent.join(relative)).unwrap().as_os_str()
             );
             created.push(path);
         }
@@ -1181,11 +1188,8 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
         .request::<s1_protocol::ops::WorktreeList>(&Empty {})
         .await
         .unwrap();
-    assert!(
-        list.worktrees
-            .iter()
-            .any(|worktree| worktree.orphan && worktree.path.ends_with("/unowned/orphan"))
-    );
+    assert!(list.worktrees.iter().any(|worktree| worktree.orphan
+        && std::path::Path::new(&worktree.path).ends_with("unowned/orphan")));
     for path in &created {
         assert!(
             list.worktrees
@@ -1195,7 +1199,8 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
     }
     for (value, reason) in [
         ("relative", "not_absolute"),
-        ("/", "filesystem_root"),
+        (root.to_str().unwrap(), "filesystem_root"),
+        #[cfg(unix)]
         (alias.to_str().unwrap(), "filesystem_root"),
     ] {
         let error = set(value).await.unwrap_err();

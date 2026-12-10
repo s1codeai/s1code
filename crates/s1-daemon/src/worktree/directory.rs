@@ -1,6 +1,7 @@
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
+use s1_protocol::platform::canonicalize;
 use s1_protocol::{ErrorCode, RpcError};
 
 #[derive(Clone, Copy, Debug, thiserror::Error)]
@@ -54,32 +55,17 @@ pub(crate) fn available_target(path: &Path) -> bool {
     }
 }
 
-pub(crate) fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
-    #[cfg(windows)]
-    {
-        if let Some(text) = path.to_str() {
-            if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
-                return PathBuf::from(format!(r"\\{unc}"));
-            }
-            if let Some(drive) = text.strip_prefix(r"\\?\") {
-                return PathBuf::from(drive);
-            }
-        }
-    }
-    path
-}
-
 pub(crate) fn real_location(path: &Path) -> Option<PathBuf> {
     let mut ancestor = path;
     let mut missing = Vec::new();
     loop {
-        match std::fs::canonicalize(ancestor) {
+        match canonicalize(ancestor) {
             Ok(mut real) => {
                 if !real.is_dir() {
                     return None;
                 }
                 real.extend(missing.into_iter().rev());
-                return Some(strip_verbatim_prefix(real));
+                return Some(real);
             }
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 if std::fs::symlink_metadata(ancestor).is_ok() {
@@ -139,10 +125,7 @@ mod tests {
         std::fs::create_dir_all(&target).unwrap();
         std::os::unix::fs::symlink(&target, temp.path().join("link")).unwrap();
         let value = temp.path().join("link/../worktrees");
-        let expected = temp
-            .path()
-            .join("remote")
-            .canonicalize()
+        let expected = canonicalize(temp.path().join("remote"))
             .unwrap()
             .join("worktrees");
         assert_eq!(
@@ -159,7 +142,7 @@ mod tests {
         let alias = temp.path().join("alias");
         std::os::unix::fs::symlink(&actual, &alias).unwrap();
         let root = resolve(alias.to_str().unwrap(), Path::new("")).unwrap();
-        assert_eq!(root, std::fs::canonicalize(&actual).unwrap());
+        assert_eq!(root, canonicalize(&actual).unwrap());
 
         let expected = root.join("repository/branch");
         assert_eq!(

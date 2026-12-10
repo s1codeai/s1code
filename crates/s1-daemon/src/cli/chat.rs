@@ -14,6 +14,7 @@ use s1_protocol::ops::{
     ThreadSubscribe, ThreadSubscribeParams,
 };
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::platform::canonicalize;
 use s1_protocol::{ErrorCode, PendingPermission};
 
 pub(crate) struct ChatRequest<'a> {
@@ -95,7 +96,7 @@ async fn ensure_project(
     project: Option<PathBuf>,
     agent: &str,
 ) -> anyhow::Result<ProjectSummary> {
-    let root = std::fs::canonicalize(project.unwrap_or(std::env::current_dir()?))?;
+    let root = canonicalize(project.unwrap_or(std::env::current_dir()?))?;
     let root_str = root.display().to_string();
     let snapshot = client
         .request::<EnvSubscribe>(&Empty {})

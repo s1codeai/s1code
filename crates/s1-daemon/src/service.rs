@@ -59,8 +59,7 @@ struct Service {
 #[cfg(unix)]
 impl Service {
     async fn current(home: &Path, socket: Option<&Path>) -> Result<Self> {
-        let user_home = std::env::var_os("HOME")
-            .map(PathBuf::from)
+        let user_home = std::env::home_dir()
             .filter(|p| p.is_absolute())
             .context("HOME must be an absolute path")?;
         let (kind, dir) = if cfg!(target_os = "macos") {

@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+use s1_protocol::platform::canonicalize;
+
 use std::path::{Path, PathBuf};
 
 use s1_claude::ClaudeProvider;
@@ -71,7 +73,7 @@ impl Harness {
 }
 
 fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap()
+    canonicalize(path).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
