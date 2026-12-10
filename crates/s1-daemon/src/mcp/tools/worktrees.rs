@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::model::ThreadSummary;
+use s1_protocol::platform::canonicalize;
 use serde::{Deserialize, Serialize};
 
 use super::{Context, delegated_from};
@@ -214,7 +215,7 @@ pub async fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<RefList> {
     let total = refs.len();
     let limit = ListLimit::or(args.limit, DEFAULT_LIST_LIMIT);
     let (page, next_cursor) = page(refs, args.cursor, limit);
-    let at_root = match (&repo.toplevel, std::fs::canonicalize(&cwd)) {
+    let at_root = match (&repo.toplevel, canonicalize(&cwd)) {
         (Some(root), Ok(real)) => Some(real.as_path() == Path::new(root)),
         _ => None,
     };

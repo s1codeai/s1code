@@ -26,26 +26,14 @@ pub(crate) const TAILSCALE: &str = "tailscale";
 pub(crate) const SYSTEMCTL: &str = "systemctl";
 const OUTPUT_LIMIT: usize = 64 * 1024;
 
-#[cfg(windows)]
-const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
 pub(crate) fn configure_group(command: &mut Command) {
-    #[cfg(unix)]
-    {
-        command.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
-    }
+    s1_provider::process::configure_background_group(command);
 }
 
 pub(crate) fn configure_no_window(command: &mut Command) {
     #[cfg(windows)]
     {
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(s1_protocol::platform::CREATE_NO_WINDOW);
     }
     #[cfg(not(windows))]
     {
@@ -61,15 +49,14 @@ pub(crate) async fn kill_group(child: &mut Child) {
     }
     #[cfg(windows)]
     {
-        if let Some(pid) = child.id() {
-            let mut killer = Command::new("taskkill");
-            killer
-                .args(["/T", "/F", "/PID", &pid.to_string()])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .creation_flags(CREATE_NO_WINDOW);
-            let _ = killer.status().await;
+        use s1_provider::process::{Termination, taskkill};
+
+        if let Some(pid) = child.id()
+            && let Err(error) = Command::from(taskkill(pid, Termination::Force))
+                .status()
+                .await
+        {
+            tracing::warn!(pid, %error, "failed to run taskkill");
         }
         let _ = child.kill().await;
     }

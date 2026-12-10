@@ -1,3 +1,5 @@
+use s1_protocol::platform::canonicalize;
+
 use std::fs;
 use std::io::{Error, ErrorKind, Result};
 use std::path::Path;
@@ -46,8 +48,8 @@ fn conflict(path: &Path) -> Error {
 pub fn prepare(shared: &Path, shadow: &Path) -> Result<()> {
     fs::create_dir_all(shared)?;
     fs::create_dir_all(shadow)?;
-    let shared = shared.canonicalize()?;
-    let shadow = shadow.canonicalize()?;
+    let shared = canonicalize(shared)?;
+    let shadow = canonicalize(shadow)?;
     if shared.starts_with(&shadow) || shadow.starts_with(&shared) {
         return Err(conflict(&shadow));
     }
@@ -78,7 +80,7 @@ pub fn prepare(shared: &Path, shadow: &Path) -> Result<()> {
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                 if fs::read_link(&link).is_ok_and(|existing| {
                     shadow.join(&existing) == target
-                        || fs::canonicalize(&link).is_ok_and(|resolved| resolved == target)
+                        || canonicalize(&link).is_ok_and(|resolved| resolved == target)
                 }) {
                     continue;
                 }

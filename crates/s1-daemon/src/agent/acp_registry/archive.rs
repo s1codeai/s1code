@@ -1,3 +1,5 @@
+use s1_protocol::platform::canonicalize;
+
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -95,8 +97,8 @@ pub(super) async fn binary(
         if !matches!(format, Format::Raw) {
             fs::remove_file(&archive)?;
         }
-        let canonical = executable.canonicalize()?;
-        if !canonical.starts_with(destination.canonicalize()?) || !canonical.is_file() {
+        let canonical = canonicalize(executable)?;
+        if !canonical.starts_with(canonicalize(destination)?) || !canonical.is_file() {
             return Err(invalid());
         }
         set_mode(&canonical, 0o755)
@@ -202,7 +204,7 @@ fn link(dest: &Path, path: &Path, target: &Path, symbolic: bool) -> io::Result<(
         }
     }
     let parent = dest.join(parent);
-    if !parent.canonicalize()?.starts_with(dest.canonicalize()?) {
+    if !canonicalize(parent)?.starts_with(canonicalize(dest)?) {
         return Err(invalid());
     }
     if symbolic {
@@ -211,8 +213,8 @@ fn link(dest: &Path, path: &Path, target: &Path, symbolic: bool) -> io::Result<(
         #[cfg(not(unix))]
         return Err(invalid());
     }
-    let source = dest.join(relative).canonicalize()?;
-    if !source.starts_with(dest.canonicalize()?) || !source.is_file() {
+    let source = canonicalize(dest.join(relative))?;
+    if !source.starts_with(canonicalize(dest)?) || !source.is_file() {
         return Err(invalid());
     }
     fs::hard_link(source, dest.join(path))
@@ -254,9 +256,9 @@ fn unzip(file: File, dest: &Path) -> io::Result<()> {
 }
 
 fn verify_links<'a>(dest: &Path, paths: impl Iterator<Item = &'a Path>) -> io::Result<()> {
-    let root = dest.canonicalize()?;
+    let root = canonicalize(dest)?;
     for path in paths {
-        if !dest.join(path).canonicalize()?.starts_with(&root) {
+        if !canonicalize(dest.join(path))?.starts_with(&root) {
             return Err(invalid());
         }
     }

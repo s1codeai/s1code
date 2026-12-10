@@ -36,6 +36,8 @@ const DRIVERS: &[&str] = &[
     "crates/s1-provider",
 ];
 
+const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
+
 const HOMES: &[Home] = &[
     Home {
         name: "composer-model-picker",
@@ -72,6 +74,51 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["crates/s1-protocol/src/pull_request.rs"],
         fix: "derive the monitor through ThreadPullRequestLink::watch_task",
+    },
+    Home {
+        name: "canonical-path",
+        pattern: r#"\.\s*canonicalize\s*\(|\b(?:fs|dunce)::(?:canonicalize|simplified|realpath)\b|\bfn\s+strip_verbatim\w*\b"#,
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/platform.rs"],
+        fix: "use s1_protocol::platform::canonicalize or s1_provider::canonicalize_async",
+    },
+    Home {
+        name: "windows-user-profile",
+        pattern: r#"\b(?:var(?:_os)?|get)\s*\(\s*"(?i:USERPROFILE)"|\bwindows_env\s*\([^,]*,\s*"(?i:USERPROFILE)""#,
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-provider/src/shell_env.rs"],
+        fix: "use std::env::home_dir for the process or s1_provider::shell_env::home_from_env for injected environments",
+    },
+    Home {
+        name: "windows-process-flags",
+        pattern: r"(?i)\b(?:const\s+(?:CREATE_NO_WINDOW|CREATE_NEW_PROCESS_GROUP)|0x0*800_?0000|0x0*000_?0200)\b",
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/platform.rs"],
+        fix: "use the Windows process flags in s1_protocol::platform",
+    },
+    Home {
+        name: "windows-taskkill",
+        pattern: r#""(?i:taskkill(?:\.exe)?)"|\bfn\s+taskkill\s*\("#,
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-provider/src/process.rs"],
+        fix: "use s1_provider::process::taskkill to launch the System32 executable",
+    },
+    Home {
+        name: "windows-executable-extensions",
+        pattern: r#"\b(?:var(?:_os)?|get)\s*\(\s*"(?i:PATHEXT)"|\bwindows_env\s*\([^,]*,\s*"(?i:PATHEXT)""#,
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-provider/src/shell_env.rs"],
+        fix: "use the Windows executable resolver in s1_provider::shell_env",
     },
     Home {
         name: "project-grouping",

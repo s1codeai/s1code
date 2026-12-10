@@ -1,5 +1,5 @@
 use super::Engine;
-use crate::agent::path::{agent_home, find_executable};
+use crate::agent::path::{agent_home, find_executable_in_env};
 use crate::sync::LockExt;
 use s1_protocol::onboarding::*;
 use s1_protocol::terminal::TerminalSummary;
@@ -86,10 +86,7 @@ impl Driver {
     }
 
     async fn installed(&self) -> Option<(String, String)> {
-        let path = find_executable(
-            &self.launch.program,
-            self.launch.env.get("PATH").map(String::as_str),
-        )?;
+        let path = find_executable_in_env(&self.launch.program, &self.launch.env)?;
         let version = s1_provider::cli_version(&self.launch).await?;
         Some((path.to_string_lossy().into_owned(), version))
     }
@@ -103,10 +100,7 @@ impl Driver {
             s.phase = InstallPhase::Downloading;
         });
         let launch = self.installer().ok()?;
-        let home = launch
-            .env
-            .get("HOME")
-            .or_else(|| launch.env.get("USERPROFILE"))?;
+        let home = s1_provider::shell_env::home_from_env(&launch.env)?;
         let mut cmd = s1_provider::setup::command(&launch, std::path::Path::new(home));
         let mut child = SetupChild::spawn(&mut cmd).ok()?;
         if !child.0.wait().await.ok()?.success() {
@@ -121,13 +115,7 @@ impl Driver {
 
     fn credential_home(&self) -> String {
         agent_home(self.kind, &self.launch.env)
-            .or_else(|| {
-                self.launch
-                    .env
-                    .get("HOME")
-                    .or_else(|| self.launch.env.get("USERPROFILE"))
-                    .cloned()
-            })
+            .or_else(|| s1_provider::shell_env::home_from_env(&self.launch.env).map(str::to_owned))
             .unwrap_or_default()
     }
 
@@ -379,9 +367,7 @@ impl Engine {
                 (launch.env, input)
             }
         };
-        let cwd = env
-            .get("HOME")
-            .or_else(|| env.get("USERPROFILE"))
+        let cwd = s1_provider::shell_env::home_from_env(&env)
             .map(std::path::PathBuf::from)
             .filter(|p| p.is_dir())
             .unwrap_or_else(|| self.home());

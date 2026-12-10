@@ -14,8 +14,9 @@ use s1_protocol::acp_registry::{
     AcpRegistryTarget,
 };
 use s1_provider::Env;
+use s1_provider::canonicalize_async;
 
-use crate::agent::path::{find_executable, is_executable_file};
+use crate::agent::path::{find_executable_in_env, is_executable_file};
 use tokio::fs;
 use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex;
@@ -224,7 +225,7 @@ impl Registry {
         if let Some(executable) = &self.fixture_executable {
             return Some(executable.clone());
         }
-        find_executable(name, env.get("PATH").map(String::as_str))
+        find_executable_in_env(name, env)
     }
 
     pub(crate) async fn list(&self, env: &Env) -> AcpRegistryResult<AcpRegistryCatalog> {
@@ -426,9 +427,9 @@ async fn verify_executable(root: &Path, path: &Path) -> Option<()> {
     if !is_executable_file(path) {
         return None;
     }
-    let resolved = fs::canonicalize(path).await.ok()?;
+    let resolved = canonicalize_async(path).await.ok()?;
     resolved
-        .starts_with(fs::canonicalize(root).await.ok()?)
+        .starts_with(canonicalize_async(root).await.ok()?)
         .then_some(())
 }
 

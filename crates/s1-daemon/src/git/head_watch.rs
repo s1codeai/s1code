@@ -367,7 +367,7 @@ mod tests {
 
     async fn observes_init_and_external_head_replacement(reftable: bool) {
         let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().canonicalize().unwrap();
+        let root = s1_protocol::platform::canonicalize(temp.path()).unwrap();
         let engine = Engine::new(
             Arc::new(Store::open_in_memory().unwrap()),
             Arc::new(Launcher::new(AgentRegistry::empty(), Env::new())),

@@ -53,7 +53,7 @@ impl Profile {
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
             .or_else(|| {
-                env.get("HOME")
+                s1_provider::shell_env::home_from_env(env)
                     .filter(|home| !home.is_empty())
                     .map(|home| Path::new(home).join(".gemini"))
             });

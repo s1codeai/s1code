@@ -7,6 +7,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use s1_protocol::model::AgentKind;
+use s1_protocol::platform::canonicalize;
 use s1_protocol::settings::{
     AgentSettings, Maintenance as SettingsMaintenance, Settings, SettingsUpdateParams,
 };
@@ -101,7 +102,7 @@ async fn maintenance_install_methods_follow_real_executable_ownership() {
     ];
     for (agent, path, method, custom) in cases {
         let root = tempfile::tempdir().unwrap();
-        let root = root.path().canonicalize().unwrap();
+        let root = canonicalize(root.path()).unwrap();
         let real = root.join(path);
         file(&real, "ELF");
         let command = if method == Volta {
@@ -374,7 +375,7 @@ async fn maintenance_skips_a_shared_installation_already_relinked_by_an_update()
     let queued = fixture.request().await;
     let stale = fixture.request().await;
     let link_path = fixture.path("bin/codex");
-    let old = link_path.canonicalize().unwrap();
+    let old = canonicalize(&link_path).unwrap();
     let new = old.with_file_name("codex-v2");
     std::fs::copy(old, &new).unwrap();
     std::fs::remove_file(&link_path).unwrap();

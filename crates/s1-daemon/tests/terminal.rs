@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,14 +13,15 @@ use s1_protocol::ops::{
     ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadRef,
     ThreadUpdate, ThreadUpdateParams,
 };
-use s1_protocol::ops::{
-    TerminalAttach, TerminalClose, TerminalDetach, TerminalList, TerminalOpen, TerminalResize,
-    TerminalWrite,
-};
+use s1_protocol::ops::{TerminalAttach, TerminalClose, TerminalList, TerminalOpen, TerminalWrite};
+#[cfg(unix)]
+use s1_protocol::ops::{TerminalDetach, TerminalResize};
 use s1_protocol::rpc::EventFrame;
+#[cfg(unix)]
+use s1_protocol::terminal::TerminalResizeParams;
 use s1_protocol::terminal::{
     TerminalAttachParams, TerminalAttachment, TerminalEvent, TerminalOpenParams, TerminalRef,
-    TerminalResizeParams, TerminalSummary, TerminalWriteParams,
+    TerminalSummary, TerminalWriteParams,
 };
 use s1_protocol::{ProjectSummary, ThreadSummary};
 use s1_provider::fake::FakeProvider;
@@ -42,6 +41,7 @@ struct Harness {
 }
 
 fn launcher(home: &std::path::Path) -> Arc<Launcher> {
+    #[cfg(unix)]
     let env: Env = [
         ("SHELL", "/bin/sh"),
         ("PATH", "/usr/bin:/bin:/usr/sbin:/sbin"),
@@ -52,6 +52,17 @@ fn launcher(home: &std::path::Path) -> Arc<Launcher> {
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v.to_owned()))
     .collect();
+    #[cfg(windows)]
+    let env = {
+        let system_root = std::env::var_os("SystemRoot").expect("Windows system root");
+        let cmd = std::path::PathBuf::from(system_root).join(r"System32\cmd.exe");
+        Env::from([
+            ("COMSPEC".into(), cmd.display().to_string()),
+            ("HOME".into(), home.display().to_string()),
+            ("PROMPT".into(), "$G".into()),
+            ("S1_TERMINAL_TEST".into(), "hello".into()),
+        ])
+    };
     Arc::new(
         Launcher::new(
             AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake")),
@@ -194,6 +205,7 @@ async fn exit_code(events: &mut mpsc::UnboundedReceiver<EventFrame>, id: &Termin
     .expect("timed out waiting for exit")
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn terminal_runs_commands_replays_resizes_and_closes() {
     let mut h = setup().await;
@@ -201,10 +213,7 @@ async fn terminal_runs_commands_replays_resizes_and_closes() {
     let summary = open(&h.client, &thread).await;
     let id = summary.terminal_id.clone();
     assert_eq!(summary.thread_id, thread.thread_id);
-    assert_eq!(
-        std::fs::canonicalize(&summary.cwd).unwrap(),
-        std::fs::canonicalize(&h.project.workspace_root).unwrap()
-    );
+    assert_eq!(summary.cwd, h.project.workspace_root);
     assert_eq!(summary.exited, None);
 
     let first = attach(&h.client, &id, None).await;
@@ -304,8 +313,12 @@ async fn shell_exit_is_reported_and_kept_for_replay() {
     let thread = create_thread(&h).await;
     let id = open(&h.client, &thread).await.terminal_id;
     let mut screen = Screen::from(&attach(&h.client, &id, None).await);
-    write(&h.client, &id, "printf 'bye%s\\n' now; exit 3\n").await;
-    output_until(&mut h.events, &id, &mut screen, "byenow").await;
+    #[cfg(unix)]
+    let (command, marker) = ("printf 'bye%s\\n' now; exit 3\n", "byenow");
+    #[cfg(windows)]
+    let (command, marker) = ("echo bye%S1_TERMINAL_TEST% & exit 3\r", "byehello");
+    write(&h.client, &id, command).await;
+    output_until(&mut h.events, &id, &mut screen, marker).await;
     assert_eq!(exit_code(&mut h.events, &id).await, 3);
 
     let listed = h
@@ -318,7 +331,7 @@ async fn shell_exit_is_reported_and_kept_for_replay() {
     assert_eq!(listed[0].exited, Some(3));
     let replay = attach(&h.client, &id, None).await;
     assert_eq!(replay.terminal.exited, Some(3));
-    assert!(replay.data.contains("byenow"));
+    assert!(replay.data.contains(marker));
 }
 
 #[tokio::test]
@@ -359,6 +372,7 @@ async fn deleting_or_archiving_the_thread_kills_its_terminals() {
     assert!(h.engine.terminals().list(&kept.thread_id).is_empty());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn welcome_types_the_selected_command_into_an_independent_pty() {
     use s1_protocol::onboarding::{SetupTerminal, TerminalStep};
@@ -396,4 +410,43 @@ async fn welcome_types_the_selected_command_into_an_independent_pty() {
             .await
             .unwrap();
     }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn conpty_runs_a_command_and_closes() {
+    let mut h = setup().await;
+    let thread = create_thread(&h).await;
+    let summary = open(&h.client, &thread).await;
+    assert_eq!(summary.cwd, h.project.workspace_root);
+    let id = summary.terminal_id;
+    let mut screen = Screen::from(&attach(&h.client, &id, None).await);
+    output_until(&mut h.events, &id, &mut screen, ">").await;
+    write(&h.client, &id, "echo conpty-%S1_TERMINAL_TEST%\r").await;
+    output_until(&mut h.events, &id, &mut screen, "conpty-hello").await;
+
+    h.client
+        .request::<TerminalClose>(&TerminalRef {
+            terminal_id: id.clone(),
+        })
+        .await
+        .unwrap();
+    exit_code(&mut h.events, &id).await;
+    let list = h
+        .client
+        .request::<TerminalList>(&ThreadRef {
+            thread_id: thread.thread_id,
+        })
+        .await
+        .unwrap();
+    assert!(list.is_empty());
+    let err = h
+        .client
+        .request::<TerminalWrite>(&TerminalWriteParams {
+            terminal_id: id,
+            data: "echo closed\r".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotFound);
 }

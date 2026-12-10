@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use s1_protocol::model::{GitBranchChanges, GitLineChanges};
+use s1_protocol::platform::canonicalize;
 use s1_protocol::workbench::{
     DiffScope, DiffStat, GitCommit, GitDiff, GitDiffFile, GitDiffParams, GitFileStatus, GitRef,
     GitRefs, GitSummary,
@@ -573,7 +574,7 @@ impl Git {
             current_branch,
             worktree_paths: worktree_paths
                 .into_iter()
-                .filter_map(|path| path.canonicalize().ok())
+                .filter_map(|path| canonicalize(path).ok())
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect(),
             worktree_aliases: Default::default(),

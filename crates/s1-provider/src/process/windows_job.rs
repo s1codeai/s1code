@@ -8,7 +8,7 @@ use process_wrap::tokio::{ChildWrapper, resume_process};
 use tokio::process::{Child, Command};
 use win32job::{ExtendedLimitInfo, Job};
 
-use super::CREATE_NO_WINDOW;
+use s1_protocol::platform::CREATE_NO_WINDOW;
 
 type SharedJob = Mutex<Option<Job>>;
 

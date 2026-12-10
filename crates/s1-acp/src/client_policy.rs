@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::platform::canonicalize;
 use serde_json::{Value, json};
 
 const MAX_CHANGED_PATHS: usize = 256;
@@ -190,7 +191,7 @@ fn canonical_for_containment(path: &Path) -> Option<PathBuf> {
     let mut existing = normalized.as_path();
     let mut rest = Vec::new();
     loop {
-        if let Ok(canonical) = existing.canonicalize() {
+        if let Ok(canonical) = canonicalize(existing) {
             return Some(
                 rest.iter()
                     .rev()

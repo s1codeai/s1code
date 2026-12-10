@@ -5,6 +5,7 @@ use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::permission::Decision;
 #[cfg(unix)]
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::platform::canonicalize;
 #[cfg(unix)]
 use s1_provider::testing::install_script;
 use s1_provider::testing::pipe;
@@ -498,10 +499,7 @@ async fn resume_falls_back_and_mode_change_reopens_the_session() {
     let dir = tempfile::tempdir().unwrap();
     let stale = dir.path().join("stale.jsonl");
     let active = dir.path().join("active.jsonl");
-    let active = active
-        .parent()
-        .unwrap()
-        .canonicalize()
+    let active = canonicalize(active.parent().unwrap())
         .unwrap()
         .join("active.jsonl");
     let header = json!({"type": "session", "cwd": dir.path()}).to_string();
