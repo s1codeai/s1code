@@ -7,7 +7,8 @@ import { Txt } from "../../ui/Txt";
 import { View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
-import { agentsIn, approvalsFor, isOnline, projectOf, settingsIn, threads, agentOf } from "../../store/session";
+import { projectFollowUp } from "../../store/settings";
+import { agentsIn, approvalsFor, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { EnvironmentNotice } from "../../shared/EnvironmentNotice";
 import { setThreadPlan, switchAgent } from "../../store/threads";
 import { pendingQuestion } from "./questions";
@@ -156,7 +157,9 @@ export function Composer() {
   };
   const placeholder = () => {
     if (!busy()) return t("composer.followUp");
-    return settingsIn(scope.thread()?.envId ?? "").followUp === "steer" && agent()?.capabilities.steer ? t("composer.steer") : t("composer.queue");
+    const thread = scope.thread();
+    return thread && agent()?.capabilities.steer && projectFollowUp(thread) === "steer"
+      ? t("composer.steer") : t("composer.queue");
   };
   const id = (name: string) => scopedTestId(scope, name);
   return (

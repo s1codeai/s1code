@@ -16,7 +16,7 @@ import {
 } from "../../../store/environments";
 import { environmentOf } from "../../../store/session";
 import { settingsTarget as targetEnv } from "../../environments/target";
-import { EnvironmentTarget } from "../EnvironmentTarget";
+import { SettingsScopeSentence } from "../SettingsScopeSentence";
 import type {
   AccessLevel,
   ActionResult,
@@ -518,10 +518,8 @@ export function SharingPage() {
   };
   return (
     <View testID="settings-page-sharing">
-      <SettingsHeader
-        title={t("settings.page.sharing")}
-        trailing={<EnvironmentTarget testID="sharing-target" />}
-      />
+      <SettingsHeader title={t("settings.page.sharing")} />
+      <SettingsScopeSentence machineTestID="sharing-target" />
       <If when={current()} else={<SettingGroup><Row entry={rows.target} title={access.loading() ? t("sharing.loading") : failureText(null)} /></SettingGroup>}>
         {(view) => (
           <If when={!view().error} else={

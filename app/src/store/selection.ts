@@ -3,7 +3,7 @@ import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
 import { threadModel } from "./models";
 import { agentsIn, allThreads, connect, environmentOf, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
-import type { ForgeListKind, ModelSelectionView, ProjectGroupView, ProjectView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
+import type { ForgeListKind, ModelSelectionView, PermissionMode, ProjectGroupView, ProjectView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
 
 export const forgePage = signal<ForgeListKind | null>(null);
 
@@ -34,7 +34,11 @@ export const preferredProject = () => (newThreadTarget().envId === newThreadEnv(
 export const setPreferredProject = (projectId: string | null) => newThreadTarget.set({ envId: newThreadEnv(), projectId });
 export function setNewThreadTarget(target: ProjectTarget) {
   batch(() => {
-    if (target.envId !== newThreadTarget().envId) workspaceSeed.set(null);
+    if (target.envId !== newThreadTarget().envId) {
+      workspaceSeed.set(null);
+      draftAgent.set(null);
+      carriedModel.set(undefined);
+    }
     newThreadTarget.set(target);
   });
 }
@@ -58,10 +62,15 @@ export const draftAgentId = () => draftAgent();
 export const newDraftRevision = () => draftRevision();
 export const clearDraftAgent = () => draftAgent.set(null);
 
-export function newThreadSelection(projectAgent: string | undefined, envId: string): ModelSelectionView | undefined {
+export function newThreadSelection(projectId: string | undefined, envId: string): ModelSelectionView | undefined {
   agentsIn(envId);
   settingsIn(envId);
-  return Client.newThreadSelectionIn(envId, projectAgent, draftAgent() ?? undefined, carriedModel()) ?? undefined;
+  return Client.newThreadSelectionIn(envId, projectId, draftAgent() ?? undefined, carriedModel()) ?? undefined;
+}
+
+export function newThreadPermission(envId: string, projectId?: string): PermissionMode {
+  settingsIn(envId);
+  return Client.newThreadPermission(envId, projectId);
 }
 
 export function openThread(threadId: string, envId: string) {

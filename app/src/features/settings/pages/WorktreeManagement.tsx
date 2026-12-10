@@ -1,8 +1,8 @@
 import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { latest, task } from "../../../lib/reactive";
+import { latest, task, watch } from "../../../lib/reactive";
 import { storageSize, tn } from "../../../i18n/format";
-import { settings, isLive, LOCAL, localOnline } from "../../../store/session";
+import { isOnline, LOCAL, settingsIn } from "../../../store/session";
 import { openThread } from "../../../store/selection";
 import {
   clearWorktreeCaches,
@@ -11,19 +11,21 @@ import {
   removeBulkWorktrees,
   removeWorktree,
   runWorktreeCleanup,
-  worktreeCleanupReport,
+  onWorktreeCleanupIn,
 } from "../../../store/worktrees";
 import type {
   ManagedWorktreeView,
   WorktreeBulkEntryView,
   WorktreeRemovalView,
   WorktreeCacheReportView,
+  WorktreeCleanupReportView,
   WorktreeListView,
 } from "../../../store/types";
 import { Dialog } from "../../../ui/Dialog";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { SettingGroup, SettingRow } from "../../../ui/Setting";
+import { settingsTarget } from "../../environments/target";
 import { settingText, Target } from "../rows";
 import { Txt } from "../../../ui/Txt";
 import { showToast } from "../../../ui/Toast";
@@ -49,7 +51,7 @@ function counts(entry: ManagedWorktreeView): string {
 const manage = settingText("settings.worktree.manage", { aliases: ["worktree.refresh"] });
 export const worktreeRows = () => [manage, cleanupEntry];
 
-function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove: () => void; clearCache: () => void }) {
+function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; busy: boolean; remove: () => void; clearCache: () => void }) {
   const entry = () => props.entry;
   const badge = () => entry().protection;
   const status = () => protectionText(badge()) || t("worktree.status.available");
@@ -81,28 +83,45 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
           <If when={counts(entry())}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
           <Each of={entry().threads} key={(thread) => thread.threadId}>
             {(thread) => <Button wrap label={threadTitle(thread())} onPress={() => {
-              openThread(thread().threadId, LOCAL);
+              openThread(thread().threadId, props.envId);
               setSettingsOpen(false);
             }} />}
           </Each>
         </View>
       }>
-      <IconButton icon="external" label={t("settings.workspace.reveal")} onPress={() => reveal(entry().path)} />
+      <If when={props.envId === LOCAL}>
+        <IconButton icon="external" label={t("settings.workspace.reveal")} onPress={() => reveal(entry().path)} />
+      </If>
       <If when={(entry().reclaimableBytes ?? 0) > 0}>
         <Button variant="outline" label={t("worktree.cache.clear")}
           accessibilityLabel={cacheBlocked() ? t("worktree.cache.unavailable", { reason: cacheBlocked() ?? "" }) : undefined}
-          disabled={props.busy || entry().cacheProtection != null || !isLive()}
+          disabled={props.busy || entry().cacheProtection != null || !isOnline(props.envId)}
           testID={`clear-worktree-cache-${entry().path}`} onPress={props.clearCache} />
       </If>
       <Button variant="outline"
         testID={`${entry().removalIncomplete ? "retry-worktree" : "remove-worktree"}-${entry().path}`}
         label={entry().removalIncomplete ? t("worktree.retryRemoval") : t("worktree.remove")}
-        disabled={props.busy || (!entry().removalIncomplete && badge() != null) || !isLive()} onPress={props.remove} />
+        disabled={props.busy || (!entry().removalIncomplete && badge() != null) || !isOnline(props.envId)} onPress={props.remove} />
     </SettingRow>
   );
 }
 
 export function WorktreeManagement() {
+  return (
+    <Each of={[settingsTarget()]} key={(envId) => envId}>
+      {(envId) => <MachineWorktrees envId={envId()} />}
+    </Each>
+  );
+}
+
+function MachineWorktrees(props: { envId: string }) {
+  const envId = props.envId;
+  const online = () => isOnline(envId);
+  const worktreeCleanupReport = signal<WorktreeCleanupReportView | null>(null);
+  watch(online, (connected) => {
+    worktreeCleanupReport.set(null);
+    if (connected) return onWorktreeCleanupIn(envId, (report) => worktreeCleanupReport.set(report ?? null));
+  });
   const listed = signal<WorktreeListView | null>(null);
   const bulk = signal<{ projectId: string; entries: WorktreeBulkEntryView[]; results?: WorktreeRemovalView[] } | null>(null);
   const cacheReport = signal<WorktreeCacheReportView | null>(null);
@@ -122,10 +141,11 @@ export function WorktreeManagement() {
   };
   const listRequest = latest();
   const refresh = async (refreshSizes = false) => {
+    if (!online()) return;
     const fresh = listRequest();
     listStatus.set("loading");
     try {
-      const list = await managedWorktrees(refreshSizes);
+      const list = await managedWorktrees(envId, refreshSizes);
       if (!fresh()) return;
       if (list) {
         listed.set(list);
@@ -137,8 +157,8 @@ export function WorktreeManagement() {
   };
   effect(() => {
     worktreeCleanupReport();
-    const directory = settings().worktreesDirectory;
-    if (localOnline() && typeof directory === "string") void refresh();
+    const directory = settingsIn(envId).worktreesDirectory;
+    if (online() && typeof directory === "string") void refresh();
     else {
       listRequest();
       listStatus.set("error");
@@ -146,19 +166,19 @@ export function WorktreeManagement() {
   });
 
   const run = () => operation(async () => {
-    if (!await runWorktreeCleanup()) failed();
+    if (!await runWorktreeCleanup(envId)) failed();
     await refresh();
   });
 
   const clearCaches = (path?: string, projectId?: string) => operation(async () => {
-    const report = await clearWorktreeCaches(path, projectId);
+    const report = await clearWorktreeCaches(envId, path, projectId);
     if (report) cacheReport.set(report);
     else failed();
     await refresh();
   });
 
   const previewBulk = (projectId: string) => operation(async () => {
-    const entries = await previewBulkWorktrees(projectId);
+    const entries = await previewBulkWorktrees(envId, projectId);
     if (entries) bulk.set({ projectId, entries });
     else failed();
   });
@@ -167,7 +187,7 @@ export function WorktreeManagement() {
     const pending = bulk();
     if (!pending || pending.results) return;
     await operation(async () => {
-      const results = await removeBulkWorktrees(pending.projectId, pending.entries);
+      const results = await removeBulkWorktrees(envId, pending.projectId, pending.entries);
       if (results) bulk.set({ ...pending, results });
       else failed();
       await refresh();
@@ -183,7 +203,7 @@ export function WorktreeManagement() {
       destructive: true,
     });
     if (!confirmed) return;
-    const result = await removeWorktree(entry.path, LOCAL);
+    const result = await removeWorktree(entry.path, envId);
     if (!result) failed();
     else if (result.detail) showToast(() => result.detail ?? t("worktree.operationFailed"), { tone: "error" });
     else if (result.reason) showToast(() => protectionText(result.reason) ?? t("worktree.operationFailed"), { tone: "error" });
@@ -191,7 +211,7 @@ export function WorktreeManagement() {
   });
 
   const budgetReport = () => {
-    if (settings().worktreeCleanup.storageBudgetGb == null) return null;
+    if (settingsIn(envId).worktreeCleanup.storageBudgetGb == null) return null;
     const automatic = listed()?.lastAutomaticRun;
     if ((automatic?.at ?? 0) > (listed()?.lastRun?.at ?? 0)) return automatic?.budget;
     return (worktreeCleanupReport() ?? listed()?.lastRun)?.budget;
@@ -201,7 +221,7 @@ export function WorktreeManagement() {
     <>
       <View testID="settings-managed-worktrees">
         <Target entry={manage}>
-        <SettingGroup label={t("settings.worktree.manage")} trailing={<Button label={t("worktree.refresh")} onPress={() => void refresh(true)} />}>
+        <SettingGroup label={t("settings.worktree.manage")} trailing={<Button label={t("worktree.refresh")} disabled={!online()} onPress={() => void refresh(true)} />}>
           <If when={listStatus() === "loading"}><SettingRow title={t("worktree.loading")} /></If>
           <If when={listStatus() === "error"}>
             <SettingRow title={t("worktree.listFailed")} description={listed() ? t("worktree.listStale") : undefined} />
@@ -219,15 +239,15 @@ export function WorktreeManagement() {
             <SettingGroup label={group().projectName ?? t("worktree.unknownProject")}
               trailing={<If when={group().projectId}>
                 {(projectId) => <View class="flex-row flex-wrap gap-2">
-                  <Button label={t("worktree.cache.clearProject")} variant="outline" disabled={busy()
+                  <Button label={t("worktree.cache.clearProject")} variant="outline" disabled={!online() || busy()
                     || !group().worktrees.some((entry) => (entry.reclaimableBytes ?? 0) > 0 && entry.cacheProtection == null)}
                     onPress={() => void clearCaches(undefined, projectId())} />
-                  <Button label={t("worktree.bulk.open")} variant="outline" disabled={busy()}
+                  <Button label={t("worktree.bulk.open")} variant="outline" disabled={!online() || busy()}
                     testID={`worktree-bulk-${projectId()}`} onPress={() => void previewBulk(projectId())} />
                 </View>}
               </If>}>
               <Each of={group().worktrees} key={(entry) => entry.path}>
-                {(entry) => <WorktreeRow entry={entry()} busy={busy()} remove={() => void remove(entry())}
+                {(entry) => <WorktreeRow envId={envId} entry={entry()} busy={busy()} remove={() => void remove(entry())}
                   clearCache={() => void clearCaches(entry().path)} />}
               </Each>
             </SettingGroup>
@@ -243,7 +263,7 @@ export function WorktreeManagement() {
         actions={
           <If when={!bulk()?.results}>
             <Button variant="danger" testID="worktree-bulk-confirm" label={t("worktree.remove")} keys="mod+enter"
-              disabled={busy() || !bulk()?.entries.some((entry) => entry.ticket)}
+              disabled={!online() || busy() || !bulk()?.entries.some((entry) => entry.ticket)}
               onPress={() => void confirmBulk()} />
           </If>
         }>
@@ -276,7 +296,7 @@ export function WorktreeManagement() {
           directories: listed()?.buildCacheDirectories.join(", ") ?? "",
         })} /></SettingGroup>
       </If>
-      <CleanupRules busy={busy()} run={() => void run()} />
+      <CleanupRules envId={envId} busy={busy()} run={() => void run()} />
       <If when={worktreeCleanupReport() ?? listed()?.lastRun}>{(report) => <CleanupReport report={report()} />}</If>
       <If when={budgetReport()}>
         {(budget) => <BudgetReport budget={budget()} />}

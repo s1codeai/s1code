@@ -4,7 +4,8 @@ import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import { detailsOpen, toggleDetails } from "../../shared/layout";
-import { focusWorktreeSettings, openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
+import { openWorktreeSettings } from "../environments/target";
+import { openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
 import { openWorkbench, toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, isComposingNew, newThreadProject, preferredGroupProject, startNewThread, startNewThreadHere } from "../../store/selection";
@@ -25,7 +26,7 @@ import { sourceControlRows } from "../settings/pages/SourceControl";
 import { submodulesEntry } from "../settings/pages/Workspaces";
 import { branchNamingEntry } from "../settings/pages/BranchNaming";
 import { openForgePage } from "../shell/navigation";
-import { openSetting } from "../settings/navigation";
+import { openSetting, openSettingEntry } from "../settings/navigation";
 import type { SettingsPage } from "../../shared/dialogs";
 import type { SettingEntry } from "../settings/rows";
 import { reportAsync } from "../../shared/feedback";
@@ -102,8 +103,8 @@ function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
     group,
     icon: "branch",
     run() {
-      const path = currentThread()?.worktreePath;
-      if (path) focusWorktreeSettings(path);
+      const thread = currentThread();
+      if (thread?.worktreePath) openWorktreeSettings(thread.envId, thread.worktreePath);
     },
   };
   const move: PaletteCommand = {
@@ -216,7 +217,7 @@ function gitSettings(): PaletteCommand[] {
     group,
     icon: "settings",
     run() {
-      openSetting(page, entry.id);
+      openSettingEntry(page, entry);
       setSettingsOpen(true);
     },
   });
@@ -227,7 +228,7 @@ function gitSettings(): PaletteCommand[] {
       setting("workspaces", branchNamingEntry),
       setting("workspaces", submodulesEntry),
     ] : []),
-    { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => focusWorktreeSettings() },
+    { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => openWorktreeSettings() },
   ];
 }
 

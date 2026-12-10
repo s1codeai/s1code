@@ -415,7 +415,7 @@ impl Engine {
         }
         let permission_mode = params
             .permission_mode
-            .unwrap_or_else(|| caps.narrow(settings.permission_mode()));
+            .unwrap_or_else(|| caps.narrow(settings.project_permission_mode(&params.project_id)));
         let blank = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
         let strategy = params
             .workspace_strategy

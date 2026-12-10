@@ -1,6 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { localOnline, settings } from "../../../store/session";
+import { scopedSettings, settingsOnline, settingsTarget } from "../../environments/target";
+import { SettingsScopeSentence } from "../SettingsScopeSentence";
 import { saveDiffSettings } from "../../../store/settings";
 import type { DiffColorScheme, DiffSettingsView } from "../../../store/types";
 import { diffColors } from "../../../ui/PatchView";
@@ -23,9 +24,9 @@ export const diffSettingsRows = () => Object.values(rows);
 
 function reset<K extends keyof DiffSettingsView>(key: K) {
   return {
-    visible: settings().diff[key] !== settings().diffDefaults[key],
-    disabled: !localOnline(),
-    save: () => saveDiffSettings({ [key]: settings().diffDefaults[key] }),
+    visible: scopedSettings().diff[key] !== scopedSettings().diffDefaults[key],
+    disabled: !settingsOnline(),
+    save: () => saveDiffSettings(settingsTarget(), { [key]: scopedSettings().diffDefaults[key] }),
   };
 }
 
@@ -37,9 +38,9 @@ function DiffSwitch(props: { field: SwitchKey; entry: SettingEntry; description:
       entry={props.entry}
       testID={props.testID}
       description={props.description}
-      checked={settings().diff[props.field]}
-      disabled={!localOnline()}
-      save={(value) => saveDiffSettings({ [props.field]: value })}
+      checked={scopedSettings().diff[props.field]}
+      disabled={!settingsOnline()}
+      save={(value) => saveDiffSettings(settingsTarget(), { [props.field]: value })}
       reset={reset(props.field)}
     />
   );
@@ -59,18 +60,19 @@ export function DiffsPage() {
   return (
     <View testID="settings-page-diffs">
       <SettingsHeader title={diffSettingsPage.label()} />
+      <SettingsScopeSentence />
       <SettingGroup label={t("settings.diffs.group")}>
         <SelectRow
           entry={rows.layout}
           testID="setting-diff-layout"
           description={t("settings.diffs.layoutHint")}
-          value={settings().diff.layout}
+          value={scopedSettings().diff.layout}
           options={[
             { value: "stacked", label: t("diff.stacked") },
             { value: "split", label: t("diff.split") },
           ]}
-          disabled={!localOnline()}
-          save={(layout) => saveDiffSettings({ layout })}
+          disabled={!settingsOnline()}
+          save={(layout) => saveDiffSettings(settingsTarget(), { layout })}
           reset={reset("layout")}
         />
         <DiffSwitch field="ignoreWhitespace" entry={rows.ignoreWhitespace} description={t("settings.diffs.ignoreWhitespaceHint")} testID="setting-diff-whitespace" />
@@ -78,13 +80,13 @@ export function DiffsPage() {
           entry={rows.filesCollapsed}
           testID="setting-diff-file-state"
           description={t("settings.diffs.filesCollapsedHint")}
-          value={settings().diff.filesCollapsed ? "collapsed" : "expanded"}
+          value={scopedSettings().diff.filesCollapsed ? "collapsed" : "expanded"}
           options={[
             { value: "expanded", label: t("settings.diffs.expanded") },
             { value: "collapsed", label: t("settings.diffs.collapsed") },
           ]}
-          disabled={!localOnline()}
-          save={(value) => saveDiffSettings({ filesCollapsed: value === "collapsed" })}
+          disabled={!settingsOnline()}
+          save={(value) => saveDiffSettings(settingsTarget(), { filesCollapsed: value === "collapsed" })}
           reset={reset("filesCollapsed")}
         />
         <DiffSwitch field="wrapLines" entry={rows.wrapLines} description={t("settings.diffs.wrapLinesHint")} testID="setting-diff-wrap" />
@@ -92,13 +94,13 @@ export function DiffsPage() {
           entry={rows.colorScheme}
           testID="setting-diff-colors"
           description={t("settings.diffs.colorsHint")}
-          value={settings().diff.colorScheme}
+          value={scopedSettings().diff.colorScheme}
           options={[
             { value: "redGreen", label: t("settings.diffs.redGreen"), leading: () => <DiffColorSwatches scheme="redGreen" /> },
             { value: "blueOrange", label: t("settings.diffs.blueOrange"), leading: () => <DiffColorSwatches scheme="blueOrange" /> },
           ]}
-          disabled={!localOnline()}
-          save={(colorScheme) => saveDiffSettings({ colorScheme })}
+          disabled={!settingsOnline()}
+          save={(colorScheme) => saveDiffSettings(settingsTarget(), { colorScheme })}
           reset={reset("colorScheme")}
         />
       </SettingGroup>

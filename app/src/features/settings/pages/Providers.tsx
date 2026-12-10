@@ -14,7 +14,7 @@ import {
 } from "../../../store/settings";
 import { agentOf, agentsIn, isOnline, settingsIn } from "../../../store/session";
 import { settingsTarget as env } from "../../environments/target";
-import { EnvironmentTarget } from "../EnvironmentTarget";
+import { SettingsScopeSentence } from "../SettingsScopeSentence";
 import type { AgentSettingsView, AgentView } from "../../../store/types";
 import { AgentLogo } from "../../../ui/AgentLogo";
 import { Button } from "../../../ui/Button";
@@ -320,11 +320,11 @@ function Overview() {
             <Button variant="outline" icon="refresh" label={checkLabel()} busy={checking()} disabled={!isOnline(env()) || checking()}
               onPress={checkAll} testID="providers-check-all" />
             <FleetUpdateButton agents />
-            <EnvironmentTarget testID="providers-target" />
-            <Button variant="solid" icon="plus" label={t("settings.model.add")} onPress={addProvider} testID="provider-add" />
+            <Button variant="solid" icon="plus" label={t("settings.model.add")} disabled={!isOnline(env())} onPress={addProvider} testID="provider-add" />
           </>
         }
       />
+      <SettingsScopeSentence machineTestID="providers-target" onMachineChange={showProviders} />
       <AgentMaintenanceRows envId={env()} />
       <Each of={populated()} key={(group) => group.id}>
         {(group) => (
@@ -376,11 +376,13 @@ export function ProvidersPage() {
     <View testID="settings-page-providers">
       <If when={providerPage().type === "add" || inline()} else={
         <If when={detail().length > 0} else={<><Overview /><HealthInterval /></>}>
+          <SettingsScopeSentence machineTestID="providers-target" onMachineChange={showProviders} />
           <Each of={detail()} key={(page) => page.agent.agentId}>
             {(page) => <Detail agent={page().agent} action={page().action} />}
           </Each>
         </If>
       }>
+        <SettingsScopeSentence machineTestID="providers-target" onMachineChange={showProviders} />
         <Target entry={rows.add}>
           <AddProvider inline={inline()} begin={addProvider} close={showProviders} created={selectProvider} />
         </Target>

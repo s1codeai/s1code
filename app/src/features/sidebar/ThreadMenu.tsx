@@ -5,7 +5,7 @@ import type { ThreadView } from "../../store/types";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "./worktree";
 import { copyText } from "../../shared/feedback";
-import { focusWorktreeSettings } from "../../shared/dialogs";
+import { openWorktreeSettings } from "../environments/target";
 import { startRename, type RenamePlace } from "../../shared/rename";
 import { showPullRequests } from "../thread/PullRequests";
 import { showIssues } from "../thread/Issues";
@@ -56,7 +56,7 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
       </If>
       <If when={props.thread.envId === LOCAL ? props.thread.worktreePath : null}>
         {(path) => <MenuItem testID="thread-menu-worktree-settings" icon="branch" label={t("worktree.openManagement")}
-          onSelect={() => focusWorktreeSettings(path())} />}
+          onSelect={() => openWorktreeSettings(props.thread.envId, path())} />}
       </If>
       <MenuItem testID="thread-menu-copy" icon="copy" label={t("thread.copyTitle")} onSelect={() => copyText(props.thread.title)} />
       <If when={props.foldable === true}>

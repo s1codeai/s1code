@@ -362,6 +362,52 @@ pub struct WorktreeLaunchSettings {
     pub start_from_origin: Option<bool>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectChatDefaults {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_up: Option<FollowUp>,
+    #[serde(flatten)]
+    pub worktree_launch: WorktreeLaunchSettings,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatDefaultsUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<ProjectId>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub agent_id: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub permission_mode: Option<Option<PermissionMode>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub follow_up: Option<Option<FollowUp>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub mode: Option<Option<ThreadEnvMode>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub start_from_origin: Option<Option<bool>>,
+}
+
 string_enum! {
     #[derive(Default)]
     pub enum BranchNamingMode {
@@ -718,6 +764,8 @@ pub struct Settings {
     pub usage_price_overrides: BTreeMap<String, UsagePrice>,
     #[serde(default)]
     pub defaults: ChatDefaults,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub project_chat_defaults: BTreeMap<ProjectId, ProjectChatDefaults>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<AgentSettings>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -855,6 +903,35 @@ impl Settings {
     pub fn follow_up(&self) -> FollowUp {
         self.defaults.follow_up.unwrap_or_default()
     }
+
+    pub fn project_permission_mode(&self, project_id: &ProjectId) -> PermissionMode {
+        self.project_chat_defaults
+            .get(project_id)
+            .and_then(|defaults| defaults.permission_mode)
+            .unwrap_or_else(|| self.permission_mode())
+    }
+
+    pub fn project_follow_up(&self, project_id: &ProjectId) -> FollowUp {
+        self.project_chat_defaults
+            .get(project_id)
+            .and_then(|defaults| defaults.follow_up)
+            .unwrap_or_else(|| self.follow_up())
+    }
+
+    pub fn project_worktree_launch(&self, project_id: &ProjectId) -> WorktreeLaunchSettings {
+        let project = self
+            .project_chat_defaults
+            .get(project_id)
+            .map(|defaults| &defaults.worktree_launch);
+        WorktreeLaunchSettings {
+            mode: project
+                .and_then(|launch| launch.mode)
+                .or(self.worktree_launch.mode),
+            start_from_origin: project
+                .and_then(|launch| launch.start_from_origin)
+                .or(self.worktree_launch.start_from_origin),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -867,6 +944,8 @@ pub struct SettingsUpdateParams {
     pub usage_price_overrides: BTreeMap<String, Option<UsagePrice>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub defaults: Option<ChatDefaults>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_defaults: Option<ChatDefaultsUpdate>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<AgentSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -9,7 +9,7 @@ import type { ConnectDeviceView, ConnectHostView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { raised } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
-import { openSharing } from "./target";
+import { openSharing } from "../settings/navigation";
 
 type Request = { envId: string; device: ConnectDeviceView };
 

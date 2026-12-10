@@ -27,7 +27,6 @@ import { currentThread, preferredGroupProject } from "../../store/selection";
 import { saveProjectAutoPull } from "../../store/settings";
 import { setProjectAgent } from "../../store/threads";
 import type { ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
-import { setSettingsTarget } from "../environments/target";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
@@ -108,10 +107,7 @@ function WorkspaceMenu(props: { project: ProjectView; inGroup?: boolean }) {
         </Each>
       </SubMenu>
       <ProjectAutoPullMenu project={props.project} />
-      <MenuItem icon="settings" label={t("settings.repository.projectSettings")} onSelect={() => {
-        setSettingsTarget(props.project.envId);
-        openRepositorySettings(props.project.projectId);
-      }} testID="workspace-menu-settings" />
+      <MenuItem icon="settings" label={t("settings.repository.projectSettings")} onSelect={() => openRepositorySettings(props.project.envId, props.project.projectId)} testID="workspace-menu-settings" />
       <MenuSeparator />
       <MenuItem
         icon="trash"
