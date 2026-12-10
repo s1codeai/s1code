@@ -20,7 +20,6 @@ pub(super) struct ActionCheckout {
     pub(super) root: PathBuf,
     pub(super) agent_id: Option<String>,
     pub(super) thread_id: Option<ThreadId>,
-    pub(super) active_caller: Option<ThreadId>,
 }
 
 impl ActionCheckout {
@@ -31,7 +30,6 @@ impl ActionCheckout {
             root,
             agent_id: Some(thread.agent_id),
             thread_id: Some(id.clone()),
-            active_caller: None,
         })
     }
 
@@ -79,7 +77,6 @@ impl ActionCheckout {
             root,
             agent_id,
             thread_id: None,
-            active_caller: None,
         })
     }
 
@@ -94,9 +91,6 @@ impl ActionCheckout {
             }
             None => engine.checkout_lock(&self.root).lock_owned().await,
         };
-        engine
-            .assert_checkout_idle(&self.root, self.active_caller.as_ref())
-            .await?;
         Ok(guard)
     }
 

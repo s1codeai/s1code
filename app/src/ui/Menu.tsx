@@ -26,7 +26,7 @@ export type MenuProps = {
   label: string;
   align?: "start" | "end";
   placement?: "top" | "bottom";
-  width?: "default" | "wide" | "narrow";
+  width?: "default" | "wide" | "narrow" | "details";
   hitSlop?: number;
   onOpenChange?: (open: boolean) => void;
   testID?: string;
@@ -61,6 +61,7 @@ export function Menu(props: MenuProps) {
                 "w-[286px]": props.width === undefined || props.width === "default",
                 "w-[330px]": props.width === "wide",
                 "w-[220px]": props.width === "narrow",
+                "w-[272px]": props.width === "details",
               }}
             >
               {props.children}
@@ -372,11 +373,11 @@ export function MenuSeparator() {
   );
 }
 
-export function MenuNote(props: { text: string; leading?: JSX.Element; detail?: string; testID?: string }) {
+export function MenuNote(props: { text: string; tone?: "3" | "warning"; leading?: JSX.Element; detail?: string; testID?: string }) {
   return (
     <View testID={props.testID} class="flex-row items-center gap-1.5 px-[9px] pt-1.5 pb-1">
       <If when={props.leading}>{props.leading}</If>
-      <Txt size="small" tone="3" shrink lines={1}>
+      <Txt size="small" tone={props.tone ?? "3"} shrink lines={props.tone === "warning" ? undefined : 1}>
         {props.text}
       </Txt>
       <If when={props.detail}>{(detail) => <Txt size="small" tone="warning" shrink lines={1}>{detail()}</Txt>}</If>

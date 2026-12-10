@@ -11,21 +11,15 @@ import { Txt } from "../../ui/Txt";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { issueError } from "../thread/Issues";
 import { IssueBody } from "../workbench/IssuePanel";
-import { PullRequestPanelContent, pullRequestPanelTabLabel, pullRequestPanelTabs } from "../workbench/PullRequestPanel";
+import { checksStateLabel, PullRequestPanelContent, pullRequestPanelTabLabel, pullRequestPanelTabs } from "../workbench/PullRequestPanel";
 import { ForgePopup } from "./Controls";
-
-const checkLabels: Record<PullRequestChecksState, () => string> = {
-  passing: () => t("pr.passing"),
-  failing: () => t("pr.failing"),
-  pending: () => t("pr.pending"),
-};
 
 const checkIcons = { passing: "check-circle", failing: "alert-circle", pending: "pending" } as const;
 
 export function ForgeChecks(props: { row: ForgeEntryView; status: PullRequestChecksState }) {
   const open = signal(false);
   return (
-    <ForgePopup label={t("forge.checkSummary", { state: checkLabels[props.status]() })}
+    <ForgePopup label={t("forge.checkSummary", { state: checksStateLabel[props.status]() })}
       icon={checkIcons[props.status]} iconOnly testID="forge-row-checks" open={open()} onOpenChange={open.set}>
       <If when={open()}>
         <Checks row={props.row} status={props.status} />
@@ -45,7 +39,7 @@ function Checks(props: { row: ForgeEntryView; status: PullRequestChecksState }) 
     (target) => loadForgePullRequest(target, "checks"));
   return (
     <View class="h-[190px] min-h-0 min-w-[250px] flex-col py-2" testID="forge-checks-popover">
-      <View class="px-4 pt-1"><Txt weight="medium">{t("forge.checkSummary", { state: checkLabels[props.status]() })}</Txt></View>
+      <View class="px-4 pt-1"><Txt weight="medium">{t("forge.checkSummary", { state: checksStateLabel[props.status]() })}</Txt></View>
       <If when={data()?.panel} else={
         <View class="min-h-0 items-start gap-2 px-4 py-3">
           <Txt tone="3" size="small">{pullReadMessage(props.row.target.envId, data.loading())}</Txt>

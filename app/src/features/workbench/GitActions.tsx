@@ -4,7 +4,7 @@ import { watch } from "../../lib/reactive";
 import type { ThreadView } from "../../store/types";
 import { isOnline, rootOf } from "../../store/session";
 import { Dialog } from "../../ui/Dialog";
-import { MenuItem, MenuSeparator } from "../../ui/Menu";
+import { MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { CommandOutput, CommitDialog, GitProgress, phaseLabels } from "./CommitDialog";
 import { DetailRow, SplitRow } from "./DetailsParts";
@@ -57,24 +57,44 @@ export function GitActions(props: { thread: ThreadView; changes?: boolean }) {
   const phase = () => git.progress().find((action) => action.running)?.label;
   const title = () => {
     const action = running();
-    if (action) return quickActions[action].label();
+    if (action) {
+      const step = phase();
+      if (step) return phaseLabels[step]();
+      return action === "pull" ? t("git.progress.pulling") : quickActions[action].label();
+    }
     return git.success()?.title() ?? (git.loading() ? t("git.action.loading") : quick().label());
   };
-  const subtitle = () => {
-    const step = phase();
-    if (step) return phaseLabels[step]();
-    return running() ? t("git.action.busy") : git.success()?.description?.();
-  };
+  const result = () => running() ? undefined : git.success()?.description?.() || undefined;
   const id = (name: string) => props.changes ? `changes-git-${name}` : `git-${name}`;
   const hint = () => {
-    if (running() || git.busy()) return t("git.action.busy");
-    if (git.loading()) return t("git.action.loading");
+    if (running()) return undefined;
+    if (git.busy()) return t("git.action.busy");
+    if (git.success()) return result();
+    if (git.loading()) return undefined;
     if (git.info()?.unresolvedConflicts) return t("git.action.error.unresolvedConflicts");
     if (git.info()?.canCommit && !git.info()?.canGenerate) return t("git.action.reviewMessage");
-    return quick().hint?.();
+    return quick().hint?.() ?? quick().tip?.();
+  };
+  const hasPullRequest = () => props.thread.gitStatus?.pr?.state === "open";
+  const offersPush = () => git.info()?.hasRemote === true;
+  const offersPr = () => offersPush() && !hasPullRequest();
+  const offersPublish = () => git.info()?.canPublish === true;
+  const notice = () => {
+    if (git.choice() === "detached") return t("git.menu.detachedNotice");
+    return git.choice() === "pull" ? t("git.menu.behindNotice") : undefined;
+  };
+  const hasMenuContent = () => {
+    const info = git.info();
+    if (!info) return false;
+    return info.canCommit || (offersPush() && info.canPush) || (offersPr() && info.canCreatePr) || offersPublish()
+      || notice() !== undefined || git.output() != null;
   };
   const menuLabel = () => t("git.action.options");
-  const menuHint = () => git.busy() || !git.info() ? hint() ?? menuLabel() : menuLabel();
+  const refresh = () => refreshGitState(props.thread);
+  const commitHint = () => {
+    if (git.info()?.canCommit) return undefined;
+    return git.choice() === "detached" ? t("git.action.detached") : t("git.menu.cleanTree");
+  };
   const initTarget = () => git.choice() === "initialize" ? threadGitInitTarget(props.thread) : undefined;
   const repositoryActions = (
     <If when={git.info()?.repo || (git.checkoutKey() && !git.info())}>
@@ -83,34 +103,45 @@ export function GitActions(props: { thread: ThreadView; changes?: boolean }) {
           compact={props.changes}
           icon={git.success() ? "check" : quick().icon}
           label={title()}
-          subtitle={subtitle()}
+          note={result()}
           detail={<If when={running() && git.elapsed() > 0}>
             <Txt size="small" tone="3" tabular>{t("git.action.elapsed", { seconds: git.elapsed() })}</Txt>
           </If>}
-          tooltip={hint() ?? title()}
+          tooltip={hint()}
           disabled={git.busy() || !git.canPrimary() || Boolean(git.success())}
           testID={id("action-primary")}
           menuLabel={menuLabel()}
-          menuTooltip={menuHint()}
-          menuDisabled={git.busy() || !git.info()}
+          menuTooltip={menuLabel()}
+          menuDisabled={git.busy() || !hasMenuContent()}
+          menuHidden={Boolean(running()) && !props.changes}
+          onMenuOpen={refresh}
+          menuTestID={id("action-options")}
           triggerTestID={id("action-menu")}
           busy={Boolean(running())}
           success={Boolean(git.success())}
+          steady={git.settling()}
           onPress={() => git.choice() === "noRemote" ? openPublish() : void git.primary()}
         >
           <MenuItem testID={id("action-commit-only")} icon="commit" label={t("git.action.commit")} disabled={git.busy() || !git.info()?.canCommit}
-            hint={git.info()?.canCommit ? undefined : t("git.menu.cleanTree")}
+            hint={commitHint()}
             onSelect={() => void git.commitOnly()} />
-          <MenuItem testID={id("action-push-only")} icon="push" label={t("git.action.push")} disabled={git.busy() || !git.info()?.canPush}
-            hint={git.info()?.canPush ? undefined : quick().pushHint()}
-            onSelect={() => void git.pushOnly()} />
-          <MenuItem testID={id("action-create-pr")} icon="pull-request" label={t("git.action.createPr")}
-            disabled={git.busy() || !git.info()?.canCreatePr}
-            hint={git.info()?.canCreatePr ? undefined : t("git.menu.prUnavailable")}
-            onSelect={() => void git.createPr()} />
-          <If when={git.info()?.canPublish}>
+          <If when={offersPush()}>
+            <MenuItem testID={id("action-push-only")} icon="push" label={t("git.action.push")} disabled={git.busy() || !git.info()?.canPush}
+              hint={git.info()?.canPush ? undefined : quick().pushHint()}
+              onSelect={() => void git.pushOnly()} />
+          </If>
+          <If when={offersPr()}>
+            <MenuItem testID={id("action-create-pr")} icon="pull-request" label={t("git.action.createPr")}
+              disabled={git.busy() || !git.info()?.canCreatePr}
+              hint={git.info()?.canCreatePr ? undefined : t("git.menu.prUnavailable")}
+              onSelect={() => void git.createPr()} />
+          </If>
+          <If when={offersPublish()}>
             <MenuItem testID={id("action-publish")} icon="push" label={t("repository.publish")}
               disabled={git.busy()} onSelect={openPublish} />
+          </If>
+          <If when={notice()}>
+            {(text) => <MenuNote text={text()} tone="warning" testID={id("action-notice")} />}
           </If>
           <If when={git.output()}>
             <MenuSeparator />

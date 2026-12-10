@@ -8,8 +8,9 @@ import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
 import { openPullRequest } from "../../shared/panes";
 import { isOnline, LOCAL, settingsIn } from "../../store/session";
 import { loadPullRequestPanel, loadPullRequestStack, markPullRequestReady, mergePullRequest, preferredMergeMethod } from "../../store/threads";
-import type { PullRequestCheckStatus, PullRequestMergeMethod, PullRequestPanelTab, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
+import type { PullRequestChecksState, PullRequestCheckStatus, PullRequestMergeMethod, PullRequestPanelTab, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { Chip } from "../../ui/Chip";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
@@ -20,7 +21,7 @@ import { prState, pullRequestTone, showPullRequests } from "../thread/PullReques
 import { openForgePage } from "../shell/navigation";
 import { PullRequestStack, stackPin, usePullRequestStack } from "./PullRequestStack";
 import { CopyIconButton } from "../../shared/CopyButton";
-import { DetailRow } from "./DetailsParts";
+import { DetailRow, MetaRow } from "./DetailsParts";
 
 export const pullRequestPanelTabs: PullRequestPanelTab[] = ["description", "changes", "commits", "checks", "reviews"];
 export const pullRequestPanelTabLabel: Record<PullRequestPanelTab, () => string> = {
@@ -45,8 +46,14 @@ const checkLabel: Record<PullRequestCheckStatus, () => string> = {
   neutral: () => t("pr.neutral"),
   cancelled: () => t("pr.cancelled"),
 };
+export const checksStateLabel: Record<PullRequestChecksState, () => string> = {
+  passing: () => t("pr.passing"),
+  failing: () => t("pr.failing"),
+  pending: () => t("pr.pending"),
+};
 
 type Target = { thread: ThreadView; pr: PullRequestView };
+type RowAction = "resolve" | "ready" | "fix" | "merge";
 type MergeTarget = { method: PullRequestMergeMethod; head: string; pin?: StackPinView };
 
 const lastSelectedMethod = persisted<PullRequestMergeMethod>("pull-request-merge-method", "merge", {
@@ -355,15 +362,16 @@ export function PullRequestDetailsRow(props: Target) {
     return method && current?.headSha ? { head: current.headSha, method } : null;
   };
   const armed = () => confirmed()?.head === mergeTarget()?.head && confirmed()?.method === mergeTarget()?.method && confirmed() !== null;
-  const chip = () => {
+  const chip = (): RowAction | null => {
     const current = panel();
     if (!current || !action.writable() || current.state !== "open") return null;
     if (current.mergeability === "conflicting") return "resolve";
     if (current.isDraft) return current.canMarkReady ? "ready" : null;
     if (current.checksState === "failing") return "fix";
+    if (current.checksState === "pending") return null;
     return canMerge(current) ? "merge" : null;
   };
-  const labels = {
+  const labels: Record<RowAction, () => string> = {
     resolve: () => t("pr.resolveConflicts"),
     ready: () => t("pr.markReady"),
     fix: () => t("pr.fixChecks"),
@@ -378,7 +386,16 @@ export function PullRequestDetailsRow(props: Target) {
       confirmed.set(target);
     }
   });
-  function act(kind: NonNullable<ReturnType<typeof chip>>) {
+  const urgent: Record<RowAction, boolean> = { resolve: true, ready: false, fix: true, merge: false };
+  const status = () => {
+    const current = panel();
+    if (!current) return "";
+    if (current.mergeability === "conflicting") return t("pr.conflicts");
+    if (current.isDraft || !current.checksState) return prState(current);
+    return t("forge.checkSummary", { state: checksStateLabel[current.checksState]() });
+  };
+  const working = () => action.run.busy() || prepareMerge.busy();
+  function act(kind: RowAction) {
     switch (kind) {
       case "merge": {
         const target = mergeTarget();
@@ -396,24 +413,25 @@ export function PullRequestDetailsRow(props: Target) {
       case "fix": addToComposer(props.thread, t("pr.fixPrompt", { url: props.pr.url })); break;
     }
   }
-  const pill = () => {
-    const kind = chip();
-    return kind ? { label: labels[kind](), press: () => act(kind) } : null;
-  };
   return (
-    <DetailRow
-      icon="pull-request"
-      iconTone={pullRequestTone(panel() ?? props.pr)}
-      label={panel()?.title ?? props.pr.title ?? props.pr.repository}
-      accessibilityLabel={t("pr.openPanel")}
-      testID="details-pr-open"
-      rowTestID="details-pr-row"
-      detail={<Txt size="small" tone="3">{t("pr.number", { number: props.pr.number })}</Txt>}
-      action={pill() ? (
-        <Button label={pill()?.label ?? ""} testID="details-pr-action" busy={action.run.busy() || prepareMerge.busy()}
-          disabled={action.run.busy() || prepareMerge.busy()} onPress={() => pill()?.press()} />
-      ) : undefined}
-      onPress={open}
-    />
+    <View testID="details-pr-row" class="w-full">
+      <DetailRow
+        icon="pull-request"
+        iconTone={pullRequestTone(panel() ?? props.pr)}
+        label={panel()?.title ?? props.pr.title ?? props.pr.repository}
+        accessibilityLabel={t("pr.openPanel")}
+        testID="details-pr-open"
+        detail={<Txt size="small" tone="3" tabular>{t("pr.number", { number: props.pr.number })}</Txt>}
+        onPress={open}
+      />
+      <If when={chip()}>
+        {(kind) => (
+          <MetaRow text={status()} tone={urgent[kind()] ? "destructive" : "3"} testID="details-pr-status">
+            <Chip label={labels[kind()]()} accessibilityLabel={labels[kind()]()} tone={urgent[kind()] ? "destructive" : "default"}
+              testID="details-pr-action" busy={working()} disabled={working()} onPress={() => act(kind())} />
+          </MetaRow>
+        )}
+      </If>
+    </View>
   );
 }

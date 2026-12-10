@@ -15,21 +15,21 @@ import { failureText } from "../../shared/failures";
 import { environmentName, shortPath, shortRef } from "../../shared/names";
 import { gitInfoRevision, refreshGit, refreshGitState } from "./git";
 
-type QuickLook = { icon: IconName; label: () => string; hint?: () => string; pushHint: () => string };
+type QuickLook = { icon: IconName; label: () => string; hint?: () => string; tip?: () => string; pushHint: () => string };
 
 export const quickActions: Record<GitQuickAction, QuickLook> = {
   unavailable: { icon: "commit", label: () => t("git.action.commit"), hint: () => t("git.action.unavailable"), pushHint: () => t("git.action.unavailable") },
   initialize: { icon: "branch", label: () => t("git.action.initialize"), pushHint: () => t("git.action.unavailable") },
-  busy: { icon: "commit", label: () => t("git.action.commit"), hint: () => t("git.action.busy"), pushHint: () => t("git.action.busy") },
   detached: { icon: "commit", label: () => t("git.action.commit"), hint: () => t("git.action.detached"), pushHint: () => t("git.menu.detached") },
-  commit: { icon: "commit", label: () => t("git.action.commit"), pushHint: () => t("git.action.noCommitsToPush") },
-  commitPush: { icon: "commit", label: () => t("git.action.commitPush"), pushHint: () => t("git.action.noCommitsToPush") },
-  commitPushPr: { icon: "pull-request", label: () => t("git.action.commitPushPr"), pushHint: () => t("git.action.noCommitsToPush") },
-  createPr: { icon: "pull-request", label: () => t("git.action.createPr"), pushHint: () => t("git.action.noCommitsToPush") },
-  push: { icon: "push", label: () => t("git.action.push"), pushHint: () => t("git.action.noCommitsToPush") },
-  pull: { icon: "pull", label: () => t("git.action.pull"), pushHint: () => t("git.menu.behind") },
+  commit: { icon: "commit", label: () => t("git.action.commit"), tip: () => t("git.tip.commit"), pushHint: () => t("git.action.noCommitsToPush") },
+  commitPush: { icon: "commit", label: () => t("git.action.commitPush"), tip: () => t("git.tip.commitPush"), pushHint: () => t("git.action.noCommitsToPush") },
+  commitPushPr: { icon: "pull-request", label: () => t("git.action.commitPushPr"), tip: () => t("git.tip.commitPushPr"), pushHint: () => t("git.action.noCommitsToPush") },
+  pushCreatePr: { icon: "pull-request", label: () => t("git.action.pushCreatePr"), tip: () => t("git.tip.pushCreatePr"), pushHint: () => t("git.action.noCommitsToPush") },
+  createPr: { icon: "pull-request", label: () => t("git.action.createPr"), tip: () => t("git.tip.createPr"), pushHint: () => t("git.action.noCommitsToPush") },
+  push: { icon: "push", label: () => t("git.action.push"), tip: () => t("git.tip.push"), pushHint: () => t("git.action.noCommitsToPush") },
+  pull: { icon: "pull", label: () => t("git.action.pull"), tip: () => t("git.tip.pull"), pushHint: () => t("git.menu.behind") },
   diverged: { icon: "commit", label: () => t("git.action.syncRef"), hint: () => t("git.action.diverged"), pushHint: () => t("git.menu.behind") },
-  noRemote: { icon: "push", label: () => t("repository.publish"), pushHint: () => t("git.action.noRemote") },
+  noRemote: { icon: "push", label: () => t("repository.publish"), tip: () => t("git.tip.publish"), pushHint: () => t("git.action.noRemote") },
   noCommitsToPush: { icon: "push", label: () => t("git.action.push"), hint: () => t("git.action.noCommitsToPush"), pushHint: () => t("git.action.noCommitsToPush") },
   upToDate: { icon: "commit", label: () => t("git.action.commit"), hint: () => t("git.action.upToDate"), pushHint: () => t("git.action.noCommitsToPush") },
 };
@@ -88,10 +88,7 @@ const pullFeedback: Record<GitPullStatus, (result: GitPullResultView, project?: 
       ? t("git.action.pulledFrom", { ref: refName, upstream: upstreamRef })
       : t("git.action.pulledFromUpstream", { ref: refName }),
   }),
-  skippedUpToDate: ({ refName }) => ({
-    title: () => t("git.action.pullUpToDate"),
-    description: () => t("git.action.pullSynchronized", { ref: refName }),
-  }),
+  skippedUpToDate: () => ({ title: () => t("git.action.pullUpToDate") }),
 };
 
 export function trackAutoPull() {
@@ -129,18 +126,39 @@ export function createGitActions(thread: () => ThreadView) {
   const checkout = (): Checkout => ({ key: checkoutKey(), thread: thread(), cwd: rootOf(thread()) ?? "" });
   const online = () => isOnline(thread().envId);
   const isCurrent = (key: string) => Boolean(key) && checkoutKey() === key && keyOfCheckout(currentThread()) === key && online();
-  const infoKey = () => {
+  const stateKey = () => {
     if (!checkoutKey() || !online()) return null;
     const current = thread();
     const status = current.gitStatus;
-    return JSON.stringify([checkoutKey(), gitInfoRevision(), current.agentId, current.busy,
+    return JSON.stringify([checkoutKey(), current.agentId, current.busy,
       status?.branch, status?.dirtyFiles, status?.ahead, status?.behind, status?.hasUpstream,
       status?.workingTree, status?.pr?.state]);
   };
+  const infoKey = () => {
+    const state = stateKey();
+    return state ? JSON.stringify([state, gitInfoRevision()]) : null;
+  };
   const infoLoad = resource(infoKey, async (key) => ({ key, value: await gitActionInfo(thread()) }));
-  const loading = () => Boolean(infoKey() && (infoLoad.loading() || infoLoad()?.key !== infoKey()));
-  const info = (): GitActionInfoView | null => online() && !loading() && infoLoad()?.key === infoKey()
-    ? infoLoad()?.value ?? null : null;
+  const settled = signal<{ checkout: string; state: string; value: GitActionInfoView } | null>(null);
+  watch(infoLoad, (loaded) => {
+    const state = stateKey();
+    if (!loaded?.value || !state || loaded.key !== infoKey()) return;
+    const current = settled();
+    if (current?.state === state && JSON.stringify(current.value) === JSON.stringify(loaded.value)) return;
+    settled.set({ checkout: checkoutKey(), state, value: loaded.value });
+  });
+  watch(online, (connected) => {
+    if (!connected) settled.set(null);
+  });
+  const shown = (): GitActionInfoView | null => {
+    const current = settled();
+    if (!online() || !current || current.checkout !== checkoutKey()) return null;
+    if (!current.value.repo && infoLoad()?.key !== infoKey()) return null;
+    return current.value;
+  };
+  const info = (): GitActionInfoView | null => settled()?.state === stateKey() ? shown() : null;
+  const loading = () => Boolean(infoKey()) && shown() === null;
+  const settling = () => shown() !== null && info() === null;
   const activeTarget = signal<CommitTarget | null>(null);
   const target = Object.assign(
     () => activeTarget()?.key === checkoutKey() && online() ? activeTarget() : null,
@@ -206,7 +224,7 @@ export function createGitActions(thread: () => ThreadView) {
   });
   const busy = work.busy;
 
-  const choice = () => info()?.action ?? "unavailable";
+  const choice = () => shown()?.action ?? "unavailable";
   const canPrimary = () => {
     const ready = info();
     if (!ready) return false;
@@ -214,7 +232,8 @@ export function createGitActions(thread: () => ThreadView) {
     if (action === "commit" || action === "commitPush" || action === "commitPushPr") {
       return ready.canCommit && ready.canGenerate && !ready.unresolvedConflicts;
     }
-    return action === "pull" || (action === "push" && ready.canPush) || (action === "createPr" && ready.canCreatePr)
+    return (action === "pull" && ready.canPull) || (action === "push" && ready.canPush)
+      || ((action === "createPr" || action === "pushCreatePr") && ready.canCreatePr)
       || (action === "noRemote" && ready.canPublish);
   };
   const allSelected = () => files().length > 0 && selected().length === files().length;
@@ -430,7 +449,8 @@ export function createGitActions(thread: () => ThreadView) {
     if (!ready || !canPrimary()) return;
     const { action } = ready;
     if (action === "commit" || action === "commitPush" || action === "commitPushPr") return quickCommit(action, ready);
-    if (action === "push" || action === "createPr") return publishOnly(action);
+    if (action === "push") return publishOnly("push");
+    if (action === "createPr" || action === "pushCreatePr") return publishOnly("createPr");
     if (action === "pull") {
       const pulled = thread();
       const key = checkoutKey();
@@ -454,6 +474,7 @@ export function createGitActions(thread: () => ThreadView) {
   return {
     info,
     loading,
+    settling,
     checkoutKey,
     runningAction,
     elapsed,
