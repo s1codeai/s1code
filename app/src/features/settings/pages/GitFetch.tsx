@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { localOnline, settings } from "../../../store/session";
+import { scopedSettings, settingsOnline, settingsTarget } from "../../environments/target";
 import { saveGitFetchInterval } from "../../../store/settings";
 import { persist } from "../../../shared/feedback";
 import { Button } from "../../../ui/Button";
@@ -21,7 +21,7 @@ export function GitFetchInterval() {
       showToast(() => t("failure.invalidSetting"), { tone: "error" });
       return;
     }
-    persist(saveGitFetchInterval(seconds));
+    persist(saveGitFetchInterval(settingsTarget(), seconds));
   };
   return (
     <SettingGroup label={t("settings.backgroundActivity")}>
@@ -29,18 +29,18 @@ export function GitFetchInterval() {
         <TextField
           testID="setting-git-fetch-interval"
           label={t("settings.gitFetchSeconds")}
-          value={String(settings().automaticGitFetchSeconds)}
+          value={String(scopedSettings().automaticGitFetchSeconds)}
           placeholder=""
           width="small"
-          disabled={!localOnline()}
+          disabled={!settingsOnline()}
           onCommit={save}
         />
         <Txt size="small" tone="3">{t("settings.gitFetchUnit")}</Txt>
-        <If when={settings().automaticGitFetchSeconds > 0} else={
+        <If when={scopedSettings().automaticGitFetchSeconds > 0} else={
           <Txt size="small" tone="3" testID="git-fetch-off">{t("settings.autoPullOff")}</Txt>
         }>
           <Button variant="outline" label={t("settings.gitFetchTurnOff")} accessibilityLabel={t("settings.gitFetchDisable")}
-            disabled={!localOnline()} onPress={() => persist(saveGitFetchInterval(0))} />
+            disabled={!settingsOnline()} onPress={() => persist(saveGitFetchInterval(settingsTarget(), 0))} />
         </If>
       </Row>
     </SettingGroup>

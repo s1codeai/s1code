@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { linkedForgeThreads, loadForgeIssue, loadForgePullRequest } from "../../store/forge";
 import { openIssue, openPullRequest } from "../../shared/panes";
 import { openThread, startNewThreadFromIssue } from "../../store/selection";
-import { allThreads, LOCAL, localOnline, threadOf, workspaces } from "../../store/session";
+import { allThreads, isOnline, threadOf, workspacesIn } from "../../store/session";
 import type { ForgeEntryView, ForgeListKind, PullRequestChecksState, PullRequestPanelTab } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
@@ -34,21 +34,22 @@ export function ForgeChecks(props: { row: ForgeEntryView; status: PullRequestChe
   );
 }
 
-function pullReadMessage(loading: boolean) {
-  if (!localOnline()) return t("pr.offline");
+function pullReadMessage(envId: string, loading: boolean) {
+  if (!isOnline(envId)) return t("pr.offline");
   return loading ? t("pr.loading") : t("pr.loadFailed");
 }
 
 function Checks(props: { row: ForgeEntryView; status: PullRequestChecksState }) {
-  const data = resource(() => localOnline() ? props.row.target : null,
+  const online = () => isOnline(props.row.target.envId);
+  const data = resource(() => online() ? props.row.target : null,
     (target) => loadForgePullRequest(target, "checks"));
   return (
     <View class="h-[190px] min-h-0 min-w-[250px] flex-col py-2" testID="forge-checks-popover">
       <View class="px-4 pt-1"><Txt weight="medium">{t("forge.checkSummary", { state: checkLabels[props.status]() })}</Txt></View>
       <If when={data()?.panel} else={
         <View class="min-h-0 items-start gap-2 px-4 py-3">
-          <Txt tone="3" size="small">{pullReadMessage(data.loading())}</Txt>
-          <If when={!data.loading() && localOnline()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
+          <Txt tone="3" size="small">{pullReadMessage(props.row.target.envId, data.loading())}</Txt>
+          <If when={!data.loading() && online()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
         </View>
       }>
         {(panel) => <PullRequestPanelContent tab="checks" panel={panel()} />}
@@ -58,15 +59,15 @@ function Checks(props: { row: ForgeEntryView; status: PullRequestChecksState }) 
 }
 
 function DetailActions(props: { row: ForgeEntryView; kind: ForgeListKind }) {
-  const project = () => workspaces().find((project) => project.projectId === props.row.target.projectId);
+  const project = () => workspacesIn(props.row.target.envId).find((project) => project.projectId === props.row.target.projectId);
   const linked = computed(() => {
     allThreads();
     return linkedForgeThreads(props.kind, props.row.target);
   });
   function openLinked(id: string) {
-    const thread = threadOf(id, LOCAL);
+    const thread = threadOf(id, props.row.target.envId);
     if (!thread) return;
-    openThread(id, LOCAL);
+    openThread(id, thread.envId);
     if (props.kind === "pullRequests") {
       const pr = thread.pullRequests.find((link) => link.url.toLowerCase() === props.row.url.toLowerCase());
       if (pr) openPullRequest(thread, pr);
@@ -82,7 +83,7 @@ function DetailActions(props: { row: ForgeEntryView; kind: ForgeListKind }) {
     const workspace = project();
     if (!workspace) return;
     if (props.kind === "pullRequests") openPullRequestThread(workspace, props.row.url);
-    else startNewThreadFromIssue(workspace.projectId, props.row.url);
+    else startNewThreadFromIssue(workspace, props.row.url);
   }
   return (
     <View class="flex-row flex-wrap gap-1">
@@ -100,7 +101,8 @@ function DetailActions(props: { row: ForgeEntryView; kind: ForgeListKind }) {
 function PullDetail(props: { row: ForgeEntryView }) {
   const tab = signal<PullRequestPanelTab>("description");
   const pages = signal<(string | undefined)[]>([undefined]);
-  const key = computed(() => localOnline() ? { target: props.row.target, tab: tab(), cursor: pages().at(-1) } : null);
+  const online = () => isOnline(props.row.target.envId);
+  const key = computed(() => online() ? { target: props.row.target, tab: tab(), cursor: pages().at(-1) } : null);
   const data = resource(key, ({ target, tab, cursor }) => loadForgePullRequest(target, tab, cursor));
   const next = () => data()?.panel?.nextCursor;
   const choose = (value: PullRequestPanelTab) => {
@@ -118,8 +120,8 @@ function PullDetail(props: { row: ForgeEntryView }) {
       </Scroll>
       <If when={data.loading() ? null : data()?.panel} else={
         <View class="min-h-0 items-start gap-2 px-4 py-3">
-          <Txt tone="3" size="small">{pullReadMessage(data.loading())}</Txt>
-          <If when={!data.loading() && localOnline()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
+          <Txt tone="3" size="small">{pullReadMessage(props.row.target.envId, data.loading())}</Txt>
+          <If when={!data.loading() && online()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
         </View>
       }>
         {(panel) => <PullRequestPanelContent tab={tab()} panel={panel()} />}
@@ -137,9 +139,10 @@ function PullDetail(props: { row: ForgeEntryView }) {
 }
 
 function IssueDetail(props: { row: ForgeEntryView }) {
-  const data = resource(() => localOnline() ? props.row.target : null, (target) => loadForgeIssue(target));
+  const online = () => isOnline(props.row.target.envId);
+  const data = resource(() => online() ? props.row.target : null, (target) => loadForgeIssue(target));
   const unavailable = () => {
-    if (!localOnline()) return t("pr.offline");
+    if (!online()) return t("pr.offline");
     const error = data()?.error;
     return error ? issueError(error) : t("issue.loading");
   };
@@ -147,7 +150,7 @@ function IssueDetail(props: { row: ForgeEntryView }) {
     <If when={data()?.detail} else={
       <View class="min-h-0 items-start gap-2 px-4 py-3">
         <Txt tone="3" size="small">{unavailable()}</Txt>
-        <If when={!data.loading() && localOnline()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
+        <If when={!data.loading() && online()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
       </View>
     }>
       {(detail) => <IssueBody detail={detail()} />}

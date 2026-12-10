@@ -11,6 +11,7 @@ import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { localOnline } from "../../store/session";
+import { settingsTarget, setSettingsTarget } from "../environments/target";
 import { shortcuts } from "../../shared/shortcuts";
 import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettingsFocus, type SettingsPage } from "../../shared/dialogs";
 import { AboutPage, aboutRows } from "./pages/About";
@@ -33,6 +34,7 @@ import {
   focusOnRequest,
   narrowNav,
   openSetting,
+  openSettingEntry,
   query,
   returnFocus,
   revealAndFocus,
@@ -90,14 +92,17 @@ const searching = () => query().trim().length > 0;
 const resultID = (row: SettingEntry) => `settings-result-${row.id}`;
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase().trim();
 
-export function openProviderSettings(id?: string) {
-  if (id) selectProvider(id);
-  else showProviders();
+export function openProviderSettings(target?: { envId: string; agentId: string }) {
+  if (target) {
+    setSettingsTarget(target.envId);
+    selectProvider(target.agentId);
+  } else showProviders();
   openSetting("providers");
   setSettingsOpen(true);
 }
 
 export function openSourceControlSettings() {
+  setSettingsTarget(settingsTarget());
   openSetting("source-control");
   setSettingsOpen(true);
 }
@@ -218,8 +223,7 @@ function SettingResults(props: { compact?: boolean }) {
                     </Txt>
                   }
                   onPress={() => {
-                    match().row.open?.();
-                    openSetting(match().section.page, match().row.id, resultID(match().row));
+                    openSettingEntry(match().section.page, match().row, resultID(match().row));
                   }}
                 />;
               }}

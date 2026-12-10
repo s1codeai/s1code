@@ -214,6 +214,71 @@ fn exit_code(items: &[Item]) -> Option<i32> {
 }
 
 #[tokio::test]
+async fn project_summary_identifies_the_checkout_remote() {
+    use s1_protocol::Request;
+    use s1_protocol::ops::{ProjectCreate, ProjectCreateParams};
+
+    let (temp, repo) = sandbox();
+    git(
+        &repo,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@GitHub.com:Octo/Fork.git",
+        ],
+    );
+    git(
+        &repo,
+        &[
+            "remote",
+            "add",
+            "upstream",
+            "https://github.com/Octo/Parent.git",
+        ],
+    );
+    let nested = repo.join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let h = Harness::new(temp, &repo).await;
+    let request = Request::new::<ProjectCreate>(
+        "create",
+        &ProjectCreateParams {
+            workspace_root: nested.to_str().unwrap().to_owned(),
+            name: None,
+            default_agent_id: None,
+        },
+    )
+    .unwrap();
+    let project = h.engine.handle(&request).await.unwrap();
+    assert_eq!(
+        project["repository_identity"]["canonical_key"],
+        "github.com/octo/parent"
+    );
+    assert_eq!(
+        project["repository_identity"]["origin_key"],
+        "github.com/octo/fork"
+    );
+    assert_eq!(
+        project["repository_identity"]["root_path"],
+        repo.canonicalize().unwrap().to_str().unwrap()
+    );
+
+    git(&repo, &["remote", "remove", "upstream"]);
+    git(&repo, &["remote", "remove", "origin"]);
+    let snapshot = h
+        .engine
+        .env_snapshot(h.engine.hub().env_seq())
+        .await
+        .unwrap();
+    assert!(
+        snapshot
+            .projects
+            .iter()
+            .all(|project| project.repository_identity.is_none())
+    );
+}
+
+#[tokio::test]
 async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
     use s1_protocol::Request;
     use s1_protocol::ops::{ProjectCreateNew, ProjectCreateNewParams, ProjectCreateNewResult};
@@ -426,7 +491,7 @@ async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone
     };
     let rejected = clone(json!({"remoteUrl":missing,"destinationPath":failed})).await;
     assert_eq!(rejected["result"]["isError"], true, "{rejected}");
-    assert_eq!(h.engine.env_snapshot(0).unwrap().projects.len(), 1);
+    assert_eq!(h.engine.env_snapshot(0).await.unwrap().projects.len(), 1);
 
     let mut events = h.engine.hub().subscribe_env();
     let cloned = clone(json!({
@@ -443,7 +508,16 @@ async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone
     let stored = h.engine.store().project(&project_id).unwrap();
     assert_eq!(stored.name, "checkout");
     assert_eq!(stored.workspace_root, result["cwd"].as_str().unwrap());
-    assert!(h.engine.env_snapshot(0).unwrap().projects.contains(&stored));
+    let snapshot = h.engine.env_snapshot(0).await.unwrap();
+    let checkout = snapshot
+        .projects
+        .iter()
+        .find(|project| project.project_id == project_id)
+        .unwrap();
+    assert_eq!(
+        checkout.repository_identity.as_ref().unwrap().canonical_key,
+        "github.com/s1-test/demo"
+    );
     loop {
         if let Some(EnvEvent::ProjectUpserted { project }) = next(&mut events).await.env_event()
             && project.project_id == project_id
@@ -453,7 +527,7 @@ async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone
     }
     let reused = clone(json!({"remoteUrl":remote.trim(),"destinationPath":destination})).await;
     assert_eq!(reused["result"]["isError"], true, "{reused}");
-    assert_eq!(h.engine.env_snapshot(0).unwrap().projects.len(), 2);
+    assert_eq!(h.engine.env_snapshot(0).await.unwrap().projects.len(), 2);
 }
 
 #[cfg(feature = "fake-agent")]
@@ -903,9 +977,8 @@ async fn sandbox_github_commands_and_models_drive_the_same_fixture() {
 }
 
 fn assert_git_status(h: &Harness, dirty_files: u32) {
-    let snapshot = h.engine.env_snapshot(h.engine.hub().env_seq()).unwrap();
-    let status = snapshot
-        .threads
+    let threads = h.engine.store().threads().unwrap();
+    let status = threads
         .iter()
         .find(|thread| thread.thread_id == h.thread)
         .unwrap()
@@ -2039,7 +2112,11 @@ async fn fake_inbox_holds_two_approvals_and_one_question_in_three_threads() {
         })
         .await;
     let question_thread = &questions[0].0;
-    let snapshot = h.engine.env_snapshot(h.engine.hub().env_seq()).unwrap();
+    let snapshot = h
+        .engine
+        .env_snapshot(h.engine.hub().env_seq())
+        .await
+        .unwrap();
     assert_eq!(snapshot.permissions.len(), 2);
     assert_eq!(snapshot.threads.len(), 3);
     assert!(!pending.contains(question_thread));

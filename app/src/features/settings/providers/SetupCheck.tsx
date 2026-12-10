@@ -1,8 +1,9 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { refreshProvider } from "../../../store/settings";
-import { agentOf, localOnline } from "../../../store/session";
-import { startNewThread } from "../../../store/selection";
+import { agentOf, isOnline } from "../../../store/session";
+import { settingsTarget as env } from "../../environments/target";
+import { newThreadEnv, preferredProject, startNewThread } from "../../../store/selection";
 import type { AgentKind } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Glyph, type GlyphKind } from "../../../ui/Glyph";
@@ -33,10 +34,10 @@ function CheckRow(props: { label: string; text?: string; detail?: string | null;
 }
 
 export function SetupCheck(props: { instance: Created; done: () => void }) {
-  const agent = () => agentOf(props.instance.id);
+  const agent = () => agentOf(props.instance.id, env());
   const waiting = () => {
     const current = agent();
-    return !localOnline() || !current || providerChecking(current);
+    return !isOnline(env()) || !current || providerChecking(current);
   };
   const installed = () => !!agent()?.health?.installed;
   const signedIn = () => agent()?.health?.authStatus === "authenticated";
@@ -66,7 +67,7 @@ export function SetupCheck(props: { instance: Created; done: () => void }) {
     return current && providerSummary(current, true);
   };
   const startChat = () => {
-    startNewThread(undefined, props.instance.id);
+    startNewThread({ envId: env(), projectId: env() === newThreadEnv() ? preferredProject() : null }, props.instance.id);
     closeSettings();
   };
   return (
@@ -97,7 +98,7 @@ export function SetupCheck(props: { instance: Created; done: () => void }) {
       <View class="mt-5 flex-row flex-wrap items-center gap-2">
         <Txt grow size="small" tone="3">{t("settings.provider.instanceAdded", { name: props.instance.name })}</Txt>
         <If when={!waiting() && !ready()}>
-          <Button variant="outline" icon="refresh" label={t("settings.agent.checkNow")} onPress={() => persist(refreshProvider(props.instance.id))} />
+          <Button variant="outline" icon="refresh" label={t("settings.agent.checkNow")} onPress={() => persist(refreshProvider(props.instance.id, env()))} />
         </If>
         <Button label={ready() ? t("settings.provider.finish") : t("settings.provider.skipAuth")} variant="outline" onPress={props.done} testID="provider-wizard-finish" />
         <If when={ready()}>

@@ -3,11 +3,11 @@ import { fileTarget, tagInternalLinks, threadTarget } from "./links";
 import { prettyStructured, stripAnsi } from "./ToolDetail";
 
 test("thread links open their thread", () => {
-  expect(threadTarget("s1-thread://v2/local/thr_A")).toEqual({ envId: "local", threadId: "thr_A" });
-  expect(threadTarget("s1-thread://v1/thr_B")).toEqual({ envId: "local", threadId: "thr_B" });
-  expect(threadTarget("s1-context://v1/thread/thr_C")).toEqual({ envId: "local", threadId: "thr_C" });
-  expect(threadTarget("https://example.com/a")).toBeNull();
-  expect(threadTarget("s1-thread://v2/local")).toBeNull();
+  expect(threadTarget("s1-thread://v2/local/thr_A", "env_B")).toEqual({ envId: "local", threadId: "thr_A" });
+  expect(threadTarget("s1-thread://v1/thr_B", "env_B")).toEqual({ envId: "env_B", threadId: "thr_B" });
+  expect(threadTarget("s1-context://v1/thread/thr_C", "env_B")).toEqual({ envId: "env_B", threadId: "thr_C" });
+  expect(threadTarget("https://example.com/a", "local")).toBeNull();
+  expect(threadTarget("s1-thread://v2/local", "local")).toBeNull();
 });
 
 test("fileTarget resolves workspace paths and line numbers safely", () => {

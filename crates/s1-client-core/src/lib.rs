@@ -12,9 +12,11 @@ pub mod model_picker;
 #[cfg(feature = "remote")]
 pub mod net;
 pub mod onboarding;
+pub mod project_grouping;
 pub mod store;
 pub mod thread;
 pub mod updates;
+pub mod usage;
 pub mod workspace;
 
 pub use change::{FrameChange, ItemDelta};

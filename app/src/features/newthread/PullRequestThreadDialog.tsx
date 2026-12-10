@@ -4,7 +4,7 @@ import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { failureText } from "../../shared/failures";
 import { startNewThreadFromPullRequest } from "../../store/selection";
-import { isOnline, isScratch, LOCAL } from "../../store/session";
+import { isOnline, isScratch } from "../../store/session";
 import { preparePullRequestThread, pullRequestReference, resolvePullRequest } from "../../store/threads";
 import type { ProjectView, PullRequestCheckoutMode, PullRequestThreadFailure } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -19,7 +19,7 @@ type Intent = { project: ProjectView; reference: string };
 const target = signal<Intent | null>(null);
 
 export function canOpenPullRequestThread(project: ProjectView | undefined): project is ProjectView {
-  return project?.envId === LOCAL && isOnline(project.envId) && !isScratch(project);
+  return project !== undefined && isOnline(project.envId) && !isScratch(project);
 }
 
 export function openPullRequestThread(project: ProjectView, reference = "") {
@@ -65,7 +65,7 @@ function CheckoutDialog(props: { intent: Intent }) {
         error.set(result.reason ? errors[result.reason]() : failureText(result.error));
         return;
       }
-      startNewThreadFromPullRequest(project().projectId, result.checkout);
+      startNewThreadFromPullRequest(project(), result.checkout);
       if (!result.checkout.isOnPullRequestHead) showToast(() => t("prThread.offHead"));
       target.set(null);
     } catch {

@@ -38,6 +38,27 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "project-grouping",
+        pattern: r"\bfn build_project_groups\b",
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/project_grouping.rs"],
+        fix: "use the shared repository grouping in client-core",
+    },
+    Home {
+        name: "settings-scope",
+        pattern: r"\b(?:function SettingsScopeSentence|const setProjectSettingsTarget)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[
+            "app/src/features/settings/SettingsScopeSentence.tsx",
+            "app/src/features/environments/target.ts",
+        ],
+        fix: "use the shared settings scope and sentence",
+    },
+    Home {
         name: "daemon-runtime-artifact-lock",
         pattern: r#""runtime-artifacts\.lock""#,
         scan: &["crates/s1-daemon/src"],
@@ -66,6 +87,15 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["crates/s1-client-core/src/updates/run.rs"],
         fix: "use the shared fleet update outcome check in client-core",
+    },
+    Home {
+        name: "usage-merge",
+        pattern: r"\bfn merge_usage\s*(?:<|\()",
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/usage.rs"],
+        fix: "merge usage across machines in s1-client-core",
     },
     Home {
         name: "connection-event-context",

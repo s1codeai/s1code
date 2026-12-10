@@ -209,12 +209,23 @@ impl Scanner {
         summary: &mut Summary,
     ) {
         let since = summary.scan_since();
+        let separate = summary.sources.is_some();
+        let mut roots: Vec<_> = roots
+            .iter()
+            .map(|(source, path)| ScanRoot::new(*source, path, separate))
+            .collect();
+        roots.sort_by(|a, b| a.path.cmp(&b.path));
         let cache_dir = self.home.join(SCAN_CACHE);
         let persistent = crate::engine::configured_home(&self.home).is_some()
             && fs::create_dir_all(&cache_dir).is_ok();
         let cache_dir = persistent.then_some(cache_dir);
-        let mut files = self.collect_files(roots, since, cache_dir.as_deref());
+        let mut files = self.collect_files(&mut roots, since, cache_dir.as_deref());
         refresh_caches(&mut files);
+        for file in &files {
+            if file.cache.is_none() {
+                roots[file.root].errored = true;
+            }
+        }
         if let Some(cache_dir) = &cache_dir {
             prune_cache_dir(cache_dir, &files);
         }
@@ -222,11 +233,32 @@ impl Scanner {
             .into_iter()
             .filter_map(|file| file.cache.map(|cache| (file.key, cache)))
             .collect();
+        let mut per_root: Vec<_> = roots
+            .iter()
+            .filter(|_| separate)
+            .map(|_| {
+                Summary::new(summary.since, summary.history_since).with_boundaries(
+                    summary.bucket_starts.clone(),
+                    summary.history_starts.clone(),
+                )
+            })
+            .collect();
         for (source, path, record) in self
             .merged_records()
             .into_iter()
             .filter(|(_, _, record)| record.at >= since)
         {
+            let target = if separate {
+                let Some(index) = roots
+                    .iter()
+                    .rposition(|root| root.source == source && path.starts_with(&root.path))
+                else {
+                    continue;
+                };
+                &mut per_root[index]
+            } else {
+                &mut *summary
+            };
             let estimate = rates.estimate(
                 overrides,
                 record.model.as_deref(),
@@ -236,8 +268,8 @@ impl Scanner {
             );
             let fallback = path.to_string_lossy();
             let session = record.session.as_deref().unwrap_or(&fallback);
-            summary.add_session(record.at, source.agent(), session);
-            summary.add(
+            target.add_session(record.at, source.agent(), session);
+            target.add(
                 record.at,
                 source.agent(),
                 record.model.as_deref(),
@@ -246,49 +278,86 @@ impl Scanner {
                 Tally::Full,
             );
         }
+        if let Some(sources) = &mut summary.sources {
+            sources.logs = roots
+                .into_iter()
+                .zip(per_root)
+                .filter_map(|(root, tally)| root.finish(tally))
+                .collect();
+        }
     }
 
     fn collect_files(
         &mut self,
-        roots: &[(Source, PathBuf)],
+        roots: &mut [ScanRoot],
         since: Timestamp,
         cache_dir: Option<&Path>,
     ) -> Vec<ScanFile> {
         let mut files = Vec::new();
         let mut directories = HashSet::new();
-        let mut stack = roots.to_vec();
-        stack.sort_by(|a, b| a.1.cmp(&b.1));
-        while let Some((source, directory)) = stack.pop() {
-            if !directories.insert((source, directory.clone())) {
+        let mut stack: Vec<_> = roots
+            .iter()
+            .enumerate()
+            .map(|(index, root)| (index, root.path.clone()))
+            .collect();
+        while let Some((index, directory)) = stack.pop() {
+            let root = &mut roots[index];
+            if !directories.insert((root.source, root.resolved_path(&directory))) {
                 continue;
             }
-            let Ok(entries) = fs::read_dir(directory) else {
-                continue;
+            let entries = match fs::read_dir(&directory) {
+                Ok(entries) => {
+                    root.read = true;
+                    entries
+                }
+                Err(error) => {
+                    if directory != root.path || error.kind() != io::ErrorKind::NotFound {
+                        root.errored = true;
+                    }
+                    continue;
+                }
             };
-            let mut entries: Vec<_> = entries.flatten().collect();
+            let mut entries: Vec<_> = entries
+                .filter_map(|entry| match entry {
+                    Ok(entry) => Some(entry),
+                    Err(_) => {
+                        root.errored = true;
+                        None
+                    }
+                })
+                .collect();
             entries.sort_by_key(|entry| entry.file_name());
             for entry in entries {
                 let Ok(kind) = entry.file_type() else {
+                    root.errored = true;
                     continue;
                 };
                 let path = entry.path();
                 if kind.is_dir() {
-                    stack.push((source, path));
+                    stack.push((index, path));
                 } else if kind.is_file()
                     && path.extension().is_some_and(|ext| {
-                        ext == if source == Source::Agy { "db" } else { "jsonl" }
+                        ext == if root.source == Source::Agy {
+                            "db"
+                        } else {
+                            "jsonl"
+                        }
                     })
-                    && let Ok(metadata) = entry.metadata()
                 {
-                    if source != Source::Agy && modified_before(&metadata, since) {
+                    let Ok(metadata) = entry.metadata() else {
+                        root.errored = true;
+                        continue;
+                    };
+                    if root.source != Source::Agy && modified_before(&metadata, since) {
                         continue;
                     }
                     let disk = cache_dir
-                        .filter(|_| source != Source::Agy)
-                        .map(|directory| cache_file(directory, source, &path));
-                    let key = (source, path);
+                        .filter(|_| root.source != Source::Agy)
+                        .map(|directory| cache_file(directory, root.source, &path));
+                    let key = (root.source, path);
                     let cache = self.files.remove(&key);
                     files.push(ScanFile {
+                        root: index,
                         key,
                         metadata,
                         cache,
@@ -347,10 +416,104 @@ impl Scanner {
 }
 
 struct ScanFile {
+    root: usize,
     key: FileKey,
     metadata: Metadata,
     cache: Option<FileCache>,
     disk: Option<PathBuf>,
+}
+
+struct ScanRoot {
+    source: Source,
+    path: PathBuf,
+    resolved: Option<PathBuf>,
+    read: bool,
+    errored: bool,
+}
+
+impl ScanRoot {
+    fn new(source: Source, path: &Path, separate: bool) -> Self {
+        Self {
+            source,
+            path: path.to_owned(),
+            resolved: separate.then(|| fs::canonicalize(path).ok()).flatten(),
+            read: false,
+            errored: false,
+        }
+    }
+
+    fn resolved_path(&self, path: &Path) -> PathBuf {
+        match (&self.resolved, path.strip_prefix(&self.path)) {
+            (Some(root), Ok(relative)) => root.join(relative),
+            (Some(_), Err(_)) | (None, _) => path.to_owned(),
+        }
+    }
+
+    fn finish(self, mut summary: Summary) -> Option<UsageSource> {
+        let status = match (self.read, self.errored) {
+            (true, false) => UsageSourceStatus::Ok,
+            (true, true) => UsageSourceStatus::Partial,
+            (false, true) => UsageSourceStatus::Failed,
+            (false, false) => return None,
+        };
+        let agent_id = self.source.agent();
+        let mut session_ids: Vec<_> = summary
+            .sessions
+            .remove(agent_id)
+            .into_iter()
+            .flatten()
+            .map(|session| host_digest(b"session\0").chain_update(session).finalize())
+            .map(|id| format!("{id:x}"))
+            .collect();
+        session_ids.sort_unstable();
+        let summary = summary.finish();
+        let path = self.resolved.unwrap_or(self.path);
+        Some(UsageSource {
+            id: directory_id(&path),
+            path: path.to_string_lossy().into_owned(),
+            agent_id: agent_id.into(),
+            status,
+            session_ids,
+            buckets: summary.buckets,
+            history: summary.history,
+        })
+    }
+}
+
+fn host_digest(domain: &[u8]) -> Sha256 {
+    static HOST: LazyLock<String> = LazyLock::new(|| {
+        if let Ok(id) = fs::read_to_string("/etc/machine-id")
+            && !id.trim().is_empty()
+        {
+            return id.trim().to_owned();
+        }
+        nix::unistd::gethostname()
+            .map(|host| host.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| uuid::Uuid::new_v4().to_string())
+    });
+    Sha256::new()
+        .chain_update(domain)
+        .chain_update(HOST.as_bytes())
+        .chain_update(b"\0")
+}
+
+fn directory_id(path: &Path) -> String {
+    let mut key = host_digest(b"directory\0");
+    if let Ok(metadata) = path.metadata()
+        && let Some((device, inode)) = identity(&metadata)
+    {
+        key.update(device.to_le_bytes());
+        key.update(inode.to_le_bytes());
+        if let Ok(created) = metadata
+            .created()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).map_err(io::Error::other))
+        {
+            key.update(created.as_nanos().to_le_bytes());
+        }
+    } else {
+        key.update(path.as_os_str().as_encoded_bytes());
+    }
+    format!("{:x}", key.finalize())
 }
 
 fn modified_before(metadata: &Metadata, since: Timestamp) -> bool {

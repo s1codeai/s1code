@@ -2,7 +2,8 @@ import { signal, View, type KeyEvent, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
-import { localOnline, settings, workspaces } from "../../store/session";
+import { environmentOf, isOnline, LOCAL, projectKey, settingsIn, workspaces } from "../../store/session";
+import { environmentName } from "../../shared/names";
 import { githubAppAccess } from "../../store/settings";
 import { cloneProject, createNamedProject, lookupSourceRepository } from "../../store/threads";
 import type { ActionResult, ProjectView } from "../../store/types";
@@ -14,7 +15,7 @@ import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { showToast } from "../../ui/Toast";
 import { newChat } from "../sidebar/actions";
-import { openCloneProject, openNewProject, pickProject, projectPrompt } from "./actions";
+import { pickProject, projectPrompt, projectPromptEnv } from "./actions";
 
 function isRepositoryShorthand(value: string): boolean {
   const match = /^([\w.-]+)\/([\w.-]+)$/.exec(value);
@@ -39,14 +40,15 @@ function remotePath(value: string): { host?: string; segments: string[] } {
   return { segments: [] };
 }
 
-function cloneLocation(url: string) {
+function cloneLocation(url: string, envId: string) {
   const { host, segments } = remotePath(url);
   const name = (segments.at(-1) ?? "").replace(/\.git$/, "");
   if (!name || name === "." || name === "..") return { name: "", path: "" };
-  const base = settings().addProjectBaseDirectory.trim();
+  const settings = settingsIn(envId);
+  const base = settings.addProjectBaseDirectory.trim();
   const root = /^(?:~(?:\/|$)|\/|\.{1,2}\/)/.test(base) ? base : "~/" + base;
   const safeParts = safePathSegments(segments) && host && safePathSegments([host]);
-  const folder = settings().ghqCloneLayout && safeParts ? [host, ...segments.slice(0, -1), name].join("/") : name;
+  const folder = settings.ghqCloneLayout && safeParts ? [host, ...segments.slice(0, -1), name].join("/") : name;
   return { name, path: root.replace(/\/+$/, "") + "/" + folder };
 }
 
@@ -68,8 +70,8 @@ function repositoryFailure(reason?: string | null) {
   return t("repository.lookupFailed");
 }
 
-async function suggestAppAccess(target: { owner: string; repository: string }) {
-  if (await githubAppAccess(target.repository) !== "notCovered") return;
+async function suggestAppAccess(target: { envId: string; owner: string; repository: string }) {
+  if (await githubAppAccess(target.envId, target.repository) !== "notCovered") return;
   showToast(() => t("settings.githubApp.accessTitle", { owner: target.owner }),
     { detail: () => t("settings.githubApp.accessDetail", { repository: target.repository }) });
 }
@@ -80,38 +82,45 @@ export function ProjectPromptHost() {
   const override = signal<string | null>(null);
   const busy = signal(false);
   const error = signal<string | null>(null);
-  const accessChecks = new Map<string, { owner: string; repository: string }>();
+  const accessChecks = new Map<string, { envId: string; owner: string; repository: string }>();
   const afterClone = (projects: ProjectView[]) => {
     for (const project of projects) {
-      const target = accessChecks.get(project.projectId);
+      const target = accessChecks.get(projectKey(project));
       const phase = project.cloneStatus?.phase;
       if (!target || !phase || phase === "running") continue;
-      accessChecks.delete(project.projectId);
+      accessChecks.delete(projectKey(project));
       if (phase === "done") void suggestAppAccess(target);
     }
   };
   watch(workspaces, afterClone);
+  const envId = () => projectPromptEnv();
   const cloning = () => projectPrompt() === "clone";
   const creating = () => projectPrompt() === "new";
-  const title = () => {
+  const plainTitle = () => {
     if (cloning()) return t("clone.title");
     if (creating()) return t("new.createProject");
     return t("new.addProject");
   };
+  const title = () => envId() === LOCAL
+    ? plainTitle()
+    : t("new.promptOn", { title: plainTitle(), env: environmentName(environmentOf(envId()), envId()) });
   const choosing = () => projectPrompt() === "add";
   const openFolder = () => {
+    const target = envId();
     close();
-    pickProject();
+    pickProject(target);
   };
-  const choices: Record<string, () => void> = { o: () => openFolder(), c: openCloneProject, n: openNewProject };
+  const openClone = () => projectPrompt.set("clone");
+  const openNew = () => projectPrompt.set("new");
+  const choices: Record<string, () => void> = { o: () => openFolder(), c: openClone, n: openNew };
   const chooseByKey = (event: KeyEvent) => {
     if (!choosing() || event.repeat || event.modifiers.platform || event.modifiers.control || event.modifiers.alt) return;
     choices[event.key.toLowerCase()]?.();
   };
   let first: ViewRef | undefined;
-  const suggestion = () => cloneLocation(remote());
+  const suggestion = () => cloneLocation(remote(), envId());
   const destination = () => override() ?? suggestion().path;
-  const ready = () => localOnline() && !busy() && (creating()
+  const ready = () => isOnline(envId()) && !busy() && (creating()
     ? !!name().trim() && Array.from(name().trim()).length <= 200
     : !!remote().trim() && !!destination().trim());
   const clear = () => {
@@ -126,35 +135,37 @@ export function ProjectPromptHost() {
     clear();
   };
   const clone = async () => {
+    const target = envId();
     let url = remote().trim();
     const chosen = override()?.trim() || null;
     let path = destination().trim();
     if (isRepositoryShorthand(url)) {
-      const lookup = await lookupSourceRepository(url);
+      const lookup = await lookupSourceRepository(target, url);
       if (!lookup.repository) {
         error.set(repositoryFailure(lookup.reason));
         return;
       }
       url = lookup.repository.sshUrl;
-      path = chosen ?? cloneLocation(lookup.repository.url).path;
+      path = chosen ?? cloneLocation(lookup.repository.url, target).path;
     }
     const title = path.split("/").filter(Boolean).at(-1) ?? suggestion().name;
-    const result = await cloneProject(url, path, title);
+    const result = await cloneProject(target, url, path, title);
     if (!result.ok || !result.id) {
       error.set(cloneFailure(result));
       return;
     }
     const { host, segments: [owner, name, ...remaining] } = remotePath(url);
     if (host?.toLowerCase() === "github.com" && owner && name && !remaining.length) {
-      accessChecks.set(result.id, { owner, repository: owner + "/" + name.replace(/\.git$/, "") });
+      accessChecks.set(`${target}/${result.id}`, { envId: target, owner, repository: owner + "/" + name.replace(/\.git$/, "") });
       afterClone(workspaces());
     }
     busy.set(false);
     close();
-    newChat(result.id);
+    newChat({ envId: target, projectId: result.id });
   };
   const create = async () => {
-    const result = await createNamedProject(name().trim());
+    const target = envId();
+    const result = await createNamedProject(target, name().trim());
     if (!result.projectId) {
       error.set(failureText(result.error));
       return;
@@ -168,7 +179,7 @@ export function ProjectPromptHost() {
     }
     busy.set(false);
     close();
-    newChat(result.projectId);
+    newChat({ envId: target, projectId: result.projectId });
   };
   const submit = async () => {
     if (!ready()) return;
@@ -208,8 +219,8 @@ export function ProjectPromptHost() {
         <View class="-mx-2 gap-px" captureKeys={["o", "c", "n"]} onKeyDown={chooseByKey}>
           <ListItem testID="project-open-folder" icon="folder-open" label={t("new.openFolderOption")} buttonRef={(button) => { first = button; }}
             trailing={<Kbd keys="o" />} onPress={openFolder} />
-          <ListItem testID="project-clone-option" icon="branch" label={t("clone.title")} trailing={<Kbd keys="c" />} onPress={openCloneProject} />
-          <ListItem testID="project-create-option" icon="workspace-add" label={t("new.createProject")} trailing={<Kbd keys="n" />} onPress={openNewProject} />
+          <ListItem testID="project-clone-option" icon="branch" label={t("clone.title")} trailing={<Kbd keys="c" />} onPress={openClone} />
+          <ListItem testID="project-create-option" icon="workspace-add" label={t("new.createProject")} trailing={<Kbd keys="n" />} onPress={openNew} />
         </View>
       </If>
       <If when={creating()}>

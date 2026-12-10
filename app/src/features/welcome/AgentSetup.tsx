@@ -225,7 +225,7 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
       </View>
       <If when={auth()}>{(view) => <AuthPanel agent={props.agent} view={view()} />}</If>
       <If when={terminal()}>
-        {(id) => <LoginTerminal id={id()} onExit={() => {
+        {(id) => <LoginTerminal id={id()} envId={LOCAL} onExit={() => {
           terminal.set(null);
           void refreshProviders(LOCAL);
         }} />}

@@ -21,7 +21,7 @@ import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
-import { currentThreadId, forgePage, startNewThread, unwatchSubagent, watchSubagent } from "../../store/selection";
+import { currentThreadId, forgePage, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { localOnline, source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
@@ -124,7 +124,7 @@ export function Shell() {
       if (source() === "pending") return;
       setDrawerOpen(false);
       closeSettings();
-      startNewThread();
+      startNewThreadHere();
     },
     [shortcuts.settings]: () => {
       setDrawerOpen(false);

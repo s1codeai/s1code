@@ -2,7 +2,7 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { pickerSelection } from "../../store/models";
 import { rememberModel } from "../../store/settings";
-import { agentsIn, environmentOf, environments, isLive, isOnline, LOCAL, NO_WORKSPACE, projectKey, scratchProjectIn, settings, workspacesIn } from "../../store/session";
+import { agentsIn, environmentOf, environments, isLive, isOnline, NO_WORKSPACE, projectKey, scratchProjectIn, workspacesIn } from "../../store/session";
 import {
   clearDraftAgent,
   clearDraftIssue,
@@ -14,13 +14,14 @@ import {
   newThreadEnv,
   newThreadProject as chosenProject,
   newThreadSelection,
+  newThreadPermission,
   newThreadUsesScratch as noWorkspace,
   preferredProject,
-  setNewThreadEnv,
-  setPreferredProject,
+  setNewThreadTarget,
+  type ProjectTarget,
 } from "../../store/selection";
 import { ensureScratchProject, createThreadFromDraft, linkIssue, sendInitialMessage } from "../../store/threads";
-import type { AgentView, ModelSelectionView, PermissionMode, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
+import type { AgentView, EnvironmentView, ModelSelectionView, PermissionMode, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
@@ -45,11 +46,11 @@ import { CloneProgress, pendingClone } from "./CloneProgress";
 import { createNewThreadGitOptions } from "./git";
 
 const draft = signal("");
-const modeChoice = signal<PermissionMode | null>(null);
-const modelChoice = signal<{ revision: number; selection: ModelSelectionView } | null>(null);
+const modeChoice = signal<{ target: string; mode: PermissionMode } | null>(null);
+const modelChoice = signal<{ target: string; revision: number; selection: ModelSelectionView } | null>(null);
 const planChoice = signal(false);
 const pendingInitialMessage = signal<{ envId: string; threadId: string; text: string; issueUrl?: string } | null>(null);
-const workspaceChoice = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
+const workspaceChoice = signal<{ target: string; request: WorkspaceRequest } | null>(null);
 
 const starters: { id: string; icon: IconName; label: () => string; prompt: () => string }[] = [
   { id: "explain", icon: "search", label: () => t("new.starter.explain"), prompt: () => t("new.starter.explainPrompt") },
@@ -58,30 +59,77 @@ const starters: { id: string; icon: IconName; label: () => string; prompt: () =>
 ];
 
 const chosenEnv = newThreadEnv;
+const draftTarget = () => {
+  const project = chosenProject();
+  return project ? projectKey(project) : chosenEnv();
+};
 
 const envAgents = () => agentsIn(chosenEnv());
 const envOnline = () => isOnline(chosenEnv());
 
 function chosenMode(): PermissionMode {
-  return supportedMode(chosenAgent()?.capabilities.permissionModes ?? [], modeChoice() ?? settings().defaultPermission);
+  const picked = modeChoice();
+  const effective = picked?.target === draftTarget() ? picked.mode : newThreadPermission(chosenEnv(), chosenProject()?.projectId);
+  return supportedMode(chosenAgent()?.capabilities.permissionModes ?? [], effective);
 }
 
 function chosenModel(): ModelSelectionView | undefined {
   const picked = modelChoice();
-  const choice = !draftAgentId() && picked && (picked.revision === newDraftRevision() || draft().trim())
+  const choice = !draftAgentId() && picked?.target === draftTarget() && (picked.revision === newDraftRevision() || draft().trim())
     ? picked.selection : null;
   return choice && envAgents().some((agent) => agent.available && agent.agentId === choice.agentId)
-    ? pickerSelection(choice.agentId, undefined, choice, chosenEnv())
-    : newThreadSelection(chosenProject()?.defaultAgentId ?? undefined, chosenEnv());
+    ? pickerSelection(chosenEnv(), choice.agentId, undefined, choice)
+    : newThreadSelection(chosenProject()?.projectId, chosenEnv());
 }
 
-function chooseNoWorkspace() {
-  const previous = preferredProject();
-  setPreferredProject(NO_WORKSPACE);
-  reportAsync(ensureScratchProject(chosenEnv()).then((result) => {
-    if (!result.ok && preferredProject() === NO_WORKSPACE) setPreferredProject(previous);
+function chooseNoWorkspace(envId: string) {
+  const previous: ProjectTarget = { envId: chosenEnv(), projectId: preferredProject() };
+  setNewThreadTarget({ envId, projectId: NO_WORKSPACE });
+  reportAsync(ensureScratchProject(envId).then((result) => {
+    if (!result.ok && chosenEnv() === envId && preferredProject() === NO_WORKSPACE) setNewThreadTarget(previous);
     return result;
   }));
+}
+
+function EnvironmentProjects(props: { env: EnvironmentView }) {
+  const envId = () => props.env.envId;
+  const here = () => chosenEnv() === envId();
+  const online = () => props.env.connection === "online";
+  return (
+    <>
+      <MenuNote
+        testID={`new-env-${envId()}`}
+        leading={<EnvIndicator envId={envId()} />}
+        text={environmentName(props.env)}
+        detail={online() ? undefined : connectionDetail(props.env)}
+      />
+      <Each of={workspacesIn(envId())} key={projectKey}>
+        {(project) => (
+          <MenuItem
+            checkable
+            checked={here() && !noWorkspace() && chosenProject()?.projectId === project().projectId}
+            label={project().name}
+            onSelect={() => setNewThreadTarget({ envId: envId(), projectId: project().projectId })}
+          />
+        )}
+      </Each>
+      <MenuItem
+        testID={`new-no-workspace-${envId()}`}
+        checkable
+        checked={here() && noWorkspace()}
+        label={t("new.noWorkspace")}
+        disabled={!isLive() || !online()}
+        onSelect={() => chooseNoWorkspace(envId())}
+      />
+      <MenuItem
+        testID={`new-add-project-${envId()}`}
+        icon="workspace-add"
+        disabled={!isLive() || !online()}
+        label={t("new.addProject")}
+        onSelect={() => addProjectIn(envId())}
+      />
+    </>
+  );
 }
 
 function chosenAgent(): AgentView | undefined {
@@ -111,47 +159,15 @@ function WorkspaceMenu() {
         />
       }
     >
-      <MenuNote text={t("new.project")} />
-      <MenuItem
-        testID="new-no-workspace"
-        checkable
-        checked={noWorkspace()}
-        label={t("new.noWorkspace")}
-        disabled={!isLive()}
-        onSelect={chooseNoWorkspace}
-      />
-      <Each of={workspacesIn(chosenEnv())} key={projectKey}>
-        {(project) => (
-          <MenuItem
-            checkable
-            checked={!noWorkspace() && chosenProject()?.projectId === project().projectId}
-            label={project().name}
-            onSelect={() => setPreferredProject(project().projectId)}
-          />
-        )}
-      </Each>
-      <MenuItem
-        testID="new-add-project"
-        icon="workspace-add"
-        disabled={!isLive() || !envOnline()}
-        label={t("new.addProject")}
-        onSelect={() => addProjectIn(chosenEnv())}
-      />
-      <MenuSeparator />
-      <MenuNote text={t("envbar.runOn")} />
       <Each of={environments()} key={(env) => env.envId}>
-        {(env) => (
-          <MenuItem
-            testID={`new-env-${env().envId}`}
-            checkable
-            checked={chosenEnv() === env().envId}
-            leading={<EnvIndicator envId={env().envId} />}
-            label={environmentName(env())}
-            description={env().connection === "online" ? undefined : connectionDetail(env())}
-            onSelect={() => setNewThreadEnv(env().envId)}
-          />
+        {(env, index) => (
+          <>
+            <If when={index() > 0}><MenuSeparator /></If>
+            <EnvironmentProjects env={env()} />
+          </>
         )}
       </Each>
+      <MenuSeparator />
       <MenuItem testID="new-add-environment" icon="plus" label={t("remote.add")} onSelect={openPairDialog} />
     </Menu>
   );
@@ -249,10 +265,12 @@ function Compose() {
   const sending = () => stage() !== null;
   const error = signal<{ text: string; detail?: string | null; localFallback?: boolean } | null>(null);
   const insertion = signal<{ id: number; text: string } | undefined>(undefined);
-  const { options, initTarget, expected: optionsExpected, refetch } = createNewThreadGitOptions();
+  const { options, initTarget, expected: optionsExpected, loading: optionsLoading, refetch } = createNewThreadGitOptions();
   const workspace = (): WorkspaceRequest => {
-    const preferred = draftWorkspaceSeed() ?? workspaceChoice();
-    if (preferred && preferred.projectId === chosenProject()?.projectId) return preferred.request;
+    const seed = draftWorkspaceSeed();
+    const preferred = workspaceChoice();
+    if (seed && seed.projectId === chosenProject()?.projectId) return seed.request;
+    if (preferred?.target === draftTarget()) return preferred.request;
     return options()?.preferWorktree
       ? { mode: "worktree", baseRef: options()?.baseRef, startFromOrigin: options()?.startFromOrigin }
       : { mode: "root" };
@@ -261,11 +279,11 @@ function Compose() {
     const projectId = chosenProject()?.projectId;
     if (projectId) {
       clearDraftWorkspaceSeed();
-      workspaceChoice.set({ projectId, request });
+      workspaceChoice.set({ target: draftTarget(), request });
     }
   };
   const baseChosen = () => workspace().mode !== "worktree" || workspace().baseRef != null;
-  const draftReady = () => !pendingClone(chosenProject()) && baseChosen() && draft().trim().length > 0 && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined;
+  const draftReady = () => !optionsLoading() && !pendingClone(chosenProject()) && baseChosen() && draft().trim().length > 0 && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined;
   const ready = () => isLive() && envOnline() && !sending() && (pendingInitialMessage() !== null || draftReady());
   const stageText = (current: "creating" | "sending") => {
     if (current === "sending") return t("new.worktree.sendingFirst");
@@ -289,16 +307,17 @@ function Compose() {
         const agent = chosenAgent();
         if (!choice || !agent) return;
         const chosenWorkspace = workspace();
+        const envId = chosenEnv();
+        const permission = chosenMode();
         const text = draft();
         stage.set("creating");
         const projectId = await target();
         if (!projectId) return;
         const { modelId: model, effort, serviceTier } = choice;
         const plan = planChoice() && agent.capabilities.plan;
-        const envId = chosenEnv();
         const result = await createThreadFromDraft({
           envId,
-          projectId, agentId: agent.agentId, mode: chosenMode(), model, effort, serviceTier, plan, workspace: chosenWorkspace,
+          projectId, agentId: agent.agentId, mode: permission, model, effort, serviceTier, plan, workspace: chosenWorkspace,
         }, text);
         if (!result.ok || !result.id) {
           error.set({ text: failureText(result.code), detail: result.detail, localFallback: result.code === "worktreeFetchFailed" });
@@ -322,6 +341,7 @@ function Compose() {
         pendingInitialMessage.set(null);
         draft.set("");
         modelChoice.set(null);
+        modeChoice.set(null);
         planChoice.set(false);
         workspaceChoice.set(null);
         clearDraftWorkspaceSeed();
@@ -338,9 +358,9 @@ function Compose() {
   const choose = (selection: ModelSelectionView) => {
     const previous = chosenModel();
     const optionsOnly = previous?.agentId === selection.agentId && previous.modelId === selection.modelId;
-    modelChoice.set({ revision: newDraftRevision(), selection });
+    modelChoice.set({ target: draftTarget(), revision: newDraftRevision(), selection });
     clearDraftAgent();
-    if (chosenEnv() === LOCAL) reportAsync(rememberModel(selection, optionsOnly));
+    reportAsync(rememberModel(selection, optionsOnly, chosenEnv()));
   };
   return (
     <View class="relative w-full gap-2">
@@ -374,6 +394,7 @@ function Compose() {
         </View>}
       </If>
       <ComposerBar
+        envId={chosenEnv()}
         project={chosenProject()}
         files={!noWorkspace()}
         agentId={chosenAgent()?.agentId}
@@ -396,13 +417,13 @@ function Compose() {
           <ModelPicker
             open={open}
             catalog={envAgents()}
-            resolveSelection={(agentId, modelId, current) => pickerSelection(agentId, modelId, current, chosenEnv())}
+            envId={chosenEnv()}
             testID="new-agent-menu"
             agentTestID="new-agent"
             selection={chosenModel()}
             permission={chosenMode()}
             onChoose={choose}
-            onPermission={(mode) => modeChoice.set(mode)}
+            onPermission={(mode) => modeChoice.set({ target: draftTarget(), mode })}
           />
         )}
       />

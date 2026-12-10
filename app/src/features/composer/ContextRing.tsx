@@ -57,7 +57,13 @@ export function ContextRing() {
     const share = current ? percent(current) : null;
     return share === null ? t("context.tokensUsed", { used: compactNumber(current?.used ?? 0) }) : t("context.percentUsed", { used: share });
   };
-  const agent = () => agentOf(scope.thread()?.agentId);
+  const agent = () => {
+    const thread = scope.thread();
+    return thread && agentOf(thread.agentId, thread.envId);
+  };
+  function openThreadUsage(section: "limits" | "tokens") {
+    openUsageSettings(section, scope.thread()?.envId);
+  }
   function showContext() {
     const thread = scope.thread();
     if (scope.role === "side" && thread) openThread(thread.threadId, thread.envId);
@@ -84,8 +90,8 @@ export function ContextRing() {
             speed={speedOf(scope.turns())}
             now={Date.now()}
             onContext={() => { close(); showContext(); }}
-            onLimits={() => { close(); openUsageSettings("limits"); }}
-            onSpeed={() => { close(); openUsageSettings("tokens"); }}
+            onLimits={() => { close(); openThreadUsage("limits"); }}
+            onSpeed={() => { close(); openThreadUsage("tokens"); }}
           />
         )}
       </InteractiveHoverCard>

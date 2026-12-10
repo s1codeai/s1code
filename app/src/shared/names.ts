@@ -2,8 +2,8 @@ import { t } from "nsh/i18n";
 import { agentOf, isScratch, LOCAL } from "../store/session";
 import type { EnvironmentKind, EnvironmentView, ProjectView, ThreadView } from "../store/types";
 
-export function agentName(agentId: string): string {
-  return agentOf(agentId)?.name ?? agentId;
+export function agentName(agentId: string, envId: string): string {
+  return agentOf(agentId, envId)?.name ?? agentId;
 }
 
 export function threadTitle(thread: Pick<ThreadView, "title">): string {

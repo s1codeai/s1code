@@ -1,9 +1,10 @@
 use std::cmp::{Ordering, Reverse};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use s1_protocol::forge_list::{
-    ForgeListEntry, ForgeListFilters, ForgeListInput, ForgeListItem, ForgeListKind, ForgeListPage,
-    ForgeListSort, ForgeListTarget, ListedPullRequest,
+    ForgeListEntry, ForgeListFailure, ForgeListFilters, ForgeListInput, ForgeListItem,
+    ForgeListKind, ForgeListPage, ForgeListRepository, ForgeListSort, ForgeListTarget,
+    ListedPullRequest,
 };
 use s1_protocol::issue::ThreadIssueKey;
 use s1_protocol::model::ThreadSummary;
@@ -54,6 +55,115 @@ impl ForgeListing {
     }
 }
 
+pub enum ForgeListStep {
+    Read(Box<ForgeListRead>),
+    Settled(ForgeListPage),
+}
+
+#[derive(Default)]
+pub struct EnvironmentListings {
+    listings: BTreeMap<String, ForgeListing>,
+}
+
+impl EnvironmentListings {
+    pub fn begin(
+        &mut self,
+        environments: Vec<(String, ForgeListFilters)>,
+        more: bool,
+    ) -> Vec<(String, ForgeListStep)> {
+        self.listings
+            .retain(|env_id, _| environments.iter().any(|(wanted, _)| wanted == env_id));
+        environments
+            .into_iter()
+            .map(|(env_id, filters)| {
+                let listing = self.listings.entry(env_id.clone()).or_default();
+                let step = match listing.settled(&filters).filter(|_| more) {
+                    Some(page) => ForgeListStep::Settled(page),
+                    None => ForgeListStep::Read(Box::new(listing.begin(filters, more))),
+                };
+                (env_id, step)
+            })
+            .collect()
+    }
+
+    pub fn finish(
+        &mut self,
+        env_id: &str,
+        read: ForgeListRead,
+        page: ForgeListPage,
+    ) -> ForgeListPage {
+        match self.listings.get_mut(env_id) {
+            Some(listing) => listing.finish(read, page),
+            None => merge_pages(read.previous, page, &read.input.filters),
+        }
+    }
+}
+
+impl ForgeListing {
+    fn settled(&self, filters: &ForgeListFilters) -> Option<ForgeListPage> {
+        if self.filters.as_ref() != Some(filters) {
+            return None;
+        }
+        self.page
+            .clone()
+            .filter(|page| page.next_cursors.is_empty())
+    }
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct MergedForgeList {
+    pub project_count: u32,
+    pub repositories: Vec<(String, ForgeListRepository)>,
+    pub entries: Vec<(String, ForgeListEntry)>,
+    pub failures: Vec<(String, ForgeListFailure)>,
+    pub has_more: bool,
+}
+
+pub fn merge_environments(
+    pages: Vec<(String, ForgeListPage)>,
+    filters: &ForgeListFilters,
+) -> MergedForgeList {
+    let mut merged = MergedForgeList::default();
+    let mut seen = HashSet::new();
+    for (env_id, page) in pages {
+        merged.project_count = merged.project_count.saturating_add(page.project_count);
+        merged.has_more |= !page.next_cursors.is_empty();
+        merged.repositories.extend(
+            page.repositories
+                .into_iter()
+                .map(|repository| (env_id.clone(), repository)),
+        );
+        merged.failures.extend(
+            page.failures
+                .into_iter()
+                .map(|failure| (env_id.clone(), failure)),
+        );
+        merged.entries.extend(
+            page.entries
+                .into_iter()
+                .filter(|entry| seen.insert(entry_url(entry).to_ascii_lowercase()))
+                .map(|entry| (env_id.clone(), entry)),
+        );
+    }
+    merged
+        .entries
+        .sort_by(|(_, a), (_, b)| order(a, b, filters));
+    merged
+}
+
+fn entry_url(entry: &ForgeListEntry) -> &str {
+    match &entry.item {
+        ForgeListItem::PullRequest(pr) => &pr.identity.url,
+        ForgeListItem::Issue(issue) => &issue.url,
+    }
+}
+
+fn order(a: &ForgeListEntry, b: &ForgeListEntry, filters: &ForgeListFilters) -> Ordering {
+    compare(a, b, filters)
+        .then_with(|| b.repository.host.cmp(&a.repository.host))
+        .then_with(|| a.repository.name.cmp(&b.repository.name))
+}
+
 fn merge_pages(
     previous: Option<ForgeListPage>,
     mut page: ForgeListPage,
@@ -73,18 +183,9 @@ fn merge_pages(
             }));
     }
     let mut seen = HashSet::new();
-    page.entries.retain(|entry| {
-        let url = match &entry.item {
-            ForgeListItem::PullRequest(pr) => &pr.identity.url,
-            ForgeListItem::Issue(issue) => &issue.url,
-        };
-        seen.insert(url.to_ascii_lowercase())
-    });
-    page.entries.sort_by(|a, b| {
-        compare(a, b, filters)
-            .then_with(|| b.repository.host.cmp(&a.repository.host))
-            .then_with(|| a.repository.name.cmp(&b.repository.name))
-    });
+    page.entries
+        .retain(|entry| seen.insert(entry_url(entry).to_ascii_lowercase()));
+    page.entries.sort_by(|a, b| order(a, b, filters));
     page
 }
 
@@ -233,6 +334,100 @@ mod tests {
             assignee: None,
             labels: Vec::new(),
         }
+    }
+
+    fn issue(project: &str, number: u32, updated_at: &str) -> ForgeListEntry {
+        serde_json::from_value(serde_json::json!({
+            "repository": {"project_id": project, "project_name": project, "host": "github.com", "name": "s1-test/demo"},
+            "item": {"kind": "issue", "value": {
+                "number": number,
+                "key": {"tracker": "github", "host": "github.com", "scope": "s1-test/demo", "key": number.to_string()},
+                "url": format!("https://github.com/s1-test/demo/issues/{number}"),
+                "summary": {"display_key": format!("#{number}"), "title": "Issue", "state": {"category": "open", "name": "open"},
+                    "author": null, "assignees": [], "labels": [], "updated_at": updated_at, "comment_count": 0},
+                "created_at": updated_at
+            }}
+        }))
+        .unwrap()
+    }
+
+    fn page(entries: Vec<ForgeListEntry>, more: bool) -> ForgeListPage {
+        ForgeListPage {
+            project_count: 1,
+            repositories: vec![entries[0].repository.clone()],
+            entries,
+            next_cursors: if more {
+                [("github.com s1-test/demo".to_owned(), "next".to_owned())].into()
+            } else {
+                Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn environments_merge_by_recency_and_the_first_machine_keeps_a_shared_item() {
+        let merged = merge_environments(
+            vec![
+                (
+                    "local".to_owned(),
+                    page(vec![issue("here", 1, "2026-01-01")], false),
+                ),
+                (
+                    "machine-b".to_owned(),
+                    page(
+                        vec![
+                            issue("there", 1, "2026-03-01"),
+                            issue("there", 2, "2026-02-01"),
+                        ],
+                        true,
+                    ),
+                ),
+            ],
+            &filters(""),
+        );
+        let rows: Vec<_> = merged
+            .entries
+            .iter()
+            .map(|(env, entry)| (env.as_str(), entry.repository.project_id.as_str()))
+            .collect();
+        assert_eq!(rows, [("machine-b", "there"), ("local", "here")]);
+        assert_eq!(merged.project_count, 2);
+        assert_eq!(merged.repositories.len(), 2);
+        assert!(merged.has_more);
+    }
+
+    #[test]
+    fn loading_more_reads_only_machines_that_have_more() {
+        let mut listings = EnvironmentListings::default();
+        let wanted = || {
+            vec![
+                ("local".to_owned(), filters("")),
+                ("machine-b".to_owned(), filters("")),
+            ]
+        };
+        for (env_id, step) in listings.begin(wanted(), false) {
+            let ForgeListStep::Read(read) = step else {
+                panic!("a first page is always read");
+            };
+            let more = env_id == "machine-b";
+            listings.finish(
+                &env_id,
+                *read,
+                page(vec![issue(&env_id, 1, "2026-01-01")], more),
+            );
+        }
+        let steps = listings.begin(wanted(), true);
+        assert!(matches!(steps[0], (ref env, ForgeListStep::Settled(_)) if env == "local"));
+        let ForgeListStep::Read(read) = &steps[1].1 else {
+            panic!("the machine with a cursor reads its next page");
+        };
+        assert_eq!(
+            read.input.cursors.as_ref().unwrap()["github.com s1-test/demo"],
+            "next"
+        );
+        let dropped = listings.begin(vec![("local".to_owned(), filters(""))], true);
+        assert_eq!(dropped.len(), 1);
     }
 
     #[test]

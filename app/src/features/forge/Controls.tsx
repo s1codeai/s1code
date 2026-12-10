@@ -11,7 +11,7 @@ import { Sheet } from "../../ui/Sheet";
 import { Txt } from "../../ui/Txt";
 import type { IconName } from "../../ui/icons";
 import { isNarrow } from "../../ui/layout";
-import { defaults, involvements, preferences, sorts, states, viewKey, type SavedView } from "./preferences";
+import { defaults, involvements, preferences, repositoryKey, repositoryLabel, sorts, states, viewKey, type SavedView } from "./preferences";
 
 const stateLabels: Record<ForgeListOptions["state"], () => string> = {
   all: () => t("forge.all"),
@@ -149,7 +149,10 @@ export function ForgeFilters(props: {
     const initial = defaults(props.kind);
     return viewKey({ ...props.options, query: "", sort: initial.sort }) !== viewKey(initial);
   };
-  const projectLabel = (id: string) => props.repositories.find((repo) => repo.projectId === id)?.projectName ?? t("forge.allProjects");
+  const projectLabel = (key: string) => {
+    const repository = props.repositories.find((repo) => repositoryKey(repo) === key);
+    return repository ? repositoryLabel(repository) : t("forge.allProjects");
+  };
   const hosts = () => [...new Set(props.repositories.map((repo) => repo.host))];
   const draftFilter = () => {
     if (props.options.draft === undefined || props.options.draft === null) return "";
@@ -170,11 +173,11 @@ export function ForgeFilters(props: {
             <Menu label={t("forge.projects")} testID="forge-project" width="narrow" align="end"
               trigger={<MenuTrigger variant="control" label={t("forge.projects")} testID="forge-project" />}>
               <MenuItem label={t("forge.allProjects")} onSelect={() => props.onChange({ excludedProjects: [] })} />
-              <Each of={props.repositories} key={(repo) => repo.projectId}>
+              <Each of={props.repositories} key={repositoryKey}>
                 {(repo) => {
-                  const id = () => repo().projectId;
+                  const id = () => repositoryKey(repo());
                   const included = () => !props.options.excludedProjects.includes(id());
-                  return <MenuItem label={repo().projectName} checkable checked={included()}
+                  return <MenuItem label={repositoryLabel(repo())} checkable checked={included()}
                     onSelect={() => props.onChange({ excludedProjects: included()
                       ? [...props.options.excludedProjects, id()]
                       : props.options.excludedProjects.filter((project) => project !== id()) })} />;
@@ -184,7 +187,7 @@ export function ForgeFilters(props: {
           </View>
         }>
           <FilterSelect label={t("forge.projects")} testID="forge-project" value={props.options.projectId ?? ""}
-            options={["", ...props.repositories.map((repo) => repo.projectId)]} name={projectLabel}
+            options={["", ...props.repositories.map(repositoryKey)]} name={projectLabel}
             onSelect={(projectId) => props.onChange({ projectId: projectId || undefined })} />
           <FilterSelect label={t("forge.drafts")} testID="forge-draft"
             value={draftFilter()}

@@ -4,17 +4,17 @@ import { relativePath, safeDecode } from "./paths";
 
 export type FileLinkTarget = { path: string; line?: number };
 
-export function threadTarget(url: string): ThreadRef | null {
+export function threadTarget(url: string, sourceEnv: string): ThreadRef | null {
   const [scheme, rest] = url.split("://", 2);
   if (rest === undefined) return null;
   const parts = rest.split("/").map(safeDecode);
   if (scheme === "s1-thread") {
-    if (parts[0] === "v1" && parts.length === 2 && parts[1]) return { envId: LOCAL, threadId: parts[1] };
+    if (parts[0] === "v1" && parts.length === 2 && parts[1]) return { envId: sourceEnv, threadId: parts[1] };
     if (parts[0] === "v2" && parts.length === 3 && parts[1] && parts[2]) return { envId: parts[1], threadId: parts[2] };
     return null;
   }
   if (scheme === "s1-context" && parts[0] === "v1" && parts[1] === "thread" && parts.length === 3 && parts[2]) {
-    return { envId: LOCAL, threadId: parts[2] };
+    return { envId: sourceEnv, threadId: parts[2] };
   }
   return null;
 }
@@ -82,7 +82,7 @@ function escapeHtml(text: string): string {
 }
 
 function linkKind(url: string, root: string | undefined): LinkKind | null {
-  if (threadTarget(url)) return "thread";
+  if (threadTarget(url, LOCAL)) return "thread";
   if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith("file://")) return null;
   return fileTarget(url, root) ? "file" : null;
 }

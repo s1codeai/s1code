@@ -1,14 +1,16 @@
 import { Client } from "s1-native";
-import { agentsIn, LOCAL, settings } from "./session";
+import { agentsIn, settingsIn } from "./session";
 import type { AgentView, ModelSelectionView, ModelView, ThreadView } from "./types";
 
 export function threadModel(thread: ThreadView): ModelSelectionView {
   return { agentId: thread.agentId, modelId: thread.modelId ?? "", effort: thread.effort ?? "", serviceTier: thread.serviceTier ?? "" };
 }
 
-export function pickerSelection(agentId: string, modelId?: string, current?: ModelSelectionView, envId: string = LOCAL): ModelSelectionView {
+export type SelectionResolver = (agentId: string, modelId?: string, current?: ModelSelectionView) => ModelSelectionView;
+
+export function pickerSelection(envId: string, agentId: string, modelId?: string, current?: ModelSelectionView): ModelSelectionView {
   agentsIn(envId);
-  settings();
+  settingsIn(envId);
   return Client.pickerSelectionIn(envId, agentId, modelId, current);
 }
 

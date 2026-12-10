@@ -5,7 +5,7 @@ import type { ActionResult, ThreadView } from "../../store/types";
 const COMPACT_COMMAND = "/compact";
 
 export function compactSupported(thread: ThreadView): boolean {
-  return agentOf(thread.agentId)?.capabilities.compact === true;
+  return agentOf(thread.agentId, thread.envId)?.capabilities.compact === true;
 }
 
 export function compactReady(thread: ThreadView): boolean {

@@ -276,7 +276,7 @@ export type MenuItemProps = {
   description?: string;
   hint?: string;
   checked?: boolean;
-  checkable?: boolean;
+  checkable?: boolean | "multiple";
   checkSlot?: boolean;
   disabled?: boolean;
   testID?: string;
@@ -320,6 +320,10 @@ function ItemBody(props: MenuItemProps) {
 
 export function MenuItem(props: MenuItemProps) {
   const presentation = MenuContext();
+  const role = () => {
+    if (props.checkable === "multiple") return "menuitemcheckbox";
+    return props.checkable ? "menuitemradio" : "menuitem";
+  };
   return (
     <If
       when={presentation.sheet}
@@ -327,7 +331,7 @@ export function MenuItem(props: MenuItemProps) {
         <BaseMenuItem
           testID={props.testID}
           checked={props.checkable ? props.checked === true : undefined}
-          role={props.checkable ? "menuitemradio" : "menuitem"}
+          role={role()}
           disabled={props.disabled}
           closeOnSelect={props.closeOnSelect}
           onSelect={props.onSelect}
@@ -348,7 +352,7 @@ export function MenuItem(props: MenuItemProps) {
         accessibilityLabel={props.label}
         onPress={() => {
           props.onSelect?.();
-          presentation.close();
+          if (props.checkable !== "multiple" || props.closeOnSelect !== false) presentation.close();
         }}
         class={`min-h-11 flex-row items-center gap-2 rounded-(--radius-row) px-[9px] py-2 active:bg-surface-2 ${focusRing} disabled:opacity-40`}
       >
@@ -368,12 +372,14 @@ export function MenuSeparator() {
   );
 }
 
-export function MenuNote(props: { text: string }) {
+export function MenuNote(props: { text: string; leading?: JSX.Element; detail?: string; testID?: string }) {
   return (
-    <View class="px-[9px] pt-1.5 pb-1">
-      <Txt size="small" tone="3">
+    <View testID={props.testID} class="flex-row items-center gap-1.5 px-[9px] pt-1.5 pb-1">
+      <If when={props.leading}>{props.leading}</If>
+      <Txt size="small" tone="3" shrink lines={1}>
         {props.text}
       </Txt>
+      <If when={props.detail}>{(detail) => <Txt size="small" tone="warning" shrink lines={1}>{detail()}</Txt>}</If>
     </View>
   );
 }

@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { latest, watch } from "../../lib/reactive";
 import { currentThread, currentTurns } from "../../store/selection";
-import { localOnline, settings, threadKey } from "../../store/session";
+import { isOnline, threadKey } from "../../store/session";
 import { saveDiffSettings } from "../../store/settings";
 import type { DiffLayout, ThreadView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
@@ -28,7 +28,9 @@ import {
   baseFor,
   bases,
   commit,
+  diffEnvironment,
   diffRequest,
+  diffSettings,
   diffScopeKey,
   emptyText,
   fromHunks,
@@ -184,7 +186,7 @@ function DiffMenuItems(props: { items: DiffCommand[] }) {
 }
 
 function DiffControls(props: { narrow: boolean; layout: DiffCommand[]; buttons: DiffCommand[] }) {
-  const layoutValue = () => layoutModes.find((mode) => settings().diff.layout === mode) ?? "stacked";
+  const layoutValue = () => layoutModes.find((mode) => diffSettings().layout === mode) ?? "stacked";
   return (
     <If when={props.narrow} else={
       <View class="shrink-0 flex-row items-center gap-0.5">
@@ -192,7 +194,7 @@ function DiffControls(props: { narrow: boolean; layout: DiffCommand[]; buttons: 
           label={t("diff.layout")}
           iconOnly
           value={layoutValue()}
-          disabled={!localOnline()}
+          disabled={!isOnline(diffEnvironment())}
           options={layoutModes.map((mode) => ({
             value: mode,
             label: layoutLabels[mode](),
@@ -336,7 +338,7 @@ export function DiffPanel(props: { width: number }) {
     loadMenus(target);
   });
   watch(() => ({
-    target: selectedFile(), patch: fullPatch(), ref: view(), key: diffScopeKey(), collapsed: settings().diff.filesCollapsed,
+    target: selectedFile(), patch: fullPatch(), ref: view(), key: diffScopeKey(), collapsed: diffSettings().filesCollapsed,
   }), ({ target, patch, ref, key, collapsed }) => {
     const fresh = fileListLoad();
     if (key !== fileScope || collapsed !== defaultCollapsed) {
@@ -384,10 +386,10 @@ export function DiffPanel(props: { width: number }) {
     id: `diff-layout-${value}`,
     label: layoutLabels[value],
     shortcut: layoutKeys[value],
-    selected: () => settings().diff.layout === value,
-    disabled: () => !localOnline(),
+    selected: () => diffSettings().layout === value,
+    disabled: () => !isOnline(diffEnvironment()),
     run: () => {
-      if (settings().diff.layout !== value) persist(saveDiffSettings({ layout: value }));
+      if (diffSettings().layout !== value) persist(saveDiffSettings(diffEnvironment(), { layout: value }));
     },
   }));
   const refreshCommand: DiffCommand = {
@@ -534,8 +536,8 @@ export function DiffPanel(props: { width: number }) {
                       testID="workbench-diff"
                       patch={fullPatch()}
                       onSelectionChange={(lines) => range.set(lines)}
-                      layout={settings().diff.layout === "split" ? "split" : "unified"}
-                      colorScheme={settings().diff.colorScheme}
+                      layout={diffSettings().layout === "split" ? "split" : "unified"}
+                      colorScheme={diffSettings().colorScheme}
                       softWrap={wrapLines()}
                       viewRef={(ref) => view.set(ref)}
                       renderFileHeader={(file) => <FileHeader file={file} onToggle={() => setFileCollapsed(file, !file.collapsed)} />}

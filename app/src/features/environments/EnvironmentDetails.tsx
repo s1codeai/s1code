@@ -12,7 +12,7 @@ import { TextField } from "../../ui/TextField";
 import { MiddleTxt, Txt } from "../../ui/Txt";
 import type { Tone } from "../../ui/styles";
 import { copyDiagnostics, forget, moveRoute, openAddRoute, removeRoute, retry, saveSshAlias, toggleEnabled, togglePinned } from "./actions";
-import { openSharing } from "./sharing";
+import { openSharing } from "../settings/navigation";
 import { isUnlinked, routeNetworkName } from "./presentation";
 import { openRenameDialog } from "./RenameDialog";
 
