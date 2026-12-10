@@ -1,5 +1,8 @@
+use std::collections::BTreeMap;
+
+use futures::{StreamExt, stream::FuturesUnordered};
 use nsh_core::prelude::*;
-use s1_client_core::{GitActionProgressState, git_actions};
+use s1_client_core::{GitActionProgressState, git_actions, usage::merge_usage};
 use s1_protocol::checkpoint::{CheckpointRollbackParams, RollbackFailure};
 use s1_protocol::context::{ContextFile, ContextReport, ContextSlice, ContextTool};
 use s1_protocol::git_action::{
@@ -11,8 +14,8 @@ use s1_protocol::ops::{
     AgentWorkspaceCatalog, CheckpointRollback, EditorList, EditorOpen, Empty, GitActionInfoGet,
     GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitPull, GitRefsList,
     GitRunStackedAction, GitStatusRefresh, GitSummaryGet, ProjectRef, ProjectWorktreeRefsGet,
-    ThreadContextGet, UsageBucket, UsageDay, UsageSummary, UsageSummaryGet, UsageSummaryParams,
-    WorkspaceEntriesList, WorkspaceSearchQuery,
+    ThreadContextGet, UsageBucket, UsageDay, UsageSourceStatus, UsageSummary, UsageSummaryGet,
+    UsageSummaryParams, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::workbench::{
     DiffStat, EditorInfo, EditorOpenParams, GitCommit, GitCommitMessageParams, GitCommitsParams,
@@ -275,7 +278,35 @@ pub struct UsageSummaryView {
     pub buckets: Vec<UsageBucketView>,
     pub history: Vec<UsageDayView>,
     pub sessions: Vec<UsageSessionsView>,
-    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum UsageStatus {
+    Loading,
+    Offline,
+    Error,
+    Ready,
+    Partial,
+    UpdateRequired,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct UsageMachineView {
+    pub env_id: String,
+    pub status: UsageStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct UsageDuplicateView {
+    pub env_id: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct UsageView {
+    pub summary: Option<UsageSummaryView>,
+    pub machines: Vec<UsageMachineView>,
+    pub duplicate_sources: Vec<UsageDuplicateView>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -494,7 +525,6 @@ impl Fallible for GitActionView {
 }
 
 fallible!(
-    UsageSummaryView,
     ContextReportView,
     GitSummaryView,
     GitDiffView,
@@ -554,24 +584,108 @@ fn usage_view(summary: UsageSummary) -> UsageSummaryView {
                 count: count as f64,
             })
             .collect(),
-        error: None,
+    }
+}
+
+enum UsageReport {
+    Waiting,
+    Failed(FailureCode),
+    Answered(UsageSummary),
+}
+
+fn usage_view_for(reports: &BTreeMap<String, UsageReport>, allow_legacy: bool) -> UsageView {
+    let answered = reports.iter().filter_map(|(env, report)| match report {
+        UsageReport::Answered(summary) => Some((env.as_str(), summary)),
+        UsageReport::Failed(_) | UsageReport::Waiting => None,
+    });
+    let count = answered.clone().count();
+    let merged = merge_usage(answered, allow_legacy);
+    UsageView {
+        summary: (count > merged.incompatible.len()).then(|| usage_view(merged.summary)),
+        machines: reports
+            .iter()
+            .map(|(env_id, report)| {
+                let status = match report {
+                    UsageReport::Waiting => UsageStatus::Loading,
+                    UsageReport::Failed(
+                        FailureCode::Disconnected | FailureCode::UnknownEnvironment,
+                    ) => UsageStatus::Offline,
+                    UsageReport::Failed(_) => UsageStatus::Error,
+                    UsageReport::Answered(_) if merged.incompatible.contains(env_id) => {
+                        UsageStatus::UpdateRequired
+                    }
+                    UsageReport::Answered(summary)
+                        if summary.sources.as_ref().is_some_and(|sources| {
+                            sources
+                                .logs
+                                .iter()
+                                .any(|source| source.status != UsageSourceStatus::Ok)
+                        }) =>
+                    {
+                        UsageStatus::Partial
+                    }
+                    UsageReport::Answered(_) => UsageStatus::Ready,
+                };
+                UsageMachineView {
+                    env_id: env_id.clone(),
+                    status,
+                }
+            })
+            .collect(),
+        duplicate_sources: merged
+            .duplicate_sources
+            .into_iter()
+            .map(|(env_id, path)| UsageDuplicateView { env_id, path })
+            .collect(),
     }
 }
 
 pub async fn usage_summary(
-    env_id: &str,
+    mut env_ids: Vec<String>,
     since: f64,
     history_since: Option<f64>,
     bucket_starts: Vec<f64>,
     history_starts: Vec<f64>,
-) -> UsageSummaryView {
+    progress: Callback<UsageView>,
+) -> UsageView {
+    env_ids.sort_unstable();
+    env_ids.dedup();
+    let allow_legacy = env_ids.len() == 1;
     let params = UsageSummaryParams {
         since: since as i64,
         history_since: history_since.map(|at| at as i64),
         bucket_starts: bucket_starts.into_iter().map(|at| at as i64).collect(),
         history_starts: history_starts.into_iter().map(|at| at as i64).collect(),
+        by_source: true,
     };
-    rpc::read::<UsageSummaryGet, _>(env_id, &params, usage_view).await
+    let mut reports = BTreeMap::new();
+    let mut pending = FuturesUnordered::new();
+    for env in env_ids {
+        match rpc::session(&env) {
+            Ok(session) => {
+                reports.insert(env.clone(), UsageReport::Waiting);
+                let params = &params;
+                pending
+                    .push(async move { (env, session.request::<UsageSummaryGet>(params).await) });
+            }
+            Err(failure) => {
+                reports.insert(env, UsageReport::Failed(failure.code));
+            }
+        }
+    }
+    while !pending.is_empty() {
+        progress.post(usage_view_for(&reports, allow_legacy));
+        if let Some((env, result)) = pending.next().await {
+            reports.insert(
+                env,
+                match result {
+                    Ok(summary) => UsageReport::Answered(summary),
+                    Err(error) => UsageReport::Failed(error.code.into()),
+                },
+            );
+        }
+    }
+    usage_view_for(&reports, allow_legacy)
 }
 
 fn context_report(report: ContextReport) -> ContextReportView {

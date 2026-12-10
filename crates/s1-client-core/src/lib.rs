@@ -15,6 +15,7 @@ pub mod onboarding;
 pub mod store;
 pub mod thread;
 pub mod updates;
+pub mod usage;
 pub mod workspace;
 
 pub use change::{FrameChange, ItemDelta};

@@ -1011,6 +1011,7 @@ test("Usage follows Providers and saves and removes a price override", async () 
   expect(app.layout("id:settings-nav-usage")!.y).toBeLessThan(app.layout("id:settings-nav-chat")!.y);
   await app.type("id:settings-search", "price overrides");
   await app.press("id:settings-result-usage.group.prices");
+  await app.waitUntil(() => app.enabled("id:usage-price-add"));
   await app.press("id:usage-price-add");
   await app.type("id:usage-price-model", "example-test-model");
   await app.type("id:usage-price-input", "1.25");

@@ -1,9 +1,10 @@
 import { signal, View } from "nsh";
 import { task } from "../../lib/reactive";
 import { t } from "nsh/i18n";
+import { environmentName } from "../../shared/names";
 import { settingsIn } from "../../store/session";
 import { updateSettingsIn } from "../../store/settings";
-import type { SettingsView } from "../../store/types";
+import type { EnvironmentView, SettingsView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
 import { TextField } from "../../ui/TextField";
@@ -52,7 +53,43 @@ function parse(draft: Draft) {
   return { model, price: { input, output, cache_read, cache_write } };
 }
 
-export function UsagePrices(props: { envId: string }) {
+function PriceRows(props: { envId: string; edit?: (price: Price) => void; disabled?: boolean }) {
+  return (
+    <Each of={settingsIn(props.envId).usagePriceOverrides} key={(price) => price.model}>
+      {(price) => (
+        <SettingRow title={price().model} description={t("usage.price.rates", { input: price().input, output: price().output })}>
+          <If when={props.edit}>
+            {(edit) => <Button label={t("usage.price.edit")} testID="usage-price-edit" disabled={props.disabled} onPress={() => edit()(price())} />}
+          </If>
+        </SettingRow>
+      )}
+    </Each>
+  );
+}
+
+export function UsagePrices(props: { machines: EnvironmentView[] }) {
+  return (
+    <If when={props.machines.length === 1} else={
+      <SettingGroup label={t("usage.group.prices")} testID="usage-prices">
+        <SettingBlock><Txt size="small" tone="3">{t("usage.price.pickMachine")}</Txt></SettingBlock>
+        <Each of={props.machines.filter((env) => settingsIn(env.envId).usagePriceOverrides.length > 0)} key={(env) => env.envId}>
+          {(env) => (
+            <>
+              <SettingBlock><Txt size="small" weight="medium">{environmentName(env())}</Txt></SettingBlock>
+              <PriceRows envId={env().envId} />
+            </>
+          )}
+        </Each>
+      </SettingGroup>
+    }>
+      <Each of={props.machines} key={(env) => env.envId}>
+        {(env) => <UsagePriceEditor machine={env()} />}
+      </Each>
+    </If>
+  );
+}
+
+function UsagePriceEditor(props: { machine: EnvironmentView }) {
   const draft = signal<Draft | null>(null);
   const error = signal(false);
   function edit(price?: Price) {
@@ -62,14 +99,14 @@ export function UsagePrices(props: { envId: string }) {
   const savePrice = task(async (model: string, price: Record<Rate, number | null> | null) => {
     error.set(false);
     try {
-      const result = await updateSettingsIn(props.envId, { usage_price_overrides: { [model]: price } });
+      const result = await updateSettingsIn(props.machine.envId, { usage_price_overrides: { [model]: price } });
       if (!result.ok) error.set(true);
       else draft.set(null);
     } catch {
       error.set(true);
     }
   });
-  const busy = savePrice.busy;
+  const busy = () => props.machine.connection !== "online" || savePrice.busy();
   function save() {
     const current = draft();
     const parsed = current && parse(current);
@@ -84,13 +121,7 @@ export function UsagePrices(props: { envId: string }) {
       <SettingBlock>
         <Txt size="small" tone="3">{t("usage.price.hint")}</Txt>
       </SettingBlock>
-      <Each of={settingsIn(props.envId).usagePriceOverrides} key={(price) => price.model}>
-        {(price) => (
-          <SettingRow title={price().model} description={t("usage.price.rates", { input: price().input, output: price().output })}>
-            <Button label={t("usage.price.edit")} testID="usage-price-edit" disabled={busy()} onPress={() => edit(price())} />
-          </SettingRow>
-        )}
-      </Each>
+      <PriceRows envId={props.machine.envId} edit={edit} disabled={busy()} />
       <If when={draft()}>
         {(form) => (
           <SettingBlock testID="usage-price-editor">
@@ -137,7 +168,7 @@ export function UsagePrices(props: { envId: string }) {
                 <If when={form().locked}>
                   <Button label={t("usage.price.remove")} testID="usage-price-remove" disabled={busy()} onPress={() => void savePrice(form().model, null)} />
                 </If>
-                <Button label={t("usage.price.cancel")} disabled={busy()} onPress={() => draft.set(null)} />
+                <Button label={t("usage.price.cancel")} disabled={savePrice.busy()} onPress={() => draft.set(null)} />
                 <Button label={t("usage.price.save")} variant="solid" testID="usage-price-save" disabled={busy() || parse(form()) === null} onPress={save} />
               </View>
               <If when={error()}>

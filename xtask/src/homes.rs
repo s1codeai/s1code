@@ -68,6 +68,15 @@ const HOMES: &[Home] = &[
         fix: "use the shared fleet update outcome check in client-core",
     },
     Home {
+        name: "usage-merge",
+        pattern: r"\bfn merge_usage\s*(?:<|\()",
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/usage.rs"],
+        fix: "merge usage across machines in s1-client-core",
+    },
+    Home {
         name: "connection-event-context",
         pattern: r"\bpub fn (?:web_(?:opened|received|closed)|wake_connections|set_network_available)\s*\((?![^{]*\bModuleCx\b)",
         scan: &["app/ext/s1-native/src/client.rs"],
