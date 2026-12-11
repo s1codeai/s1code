@@ -56,6 +56,7 @@ fn access(op: &str) -> Option<Access> {
         | ThreadDelete::NAME
         | ThreadMoveToWorktree::NAME
         | MessageSend::NAME
+        | AttachmentUpload::NAME
         | RunCancel::NAME
         | PermissionResolve::NAME
         | QuestionAnswer::NAME => Access::Scope(Operate),
@@ -82,6 +83,7 @@ fn access(op: &str) -> Option<Access> {
         | WorkspaceFileRead::NAME
         | WorkspaceImageRead::NAME
         | ToolOutputImageRead::NAME
+        | AttachmentImageRead::NAME
         | GitDiffGet::NAME
         | GitCommitsList::NAME
         | GitActionInfoGet::NAME

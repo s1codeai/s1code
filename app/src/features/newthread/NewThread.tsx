@@ -20,7 +20,8 @@ import {
   setNewThreadTarget,
   type ProjectTarget,
 } from "../../store/selection";
-import { ensureScratchProject, createThreadFromDraft, linkIssue, sendInitialMessage } from "../../store/threads";
+import { composerDrafts, ensureScratchProject, createThreadFromDraft, linkIssue, sendInitialMessage } from "../../store/threads";
+import { draftAttachments, draftsChanged } from "../../shared/drafts";
 import type { AgentView, EnvironmentView, ModelSelectionView, PermissionMode, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
@@ -283,7 +284,10 @@ function Compose() {
     }
   };
   const baseChosen = () => workspace().mode !== "worktree" || workspace().baseRef != null;
-  const draftReady = () => !optionsLoading() && !pendingClone(chosenProject()) && baseChosen() && draft().trim().length > 0 && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined;
+  const attachments = () => chosenAgent()?.capabilities.attachments === true;
+  const attachKey = () => composerDrafts.newThreadKey(chosenEnv());
+  const hasImages = () => draftAttachments(attachKey()).length > 0;
+  const draftReady = () => !optionsLoading() && !pendingClone(chosenProject()) && baseChosen() && (draft().trim().length > 0 || hasImages()) && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined;
   const ready = () => isLive() && envOnline() && !sending() && (pendingInitialMessage() !== null || draftReady());
   const stageText = (current: "creating" | "sending") => {
     if (current === "sending") return t("new.worktree.sendingFirst");
@@ -340,6 +344,7 @@ function Compose() {
       if (result.ok) {
         pendingInitialMessage.set(null);
         draft.set("");
+        draftsChanged();
         modelChoice.set(null);
         modeChoice.set(null);
         planChoice.set(false);
@@ -404,7 +409,8 @@ function Compose() {
         barID="new-composer-bar"
         plusID="new-plus-menu"
         sendID="new-send"
-        attachments={chosenAgent()?.capabilities.attachments === true}
+        attachments={attachments()}
+        attachKey={attachKey()}
         draft={draft()}
         placeholder={t("new.placeholder")}
         autoFocus

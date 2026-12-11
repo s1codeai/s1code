@@ -297,6 +297,7 @@ impl Harness {
                 text: text.into(),
                 fresh_context,
                 context: None,
+                attachments: Vec::new(),
             })
             .await
             .unwrap();

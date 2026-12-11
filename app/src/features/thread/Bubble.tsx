@@ -12,6 +12,7 @@ import { MessageText, type MessagePart } from "../../ui/MessageText";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { messageSegments, type MessageSegment } from "../composer/richDraft";
+import { MessageAttachments } from "../composer/Attachments";
 import { agentName } from "../../shared/names";
 import { openFileInWorkbench } from "../../shared/panes";
 import { fileHint, modelReference, threadHint } from "./references";
@@ -133,25 +134,17 @@ export function Bubble(props: { itemId: string }) {
           </View>
         </If>
         <View class="max-w-[86%] shrink items-end gap-1">
+          <If when={(value()?.attachments.length ?? 0) > 0}>
+            <MessageAttachments
+              envId={scope.thread()?.envId ?? ""}
+              threadId={scope.threadId() ?? ""}
+              attachments={value()?.attachments ?? []}
+              testID={scopedTestId(scope, `attachments-${props.itemId}`)}
+            />
+          </If>
           <If when={(value()?.text ?? "").length > 0}>
             <View testID={scopedTestId(scope, `bubble-${props.itemId}`)} class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
               <MessageText parts={parts()} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
-            </View>
-          </If>
-          <If when={(value()?.attachments.length ?? 0) > 0}>
-            <View class="max-w-full flex-row flex-wrap justify-end gap-1.5" testID={scopedTestId(scope, `attachments-${props.itemId}`)}>
-              <Each of={value()?.attachments ?? []} key="index">
-                {(attachment) => (
-                  <View class="h-7 flex-row items-center gap-1.5 rounded-full border border-line-2 bg-raised px-3">
-                    <Txt size="small" tone="4">
-                      {attachment().kind === "image" ? t("attachment.image") : t("attachment.file")}
-                    </Txt>
-                    <Txt size="small" lines={1} shrink>
-                      {attachment().name}
-                    </Txt>
-                  </View>
-                )}
-              </Each>
             </View>
           </If>
         </View>

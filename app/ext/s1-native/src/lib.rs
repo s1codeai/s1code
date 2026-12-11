@@ -1,6 +1,7 @@
 mod access;
 mod acp_registry;
 mod actions;
+mod attachments;
 mod branches;
 mod bridge;
 mod client;

@@ -69,6 +69,7 @@ pub struct AnswerView {
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct AttachmentView {
+    pub id: String,
     pub kind: String,
     pub name: String,
     pub mime_type: String,
@@ -347,8 +348,9 @@ fn selection_contexts(context: Option<&MessageContext>, text: &str) -> Vec<Selec
     views
 }
 
-fn attachment(attachment: &Attachment) -> AttachmentView {
+pub fn attachment(attachment: &Attachment) -> AttachmentView {
     AttachmentView {
+        id: attachment.id.clone(),
         kind: attachment.kind.as_str().to_owned(),
         name: attachment.name.clone(),
         mime_type: attachment.mime_type.clone(),

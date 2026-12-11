@@ -4,21 +4,22 @@ use std::sync::Arc;
 
 use s1_protocol::ops::{
     AcpRegistryList, AcpRegistryPrepare, AgentCatalog, AgentList, AgentRefresh, AgentSessionImport,
-    CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
-    GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitHistoryGet, GitPull,
-    GitRefsList, GitRunStackedAction, GitStatusRefresh, GitSummaryGet, Hello, MessageSend,
-    PermissionResolve, ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectCreate,
-    ProjectCreateNew, ProjectEnsureScratch, ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet,
-    ProviderAuthCancel, ProviderAuthComplete, ProviderAuthRespond, ProviderAuthStart,
-    ProviderAuthState, ProviderInstallCancel, ProviderInstallStart, ProviderInstallState,
-    ProviderLogin, ProviderRefresh, ProviderSetupTerminal, QuestionAnswer, RunCancel, SettingsGet,
-    SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
-    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
-    ThreadProvision, ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet,
-    VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead,
-    WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove,
-    WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
-    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    AttachmentImageRead, AttachmentUpload, CheckpointRollback, DaemonInfoGet, DaemonRestart,
+    EditorList, EditorOpen, Empty, GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList,
+    GitDiffGet, GitHistoryGet, GitPull, GitRefsList, GitRunStackedAction, GitStatusRefresh,
+    GitSummaryGet, Hello, MessageSend, PermissionResolve, ProjectCloneCancel, ProjectCloneRetry,
+    ProjectCloneStart, ProjectCreate, ProjectCreateNew, ProjectEnsureScratch, ProjectRemove,
+    ProjectUpdate, ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete,
+    ProviderAuthRespond, ProviderAuthStart, ProviderAuthState, ProviderInstallCancel,
+    ProviderInstallStart, ProviderInstallState, ProviderLogin, ProviderRefresh,
+    ProviderSetupTerminal, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, TerminalClose,
+    TerminalList, TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet, ThreadCreate,
+    ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision, ThreadSelectBranch,
+    ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit, VcsListRefs,
+    VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
+    WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup,
+    WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
+    WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::ops::{ForgeIssueGet, ForgeList, ForgePullRequestGet};
@@ -175,6 +176,7 @@ routes! {
         WorkspaceFileRead => |e: &Engine, p| e.read_workspace_file(&p),
         WorkspaceImageRead => |e: &Engine, p| e.read_workspace_image(&p),
         ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
+        AttachmentImageRead => |e: &Engine, p| e.read_attachment_image(&p),
     }
     detached {
         AgentCatalog => |e, p| e.agent_catalog(p),
@@ -225,6 +227,7 @@ routes! {
         ThreadDelete => |e, p| async move { e.delete_thread(&p.thread_id).await },
         ThreadMoveToWorktree => |e, p| e.move_to_worktree(p, MoveOrigin::Client),
         MessageSend => |e, p| e.accept_message(p),
+        AttachmentUpload => |e, p| ready(e.upload_attachment(p)),
         GitStatusRefresh => |e, p| e.refresh_git_status(p.thread_id),
         PullRequestPanelGet => |e, p| e.pull_request_panel(p),
         PullRequestPanelAct => |e, p| e.act_on_pull_request(p),
@@ -265,7 +268,9 @@ pub(crate) fn is_detached(op: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use s1_protocol::ops::{ToolOutputImageRead, WorkspaceFileRead, WorkspaceImageRead};
+    use s1_protocol::ops::{
+        AttachmentImageRead, ToolOutputImageRead, WorkspaceFileRead, WorkspaceImageRead,
+    };
     use s1_protocol::rpc::Op;
 
     use super::{BLOCKING, DETACHED, ROUTED};
@@ -306,7 +311,8 @@ mod tests {
             [
                 WorkspaceFileRead::NAME,
                 WorkspaceImageRead::NAME,
-                ToolOutputImageRead::NAME
+                ToolOutputImageRead::NAME,
+                AttachmentImageRead::NAME
             ]
         );
     }

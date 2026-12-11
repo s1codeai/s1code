@@ -158,6 +158,7 @@ async fn start_thread(
             text: request.prompt.to_owned(),
             fresh_context: false,
             context: None,
+            attachments: Vec::new(),
         })
         .await
         .map_err(rpc)?;

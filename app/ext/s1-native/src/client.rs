@@ -22,6 +22,7 @@ use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 use crate::access::{self, CreatePairingOptions, HostAccessView, IssuedPairingLink};
 use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
+use crate::attachments::{self, AttachOutcome, ImageInput};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
 use crate::codes::ForgeListKind;
@@ -52,7 +53,7 @@ use crate::view::env::{
     AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectGroupView, ProjectView,
     SettingsView,
 };
-use crate::view::item::{AnswerView, ItemUpdate, ItemView};
+use crate::view::item::{AnswerView, AttachmentView, ItemUpdate, ItemView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
@@ -1108,10 +1109,54 @@ impl Client {
         text: String,
         fresh_context: bool,
         draft_context: Option<String>,
+        with_attachments: Option<bool>,
     ) -> ActionResult {
-        let sent =
-            actions::send_message(&env_id, thread_id, text, fresh_context, draft_context).await;
+        let sent = actions::send_message(
+            &env_id,
+            thread_id,
+            text,
+            fresh_context,
+            draft_context,
+            with_attachments == Some(true),
+        )
+        .await;
         actions::created(sent)
+    }
+
+    pub fn new_thread_draft_key(env_id: String) -> String {
+        drafts::new_thread_key(&env_id)
+    }
+
+    pub fn draft_attachments(key: String) -> Vec<AttachmentView> {
+        attachments::list(&key)
+    }
+
+    pub fn draft_remove_attachment(key: String, attachment_id: String) {
+        drafts::remove_attachments(key, &[attachment_id]);
+    }
+
+    pub async fn draft_attach_images(
+        env_id: String,
+        key: String,
+        images: Vec<ImageInput>,
+    ) -> AttachOutcome {
+        attachments::attach(&env_id, &key, images).await
+    }
+
+    pub async fn draft_attach_files(
+        env_id: String,
+        key: String,
+        uris: Vec<String>,
+    ) -> AttachOutcome {
+        attachments::attach_uris(&env_id, &key, uris).await
+    }
+
+    pub async fn attachment_image_read(
+        env_id: String,
+        thread_id: Option<String>,
+        attachment_id: String,
+    ) -> Option<String> {
+        attachments::read_image(&env_id, thread_id, attachment_id).await
     }
 
     pub async fn send_initial_message(
@@ -1884,6 +1929,7 @@ mod tests {
                 text.into(),
                 false,
                 context,
+                None,
             ))
             .code
         };

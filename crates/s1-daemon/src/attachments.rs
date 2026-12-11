@@ -9,7 +9,7 @@ use tokio::time::Instant;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac};
-use s1_protocol::attachment::{Attachment, AttachmentKind};
+use s1_protocol::attachment::{Attachment, AttachmentKind, AttachmentRejection};
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -227,6 +227,40 @@ pub fn ensure_svg_name(name: &str, mime_type: &str) -> String {
     } else {
         name.to_owned()
     }
+}
+
+pub fn store_pending_image(
+    dir: &Path,
+    name: &str,
+    mime_type: &str,
+    bytes: &[u8],
+) -> Result<Attachment, AttachmentRejection> {
+    s1_protocol::attachment::check_image(mime_type, bytes.len() as u64)?;
+    let attachment = Attachment {
+        kind: AttachmentKind::Image,
+        id: format!("{PENDING_SEGMENT}-{}", uuid::Uuid::new_v4()),
+        name: name.to_owned(),
+        mime_type: mime_type.to_ascii_lowercase(),
+        size_bytes: bytes.len() as u64,
+        source: None,
+    };
+    let target = dir.join(relative_path(&attachment));
+    let part = dir.join(format!("{}.{}.part", attachment.id, uuid::Uuid::new_v4()));
+    let written = std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(&part, bytes))
+        .and_then(|()| std::fs::rename(&part, &target));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+        return Err(AttachmentRejection::PersistFailed);
+    }
+    Ok(attachment)
+}
+
+pub fn readable_by(id: &str, thread: Option<&ThreadId>) -> bool {
+    parse_id(id).is_some_and(|parsed| {
+        parsed.segment == PENDING_SEGMENT
+            || thread.is_some_and(|thread| Some(parsed.segment) == thread_segment(thread))
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -663,6 +697,37 @@ mod tests {
                 .unwrap()
                 .len(),
             32
+        );
+    }
+
+    #[test]
+    fn stored_images_are_pending_claimable_and_scoped_to_their_thread() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = dir(home.path());
+        let image = store_pending_image(&dir, "Shot.png", "image/PNG", b"png").unwrap();
+        assert!(is_pending(&image.id));
+        assert_eq!(image.mime_type, "image/png");
+        assert_eq!(
+            std::fs::read(path_by_id(&dir, &image.id).unwrap()).unwrap(),
+            b"png"
+        );
+        let thread = ThreadId::from_raw("thr_a");
+        assert!(readable_by(&image.id, None));
+        let claimed = claim(&dir, &thread, std::slice::from_ref(&image)).unwrap();
+        assert!(readable_by(&claimed[0].id, Some(&thread)));
+        assert!(!readable_by(&claimed[0].id, None));
+        assert!(!readable_by(
+            &claimed[0].id,
+            Some(&ThreadId::from_raw("thr_b"))
+        ));
+        assert!(!readable_by("../secrets", Some(&thread)));
+        assert_eq!(
+            store_pending_image(&dir, "a.svg", "image/svg+xml", b"<svg/>"),
+            Err(AttachmentRejection::UnsupportedType)
+        );
+        assert_eq!(
+            store_pending_image(&dir, "a.png", "image/png", b""),
+            Err(AttachmentRejection::Unreadable)
         );
     }
 

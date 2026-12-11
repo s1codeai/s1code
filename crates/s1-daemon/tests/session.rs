@@ -276,6 +276,7 @@ impl Client {
                 text: text.into(),
                 fresh_context: false,
                 context: None,
+                attachments: Vec::new(),
             })
             .await
             .unwrap()

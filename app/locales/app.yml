@@ -292,13 +292,45 @@ question.dismissed:
   en: "Dismissed"
   zh-CN: "已取消"
 
-attachment.image:
-  en: "Image"
-  zh-CN: "图片"
-
 attachment.file:
   en: "File"
   zh-CN: "文件"
+
+attachment.remove:
+  en: "Remove %{name}"
+  zh-CN: "移除 %{name}"
+
+attachment.preview:
+  en: "Preview %{name}"
+  zh-CN: "预览 %{name}"
+
+attachment.rejected.unsupportedType:
+  en: "%{name} is not a supported image type. Attach GIF, JPEG, PNG, or WebP images."
+  zh-CN: "%{name} 不是支持的图片格式，请添加 GIF、JPEG、PNG 或 WebP 图片。"
+
+attachment.rejected.tooLarge:
+  en: "%{name} is too large to attach. Images can be up to 10 MB."
+  zh-CN: "%{name} 太大，无法添加。单张图片最大 10 MB。"
+
+attachment.rejected.unreadable:
+  en: "%{name} could not be read as an image."
+  zh-CN: "无法将 %{name} 读取为图片。"
+
+attachment.rejected.limit:
+  en: "A message can carry up to 100 attachments and 80 MB of images."
+  zh-CN: "每条消息最多 100 个附件、图片合计 80 MB。"
+
+attachment.rejected.unsupportedByAgent:
+  en: "This agent can't receive images."
+  zh-CN: "当前 Agent 不支持接收图片。"
+
+attachment.rejected.unavailable:
+  en: "An attached image is no longer available. Remove it and attach it again."
+  zh-CN: "有张已添加的图片已失效，请移除后重新添加。"
+
+attachment.rejected.persistFailed:
+  en: "%{name} could not be saved."
+  zh-CN: "无法保存 %{name}。"
 
 plan.proposed:
   en: "Plan"
@@ -775,8 +807,8 @@ composer.add:
   zh-CN: "添加"
 
 composer.addFiles:
-  en: "Add files or images"
-  zh-CN: "添加文件或图片"
+  en: "Add images"
+  zh-CN: "添加图片"
 
 composer.referenceFile:
   en: "Reference a workspace file"
@@ -1319,6 +1351,10 @@ failure.checkoutBusy:
 failure.threadBusy:
   en: "The chat is still running"
   zh-CN: "对话仍在运行"
+
+failure.attachmentRejected:
+  en: "An attached image couldn't be sent."
+  zh-CN: "有张图片发送失败。"
 
 failure.contextTransferPending:
   en: "A fresh session can't start while a fork or merge is still being applied. Send a message without /clear first."

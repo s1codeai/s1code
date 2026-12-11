@@ -1,4 +1,4 @@
-import { RichEditor as BaseRichEditor, type RichEditorSession } from "nsh/base";
+import { RichEditor as BaseRichEditor, type RichEditorPastedFiles, type RichEditorSession } from "nsh/base";
 import { composerTextMaxHeight } from "./layout";
 
 export {
@@ -47,8 +47,12 @@ export type RichEditorProps = {
   roomy?: boolean;
   autoFocus?: boolean;
   testID?: string;
+  pasteMaxSize?: number;
   onContentSizeChange?: (event: { contentSize: { width: number; height: number } }) => void;
+  onPasteFiles?: (event: PastedFiles) => void;
 };
+
+export type PastedFiles = RichEditorPastedFiles;
 
 export function RichEditor(props: RichEditorProps) {
   return (
@@ -59,6 +63,8 @@ export function RichEditor(props: RichEditorProps) {
       placeholder={props.placeholder}
       accessibilityLabel={props.placeholder}
       onContentSizeChange={props.onContentSizeChange}
+      pasteMaxSize={props.pasteMaxSize}
+      onPasteFiles={({ paste }) => props.onPasteFiles?.(paste)}
       class="min-w-0 text-[15px] leading-6 text-fg-1"
       classList={{
         "min-h-6": props.roomy !== true,

@@ -326,6 +326,22 @@ pub struct MessageSendParams {
     pub fresh_context: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<crate::context::MessageContext>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<crate::attachment::Attachment>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentUploadParams {
+    pub name: String,
+    pub mime_type: String,
+    pub data_base64: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentImageParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
+    pub attachment_id: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -574,6 +590,8 @@ op_table! {
     ThreadContextGet = "thread.context": ThreadRef => ThreadContext;
 
     MessageSend = "message.send": MessageSendParams => MessageAccepted;
+    AttachmentUpload = "attachment.upload": AttachmentUploadParams => crate::attachment::Attachment;
+    AttachmentImageRead = "attachment.image.read": AttachmentImageParams => WorkspaceImageContent;
     RunCancel = "run.cancel": ThreadRef => Empty;
     PermissionResolve = "permission.resolve": PermissionResolveParams => Empty;
     QuestionAnswer = "question.answer": QuestionAnswerParams => Empty;

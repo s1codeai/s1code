@@ -174,6 +174,7 @@ impl Harness {
                 text: text.into(),
                 fresh_context: false,
                 context: None,
+                attachments: Vec::new(),
             })
             .await
             .unwrap();
@@ -422,6 +423,7 @@ async fn side_chat_delivers_selection_to_fake_provider_and_replays_original_cont
             text: text.into(),
             fresh_context: false,
             context: Some(context.clone()),
+            attachments: Vec::new(),
         })
         .await
         .unwrap();

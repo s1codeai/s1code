@@ -574,6 +574,7 @@ async fn a_running_thread_blocks_ref_changes_on_its_checkout_but_not_commits() {
             text: "fix the parser".into(),
             fresh_context: false,
             context: None,
+            attachments: Vec::new(),
         })
         .await
         .unwrap();

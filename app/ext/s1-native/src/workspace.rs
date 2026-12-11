@@ -71,6 +71,6 @@ pub async fn read_tool_image(
     Some(image_src(content))
 }
 
-fn image_src(content: WorkspaceImageContent) -> String {
+pub fn image_src(content: WorkspaceImageContent) -> String {
     format!("data:{};base64,{}", content.mime_type, content.data_base64)
 }

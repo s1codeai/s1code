@@ -1,7 +1,10 @@
 import { signal } from "nsh";
+import { t } from "nsh/i18n";
 import { readStored, writeStored } from "../lib/persisted";
 import { composerDrafts } from "../store/threads";
-import type { ThreadRef } from "../store/types";
+import type { AttachmentReason, AttachmentView, AttachOutcome, ThreadRef } from "../store/types";
+import { showToast } from "../ui/Toast";
+import { report } from "./feedback";
 
 const draftRevision = signal(0);
 const draftFocus = signal<string | null>(null);
@@ -65,4 +68,35 @@ export function takeDraftFocus(target: DraftTarget): boolean {
   if (!key || draftFocus() !== key) return false;
   draftFocus.set(null);
   return true;
+}
+
+export const threadDraftKey = (target: DraftTarget) => keyOf(target);
+
+export function draftAttachments(key: string | null | undefined): AttachmentView[] {
+  draftRevision();
+  return key ? composerDrafts.attachments(key) : [];
+}
+
+export function removeDraftAttachment(key: string, attachmentId: string) {
+  composerDrafts.removeAttachment(key, attachmentId);
+  draftsChanged();
+}
+
+const rejections: Record<AttachmentReason, (name: string) => string> = {
+  unsupportedType: (name) => t("attachment.rejected.unsupportedType", { name }),
+  tooLarge: (name) => t("attachment.rejected.tooLarge", { name }),
+  unreadable: (name) => t("attachment.rejected.unreadable", { name }),
+  limit: () => t("attachment.rejected.limit"),
+  unsupportedByAgent: () => t("attachment.rejected.unsupportedByAgent"),
+  unavailable: () => t("attachment.rejected.unavailable"),
+  persistFailed: (name) => t("attachment.rejected.persistFailed", { name }),
+};
+
+export async function attachToDraft(attach: () => Promise<AttachOutcome>) {
+  const outcome = await attach().catch((): AttachOutcome => ({ added: 0, rejected: [], code: "internal" }));
+  if (outcome.added > 0) draftsChanged();
+  for (const rejected of outcome.rejected) {
+    showToast(() => rejections[rejected.reason](rejected.name), { tone: "error" });
+  }
+  if (outcome.code) report({ ok: false, code: outcome.code });
 }
