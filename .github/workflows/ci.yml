@@ -265,6 +265,7 @@ jobs:
             !app/.nsh/rust/Cargo.lock
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
       - run: printf '%s\n' 'case "$0" in *shots.sh) PS4="+ \$(date +%T) "; set -x ;; esac' > .trace.sh
+      - run: cargo build -v -p s1-daemon --features fake-agent 2>&1 | grep -E "Dirty|Compiling|Finished" | head -40
       - run: cargo xtask check-app tests ${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           NSH_VERBOSE: "1"
