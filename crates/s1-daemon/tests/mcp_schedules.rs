@@ -114,7 +114,7 @@ fn create_thread(
                 parent_thread_id: None,
                 title: title.into(),
                 agent_id: "fake".into(),
-                model_id: None,
+                model_id: Some("question".into()),
                 effort: None,
                 service_tier: None,
                 permission_mode,
@@ -141,13 +141,23 @@ async fn start_active_turn(engine: &Engine, thread_id: &ThreadId, key: &str, at:
     engine.wake(thread_id);
     let store = engine.store().clone();
     tokio::time::timeout(Duration::from_secs(10), async {
-        while !store
-            .runs(thread_id)
-            .unwrap()
-            .last()
-            .is_some_and(|run| run.ended_at.is_none())
-        {
-            let _ = frames.recv().await;
+        loop {
+            let active = store
+                .runs(thread_id)
+                .unwrap()
+                .last()
+                .is_some_and(|run| run.ended_at.is_none());
+            let parked_on_question = store
+                .timeline(thread_id)
+                .unwrap()
+                .iter()
+                .any(|item| matches!(item.body, s1_protocol::item::ItemBody::Question { .. }));
+            if active && parked_on_question {
+                break;
+            }
+            if let Err(tokio::sync::broadcast::error::RecvError::Closed) = frames.recv().await {
+                panic!("thread event channel closed while waiting for active caller turn");
+            }
         }
     })
     .await

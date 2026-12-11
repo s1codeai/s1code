@@ -239,11 +239,7 @@ pub fn item(i: &Item) -> ItemView {
             request_id,
             questions,
             answers,
-        } => {
-            view.request_id = request_id.to_string();
-            view.questions = questions.clone().bridge();
-            view.answers = answer_views(answers.as_ref());
-        }
+        } => question(&mut view, request_id, questions, answers.as_ref()),
         ItemBody::ReadSearch {
             target,
             locations,
@@ -269,12 +265,14 @@ pub fn item(i: &Item) -> ItemView {
             exit_code,
             duration_ms,
             output,
-        } => {
-            view.cwd = cwd.clone();
-            view.exit_code = *exit_code;
-            view.duration_ms = duration_ms.map(|d| d as f64);
-            command_output(&mut view, command, output);
-        }
+        } => command_output(
+            &mut view,
+            command,
+            cwd.as_deref(),
+            *exit_code,
+            *duration_ms,
+            output,
+        ),
         ItemBody::Delegation {
             child_thread_id,
             agent_id,
@@ -282,13 +280,14 @@ pub fn item(i: &Item) -> ItemView {
             task_status,
             conclusion,
             ..
-        } => {
-            view.target = task.clone();
-            view.agent_id = agent_id.clone();
-            view.task_status = Some((*task_status).into());
-            view.child_thread_id = child_thread_id.as_ref().map(ToString::to_string);
-            view.conclusion = conclusion.clone();
-        }
+        } => delegation(
+            &mut view,
+            child_thread_id.as_ref(),
+            agent_id,
+            task,
+            *task_status,
+            conclusion.as_ref(),
+        ),
         ItemBody::Generic {
             tool,
             target,
@@ -296,23 +295,19 @@ pub fn item(i: &Item) -> ItemView {
             ..
         } => generic_tool(&mut view, tool, target.as_ref(), result.as_ref()),
         ItemBody::ContextReset { reason } => view.reset_reason = Some((*reason).into()),
-        ItemBody::System { code, params } => {
-            view.system_code = Some(system_code(*code, params));
-            view.system_detail = system_detail(params);
-        }
+        ItemBody::System { code, params } => system_item(&mut view, *code, params),
         ItemBody::StewardBriefing {
             generated_at,
             digest,
             entries,
             narrative,
-        } => {
-            view.steward_briefing = Some(StewardBriefingView {
-                generated_at: (*generated_at).bridge(),
-                digest: crate::steward::digest("", digest.clone()),
-                entries: entries.iter().cloned().map(Into::into).collect(),
-                narrative: narrative.clone(),
-            });
-        }
+        } => briefing(
+            &mut view,
+            *generated_at,
+            digest,
+            entries,
+            narrative.as_deref(),
+        ),
     }
     view
 }
@@ -412,12 +407,33 @@ fn edit_diff(
     view.hunks = hunks.to_vec().bridge();
 }
 
-fn command_output(view: &mut ItemView, command: &str, output: &CommandOutput) {
+fn command_output(
+    view: &mut ItemView,
+    command: &str,
+    cwd: Option<&str>,
+    exit_code: Option<i32>,
+    duration_ms: Option<u64>,
+    output: &CommandOutput,
+) {
     view.command = command.to_owned();
     view.target = command.to_owned();
+    view.cwd = cwd.map(str::to_owned);
+    view.exit_code = exit_code;
+    view.duration_ms = duration_ms.map(|d| d as f64);
     view.output_head = output.head.clone();
     view.output_tail = output.tail.clone();
     view.omitted_bytes = output.omitted_bytes as f64;
+}
+
+fn question(
+    view: &mut ItemView,
+    request_id: &s1_protocol::ids::RequestId,
+    questions: &[Question],
+    answers: Option<&BTreeMap<String, Vec<String>>>,
+) {
+    view.request_id = request_id.to_string();
+    view.questions = questions.to_vec().bridge();
+    view.answers = answer_views(answers);
 }
 
 fn answer_views(answers: Option<&BTreeMap<String, Vec<String>>>) -> Vec<AnswerView> {
@@ -457,6 +473,45 @@ fn generic_tool(
     }
     view.tool = tool.to_owned();
     view.target = target.cloned().unwrap_or_else(|| tool.to_owned());
+}
+
+fn delegation(
+    view: &mut ItemView,
+    child_thread_id: Option<&s1_protocol::ids::ThreadId>,
+    agent_id: &str,
+    task: &str,
+    task_status: s1_protocol::item::DelegationStatus,
+    conclusion: Option<&String>,
+) {
+    view.target = task.to_owned();
+    view.agent_id = agent_id.to_owned();
+    view.task_status = Some(task_status.into());
+    view.child_thread_id = child_thread_id.map(ToString::to_string);
+    view.conclusion = conclusion.cloned();
+}
+
+fn briefing(
+    view: &mut ItemView,
+    generated_at: s1_protocol::model::Timestamp,
+    digest: &s1_protocol::steward::StewardDigest,
+    entries: &[s1_protocol::steward::StewardBriefingEntry],
+    narrative: Option<&str>,
+) {
+    view.steward_briefing = Some(StewardBriefingView {
+        generated_at: generated_at.bridge(),
+        digest: crate::steward::digest("", digest.clone()),
+        entries: entries.iter().cloned().map(Into::into).collect(),
+        narrative: narrative.map(str::to_owned),
+    });
+}
+
+fn system_item(
+    view: &mut ItemView,
+    code: s1_protocol::item::SystemCode,
+    params: &serde_json::Map<String, serde_json::Value>,
+) {
+    view.system_code = Some(system_code(code, params));
+    view.system_detail = system_detail(params);
 }
 
 fn system_code(
