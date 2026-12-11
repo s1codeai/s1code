@@ -1,10 +1,12 @@
-import { computed, effect, List, signal, untracked, View, type ListRef } from "nsh";
+import { computed, effect, List, Scroll, signal, untracked, View, type ListRef } from "nsh";
 import { t } from "nsh/i18n";
 import { EdgeFade } from "./EdgeFade";
+import { isStewardThread, stewardOf } from "../../store/steward";
 import { FloatingIconButton } from "../../ui/IconButton";
 import { columnWidth, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { watch } from "../../lib/reactive";
+import { StewardBriefingCard, StewardOnboardingCard } from "../steward/StewardThreadViews";
 import { isExpanded, lastToggled } from "./expanded";
 import { AgentText } from "./AgentText";
 import { Bubble } from "./Bubble";
@@ -53,6 +55,8 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
       return <ThinkingStep />;
     case "rule":
       return <ContextRule itemId={as<"rule">().itemId} />;
+    case "stewardBriefing":
+      return <StewardBriefingCard itemId={as<"stewardBriefing">().itemId} />;
   }
 }
 
@@ -152,67 +156,97 @@ export function Conversation(props: { gutter: number }) {
       });
   });
   const jump = (anchor: Anchor) => list?.scrollToIndex({ index: anchor.index, animated: true, viewPosition: 0, viewOffset: 12 });
+  const stewardThread = () => (scope.role === "main" && isStewardThread(scope.thread()) ? scope.thread() : undefined);
+  const stewardSummary = () => {
+    const thread = stewardThread();
+    return thread ? stewardOf(thread.envId, thread.projectId) : undefined;
+  };
+  const showOnboarding = () => Boolean(stewardThread() && (rows().length === 0 || !stewardSummary()?.enabled));
   return (
     <View class="min-h-0 flex-1">
-      <List
-        testID={scopedTestId(scope, "conversation")}
-        ref={(node) => {
-          list = node;
-        }}
-        each={rows()}
-        keyExtractor={(row) => row.key}
-        maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: pinSlack } : undefined}
-        estimatedItemSize={32}
-        onLoadMoreAtStart={() => void scope.loadOlder()}
-        onViewableItemsChange={({ viewableItems }) => {
-          if (viewableItems.length === 0) return;
-          const indexes = viewableItems.map((token) => token.index);
-          const first = Math.min(...indexes);
-          const last = Math.max(...indexes);
-          visible.set({ first, last });
-          if (first > 0) above.set(true);
-          if (last < rows().length - 1) below.set(true);
-          track();
-        }}
-        onScroll={(event) => {
-          const remaining = event.contentSize.height - event.offset.y - event.size.height;
-          const previous = lastScroll;
-          lastScroll = { y: event.offset.y, height: event.contentSize.height };
-          away.set(remaining > 240);
-          if (!settling) {
-            const scrolledUp = previous !== null && event.offset.y < previous.y - 1 && event.contentSize.height >= previous.height - 1;
-            if (remaining <= pinSlack) pin(true);
-            else if (scrolledUp) pin(false);
-            else if (pinned) list?.scrollToEnd({ animated: false });
-          }
-          above.set(event.offset.y > 1);
-          below.set(remaining > 1);
-          track();
-        }}
-        contentClass="pt-4 pb-6"
-        class="flex-1"
+      <If
+        when={stewardThread() && rows().length === 0 ? stewardThread() : undefined}
+        else={
+          <>
+            <If when={showOnboarding() ? stewardThread() : undefined}>
+              {(thread) => (
+                <View class="w-full shrink-0 self-center pt-3" style={{ maxWidth: columnWidth, paddingHorizontal: props.gutter }}>
+                  <StewardOnboardingCard thread={thread()} />
+                </View>
+              )}
+            </If>
+            <View class="relative min-h-0 flex-1">
+              <List
+                testID={scopedTestId(scope, "conversation")}
+                ref={(node) => {
+                  list = node;
+                }}
+                each={rows()}
+                keyExtractor={(row) => row.key}
+                maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: pinSlack } : undefined}
+                estimatedItemSize={32}
+                onLoadMoreAtStart={() => void scope.loadOlder()}
+                onViewableItemsChange={({ viewableItems }) => {
+                  if (viewableItems.length === 0) return;
+                  const indexes = viewableItems.map((token) => token.index);
+                  const first = Math.min(...indexes);
+                  const last = Math.max(...indexes);
+                  visible.set({ first, last });
+                  if (first > 0) above.set(true);
+                  if (last < rows().length - 1) below.set(true);
+                  track();
+                }}
+                onScroll={(event) => {
+                  const remaining = event.contentSize.height - event.offset.y - event.size.height;
+                  const previous = lastScroll;
+                  lastScroll = { y: event.offset.y, height: event.contentSize.height };
+                  away.set(remaining > 240);
+                  if (!settling) {
+                    const scrolledUp = previous !== null && event.offset.y < previous.y - 1 && event.contentSize.height >= previous.height - 1;
+                    if (remaining <= pinSlack) pin(true);
+                    else if (scrolledUp) pin(false);
+                    else if (pinned) list?.scrollToEnd({ animated: false });
+                  }
+                  above.set(event.offset.y > 1);
+                  below.set(remaining > 1);
+                  track();
+                }}
+                contentClass="pt-4 pb-6"
+                class="flex-1"
+              >
+                {(row) => <RowView scope={scope} row={row} gutter={props.gutter} />}
+              </List>
+              <EdgeFade edge="top" visible={above()} testID={scopedTestId(scope, "fade-top")} />
+              <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
+              <If when={scope.role === "main" && !isNarrow() && props.gutter >= 24}>
+                <NavRail anchors={anchors()} active={activeAnchor(anchors(), visible().first, visible().last)} onJump={jump} />
+              </If>
+              <If when={away()}>
+                <View class="absolute inset-x-0 bottom-2 z-20 items-center" style={{ pointerEvents: "box-none" }}>
+                  <FloatingIconButton
+                    icon="arrow-down"
+                    iconSize={16}
+                    label={t("thread.scrollToBottom")}
+                    tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
+                    onPress={() => {
+                      pin(true);
+                      list?.scrollToEnd({ animated: true });
+                    }}
+                    testID={scopedTestId(scope, "scroll-bottom")}
+                  />
+                </View>
+              </If>
+            </View>
+          </>
+        }
       >
-        {(row) => <RowView scope={scope} row={row} gutter={props.gutter} />}
-      </List>
-      <EdgeFade edge="top" visible={above()} testID={scopedTestId(scope, "fade-top")} />
-      <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
-      <If when={scope.role === "main" && !isNarrow() && props.gutter >= 24}>
-        <NavRail anchors={anchors()} active={activeAnchor(anchors(), visible().first, visible().last)} onJump={jump} />
-      </If>
-      <If when={away()}>
-        <View class="absolute inset-x-0 bottom-2 z-20 items-center" style={{ pointerEvents: "box-none" }}>
-          <FloatingIconButton
-            icon="arrow-down"
-            iconSize={16}
-            label={t("thread.scrollToBottom")}
-            tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
-            onPress={() => {
-              pin(true);
-              list?.scrollToEnd({ animated: true });
-            }}
-            testID={scopedTestId(scope, "scroll-bottom")}
-          />
-        </View>
+        {(thread) => (
+          <Scroll testID="steward-onboarding-scroll" class="min-h-0 flex-1" contentClass="py-6">
+            <View class="w-full self-center" style={{ maxWidth: columnWidth, paddingHorizontal: props.gutter }}>
+              <StewardOnboardingCard thread={thread()} />
+            </View>
+          </Scroll>
+        )}
       </If>
     </View>
   );

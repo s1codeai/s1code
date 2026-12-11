@@ -645,6 +645,7 @@ op_table! {
     TerminalDetach = "terminal.detach": TerminalRef => Empty;
 
     StewardGet = "steward.get": crate::steward::StewardGetParams => crate::steward::StewardState;
+    StewardInterpret = "steward.interpret": crate::steward::StewardInterpretParams => crate::steward::StewardSetupPreview;
     StewardConfigure = "steward.configure": crate::steward::StewardConfigureParams => crate::steward::StewardState;
     StewardPatrolRun = "steward.patrol": crate::steward::StewardPatrolRunParams => crate::steward::StewardPatrolReport;
     StewardProposalAct = "steward.proposal.act": crate::steward::StewardProposalActParams => crate::steward::Proposal;

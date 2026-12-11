@@ -4,7 +4,8 @@ use rusqlite::{OptionalExtension, Row, params};
 use s1_protocol::ids::{ProjectId, ProposalId, ThreadId};
 use s1_protocol::model::Timestamp;
 use s1_protocol::steward::{
-    IssueTriage, Proposal, ProposalActionKind, ProposalPayload, ProposalStatus, StewardDigest,
+    DEFAULT_IDLE_THRESHOLD_MINUTES, DEFAULT_PATROL_INTERVAL_MINUTES, IssueTriage, Proposal,
+    ProposalActionKind, ProposalPayload, ProposalStatus, StewardBriefingMode, StewardDigest,
     StewardRecord, StewardStatus,
 };
 
@@ -17,7 +18,10 @@ const STEWARD_SELECT: &str = "SELECT s.project_id, s.enabled, s.agent_id, s.patr
     s.last_patrol_at, s.next_patrol_at, s.last_digest_at, s.last_digest_json,
     s.status,
     (SELECT COUNT(*) FROM steward_proposals p WHERE p.project_id = s.project_id AND p.status = 'open'),
-    s.updated_at
+    s.updated_at,
+    s.instruction, s.watch_categories_json, s.idle_threshold_minutes,
+    s.report_schedule_json, s.timezone, s.next_report_at,
+    s.last_report_scheduled_for, s.last_reported_digest_hash, s.briefing_mode
     FROM project_stewards s";
 
 const PROPOSAL_SELECT: &str =
@@ -51,12 +55,14 @@ fn steward_from_row(row: &Row<'_>) -> rusqlite::Result<StoredSteward> {
     let interval: i64 = row.get(3)?;
     let triage_enabled: i64 = row.get(5)?;
     let open_count: i64 = row.get(13)?;
+    let idle_threshold: i64 = row.get(17)?;
     Ok(StoredSteward {
         record: StewardRecord {
             project_id: row.id(0)?,
             enabled: enabled != 0,
             agent_id: row.get(2)?,
-            patrol_interval_minutes: u32::try_from(interval).unwrap_or(60),
+            patrol_interval_minutes: u32::try_from(interval)
+                .unwrap_or(DEFAULT_PATROL_INTERVAL_MINUTES),
             weekdays: row.json(4)?,
             triage_enabled: triage_enabled != 0,
             auto_approve: row.json(6)?,
@@ -67,6 +73,16 @@ fn steward_from_row(row: &Row<'_>) -> rusqlite::Result<StoredSteward> {
             status: row.parsed(12, StewardStatus::parse)?,
             open_proposal_count: u32::try_from(open_count).unwrap_or(0),
             updated_at: row.get(14)?,
+            instruction: row.get(15)?,
+            watch_categories: row.json(16)?,
+            idle_threshold_minutes: u32::try_from(idle_threshold)
+                .unwrap_or(DEFAULT_IDLE_THRESHOLD_MINUTES),
+            report_schedule: row.json_opt(18)?,
+            timezone: row.get(19)?,
+            next_report_at: row.get(20)?,
+            last_report_scheduled_for: row.get(21)?,
+            last_reported_digest_hash: row.get(22)?,
+            briefing_mode: row.parsed(23, StewardBriefingMode::parse)?,
         },
         last_digest: row.json_opt(11)?,
     })
@@ -278,12 +294,22 @@ impl Store {
         let weekdays_json = serde_json::to_string(&record.weekdays)?;
         let auto_approve_json = serde_json::to_string(&record.auto_approve)?;
         let digest_json = last_digest.map(serde_json::to_string).transpose()?;
+        let watch_categories_json = serde_json::to_string(&record.watch_categories)?;
+        let report_schedule_json = record
+            .report_schedule
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
         self.conn.locked().execute(
             "INSERT INTO project_stewards (
                 project_id, enabled, agent_id, patrol_interval_minutes, weekdays_json,
                 triage_enabled, auto_approve_json, thread_id, last_patrol_at,
-                next_patrol_at, last_digest_at, last_digest_json, status, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                next_patrol_at, last_digest_at, last_digest_json, status, updated_at,
+                instruction, watch_categories_json, idle_threshold_minutes,
+                report_schedule_json, timezone, next_report_at,
+                last_report_scheduled_for, last_reported_digest_hash, briefing_mode
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                       ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
              ON CONFLICT(project_id) DO UPDATE SET
                 enabled = excluded.enabled,
                 agent_id = excluded.agent_id,
@@ -297,7 +323,16 @@ impl Store {
                 last_digest_at = excluded.last_digest_at,
                 last_digest_json = excluded.last_digest_json,
                 status = excluded.status,
-                updated_at = excluded.updated_at",
+                updated_at = excluded.updated_at,
+                instruction = excluded.instruction,
+                watch_categories_json = excluded.watch_categories_json,
+                idle_threshold_minutes = excluded.idle_threshold_minutes,
+                report_schedule_json = excluded.report_schedule_json,
+                timezone = excluded.timezone,
+                next_report_at = excluded.next_report_at,
+                last_report_scheduled_for = excluded.last_report_scheduled_for,
+                last_reported_digest_hash = excluded.last_reported_digest_hash,
+                briefing_mode = excluded.briefing_mode",
             params![
                 record.project_id.as_str(),
                 i64::from(record.enabled),
@@ -313,6 +348,15 @@ impl Store {
                 digest_json,
                 record.status.as_str(),
                 record.updated_at,
+                record.instruction,
+                watch_categories_json,
+                i64::from(record.idle_threshold_minutes),
+                report_schedule_json,
+                record.timezone,
+                record.next_report_at,
+                record.last_report_scheduled_for,
+                record.last_reported_digest_hash,
+                record.briefing_mode.as_str(),
             ],
         )?;
         self.steward(&record.project_id)?
@@ -337,6 +381,91 @@ impl Store {
             [now],
             steward_from_row,
         )
+    }
+
+    pub(crate) fn list_due_steward_reports(
+        &self,
+        now: Timestamp,
+    ) -> StoreResult<Vec<StoredSteward>> {
+        super::row::list(
+            &self.conn.locked(),
+            &format!(
+                "{STEWARD_SELECT} WHERE s.enabled = 1 AND s.report_schedule_json IS NOT NULL AND s.next_report_at IS NOT NULL AND s.next_report_at <= ?1 ORDER BY s.project_id"
+            ),
+            [now],
+            steward_from_row,
+        )
+    }
+
+    pub(crate) fn list_stewards_with_report_schedule(&self) -> StoreResult<Vec<StoredSteward>> {
+        super::row::list(
+            &self.conn.locked(),
+            &format!(
+                "{STEWARD_SELECT} WHERE s.enabled = 1 AND s.report_schedule_json IS NOT NULL ORDER BY s.project_id"
+            ),
+            [],
+            steward_from_row,
+        )
+    }
+
+    pub(crate) fn update_steward_report_state(
+        &self,
+        project_id: &ProjectId,
+        next_report_at: Option<Option<Timestamp>>,
+        last_report_scheduled_for: Option<Timestamp>,
+        last_reported_digest_hash: Option<Option<&str>>,
+        last_digest: Option<&StewardDigest>,
+        now: Timestamp,
+    ) -> StoreResult<StoredSteward> {
+        let digest_json = last_digest.map(serde_json::to_string).transpose()?;
+        let last_digest_at = last_digest.map(|digest| digest.generated_at);
+        let update_next = next_report_at.is_some();
+        let next_value = next_report_at.flatten();
+        let update_hash = last_reported_digest_hash.is_some();
+        let hash_value = last_reported_digest_hash.flatten();
+        let changed = self.conn.locked().execute(
+            "UPDATE project_stewards SET
+                next_report_at = CASE WHEN ?2 THEN ?3 ELSE next_report_at END,
+                last_report_scheduled_for = COALESCE(?4, last_report_scheduled_for),
+                last_reported_digest_hash = CASE WHEN ?5 THEN ?6 ELSE last_reported_digest_hash END,
+                last_digest_at = COALESCE(?7, last_digest_at),
+                last_digest_json = COALESCE(?8, last_digest_json),
+                updated_at = ?9
+             WHERE project_id = ?1",
+            params![
+                project_id.as_str(),
+                update_next,
+                next_value,
+                last_report_scheduled_for,
+                update_hash,
+                hash_value,
+                last_digest_at,
+                digest_json,
+                now,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound("steward"));
+        }
+        self.steward(project_id)?
+            .ok_or(StoreError::NotFound("steward"))
+    }
+
+    pub(crate) fn set_steward_next_report_after_rollback(
+        &self,
+        project_id: &ProjectId,
+        next_report_at: Option<Timestamp>,
+        now: Timestamp,
+    ) -> StoreResult<Option<StoredSteward>> {
+        let changed = self.conn.locked().execute(
+            "UPDATE project_stewards SET next_report_at = ?2, updated_at = ?3
+             WHERE project_id = ?1 AND enabled = 1",
+            params![project_id.as_str(), next_report_at, now],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        self.steward(project_id)
     }
 
     pub(crate) fn set_steward_thread(

@@ -38,6 +38,19 @@ fn summarize(item: &Item) -> Option<String> {
         ItemBody::AgentMsg { text } => Some(format!("- Assistant: {}", compact(text))),
         ItemBody::ExecCommand { command, .. } => Some(format!("- Command: {}", compact(command))),
         ItemBody::EditDiff { path, .. } => Some(format!("- File change: {}", compact(path))),
+        ItemBody::StewardBriefing {
+            digest,
+            entries,
+            narrative,
+            ..
+        } => Some(format!(
+            "- Steward briefing: {}",
+            compact(&crate::steward::patrol::format_briefing_text(
+                digest,
+                entries,
+                narrative.as_deref(),
+            ))
+        )),
         ItemBody::Thought { .. }
         | ItemBody::Plan { .. }
         | ItemBody::ProposedPlan { .. }
@@ -88,7 +101,8 @@ fn side_chat_digest(items: &[Item], budget: usize) -> String {
             | ItemBody::Delegation { .. }
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
-            | ItemBody::System { .. } => continue,
+            | ItemBody::System { .. }
+            | ItemBody::StewardBriefing { .. } => continue,
         };
         if text.is_empty() {
             continue;

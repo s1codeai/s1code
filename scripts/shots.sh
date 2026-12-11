@@ -250,6 +250,7 @@ PYTHON
       done
       SEED_GIT=1 seed git-collisions "${collision_titles[@]}"
       stop_daemons
+    rm -f "$socket"
       python3 - "$work/home/settings.json" <<'PYTHON'
 import json
 import sys
@@ -402,7 +403,38 @@ PYTHON
   app/Steward.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
     git -C "$work/sandbox" branch merged-cleanup-a
-    git -C "$work/sandbox" branch merged-cleanup-b ;;
+    git -C "$work/sandbox" branch merged-cleanup-b
+    printf '\npub fn is_empty_line(line: &str) -> bool {\n    line.trim().is_empty()\n}\n' >>"$work/sandbox/src/parser.rs"
+    stop_daemons
+    rm -f "$socket"
+    python3 - "$work/home/s1code.db" <<'PYTHON'
+import sqlite3
+import sys
+
+conn = sqlite3.connect(sys.argv[1])
+conn.execute("UPDATE turns SET started_at = started_at - 3600000, ended_at = ended_at - 3600000 WHERE ended_at IS NOT NULL")
+conn.execute("UPDATE threads SET created_at = created_at - 3600000, updated_at = updated_at - 3600000")
+conn.commit()
+conn.close()
+PYTHON
+    start_daemon
+    python3 - "$socket" <<'PYTHON'
+import json, socket, struct, sys, time
+
+for _ in range(100):
+    try:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.connect(sys.argv[1])
+        payload = json.dumps({"id": "ping", "op": "hello", "params": {"version": {"major": 1, "minor": 0}, "client_name": "shots-wait", "client_version": "0"}}).encode("utf-8")
+        sock.sendall(struct.pack(">IBBQ", 10 + len(payload), 1, 2, 0) + payload)
+        sock.settimeout(5.0)
+        sock.recv(4)
+        sock.close()
+        break
+    except Exception:
+        time.sleep(0.1)
+PYTHON
+    ;;
   app/Automations.test.tsx)
     seed sandbox "fix parser"
     python3 - "$socket" <<'PYTHON'

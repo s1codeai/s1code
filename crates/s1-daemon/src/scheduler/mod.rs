@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use s1_protocol::RpcError;
+use s1_protocol::event::EnvEvent;
 use s1_protocol::model::Timestamp;
 use s1_protocol::schedule::TaskSchedule;
 use tokio::sync::Notify;
@@ -204,6 +205,32 @@ fn handle_rollback(
             now_ms,
         )? {
             job.next_run_at = next;
+        }
+    }
+    drop(jobs);
+    for stored in engine.store().list_stewards_with_report_schedule()? {
+        let Some(schedule) = &stored.record.report_schedule else {
+            continue;
+        };
+        let Ok(tz) = validate_timezone(&stored.record.timezone) else {
+            continue;
+        };
+        if let Some(next_report_at) = recompute_after_rollback(
+            schedule,
+            &tz,
+            stored.record.enabled,
+            stored.record.next_report_at,
+            stored.record.last_report_scheduled_for,
+            prev_wall_ms,
+            now_ms,
+        )? && let Some(updated) = engine.store().set_steward_next_report_after_rollback(
+            &stored.record.project_id,
+            next_report_at,
+            now_ms,
+        )? {
+            engine.hub().publish_env(&EnvEvent::StewardUpdated {
+                summary: updated.record.summary(updated.last_digest),
+            });
         }
     }
     Ok(())

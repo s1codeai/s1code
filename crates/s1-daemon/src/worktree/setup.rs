@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use s1_protocol::ids::ThreadId;
-use s1_protocol::model::{ThreadSummary, now_ms};
+use s1_protocol::model::ThreadSummary;
 use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::worktree::WorktreeSetup;
 use s1_protocol::{ErrorCode, RpcError};
@@ -41,7 +41,7 @@ impl Engine {
     ) -> Result<(ThreadSummary, SetupTask), RpcError> {
         let thread = self.store().create_thread_at(
             new,
-            now_ms(),
+            self.clock().now_ms(),
             None,
             None,
             BranchName::Final,

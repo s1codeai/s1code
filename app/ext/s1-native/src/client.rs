@@ -48,7 +48,8 @@ use crate::source_control::{
 use crate::state::known;
 use crate::steward::{
     self, ProposalView, StewardAskResultView, StewardConfigureOptions, StewardDigestView,
-    StewardPatrolReportView, StewardProposalResultView, StewardStateView, StewardSummaryView,
+    StewardInterpretInput, StewardPatrolInput, StewardPatrolReportView, StewardProposalResultView,
+    StewardSetupPreviewView, StewardStateView, StewardSummaryView,
 };
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::updates::UpdatesView;
@@ -1838,6 +1839,14 @@ impl Client {
         steward::get(&env_id, project_id).await
     }
 
+    pub async fn steward_interpret(
+        env_id: String,
+        project_id: String,
+        input: StewardInterpretInput,
+    ) -> StewardSetupPreviewView {
+        steward::interpret(&env_id, project_id, input).await
+    }
+
     pub async fn steward_configure(
         env_id: String,
         project_id: String,
@@ -1846,8 +1855,12 @@ impl Client {
         steward::configure(&env_id, project_id, options).await
     }
 
-    pub async fn steward_patrol(env_id: String, project_id: String) -> StewardPatrolReportView {
-        steward::patrol(&env_id, project_id).await
+    pub async fn steward_patrol(
+        env_id: String,
+        project_id: String,
+        options: Option<StewardPatrolInput>,
+    ) -> StewardPatrolReportView {
+        steward::patrol(&env_id, project_id, options).await
     }
 
     pub async fn steward_approve_proposal(
@@ -2104,5 +2117,45 @@ mod tests {
         let foreign_ask = wait(Client::steward_ask(FOREIGN.into(), id(), None));
         assert!(!foreign_ask.ok);
         assert_eq!(foreign_ask.code, Some(FailureCode::UnknownEnvironment));
+
+        let foreign_interpret = wait(Client::steward_interpret(
+            FOREIGN.into(),
+            id(),
+            StewardInterpretInput {
+                instruction: "Daily 18:00".into(),
+                timezone: None,
+            },
+        ));
+        assert!(!foreign_interpret.ok);
+        assert_eq!(
+            foreign_interpret.code,
+            Some(FailureCode::UnknownEnvironment)
+        );
+
+        let bad_schedule = wait(Client::steward_configure(
+            LOCAL.into(),
+            id(),
+            StewardConfigureOptions {
+                report_schedule: Some(crate::steward::StewardReportScheduleView {
+                    kind: crate::codes::ScheduleKind::FixedTime,
+                    run_at: None,
+                    every_ms: None,
+                    time_of_day: None,
+                    weekdays: vec![1, 2],
+                }),
+                ..StewardConfigureOptions::default()
+            },
+        ));
+        assert_eq!(bad_schedule.code, Some(FailureCode::InvalidParams));
+
+        let offline_patrol = wait(Client::steward_patrol(
+            LOCAL.into(),
+            id(),
+            Some(StewardPatrolInput {
+                deliver_briefing: Some(true),
+            }),
+        ));
+        assert!(!offline_patrol.ok);
+        assert_eq!(offline_patrol.code, Some(FailureCode::Disconnected));
     }
 }

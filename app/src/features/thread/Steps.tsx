@@ -46,6 +46,7 @@ const stepIcons: Record<ItemKind, (value: ItemView) => IconName> = {
   contextReset: toolIcon,
   delegation: toolIcon,
   generic: toolIcon,
+  stewardBriefing: () => "shield",
 };
 
 const planIcons: Record<PlanEntryStatus, IconName> = {

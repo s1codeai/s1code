@@ -1,6 +1,8 @@
 mod actions;
+mod activity;
+mod intent;
 pub mod memory;
-mod patrol;
+pub(crate) mod patrol;
 pub mod schedule;
 mod triage;
 
@@ -11,14 +13,18 @@ use s1_protocol::ids::ProjectId;
 use s1_protocol::model::{Actor, CreationSource, ProjectSummary, ThreadSummary, Timestamp};
 use s1_protocol::ops::{MessageSendParams, ThreadUpdateParams};
 use s1_protocol::steward::{
-    MIN_PATROL_INTERVAL_MINUTES, Proposal, ProposalStatus, StewardAskParams,
-    StewardConfigureParams, StewardGetParams, StewardMemoryFiles, StewardMemoryUpdateParams,
-    StewardPatrolReport, StewardPatrolRunParams, StewardProposalActParams, StewardProposalAction,
-    StewardRecord, StewardState, StewardStatus, StewardSummary,
+    MAX_IDLE_THRESHOLD_MINUTES, MIN_IDLE_THRESHOLD_MINUTES, MIN_PATROL_INTERVAL_MINUTES, Proposal,
+    ProposalStatus, StewardAskParams, StewardConfigureParams, StewardGetParams, StewardMemoryFiles,
+    StewardMemoryTarget, StewardMemoryUpdateParams, StewardPatrolReport, StewardPatrolRunParams,
+    StewardProposalActParams, StewardProposalAction, StewardRecord, StewardState, StewardStatus,
+    StewardSummary,
 };
 use s1_protocol::{ErrorCode, RpcError};
 
 use crate::engine::Engine;
+use crate::scheduler::math::{
+    initial_next_run, normalize_and_validate_schedule, validate_timezone,
+};
 use crate::store::NewThread;
 
 impl Engine {
@@ -61,14 +67,10 @@ impl Engine {
     pub(crate) fn compute_steward_status(
         &self,
         record: &StewardRecord,
-        agent_id: &str,
         open_proposal_count: u32,
     ) -> StewardStatus {
         if !record.enabled {
             return StewardStatus::Disabled;
-        }
-        if !self.agent_supports_mcp(agent_id) {
-            return StewardStatus::McpUnsupported;
         }
         if open_proposal_count > 0 {
             StewardStatus::NeedsAttention
@@ -82,14 +84,10 @@ impl Engine {
         project_id: &ProjectId,
         now: Timestamp,
     ) -> Result<StewardSummary, RpcError> {
-        let project = self.store().project(project_id)?;
+        self.store().project(project_id)?;
         let mut stored = self.store().ensure_steward(project_id, now)?;
-        let agent_id = self.resolve_steward_agent(&project, &stored.record);
-        stored.record.status = self.compute_steward_status(
-            &stored.record,
-            &agent_id,
-            stored.record.open_proposal_count,
-        );
+        stored.record.status =
+            self.compute_steward_status(&stored.record, stored.record.open_proposal_count);
         stored.record.updated_at = now;
         let saved = self
             .store()
@@ -104,14 +102,8 @@ impl Engine {
     pub(crate) fn steward_summaries(&self) -> Result<Vec<StewardSummary>, RpcError> {
         let mut out = Vec::new();
         for mut stored in self.store().list_stewards()? {
-            if let Ok(project) = self.store().project(&stored.record.project_id) {
-                let agent_id = self.resolve_steward_agent(&project, &stored.record);
-                stored.record.status = self.compute_steward_status(
-                    &stored.record,
-                    &agent_id,
-                    stored.record.open_proposal_count,
-                );
-            }
+            stored.record.status =
+                self.compute_steward_status(&stored.record, stored.record.open_proposal_count);
             out.push(stored.record.summary(stored.last_digest));
         }
         Ok(out)
@@ -181,15 +173,11 @@ impl Engine {
     }
 
     pub(crate) fn steward_get(&self, params: StewardGetParams) -> Result<StewardState, RpcError> {
-        let project = self.store().project(&params.project_id)?;
+        self.store().project(&params.project_id)?;
         let now = self.clock().now_ms();
         let mut stored = self.store().ensure_steward(&params.project_id, now)?;
-        let agent_id = self.resolve_steward_agent(&project, &stored.record);
-        stored.record.status = self.compute_steward_status(
-            &stored.record,
-            &agent_id,
-            stored.record.open_proposal_count,
-        );
+        stored.record.status =
+            self.compute_steward_status(&stored.record, stored.record.open_proposal_count);
         let proposals = self.store().list_proposals(&params.project_id)?;
         let memory = memory::read_memory_files(&self.home(), &params.project_id)?;
         Ok(StewardState {
@@ -215,10 +203,23 @@ impl Engine {
                 "patrol_interval_minutes must be at least 5",
             ));
         }
+        if let Some(idle_minutes) = params.idle_threshold_minutes
+            && !(MIN_IDLE_THRESHOLD_MINUTES..=MAX_IDLE_THRESHOLD_MINUTES).contains(&idle_minutes)
+        {
+            return Err(RpcError::invalid_params(
+                "idle_threshold_minutes must be in 5..=1440",
+            ));
+        }
         if let Some(weekdays) = &params.weekdays
             && weekdays.iter().any(|day| *day > 6)
         {
             return Err(RpcError::invalid_params("weekdays must be in 0..=6"));
+        }
+        if let Some(timezone) = &params.timezone {
+            validate_timezone(timezone)?;
+        }
+        if let Some(Some(schedule)) = &params.report_schedule {
+            normalize_and_validate_schedule(schedule.clone())?;
         }
         if let Some(auto_approve) = &params.auto_approve
             && auto_approve.iter().any(|kind| !kind.allows_auto_approve())
@@ -244,13 +245,17 @@ impl Engine {
 
     fn apply_configure_params(
         &self,
-        project: &ProjectSummary,
         mut record: StewardRecord,
         params: StewardConfigureParams,
         now: Timestamp,
-    ) -> StewardRecord {
+    ) -> Result<StewardRecord, RpcError> {
+        let was_enabled = record.enabled;
+        let mut report_dirty = false;
         if let Some(enabled) = params.enabled {
             record.enabled = enabled;
+            if enabled && !was_enabled {
+                report_dirty = true;
+            }
         }
         if let Some(agent_id) = params.agent_id {
             record.agent_id = agent_id.filter(|id| !id.trim().is_empty());
@@ -267,47 +272,100 @@ impl Engine {
         if let Some(auto_approve) = params.auto_approve {
             record.auto_approve = auto_approve;
         }
+        if let Some(instruction) = params.instruction {
+            record.instruction = instruction
+                .map(|text| text.trim().to_owned())
+                .filter(|text| !text.is_empty());
+        }
+        if let Some(categories) = params.watch_categories {
+            let mut deduped = Vec::new();
+            for category in categories {
+                if !deduped.contains(&category) {
+                    deduped.push(category);
+                }
+            }
+            record.watch_categories = deduped;
+        }
+        if let Some(idle_minutes) = params.idle_threshold_minutes {
+            record.idle_threshold_minutes = idle_minutes;
+        }
+        if let Some(timezone) = params.timezone {
+            record.timezone = timezone.trim().to_owned();
+            report_dirty = true;
+        }
+        if let Some(schedule) = params.report_schedule {
+            record.report_schedule = schedule.map(normalize_and_validate_schedule).transpose()?;
+            record.last_report_scheduled_for = None;
+            report_dirty = true;
+        }
+        if let Some(mode) = params.briefing_mode {
+            record.briefing_mode = mode;
+        }
+        let _ = params.soul_directives;
         record.updated_at = now;
         record.next_patrol_at = if record.enabled {
             schedule::next_patrol_at(
                 record.last_patrol_at.unwrap_or(now),
                 record.patrol_interval_minutes,
                 &record.weekdays,
+                &record.timezone,
             )
         } else {
             None
         };
-        let agent_id = self.resolve_steward_agent(project, &record);
-        record.status = self.compute_steward_status(&record, &agent_id, record.open_proposal_count);
-        record
+        record.next_report_at = if !record.enabled {
+            None
+        } else if let Some(schedule) = &record.report_schedule {
+            if report_dirty || record.next_report_at.is_none() {
+                let tz = validate_timezone(&record.timezone)?;
+                initial_next_run(schedule, &tz, now)?
+            } else {
+                record.next_report_at
+            }
+        } else {
+            None
+        };
+        record.status = self.compute_steward_status(&record, record.open_proposal_count);
+        Ok(record)
     }
 
     pub(crate) async fn steward_configure(
         &self,
         params: StewardConfigureParams,
     ) -> Result<StewardState, RpcError> {
-        let project = self.validate_configure_params(&params)?;
+        self.validate_configure_params(&params)?;
         let now = self.clock().now_ms();
         let stored = self.store().ensure_steward(&params.project_id, now)?;
-        let record = self.apply_configure_params(&project, stored.record, params.clone(), now);
+        let should_merge_soul = params.soul_directives.is_some() || params.instruction.is_some();
+        let soul_directives = params.soul_directives.clone().unwrap_or_default();
+        let record = self.apply_configure_params(stored.record, params.clone(), now)?;
         let mut saved = self
             .store()
             .upsert_steward(&record, stored.last_digest.as_ref())?;
-        let memory = if saved.record.enabled {
+        let mut memory = if saved.record.enabled {
             let thread = self.ensure_steward_thread(&params.project_id, now).await?;
             let memory = memory::ensure_memory_files(&self.home(), &params.project_id)?;
             saved = self.store().steward(&params.project_id)?.unwrap_or(saved);
             saved.record.thread_id = Some(thread.thread_id);
-            let agent_id = self.resolve_steward_agent(&project, &saved.record);
-            saved.record.status = self.compute_steward_status(
-                &saved.record,
-                &agent_id,
-                saved.record.open_proposal_count,
-            );
+            saved.record.status =
+                self.compute_steward_status(&saved.record, saved.record.open_proposal_count);
             memory
         } else {
             memory::read_memory_files(&self.home(), &params.project_id)?
         };
+        if should_merge_soul && !self.home().as_os_str().is_empty() {
+            let merged = memory::merge_soul_directives(
+                &memory.soul,
+                saved.record.instruction.as_deref(),
+                &soul_directives,
+            );
+            memory = memory::write_memory_file(
+                &self.home(),
+                &params.project_id,
+                StewardMemoryTarget::Soul,
+                &merged,
+            )?;
+        }
         self.hub().publish_env(&EnvEvent::StewardUpdated {
             summary: saved.record.summary(saved.last_digest.clone()),
         });
@@ -324,7 +382,8 @@ impl Engine {
         self: &Arc<Self>,
         params: StewardPatrolRunParams,
     ) -> Result<StewardPatrolReport, RpcError> {
-        self.run_steward_patrol(&params.project_id).await
+        self.run_steward_patrol(&params.project_id, params.deliver_briefing)
+            .await
     }
 
     pub(crate) async fn steward_proposal_act(

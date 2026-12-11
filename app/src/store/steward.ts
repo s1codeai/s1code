@@ -1,12 +1,9 @@
 import { signal } from "nsh";
-import { t } from "nsh/i18n";
 import { Client } from "s1-native";
-import { storageSize } from "../i18n/format";
 import { watch } from "../lib/reactive";
 import { setDrawerOpen, setSettingsOpen } from "../shared/dialogs";
-import { showToast } from "../ui/Toast";
 import { forgePage, openThread, preferredGroupProject } from "./selection";
-import { eachEnvironment, isLive, stewardsIn, workspacesIn } from "./session";
+import { eachEnvironment, stewardsIn } from "./session";
 import type {
   ActionResult,
   ProjectGroupView,
@@ -16,6 +13,7 @@ import type {
   StewardDigestView,
   StewardPatrolReportView,
   StewardProposalResultView,
+  StewardSetupPreviewView,
   StewardStateView,
   StewardSummaryView,
   ThreadView,
@@ -39,12 +37,44 @@ function listeners<A extends unknown[]>() {
 const digestListeners = listeners<[envId: string, digest: StewardDigestView]>();
 const proposalListeners = listeners<[envId: string, proposal: ProposalView]>();
 const dialogTarget = signal<{ envId: string; projectId: string } | null>(null);
-const seenDigests = new Set<string>();
+const stateCache = signal<Record<string, StewardStateView>>({});
+const inflightStates = new Map<string, Promise<StewardStateView>>();
+
+function stateKey(envId: string, projectId: string): string {
+  return `${envId}:${projectId}`;
+}
+
+function upsertProposalList(list: ProposalView[], next: ProposalView): ProposalView[] {
+  const index = list.findIndex((item) => item.proposalId === next.proposalId);
+  if (index < 0) return [next, ...list];
+  return list.map((item, at) => (at === index ? next : item));
+}
+
+function storeState(envId: string, projectId: string, loaded: StewardStateView) {
+  if (!loaded.ok) return;
+  const key = stateKey(envId, projectId);
+  stateCache.update((current) => ({ ...current, [key]: loaded }));
+}
+
+function storeProposal(envId: string, proposal: ProposalView) {
+  const key = stateKey(envId, proposal.projectId);
+  stateCache.update((current) => {
+    const existing = current[key];
+    if (!existing) return current;
+    return {
+      ...current,
+      [key]: { ...existing, proposals: upsertProposalList(existing.proposals, proposal) },
+    };
+  });
+}
 
 eachEnvironment((envId) => {
   const stops = [
     Client.listenStewardDigest(envId, (digest) => digestListeners.emit(envId, digest)),
-    Client.listenStewardProposal(envId, (proposal) => proposalListeners.emit(envId, proposal)),
+    Client.listenStewardProposal(envId, (proposal) => {
+      storeProposal(envId, proposal);
+      proposalListeners.emit(envId, proposal);
+    }),
   ];
   return () => {
     for (const stop of stops) stop();
@@ -55,6 +85,14 @@ export { stewardsIn };
 export const onStewardDigest = digestListeners.add;
 export const onStewardProposal = proposalListeners.add;
 export const stewardDialogTarget = () => dialogTarget();
+
+export function localTimezone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function openStewardDialog(envId: string, projectId: string) {
   dialogTarget.set({ envId, projectId });
@@ -89,28 +127,98 @@ export function isStewardThread(thread: ThreadView | undefined): boolean {
   return stewardOf(thread.envId, thread.projectId)?.threadId === thread.threadId;
 }
 
+export function cachedStewardState(envId: string, projectId: string): StewardStateView | undefined {
+  return stateCache()[stateKey(envId, projectId)];
+}
+
+export function cachedProposal(envId: string, projectId: string, proposalId: string): ProposalView | undefined {
+  return cachedStewardState(envId, projectId)?.proposals.find((item) => item.proposalId === proposalId);
+}
+
 export function fetchStewardState(envId: string, projectId: string): Promise<StewardStateView> {
-  return Client.stewardGet(envId, projectId);
+  const key = stateKey(envId, projectId);
+  const pending = inflightStates.get(key);
+  if (pending) return pending;
+  const request = Client.stewardGet(envId, projectId).then((loaded) => {
+    storeState(envId, projectId, loaded);
+    return loaded;
+  }).finally(() => {
+    inflightStates.delete(key);
+  });
+  inflightStates.set(key, request);
+  return request;
 }
 
-export function configureSteward(envId: string, projectId: string, options: StewardConfigureOptions): Promise<StewardStateView> {
-  return Client.stewardConfigure(envId, projectId, options);
+export function watchStewardProject(envId: () => string | null | undefined, projectId: () => string | null | undefined) {
+  watch(() => {
+    const e = envId();
+    const p = projectId();
+    if (!e || !p) return "";
+    const summary = stewardOf(e, p);
+    return `${e}/${p}:${summary?.enabled ?? false}:${summary?.status ?? ""}:${summary?.openProposalCount ?? 0}:${summary?.lastPatrolAt ?? 0}:${summary?.nextReportAt ?? 0}`;
+  }, (token) => {
+    if (!token) return;
+    const e = envId();
+    const p = projectId();
+    if (e && p) void fetchStewardState(e, p);
+  });
 }
 
-export function runStewardPatrol(envId: string, projectId: string): Promise<StewardPatrolReportView> {
-  return Client.stewardPatrol(envId, projectId);
+export function interpretSteward(
+  envId: string,
+  projectId: string,
+  instruction: string,
+  timezone?: string,
+): Promise<StewardSetupPreviewView> {
+  return Client.stewardInterpret(envId, projectId, { instruction, timezone });
 }
 
-export function approveStewardProposal(envId: string, proposalId: string): Promise<StewardProposalResultView> {
-  return Client.stewardApproveProposal(envId, proposalId);
+export async function configureSteward(
+  envId: string,
+  projectId: string,
+  options: StewardConfigureOptions,
+): Promise<StewardStateView> {
+  const loaded = await Client.stewardConfigure(envId, projectId, options);
+  storeState(envId, projectId, loaded);
+  return loaded;
 }
 
-export function dismissStewardProposal(envId: string, proposalId: string, reason?: string): Promise<StewardProposalResultView> {
-  return Client.stewardDismissProposal(envId, proposalId, reason);
+export function runStewardPatrol(
+  envId: string,
+  projectId: string,
+  deliverBriefing?: boolean,
+): Promise<StewardPatrolReportView> {
+  return Client.stewardPatrol(
+    envId,
+    projectId,
+    deliverBriefing === undefined ? undefined : { deliverBriefing },
+  );
 }
 
-export function snoozeStewardProposal(envId: string, proposalId: string, until: number): Promise<StewardProposalResultView> {
-  return Client.stewardSnoozeProposal(envId, proposalId, until);
+export async function approveStewardProposal(envId: string, proposalId: string): Promise<StewardProposalResultView> {
+  const result = await Client.stewardApproveProposal(envId, proposalId);
+  if (result.ok && result.proposal) storeProposal(envId, result.proposal);
+  return result;
+}
+
+export async function dismissStewardProposal(
+  envId: string,
+  proposalId: string,
+  reason?: string,
+): Promise<StewardProposalResultView> {
+  const result = await Client.stewardDismissProposal(envId, proposalId, reason);
+  if (result.ok && result.proposal) storeProposal(envId, result.proposal);
+  return result;
+}
+
+export async function snoozeStewardProposal(
+  envId: string,
+  proposalId: string,
+  until: number,
+): Promise<StewardProposalResultView> {
+  const result = await Client.stewardSnoozeProposal(envId, proposalId, until);
+  if (result.ok && result.proposal) storeProposal(envId, result.proposal);
+  return result;
 }
 
 export function saveStewardMemory(
@@ -132,48 +240,4 @@ export async function askSteward(envId: string, projectId: string, prompt?: stri
     openThread(result.threadId, envId);
   }
   return result;
-}
-
-function digestDetail(digest: StewardDigestView): string {
-  if (digest.failedCiCount > 0 && digest.reclaimableBytes > 0) {
-    return t("steward.digest.detailCiAndDisk", {
-      open: digest.openCount,
-      failedCi: digest.failedCiCount,
-      bytes: storageSize(digest.reclaimableBytes),
-    });
-  }
-  if (digest.failedCiCount > 0) {
-    return t("steward.digest.detailCi", {
-      open: digest.openCount,
-      failedCi: digest.failedCiCount,
-    });
-  }
-  if (digest.reclaimableBytes > 0) {
-    return t("steward.digest.detailDisk", {
-      open: digest.openCount,
-      bytes: storageSize(digest.reclaimableBytes),
-    });
-  }
-  return t("steward.digest.detailOpen", { open: digest.openCount });
-}
-
-export function trackStewardDigests() {
-  watch(isLive, (live) => {
-    if (!live) return;
-    return onStewardDigest((envId, digest) => {
-      const key = `steward-digest:${envId}:${digest.projectId}:${digest.generatedAt}`;
-      if (seenDigests.has(key)) return;
-      seenDigests.add(key);
-      const project = workspacesIn(envId).find((item) => item.projectId === digest.projectId);
-      const projectName = project?.name ?? digest.projectId;
-      showToast(() => t("steward.digest.toastTitle", { project: projectName }), {
-        key,
-        detail: () => digestDetail(digest),
-        action: {
-          label: () => t("steward.digest.review"),
-          onPress: () => openStewardDialog(envId, digest.projectId),
-        },
-      });
-    });
-  });
 }

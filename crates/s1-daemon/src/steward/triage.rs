@@ -55,7 +55,12 @@ fn triage_prompt(issue_number: u32, title: &str, url: &str, labels: &[String]) -
 }
 
 impl Engine {
-    fn triage_quota_ok(&self, project_id: &ProjectId, agent_id: &str, now: Timestamp) -> bool {
+    pub(super) fn triage_quota_ok(
+        &self,
+        project_id: &ProjectId,
+        agent_id: &str,
+        now: Timestamp,
+    ) -> bool {
         if self
             .steward_triage_cooldowns
             .locked()

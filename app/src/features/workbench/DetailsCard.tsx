@@ -1,7 +1,7 @@
 import { floating } from "../../ui/styles";
 import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
-import { tn } from "../../i18n/format";
+import { formatClock, tn } from "../../i18n/format";
 import { desktopText } from "../../i18n/locale";
 import { environmentOf, isOnline, isScratch, LOCAL, projectOf, rootOf } from "../../store/session";
 import { openStewardDialog, stewardOf } from "../../store/steward";
@@ -31,6 +31,7 @@ import { IssueDetailsRow } from "../thread/Issues";
 import { DetailRow, Divider, MenuRow, SplitRow } from "./DetailsParts";
 import { canMoveToWorktree, moveThreadToWorktree } from "../sidebar/worktree";
 import { stewardStatusMeta } from "../steward/stewardPresentation";
+import { prefs } from "../settings/prefs";
 import { BranchPopover, canOpenBranchPicker } from "./BranchPicker";
 
 function EnvironmentRow(props: { thread: ThreadView }) {
@@ -306,11 +307,18 @@ function StewardDetailsRow(props: { thread: ThreadView }) {
     if (!current || !current.enabled) return "3" as const;
     return stewardStatusMeta[current.status].tone;
   };
+  const nextReportNote = () => {
+    const current = summary();
+    if (!current || !current.enabled || current.nextReportAt == null) return undefined;
+    const mode = prefs().timeFormat === "12h" ? "12h" : "24h";
+    return t("steward.details.nextReport", { time: formatClock(current.nextReportAt, mode) });
+  };
   return (
     <If when={project() && !isScratch(project())}>
       <DetailRow
         icon="shield"
         label={t("steward.title")}
+        note={nextReportNote()}
         testID="details-steward"
         detail={<Txt size="small" tone={detailTone()}>{detailText()}</Txt>}
         onPress={() => openStewardDialog(props.thread.envId, props.thread.projectId)}

@@ -403,6 +403,8 @@ mod tests {
             thread_id: None,
             last_patrol_at: None,
             next_patrol_at: None,
+            next_report_at: None,
+            instruction_preview: None,
             last_digest: None,
         };
         let active_summary = StewardSummary {
@@ -413,6 +415,8 @@ mod tests {
             thread_id: Some(ThreadId::from_raw("thr_stew")),
             last_patrol_at: Some(50),
             next_patrol_at: Some(110),
+            next_report_at: None,
+            instruction_preview: None,
             last_digest: None,
         };
 
@@ -481,6 +485,10 @@ mod tests {
                     stale_worktree_count: 0,
                     review_requested_count: 0,
                     new_issue_count: 0,
+                    uncommitted_thread_count: 0,
+                    file_overlap_count: 0,
+                    unpushed_branch_count: 0,
+                    stalled_thread_count: 0,
                 },
             },
         )));

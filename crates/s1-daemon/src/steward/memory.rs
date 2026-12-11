@@ -11,6 +11,8 @@ use crate::atomic_file::write_atomic;
 pub(crate) const SOUL_MAX_LINES: usize = 80;
 pub(crate) const MEMORY_MAX_LINES: usize = 120;
 const SECTION_MAX_BYTES: usize = 3_800;
+const USER_DIRECTIVES_START: &str = "<!-- s1:user-directives:start -->";
+const USER_DIRECTIVES_END: &str = "<!-- s1:user-directives:end -->";
 
 pub(crate) const DEFAULT_SOUL: &str = "\
 # Project Steward
@@ -117,6 +119,82 @@ pub(crate) fn write_memory_file(
     read_memory_files(home, project_id)
 }
 
+fn format_user_directives_block(
+    raw_instruction: Option<&str>,
+    directives: &[String],
+) -> Option<String> {
+    let clean_instruction = raw_instruction
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(|text| text.replace(['\r', '\n'], " "));
+    let mut clean_directives = Vec::new();
+    for entry in directives {
+        let trimmed = entry
+            .trim()
+            .trim_start_matches(['-', '*', '•'])
+            .trim()
+            .replace(['\r', '\n'], " ");
+        if trimmed.is_empty() {
+            continue;
+        }
+        if clean_instruction.as_deref() == Some(trimmed.as_str()) {
+            continue;
+        }
+        if !clean_directives.contains(&trimmed) {
+            clean_directives.push(trimmed);
+        }
+    }
+    if clean_instruction.is_none() && clean_directives.is_empty() {
+        return None;
+    }
+    let mut lines = vec![
+        USER_DIRECTIVES_START.to_owned(),
+        "## User Directives".to_owned(),
+        String::new(),
+    ];
+    if let Some(instruction) = clean_instruction {
+        lines.push(format!("- Instruction: {instruction}"));
+    }
+    for directive in clean_directives {
+        lines.push(format!("- {directive}"));
+    }
+    lines.push(USER_DIRECTIVES_END.to_owned());
+    Some(lines.join("\n"))
+}
+
+pub(crate) fn merge_soul_directives(
+    existing_soul: &str,
+    raw_instruction: Option<&str>,
+    directives: &[String],
+) -> String {
+    let block = format_user_directives_block(raw_instruction, directives);
+    let (before, after) = match (
+        existing_soul.find(USER_DIRECTIVES_START),
+        existing_soul.find(USER_DIRECTIVES_END),
+    ) {
+        (Some(start), Some(end)) if start <= end => (
+            existing_soul[..start].trim_end(),
+            existing_soul[end + USER_DIRECTIVES_END.len()..].trim_start(),
+        ),
+        _ => (existing_soul.trim_end(), ""),
+    };
+    let mut parts = Vec::new();
+    if !before.is_empty() {
+        parts.push(before.to_owned());
+    }
+    if let Some(block) = block {
+        parts.push(block);
+    }
+    if !after.is_empty() {
+        parts.push(after.trim_end().to_owned());
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", parts.join("\n\n"))
+    }
+}
+
 pub(crate) fn append_memory_note(
     home: &Path,
     project_id: &ProjectId,
@@ -201,5 +279,39 @@ mod tests {
         assert!(sections[1].text.starts_with("<steward_memory>\n"));
         assert!(sections[1].text.ends_with("\n</steward_memory>"));
         assert!(sections[1].text.lines().count() <= MEMORY_MAX_LINES + 2);
+    }
+
+    #[test]
+    fn merge_soul_directives_is_idempotent_and_preserves_manual_sections() {
+        let initial =
+            format!("{DEFAULT_SOUL}\n## Custom Team Notes\n- Always mention PR numbers.\n");
+        let first = merge_soul_directives(
+            &initial,
+            Some("每天 18:00 汇报，空闲 45 分钟提醒"),
+            &["每天 18:00 汇报".into(), "空闲 45 分钟提醒".into()],
+        );
+        assert!(first.contains("# Project Steward"));
+        assert!(first.contains("## Custom Team Notes"));
+        assert!(first.contains("- Always mention PR numbers."));
+        assert!(first.contains(USER_DIRECTIVES_START));
+        assert!(first.contains("- Instruction: 每天 18:00 汇报，空闲 45 分钟提醒"));
+        assert!(first.contains("- 每天 18:00 汇报"));
+        assert!(first.contains("- 空闲 45 分钟提醒"));
+
+        let second = merge_soul_directives(&first, Some("Silent only"), &["Silent only".into()]);
+        assert_eq!(second.matches(USER_DIRECTIVES_START).count(), 1);
+        assert_eq!(second.matches(USER_DIRECTIVES_END).count(), 1);
+        assert!(!second.contains("每天 18:00 汇报"));
+        assert!(second.contains("- Instruction: Silent only"));
+        assert!(second.contains("## Custom Team Notes"));
+
+        let idempotent =
+            merge_soul_directives(&second, Some("Silent only"), &["Silent only".into()]);
+        assert_eq!(second, idempotent);
+
+        let cleared = merge_soul_directives(&second, None, &[]);
+        assert!(!cleared.contains(USER_DIRECTIVES_START));
+        assert!(!cleared.contains(USER_DIRECTIVES_END));
+        assert_eq!(cleared, initial);
     }
 }

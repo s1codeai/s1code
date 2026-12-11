@@ -1,11 +1,10 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatAge } from "../../i18n/format";
+import { formatAge, formatClock } from "../../i18n/format";
 import { toggled } from "../../lib/collections";
 import { latest, task, watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
-import { openThread } from "../../store/selection";
-import { isOnline, threadOf, workspacesIn } from "../../store/session";
+import { agentsIn, isOnline, workspacesIn } from "../../store/session";
 import {
   approveStewardProposal,
   askSteward,
@@ -23,6 +22,7 @@ import {
 import type {
   ProposalActionKindView,
   ProposalView,
+  StewardBriefingModeView,
   StewardRecordView,
   StewardStateView,
   StewardStatusView,
@@ -37,19 +37,28 @@ import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
-import { revealThread } from "../shell/navigation";
+import { prefs } from "../settings/prefs";
+import { StewardRuleSetup } from "./StewardRuleSetup";
 import {
   AUTO_APPROVE_KINDS,
   autoApproveLabels,
+  BRIEFING_MODES,
+  briefingModeLabels,
+  IDLE_THRESHOLD_VALUES,
+  idleThresholdLabels,
   INTERVAL_VALUES,
   intervalLabels,
   isActionableProposal,
   isActiveProposal,
+  jumpToThread,
+  proposalActionMeta,
   proposalFormatters,
   proposalStatusMeta,
+  proposalTargetThreads,
   stewardStatusMeta,
   triagePriorityMeta,
   type AutoApproveKind,
+  type IdleThresholdValue,
   type IntervalValue,
 } from "./stewardPresentation";
 
@@ -75,15 +84,17 @@ function ProposalCard(props: {
   onAction: (run: () => Promise<{ ok: boolean; code?: import("../../store/types").FailureCode | null }>) => void;
 }) {
   const info = () => proposalFormatters[props.proposal.payloadKind](props.proposal);
+  const actionMeta = () => proposalActionMeta[props.proposal.actionKind];
   const statusInfo = () => proposalStatusMeta[props.proposal.status];
-  const openChildThread = () => {
-    const childId = props.proposal.childThreadId;
-    if (!childId) return;
-    const child = threadOf(childId, props.envId);
-    if (child) revealThread(child);
-    else openThread(childId, props.envId);
-    closeStewardDialog();
+  const targets = () => proposalTargetThreads(props.proposal);
+  const targetLabel = (title: string | undefined, count: number) =>
+    count > 1 && title ? t("steward.proposal.openNamedThread", { title }) : t("steward.proposal.openThread");
+  const extraOverlapCount = () => {
+    const total = info().totalOverlapFiles;
+    const shown = info().samplePaths.length;
+    return total !== undefined && total > shown ? total - shown : 0;
   };
+
   return (
     <View
       testID={`steward-proposal-${props.proposal.proposalId}`}
@@ -109,6 +120,20 @@ function ProposalCard(props: {
           </Txt>
         </View>
       </View>
+      <If when={info().samplePaths.length > 0}>
+        <View class="flex-row flex-wrap items-center gap-1 pl-6">
+          <Each of={info().samplePaths} key={(path) => path}>
+            {(path) => (
+              <View class="rounded-(--radius-row) bg-surface-2 px-1.5 py-0.5">
+                <Txt size="kbd" tone="3" lines={1}>{path()}</Txt>
+              </View>
+            )}
+          </Each>
+          <If when={extraOverlapCount() > 0}>
+            <Txt size="kbd" tone="4">{t("steward.setup.morePaths", { count: extraOverlapCount() })}</Txt>
+          </If>
+        </View>
+      </If>
       <If when={props.proposal.triage}>
         {(triage) => (
           <View testID={`steward-proposal-triage-${props.proposal.proposalId}`} class="gap-1 rounded-(--radius-row) bg-surface-2 px-2.5 py-2">
@@ -142,15 +167,21 @@ function ProposalCard(props: {
           {formatAge(props.proposal.updatedAt, Date.now())}
         </Txt>
         <View class="flex-row flex-wrap items-center gap-1.5">
-          <If when={props.proposal.childThreadId}>
-            <Button
-              label={t("steward.proposal.openThread")}
-              icon="chat"
-              variant="outline"
-              testID={`steward-proposal-thread-${props.proposal.proposalId}`}
-              onPress={openChildThread}
-            />
-          </If>
+          <Each of={targets()} key={(target) => target.threadId}>
+            {(target) => (
+              <Button
+                label={targetLabel(target().title, targets().length)}
+                icon="chat"
+                variant={actionMeta().isActivity ? "solid" : "outline"}
+                testID={
+                  targets().length === 1
+                    ? `steward-proposal-thread-${props.proposal.proposalId}`
+                    : `steward-proposal-thread-${props.proposal.proposalId}-${target().threadId}`
+                }
+                onPress={() => jumpToThread(props.envId, target().threadId)}
+              />
+            )}
+          </Each>
           <If when={isActionableProposal(props.proposal.status)}>
             <If when={props.proposal.status !== "snoozed"}>
               <Button
@@ -166,13 +197,15 @@ function ProposalCard(props: {
               testID={`steward-proposal-dismiss-${props.proposal.proposalId}`}
               onPress={() => props.onAction(() => dismissStewardProposal(props.envId, props.proposal.proposalId))}
             />
-            <Button
-              label={t("steward.proposal.approve")}
-              variant="solid"
-              disabled={!props.online || props.busy}
-              testID={`steward-proposal-approve-${props.proposal.proposalId}`}
-              onPress={() => props.onAction(() => approveStewardProposal(props.envId, props.proposal.proposalId))}
-            />
+            <If when={!actionMeta().isActivity}>
+              <Button
+                label={actionMeta().primaryAction()}
+                variant="solid"
+                disabled={!props.online || props.busy}
+                testID={`steward-proposal-approve-${props.proposal.proposalId}`}
+                onPress={() => props.onAction(() => approveStewardProposal(props.envId, props.proposal.proposalId))}
+              />
+            </If>
           </If>
         </View>
       </View>
@@ -193,10 +226,19 @@ function ConfigAndMemorySection(props: {
   onConfigure: (patch: Parameters<typeof configureSteward>[2]) => Promise<void>;
   onSaveMemory: (target: "soul" | "memory", content: string) => Promise<void>;
 }) {
+  const memoryTab = signal<"soul" | "memory">("soul");
   const intervalValue = (): IntervalValue => {
     const raw = String(props.record.patrolIntervalMinutes) as IntervalValue;
-    return INTERVAL_VALUES.includes(raw) ? raw : "60";
+    return INTERVAL_VALUES.includes(raw) ? raw : "15";
   };
+  const idleValue = (): IdleThresholdValue => {
+    const raw = String(props.record.idleThresholdMinutes) as IdleThresholdValue;
+    return IDLE_THRESHOLD_VALUES.includes(raw) ? raw : "30";
+  };
+  const agentOptions = () => [
+    { value: "", label: t("steward.config.agentDefault") },
+    ...agentsIn(props.envId).filter((agent) => agent.enabled).map((agent) => ({ value: agent.agentId, label: agent.name })),
+  ];
   const autoApproveSet = () => new Set<ProposalActionKindView>(props.record.autoApprove);
   const toggleAutoApprove = (kind: AutoApproveKind, checked: boolean) => {
     const next = [...toggled(autoApproveSet(), kind, checked)];
@@ -213,6 +255,45 @@ function ConfigAndMemorySection(props: {
           disabled={!props.online || props.busy}
           options={INTERVAL_VALUES.map((value) => ({ value, label: intervalLabels[value]() }))}
           onChange={(value) => void props.onConfigure({ patrolIntervalMinutes: Number(value) })}
+        />
+      </View>
+      <View class="flex-row items-center justify-between gap-3">
+        <Txt weight="medium">{t("steward.config.idleThreshold")}</Txt>
+        <Select<IdleThresholdValue>
+          testID="steward-idle-select"
+          label={t("steward.config.idleThreshold")}
+          value={idleValue()}
+          disabled={!props.online || props.busy}
+          options={IDLE_THRESHOLD_VALUES.map((value) => ({ value, label: idleThresholdLabels[value]() }))}
+          onChange={(value) => void props.onConfigure({ idleThresholdMinutes: Number(value) })}
+        />
+      </View>
+      <View class="flex-row items-center justify-between gap-3">
+        <Txt weight="medium">{t("steward.config.agent")}</Txt>
+        <Select<string>
+          testID="steward-agent-select"
+          label={t("steward.config.agent")}
+          value={props.record.agentId ?? ""}
+          disabled={!props.online || props.busy}
+          options={agentOptions()}
+          onChange={(value) => void props.onConfigure({ agentId: value })}
+        />
+      </View>
+      <View class="flex-row items-center justify-between gap-3">
+        <Txt weight="medium">{t("steward.config.briefingMode")}</Txt>
+        <Segmented<StewardBriefingModeView>
+          testID="steward-briefing-mode"
+          label={t("steward.config.briefingMode")}
+          value={props.record.briefingMode}
+          options={BRIEFING_MODES.map((mode) => ({
+            value: mode,
+            label: briefingModeLabels[mode](),
+            testID: `steward-briefing-mode-${mode}`,
+          }))}
+          onChange={(mode) => {
+            if (!props.online || props.busy) return;
+            void props.onConfigure({ briefingMode: mode });
+          }}
         />
       </View>
       <View class="flex-row items-center justify-between gap-3">
@@ -248,17 +329,41 @@ function ConfigAndMemorySection(props: {
       </View>
       <View class="gap-2 border-t border-line-1 pt-2">
         <Txt size="small" tone="3">{t("steward.memory.note")}</Txt>
-        <View class="gap-1.5">
-          <View class="flex-row items-center justify-between gap-2">
-            <Txt size="small" weight="medium">{t("steward.memory.soulLabel")}</Txt>
-            <Button
-              label={t("steward.memory.save")}
-              variant="outline"
+        <View class="flex-row items-center justify-between gap-2">
+          <Segmented<"soul" | "memory">
+            testID="steward-memory-tabs"
+            label={t("steward.memory.tabs")}
+            value={memoryTab()}
+            options={[
+              { value: "soul", label: t("steward.memory.soulLabel"), testID: "steward-memory-tab-soul" },
+              { value: "memory", label: t("steward.memory.memoryLabel"), testID: "steward-memory-tab-memory" },
+            ]}
+            onChange={memoryTab.set}
+          />
+          <Button
+            label={t("steward.memory.save")}
+            variant="outline"
+            disabled={!props.online || props.busy}
+            testID={memoryTab() === "soul" ? "steward-soul-save" : "steward-memory-save"}
+            onPress={() => void props.onSaveMemory(memoryTab(), memoryTab() === "soul" ? props.soulText : props.memoryText)}
+          />
+        </View>
+        <If
+          when={memoryTab() === "soul"}
+          else={
+            <TextField
+              testID="steward-memory-editor"
+              label={t("steward.memory.memoryLabel")}
+              placeholder={t("steward.memory.memoryPlaceholder")}
+              value={props.memoryText}
+              multiline
+              mono
+              width="full"
               disabled={!props.online || props.busy}
-              testID="steward-soul-save"
-              onPress={() => void props.onSaveMemory("soul", props.soulText)}
+              onEdit={props.onMemoryEdit}
             />
-          </View>
+          }
+        >
           <TextField
             testID="steward-soul-editor"
             label={t("steward.memory.soulLabel")}
@@ -270,30 +375,7 @@ function ConfigAndMemorySection(props: {
             disabled={!props.online || props.busy}
             onEdit={props.onSoulEdit}
           />
-        </View>
-        <View class="gap-1.5">
-          <View class="flex-row items-center justify-between gap-2">
-            <Txt size="small" weight="medium">{t("steward.memory.memoryLabel")}</Txt>
-            <Button
-              label={t("steward.memory.save")}
-              variant="outline"
-              disabled={!props.online || props.busy}
-              testID="steward-memory-save"
-              onPress={() => void props.onSaveMemory("memory", props.memoryText)}
-            />
-          </View>
-          <TextField
-            testID="steward-memory-editor"
-            label={t("steward.memory.memoryLabel")}
-            placeholder={t("steward.memory.memoryPlaceholder")}
-            value={props.memoryText}
-            multiline
-            mono
-            width="full"
-            disabled={!props.online || props.busy}
-            onEdit={props.onMemoryEdit}
-          />
-        </View>
+        </If>
       </View>
     </View>
   );
@@ -358,7 +440,9 @@ function StewardDialogContent(props: { envId: string; projectId: string }) {
   const record = () => state()?.record;
   const status = (): StewardStatusView => summary()?.status ?? record()?.status ?? "disabled";
   const enabled = () => record()?.enabled ?? summary()?.enabled ?? false;
-  const allProposals = () => state()?.proposals ?? [];
+  const allProposals = () => [...(state()?.proposals ?? [])].sort(
+    (left, right) => Number(proposalActionMeta[left.actionKind].isActivity) - Number(proposalActionMeta[right.actionKind].isActivity),
+  );
   const activeProposals = () => allProposals().filter((item) => isActiveProposal(item.status));
   const historyProposals = () => allProposals().filter((item) => !isActiveProposal(item.status));
   const shownProposals = () => (tab() === "active" ? activeProposals() : historyProposals());
@@ -373,8 +457,8 @@ function StewardDialogContent(props: { envId: string; projectId: string }) {
     applyLoadedState(updated, true);
   });
 
-  const handlePatrol = () => act(async () => {
-    const report = await runStewardPatrol(props.envId, props.projectId);
+  const handlePatrol = (deliverBriefing: boolean) => act(async () => {
+    const report = await runStewardPatrol(props.envId, props.projectId, deliverBriefing);
     if (!report.ok) {
       error.set(failureText(report.code));
       return;
@@ -412,6 +496,19 @@ function StewardDialogContent(props: { envId: string; projectId: string }) {
     });
   };
 
+  const subtitleText = () => {
+    const patrolAt = record()?.lastPatrolAt ?? summary()?.lastPatrolAt;
+    const nextReportAt = record()?.nextReportAt ?? summary()?.nextReportAt;
+    const patrolText = patrolAt
+      ? t("steward.lastPatrol", { age: formatAge(patrolAt, Date.now()) })
+      : t("steward.neverPatrolled");
+    if (enabled() && nextReportAt != null) {
+      const mode = prefs().timeFormat === "12h" ? "12h" : "24h";
+      return `${patrolText} · ${t("steward.details.nextReport", { time: formatClock(nextReportAt, mode) })}`;
+    }
+    return patrolText;
+  };
+
   return (
     <Dialog
       open
@@ -432,7 +529,15 @@ function StewardDialogContent(props: { envId: string; projectId: string }) {
             busy={act.busy() || status() === "patrolling"}
             disabled={!online() || act.busy() || status() === "patrolling"}
             testID="steward-run-patrol"
-            onPress={() => void handlePatrol()}
+            onPress={() => void handlePatrol(false)}
+          />
+          <Button
+            label={t("steward.sendBriefing")}
+            icon="bell"
+            variant="outline"
+            disabled={!online() || act.busy() || status() === "patrolling"}
+            testID="steward-send-briefing"
+            onPress={() => void handlePatrol(true)}
           />
           <Button
             label={t("steward.ask")}
@@ -445,23 +550,31 @@ function StewardDialogContent(props: { envId: string; projectId: string }) {
         </View>
       }
     >
-      <View class="flex-row items-center justify-between gap-3 rounded-(--radius-card) bg-surface-1 px-3 py-2.5">
-        <View class="min-w-0 flex-1 gap-0.5">
-          <Txt weight="medium">{t("steward.enableLabel")}</Txt>
-          <If when={record()?.lastPatrolAt ?? summary()?.lastPatrolAt} else={<Txt size="small" tone="3">{t("steward.neverPatrolled")}</Txt>}>
-            {(at) => (
-              <Txt size="small" tone="3">
-                {t("steward.lastPatrol", { age: formatAge(at(), Date.now()) })}
-              </Txt>
-            )}
-          </If>
+      <View class="gap-3 rounded-(--radius-card) bg-surface-1 px-3 py-2.5">
+        <View class="flex-row items-center justify-between gap-3">
+          <View class="min-w-0 flex-1 gap-0.5">
+            <Txt weight="medium">{t("steward.enableLabel")}</Txt>
+            <Txt size="small" tone="3">{subtitleText()}</Txt>
+          </View>
+          <Switch
+            testID="steward-enabled-switch"
+            label={t("steward.enableLabel")}
+            checked={enabled()}
+            disabled={!online() || act.busy()}
+            onChange={(checked) => void handleToggleEnabled(checked)}
+          />
         </View>
-        <Switch
-          testID="steward-enabled-switch"
-          label={t("steward.enableLabel")}
-          checked={enabled()}
-          disabled={!online() || act.busy()}
-          onChange={(checked) => void handleToggleEnabled(checked)}
+        <StewardRuleSetup
+          envId={props.envId}
+          projectId={props.projectId}
+          initialInstruction={record()?.instruction}
+          online={online()}
+          busy={act.busy()}
+          presetBehavior="preview"
+          applyLabel={t("steward.setup.applyEnable")}
+          testIDPrefix="steward-dialog"
+          onApplied={(updated) => applyLoadedState(updated, true)}
+          onError={error.set}
         />
       </View>
       <If when={status() === "mcpUnsupported"}>
@@ -506,23 +619,6 @@ function StewardDialogContent(props: { envId: string; projectId: string }) {
           onPress={() => configOpen.set(!configOpen())}
         />
       </View>
-      <If when={configOpen() ? record() : undefined}>
-        {(liveRecord) => (
-          <ConfigAndMemorySection
-            envId={props.envId}
-            projectId={props.projectId}
-            record={liveRecord()}
-            soulText={soulDraft()}
-            memoryText={memoryDraft()}
-            online={online()}
-            busy={act.busy()}
-            onSoulEdit={soulDraft.set}
-            onMemoryEdit={memoryDraft.set}
-            onConfigure={handleConfigure}
-            onSaveMemory={handleSaveMemory}
-          />
-        )}
-      </If>
       <If
         when={shownProposals().length > 0}
         else={
@@ -546,6 +642,23 @@ function StewardDialogContent(props: { envId: string; projectId: string }) {
             )}
           </Each>
         </View>
+      </If>
+      <If when={configOpen() ? record() : undefined}>
+        {(liveRecord) => (
+          <ConfigAndMemorySection
+            envId={props.envId}
+            projectId={props.projectId}
+            record={liveRecord()}
+            soulText={soulDraft()}
+            memoryText={memoryDraft()}
+            online={online()}
+            busy={act.busy()}
+            onSoulEdit={soulDraft.set}
+            onMemoryEdit={memoryDraft.set}
+            onConfigure={handleConfigure}
+            onSaveMemory={handleSaveMemory}
+          />
+        )}
       </If>
     </Dialog>
   );

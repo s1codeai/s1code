@@ -192,7 +192,11 @@ impl Engine {
             }
             ProposalPayload::ReviewRequested { .. }
             | ProposalPayload::NewIssue { .. }
-            | ProposalPayload::LocalHealth { .. } => Ok(None),
+            | ProposalPayload::LocalHealth { .. }
+            | ProposalPayload::UncommittedThread { .. }
+            | ProposalPayload::FileOverlap { .. }
+            | ProposalPayload::UnpushedBranch { .. }
+            | ProposalPayload::StalledThread { .. } => Ok(None),
         }
     }
 

@@ -23,13 +23,14 @@ import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
-import { currentThreadId, forgePage, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
+import { currentThread, currentThreadId, forgePage, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { catalogReady, environments, localOnline, source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
 import { IssueDialogHost } from "../thread/Issues";
 import { StewardDialogHost } from "../steward/StewardDialog";
-import { trackStewardDigests } from "../../store/steward";
+import { StewardStatusBar } from "../steward/StewardThreadViews";
+import { isStewardThread } from "../../store/steward";
 import { FolderPromptHost } from "../newthread/FolderPrompt";
 import { PairDialogHost } from "../environments/PairDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
@@ -82,6 +83,9 @@ function Main() {
     >
       <If when={currentThreadId() !== null} else={<If when={computerOff()} else={<NewThread gutter={gutter()} />}><ComputerOff /></If>}>
         <Topbar />
+        <If when={isStewardThread(currentThread()) ? currentThread() : undefined}>
+          {(thread) => <StewardStatusBar thread={thread()} gutter={gutter()} />}
+        </If>
         <View class="min-h-0 flex-1 flex-col">
           <Conversation gutter={gutter()} />
           <View
@@ -114,7 +118,6 @@ export function Shell() {
   });
   trackDiffDefaults();
   trackProactivePanels();
-  trackStewardDigests();
   watch(activeSideChat, (target) => {
     if (target) watchSubagent(target.threadId, target.envId);
     else unwatchSubagent();

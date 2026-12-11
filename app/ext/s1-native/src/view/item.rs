@@ -14,6 +14,7 @@ use crate::codes::{
     ActionCode, ContextResetReason, DelegationStatus, ItemKind, ItemStatus, ItemUpdateKind,
     PlanEntryStatus, SystemCode,
 };
+use crate::steward::{StewardBriefingEntryView, StewardDigestView};
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct LocationView {
@@ -144,6 +145,14 @@ impl From<&ContextRecord> for SelectionContextView {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct StewardBriefingView {
+    pub generated_at: f64,
+    pub digest: StewardDigestView,
+    pub entries: Vec<StewardBriefingEntryView>,
+    pub narrative: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ItemView {
     pub item_id: String,
@@ -191,6 +200,7 @@ pub struct ItemView {
     pub system_code: Option<SystemCode>,
     pub system_detail: Option<String>,
     pub reset_reason: Option<ContextResetReason>,
+    pub steward_briefing: Option<StewardBriefingView>,
     pub created_at: f64,
     pub updated_at: f64,
 }
@@ -289,6 +299,19 @@ pub fn item(i: &Item) -> ItemView {
         ItemBody::System { code, params } => {
             view.system_code = Some(system_code(*code, params));
             view.system_detail = system_detail(params);
+        }
+        ItemBody::StewardBriefing {
+            generated_at,
+            digest,
+            entries,
+            narrative,
+        } => {
+            view.steward_briefing = Some(StewardBriefingView {
+                generated_at: (*generated_at).bridge(),
+                digest: crate::steward::digest("", digest.clone()),
+                entries: entries.iter().cloned().map(Into::into).collect(),
+                narrative: narrative.clone(),
+            });
         }
     }
     view
@@ -691,5 +714,65 @@ mod tests {
         );
         let json_text = generic(serde_json::json!("{\"ok\":true,\"n\":2}"));
         assert!(json_text.preview.contains("\"ok\": true"));
+    }
+
+    #[test]
+    fn steward_briefing_exposes_structured_digest_entries_and_narrative() {
+        let briefing: Item = serde_json::from_value(serde_json::json!({
+            "item_id": "itm_brief_1",
+            "turn_id": "trn_brief_1",
+            "status": "completed",
+            "kind": "steward_briefing",
+            "generated_at": 1_783_000_000_000i64,
+            "digest": {
+                "project_id": "prj_1",
+                "generated_at": 1_783_000_000_000i64,
+                "open_count": 1,
+                "auto_executed_count": 0,
+                "failed_ci_count": 0,
+                "reclaimable_bytes": 0,
+                "stale_branch_count": 0,
+                "stale_worktree_count": 0,
+                "review_requested_count": 0,
+                "new_issue_count": 0,
+                "uncommitted_thread_count": 1,
+                "file_overlap_count": 0,
+                "unpushed_branch_count": 0,
+                "stalled_thread_count": 0
+            },
+            "entries": [{
+                "proposal_id": "prp_1",
+                "action_kind": "review_uncommitted_thread",
+                "payload": {
+                    "kind": "uncommitted_thread",
+                    "thread_id": "thr_1",
+                    "thread_title": "Feature A",
+                    "branch": "feat/a",
+                    "dirty_files": 2,
+                    "insertions": 5,
+                    "deletions": 1,
+                    "idle_minutes": 45,
+                    "sample_paths": ["src/lib.rs"]
+                }
+            }],
+            "narrative": "1 thread has uncommitted changes.",
+            "created_at": 1_783_000_000_000i64,
+            "updated_at": 1_783_000_000_000i64
+        }))
+        .unwrap();
+        let view = item(&briefing);
+        assert_eq!(view.kind, ItemKind::StewardBriefing);
+        let structured = view.steward_briefing.unwrap();
+        assert_eq!(structured.digest.uncommitted_thread_count, 1);
+        assert_eq!(
+            structured.narrative.as_deref(),
+            Some("1 thread has uncommitted changes.")
+        );
+        assert_eq!(structured.entries.len(), 1);
+        assert_eq!(
+            structured.entries[0].payload.thread_id.as_deref(),
+            Some("thr_1")
+        );
+        assert_eq!(structured.entries[0].payload.dirty_files, Some(2));
     }
 }

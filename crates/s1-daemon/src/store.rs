@@ -48,6 +48,7 @@ pub use tasks::{DelegatedTask, TaskUpdate};
 pub use threads::UpdatedAt;
 pub(crate) use threads::{BranchName, ThreadInitialization};
 pub use transfers::ContextTransfer;
+pub(crate) use turns::LatestTurnInfo;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {

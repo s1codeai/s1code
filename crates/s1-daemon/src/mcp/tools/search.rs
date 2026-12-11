@@ -502,7 +502,8 @@ fn message_hits(
                 | ItemBody::Delegation { .. }
                 | ItemBody::Generic { .. }
                 | ItemBody::ContextReset { .. }
-                | ItemBody::System { .. } => continue,
+                | ItemBody::System { .. }
+                | ItemBody::StewardBriefing { .. } => continue,
             };
             let Some((quality, offset)) = message_quality(&text, query, exact) else {
                 continue;

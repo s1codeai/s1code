@@ -354,6 +354,7 @@ fn describe(item: &Item) -> String {
         | ItemBody::AgentMsg { .. }
         | ItemBody::Thought { .. }
         | ItemBody::ProposedPlan { .. }
-        | ItemBody::Question { .. }) => format!("· [{}]", other.kind()),
+        | ItemBody::Question { .. }
+        | ItemBody::StewardBriefing { .. }) => format!("· [{}]", other.kind()),
     }
 }

@@ -45,6 +45,7 @@ fn access(op: &str) -> Option<Access> {
         | WorktreeRefresh::NAME
         | EditorList::NAME
         | StewardGet::NAME
+        | StewardInterpret::NAME
         | ScheduleList::NAME => Access::Scope(Read),
         ProjectCreate::NAME
         | AgentSessionImport::NAME

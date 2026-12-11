@@ -22,7 +22,8 @@ export type Row =
   | { kind: "plan"; key: string; gap: Gap; itemId: string }
   | { kind: "working"; key: string; gap: Gap; startedAt: number }
   | { kind: "thinking"; key: string; gap: Gap }
-  | { kind: "rule"; key: string; gap: Gap; itemId: string };
+  | { kind: "rule"; key: string; gap: Gap; itemId: string }
+  | { kind: "stewardBriefing"; key: string; gap: Gap; itemId: string };
 
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 type RowInit = Without<Row, "gap">;
@@ -50,6 +51,7 @@ const isStep: Record<ItemKind, boolean> = {
   delegation: true,
   generic: true,
   system: true,
+  stewardBriefing: false,
 };
 
 function isDelegation(item: ItemView | undefined): boolean {
@@ -70,6 +72,7 @@ const isTrace: Record<ItemKind, boolean> = {
   delegation: false,
   generic: true,
   system: false,
+  stewardBriefing: false,
 };
 
 function traceItem(item: ItemView | undefined): boolean {
@@ -120,6 +123,7 @@ function rowGap(previous: Row | undefined, kind: Row["kind"], newTurn: boolean):
   if (!previous) return 0;
   if (kind === "rule") return 24;
   if (previous.kind === "rule") return 16;
+  if (kind === "stewardBriefing" || previous.kind === "stewardBriefing") return 16;
   if (newTurn) return endsWithFooter(previous) ? 4 : 32;
   if (previous.kind === "bubble") return kind === "bubble" ? 8 : 24;
   if (previous.kind === "working") return kind === "text" || kind === "plan" ? 16 : 8;
@@ -193,6 +197,7 @@ function processRows(
     } else if (current.kind === "agentMsg") builder.add({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "proposedPlan") builder.add({ kind: "plan", key: `plan:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "contextReset") builder.add({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
+    else if (current.kind === "stewardBriefing") builder.add({ kind: "stewardBriefing", key: `briefing:${current.itemId}`, itemId: current.itemId });
     index += 1;
   }
 }
@@ -233,6 +238,7 @@ function showsProgress(row: Row | undefined, item: RowInput["item"], active: (en
     case "working":
     case "thinking":
     case "rule":
+    case "stewardBriefing":
       return false;
   }
 }

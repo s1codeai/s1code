@@ -275,7 +275,7 @@ function Workspace(props: { group: ProjectGroupView }) {
   const steward = () => stewardForGroup(props.group);
   const showSteward = () => {
     const current = steward();
-    return Boolean(current && (current.enabled || current.openProposalCount > 0));
+    return Boolean(current && current.openProposalCount > 0);
   };
   const menuOpen = signal(false);
   const editor = () => {

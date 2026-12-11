@@ -686,6 +686,7 @@ pub enum ItemKind {
     Generic,
     ContextReset,
     System,
+    StewardBriefing,
 }
 
 impl From<&item::ItemBody> for ItemKind {
@@ -705,6 +706,7 @@ impl From<&item::ItemBody> for ItemKind {
             Generic { .. } => Self::Generic,
             ContextReset { .. } => Self::ContextReset,
             System { .. } => Self::System,
+            StewardBriefing { .. } => Self::StewardBriefing,
         }
     }
 }
@@ -943,10 +945,11 @@ mirror!(
     }
 );
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum ScheduleKind {
     Once,
     Interval,
+    #[default]
     FixedTime,
 }
 

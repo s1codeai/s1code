@@ -1,4 +1,14 @@
+use std::collections::HashMap;
+
 use super::*;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LatestTurnInfo {
+    pub turn_id: TurnId,
+    pub started_at: Timestamp,
+    pub ended_at: Option<Timestamp>,
+    pub stop_reason: Option<StopReason>,
+}
 
 impl Store {
     pub fn usage_buckets(
@@ -203,6 +213,40 @@ impl Store {
             }
         }
         out.sort_by_key(|t| t.started_at);
+        Ok(out)
+    }
+
+    pub(crate) fn latest_turns_in_project(
+        &self,
+        project_id: &ProjectId,
+    ) -> StoreResult<HashMap<ThreadId, LatestTurnInfo>> {
+        let conn = self.conn.locked();
+        let mut stmt = conn.prepare(
+            "SELECT thread_id, turn_id, started_at, ended_at, stop_reason
+             FROM (
+                 SELECT t.thread_id, t.turn_id, t.started_at, t.ended_at, t.stop_reason,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY t.thread_id
+                            ORDER BY t.started_at DESC, t.rowid DESC
+                        ) AS rn
+                 FROM turns t
+                 JOIN threads th ON th.thread_id = t.thread_id
+                 WHERE th.project_id = ?1 AND t.rolled_back_at IS NULL
+             )
+             WHERE rn = 1",
+        )?;
+        let mut rows = stmt.query([project_id.as_str()])?;
+        let mut out = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let thread_id: ThreadId = row.id(0)?;
+            let info = LatestTurnInfo {
+                turn_id: row.id(1)?,
+                started_at: row.get(2)?,
+                ended_at: row.get(3)?,
+                stop_reason: row.parsed_opt(4, StopReason::parse)?,
+            };
+            out.insert(thread_id, info);
+        }
         Ok(out)
     }
 }

@@ -9,22 +9,25 @@ use std::time::Duration;
 use s1_daemon::agent::launcher::Launcher;
 use s1_daemon::clock::{Clock, ManualClock};
 use s1_daemon::engine::{DaemonPaths, Engine};
-use s1_daemon::store::Store;
-use s1_protocol::event::{EnvEvent, StopReason, ThreadEvent};
-use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId};
+use s1_daemon::store::{Store, UpdatedAt};
+use s1_protocol::event::{EnvEvent, StopReason, ThreadEvent, TurnTrigger, Usage};
+use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId, TurnId};
+use s1_protocol::item::ItemBody;
 use s1_protocol::model::{Actor, AgentKind, Capabilities, CreationSource, ThreadStatus};
 use s1_protocol::ops::{
     Empty, MessageSend, MessageSendParams, StewardAsk, StewardConfigure, StewardGet,
-    StewardMemoryUpdate, StewardPatrolRun, StewardProposalAct, ThreadCreate, ThreadCreateParams,
-    WorkspaceStrategy, WorktreeRefresh,
+    StewardInterpret, StewardMemoryUpdate, StewardPatrolRun, StewardProposalAct, ThreadCreate,
+    ThreadCreateParams, WorkspaceStrategy, WorktreeRefresh,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::rpc::{EventFrame, Request};
+use s1_protocol::schedule::TaskSchedule;
 use s1_protocol::steward::{
-    Proposal, ProposalActionKind, ProposalPayload, ProposalStatus, StewardAskParams,
-    StewardConfigureParams, StewardGetParams, StewardMemoryTarget, StewardMemoryUpdateParams,
-    StewardPatrolReport, StewardPatrolRunParams, StewardProposalActParams, StewardProposalAction,
-    StewardStatus, TriagePriority,
+    Proposal, ProposalActionKind, ProposalPayload, ProposalStatus, StalledReason, StewardAskParams,
+    StewardBriefingMode, StewardConfigureParams, StewardGetParams, StewardInterpretParams,
+    StewardMemoryTarget, StewardMemoryUpdateParams, StewardParserMode, StewardPatrolReport,
+    StewardPatrolRunParams, StewardProposalActParams, StewardProposalAction, StewardStatus,
+    StewardWatchCategory, TriagePriority,
 };
 use s1_protocol::{ErrorCode, Op};
 use s1_provider::fake::FakeProvider;
@@ -552,6 +555,44 @@ fn find_proposal(proposals: &[Proposal], kind: ProposalActionKind) -> &Proposal 
         .unwrap_or_else(|| panic!("missing proposal of kind {kind}"))
 }
 
+fn configure_params(project_id: ProjectId) -> StewardConfigureParams {
+    StewardConfigureParams {
+        project_id,
+        enabled: None,
+        agent_id: None,
+        patrol_interval_minutes: None,
+        weekdays: None,
+        triage_enabled: None,
+        auto_approve: None,
+        instruction: None,
+        watch_categories: None,
+        idle_threshold_minutes: None,
+        report_schedule: None,
+        timezone: None,
+        briefing_mode: None,
+        soul_directives: None,
+    }
+}
+
+fn patrol_params(project_id: ProjectId, deliver_briefing: bool) -> StewardPatrolRunParams {
+    StewardPatrolRunParams {
+        project_id,
+        deliver_briefing,
+    }
+}
+
+fn complete_thread_turn(engine: &Engine, thread_id: &ThreadId, at: i64) {
+    let turn_id = TurnId::new();
+    engine
+        .store()
+        .start_turn(thread_id, &turn_id, TurnTrigger::User, at)
+        .unwrap();
+    engine
+        .store()
+        .end_turn(&turn_id, StopReason::EndTurn, Usage::default(), at)
+        .unwrap();
+}
+
 #[tokio::test]
 async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
     let mut h = TestHarness::new(None).await;
@@ -560,13 +601,14 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
     let state = rpc::<StewardConfigure>(
         &h.engine,
         &StewardConfigureParams {
-            project_id: h.project_id.clone(),
             enabled: Some(true),
             agent_id: Some(Some("fake".into())),
             patrol_interval_minutes: Some(60),
             weekdays: Some(vec![0, 1, 2, 3, 4, 5, 6]),
             triage_enabled: Some(false),
             auto_approve: Some(vec![]),
+            watch_categories: Some(StewardWatchCategory::ALL.to_vec()),
+            ..configure_params(h.project_id.clone())
         },
     )
     .await
@@ -578,16 +620,15 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
     assert_eq!(steward_thread.creation_source, CreationSource::Server);
     assert_eq!(steward_thread.created_by, Actor::System);
 
-    let report1: StewardPatrolReport = rpc::<StewardPatrolRun>(
-        &h.engine,
-        &StewardPatrolRunParams {
-            project_id: h.project_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
+    let report1: StewardPatrolReport =
+        rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+            .await
+            .unwrap();
     assert!(report1.discovered >= 8);
-    assert!(report1.digest.is_some(), "first patrol should emit digest");
+    assert!(
+        report1.digest.is_none(),
+        "silent patrol must not emit digest without deliver_briefing"
+    );
 
     let mut digest_events = 0u32;
     while let Ok(frame) = h.events.try_recv() {
@@ -595,7 +636,7 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
             digest_events += 1;
         }
     }
-    assert_eq!(digest_events, 1);
+    assert_eq!(digest_events, 0);
 
     let state1 = rpc::<StewardGet>(
         &h.engine,
@@ -620,19 +661,23 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
     }
 
     h.clock.advance(Duration::from_millis(3_600_000));
-    let report2 = rpc::<StewardPatrolRun>(
-        &h.engine,
-        &StewardPatrolRunParams {
-            project_id: h.project_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
+    let report2 = rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), true))
+        .await
+        .unwrap();
     assert_eq!(report2.discovered, 0);
     assert!(
-        report2.digest.is_none(),
-        "digest must not re-fire within 24 hours"
+        report2.digest.is_some(),
+        "on-demand deliver_briefing should emit digest and post briefing"
     );
+    let briefings: Vec<_> = h
+        .engine
+        .store()
+        .timeline(&steward_thread_id)
+        .unwrap()
+        .into_iter()
+        .filter(|item| matches!(item.body, ItemBody::StewardBriefing { .. }))
+        .collect();
+    assert_eq!(briefings.len(), 1);
     let state2 = rpc::<StewardGet>(
         &h.engine,
         &StewardGetParams {
@@ -644,18 +689,10 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
     assert_eq!(state2.proposals.len(), state1.proposals.len());
 
     h.clock.advance(Duration::from_millis(23 * 3_600_000 + 1));
-    let report3 = rpc::<StewardPatrolRun>(
-        &h.engine,
-        &StewardPatrolRunParams {
-            project_id: h.project_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
-    assert!(
-        report3.digest.is_some(),
-        "digest should fire again after 24 hours"
-    );
+    let report3 = rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+        .await
+        .unwrap();
+    assert!(report3.digest.is_none());
 
     let cache_prop = find_proposal(&state2.proposals, ProposalActionKind::ClearBuildCaches);
     let cache_done = rpc::<StewardProposalAct>(
@@ -786,14 +823,9 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
 
     write_github_routes(&h.github_state, "SUCCESS", false, true);
     h.clock.advance(Duration::from_millis(60_000));
-    rpc::<StewardPatrolRun>(
-        &h.engine,
-        &StewardPatrolRunParams {
-            project_id: h.project_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
+    rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+        .await
+        .unwrap();
     let mid_state = rpc::<StewardGet>(
         &h.engine,
         &StewardGetParams {
@@ -820,14 +852,9 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
     );
 
     h.clock.advance(Duration::from_millis(3_600_000));
-    rpc::<StewardPatrolRun>(
-        &h.engine,
-        &StewardPatrolRunParams {
-            project_id: h.project_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
+    rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+        .await
+        .unwrap();
     let woken_state = rpc::<StewardGet>(
         &h.engine,
         &StewardGetParams {
@@ -846,14 +873,9 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
     );
 
     run_git(&h.repo, &["branch", "feat/external"]).await;
-    rpc::<StewardPatrolRun>(
-        &h.engine,
-        &StewardPatrolRunParams {
-            project_id: h.project_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
+    rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+        .await
+        .unwrap();
     let ext_before = rpc::<StewardGet>(
         &h.engine,
         &StewardGetParams {
@@ -871,14 +893,10 @@ async fn patrol_discovers_deduplicates_executes_and_manages_lifecycle() {
     assert_eq!(ext_prop.status, ProposalStatus::Open);
 
     run_git(&h.repo, &["branch", "-d", "feat/external"]).await;
-    let ext_report = rpc::<StewardPatrolRun>(
-        &h.engine,
-        &StewardPatrolRunParams {
-            project_id: h.project_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
+    let ext_report =
+        rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+            .await
+            .unwrap();
     assert!(ext_report.resolved >= 1);
     let ext_after = rpc::<StewardGet>(
         &h.engine,
@@ -903,17 +921,17 @@ async fn auto_approve_validation_whitelist_and_l2_triage() {
     for bad_kind in [
         ProposalActionKind::FixFailedCi,
         ProposalActionKind::CloseStalePullRequest,
+        ProposalActionKind::ReviewUncommittedThread,
+        ProposalActionKind::ResolveFileOverlap,
+        ProposalActionKind::PublishUnpushedBranch,
+        ProposalActionKind::ResumeStalledThread,
     ] {
         let err = rpc::<StewardConfigure>(
             &h.engine,
             &StewardConfigureParams {
-                project_id: h.project_id.clone(),
                 enabled: Some(true),
-                agent_id: None,
-                patrol_interval_minutes: None,
-                weekdays: None,
-                triage_enabled: None,
                 auto_approve: Some(vec![bad_kind]),
+                ..configure_params(h.project_id.clone())
             },
         )
         .await
@@ -924,13 +942,9 @@ async fn auto_approve_validation_whitelist_and_l2_triage() {
     let err = rpc::<StewardConfigure>(
         &h.engine,
         &StewardConfigureParams {
-            project_id: h.project_id.clone(),
             enabled: Some(true),
-            agent_id: None,
             patrol_interval_minutes: Some(4),
-            weekdays: None,
-            triage_enabled: None,
-            auto_approve: None,
+            ..configure_params(h.project_id.clone())
         },
     )
     .await
@@ -940,26 +954,23 @@ async fn auto_approve_validation_whitelist_and_l2_triage() {
     rpc::<StewardConfigure>(
         &h.engine,
         &StewardConfigureParams {
-            project_id: h.project_id.clone(),
             enabled: Some(true),
             agent_id: Some(Some("fake".into())),
             patrol_interval_minutes: Some(60),
             weekdays: Some(vec![0, 1, 2, 3, 4, 5, 6]),
             triage_enabled: Some(false),
             auto_approve: Some(vec![ProposalActionKind::DeleteMergedBranch]),
+            watch_categories: Some(StewardWatchCategory::ALL.to_vec()),
+            ..configure_params(h.project_id.clone())
         },
     )
     .await
     .unwrap();
 
-    let report_no_triage = rpc::<StewardPatrolRun>(
-        &h.engine,
-        &StewardPatrolRunParams {
-            project_id: h.project_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
+    let report_no_triage =
+        rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+            .await
+            .unwrap();
     assert_eq!(report_no_triage.triaged, 0);
     assert!(report_no_triage.auto_executed >= 1);
 
@@ -993,26 +1004,17 @@ async fn auto_approve_validation_whitelist_and_l2_triage() {
     rpc::<StewardConfigure>(
         &h.engine,
         &StewardConfigureParams {
-            project_id: h.project_id.clone(),
-            enabled: None,
-            agent_id: None,
-            patrol_interval_minutes: None,
-            weekdays: None,
             triage_enabled: Some(true),
-            auto_approve: None,
+            ..configure_params(h.project_id.clone())
         },
     )
     .await
     .unwrap();
 
-    let report_triage = rpc::<StewardPatrolRun>(
-        &h.engine,
-        &StewardPatrolRunParams {
-            project_id: h.project_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
+    let report_triage =
+        rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+            .await
+            .unwrap();
     assert_eq!(report_triage.triaged, 1);
 
     let state_triaged = rpc::<StewardGet>(
@@ -1120,13 +1122,13 @@ async fn steward_thread_injects_bounded_memory_supports_fake_patrol_and_handles_
     let configured = rpc::<StewardConfigure>(
         &h.engine,
         &StewardConfigureParams {
-            project_id: h.project_id.clone(),
             enabled: Some(true),
             agent_id: Some(Some("spy-mcp".into())),
             patrol_interval_minutes: Some(60),
             weekdays: Some(vec![0, 1, 2, 3, 4, 5, 6]),
             triage_enabled: Some(false),
             auto_approve: Some(vec![]),
+            ..configure_params(h.project_id.clone())
         },
     )
     .await
@@ -1244,27 +1246,23 @@ async fn steward_thread_injects_bounded_memory_supports_fake_patrol_and_handles_
     let state_non_mcp = rpc::<StewardConfigure>(
         &engine2,
         &StewardConfigureParams {
-            project_id: project2.project_id.clone(),
             enabled: Some(true),
             agent_id: Some(Some("no-mcp".into())),
             patrol_interval_minutes: Some(60),
             weekdays: Some(vec![0, 1, 2, 3, 4, 5, 6]),
             triage_enabled: Some(true),
             auto_approve: Some(vec![]),
+            ..configure_params(project2.project_id.clone())
         },
     )
     .await
     .unwrap();
-    assert_eq!(state_non_mcp.record.status, StewardStatus::McpUnsupported);
+    assert_eq!(state_non_mcp.record.status, StewardStatus::Idle);
 
-    let report_non_mcp = rpc::<StewardPatrolRun>(
-        &engine2,
-        &StewardPatrolRunParams {
-            project_id: project2.project_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
+    let report_non_mcp =
+        rpc::<StewardPatrolRun>(&engine2, &patrol_params(project2.project_id.clone(), false))
+            .await
+            .unwrap();
     assert_eq!(report_non_mcp.triaged, 0);
     assert!(report_non_mcp.discovered >= 1);
 
@@ -1276,7 +1274,7 @@ async fn steward_thread_injects_bounded_memory_supports_fake_patrol_and_handles_
     )
     .await
     .unwrap();
-    assert_eq!(after_patrol.record.status, StewardStatus::McpUnsupported);
+    assert_eq!(after_patrol.record.status, StewardStatus::NeedsAttention);
     let branch_prop = find_proposal(
         &after_patrol.proposals,
         ProposalActionKind::DeleteMergedBranch,
@@ -1301,13 +1299,13 @@ async fn shared_scheduler_triggers_due_steward_patrol_end_to_end() {
     let configured = rpc::<StewardConfigure>(
         &h.engine,
         &StewardConfigureParams {
-            project_id: h.project_id.clone(),
             enabled: Some(true),
             agent_id: Some(Some("fake".into())),
             patrol_interval_minutes: Some(15),
             weekdays: Some(vec![0, 1, 2, 3, 4, 5, 6]),
             triage_enabled: Some(false),
             auto_approve: Some(vec![]),
+            ..configure_params(h.project_id.clone())
         },
     )
     .await
@@ -1344,4 +1342,766 @@ async fn shared_scheduler_triggers_due_steward_patrol_end_to_end() {
     assert_eq!(after.record.last_patrol_at, Some(h.clock.now_ms()));
     assert!(after.record.next_patrol_at.unwrap() > h.clock.now_ms());
     find_proposal(&after.proposals, ProposalActionKind::DeleteMergedBranch);
+}
+
+#[tokio::test]
+async fn l1_activity_sensors_detect_uncommitted_overlap_unpushed_and_resolve() {
+    let h = TestHarness::new(None).await;
+
+    let create_wt = |title: &str, branch: &str| {
+        let engine = h.engine.clone();
+        let project_id = h.project_id.clone();
+        let title = title.to_owned();
+        let branch = branch.to_owned();
+        async move {
+            rpc::<ThreadCreate>(
+                &engine,
+                &ThreadCreateParams {
+                    workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                        base_ref: "main".into(),
+                        branch: Some(branch),
+                        start_from_origin: Some(false),
+                    }),
+                    project_id,
+                    agent_id: "fake".into(),
+                    title: Some(title),
+                    permission_mode: None,
+                    model_id: None,
+                    effort: None,
+                    service_tier: None,
+                    interaction_mode: None,
+                },
+            )
+            .await
+            .unwrap()
+        }
+    };
+
+    let wt_a = create_wt("Feature A", "feat/wt-a").await;
+    let wt_b = create_wt("Feature B", "feat/wt-b").await;
+    complete_thread_turn(&h.engine, &wt_a.thread_id, h.clock.now_ms());
+    complete_thread_turn(&h.engine, &wt_b.thread_id, h.clock.now_ms());
+    let root_1 = rpc::<ThreadCreate>(
+        &h.engine,
+        &ThreadCreateParams {
+            workspace_strategy: None,
+            project_id: h.project_id.clone(),
+            agent_id: "fake".into(),
+            title: Some("Root One".into()),
+            permission_mode: None,
+            model_id: None,
+            effort: None,
+            service_tier: None,
+            interaction_mode: None,
+        },
+    )
+    .await
+    .unwrap();
+    let root_2 = rpc::<ThreadCreate>(
+        &h.engine,
+        &ThreadCreateParams {
+            workspace_strategy: None,
+            project_id: h.project_id.clone(),
+            agent_id: "fake".into(),
+            title: Some("Root Two".into()),
+            permission_mode: None,
+            model_id: None,
+            effort: None,
+            service_tier: None,
+            interaction_mode: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let wt_a_path = PathBuf::from(wt_a.worktree_path.as_ref().unwrap());
+    let wt_b_path = PathBuf::from(wt_b.worktree_path.as_ref().unwrap());
+    fs::write(wt_a_path.join("shared.txt"), "from a\n").unwrap();
+    fs::write(wt_a_path.join("only_a.txt"), "only a\n").unwrap();
+    fs::write(wt_b_path.join("shared.txt"), "from b\n").unwrap();
+    fs::write(h.repo.join("root_only.txt"), "root\n").unwrap();
+
+    rpc::<StewardConfigure>(
+        &h.engine,
+        &StewardConfigureParams {
+            enabled: Some(true),
+            agent_id: Some(Some("fake".into())),
+            idle_threshold_minutes: Some(30),
+            watch_categories: Some(StewardWatchCategory::defaults()),
+            ..configure_params(h.project_id.clone())
+        },
+    )
+    .await
+    .unwrap();
+
+    h.clock.advance(Duration::from_secs(31 * 60));
+    rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+        .await
+        .unwrap();
+
+    let state1 = rpc::<StewardGet>(
+        &h.engine,
+        &StewardGetParams {
+            project_id: h.project_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let uncommitted: Vec<_> = state1
+        .proposals
+        .iter()
+        .filter(|p| {
+            p.status == ProposalStatus::Open
+                && p.action_kind == ProposalActionKind::ReviewUncommittedThread
+        })
+        .collect();
+    assert!(uncommitted.iter().any(|p| matches!(
+        &p.payload,
+        ProposalPayload::UncommittedThread { thread_id, dirty_files, sample_paths, .. }
+            if *thread_id == wt_a.thread_id && *dirty_files == 2 && sample_paths.contains(&"shared.txt".to_owned())
+    )));
+    assert!(uncommitted.iter().any(|p| matches!(
+        &p.payload,
+        ProposalPayload::UncommittedThread { thread_id, dirty_files, .. }
+            if *thread_id == wt_b.thread_id && *dirty_files == 1
+    )));
+    assert!(!uncommitted.iter().any(|p| matches!(
+        &p.payload,
+        ProposalPayload::UncommittedThread { thread_id, .. }
+            if *thread_id == root_1.thread_id || *thread_id == root_2.thread_id
+    )));
+
+    let overlaps: Vec<_> = state1
+        .proposals
+        .iter()
+        .filter(|p| {
+            p.status == ProposalStatus::Open
+                && p.action_kind == ProposalActionKind::ResolveFileOverlap
+        })
+        .collect();
+    assert_eq!(overlaps.len(), 1);
+    match &overlaps[0].payload {
+        ProposalPayload::FileOverlap {
+            paths,
+            total_overlap_files,
+            threads,
+        } => {
+            assert_eq!(paths, &vec!["shared.txt".to_owned()]);
+            assert_eq!(*total_overlap_files, 1);
+            let ids: Vec<_> = threads.iter().map(|t| t.thread_id.clone()).collect();
+            assert!(ids.contains(&wt_a.thread_id));
+            assert!(ids.contains(&wt_b.thread_id));
+            assert_eq!(ids.len(), 2);
+        }
+        other => panic!("unexpected payload: {other:?}"),
+    }
+
+    run_git(&wt_a_path, &["config", "user.name", "Steward Test"]).await;
+    run_git(
+        &wt_a_path,
+        &["config", "user.email", "steward@example.invalid"],
+    )
+    .await;
+    run_git(&wt_a_path, &["add", "."]).await;
+    run_git(&wt_a_path, &["commit", "--quiet", "-m", "Commit A"]).await;
+
+    rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+        .await
+        .unwrap();
+    let state2 = rpc::<StewardGet>(
+        &h.engine,
+        &StewardGetParams {
+            project_id: h.project_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(state2.proposals.iter().any(|p| {
+        p.status == ProposalStatus::Resolved
+            && matches!(
+                &p.payload,
+                ProposalPayload::UncommittedThread { thread_id, .. } if *thread_id == wt_a.thread_id
+            )
+    }));
+    assert!(state2.proposals.iter().any(|p| {
+        p.status == ProposalStatus::Open
+            && matches!(
+                &p.payload,
+                ProposalPayload::UnpushedBranch { thread_id, branch, ahead_commits, .. }
+                    if *thread_id == wt_a.thread_id && branch == "feat/wt-a" && *ahead_commits == 1
+            )
+    }));
+    assert!(state2.proposals.iter().any(|p| {
+        p.status == ProposalStatus::Open && p.action_kind == ProposalActionKind::ResolveFileOverlap
+    }));
+
+    run_git(
+        &wt_a_path,
+        &["push", "--quiet", "-u", "origin", "feat/wt-a"],
+    )
+    .await;
+    rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+        .await
+        .unwrap();
+    let state3 = rpc::<StewardGet>(
+        &h.engine,
+        &StewardGetParams {
+            project_id: h.project_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(state3.proposals.iter().any(|p| {
+        p.status == ProposalStatus::Resolved
+            && matches!(
+                &p.payload,
+                ProposalPayload::UnpushedBranch { thread_id, .. } if *thread_id == wt_a.thread_id
+            )
+    }));
+
+    rpc::<StewardConfigure>(
+        &h.engine,
+        &StewardConfigureParams {
+            watch_categories: Some(vec![StewardWatchCategory::FileOverlaps]),
+            ..configure_params(h.project_id.clone())
+        },
+    )
+    .await
+    .unwrap();
+    rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+        .await
+        .unwrap();
+    let state4 = rpc::<StewardGet>(
+        &h.engine,
+        &StewardGetParams {
+            project_id: h.project_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(state4.proposals.iter().all(|p| {
+        p.action_kind != ProposalActionKind::ReviewUncommittedThread
+            || p.status == ProposalStatus::Resolved
+    }));
+}
+
+#[tokio::test]
+async fn l1_stalled_threads_sensor_detects_permission_and_failed_turn_and_resolves() {
+    let h = TestHarness::new(None).await;
+    let stalled_thread = rpc::<ThreadCreate>(
+        &h.engine,
+        &ThreadCreateParams {
+            workspace_strategy: None,
+            project_id: h.project_id.clone(),
+            agent_id: "fake".into(),
+            title: Some("Stalled Worker".into()),
+            permission_mode: Some(PermissionMode::ApprovalRequired),
+            model_id: None,
+            effort: None,
+            service_tier: None,
+            interaction_mode: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let req_id = s1_protocol::ids::RequestId::from_raw("req_stalled_1");
+    let perm_created = h.clock.now_ms();
+    h.engine
+        .store()
+        .insert_permission(
+            &s1_protocol::model::PendingPermission {
+                request_id: req_id.clone(),
+                thread_id: stalled_thread.thread_id.clone(),
+                item_id: None,
+                action: s1_protocol::item::ActionCode::Execute,
+                title: None,
+                command: Some("cargo test".into()),
+                path: None,
+                cwd: None,
+                scope: None,
+                created_at: perm_created,
+            },
+            Some("exec"),
+        )
+        .unwrap();
+
+    rpc::<StewardConfigure>(
+        &h.engine,
+        &StewardConfigureParams {
+            enabled: Some(true),
+            idle_threshold_minutes: Some(30),
+            watch_categories: Some(vec![StewardWatchCategory::StalledThreads]),
+            ..configure_params(h.project_id.clone())
+        },
+    )
+    .await
+    .unwrap();
+
+    h.clock.advance(Duration::from_secs(16 * 60));
+    rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+        .await
+        .unwrap();
+    let state1 = rpc::<StewardGet>(
+        &h.engine,
+        &StewardGetParams {
+            project_id: h.project_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(state1.proposals.iter().any(|p| {
+        p.status == ProposalStatus::Open
+            && matches!(
+                &p.payload,
+                ProposalPayload::StalledThread { thread_id, reason, stalled_minutes, .. }
+                    if *thread_id == stalled_thread.thread_id
+                        && *reason == StalledReason::WaitingApproval
+                        && *stalled_minutes >= 16
+            )
+    }));
+
+    h.engine
+        .store()
+        .resolve_permission(
+            &req_id,
+            s1_protocol::event::PermissionOutcome::ApprovedOnce,
+            Some("user"),
+            h.clock.now_ms(),
+        )
+        .unwrap();
+    h.engine
+        .store()
+        .set_status(
+            &stalled_thread.thread_id,
+            ThreadStatus::Failed,
+            h.clock.now_ms(),
+        )
+        .unwrap();
+
+    h.clock.advance(Duration::from_secs(16 * 60));
+    rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+        .await
+        .unwrap();
+    let state2 = rpc::<StewardGet>(
+        &h.engine,
+        &StewardGetParams {
+            project_id: h.project_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(state2.proposals.iter().any(|p| {
+        p.status == ProposalStatus::Resolved && p.fingerprint.contains("waiting_approval")
+    }));
+    assert!(state2.proposals.iter().any(|p| {
+        p.status == ProposalStatus::Open
+            && matches!(
+                &p.payload,
+                ProposalPayload::StalledThread { thread_id, reason, .. }
+                    if *thread_id == stalled_thread.thread_id && *reason == StalledReason::FailedTurn
+            )
+    }));
+
+    let visited_at = h.clock.now_ms() + 1;
+    let mut org = h
+        .engine
+        .store()
+        .thread(&stalled_thread.thread_id)
+        .unwrap()
+        .organization;
+    org.last_visited_at = Some(visited_at);
+    h.engine
+        .store()
+        .set_organization(&stalled_thread.thread_id, &org, UpdatedAt::Keep, visited_at)
+        .unwrap();
+    rpc::<StewardPatrolRun>(&h.engine, &patrol_params(h.project_id.clone(), false))
+        .await
+        .unwrap();
+    let state3 = rpc::<StewardGet>(
+        &h.engine,
+        &StewardGetParams {
+            project_id: h.project_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        state3
+            .proposals
+            .iter()
+            .all(|p| p.status == ProposalStatus::Resolved)
+    );
+}
+
+#[tokio::test]
+async fn dual_clock_local_timezone_report_and_zero_noise_gate() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = create_sandbox_repo(temp.path()).await;
+    let daemon_home = temp.path().join("daemon");
+    fs::create_dir_all(&daemon_home).unwrap();
+    let registry =
+        AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake"));
+    let launcher = Launcher::new(registry, fake_gh_env(temp.path(), None))
+        .with_provider(AgentKind::Fake, Arc::new(FakeProvider::new(Duration::ZERO)));
+
+    let start_ms = "2026-07-06T08:40:00Z"
+        .parse::<jiff::Timestamp>()
+        .unwrap()
+        .as_millisecond();
+    let (clock, manual_clock) = Clock::manual(start_ms);
+    let store = Arc::new(Store::open(&daemon_home.join("daemon.db")).unwrap());
+    let engine = Engine::with_clock(store.clone(), Arc::new(launcher), "dual-clock-test", clock);
+    engine.set_paths(DaemonPaths {
+        home: daemon_home.clone(),
+        database: daemon_home.join("daemon.db"),
+        ..Default::default()
+    });
+    engine.refresh_agents().await;
+    let project = store
+        .create_project(repo.to_str().unwrap(), "demo", Some("fake"), start_ms)
+        .unwrap();
+    let mut events = engine.hub().subscribe_env();
+
+    let preview = rpc::<StewardInterpret>(
+        &engine,
+        &StewardInterpretParams {
+            project_id: project.project_id.clone(),
+            instruction: "Check daily at 18:00".into(),
+            timezone: Some("Asia/Tokyo".into()),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(preview.timezone, "Asia/Tokyo");
+    assert_eq!(preview.parser_mode, StewardParserMode::RuleFallback);
+
+    let wt_thread = rpc::<ThreadCreate>(
+        &engine,
+        &ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                base_ref: "main".into(),
+                branch: Some("feat/report-check".into()),
+                start_from_origin: Some(false),
+            }),
+            project_id: project.project_id.clone(),
+            agent_id: "fake".into(),
+            title: Some("Dirty Worker".into()),
+            permission_mode: None,
+            model_id: None,
+            effort: None,
+            service_tier: None,
+            interaction_mode: None,
+        },
+    )
+    .await
+    .unwrap();
+    complete_thread_turn(&engine, &wt_thread.thread_id, start_ms);
+    let wt_path = PathBuf::from(wt_thread.worktree_path.unwrap());
+    fs::write(wt_path.join("wip.txt"), "uncommitted\n").unwrap();
+
+    let configured = rpc::<StewardConfigure>(
+        &engine,
+        &StewardConfigureParams {
+            enabled: Some(true),
+            agent_id: Some(Some("fake".into())),
+            patrol_interval_minutes: Some(15),
+            weekdays: Some(vec![0, 1, 2, 3, 4, 5, 6]),
+            idle_threshold_minutes: Some(15),
+            watch_categories: Some(vec![
+                StewardWatchCategory::UncommittedThreads,
+                StewardWatchCategory::RepoCleanup,
+            ]),
+            report_schedule: Some(Some(TaskSchedule::FixedTime {
+                time_of_day: "18:00".into(),
+                weekdays: vec![1, 2, 3, 4, 5],
+            })),
+            timezone: Some("Asia/Tokyo".into()),
+            instruction: Some(Some("Daily 18:00 briefing".into())),
+            ..configure_params(project.project_id.clone())
+        },
+    )
+    .await
+    .unwrap();
+    let steward_thread_id = configured.record.thread_id.clone().unwrap();
+    let expected_first_report = "2026-07-06T09:00:00Z"
+        .parse::<jiff::Timestamp>()
+        .unwrap()
+        .as_millisecond();
+    assert_eq!(
+        configured.record.next_report_at,
+        Some(expected_first_report)
+    );
+    assert_eq!(
+        configured
+            .record
+            .summary(None)
+            .instruction_preview
+            .as_deref(),
+        Some("Daily 18:00 briefing")
+    );
+
+    engine.start_steward_patrol();
+
+    manual_clock.advance(Duration::from_secs(16 * 60));
+    s1_daemon::scheduler::tick_once(&engine).await.unwrap();
+
+    let mut digest_events = 0u32;
+    while let Ok(frame) = events.try_recv() {
+        if matches!(frame.env_event(), Some(EnvEvent::StewardDigestReady { .. })) {
+            digest_events += 1;
+        }
+    }
+    assert_eq!(
+        digest_events, 0,
+        "Clock 1 silent patrol must not emit StewardDigestReady"
+    );
+    let count_briefings = || {
+        engine
+            .store()
+            .timeline(&steward_thread_id)
+            .unwrap()
+            .into_iter()
+            .filter(|item| matches!(item.body, ItemBody::StewardBriefing { .. }))
+            .count()
+    };
+    assert_eq!(count_briefings(), 0);
+
+    manual_clock.advance(Duration::from_secs(4 * 60));
+    s1_daemon::scheduler::tick_once(&engine).await.unwrap();
+    assert_eq!(count_briefings(), 1);
+    let after_first_report = rpc::<StewardGet>(
+        &engine,
+        &StewardGetParams {
+            project_id: project.project_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let expected_second_report = "2026-07-07T09:00:00Z"
+        .parse::<jiff::Timestamp>()
+        .unwrap()
+        .as_millisecond();
+    assert_eq!(
+        after_first_report.record.next_report_at,
+        Some(expected_second_report)
+    );
+    assert!(
+        after_first_report
+            .record
+            .last_reported_digest_hash
+            .is_some()
+    );
+
+    manual_clock.advance(Duration::from_secs(24 * 3600));
+    s1_daemon::scheduler::tick_once(&engine).await.unwrap();
+    assert_eq!(
+        count_briefings(),
+        1,
+        "zero-noise gate must suppress duplicate briefing when only idle_minutes changed"
+    );
+
+    run_git(&repo, &["branch", "feat/new-merged"]).await;
+    manual_clock.advance(Duration::from_secs(24 * 3600));
+    s1_daemon::scheduler::tick_once(&engine).await.unwrap();
+    assert_eq!(
+        count_briefings(),
+        2,
+        "new open proposal should change digest_hash and post a second briefing"
+    );
+
+    fs::remove_file(wt_path.join("wip.txt")).unwrap();
+    rpc::<s1_protocol::ops::WorktreeRemove>(
+        &engine,
+        &s1_protocol::worktree::WorktreePathParams {
+            path: wt_path.to_string_lossy().into_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    run_git(&repo, &["branch", "-d", "feat/report-check"]).await;
+    run_git(&repo, &["branch", "-d", "feat/new-merged"]).await;
+    run_git(&repo, &["branch", "-d", "feat/merged"]).await;
+    manual_clock.advance(Duration::from_secs(24 * 3600));
+    s1_daemon::scheduler::tick_once(&engine).await.unwrap();
+    assert_eq!(
+        count_briefings(),
+        2,
+        "zero open proposals must emit 0 briefings"
+    );
+    let after_clear = rpc::<StewardGet>(
+        &engine,
+        &StewardGetParams {
+            project_id: project.project_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(after_clear.record.last_reported_digest_hash, None);
+}
+
+#[tokio::test]
+async fn configure_merges_soul_directives_and_synthesized_briefing_respects_fallback() {
+    struct NarrativeProvider {
+        calls: Arc<Mutex<u32>>,
+        narrative: Arc<Mutex<Option<&'static str>>>,
+    }
+
+    impl Provider for NarrativeProvider {
+        fn capabilities(&self) -> Capabilities {
+            Capabilities::native()
+        }
+
+        fn start(&self, _config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
+            Box::pin(async { Err(StartError::Failed("unused".into())) })
+        }
+
+        fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
+            Box::pin(async { ProviderStatus::installed(Some("1.0.0".into())) })
+        }
+
+        fn text_model(&self) -> Option<&'static str> {
+            Some("narrative-text")
+        }
+
+        fn generate(
+            &self,
+            _request: s1_provider::TextRequest,
+        ) -> BoxFuture<Result<Value, s1_provider::TextError>> {
+            *self.calls.lock().unwrap() += 1;
+            let narrative = *self.narrative.lock().unwrap();
+            Box::pin(async move {
+                match narrative {
+                    Some(text) => Ok(json!({ "narrative": text })),
+                    None => Err(s1_provider::TextError::new("timed out")),
+                }
+            })
+        }
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let repo = create_sandbox_repo(temp.path()).await;
+    let daemon_home = temp.path().join("daemon");
+    fs::create_dir_all(&daemon_home).unwrap();
+    let calls = Arc::new(Mutex::new(0u32));
+    let narrative_state = Arc::new(Mutex::new(Some("1 merged branch is ready to clean up.")));
+    let mut registry = AgentRegistry::empty();
+    registry.upsert(AgentSpec::new("narr", "Narr", AgentKind::Claude, "narr"));
+    let launcher = Launcher::new(registry, fake_gh_env(temp.path(), None)).with_instance(
+        AgentSpec::new("narr", "Narr", AgentKind::Claude, "narr"),
+        Arc::new(NarrativeProvider {
+            calls: calls.clone(),
+            narrative: narrative_state.clone(),
+        }),
+    );
+    let (clock, _manual) = Clock::manual(BASE_TIME_MS);
+    let store = Arc::new(Store::open(&daemon_home.join("daemon.db")).unwrap());
+    let engine = Engine::with_clock(store.clone(), Arc::new(launcher), "soul-narrative", clock);
+    engine.set_paths(DaemonPaths {
+        home: daemon_home.clone(),
+        database: daemon_home.join("daemon.db"),
+        ..Default::default()
+    });
+    engine.refresh_agents().await;
+    let project = store
+        .create_project(repo.to_str().unwrap(), "demo", Some("narr"), BASE_TIME_MS)
+        .unwrap();
+
+    let manual_soul = "# Project Steward\n\n## Team Policy\n- Preserve manual rules.\n";
+    rpc::<StewardMemoryUpdate>(
+        &engine,
+        &StewardMemoryUpdateParams {
+            project_id: project.project_id.clone(),
+            target: StewardMemoryTarget::Soul,
+            content: manual_soul.into(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let configured = rpc::<StewardConfigure>(
+        &engine,
+        &StewardConfigureParams {
+            enabled: Some(true),
+            agent_id: Some(Some("narr".into())),
+            instruction: Some(Some("Keep concise".into())),
+            soul_directives: Some(vec!["Keep concise".into(), "Focus on cleanup".into()]),
+            watch_categories: Some(vec![StewardWatchCategory::RepoCleanup]),
+            briefing_mode: Some(StewardBriefingMode::Deterministic),
+            ..configure_params(project.project_id.clone())
+        },
+    )
+    .await
+    .unwrap();
+    assert!(configured.memory.soul.contains("## Team Policy"));
+    assert!(configured.memory.soul.contains("- Preserve manual rules."));
+    assert!(
+        configured
+            .memory
+            .soul
+            .contains("<!-- s1:user-directives:start -->")
+    );
+    assert!(configured.memory.soul.contains("- Focus on cleanup"));
+
+    let steward_thread_id = configured.record.thread_id.clone().unwrap();
+    rpc::<StewardPatrolRun>(&engine, &patrol_params(project.project_id.clone(), true))
+        .await
+        .unwrap();
+    assert_eq!(
+        *calls.lock().unwrap(),
+        0,
+        "deterministic mode must never call TextGenerator"
+    );
+
+    rpc::<StewardConfigure>(
+        &engine,
+        &StewardConfigureParams {
+            briefing_mode: Some(StewardBriefingMode::Synthesized),
+            ..configure_params(project.project_id.clone())
+        },
+    )
+    .await
+    .unwrap();
+    rpc::<StewardPatrolRun>(&engine, &patrol_params(project.project_id.clone(), true))
+        .await
+        .unwrap();
+    assert_eq!(*calls.lock().unwrap(), 1);
+    let briefings: Vec<_> = engine
+        .store()
+        .timeline(&steward_thread_id)
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item.body {
+            ItemBody::StewardBriefing { narrative, .. } => Some(narrative),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        briefings,
+        vec![None, Some("1 merged branch is ready to clean up.".into())]
+    );
+
+    *narrative_state.lock().unwrap() = None;
+    rpc::<StewardPatrolRun>(&engine, &patrol_params(project.project_id.clone(), true))
+        .await
+        .unwrap();
+    assert_eq!(*calls.lock().unwrap(), 2);
+    let briefings_after_err: Vec<_> = engine
+        .store()
+        .timeline(&steward_thread_id)
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item.body {
+            ItemBody::StewardBriefing { narrative, .. } => Some(narrative),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        briefings_after_err,
+        vec![
+            None,
+            Some("1 merged branch is ready to clean up.".into()),
+            None,
+        ]
+    );
 }

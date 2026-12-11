@@ -65,6 +65,23 @@ pub(crate) struct DefaultBranch {
     pub(crate) remote: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WorkingTreeSnapshot {
+    pub(crate) branch: Option<String>,
+    pub(crate) head_sha: Option<String>,
+    pub(crate) head_or_empty: String,
+    pub(crate) ahead: u32,
+    pub(crate) behind: u32,
+    pub(crate) has_upstream: bool,
+    pub(crate) has_primary_remote: bool,
+    pub(crate) is_default_ref: bool,
+    pub(crate) ahead_of_default: u32,
+    pub(crate) default_ref: Option<String>,
+    pub(crate) dirty_paths: Vec<String>,
+    pub(crate) has_untracked: bool,
+    pub(crate) working_tree: GitLineChanges,
+}
+
 impl DefaultBranch {
     pub(crate) fn reference(&self) -> String {
         match &self.remote {
@@ -380,9 +397,9 @@ impl Git {
             .unwrap_or(base))
     }
 
-    pub(crate) async fn live_status(
+    pub(crate) async fn working_tree_snapshot(
         &self,
-    ) -> Result<Option<s1_protocol::model::GitStatus>, RpcError> {
+    ) -> Result<Option<WorkingTreeSnapshot>, RpcError> {
         if !self.is_repo().await {
             return Ok(None);
         }
@@ -414,17 +431,73 @@ impl Git {
             base_count
         };
         let ahead_of_default = if is_default_ref { 0 } else { base_count };
-        let head = self.head_or_empty().await?;
+        let head_or_empty = self.head_or_empty().await?;
         let files = parse_status(&status, "").files;
-        let (working_tree, branch_changes) = tokio::join!(
-            self.line_changes(&head),
-            self.branch_changes(
-                &head,
-                default.as_ref(),
-                files.values().any(|file| *file == GitFileStatus::Untracked),
-            ),
-        );
-        let branch_changes = match branch_changes {
+        let has_untracked = files.values().any(|file| *file == GitFileStatus::Untracked);
+        let mut dirty_paths: Vec<String> = files.into_keys().collect();
+        dirty_paths.sort();
+        let working_tree = self.line_changes(&head_or_empty).await?;
+        Ok(Some(WorkingTreeSnapshot {
+            branch: branch.head,
+            head_sha: branch.head_sha,
+            head_or_empty,
+            ahead,
+            behind: branch.behind,
+            has_upstream,
+            has_primary_remote,
+            is_default_ref,
+            ahead_of_default,
+            default_ref: default.as_ref().map(DefaultBranch::reference),
+            dirty_paths,
+            has_untracked,
+            working_tree,
+        }))
+    }
+
+    pub(crate) async fn branch_changed_paths(
+        &self,
+        base_ref: &str,
+    ) -> Result<Vec<String>, RpcError> {
+        let Some(_) = self.head().await else {
+            return Ok(Vec::new());
+        };
+        let base_sha = self.merge_base(base_ref).await?;
+        let bytes = self
+            .listing(
+                &[
+                    "diff-tree",
+                    "--no-commit-id",
+                    "--name-only",
+                    "-r",
+                    "-z",
+                    &base_sha,
+                    "HEAD",
+                    "--",
+                ],
+                0,
+            )
+            .await?;
+        Ok(bytes
+            .split(|byte| *byte == 0)
+            .filter(|part| !part.is_empty())
+            .map(lossy)
+            .collect())
+    }
+
+    pub(crate) async fn live_status(
+        &self,
+    ) -> Result<Option<s1_protocol::model::GitStatus>, RpcError> {
+        let Some(snap) = self.working_tree_snapshot().await? else {
+            return Ok(None);
+        };
+        let branch_changes = match self
+            .branch_changes(
+                &snap.head_or_empty,
+                snap.default_ref.as_deref(),
+                snap.has_untracked,
+            )
+            .await
+        {
             Ok(changes) => Some(changes),
             Err(error) => {
                 tracing::debug!(%error, "Git branch change totals unavailable");
@@ -432,16 +505,16 @@ impl Git {
             }
         };
         Ok(Some(s1_protocol::model::GitStatus {
-            branch: branch.head,
-            head_sha: branch.head_sha,
-            dirty_files: u32::try_from(files.len()).unwrap_or(u32::MAX),
-            ahead,
-            behind: branch.behind,
-            has_upstream,
-            has_primary_remote,
-            is_default_ref,
-            ahead_of_default,
-            working_tree: Some(working_tree?),
+            branch: snap.branch,
+            head_sha: snap.head_sha,
+            dirty_files: u32::try_from(snap.dirty_paths.len()).unwrap_or(u32::MAX),
+            ahead: snap.ahead,
+            behind: snap.behind,
+            has_upstream: snap.has_upstream,
+            has_primary_remote: snap.has_primary_remote,
+            is_default_ref: snap.is_default_ref,
+            ahead_of_default: snap.ahead_of_default,
+            working_tree: Some(snap.working_tree),
             branch_changes,
             pr: None,
             refs_revision: None,
@@ -490,10 +563,10 @@ impl Git {
     async fn branch_changes(
         &self,
         head: &str,
-        default: Option<&DefaultBranch>,
+        base_ref: Option<&str>,
         has_untracked: bool,
     ) -> Result<GitBranchChanges, RpcError> {
-        let base_ref = default.map(DefaultBranch::reference);
+        let base_ref = base_ref.map(str::to_owned);
         let mut lines = match &base_ref {
             Some(base) => self.line_changes(&self.merge_base(base).await?).await?,
             None => self.line_changes(head).await?,

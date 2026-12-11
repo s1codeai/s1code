@@ -405,6 +405,15 @@ const MIGRATIONS: &[(i64, Step)] = &[
             UNIQUE (project_id, fingerprint)
         );
         CREATE INDEX idx_steward_proposals_project ON steward_proposals(project_id, status, updated_at);")),
+    (36, Step::Sql("ALTER TABLE project_stewards ADD COLUMN instruction TEXT;
+        ALTER TABLE project_stewards ADD COLUMN watch_categories_json TEXT NOT NULL DEFAULT '[\"uncommitted_threads\",\"file_overlaps\",\"unpushed_branches\",\"stalled_threads\",\"pull_request_alerts\",\"repo_cleanup\"]';
+        ALTER TABLE project_stewards ADD COLUMN idle_threshold_minutes INTEGER NOT NULL DEFAULT 30;
+        ALTER TABLE project_stewards ADD COLUMN report_schedule_json TEXT;
+        ALTER TABLE project_stewards ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC';
+        ALTER TABLE project_stewards ADD COLUMN next_report_at INTEGER;
+        ALTER TABLE project_stewards ADD COLUMN last_report_scheduled_for INTEGER;
+        ALTER TABLE project_stewards ADD COLUMN last_reported_digest_hash TEXT;
+        ALTER TABLE project_stewards ADD COLUMN briefing_mode TEXT NOT NULL DEFAULT 'deterministic';")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -738,7 +747,7 @@ mod tests {
                 .unwrap();
             assert_eq!(exists, 1, "missing table {table}");
         }
-        assert_eq!(SCHEMA_VERSION, 35);
+        assert_eq!(SCHEMA_VERSION, 36);
         let effort: i64 = conn
             .query_row(
                 "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",

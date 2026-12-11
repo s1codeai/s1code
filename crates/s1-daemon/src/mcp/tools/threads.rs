@@ -336,6 +336,7 @@ fn item_type(body: &ItemBody) -> &'static str {
         ItemBody::Delegation { .. } => "subagent",
         ItemBody::Generic { .. } => "dynamic_tool",
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => "system_notice",
+        ItemBody::StewardBriefing { .. } => "steward_briefing",
     }
 }
 
@@ -379,6 +380,16 @@ fn item_text(body: &ItemBody) -> Option<String> {
             Some(target) => format!("{tool} {target}"),
             None => tool.clone(),
         }),
+        ItemBody::StewardBriefing {
+            digest,
+            entries,
+            narrative,
+            ..
+        } => Some(crate::steward::patrol::format_briefing_text(
+            digest,
+            entries,
+            narrative.as_deref(),
+        )),
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => None,
     }
 }
@@ -419,6 +430,7 @@ fn timeline_item(
             ..
         } => (Some(Actor::Agent), Some(CreationSource::Mcp)),
         ItemBody::UserMsg { .. } => (Some(Actor::User), Some(CreationSource::Web)),
+        ItemBody::StewardBriefing { .. } => (Some(Actor::System), Some(CreationSource::Server)),
         ItemBody::AgentMsg { .. }
         | ItemBody::Thought { .. }
         | ItemBody::Plan { .. }
