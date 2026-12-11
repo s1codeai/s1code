@@ -42,9 +42,10 @@ pub async fn start_with_server(
     events.ready(session_id.clone());
 
     tokio::spawn(async move {
+        let resumed = config.resume.as_deref() == Some(&session_id);
         Session::open(&server, &session_id, config, policy, events)
             .await
-            .run(commands, stream)
+            .run(commands, stream, resumed)
             .await;
         server.unsubscribe(&session_id);
         drop(lease);
@@ -154,8 +155,7 @@ impl<'a> Session<'a> {
         events: EventSink,
     ) -> Self {
         let catalog = read_location(&server.client, "/api/model", &policy.cwd).await;
-        let resumed = config.resume.as_deref() == Some(session_id);
-        let mut session = Self {
+        Self {
             background: Background::default(),
             server,
             client: &server.client,
@@ -171,15 +171,10 @@ impl<'a> Session<'a> {
             approvals: Approvals::default(),
             turn: TurnState::default(),
             catalog,
-        };
-        if resumed {
-            session.recover_background().await;
-            session.background.publish(&session.events, false);
         }
-        session
     }
 
-    async fn recover_background(&mut self) {
+    async fn recover(&mut self) -> bool {
         self.background
             .recover(
                 self.client,
@@ -190,14 +185,40 @@ impl<'a> Session<'a> {
             .await;
         let children = self.background.descendants(self.session_id);
         self.server.restore_children(self.session_id, &children);
-        self.policy.children.extend(children);
+        self.policy.children.extend(children.iter().cloned());
+        self.background.publish(&self.events, self.busy);
+        if self.busy && !self.reconcile().await {
+            self.events
+                .exited("Could not reconcile the OpenCode turn after reconnecting");
+            return false;
+        }
+        if !self.busy
+            && !matches!(
+                tokio::time::timeout(
+                    RECONCILE_TIMEOUT,
+                    self.approvals
+                        .recover_children(self.client, &self.events, &children)
+                )
+                .await,
+                Ok(Ok(()))
+            )
+        {
+            self.events
+                .exited("Could not restore OpenCode child requests");
+            return false;
+        }
+        true
     }
 
     async fn run(
         mut self,
         mut commands: mpsc::UnboundedReceiver<DriverCommand>,
         mut stream: mpsc::UnboundedReceiver<StreamEvent>,
+        resumed: bool,
     ) {
+        if resumed && !self.recover().await {
+            return;
+        }
         loop {
             let input = tokio::select! {
                 command = commands.recv() => Input::Command(command),
@@ -210,12 +231,8 @@ impl<'a> Session<'a> {
                     return self.events.exited("OpenCode event stream closed");
                 }
                 Input::Event(Some(StreamEvent::Reconnected)) => {
-                    self.recover_background().await;
-                    self.background.publish(&self.events, self.busy);
-                    if self.busy && !self.reconcile().await {
-                        return self
-                            .events
-                            .exited("Could not reconcile the OpenCode turn after reconnecting");
+                    if !self.recover().await {
+                        return;
                     }
                 }
                 Input::Event(Some(StreamEvent::Native(event))) => self.on_event(&event).await,
@@ -391,9 +408,13 @@ impl<'a> Session<'a> {
     fn end_turn(&mut self, stop: StopReason, detail: Option<String>) {
         self.busy = false;
         self.background.settled(&self.events);
-        self.approvals.withdraw(&self.events);
+        let children = self.background.descendants(self.session_id);
+        let pending = self.approvals.withdraw(&self.events, &children);
         self.events
             .turn_ended(stop, detail, std::mem::take(&mut self.turn.total));
+        for request in pending {
+            self.approvals.show(&self.events, &request);
+        }
     }
 
     async fn on_event(&mut self, event: &Value) {
@@ -439,7 +460,11 @@ impl<'a> Session<'a> {
                 self.background.report(&data["item"], asker, self.busy);
                 self.background.publish(&self.events, self.busy);
             }
-            Some("permission.asked") if self.busy => self.approvals.show(&self.events, data),
+            Some("permission.asked")
+                if self.busy || self.background.descendants(self.session_id).contains(asker) =>
+            {
+                self.approvals.show(&self.events, data)
+            }
             Some("permission.replied") => {
                 if let Some(request_key) = data["requestID"].as_str() {
                     self.approvals.replied(&self.events, request_key);

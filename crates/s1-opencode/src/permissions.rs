@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use s1_protocol::permission::Decision;
 use s1_provider::EventSink;
@@ -32,10 +32,39 @@ impl Approvals {
         }
     }
 
-    pub fn withdraw(&mut self, events: &EventSink) {
-        for (request_key, _) in self.0.drain() {
-            events.approval_withdrawn(request_key);
+    pub fn withdraw(&mut self, events: &EventSink, children: &HashSet<String>) -> Vec<Value> {
+        self.0
+            .drain()
+            .filter_map(|(key, request)| {
+                events.approval_withdrawn(key);
+                request["sessionID"]
+                    .as_str()
+                    .is_some_and(|id| children.contains(id))
+                    .then_some(request)
+            })
+            .collect()
+    }
+
+    pub async fn recover_children(
+        &mut self,
+        client: &Client,
+        events: &EventSink,
+        children: &HashSet<String>,
+    ) -> std::io::Result<()> {
+        self.0.retain(|key, request| {
+            let keep = request["sessionID"]
+                .as_str()
+                .is_some_and(|id| children.contains(id));
+            if !keep {
+                events.approval_withdrawn(key);
+            }
+            keep
+        });
+        for child in children {
+            let pending = Pending::read(client, child).await?;
+            self.restore(client, events, child, &pending).await;
         }
+        Ok(())
     }
 
     pub async fn reject(&mut self, client: &Client, events: &EventSink, root: &str) {

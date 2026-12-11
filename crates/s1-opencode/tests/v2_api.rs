@@ -680,6 +680,19 @@ async fn background_work_tracks_shells_children_tasks_and_images_until_stop() {
         }
     };
     launch_jobs();
+    push_sse(
+        &sse,
+        &json!({"type":"session.created","data":{"sessionID":"child","parentID":"root"}}),
+    );
+    let permission = |id: &str| {
+        push_sse(
+            &sse,
+            &json!({"type":"permission.asked","data":{
+                "sessionID":"child","id":id,"action":"shell","resources":["make"]
+            }}),
+        );
+    };
+    permission("pending");
     send("session.execution.succeeded", json!({}));
     let events = until(&mut handle, turn_ended).await;
     let tasks = events
@@ -729,6 +742,24 @@ async fn background_work_tracks_shells_children_tasks_and_images_until_stop() {
             ),
         ]
     );
+    permission("late");
+    send(
+        "session.text.ended",
+        json!({"assistantMessageID":"barrier","text":"barrier"}),
+    );
+    let idle = until(&mut handle, |event| matches!(event, DriverEvent::TextDone { text: Some(text), .. } if text == "barrier")).await;
+    for id in ["pending", "late"] {
+        assert!(
+            idle.iter().any(
+                |event| matches!(event, DriverEvent::Approval(request) if request.request_key == id)
+            ),
+            "missing idle child approval {id}: {idle:?}"
+        );
+        handle.send(DriverCommand::Answer {
+            request_key: id.to_owned(),
+            decision: Decision::AllowOnce,
+        });
+    }
     handle.send(DriverCommand::prompt("continue"));
     prompts.recv().await.unwrap();
     send("shell.exited", json!({"id":"shell-1"}));
@@ -783,6 +814,8 @@ async fn background_work_tracks_shells_children_tasks_and_images_until_stop() {
         for (method, path) in [
             ("POST", "/api/session/root/interrupt"),
             ("DELETE", "/api/shell/shell-1"),
+            ("POST", "/api/session/child/permission/pending/reply"),
+            ("POST", "/api/session/child/permission/late/reply"),
             ("POST", "/api/session/child/interrupt"),
             ("POST", "/api/experimental/job/image/cancel"),
         ] {
@@ -824,6 +857,8 @@ async fn reconnect_restores_background_jobs_for_the_session_and_routes_descendan
                     } else {
                         json!({"data":[image]})
                     }
+                } else if path == "/api/session/child/permission" {
+                    json!({"data":[{"sessionID":"child","id":"offline","action":"shell","resources":["make"]}]})
                 } else {
                     json!({})
                 };
@@ -841,6 +876,12 @@ async fn reconnect_restores_background_jobs_for_the_session_and_routes_descendan
     until(&mut handle, |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.len() == 1 && tasks[0].task_id == "shell" && tasks[0].command.as_deref() == Some("make") && !tasks[0].auto_awaited)).await;
     first.send(None).unwrap();
     until(&mut handle, |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.len() == 1 && tasks[0].task_id == "image")).await;
+    push_sse(
+        &second,
+        &json!({"type":"session.text.ended","data":{"sessionID":"root","assistantMessageID":"barrier","text":"barrier"}}),
+    );
+    let restored = until(&mut handle, |event| matches!(event, DriverEvent::TextDone { text: Some(text), .. } if text == "barrier")).await;
+    assert!(restored.iter().any(|event| matches!(event, DriverEvent::Approval(request) if request.request_key == "offline")), "missing approval after reconnect: {restored:?}");
     let mut completed = image;
     completed["status"] = json!("completed");
     push_sse(
