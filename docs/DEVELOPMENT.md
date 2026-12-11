@@ -18,7 +18,7 @@ Run the narrowest command that covers the change. Commits and pushes run no full
 | Visual sweep | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | 3 widths × 2 themes × 2 locales |
 | Real provider smoke | `cargo test -p s1-claude --test live -- --ignored` | One message to the logged-in CLI (also `-p s1-codex`); uses quota, never in CI |
 | Rust CI | `cargo xtask ci` | `lint`, then production clippy, `clippy --locked -D warnings` for all targets, and `test --locked` for the workspace |
-| App CI | `cargo xtask check-app` | `s1-native` clippy (all targets, then production), `nsh check`, `nsh build` with the warning gate, headless tests |
+| App CI | `cargo xtask check-app [static | tests [K/N]]` | `static`: `nsh check`, `nsh build` with the warning gate, `s1-native` clippy (all targets, then production). `tests K/N`: shard K of N of the headless tests, split by file size. No argument runs both |
 | Native window | `./scripts/native.sh <port>` | Window, focus, shortcuts, IME. Only when the developer asks |
 | Local release | `./scripts/package-macos.sh [--arch arm64|x86_64|universal] [--dmg] [--notarize]` | `target/macos/s1code.app`, plus `s1code-macos-<arm64|x64|universal>.dmg` with `--dmg` (Developer ID signed and notarized with `--notarize`). Only when the developer asks |
 | Size and speed | `swift scripts/bench-macos.swift <App.app>...` | On-disk size, launch to first window, idle memory after 10 s. Quit other instances of the app first |
@@ -43,7 +43,7 @@ Every diagnostic names its rule and the fix, so this table only says where each 
 | `check-icons` | Icon format, margins, registry sync, unused icons, stale generated files | `xtask/src/icons/`, [ICONS.md](./ICONS.md) |
 | `nsh check app` | TypeScript errors, run only when `app/` or a crate `s1-native` uses changed since `origin/main`; skipped under `CI`, where `check-app` runs it. The first run in a worktree builds `s1-native` (about 3 minutes) | `xtask/src/check_app.rs` |
 
-Production clippy is a second pass over library and binary targets only, so tests stay free to use `unwrap()` and long scenarios. Its lints are `PRODUCTION_LINTS` in `xtask/src/ci.rs`: no function over 100 lines, no `unwrap()`, and no `_` arm that stands for a single enum variant. Run it alone with `cargo clippy --workspace --lib --bins -- -D clippy::too_many_lines -D clippy::unwrap_used -D clippy::match_wildcard_for_single_variants`.
+Production clippy is a second pass over library and binary targets only, so tests stay free to use `unwrap()` and long scenarios. Its lints live in `scripts/clippy-production.sh`, which `xtask` and CI both call: no function over 100 lines, no `unwrap()`, and no `_` arm that stands for a single enum variant. Run it alone with `scripts/clippy-production.sh --workspace --lib --bins`, or `-p <crate> --lib --bins` for one crate.
 
 Generated files are never edited by hand:
 
@@ -57,18 +57,27 @@ Standing exceptions:
 
 ## 3. CI
 
-`.github/workflows/ci.yml` runs on pull requests, pushes to `main`, and `workflow_dispatch`. The `main` ruleset requires only the `Check` job, which passes when each job succeeds or is skipped by its path filter, so adding jobs needs no ruleset change.
+`.github/workflows/ci.yml` runs on pull requests, pushes to `main`, and `workflow_dispatch`. The `main` ruleset requires only the `Check` job, which fails when `Changes` or `Lint` does not succeed or any other job fails or is cancelled, so adding, splitting, or resharding jobs needs no ruleset change. The split follows T3 Code: many short jobs on free 4-vCPU runners instead of one long one, and every job compiles only what it runs.
 
 | Job | Runs | Covers |
 | :--- | :--- | :--- |
-| `Changes` | always | Decides whether `App` and `Windows` run; fails open |
-| `Rust` | always | `cargo xtask ci` |
-| `Static daemon` | always, on x86-64 and ARM64 Linux | Builds the musl release, checks the ELF dependencies, runs the CLI, and uploads an executable archive and SHA-256 checksum per target |
-| `Windows` | when Rust crates, workspace Cargo files, Cargo config, `s1-native`, the Windows packaging script, `xtask`, or the workflow changed | Windows clippy and workspace tests |
-| `App` | when `app/`, the crates `s1-native` uses, `s1-daemon`, `s1-provider`, the app checks in `xtask`, a root lockfile, or the workflow changed | `cargo xtask check-app`, then the browser suite |
+| `Changes` | always | Path filters per area for pull requests; pushes and manual runs enable everything; fails open |
+| `Lint` | always | `cargo xtask lint`, and that the static daemon links no OpenSSL |
+| `Clippy` | Rust changed | All-target clippy, then production clippy |
+| `Test unit` / `Test integration` | Rust changed | `--lib --bins` / every `tests/*.rs` plus doc tests, which link the same non-test libraries |
+| `Scripts` | `scripts/`, `tests/connect/`, or crates changed | The `dev-ws` session test, the Node script and Connect tests, the fake GitHub test |
+| `App check` | the app or crates it runs changed | `cargo xtask check-app static` |
+| `App test 1–3` | same as `App check` | `cargo xtask check-app tests K/3`; the largest file (`App.test.tsx`) gets a shard to itself |
+| `Web 1–3` | the app, the browser suite, or its scripts changed | `playwright test --shard K/3` |
+| `Windows clippy` / `Windows test unit, fake, integration` | Rust crates, `s1-native`, `xtask`, or the Windows packaging script changed | Windows clippy; workspace tests split by target (`--lib --bins`, `--test 'f*'`, `--test '[!f]*'`, since `fake_live` alone runs for 90 s) |
+| `Warm Linux cache` / `Warm Windows cache` | pushes and manual runs | Build every unit the other jobs build and save the shared caches |
 
+- Cargo output is cached with `.github/actions/cargo-cache`, workspace crates included, keyed by the commit that built it. Cargo judges path crates by mtime and checkout stamps every file with the current time, so after a restore the action sets every tracked file to an old time and touches only the files that differ from the cached commit. A second family restored in the same job adds its own diff, and if any diff fails every file keeps the current time and Cargo rebuilds all workspace crates.
+- Only pushes and manual runs save, never pull requests. Families: `rust` (root `target`: workspace tests, `xtask`, the daemon feature builds; saved by `Warm Linux cache`), `clippy`, `app-check`, `app-test`, `app-web` (`app/target` and NSH's generated crates), and `windows`. Each save deletes the family's older entries, which keeps the repository under the 10 GB cache limit so eviction never hits live keys.
+- CI builds without debug info (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`): smaller caches and faster links.
+- Every job that builds the same units must invoke Cargo with the same package selection and features as the warm job, or the cache misses: `-p` versus `--workspace` changes feature unification.
+- The `Web` shards start the daemon build in the background so it overlaps with `npm ci` and the browser install; `scripts/web-daemon.mjs` then waits on Cargo's lock instead of building again.
 - No macOS runners: hosted macOS arm64 runners repeatedly failed to pick up jobs. NSH's headless test runner depends on no platform crate, so `check-app` gives the same result on Linux.
-- `app/target` uses `actions/cache`, not `Swatinem/rust-cache`, which prunes NSH's headless runner and forces a nine-minute rebuild.
 - `.github/workflows/agent-context-budget.yml` compares the byte counts of the injected orchestration prompts and tool catalog with the merge base and requires the `agent-context-increase` label on growth.
 
 ## 4. Running the Daemon by Hand

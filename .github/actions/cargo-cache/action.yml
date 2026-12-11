@@ -1,0 +1,72 @@
+name: Cargo cache
+description: >-
+  Restore or save Cargo output, workspace crates included, keyed by the commit
+  that built it. After a restore every tracked file gets an old mtime and only
+  the files that differ from that commit get the current time, so Cargo
+  rebuilds exactly the crates a change touches. A second family restored in
+  the same job only adds its own diff, so a file stays old only when it matches
+  every restored commit.
+inputs:
+  name:
+    description: Cache family; jobs that build the same units share one
+    required: true
+  path:
+    description: Directories to cache, one per line
+    required: true
+  toolchain:
+    description: The cachekey output of dtolnay/rust-toolchain
+    required: true
+  save:
+    description: Set to "true" in the step that saves after the build
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - id: restore
+      if: inputs.save != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ inputs.path }}
+        key: cargo-${{ inputs.name }}-${{ runner.os }}-${{ inputs.toolchain }}-${{ github.sha }}
+        restore-keys: cargo-${{ inputs.name }}-${{ runner.os }}-${{ inputs.toolchain }}-
+    - if: inputs.save != 'true' && steps.restore.outputs.cache-matched-key != ''
+      shell: bash
+      env:
+        MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
+      run: |
+        base="${MATCHED##*-}"
+        aged="$RUNNER_TEMP/cargo-cache-aged"
+        changed="$RUNNER_TEMP/cargo-cache-changed"
+        fresh="$RUNNER_TEMP/cargo-cache-fresh"
+        if [ -e "$fresh" ]; then
+          echo "An earlier restore could not diff its commit; every file keeps the current time"
+        elif { git cat-file -e "$base^{commit}" 2>/dev/null || git fetch -q --no-tags --depth=1 origin "$base"; } \
+          && git diff -z --name-only --no-renames --diff-filter=d "$base" HEAD > "$changed"; then
+          if [ ! -e "$aged" ]; then
+            git ls-files -z | xargs -0 touch -h -d @946684800 --
+            : > "$aged"
+          fi
+          xargs -0 -r touch -h -- < "$changed"
+          echo "Cargo cache from $base; $(tr -cd '\0' < "$changed" | wc -c) files changed since"
+        else
+          echo "::warning::Cannot diff against $base, the commit the Cargo cache came from; rebuilding workspace crates"
+          git ls-files -z | xargs -0 touch -h --
+          : > "$fresh"
+        fi
+    - if: inputs.save == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ inputs.path }}
+        key: cargo-${{ inputs.name }}-${{ runner.os }}-${{ inputs.toolchain }}-${{ github.sha }}
+    - if: inputs.save == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PREFIX: cargo-${{ inputs.name }}-${{ runner.os }}-
+        KEY: cargo-${{ inputs.name }}-${{ runner.os }}-${{ inputs.toolchain }}-${{ github.sha }}
+      run: |
+        gh cache list --repo "$GITHUB_REPOSITORY" --key "$PREFIX" --limit 100 --json id,key \
+          --jq ".[] | select(.key != \"$KEY\") | .id" \
+          | xargs -r -n1 gh cache delete --repo "$GITHUB_REPOSITORY" \
+          || echo "::warning::Could not prune older $PREFIX caches"

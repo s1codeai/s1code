@@ -16,7 +16,7 @@ Never open a PR unless the user explicitly asked for one.
 
 ## 2. Narrow pre-push check
 
-CI owns full verification (`.github/workflows/ci.yml` runs `cargo xtask ci` and conditional `cargo xtask check-app`). Do not run full suites locally or wait for CI before pushing unless reproducing a CI failure or explicitly asked.
+CI owns full verification (`.github/workflows/ci.yml` splits it into path-filtered parallel jobs; see `docs/DEVELOPMENT.md` §3). Do not run full suites locally or wait for CI before pushing unless reproducing a CI failure or explicitly asked.
 
 Run only the fast local checks covering your change:
 
@@ -40,4 +40,4 @@ If you changed injected orchestration prompts or `docs/orchestration-tools.json`
 ## 4. After opening
 
 - Link the PR if your harness supports it; hand back the PR URL and concise summary.
-- If CI fails, reproduce only the failing job locally (`cargo xtask ci` or `cargo xtask check-app`), fix the root cause, and push.
+- If CI fails, reproduce only the failing job locally (the command that job runs, or `cargo xtask ci` / `cargo xtask check-app`), fix the root cause, and push.
