@@ -2,7 +2,7 @@ import { expect, open, test, type App } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
 
 test("the narrow layout moves the sidebar into a drawer", async () => {
-  const app = await open("./App.tsx", { width: 420, height: 820, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 420, height: 820, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:sidebar")).toBe(false);
   await app.press("id:open-drawer");
@@ -20,7 +20,7 @@ test("the narrow layout moves the sidebar into a drawer", async () => {
 });
 
 test("the compact layout keeps a narrower sidebar and the workbench overlays", async () => {
-  const app = await open("./App.tsx", { width: 760, height: 800, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 760, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.layout("id:sidebar")?.width).toBe(240);
   await app.press("id:toggle-workbench");
@@ -36,7 +36,7 @@ test("the compact layout keeps a narrower sidebar and the workbench overlays", a
 });
 
 test("dragging the sidebar edge resizes it, keeps the width, and moves its window controls along", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.layout("id:sidebar")?.width).toBe(260);
   const before = app.layout("id:toggle-sidebar")!.x;
@@ -46,13 +46,13 @@ test("dragging the sidebar edge resizes it, keeps the width, and moves its windo
   expect(app.layout("id:main")!.x).toBeGreaterThanOrEqual(340);
   await app.drag("label:Resize sidebar", { x: -400 });
   await app.waitUntil(() => app.layout("id:sidebar")?.width === 240);
-  const reopened = await open("./App.tsx", { ...wide, platform: "macos", storage: { "sidebar.width": "300" } });
+  const reopened = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { "sidebar.width": "300" } });
   await reopened.waitFor("text:Worked for", { timeout: 10000 });
   expect(reopened.layout("id:sidebar")?.width).toBe(300);
 });
 
 test("the sidebar omits cross-thread approval inbox and the workbench resizes and maximizes", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { "workbench-width": "520" } });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { "workbench-width": "520" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.keyboard.press("mod+shift+d");
   await app.waitFor("id:workbench");
@@ -68,26 +68,26 @@ test("the sidebar omits cross-thread approval inbox and the workbench resizes an
 });
 
 test("the right panel and its tabs come back after a reload", async () => {
-  const first = await open("./App.tsx", { ...wide, storage: {} });
+  const first = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await first.waitFor("id:worked", { timeout: 10000 });
   await first.press("id:toggle-workbench");
   await first.waitFor("id:workbench-launcher");
   await first.press("id:launch-changes");
   await first.waitFor("id:diff-panel");
   await first.waitUntil(() => (first.storage()["workbench-by-thread"] ?? "").includes('"open":true'));
-  const reloaded = await open("./App.tsx", { ...wide, storage: first.storage() });
+  const reloaded = await open("./App.tsx", { reducedMotion: true, ...wide, storage: first.storage() });
   await reloaded.waitFor("id:diff-panel", { timeout: 10000 });
   expect(reloaded.shows("id:tab-changes")).toBe(true);
   await reloaded.press("id:close-workbench");
   await reloaded.waitFor("id:workbench", { state: "gone" });
   await reloaded.waitUntil(() => !(reloaded.storage()["workbench-by-thread"] ?? "").includes('"open":true'));
-  const closed = await open("./App.tsx", { ...wide, storage: reloaded.storage() });
+  const closed = await open("./App.tsx", { reducedMotion: true, ...wide, storage: reloaded.storage() });
   await closed.waitFor("text:Worked for", { timeout: 10000 });
   expect(closed.shows("id:workbench")).toBe(false);
 });
 
 test("the right panel opens tabs from the launcher, previews files, and remembers its tabs", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:workbench")).toBe(false);
   expect(app.shows("id:details-card")).toBe(false);
@@ -175,7 +175,7 @@ async function selectParserFile(app: App) {
 }
 
 test("selected file lines reach both drafts and reuse the last focused side chat", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await openParserFile(app);
   type FileSelection = { kind: string; filePath: string; diff: string };
   const drafts = () => JSON.parse(app.storage()["composer-drafts"] ?? "{}") as Record<string, { context?: { records: FileSelection[] } }>;
@@ -220,7 +220,7 @@ test("selected file lines reach both drafts and reuse the last focused side chat
 });
 
 test("the new side chat shortcut carries selected file lines and closing the unsent chat clears them", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { "details-card": "1" } });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { "details-card": "1" } });
   await openParserFile(app);
   await selectParserFile(app);
   await app.keyboard.press("mod+shift+s");
@@ -239,7 +239,7 @@ test("the new side chat shortcut carries selected file lines and closing the uns
 });
 
 test("a file tree mention starts an unsent side draft and becomes a transcript chip", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.keyboard.press("mod+k");
   await app.waitFor("id:search-dialog");
@@ -266,7 +266,7 @@ test("a file tree mention starts an unsent side draft and becomes a transcript c
 });
 
 test("removing a file context chip drops its persisted payload", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.keyboard.press("mod+shift+f");
   await app.waitFor("id:file-dir-src");
@@ -283,7 +283,7 @@ test("removing a file context chip drops its persisted payload", async () => {
 });
 
 test("the first-message title, search result and jump label show context labels", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale: "en" } });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale: "en" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
@@ -311,7 +311,7 @@ test("the first-message title, search result and jump label show context labels"
 for (const locale of ["en", "zh-CN"]) {
   test(`the context section opens the details card, which compacts the chat and toggles auto-compact in ${locale}`, async () => {
     const zh = locale === "zh-CN";
-    const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale, "details-card": "0" } });
+    const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale, "details-card": "0" } });
     const prompt = zh ? "压缩前先修解析器" : "Fix the parser before compacting";
     await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
     await app.press("id:nav-new");
@@ -353,7 +353,7 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 test("the details card scrolls inside the window when its sections outgrow it", async () => {
-  const app = await open("./App.tsx", { width: 1200, height: 420, storage: { "details-card": "1", "details-context-open": "1" } });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 420, storage: { "details-card": "1", "details-context-open": "1" } });
   await app.waitFor("id:details-card", { timeout: 10000 });
   await app.waitFor("id:context-compact", { timeout: 10000 });
   await app.waitUntil(() => app.layout("id:context-breakdown") !== null);
@@ -368,7 +368,7 @@ test("the details card scrolls inside the window when its sections outgrow it", 
 for (const locale of ["en", "zh-CN"]) {
   test(`the usage card survives a turn update and opens settings without Fake usage in ${locale}`, async () => {
     const zh = locale === "zh-CN";
-    const app = await open("./App.tsx", { ...wide, platform: zh ? "web" : "macos", storage: { locale, "details-card": "0" } });
+    const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: zh ? "web" : "macos", storage: { locale, "details-card": "0" } });
     const prompt = zh ? "看看用量" : "Check usage";
     await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
     await app.press("id:nav-new");

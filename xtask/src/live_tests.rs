@@ -3,7 +3,9 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{CallExpression, Expression, ImportDeclarationSpecifier, Statement};
+use oxc_ast::ast::{
+    Argument, CallExpression, Expression, ImportDeclarationSpecifier, ObjectPropertyKind, Statement,
+};
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
@@ -15,6 +17,7 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/Chrome.test.tsx",
     "app/Conversation.test.tsx",
     "app/Feedback.test.tsx",
+    "app/Motion.test.tsx",
     "app/Picker.test.tsx",
     "app/Scenes.test.tsx",
     "app/Settings.test.tsx",
@@ -80,6 +83,20 @@ pub const WEB_FIXTURES: &[&str] = &[
 pub struct Open {
     pub line: usize,
     pub col: usize,
+    pub motion: bool,
+}
+
+fn names_motion(call: &CallExpression<'_>) -> bool {
+    let Some(Argument::ObjectExpression(options)) = call.arguments.get(1) else {
+        return false;
+    };
+    options.properties.iter().any(|property| match property {
+        ObjectPropertyKind::ObjectProperty(property) => property
+            .key
+            .static_name()
+            .is_some_and(|name| name == "reducedMotion"),
+        ObjectPropertyKind::SpreadProperty(_) => false,
+    })
 }
 
 pub fn opens(source: &str, kind: SourceType) -> Result<Vec<Open>, String> {
@@ -135,7 +152,11 @@ impl<'a> Visit<'a> for Finder<'_> {
         if matches!(&call.callee, Expression::Identifier(identifier) if self.names.contains(&identifier.name.as_str()))
         {
             let (line, col) = self.index.position(call.span().start as usize);
-            self.found.push(Open { line, col });
+            self.found.push(Open {
+                line,
+                col,
+                motion: names_motion(call),
+            });
         }
         walk::walk_call_expression(self, call);
     }
@@ -149,10 +170,15 @@ pub fn check_file(root: &Path, path: &Path) -> Result<Vec<String>> {
     let shown = relative(root, path);
     let source = fs::read_to_string(path).with_context(|| format!("reading {shown}"))?;
     let found = opens(&source, SourceType::from_path(path)?).map_err(anyhow::Error::msg)?;
-    if LIVE_TESTS.contains(&shown.as_str()) || WEB_FIXTURES.contains(&shown.as_str()) {
-        return Ok(Vec::new());
+    let mut problems: Vec<String> = found
+        .iter()
+        .filter(|open| !open.motion)
+        .map(|open| format!("{shown}:{}:{}: pass `reducedMotion` to open() (true, or false in a test that checks motion) so the run does not follow the machine's motion setting", open.line, open.col))
+        .collect();
+    if !LIVE_TESTS.contains(&shown.as_str()) && !WEB_FIXTURES.contains(&shown.as_str()) {
+        problems.extend(found.iter().map(|open| format!("{shown}:{}:{}: register the live app test in LIVE_TESTS to run it with an isolated daemon", open.line, open.col)));
     }
-    Ok(found.into_iter().map(|open| format!("{shown}:{}:{}: register the live app test in LIVE_TESTS to run it with an isolated daemon", open.line, open.col)).collect())
+    Ok(problems)
 }
 
 pub fn check(root: &Path) -> Result<Vec<String>> {

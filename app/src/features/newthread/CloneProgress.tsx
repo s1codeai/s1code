@@ -8,6 +8,7 @@ import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
 import { StatusLine } from "../../ui/Status";
 import { removeWorkspace } from "../sidebar/actions";
+import { LevelBar } from "../../ui/ContextBar";
 
 const stages: Record<ProjectCloneStage, () => string> = {
   connecting: () => t("clone.stage.connecting"),
@@ -58,9 +59,7 @@ export function CloneProgress(props: { project: ProjectView }) {
                 <Txt size="small" tone="3">{String(status().percent) + "%"}</Txt>
               </If>
             </View>
-            <View class="h-1 overflow-hidden rounded-full bg-surface-3">
-              <View class="h-full rounded-full bg-fg-3" style={{ width: `${status().percent ?? 0}%` }} />
-            </View>
+            <LevelBar share={(status().percent ?? 0) / 100} />
             <StatusLine reserve hint={status().stalled ? undefined : status().detail ?? undefined} />
           </If>
         </View>

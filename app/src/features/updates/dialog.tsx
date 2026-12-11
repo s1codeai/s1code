@@ -1,5 +1,6 @@
 import { computed, openUrl, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { layoutNext } from "../../ui/motion";
 import { watch } from "../../lib/reactive";
 import { joinParts, tn } from "../../i18n/format";
 import { checkUpdates, startUpdates, updateBusy, updates } from "../../store/updates";
@@ -188,9 +189,10 @@ export function UpdateDialogHost() {
                 <View class="items-start gap-1">
                   <Button
                     testID="updates-release-notes-toggle"
-                    icon={notesExpanded() ? "chevron-down" : "chevron-right"}
+                    icon="chevron-right"
+                    turned={notesExpanded()}
                     label={t("updates.releaseNotes")}
-                    onPress={() => notesExpanded.set(!notesExpanded())}
+                    onPress={() => { layoutNext(); notesExpanded.set(!notesExpanded()); }}
                   />
                   <If when={notesExpanded()}>
                     <Scroll class="max-h-[180px] w-full rounded-(--radius-box) border border-line-1 bg-surface-1" contentClass="p-2.5" testID="updates-release-notes">
@@ -208,7 +210,7 @@ export function UpdateDialogHost() {
       </If>
       <If when={skipped().length > 0}>
         <View class="items-start gap-1">
-          <Button testID="updates-skipped" icon={expanded() ? "chevron-down" : "chevron-right"} label={t("updates.skipped", { count: skipped().length })} onPress={() => expanded.set(!expanded())} />
+          <Button testID="updates-skipped" icon="chevron-right" turned={expanded()} label={t("updates.skipped", { count: skipped().length })} onPress={() => { layoutNext(); expanded.set(!expanded()); }} />
           <If when={expanded()}>
             <Each of={skipped()} key={(row) => row.envId}>{(row) => (
               <View class="gap-1 pl-2.5">

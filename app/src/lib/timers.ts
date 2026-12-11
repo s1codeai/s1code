@@ -5,6 +5,11 @@ export function nextFrame(run: () => void): void {
   cleanup(() => cancelAnimationFrame(id));
 }
 
+export function later(ms: number, run: () => void): () => void {
+  const id = setTimeout(run, ms);
+  return () => clearTimeout(id);
+}
+
 export function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);

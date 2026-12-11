@@ -1,11 +1,11 @@
 import { View } from "nsh";
+import { Spinner } from "./motion";
 
 export type GlyphKind = "idle" | "spin" | "plan" | "warning" | "ring" | "focus" | "destructive" | "success";
 
-const dots: Record<GlyphKind, string> = {
+const dots: Record<Exclude<GlyphKind, "spin">, string> = {
   plan: "size-2 rounded-sm bg-focus",
   idle: "size-1.5 rounded-full bg-dot",
-  spin: "size-[10px] rounded-full border-[1.5px] border-line-2 border-t-fg-2 animate-spin",
   warning: "size-1.5 rounded-full bg-warning",
   ring: "size-1.5 rounded-full border border-fg-4",
   focus: "size-1.5 rounded-full bg-focus opacity-90 group-hover:opacity-100",
@@ -15,8 +15,12 @@ const dots: Record<GlyphKind, string> = {
 
 export function Glyph(props: { kind: GlyphKind; label?: string; testID?: string }) {
   return (
-    <View testID={props.testID} accessibilityLabel={props.label} class="size-3.5 shrink-0 items-center justify-center">
-      <View class={dots[props.kind]} />
-    </View>
+    <If when={props.kind !== "spin" ? props.kind : undefined} else={<Spinner label={props.label} testID={props.testID} />}>
+      {(kind) => (
+        <View testID={props.testID} accessibilityLabel={props.label} class="size-3.5 shrink-0 items-center justify-center">
+          <View class={dots[kind()]} />
+        </View>
+      )}
+    </If>
   );
 }

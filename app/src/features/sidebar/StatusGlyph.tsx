@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Glyph, type GlyphKind } from "../../ui/Glyph";
-import { Icon } from "../../ui/Icon";
+import { Swap, type SwapKind } from "../../ui/motion";
 import type { RowState } from "./view";
 
 const states: Record<RowState, { glyph: GlyphKind | null; label: () => string }> = {
@@ -13,20 +13,28 @@ const states: Record<RowState, { glyph: GlyphKind | null; label: () => string }>
   done: { glyph: "idle", label: () => t("state.done") },
 };
 
+const arrivals: Record<GlyphKind | "none", SwapKind> = {
+  warning: "pop",
+  destructive: "pop",
+  focus: "pop",
+  plan: "pop",
+  success: "pop",
+  spin: "fade",
+  ring: "fade",
+  idle: "fade",
+  none: "fade",
+};
+
 export const stateLabel = (state: RowState) => states[state].label();
 
-export function StatusGlyph(props: { state: RowState; plan?: boolean; testID?: string }) {
+export function StatusGlyph(props: { state: RowState; plan?: boolean; identity?: string; testID?: string }) {
   const label = () => (props.plan ? t("sidebar.planReady") : stateLabel(props.state));
+  const kind = (): GlyphKind | null => (props.plan ? "plan" : states[props.state].glyph);
   return (
-    <If
-      when={props.plan ? "plan" : states[props.state].glyph}
-      else={
-        <View testID={props.testID} accessibilityLabel={label()} class="size-3.5 shrink-0 items-center justify-center">
-          <Icon name="loader" size={14} tone="focus" />
-        </View>
-      }
-    >
-      {(kind) => <Glyph kind={kind()} label={label()} testID={props.testID} />}
-    </If>
+    <Swap value={kind() ?? "none"} identity={props.identity} kind={(next) => arrivals[next as GlyphKind | "none"]}>
+      <If when={kind()} else={<View testID={props.testID} accessibilityLabel={label()} class="size-3.5 shrink-0" />}>
+        {(glyph) => <Glyph kind={glyph()} label={label()} testID={props.testID} />}
+      </If>
+    </Swap>
   );
 }

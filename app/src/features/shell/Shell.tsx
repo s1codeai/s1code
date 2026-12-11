@@ -3,6 +3,7 @@ import { UpdateResults } from "../updates/SidebarUpdate";
 import { keymap, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
+import { trackSettling } from "./settling";
 import { shortcuts } from "../../shared/shortcuts";
 import { columnWidth, composerOverhang, isCompact, isNarrow, isWide, readingGutter } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
@@ -59,6 +60,7 @@ import { trackAutoPull } from "../workbench/gitFlow";
 import { trackDiffDefaults } from "../workbench/diff";
 import { trackProactivePanels } from "../workbench/proactivePanels";
 import { WaitingBanner } from "../workbench/WaitingBanner";
+import { ownInput } from "../../lib/input";
 
 const DETAILS_TOP = 44;
 const DETAILS_BOTTOM = 12;
@@ -101,6 +103,7 @@ function Main() {
 }
 
 export function Shell() {
+  trackSettling();
   trackPlace();
   trackGit();
   trackAutoPull();
@@ -213,7 +216,7 @@ function WideContent() {
 
 function Workspace() {
   return (
-    <View testID="shell" class="flex-1 flex-row bg-background">
+    <View testID="shell" class="flex-1 flex-row bg-background" {...ownInput}>
       <If when={!isNarrow()} else={<WorkspaceContent />}>
         <LeadingSplit
           testID="sidebar-split"

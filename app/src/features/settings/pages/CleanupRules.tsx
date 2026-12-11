@@ -1,5 +1,6 @@
 import { effect, signal } from "nsh";
 import { t } from "nsh/i18n";
+import { layoutNext } from "../../../ui/motion";
 import { isOnline, settingsIn } from "../../../store/session";
 import { saveWorktreeCleanup } from "../../../store/worktrees";
 import type { ActionResult, WorktreeKeepWhen } from "../../../store/types";
@@ -99,8 +100,8 @@ export function CleanupRules(props: { envId: string; busy: boolean; run: () => v
         value={rules().storageBudgetGb} disabled={disabled()}
         save={(storageBudgetGb) => saveWorktreeCleanup(props.envId, { storageBudgetGb })} />
       <SettingRow title={t("worktree.cleanup.advanced")}>
-        <IconButton icon={advanced() ? "chevron-down" : "chevron-right"} testID="worktree-cleanup-advanced"
-          label={t("worktree.cleanup.advanced")} selected={advanced()} onPress={() => advanced.update((open) => !open)} />
+        <IconButton icon="chevron-right" turned={advanced()} testID="worktree-cleanup-advanced"
+          label={t("worktree.cleanup.advanced")} selected={advanced()} onPress={() => { layoutNext(); advanced.update((open) => !open); }} />
       </SettingRow>
       <If when={advanced()}>
         <RetentionRule label={t("worktree.cleanup.afterSettledDays")} unit="days" fieldTestID="worktree-cleanup-settled-days"

@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 for (const locale of ["en", "zh-CN"]) {
   test(`switch and create branches in ${locale}`, async () => {
     const english = locale === "en";
-    const app = await open("../App.tsx", {
+    const app = await open("../App.tsx", { reducedMotion: true,
       platform: "macos",
       width: english ? 1280 : 860,
       height: english ? 800 : 760,

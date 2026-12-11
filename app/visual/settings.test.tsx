@@ -14,7 +14,7 @@ async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Pro
 
 for (const locale of ["en", "zh-CN"]) {
   test(`source control discovery in ${locale}`, async () => {
-    const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale } });
+    const app = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 860, storage: { locale } });
     await app.waitFor("id:sidebar", { timeout: 20000 });
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-source-control");
@@ -40,7 +40,7 @@ for (const locale of ["en", "zh-CN"]) {
   }, 30000);
 
   test(`provider overview, setup, and model tiers in ${locale}`, async () => {
-    const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale } });
+    const app = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 860, storage: { locale } });
     const name = locale === "en" ? "Codex Work" : "Codex Studio";
     const id = locale === "en" ? "codex_work" : "codex_studio";
     await app.waitFor("id:sidebar", { timeout: 20000 });
@@ -103,7 +103,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 for (const locale of ["en", "zh-CN"]) {
   test(`ACP Registry and custom command in ${locale}`, async () => {
-    const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale } });
+    const app = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 860, storage: { locale } });
     await app.setColorScheme("light");
     await app.waitFor("id:sidebar", { timeout: 20000 });
     await app.press("id:nav-settings");
@@ -126,7 +126,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 for (const locale of ["en", "zh-CN"]) {
   test(`environment map and list in ${locale}`, async () => {
-    const app = await open("../EnvironmentHarness.tsx", { width: 1200, height: 860, storage: { locale } });
+    const app = await open("../EnvironmentHarness.tsx", { reducedMotion: true, width: 1200, height: 860, storage: { locale } });
     await app.waitFor("id:env-map");
     await app.press("id:env-map-node-build");
     await app.waitFor("id:env-map-details >> id:env-diagnosis-build");
@@ -144,7 +144,7 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 test("live settings pages", async () => {
-  const app = await open("../App.tsx", { width: 1200, height: 860, storage: {} });
+  const app = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 860, storage: {} });
   if (!(await capture(app, "00-launch"))) return;
   await app.waitFor("id:sidebar", { timeout: 20000 });
   await app.press("id:nav-settings");
@@ -174,7 +174,7 @@ test("live settings pages", async () => {
 }, 180000);
 
 test("a disabled provider explains why an existing chat cannot continue", async () => {
-  const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale: "en" } });
+  const app = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 860, storage: { locale: "en" } });
   await app.waitFor("id:sidebar >> text:Fix the flaky parser test", { timeout: 20000 });
   await app.press("id:sidebar >> text:Fix the flaky parser test");
   await app.type("id:composer-input", "Check the parser again");
@@ -184,7 +184,7 @@ test("a disabled provider explains why an existing chat cannot continue", async 
 }, 60000);
 
 test("Git settings and commands precede matching conversation titles in search", async () => {
-  const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale: "en" } });
+  const app = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 860, storage: { locale: "en" } });
   const collision = "git github branch commit conversation 16";
   await app.waitFor(`id:sidebar >> text:${collision}`);
   await app.press(`id:sidebar >> text:${collision}`);

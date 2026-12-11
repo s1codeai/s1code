@@ -9,7 +9,8 @@ import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { isExpanded, toggleExpanded } from "./expanded";
+import { isExpanded, toggleExpanded, toggleGroup, userToggled } from "./expanded";
+import { Reveal } from "../../ui/motion";
 import { openFileInWorkbench } from "../../shared/panes";
 import { answerSummary } from "../composer/questions";
 import { activeItem, describeItem, exploredSummary, type StepText } from "./describe";
@@ -292,6 +293,8 @@ export function ItemStep(props: { itemId: string; nested: boolean; tail: boolean
         const key = () => itemKey(props.itemId);
         const open = () => isProviderFailure(current()) !== isExpanded(scope.threadId(), key());
         const text = () => alive(describeItem(current(), approval(), open()), props.tail);
+        const shown = () => open() && text().expandable;
+        const animate = userToggled(scope.threadId, key, shown);
         return (
           <View class="relative w-full">
             <If when={props.nested}>
@@ -302,12 +305,10 @@ export function ItemStep(props: { itemId: string; nested: boolean; tail: boolean
               icon={stepIcons[current().kind](current())}
               text={text()}
               revealObject
-              open={open() && text().expandable}
+              open={shown()}
               onToggle={text().expandable ? () => toggleExpanded(scope.threadId(), key()) : undefined}
             />
-            <If when={open() && text().expandable}>
-              <Detail value={current()} />
-            </If>
+            <Reveal open={shown()} animate={animate()} content={<Detail value={current()} />} />
           </View>
         );
       }}
@@ -330,7 +331,7 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
         icon={icon()}
         text={props.open ? { verb: t("explore.tools"), live: false, expandable: true } : alive(exploredSummary(values(), approval()), props.tail)}
         open={props.open}
-        onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
+        onToggle={() => toggleGroup(scope.threadId(), props.rowKey)}
       />
       <If when={!props.open}><ViewedImages itemIds={props.itemIds} /></If>
     </View>
@@ -351,7 +352,7 @@ export function WorkedStep(props: { rowKey: string; durationMs: number; arriving
           testID={scopedTestId(scope, "worked")}
           text={{ verb: t("step.worked"), object: formatDuration(props.durationMs), live: false, expandable: true }}
           open={props.open}
-          onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
+          onToggle={() => toggleGroup(scope.threadId(), props.rowKey)}
         />
       </View>
       <If when={!props.open}><ViewedImages itemIds={props.itemIds} /></If>

@@ -1,5 +1,6 @@
 import { computed, effect, List, signal, untracked, View, type ListRef } from "nsh";
 import { t } from "nsh/i18n";
+import { Pop } from "../../ui/motion";
 import { EdgeFade } from "./EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
 import { columnWidth, isNarrow } from "../../ui/layout";
@@ -21,7 +22,7 @@ type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
 
 const pinSlack = 32;
 
-function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
+function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (key: string) => boolean) {
   let last = untracked(row);
   const as = <K extends Row["kind"]>() => {
     const value = row();
@@ -32,7 +33,7 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
     case "worktreeSetup":
       return <WorktreeSetup />;
     case "bubble":
-      return <Bubble itemId={as<"bubble">().itemId} />;
+      return <Bubble itemId={as<"bubble">().itemId} rowKey={as<"bubble">().key} fresh={fresh} />;
     case "worked":
       return <WorkedStep rowKey={as<"worked">().key} itemIds={as<"worked">().itemIds} durationMs={as<"worked">().durationMs} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
     case "delegation":
@@ -56,7 +57,7 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
   }
 }
 
-function RowView(props: { scope: ThreadScope; row: () => Row; gutter: number }) {
+function RowView(props: { scope: ThreadScope; row: () => Row; gutter: number; fresh: (key: string) => boolean }) {
   const kind = computed<Row["kind"]>((previous) => props.row()?.kind ?? previous ?? "working");
   const gap = computed<Gap>((previous) => props.row()?.gap ?? previous ?? 0);
   return (
@@ -64,7 +65,7 @@ function RowView(props: { scope: ThreadScope; row: () => Row; gutter: number }) 
       class="w-full self-center"
       style={{ maxWidth: columnWidth, paddingHorizontal: props.gutter, paddingTop: gap() }}
     >
-      {() => rowBody(props.scope, kind(), props.row)}
+      {() => rowBody(props.scope, kind(), props.row, props.fresh)}
     </View>
   );
 }
@@ -93,6 +94,16 @@ export function Conversation(props: { gutter: number }) {
     return timeline;
   });
   const anchors = computed(() => anchorsOf(rows()));
+  const bubbleKeys = () => untracked(rows).filter((row) => row.kind === "bubble").map((row) => row.key);
+  let sent = { thread: untracked(scope.threadId), loaded: untracked(rows).length > 0, keys: new Set(bubbleKeys()) };
+  watch(() => [scope.threadId(), rows()] as const, ([thread, list]) => {
+    if (thread !== sent.thread || !sent.loaded) sent = { thread, loaded: list.length > 0, keys: new Set(bubbleKeys()) };
+  });
+  const fresh = (key: string) => {
+    if (untracked(scope.threadId) !== sent.thread || !sent.loaded || sent.keys.has(key)) return false;
+    sent.keys.add(key);
+    return key === bubbleKeys().at(-1);
+  };
   const visible = signal<{ first: number; last: number }>({ first: 0, last: 0 });
   const away = signal(false);
   const above = signal(false);
@@ -192,7 +203,7 @@ export function Conversation(props: { gutter: number }) {
         contentClass="pt-4 pb-6"
         class="flex-1"
       >
-        {(row) => <RowView scope={scope} row={row} gutter={props.gutter} />}
+        {(row) => <RowView scope={scope} row={row} gutter={props.gutter} fresh={fresh} />}
       </List>
       <EdgeFade edge="top" visible={above()} testID={scopedTestId(scope, "fade-top")} />
       <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
@@ -201,6 +212,7 @@ export function Conversation(props: { gutter: number }) {
       </If>
       <If when={away()}>
         <View class="absolute inset-x-0 bottom-2 z-20 items-center" style={{ pointerEvents: "box-none" }}>
+          <Pop>
           <FloatingIconButton
             icon="arrow-down"
             iconSize={16}
@@ -212,6 +224,7 @@ export function Conversation(props: { gutter: number }) {
             }}
             testID={scopedTestId(scope, "scroll-bottom")}
           />
+          </Pop>
         </View>
       </If>
     </View>

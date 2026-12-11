@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { wide } from "./LiveTestKit";
 
 test("copy buttons confirm in place and repeated copies replace one toast", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.hover("id:copy-answer");
   await app.press("id:copy-answer");
@@ -21,7 +21,7 @@ test("copy buttons confirm in place and repeated copies replace one toast", asyn
 });
 
 test("icon-only buttons and menu triggers show their label as a tooltip", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.hover("id:plus-menu");
   await app.waitFor("text:Add");
@@ -31,7 +31,7 @@ test("icon-only buttons and menu triggers show their label as a tooltip", async 
 });
 
 test("settings save without a toast and a rejected value shows an error toast", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("id:nav-search");
   await app.keyboard.press("mod+k");
   await app.waitFor("id:search-dialog");
@@ -55,7 +55,7 @@ test("settings save without a toast and a rejected value shows an error toast", 
 });
 
 test("a toast stays visible over an open dialog and Escape closes the dialog first", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.rightClick("id:sidebar >> text:fix parser");
   await app.press("id:thread-menu-copy");
@@ -69,7 +69,7 @@ test("a toast stays visible over an open dialog and Escape closes the dialog fir
 });
 
 test("the About page copies diagnostics in place", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("id:sidebar", { timeout: 10000 });
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
@@ -81,7 +81,7 @@ test("the About page copies diagnostics in place", async () => {
 });
 
 test("a toast dismissed while hovered does not pause the next one", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.rightClick("id:sidebar >> text:fix parser");
   await app.press("id:thread-menu-copy");
@@ -98,7 +98,7 @@ test("a toast dismissed while hovered does not pause the next one", async () => 
 });
 
 test("a workbench tab hides its tooltip while its close button or context menu is in use", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.keyboard.press("mod+shift+f");
   await app.waitFor("id:file-dir-src");

@@ -2,6 +2,7 @@ import { type JSX } from "nsh";
 import { Popover as BasePopover } from "nsh/base";
 import { popupMargin } from "./layout";
 import { floating } from "./styles";
+import { ease } from "./motion";
 
 export type PopoverProps = {
   open: boolean;
@@ -23,9 +24,9 @@ export function Popover(props: PopoverProps) {
       offset={props.offset ?? 8}
       margin={popupMargin()}
       trigger={props.trigger}
-      popupClass={`overflow-hidden rounded-(--radius-menu) ${floating} shadow-lg transition-all duration-100`}
-      popupStartingClass="opacity-0 translate-y-1"
-      popupEndingClass="opacity-0"
+      popupClass={`overflow-hidden rounded-(--radius-menu) ${floating} shadow-lg transition ${ease.snap}`}
+      popupStartingClass="opacity-0 scale-[0.97]"
+      popupEndingClass="opacity-0 scale-[0.99]"
     >
       {props.children}
     </BasePopover>

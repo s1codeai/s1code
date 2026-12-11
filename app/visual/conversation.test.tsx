@@ -15,7 +15,7 @@ for (const size of sizes) {
   for (const theme of ["light", "dark"]) {
     for (const lang of locales) {
       test(`conversation ${size.tier} ${theme} ${lang}`, async () => {
-        const app = await open("../App.tsx", {
+        const app = await open("../App.tsx", { reducedMotion: true,
           width: size.width,
           height: size.height,
           storage: { theme, locale: lang },

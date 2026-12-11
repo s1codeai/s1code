@@ -1,6 +1,7 @@
 import { View, type JSX } from "nsh";
 import { Sheet as BaseSheet } from "nsh/base";
 import { DialogToasts } from "./Toast";
+import { ownInput } from "../lib/input";
 
 export type SheetProps = {
   open: boolean;
@@ -36,7 +37,7 @@ export function Sheet(props: SheetProps) {
           : "h-full w-[84%] max-w-[300px] bg-sidebar shadow-xl"
       }
     >
-      <View testID={props.testID} class="min-h-0 flex-col" classList={{ "flex-1 h-full": side() === "left" }}>
+      <View testID={props.testID} class="min-h-0 flex-col" classList={{ "flex-1 h-full": side() === "left" }} {...ownInput}>
         {props.children}
       </View>
       <If when={props.open}><DialogToasts /></If>

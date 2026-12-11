@@ -1,0 +1,37 @@
+import { expect, open, test } from "nsh/test";
+
+test("notices, reveals and swaps land in their end state with motion on", async () => {
+  const app = await open("./MotionHarness.tsx", { reducedMotion: false, clock: {}, width: 480, height: 420 });
+  await app.waitFor("id:toggle-notice");
+  await app.press("id:toggle-notice");
+  await app.waitFor("id:notice >> text:Branch changed from main");
+  await app.clock?.runFor(1000);
+  expect(app.shows("id:notice")).toBe(true);
+  await app.press("id:toggle-notice");
+  await app.clock?.runFor(1000);
+  await app.waitFor("id:notice", { state: "gone" });
+  await app.press("id:toggle-details");
+  await app.waitFor("id:details");
+  await app.press("id:toggle-details");
+  await app.clock?.runFor(1000);
+  await app.waitFor("id:details", { state: "gone" });
+  await app.press("id:bump");
+  await app.clock?.runFor(1000);
+  await app.waitUntil(() => app.texts().includes("1"));
+  expect(app.shows("id:count")).toBe(true);
+});
+
+test("the sidebar drops a press on a row something else just moved, and only for a moment", async () => {
+  const app = await open("./ShiftHarness.tsx", { reducedMotion: true, clock: {}, width: 420, height: 360 });
+  await app.waitFor("id:row-a");
+  await app.clock?.runFor(1100);
+  await app.press("id:row-a");
+  expect(app.texts()).not.toContain("a");
+  await app.clock?.runFor(500);
+  await app.press("id:row-a");
+  await app.waitUntil(() => app.texts().includes("a"));
+  await app.clock?.runFor(600);
+  await app.press("id:shuffle");
+  await app.press("id:row-c");
+  await app.waitUntil(() => app.texts().includes("c"));
+});

@@ -260,7 +260,8 @@ function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
   return (
     <View class="group h-5 w-full min-w-0 flex-row items-center gap-1 px-2 hover:bg-surface-1" testID={`diff-file-${props.file.path}`}>
       <IconButton
-        icon={props.file.collapsed ? "chevron-right" : "chevron-down"}
+        icon="chevron-right"
+        turned={!props.file.collapsed}
         size={20} iconSize={14} tip label={label()} onPress={props.onToggle}
         testID={`diff-file-toggle-${props.file.path}`}
       />

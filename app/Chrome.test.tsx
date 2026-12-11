@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
 
 test("the window controls collapse the sidebar into the top bar and remember it", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.count("id:window-controls")).toBe(1);
   expect(app.shows("id:sidebar >> id:window-logo")).toBe(true);
@@ -35,7 +35,7 @@ test("the window controls collapse the sidebar into the top bar and remember it"
 });
 
 test("a sidebar at its minimum width keeps the full wordmark beside the window controls", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { "sidebar.width": "120" } });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { "sidebar.width": "120" } });
   await app.waitFor("id:toggle-sidebar");
   await app.waitUntil(() => app.layout("id:sidebar")?.width === 240);
   expect(app.shows("id:window-logo >> text:Code")).toBe(true);
@@ -47,14 +47,14 @@ test("a sidebar at its minimum width keeps the full wordmark beside the window c
 });
 
 test("a collapsed sidebar stays collapsed after a relaunch", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { "sidebar.collapsed": "1" } });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { "sidebar.collapsed": "1" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.waitFor("id:sidebar", { state: "gone" });
   expect(app.count("id:window-logo")).toBe(0);
 });
 
 test("the narrow layout opens and closes the drawer with the sidebar toggle", async () => {
-  const app = await open("./App.tsx", { width: 420, height: 820, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 420, height: 820, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:open-drawer");
   await app.waitFor("id:sidebar");
@@ -63,7 +63,7 @@ test("the narrow layout opens and closes the drawer with the sidebar toggle", as
 });
 
 test("settings shows the logo without history controls", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:sidebar", { timeout: 10000 });
   const homeLogo = app.layout("id:window-logo");
   await app.keyboard.press("mod+,");
@@ -80,7 +80,7 @@ test("settings shows the logo without history controls", async () => {
 
 test("title bars clear the macOS window controls in the frame they mount", async () => {
   const modules = { "nsh/desktop": { titleBar: { height: 40, left: 78, right: 0 } } };
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {}, modules });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {}, modules });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   const logo = app.layout("id:window-logo");
   expect(logo?.x).toBe(86);
@@ -98,7 +98,7 @@ test("title bars clear the macOS window controls in the frame they mount", async
 
 test("title bars clear the Windows caption buttons only where they meet the right edge", async () => {
   const modules = { "nsh/desktop": { titleBar: { height: 40, left: 0, right: 138 } } };
-  const app = await open("./App.tsx", { ...wide, platform: "windows", storage: {}, modules });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "windows", storage: {}, modules });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   const end = (id: string) => {
     const box = app.layout(`id:${id}`);
@@ -114,7 +114,7 @@ test("title bars clear the Windows caption buttons only where they meet the righ
 });
 
 test("the title opens the thread menu on right click and the topbar shows icon-only pane toggles", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.rightClick("id:thread-title");
   await app.waitFor("id:thread-menu-rename");
@@ -129,7 +129,7 @@ test("the title opens the thread menu on right click and the topbar shows icon-o
 });
 
 test("the narrow drawer keeps every thread action on its row menu", async () => {
-  const app = await open("./App.tsx", { width: 420, height: 820, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 420, height: 820, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:open-drawer");
   await app.waitFor("id:sidebar");
@@ -141,7 +141,7 @@ test("the narrow drawer keeps every thread action on its row menu", async () => 
 });
 
 test("the title shows a static environment icon and the details card opens the environment menu", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { "details-card": "0" } });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { "details-card": "0" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:thread-env")).toBe(true);
   expect(app.texts()).not.toContain("This Mac");
@@ -161,7 +161,7 @@ test("the title shows a static environment icon and the details card opens the e
 });
 
 test("the window chrome is translated", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale: "zh-CN", "details-card": "0" } });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale: "zh-CN", "details-card": "0" } });
   await app.waitFor("text:fix parser", { timeout: 10000 });
   expect(app.texts()).not.toContain("本机");
   await app.rightClick("id:thread-title");

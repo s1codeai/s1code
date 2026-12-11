@@ -3,6 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { Kbd } from "./Kbd";
+import { ease, Spinner, Swap } from "./motion";
 import { isNarrow } from "./layout";
 import { classes, focusRing } from "./styles";
 import { Txt } from "./Txt";
@@ -19,6 +20,7 @@ export type ButtonProps = {
   disabled?: boolean;
   selected?: boolean;
   busy?: boolean;
+  turned?: boolean;
   buttonRef?: (button: ViewRef) => void;
   testID?: string;
   accessibilityLabel?: string;
@@ -35,6 +37,7 @@ const looks: Record<ButtonVariant, string> = {
 export function Button(props: ButtonProps) {
   const variant = () => props.variant ?? "ghost";
   const filled = () => variant() === "solid" || variant() === "danger";
+  const overlaid = () => props.busy === true && !props.icon;
   return (
     <BaseButton
       testID={props.testID}
@@ -53,11 +56,28 @@ export function Button(props: ButtonProps) {
       }}
     >
       <If when={props.icon}>
-        {(name) => <Icon name={name()} size={14} tone={filled() ? "on-ink" : "3"} hoverTone={filled() ? undefined : "1"} />}
+        {(name) => (
+          <Swap value={props.busy ? "busy" : name()} kind={(next) => (next === "busy" ? "fade" : "pop")}>
+            <If when={!props.busy} else={<Spinner tone={filled() ? "on-ink" : "3"} />}>
+              <View class={`transition-transform ${ease.snap}`} classList={{ "rotate-90": props.turned === true }}>
+                <Icon name={name()} size={14} tone={filled() ? "on-ink" : "3"} hoverTone={filled() ? undefined : "1"} />
+              </View>
+            </If>
+          </Swap>
+        )}
       </If>
-      <Txt shrink={props.wrap} weight={filled() ? "medium" : "normal"} tone={filled() ? "on-ink" : "2"} hoverTone={filled() ? undefined : "1"}>
-        {props.label}
-      </Txt>
+      <View class="relative items-center justify-center" classList={{ "min-w-0 shrink": props.wrap === true }}>
+        <View class="transition-opacity duration-100" classList={{ "opacity-0": overlaid(), "min-w-0 shrink": props.wrap === true }}>
+          <Txt shrink={props.wrap} weight={filled() ? "medium" : "normal"} tone={filled() ? "on-ink" : "2"} hoverTone={filled() ? undefined : "1"}>
+            {props.label}
+          </Txt>
+        </View>
+        <If when={overlaid()}>
+          <View class="absolute inset-0 items-center justify-center">
+            <Spinner tone={filled() ? "on-ink" : "3"} />
+          </View>
+        </If>
+      </View>
       {props.trailing}
       <If when={isNarrow() ? undefined : props.keys}>
         {(keys) => <View class="-mr-1 pl-0.5"><Kbd keys={keys()} tone={filled() ? "on-ink" : "default"} /></View>}

@@ -9,7 +9,8 @@ import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
 import { agentName } from "../../shared/names";
-import { isExpanded, toggleExpanded } from "./expanded";
+import { isExpanded, toggleExpanded, toggleGroup } from "./expanded";
+import { Chevron, layoutNext } from "../../ui/motion";
 import { openSideChat } from "../../shared/panes";
 import { childFor, childStatus, delegationStatus, type SubagentStatus } from "./describe";
 import { resultPreview } from "./preview";
@@ -68,6 +69,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   const navigate = () => {
     const id = threadId();
     if (!id) {
+      layoutNext();
       if (props.rowKey) toggleExpanded(scope.threadId(), props.rowKey);
       else localOpen.update((open) => !open);
       return;
@@ -84,10 +86,6 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   const statusTone = () => {
     if (status() === "waiting") return "warning";
     return label().tone === "destructive" ? "destructive" : "3";
-  };
-  const disclosure = () => {
-    if (threadId()) return "arrow-right";
-    return expanded() ? "chevron-down" : "chevron-right";
   };
   const timestamp = () => child()?.delegationResult?.completedAt ?? props.value?.updatedAt ?? child()?.updatedAt;
   return (
@@ -124,7 +122,9 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
       </View>
       <View class="h-9 w-3 shrink-0 items-center justify-center">
         <If when={interactive()}>
-          <Icon name={disclosure()} size={12} tone="4" />
+          <If when={threadId()} else={<Chevron open={expanded()} small tone="4" />}>
+            <Icon name="arrow-right" size={12} tone="4" />
+          </If>
         </If>
       </View>
     </View>
@@ -152,7 +152,7 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
       accessibilityLabel={props.open ? title() : joinParts([title(), progress()])}
       accessibilityState={{ expanded: props.open }}
       class={`min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-md py-1 pr-2 ${focusRing}`}
-      onPress={() => toggleExpanded(scope.threadId(), props.rowKey)}
+      onPress={() => toggleGroup(scope.threadId(), props.rowKey)}
     >
       <View class="relative size-6 shrink-0 items-center justify-center">
         <If when={props.open} else={
@@ -173,7 +173,7 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
           <Txt size="small" tone="3" lines={1} shrink>{progress()}</Txt>
         </If>
       </View>
-      <Icon name={props.open ? "chevron-down" : "chevron-right"} size={12} tone="4" />
+      <Chevron open={props.open} small tone="4" />
     </View>
   );
 }
