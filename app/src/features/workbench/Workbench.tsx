@@ -5,7 +5,7 @@ import { currentThread, openThread } from "../../store/selection";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
-import { columnWidth, composerOverhang, readingGutter } from "../../ui/layout";
+import { columnWidth, composerOverhang, isNarrow, readingGutter } from "../../ui/layout";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { PanelTab } from "../../ui/PanelTab";
 import { Pressable } from "../../ui/Pressable";
@@ -31,6 +31,7 @@ import {
   workbenchPanes,
   type WorkbenchPane,
 } from "../../shared/panes";
+import { sidebarCollapsed } from "../sidebar/view";
 import { Conversation } from "../thread/Conversation";
 import { sideScope, ThreadScopeContext } from "../thread/scope";
 import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, bringToMainChat, paneThread, sideChatAnswer, type LauncherKind } from "./actions";
@@ -167,7 +168,7 @@ function LaunchItems(props: { testPrefix: string }) {
 function Strip() {
   return (
     <View class="shrink-0 border-b border-line-1">
-      <TitleBar>
+      <TitleBar left={isNarrow() || (workbenchIsMaximized() && sidebarCollapsed())} right>
         <Scroll horizontal class="min-w-0 flex-1" contentClass="flex-row items-center gap-0.5" scrollbar={false}>
           <Each of={workbenchPanes()} key={(pane) => pane.id}>
             {(pane) => (

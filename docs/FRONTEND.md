@@ -263,7 +263,7 @@ Git 工作区的新对话页显示运行位置和基准 ref。未发送的草稿
 
 - 窗口宽度小于 600px 时，`ui/Menu` 改用 `Sheet` 呈现。NSH 的 `Menu` 只在手机形态才变成底部抽屉，不看窗口宽度。
 - `ToastStack` 必须给宽度（`w-full`），否则提示条宽度为 0。
-- `TitleBar` 的 padding 写在内层 `View` 上；写在 `TitleBar` 本身会覆盖它给窗口按钮留的避让。
+- `ui/TitleBar` 自己给窗口按钮留避让：调用方用 `left`、`right` 声明这条标题栏是否贴着窗口左、右缘，避让宽度在渲染时同步取自 `titleBar()`。NSH 0.9.0 及以前的 `nsh/base` `TitleBar` 要等异步测量才知道自己在窗口里的位置，挂载后的第一帧一律按贴着窗口左缘算避让，于是侧栏标题栏右移 8pt、主区顶栏与工作台标签条右移一个红绿灯宽度，下一帧才归位，进出设置页时左上角会闪一下。上游已在 v0.9.0 之后的 longbridge/nsh#5297 改为同一批次内测量；升级到包含它的版本、确认进出设置不再闪之后，改回直接包一层 `nsh/base` 的 `TitleBar`，去掉 `left`、`right`。padding 写在内层 `View` 上，外层的 padding 就是这份避让。
 
 ### 8.2 领域组件（`src/features/`）
 

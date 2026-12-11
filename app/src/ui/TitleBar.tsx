@@ -1,19 +1,50 @@
-import { View, type JSX } from "nsh";
-import { TitleBar as BaseTitleBar } from "nsh/base";
+import { reduceMotion, untracked, View, type JSX, type ViewRef } from "nsh";
+import { titleBar } from "nsh/desktop";
+import { watch } from "../lib/reactive";
 import { InlineInput } from "./InlineInput";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 
-export function TitleBar(props: { children?: JSX.Element; sidebar?: boolean }) {
+const SIDEBAR_GUTTER = 8;
+const MAKE_ROOM = { type: "easeOut", duration: 180 } as const;
+
+type TitleBarProps = {
+  children?: JSX.Element;
+  sidebar?: boolean;
+  left: boolean;
+  right: boolean;
+};
+
+export function TitleBar(props: TitleBarProps) {
+  let bar: ViewRef | undefined;
+  const gutter = () => (props.sidebar ? SIDEBAR_GUTTER : 0);
+  const clearance = (controls: number, meets: boolean) => (meets ? Math.max(controls - gutter(), 0) : 0);
+  let shown = untracked(titleBar);
+  watch(titleBar, (area) => {
+    const before = shown;
+    shown = area;
+    const moved = area.left !== before.left || area.right !== before.right;
+    if (moved && area.height === before.height && !reduceMotion()) bar?.animateLayout(MAKE_ROOM);
+  });
   return (
-    <BaseTitleBar class="shrink-0" classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}>
+    <View
+      ref={(view) => { bar = view; }}
+      desktop={{ windowDrag: true }}
+      class="shrink-0 flex-row items-center"
+      classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}
+      style={{
+        minHeight: titleBar().height,
+        paddingLeft: clearance(titleBar().left, props.left),
+        paddingRight: clearance(titleBar().right, props.right),
+      }}
+    >
       <View
         class="h-full w-full flex-1 flex-row items-center gap-1"
         classList={{ "px-2": !props.sidebar, "pl-2 pr-0.5": props.sidebar === true }}
       >
         {props.children}
       </View>
-    </BaseTitleBar>
+    </View>
   );
 }
 
