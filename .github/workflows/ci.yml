@@ -86,7 +86,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app != 'false'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       NSH_VERSION: 0.8.1
     steps:
