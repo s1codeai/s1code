@@ -70,10 +70,10 @@ mod tests {
 
     #[test]
     fn dropped_file_urls_become_paths() {
-        assert_eq!(
-            path_from_uri("file:///tmp/Shot%201.png"),
-            Some(std::path::PathBuf::from("/tmp/Shot 1.png"))
-        );
+        let path = std::env::temp_dir().join("Shot 1.png");
+        let uri = url::Url::from_file_path(&path).unwrap().to_string();
+        assert!(uri.contains("Shot%201.png"), "{uri}");
+        assert_eq!(path_from_uri(&uri), Some(path));
         assert_eq!(path_from_uri("https://example.com/a.png"), None);
     }
 }
