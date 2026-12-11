@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::LazyLock;
 
+use regex::Regex;
 use s1_protocol::task::BackgroundKind;
 use s1_provider::BackgroundTask;
 use s1_provider::json::{owned_text_of, text_of};
@@ -94,7 +96,7 @@ impl Roster {
     }
 
     pub fn observe(&mut self, kind: &str, frame: &Value, idle: bool, now: i64) -> bool {
-        let scheduled = self.scheduled_for.is_some();
+        let scheduled = self.scheduled_for;
         match kind {
             "assistant" => self.on_assistant(frame),
             "user" => self.schedule_result(frame),
@@ -117,7 +119,7 @@ impl Roster {
             }
             _ => {}
         }
-        scheduled != self.scheduled_for.is_some()
+        scheduled != self.scheduled_for
     }
 
     fn schedule_result(&mut self, frame: &Value) {
@@ -171,14 +173,16 @@ impl Roster {
                 let task_id = owned_text_of(entry, "task_id")?;
                 let earlier = previous.iter().find(|task| task.task_id == task_id);
                 let tool = self.task_tools.get(&task_id).cloned();
+                let kind = self.kind_of(&task_id, tool.as_deref());
+                let command = earlier
+                    .and_then(|task| task.command.clone())
+                    .or_else(|| tool.and_then(|tool| self.commands.get(&tool).cloned()));
                 Some(BackgroundTask {
-                    kind: self.kind_of(&task_id, tool.as_deref()),
+                    kind,
                     description: owned_text_of(entry, "description")
                         .or_else(|| earlier.and_then(|task| task.description.clone())),
-                    command: earlier
-                        .and_then(|task| task.command.clone())
-                        .or_else(|| tool.and_then(|tool| self.commands.get(&tool).cloned())),
-                    auto_awaited: earlier.is_some_and(|task| task.auto_awaited),
+                    auto_awaited: auto_awaited(kind, command.as_deref(), earlier),
+                    command,
                     scheduled_at: None,
                     task_id,
                 })
@@ -206,15 +210,7 @@ impl Roster {
             .as_ref()
             .and_then(|tool| self.commands.get(tool).cloned());
         let earlier = self.tasks.iter().position(|task| task.task_id == task_id);
-        let auto_awaited = match earlier.map(|index| &self.tasks[index]) {
-            Some(task) => {
-                task.auto_awaited
-                    || (kind == BackgroundKind::Monitor && task.kind != BackgroundKind::Monitor)
-            }
-            None => {
-                kind == BackgroundKind::Monitor || command.as_deref().is_some_and(is_sleep_timer)
-            }
-        };
+        let auto_awaited = auto_awaited(kind, command.as_deref(), earlier.map(|i| &self.tasks[i]));
         let task = BackgroundTask {
             task_id,
             kind,
@@ -241,93 +237,82 @@ impl Roster {
     }
 }
 
-fn sleep_duration(word: &str) -> bool {
-    let unquoted = word
-        .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .or_else(|| {
-            word.strip_prefix('\'')
-                .and_then(|rest| rest.strip_suffix('\''))
-        })
-        .unwrap_or(word);
-    let literal = |text: &str| {
-        let text = text.strip_prefix('.').unwrap_or(text);
-        text.chars().next().is_some_and(|c| c.is_ascii_digit())
-            && text
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
-    };
-    literal(unquoted)
-        || unquoted
-            .strip_prefix("$((")
-            .and_then(|rest| rest.strip_suffix("))"))
-            .is_some_and(|math| {
-                math.chars()
-                    .all(|c| c.is_ascii_digit() || " +*/%-".contains(c))
-            })
-        || unquoted
-            .strip_prefix("${")
-            .and_then(|rest| rest.strip_suffix('}'))
-            .is_some_and(|name| !name.is_empty())
-        || unquoted.strip_prefix('$').is_some_and(|name| {
-            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        })
+fn auto_awaited(
+    kind: BackgroundKind,
+    command: Option<&str>,
+    earlier: Option<&BackgroundTask>,
+) -> bool {
+    earlier.is_some_and(|task| task.auto_awaited)
+        || kind == BackgroundKind::Monitor
+        || command.is_some_and(is_sleep_timer)
 }
 
-fn split_steps(tail: &str) -> Option<Vec<String>> {
-    const UNSAFE: [&str; 9] = ["|", "(", ")", "<<", "$(", "`", "${", "$'", "#"];
-    if UNSAFE.iter().any(|token| tail.contains(token)) {
-        return None;
+fn timer_report(step: &str) -> bool {
+    let step = step.trim_start_matches([' ', '\t']);
+    step.is_empty()
+        || matches!(
+            step.split([' ', '\t']).next(),
+            Some("date" | "echo" | "printf" | "true" | ":")
+        )
+}
+
+fn only_timer_reports(tail: &str) -> bool {
+    let mut chars = tail.char_indices().peekable();
+    let mut start = 0;
+    let mut quote = None;
+    while let Some((at, ch)) = chars.next() {
+        if quote == Some('\'') {
+            if ch == '\'' {
+                quote = None;
+            }
+            continue;
+        }
+        let next = chars.peek().map(|(_, c)| *c);
+        if ch == '\\' {
+            if chars.next().is_none() {
+                return false;
+            }
+        } else if ch == '`' || (ch == '$' && matches!(next, Some('(' | '{' | '\'' | '"'))) {
+            return false;
+        } else if quote == Some('"') {
+            if ch == '"' {
+                quote = None;
+            }
+        } else if matches!(ch, '\'' | '"') {
+            quote = Some(ch);
+        } else if matches!(ch, ';' | '\n') || (ch == '&' && next == Some('&')) {
+            if !timer_report(&tail[start..at]) {
+                return false;
+            }
+            start = at + 1;
+            if ch == '&' {
+                chars.next();
+                start += 1;
+            }
+        } else if matches!(ch, '|' | '(' | ')' | '<' | '#')
+            || (ch == '&' && next != Some('>') && !tail[..at].ends_with('>'))
+        {
+            return false;
+        }
     }
-    if tail.matches('"').count() % 2 == 1
-        || tail.matches('\'').count() % 2 == 1
-        || tail.contains('\\')
-    {
-        return None;
-    }
-    let normalized = tail.replace("&&", ";").replace('\n', ";");
-    if normalized.contains('&') {
-        return None;
-    }
-    Some(normalized.split(';').map(str::to_owned).collect())
+    quote.is_none() && timer_report(&tail[start..])
 }
 
 pub fn is_sleep_timer(command: &str) -> bool {
-    let trimmed = command.trim_start_matches([' ', '\t', '\n']);
-    let Some(rest) = trimmed.strip_prefix("sleep") else {
-        return false;
-    };
-    if !rest.starts_with([' ', '\t']) {
-        return false;
-    }
-    let rest = rest.trim_start_matches([' ', '\t']);
-    let end = rest.find([' ', '\t', ';', '&', '\n']).unwrap_or(rest.len());
-    let (duration, tail) = rest.split_at(end);
-    if !sleep_duration(duration) {
-        return false;
-    }
-    let tail = tail.trim_start_matches([' ', '\t']);
-    let tail = tail
-        .strip_prefix("&&")
-        .or_else(|| tail.strip_prefix(';'))
-        .or_else(|| tail.strip_prefix('\n'))
-        .unwrap_or(tail);
-    if !tail.is_empty() && !tail.starts_with([' ', '\t']) && end == rest.len() {
-        return false;
-    }
-    let Some(steps) = split_steps(tail) else {
-        return false;
-    };
-    steps.iter().all(|step| {
-        let step = step.trim_start_matches([' ', '\t']);
-        step.is_empty()
-            || ["date", "echo", "printf", "true", ":"]
-                .iter()
-                .any(|report| {
-                    step.strip_prefix(report)
-                        .is_some_and(|after| after.is_empty() || after.starts_with([' ', '\t']))
-                })
-    })
+    static SLEEP: LazyLock<Regex> = LazyLock::new(|| {
+        let literal = r"\.?[0-9][a-zA-Z_0-9.]*";
+        let duration = format!(
+            r"(?:{literal}|\$\(\([0-9\s+*/%-]+\)\)|\$\{{\w+(?::?[-=][0-9][\w.]*)?\}}|\$\w+)"
+        );
+        let operand = format!(r#"(?:{duration}|"{duration}"|'{literal}')"#);
+        Regex::new(&format!(
+            r"(?-u)^[ \t\n]*sleep(?:[ \t]+{operand})+[ \t]*(?:$|;|&&|\n)"
+        ))
+        .expect("valid sleep timer pattern")
+    });
+    SLEEP
+        .find(command)
+        .is_some_and(|prefix| only_timer_reports(&command[prefix.end()..]))
 }
 
 #[cfg(test)]
@@ -367,9 +352,33 @@ mod tests {
         assert!(is_sleep_timer("sleep 30"));
         assert!(is_sleep_timer("sleep 5m && date"));
         assert!(is_sleep_timer("sleep \"$((60*5))\"; echo done"));
+        for timer in [
+            "sleep 1m 30s && printf done",
+            "sleep $((29 * 60)); date",
+            r#"sleep 60 && echo "Timer finished; check the build""#,
+        ] {
+            assert!(is_sleep_timer(timer), "{timer}");
+        }
+        for command in [
+            "sleep 1m 30s && npm run dev",
+            "sleep 60; echo $(npm run dev)",
+            "sleep 5 echo busy",
+        ] {
+            assert!(!is_sleep_timer(command), "{command}");
+        }
         assert!(!is_sleep_timer("sleep 5 && npm run dev"));
         assert!(!is_sleep_timer("sleep 5 | cat"));
         assert!(!is_sleep_timer("npm test"));
+    }
+
+    #[test]
+    fn a_roster_snapshot_before_task_started_still_auto_awaits_a_timer() {
+        let mut roster = Roster::default();
+        roster.on_assistant(&json!({"message":{"content":[{"type":"tool_use","name":"Bash","id":"call","input":{"command":"sleep 5 && date","run_in_background":true}}]}}));
+        roster.on_system(&json!({"subtype":"background_tasks_changed","tasks":[{"task_id":"timer","task_type":"local_bash"}]}));
+        assert!(!roster.tasks()[0].auto_awaited);
+        roster.on_system(&json!({"subtype":"task_started","task_type":"local_bash","task_id":"timer","tool_use_id":"call"}));
+        assert!(roster.tasks()[0].auto_awaited);
     }
 
     #[test]

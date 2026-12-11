@@ -352,15 +352,86 @@ mod tests {
         }
     }
 
+    fn watched_pr() -> s1_protocol::pull_request::ThreadPullRequestLink {
+        serde_json::from_value(serde_json::json!({
+            "host":"GitHub.com", "repository":"Org/Repo","number":42,"url":"url","source":"manual","linked_at":"now",
+            "watch":{"started_at":"now","failed_checks":[],"passed":false,"remarks_through":"now","remark_ids":[],
+            "conflicting":false,"wakes":0}
+        })).unwrap()
+    }
+
+    #[test]
+    fn reconnect_restores_background_and_new_turns_hide_it_until_settlement() {
+        use crate::background::{pending, waiting};
+        use crate::store::ClientStore;
+        use s1_protocol::rpc::EventFrame;
+        use serde_json::json;
+
+        let mut summary = thread("parent", None, 0);
+        summary.status = ThreadStatus::Completed;
+        summary.background = serde_json::from_value(json!([
+            {"task_id":"server","kind":"command","command":"npm start","label":"Dev server"},
+            {"task_id":"monitor","kind":"monitor","command":"tail -f log","awaited":true},
+            {"task_id":"timer","kind":"command","command":"sleep 5 && date","awaited":true},
+            {"task_id":"review","kind":"subagent","label":"Review","child_thread_id":"child","started_at":7},
+            {"task_id":"wakeup","kind":"background_task","scheduled_at":12345}
+        ])).unwrap();
+        summary.pull_requests.push(watched_pr());
+        let mut expected = summary.background.clone();
+        expected.push(summary.pull_requests[0].watch_task().unwrap());
+        let id = summary.thread_id.clone();
+        let mut store = ClientStore::default();
+        store.reset_env(
+            serde_json::from_value(json!({
+                "env_seq":10,"threads":[summary],"projects":[],"permissions":[],"agents":[]
+            }))
+            .unwrap(),
+        );
+        let visible = |store: &ClientStore| {
+            let thread = store.env().thread(&id).unwrap();
+            pending(thread, store.status(thread))
+        };
+        assert_eq!(visible(&store), expected);
+        assert!(waiting(&visible(&store)));
+
+        let upsert = |store: &mut ClientStore, seq, summary: &ThreadSummary| {
+            store.apply_frame(&EventFrame::env(
+                seq,
+                &EnvEvent::ThreadUpserted {
+                    thread: Box::new(summary.clone()),
+                },
+            ))
+        };
+        summary.status = ThreadStatus::Running;
+        upsert(&mut store, 11, &summary);
+        assert!(visible(&store).is_empty());
+        assert_eq!(
+            store.env().thread(&id).unwrap().background,
+            summary.background
+        );
+        summary.status = ThreadStatus::Completed;
+        upsert(&mut store, 12, &summary);
+        assert_eq!(visible(&store), expected);
+        summary.background.truncate(1);
+        summary.pull_requests[0].watch = None;
+        assert_eq!(
+            upsert(&mut store, 13, &summary).env.threads,
+            std::slice::from_ref(&id)
+        );
+        assert_eq!(visible(&store), expected[..1]);
+        assert!(!waiting(&visible(&store)));
+        summary.background.clear();
+        upsert(&mut store, 12, &summary);
+        assert_eq!(visible(&store), expected[..1]);
+        upsert(&mut store, 14, &summary);
+        assert!(visible(&store).is_empty());
+    }
+
     #[test]
     fn pending_background_includes_only_visible_watches_after_the_turn() {
         use s1_protocol::pull_request::{PullRequestWatchHold, ThreadPullRequestLinkSource};
         let mut thread = thread("parent", None, 0);
-        thread.pull_requests.push(serde_json::from_value(serde_json::json!({
-            "host":"GitHub.com", "repository":"Org/Repo","number":42,"url":"url","source":"manual","linked_at":"now",
-            "watch":{"started_at":"now","failed_checks":[],"passed":false,"remarks_through":"now","remark_ids":[],
-            "conflicting":false,"wakes":0}
-        })).unwrap());
+        thread.pull_requests.push(watched_pr());
         let pending =
             |thread: &ThreadSummary| crate::background::pending(thread, ThreadStatus::Completed);
         assert!(crate::background::pending(&thread, ThreadStatus::Running).is_empty());

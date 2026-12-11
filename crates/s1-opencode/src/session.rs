@@ -207,14 +207,12 @@ impl<'a> Session<'a> {
                 Input::Command(None | Some(DriverCommand::Shutdown)) => return self.close().await,
                 Input::Command(Some(command)) => self.on_command(command).await,
                 Input::Event(None) => {
-                    self.background.clear(&self.events);
                     return self.events.exited("OpenCode event stream closed");
                 }
                 Input::Event(Some(StreamEvent::Reconnected)) => {
                     self.recover_background().await;
                     self.background.publish(&self.events, self.busy);
                     if self.busy && !self.reconcile().await {
-                        self.background.clear(&self.events);
                         return self
                             .events
                             .exited("Could not reconcile the OpenCode turn after reconnecting");

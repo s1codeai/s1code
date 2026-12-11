@@ -226,6 +226,15 @@ fn settle_blocker(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Option<
         )));
     }
     if thread
+        .pull_requests
+        .iter()
+        .any(|link| link.watch_task().is_some())
+    {
+        return Ok(Some(format!(
+            "Thread {id} is watching a pull request. End the watch before settling."
+        )));
+    }
+    if thread
         .pending_background(false)
         .iter()
         .any(s1_protocol::task::BackgroundWork::holds)
@@ -586,13 +595,7 @@ fn settle_when_done(
         return Ok(Some(()));
     }
     let current = engine.store().thread(thread)?;
-    if current.updated_at < requested_at
-        || current
-            .pull_requests
-            .iter()
-            .any(|link| link.watch_task().is_some())
-        || settle_blocker(engine, &current)?.is_some()
-    {
+    if current.updated_at < requested_at || settle_blocker(engine, &current)?.is_some() {
         return Ok(Some(()));
     }
     let organization = settled(current.organization.clone(), engine.clock().now_ms());

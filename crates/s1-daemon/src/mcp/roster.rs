@@ -162,15 +162,16 @@ impl Rosters {
     pub fn replace(&self, thread: &ThreadId, tasks: Vec<BackgroundTask>) {
         let mut live = self.lock();
         let roster = live.entry(thread.clone()).or_default();
-        let previous: BTreeSet<String> = roster
+        let previously_auto_awaited: BTreeSet<String> = roster
             .tasks
             .iter()
+            .filter(|task| task.auto_awaited)
             .map(|task| task.task_id.clone())
             .collect();
         let listed: BTreeSet<String> = tasks.iter().map(|task| task.task_id.clone()).collect();
         roster.awaited.retain(|id| listed.contains(id));
         for task in &tasks {
-            if task.auto_awaited && !previous.contains(&task.task_id) {
+            if task.auto_awaited && !previously_auto_awaited.contains(&task.task_id) {
                 roster.awaited.insert(task.task_id.clone());
             }
         }
@@ -247,5 +248,96 @@ mod tests {
         );
         rosters.close(&thread);
         assert_eq!(rosters.get(&thread), None);
+    }
+    #[tokio::test]
+    async fn background_wait_publishes_only_changed_marks_and_preserves_an_explicit_unmark() {
+        use crate::agent::launcher::Launcher;
+        use crate::engine::Engine;
+        use crate::mcp::{Capability, tools};
+        use s1_protocol::model::AgentKind;
+        use s1_provider::{AgentRegistry, AgentSpec, Env};
+        use serde_json::json;
+        use std::sync::Arc;
+
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let project = store.create_project("/tmp/repo", "repo", None, 0).unwrap();
+        let thread = store
+            .create_thread(
+                crate::store::NewThread {
+                    agent_id: "claude".into(),
+                    ..crate::store::fixtures::new_thread(project.project_id)
+                },
+                1,
+            )
+            .unwrap()
+            .thread_id;
+        let registry = AgentRegistry::empty().with(AgentSpec::new(
+            "claude",
+            "Claude",
+            AgentKind::Claude,
+            "claude",
+        ));
+        let engine = Engine::new(
+            store.clone(),
+            Arc::new(Launcher::new(registry, Env::new())),
+            "marks",
+        );
+        let (scope, _) = engine.mcp().registry.issue(
+            &thread,
+            "claude",
+            false,
+            [Capability::BackgroundWait].into(),
+        );
+        let cx = tools::Context::new(&engine, &scope);
+        let rosters = &engine.mcp().rosters;
+        rosters.replace(&thread, vec![task("timer", false)]);
+        let tasks = vec![task("server", false), task("timer", true)];
+        rosters.replace(&thread, tasks.clone());
+        engine.publish_background(&thread);
+        assert!(store.thread(&thread).unwrap().background[1].awaited);
+        let mut events = engine.hub().subscribe_env();
+        for (id, waiting, changed) in [
+            ("server", true, true),
+            ("server", true, false),
+            ("server", false, true),
+            ("timer", false, true),
+        ] {
+            let args = json!({"taskIds":[id,"gone"],"waiting":waiting});
+            let result = tools::call(
+                &cx,
+                tools::ToolName::BackgroundWait,
+                args.as_object().unwrap().clone(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(result, json!({"matched":[id],"unmatched":["gone"]}));
+            let work = store.thread(&thread).unwrap().background;
+            let marked = work.iter().find(|w| w.task_id == id).unwrap();
+            assert_eq!(marked.awaited, waiting);
+            assert_eq!(marked.holds(), waiting);
+            if changed {
+                assert_eq!(
+                    crate::rpc::hub::next_thread_upsert(&mut events, &thread).background,
+                    work
+                );
+            }
+            assert!(matches!(
+                events.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ));
+        }
+        rosters.replace(&thread, tasks);
+        engine.publish_background(&thread);
+        assert!(matches!(
+            events.try_recv(),
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+        ));
+        rosters.replace(&thread, vec![]);
+        engine.publish_background(&thread);
+        assert!(
+            crate::rpc::hub::next_thread_upsert(&mut events, &thread)
+                .background
+                .is_empty()
+        );
     }
 }

@@ -78,6 +78,22 @@ impl Hub {
 }
 
 #[cfg(test)]
+pub(crate) fn next_thread_upsert(
+    events: &mut broadcast::Receiver<EventFrame>,
+    expected: &ThreadId,
+) -> ThreadSummary {
+    let event = events
+        .try_recv()
+        .expect("thread upsert was published")
+        .env_event();
+    let Some(EnvEvent::ThreadUpserted { thread }) = event else {
+        panic!("expected thread upsert, got {event:?}");
+    };
+    assert_eq!(&thread.thread_id, expected);
+    *thread
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use s1_protocol::event::TurnTrigger;

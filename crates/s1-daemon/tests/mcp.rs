@@ -1778,30 +1778,61 @@ async fn thread_tools_agree_on_stored_background_work() {
         .unwrap();
     let id = sibling(&h).thread_id;
     let token = token(&h);
-    h.engine
-        .store()
-        .set_background(
-            &id,
-            &[serde_json::from_value(json!({
-                "task_id":"task-a", "kind":"subagent", "child_thread_id":"child", "label":"Test"
-            }))
-            .unwrap()],
+    let store = h.engine.store();
+    for (kind, awaited, status) in [
+        ("command", false, "idle"),
+        ("command", true, "waiting"),
+        ("monitor", false, "idle"),
+        ("monitor", true, "waiting"),
+        ("subagent", false, "waiting"),
+        ("background_task", false, "waiting"),
+    ] {
+        let mut work = json!({"task_id":"task-a","kind":kind,"label":"Test","awaited":awaited});
+        let mut expected = json!({"taskId":"task-a","kind":kind,"description":"Test"});
+        if kind == "subagent" {
+            work["child_thread_id"] = json!("child");
+            expected["childThreadId"] = json!("child");
+        }
+        if awaited {
+            expected["awaited"] = json!(true);
+        }
+        store
+            .set_background(&id, &[serde_json::from_value(work).unwrap()])
+            .unwrap();
+        let listed = call(&h, &token, "s1_thread_list", json!({"statuses":[status]})).await;
+        let listed = listed["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|thread| thread["threadId"] == id.as_str())
+            .unwrap();
+        let read = call(&h, &token, "s1_thread_read", json!({"threadId":id})).await;
+        for view in [listed, &read["thread"]] {
+            assert_eq!(view["pendingBackgroundTasks"], json!([expected]));
+            assert_eq!(view["status"], status);
+        }
+        let settle = call(
+            &h,
+            &token,
+            "s1_thread_organize",
+            json!({"threadId":id,"action":"settle"}),
         )
-        .unwrap();
-    let listed = call(
-        &h,
-        &token,
-        "s1_thread_list",
-        json!({"statuses":["waiting"]}),
-    )
-    .await;
-    assert_eq!(listed["threads"][0]["threadId"], id.as_str());
-    let read = call(&h, &token, "s1_thread_read", json!({"threadId":id})).await;
-    assert_eq!(read["thread"]["status"], "waiting");
-    assert_eq!(
-        read["thread"]["pendingBackgroundTasks"][0]["taskId"],
-        "task-a"
-    );
+        .await;
+        if status == "waiting" {
+            assert!(settle.to_string().contains("background agents"), "{settle}");
+            assert!(!store.thread(&id).unwrap().organization.settled());
+        } else {
+            assert!(settle["sequence"].is_number(), "{settle}");
+            call(
+                &h,
+                &token,
+                "s1_thread_organize",
+                json!({"threadId":id,"action":"unsettle"}),
+            )
+            .await;
+        }
+    }
+    store.set_background(&id, &[]).unwrap();
     let settle = call(
         &h,
         &token,
@@ -1809,5 +1840,6 @@ async fn thread_tools_agree_on_stored_background_work() {
         json!({"threadId":id,"action":"settle"}),
     )
     .await;
-    assert!(settle.to_string().contains("background agents"), "{settle}");
+    assert!(settle["sequence"].is_number(), "{settle}");
+    assert!(store.thread(&id).unwrap().organization.settled());
 }

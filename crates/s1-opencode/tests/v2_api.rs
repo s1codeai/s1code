@@ -644,39 +644,42 @@ async fn background_work_tracks_shells_children_tasks_and_images_until_stop() {
         data["sessionID"] = json!("root");
         push_sse(&sse, &json!({"type":kind, "data":data}));
     };
-    for (id, name, input, meta) in [
-        (
-            "s",
-            "shell",
-            json!({"command":"make"}),
-            json!({"shellID":"shell-1"}),
-        ),
-        (
-            "c",
-            "subagent",
-            json!({"description":"Review","background":true}),
-            json!({"sessionID":"child","status":"running"}),
-        ),
-        (
-            "t",
-            "subagent",
-            json!({"description":"Inspect","background":true}),
-            json!({"status":"running"}),
-        ),
-        (
-            "i",
-            "experimental_image_generate",
-            json!({"prompt":"Sky"}),
-            json!({"jobID":"image","path":"sky","model":"draw"}),
-        ),
-    ] {
-        send("session.tool.input.started", json!({"id":id,"name":name}));
-        send("session.tool.called", json!({"id":id,"input":input}));
-        send(
-            "session.tool.success",
-            json!({"id":id,"metadata":meta,"content":[]}),
-        );
-    }
+    let launch_jobs = || {
+        for (id, name, input, meta) in [
+            (
+                "s",
+                "shell",
+                json!({"command":"make"}),
+                json!({"shellID":"shell-1"}),
+            ),
+            (
+                "c",
+                "subagent",
+                json!({"description":"Review","background":true}),
+                json!({"sessionID":"child","status":"running"}),
+            ),
+            (
+                "t",
+                "subagent",
+                json!({"description":"Inspect","background":true}),
+                json!({"status":"running"}),
+            ),
+            (
+                "i",
+                "experimental_image_generate",
+                json!({"prompt":"Sky"}),
+                json!({"jobID":"image","path":"sky","model":"draw"}),
+            ),
+        ] {
+            send("session.tool.input.started", json!({"id":id,"name":name}));
+            send("session.tool.called", json!({"id":id,"input":input}));
+            send(
+                "session.tool.success",
+                json!({"id":id,"metadata":meta,"content":[]}),
+            );
+        }
+    };
+    launch_jobs();
     send("session.execution.succeeded", json!({}));
     let events = until(&mut handle, turn_ended).await;
     let tasks = events
@@ -687,23 +690,86 @@ async fn background_work_tracks_shells_children_tasks_and_images_until_stop() {
             _ => None,
         })
         .unwrap();
-    for (id, kind) in [
-        ("c", BackgroundKind::Subagent),
-        ("t", BackgroundKind::BackgroundTask),
-        ("image", BackgroundKind::BackgroundTask),
-        ("shell-1", BackgroundKind::Command),
-    ] {
-        assert!(tasks.iter().any(|t| t.task_id == id && t.kind == kind));
-    }
+    let actual: Vec<_> = tasks
+        .iter()
+        .map(|t| {
+            (
+                &*t.task_id,
+                t.kind,
+                t.description.as_deref(),
+                t.command.as_deref(),
+                t.auto_awaited,
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("c", BackgroundKind::Subagent, Some("Review"), None, false),
+            (
+                "image",
+                BackgroundKind::BackgroundTask,
+                Some("Sky"),
+                None,
+                false
+            ),
+            (
+                "shell-1",
+                BackgroundKind::Command,
+                Some("make"),
+                Some("make"),
+                false
+            ),
+            (
+                "t",
+                BackgroundKind::BackgroundTask,
+                Some("Inspect"),
+                None,
+                false
+            ),
+        ]
+    );
+    handle.send(DriverCommand::prompt("continue"));
+    prompts.recv().await.unwrap();
+    send("shell.exited", json!({"id":"shell-1"}));
+    send(
+        "session.inbox.enqueued",
+        json!({"item":{"type":"synthetic","payload":{"metadata":{"source":"subagent","childID":"child"}}}}),
+    );
+    send("session.execution.succeeded", json!({}));
+    let next = until(&mut handle, turn_ended).await;
+    let rosters: Vec<_> = next
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::BackgroundTasks(tasks) => Some(
+                tasks
+                    .iter()
+                    .map(|task| task.task_id.as_str())
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rosters, [vec!["c", "image", "t"], vec!["image", "t"]]);
     send(
         "session.tool.failed",
         json!({"id":"t","error":{"message":"ended"}}),
     );
+    send(
+        "session.inbox.enqueued",
+        json!({"item":{"type":"synthetic","payload":{"metadata":{"source":"experimental_image_generate","jobID":"image","state":"completed"}}}}),
+    );
     until(
         &mut handle,
-        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.len() == 3),
+        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
     )
     .await;
+
+    handle.send(DriverCommand::prompt("start jobs again"));
+    prompts.recv().await.unwrap();
+    launch_jobs();
+    send("session.execution.succeeded", json!({}));
+    until(&mut handle, turn_ended).await;
     handle.send(DriverCommand::Interrupt);
     until(&mut handle, |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.len() == 1 && tasks[0].task_id == "image")).await;
     handle.send(DriverCommand::Interrupt);
@@ -715,6 +781,7 @@ async fn background_work_tracks_shells_children_tasks_and_images_until_stop() {
     {
         let seen = seen.lock().unwrap();
         for (method, path) in [
+            ("POST", "/api/session/root/interrupt"),
             ("DELETE", "/api/shell/shell-1"),
             ("POST", "/api/session/child/interrupt"),
             ("POST", "/api/experimental/job/image/cancel"),
@@ -785,7 +852,22 @@ async fn reconnect_restores_background_jobs_for_the_session_and_routes_descendan
         |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
     )
     .await;
-    handle.send(DriverCommand::Shutdown);
+    completed["status"] = json!("running");
+    push_sse(
+        &second,
+        &json!({"type":"experimental.job.updated","data":{"info":completed}}),
+    );
+    until(&mut handle, |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.iter().any(|task| task.task_id == "image"))).await;
     server.shutdown().await;
+    let lost = until(&mut handle, |event| {
+        matches!(event, DriverEvent::Exited { .. })
+    })
+    .await;
+    assert!(
+        !lost
+            .iter()
+            .any(|event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty())),
+        "{lost:?}"
+    );
     server_task.abort();
 }

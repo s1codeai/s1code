@@ -326,6 +326,43 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
         .until("thread snapshot", |c| c.store.thread(&id).is_some())
         .await;
 
+    let held = client
+        .handle
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
+            project_id: project.project_id.clone(),
+            agent_id: "fake".into(),
+            title: Some("Background CI".into()),
+            permission_mode: Some(PermissionMode::FullAccess),
+            model_id: Some("background".into()),
+            effort: None,
+            service_tier: None,
+            interaction_mode: None,
+        })
+        .await
+        .unwrap()
+        .thread_id;
+    client.send(&held, "Watch CI").await;
+    client
+        .until("settled with CI still running", |c| {
+            c.store.env().thread(&held).is_some_and(|thread| {
+                thread.status == ThreadStatus::Completed && thread.background.len() == 2
+            })
+        })
+        .await;
+    let work = client.store.env().thread(&held).unwrap().background.clone();
+    let mut fresh = Client::connect(&socket);
+    fresh
+        .until("fresh snapshot with both background tasks", |c| {
+            c.store
+                .env()
+                .thread(&held)
+                .is_some_and(|thread| thread.background == work)
+        })
+        .await;
+    assert!(s1_client_core::background::waiting(&work));
+    drop(fresh);
+
     let first = client.send(&id, "fix the parser").await;
     assert!(!first.queued);
     client
@@ -357,6 +394,14 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     client
         .until("back online", |c| {
             c.link == Link::Online && !c.store.env().permissions().any(|p| p.request_id == expired)
+        })
+        .await;
+    client
+        .until("recovered snapshot withdrew lost CI work", |c| {
+            c.store
+                .env()
+                .thread(&held)
+                .is_some_and(|thread| thread.background.is_empty())
         })
         .await;
     client
