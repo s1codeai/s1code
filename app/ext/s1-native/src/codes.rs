@@ -934,6 +934,7 @@ mirror!(
     }
 );
 mirror!(UpdateChannel = update::ReleaseChannel { Stable, Nightly });
+mirror!(AppUpdateKind = updates::AppUpdateKind { App, Package });
 mirror!(
     AgentMaintenanceStatus = update::AgentUpdateStatus {
         Idle,

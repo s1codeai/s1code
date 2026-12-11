@@ -487,9 +487,9 @@ note = "t3/prepare-v0-1-release"
 date = "2026-12-09"
 
 [items."M4b.2"]
-status = "todo"
-note = "依赖 M4b.1 的 Developer ID"
-date = "2026-12-09"
+status = "doing"
+note = "t3/b2c8c96b"
+date = "2026-12-10"
 
 [items."M4b.4"]
 status = "doing"

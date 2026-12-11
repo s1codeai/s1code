@@ -1,5 +1,6 @@
 import { signal } from "nsh";
 import { loadStored, writeStored } from "../../lib/persisted";
+import type { UpdateChannel } from "../../store/types";
 
 export type TimeFormat = "relative" | "12h" | "24h";
 export type SendKey = "enter" | "mod-enter";
@@ -12,6 +13,7 @@ export type Prefs = {
   notifyDone: boolean;
   confirmArchive: boolean;
   confirmDelete: boolean;
+  updateChannel: UpdateChannel | null;
 };
 
 const storageKey = "prefs";
@@ -24,6 +26,7 @@ export const defaultPrefs: Prefs = {
   notifyDone: false,
   confirmArchive: false,
   confirmDelete: true,
+  updateChannel: null,
 };
 
 const state = signal<Prefs>(defaultPrefs);
@@ -58,6 +61,7 @@ function parsePrefs(raw: string | null): Prefs {
     notifyDone: flag("notifyDone"),
     confirmArchive: flag("confirmArchive"),
     confirmDelete: flag("confirmDelete"),
+    updateChannel: data.updateChannel === "stable" || data.updateChannel === "nightly" ? data.updateChannel : null,
   };
 }
 

@@ -174,9 +174,11 @@ test("choosing a skill inserts its invocation and provider commands only appear 
   await app.keyboard.press("enter");
   await app.waitFor("id:mention-list", { state: "gone" });
   expect(app.texts().some((text) => text.includes("/review"))).toBe(true);
-  await app.type("id:composer-input", "then /comp");
-  await app.waitFor("id:mention-list", { state: "gone" });
+  for (const key of "then /") await app.type("id:composer-input", key);
+  await app.waitFor("id:mention-command-model");
   expect(app.shows("id:mention-provider-compact")).toBe(false);
+  for (const key of "comp") await app.type("id:composer-input", key);
+  await app.waitFor("id:mention-list", { state: "gone" });
 });
 
 

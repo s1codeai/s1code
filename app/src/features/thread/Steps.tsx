@@ -89,7 +89,10 @@ function ReadResult(props: { value: ItemView }) {
       <Each of={props.value.locations} key="index">
         {(location) => {
           const path = () => relativePath(location().path, root());
-          const label = () => (location().line == null ? path() : t("detail.location", { path: path(), line: location().line }));
+          const label = () => {
+            const line = location().line;
+            return line == null ? path() : t("detail.location", { path: path(), line });
+          };
           const canOpen = () => !path().startsWith("/");
           return (
             <If when={canOpen()} else={<CodeText text={label()} />}>

@@ -25,12 +25,12 @@ use crate::actions::{self, thread_patch};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
 use crate::codes::ForgeListKind;
-use crate::codes::UpdateSelection;
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
+use crate::codes::{UpdateChannel, UpdateSelection};
 use crate::forge_list::{self, ForgeListOptions, ForgeListView, ForgeTargetView, ForgeThreadView};
 use crate::git_history::{self, GitHistoryView, HistoryLanesView};
 use crate::issues::{self, IssueActionResult, IssueKeyView, IssueLoad};
@@ -52,7 +52,7 @@ use crate::steward::{
     StewardSetupPreviewView, StewardStateView, StewardSummaryView,
 };
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
-use crate::updates::UpdatesView;
+use crate::updates::{AppUpdateOffer, AppUpdateOp, UpdateFailureKind, UpdatesView};
 use crate::view::env::{
     AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectGroupView, ProjectView,
     SettingsView,
@@ -742,6 +742,40 @@ impl Client {
 
     pub fn later_updates(_cx: &mut ModuleCx) {
         updates::later();
+    }
+
+    pub fn install_app_updater(
+        can_switch_channel: bool,
+        upgraded_to: Option<String>,
+        driver: Callback<AppUpdateOp>,
+        _cx: &mut ModuleCx,
+    ) {
+        updates::install_app_updater(can_switch_channel, upgraded_to, driver);
+    }
+
+    pub fn set_update_channel(channel: UpdateChannel, _cx: &mut ModuleCx) -> ActionResult {
+        updates::set_channel(channel)
+    }
+
+    pub fn report_app_update(
+        offer: Option<AppUpdateOffer>,
+        failure: Option<UpdateFailureKind>,
+        _cx: &mut ModuleCx,
+    ) {
+        updates::report_app_check(offer, failure);
+    }
+
+    pub fn report_app_progress(percent: Option<u32>, _cx: &mut ModuleCx) {
+        updates::report_app_progress(percent);
+    }
+
+    pub fn finish_app_update_op(
+        id: u32,
+        ok: bool,
+        failure: Option<UpdateFailureKind>,
+        _cx: &mut ModuleCx,
+    ) {
+        updates::finish_app_op(id, ok, failure);
     }
 
     pub async fn update_settings(env_id: String, patch: String) -> ActionResult {

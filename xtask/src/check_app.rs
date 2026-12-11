@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use crate::source::{files, relative};
 use crate::{changes, live_tests};
 
-pub const NSH_VERSION: &str = "0.7.2";
+pub const NSH_VERSION: &str = "0.8.1";
 const APP: &str = "app";
 pub const NATIVE: &str = "app/ext/s1-native/Cargo.toml";
 const TARGET_DIR: &str = "app/target";
