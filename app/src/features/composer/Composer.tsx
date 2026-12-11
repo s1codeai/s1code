@@ -14,7 +14,7 @@ import { setThreadPlan, switchAgent } from "../../store/threads";
 import { pendingQuestion } from "./questions";
 import { QuestionDock } from "./QuestionDock";
 import { report, reportAsync } from "../../shared/feedback";
-import { draftOf, setDraft } from "../../shared/drafts";
+import { draftAttachments, draftOf, draftsChanged, setDraft, threadDraftKey } from "../../shared/drafts";
 import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { launcherBlocked, newSideChat, sideQuestion } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
@@ -132,6 +132,9 @@ export function Composer() {
     return threadId && envId ? { envId, threadId } : null;
   };
   const draft = () => draftOf(draftTarget());
+  const attachments = () => agent()?.capabilities.attachments === true;
+  const hasImages = () => draftAttachments(threadDraftKey(draftTarget())).length > 0;
+  const sendable = (text: string) => text.trim().length > 0 || hasImages();
   const deliver = task(async (text: string) => {
     const threadId = scope.threadId();
     const target = draftTarget();
@@ -152,6 +155,7 @@ export function Composer() {
       const result = await scope.sendMessage(text, arm !== undefined);
       if (result.ok) {
         if (draftOf(target) === text) setDraft(target, "");
+        else draftsChanged();
         if (threadId && arm !== undefined) disarmFresh(threadId, arm);
       } else report(result);
     } catch {
@@ -159,7 +163,7 @@ export function Composer() {
     }
   });
   const send = (text: string) => {
-    if (!setup() && !blocked() && reachable() && text.trim()) void deliver(text);
+    if (!setup() && !blocked() && reachable() && sendable(text)) void deliver(text);
   };
   const placeholder = () => {
     if (!busy()) return t("composer.followUp");
@@ -219,12 +223,13 @@ export function Composer() {
           plusID={id("plus-menu")}
           sendID={id("send")}
           stopID={id("stop")}
-          attachments={agent()?.capabilities.attachments === true}
+          attachments={attachments()}
+          attachKey={threadDraftKey(draftTarget())}
           draft={draft()}
           onChange={(value) => setDraft(draftTarget(), value)}
           placeholder={placeholder()}
           busy={busy()}
-          disabled={!draft().trim() || deliver.busy() || !!setup() || blocked() || !reachable()}
+          disabled={!sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable()}
           onSend={send}
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(open, lift) => <ThreadPicker open={open} lift={lift} />}

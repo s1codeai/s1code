@@ -38,7 +38,7 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     turns: feed.turns,
     item: feed.item,
     itemForRowLayout: feed.itemForRowLayout,
-    sendMessage: withThread(({ envId, threadId }, text: string, freshContext?: boolean) => sendMessage(envId, threadId, text, freshContext)),
+    sendMessage: withThread(({ envId, threadId }, text: string, freshContext?: boolean) => sendMessage(envId, threadId, text, freshContext, undefined, true)),
     cancelRun: withThread(({ envId, threadId }) => cancelRun(envId, threadId)),
     updateModel: withThread(({ envId, threadId }, choice: ModelSelectionView) => updateModel(envId, threadId, choice)),
     updatePermission: withThread(({ envId, threadId }, mode: PermissionMode) => updatePermission(envId, threadId, mode)),

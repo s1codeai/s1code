@@ -32,6 +32,7 @@ string_enum! {
         Disconnected => "disconnected",
         RollbackFailed => "rollback_failed",
         ContextTransferPending => "context_transfer_pending",
+        AttachmentRejected => "attachment_rejected",
         HasRunningChildren => "has_running_children",
         ChildStopFailed => "child_stop_failed",
         InsufficientScope => "insufficient_scope",

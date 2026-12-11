@@ -227,6 +227,7 @@ mod tests {
             text: "hi".into(),
             fresh_context: false,
             context: None,
+            attachments: Vec::new(),
         };
         let req = Request::new::<MessageSend>("r_01J", &params).unwrap();
         let value = serde_json::to_value(&req).unwrap();

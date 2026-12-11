@@ -2,8 +2,8 @@ use nsh_core::prelude::*;
 use s1_client_core::{git_actions, git_history as history_layout};
 use s1_protocol::git_history;
 use s1_protocol::{
-    acp_registry, checkpoint, context, git_action, item, model, permission, project_clone,
-    pull_request, settings, source_control, task, workbench, worktree,
+    acp_registry, attachment, checkpoint, context, git_action, item, model, permission,
+    project_clone, pull_request, settings, source_control, task, workbench, worktree,
 };
 use s1_protocol::{forge_list, issue, pull_request::panel};
 
@@ -214,6 +214,18 @@ mirror!(
 );
 
 mirror!(
+    AttachmentReason = attachment::AttachmentRejection {
+        UnsupportedType,
+        TooLarge,
+        Unreadable,
+        Limit,
+        UnsupportedByAgent,
+        Unavailable,
+        PersistFailed
+    }
+);
+
+mirror!(
     FailureCode = s1_protocol::ErrorCode {
         ProtocolMismatch,
         HandshakeRequired,
@@ -241,6 +253,7 @@ mirror!(
         Disconnected,
         RollbackFailed,
         ContextTransferPending,
+        AttachmentRejected,
         HasRunningChildren,
         ChildStopFailed,
         InsufficientScope,

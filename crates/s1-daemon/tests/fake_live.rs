@@ -3392,6 +3392,7 @@ async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_e
         text: "Continue after moving the workspace.".into(),
         fresh_context: false,
         context: None,
+        attachments: Vec::new(),
     };
     client.request::<MessageSend>(&params).await.unwrap();
     drop(client);
@@ -3735,6 +3736,7 @@ async fn git_commit_push_survives_disconnect_and_does_not_delay_sends() {
                     text: "runs during push".into(),
                     fresh_context: false,
                     context: None,
+                    attachments: Vec::new(),
                 })
                 .await
                 .unwrap();

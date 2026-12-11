@@ -34,6 +34,12 @@ const texts: Record<FailureCode, (detail?: string | null) => string> = {
   updateFailed: () => t("failure.updateFailed"),
   rollbackFailed: () => t("rewind.failure.unexpected"),
   contextTransferPending: () => t("failure.contextTransferPending"),
+  attachmentRejected: (reason) => {
+    if (reason === "unsupported_by_agent") return t("attachment.rejected.unsupportedByAgent");
+    if (reason === "unavailable") return t("attachment.rejected.unavailable");
+    if (reason === "limit") return t("attachment.rejected.limit");
+    return t("failure.attachmentRejected");
+  },
   hasRunningChildren: () => t("failure.hasRunningChildren"),
   childStopFailed: () => t("failure.childStopFailed"),
   invalidParams: generic,

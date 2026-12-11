@@ -26,6 +26,8 @@ pub fn failed(failure: Failure) -> ActionResult {
         failure.text("detail")
     } else if failure.code == FailureCode::ScratchInsideCheckout {
         failure.text("repository")
+    } else if failure.code == FailureCode::AttachmentRejected {
+        failure.text("reason")
     } else {
         None
     };
@@ -184,8 +186,15 @@ pub async fn send_message(
     text: String,
     fresh_context: bool,
     draft_context: Option<String>,
+    with_attachments: bool,
 ) -> Result<String, Failure> {
-    if text.trim().is_empty() {
+    let key = crate::drafts::key(env_id, &thread_id);
+    let attachments = if with_attachments {
+        crate::drafts::attachments(&key)
+    } else {
+        Vec::new()
+    };
+    if text.trim().is_empty() && attachments.is_empty() {
         rpc::environment(env_id)?;
         return Err(FailureCode::EmptyMessage.into());
     }
@@ -200,8 +209,10 @@ pub async fn send_message(
         text,
         fresh_context,
         context,
+        attachments,
     };
     let accepted = session.request::<MessageSend>(&params).await?;
+    forget_sent(key, &params.attachments);
     Ok(accepted.item_id.to_string())
 }
 
@@ -210,7 +221,9 @@ pub async fn send_initial_message(
     thread_id: String,
     text: String,
 ) -> Result<String, Failure> {
-    if text.trim().is_empty() {
+    let key = crate::drafts::new_thread_key(env_id);
+    let attachments = crate::drafts::attachments(&key);
+    if text.trim().is_empty() && attachments.is_empty() {
         return Err(FailureCode::EmptyMessage.into());
     }
     let thread_id = ThreadId::from_raw(thread_id);
@@ -220,9 +233,18 @@ pub async fn send_initial_message(
         text,
         fresh_context: false,
         context: None,
+        attachments,
     };
     let accepted = rpc::call::<MessageSend>(env_id, &params).await?;
+    forget_sent(key, &params.attachments);
     Ok(accepted.item_id.to_string())
+}
+
+fn forget_sent(key: String, attachments: &[s1_protocol::attachment::Attachment]) {
+    let ids: Vec<String> = attachments.iter().map(|item| item.id.clone()).collect();
+    if !ids.is_empty() {
+        crate::drafts::remove_attachments(key, &ids);
+    }
 }
 
 pub async fn daemon_info(env_id: &str) -> Option<DaemonInfoView> {

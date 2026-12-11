@@ -157,6 +157,7 @@ async fn approval_flow_runs_end_to_end() {
             text: "Fix the failing parser test".into(),
             fresh_context: false,
             context: None,
+            attachments: Vec::new(),
         })
         .await
         .unwrap();
@@ -323,6 +324,7 @@ async fn approval_flow_runs_end_to_end() {
             text: "Fix the failing parser test".into(),
             fresh_context: false,
             context: None,
+            attachments: Vec::new(),
         })
         .await
         .unwrap();
@@ -406,4 +408,82 @@ async fn messages_require_hello_and_unknown_ops_fail() {
         .await
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn an_uploaded_image_is_claimed_by_the_message_that_sends_it() {
+    use s1_protocol::ops::{
+        AttachmentImageParams, AttachmentImageRead, AttachmentUpload, AttachmentUploadParams,
+    };
+    let h = harness().await;
+    let thread = new_thread(&h).await;
+    let upload = |mime_type: &str| AttachmentUploadParams {
+        name: "shot.png".into(),
+        mime_type: mime_type.into(),
+        data_base64: "cG5n".into(),
+    };
+    let rejected = h
+        .client
+        .request::<AttachmentUpload>(&upload("image/svg+xml"))
+        .await
+        .unwrap_err();
+    assert_eq!(rejected.code, ErrorCode::AttachmentRejected);
+    assert_eq!(rejected.params["reason"], "unsupported_type");
+    let pending = h
+        .client
+        .request::<AttachmentUpload>(&upload("image/png"))
+        .await
+        .unwrap();
+    assert!(pending.id.starts_with("pending-"));
+    let read = |thread_id: Option<&s1_protocol::ids::ThreadId>, attachment_id: &str| {
+        AttachmentImageParams {
+            thread_id: thread_id.cloned(),
+            attachment_id: attachment_id.into(),
+        }
+    };
+    let preview = h
+        .client
+        .request::<AttachmentImageRead>(&read(None, &pending.id))
+        .await
+        .unwrap();
+    assert_eq!(
+        (preview.mime_type.as_str(), preview.data_base64.as_str()),
+        ("image/png", "cG5n")
+    );
+    h.client
+        .request::<MessageSend>(&MessageSendParams {
+            thread_id: thread.thread_id.clone(),
+            client_msg_id: ClientMsgId::from_raw("cm_image"),
+            text: String::new(),
+            fresh_context: false,
+            context: None,
+            attachments: vec![pending.clone()],
+        })
+        .await
+        .unwrap();
+    let sent = h
+        .store
+        .timeline(&thread.thread_id)
+        .unwrap()
+        .into_iter()
+        .find_map(|item| match item.body {
+            ItemBody::UserMsg { attachments, .. } if !attachments.is_empty() => Some(attachments),
+            _ => None,
+        })
+        .expect("the user message keeps its image");
+    assert_eq!(sent.len(), 1);
+    assert!(!sent[0].id.starts_with("pending-"));
+    assert_eq!(sent[0].name, "shot.png");
+    let shown = h
+        .client
+        .request::<AttachmentImageRead>(&read(Some(&thread.thread_id), &sent[0].id))
+        .await
+        .unwrap();
+    assert_eq!(shown.data_base64, "cG5n");
+    let unscoped = h
+        .client
+        .request::<AttachmentImageRead>(&read(None, &sent[0].id))
+        .await
+        .unwrap_err();
+    assert_eq!(unscoped.code, ErrorCode::NotFound);
 }

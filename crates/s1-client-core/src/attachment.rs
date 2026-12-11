@@ -1,0 +1,79 @@
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use s1_protocol::attachment::{AttachmentRejection, check_image, workspace_image_mime};
+use s1_protocol::ops::AttachmentUploadParams;
+
+pub fn upload_params(
+    name: &str,
+    mime_type: &str,
+    bytes: &[u8],
+) -> Result<AttachmentUploadParams, AttachmentRejection> {
+    check_image(mime_type, bytes.len() as u64)?;
+    Ok(AttachmentUploadParams {
+        name: name.to_owned(),
+        mime_type: mime_type.to_ascii_lowercase(),
+        data_base64: STANDARD.encode(bytes),
+    })
+}
+
+pub fn image_mime(name: &str, reported: &str) -> String {
+    if reported.is_empty() || reported == "application/octet-stream" {
+        workspace_image_mime(name).unwrap_or(reported).to_owned()
+    } else {
+        reported.to_ascii_lowercase()
+    }
+}
+
+pub fn file_name(path: &str) -> String {
+    path.rsplit(['/', '\\'])
+        .find(|part| !part.is_empty())
+        .unwrap_or(path)
+        .to_owned()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn path_from_uri(uri: &str) -> Option<std::path::PathBuf> {
+    url::Url::parse(uri)
+        .ok()
+        .filter(|url| url.scheme() == "file")?
+        .to_file_path()
+        .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uploads_only_native_images_within_the_size_limit() {
+        let params = upload_params("shot.png", "image/PNG", b"png").unwrap();
+        assert_eq!(params.mime_type, "image/png");
+        assert_eq!(params.data_base64, "cG5n");
+        assert_eq!(
+            upload_params("a.svg", "image/svg+xml", b"<svg/>"),
+            Err(AttachmentRejection::UnsupportedType)
+        );
+        let big = vec![0; s1_protocol::attachment::MAX_IMAGE_BYTES as usize + 1];
+        assert_eq!(
+            upload_params("big.png", "image/png", &big),
+            Err(AttachmentRejection::TooLarge)
+        );
+    }
+
+    #[test]
+    fn names_without_a_type_are_typed_by_extension() {
+        assert_eq!(image_mime("a.JPG", ""), "image/jpeg");
+        assert_eq!(image_mime("a.png", "application/octet-stream"), "image/png");
+        assert_eq!(image_mime("a.bin", ""), "");
+        assert_eq!(file_name("/Users/me/Shot 1.png"), "Shot 1.png");
+    }
+
+    #[test]
+    fn dropped_file_urls_become_paths() {
+        let path = std::env::temp_dir().join("Shot 1.png");
+        let uri = url::Url::from_file_path(&path).unwrap().to_string();
+        assert!(uri.contains("Shot%201.png"), "{uri}");
+        assert_eq!(path_from_uri(&uri), Some(path));
+        assert_eq!(path_from_uri("https://example.com/a.png"), None);
+    }
+}

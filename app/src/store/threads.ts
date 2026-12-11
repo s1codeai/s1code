@@ -1,4 +1,5 @@
-import { Client } from "s1-native";
+import { Client, type AttachOutcome, type ImageInput } from "s1-native";
+import { Picker } from "nsh";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setNewThreadTarget, setPreferredProject, startNewThread } from "./selection";
 import { EFFORT_LEVELS, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE, settings } from "./session";
@@ -13,7 +14,20 @@ export const composerDrafts = {
   addContext: (threadId: string, record: object) => Client.draftAddContext(threadId, JSON.stringify(record)),
   referenceOffsets: (threadId: string, text: string) => Client.draftReferenceOffsets(threadId, text),
   context: (threadId: string, text: string) => Client.draftContext(threadId, text),
+  newThreadKey: (envId: string) => Client.newThreadDraftKey(envId),
+  attachments: (key: string) => Client.draftAttachments(key),
+  removeAttachment: (key: string, attachmentId: string) => Client.draftRemoveAttachment(key, attachmentId),
+  attachImages: (envId: string, key: string, images: ImageInput[]) => Client.draftAttachImages(envId, key, images),
+  attachFiles: (envId: string, key: string, uris: string[]) => Client.draftAttachFiles(envId, key, uris),
+  pickImages: async (envId: string, key: string): Promise<AttachOutcome> => {
+    const picked = await Picker.pickImages({ multiple: true });
+    const images = await Promise.all(picked.map(async ({ file }) => ({ name: file.name, mime: file.type, data: new Uint8Array(await file.arrayBuffer()) })));
+    return images.length ? Client.draftAttachImages(envId, key, images) : { added: 0, rejected: [], code: null };
+  },
 };
+
+export const attachmentImageRead = (envId: string, threadId: string | null, attachmentId: string) =>
+  Client.attachmentImageRead(envId, threadId, attachmentId);
 
 export const plainContextText = (text: string) => Client.plainContextText(text);
 export const revealPath = (path: string) => Client.revealPath(path);
@@ -82,8 +96,9 @@ export function sendMessage(
   text: string,
   freshContext = false,
   context = composerDrafts.context(composerDrafts.key(envId, threadId), text),
+  withAttachments = false,
 ): Promise<ActionResult> {
-  return Client.sendMessage(envId, threadId, text, freshContext, context);
+  return Client.sendMessage(envId, threadId, text, freshContext, context, withAttachments);
 }
 
 export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode, choice: ModelSelectionView) {

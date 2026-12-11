@@ -799,6 +799,7 @@ async fn send_and_read_system_code(h: &mut Harness, thread_id: s1_protocol::Thre
             text: "hi".into(),
             fresh_context: false,
             context: None,
+            attachments: Vec::new(),
         })
         .await
         .unwrap();
@@ -947,6 +948,7 @@ async fn daemon_stop_cancels_a_running_turn_before_exit() {
             text: "review".into(),
             fresh_context: false,
             context: None,
+            attachments: Vec::new(),
         })
         .await
         .unwrap();
@@ -1016,6 +1018,7 @@ async fn second_message_turn(follow_up: FollowUp, project: Option<FollowUp>) -> 
         text: text.into(),
         fresh_context: false,
         context: None,
+        attachments: Vec::new(),
     };
     h.client
         .request::<MessageSend>(&send("first"))

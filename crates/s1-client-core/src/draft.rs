@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use s1_protocol::attachment::{Attachment, AttachmentRejection, limit_error};
 use s1_protocol::context::{
     CONTEXT_RECORD_LIMIT, ContextRecord, MessageContext, references, sanitize_label,
 };
@@ -9,6 +10,8 @@ use serde::{Deserialize, Serialize};
 pub struct Draft {
     text: String,
     context: Option<MessageContext>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attachments: Vec<Attachment>,
 }
 
 impl Draft {
@@ -23,6 +26,33 @@ impl Draft {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty() && self.attachments.is_empty()
+    }
+
+    pub fn attachments(&self) -> &[Attachment] {
+        &self.attachments
+    }
+
+    pub fn admits(&self, incoming: &[Attachment]) -> Result<(), AttachmentRejection> {
+        let combined: Vec<_> = self.attachments.iter().chain(incoming).cloned().collect();
+        match limit_error(&combined) {
+            Some(_) => Err(AttachmentRejection::Limit),
+            None => Ok(()),
+        }
+    }
+
+    pub fn add_attachment(&mut self, attachment: Attachment) -> Result<(), AttachmentRejection> {
+        self.admits(std::slice::from_ref(&attachment))?;
+        self.attachments.push(attachment);
+        Ok(())
+    }
+
+    pub fn remove_attachments(&mut self, ids: &[String]) {
+        self.attachments
+            .retain(|attachment| !ids.contains(&attachment.id));
     }
 
     pub fn set_text(&mut self, text: String) {
@@ -139,6 +169,34 @@ mod tests {
             label: "parser.rs".into(),
             path: "src/parser.rs".into(),
         }
+    }
+
+    fn image(id: &str, size_bytes: u64) -> Attachment {
+        Attachment {
+            kind: s1_protocol::attachment::AttachmentKind::Image,
+            id: id.into(),
+            name: format!("{id}.png"),
+            mime_type: "image/png".into(),
+            size_bytes,
+            source: None,
+        }
+    }
+
+    #[test]
+    fn attachments_survive_a_save_keep_the_draft_and_respect_the_image_budget() {
+        let mut draft = Draft::default();
+        draft.add_attachment(image("a", 3)).unwrap();
+        assert!(!draft.is_empty());
+        let restored: Draft =
+            serde_json::from_str(&serde_json::to_string(&draft).unwrap()).unwrap();
+        assert_eq!(restored.attachments(), draft.attachments());
+        let budget = s1_protocol::attachment::MAX_TOTAL_IMAGE_BYTES;
+        assert_eq!(
+            draft.add_attachment(image("b", budget)),
+            Err(AttachmentRejection::Limit)
+        );
+        draft.remove_attachments(&["a".into()]);
+        assert!(draft.is_empty());
     }
 
     #[test]

@@ -110,3 +110,40 @@ test("a long streamed answer stays pinned to its end, and sending again brings b
   await app.waitFor("id:working", { state: "gone", timeout: 20000 });
   await app.waitUntil(atEnd);
 });
+
+const shot = "app/fixtures/shot.png";
+const svg = "app/fixtures/diagram.svg";
+const pixel = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="), (char) => char.charCodeAt(0));
+
+test("a pasted image is staged in the composer, sent with the message and shown in its bubble", async () => {
+  const app = await open("./App.tsx", { width: 1200, height: 800, platform: "macos", storage: {} });
+  await app.waitFor("id:copy-answer", { timeout: 10000 });
+  await app.paste("id:composer-input", { files: [shot] });
+  await app.waitFor("id:composer-bar-attachments >> label:Preview shot.png");
+  await app.waitFor("id:composer-bar-attachments >> role:image[shot.png]");
+  await app.paste("id:composer-input", { files: [svg] });
+  await app.waitFor("text:diagram.svg is not a supported image type. Attach GIF, JPEG, PNG, or WebP images.");
+  await app.press("id:send");
+  await app.waitFor("id:composer-bar-attachments", { state: "gone" });
+  await app.waitFor("role:image[shot.png]", { timeout: 10000 });
+  expect(app.storage()["composer-drafts"] ?? "").not.toContain("shot.png");
+});
+
+test("an image staged on the new chat page can be removed, picked again and travels with the first message", async () => {
+  const app = await open("./App.tsx", { width: 1200, height: 800, platform: "macos", storage: {} });
+  await app.waitFor("id:copy-answer", { timeout: 10000 });
+  await app.press("id:nav-new");
+  const strip = "id:new-composer-bar-attachments";
+  await app.paste("id:new-input", { files: [shot] });
+  await app.waitFor(`${strip} >> label:Preview shot.png`);
+  await app.press("label:Remove shot.png");
+  await app.waitFor(strip, { state: "gone" });
+  app.onPick(() => [{ name: "picked.png", type: "image/png", data: pixel }]);
+  await app.press("id:new-plus-menu");
+  await app.press("text:Add images");
+  await app.waitFor(`${strip} >> label:Preview picked.png`);
+  await app.type("id:new-input", "What does this show?");
+  await app.press("id:new-send");
+  await app.waitFor("role:image[picked.png]", { timeout: 15000 });
+  expect(app.shows(strip)).toBe(false);
+});

@@ -16,6 +16,31 @@ string_enum! {
     }
 }
 
+string_enum! {
+    pub enum AttachmentRejection {
+        UnsupportedType => "unsupported_type",
+        TooLarge => "too_large",
+        Unreadable => "unreadable",
+        Limit => "limit",
+        UnsupportedByAgent => "unsupported_by_agent",
+        Unavailable => "unavailable",
+        PersistFailed => "persist_failed",
+    }
+}
+
+pub fn check_image(mime_type: &str, size_bytes: u64) -> Result<(), AttachmentRejection> {
+    if !is_native_image_mime(mime_type) {
+        return Err(AttachmentRejection::UnsupportedType);
+    }
+    if size_bytes == 0 {
+        return Err(AttachmentRejection::Unreadable);
+    }
+    if size_bytes > MAX_IMAGE_BYTES {
+        return Err(AttachmentRejection::TooLarge);
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "_tag")]
 pub enum AttachmentSource {
