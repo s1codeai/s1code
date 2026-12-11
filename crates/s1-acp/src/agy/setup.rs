@@ -8,8 +8,7 @@ use url::Url;
 #[cfg(unix)]
 pub const INSTALL: &str = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
 #[cfg(windows)]
-pub const INSTALL: &str =
-    r#"powershell.exe -NoProfile -Command "irm https://antigravity.google/cli/install.ps1 | iex""#;
+pub const INSTALL: &str = "irm https://antigravity.google/cli/install.ps1 | iex";
 pub const METHODS: &[&str] = &["oauth-personal"];
 
 fn valid_link(value: &str) -> bool {

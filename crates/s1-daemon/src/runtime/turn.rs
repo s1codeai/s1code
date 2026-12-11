@@ -445,11 +445,17 @@ impl Runtime {
         );
         tokio::spawn(async move {
             #[cfg(windows)]
-            let _reservation = match reservation {
-                (_, Some(guard)) => guard,
-                (cwd, None) => shared.checkout_lock(&cwd).lock_owned().await,
+            let result = {
+                let guard = match reservation {
+                    (_, Some(guard)) => guard,
+                    (cwd, None) => shared.checkout_lock(&cwd).lock_owned().await,
+                };
+                crate::git::thread_status::refresh_thread_reserved(&shared, &thread, Some(guard))
+                    .await
             };
-            if let Err(error) = crate::git::thread_status::refresh_thread(&shared, &thread).await {
+            #[cfg(not(windows))]
+            let result = crate::git::thread_status::refresh_thread(&shared, &thread).await;
+            if let Err(error) = result {
                 tracing::debug!(%thread, "unable to refresh Git status: {error}");
             }
         });

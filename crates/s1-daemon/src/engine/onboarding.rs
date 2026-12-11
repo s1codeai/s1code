@@ -31,16 +31,7 @@ impl Driver {
         let launch = launcher
             .command(&spec, &settings)
             .map_err(RpcError::internal)?;
-        let (script, methods) = match spec.kind {
-            AgentKind::Claude => (Some(s1_claude::setup::INSTALL), s1_claude::setup::METHODS),
-            AgentKind::Codex => (Some(s1_codex::setup::INSTALL), s1_codex::setup::METHODS),
-            AgentKind::Agy => (Some(s1_acp::agy_setup::INSTALL), s1_acp::agy_setup::METHODS),
-            AgentKind::Acp
-            | AgentKind::Dsh
-            | AgentKind::Fake
-            | AgentKind::Pi
-            | AgentKind::Opencode => (None, &[][..]),
-        };
+        let (script, methods) = Self::setup(spec.kind);
         let script = script.filter(|_| {
             launch.program == spec.kind.as_str() && settings.agent_or_default(id).binary().is_none()
         });
@@ -52,17 +43,46 @@ impl Driver {
         })
     }
 
+    fn setup(kind: AgentKind) -> (Option<&'static str>, &'static [&'static str]) {
+        match kind {
+            AgentKind::Claude => (Some(s1_claude::setup::INSTALL), s1_claude::setup::METHODS),
+            AgentKind::Codex => (Some(s1_codex::setup::INSTALL), s1_codex::setup::METHODS),
+            AgentKind::Agy => (Some(s1_acp::agy_setup::INSTALL), s1_acp::agy_setup::METHODS),
+            AgentKind::Acp
+            | AgentKind::Dsh
+            | AgentKind::Fake
+            | AgentKind::Pi
+            | AgentKind::Opencode => (None, &[][..]),
+        }
+    }
+
     fn installer(&self) -> Result<LaunchCommand, RpcError> {
         let script = self.script.ok_or(ErrorCode::InvalidParams)?;
         #[cfg(unix)]
         let (program, args) = ("/bin/sh".into(), vec!["-c".into(), script.into()]);
         #[cfg(windows)]
-        let (program, args) = ("cmd.exe".into(), vec!["/C".into(), script.into()]);
+        let (program, args) = if self.kind == AgentKind::Codex {
+            ("cmd.exe".into(), vec!["/C".into(), script.into()])
+        } else {
+            (
+                "powershell.exe".into(),
+                vec!["-NoProfile".into(), "-Command".into(), script.into()],
+            )
+        };
         Ok(LaunchCommand {
             program,
             args,
             env: self.launch.env.clone(),
         })
+    }
+
+    fn install_command(&self) -> Option<String> {
+        let script = self.script?;
+        #[cfg(windows)]
+        if self.kind != AgentKind::Codex {
+            return Some(format!(r#"powershell.exe -NoProfile -Command "{script}""#));
+        }
+        Some(script.to_owned())
     }
 
     async fn installed(&self) -> Option<(String, String)> {
@@ -197,7 +217,7 @@ impl Setup {
                 revision: 0,
                 version: None,
                 executable_path: None,
-                install_command: driver.script.map(str::to_owned),
+                install_command: driver.install_command(),
             })
             .0,
             running: None,
@@ -230,7 +250,7 @@ impl Engine {
             .state
             .subscribe();
         let mut state = updated(rx, p.after_revision, |s| s.revision).await;
-        state.install_command = driver.script.map(str::to_owned);
+        state.install_command = driver.install_command();
         Ok(state)
     }
 
@@ -256,7 +276,7 @@ impl Engine {
             s.revision += 1;
             s.version = None;
             s.executable_path = None;
-            s.install_command = driver.script.map(str::to_owned);
+            s.install_command = driver.install_command();
         });
         let initial = state.borrow().clone();
         let engine = self.clone();
@@ -331,10 +351,8 @@ impl Engine {
         let (env, input) = match p.step {
             TerminalStep::TerminalInstall => {
                 let driver = Driver::get(self, id)?;
-                (
-                    driver.launch.env,
-                    driver.script.ok_or(ErrorCode::InvalidParams)?.to_owned(),
-                )
+                let input = driver.install_command().ok_or(ErrorCode::InvalidParams)?;
+                (driver.launch.env, input)
             }
             TerminalStep::TerminalSignIn => {
                 let launch = self.launcher().login(id)?;
@@ -625,4 +643,57 @@ fn submit(
         s.interaction = None;
     });
     Ok(state.borrow().clone())
+}
+
+#[cfg(all(windows, test))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_provider_installers_pass_unescaped_commands() {
+        for (kind, expected) in [
+            (
+                AgentKind::Claude,
+                Some("irm https://claude.ai/install.ps1 | iex"),
+            ),
+            (
+                AgentKind::Agy,
+                Some("irm https://antigravity.google/cli/install.ps1 | iex"),
+            ),
+            (AgentKind::Codex, Some("npm install -g @openai/codex")),
+            (AgentKind::Acp, None),
+            (AgentKind::Dsh, None),
+            (AgentKind::Fake, None),
+            (AgentKind::Pi, None),
+            (AgentKind::Opencode, None),
+        ] {
+            let (script, methods) = Driver::setup(kind);
+            let driver = Driver {
+                kind,
+                launch: LaunchCommand::default(),
+                script,
+                methods,
+            };
+            if let Some(expected) = expected {
+                let launch = driver.installer().unwrap();
+                if kind == AgentKind::Codex {
+                    assert_eq!(launch.program, "cmd.exe");
+                    assert_eq!(launch.args, ["/C", expected]);
+                } else {
+                    assert_eq!(launch.program, "powershell.exe", "{kind:?}");
+                    assert_eq!(
+                        launch.args,
+                        ["-NoProfile", "-Command", expected],
+                        "{kind:?}"
+                    );
+                }
+            } else {
+                assert_eq!(
+                    driver.installer().unwrap_err().code,
+                    ErrorCode::InvalidParams,
+                    "{kind:?}"
+                );
+            }
+        }
+    }
 }

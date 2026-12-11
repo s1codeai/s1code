@@ -148,7 +148,7 @@ Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode �
 
 ### 6.1 传输
 
-本机客户端使用私有的 Unix 套接字。远程客户端通过独立的 HTTP 服务交换凭据，再用有效的 `rpc` 票据升级 `/ws`。升级后，WebSocket 二进制消息承载连续的字节流，读写双方沿用本机连接的 `FrameCodec`、协议协商、快照和事件序号。WebSocket 消息边界可以落在帧内。开发预览的 `--dev-ws` 与 Agent 的 `/mcp` 继续使用各自的监听器与认证。
+本机客户端在 Unix 使用私有套接字，在 Windows 从用户数据目录的 `run/daemon.sock` 读取随机命名管道。Daemon 先创建管道再原子发布名称，重启时替换失效的名称。远程客户端通过独立的 HTTP 服务交换凭据，再用有效的 `rpc` 票据升级 `/ws`。升级后，WebSocket 二进制消息承载连续的字节流，读写双方沿用本机连接的 `FrameCodec`、协议协商、快照和事件序号。WebSocket 消息边界可以落在帧内。开发预览的 `--dev-ws` 与 Agent 的 `/mcp` 继续使用各自的监听器与认证。
 
 远程监听器默认绑定回环地址。首次使用系统分配的端口并将端口写入数据目录，重启时重新绑定。本机的「局域网访问」偏好开启时绑定通配地址，偏好存放在数据目录，切换后重启 Daemon 生效；显式设置 `--remote-bind` 或 `S1_REMOTE_BIND` 时以参数为准并锁定该偏好。服务检查 TCP 连接两端的地址。通配绑定只公布可达的私网接口，忽略容器和隔离网桥。客户端可匿名读取 `/.well-known/s1/environment`，按环境身份识别路由。
 
@@ -326,7 +326,7 @@ Thread 流的订阅规则：
 
 | Agent | crate | 进程 | 协议 |
 | :--- | :--- | :--- | :--- |
-| Claude Code | `s1-claude` | 每个 Thread 一个常驻 `claude` 进程。外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
+| Claude Code | `s1-claude` | 每个 Thread 一个常驻 `claude` 进程。在 Unix 外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
 | Codex | `s1-codex` | 同一提供方实例的 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
 | Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（一次握手协商 v1 或 v2）；`agy models` 被动探测；前 3 档映射到原生模式，`full-access` 照 T3 映射到原生 `default` 并在客户端自动放行 `session/request_permission` |
 | DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；`--patch` 将被动探测的会话历史重定向到临时目录并禁用投影缓存；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume`；权限档位映射到原生 `DSH_PERMISSION_MODE`（逐项审批 `read-only`、自动接受编辑与 `auto` `workspace-write`、完全访问 `danger-full-access`），中途换档在空闲时重启进程并 `session/resume` |
@@ -447,7 +447,7 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 ## 12. 重启与崩溃恢复
 
-Agent 进程随 Daemon 一起结束（Claude 由看护脚本在 Daemon 退出后结束整个进程组）。Daemon 启动时对账：
+Windows 会话的 Agent 进程在恢复执行前加入启用 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的 Job Object。会话退出或 Daemon 崩溃关闭句柄时，系统会结束 Job 中的进程，包括在父进程退出后仍存活的后代。Unix 的 Claude Code 通过看护脚本在 Daemon 退出后结束整个进程组。Daemon 启动时对账：
 
 | 重启前的状态 | 处理 |
 | :--- | :--- |
@@ -573,6 +573,7 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 构建缓存与存储预算 | 无 | 保留 worktree 的同时清理构建产物；按预算与低磁盘提醒主动回收 | 重复构建产物是磁盘占用的主因 |
 | 详情卡分组 | 环境行含机器与 worktree 选择 | 环境行只管运行环境，分支行管检出位置与分支 | 一行一个概念 |
 | 选区加入侧聊 | 只能加入主对话 | 另有「加入侧聊」与 `⇧⌘S` | 按 Cursor 的入口 |
+| Windows Agent 会话回收 | 通过 `taskkill /T /F` 回收进程树 | 通过 Job Object 管理会话内的进程 | 父进程先退出时仍可回收后代 |
 | OpenCode 版本 | 支持 1.x 与 2.x | 只支持 2.x 及以上 | 不维护旧 API |
 | `dsh` 权限 | 不设 `DSH_PERMISSION_MODE` | 按档位设置，换档时空闲重启并恢复会话 | 让「每次询问」名副其实 |
 | pi 版本 | 跟随最新 | 保留 0.73.x 兼容 | 本机常见版本 |

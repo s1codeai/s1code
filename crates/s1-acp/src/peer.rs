@@ -3,9 +3,9 @@ use std::io;
 use std::time::Duration;
 
 use s1_provider::JsonLines;
+use s1_provider::process::AgentChild;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncWrite};
-use tokio::process::Child;
 use tokio::task::JoinSet;
 
 use crate::mcp::AcpBridge;
@@ -31,7 +31,7 @@ pub(crate) enum Incoming {
 }
 
 pub(crate) struct Peer<W, R> {
-    _child: Option<Child>,
+    _child: Option<AgentChild>,
     io: JsonLines<W, R>,
     framing: Framing,
     serial: u64,
@@ -41,21 +41,12 @@ pub(crate) struct Peer<W, R> {
     bridge_replies: JoinSet<Option<Value>>,
 }
 
-#[cfg(windows)]
-impl<W, R> Drop for Peer<W, R> {
-    fn drop(&mut self) {
-        if let Some(child) = &mut self._child {
-            s1_provider::process::kill_tree_on_drop(child);
-        }
-    }
-}
-
 impl<W, R> Peer<W, R>
 where
     W: AsyncWrite + Unpin + Send,
     R: AsyncBufRead + Unpin + Send,
 {
-    pub fn new(io: JsonLines<W, R>, child: Option<Child>, framing: Framing) -> Self {
+    pub fn new(io: JsonLines<W, R>, child: Option<AgentChild>, framing: Framing) -> Self {
         Self {
             _child: child,
             io,

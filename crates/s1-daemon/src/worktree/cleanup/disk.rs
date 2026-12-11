@@ -1,6 +1,8 @@
 use super::*;
 #[cfg(unix)]
 use nix::sys::stat::FileStat;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 
 #[derive(Default)]
 pub(crate) struct WorktreeSizes(Mutex<SizeCache>);
@@ -253,7 +255,7 @@ pub(super) fn scan_checkout(
 }
 
 #[cfg(not(unix))]
-fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
+pub(super) fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
     if meta.file_type().is_symlink() {
         return true;
     }
@@ -575,7 +577,7 @@ fn unlink_contents(
 }
 
 #[cfg(unix)]
-pub(super) fn erase_worktree(path: &Path, expected: (u64, u64)) -> std::io::Result<()> {
+pub(super) fn erase_worktree(path: &Path, expected: DirectoryIdentity) -> std::io::Result<()> {
     use nix::unistd::{UnlinkatFlags, unlinkat};
     use std::io::Write;
     let parent = path.parent().ok_or(ErrorKind::InvalidInput)?;
@@ -702,10 +704,22 @@ pub(super) fn remove_cache_directories(
     Ok((contents, failure))
 }
 
-#[cfg(not(unix))]
-pub(super) fn erase_worktree(path: &Path, _expected: (u64, u64)) -> std::io::Result<()> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if !meta.is_dir() || is_reparse_or_symlink(&meta) {
+#[cfg(windows)]
+pub(super) fn erase_worktree(path: &Path, expected: DirectoryIdentity) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_SHARE_READ: u32 = 0x0000_0001;
+    const FILE_SHARE_WRITE: u32 = 0x0000_0002;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    let checkout = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    let metadata = checkout.metadata()?;
+    if !metadata.is_dir() || is_reparse_or_symlink(&metadata) || path_identity(path)? != expected {
         return Err(ErrorKind::InvalidData.into());
     }
     let gitfile_path = path.join(".git");
@@ -719,8 +733,17 @@ pub(super) fn erase_worktree(path: &Path, _expected: (u64, u64)) -> std::io::Res
     }
     unlink_contents_portable(path, 0, &mut 1_000_000, &mut 0)?;
     std::fs::remove_file(&gitfile_path)?;
+    drop(checkout);
+    if path_identity(path)? != expected {
+        return Err(ErrorKind::InvalidData.into());
+    }
     if let Err(error) = std::fs::remove_dir(path) {
-        let _ = std::fs::write(&gitfile_path, &gitfile);
+        if path_identity(path).is_ok_and(|current| current == expected)
+            && let Err(restore_error) = std::fs::File::create_new(&gitfile_path)
+                .and_then(|mut file| file.write_all(&gitfile))
+        {
+            tracing::warn!(%restore_error, path = %gitfile_path.display(), "could not restore worktree registration");
+        }
         return Err(error);
     }
     Ok(())
@@ -729,4 +752,38 @@ pub(super) fn erase_worktree(path: &Path, _expected: (u64, u64)) -> std::io::Res
 #[cfg(unix)]
 pub(super) fn allocated_blocks(blocks: impl Into<u64>, size: impl Into<u64>) -> u64 {
     blocks.into().saturating_mul(size.into())
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn erase_preserves_a_replacement_checkout() {
+        let home = tempfile::tempdir().unwrap();
+        let checkout = home.path().join("checkout");
+        std::fs::create_dir(&checkout).unwrap();
+        let expected = path_identity(&checkout).unwrap();
+        std::fs::rename(&checkout, home.path().join("original")).unwrap();
+        std::fs::create_dir(&checkout).unwrap();
+        std::fs::write(checkout.join(".git"), "gitdir: ../admin").unwrap();
+        std::fs::write(checkout.join("keep"), "replacement data").unwrap();
+
+        let error = erase_worktree(&checkout, expected).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+        assert_eq!(
+            std::fs::read_to_string(checkout.join("keep")).unwrap(),
+            "replacement data"
+        );
+        erase_worktree(&checkout, path_identity(&checkout).unwrap()).unwrap();
+        assert!(!checkout.exists());
+    }
+
+    #[test]
+    fn samples_disk_space_for_a_checkout() {
+        let home = tempfile::tempdir().unwrap();
+        let (available, total) = filesystem_usage(home.path()).unwrap();
+        assert!(total > 0);
+        assert!(available <= total);
+    }
 }
