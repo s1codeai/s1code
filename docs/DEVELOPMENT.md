@@ -21,6 +21,7 @@ Run the narrowest command that covers the change. Commits and pushes run no full
 | App CI | `cargo xtask check-app [static | tests [K/N]]` | `static`: `nsh check`, `nsh build` with the warning gate, `s1-native` clippy (all targets, then production). `tests K/N`: shard K of N of the headless tests, split by file size. No argument runs both |
 | Native window | `./scripts/native.sh <port>` | Window, focus, shortcuts, IME. Only when the developer asks |
 | Local release | `./scripts/package-macos.sh [--arch arm64|x86_64|universal] [--dmg] [--notarize]` | `target/macos/s1code.app`, plus `s1code-macos-<arm64|x64|universal>.dmg` with `--dmg` (Developer ID signed and notarized with `--notarize`). Only when the developer asks |
+| Windows installer | `scripts/package-windows.ps1` on Windows with NSIS 3 | `target\windows\s1code\` and `s1code-windows-x64-setup.exe`, a one-click per-user installer into `%LOCALAPPDATA%\Programs\s1code` with Start menu and desktop shortcuts and an uninstaller that keeps `~/.s1code` |
 | Size and speed | `swift scripts/bench-macos.swift <App.app>...` | On-disk size, launch to first window, idle memory after 10 s. Quit other instances of the app first |
 
 Run `cargo xtask ci` or `cargo xtask check-app` locally only to reproduce a CI failure or when the developer asks.
@@ -69,7 +70,8 @@ Standing exceptions:
 | `App static` | the app or crates it runs changed | `xtask check-app static` |
 | `App test 1/3`–`3/3` | same as `App static` | `xtask check-app tests K/3`, files spread by size; keep each live file to a few hundred lines so no shard waits on one file |
 | `Browser test 1/3`–`3/3` | the app, `tests/web`, or its scripts changed | `playwright test --shard K/3` |
-| `Windows clippy`, `Windows test 1/3`–`3/3` | Rust crates, `s1-native`, `xtask`, or the Windows packaging script changed | Windows clippy; workspace tests split `--lib --bins` / `--test 'f*'` / `--test '[!f]*'`, since `fake_live` alone runs for 90 s |
+| `Windows clippy`, `Windows test 1/3`–`3/3` | Rust crates, `s1-native`, or `xtask` changed | Windows clippy; workspace tests split `--lib --bins` / `--test 'f*'` / `--test '[!f]*'`, since `fake_live` alone runs for 90 s |
+| `Windows installer` | pull requests that change `scripts/package-windows.ps1`, `scripts/windows/`, or `setup-nsh`, and manual runs | Builds the installer with thin LTO, then `scripts/windows/test-installer.ps1` installs it silently, upgrades it over a running daemon, and uninstalls it; `release.yml` runs the same test before publishing |
 | `Warm cache Linux`, `Warm cache Windows` | pushes and manual runs | Build every unit the other jobs build and save the shared caches |
 
 - Cargo output is cached with `.github/actions/cargo-cache`, workspace crates included, keyed by the commit that built it. Cargo judges path crates by mtime and checkout stamps every file with the current time, so after a restore the action sets every tracked file to an old time and touches only the files that differ from the cached commit. A second family restored in the same job adds its own diff, and if any diff fails every file keeps the current time and Cargo rebuilds all workspace crates.

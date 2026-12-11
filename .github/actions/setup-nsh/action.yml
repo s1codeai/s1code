@@ -4,13 +4,14 @@ runs:
   using: composite
   steps:
     - id: cache
+      if: runner.os != 'Windows'
       uses: actions/cache@v4
       with:
         path: |
           ~/.nsh
           ~/.cache/nsh/typescript-*
         key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
-    - if: steps.cache.outputs.cache-hit != 'true'
+    - if: runner.os != 'Windows' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
         for attempt in 1 2 3 4; do
@@ -20,5 +21,28 @@ runs:
           sleep $((attempt * 15))
         done
         exit 1
-    - shell: bash
+    - if: runner.os != 'Windows'
+      shell: bash
       run: echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+    - id: cache-windows
+      if: runner.os == 'Windows'
+      uses: actions/cache@v4
+      with:
+        path: ~/AppData/Local/nsh
+        key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
+    - if: runner.os == 'Windows' && steps.cache-windows.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        $env:NSH_VERSION = "v$env:NSH_VERSION"
+        for ($attempt = 1; $attempt -le 4; $attempt++) {
+          try {
+            irm https://nsh.dev/install.ps1 | iex
+            exit 0
+          } catch {
+            if ($attempt -eq 4) { throw }
+            Start-Sleep -Seconds ($attempt * 15)
+          }
+        }
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      run: '"$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append'

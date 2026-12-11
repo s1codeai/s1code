@@ -1,25 +1,78 @@
 param(
     [switch]$WithFake,
-    [string]$OutDir = "",
-    [string]$SignCert = "",
-    [ValidateSet("zip", "msix")]
-    [string]$Format = "zip"
+    [string]$OutDir = ""
 )
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+
+function New-Icon([string]$Png, [string]$Ico) {
+    Add-Type -AssemblyName System.Drawing
+    $source = [Drawing.Image]::FromFile($Png)
+    $images = [Collections.Generic.List[byte[]]]::new()
+    $sizes = @(16, 20, 24, 32, 40, 48, 64, 256)
+    try {
+        foreach ($size in $sizes) {
+            $bitmap = [Drawing.Bitmap]::new($size, $size)
+            $graphics = [Drawing.Graphics]::FromImage($bitmap)
+            $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+            $graphics.CompositingQuality = [Drawing.Drawing2D.CompositingQuality]::HighQuality
+            $graphics.DrawImage($source, 0, 0, $size, $size)
+            $graphics.Dispose()
+            $stream = [IO.MemoryStream]::new()
+            $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+            $bitmap.Dispose()
+            $images.Add($stream.ToArray())
+        }
+    } finally {
+        $source.Dispose()
+    }
+    $writer = [IO.BinaryWriter]::new([IO.File]::Create($Ico))
+    try {
+        $writer.Write([UInt16]0)
+        $writer.Write([UInt16]1)
+        $writer.Write([UInt16]$sizes.Count)
+        $offset = 6 + 16 * $sizes.Count
+        for ($i = 0; $i -lt $sizes.Count; $i++) {
+            $writer.Write([byte]($sizes[$i] % 256))
+            $writer.Write([byte]($sizes[$i] % 256))
+            $writer.Write([UInt16]0)
+            $writer.Write([UInt16]1)
+            $writer.Write([UInt16]32)
+            $writer.Write([UInt32]$images[$i].Length)
+            $writer.Write([UInt32]$offset)
+            $offset += $images[$i].Length
+        }
+        foreach ($image in $images) { $writer.Write($image) }
+    } finally {
+        $writer.Dispose()
+    }
+}
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $root
 
 $flavor = if ($WithFake) { "demo" } else { "production" }
 $name = if ($WithFake) { "s1code Demo" } else { "s1code" }
+$id = if ($WithFake) { "dev.s1code.app.demo" } else { "dev.s1code.app" }
 $slug = if ($WithFake) { "s1code-demo" } else { "s1code" }
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
 
-$versionMatch = Select-String -Path (Join-Path $root "Cargo.toml") -Pattern '^version = "([^"]+)"$' | Select-Object -First 1
-if (-not $versionMatch) { throw "failed to parse version from Cargo.toml" }
-$version = $versionMatch.Matches[0].Groups[1].Value
+$version = if ($env:S1_APP_VERSION) { $env:S1_APP_VERSION } elseif ($env:S1_DAEMON_VERSION) { $env:S1_DAEMON_VERSION } else {
+    $versionMatch = Select-String -Path (Join-Path $root "Cargo.toml") -Pattern '^version = "([^"]+)"$' | Select-Object -First 1
+    if (-not $versionMatch) { throw "failed to parse version from Cargo.toml" }
+    $versionMatch.Matches[0].Groups[1].Value
+}
+if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)') { throw "unexpected version $version" }
+$fileVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+$manifest = Get-Content -Raw -Path (Join-Path $root "app\nsh.json") | ConvertFrom-Json
+$appIcon = Join-Path $root (Join-Path "app" $manifest.icon)
+$scheme = @($manifest.schemes)[0]
+if (-not $scheme) { throw "app/nsh.json names no URL scheme" }
+$makensis = Get-Command makensis -ErrorAction SilentlyContinue
+$makensis = if ($makensis) { $makensis.Source } else { Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe" }
+if (-not (Test-Path $makensis)) { throw "makensis not found; install NSIS 3 (choco install nsis)" }
 $buildNum = if ($env:S1_APP_BUILD) { $env:S1_APP_BUILD } else { "1" }
 
 $out = if ($OutDir) { $OutDir } else { Join-Path $root "target\windows" }
@@ -49,13 +102,7 @@ try {
 
     $packageArgs = @("package", "app", "--out", $stage, "--target", "windows", "--app-version", $version, "--build", $buildNum)
     if ($WithFake) {
-        $packageArgs += @("--name", $name, "--id", "dev.s1code.app.demo")
-    }
-    if ($Format -eq "msix") {
-        $packageArgs += @("--format", "msix")
-    }
-    if ($SignCert) {
-        $packageArgs += @("--sign", $SignCert)
+        $packageArgs += @("--name", $name, "--id", $id)
     }
 
     $prevEnv = @{
@@ -101,20 +148,30 @@ try {
     }
     Copy-Item -Path $bundleDir -Destination $finalDir -Recurse -Force
 
-    $archive = Join-Path $out "$slug-windows-$arch.zip"
-    if (Test-Path $archive) {
-        Remove-Item -Path $archive -Force
-    }
-    Compress-Archive -Path $finalDir -DestinationPath $archive -Force
+    $icon = Join-Path $stage "installer.ico"
+    New-Icon -Png $appIcon -Ico $icon
 
-    if ($Format -eq "msix") {
-        $msix = Get-ChildItem -Path $stage -Filter "*.msix" -Recurse -File | Select-Object -First 1
-        if ($msix) {
-            Copy-Item -Path $msix.FullName -Destination (Join-Path $out "$slug-windows-$arch.msix") -Force
-        }
+    $installer = Join-Path $out "$slug-windows-$arch-setup.exe"
+    if (Test-Path $installer) {
+        Remove-Item -Path $installer -Force
     }
+    $nsisArgs = @(
+        "/V2", "/WX", "/INPUTCHARSET", "UTF8",
+        "/DAPP_NAME=$name",
+        "/DAPP_ID=$id",
+        "/DAPP_VERSION=$version",
+        "/DVI_VERSION=$fileVersion",
+        "/DURL_SCHEME=$scheme",
+        "/DSOURCE_DIR=$finalDir",
+        "/DICON=$icon",
+        "/DPROCESSES_SCRIPT=$(Join-Path $PSScriptRoot "windows\processes.ps1")",
+        "/DOUT_FILE=$installer",
+        (Join-Path $PSScriptRoot "windows\installer.nsi")
+    )
+    & $makensis @nsisArgs
+    if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
 
-    Write-Output $archive
+    Write-Output $installer
 } finally {
     if (Test-Path $stage) {
         Remove-Item -Path $stage -Recurse -Force -ErrorAction SilentlyContinue

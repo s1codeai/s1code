@@ -76,7 +76,8 @@
 每个版本的产物：
 
 - `s1code-macos-arm64.dmg`、`s1code-macos-x64.dmg`：Apple 芯片与 Intel 各一个经 Developer ID 签名与 Apple 公证装订的安装包，在两台 macOS runner 上并行由 `./scripts/package-macos.sh --arch arm64|x86_64 --dmg --notarize` 生成。最新稳定版的固定下载地址是 `https://github.com/s1codeai/s1code/releases/latest/download/<文件名>`。
-- `s1-daemon-linux-x64.tar.gz`、`s1-daemon-linux-arm64.tar.gz`、`s1-daemon-macos-arm64.tar.gz`、`s1-daemon-macos-x64.tar.gz`：无头 Daemon，只含二进制，给远端机器安装与自更新用（更新器按 `release.rs` 的 `asset_for` 拼文件名）。Linux 为静态 `musl` 链接，macOS 二进制使用同一 Developer ID 签名。
+- `s1code-windows-x64-setup.exe`：Windows 安装包，由 `scripts/package-windows.ps1` 用 NSIS 生成。照 T3 的一键安装：不选目录、不要管理员权限，装进 `%LOCALAPPDATA%\Programs\s1code`，建开始菜单与桌面快捷方式，登记到「应用和功能」，装完直接打开应用。覆盖安装与卸载前按安装目录关闭正在运行的应用与 Daemon；卸载不动 `~/.s1code`。发布前 `scripts/windows/test-installer.ps1` 在 runner 上实装、覆盖升级、卸载一遍。
+- `s1-daemon-linux-x64.tar.gz`、`s1-daemon-linux-arm64.tar.gz`、`s1-daemon-macos-arm64.tar.gz`、`s1-daemon-macos-x64.tar.gz`、`s1-daemon-windows-x64.zip`：无头 Daemon，只含二进制，给远端机器安装与自更新用（更新器按 `release.rs` 的 `asset_for` 拼文件名，Windows 归档暂不参与自更新）。Linux 为静态 `musl` 链接，macOS 二进制使用同一 Developer ID 签名。
 - `s1code-<版本>-macos-aarch64.tar.gz`、`s1code-<版本>-macos-x86_64.tar.gz`：应用更新用的完整 `.app` 归档，包含已验证的 Apple 公证票据。若能取得上一份同通道归档且能节省下载量，`nsh update-manifest` 会生成对应的 zstd 增量补丁 `*.patch`。
 - `latest.json` 与 `latest.json.sig`：应用更新清单和签名，记录版本、更新说明、归档及可用补丁。下载地址固定在该版本的 GitHub Release。
 - `SHA256SUMS` 与 `SHA256SUMS.sig`：校验安装包、Daemon 归档、应用更新归档、补丁和清单文件。

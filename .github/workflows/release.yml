@@ -292,39 +292,20 @@ jobs:
             . -> target/windows/production
             app/.nsh/rust -> target/windows/production
             app/ext/s1-native -> target/windows/production
-      - id: nsh-cache-win
-        uses: actions/cache@v4
-        with:
-          path: ~/AppData/Local/nsh
-          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
-      - if: steps.nsh-cache-win.outputs.cache-hit != 'true'
+      - uses: ./.github/actions/setup-nsh
+      - name: Install NSIS
         shell: pwsh
-        run: |
-          $env:NSH_VERSION = "v$env:NSH_VERSION"
-          for ($attempt = 1; $attempt -le 4; $attempt++) {
-            try {
-              irm https://nsh.dev/install.ps1 | iex
-              exit 0
-            } catch {
-              if ($attempt -eq 4) { throw }
-              Start-Sleep -Seconds ($attempt * 15)
-            }
-          }
-      - shell: pwsh
-        run: '"$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append'
-      - name: Package Windows app and daemon
+        run: choco install nsis --yes --no-progress
+      - name: Package Windows installer and daemon
         shell: pwsh
         run: |
           & scripts/package-windows.ps1
           $daemon = "target\windows\s1code\s1-daemon.exe"
           python scripts/check-release-endpoints.py $daemon "target\windows\s1code\s1code.exe"
           if ($LASTEXITCODE -ne 0) { throw "development endpoint found in Windows package" }
-          $reported = (& $daemon --version).Trim()
-          if ($reported -ne "s1-daemon $env:S1_DAEMON_VERSION") {
-            throw "unexpected daemon version: $reported"
-          }
+          & scripts/windows/test-installer.ps1 -Installer "target\windows\s1code-windows-x64-setup.exe" -Version $env:S1_DAEMON_VERSION
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Move-Item -Path "target\windows\s1code-windows-x64.zip" -Destination "dist\s1code-windows-x64.zip" -Force
+          Move-Item -Path "target\windows\s1code-windows-x64-setup.exe" -Destination "dist\s1code-windows-x64-setup.exe" -Force
           Compress-Archive -Path $daemon -DestinationPath "dist\s1-daemon-windows-x64.zip" -Force
       - uses: actions/upload-artifact@v4
         with:
@@ -406,11 +387,11 @@ jobs:
             echo "| :--- | :--- |"
             echo "| macOS 14+ on Apple silicon | [s1code-macos-arm64.dmg]($base/s1code-macos-arm64.dmg) · $(size s1code-macos-arm64.dmg) |"
             echo "| macOS 14+ on Intel | [s1code-macos-x64.dmg]($base/s1code-macos-x64.dmg) · $(size s1code-macos-x64.dmg) |"
-            echo "| Windows 10/11 (x64) | [s1code-windows-x64.zip]($base/s1code-windows-x64.zip) · $(size s1code-windows-x64.zip) |"
+            echo "| Windows 10/11 (x64) | [s1code-windows-x64-setup.exe]($base/s1code-windows-x64-setup.exe) · $(size s1code-windows-x64-setup.exe) |"
             echo "| Linux desktop | Coming soon |"
             echo
             echo "macOS: open the disk image and drag **s1code** onto **Applications**."
-            echo "Windows: unzip and run \`s1code\\s1code.exe\` (if SmartScreen prompts, choose **More info → Run anyway** until Authenticode signing is enabled)."
+            echo "Windows: run the installer; it installs for the current user without administrator rights and opens **s1code** (if SmartScreen prompts, choose **More info → Run anyway** until Authenticode signing is enabled)."
             echo
             echo "<details><summary>Other files</summary>"
             echo
@@ -451,7 +432,7 @@ jobs:
           unset SIGNING_KEY
           spki=$(openssl pkey -in "$key" -pubout -outform DER | xxd -p -c 256)
           [[ "$spki" == "302a300506032b6570032100$PUBLIC_KEY" ]]
-          files=(s1code-macos-arm64.dmg s1code-macos-x64.dmg s1code-windows-x64.zip s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz s1-daemon-windows-x64.zip)
+          files=(s1code-macos-arm64.dmg s1code-macos-x64.dmg s1code-windows-x64-setup.exe s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz s1-daemon-windows-x64.zip)
           shopt -s nullglob
           files+=("s1code-$VERSION-macos-aarch64.tar.gz" "s1code-$VERSION-macos-x86_64.tar.gz" *.patch latest.json latest.json.sig)
           sha256sum "${files[@]}" > SHA256SUMS
@@ -465,7 +446,7 @@ jobs:
             args=(--prerelease --latest=false --target "$GITHUB_SHA" --title "s1code nightly $VERSION")
           fi
           shopt -s nullglob
-          gh release create "v$VERSION" s1code-macos-*.dmg s1code-windows-*.zip s1-daemon-*.tar.gz s1-daemon-*.zip \
+          gh release create "v$VERSION" s1code-macos-*.dmg s1code-windows-*-setup.exe s1-daemon-*.tar.gz s1-daemon-*.zip \
             s1code-*-macos-*.tar.gz *.patch latest.json latest.json.sig SHA256SUMS SHA256SUMS.sig \
             --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" "${args[@]}"
       - name: Prune old nightlies
