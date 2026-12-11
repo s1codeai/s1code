@@ -451,3 +451,54 @@ test("a grandchild approval docks in the root thread and is approved there", asy
   await app.waitUntil(() => !app.shows("id:approval-dock") || app.enabled("id:approval-once"), { timeout: 10000 });
   expect(missingKeys(app.texts())).toEqual([]);
 });
+
+test("a queued approval waits for a fresh decision", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {}, clock: {} });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.type("id:picker-search", "inbox");
+  await app.press("id:model-inbox");
+  await app.type("id:new-input", "Review the pending requests");
+  await app.press("id:new-send");
+  await app.waitFor("id:conversation >> text:echo fake-inbox", { timeout: 15000 });
+  await app.waitFor("label:Inbox child approval >> label:Needs attention", { timeout: 15000 });
+  const child = "id:approval-dock >> text:Inbox child approval";
+  const childFirst = app.shows(child);
+  await app.press("id:approval-once");
+  await app.waitFor(child, { state: childFirst ? "gone" : "shown" });
+  expect(app.shows("id:approval-dock")).toBe(true);
+  expect(app.enabled("id:approval-once")).toBe(false);
+  expect(app.enabled("id:approval-deny")).toBe(false);
+  expect(app.enabled("id:approval-session")).toBe(false);
+  await expect(app.press("id:approval-once")).rejects.toThrow(/disabled/);
+  await app.clock!.runFor(200);
+  expect(app.enabled("id:approval-once")).toBe(false);
+  await app.clock!.runFor(300);
+  await app.waitUntil(() => app.enabled("id:approval-deny"));
+  await app.press("id:approval-deny");
+  await app.waitFor("id:approval-dock", { state: "gone" });
+});
+
+test("question drafts belong to the displayed request", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  for (const prompt of ["Review first parser", "Review second parser"]) {
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.type("id:picker-search", "question");
+    await app.press("id:model-question");
+    await app.type("id:new-input", prompt);
+    await app.press("id:new-send");
+    await app.waitFor("id:question-dock", { timeout: 15000 });
+  }
+  const notes = "id:question-custom >> nth=1";
+  await app.press("text:Unicode");
+  await app.type(notes, "Second parser only");
+  await app.waitUntil(() => app.enabled("id:question-submit"));
+  await app.press("id:sidebar >> text:Review first parser");
+  await app.waitFor("id:thread-title >> text:Review first parser");
+  await app.waitFor("id:question-dock");
+  expect(app.value(notes)).toBe("");
+  expect(app.enabled("id:question-submit")).toBe(false);
+});
