@@ -6,50 +6,6 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
-function New-Icon([string]$Png, [string]$Ico) {
-    Add-Type -AssemblyName System.Drawing
-    $source = [Drawing.Image]::FromFile($Png)
-    $images = [Collections.Generic.List[byte[]]]::new()
-    $sizes = @(16, 20, 24, 32, 40, 48, 64, 256)
-    try {
-        foreach ($size in $sizes) {
-            $bitmap = [Drawing.Bitmap]::new($size, $size)
-            $graphics = [Drawing.Graphics]::FromImage($bitmap)
-            $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-            $graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-            $graphics.CompositingQuality = [Drawing.Drawing2D.CompositingQuality]::HighQuality
-            $graphics.DrawImage($source, 0, 0, $size, $size)
-            $graphics.Dispose()
-            $stream = [IO.MemoryStream]::new()
-            $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
-            $bitmap.Dispose()
-            $images.Add($stream.ToArray())
-        }
-    } finally {
-        $source.Dispose()
-    }
-    $writer = [IO.BinaryWriter]::new([IO.File]::Create($Ico))
-    try {
-        $writer.Write([UInt16]0)
-        $writer.Write([UInt16]1)
-        $writer.Write([UInt16]$sizes.Count)
-        $offset = 6 + 16 * $sizes.Count
-        for ($i = 0; $i -lt $sizes.Count; $i++) {
-            $writer.Write([byte]($sizes[$i] % 256))
-            $writer.Write([byte]($sizes[$i] % 256))
-            $writer.Write([UInt16]0)
-            $writer.Write([UInt16]1)
-            $writer.Write([UInt16]32)
-            $writer.Write([UInt32]$images[$i].Length)
-            $writer.Write([UInt32]$offset)
-            $offset += $images[$i].Length
-        }
-        foreach ($image in $images) { $writer.Write($image) }
-    } finally {
-        $writer.Dispose()
-    }
-}
-
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $root
 
@@ -64,15 +20,12 @@ $version = if ($env:S1_APP_VERSION) { $env:S1_APP_VERSION } elseif ($env:S1_DAEM
     if (-not $versionMatch) { throw "failed to parse version from Cargo.toml" }
     $versionMatch.Matches[0].Groups[1].Value
 }
-if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)') { throw "unexpected version $version" }
-$fileVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
-$manifest = Get-Content -Raw -Path (Join-Path $root "app\nsh.json") | ConvertFrom-Json
-$appIcon = Join-Path $root (Join-Path "app" $manifest.icon)
-$scheme = @($manifest.schemes)[0]
-if (-not $scheme) { throw "app/nsh.json names no URL scheme" }
-$makensis = Get-Command makensis -ErrorAction SilentlyContinue
-$makensis = if ($makensis) { $makensis.Source } else { Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe" }
-if (-not (Test-Path $makensis)) { throw "makensis not found; install NSIS 3 (choco install nsis)" }
+$iscc = @(
+    (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source,
+    (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
+    (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
+) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if (-not $iscc) { throw "ISCC.exe not found: install Inno Setup 6 (winget install JRSoftware.InnoSetup)" }
 $buildNum = if ($env:S1_APP_BUILD) { $env:S1_APP_BUILD } else { "1" }
 
 $out = if ($OutDir) { $OutDir } else { Join-Path $root "target\windows" }
@@ -148,28 +101,16 @@ try {
     }
     Copy-Item -Path $bundleDir -Destination $finalDir -Recurse -Force
 
-    $icon = Join-Path $stage "installer.ico"
-    New-Icon -Png $appIcon -Ico $icon
-
-    $installer = Join-Path $out "$slug-windows-$arch-setup.exe"
+    $script = Get-ChildItem -Path $stage -Filter "*.iss" -Recurse -File | Select-Object -First 1
+    if (-not $script) { throw "nsh package wrote no Inno Setup script under $stage" }
+    $installerName = "$slug-windows-$arch-setup"
+    $installer = Join-Path $out "$installerName.exe"
     if (Test-Path $installer) {
         Remove-Item -Path $installer -Force
     }
-    $nsisArgs = @(
-        "/V2", "/WX", "/INPUTCHARSET", "UTF8",
-        "/DAPP_NAME=$name",
-        "/DAPP_ID=$id",
-        "/DAPP_VERSION=$version",
-        "/DVI_VERSION=$fileVersion",
-        "/DURL_SCHEME=$scheme",
-        "/DSOURCE_DIR=$finalDir",
-        "/DICON=$icon",
-        "/DPROCESSES_SCRIPT=$(Join-Path $PSScriptRoot "windows\processes.ps1")",
-        "/DOUT_FILE=$installer",
-        (Join-Path $PSScriptRoot "windows\installer.nsi")
-    )
-    & $makensis @nsisArgs
-    if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
+    & $iscc /Q "/O$out" "/F$installerName" $script.FullName
+    if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+    if (-not (Test-Path $installer)) { throw "ISCC wrote no $installer" }
 
     Write-Output $installer
 } finally {

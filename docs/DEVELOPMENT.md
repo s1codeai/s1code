@@ -21,7 +21,7 @@ Run the narrowest command that covers the change. Commits and pushes run no full
 | App CI | `cargo xtask check-app [static | tests [K/N]]` | `static`: `nsh check`, `nsh build` with the warning gate, `s1-native` clippy (all targets, then production). `tests K/N`: shard K of N of the headless tests, split by file size. No argument runs both |
 | Native window | `./scripts/native.sh <port>` | Window, focus, shortcuts, IME. Only when the developer asks |
 | Local release | `./scripts/package-macos.sh [--arch arm64|x86_64|universal] [--dmg] [--notarize]` | `target/macos/s1code.app`, plus `s1code-macos-<arm64|x64|universal>.dmg` with `--dmg` (Developer ID signed and notarized with `--notarize`). Only when the developer asks |
-| Windows installer | `scripts/package-windows.ps1` on Windows with NSIS 3 | `target\windows\s1code\` and `s1code-windows-x64-setup.exe`, a one-click per-user installer into `%LOCALAPPDATA%\Programs\s1code` with Start menu and desktop shortcuts and an uninstaller that keeps `~/.s1code` |
+| Windows installer | `scripts/package-windows.ps1` on Windows with Inno Setup 6 | `target\windows\s1code\` and `s1code-windows-x64-setup.exe`: the installer `nsh package` generates, recompiled after `s1-daemon.exe` joins the app directory |
 | Size and speed | `swift scripts/bench-macos.swift <App.app>...` | On-disk size, launch to first window, idle memory after 10 s. Quit other instances of the app first |
 
 Run `cargo xtask ci` or `cargo xtask check-app` locally only to reproduce a CI failure or when the developer asks.

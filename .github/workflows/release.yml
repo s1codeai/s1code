@@ -293,9 +293,6 @@ jobs:
             app/.nsh/rust -> target/windows/production
             app/ext/s1-native -> target/windows/production
       - uses: ./.github/actions/setup-nsh
-      - name: Install NSIS
-        shell: pwsh
-        run: choco install nsis --yes --no-progress
       - name: Package Windows installer and daemon
         shell: pwsh
         run: |
@@ -391,7 +388,7 @@ jobs:
             echo "| Linux desktop | Coming soon |"
             echo
             echo "macOS: open the disk image and drag **s1code** onto **Applications**."
-            echo "Windows: run the installer; it installs for the current user without administrator rights and opens **s1code** (if SmartScreen prompts, choose **More info → Run anyway** until Authenticode signing is enabled)."
+            echo "Windows: run the installer; it installs **s1code** for the current user without administrator rights (if SmartScreen prompts, choose **More info → Run anyway** until Authenticode signing is enabled)."
             echo
             echo "<details><summary>Other files</summary>"
             echo
