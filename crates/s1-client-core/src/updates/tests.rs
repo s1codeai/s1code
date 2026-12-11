@@ -112,6 +112,42 @@ fn updates_plan_ranks_bundle_daemons_agent_only_and_skipped() {
 }
 
 #[test]
+fn updates_keys_name_each_offered_target_and_skip_manual_ones() {
+    let server = hello("1.2.0");
+    let mut bundle = hello("1.2.0");
+    bundle.update.installation = Some(DaemonInstallation::AppBundled);
+    let mut manual = agent("Manual", "brew upgrade manual", false);
+    manual.kind = s1_protocol::model::AgentKind::Codex;
+    let outdated = [agent("Fake", "install", true), manual];
+    let mut remote = machine("Server", &server);
+    remote.agents = &outdated;
+    let mut local = machine("This app", &bundle);
+    local.bundled_here = true;
+    let fleet = plan(
+        "1.2.0",
+        ReleaseChannel::Stable,
+        Some(AppUpdate::app("1.4.0")),
+        None,
+        &[local, remote],
+    );
+    assert_eq!(
+        fleet.update_keys(),
+        [
+            r#"["app","1.4.0"]"#,
+            r#"["daemon","Server","1.4.0"]"#,
+            r#"["agent","Server","Fake","1.1.0"]"#,
+        ]
+    );
+    assert!(fleet.has_updates());
+
+    let mut download = AppUpdate::app("1.4.0");
+    download.can_install = false;
+    let nothing = plan("1.2.0", ReleaseChannel::Stable, Some(download), None, &[]);
+    assert!(nothing.update_keys().is_empty());
+    assert!(!nothing.has_updates());
+}
+
+#[test]
 fn updates_plan_skips_in_availability_order() {
     let old = hello("1.0.0");
     let busy = DaemonUpdateState {

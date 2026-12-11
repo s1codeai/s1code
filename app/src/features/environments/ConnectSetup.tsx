@@ -1,6 +1,6 @@
 import { resource, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { json, persisted } from "../../lib/persisted";
+import { persisted, strings } from "../../lib/persisted";
 import { task, watch } from "../../lib/reactive";
 import { connectHost, linkConnectHost, listConnectEnvironments, setConnectApproval } from "../../store/connect";
 import { environmentOf, LOCAL } from "../../store/session";
@@ -17,8 +17,7 @@ import { type LinkFailure, LinkFailureNotice } from "./TunnelUsage";
 
 type Step = "publish" | "devices";
 
-const optedOut = persisted<string[]>("connect.setupOptOut", [], json((data) =>
-  Array.isArray(data) && data.every((item) => typeof item === "string") ? data : undefined, []));
+const optedOut = persisted("connect.setupOptOut", [], strings);
 
 export function ConnectSetupDialog() {
   const step = signal<Step | null>(null);

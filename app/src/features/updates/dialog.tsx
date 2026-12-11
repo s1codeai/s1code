@@ -10,6 +10,7 @@ import { Button } from "../../ui/Button";
 import { Dialog, DialogNotice } from "../../ui/Dialog";
 import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
+import { dismissUpdateNotice, updateNoticeShown } from "./notice";
 import { skipText, updateFailure, updateMachineName } from "./presentation";
 
 type Request = { selection: UpdateSelection; envId?: string; agentId?: string };
@@ -138,6 +139,12 @@ export function UpdateDialogHost() {
       onOpen={() => cancel?.focus()}
       onOpenChange={(open) => { if (!open) close(); }}
       onSubmit={submit}
+      status={request()?.selection === "everything" && updateNoticeShown() ? (
+        <Button testID="updates-dismiss-notice" label={t("updates.dismissNotice")} onPress={() => {
+          dismissUpdateNotice();
+          close();
+        }} />
+      ) : undefined}
       actions={
         <View class="flex-row items-center gap-2">
           <If when={appManualUrl()}>
