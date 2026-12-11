@@ -434,7 +434,7 @@ pub fn sanitize_label(label: &str, kind: &str) -> String {
     }
 }
 
-fn truncate_utf16(text: &str, max: usize) -> &str {
+pub fn truncate_utf16(text: &str, max: usize) -> &str {
     let mut units = 0;
     for (at, ch) in text.char_indices() {
         units += ch.len_utf16();

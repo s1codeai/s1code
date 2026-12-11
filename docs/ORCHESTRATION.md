@@ -206,9 +206,10 @@ stateDiagram-v2
 
 - **运行状态**：`idle`、`preparing`、`queued`、`starting`、`running`、`waiting`、`completed`、`interrupted`、`failed`、`cancelled`、`rolled_back`（T3 全集）。
 - **整理状态**：置顶、`snoozedUntil`、`settled`、`archived`、未读，对应 `s1_thread_organize`。T3 的规则：整理本线程在本轮结束时生效；失败的一轮或有排队消息时保持活跃。
+- 轮次结束后，线程列表、读取与客户端共用后台任务视图。子线程按线程去重。普通命令与监视仅在被标记等待时阻止整理；拉取请求监视在检查结束后仍可继续接收评审动态。守护进程重启或驱动意外退出后，下一轮发给驱动的提示会列出已取消的工作。
 - **谱系**：父线程、`relationshipToParent`（`subagent` 等）、`delegatedFrom`。
 - **归档**：父线程还有进行中的子任务时不能归档，需要先等待或取消（T3 `docs/user/subagents.md`）。T3 只回英文句子；s1code 的 `thread.update` 返回类型化失败码 `has_running_children`（参数 `thread_id`、`count`），文案由客户端 i18n 给出，MCP 的归档动作仍照 T3 回句子。父线程归档级联到侧聊时，跳过自身还有进行中子任务的侧聊。
-- **停止**：`run.cancel` 中断本线程后递归停止全部进行中的委派后代；单个子任务停止失败不中断兄弟，全部走完后返回首个失败，对应失败码 `child_stop_failed`（本线程的停止已生效）。
+- **停止**：`run.cancel` 中断本线程后递归停止全部进行中的委派后代；在轮次结束后也会取消该线程的后台工作和拉取请求监视；单个子任务停止失败不中断兄弟，全部走完后返回首个失败，对应失败码 `child_stop_failed`（本线程的停止已生效）。
 
 ### 5.4 权限与交互模式
 

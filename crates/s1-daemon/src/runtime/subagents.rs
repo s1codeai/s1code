@@ -6,14 +6,51 @@ impl Runtime {
         let Some(child) = self.subagent_thread(&key, &update) else {
             return;
         };
+        let rosters = &self.shared.mcp.rosters;
+        let ended = matches!(&update, SubagentUpdate::Event(event) if matches!(**event, DriverEvent::TurnEnded { .. }));
+        let mut changed = false;
+        if ended {
+            changed = rosters.end_native(&self.thread_id, &key);
+        } else if !rosters.native_running(&self.thread_id, &key) {
+            match self.store().thread(&child) {
+                Ok(summary) => {
+                    rosters.start_native(
+                        &self.thread_id,
+                        s1_protocol::task::BackgroundWork::subagent(
+                            key.clone(),
+                            Some(child.clone()),
+                            summary.title,
+                            now_ms(),
+                        ),
+                    );
+                    changed = true;
+                }
+                Err(error) => {
+                    tracing::warn!(thread = %child, %error, "subagent background lookup failed")
+                }
+            }
+        }
+        if let SubagentUpdate::Event(event) = &update
+            && let DriverEvent::TextDone {
+                channel: DeltaChannel::Message,
+                text: Some(text),
+                ..
+            }
+            | DriverEvent::Tool {
+                body:
+                    ItemBody::ExecCommand { command: text, .. }
+                    | ItemBody::EditDiff { path: text, .. }
+                    | ItemBody::ReadSearch { target: text, .. },
+                ..
+            } = &**event
+        {
+            changed |= rosters.progress(&self.thread_id, &key, text);
+        }
+        if changed {
+            self.publish_background();
+        }
         if !known && self.tools.contains_key(&key) {
             self.emit_tool(&key);
-        }
-        let ended = matches!(&update, SubagentUpdate::Event(event) if matches!(**event, DriverEvent::TurnEnded { .. }));
-        if ended {
-            self.working_subagents.remove(&key);
-        } else {
-            self.working_subagents.insert(key.clone());
         }
         if matches!(update, SubagentUpdate::Started { .. }) {
             return;
@@ -160,13 +197,22 @@ impl Runtime {
             failure: None,
             usage: Usage::default(),
         };
-        self.working_subagents.clear();
-        for child in self.subagents.values() {
-            handle(&self.shared, child).send(Command::Mirror {
-                parent: self.thread_id.clone(),
-                proxy: None,
-                update: SubagentUpdate::Event(Box::new(ended.clone())),
-            });
+        for (key, child) in self.subagents.drain() {
+            if !self
+                .shared
+                .mcp
+                .rosters
+                .native_running(&self.thread_id, &key)
+            {
+                continue;
+            }
+            if let Some(runtime) = self.shared.runtimes.locked().get(&child) {
+                runtime.send(Command::Mirror {
+                    parent: self.thread_id.clone(),
+                    proxy: None,
+                    update: SubagentUpdate::Event(Box::new(ended.clone())),
+                });
+            }
         }
     }
 

@@ -145,7 +145,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     assert_eq!(init["type"], "control_request");
     assert_eq!(
         init["request"],
-        serde_json::json!({"subtype": "initialize", "title": "Fake thread", "promptSuggestions": false})
+        serde_json::json!({"subtype": "initialize", "title": "Fake thread", "promptSuggestions": false, "hooks":{"Stop":[{"hookCallbackIds":["s1-stop"]}]}})
     );
 
     handle.send(DriverCommand::prompt("hello"));
@@ -681,5 +681,34 @@ async fn service_tier_is_applied_on_launch_and_cleared_on_resume() {
             .unwrap()
             .contains(&serde_json::json!(format!("--resume={native_id}")))
     );
+    shutdown(handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scheduled_wakeup_clears_on_idle_stop_and_on_a_cli_wake() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .unwrap();
+    for prompt in ["schedule", "schedule-and-fire"] {
+        handle.send(DriverCommand::prompt(prompt));
+        let events = until(&mut handle, turn_ended).await;
+        assert!(events.iter().any(|event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.iter().any(|task| task.task_id == "claude-scheduled-wakeup"))), "{events:?}");
+        if prompt == "schedule" {
+            handle.send(DriverCommand::Interrupt);
+        }
+        until(
+            &mut handle,
+            |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
+        )
+        .await;
+    }
+    let wake = until(&mut handle, turn_ended).await;
+    assert!(
+        wake.iter()
+            .any(|event| matches!(event, DriverEvent::WakeStarted))
+    );
+    assert_eq!(harness.log("spawns.jsonl").len(), 2);
     shutdown(handle).await;
 }

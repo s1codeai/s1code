@@ -15,14 +15,7 @@ pub fn truncate_utf16(text: &str, max: usize, keep: usize) -> String {
     if text.encode_utf16().count() <= max {
         return text.to_owned();
     }
-    let mut units = 0;
-    let kept: String = text
-        .chars()
-        .take_while(|c| {
-            units += c.len_utf16();
-            units <= keep
-        })
-        .collect();
+    let kept = s1_protocol::context::truncate_utf16(text, keep);
     format!("{kept}...")
 }
 

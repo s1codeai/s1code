@@ -15,15 +15,20 @@ pub struct Roster {
     monitors: HashSet<String>,
     task_tools: HashMap<String, String>,
     order: VecDeque<String>,
+    schedule_calls: HashSet<String>,
+    scheduled_for: Option<i64>,
+    early_start: bool,
+    pub session_crons: bool,
 }
 
 impl Roster {
+    #[cfg(test)]
     pub fn tasks(&self) -> &[BackgroundTask] {
         &self.tasks
     }
 
     pub fn clear(&mut self) -> bool {
-        let changed = !self.tasks.is_empty();
+        let changed = !self.tasks.is_empty() || self.scheduled_for.is_some();
         *self = Self::default();
         changed
     }
@@ -32,6 +37,7 @@ impl Roster {
         self.order.push_back(tool_use_id);
         while self.order.len() > REMEMBERED {
             if let Some(oldest) = self.order.pop_front() {
+                self.schedule_calls.remove(&oldest);
                 self.commands.remove(&oldest);
                 self.monitors.remove(&oldest);
             }
@@ -55,6 +61,9 @@ impl Roster {
                 continue;
             };
             let input = block.get("input").unwrap_or(&Value::Null);
+            if name == "ScheduleWakeup" {
+                self.schedule_calls.insert(id.clone());
+            }
             if name == "Monitor" {
                 self.monitors.insert(id.clone());
             }
@@ -62,6 +71,70 @@ impl Roster {
                 self.commands.insert(id.clone(), command);
             }
             self.remember(id);
+        }
+    }
+
+    pub fn holds(&self) -> bool {
+        self.session_crons || self.scheduled_for.is_some() || !self.tasks.is_empty()
+    }
+
+    pub fn published(&self) -> Vec<BackgroundTask> {
+        let mut tasks = self.tasks.clone();
+        if self.scheduled_for.is_some() {
+            tasks.push(BackgroundTask {
+                task_id: "claude-scheduled-wakeup".into(),
+                kind: BackgroundKind::BackgroundTask,
+                description: None,
+                command: None,
+                auto_awaited: false,
+            });
+        }
+        tasks
+    }
+
+    pub fn observe(&mut self, kind: &str, frame: &Value, idle: bool, now: i64) -> bool {
+        let scheduled = self.scheduled_for.is_some();
+        match kind {
+            "assistant" => self.on_assistant(frame),
+            "user" => self.schedule_result(frame),
+            "system" if text_of(frame, "subtype") == Some("init") => {
+                if let Some(at) = self.scheduled_for {
+                    if now >= at {
+                        self.scheduled_for = None;
+                    } else {
+                        self.early_start = idle && now >= at.saturating_sub(120_000);
+                    }
+                }
+            }
+            "system" => return self.on_system(frame),
+            "result"
+                if std::mem::take(&mut self.early_start)
+                    && frame.pointer("/origin/kind").and_then(Value::as_str)
+                        != Some("task-notification") =>
+            {
+                self.scheduled_for = None;
+            }
+            _ => {}
+        }
+        scheduled != self.scheduled_for.is_some()
+    }
+
+    fn schedule_result(&mut self, frame: &Value) {
+        let Some(content) = frame.pointer("/message/content").and_then(Value::as_array) else {
+            return;
+        };
+        let returned = content
+            .iter()
+            .filter(|block| text_of(block, "type") == Some("tool_result"))
+            .filter_map(|block| text_of(block, "tool_use_id"))
+            .filter(|id| self.schedule_calls.remove(*id))
+            .count();
+        if returned > 0 {
+            self.early_start = false;
+            self.scheduled_for = frame
+                .pointer("/tool_use_result/scheduledFor")
+                .and_then(Value::as_i64)
+                .filter(|at| returned == 1 && *at > 0);
         }
     }
 
@@ -259,6 +332,32 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn only_a_due_wakeup_or_an_early_self_started_turn_consumes_the_timer() {
+        let mut roster = Roster {
+            scheduled_for: Some(300_000),
+            ..Roster::default()
+        };
+        let init = json!({"subtype":"init"});
+        roster.observe("system", &init, true, 10);
+        roster.observe("result", &json!({}), true, 10);
+        assert!(roster.holds());
+        roster.observe("system", &init, false, 240_000);
+        roster.observe("result", &json!({}), false, 240_000);
+        assert!(roster.holds());
+        roster.observe("system", &init, true, 240_000);
+        roster.observe(
+            "result",
+            &json!({"origin":{"kind":"task-notification"}}),
+            false,
+            240_000,
+        );
+        assert!(roster.holds());
+        roster.observe("system", &init, true, 240_000);
+        assert!(roster.observe("result", &json!({}), false, 240_000));
+        assert!(!roster.holds());
+    }
 
     #[test]
     fn sleep_timers_follow_t3() {

@@ -168,11 +168,18 @@ impl Runtime {
     }
 
     pub(super) fn release_exited_driver(&mut self) {
-        self.end_subagents();
-        self.conn = None;
-        self.shared.mcp.rosters.close(&self.thread_id);
-        self.publish_background();
-        self.request_checkout_cleanup();
+        self.drop_conn(Some(LossCause::Exit));
+    }
+
+    pub(super) fn release_background(&self, cause: LossCause) {
+        if let Err(error) =
+            self.shared
+                .mcp
+                .rosters
+                .release(self.store(), &self.shared.hub, &self.thread_id, cause)
+        {
+            tracing::error!(thread = %self.thread_id, %error, "background work release failed");
+        }
     }
 
     pub(super) fn fail_open_turn(&mut self, detail: String) {
@@ -418,7 +425,7 @@ impl Runtime {
         let body = match self.subagents.get(key) {
             Some(child) => self.linked_body(
                 child,
-                self.working_subagents.contains(key),
+                self.shared.mcp.rosters.native_running(&self.thread_id, key),
                 status,
                 &tool.body,
             ),

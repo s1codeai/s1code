@@ -148,17 +148,45 @@ impl Runtime {
         }
         self.remember_local_branch().await;
         self.checkpoint_baseline(&turn_id).await;
-        if !self.driver(DriverCommand::Prompt {
+        self.send_initial_prompt(&turn_id, text, attachments, wake);
+    }
+
+    fn send_initial_prompt(
+        &mut self,
+        turn: &TurnId,
+        mut text: String,
+        attachments: Vec<SavedAttachment>,
+        wake: bool,
+    ) {
+        let note = match self.store().background_note(&self.thread_id) {
+            Ok(note) => note,
+            Err(error) => {
+                tracing::error!(thread = %self.thread_id, %error, "background note read failed");
+                self.end_turn(
+                    StopReason::Failed,
+                    Some((SystemCode::AgentError, error.to_string())),
+                    Usage::default(),
+                );
+                return;
+            }
+        };
+        if let Some(note) = &note {
+            text = format!("{}\n\n{text}", note.text);
+        }
+        if self.driver(DriverCommand::Prompt {
             text,
             attachments,
             wake,
         }) {
-            self.drop_conn();
-            self.end_turn(
-                StopReason::Failed,
-                Some((SystemCode::AgentExited, String::new())),
-                Usage::default(),
-            );
+            if let Some(note) = note
+                && let Err(error) =
+                    self.store()
+                        .delivered_background_note(&self.thread_id, turn, note)
+            {
+                tracing::error!(thread = %self.thread_id, %error, "background note delivery save failed");
+            }
+        } else {
+            self.on_driver_closed();
         }
     }
 
@@ -195,7 +223,7 @@ impl Runtime {
             if conn.installation_revision == installation_revision {
                 return Ok(());
             }
-            self.drop_conn();
+            self.drop_conn(Some(LossCause::Exit));
         }
         let mut config = self.session_config(&thread, spec.kind);
         if config.mcp.is_some() {
@@ -480,7 +508,7 @@ impl Runtime {
         self.dirty_tools.clear();
         self.approved_tools.clear();
         if std::mem::take(&mut self.reload_pending) {
-            self.drop_conn();
+            self.drop_conn(Some(LossCause::Exit));
         }
         self.set_status(match stop {
             StopReason::Cancelled => ThreadStatus::Cancelled,

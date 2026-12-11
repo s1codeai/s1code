@@ -168,6 +168,15 @@ while True:
         stream(0, "msg_wake", ["Child ", "said pong"])
         out({"type": "assistant", "message": {"id": "msg_wake", "model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "Child said pong"}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-wake"})
         result("Child said pong")
+    elif text in ["schedule", "schedule-and-fire"]:
+        init()
+        out({"type":"assistant","message":{"id":"sched","content":[{"type":"tool_use","id":"timer","name":"ScheduleWakeup","input":{}}]}})
+        out({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"timer","content":"scheduled"}]},"tool_use_result":{"scheduledFor":1}})
+        result("scheduled")
+        if text == "schedule-and-fire":
+            init()
+            stream(0, "awake", ["awake"])
+            result("awake")
     elif text == "delegate-sync":
         init()
         agent = {"description": "List files", "prompt": "Run ls.", "subagent_type": "general-purpose"}

@@ -57,3 +57,37 @@ fn root_output_without_a_live_process_opens_no_wake() {
     session.on_message(&assistant(json!([{"type": "text", "text": "late"}])));
     assert!(session.turn.is_none());
 }
+
+#[test]
+fn a_confirmed_scheduled_wakeup_holds_until_cancelled() {
+    let (mut session, mut handle) = session();
+    let call =
+        assistant(json!([{"type":"tool_use","name":"ScheduleWakeup","id":"timer","input":{}}]));
+    let result = |at| json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"timer"}]},"tool_use_result":{"scheduledFor":at}});
+    session.on_message(&call);
+    assert!(!session.holds_background());
+    session.on_message(&result(100000));
+    assert!(session.holds_background());
+    assert!(
+        matches!(handle.events.try_recv(), Ok(DriverEvent::BackgroundTasks(tasks)) if tasks.iter().any(|task| task.task_id == "claude-scheduled-wakeup" && task.description.is_none()))
+    );
+    session.on_message(&call);
+    session.on_message(&result(0));
+    assert!(!session.holds_background());
+}
+
+#[test]
+fn session_crons_only_pin_the_process() {
+    let (mut session, mut handle) = session();
+    for active in [true, false] {
+        let jobs = if active {
+            json!([{"id":"cron"}])
+        } else {
+            json!([])
+        };
+        let frame = json!({"type":"control_request","request_id":"stop","request":{"subtype":"hook_callback","callback_id":"s1-stop","input":{"hook_event_name":"Stop","session_crons":jobs}}});
+        session.on_control_request(&frame, "");
+        assert_eq!(session.holds_background(), active);
+        assert!(handle.events.try_recv().is_err());
+    }
+}

@@ -165,6 +165,27 @@ impl Store {
             .optional()?)
     }
 
+    pub(crate) fn active_delegated_work(
+        &self,
+        parent: &ThreadId,
+    ) -> StoreResult<Vec<s1_protocol::task::BackgroundWork>> {
+        let active = self.tasks_where(
+            "parent_thread_id = ?1 AND status NOT IN ('completed', 'failed', 'interrupted', 'cancelled')",
+            [parent.as_str()],
+        )?;
+        Ok(active
+            .into_iter()
+            .map(|task| {
+                s1_protocol::task::BackgroundWork::subagent(
+                    task.task_id.to_string(),
+                    task.child_thread_id,
+                    task.title,
+                    task.created_at,
+                )
+            })
+            .collect())
+    }
+
     pub fn tasks_for_parent(&self, parent: &ThreadId) -> StoreResult<Vec<DelegatedTask>> {
         self.tasks_where("parent_thread_id = ?1", [parent.as_str()])
     }
@@ -279,6 +300,50 @@ mod tests {
             updated_at: 1,
             completed_at: None,
         }
+    }
+
+    #[test]
+    fn background_counts_a_shared_child_once_and_keeps_its_first_active_task_id() {
+        let store = Store::open_in_memory().unwrap();
+        let owner = parent(&store);
+        let child = store
+            .create_thread(
+                crate::store::fixtures::new_thread(store.thread(&owner).unwrap().project_id),
+                1,
+            )
+            .unwrap()
+            .thread_id;
+        let mut initial = task(&owner);
+        initial.child_thread_id = Some(child.clone());
+        store.insert_task(&initial).unwrap();
+        let mut followup = task(&owner);
+        followup.child_thread_id = Some(child.clone());
+        followup.client_request_id = None;
+        store.insert_task(&followup).unwrap();
+        let publish = || {
+            crate::mcp::roster::publish(
+                &store,
+                &crate::rpc::hub::Hub::new(),
+                &crate::mcp::roster::Rosters::default(),
+                &owner,
+            );
+            store.thread(&owner).unwrap().background
+        };
+        let work = publish();
+        assert_eq!(work.len(), 1);
+        assert_eq!(work[0].task_id, initial.task_id.as_str());
+        assert_eq!(work[0].child_thread_id.as_ref(), Some(&child));
+        store
+            .update_task(
+                &initial.task_id,
+                TaskUpdate {
+                    status: Some(DelegationStatus::Completed),
+                    ..TaskUpdate::default()
+                },
+                1234,
+            )
+            .unwrap();
+        assert_eq!(publish()[0].task_id, followup.task_id.as_str());
     }
 
     #[test]

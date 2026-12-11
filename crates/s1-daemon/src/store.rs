@@ -20,6 +20,7 @@ use crate::sync::LockExt;
 use crate::workbench::tool_images;
 use row::RowExt;
 
+pub(crate) mod background;
 mod checkpoints;
 mod connect;
 mod events;
