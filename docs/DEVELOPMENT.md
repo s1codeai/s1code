@@ -63,21 +63,21 @@ Standing exceptions:
 | :--- | :--- | :--- |
 | `Changes` | always | Path filters per area for pull requests; pushes and manual runs enable everything; fails open |
 | `Lint` | always | `cargo xtask lint`, and that the static daemon links no OpenSSL |
-| `Clippy` | Rust changed | All-target clippy, then production clippy |
-| `Test unit` / `Test integration` | Rust changed | `--lib --bins` / every `tests/*.rs` plus doc tests, which link the same non-test libraries |
-| `Scripts` | `scripts/`, `tests/connect/`, or crates changed | The `dev-ws` session test, the Node script and Connect tests, the fake GitHub test |
-| `App check` | the app or crates it runs changed | `cargo xtask check-app static` |
-| `App test 1–3` | same as `App check` | `cargo xtask check-app tests K/3`, files spread by size; keep each live file to a few hundred lines so no shard waits on one file |
-| `Web 1–3` | the app, the browser suite, or its scripts changed | `playwright test --shard K/3` |
-| `Windows clippy` / `Windows test unit, fake, integration` | Rust crates, `s1-native`, `xtask`, or the Windows packaging script changed | Windows clippy; workspace tests split by target (`--lib --bins`, `--test 'f*'`, `--test '[!f]*'`, since `fake_live` alone runs for 90 s) |
-| `Warm Linux cache` / `Warm Windows cache` | pushes and manual runs | Build every unit the other jobs build and save the shared caches |
+| `Rust clippy` | Rust changed | All-target clippy, then production clippy |
+| `Rust test 1/2`, `2/2` | Rust changed | `--lib --bins` / every `tests/*.rs` plus doc tests, which link the same non-test libraries |
+| `Dev scripts` | `scripts/`, `tests/connect/`, or crates changed | The `dev-ws` session test, the Node script and Connect tests, the fake GitHub test |
+| `App static` | the app or crates it runs changed | `xtask check-app static` |
+| `App test 1/3`–`3/3` | same as `App static` | `xtask check-app tests K/3`, files spread by size; keep each live file to a few hundred lines so no shard waits on one file |
+| `Browser test 1/3`–`3/3` | the app, `tests/web`, or its scripts changed | `playwright test --shard K/3` |
+| `Windows clippy`, `Windows test 1/3`–`3/3` | Rust crates, `s1-native`, `xtask`, or the Windows packaging script changed | Windows clippy; workspace tests split `--lib --bins` / `--test 'f*'` / `--test '[!f]*'`, since `fake_live` alone runs for 90 s |
+| `Warm cache Linux`, `Warm cache Windows` | pushes and manual runs | Build every unit the other jobs build and save the shared caches |
 
 - Cargo output is cached with `.github/actions/cargo-cache`, workspace crates included, keyed by the commit that built it. Cargo judges path crates by mtime and checkout stamps every file with the current time, so after a restore the action sets every tracked file to an old time and touches only the files that differ from the cached commit. A second family restored in the same job adds its own diff, and if any diff fails every file keeps the current time and Cargo rebuilds all workspace crates.
-- Only pushes and manual runs save, never pull requests. Families: `rust` (root `target`: workspace tests, `xtask`, the daemon feature builds; saved by `Warm Linux cache`), `clippy`, `app-check`, `app-test`, `app-web` (`app/target` and NSH's generated crates), and `windows`. Each save keeps the family's two newest entries and deletes the rest, which keeps the repository under the 10 GB cache limit; the previous entry survives because jobs of the same run may still be downloading it.
+- Only pushes and manual runs save, never pull requests. Families: `rust` (root `target`: workspace tests, `xtask`, the daemon feature builds; saved by `Warm cache Linux`), `clippy`, `app-static`, `app-test`, `browser` (`app/target` and NSH's generated crates), and `windows`. Each save keeps the family's two newest entries and deletes the rest, which keeps the repository under the 10 GB cache limit; the previous entry survives because jobs of the same run may still be downloading it.
 - The app jobs run `target/debug/xtask` instead of `cargo xtask`: `cargo run` changes the environment its child inherits (on Linux it prepends Cargo's library directories to `LD_LIBRARY_PATH`), and every Cargo build that `xtask` then starts misses the cache (the first daemon build in a shard took 50 s).
 - CI builds without debug info (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`): smaller caches and faster links.
 - Every job that builds the same units must invoke Cargo with the same package selection and features as the warm job, or the cache misses: `-p` versus `--workspace` changes feature unification.
-- The `Web` shards start the daemon build in the background so it overlaps with `npm ci` and the browser install; `scripts/web-daemon.mjs` then waits on Cargo's lock instead of building again.
+- The `Browser test` shards start the daemon build in the background so it overlaps with `npm ci` and the browser install; `scripts/web-daemon.mjs` then waits on Cargo's lock instead of building again.
 - No macOS runners: hosted macOS arm64 runners repeatedly failed to pick up jobs. NSH's headless test runner depends on no platform crate, so `check-app` gives the same result on Linux.
 - `.github/workflows/agent-context-budget.yml` compares the byte counts of the injected orchestration prompts and tool catalog with the merge base and requires the `agent-context-increase` label on growth.
 

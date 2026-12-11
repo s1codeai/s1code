@@ -30,7 +30,7 @@ jobs:
     outputs:
       rust: ${{ steps.detect.outputs.rust }}
       app: ${{ steps.detect.outputs.app }}
-      web: ${{ steps.detect.outputs.web }}
+      browser: ${{ steps.detect.outputs.browser }}
       scripts: ${{ steps.detect.outputs.scripts }}
       windows: ${{ steps.detect.outputs.windows }}
     steps:
@@ -43,7 +43,7 @@ jobs:
           CI_PATHS: ^\.github/(workflows/ci\.yml|actions/)
           RUST_PATHS: ^(crates/|xtask/|Cargo\.(toml|lock)$|\.cargo/|scripts/clippy-production\.sh$)
           APP_PATHS: ^(app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|xtask/src/(main|check_app|live_tests|test_ids|source)\.rs$|scripts/(shots\.sh|clippy-production\.sh|lib/daemon\.sh)$|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
-          WEB_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|seed-development\.sh|lib/)|app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
+          BROWSER_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|seed-development\.sh|lib/)|app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
           SCRIPTS_PATHS: ^(scripts/|tests/connect/|crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
           WINDOWS_PATHS: ^(crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$|app/ext/s1-native/|scripts/package-windows\.ps1$|xtask/)
         run: |
@@ -53,7 +53,7 @@ jobs:
             known=true
             printf '%s\n' "$files"
           fi
-          for area in rust app web scripts windows; do
+          for area in rust app browser scripts windows; do
             pattern_var="$(tr a-z A-Z <<< "$area")_PATHS"
             hit=true
             if [ "$known" = true ] && ! printf '%s\n' "$files" | grep -Eq -e "${!pattern_var}" -e "$CI_PATHS"; then
@@ -85,8 +85,8 @@ jobs:
             exit 1
           fi
 
-  clippy:
-    name: Clippy
+  rust-clippy:
+    name: Rust clippy
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
@@ -115,8 +115,8 @@ jobs:
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
           save: true
 
-  test:
-    name: Test ${{ matrix.part }}
+  rust-test:
+    name: Rust test ${{ matrix.shard }}/${{ strategy.job-total }}
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
@@ -125,9 +125,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: unit
+          - shard: 1
             run: cargo test --locked --workspace --lib --bins
-          - part: integration
+          - shard: 2
             run: cargo test --locked --workspace --test '*' && cargo test --locked --workspace --doc
     steps:
       - uses: actions/checkout@v5
@@ -140,8 +140,8 @@ jobs:
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
       - run: ${{ matrix.run }}
 
-  scripts:
-    name: Scripts
+  dev-scripts:
+    name: Dev scripts
     needs: changes
     if: needs.changes.outputs.scripts == 'true'
     runs-on: ubuntu-24.04
@@ -163,8 +163,8 @@ jobs:
       - run: node --test scripts/web-daemon.test.mjs scripts/dev-instance.test.mjs tests/connect/*.test.mjs
       - run: python3 -m unittest discover -s scripts -p test_fake_github.py
 
-  warm:
-    name: Warm Linux cache
+  warm-linux:
+    name: Warm cache Linux
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -192,8 +192,8 @@ jobs:
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
           save: true
 
-  app-check:
-    name: App check
+  app-static:
+    name: App static
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
@@ -215,7 +215,7 @@ jobs:
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
       - uses: ./.github/actions/cargo-cache
         with:
-          name: app-check
+          name: app-static
           path: |
             app/target
             app/.nsh/rust
@@ -225,7 +225,7 @@ jobs:
       - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: ./.github/actions/cargo-cache
         with:
-          name: app-check
+          name: app-static
           path: |
             app/target
             app/.nsh/rust
@@ -234,7 +234,7 @@ jobs:
           save: true
 
   app-test:
-    name: App test ${{ matrix.shard }}
+    name: App test ${{ matrix.shard }}/${{ strategy.job-total }}
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
@@ -276,10 +276,10 @@ jobs:
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
           save: true
 
-  web:
-    name: Web ${{ matrix.shard }}
+  browser:
+    name: Browser test ${{ matrix.shard }}/${{ strategy.job-total }}
     needs: changes
-    if: needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -304,7 +304,7 @@ jobs:
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
       - uses: ./.github/actions/cargo-cache
         with:
-          name: app-web
+          name: browser
           path: |
             app/target
             app/.nsh/rust
@@ -337,13 +337,13 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: web-test-results-${{ matrix.shard }}
+          name: browser-test-results-${{ matrix.shard }}
           path: tests/web/test-results
           retention-days: 7
       - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: ./.github/actions/cargo-cache
         with:
-          name: app-web
+          name: browser
           path: |
             app/target
             app/.nsh/rust
@@ -375,7 +375,7 @@ jobs:
       - run: cargo clippy --locked --manifest-path app/ext/s1-native/Cargo.toml --target-dir target --all-targets -- -D warnings
 
   windows-test:
-    name: Windows test ${{ matrix.part }}
+    name: Windows test ${{ matrix.shard }}/${{ strategy.job-total }}
     needs: changes
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
@@ -387,11 +387,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: unit
+          - shard: 1
             targets: --lib --bins
-          - part: fake
+          - shard: 2
             targets: --test 'f*'
-          - part: integration
+          - shard: 3
             targets: --test '[!f]*'
     steps:
       - uses: actions/checkout@v5
@@ -405,7 +405,7 @@ jobs:
       - run: cargo test --locked $WINDOWS_PACKAGES ${{ matrix.targets }}
 
   warm-windows:
-    name: Warm Windows cache
+    name: Warm cache Windows
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 30
@@ -439,7 +439,7 @@ jobs:
   check:
     name: Check
     if: always()
-    needs: [changes, lint, clippy, test, scripts, warm, app-check, app-test, web, windows-clippy, windows-test, warm-windows]
+    needs: [changes, lint, rust-clippy, rust-test, dev-scripts, warm-linux, app-static, app-test, browser, windows-clippy, windows-test, warm-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
