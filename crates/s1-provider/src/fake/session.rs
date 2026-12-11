@@ -86,6 +86,7 @@ struct Session {
     proposed: bool,
     turns: u32,
     context: u64,
+    detached: Vec<String>,
     events: EventSink,
 }
 
@@ -113,6 +114,7 @@ impl Session {
             proposed: false,
             turns,
             context: context_tokens(0),
+            detached: Vec::new(),
             events,
         }
     }
@@ -155,13 +157,25 @@ impl Session {
                     self.model = options.model;
                 }
                 DriverCommand::SetInteractionMode(mode) => self.interaction = mode,
-                DriverCommand::Interrupt => {
-                    self.events.emit(DriverEvent::BackgroundTasks(Vec::new()))
-                }
+                DriverCommand::Interrupt => self.stop_background(),
                 DriverCommand::Shutdown => break,
                 _ => {}
             }
         }
+    }
+
+    fn stop_background(&mut self) {
+        for key in self.detached.drain(..) {
+            self.events.subagent(
+                &key,
+                DriverEvent::TurnEnded {
+                    stop: StopReason::Cancelled,
+                    failure: None,
+                    usage: Usage::default(),
+                },
+            );
+        }
+        self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
     }
 
     fn script(&mut self, scenario: Option<&'static Scenario>) -> Script {
@@ -202,6 +216,7 @@ impl Session {
             serial: 0,
             active_tool: None,
             subagent: None,
+            detached: &mut self.detached,
             context: self.context,
             cwd: &self.cwd,
             mcp: self.mcp.as_ref(),

@@ -26,6 +26,7 @@ pub(super) struct Turn<'a> {
     pub(super) serial: u32,
     pub(super) active_tool: Option<(String, ItemBody)>,
     pub(super) subagent: Option<String>,
+    pub(super) detached: &'a mut Vec<String>,
     pub(super) context: u64,
     pub(super) cwd: &'a Path,
     pub(super) mcp: Option<&'a McpServerConfig>,

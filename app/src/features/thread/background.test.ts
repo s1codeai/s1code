@@ -46,3 +46,66 @@ test("details headings fall back to the kind noun", () => {
   expect(workHeading(work("x", { kind: "backgroundTask" }))).toBe("Background task");
   expect(workHeading(work("y", { label: "Dev server", command: "npm run dev" }))).toBe("Dev server");
 });
+
+test("work that only runs reads Running even when there are several", () => {
+  const line = backgroundLine([work("s", { command: "npm run dev" }), work("w", { command: "vite build --watch" })]);
+  expect(line?.waiting).toBe(false);
+  expect(line?.title).toBe("Running 2 commands");
+  expect(line?.detail).toBe("npm run dev, vite build --watch");
+});
+
+test("one holding task makes the whole line wait", () => {
+  const line = backgroundLine([work("s", { command: "npm run dev" }), work("m", { kind: "monitor", label: "Watch CI", holds: true })]);
+  expect(line?.waiting).toBe(true);
+  expect(line?.title).toBe("Waiting on 1 command and 1 monitor");
+});
+
+test("every kind is grouped in T3 order with plurals", () => {
+  const line = backgroundLine([
+    work("t", { kind: "backgroundTask", holds: true }),
+    work("m1", { kind: "monitor" }),
+    work("m2", { kind: "monitor" }),
+    work("c", {}),
+    work("a", { kind: "subagent", holds: true }),
+  ]);
+  expect(line?.title).toBe("Waiting on 1 subagent, 1 command, 2 monitors and 1 background task");
+});
+
+test("a single unnamed task of each kind uses its own noun", () => {
+  expect(backgroundLine([work("c")])?.title).toBe("Running a command");
+  expect(backgroundLine([work("m", { kind: "monitor" })])?.title).toBe("Running a monitor");
+  expect(backgroundLine([work("t", { kind: "backgroundTask", holds: true })])?.title).toBe("Waiting on a background task");
+});
+
+test("labels win over commands and are trimmed", () => {
+  expect(backgroundLine([work("s", { label: "  Dev server  ", command: "npm run dev" })])?.title).toBe("Running · Dev server");
+  expect(backgroundLine([work("s", { label: "   ", command: "  npm run dev  " })])?.title).toBe("Running · npm run dev");
+});
+
+test("a named subagent shows its live progress", () => {
+  const line = backgroundLine([work("a", { kind: "subagent", label: "Parser reviewer", holds: true, progress: "Reading the parser change.", startedAt: 1 })]);
+  expect(line?.title).toBe("Waiting · Parser reviewer");
+  expect(line?.detail).toBe("Reading the parser change.");
+});
+
+test("pull request watches compact beside other work", () => {
+  const line = backgroundLine([
+    work("p1", { kind: "monitor", pullRequestNumber: 12, holds: true }),
+    work("p2", { kind: "monitor", pullRequestNumber: 34 }),
+    work("s", { command: "npm run dev" }),
+  ]);
+  expect(line?.title).toBe("Waiting on 1 command and 2 monitors");
+  expect(line?.detail).toBe("Watching pull requests #12 and #34, npm run dev");
+});
+
+test("three pull request watches list every number", () => {
+  const watches = [12, 34, 56].map((number) => work(`p${number}`, { kind: "monitor", pullRequestNumber: number }));
+  expect(backgroundLine(watches)?.title).toBe("Running · Watching pull requests #12, #34 and #56");
+});
+
+test("details headings name pull requests and scheduled wakeups", () => {
+  expect(workHeading(work("p", { kind: "monitor", pullRequestNumber: 7 }))).toBe("Watching pull request #7");
+  expect(workHeading(work("w", { kind: "backgroundTask", scheduledAt: 5 }))).toBe("Scheduled wakeup");
+  expect(workHeading(work("a", { kind: "subagent" }))).toBe("Subagent");
+  expect(workHeading(work("m", { kind: "monitor" }))).toBe("Monitor");
+});

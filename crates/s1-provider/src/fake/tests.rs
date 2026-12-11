@@ -1,4 +1,6 @@
 use super::*;
+use crate::SubagentUpdate;
+use s1_protocol::task::BackgroundKind;
 
 #[tokio::test]
 async fn selected_model_drives_an_arbitrary_message() {
@@ -308,4 +310,94 @@ async fn interrupt_settles_the_tool_waiting_for_approval() {
             ..
         })
     ));
+}
+
+async fn until_turn_ends(handle: &mut DriverHandle) -> Vec<DriverEvent> {
+    let mut seen = Vec::new();
+    while let Some(event) = handle.events.recv().await {
+        let ended = matches!(event, DriverEvent::TurnEnded { .. });
+        seen.push(event);
+        if ended {
+            return seen;
+        }
+    }
+    panic!("turn never ended: {seen:?}");
+}
+
+#[tokio::test]
+async fn a_background_subagent_outlives_the_turn_until_an_idle_stop() {
+    let mut handle = FakeProvider::default()
+        .start(for_model("background-subagent"))
+        .await
+        .unwrap();
+    handle.send(DriverCommand::prompt("Review the parser in the background"));
+    let turn = until_turn_ends(&mut handle).await;
+    let key = turn
+        .iter()
+        .find_map(|event| match event {
+            DriverEvent::Subagent {
+                key,
+                update:
+                    SubagentUpdate::Started {
+                        title: Some(title), ..
+                    },
+            } if title == "Parser reviewer" => Some(key.clone()),
+            _ => None,
+        })
+        .expect("subagent started");
+    assert!(turn.iter().any(|event| matches!(
+        event,
+        DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. }
+            if matches!(&**inner, DriverEvent::TextDone { text: Some(text), .. } if text == "Reading the parser change.")
+    )));
+    assert!(!turn.iter().any(|event| matches!(
+        event,
+        DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. }
+            if matches!(**inner, DriverEvent::TurnEnded { .. })
+    )));
+    handle.send(DriverCommand::Interrupt);
+    let mut cancelled = false;
+    while let Some(event) = handle.events.recv().await {
+        match event {
+            DriverEvent::Subagent {
+                key: ended,
+                update: SubagentUpdate::Event(inner),
+            } if ended == key => {
+                cancelled = matches!(
+                    *inner,
+                    DriverEvent::TurnEnded {
+                        stop: StopReason::Cancelled,
+                        ..
+                    }
+                );
+            }
+            DriverEvent::BackgroundTasks(tasks) => {
+                assert!(tasks.is_empty());
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(cancelled);
+}
+
+#[tokio::test]
+async fn a_dev_server_alone_is_background_work_that_does_not_hold() {
+    let mut handle = FakeProvider::default()
+        .start(for_model("background-server"))
+        .await
+        .unwrap();
+    handle.send(DriverCommand::prompt("Start the dev server"));
+    let turn = until_turn_ends(&mut handle).await;
+    let tasks = turn
+        .iter()
+        .find_map(|event| match event {
+            DriverEvent::BackgroundTasks(tasks) => Some(tasks.clone()),
+            _ => None,
+        })
+        .expect("background tasks");
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].kind, BackgroundKind::Command);
+    assert_eq!(tasks[0].command.as_deref(), Some("npm run dev"));
+    assert!(!tasks[0].auto_awaited);
 }

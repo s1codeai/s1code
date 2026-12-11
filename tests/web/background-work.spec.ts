@@ -1,44 +1,103 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+type Locale = "en" | "zh-CN";
 
 const copy = {
-  en: { title: "Waiting on 1 command and 1 monitor", detail: "Watch CI for pull request #105, npm run dev", waiting: "Waiting", dialog: "Background work", stop: "Stop" },
-  "zh-CN": { title: "等待 1 个命令、1 个监控", detail: "Watch CI for pull request #105、npm run dev", waiting: "等待", dialog: "后台工作", stop: "停止" },
+  en: {
+    search: "Search test scenarios…",
+    waiting: "Waiting",
+    dialog: "Background work",
+    mixed: { title: "Waiting on 1 command and 1 monitor", detail: "Watch CI for pull request #105, npm run dev" },
+    server: { title: "Running · npm run dev" },
+    subagent: { title: "Waiting · Parser reviewer", detail: "Reading the parser change.", open: "Open subagent" },
+  },
+  "zh-CN": {
+    search: "搜索测试场景…",
+    waiting: "等待",
+    dialog: "后台工作",
+    mixed: { title: "等待 1 个命令、1 个监控", detail: "Watch CI for pull request #105、npm run dev" },
+    server: { title: "运行中 · npm run dev" },
+    subagent: { title: "等待 · Parser reviewer", detail: "Reading the parser change.", open: "打开子任务" },
+  },
 } as const;
 
+const waitingMark = (page: Page, prompt: string) =>
+  page.getByRole("button", { name: prompt, exact: true }).locator('[data-testid^="thread-waiting-"]').filter({ visible: true });
+
+async function start(page: Page, locale: Locale, scenario: string, task: string) {
+  const prompt = `${task} (${locale})`;
+  await page.addInitScript((lang) => {
+    localStorage.setItem("nsh:dev.s1code.app:locale", lang);
+    localStorage.setItem("nsh:dev.s1code.app:theme", lang === "en" ? "light" : "dark");
+  }, locale);
+  await page.goto("/");
+  await expect(page.getByTestId("agent-menu")).toBeVisible({ timeout: 20000 });
+  await page.getByTestId("nav-new").click();
+  await page.getByTestId("new-agent-menu").click();
+  await page.getByTestId("new-agent-fake").click();
+  await page.getByPlaceholder(copy[locale].search).fill(scenario);
+  await page.getByTestId(`model-${scenario}`).click();
+  await page.locator("textarea").fill(prompt);
+  await page.getByTestId("new-send").click();
+  await expect(page.getByTestId("background-work")).toBeVisible({ timeout: 15000 });
+  return waitingMark(page, prompt);
+}
+
 for (const locale of ["en", "zh-CN"] as const) {
-  test(`background work stays visible after the turn and stops in ${locale}`, async ({ page }, testInfo) => {
-    const text = copy[locale];
-    await page.addInitScript((lang) => {
-      localStorage.setItem("nsh:dev.s1code.app:locale", lang);
-      localStorage.setItem("nsh:dev.s1code.app:theme", lang === "en" ? "light" : "dark");
-    }, locale);
-    await page.goto("/");
-    await expect(page.getByTestId("agent-menu")).toBeVisible({ timeout: 20000 });
-    await page.getByTestId("nav-new").click();
-    await page.getByTestId("new-agent-menu").click();
-    await page.getByTestId("new-agent-fake").click();
-    await page.getByPlaceholder(locale === "en" ? "Search test scenarios…" : "搜索测试场景…").fill("background");
-    await page.getByTestId("model-background").click();
-    await page.locator("textarea").fill("Watch CI and keep the dev server up");
-    await page.getByTestId("new-send").click();
-    const line = page.getByTestId("background-work");
-    await expect(line).toBeVisible({ timeout: 15000 });
-    await expect(page.getByTestId("background-work-title")).toHaveText(text.title);
-    await expect(page.getByTestId("background-work-detail")).toHaveText(text.detail);
-    const row = page.locator('[data-testid^="thread-waiting-"]').filter({ visible: true }).filter({ hasText: text.waiting });
-    await expect(row.first()).toBeVisible();
-    const held = await row.count();
+  const text = copy[locale];
+
+  test(`a monitor and a dev server stay visible after the turn, survive a reload and stop in ${locale}`, async ({ page }, testInfo) => {
+    const waiting = await start(page, locale, "background", "Watch CI and keep the dev server up");
+    await expect(page.getByTestId("background-work-title")).toHaveText(text.mixed.title);
+    await expect(page.getByTestId("background-work-detail")).toHaveText(text.mixed.detail);
+    await expect(waiting).toHaveText(text.waiting);
     await page.screenshot({ path: testInfo.outputPath("line.png") });
+    await page.reload();
+    await expect(page.getByTestId("background-work-title")).toHaveText(text.mixed.title, { timeout: 20000 });
+    await expect(waiting).toHaveText(text.waiting);
     await page.getByTestId("background-work-details").click();
     const dialog = page.getByTestId("background-work-dialog");
     await expect(dialog.getByTestId("dialog-title")).toHaveText(text.dialog);
     await expect(dialog.getByText("gh pr checks 105 --watch", { exact: true })).toBeVisible();
-    await expect(dialog.getByTestId("background-work-dialog-stop")).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath("details.png") });
-    await page.getByTestId("dialog-close").click();
+    await expect(dialog.getByText("npm run dev", { exact: true })).toHaveCount(2);
+    await expect(dialog.getByText(text.waiting, { exact: true })).toHaveCount(1);
+    await dialog.screenshot({ path: testInfo.outputPath("details.png") });
+    await dialog.getByTestId("background-work-dialog-stop").click();
     await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("background-work")).toHaveCount(0);
+    await expect(waiting).toHaveCount(0);
+  });
+
+  test(`a dev server alone runs without holding the thread in ${locale}`, async ({ page }, testInfo) => {
+    const waiting = await start(page, locale, "background-server", "Start the dev server");
+    await expect(page.getByTestId("background-work-title")).toHaveText(text.server.title);
+    await expect(page.getByTestId("background-work-detail")).toHaveText("");
+    await expect(waiting).toHaveCount(0);
+    await page.getByTestId("background-work-details").click();
+    await expect(page.getByTestId("background-work-dialog").getByText(locale === "en" ? "Running" : "运行中", { exact: true })).toBeVisible();
+    await page.getByTestId("dialog-close").click();
+    await page.screenshot({ path: testInfo.outputPath("server.png") });
     await page.getByTestId("background-work-stop").click();
-    await expect(line).toHaveCount(0);
-    await expect(row).toHaveCount(held - 1);
+    await expect(page.getByTestId("background-work")).toHaveCount(0);
+  });
+
+  test(`a background subagent shows its progress, opens and is cancelled by Stop in ${locale}`, async ({ page }, testInfo) => {
+    const waiting = await start(page, locale, "background-subagent", "Review the parser in the background");
+    await expect(page.getByTestId("background-work-title")).toHaveText(text.subagent.title);
+    await expect(page.getByTestId("background-work-detail")).toHaveText(text.subagent.detail);
+    await expect(page.getByTestId("background-elapsed")).toBeVisible();
+    await expect(waiting).toHaveText(text.waiting);
+    await page.screenshot({ path: testInfo.outputPath("subagent.png") });
+    await page.getByTestId("background-work-details").click();
+    const dialog = page.getByTestId("background-work-dialog");
+    const open = dialog.getByRole("button", { name: text.subagent.open });
+    await expect(open).toBeVisible();
+    await open.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("workbench").getByTestId("side-chat-title")).toContainText("Parser reviewer");
+    await expect(page.getByTestId("background-work")).toBeVisible();
+    await page.getByTestId("background-work-stop").click();
+    await expect(page.getByTestId("background-work")).toHaveCount(0);
+    await expect(waiting).toHaveCount(0);
   });
 }

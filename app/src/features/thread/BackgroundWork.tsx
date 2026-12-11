@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { formatElapsed } from "../../i18n/format";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { activeSideChat, openSideChat } from "../../shared/panes";
+import { openSideChat } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
 import { cancelRun } from "../../store/threads";
 import type { BackgroundWorkView, ThreadView } from "../../store/types";
@@ -103,12 +103,8 @@ export function BackgroundWorkLine() {
   };
   const single = () => (work().length === 1 ? work()[0] : undefined);
   const subagents = () => work().some((item) => item.kind === "subagent");
-  const hidden = () => {
-    const side = activeSideChat()?.threadId;
-    return side !== undefined && work().every((item) => item.childThreadId === side);
-  };
   return (
-    <If when={hidden() ? null : line()}>
+    <If when={line()}>
       {(current) => (
         <View class="w-full pb-2" style={{ paddingHorizontal: composerOverhang }}>
           <View class="h-8 w-full flex-row items-center gap-2 pl-3 pr-1" testID="background-work" accessibilityLabel={current().title}>
