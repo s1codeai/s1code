@@ -4,13 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy · s1code</title>
+<meta name="description" content="What s1code and S1 Connect keep, and what never leaves your machines.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main>
+<header class="top">
+<div class="wrap">
+<a class="wm" href="/" aria-label="s1code"><svg aria-hidden="true" viewBox="99 99 314 314"><path d="M194 99H238A33 33 0 0 1 238 165H194A29 29 0 0 0 194 223H224A95 95 0 0 1 224 413H132A33 33 0 0 1 132 347H224A29 29 0 0 0 224 289H194A95 95 0 0 1 194 99Z"/><path d="M332 99H380A33 33 0 0 1 413 132V380A33 33 0 0 1 347 380V165H332A33 33 0 0 1 332 99Z"/></svg>Code</a>
+<nav>
+<a href="https://github.com/s1codeai/s1code">GitHub</a>
+<a class="solid" href="/#download">Download</a>
+</nav>
+</div>
+</header>
+<main class="doc">
 <h1>Privacy</h1>
 <p class="muted">Effective December 11, 2026</p>
 <p>s1code runs on your own machines. Your code, prompts, and agent conversations stay there and go only to the agent providers you configure, under your own accounts with them. We never receive them.</p>
+<h2>No telemetry</h2>
+<p>s1code has no analytics, usage tracking, or crash reporting, and there is nothing to opt out of. The app and the daemon make only these requests:</p>
+<ul>
+<li>To the agents you use, through their own command-line tools and under your accounts.</li>
+<li>To GitHub, when you use pull requests, issues, or GitHub sign-in.</li>
+<li>To GitHub Releases, to check for and download s1code updates.</li>
+<li>To the release feeds of npm, Claude Code, Codex, and Gemini, to tell you when an agent has an update.</li>
+<li>To the public LiteLLM price list on GitHub, to estimate token costs on the Usage page.</li>
+<li>To the ACP agent registry, when you browse agents to add.</li>
+<li>To the S1 Connect relay, only after you sign in to it.</li>
+</ul>
+<p>None of these requests include your code or conversations, apart from text you send to GitHub yourself, such as a pull request description. The source is open, and every outbound HTTP request in the daemon goes through one module, <a href="https://github.com/s1codeai/s1code/blob/main/crates/s1-daemon/src/http.rs"><code>crates/s1-daemon/src/http.rs</code></a>, which a lint enforces.</p>
 <h2>S1 Connect</h2>
 <p>S1 Connect is an optional account that lets you reach your environments from your other devices. When you sign in, we keep:</p>
 <ul>
@@ -18,16 +41,34 @@
 <li>The environments and devices you link, the names you give them, their public keys, and hashed credentials.</li>
 <li>Connection records: the endpoints assigned to your environments, the addresses an environment reports when you approve it, and short-lived security records that block replayed requests.</li>
 </ul>
-<p>When you connect through an S1 Connect endpoint, traffic between your device and your environment is carried by Cloudflare Tunnel. We do not store it.</p>
+<h2>What S1 Connect can and cannot see</h2>
+<p>We would rather be exact than reassuring.</p>
+<ul>
+<li><strong>The relay does not carry your sessions.</strong> It records which environments you linked and assigns each one a Cloudflare Tunnel address. Your device then connects to that address, and Cloudflare forwards the traffic to the daemon on your machine. The relay's database has no column for conversations, code, or prompts.</li>
+<li><strong>The traffic is encrypted, but not end to end.</strong> Cloudflare ends TLS at its edge and opens a new encrypted hop to your machine, so Cloudflare handles the traffic in readable form in between, as it does for any site behind it. We do not log, store, or inspect that traffic. Today that is a commitment you can check against the source code, not something the design makes impossible.</li>
+<li><strong>The relay vouches for your devices.</strong> When a signed-in device connects, the relay signs a short-lived grant that your machine accepts. To keep the final say on your machine, turn on <em>Require approval for new devices</em> in Settings › Sharing &amp; access. A device your machine has not seen before then waits until you approve it there.</li>
+<li><strong>You never need it.</strong> Connecting directly on your network or over Tailscale works without an account and never touches the relay.</li>
+</ul>
+<p>We plan to add end-to-end encryption between the app and the daemon, keyed to your machine's identity, so that neither Cloudflare nor we could read the traffic. This page will say so when it ships.</p>
+<p>The relay's code is in <a href="https://github.com/s1codeai/s1code/tree/main/infra/relay"><code>infra/relay</code></a>. Production is deployed from this public repository by the <a href="https://github.com/s1codeai/s1code/actions/workflows/deploy-relay.yml">deploy-relay</a> workflow, so every deployment and the commit it came from are visible.</p>
 <h2>Service providers</h2>
-<p>Clerk handles sign-in and stores account details. Cloudflare hosts the service, carries tunnel traffic, and sends account email. Neon hosts the database. GitHub and Google receive the sign-in request when you choose them.</p>
+<p>Clerk handles sign-in and stores account details. Cloudflare hosts the relay, carries tunnel traffic, and sends account email. Cloudflare Workers Logs keep a 1% sample of the relay's own warnings and errors for operations, and per-request logging is off. Neon hosts the database. GitHub and Google receive the sign-in request when you choose them.</p>
 <h2>Email</h2>
 <p>We email you only about your account, such as sign-in codes and confirmation that your account was deleted.</p>
 <h2>Deleting your account</h2>
 <p>You can delete your account from your <a href="https://accounts.s1code.dev/user">account page</a>. Deleting it removes your linked environments, devices, and endpoints from S1 Connect.</p>
 <h2>Contact</h2>
 <p>Questions about this policy go to <a href="https://github.com/s1codeai/s1code/issues">GitHub issues</a>. We update this page when the service changes.</p>
-<nav><a href="/">s1code</a><a href="https://github.com/s1codeai/s1code">GitHub</a></nav>
 </main>
+<footer class="foot">
+<div class="wrap">
+<a class="wm" href="/" aria-label="s1code"><svg aria-hidden="true" viewBox="99 99 314 314"><path d="M194 99H238A33 33 0 0 1 238 165H194A29 29 0 0 0 194 223H224A95 95 0 0 1 224 413H132A33 33 0 0 1 132 347H224A29 29 0 0 0 224 289H194A95 95 0 0 1 194 99Z"/><path d="M332 99H380A33 33 0 0 1 413 132V380A33 33 0 0 1 347 380V165H332A33 33 0 0 1 332 99Z"/></svg>Code</a>
+<nav>
+<a href="https://github.com/s1codeai/s1code">GitHub</a>
+<a href="https://github.com/s1codeai/s1code/releases">Releases</a>
+<a href="/privacy">Privacy</a>
+</nav>
+</div>
+</footer>
 </body>
 </html>
