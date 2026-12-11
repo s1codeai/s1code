@@ -98,9 +98,7 @@ export function Sidebar() {
             setSettingsOpen(true);
           }}
         />
-        <View class="min-w-0 flex-1 flex-row justify-end">
-          <SidebarUpdate closeDrawer={() => setDrawerOpen(false)} />
-        </View>
+        <SidebarUpdate closeDrawer={() => setDrawerOpen(false)} />
       </View>
     </View>
   );
