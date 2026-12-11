@@ -3,7 +3,7 @@ title = "v0.1 发布、全平台移植与 S1 Connect 正式上线"
 date = "2026-12-09"
 state = "draft"
 parent = 13
-summary = "发布 v0.1：经 Developer ID 签名与 Apple 公证的 macOS DMG 安装包及精简的发布流水线（不带 Fake Agent、不带 Web）；Windows 与 Linux 桌面从 `LATER.7` 拆为 M17 全平台移植，v0.1 之后再开工。S1 Connect 部署正式中继，发布构建改连正式端点；连接设置收敛到 T3 的颗粒度，新增本地环境开关与局域网访问。"
+summary = "发布 v0.1：经 Developer ID 签名与 Apple 公证的 macOS DMG 安装包及精简的发布流水线（不带 Fake Agent、不带 Web）；Windows 与 Linux 桌面从 `LATER.7` 拆为 M17 全平台移植，v0.1 之后再开工。S1 Connect 部署正式中继，发布构建改连正式端点；连接设置收敛到 T3 的颗粒度，新增本地环境开关与局域网访问。M14 项目管家收敛为轻量形态：一句话自然语言配置、零额度多 Agent 活动感知与双时钟零噪音简报。"
 window_start = "2026-12-01"
 window_weeks = 12
 next = ["M16.H1", "M16.1", "M16.2", "M7.H1", "M16.6", "M16.7", "M16.3", "M7.1", "M16.8", "M16.9", "M3a.H1", "M16.5", "M16.4", "M16.10", "M16.11", "M16.12", "M3a.1", "M7.H2", "M16.15", "M7.2", "M16.13", "M3a.7", "M3a.2", "M16.14", "M7.3"]
@@ -103,6 +103,41 @@ why = "应用拉起的 Daemon 只监听回环，局域网配对需要手动传�
 kind = "added"
 target = "M3a.9"
 why = "开发者 2026-12-10 认为「本机不参与环境，只调外部」很重要，照 T3「此应用 › 本地环境」实现"
+
+[[changes]]
+kind = "rescoped"
+target = "M14"
+why = "开发者 2026-12-11 决定将 M14 收敛为轻量项目管家：以一句话自然语言配置加三个快捷预设替代重控制台，默认聚焦多 Agent 并行工作流的四类零额度项目活动感知（空闲未提交、跨线程改同一文件、未推送分支、挂起线程），将高频静默采样与低频零噪音简报解耦并移除自动 Toast 打扰"
+
+[[changes]]
+kind = "rescoped"
+target = "M14.1"
+why = "新增 `steward.interpret` 一句话规则解析（`TextGenerator` JSON Schema 与双语确定性规则降级）及 `SOUL.md` 围栏合并，零增量写入默认 Agent MCP 上下文预算"
+
+[[changes]]
+kind = "rescoped"
+target = "M14.2"
+why = "补齐四类零额度多 Agent 项目活动传感器（未提交空闲线程、跨线程文件重叠、未推送分支、挂起线程），并与分支/worktree/构建缓存/PR/CI/本机健康统一走 M10 共享调度器（`jiff` 时区、DST、时钟回拨）"
+
+[[changes]]
+kind = "rescoped"
+target = "M14.3"
+why = "新增稳定哈希零噪音简报闸门与 `StewardBriefing` 结构化简报卡，无变化时零消息零 token，有变化时投递到置顶管家线程并支持一键跳回目标线程"
+
+[[changes]]
+kind = "rescoped"
+target = "M14.4"
+why = "模型能力覆盖可选的意图解析、简报润色与只读 Issue 分诊，失败自动降级；全七类 Agent 无阻断支持零额度感知与确定性简报"
+
+[[changes]]
+kind = "rescoped"
+target = "M14.5"
+why = "重构为极简界面：置顶管家线程顶部单行状态栏、一句话引导卡与预设胶囊、行内简报卡；旧开关与 `SOUL.md`/`MEMORY.md` 折叠进高级抽屉，移除自动 Toast 打扰"
+
+[[changes]]
+kind = "rescoped"
+target = "G6"
+why = "关卡标准同步为轻量项目管家验收口径：覆盖多 Agent 活动感知、静默采样与零噪音简报，以及提议卡批准执行"
 
 [[blocks]]
 id = "B0"
@@ -266,7 +301,7 @@ milestones = ["M4a"]
 id = "G6"
 name = "管家值守"
 week = 10
-criteria = "项目管家在 s1code 仓库连续值守一周：已合并分支与 worktree 被及时回收，失败的 CI 与过期 PR 以提议卡呈现，开发者批准后由 Daemon 或子线程处理"
+criteria = "项目管家在 s1code 仓库连续值守一周：一句话启用后后台静默感知未提交线程、跨线程文件冲突、未推送分支、挂起线程与已合并分支/worktree/失败 CI/过期 PR，无变化零打扰，有变化在置顶管家线程投递结构化简报卡并可一键跳转或批准执行"
 milestones = ["M14"]
 
 [[milestones]]
@@ -1887,68 +1922,72 @@ layers = ["C", "N", "A"]
 
 [[milestones]]
 id = "M14"
-name = "项目管家：主动巡检与提议"
+name = "轻量项目管家：一句话配置、静默感知与零噪音简报"
 track = "automation"
 weeks = [7, 9]
 depends = ["M6", "M7", "M10", "M16"]
-goal = "每个工作区有一个常驻后台的项目管家：用确定性规则主动发现需要处理的 PR、Issue、分支、worktree 与本机开发环境问题，以提议卡请开发者批准后执行；也能像普通线程一样对话，跑完整开发流程。"
-result = "左栏工作区行出现管家的状态点与待处理计数，每天一条摘要通知；点开是一组提议卡（例如「3 个已合并分支的 worktree 可回收 6.2 GB」「#41 的 CI 红了」），一键批准后由 Daemon 直接执行或派出子线程；工作区下置顶的管家线程可直接对话。"
+goal = "每个工作区有一个轻量的常驻项目管家：一句话（或一键预设）即可配置，用零额度确定性规则在后台静默感知多 Agent 项目活动与仓库卫生问题，无变化零打扰，有变化时在置顶管家线程投递结构化简报卡与可批准提议卡；也能像普通线程一样对话。"
+result = "在工作区置顶的管家线程里输入一句话（如「每天晚上 8 点提醒未提交和冲突，顺便清理已合并 worktree」）或点选预设即可启用；后台每 15 分钟静默采样，只更新左栏工作区状态点，不弹 Toast；到点且确有变化时在管家线程贴出结构化简报卡（未提交空闲线程、跨线程文件冲突、未推送分支、挂起线程及仓库清理项），一键跳回目标线程或批准执行。"
 notes = """
-**定位（2026-12-06 开发者提出）。** 不做独立的对话 Bot 产品，不新增入口，也不引入第二套运行时。管家是 Daemon 里每个工作区的一个角色，复用线程、委派、worktree、PR 监听、定时任务与审批。它是 T3 Labs Workflows（持久化脚本引擎，s1code 不照搬）在「项目维护」这一用途上的轻量替代。
+**定位（2026-12-06 提出，2026-12-11 收敛为轻量形态）。** 不做重配置控制台、独立对话 Bot 产品或第二套编排运行时。管家是 Daemon 里每个工作区的常驻角色，复用线程、委派、worktree、Git 快照、PR 监听、M10 定时调度器与审批，且对默认 Agent 的 MCP 上下文预算保持零字节增量。它是 T3 Labs Workflows 在「项目维护与多 Agent 看护」用途上的轻量替代。
 
-**参照。** 巡检与记忆照 Orca：巡检时工具调用点限制为只读，产出建议；职责 `SOUL.md` 与事实索引 `MEMORY.md` 落在 Daemon 数据目录，不进仓库，注入时有行数上限与引用边界。不照搬 Orca 的多 Bot、群组、模板、共享包与第三方连接器。
+**一句话配置与私密记忆。** 提供 `steward.interpret` RPC：优先用轻量 `TextGenerator`（JSON Schema）将自然语言解析为关注类别、定时策略、简报模式与自动清理规则；模型不可用或超时时自动降级到中英双语确定性规则引擎。用户指令以围栏区块（`<!-- s1:user-directives:start/end -->`）合并进 `SOUL.md`，不覆盖系统提示模板；`SOUL.md` 与事实索引 `MEMORY.md` 落在 Daemon 数据目录、不进仓库，注入时带行数上限。内置三个快捷预设（每日收尾、冲突预警、静默清理）。
 
-**巡检以规则为主。** Daemon 规则不消耗额度：已合并或远端已删的分支、无主 worktree 与构建缓存体积（复用 M6.10–M6.14 的存储概览与清理安全检查）、过期或冲突的 PR、失败的 CI、等你评审的 PR、新 Issue；远端读数直接用 `M16.3` 的后台 fetch，默认分支同步交给 `M16.4` 自动 pull，管家不另建轮询器；本机环境只看 Daemon 自己记录的进程与端口、Daemon 健康、Agent CLI 可升级、磁盘余量。只有需要判断的项（Issue 重要性与重复、PR 摘要）才调模型，受 M13 额度提示约束，可关闭。
+**双时钟静默感知与零噪音简报。** 复用 M10 的 `scheduler::math`（`jiff` 时区、DST 与时钟回拨）：高频时钟（默认 15 分钟）执行零额度 L1 规则巡检并静默更新左栏状态点，不发 Toast、不刷线程消息；低频定时时钟（默认每晚 20:00）对当前活动提议集合计算稳定 SHA-256 哈希（忽略持续增长的空闲/挂起分钟数），若相对上次简报无实质变化则跳过投递（零消息、零 token），确有变化时才在置顶管家线程插入类型化 `ItemBody::StewardBriefing` 简报卡。
 
-**提议卡。** 类型化代码加参数，文案由客户端翻译；动作分两类：确定性动作由 Daemon 现有服务直接执行（删分支、回收 worktree、清构建缓存、关闭 PR），需要写代码的派子线程（修 CI、rebase、解决冲突）。每类动作可设自动批准；驳回与稍后提醒写入管家记忆，避免反复提。
+**零额度巡检（默认聚焦多 Agent 活动）。** 默认开启 6 类高信号零额度传感器：4 类多 Agent 项目活动传感器（空闲未提交线程、跨不同物理检出的跨线程同文件重叠、已提交未推送分支、等待审批/提问或未读失败的挂起线程，复用 `git.rs` 与线程存储并自动排除运行中与零轮次线程）以及已合并分支、无主 worktree；其余 3 类（构建缓存体积、过期/冲突 PR 与失败 CI、本机健康与磁盘余量）保持可选。远端读数沿用 `M16.3` 后台 fetch，不另建轮询器。
 
-**Agent 覆盖。** 巡检规则与 provider 无关；模型分诊与管家线程用工作区默认 Agent，需要 HTTP MCP 能力（Claude Code、Codex、agy、OpenCode、通用 ACP 按声明）；pi 经扩展桥接；不支持 MCP 的 Agent 只能看到提议卡，不能担任管家。
+**提议卡与批准执行。** 类型化代码加参数，文案由客户端按双语翻译；动作分两类：确定性动作由 Daemon 现有服务直接执行（删分支、回收 worktree、清构建缓存、关闭 PR、一键跳回目标线程），需要写代码的派子线程（修 CI、rebase、解决冲突）。支持自动批准白名单；驳回、延后与修复后自动消解状态持久化，避免反复打扰。
 
-**验收。** Fake `/patrol` 场景：沙盒仓库带已合并分支与过期 worktree、假 GitHub 带失败 CI 与过期 PR；虚拟时钟驱动一轮巡检产出恰好对应的提议卡；批准后分支与 worktree 被回收、修 CI 子线程被派出；驳回后下一轮不再提出；自动批准白名单只执行声明过的动作；双语文案。
+**可选模型能力与全 Agent 覆盖。** 零额度 L1 感知、确定性简报与规则降级的一句话配置与 provider 无关，七类 Agent（Claude Code、Codex、agy、`dsh`、pi、OpenCode、通用 ACP）全部开箱可用；模型驱动的意图解析、可选简报润色（`StewardBriefingMode::Synthesized`）与只读 Issue 分诊按 `TextGenerator` 能力与 M13 额度约束开启，失败自动降级。
 
-**砍掉。** 多个管家、群组、IM 渠道（见 M15）、第三方连接器、Workflows 脚本引擎、管家改写仓库内文件。
+**极简界面。** 置顶管家线程顶部挂单行 `StewardStatusBar`，首次打开呈现 `StewardOnboardingCard`（一句话输入框 + 3 个预设胶囊），简报以行内 `StewardBriefingCard` 展示并支持跳转；`StewardDialog` 收敛为规则设置与折叠的「高级设置」抽屉（含完整巡检开关、模式、`SOUL.md`/`MEMORY.md` 编辑器）；移除自动 Toast 通知。
+
+**验收。** Fake `/patrol` 与多 Agent 活动沙盒测试：覆盖空闲未提交、跨线程文件重叠、未推送分支、挂起线程及已合并分支/worktree/失败 CI/过期 PR；虚拟时钟驱动静默采样与定时简报，验证稳定哈希零噪音跳过、一句话解析与规则降级、批准执行与驳回记忆、双语文案。
+
+**砍掉。** 多个管家、群组、IM 渠道（见 M15）、第三方连接器、Workflows 脚本引擎、自动 Toast 轰炸、管家直接改写仓库内文件。
 """
 
 [[milestones.items]]
 id = "M14.H1"
-title = "Fake `/patrol` 场景"
-detail = "沙盒仓库与假 GitHub 组合出待清理分支、worktree、失败 CI 与过期 PR，虚拟时钟驱动巡检"
+title = "Fake `/patrol` 与多 Agent 活动场景"
+detail = "沙盒仓库与假 GitHub 组合出未提交空闲线程、跨线程文件重叠、未推送分支、挂起线程及待清理分支/worktree/失败 CI/过期 PR，虚拟时钟驱动静默巡检与零噪音简报"
 effort = "M"
 layers = ["s1-provider", "D 测试", "scripts"]
 
 [[milestones.items]]
 id = "M14.1"
-title = "管家记录、职责与记忆"
+title = "管家记录、一句话配置与私密记忆"
 detail = """
-每工作区一份管家记录：启用状态、默认 Agent、巡检频率与工作日、自动批准白名单；`SOUL.md` 与 `MEMORY.md` 落在 Daemon 数据目录，按 Orca 规则注入；置顶的管家线程"""
+每工作区一份管家记录（关注类别、双时钟策略、简报模式、自动批准白名单）；`steward.interpret` 一句话配置（`TextGenerator` JSON Schema 与双语规则降级）；`SOUL.md` 围栏合并与 `MEMORY.md` 限行注入；置顶管家线程"""
 effort = "M"
 layers = ["P", "D", "C"]
 
 [[milestones.items]]
 id = "M14.2"
-title = "规则巡检"
-detail = "分支、worktree 与构建缓存、PR、CI、Issue、本机环境的确定性检查，挂在 M10 调度器上，结果去重合并"
+title = "零额度规则与多 Agent 活动巡检"
+detail = "4 类多 Agent 活动传感器（未提交空闲线程、跨线程同文件重叠、未推送分支、挂起线程）加分支、worktree、构建缓存、PR、CI 与本机健康检查；统一走 M10 共享调度器与双时钟静默采样，结果去重合并"
 effort = "L"
 layers = ["D"]
 
 [[milestones.items]]
 id = "M14.3"
-title = "提议卡与批准执行"
-detail = "类型化提议、批准、驳回、稍后提醒与自动批准；确定性动作走 Daemon 现有服务，代码类动作派子线程并关联回提议"
+title = "提议卡、零噪音简报与批准执行"
+detail = "类型化提议、批准、驳回、延后与自动批准；稳定哈希零噪音简报闸门与 `StewardBriefing` 结构化简报卡；确定性动作走 Daemon 现有服务或一键跳转线程，代码类动作派子线程并关联回提议"
 effort = "L"
 layers = ["P", "D", "C", "A"]
 
 [[milestones.items]]
 id = "M14.4"
-title = "模型分诊"
-detail = "只读工具下的 Issue 重要性与重复判断、PR 摘要；受额度提示约束，可按工作区关闭"
+title = "可选模型分诊与简报润色"
+detail = "受额度约束的只读 Issue 重要性/重复判断、可选 `Synthesized` 简报润色与意图解析；可按工作区关闭，模型不可用或失败时自动降级，不阻断任何 Agent"
 effort = "M"
 layers = ["D"]
 
 [[milestones.items]]
 id = "M14.5"
-title = "轻入口"
-detail = "左栏工作区行状态点与计数、`⌘K`「问管家」、每日摘要通知、线程详情卡里的管家区块；不新增页面"
+title = "极简入口与置顶管家线程体验"
+detail = "置顶管家线程单行状态栏、一句话引导卡与三预设胶囊、行内简报卡；精简配置弹窗并将旧开关与 `SOUL.md`/`MEMORY.md` 折叠进高级抽屉；左栏静默小点、详情卡管家区块与 `⌘K`「问管家」；移除自动 Toast"
 effort = "M"
 layers = ["C", "N", "A"]
 

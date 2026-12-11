@@ -157,7 +157,7 @@ mod tests {
             .map(|tool| tool.name.as_ref())
             .collect();
         assert_eq!(names.len(), definitions().len());
-        assert_eq!(definitions().len(), 58);
+        assert_eq!(definitions().len(), 62);
     }
 
     #[test]
@@ -237,6 +237,15 @@ mod tests {
     fn listing_follows_capabilities_and_hides_linked_environment_tools() {
         let plain = visible(&scope(&[Capability::Orchestration]));
         assert!(plain.iter().any(|t| t.name == "orchestrator_capabilities"));
+        for scheduled in [
+            "schedule_task",
+            "list_scheduled_tasks",
+            "delete_scheduled_task",
+            "run_scheduled_task_now",
+        ] {
+            assert!(plain.iter().any(|t| t.name == scheduled));
+            assert!(resolve(scheduled, &scope(&[])).is_some());
+        }
         assert!(!plain.iter().any(|t| t.name == "s1_environment_links"));
         assert_eq!(resolve("s1_background_wait", &scope(&[])), None);
     }

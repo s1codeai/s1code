@@ -176,6 +176,13 @@ pub enum ItemBody {
         #[serde(default, skip_serializing_if = "Map::is_empty")]
         params: Map<String, Value>,
     },
+    StewardBriefing {
+        generated_at: Timestamp,
+        digest: crate::steward::StewardDigest,
+        entries: Vec<crate::steward::StewardBriefingEntry>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        narrative: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,6 +250,7 @@ impl ItemBody {
             Self::Generic { .. } => "generic",
             Self::ContextReset { .. } => "context_reset",
             Self::System { .. } => "system",
+            Self::StewardBriefing { .. } => "steward_briefing",
         }
     }
 

@@ -91,6 +91,21 @@ impl Forge {
         serde_json::from_slice(&answer).map_err(|_| Error::Unreachable)
     }
 
+    pub(crate) async fn close_pull_request(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+    ) -> Result<(), Error> {
+        self.edit_pull_request(
+            repo,
+            number,
+            None,
+            None,
+            Some(PullRequestUpdateState::Closed),
+        )
+        .await
+    }
+
     pub(crate) async fn edit_pull_request(
         &self,
         repo: &Repository,

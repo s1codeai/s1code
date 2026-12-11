@@ -108,11 +108,12 @@ test("search opens from the sidebar and the shortcut, and jumps to a chat", asyn
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-search");
   await app.waitFor("id:search-dialog");
-  for (const expected of ["Chats", "Workspaces", "Actions", "Add environment", "Open workspace"]) {
+  for (const expected of ["Actions", "Add environment", "Open workspace"]) {
     expect(app.texts()).toContain(expected);
   }
   await app.type("id:search-command", "sandbox");
   await app.waitFor("text:New chat in sandbox");
+  expect(app.shows("id:search-dialog >> text:Workspaces")).toBe(true);
   await app.clear("id:search-command");
   await app.type("id:search-command", "pars");
   await app.waitFor("text:Open workspace", { state: "gone" });
@@ -173,7 +174,7 @@ test("settings switch the language at run time", async () => {
   expect(app.shows("id:settings")).toBe(false);
 });
 
-const settingsPages = ["general", "providers", "usage", "chat", "workspaces", "source-control", "archived", "shortcuts", "environment", "about"];
+const settingsPages = ["general", "providers", "usage", "chat", "automations", "workspaces", "source-control", "archived", "shortcuts", "environment", "about"];
 
 for (const locale of ["en", "zh-CN"]) {
   test(`every settings page renders in ${locale}`, async () => {

@@ -8437,6 +8437,1038 @@ updates.rollback.rollbackInterrupted:
   en: "The rollback was interrupted."
   zh-CN: "回滚已中断。"
 
+steward.title:
+  en: "Project steward"
+  zh-CN: "项目管家"
+
+steward.open:
+  en: "Open project steward"
+  zh-CN: "打开项目管家"
+
+steward.openMenu:
+  en: "Project steward"
+  zh-CN: "项目管家"
+
+steward.openCommand:
+  en: "Open project steward"
+  zh-CN: "打开项目管家"
+
+steward.ask:
+  en: "Ask steward"
+  zh-CN: "询问管家"
+
+steward.askCommand:
+  en: "Ask steward"
+  zh-CN: "询问管家"
+
+steward.patrolCommand:
+  en: "Run steward patrol"
+  zh-CN: "运行管家巡检"
+
+steward.runPatrol:
+  en: "Scan now"
+  zh-CN: "立即扫描"
+
+steward.sendBriefing:
+  en: "Send briefing"
+  zh-CN: "立即汇报"
+
+steward.off:
+  en: "Off"
+  zh-CN: "已关闭"
+
+steward.openCount.one:
+  en: "%{count} proposal"
+  zh-CN: "%{count} 项建议"
+
+steward.openCount.other:
+  en: "%{count} proposals"
+  zh-CN: "%{count} 项建议"
+
+steward.dialogTitle:
+  en: "%{project} Steward"
+  zh-CN: "%{project} 管家"
+
+steward.enableLabel:
+  en: "Enable background patrol"
+  zh-CN: "启用后台巡检"
+
+steward.neverPatrolled:
+  en: "No patrol run yet"
+  zh-CN: "尚未巡检"
+
+steward.lastPatrol:
+  en: "Last patrol %{age}"
+  zh-CN: "上次巡检于 %{age}"
+
+steward.mcpUnsupportedNote:
+  en: "Zero-token project sensing and briefings still run; steward chat and issue triage require an MCP-capable agent."
+  zh-CN: "零额度项目感知与简报仍可运行；管家对话与 Issue 分诊需要支持 MCP 的智能体。"
+
+steward.status.disabled:
+  en: "Disabled"
+  zh-CN: "已关闭"
+
+steward.status.idle:
+  en: "Quiet"
+  zh-CN: "静默中"
+
+steward.status.patrolling:
+  en: "Scanning"
+  zh-CN: "扫描中"
+
+steward.status.needsAttention:
+  en: "Needs attention"
+  zh-CN: "待处理"
+
+steward.status.mcpUnsupported:
+  en: "No MCP agent"
+  zh-CN: "不支持 MCP"
+
+steward.proposals.filter:
+  en: "Proposal filter"
+  zh-CN: "建议筛选"
+
+steward.proposals.activeTab:
+  en: "Active (%{count})"
+  zh-CN: "待处理 (%{count})"
+
+steward.proposals.historyTab:
+  en: "History (%{count})"
+  zh-CN: "历史 (%{count})"
+
+steward.proposals.emptyActive:
+  en: "No active steward proposals."
+  zh-CN: "暂无待处理建议。"
+
+steward.proposals.emptyHistory:
+  en: "No resolved steward proposals yet."
+  zh-CN: "暂无已处理的管家建议。"
+
+steward.proposal.status.open:
+  en: "Open"
+  zh-CN: "待处理"
+
+steward.proposal.status.executing:
+  en: "Executing"
+  zh-CN: "执行中"
+
+steward.proposal.status.executed:
+  en: "Executed"
+  zh-CN: "已执行"
+
+steward.proposal.status.autoExecuted:
+  en: "Auto-executed"
+  zh-CN: "已自动执行"
+
+steward.proposal.status.dismissed:
+  en: "Dismissed"
+  zh-CN: "已忽略"
+
+steward.proposal.status.snoozed:
+  en: "Snoozed"
+  zh-CN: "已延后"
+
+steward.proposal.status.resolved:
+  en: "Resolved"
+  zh-CN: "已解决"
+
+steward.proposal.status.failed:
+  en: "Failed"
+  zh-CN: "失败"
+
+steward.proposal.error:
+  en: "Failed: %{code}"
+  zh-CN: "失败：%{code}"
+
+steward.proposal.openThread:
+  en: "Open thread"
+  zh-CN: "打开对话"
+
+steward.proposal.openNamedThread:
+  en: "Open %{title}"
+  zh-CN: "打开 %{title}"
+
+steward.proposal.snooze24h:
+  en: "Snooze 24h"
+  zh-CN: "延后 24 小时"
+
+steward.proposal.dismiss:
+  en: "Dismiss"
+  zh-CN: "忽略"
+
+steward.proposal.approve:
+  en: "Approve"
+  zh-CN: "批准"
+
+steward.proposal.fix:
+  en: "Fix"
+  zh-CN: "修复"
+
+steward.proposal.mergedBranch.title:
+  en: "Delete merged branch %{branch}"
+  zh-CN: "删除已合并分支 %{branch}"
+
+steward.proposal.mergedBranch.detail:
+  en: "Merged into %{base}"
+  zh-CN: "已合并到 %{base}"
+
+steward.proposal.mergedBranch.detailDeleted:
+  en: "Merged into %{base}; remote branch deleted"
+  zh-CN: "已合并到 %{base}；远端分支已删除"
+
+steward.proposal.staleWorktree.title:
+  en: "Remove stale worktree %{name}"
+  zh-CN: "清理闲置工作树 %{name}"
+
+steward.proposal.staleWorktree.detail:
+  en: "%{path} · %{size} · %{reason}"
+  zh-CN: "%{path} · %{size} · %{reason}"
+
+steward.proposal.buildCaches.title:
+  en: "Clear build caches (%{size})"
+  zh-CN: "清理构建缓存（%{size}）"
+
+steward.proposal.buildCaches.detail:
+  en: "%{path}"
+  zh-CN: "%{path}"
+
+steward.proposal.failedCi.title:
+  en: "Fix failed CI on PR #%{number}: %{title}"
+  zh-CN: "修复 PR #%{number} 的 CI 失败：%{title}"
+
+steward.proposal.failedCi.detailChecks:
+  en: "Failed checks: %{checks}"
+  zh-CN: "失败检查：%{checks}"
+
+steward.proposal.failedCi.detail:
+  en: "Head commit %{sha}"
+  zh-CN: "提交 %{sha}"
+
+steward.proposal.stalePullRequest.title:
+  en: "Close stale PR #%{number}: %{title}"
+  zh-CN: "关闭长期无活动 PR #%{number}：%{title}"
+
+steward.proposal.stalePullRequest.detail.one:
+  en: "Inactive for %{count} day"
+  zh-CN: "已 %{count} 天无活动"
+
+steward.proposal.stalePullRequest.detail.other:
+  en: "Inactive for %{count} days"
+  zh-CN: "已 %{count} 天无活动"
+
+steward.proposal.conflictingPullRequest.title:
+  en: "Rebase conflicting PR #%{number}: %{title}"
+  zh-CN: "变基存在冲突的 PR #%{number}：%{title}"
+
+steward.proposal.conflictingPullRequest.detail:
+  en: "Branch %{branch} has merge conflicts"
+  zh-CN: "分支 %{branch} 存在合并冲突"
+
+steward.proposal.reviewRequested.title:
+  en: "Review requested on PR #%{number}: %{title}"
+  zh-CN: "PR #%{number} 请求审查：%{title}"
+
+steward.proposal.reviewRequested.detailAuthor:
+  en: "Opened by %{author}"
+  zh-CN: "作者 %{author}"
+
+steward.proposal.reviewRequested.detail:
+  en: "Waiting for your review"
+  zh-CN: "等待你的审查"
+
+steward.proposal.newIssue.title:
+  en: "New issue #%{number}: %{title}"
+  zh-CN: "新 Issue #%{number}：%{title}"
+
+steward.proposal.newIssue.detailLabels:
+  en: "Labels: %{labels}"
+  zh-CN: "标签：%{labels}"
+
+steward.proposal.newIssue.detail:
+  en: "Ready for triage"
+  zh-CN: "待分诊"
+
+steward.proposal.localHealth.diskPressure.title:
+  en: "Low disk space"
+  zh-CN: "磁盘空间不足"
+
+steward.proposal.localHealth.diskPressure.detail:
+  en: "%{free} free on disk"
+  zh-CN: "磁盘仅剩 %{free} 可用"
+
+steward.proposal.localHealth.agentUpdate.title:
+  en: "Agent update available: %{agent}"
+  zh-CN: "智能体可更新：%{agent}"
+
+steward.proposal.localHealth.agentUpdate.detail:
+  en: "%{current} → %{latest}"
+  zh-CN: "%{current} → %{latest}"
+
+steward.proposal.localHealth.activeTerminals.title:
+  en: "Active terminals running"
+  zh-CN: "存在运行中的终端"
+
+steward.proposal.localHealth.activeTerminals.detail.one:
+  en: "%{count} terminal open in this workspace"
+  zh-CN: "当前工作区有 %{count} 个终端正在运行"
+
+steward.proposal.localHealth.activeTerminals.detail.other:
+  en: "%{count} terminals open in this workspace"
+  zh-CN: "当前工作区有 %{count} 个终端正在运行"
+
+steward.fileCount.one:
+  en: "1 file"
+  zh-CN: "1 个文件"
+
+steward.fileCount.other:
+  en: "%{count} files"
+  zh-CN: "%{count} 个文件"
+
+steward.proposal.uncommittedThread.title:
+  en: "Uncommitted work in %{thread}"
+  zh-CN: "%{thread} 有未提交改动"
+
+steward.proposal.uncommittedThread.detail:
+  en: "%{files} (+%{added} -%{removed}) · idle %{minutes}m"
+  zh-CN: "%{files} (+%{added} -%{removed}) · 已闲置 %{minutes} 分钟"
+
+steward.proposal.uncommittedThread.detailBranch:
+  en: "%{branch} · %{files} (+%{added} -%{removed}) · idle %{minutes}m"
+  zh-CN: "%{branch} · %{files} (+%{added} -%{removed}) · 已闲置 %{minutes} 分钟"
+
+steward.proposal.fileOverlap.title.one:
+  en: "1 overlapping file across threads"
+  zh-CN: "跨线程重叠 1 个文件"
+
+steward.proposal.fileOverlap.title.other:
+  en: "%{count} overlapping files across threads"
+  zh-CN: "跨线程重叠 %{count} 个文件"
+
+steward.proposal.fileOverlap.detail:
+  en: "Touched in: %{threads}"
+  zh-CN: "涉及对话：%{threads}"
+
+steward.proposal.unpushedBranch.title:
+  en: "Unpushed branch %{branch}"
+  zh-CN: "未推送分支 %{branch}"
+
+steward.proposal.unpushedBranch.detail.one:
+  en: "%{count} commit ahead · %{thread} · idle %{minutes}m"
+  zh-CN: "领先远端 %{count} 个提交 · %{thread} · 已闲置 %{minutes} 分钟"
+
+steward.proposal.unpushedBranch.detail.other:
+  en: "%{count} commits ahead · %{thread} · idle %{minutes}m"
+  zh-CN: "领先远端 %{count} 个提交 · %{thread} · 已闲置 %{minutes} 分钟"
+
+steward.proposal.unpushedBranch.detailNoUpstream.one:
+  en: "%{count} commit (no upstream) · %{thread} · idle %{minutes}m"
+  zh-CN: "%{count} 个提交（未设上游）· %{thread} · 已闲置 %{minutes} 分钟"
+
+steward.proposal.unpushedBranch.detailNoUpstream.other:
+  en: "%{count} commits (no upstream) · %{thread} · idle %{minutes}m"
+  zh-CN: "%{count} 个提交（未设上游）· %{thread} · 已闲置 %{minutes} 分钟"
+
+steward.proposal.stalledThread.title:
+  en: "Stalled thread: %{thread}"
+  zh-CN: "挂起对话：%{thread}"
+
+steward.proposal.stalledThread.detail:
+  en: "%{reason} · %{minutes}m"
+  zh-CN: "%{reason} · 已等待 %{minutes} 分钟"
+
+steward.watch.uncommittedThreads:
+  en: "Uncommitted work"
+  zh-CN: "未提交代码"
+
+steward.watch.fileOverlaps:
+  en: "File overlaps"
+  zh-CN: "文件重叠"
+
+steward.watch.unpushedBranches:
+  en: "Unpushed branches"
+  zh-CN: "未推送分支"
+
+steward.watch.stalledThreads:
+  en: "Stalled threads"
+  zh-CN: "挂起对话"
+
+steward.watch.pullRequestAlerts:
+  en: "PR alerts"
+  zh-CN: "PR 告警"
+
+steward.watch.repoCleanup:
+  en: "Repo cleanup"
+  zh-CN: "仓库清理"
+
+steward.watch.pullRequestInbox:
+  en: "PR review inbox"
+  zh-CN: "待审 PR"
+
+steward.watch.issueTriage:
+  en: "Issue triage"
+  zh-CN: "Issue 分诊"
+
+steward.watch.localHealth:
+  en: "Local health"
+  zh-CN: "本地健康"
+
+steward.stalledReason.waitingApproval:
+  en: "Waiting for approval"
+  zh-CN: "等待审批"
+
+steward.stalledReason.waitingQuestion:
+  en: "Waiting for answer"
+  zh-CN: "等待回答"
+
+steward.stalledReason.failedTurn:
+  en: "Turn failed"
+  zh-CN: "对话执行失败"
+
+steward.badge.activity:
+  en: "Activity"
+  zh-CN: "活动"
+
+steward.badge.pullRequest:
+  en: "Pull request"
+  zh-CN: "PR"
+
+steward.badge.cleanup:
+  en: "Cleanup"
+  zh-CN: "清理"
+
+steward.badge.issue:
+  en: "Issue"
+  zh-CN: "Issue"
+
+steward.badge.health:
+  en: "Health"
+  zh-CN: "健康"
+
+steward.action.deleteMergedBranch:
+  en: "Delete merged branch"
+  zh-CN: "删除已合并分支"
+
+steward.action.removeStaleWorktree:
+  en: "Remove stale worktree"
+  zh-CN: "清理闲置工作树"
+
+steward.action.clearBuildCaches:
+  en: "Clear build caches"
+  zh-CN: "清理构建缓存"
+
+steward.action.closeStalePullRequest:
+  en: "Close stale PR"
+  zh-CN: "关闭闲置 PR"
+
+steward.action.fixFailedCi:
+  en: "Fix failed CI"
+  zh-CN: "修复 CI 失败"
+
+steward.action.rebaseConflictingPullRequest:
+  en: "Rebase conflicting PR"
+  zh-CN: "变基冲突 PR"
+
+steward.action.reviewRequestedPullRequest:
+  en: "Review requested PR"
+  zh-CN: "审查待审 PR"
+
+steward.action.triageNewIssue:
+  en: "Triage new issue"
+  zh-CN: "分诊新 Issue"
+
+steward.action.checkLocalHealth:
+  en: "Check local health"
+  zh-CN: "检查本地健康"
+
+steward.action.reviewUncommittedThread:
+  en: "Review uncommitted thread"
+  zh-CN: "检查未提交对话"
+
+steward.action.resolveFileOverlap:
+  en: "Resolve file overlap"
+  zh-CN: "处理文件重叠"
+
+steward.action.publishUnpushedBranch:
+  en: "Publish unpushed branch"
+  zh-CN: "推送本地分支"
+
+steward.action.resumeStalledThread:
+  en: "Resume stalled thread"
+  zh-CN: "处理挂起对话"
+
+steward.actionSummary.deleteMergedBranch:
+  en: "Remove local branches already merged into the default branch."
+  zh-CN: "清理已合入默认分支的本地分支。"
+
+steward.actionSummary.removeStaleWorktree:
+  en: "Remove clean inactive worktrees."
+  zh-CN: "移除无改动的闲置工作树。"
+
+steward.actionSummary.clearBuildCaches:
+  en: "Reclaim disk space from worktree build caches."
+  zh-CN: "释放工作树构建缓存占用的磁盘空间。"
+
+steward.actionSummary.closeStalePullRequest:
+  en: "Close pull requests inactive beyond the stale threshold."
+  zh-CN: "关闭长期无活动的 PR。"
+
+steward.actionSummary.fixFailedCi:
+  en: "Dispatch a subthread to diagnose and repair failing CI."
+  zh-CN: "派发子对话排查并修复失败的 CI。"
+
+steward.actionSummary.rebaseConflictingPullRequest:
+  en: "Dispatch a subthread to resolve merge conflicts."
+  zh-CN: "派发子对话解决合并冲突。"
+
+steward.actionSummary.reviewRequestedPullRequest:
+  en: "Surface pull requests awaiting your review."
+  zh-CN: "提醒等待你审查的 PR。"
+
+steward.actionSummary.triageNewIssue:
+  en: "Summarize and check duplicates for incoming issues."
+  zh-CN: "总结新 Issue 并检查重复项。"
+
+steward.actionSummary.checkLocalHealth:
+  en: "Surface disk pressure, agent updates, or active terminals."
+  zh-CN: "提醒磁盘空间、智能体更新或运行中的终端。"
+
+steward.actionSummary.reviewUncommittedThread:
+  en: "Jump back to idle threads with uncommitted changes."
+  zh-CN: "跳转回存在未提交改动的闲置对话。"
+
+steward.actionSummary.resolveFileOverlap:
+  en: "Coordinate threads editing the same files in separate checkouts."
+  zh-CN: "协调多个工作树中修改同一文件的对话。"
+
+steward.actionSummary.publishUnpushedBranch:
+  en: "Jump back to idle threads with unpushed commits."
+  zh-CN: "跳转回有未推送提交的闲置对话。"
+
+steward.actionSummary.resumeStalledThread:
+  en: "Jump back to threads waiting on approval, answers, or failed turns."
+  zh-CN: "跳转回等待审批、回答或执行失败的对话。"
+
+steward.schedule.silentOnly:
+  en: "Silent monitoring"
+  zh-CN: "仅静默监控"
+
+steward.schedule.daily:
+  en: "Daily %{time}"
+  zh-CN: "每天 %{time}"
+
+steward.schedule.weekdays:
+  en: "Weekdays %{time}"
+  zh-CN: "工作日 %{time}"
+
+steward.schedule.customDays:
+  en: "%{days} %{time}"
+  zh-CN: "%{days} %{time}"
+
+steward.schedule.everyHours.one:
+  en: "Every hour"
+  zh-CN: "每小时"
+
+steward.schedule.everyHours.other:
+  en: "Every %{count}h"
+  zh-CN: "每 %{count} 小时"
+
+steward.schedule.everyMinutes.one:
+  en: "Every minute"
+  zh-CN: "每分钟"
+
+steward.schedule.everyMinutes.other:
+  en: "Every %{count}m"
+  zh-CN: "每 %{count} 分钟"
+
+steward.preset.dailyWrapUp:
+  en: "Daily wrap-up"
+  zh-CN: "每日收工汇报"
+
+steward.preset.dailyWrapUpInstruction:
+  en: "Watch uncommitted work, overlaps, unpushed branches, stalled threads, PR alerts, and repo cleanup. Report daily at 18:00."
+  zh-CN: "监控未提交代码、文件重叠、未推送分支、挂起对话、PR 告警和仓库清理，每天 18:00 汇报。"
+
+steward.preset.conflictGuard:
+  en: "Conflict guard"
+  zh-CN: "协作防冲突"
+
+steward.preset.conflictGuardInstruction:
+  en: "Watch file overlaps, uncommitted threads, and stalled threads every hour."
+  zh-CN: "每小时检查多工作树文件重叠、未提交代码和挂起对话。"
+
+steward.preset.silentCleanup:
+  en: "Silent cleanup"
+  zh-CN: "静默仓库保洁"
+
+steward.preset.silentCleanupInstruction:
+  en: "Quietly clean up merged branches, stale worktrees, and build caches without scheduled briefings."
+  zh-CN: "静默自动清理已合并分支、闲置工作树和构建缓存，不发定时简报。"
+
+steward.setup.label:
+  en: "Rules"
+  zh-CN: "规则"
+
+steward.setup.placeholder:
+  en: "e.g. Watch uncommitted work and overlaps, report weekdays at 18:00"
+  zh-CN: "例如：监控未提交代码和文件重叠，工作日 18:00 汇报"
+
+steward.setup.parse:
+  en: "Parse"
+  zh-CN: "解析"
+
+steward.setup.apply:
+  en: "Apply"
+  zh-CN: "应用"
+
+steward.setup.applyEnable:
+  en: "Apply & Enable"
+  zh-CN: "应用并启用"
+
+steward.setup.autoApproveCount.one:
+  en: "Auto-approve: 1 rule"
+  zh-CN: "自动清理：1 项"
+
+steward.setup.autoApproveCount.other:
+  en: "Auto-approve: %{count} rules"
+  zh-CN: "自动清理：%{count} 项"
+
+steward.setup.parserMode.model:
+  en: "Parsed with model"
+  zh-CN: "已由模型解析"
+
+steward.setup.parserMode.ruleFallback:
+  en: "Parsed with local rules"
+  zh-CN: "已由本地规则解析"
+
+steward.setup.morePaths:
+  en: "+%{count} more"
+  zh-CN: "+%{count} 个"
+
+steward.statusBar.watchingCount:
+  en: "Watching %{count}"
+  zh-CN: "监控 %{count} 项"
+
+steward.statusBar.setupHint:
+  en: "Configure rules to begin silent monitoring"
+  zh-CN: "配置规则以开始静默监控"
+
+steward.statusBar.editRules:
+  en: "Edit rules"
+  zh-CN: "修改规则"
+
+steward.onboarding.title:
+  en: "Set up Project Steward"
+  zh-CN: "配置项目管家"
+
+steward.onboarding.subtitle:
+  en: "Describe what to watch in one sentence, or pick a preset. Quiet when nothing needs attention."
+  zh-CN: "用一句话说明想关注的项目状态，或选择快捷预设。无异常时保持沉默。"
+
+steward.briefing.title:
+  en: "Steward briefing"
+  zh-CN: "管家简报"
+
+steward.briefing.groupActivity:
+  en: "Threads needing attention"
+  zh-CN: "需关注对话"
+
+steward.briefing.groupRepo:
+  en: "Repository & PRs"
+  zh-CN: "仓库与 PR"
+
+steward.briefing.allQuiet:
+  en: "Everything in this briefing is resolved."
+  zh-CN: "本次简报中的事项已全部处理。"
+
+steward.details.nextReport:
+  en: "Next %{time}"
+  zh-CN: "下次 %{time}"
+
+steward.triage.priority.low:
+  en: "Low priority"
+  zh-CN: "低优先级"
+
+steward.triage.priority.medium:
+  en: "Medium priority"
+  zh-CN: "中优先级"
+
+steward.triage.priority.high:
+  en: "High priority"
+  zh-CN: "高优先级"
+
+steward.triage.priority.urgent:
+  en: "Urgent"
+  zh-CN: "紧急"
+
+steward.triage.duplicateOf:
+  en: "Possible duplicate of #%{number}"
+  zh-CN: "可能与 #%{number} 重复"
+
+steward.config.toggle:
+  en: "Advanced settings"
+  zh-CN: "高级设置"
+
+steward.config.interval:
+  en: "Patrol interval"
+  zh-CN: "巡检间隔"
+
+steward.config.interval.15m:
+  en: "Every 15 minutes"
+  zh-CN: "每 15 分钟"
+
+steward.config.interval.30m:
+  en: "Every 30 minutes"
+  zh-CN: "每 30 分钟"
+
+steward.config.interval.60m:
+  en: "Every hour"
+  zh-CN: "每小时"
+
+steward.config.interval.4h:
+  en: "Every 4 hours"
+  zh-CN: "每 4 小时"
+
+steward.config.interval.24h:
+  en: "Every 24 hours"
+  zh-CN: "每 24 小时"
+
+steward.config.idleThreshold:
+  en: "Idle threshold"
+  zh-CN: "闲置阈值"
+
+steward.config.idle.15m:
+  en: "15 minutes"
+  zh-CN: "15 分钟"
+
+steward.config.idle.30m:
+  en: "30 minutes"
+  zh-CN: "30 分钟"
+
+steward.config.idle.60m:
+  en: "1 hour"
+  zh-CN: "1 小时"
+
+steward.config.idle.120m:
+  en: "2 hours"
+  zh-CN: "2 小时"
+
+steward.config.agent:
+  en: "Agent"
+  zh-CN: "智能体"
+
+steward.config.agentDefault:
+  en: "Project default"
+  zh-CN: "使用项目默认"
+
+steward.config.briefingMode:
+  en: "Briefing style"
+  zh-CN: "简报模式"
+
+steward.config.briefingMode.deterministic:
+  en: "Deterministic"
+  zh-CN: "确定性"
+
+steward.config.briefingMode.synthesized:
+  en: "Synthesized"
+  zh-CN: "智能润色"
+
+steward.config.triage:
+  en: "Read-only issue triage"
+  zh-CN: "只读 Issue 分诊"
+
+steward.config.triageHint:
+  en: "Summarize new issues and detect duplicates without writing to GitHub."
+  zh-CN: "总结新 Issue 并识别重复项，不会向 GitHub 写入任何内容。"
+
+steward.config.autoApprove:
+  en: "Safe auto-approve"
+  zh-CN: "安全自动执行"
+
+steward.config.autoApproveHint:
+  en: "Only deterministic cleanup actions can run without confirmation."
+  zh-CN: "仅以下确定性清理操作可免确认自动执行。"
+
+steward.config.autoApprove.deleteMergedBranch:
+  en: "Delete merged branches"
+  zh-CN: "删除已合并分支"
+
+steward.config.autoApprove.removeStaleWorktree:
+  en: "Remove stale worktrees"
+  zh-CN: "清理闲置工作树"
+
+steward.config.autoApprove.clearBuildCaches:
+  en: "Clear build caches"
+  zh-CN: "清理构建缓存"
+
+steward.memory.note:
+  en: "SOUL.md and MEMORY.md are stored in the daemon data directory, never in your git repository."
+  zh-CN: "SOUL.md 和 MEMORY.md 保存在 Daemon 数据目录中，绝不会写入你的 Git 仓库。"
+
+steward.memory.tabs:
+  en: "Steward files"
+  zh-CN: "管家记忆文件"
+
+steward.memory.soulLabel:
+  en: "SOUL.md"
+  zh-CN: "SOUL.md"
+
+steward.memory.soulPlaceholder:
+  en: "Describe the steward role and boundaries for this project…"
+  zh-CN: "描述此项目管家的职责与边界…"
+
+steward.memory.memoryLabel:
+  en: "MEMORY.md"
+  zh-CN: "MEMORY.md"
+
+steward.memory.memoryPlaceholder:
+  en: "Notes remembered across patrols and steward sessions…"
+  zh-CN: "跨巡检与管家对话保留的项目记忆…"
+
+steward.memory.save:
+  en: "Save"
+  zh-CN: "保存"
+
+settings.page.automations:
+  en: "Automations"
+  zh-CN: "定时任务"
+
+details.row.automations:
+  en: "Automations"
+  zh-CN: "定时任务"
+
+automations.hint:
+  en: "Scheduled tasks managed by agents on this machine"
+  zh-CN: "此机器上由智能体管理的定时任务"
+
+automations.searchTask:
+  en: "Automation"
+  zh-CN: "定时任务"
+
+automations.none:
+  en: "No automations yet"
+  zh-CN: "暂无定时任务"
+
+automations.noneHint:
+  en: "Ask an agent in any chat to schedule a recurring or one-time task."
+  zh-CN: "可在任意对话中让智能体创建定期或单次任务。"
+
+automations.noneForThread:
+  en: "No automations bound to this chat"
+  zh-CN: "此对话暂无关联的定时任务"
+
+automations.noneForThreadHint:
+  en: "Show all automations to manage tasks on this machine."
+  zh-CN: "选择「显示全部」可管理此机器上的所有任务。"
+
+automations.filteredByThread:
+  en: "Filtered by chat: %{thread}"
+  zh-CN: "按对话筛选：%{thread}"
+
+automations.unknownThread:
+  en: "Deleted chat"
+  zh-CN: "已删除对话"
+
+automations.showAll:
+  en: "Show all"
+  zh-CN: "显示全部"
+
+automations.focused:
+  en: "Selected"
+  zh-CN: "已定位"
+
+automations.meta:
+  en: "%{schedule} · %{workspace}"
+  zh-CN: "%{schedule} · %{workspace}"
+
+automations.nextRunLine:
+  en: "Next run: %{next}"
+  zh-CN: "下次运行：%{next}"
+
+automations.nextRun.paused:
+  en: "Paused"
+  zh-CN: "已暂停"
+
+automations.nextRun.completed:
+  en: "Completed"
+  zh-CN: "已完成"
+
+automations.nextRun.none:
+  en: "—"
+  zh-CN: "—"
+
+automations.boundThread:
+  en: "Chat: %{thread}"
+  zh-CN: "对话：%{thread}"
+
+automations.openLastRun:
+  en: "Last run: %{thread}"
+  zh-CN: "上次运行：%{thread}"
+
+automations.runNow:
+  en: "Run now"
+  zh-CN: "立即运行"
+
+automations.runStarted:
+  en: "Automation started"
+  zh-CN: "已触发运行"
+
+automations.openThread:
+  en: "Open chat"
+  zh-CN: "打开对话"
+
+automations.pause:
+  en: "Pause"
+  zh-CN: "暂停"
+
+automations.resume:
+  en: "Resume"
+  zh-CN: "恢复"
+
+automations.delete:
+  en: "Delete"
+  zh-CN: "删除"
+
+automations.deleteTitle:
+  en: "Delete automation?"
+  zh-CN: "删除定时任务？"
+
+automations.deleteBody:
+  en: "This removes the schedule and stops future runs. Existing chats are kept."
+  zh-CN: "这会移除该定时计划并停止后续运行，已有对话会保留。"
+
+automations.openInSettings:
+  en: "Open in Automations"
+  zh-CN: "在定时任务中打开"
+
+automations.actions:
+  en: "Automation actions"
+  zh-CN: "定时任务操作"
+
+automations.schedule.once:
+  en: "Once · %{when}"
+  zh-CN: "单次 · %{when}"
+
+automations.schedule.onceSimple:
+  en: "Once"
+  zh-CN: "单次"
+
+automations.schedule.interval:
+  en: "Every %{span}"
+  zh-CN: "每%{span}"
+
+automations.schedule.intervalSimple:
+  en: "Recurring"
+  zh-CN: "定期"
+
+automations.schedule.daily:
+  en: "Daily at %{time}"
+  zh-CN: "每天 %{time}"
+
+automations.schedule.weekly:
+  en: "%{days} at %{time}"
+  zh-CN: "%{days} %{time}"
+
+automations.span.days:
+  en: "%{n}d"
+  zh-CN: "%{n} 天"
+
+automations.span.hours:
+  en: "%{n}h"
+  zh-CN: "%{n} 小时"
+
+automations.span.minutes:
+  en: "%{n}m"
+  zh-CN: "%{n} 分钟"
+
+automations.span.hoursMinutes:
+  en: "%{h}h %{m}m"
+  zh-CN: "%{h} 小时 %{m} 分钟"
+
+automations.weekday.sun:
+  en: "Sun"
+  zh-CN: "周日"
+
+automations.weekday.mon:
+  en: "Mon"
+  zh-CN: "周一"
+
+automations.weekday.tue:
+  en: "Tue"
+  zh-CN: "周二"
+
+automations.weekday.wed:
+  en: "Wed"
+  zh-CN: "周三"
+
+automations.weekday.thu:
+  en: "Thu"
+  zh-CN: "周四"
+
+automations.weekday.fri:
+  en: "Fri"
+  zh-CN: "周五"
+
+automations.weekday.sat:
+  en: "Sat"
+  zh-CN: "周六"
+
+automations.weekdaySeparator:
+  en: ", "
+  zh-CN: "、"
+
+automations.status.pending:
+  en: "Pending"
+  zh-CN: "待运行"
+
+automations.status.running:
+  en: "Running"
+  zh-CN: "运行中"
+
+automations.status.succeeded:
+  en: "Succeeded"
+  zh-CN: "成功"
+
+automations.status.failed:
+  en: "Failed"
+  zh-CN: "失败"
+
+automations.status.missed:
+  en: "Missed"
+  zh-CN: "已错过"
+
+automations.status.cancelled:
+  en: "Cancelled"
+  zh-CN: "已取消"
+
+automations.lastResult.withTime:
+  en: "%{status} · %{when}"
+  zh-CN: "%{status} · %{when}"
+
+automations.lastResult.failed:
+  en: "%{status}: %{reason}"
+  zh-CN: "%{status}：%{reason}"
+
+automations.lastResult.failedWithTime:
+  en: "%{status}: %{reason} · %{when}"
+  zh-CN: "%{status}：%{reason} · %{when}"
+
+automations.error.turnFailed:
+  en: "Turn failed"
+  zh-CN: "本轮执行失败"
+
+automations.error.threadUnavailable:
+  en: "Bound chat is archived or removed"
+  zh-CN: "关联对话已归档或不可用"
+
+automations.error.noAvailableAgent:
+  en: "No enabled agent available"
+  zh-CN: "没有可用的已启用智能体"
+
+automations.error.unknown:
+  en: "Error: %{code}"
+  zh-CN: "错误：%{code}"
+
 remote.route.copy:
   en: "Copy address"
   zh-CN: "复制地址"

@@ -5,6 +5,7 @@ mod onboarding;
 mod project_clones;
 mod project_create;
 mod projects;
+mod schedules;
 mod threads;
 mod updates;
 mod workbench;
@@ -65,6 +66,7 @@ pub struct Engine {
     pub(crate) pull_requests: crate::pull_requests::BranchCache,
     pub(crate) project_clones: project_clones::ProjectClones,
     pub(crate) pr_watches: crate::pull_requests::watch::WatchPoller,
+    scheduler: crate::scheduler::Scheduler,
     acp_registry: crate::agent::acp_registry::Registry,
     usage_scanner: Arc<Mutex<crate::usage::logs::Scanner>>,
     usage_pricing: crate::usage::pricing::Pricing,
@@ -78,6 +80,10 @@ pub struct Engine {
     pub(crate) worktree_setups:
         Mutex<std::collections::HashMap<ThreadId, tokio::sync::watch::Sender<bool>>>,
     pub(crate) worktree_sweep: tokio::sync::Mutex<()>,
+    pub(crate) steward_locks:
+        Mutex<std::collections::HashMap<s1_protocol::ids::ProjectId, Arc<tokio::sync::Mutex<()>>>>,
+    pub(crate) steward_triage_cooldowns:
+        Mutex<std::collections::HashMap<s1_protocol::ids::ProjectId, Timestamp>>,
 }
 
 impl Engine {
@@ -98,7 +104,7 @@ impl Engine {
         let acp_registry = crate::agent::acp_registry::Registry::new(registry_home);
         let forge = crate::forge::Forge::new(
             launcher.env().clone(),
-            clock,
+            clock.clone(),
             launcher.settings().get().github_app.client_id,
         );
         #[cfg(feature = "fake-agent")]
@@ -116,7 +122,7 @@ impl Engine {
                 store,
                 hub: hub.clone(),
                 launcher,
-                mcp: Arc::new(crate::mcp::Mcp::with_clock(clock)),
+                mcp: Arc::new(crate::mcp::Mcp::with_clock(clock.clone())),
                 runtimes: Arc::default(),
                 checkpoints: Arc::new(crate::checkpoint::Checkpoints::with_hub(hub)),
                 checkout_reservations: Arc::default(),
@@ -143,6 +149,7 @@ impl Engine {
             pull_requests: Default::default(),
             project_clones: Default::default(),
             pr_watches: Default::default(),
+            scheduler: Default::default(),
             acp_registry,
             usage_scanner: Arc::default(),
             usage_pricing: crate::usage::pricing::Pricing::default(),
@@ -154,6 +161,8 @@ impl Engine {
             disk_pressure: Mutex::default(),
             worktree_setups: Mutex::default(),
             worktree_sweep: tokio::sync::Mutex::default(),
+            steward_locks: Mutex::default(),
+            steward_triage_cooldowns: Mutex::default(),
         })
     }
 
@@ -181,7 +190,7 @@ impl Engine {
     }
 
     pub fn clock(&self) -> Clock {
-        self.clock
+        self.clock.clone()
     }
 
     pub fn forge(&self) -> &crate::forge::Forge {
@@ -436,6 +445,8 @@ impl Engine {
             worktree_cleanup: self.store().last_worktree_cleanup()?.map(Box::new),
             worktree_disk_pressure: self.disk_pressure.locked().clone().map(Box::new),
             daemon_update: self.updates.state.locked().clone(),
+            stewards: self.steward_summaries()?,
+            scheduled_tasks: self.store().scheduled_tasks(None, None, None)?,
         })
     }
 

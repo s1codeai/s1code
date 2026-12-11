@@ -337,6 +337,83 @@ const MIGRATIONS: &[(i64, Step)] = &[
         INSERT INTO connect_policy VALUES(1,0);
         CREATE TABLE connect_devices (key TEXT PRIMARY KEY, label TEXT, requested_at INTEGER NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','approved','denied')));
         CREATE TABLE connect_replays (marker TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);")),
+    (34, Step::Sql("CREATE TABLE scheduled_tasks (
+            task_id             TEXT PRIMARY KEY,
+            project_id          TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+            thread_id           TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
+            title               TEXT NOT NULL,
+            prompt              TEXT NOT NULL,
+            schedule_json       TEXT NOT NULL,
+            timezone            TEXT NOT NULL,
+            enabled             INTEGER NOT NULL DEFAULT 1,
+            fresh_session       INTEGER NOT NULL DEFAULT 0,
+            client_request_id   TEXT,
+            next_run_at         INTEGER,
+            last_scheduled_for  INTEGER,
+            last_run_at         INTEGER,
+            last_status         TEXT,
+            last_thread_id      TEXT,
+            last_error          TEXT,
+            created_at          INTEGER NOT NULL,
+            updated_at          INTEGER NOT NULL,
+            UNIQUE(project_id, client_request_id)
+        );
+        CREATE INDEX scheduled_tasks_due ON scheduled_tasks(enabled, next_run_at);
+        CREATE TABLE scheduled_task_runs (
+            run_id         TEXT PRIMARY KEY,
+            task_id        TEXT NOT NULL REFERENCES scheduled_tasks(task_id) ON DELETE CASCADE,
+            scheduled_for  INTEGER NOT NULL,
+            started_at     INTEGER,
+            ended_at       INTEGER,
+            status         TEXT NOT NULL,
+            thread_id      TEXT,
+            turn_id        TEXT,
+            error          TEXT,
+            UNIQUE(task_id, scheduled_for)
+        );
+        CREATE INDEX scheduled_task_runs_status ON scheduled_task_runs(status);
+        CREATE INDEX scheduled_task_runs_task_started ON scheduled_task_runs(task_id, started_at);")),
+    (35, Step::Sql("CREATE TABLE project_stewards (
+            project_id               TEXT PRIMARY KEY REFERENCES projects(project_id) ON DELETE CASCADE,
+            enabled                  INTEGER NOT NULL DEFAULT 0,
+            agent_id                 TEXT,
+            patrol_interval_minutes  INTEGER NOT NULL DEFAULT 60,
+            weekdays_json            TEXT NOT NULL DEFAULT '[1,2,3,4,5]',
+            triage_enabled           INTEGER NOT NULL DEFAULT 0,
+            auto_approve_json        TEXT NOT NULL DEFAULT '[]',
+            thread_id                TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
+            last_patrol_at           INTEGER,
+            next_patrol_at           INTEGER,
+            last_digest_at           INTEGER,
+            last_digest_json         TEXT,
+            status                   TEXT NOT NULL DEFAULT 'disabled',
+            updated_at               INTEGER NOT NULL
+        );
+        CREATE TABLE steward_proposals (
+            proposal_id     TEXT PRIMARY KEY,
+            project_id      TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+            fingerprint     TEXT NOT NULL,
+            action_kind     TEXT NOT NULL,
+            payload_json    TEXT NOT NULL,
+            status          TEXT NOT NULL,
+            snoozed_until   INTEGER,
+            child_thread_id TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
+            error_code      TEXT,
+            first_seen_at   INTEGER NOT NULL,
+            last_seen_at    INTEGER NOT NULL,
+            updated_at      INTEGER NOT NULL,
+            UNIQUE (project_id, fingerprint)
+        );
+        CREATE INDEX idx_steward_proposals_project ON steward_proposals(project_id, status, updated_at);")),
+    (36, Step::Sql("ALTER TABLE project_stewards ADD COLUMN instruction TEXT;
+        ALTER TABLE project_stewards ADD COLUMN watch_categories_json TEXT NOT NULL DEFAULT '[\"uncommitted_threads\",\"file_overlaps\",\"unpushed_branches\",\"stalled_threads\",\"pull_request_alerts\",\"repo_cleanup\"]';
+        ALTER TABLE project_stewards ADD COLUMN idle_threshold_minutes INTEGER NOT NULL DEFAULT 30;
+        ALTER TABLE project_stewards ADD COLUMN report_schedule_json TEXT;
+        ALTER TABLE project_stewards ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC';
+        ALTER TABLE project_stewards ADD COLUMN next_report_at INTEGER;
+        ALTER TABLE project_stewards ADD COLUMN last_report_scheduled_for INTEGER;
+        ALTER TABLE project_stewards ADD COLUMN last_reported_digest_hash TEXT;
+        ALTER TABLE project_stewards ADD COLUMN briefing_mode TEXT NOT NULL DEFAULT 'deterministic';")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -654,7 +731,23 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 25);
+        assert_eq!(tables, 29);
+        for table in [
+            "scheduled_tasks",
+            "scheduled_task_runs",
+            "project_stewards",
+            "steward_proposals",
+        ] {
+            let exists: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    [table],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(exists, 1, "missing table {table}");
+        }
+        assert_eq!(SCHEMA_VERSION, 36);
         let effort: i64 = conn
             .query_row(
                 "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",

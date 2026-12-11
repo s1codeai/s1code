@@ -250,6 +250,7 @@ PYTHON
       done
       SEED_GIT=1 seed git-collisions "${collision_titles[@]}"
       stop_daemons
+    rm -f "$socket"
       python3 - "$work/home/settings.json" <<'PYTHON'
 import json
 import sys
@@ -399,6 +400,108 @@ PYTHON
       seed "plain-search-$locale" "Plain search $locale"
       seed "plain-new-$locale" "Plain new $locale"
     done ;;
+  app/Steward.test.tsx)
+    SEED_GIT=1 seed sandbox "fix parser"
+    git -C "$work/sandbox" branch merged-cleanup-a
+    git -C "$work/sandbox" branch merged-cleanup-b
+    printf '\npub fn is_empty_line(line: &str) -> bool {\n    line.trim().is_empty()\n}\n' >>"$work/sandbox/src/parser.rs"
+    stop_daemons
+    rm -f "$socket"
+    python3 - "$work/home/s1code.db" <<'PYTHON'
+import sqlite3
+import sys
+
+conn = sqlite3.connect(sys.argv[1])
+conn.execute("UPDATE turns SET started_at = started_at - 3600000, ended_at = ended_at - 3600000 WHERE ended_at IS NOT NULL")
+conn.execute("UPDATE threads SET created_at = created_at - 3600000, updated_at = updated_at - 3600000")
+conn.commit()
+conn.close()
+PYTHON
+    start_daemon
+    python3 - "$socket" <<'PYTHON'
+import json, socket, struct, sys, time
+
+for _ in range(100):
+    try:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.connect(sys.argv[1])
+        payload = json.dumps({"id": "ping", "op": "hello", "params": {"version": {"major": 1, "minor": 0}, "client_name": "shots-wait", "client_version": "0"}}).encode("utf-8")
+        sock.sendall(struct.pack(">IBBQ", 10 + len(payload), 1, 2, 0) + payload)
+        sock.settimeout(5.0)
+        sock.recv(4)
+        sock.close()
+        break
+    except Exception:
+        time.sleep(0.1)
+PYTHON
+    ;;
+  app/Automations.test.tsx)
+    seed sandbox "fix parser"
+    python3 - "$socket" <<'PYTHON'
+import json
+import socket
+import struct
+import sys
+
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(sys.argv[1])
+
+def recv_exact(n):
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise RuntimeError("daemon closed")
+        buf.extend(chunk)
+    return bytes(buf)
+
+def call(req_id, op, params):
+    payload = json.dumps({"id": req_id, "op": op, "params": params}).encode("utf-8")
+    frame = struct.pack(">IBBQ", 10 + len(payload), 1, 2, 0) + payload
+    sock.sendall(frame)
+    while True:
+        header = recv_exact(4)
+        body_len = struct.unpack(">I", header)[0]
+        body = recv_exact(body_len)
+        _version, kind, _session = struct.unpack(">BBQ", body[:10])
+        if kind != 2:
+            continue
+        msg = json.loads(body[10:].decode("utf-8"))
+        if msg.get("id") == req_id:
+            if not msg.get("ok"):
+                raise RuntimeError(f"{op} failed: {msg}")
+            return msg["result"]
+
+call("1", "hello", {"version": {"major": 1, "minor": 0}, "client_name": "shots-seed", "client_version": "0"})
+snap = call("2", "env.subscribe", {})
+project_id = next(p["project_id"] for p in snap["projects"] if p["name"] == "sandbox")
+thread_id = next(t["thread_id"] for t in snap["threads"] if t["title"] == "fix parser")
+call("3", "thread.update", {
+    "thread_id": thread_id,
+    "model_id": "profile",
+})
+call("4", "schedule.upsert", {
+    "project_id": project_id,
+    "thread_id": thread_id,
+    "title": "Check parser regressions",
+    "prompt": "Run parser tests and report any regressions.",
+    "schedule": {"type": "interval", "every_ms": 900000},
+    "timezone": "UTC",
+    "enabled": True,
+    "fresh_session": False,
+})
+call("5", "schedule.upsert", {
+    "project_id": project_id,
+    "title": "Morning triage",
+    "prompt": "Summarize open parser tasks.",
+    "schedule": {"type": "fixed_time", "time_of_day": "09:30", "weekdays": [1, 3, 5]},
+    "timezone": "UTC",
+    "enabled": True,
+    "fresh_session": True,
+})
+sock.close()
+PYTHON
+    ;;
   *) seed sandbox "fix parser" ;;
 esac
 mkdir -p "$root/app/shots"

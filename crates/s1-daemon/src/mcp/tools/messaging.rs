@@ -149,6 +149,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         } else {
             Placement::Back
         },
+        ..NewMessage::default()
     };
     let (accepted, entry) = cx
         .engine

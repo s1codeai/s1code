@@ -175,11 +175,20 @@ impl Engine {
             self.terminals.close_thread(thread);
         }
         self.discard_project_clone(&params.project_id).await;
+        let removed_schedules =
+            self.store()
+                .scheduled_tasks(Some(&params.project_id), None, None)?;
         self.store().remove_project(&params.project_id)?;
         self.clean_up_checkpoints();
         self.hub().publish_env(&EnvEvent::ProjectRemoved {
             project_id: params.project_id,
         });
+        for schedule in removed_schedules {
+            self.hub().publish_env(&EnvEvent::ScheduledTaskDeleted {
+                task_id: schedule.task_id,
+            });
+        }
+        self.scheduler().notify();
         Ok(())
     }
 

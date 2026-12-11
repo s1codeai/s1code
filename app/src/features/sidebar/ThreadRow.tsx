@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import { agentOf, environmentOf, isLive, isOnline, LOCAL, rootOf, threadKey } from "../../store/session";
+import { isStewardThread } from "../../store/steward";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
@@ -196,6 +197,11 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       ) : undefined}
       trailing={
         <View class="flex-row items-center gap-1.5">
+          <If when={isStewardThread(props.thread)}>
+            <View testID={`thread-steward-${props.thread.threadId}`} accessibilityLabel={t("steward.title")}>
+              <Icon name="shield" size={14} tone="4" />
+            </View>
+          </If>
           <If when={!props.showMachine && props.thread.envId !== LOCAL && !child()}>
             <View testID={`thread-env-${props.thread.threadId}`} accessibilityLabel={t("top.environment", { name: machineName() })}>
               <Icon name="cloud" size={14} tone={isOnline(props.thread.envId) ? "4" : "warning"} />

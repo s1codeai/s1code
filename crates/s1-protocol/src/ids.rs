@@ -62,6 +62,8 @@ prefixed_id!(ItemId, "itm_");
 prefixed_id!(TurnId, "trn_");
 prefixed_id!(RequestId, "prq_");
 prefixed_id!(TaskId, "tsk_");
+prefixed_id!(ScheduledTaskId, "sch_");
+prefixed_id!(ScheduledRunId, "srun_");
 prefixed_id!(ClientMsgId, "cm_");
 
 impl ClientMsgId {
@@ -70,6 +72,7 @@ impl ClientMsgId {
     }
 }
 prefixed_id!(TerminalId, "term_");
+prefixed_id!(ProposalId, "prp_");
 
 #[cfg(test)]
 mod tests {

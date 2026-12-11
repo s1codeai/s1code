@@ -5,7 +5,7 @@ use s1_protocol::{
     acp_registry, checkpoint, context, git_action, item, model, permission, project_clone,
     pull_request, settings, source_control, task, workbench, worktree,
 };
-use s1_protocol::{forge_list, issue, pull_request::panel};
+use s1_protocol::{forge_list, issue, pull_request::panel, schedule};
 
 use crate::bridge::Bridge;
 
@@ -686,6 +686,7 @@ pub enum ItemKind {
     Generic,
     ContextReset,
     System,
+    StewardBriefing,
 }
 
 impl From<&item::ItemBody> for ItemKind {
@@ -705,6 +706,7 @@ impl From<&item::ItemBody> for ItemKind {
             Generic { .. } => Self::Generic,
             ContextReset { .. } => Self::ContextReset,
             System { .. } => Self::System,
+            StewardBriefing { .. } => Self::StewardBriefing,
         }
     }
 }
@@ -941,5 +943,24 @@ mirror!(
         Succeeded,
         Failed,
         Unchanged
+    }
+);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+pub enum ScheduleKind {
+    Once,
+    Interval,
+    #[default]
+    FixedTime,
+}
+
+mirror!(
+    ScheduledRunStatus = schedule::ScheduledRunStatus {
+        Pending,
+        Running,
+        Succeeded,
+        Failed,
+        Missed,
+        Cancelled,
     }
 );

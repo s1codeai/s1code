@@ -64,6 +64,7 @@ process-wrap = { version = "11.1.0", default-features = false, features = ["toki
 win32job = "2.1.0"
 uuid = { version = "1.29", features = ["v4"] }
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
+jiff = "1.0.3"
 jsonschema = { version = "0.64", default-features = false }
 unicode-normalization = "0.1"
 portable-pty = "0.9.0"

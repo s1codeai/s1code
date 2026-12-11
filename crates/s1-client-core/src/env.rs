@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 
 use s1_protocol::event::EnvEvent;
-use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
+use s1_protocol::ids::{ProjectId, RequestId, ScheduledTaskId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::project_clone::ProjectCloneSnapshot;
 use s1_protocol::pull_request::PullRequestMergeMethod;
+use s1_protocol::schedule::ScheduledTaskSummary;
 use s1_protocol::settings::Settings;
+use s1_protocol::steward::{Proposal, StewardDigest, StewardSummary};
 use s1_protocol::update::DaemonUpdateState;
 use s1_protocol::workbench::GitPullResult;
 use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
@@ -24,6 +26,10 @@ pub struct EnvChange {
     pub worktrees: bool,
     pub disk_pressure: bool,
     pub daemon_update: bool,
+    pub stewards: bool,
+    pub steward_proposals: Vec<Proposal>,
+    pub steward_digests: Vec<StewardDigest>,
+    pub scheduled_tasks: bool,
     pub auto_pulls: Vec<(ProjectId, GitPullResult)>,
 }
 
@@ -39,6 +45,10 @@ impl EnvChange {
             worktrees: true,
             disk_pressure: true,
             daemon_update: true,
+            stewards: true,
+            steward_proposals: Vec::new(),
+            steward_digests: Vec::new(),
+            scheduled_tasks: true,
             auto_pulls: Vec::new(),
         }
     }
@@ -52,6 +62,30 @@ impl EnvChange {
         self.worktrees |= other.worktrees;
         self.disk_pressure |= other.disk_pressure;
         self.daemon_update |= other.daemon_update;
+        self.stewards |= other.stewards;
+        for proposal in other.steward_proposals {
+            if let Some(existing) = self
+                .steward_proposals
+                .iter_mut()
+                .find(|item| item.proposal_id == proposal.proposal_id)
+            {
+                *existing = proposal;
+            } else {
+                self.steward_proposals.push(proposal);
+            }
+        }
+        for digest in other.steward_digests {
+            if let Some(existing) = self
+                .steward_digests
+                .iter_mut()
+                .find(|item| item.project_id == digest.project_id)
+            {
+                *existing = digest;
+            } else {
+                self.steward_digests.push(digest);
+            }
+        }
+        self.scheduled_tasks |= other.scheduled_tasks;
         self.auto_pulls.extend(other.auto_pulls);
         for id in other.threads {
             push_unique(&mut self.threads, id);
@@ -72,6 +106,8 @@ pub struct EnvState {
     worktree_cleanup: Option<WorktreeCleanupReport>,
     disk_pressure: Option<WorktreeDiskPressure>,
     daemon_update: Option<DaemonUpdateState>,
+    stewards: BTreeMap<ProjectId, StewardSummary>,
+    scheduled_tasks: BTreeMap<ScheduledTaskId, ScheduledTaskSummary>,
 }
 
 impl EnvState {
@@ -100,6 +136,16 @@ impl EnvState {
             worktree_cleanup: snapshot.worktree_cleanup.map(|report| *report),
             disk_pressure: snapshot.worktree_disk_pressure.map(|pressure| *pressure),
             daemon_update: snapshot.daemon_update,
+            stewards: snapshot
+                .stewards
+                .into_iter()
+                .map(|steward| (steward.project_id.clone(), steward))
+                .collect(),
+            scheduled_tasks: snapshot
+                .scheduled_tasks
+                .into_iter()
+                .map(|t| (t.task_id.clone(), t))
+                .collect(),
         }
     }
 
@@ -193,6 +239,29 @@ impl EnvState {
         self.daemon_update.as_ref()
     }
 
+    pub fn steward(&self, project_id: &ProjectId) -> Option<&StewardSummary> {
+        self.stewards.get(project_id)
+    }
+
+    pub fn stewards(&self) -> impl Iterator<Item = &StewardSummary> {
+        self.stewards.values()
+    }
+
+    pub fn scheduled_tasks(&self) -> impl Iterator<Item = &ScheduledTaskSummary> {
+        let mut tasks: Vec<&ScheduledTaskSummary> = self.scheduled_tasks.values().collect();
+        tasks.sort_by(|a, b| {
+            a.created_at
+                .cmp(&b.created_at)
+                .then_with(|| a.title.cmp(&b.title))
+                .then_with(|| a.task_id.cmp(&b.task_id))
+        });
+        tasks.into_iter()
+    }
+
+    pub fn scheduled_task(&self, id: &ScheduledTaskId) -> Option<&ScheduledTaskSummary> {
+        self.scheduled_tasks.get(id)
+    }
+
     pub fn apply(&mut self, seq: u64, event: EnvEvent) -> EnvChange {
         let mut change = EnvChange::default();
         if !advance(&mut self.env_seq, seq) {
@@ -208,15 +277,7 @@ impl EnvState {
                 change.projects = true;
             }
             EnvEvent::ProjectRemoved { project_id } => {
-                self.projects.remove(&project_id);
-                self.project_clones.remove(&project_id);
-                self.threads.retain(|_, t| t.project_id != project_id);
-                let threads = &self.threads;
-                self.permissions
-                    .retain(|_, p| threads.contains_key(&p.thread_id));
-                change.projects = true;
-                change.thread_list = true;
-                change.permissions = true;
+                self.remove_project(&project_id, &mut change);
             }
             EnvEvent::ThreadUpserted { thread } => {
                 let id = thread.thread_id.clone();
@@ -224,10 +285,7 @@ impl EnvState {
                 change.threads.push(id);
             }
             EnvEvent::ThreadRemoved { thread_id } => {
-                self.threads.remove(&thread_id);
-                self.permissions.retain(|_, p| p.thread_id != thread_id);
-                change.thread_list = true;
-                change.permissions = true;
+                self.remove_thread(&thread_id, &mut change);
             }
             EnvEvent::PermissionPending { permission } => {
                 self.permissions
@@ -260,8 +318,62 @@ impl EnvState {
                 change.settings = self.settings != *settings;
                 self.settings = *settings;
             }
+            EnvEvent::StewardUpdated { summary } => {
+                let id = summary.project_id.clone();
+                change.stewards = self.stewards.get(&id) != Some(&summary);
+                self.stewards.insert(id, summary);
+            }
+            EnvEvent::StewardProposalUpdated { proposal } => {
+                change.stewards = true;
+                change.steward_proposals.push(*proposal);
+            }
+            EnvEvent::StewardDigestReady { digest } => {
+                if let Some(steward) = self.stewards.get_mut(&digest.project_id) {
+                    steward.last_digest = Some(digest.clone());
+                }
+                change.stewards = true;
+                change.steward_digests.push(digest);
+            }
+            EnvEvent::ScheduledTaskUpserted { task } => {
+                self.scheduled_tasks.insert(task.task_id.clone(), *task);
+                change.scheduled_tasks = true;
+            }
+            EnvEvent::ScheduledTaskDeleted { task_id } => {
+                change.scheduled_tasks = self.scheduled_tasks.remove(&task_id).is_some();
+            }
         }
         change
+    }
+
+    fn remove_project(&mut self, project_id: &ProjectId, change: &mut EnvChange) {
+        self.projects.remove(project_id);
+        self.project_clones.remove(project_id);
+        self.stewards.remove(project_id);
+        self.threads.retain(|_, t| &t.project_id != project_id);
+        let threads = &self.threads;
+        self.permissions
+            .retain(|_, p| threads.contains_key(&p.thread_id));
+        let tasks_before = self.scheduled_tasks.len();
+        self.scheduled_tasks
+            .retain(|_, t| &t.project_id != project_id);
+        change.projects = true;
+        change.thread_list = true;
+        change.permissions = true;
+        change.stewards = true;
+        change.scheduled_tasks = self.scheduled_tasks.len() != tasks_before;
+    }
+
+    fn remove_thread(&mut self, thread_id: &ThreadId, change: &mut EnvChange) {
+        self.threads.remove(thread_id);
+        self.permissions.retain(|_, p| &p.thread_id != thread_id);
+        for task in self.scheduled_tasks.values_mut() {
+            if task.thread_id.as_ref() == Some(thread_id) {
+                task.thread_id = None;
+                change.scheduled_tasks = true;
+            }
+        }
+        change.thread_list = true;
+        change.permissions = true;
     }
 }
 
@@ -302,6 +414,8 @@ mod tests {
             worktree_cleanup: None,
             worktree_disk_pressure: None,
             daemon_update: None,
+            stewards: vec![],
+            scheduled_tasks: vec![],
         });
         assert_eq!(env.project_clone(&id), Some(&snapshot));
         assert!(
@@ -462,6 +576,8 @@ mod tests {
             worktree_cleanup: None,
             worktree_disk_pressure: None,
             daemon_update: None,
+            stewards: vec![],
+            scheduled_tasks: vec![],
         };
         let mut env = EnvState::from_snapshot(snapshot(settings.clone()));
         let methods = [Merge, Squash, Rebase];
@@ -537,6 +653,8 @@ mod tests {
             worktree_cleanup: None,
             worktree_disk_pressure: None,
             daemon_update: None,
+            stewards: vec![],
+            scheduled_tasks: vec![],
         });
         assert_eq!(
             env.settings().provider_instances["codex-work"]
@@ -693,5 +811,251 @@ mod tests {
         assert!(change.permissions);
         assert_eq!(env.threads().count(), 0);
         assert_eq!(env.permissions().count(), 0);
+    }
+
+    #[test]
+    fn folds_steward_summaries_proposals_and_digests() {
+        use s1_protocol::ids::ProposalId;
+        use s1_protocol::steward::{
+            ProposalActionKind, ProposalPayload, ProposalStatus, StewardStatus,
+        };
+
+        let project_a = ProjectId::from_raw("prj_a");
+        let project_b = ProjectId::from_raw("prj_b");
+        let summary_a = StewardSummary {
+            project_id: project_a.clone(),
+            enabled: true,
+            status: StewardStatus::Idle,
+            open_proposal_count: 0,
+            thread_id: Some(ThreadId::from_raw("thr_stew_a")),
+            last_patrol_at: Some(100),
+            next_patrol_at: Some(200),
+            next_report_at: None,
+            instruction_preview: None,
+            last_digest: None,
+        };
+        let mut env = EnvState::from_snapshot(EnvSnapshot {
+            env_seq: 1,
+            projects: vec![],
+            threads: vec![],
+            permissions: vec![],
+            agents: vec![],
+            settings: Settings::default(),
+            project_clones: vec![],
+            worktree_cleanup: None,
+            worktree_disk_pressure: None,
+            daemon_update: None,
+            stewards: vec![summary_a.clone()],
+            scheduled_tasks: vec![],
+        });
+        assert_eq!(env.steward(&project_a), Some(&summary_a));
+        assert_eq!(env.stewards().count(), 1);
+
+        let unchanged = env.apply(
+            2,
+            EnvEvent::StewardUpdated {
+                summary: summary_a.clone(),
+            },
+        );
+        assert!(!unchanged.stewards);
+
+        let updated_b = StewardSummary {
+            project_id: project_b.clone(),
+            enabled: true,
+            status: StewardStatus::NeedsAttention,
+            open_proposal_count: 2,
+            thread_id: None,
+            last_patrol_at: None,
+            next_patrol_at: None,
+            next_report_at: None,
+            instruction_preview: None,
+            last_digest: None,
+        };
+        let added = env.apply(
+            3,
+            EnvEvent::StewardUpdated {
+                summary: updated_b.clone(),
+            },
+        );
+        assert!(added.stewards);
+        assert_eq!(env.stewards().count(), 2);
+
+        let digest = StewardDigest {
+            project_id: project_a.clone(),
+            generated_at: 300,
+            open_count: 1,
+            auto_executed_count: 2,
+            failed_ci_count: 1,
+            reclaimable_bytes: 4096,
+            stale_branch_count: 1,
+            stale_worktree_count: 0,
+            review_requested_count: 0,
+            new_issue_count: 0,
+            uncommitted_thread_count: 0,
+            file_overlap_count: 0,
+            unpushed_branch_count: 0,
+            stalled_thread_count: 0,
+        };
+        let digest_change = env.apply(
+            4,
+            EnvEvent::StewardDigestReady {
+                digest: digest.clone(),
+            },
+        );
+        assert!(digest_change.stewards);
+        assert_eq!(digest_change.steward_digests, vec![digest.clone()]);
+        assert_eq!(
+            env.steward(&project_a).and_then(|s| s.last_digest.as_ref()),
+            Some(&digest)
+        );
+
+        let proposal = Proposal {
+            proposal_id: ProposalId::from_raw("prp_1"),
+            project_id: project_a.clone(),
+            fingerprint: "branch:old".into(),
+            action_kind: ProposalActionKind::DeleteMergedBranch,
+            payload: ProposalPayload::MergedBranch {
+                branch: "feat/old".into(),
+                base_ref: Some("main".into()),
+                remote_deleted: true,
+            },
+            status: ProposalStatus::Open,
+            snoozed_until: None,
+            child_thread_id: None,
+            error_code: None,
+            first_seen_at: 100,
+            last_seen_at: 300,
+            updated_at: 300,
+        };
+        let proposal_change = env.apply(
+            5,
+            EnvEvent::StewardProposalUpdated {
+                proposal: Box::new(proposal.clone()),
+            },
+        );
+        assert!(proposal_change.stewards);
+        assert_eq!(proposal_change.steward_proposals, vec![proposal]);
+
+        let removed = env.apply(
+            6,
+            EnvEvent::ProjectRemoved {
+                project_id: project_a.clone(),
+            },
+        );
+        assert!(removed.stewards);
+        assert!(env.steward(&project_a).is_none());
+        assert_eq!(env.steward(&project_b), Some(&updated_b));
+    }
+
+    #[test]
+    fn scheduled_tasks_fold_upserts_deletes_and_cascades() {
+        use s1_protocol::schedule::{ScheduledRunStatus, TaskSchedule};
+
+        let mut env = EnvState::default();
+        let task = ScheduledTaskSummary {
+            task_id: ScheduledTaskId::from_raw("sch_1"),
+            project_id: ProjectId::from_raw("prj_1"),
+            thread_id: Some(ThreadId::from_raw("thr_1")),
+            title: "Check".into(),
+            prompt: "Run check".into(),
+            schedule: TaskSchedule::Interval { every_ms: 60_000 },
+            timezone: "UTC".into(),
+            enabled: true,
+            fresh_session: false,
+            client_request_id: None,
+            next_run_at: Some(120_000),
+            last_scheduled_for: None,
+            last_run_at: None,
+            last_status: Some(ScheduledRunStatus::Pending),
+            last_thread_id: None,
+            last_error: None,
+            created_at: 1,
+            updated_at: 1,
+        };
+        assert!(
+            env.apply(
+                1,
+                EnvEvent::ScheduledTaskUpserted {
+                    task: Box::new(task.clone()),
+                },
+            )
+            .scheduled_tasks
+        );
+        assert_eq!(env.scheduled_tasks().count(), 1);
+        assert!(
+            env.apply(
+                2,
+                EnvEvent::ThreadRemoved {
+                    thread_id: ThreadId::from_raw("thr_1"),
+                },
+            )
+            .scheduled_tasks
+        );
+        assert_eq!(env.scheduled_task(&task.task_id).unwrap().thread_id, None);
+        assert!(
+            env.apply(
+                3,
+                EnvEvent::ScheduledTaskDeleted {
+                    task_id: task.task_id.clone(),
+                },
+            )
+            .scheduled_tasks
+        );
+        assert_eq!(env.scheduled_tasks().count(), 0);
+    }
+
+    #[test]
+    fn scheduled_tasks_sort_deterministically_by_created_at_title_and_id() {
+        use s1_protocol::schedule::TaskSchedule;
+
+        let make = |id: &str, title: &str, created_at: i64| ScheduledTaskSummary {
+            task_id: ScheduledTaskId::from_raw(id),
+            project_id: ProjectId::from_raw("prj_1"),
+            thread_id: None,
+            title: title.into(),
+            prompt: "Run".into(),
+            schedule: TaskSchedule::Interval { every_ms: 60_000 },
+            timezone: "UTC".into(),
+            enabled: true,
+            fresh_session: true,
+            client_request_id: None,
+            next_run_at: None,
+            last_scheduled_for: None,
+            last_run_at: None,
+            last_status: None,
+            last_thread_id: None,
+            last_error: None,
+            created_at,
+            updated_at: created_at,
+        };
+
+        let mut env = EnvState::default();
+        for task in [
+            make("sch_01", "Morning triage", 100),
+            make("sch_03", "Check parser regressions", 100),
+            make("sch_02", "Check parser regressions", 100),
+            make("sch_04", "Later task", 200),
+        ] {
+            env.apply(
+                env.env_seq + 1,
+                EnvEvent::ScheduledTaskUpserted {
+                    task: Box::new(task),
+                },
+            );
+        }
+
+        let ordered: Vec<(&str, &str)> = env
+            .scheduled_tasks()
+            .map(|task| (task.task_id.as_str(), task.title.as_str()))
+            .collect();
+        assert_eq!(
+            ordered,
+            vec![
+                ("sch_02", "Check parser regressions"),
+                ("sch_03", "Check parser regressions"),
+                ("sch_01", "Morning triage"),
+                ("sch_04", "Later task"),
+            ]
+        );
     }
 }

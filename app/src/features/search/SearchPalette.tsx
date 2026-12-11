@@ -4,12 +4,13 @@ import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import { detailsOpen, toggleDetails } from "../../shared/layout";
-import { openWorktreeSettings } from "../environments/target";
+import { openWorktreeSettings, settingsTarget } from "../environments/target";
 import { openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
 import { openWorkbench, toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, isComposingNew, newThreadProject, preferredGroupProject, startNewThread, startNewThreadHere } from "../../store/selection";
-import { LOCAL, agentsIn, environmentOf, environments, isLive, projectGroups, projectOf, source, threads } from "../../store/session";
+import { LOCAL, agentsIn, environmentOf, environments, isLive, isOnline, isScratch, projectGroups, projectOf, source, threads, workspaces } from "../../store/session";
+import { askSteward, openStewardDialog, runStewardPatrol } from "../../store/steward";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
@@ -27,7 +28,7 @@ import { sourceControlRows } from "../settings/pages/SourceControl";
 import { submodulesEntry } from "../settings/pages/Workspaces";
 import { branchNamingEntry } from "../settings/pages/BranchNaming";
 import { openForgePage } from "../shell/navigation";
-import { openSetting, openSettingEntry } from "../settings/navigation";
+import { openSetting, openSettingEntry, openAutomations } from "../settings/navigation";
 import type { SettingsPage } from "../../shared/dialogs";
 import type { SettingEntry } from "../settings/rows";
 import { reportAsync } from "../../shared/feedback";
@@ -159,6 +160,14 @@ function appCommands(): PaletteCommand[] {
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
+    {
+      id: "action:automations",
+      label: t("settings.page.automations"),
+      keywords: ["Automations", "schedule", "定时任务", "自动化"],
+      group,
+      icon: "zap",
+      run: () => openAutomations(currentThread()?.envId ?? settingsTarget()),
+    },
   ];
 }
 
@@ -271,11 +280,46 @@ function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | unde
   return [...actions, ...worktreeCommands(active), ...initializeCommand(active, draft)];
 }
 
+function stewardCommands(active: ThreadView | undefined): PaletteCommand[] {
+  const project = (active ? projectOf(active) : newThreadProject()) ?? workspaces()[0];
+  if (!project || isScratch(project)) return [];
+  const group = t("search.actions");
+  const online = isOnline(project.envId);
+  return [
+    {
+      id: "action:steward-ask",
+      label: t("steward.askCommand"),
+      keywords: ["steward", project.name],
+      group,
+      icon: "chat",
+      disabled: !online,
+      run: () => void reportAsync(askSteward(project.envId, project.projectId)),
+    },
+    {
+      id: "action:steward-open",
+      label: t("steward.openCommand"),
+      keywords: ["steward", project.name],
+      group,
+      icon: "shield",
+      run: () => openStewardDialog(project.envId, project.projectId),
+    },
+    {
+      id: "action:steward-patrol",
+      label: t("steward.patrolCommand"),
+      keywords: ["steward", "patrol", project.name],
+      group,
+      icon: "refresh",
+      disabled: !online,
+      run: () => void reportAsync(runStewardPatrol(project.envId, project.projectId)),
+    },
+  ];
+}
+
 function paletteCommands(draft: GitInitTarget | undefined): PaletteCommand[] {
   const active = currentThread();
   return [
     ...appCommands(), ...gitSettings(), ...gitCommands(active, draft), ...diffSettings(),
-    ...chatCommands(), ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(),
+    ...chatCommands(), ...workspaceCommands(), ...workbenchCommands(active), ...stewardCommands(active), ...providerCommands(),
   ];
 }
 

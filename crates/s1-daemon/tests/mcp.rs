@@ -605,7 +605,7 @@ async fn upload(url: &str, length: Option<usize>, body: &[u8]) -> (u16, String) 
 async fn upload_and_snooze_deadlines_follow_the_virtual_utc_clock() {
     let start = UNIX_EPOCH + Duration::from_secs(1_767_225_600);
     let clock = Clock::fixed(start);
-    let h = harness_with_clock(clock).await;
+    let h = harness_with_clock(clock.clone()).await;
     h.engine.set_paths(DaemonPaths {
         home: h._dir.path().to_path_buf(),
         ..Default::default()

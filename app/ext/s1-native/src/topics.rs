@@ -13,11 +13,13 @@ use crate::bridge::Bridge;
 use crate::codes::ItemUpdateKind;
 use crate::live;
 use crate::state::{LOCAL, STATE, with_store};
+use crate::steward::{self, ProposalView, StewardDigestView, StewardSummaryView};
 use crate::updates::{self, UpdatesView};
 use crate::view::env::{
     self, AgentView, EnvironmentView, ProjectGroupView, ProjectView, SettingsView,
 };
 use crate::view::item::{self, ItemUpdate, ItemView};
+use crate::view::schedule::{self, ScheduledTaskView};
 use crate::view::thread::{self, ApprovalView, ThreadView, TurnView};
 use crate::workbench::{GitActionProgressView, GitAutoPullView};
 use crate::worktree::{WorktreeCleanupReportView, WorktreeDiskPressureView};
@@ -81,6 +83,7 @@ pub struct Subscribers {
     pub projects: Keyed<String, Vec<ProjectView>>,
     pub threads: Keyed<String, Vec<ThreadView>>,
     pub agents: Keyed<String, Vec<AgentView>>,
+    pub scheduled_tasks: Keyed<String, Vec<ScheduledTaskView>>,
     pub settings: Keyed<String, SettingsView>,
     pub worktrees: Keyed<String, Option<WorktreeCleanupReportView>>,
     pub disk_pressure: Keyed<String, Option<WorktreeDiskPressureView>>,
@@ -90,6 +93,9 @@ pub struct Subscribers {
     pub git_progress: Keyed<ThreadKey, Vec<GitActionProgressView>>,
     pub git_auto_pull: Keyed<String, GitAutoPullView>,
     pub item: Keyed<ThreadKey, ItemUpdate>,
+    pub stewards: Keyed<String, Vec<StewardSummaryView>>,
+    pub steward_digest: Keyed<String, StewardDigestView>,
+    pub steward_proposal: Keyed<String, ProposalView>,
 }
 
 thread_local! {
@@ -276,6 +282,24 @@ pub fn agent_list(env_id: &str) -> Vec<AgentView> {
     .unwrap_or_default()
 }
 
+pub fn scheduled_task_list(env_id: &str) -> Vec<ScheduledTaskView> {
+    with_store(env_id, |s| {
+        let mut list: Vec<ScheduledTaskView> = s
+            .env()
+            .scheduled_tasks()
+            .map(|task| schedule::scheduled_task(env_id, task))
+            .collect();
+        list.sort_by(|a, b| {
+            a.created_at
+                .total_cmp(&b.created_at)
+                .then_with(|| a.title.cmp(&b.title))
+                .then_with(|| a.task_id.cmp(&b.task_id))
+        });
+        list
+    })
+    .unwrap_or_default()
+}
+
 pub fn settings_view(env_id: &str) -> SettingsView {
     with_store(env_id, |s| env::settings(s.env().settings()))
         .unwrap_or_else(|| env::settings(&Settings::default()))
@@ -345,6 +369,17 @@ fn disk_pressure(env_id: &str) -> Option<WorktreeDiskPressureView> {
         .map(Into::into)
 }
 
+pub fn steward_list(env_id: &str) -> Vec<StewardSummaryView> {
+    with_store(env_id, |store| {
+        store
+            .env()
+            .stewards()
+            .map(|item| steward::summary(env_id, item.clone()))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
 pub fn post_environments() {
     post(|s| &s.environments, &(), &environment_list());
     updates::changed();
@@ -370,15 +405,19 @@ fn publish_all(env_id: &str) {
     let projects = project_list(env_id);
     let threads = thread_list(env_id);
     let agents = agent_list(env_id);
+    let scheduled_tasks = scheduled_task_list(env_id);
     let settings = settings_view(env_id);
     let approvals = approval_list();
+    let stewards = steward_list(env_id);
     post_environments();
     post(|s| &s.projects, &env_key, &projects);
     post(|s| &s.threads, &env_key, &threads);
     post(|s| &s.agents, &env_key, &agents);
+    post(|s| &s.scheduled_tasks, &env_key, &scheduled_tasks);
     post(|s| &s.settings, &env_key, &settings);
     post(|s| &s.worktrees, &env_key, &cleanup_report(env_id));
     post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
+    post(|s| &s.stewards, &env_key, &stewards);
     post(|s| &s.approvals, &(), &approvals);
     for thread_id in previous_threads(env_id) {
         let ids = item_ids(env_id, thread_id.as_str());
@@ -453,6 +492,13 @@ pub fn publish(env_id: &str, change: &FrameChange) {
     if change.env.agents {
         post(|s| &s.agents, &env_key, &agent_list(env_id));
     }
+    if change.env.scheduled_tasks {
+        post(
+            |s| &s.scheduled_tasks,
+            &env_key,
+            &scheduled_task_list(env_id),
+        );
+    }
     if change.env.settings {
         if env_id == LOCAL {
             STATE.with_borrow_mut(|s| {
@@ -477,6 +523,23 @@ pub fn publish(env_id: &str, change: &FrameChange) {
     }
     if change.env.disk_pressure {
         post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
+    }
+    if change.env.stewards {
+        post(|s| &s.stewards, &env_key, &steward_list(env_id));
+    }
+    for digest in &change.env.steward_digests {
+        post(
+            |s| &s.steward_digest,
+            &env_key,
+            &steward::digest(env_id, digest.clone()),
+        );
+    }
+    for proposal in &change.env.steward_proposals {
+        post(
+            |s| &s.steward_proposal,
+            &env_key,
+            &steward::proposal(env_id, proposal.clone()),
+        );
     }
     for (project_id, result) in &change.env.auto_pulls {
         post(

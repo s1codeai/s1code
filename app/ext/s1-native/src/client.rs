@@ -46,6 +46,11 @@ use crate::source_control::{
     PublishRepositoryView, RepositoryLookupView, SourceControlDiscoveryView,
 };
 use crate::state::known;
+use crate::steward::{
+    self, ProposalView, StewardAskResultView, StewardConfigureOptions, StewardDigestView,
+    StewardInterpretInput, StewardPatrolInput, StewardPatrolReportView, StewardProposalResultView,
+    StewardSetupPreviewView, StewardStateView, StewardSummaryView,
+};
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::updates::{AppUpdateOffer, AppUpdateOp, UpdateFailureKind, UpdatesView};
 use crate::view::env::{
@@ -53,6 +58,7 @@ use crate::view::env::{
     SettingsView,
 };
 use crate::view::item::{AnswerView, ItemUpdate, ItemView};
+use crate::view::schedule::{ScheduleRunNowResultView, ScheduledTaskView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
@@ -558,6 +564,36 @@ impl Client {
 
     pub fn on_agents(env_id: String, #[args(agents)] listener: Callback<Vec<AgentView>>) -> Stop {
         topics::listen(|s| &mut s.agents, env_id, listener)
+    }
+
+    pub fn scheduled_tasks(env_id: String) -> Vec<ScheduledTaskView> {
+        topics::scheduled_task_list(&env_id)
+    }
+
+    pub fn on_scheduled_tasks(
+        env_id: String,
+        #[args(tasks)] listener: Callback<Vec<ScheduledTaskView>>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.scheduled_tasks, env_id, listener)
+    }
+
+    pub async fn set_scheduled_task_enabled(
+        env_id: String,
+        task_id: String,
+        enabled: bool,
+    ) -> ActionResult {
+        actions::set_scheduled_task_enabled(&env_id, task_id, enabled).await
+    }
+
+    pub async fn run_scheduled_task_now(
+        env_id: String,
+        task_id: String,
+    ) -> ScheduleRunNowResultView {
+        actions::run_scheduled_task_now(&env_id, task_id).await
+    }
+
+    pub async fn delete_scheduled_task(env_id: String, task_id: String) -> ActionResult {
+        actions::delete_scheduled_task(&env_id, task_id).await
     }
 
     pub fn settings(env_id: String) -> SettingsView {
@@ -1807,6 +1843,109 @@ impl Client {
     pub async fn terminal_detach(env_id: String, terminal_id: String) -> ActionResult {
         terminal::detach(&env_id, terminal_id).await
     }
+
+    pub fn stewards(env_id: String) -> Vec<StewardSummaryView> {
+        topics::steward_list(&env_id)
+    }
+
+    pub fn listen_stewards(
+        env_id: String,
+        #[args(stewards)] listener: Callback<Vec<StewardSummaryView>>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.stewards, env_id, listener)
+    }
+
+    pub fn listen_steward_digest(
+        env_id: String,
+        #[args(digest)] listener: Callback<StewardDigestView>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.steward_digest, env_id, listener)
+    }
+
+    pub fn listen_steward_proposal(
+        env_id: String,
+        #[args(proposal)] listener: Callback<ProposalView>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.steward_proposal, env_id, listener)
+    }
+
+    pub async fn steward_get(env_id: String, project_id: String) -> StewardStateView {
+        steward::get(&env_id, project_id).await
+    }
+
+    pub async fn steward_interpret(
+        env_id: String,
+        project_id: String,
+        input: StewardInterpretInput,
+    ) -> StewardSetupPreviewView {
+        steward::interpret(&env_id, project_id, input).await
+    }
+
+    pub async fn steward_configure(
+        env_id: String,
+        project_id: String,
+        options: StewardConfigureOptions,
+    ) -> StewardStateView {
+        steward::configure(&env_id, project_id, options).await
+    }
+
+    pub async fn steward_patrol(
+        env_id: String,
+        project_id: String,
+        options: Option<StewardPatrolInput>,
+    ) -> StewardPatrolReportView {
+        steward::patrol(&env_id, project_id, options).await
+    }
+
+    pub async fn steward_approve_proposal(
+        env_id: String,
+        proposal_id: String,
+    ) -> StewardProposalResultView {
+        steward::act_proposal(
+            &env_id,
+            proposal_id,
+            s1_protocol::steward::StewardProposalAction::Approve,
+        )
+        .await
+    }
+
+    pub async fn steward_dismiss_proposal(
+        env_id: String,
+        proposal_id: String,
+        reason: Option<String>,
+    ) -> StewardProposalResultView {
+        steward::act_proposal(
+            &env_id,
+            proposal_id,
+            s1_protocol::steward::StewardProposalAction::Dismiss { reason },
+        )
+        .await
+    }
+
+    pub async fn steward_snooze_proposal(
+        env_id: String,
+        proposal_id: String,
+        until: f64,
+    ) -> StewardProposalResultView {
+        steward::snooze_proposal(&env_id, proposal_id, until).await
+    }
+
+    pub async fn steward_update_memory(
+        env_id: String,
+        project_id: String,
+        target: String,
+        content: String,
+    ) -> ActionResult {
+        steward::update_memory(&env_id, project_id, target, content).await
+    }
+
+    pub async fn steward_ask(
+        env_id: String,
+        project_id: String,
+        prompt: Option<String>,
+    ) -> StewardAskResultView {
+        steward::ask(&env_id, project_id, prompt).await
+    }
 }
 
 #[cfg(test)]
@@ -1872,6 +2011,33 @@ mod tests {
         assert_eq!(settings.code, Some(FailureCode::InvalidParams));
         let settings = wait(Client::update_settings(FOREIGN.into(), "not json".into()));
         assert_eq!(settings.code, Some(FailureCode::UnknownEnvironment));
+        let toggle_foreign = wait(Client::set_scheduled_task_enabled(
+            FOREIGN.into(),
+            " ".into(),
+            false,
+        ));
+        assert_eq!(toggle_foreign.code, Some(FailureCode::UnknownEnvironment));
+        let toggle_invalid = wait(Client::set_scheduled_task_enabled(
+            LOCAL.into(),
+            " ".into(),
+            false,
+        ));
+        assert_eq!(toggle_invalid.code, Some(FailureCode::InvalidParams));
+        let toggle_offline = wait(Client::set_scheduled_task_enabled(
+            LOCAL.into(),
+            id(),
+            false,
+        ));
+        assert_eq!(toggle_offline.code, Some(FailureCode::Disconnected));
+        let delete_offline = wait(Client::delete_scheduled_task(LOCAL.into(), id()));
+        assert_eq!(delete_offline.code, Some(FailureCode::Disconnected));
+        let run_foreign = wait(Client::run_scheduled_task_now(FOREIGN.into(), id()));
+        assert_eq!(run_foreign.error, Some(FailureCode::UnknownEnvironment));
+        assert!(!run_foreign.ok && !run_foreign.started);
+        let run_invalid = wait(Client::run_scheduled_task_now(LOCAL.into(), " ".into()));
+        assert_eq!(run_invalid.error, Some(FailureCode::InvalidParams));
+        let run_offline = wait(Client::run_scheduled_task_now(LOCAL.into(), id()));
+        assert_eq!(run_offline.error, Some(FailureCode::Disconnected));
     }
 
     #[test]
@@ -1949,5 +2115,81 @@ mod tests {
         assert!(wait(Client::load_older(LOCAL.into(), id())).ok);
         let registry = wait(Client::acp_registry_search_in(LOCAL.into(), String::new()));
         assert_eq!(registry.error, Some(RegistryFailure::Disconnected));
+    }
+
+    #[test]
+    fn steward_calls_validate_environments_and_parameters() {
+        let foreign_state = wait(Client::steward_get(FOREIGN.into(), id()));
+        assert!(!foreign_state.ok);
+        assert_eq!(foreign_state.code, Some(FailureCode::UnknownEnvironment));
+
+        let offline_state = wait(Client::steward_get(LOCAL.into(), id()));
+        assert!(!offline_state.ok);
+        assert_eq!(offline_state.code, Some(FailureCode::Disconnected));
+
+        let bad_weekdays = wait(Client::steward_configure(
+            LOCAL.into(),
+            id(),
+            StewardConfigureOptions {
+                weekdays: Some(vec![7]),
+                ..StewardConfigureOptions::default()
+            },
+        ));
+        assert_eq!(bad_weekdays.code, Some(FailureCode::InvalidParams));
+
+        let bad_memory = wait(Client::steward_update_memory(
+            LOCAL.into(),
+            id(),
+            "other".into(),
+            "x".into(),
+        ));
+        assert_eq!(bad_memory.code, Some(FailureCode::InvalidParams));
+
+        let bad_snooze = wait(Client::steward_snooze_proposal(LOCAL.into(), id(), -1.0));
+        assert_eq!(bad_snooze.code, Some(FailureCode::InvalidParams));
+
+        let foreign_ask = wait(Client::steward_ask(FOREIGN.into(), id(), None));
+        assert!(!foreign_ask.ok);
+        assert_eq!(foreign_ask.code, Some(FailureCode::UnknownEnvironment));
+
+        let foreign_interpret = wait(Client::steward_interpret(
+            FOREIGN.into(),
+            id(),
+            StewardInterpretInput {
+                instruction: "Daily 18:00".into(),
+                timezone: None,
+            },
+        ));
+        assert!(!foreign_interpret.ok);
+        assert_eq!(
+            foreign_interpret.code,
+            Some(FailureCode::UnknownEnvironment)
+        );
+
+        let bad_schedule = wait(Client::steward_configure(
+            LOCAL.into(),
+            id(),
+            StewardConfigureOptions {
+                report_schedule: Some(crate::steward::StewardReportScheduleView {
+                    kind: crate::codes::ScheduleKind::FixedTime,
+                    run_at: None,
+                    every_ms: None,
+                    time_of_day: None,
+                    weekdays: vec![1, 2],
+                }),
+                ..StewardConfigureOptions::default()
+            },
+        ));
+        assert_eq!(bad_schedule.code, Some(FailureCode::InvalidParams));
+
+        let offline_patrol = wait(Client::steward_patrol(
+            LOCAL.into(),
+            id(),
+            Some(StewardPatrolInput {
+                deliver_briefing: Some(true),
+            }),
+        ));
+        assert!(!offline_patrol.ok);
+        assert_eq!(offline_patrol.code, Some(FailureCode::Disconnected));
     }
 }

@@ -8,6 +8,7 @@ pub mod messaging;
 pub mod projects;
 pub mod pull_requests;
 pub mod queue;
+pub mod schedules;
 pub mod search;
 pub mod status;
 pub mod target;
@@ -87,6 +88,10 @@ s1_protocol::string_enum! {
         LinkIssue => "link_issue",
         UnlinkIssue => "unlink_issue",
         ListThreadIssues => "list_thread_issues",
+        ScheduleTask => "schedule_task",
+        ListScheduledTasks => "list_scheduled_tasks",
+        DeleteScheduledTask => "delete_scheduled_task",
+        RunScheduledTaskNow => "run_scheduled_task_now",
     }
 }
 
@@ -358,6 +363,10 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::LinkIssue => encode(issues::link(cx, decode(args)?).await),
         ToolName::UnlinkIssue => encode(issues::unlink(cx, decode(args)?).await),
         ToolName::ListThreadIssues => encode(issues::list_thread(cx, decode(args)?)),
+        ToolName::ScheduleTask => encode(schedules::schedule(cx, decode(args)?)),
+        ToolName::ListScheduledTasks => encode(schedules::list(cx, decode(args)?)),
+        ToolName::DeleteScheduledTask => encode(schedules::delete(cx, decode(args)?)),
+        ToolName::RunScheduledTaskNow => encode(schedules::run_now(cx, decode(args)?).await),
     }
 }
 

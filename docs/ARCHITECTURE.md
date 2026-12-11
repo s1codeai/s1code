@@ -601,5 +601,5 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 关闭本地环境 | 服务是应用的子进程，随应用重启停止 | Daemon 独立于应用运行，关闭前先发 `daemon.stop` 停止应用拉起的 Daemon；以后台服务运行的保留，确认框说明 | s1code 的 Daemon 在应用退出后继续运行 |
 | Daemon 详情 | 无 | 设置页不显示 PID、路径与 Socket，About 的诊断信息和日志一行保留排障入口 | 开发者于 2026-12-10 采纳方案建议 |
 | 中继的域名区域 | `prod` stage 持有并保留 API 与隧道 DNS 区域 | `dev-owner` stage 持有 `s1code.dev`，`prod` 引用 | 不迁移区域归属，避免误删域名 |
-| 项目管家（M14，待定） | Labs Workflows 做仓库分诊 | 规则巡检加提议卡，不搬 Workflows 引擎 | 开发者尚未拍板 |
+| 项目管家（M14） | Labs Workflows 做仓库分诊 | 一句话配置、零额度规则与多 Agent 活动巡检、双时钟零噪音简报与提议卡，不搬 Workflows 引擎 | 开发者于 2026-12-11 拍板收敛为轻量形态，零额外 MCP 上下文预算，移除自动 Toast 打扰 |
 

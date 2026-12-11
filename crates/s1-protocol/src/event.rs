@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
+use crate::ids::{ItemId, ProjectId, RequestId, ScheduledTaskId, ThreadId, TurnId};
 use crate::item::Item;
 use crate::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, Timestamp};
 use crate::settings::Settings;
@@ -14,8 +14,11 @@ pub enum DeltaChannel {
 }
 
 string_enum! {
+    #[derive(Default)]
     pub enum TurnTrigger {
+        #[default]
         User => "user",
+        Scheduled => "scheduled",
     }
 }
 
@@ -227,6 +230,21 @@ pub enum EnvEvent {
     },
     DaemonUpdateChanged {
         update: Option<crate::update::DaemonUpdateState>,
+    },
+    StewardUpdated {
+        summary: crate::steward::StewardSummary,
+    },
+    StewardProposalUpdated {
+        proposal: Box<crate::steward::Proposal>,
+    },
+    StewardDigestReady {
+        digest: crate::steward::StewardDigest,
+    },
+    ScheduledTaskUpserted {
+        task: Box<crate::schedule::ScheduledTaskSummary>,
+    },
+    ScheduledTaskDeleted {
+        task_id: ScheduledTaskId,
     },
 }
 

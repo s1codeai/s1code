@@ -15,7 +15,8 @@ pub const THREADS_AND_ENVIRONMENTS: &str = r#"- `s1_thread_launch` and `create_t
 - Another machine: `s1_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to s1code tools. Continuing this thread there: `s1_thread_handoff`, not a delegate.
 - Unlinked ("delegate this to my vps"): `s1_environment_link` with a `hint` from the user's words, never a pairing code in chat. No link tools: say to enable Settings → Labs → Linked environments.
 - In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.
-- s1code tools may load late. Try the name once before you call it absent."#;
+- s1code tools may load late. Try the name once before you call it absent.
+- Asked only to schedule: `schedule_task` without running its prompt."#;
 
 pub const CLAUDE_BACKGROUND_WAIT: &str = r#"### Background work you wait on
 

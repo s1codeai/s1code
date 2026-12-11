@@ -458,10 +458,10 @@ impl Runtime {
         }
     }
 
-    fn announce_turn(&self, turn_id: &TurnId, at: Timestamp) {
+    fn announce_turn(&self, turn_id: &TurnId, trigger: TurnTrigger, at: Timestamp) {
         self.emit(ThreadEvent::TurnStarted {
             turn_id: turn_id.clone(),
-            trigger: TurnTrigger::User,
+            trigger,
             at,
         });
     }

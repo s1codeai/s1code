@@ -12,11 +12,13 @@ use crate::source::{LineIndex, files, relative};
 
 pub const LIVE_TESTS: &[&str] = &[
     "app/App.test.tsx",
+    "app/Automations.test.tsx",
     "app/Chrome.test.tsx",
     "app/Conversation.test.tsx",
     "app/Feedback.test.tsx",
     "app/Picker.test.tsx",
     "app/Scenes.test.tsx",
+    "app/Steward.test.tsx",
     "app/Updates.test.tsx",
     "app/visual/updates.test.tsx",
     "app/visual/commit-writing.test.tsx",

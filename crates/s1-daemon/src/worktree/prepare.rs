@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use s1_protocol::ids::{ProjectId, ThreadId};
-use s1_protocol::model::{ProjectSummary, ThreadSummary, Timestamp, now_ms};
+use s1_protocol::model::{ProjectSummary, ThreadSummary, Timestamp};
 use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::pull_request::{
     GitResolvedPullRequest, GitStatusPullRequest, ThreadPullRequestLink,
@@ -213,7 +213,7 @@ impl Engine {
             .prepare_workspace(project, strategy)
             .await
             .map_err(PlacementError::Prepare)?;
-        match prepared.record(self, new, now_ms()) {
+        match prepared.record(self, new, self.clock().now_ms()) {
             Ok(thread) => Ok((thread, prepared)),
             Err(error) => {
                 prepared.rollback(self).await;

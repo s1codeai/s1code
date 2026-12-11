@@ -31,6 +31,7 @@ enum Step {
     GitHub(GitHubAction),
     Orchestration(Flow),
     NativeSubagent,
+    Patrol,
     Parser,
     Markdown,
     Tools,
@@ -244,6 +245,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[NativeSubagent],
     ),
     scenario("parser", "Repair and test the parser", &[Parser]),
+    scenario(
+        "patrol",
+        "Run a read-only project steward patrol",
+        &[Patrol],
+    ),
     scenario(
         "markdown",
         "Stream rich Markdown, diagrams and HTML",
@@ -531,6 +537,7 @@ impl Turn<'_> {
             GitHub(action) => self.github(action, true).await,
             Orchestration(flow) => self.orchestration(flow).await,
             NativeSubagent => self.native_subagent().await,
+            Patrol => self.patrol().await,
             Parser => self.repair_parser().await,
             Markdown => {
                 let key = self.key("markdown");
@@ -686,6 +693,26 @@ impl Turn<'_> {
             ],
         )
         .await
+    }
+
+    pub(super) async fn patrol(&mut self) -> Result<(), Stop> {
+        let key = self.key("patrol-read");
+        let read = ItemBody::ReadSearch {
+            viewed_image_path: None,
+            action: ActionCode::List,
+            target: self.cwd.display().to_string(),
+            locations: vec![Location {
+                path: self.cwd.display().to_string(),
+                line: None,
+            }],
+            lines: None,
+            matches: None,
+            files: Some(1),
+            preview: Some("Read-only steward patrol scan complete.".into()),
+        };
+        self.run_tool(&key, read, self.pace).await?;
+        self.message("Read-only patrol complete: inspected repository health without modifying workspace files.")
+            .await
     }
 
     pub(super) async fn revised_plan(&mut self) -> Result<(), Stop> {
