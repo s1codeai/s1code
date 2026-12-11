@@ -596,7 +596,8 @@ test("the new side chat shortcut carries selected file lines and closing the uns
   if (!sideId) throw new Error("Side chat draft missing");
   const detailsRow = `id:details-session-${sideId}`;
   await app.waitFor(detailsRow);
-  await app.keyboard.press("mod+w");
+  await app.hover(`id:tab-chat-${sideId}`);
+  await app.press(`id:tab-chat-${sideId}-close`);
   await app.waitFor("id:side-chat", { state: "gone" });
   await app.waitFor(detailsRow, { state: "gone" });
   await app.waitUntil(() => !(app.storage()["composer-drafts"] ?? "").includes('"kind":"review-comment"'));
