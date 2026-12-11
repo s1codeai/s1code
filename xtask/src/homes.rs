@@ -372,6 +372,15 @@ const HOMES: &[Home] = &[
         fix: "generate text through `crate::git::text_generation::TextGenerator`",
     },
     Home {
+        name: "live-background-driver-fixture",
+        pattern: r#""(?:S1_LIVE_MODEL|job\.sock)""#,
+        scan: DRIVERS,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-provider/src/testing/live.rs"],
+        fix: "use s1_provider::testing::live for live CLI setup and the background job lifeline",
+    },
+    Home {
         name: "test-sleep",
         pattern: r"\b(time|thread)::sleep\(",
         scan: &[
