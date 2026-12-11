@@ -966,3 +966,99 @@ async fn agy_full_access_auto_approves_and_switches_modes_without_restarting() {
     handle.send(DriverCommand::Shutdown);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn background_calls_outlive_settlement_and_cancel_on_idle_stop() {
+    use s1_protocol::task::BackgroundKind;
+    use s1_provider::testing::{ready, turn_ended, until};
+    let (mut agent, writer, reader) = pipe();
+    let (opened, ()) = tokio::join!(
+        session::start_io(AcpProfile::generic(), base_config(), writer, reader),
+        handshake(
+            &mut agent,
+            json!({"protocolVersion":1}),
+            json!({"sessionId":"s1"})
+        )
+    );
+    let mut handle = opened.unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("Run checks"));
+    let prompt = agent.read().await;
+    for (id, status) in [
+        ("a", "pending"),
+        ("b", "in_progress"),
+        ("c", "completed"),
+        ("d", "requiresAction"),
+    ] {
+        agent.write(&json!({"method":"session/update","params":{"sessionId":"s1","update":{
+            "sessionUpdate":"tool_call","toolCallId":id,"title":"Check","rawInput":{"command":"make"},
+            "status":status}}})).await;
+    }
+    respond(&mut agent, &prompt, json!({"stopReason":"end_turn"})).await;
+    let events = until(&mut handle, turn_ended).await;
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, DriverEvent::BackgroundTasks(tasks)
+        if tasks.iter().map(|t| &*t.task_id).collect::<Vec<_>>() == ["a","b"]
+        && tasks.iter().all(|t| t.kind == BackgroundKind::Command && t.auto_awaited
+            && t.description.as_deref() == Some("Check") && t.command.as_deref() == Some("make"))))
+    );
+    agent
+        .write(
+            &json!({"method":"session/update","params":{"sessionId":"s1","update":{
+        "sessionUpdate":"tool_call_update","toolCallId":"b","status":"completed"}}}),
+        )
+        .await;
+    until(&mut handle, |event| {
+        matches!(event, DriverEvent::BackgroundTasks(tasks)
+        if tasks.len() == 1 && tasks[0].task_id == "a")
+    })
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    let cancel = agent.read().await;
+    assert_eq!(cancel["method"], "session/cancel");
+    assert_eq!(cancel["params"]["sessionId"], "s1");
+    until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn v2_process_exit_withdraws_tools_detached_at_idle() {
+    use s1_provider::testing::{ready, turn_ended, until};
+    let (mut agent, writer, reader) = pipe();
+    let (opened, ()) = tokio::join!(
+        session::start_io(AcpProfile::generic(), base_config(), writer, reader),
+        handshake(
+            &mut agent,
+            json!({"protocolVersion":2,"info":{"name":"fixture","version":"1"}}),
+            json!({"sessionId":"s1"})
+        )
+    );
+    let mut handle = opened.unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("Run"));
+    let prompt = agent.read().await;
+    respond(&mut agent, &prompt, json!({})).await;
+    for update in [
+        json!({"sessionUpdate":"tool_call","toolCallId":"work","status":"in_progress"}),
+        json!({"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}),
+    ] {
+        agent
+            .write(&json!({"method":"session/update","params":{"sessionId":"s1","update":update}}))
+            .await;
+    }
+    let settled = until(&mut handle, turn_ended).await;
+    assert!(settled.iter().any(
+        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks[0].task_id == "work")
+    ));
+    drop(agent);
+    let closed = until(&mut handle, |event| {
+        matches!(event, DriverEvent::Exited { .. })
+    })
+    .await;
+    assert!(matches!(&closed[0], DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()));
+}

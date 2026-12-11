@@ -149,6 +149,18 @@ def scenario(thread_id, turn_id, prompt):
         notify("item/started", dict(base, item=command_item(item_id, "inProgress"), startedAtMs=1))
         server_request("item/commandExecution/requestApproval", approval_params(thread_id, turn_id, item_id),
                        lambda result: after_approval(thread_id, turn_id, item_id, result))
+    elif prompt == "background":
+        state["background_turn"] = turn_id
+        state["live"] = ["4242", "4243"]
+        for item_id, pid in [("one", "4242"), ("two", "4243"), ("gone", "4244")]:
+            item = dict(command_item(item_id, "inProgress"), processId=pid, description=item_id)
+            notify("item/started", dict(base, item=item))
+        finish(thread_id, turn_id)
+    elif prompt == "finish-one":
+        state["live"].remove("4242")
+        notify("item/completed", dict(base, turnId=state["background_turn"],
+                                      item=command_item("one", "completed", "", 0)))
+        finish(thread_id, turn_id)
     elif prompt == "withdraw":
         item_id = "exec-" + turn_id
         notify("item/started", dict(base, item=command_item(item_id, "inProgress"), startedAtMs=1))
@@ -157,7 +169,7 @@ def scenario(thread_id, turn_id, prompt):
         notify("serverRequest/resolved", {"threadId": thread_id, "requestId": request_id})
         notify("item/completed", dict(base, item=command_item(item_id, "declined"), completedAtMs=3))
         finish(thread_id, turn_id)
-    elif prompt in ("subagent", "subagent-approve"):
+    elif prompt in ("subagent", "subagent-approve", "background-child"):
         child, child_turn = "child-" + turn_id, "child-turn-" + turn_id
         child_base = {"threadId": child, "turnId": child_turn}
         activity = {"type": "subAgentActivity", "agentThreadId": child, "agentPath": "/root/say_hello"}
@@ -184,7 +196,9 @@ def scenario(thread_id, turn_id, prompt):
             agent_message(thread_id, turn_id, "msg-" + turn_id, "child said Hello.")
             finish(thread_id, turn_id)
 
-        if prompt == "subagent-approve":
+        if prompt == "background-child":
+            finish(thread_id, turn_id)
+        elif prompt == "subagent-approve":
             server_request("item/commandExecution/requestApproval",
                            approval_params(child, child_turn, "child-exec"), finish_child)
         else:
@@ -297,7 +311,14 @@ def handle(message):
     elif method == "turn/interrupt":
         reply({})
         finish(params["threadId"], params["turnId"], "interrupted")
+    elif method == "thread/backgroundTerminals/list":
+        ids = state.get("live", [])
+        start = int(params.get("cursor") or 0)
+        reply({"data": [{"processId": pid} for pid in ids[start:start + 1]],
+               "nextCursor": str(start + 1) if start + 1 < len(ids) else None})
     elif method == "thread/backgroundTerminals/terminate":
+        if params["processId"] in state.get("live", []):
+            state["live"].remove(params["processId"])
         reply({"terminated": True})
     elif method == "thread/unsubscribe":
         reply({"status": "unsubscribed"})

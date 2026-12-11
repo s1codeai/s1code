@@ -589,3 +589,203 @@ async fn local_opencode_passive_probe_reads_server_info() {
     assert_eq!(status.authenticated, Some(true));
     assert!(!status.models.is_empty());
 }
+
+#[tokio::test]
+async fn background_work_tracks_shells_children_tasks_and_images_until_stop() {
+    use s1_protocol::task::BackgroundKind;
+    use s1_provider::testing::{ready, turn_ended, until};
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (sse, rx) = mpsc::unbounded_channel();
+    let rx = Arc::new(Mutex::new(Some(rx)));
+    let (prompted, mut prompts) = mpsc::unbounded_channel();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let (port, server_task) = serve({
+        let seen = seen.clone();
+        move |req| {
+            let rx = rx.clone();
+            let seen = seen.clone();
+            let prompted = prompted.clone();
+            let attempts = attempts.clone();
+            async move {
+                let path = req.uri().path().to_owned();
+                if path == "/api/event" {
+                    let stream = futures_sse(rx.lock().unwrap().take());
+                    return Response::new(StreamBody::new(stream).boxed());
+                }
+                seen.lock()
+                    .unwrap()
+                    .push((req.method().to_string(), path.clone()));
+                let reply = match path.as_str() {
+                    "/api/session" => json!({"data":{"id":"root"}}),
+                    "/api/session/root/prompt" => {
+                        prompted.send(()).unwrap();
+                        json!({"data":{"id":"prompt"}})
+                    }
+                    "/api/experimental/job/image/cancel"
+                        if attempts.fetch_add(1, Ordering::SeqCst) == 0 =>
+                    {
+                        return full_json(StatusCode::SERVICE_UNAVAILABLE, json!({}));
+                    }
+                    _ => json!({}),
+                };
+                full_json(StatusCode::OK, reply)
+            }
+        }
+    })
+    .await;
+    let server = ManagedServer::from_existing(Client::new(port, String::new()), "2.4.5".into());
+    let mut handle = session::start_with_server(server.clone(), base_config())
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("start jobs"));
+    prompts.recv().await.unwrap();
+    let send = |kind: &str, mut data: Value| {
+        data["sessionID"] = json!("root");
+        push_sse(&sse, &json!({"type":kind, "data":data}));
+    };
+    for (id, name, input, meta) in [
+        (
+            "s",
+            "shell",
+            json!({"command":"make"}),
+            json!({"shellID":"shell-1"}),
+        ),
+        (
+            "c",
+            "subagent",
+            json!({"description":"Review","background":true}),
+            json!({"sessionID":"child","status":"running"}),
+        ),
+        (
+            "t",
+            "subagent",
+            json!({"description":"Inspect","background":true}),
+            json!({"status":"running"}),
+        ),
+        (
+            "i",
+            "experimental_image_generate",
+            json!({"prompt":"Sky"}),
+            json!({"jobID":"image","path":"sky","model":"draw"}),
+        ),
+    ] {
+        send("session.tool.input.started", json!({"id":id,"name":name}));
+        send("session.tool.called", json!({"id":id,"input":input}));
+        send(
+            "session.tool.success",
+            json!({"id":id,"metadata":meta,"content":[]}),
+        );
+    }
+    send("session.execution.succeeded", json!({}));
+    let events = until(&mut handle, turn_ended).await;
+    let tasks = events
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            DriverEvent::BackgroundTasks(tasks) => Some(tasks),
+            _ => None,
+        })
+        .unwrap();
+    for (id, kind) in [
+        ("c", BackgroundKind::Subagent),
+        ("t", BackgroundKind::BackgroundTask),
+        ("image", BackgroundKind::BackgroundTask),
+        ("shell-1", BackgroundKind::Command),
+    ] {
+        assert!(tasks.iter().any(|t| t.task_id == id && t.kind == kind));
+    }
+    send(
+        "session.tool.failed",
+        json!({"id":"t","error":{"message":"ended"}}),
+    );
+    until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.len() == 3),
+    )
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    until(&mut handle, |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.len() == 1 && tasks[0].task_id == "image")).await;
+    handle.send(DriverCommand::Interrupt);
+    until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
+    )
+    .await;
+    {
+        let seen = seen.lock().unwrap();
+        for (method, path) in [
+            ("DELETE", "/api/shell/shell-1"),
+            ("POST", "/api/session/child/interrupt"),
+            ("POST", "/api/experimental/job/image/cancel"),
+        ] {
+            assert!(seen.contains(&(method.into(), path.into())));
+        }
+    }
+    handle.send(DriverCommand::Shutdown);
+    server.shutdown().await;
+    server_task.abort();
+}
+
+#[tokio::test]
+async fn reconnect_restores_background_jobs_for_the_session_and_routes_descendant_updates() {
+    use s1_provider::testing::{ready, until};
+    let (first, first_rx) = mpsc::unbounded_channel();
+    let (second, second_rx) = mpsc::unbounded_channel();
+    let streams = Arc::new(Mutex::new(std::collections::VecDeque::from([
+        first_rx, second_rx,
+    ])));
+    let inventory_reads = Arc::new(AtomicUsize::new(0));
+    let image =
+        json!({"kind":"image","sessionID":"child","id":"image","model":"draw","status":"running"});
+    let (port, server_task) = serve({
+        let image = image.clone();
+        move |req| {
+            let streams = streams.clone();
+            let reads = inventory_reads.clone();
+            let image = image.clone();
+            async move {
+                let path = req.uri().path();
+                if path == "/api/event" {
+                    let stream = futures_sse(streams.lock().unwrap().pop_front());
+                    return Response::new(StreamBody::new(stream).boxed());
+                }
+                let value = if path == "/api/experimental/job" {
+                    assert_eq!(req.uri().query(), Some("sessionID=root&descendants=true"));
+                    if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+                        json!({"data":[{"kind":"shell","id":"job","shellID":"shell","sessionID":"root","command":"make","status":"running"}]})
+                    } else {
+                        json!({"data":[image]})
+                    }
+                } else {
+                    json!({})
+                };
+                full_json(StatusCode::OK, value)
+            }
+        }
+    }).await;
+    let server = ManagedServer::from_existing(Client::new(port, String::new()), "2.4.5".into());
+    let mut config = base_config();
+    config.resume = Some("root".into());
+    let mut handle = session::start_with_server(server.clone(), config)
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    until(&mut handle, |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.len() == 1 && tasks[0].task_id == "shell" && tasks[0].command.as_deref() == Some("make") && !tasks[0].auto_awaited)).await;
+    first.send(None).unwrap();
+    until(&mut handle, |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.len() == 1 && tasks[0].task_id == "image")).await;
+    let mut completed = image;
+    completed["status"] = json!("completed");
+    push_sse(
+        &second,
+        &json!({"type":"experimental.job.updated","data":{"info":completed}}),
+    );
+    until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
+    )
+    .await;
+    handle.send(DriverCommand::Shutdown);
+    server.shutdown().await;
+    server_task.abort();
+}

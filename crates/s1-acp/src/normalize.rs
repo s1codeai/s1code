@@ -15,6 +15,7 @@ pub fn compaction_row(session: &str, request: u64) -> DriverEvent {
 
 pub fn item_status(update: &Value) -> ItemStatus {
     match update["status"].as_str() {
+        Some("cancelled") => ItemStatus::Cancelled,
         Some("completed") => ItemStatus::Completed,
         Some("failed") => ItemStatus::Failed,
         Some("pending") => ItemStatus::Pending,

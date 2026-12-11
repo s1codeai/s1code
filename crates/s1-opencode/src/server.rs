@@ -189,6 +189,17 @@ impl ManagedServer {
         rx
     }
 
+    pub(crate) fn restore_children(
+        &self,
+        root: &str,
+        children: &std::collections::HashSet<String>,
+    ) {
+        let mut routes = lock(&self.routes);
+        for child in children {
+            routes.owners.insert(child.clone(), root.to_owned());
+        }
+    }
+
     pub fn unsubscribe(&self, session_id: &str) {
         let mut routes = lock(&self.routes);
         routes.roots.remove(session_id);
@@ -332,9 +343,19 @@ async fn follow_stream(client: &Client, routes: &Mutex<Routes>, connected: &watc
 
 fn dispatch_event(routes: &Mutex<Routes>, event: Value) {
     let data = &event["data"];
+    if matches!(
+        event["type"].as_str(),
+        Some("shell.exited" | "shell.deleted")
+    ) {
+        for sender in lock(routes).roots.values() {
+            let _ = sender.send(StreamEvent::Native(event.clone()));
+        }
+        return;
+    }
     let Some(session_id) = data["sessionID"]
         .as_str()
         .or_else(|| data["form"]["sessionID"].as_str())
+        .or_else(|| data["info"]["sessionID"].as_str())
     else {
         return;
     };

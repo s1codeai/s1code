@@ -1,3 +1,4 @@
+mod background;
 pub mod http;
 pub mod normalize;
 mod permissions;

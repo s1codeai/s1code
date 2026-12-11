@@ -14,6 +14,23 @@ pub(super) struct Child {
 }
 
 impl Session {
+    pub(super) fn interrupt_children(&self) {
+        for (thread, child) in &self.children {
+            if let Some(turn) = &child.turn {
+                let params = wire::turn_interrupt_params(thread, turn);
+                let server = self.server.clone();
+                tokio::spawn(async move {
+                    if let Err(error) = server
+                        .request_deadline("turn/interrupt", params, None)
+                        .await
+                    {
+                        tracing::warn!(%error, "could not interrupt Codex child turn");
+                    }
+                });
+            }
+        }
+    }
+
     pub(super) fn adopt(&mut self, spawn: crate::normalize::Spawn, out: &mut Vec<DriverEvent>) {
         if spawn.thread == self.native_id || self.children.contains_key(&spawn.thread) {
             return;
@@ -46,6 +63,7 @@ impl Session {
         let mut inner = Vec::new();
         let item = params.get("item");
         match method {
+            "thread/closed" => child.turn = None,
             "turn/started" => {
                 child.turn = wire::id_in(params, "turn").map(str::to_owned);
             }

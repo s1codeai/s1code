@@ -20,6 +20,7 @@ use crate::usage;
 use crate::usage::TurnUsage;
 use crate::wire;
 
+mod background;
 mod children;
 mod launch;
 mod retry;
@@ -155,6 +156,7 @@ struct Session {
     input_tx: Route,
     events: EventSink,
     items: Items,
+    published: Vec<s1_provider::BackgroundTask>,
     usage: TurnUsage,
     approvals: HashMap<String, Pending>,
     questions: HashMap<String, Value>,
@@ -185,6 +187,7 @@ pub fn spawn(parts: Parts) {
         pool,
         cwd: config.cwd.to_string_lossy().into_owned(),
         items: Items::new(config.cwd.clone()),
+        published: Vec::new(),
         policy: Policy {
             mode: config.mode,
             interaction: config.interaction_mode,
@@ -222,11 +225,11 @@ impl Session {
             tokio::select! {
                 biased;
                 input = inputs.recv() => match input {
-                    Some(input) => self.handle(input),
+                    Some(input) => self.handle(input).await,
                     None => break,
                 },
                 command = commands.recv(), if commands_open => match command {
-                    Some(command) => self.on_command(command),
+                    Some(command) => self.on_command(command).await,
                     None => {
                         commands_open = false;
                         self.shutdown();
@@ -246,7 +249,8 @@ impl Session {
         }
         let activity = Activity {
             busy: self.turn.is_some() || !self.approvals.is_empty() || !self.questions.is_empty(),
-            pinned: self.items.has_running(),
+            pinned: self.items.has_running()
+                || self.children.values().any(|child| child.turn.is_some()),
         };
         if activity != self.activity {
             self.activity = activity;
@@ -260,12 +264,12 @@ impl Session {
         }
     }
 
-    fn handle(&mut self, input: Input) {
+    async fn handle(&mut self, input: Input) {
         match input {
-            Input::Notification { method, params } => self.on_notification(&method, &params),
+            Input::Notification { method, params } => self.on_notification(&method, &params).await,
             Input::Request { id, method, params } => self.on_request(id, &method, &params),
             Input::Exited { detail } => self.on_exited(detail),
-            Input::Released => {}
+            Input::Released => self.release_items(),
             Input::Attached {
                 server,
                 native_id,
@@ -298,12 +302,19 @@ impl Session {
             .is_some_and(|t| t.generation == generation)
     }
 
-    fn on_command(&mut self, command: DriverCommand) {
+    async fn on_command(&mut self, command: DriverCommand) {
         match command {
             DriverCommand::Prompt {
                 text, attachments, ..
             } => self.on_prompt(text, &attachments),
-            DriverCommand::Interrupt => self.on_interrupt(),
+            DriverCommand::Interrupt => {
+                self.interrupt_children();
+                if self.turn.is_none() && !self.published.is_empty() {
+                    self.stop_terminals().await;
+                } else {
+                    self.on_interrupt();
+                }
+            }
             DriverCommand::SetMode(mode) => self.policy.mode = mode,
             DriverCommand::SetInteractionMode(mode) => self.policy.interaction = mode,
             DriverCommand::Configure(options) => {
@@ -542,7 +553,7 @@ impl Session {
                 let _ = tx.send(Input::InterruptFailed { generation });
             }
         });
-        for process_id in self.items.running_processes(&turn_id) {
+        for process_id in self.items.running_processes(Some(&turn_id)) {
             let server = self.server.clone();
             let params = wire::terminate_terminal_params(&self.native_id, &process_id);
             tokio::spawn(async move {
@@ -612,7 +623,7 @@ impl Session {
         }
     }
 
-    fn on_notification(&mut self, method: &str, params: &Value) {
+    async fn on_notification(&mut self, method: &str, params: &Value) {
         if let Some(child) = params.get("threadId").and_then(Value::as_str)
             && self.children.contains_key(child)
         {
@@ -637,7 +648,12 @@ impl Session {
                     self.maybe_send_interrupt();
                 }
             }
-            "turn/completed" => self.on_turn_completed(params),
+            "turn/completed" => self.on_turn_completed(params).await,
+            "item/started" | "item/completed"
+                if str_of(params, "turnId").is_some_and(|id| self.finished.contains(id)) =>
+            {
+                self.publish_background()
+            }
             "error" => self.on_error(params),
             "thread/tokenUsage/updated" => {
                 if let (Some(turn_id), Some(token_usage)) = (
@@ -664,9 +680,7 @@ impl Session {
             }
             "thread/closed" => {
                 self.pool.detach(self.id);
-                let mut out = Vec::new();
-                self.items.cancel_running(None, &mut out);
-                self.emit_all(out);
+                self.release_items();
             }
             _ => {}
         }
@@ -747,7 +761,7 @@ impl Session {
         self.emit_for(thread.as_deref(), vec![event]);
     }
 
-    fn on_turn_completed(&mut self, params: &Value) {
+    async fn on_turn_completed(&mut self, params: &Value) {
         let Some(turn_value) = params.get("turn") else {
             return;
         };
@@ -762,7 +776,12 @@ impl Session {
         }
         let error = turn_value.get("error").filter(|e| !e.is_null());
         match turn_value.get("status").and_then(Value::as_str) {
-            Some("completed") if !turn.interrupting => self.end_turn(StopReason::EndTurn, None),
+            Some("completed") if !turn.interrupting => {
+                if self.items.has_running() {
+                    self.reconcile_terminals().await;
+                }
+                self.end_turn(StopReason::EndTurn, None);
+            }
             Some("completed") | Some("interrupted") => self.end_turn(StopReason::Cancelled, None),
             _ => {
                 if self.capacity_retry(error) {
@@ -827,12 +846,13 @@ impl Session {
             self.finished.insert(turn_id.clone());
         }
         let mut out = Vec::new();
-        if stop == StopReason::Cancelled
+        if matches!(stop, StopReason::Cancelled | StopReason::Failed)
             && let Some(turn_id) = turn.native_id.as_deref()
         {
             self.items.cancel_running(Some(turn_id), &mut out);
         }
         self.withdraw_approvals(&mut out);
+        self.publish_background();
         self.close_turn(turn, stop, failure, &mut out);
         self.items.prune();
         self.emit_all(out);
@@ -910,7 +930,7 @@ impl Session {
 
     fn on_exited(&mut self, detail: String) {
         let mut out = Vec::new();
-        self.items.cancel_running(None, &mut out);
+        self.release_items();
         self.withdraw_approvals(&mut out);
         if let Some(turn) = self.turn.take() {
             let failure = Some((SystemCode::AgentExited, detail.clone()));
@@ -926,6 +946,7 @@ impl Session {
         if self.done {
             return;
         }
+        self.release_items();
         if self.pool.is_attached(self.id) {
             let server = self.server.clone();
             let thread_id = self.native_id.clone();

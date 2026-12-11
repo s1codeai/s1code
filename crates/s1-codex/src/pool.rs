@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 use s1_provider::{DriverEvent, DriverHandle, Env, SessionConfig, StartError};
 use serde_json::Value;
@@ -439,7 +440,7 @@ impl Pool {
                     .table()
                     .sessions
                     .values()
-                    .any(|e| e.busy && e.attached_to == Some(server.id()))
+                    .any(|e| (e.busy || e.pinned) && e.attached_to == Some(server.id()))
             {
                 return Ok(server.clone());
             }

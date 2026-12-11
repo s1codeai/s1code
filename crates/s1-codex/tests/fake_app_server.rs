@@ -982,3 +982,113 @@ async fn idle_release_unsubscribes_kills_and_reattaches_on_next_prompt() {
     );
     provider.shutdown().await;
 }
+
+#[tokio::test]
+async fn background_terminals_survive_settlement_and_stop_when_idle() {
+    use s1_protocol::task::BackgroundKind;
+    let fake = fake();
+    let provider = CodexProvider::with_idle_timeout(Duration::from_secs(60));
+    let mut handle = provider
+        .start(fake.config(PermissionMode::Auto, None))
+        .await
+        .unwrap();
+    let thread = ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("background"));
+    let events = until(&mut handle, turn_ended).await;
+    let tasks = events
+        .iter()
+        .find_map(|event| match event {
+            DriverEvent::BackgroundTasks(tasks) => Some(tasks),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        tasks
+            .iter()
+            .map(|task| task.task_id.as_str())
+            .collect::<Vec<_>>(),
+        ["one", "two"]
+    );
+    assert!(tasks.iter().all(|task| task.kind == BackgroundKind::Command
+        && !task.auto_awaited
+        && task.description.as_deref() == Some(&task.task_id)
+        && task.command.as_deref() == Some("/bin/zsh -lc 'echo hello'")));
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::time::resume();
+    handle.send(DriverCommand::prompt("finish-one"));
+    let events = until(&mut handle, turn_ended).await;
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, DriverEvent::BackgroundTasks(tasks)
+        if tasks.len() == 1 && tasks[0].task_id == "two"))
+    );
+    handle.send(DriverCommand::Interrupt);
+    until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
+    )
+    .await;
+    assert!(fake.received("thread/unsubscribe").is_empty());
+    assert!(fake.received("turn/interrupt").is_empty());
+    assert_eq!(
+        fake.received("thread/backgroundTerminals/terminate")[0]["params"],
+        json!({"threadId": thread, "processId": "4243"})
+    );
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn pool_release_at_the_pin_limit_withdraws_background_commands() {
+    let fake = fake();
+    let provider = CodexProvider::with_idle_timeout(Duration::from_secs(60));
+    let mut handle = provider
+        .start(fake.config(PermissionMode::Auto, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("background"));
+    until(&mut handle, turn_ended).await;
+    let server = fake.servers.next().await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(4 * 60 * 60 + 1)).await;
+    tokio::time::resume();
+    until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
+    )
+    .await;
+    server.ended().await;
+    assert!(!fake.received("thread/unsubscribe").is_empty());
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn idle_stop_routes_to_a_still_running_native_child() {
+    let fake = fake();
+    let provider = CodexProvider::with_idle_timeout(Duration::from_secs(60));
+    let mut handle = provider
+        .start(fake.config(PermissionMode::Auto, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("background-child"));
+    let events = until(&mut handle, turn_ended).await;
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, DriverEvent::BackgroundTasks(_)))
+    );
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::time::resume();
+    handle.send(DriverCommand::Interrupt);
+    until(&mut handle, |event| matches!(event, DriverEvent::Subagent{update, ..}
+        if matches!(child_event(update), Some(DriverEvent::TurnEnded {stop:StopReason::Cancelled, ..})))).await;
+    assert_eq!(
+        fake.received("turn/interrupt")[0]["params"],
+        json!({"threadId":"child-turn-2","turnId":"child-turn-turn-2"})
+    );
+    provider.shutdown().await;
+}
