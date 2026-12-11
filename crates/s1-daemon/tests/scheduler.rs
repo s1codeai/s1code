@@ -114,19 +114,49 @@ async fn wait_for_task_status(
     task_id: &ScheduledTaskId,
     expected: ScheduledRunStatus,
 ) {
-    if let Ok(task) = h.store.scheduled_task(task_id)
-        && task.last_status == Some(expected)
-    {
-        return;
-    }
-    wait_for_env(&mut h.events, |event| {
-        matches!(
-            event,
-            EnvEvent::ScheduledTaskUpserted { task }
-                if &task.task_id == task_id && task.last_status == Some(expected)
-        )
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(task) = h.store.scheduled_task(task_id)
+                && task.last_status == Some(expected)
+            {
+                return;
+            }
+            let frame = h.events.recv().await.expect("event stream closed");
+            if !expected.is_terminal()
+                && let Some(EnvEvent::ScheduledTaskUpserted { task }) = frame.env_event()
+                && &task.task_id == task_id
+                && task.last_status == Some(expected)
+            {
+                return;
+            }
+        }
     })
-    .await;
+    .await
+    .expect("timed out waiting for scheduled task status");
+}
+
+async fn wait_for_runs_settled(
+    h: &mut Harness,
+    task_id: &ScheduledTaskId,
+    expected_count: usize,
+    expected_status: ScheduledRunStatus,
+) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(runs) = h.store.scheduled_runs(Some(task_id), expected_count + 5)
+                && runs.len() >= expected_count
+                && runs[0].status == expected_status
+                && h.store
+                    .scheduled_task(task_id)
+                    .is_ok_and(|task| task.last_status == Some(expected_status))
+            {
+                return;
+            }
+            h.events.recv().await.expect("event stream closed");
+        }
+    })
+    .await
+    .expect("timed out waiting for scheduled runs to settle");
 }
 
 async fn wait_for_thread_idle(h: &Harness, thread_id: &ThreadId) {
@@ -660,7 +690,13 @@ async fn fresh_session_reuses_created_thread_with_context_reset() {
 
     h.clock.advance(Duration::from_secs(60));
     tick_once(&h.engine).await.unwrap();
-    wait_for_task_status(&mut h, &shared_fresh.task_id, ScheduledRunStatus::Succeeded).await;
+    wait_for_runs_settled(
+        &mut h,
+        &shared_fresh.task_id,
+        1,
+        ScheduledRunStatus::Succeeded,
+    )
+    .await;
     let first_thread = h
         .store
         .scheduled_task(&shared_fresh.task_id)
@@ -671,8 +707,13 @@ async fn fresh_session_reuses_created_thread_with_context_reset() {
 
     h.clock.advance(Duration::from_secs(60));
     tick_once(&h.engine).await.unwrap();
-    wait_for_task_status(&mut h, &shared_fresh.task_id, ScheduledRunStatus::Running).await;
-    wait_for_task_status(&mut h, &shared_fresh.task_id, ScheduledRunStatus::Succeeded).await;
+    wait_for_runs_settled(
+        &mut h,
+        &shared_fresh.task_id,
+        2,
+        ScheduledRunStatus::Succeeded,
+    )
+    .await;
 
     let after_second = h.store.scheduled_task(&shared_fresh.task_id).unwrap();
     assert_eq!(after_second.thread_id.as_ref(), Some(&first_thread));
@@ -709,9 +750,10 @@ async fn fresh_session_reuses_created_thread_with_context_reset() {
         })
         .await
         .unwrap();
-    wait_for_task_status(
+    wait_for_runs_settled(
         &mut h,
         &separate_threads.task_id,
+        1,
         ScheduledRunStatus::Succeeded,
     )
     .await;
@@ -722,9 +764,10 @@ async fn fresh_session_reuses_created_thread_with_context_reset() {
         })
         .await
         .unwrap();
-    wait_for_task_status(
+    wait_for_runs_settled(
         &mut h,
         &separate_threads.task_id,
+        2,
         ScheduledRunStatus::Succeeded,
     )
     .await;
@@ -958,7 +1001,7 @@ async fn interval_rollback_by_exact_multiple_still_fires_after_remaining_duratio
 
     h.clock.set(160_000);
     tick_once(&h.engine).await.unwrap();
-    wait_for_task_status(&mut h, &task.task_id, ScheduledRunStatus::Succeeded).await;
+    wait_for_runs_settled(&mut h, &task.task_id, 1, ScheduledRunStatus::Succeeded).await;
     assert_eq!(job_hits.load(Ordering::SeqCst), 1);
 
     h.clock.set(170_000);
@@ -986,7 +1029,7 @@ async fn interval_rollback_by_exact_multiple_still_fires_after_remaining_duratio
     assert_eq!(runs.len(), 2);
     assert_eq!(runs[0].scheduled_for, 160_001);
     assert_eq!(job_hits.load(Ordering::SeqCst), 2);
-    wait_for_task_status(&mut h, &task.task_id, ScheduledRunStatus::Succeeded).await;
+    wait_for_runs_settled(&mut h, &task.task_id, 2, ScheduledRunStatus::Succeeded).await;
 }
 
 #[tokio::test]

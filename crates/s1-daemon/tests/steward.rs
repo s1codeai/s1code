@@ -11,7 +11,7 @@ use s1_daemon::clock::{Clock, ManualClock};
 use s1_daemon::engine::{DaemonPaths, Engine};
 use s1_daemon::store::Store;
 use s1_protocol::event::{EnvEvent, StopReason, ThreadEvent};
-use s1_protocol::ids::{ClientMsgId, ProjectId};
+use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId};
 use s1_protocol::model::{Actor, AgentKind, Capabilities, CreationSource, ThreadStatus};
 use s1_protocol::ops::{
     Empty, MessageSend, MessageSendParams, StewardAsk, StewardConfigure, StewardGet,
@@ -19,7 +19,7 @@ use s1_protocol::ops::{
     WorkspaceStrategy, WorktreeRefresh,
 };
 use s1_protocol::permission::PermissionMode;
-use s1_protocol::rpc::Request;
+use s1_protocol::rpc::{EventFrame, Request};
 use s1_protocol::steward::{
     Proposal, ProposalActionKind, ProposalPayload, ProposalStatus, StewardAskParams,
     StewardConfigureParams, StewardGetParams, StewardMemoryTarget, StewardMemoryUpdateParams,
@@ -129,7 +129,10 @@ fn fake_gh_env(base: &Path, address: Option<std::net::SocketAddr>) -> Env {
         .unwrap();
     let mut vars: Vec<(String, String)> = vec![
         ("HOME".into(), base.display().to_string()),
-        ("PATH".into(), format!("{}:/usr/bin:/bin", bin.display())),
+        (
+            "PATH".into(),
+            format!("{}:/usr/local/bin:/usr/bin:/bin", bin.display()),
+        ),
         ("GH_CONFIG_DIR".into(), base.display().to_string()),
     ];
     if let Some(addr) = address {
@@ -1034,6 +1037,48 @@ async fn auto_approve_validation_whitelist_and_l2_triage() {
     assert!(state_triaged.memory.memory.contains("triaged issue #5"));
 }
 
+async fn wait_for_turn_ended(
+    engine: &Engine,
+    thread_id: &ThreadId,
+    rx: &mut broadcast::Receiver<EventFrame>,
+    expected_stop: Option<StopReason>,
+) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(last) = engine
+                .store()
+                .runs(thread_id)
+                .unwrap()
+                .last()
+                .filter(|r| r.ended_at.is_some())
+            {
+                if let Some(expected) = expected_stop {
+                    assert_eq!(last.stop_reason, Some(expected));
+                }
+                break;
+            }
+            match rx.recv().await {
+                Ok(frame) => {
+                    if let Some((_, ThreadEvent::TurnEnded { stop_reason, .. })) =
+                        frame.thread_event()
+                    {
+                        if let Some(expected) = expected_stop {
+                            assert_eq!(stop_reason, expected);
+                        }
+                        break;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => {
+                    panic!("thread event stream closed")
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn steward_thread_injects_bounded_memory_supports_fake_patrol_and_handles_non_mcp() {
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -1072,7 +1117,7 @@ async fn steward_thread_injects_bounded_memory_supports_fake_patrol_and_handles_
     .await
     .unwrap();
 
-    rpc::<StewardConfigure>(
+    let configured = rpc::<StewardConfigure>(
         &h.engine,
         &StewardConfigureParams {
             project_id: h.project_id.clone(),
@@ -1086,6 +1131,8 @@ async fn steward_thread_injects_bounded_memory_supports_fake_patrol_and_handles_
     )
     .await
     .unwrap();
+    let steward_thread_id = configured.record.thread_id.expect("steward thread");
+    let mut rx = h.engine.hub().subscribe_thread(&steward_thread_id);
 
     let thread = rpc::<StewardAsk>(
         &h.engine,
@@ -1096,19 +1143,8 @@ async fn steward_thread_injects_bounded_memory_supports_fake_patrol_and_handles_
     )
     .await
     .unwrap();
-    let mut rx = h.engine.hub().subscribe_thread(&thread.thread_id);
-    loop {
-        let frame = tokio::time::timeout(Duration::from_secs(5), rx.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        if matches!(
-            frame.thread_event(),
-            Some((_, ThreadEvent::TurnEnded { .. }))
-        ) {
-            break;
-        }
-    }
+    assert_eq!(thread.thread_id, steward_thread_id);
+    wait_for_turn_ended(&h.engine, &thread.thread_id, &mut rx, None).await;
     {
         let configs = seen.lock().unwrap();
         assert_eq!(configs.len(), 1);
@@ -1157,16 +1193,13 @@ async fn steward_thread_injects_bounded_memory_supports_fake_patrol_and_handles_
     )
     .await
     .unwrap();
-    loop {
-        let frame = tokio::time::timeout(Duration::from_secs(5), fake_rx.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        if let Some((_, ThreadEvent::TurnEnded { stop_reason, .. })) = frame.thread_event() {
-            assert_eq!(stop_reason, StopReason::EndTurn);
-            break;
-        }
-    }
+    wait_for_turn_ended(
+        &h.engine,
+        &fake_thread.thread_id,
+        &mut fake_rx,
+        Some(StopReason::EndTurn),
+    )
+    .await;
     let settled = h.engine.store().thread(&fake_thread.thread_id).unwrap();
     assert_eq!(settled.status, ThreadStatus::Completed);
     assert!(
