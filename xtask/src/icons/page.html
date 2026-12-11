@@ -69,7 +69,7 @@ function icon(body, grid, size) {
   svg.setAttribute("viewBox", `0 0 ${grid} ${grid}`);
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-width", String(DATA.stroke));
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
   svg.innerHTML = body;
@@ -85,7 +85,7 @@ function board(body, grid) {
     lines += `<path d="M${i} 0V${grid}M0 ${i}H${grid}" style="stroke: var(--grid)" stroke-width="0.04"/>`;
   }
   lines += `<rect x="1" y="1" width="${grid - 2}" height="${grid - 2}" fill="none" style="stroke: var(--safe)" stroke-width="0.05" stroke-dasharray="0.25 0.2"/>`;
-  svg.innerHTML = `${lines}<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${body}</g>`;
+  svg.innerHTML = `${lines}<g fill="none" stroke="currentColor" stroke-width="${DATA.stroke}" stroke-linecap="round" stroke-linejoin="round">${body}</g>`;
   return svg;
 }
 
@@ -137,7 +137,7 @@ function card(item, family) {
 }
 
 const micro = DATA.icons.filter((item) => item.micro).length;
-document.getElementById("summary").textContent = `16 网格 · 1.5 描边 · 圆端点与圆角接合 · 共 ${DATA.icons.length} 个图标，其中 ${micro} 个带 12 网格微型母版。`;
+document.getElementById("summary").textContent = `16 网格 · ${DATA.stroke} 描边 · 圆端点与圆角接合 · 共 ${DATA.icons.length} 个图标，其中 ${micro} 个带 12 网格微型母版。`;
 const root = document.getElementById("families");
 for (const family of DATA.families) {
   const items = DATA.icons.filter((item) => item.family === family.id);

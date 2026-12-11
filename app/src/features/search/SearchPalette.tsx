@@ -189,7 +189,7 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
     },
   };
   return [
-    { id: "action:workbench", label: workbenchOpen() ? t("workbench.hide") : t("workbench.show"), group, shortcut: shortcuts.workbench, icon: "workbench", run: toggleWorkbench },
+    { id: "action:workbench", label: workbenchOpen() ? t("workbench.hide") : t("workbench.show"), group, shortcut: shortcuts.workbench, icon: workbenchOpen() ? "workbench-on" : "workbench", run: toggleWorkbench },
     { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group, shortcut: shortcuts.details, icon: "details", run: toggleDetails },
     { id: "action:maximize", label: t("workbench.maximize"), group, shortcut: shortcuts.maximize, icon: "maximize", run: toggleWorkbenchMaximized },
     ...(active && compactSupported(active) ? [compact] : []),

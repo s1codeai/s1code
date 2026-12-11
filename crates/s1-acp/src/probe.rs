@@ -11,7 +11,7 @@ use tokio::io::{AsyncBufRead, AsyncWrite};
 use tokio::process::Command;
 
 use crate::peer::{Framing, Peer, Retention};
-use crate::profile::{AcpProfile, ProbeHistory, ProbeStrategy};
+use crate::profile::{AcpProfile, ProbeHistory, ProbeStrategy, VersionSource};
 use crate::protocol::{error_message, initialize, is_v2, parse_session_meta, session_capability};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -35,8 +35,8 @@ const AUTH_WORDS: [&str; 8] = [
 pub async fn probe(profile: &AcpProfile, command: LaunchCommand) -> ProviderStatus {
     match &profile.probe {
         ProbeStrategy::ModelsCommand { args } => probe_models_command(command, args).await,
-        ProbeStrategy::AcpHandshake { history } => {
-            probe_acp_handshake(profile, command, *history, false).await
+        ProbeStrategy::AcpHandshake { history, version } => {
+            probe_acp_handshake(profile, command, *history, *version, false).await
         }
     }
 }
@@ -98,6 +98,7 @@ pub(crate) async fn probe_acp_handshake(
     profile: &AcpProfile,
     command: LaunchCommand,
     history: ProbeHistory,
+    source: VersionSource,
     verify_login: bool,
 ) -> ProviderStatus {
     let Ok(dir) = tempfile::tempdir() else {
@@ -119,7 +120,7 @@ pub(crate) async fn probe_acp_handshake(
         Peer::new(io, None, Framing::Lenient).retain(Retention::Latest(advertises_options));
     let result = tokio::time::timeout(
         PROBE_TIMEOUT,
-        discover(&mut peer, &work, version.clone(), verify_login),
+        discover(&mut peer, &work, version.clone(), source, verify_login),
     )
     .await;
     kill_child(&mut child).await;
@@ -172,6 +173,7 @@ async fn discover<W, R>(
     peer: &mut Peer<W, R>,
     work: &Path,
     version: Option<String>,
+    source: VersionSource,
     verify_login: bool,
 ) -> Option<ProviderStatus>
 where
@@ -191,7 +193,10 @@ where
     } else {
         &hello["agentInfo"]
     };
-    let agent_version = info["version"].as_str().map(str::to_owned);
+    let version = match source {
+        VersionSource::Handshake => info["version"].as_str().map(str::to_owned).or(version),
+        VersionSource::Executable => version,
+    };
     let cwd = work.canonicalize().unwrap_or_else(|_| work.to_owned());
     let session = peer
         .exchange("session/new", json!({"cwd": cwd, "mcpServers": []}))
@@ -223,7 +228,7 @@ where
         account,
         authenticated,
         models,
-        ..ProviderStatus::installed(agent_version.or(version))
+        ..ProviderStatus::installed(version)
     })
 }
 
@@ -304,7 +309,7 @@ mod tests {
         json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": update}})
     }
 
-    async fn scripted_agent(io: tokio::io::DuplexStream) {
+    async fn scripted_agent(io: tokio::io::DuplexStream, hello: Value) {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
         let (read, mut write) = tokio::io::split(io);
         let mut lines = tokio::io::BufReader::new(read).lines();
@@ -312,9 +317,7 @@ mod tests {
             let request: Value = serde_json::from_str(&line).unwrap();
             let mut frames = Vec::new();
             let result = match request["method"].as_str() {
-                Some("initialize") => {
-                    json!({"protocolVersion": 1, "agentInfo": {"version": "1.0"}})
-                }
+                Some("initialize") => hello.clone(),
                 Some("session/new") => {
                     frames.push(session_update(json!({
                         "sessionUpdate": "config_option_update",
@@ -350,18 +353,71 @@ mod tests {
     #[tokio::test]
     async fn discovery_keeps_only_the_latest_advertised_options() {
         let (client, agent) = tokio::io::duplex(1 << 20);
-        let agent = tokio::spawn(scripted_agent(agent));
+        let hello = json!({"protocolVersion": 1, "agentInfo": {"version": "1.0"}});
+        let agent = tokio::spawn(scripted_agent(agent, hello));
         let (read, write) = tokio::io::split(client);
         let io = s1_provider::JsonLines::new(write, tokio::io::BufReader::new(read));
         let mut peer =
             Peer::new(io, None, Framing::Lenient).retain(Retention::Latest(advertises_options));
         let work = tempfile::tempdir().unwrap();
-        let status = discover(&mut peer, work.path(), None, false).await.unwrap();
+        let status = discover(
+            &mut peer,
+            work.path(),
+            None,
+            VersionSource::Handshake,
+            false,
+        )
+        .await
+        .unwrap();
         let models: Vec<_> = status.models.iter().map(|m| m.model_id.as_str()).collect();
         assert_eq!(models, ["new"]);
         assert_eq!(peer.notifications.len(), 1);
         drop(peer);
         agent.await.unwrap();
+    }
+
+    async fn discovered_version(profile: AcpProfile, executable: Option<&str>) -> Option<String> {
+        let ProbeStrategy::AcpHandshake { version, .. } = profile.probe else {
+            panic!("{profile:?} does not probe with an ACP handshake");
+        };
+        let fixture: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/dsh-discovery.json")).unwrap();
+        let (client, agent) = tokio::io::duplex(1 << 20);
+        let agent = tokio::spawn(scripted_agent(agent, fixture["initialize"].clone()));
+        let (read, write) = tokio::io::split(client);
+        let io = s1_provider::JsonLines::new(write, tokio::io::BufReader::new(read));
+        let mut peer =
+            Peer::new(io, None, Framing::Lenient).retain(Retention::Latest(advertises_options));
+        let work = tempfile::tempdir().unwrap();
+        let status = discover(
+            &mut peer,
+            work.path(),
+            executable.map(str::to_owned),
+            version,
+            false,
+        )
+        .await
+        .unwrap();
+        drop(peer);
+        agent.await.unwrap();
+        status.version
+    }
+
+    #[tokio::test]
+    async fn dsh_reports_its_package_version_instead_of_the_acp_adapter_placeholder() {
+        assert_eq!(
+            discovered_version(AcpProfile::dsh(), Some("0.2.2-rc.5"))
+                .await
+                .as_deref(),
+            Some("0.2.2-rc.5")
+        );
+        assert_eq!(discovered_version(AcpProfile::dsh(), None).await, None);
+        assert_eq!(
+            discovered_version(AcpProfile::generic(), Some("11.6.2"))
+                .await
+                .as_deref(),
+            Some("0.0.1")
+        );
     }
 
     #[test]
