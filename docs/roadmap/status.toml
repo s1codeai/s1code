@@ -773,6 +773,11 @@ commit = "ff67a1b"
 note = "ACP 侧不按厂商分支：Agent 广告 /compact 即可用；Codex、agy、dsh、pi、OpenCode 不支持自动压缩开关。"
 date = "2026-12-06"
 
+[items."M9.2"]
+status = "doing"
+note = "images: paste, drop, picker, preview tiles and bubble thumbnails (t3/fix-image-rendering-text-selection); file attachments remain"
+date = "2026-12-11"
+
 [items."M9.3"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/22"
