@@ -48,15 +48,15 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "settings-scope",
-        pattern: r"\b(?:function SettingsScopeSentence|const setProjectSettingsTarget)\b",
+        pattern: r"\b(?:function SettingsScope|const setProjectSettingsTarget)\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &[
-            "app/src/features/settings/SettingsScopeSentence.tsx",
+            "app/src/features/settings/SettingsScope.tsx",
             "app/src/features/environments/target.ts",
         ],
-        fix: "use the shared settings scope and sentence",
+        fix: "put `<SettingsScope />` in the page header's `titleTrailing`",
     },
     Home {
         name: "daemon-runtime-artifact-lock",
@@ -462,6 +462,28 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["app/src/ui/Tip.tsx"],
         fix: "pass `<Tip label=… />` as the element's `tooltip`",
+    },
+    Home {
+        name: "status-line",
+        pattern: r"\bfunction StatusLine\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/Status.tsx"],
+        fix: "render the one-line status with `StatusLine` from `app/src/ui/Status.tsx`",
+    },
+    Home {
+        name: "status-text",
+        pattern: r#"<Txt\b[^>]*\btone="destructive""#,
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[
+            "app/src/ui/",
+            "app/src/features/thread/StepLine.tsx",
+            "app/src/features/thread/Steps.tsx",
+        ],
+        fix: "show the failure with `StatusLine` and `errorStatus` in the row's status slot, a reserved line or the dialog's `status`, or with `showToast`",
     },
     Home {
         name: "terminal-stream",

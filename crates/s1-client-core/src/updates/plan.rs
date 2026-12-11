@@ -187,9 +187,29 @@ impl Plan {
         plan
     }
 
+    pub fn update_keys(&self) -> Vec<String> {
+        let app = self
+            .app
+            .iter()
+            .filter(|app| app.can_install)
+            .map(|app| serde_json::json!(["app", app.version]));
+        let machines = self.machines.iter().flat_map(|machine| {
+            let daemon = machine
+                .daemon
+                .iter()
+                .map(|target| serde_json::json!(["daemon", machine.id, target.version]));
+            let agents = machine
+                .agents
+                .iter()
+                .filter(|agent| agent.one_click)
+                .map(|agent| serde_json::json!(["agent", machine.id, agent.id, agent.latest]));
+            daemon.chain(agents)
+        });
+        app.chain(machines).map(|key| key.to_string()).collect()
+    }
+
     pub fn has_updates(&self) -> bool {
-        self.app.as_ref().is_some_and(|app| app.can_install)
-            || self.machines.iter().any(MachinePlan::actionable)
+        !self.update_keys().is_empty()
     }
 
     pub fn interrupted(&self) -> u32 {
@@ -201,7 +221,7 @@ impl Plan {
     }
 }
 
-fn behind(current: &str, target: &str) -> bool {
+pub fn behind(current: &str, target: &str) -> bool {
     semver::Version::parse(current.trim_start_matches('v'))
         .ok()
         .zip(semver::Version::parse(target.trim_start_matches('v')).ok())

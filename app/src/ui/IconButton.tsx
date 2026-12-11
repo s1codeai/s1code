@@ -16,6 +16,7 @@ export type IconButtonProps = {
   iconSize?: 14 | 16 | 18;
   disabled?: boolean;
   selected?: boolean;
+  badge?: boolean;
   tooltip?: JSX.Element;
   tip?: boolean | Omit<TipProps, "label">;
   testID?: string;
@@ -31,6 +32,7 @@ export function IconButton(props: IconButtonProps) {
   const solid = () => props.variant === "solid";
   const size = () => props.size ?? 28;
   const restTone = () => (props.selected ? "1" : "3");
+  const icon = () => <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() ? undefined : "1"} />;
   const tooltip = () => {
     const tip = props.tip;
     if (props.tooltip !== undefined || tip === false) return props.tooltip;
@@ -47,7 +49,12 @@ export function IconButton(props: IconButtonProps) {
       onPress={props.onPress}
       class={classes("group shrink-0 items-center justify-center transition-colors duration-100 disabled:opacity-40", focusRing, boxSize[size()], looks[props.variant ?? "plain"])}
     >
-      <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() ? undefined : "1"} />
+      <If when={props.badge} else={icon()}>
+        <View class="relative">
+          {icon()}
+          <View testID={props.testID ? `${props.testID}-badge` : undefined} class="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-focus" />
+        </View>
+      </If>
     </BaseButton>
   );
 }

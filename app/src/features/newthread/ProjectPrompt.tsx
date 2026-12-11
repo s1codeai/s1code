@@ -8,11 +8,11 @@ import { githubAppAccess } from "../../store/settings";
 import { cloneProject, createNamedProject, lookupSourceRepository } from "../../store/threads";
 import type { ActionResult, ProjectView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Dialog, DialogField, DialogNotice } from "../../ui/Dialog";
+import { Dialog, DialogField } from "../../ui/Dialog";
 import { Kbd } from "../../ui/Kbd";
 import { ListItem } from "../../ui/ListItem";
 import { TextField } from "../../ui/TextField";
-import { Txt } from "../../ui/Txt";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { showToast } from "../../ui/Toast";
 import { newChat } from "../sidebar/actions";
 import { pickProject, projectPrompt, projectPromptEnv } from "./actions";
@@ -213,6 +213,7 @@ export function ProjectPromptHost() {
       }}
       onOpenChange={(open) => { if (!open) close(); }}
       onSubmit={() => void submit()}
+      status={<StatusLine status={errorStatus(error(), { testID: cloning() ? "clone-error" : "new-project-error" })} />}
       actions={
         <If when={cloning() || creating()}>
           <Button testID={cloning() ? "clone-submit" : "new-project-submit"} label={creating() ? t("new.createProjectSubmit") : t("clone.submit")}
@@ -252,13 +253,6 @@ export function ProjectPromptHost() {
               error.set(null);
             }} onCommit={() => void submit()} />
         </DialogField>
-      </If>
-      <If when={error()}>
-        {(message) => (
-          <DialogNotice tone="error" testID={cloning() ? "clone-error" : "new-project-error"}>
-            <Txt size="small" tone="destructive">{message()}</Txt>
-          </DialogNotice>
-        )}
       </If>
     </Dialog>
   );

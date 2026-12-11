@@ -250,6 +250,7 @@ pub struct UpdatesView {
     pub machines: Vec<UpdateMachineView>,
     pub run: Option<UpdateRunView>,
     pub has_updates: bool,
+    pub update_keys: Vec<String>,
     pub has_agents: bool,
     pub has_daemons: bool,
     pub loading_release: bool,
@@ -534,7 +535,8 @@ pub fn view() -> UpdatesView {
     STATE.with_borrow(|state| {
         FLEET.with_borrow(|fleet| {
             let plan = plan(state, fleet);
-            let has_updates = plan.has_updates();
+            let update_keys = plan.update_keys();
+            let has_updates = !update_keys.is_empty();
             let has_agents = plan
                 .machines
                 .iter()
@@ -602,6 +604,7 @@ pub fn view() -> UpdatesView {
                 target: plan.target,
                 run,
                 has_updates,
+                update_keys,
                 has_agents,
                 has_daemons,
                 loading_release: fleet.loading_release,
@@ -709,6 +712,10 @@ pub fn install_app_updater(
     });
     changed();
     maybe_auto_restart_bundled();
+}
+
+pub fn newer_than_app(version: &str) -> bool {
+    core::behind(VERSION, version)
 }
 
 pub fn set_channel(channel: UpdateChannel) -> ActionResult {

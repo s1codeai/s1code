@@ -37,6 +37,7 @@ type UpdaterFixture = {
   canSwitchChannel?: boolean;
   stable?: FixtureOffer | null;
   nightly?: FixtureOffer | null;
+  checkFailure?: Partial<Record<UpdateChannel, UpdateFailureKind>>;
   downloadFailure?: UpdateFailureKind;
   installFailure?: UpdateFailureKind;
   downloadPercent?: number;
@@ -103,7 +104,8 @@ function resolveFixtureOffer(fixture: UpdaterFixture, channel: UpdateChannel): A
 
 async function runCheck(op: AppUpdateOp) {
   if (activeFixture) {
-    Client.reportAppUpdate(resolveFixtureOffer(activeFixture, op.channel), undefined);
+    const failure = activeFixture.checkFailure?.[op.channel];
+    Client.reportAppUpdate(failure ? undefined : resolveFixtureOffer(activeFixture, op.channel), failure);
     return;
   }
   const tag = locale() || "en";
@@ -138,7 +140,7 @@ async function runCheck(op: AppUpdateOp) {
     }
 
     const target = op.releaseVersion ?? (await latestNightlyFromAtom());
-    if (!target) {
+    if (!target || !Client.newerThanApp(target)) {
       Client.reportAppUpdate(undefined, undefined);
       return;
     }

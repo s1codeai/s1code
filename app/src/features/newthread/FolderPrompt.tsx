@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { TextField } from "../../ui/TextField";
-import { Txt } from "../../ui/Txt";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { folderFailure, folderPromptEnv, openFolderPath } from "./actions";
 
 export function FolderPromptHost() {
@@ -74,13 +74,7 @@ export function FolderPromptHost() {
           onCommit={() => void submit()}
         />
         </View>
-        <If when={error()} else={<Txt size="small" tone="3">{t("new.folderPathHint")}</Txt>}>
-          {(message) => (
-            <Txt testID="folder-prompt-error" size="small" tone="destructive">
-              {message()}
-            </Txt>
-          )}
-        </If>
+        <StatusLine status={errorStatus(error(), { testID: "folder-prompt-error" })} hint={t("new.folderPathHint")} multiline />
       </View>
     </Dialog>
   );

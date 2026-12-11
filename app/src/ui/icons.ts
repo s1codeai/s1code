@@ -57,6 +57,7 @@ import search from "../../assets/icons/search.svg";
 import settings from "../../assets/icons/settings.svg";
 import shield from "../../assets/icons/shield.svg";
 import sidebar from "../../assets/icons/sidebar.svg";
+import sidebarOn from "../../assets/icons/sidebar-on.svg";
 import stop from "../../assets/icons/stop.svg";
 import subagents from "../../assets/icons/subagents.svg";
 import terminal from "../../assets/icons/terminal.svg";
@@ -67,6 +68,7 @@ import unpin from "../../assets/icons/unpin.svg";
 import usage from "../../assets/icons/usage.svg";
 import web from "../../assets/icons/web.svg";
 import workbench from "../../assets/icons/workbench.svg";
+import workbenchOn from "../../assets/icons/workbench-on.svg";
 import workspaceAdd from "../../assets/icons/workspace-add.svg";
 import wrapLines from "../../assets/icons/wrap-lines.svg";
 import zap from "../../assets/icons/zap.svg";
@@ -137,6 +139,7 @@ export const icons = {
   settings,
   shield,
   sidebar,
+  "sidebar-on": sidebarOn,
   stop,
   subagents,
   terminal,
@@ -147,6 +150,7 @@ export const icons = {
   usage,
   web,
   workbench,
+  "workbench-on": workbenchOn,
   "workspace-add": workspaceAdd,
   "wrap-lines": wrapLines,
   zap,

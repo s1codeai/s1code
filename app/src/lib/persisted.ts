@@ -29,6 +29,9 @@ export function json<T>(read: (data: unknown) => T | undefined, invalid?: T): Co
   };
 }
 
+export const strings: Codec<string[]> = json((data) =>
+  Array.isArray(data) && data.every((item) => typeof item === "string") ? data : undefined);
+
 export const loadStored = (key: string): Promise<string | null> => Storage.getItem(key);
 export const readStored = (key: string): Promise<string | null> => loadStored(key).catch(() => null);
 export const writeStored = (key: string, value: string): Promise<void> => Storage.setItem(key, value);

@@ -3,8 +3,19 @@ use s1_protocol::permission::PermissionMode;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProbeStrategy {
-    ModelsCommand { args: Vec<String> },
-    AcpHandshake { history: ProbeHistory },
+    ModelsCommand {
+        args: Vec<String>,
+    },
+    AcpHandshake {
+        history: ProbeHistory,
+        version: VersionSource,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VersionSource {
+    Handshake,
+    Executable,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +55,7 @@ impl AcpProfile {
             mode_map: Vec::new(),
             probe: ProbeStrategy::AcpHandshake {
                 history: ProbeHistory::AgentManaged,
+                version: VersionSource::Handshake,
             },
             subagent_mirror: false,
             client_policy: ClientPolicy::AllModes,
@@ -77,6 +89,7 @@ impl AcpProfile {
             mode_map: Vec::new(),
             probe: ProbeStrategy::AcpHandshake {
                 history: ProbeHistory::Redirected,
+                version: VersionSource::Executable,
             },
             subagent_mirror: false,
             client_policy: ClientPolicy::AllModes,

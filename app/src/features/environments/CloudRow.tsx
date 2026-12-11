@@ -8,6 +8,8 @@ import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
+import { isNarrow } from "../../ui/layout";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { Row } from "../settings/rows";
 import { defaultDeviceName } from "./actions";
 import { cloudEntry, refreshCloudEnvironments } from "./CloudRows";
@@ -39,16 +41,37 @@ export function CloudRow(props: { env: ConnectEnvironmentView; availability?: Re
     if (code !== null) return code ? t("connect.awaitingCode", { code }) : t("connect.awaiting");
     return relay().text;
   };
+  const clamped = () => !props.select && !isNarrow();
+  const statusLines = () => {
+    if (props.select) return 2;
+    return clamped() ? 1 : undefined;
+  };
+  const problem = () => errorStatus(error() ?? relay().reason);
+  const summary = () => (
+    <>
+      <Glyph kind={waiting() === null ? relay().glyph : "spin"} />
+      <Txt size="small" tone={waiting() === null ? "3" : "warning"} lines={statusLines()} shrink testID={`connect-env-status-${props.env.envId}`}>{status()}</Txt>
+    </>
+  );
   const detail = () => (
-    <View class="min-w-0">
-      <View class="min-w-0 flex-row items-center gap-1">
-        <Glyph kind={waiting() === null ? relay().glyph : "spin"} />
-        <Txt size="small" tone={waiting() === null ? "3" : "warning"} lines={props.select ? 2 : undefined} shrink testID={`connect-env-status-${props.env.envId}`}>{status()}</Txt>
+    <If when={clamped()} else={
+      <View class="min-w-0 gap-0.5">
+        <View class="min-w-0 flex-row items-center gap-1">{summary()}</View>
+        <StatusLine status={problem()} multiline={!props.select} />
       </View>
-      <If when={error() ?? relay().reason}>
-        {(message) => <Txt size="small" tone="destructive" lines={props.select ? 1 : undefined} shrink>{message()}</Txt>}
-      </If>
-    </View>
+    }>
+      <View class="h-[18px] min-w-0 flex-row items-center gap-1">
+        {summary()}
+        <If when={problem()}>
+          {(line) => (
+            <>
+              <Txt size="small" tone="4">{t("list.dot")}</Txt>
+              <StatusLine status={line()} />
+            </>
+          )}
+        </If>
+      </View>
+    </If>
   );
   const action = () => (
     <Button

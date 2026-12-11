@@ -139,4 +139,22 @@ for (const locale of ["en", "zh-CN"]) {
     await agents.setColorScheme("light");
     await shot(agents, "agent-progress");
   }, 30000);
+
+  test(`about keeps a failed check on one line in ${locale}`, async () => {
+    const fixture = JSON.stringify({ canSwitchChannel: true, stable: null, nightly: null, checkFailure: { nightly: "releaseNotFound" } });
+    const app = await open("../App.tsx", { width: 1200, height: 820, storage: { locale, "app-updater-fixture": fixture } });
+    const shot = (name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-about");
+    await app.waitFor("id:about-update-channel");
+    await app.waitFor("id:about-app-checking", { state: "gone" });
+    await app.setColorScheme("light");
+    await shot("about-current");
+    await app.press("id:about-update-channel");
+    await app.press("id:about-update-channel-nightly");
+    await app.waitFor("id:about-app-update-failure");
+    await shot("about-failure");
+    await app.setColorScheme("dark");
+    await shot("about-failure-dark");
+  }, 30000);
 }

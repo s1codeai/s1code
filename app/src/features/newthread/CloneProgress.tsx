@@ -6,6 +6,7 @@ import { cancelProjectClone, retryProjectClone } from "../../store/threads";
 import type { ProjectCloneStage, ProjectView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
+import { StatusLine } from "../../ui/Status";
 import { removeWorkspace } from "../sidebar/actions";
 
 const stages: Record<ProjectCloneStage, () => string> = {
@@ -57,14 +58,10 @@ export function CloneProgress(props: { project: ProjectView }) {
                 <Txt size="small" tone="3">{String(status().percent) + "%"}</Txt>
               </If>
             </View>
-            <If when={status().percent != null}>
-              <View class="h-1 overflow-hidden rounded-full bg-surface-3">
-                <View class="h-full rounded-full bg-fg-3" style={{ width: `${status().percent ?? 0}%` }} />
-              </View>
-            </If>
-            <If when={!status().stalled && status().detail ? status().detail : undefined}>
-              {(text) => <Txt size="small" tone="3">{text()}</Txt>}
-            </If>
+            <View class="h-1 overflow-hidden rounded-full bg-surface-3">
+              <View class="h-full rounded-full bg-fg-3" style={{ width: `${status().percent ?? 0}%` }} />
+            </View>
+            <StatusLine reserve hint={status().stalled ? undefined : status().detail ?? undefined} />
           </If>
         </View>
       )}

@@ -9,6 +9,16 @@ meaning = "工作台开关"
 family = "window"
 
 [[icon]]
+name = "sidebar-on"
+meaning = "侧栏已打开"
+family = "window"
+
+[[icon]]
+name = "workbench-on"
+meaning = "工作台已打开"
+family = "window"
+
+[[icon]]
 name = "details"
 meaning = "详情卡开关"
 family = "window"

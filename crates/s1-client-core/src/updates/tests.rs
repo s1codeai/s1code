@@ -112,6 +112,42 @@ fn updates_plan_ranks_bundle_daemons_agent_only_and_skipped() {
 }
 
 #[test]
+fn updates_keys_name_each_offered_target_and_skip_manual_ones() {
+    let server = hello("1.2.0");
+    let mut bundle = hello("1.2.0");
+    bundle.update.installation = Some(DaemonInstallation::AppBundled);
+    let mut manual = agent("Manual", "brew upgrade manual", false);
+    manual.kind = s1_protocol::model::AgentKind::Codex;
+    let outdated = [agent("Fake", "install", true), manual];
+    let mut remote = machine("Server", &server);
+    remote.agents = &outdated;
+    let mut local = machine("This app", &bundle);
+    local.bundled_here = true;
+    let fleet = plan(
+        "1.2.0",
+        ReleaseChannel::Stable,
+        Some(AppUpdate::app("1.4.0")),
+        None,
+        &[local, remote],
+    );
+    assert_eq!(
+        fleet.update_keys(),
+        [
+            r#"["app","1.4.0"]"#,
+            r#"["daemon","Server","1.4.0"]"#,
+            r#"["agent","Server","Fake","1.1.0"]"#,
+        ]
+    );
+    assert!(fleet.has_updates());
+
+    let mut download = AppUpdate::app("1.4.0");
+    download.can_install = false;
+    let nothing = plan("1.2.0", ReleaseChannel::Stable, Some(download), None, &[]);
+    assert!(nothing.update_keys().is_empty());
+    assert!(!nothing.has_updates());
+}
+
+#[test]
 fn updates_plan_skips_in_availability_order() {
     let old = hello("1.0.0");
     let busy = DaemonUpdateState {
@@ -186,6 +222,25 @@ fn updates_only_use_newer_releases_on_the_active_channel() {
         plan("1.2.0", ReleaseChannel::Stable, Some(app), None, &[]).target,
         "1.4.0"
     );
+}
+
+#[test]
+fn updates_offer_only_nightlies_newer_than_the_running_app() {
+    for (current, target, newer) in [
+        ("0.1.1", "0.1.0-nightly.20261209.4", false),
+        ("0.1.1", "0.1.1-nightly.20261212.5", false),
+        ("0.1.1", "0.1.2-nightly.20261212.5", true),
+        (
+            "0.1.0-nightly.20261209.4",
+            "0.1.0-nightly.20261209.10",
+            true,
+        ),
+        ("0.1.0-nightly.20261209.4", "0.1.0", true),
+        ("0.1.1", "v0.1.1", false),
+        ("0.1.1", "not-a-version", false),
+    ] {
+        assert_eq!(behind(current, target), newer, "{current} -> {target}");
+    }
 }
 
 #[test]

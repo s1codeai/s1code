@@ -14,7 +14,7 @@ import { persist } from "../../../shared/feedback";
 import { sendShortcuts } from "../../../shared/shortcuts";
 import { keyParts } from "../../../ui/keys";
 import { scopedSettings, settingsOnline, settingsProject, settingsProjectId, settingsTarget } from "../../environments/target";
-import { SettingsScopeSentence } from "../SettingsScopeSentence";
+import { SettingsScope } from "../SettingsScope";
 import { defaultPrefs, prefs, setPref } from "../prefs";
 
 const rows = {
@@ -158,8 +158,7 @@ export function ChatPage() {
   const valid = () => settingsProjectId() === null || settingsProject() !== undefined;
   return (
     <View testID="settings-page-chat">
-      <SettingsHeader title={t("settings.page.chat")} />
-      <SettingsScopeSentence projectTestID="settings-chat-project" />
+      <SettingsHeader title={t("settings.page.chat")} titleTrailing={<SettingsScope projectTestID="settings-chat-project" />} />
       <If when={valid()} else={<SettingGroup><SettingRow title={t("settings.scope.unavailable")} /></SettingGroup>}>
         <ChatDefaults />
       </If>

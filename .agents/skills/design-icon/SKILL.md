@@ -17,11 +17,15 @@ Rules and the reasoning behind them live in `docs/ICONS.md`. The registry `app/a
 ## 2. Draw on the grid
 
 - Start from the exact root tag in `docs/ICONS.md`; children are only `path`, `rect`, `circle`.
-- 1 stroke, round caps and joins, ink inside 1..15 (1..11 for a 12 grid micro master), and the ink box centred on the grid within 0.25.
-- Pick the keyline (wide 14×12, square 12×12, circle ⌀13, tall 11×14) and put axis-aligned lines on whole or `.5` coordinates. Icons that sit side by side share a keyline so their top and bottom edges line up.
-- Pure outline. The only solids are one group of identical dots (r 1 to 1.25) or identical squares (the `agent` pixel mark), or a single solid shape that is the whole icon, written `fill="black" stroke="none"`.
-- Reuse the one soft head: chevrons 8 wide by 4 deep (6×3 on the 12 grid), arrowheads 4 back by 4.25 half-span (3×3.25), with Bézier tip controls at 0.26 of the arm. Gaps between parts are at least 1, ideally 1.5.
-- Draw a micro master in `app/assets/icons/micro/` only for marks that trail text.
+- 1.25 stroke, round caps and joins, ink inside 1..15 (1..11 for a 12 grid micro master), and the ink box centred by visual mass within 0.25.
+- Build from horizontal, vertical, and 45° lines with true arcs at the corners; take other angles from the object. No freeform curves.
+- Put the outer ink edges of containers on whole pixels, so a centreline sits at edge ± 0.625. Every horizontal or vertical stroke must be centred on a coordinate ending in .125, .375, .625, or .875; otherwise both of its edges blur at 2x (`icon-phase`).
+- Pick the keyline (wide 14×12, square 12×12, circle ⌀14, tall about 10×14). Let the long axis meet the keyline and keep the object's natural proportions. Icons that sit side by side share a keyline so their top and bottom edges line up.
+- Outer corner radius by role: containers 2 (centreline 1.375), speech bubble 2.5, small sheets 1.5; concave corners stay sharp and nested corners stay concentric.
+- Keep at least 1.5 clear between separate parts (at least the stroke where 1.5 cannot fit) and at least 1 across any enclosed counter. A badge is about 6 px at the bottom-right, with a clean cut of at least 1.5 around it.
+- Outline first. The only solids are one group of identical dots (r 0.875 to 1.25) or identical squares (the `agent` pixel mark), a single solid shape that is the whole icon (`stop`, `favorited`), or the one filled panel region of a `<base>-on` state, all written `fill="black" stroke="none"`.
+- Reuse the shared parts: plus 11 wide, close about 0.87 of the plus, 90° chevrons about 9×5, the `arrow-up` head on every arrow, git nodes as circles of centreline radius 1.375.
+- Draw a micro master in `app/assets/icons/micro/` only for marks that trail text, with the same 1.25 stroke.
 - Keep drafts outside `app/assets/icons/` until step 5, for example in your scratchpad.
 
 ## 3. Lint and look
@@ -30,9 +34,10 @@ Rules and the reasoning behind them live in `docs/ICONS.md`. The registry `app/a
 cargo xtask icons sheet /abs/path/draft.svg <neighbour> <neighbour>
 ```
 
-- The command prints format and safe-margin problems for each file and the path of the PNG under `target/icons/`.
+- The command prints format, safe-margin, centring, and phase problems for each file and the path of the PNG under `target/icons/`.
 - Open the PNG. Check the enlarged master on the pixel grid and the real-size row on the light and dark app backgrounds.
 - Put it next to two or three registered icons of the same family and compare weight, size, and corner roundness.
+- When you build any other preview, render each icon the way NSH does: rasterize the whole SVG and tint it once (resvg, or a CSS `mask` with the SVG as a data URI). Never paint inline SVG with a translucent `currentColor`; every element then composites on its own and overlaps glow like a frame.
 
 ## 4. Blind-read test
 
@@ -58,7 +63,7 @@ cargo xtask icons sheet /abs/path/draft.svg <neighbour> <neighbour>
    micro = false
    ```
 
-   `family` is one of `window`, `navigation`, `action`, `object`, `ai`, `status`.
+   `family` is one of `window`, `navigation`, `action`, `object`, `ai`, `status`. An on-state is named `<base>-on`, and its base icon must be registered too.
 3. Regenerate and wire the call site:
 
    ```sh

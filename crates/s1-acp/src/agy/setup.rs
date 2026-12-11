@@ -44,6 +44,7 @@ pub async fn authenticate(launch: &LaunchCommand, cwd: &Path, cx: &mut AuthConte
         &profile,
         launch.clone(),
         crate::ProbeHistory::AgentManaged,
+        crate::VersionSource::Handshake,
         true,
     )
     .await;

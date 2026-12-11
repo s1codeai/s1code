@@ -329,7 +329,7 @@ Thread 流的订阅规则：
 | Claude Code | `s1-claude` | 每个 Thread 一个常驻 `claude` 进程。在 Unix 外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
 | Codex | `s1-codex` | 同一提供方实例的 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
 | Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（一次握手协商 v1 或 v2）；`agy models` 被动探测；前 3 档映射到原生模式，`full-access` 照 T3 映射到原生 `default` 并在客户端自动放行 `session/request_permission` |
-| DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；`--patch` 将被动探测的会话历史重定向到临时目录并禁用投影缓存；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume`；权限档位映射到原生 `DSH_PERMISSION_MODE`（逐项审批 `read-only`、自动接受编辑与 `auto` `workspace-write`、完全访问 `danger-full-access`），中途换档在空闲时重启进程并 `session/resume` |
+| DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；版本号取 `dsh --version`，因为它的 ACP `agentInfo.version` 写死为 `0.0.1`；`--patch` 将被动探测的会话历史重定向到临时目录并禁用投影缓存；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume`；权限档位映射到原生 `DSH_PERMISSION_MODE`（逐项审批 `read-only`、自动接受编辑与 `auto` `workspace-write`、完全访问 `danger-full-access`），中途换档在空闲时重启进程并 `session/resume` |
 | pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程，换权限档时带当前会话重启 | JSONL RPC；会话扩展通过 HTTP 请求 `/mcp`，pi 0.99 起支持延迟加载工具；通过 `tool_call` 和 `ctx.ui.confirm` 审批；3 档权限（无 `auto`）；探测带 `--no-session`、`--offline` 和 `--no-extensions` |
 | OpenCode | `s1-opencode` | 同一启动配置的 Thread 共用托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_PASSWORD`），最后一个使用者释放后空闲 30 秒退出 | OpenCode 2.x HTTP + SSE。MCP 按工作目录注册，权限规则只放行当前 Thread 的托管 MCP。权限档位与 Plan 模式通过会话规则设置；只支持 OpenCode 2.x 及以上，旧版本在提供方设置中显示「此版本已不再支持，请升级到最新版本」 |
 | 通用 ACP | `s1-acp` | 按 `settings.json` 中 ACP 实例的配置启动注册表已安装版本或本机自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式；MCP 优先使用 HTTP，其次 stdio，再次 ACP |
@@ -590,12 +590,13 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 添加项目与克隆 | 只能点选；克隆地址回车不提交 | 选择页支持 `O`、`C`、`N` 单键，克隆回车提交 | 同上 |
 | 确认框焦点 | 聚焦「取消」 | 普通确认聚焦主按钮；破坏性确认仍聚焦「取消」 | 同上 |
 | 关联 PR 与议题对话框 | 底部按钮为「关闭」 | 改叫「完成」，因为关联与取消关联即时生效 | 同上 |
-| 项目与机器 | 草稿可在同一仓库组内改用另一台机器上的副本 | 项目属于它所在的机器，新对话页的项目菜单按机器分段。设置页选项目后固定机器，覆盖值可逐项恢复继承 | 开发者于 2026-12-09 决定 |
+| 项目与机器 | 草稿可在同一仓库组内改用另一台机器上的副本 | 项目属于它所在的机器，新对话页的项目菜单按机器分段。设置页的项目选择跟随所选机器，覆盖值可逐项恢复继承 | 开发者于 2026-12-09 决定 |
 | 跨系统挂载的用量日志 | Windows 原生与 WSL 中指向同一目录的读取可判重 | Daemon 按宿主与文件系统的目录标识判重 | Daemon 目前运行于 macOS 和 Linux，尚无 Windows 原生的跨挂载目录标识（待开发者确认） |
 | 左栏仓库组 | 支持按仓库、按仓库内路径或分开，可覆盖每份检出的规则；组上 `+` 直接使用首选检出 | 只按仓库分组；跨机器时组上 `+` 先选机器；项目操作仍按检出区分 | 机器选择按开发者批准的方案 A；分组模式与组级管理设置留待确认（待开发者确认） |
 | Git 仓库标识 | 也解析 SSH 主机别名与 Git 传输助手，定期重算项目标识 | 从配置和 Git 解析后的主机远端推导标识；登记、更新、克隆、发布与环境快照触发重算 | 初期沿用已有 Git 进程出口，不运行 SSH 配置探测或新增后台巡检（待开发者确认） |
 | 设置页的组合 | 设备差异偏好在设备页，项目与机器信息在不同的设置面板 | 现有差异偏好按机器编辑，源码托管和工作区页在「所有项目」显示机器设置，选中具体项目后显示项目设置 | 这些页面沿用现有 Daemon 存储和导航（待开发者确认） |
-| 归档设置页 | 归档列表在设置之外 | 设置内保留归档列表，按机器查看和恢复 | 沿用 s1code 的归档入口（待开发者确认） |
+| 归档设置页 | 归档列表在设置之外 | 设置内保留归档列表，合并列出所有机器的归档对话，多台机器时行内标出机器 | 沿用 s1code 的归档入口（待开发者确认）；合并列表按开发者 2026-12-11 的要求 |
+| 设置范围选择 | 范围句放在页面内容顶部，设备页以外每页都显示，单机也显示 | 跟在页标题后，只在有可选项时出现：多台机器时出现机器选择，有项目的项目页出现项目选择；换机器回到「所有项目」 | 开发者于 2026-12-11 要求只在需要的地方显示 |
 | 设置的机器默认与项目范围 | 可同时向多台环境写入机器默认，项目组可切换检出 | 机器默认一次只编辑一台机器，项目始终使用所属机器 | 每台机器独立保存默认值，项目归属按开发者于 2026-12-09 的决定（待开发者确认） |
 | 环境页的本机 | 环境列表只列保存的远程环境，本机只出现在「此应用」的本地环境开关里 | 另有「这台 Mac」一行：状态、版本、更新提示和更多菜单（重启 Daemon、置顶、重命名、共享与访问），下挂保持唤醒 | 开发者于 2026-12-10 采纳方案建议 |
 | S1 Connect 账号入口 | 设置侧栏底部 | 环境页页首的卡片 | 开发者于 2026-12-08 决定把 S1 Connect 并入环境页，2026-12-10 确认保留 |
@@ -603,5 +604,6 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 关闭本地环境 | 服务是应用的子进程，随应用重启停止 | Daemon 独立于应用运行，关闭前先发 `daemon.stop` 停止应用拉起的 Daemon；以后台服务运行的保留，确认框说明 | s1code 的 Daemon 在应用退出后继续运行 |
 | Daemon 详情 | 无 | 设置页不显示 PID、路径与 Socket，About 的诊断信息和日志一行保留排障入口 | 开发者于 2026-12-10 采纳方案建议 |
 | 中继的域名区域 | `prod` stage 持有并保留 API 与隧道 DNS 区域 | `dev-owner` stage 持有 `s1code.dev`，`prod` 引用 | 不迁移区域归属，避免误删域名 |
+| 版本号与夜间版 | `main` 保持最近发布的版本，夜间版由工作流在它上面加一个补丁号，正式版发布后由发布机器人把版本号提交回 `main` | `main` 提前一步，始终是下一个要发的正式版：发完立刻升补丁号，夜间版直接用 `main` 的版本，正式版推同名标签；夜间版不比最新正式版新时发布失败，OTA 比对原生代码时忽略只改版本号的行 | 开发者于 2026-12-11 决定；沿用现有「标签必须等于 `Cargo.toml` 版本」的发布检查，不需要能直接推 `main` 的发布机器人 |
 | 项目管家（M14，待定） | Labs Workflows 做仓库分诊 | 规则巡检加提议卡，不搬 Workflows 引擎 | 开发者尚未拍板 |
 

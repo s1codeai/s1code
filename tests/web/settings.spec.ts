@@ -26,7 +26,7 @@ test("Project sparse checkout settings persist and can be cleared", async ({ pag
     await expect(field).toHaveValue(".s1/sparse");
     await field.fill("");
     await field.press("Enter");
-    await expect(id(`settings-row-settings.workspace.sparsePatterns-${project.project_id}-reset`)).toHaveCount(0);
+    await expect(id(`settings-row-settings.workspace.sparsePatterns-local/${project.project_id}-reset`)).toHaveCount(0);
     const updated = await call<{ projects: { project_id: string; worktree_sparse_patterns_path?: string }[] }>(origin, "env.subscribe");
     expect(updated.result?.projects.find(({ project_id }) => project_id === project.project_id)?.worktree_sparse_patterns_path).toBeUndefined();
   } finally {

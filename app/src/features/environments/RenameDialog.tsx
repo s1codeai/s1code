@@ -8,6 +8,7 @@ import { environmentOf } from "../../store/session";
 import type { RenameBlocked } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
+import { errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 
@@ -33,6 +34,11 @@ export function RenameDialog() {
   const value = () => draft() ?? (env() ? environmentName(env()) : "");
   const blocked = () => env()?.renameBlocked ?? null;
   const tooLong = () => value().trim().length > MAX_NAME;
+  const status = (): Status | null => {
+    const reason = blocked();
+    if (reason) return warningStatus(blockedTexts[reason](), { testID: "env-rename-blocked" });
+    return errorStatus(tooLong() ? t("env.rename.tooLong", { max: MAX_NAME }) : failure());
+  };
   const close = () => {
     target.set(null);
     draft.set(null);
@@ -79,10 +85,7 @@ export function RenameDialog() {
           disabled={blocked() !== null}
           onEdit={(next) => draft.set(next)}
         />
-        <Txt size="small" tone="3">{t("env.rename.hint")}</Txt>
-        <If when={blocked()}>{(reason) => <Txt size="small" tone="warning" testID="env-rename-blocked">{blockedTexts[reason()]()}</Txt>}</If>
-        <If when={tooLong()}><Txt size="small" tone="destructive">{t("env.rename.tooLong", { max: MAX_NAME })}</Txt></If>
-        <If when={failure()}>{(message) => <Txt size="small" tone="destructive">{message()}</Txt>}</If>
+        <StatusLine status={status()} hint={t("env.rename.hint")} />
       </View>
     </Dialog>
   );
