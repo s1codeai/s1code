@@ -1,12 +1,11 @@
-import { reduceMotion, untracked, View, type JSX, type ViewRef } from "nsh";
+import { View, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
-import { watch } from "../lib/reactive";
 import { InlineInput } from "./InlineInput";
 import { isNarrow } from "./layout";
+import { glide } from "./motion";
 import { Txt } from "./Txt";
 
 const SIDEBAR_GUTTER = 8;
-const MAKE_ROOM = { type: "easeOut", duration: 180 } as const;
 
 type TitleBarProps = {
   children?: JSX.Element;
@@ -16,19 +15,12 @@ type TitleBarProps = {
 };
 
 export function TitleBar(props: TitleBarProps) {
-  let bar: ViewRef | undefined;
   const gutter = () => (props.sidebar ? SIDEBAR_GUTTER : 0);
   const clearance = (controls: number, meets: boolean) => (meets ? Math.max(controls - gutter(), 0) : 0);
-  let shown = untracked(titleBar);
-  watch(titleBar, (area) => {
-    const before = shown;
-    shown = area;
-    const moved = area.left !== before.left || area.right !== before.right;
-    if (moved && area.height === before.height && !reduceMotion()) bar?.animateLayout(MAKE_ROOM);
-  });
+  const room = glide(() => `${titleBar().left}:${titleBar().right}`, () => titleBar().height, "snap");
   return (
     <View
-      ref={(view) => { bar = view; }}
+      ref={room}
       desktop={{ windowDrag: true }}
       class="shrink-0 flex-row items-center"
       classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}
