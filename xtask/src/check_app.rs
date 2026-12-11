@@ -147,7 +147,7 @@ fn headless_tests(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn tests(root: &Path) -> Result<bool> {
+fn tests(root: &Path, shard: Option<Shard>) -> Result<bool> {
     let live = live_tests::check(root)?;
     if !live.is_empty() {
         for problem in &live {
@@ -158,7 +158,24 @@ fn tests(root: &Path) -> Result<bool> {
         );
         return Ok(false);
     }
-    test_app(root, headless_tests(root).into_iter())
+    let mut files = headless_tests(root);
+    if let Some(shard) = shard {
+        let weighted = files
+            .into_iter()
+            .map(|file| Ok((root.join(&file).metadata()?.len(), file)))
+            .collect::<Result<Vec<_>>>()?;
+        files = shard.pick(weighted);
+        println!(
+            "check-app: shard {}/{} runs {} test file(s)",
+            shard.index,
+            shard.count,
+            files.len()
+        );
+        if files.is_empty() {
+            return Ok(true);
+        }
+    }
+    test_app(root, files.into_iter())
 }
 
 fn test_app_args(mut args: impl Iterator<Item = String>) -> Result<(Vec<String>, Option<String>)> {
@@ -281,9 +298,29 @@ pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool>
     Ok(failed.is_empty())
 }
 
-pub fn run(root: &Path) -> Result<bool> {
+const USAGE: &str = "usage: cargo xtask check-app [static | tests [K/N]]";
+
+pub fn run(root: &Path, mut args: impl Iterator<Item = String>) -> Result<bool> {
+    let part = args.next();
+    let shard = args.next();
+    if args.next().is_some() {
+        bail!("{USAGE}");
+    }
     require_nsh()?;
-    let passed = step(
+    let passed = match (part.as_deref(), shard) {
+        (None, None) => static_checks(root)? && tests(root, None)?,
+        (Some("static"), None) => static_checks(root)?,
+        (Some("tests"), shard) => tests(root, shard.as_deref().map(Shard::parse).transpose()?)?,
+        _ => bail!("{USAGE}"),
+    };
+    if passed {
+        println!("check-app: ok");
+    }
+    Ok(passed)
+}
+
+fn static_checks(root: &Path) -> Result<bool> {
+    Ok(step(
         "cargo fmt (s1-native)",
         cargo()
             .args(["fmt", "--check", "--manifest-path", NATIVE])
@@ -300,23 +337,87 @@ pub fn run(root: &Path) -> Result<bool> {
         )?
         && step(
             "cargo clippy (s1-native, production lints)",
-            cargo()
-                .args(["clippy", "--locked", "--lib"])
-                .args(["--manifest-path", NATIVE, "--target-dir", TARGET_DIR])
-                .arg("--")
-                .args(crate::ci::PRODUCTION_LINTS)
+            Command::new(root.join(crate::ci::PRODUCTION_CLIPPY))
+                .args([
+                    "--lib",
+                    "--manifest-path",
+                    NATIVE,
+                    "--target-dir",
+                    TARGET_DIR,
+                ])
                 .current_dir(root),
-        )?
-        && tests(root)?;
-    if passed {
-        println!("check-app: ok");
+        )?)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shard {
+    index: usize,
+    count: usize,
+}
+
+impl Shard {
+    fn parse(text: &str) -> Result<Self> {
+        let parsed = text
+            .split_once('/')
+            .and_then(|(index, count)| Some((index.parse().ok()?, count.parse().ok()?)));
+        match parsed {
+            Some((index, count)) if (1..=count).contains(&index) => Ok(Self { index, count }),
+            _ => bail!("shard {text} is not K/N with 1 <= K <= N; {USAGE}"),
+        }
     }
-    Ok(passed)
+
+    fn pick(self, weighted: Vec<(u64, String)>) -> Vec<String> {
+        let mut weighted = weighted;
+        weighted.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        let mut loads = vec![0_u64; self.count];
+        let mut picked = Vec::new();
+        for (weight, file) in weighted {
+            let lightest = (0..self.count)
+                .min_by_key(|&shard| (loads[shard], shard))
+                .unwrap_or(0);
+            loads[lightest] += weight.max(1);
+            if lightest + 1 == self.index {
+                picked.push(file);
+            }
+        }
+        picked.sort();
+        picked
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shards_split_by_weight_and_cover_every_file() {
+        let weighted = || {
+            vec![
+                (1200, "app/App.test.tsx".to_owned()),
+                (200, "app/Picker.test.tsx".to_owned()),
+                (150, "app/Chrome.test.tsx".to_owned()),
+                (100, "app/a.test.ts".to_owned()),
+                (90, "app/b.test.ts".to_owned()),
+            ]
+        };
+        let shards: Vec<_> = (1..=3)
+            .map(|index| Shard { index, count: 3 }.pick(weighted()))
+            .collect();
+        assert_eq!(shards[0], ["app/App.test.tsx"]);
+        let mut all: Vec<_> = shards.concat();
+        all.sort();
+        let mut expected: Vec<_> = weighted().into_iter().map(|(_, file)| file).collect();
+        expected.sort();
+        assert_eq!(all, expected);
+    }
+
+    #[test]
+    fn rejects_shards_outside_their_count() {
+        assert_eq!(Shard::parse("2/3").ok(), Some(Shard { index: 2, count: 3 }));
+        for text in ["0/3", "4/3", "3", "a/b"] {
+            assert!(Shard::parse(text).is_err(), "{text}");
+        }
+    }
 
     #[test]
     fn accepts_supported_test_targets_with_files() {
