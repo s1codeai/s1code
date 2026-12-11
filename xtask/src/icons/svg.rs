@@ -1,14 +1,15 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use resvg::tiny_skia::{Pixmap, Transform};
-use resvg::usvg::{Options, Tree};
+use resvg::tiny_skia::{Path, PathSegment, Pixmap, Point, Transform};
+use resvg::usvg::{Group, Node, Options, Tree};
 
 pub const BOUNDS_SCALE: u32 = 64;
 pub const BOUNDS_TOLERANCE: f32 = 0.02;
-pub const STROKE: &str = "1";
+pub const STROKE: f32 = 1.25;
 const CENTER_TOLERANCE: f32 = 0.25;
-const MIN_DOT: f32 = 1.0;
+const PHASE_TOLERANCE: f32 = 0.01;
+const MIN_DOT: f32 = 0.875;
 const MAX_DOT: f32 = 1.25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -34,6 +35,22 @@ impl Grid {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Variant {
+    Plain,
+    On,
+}
+
+impl Variant {
+    pub fn of(name: &str) -> Variant {
+        if name.ends_with("-on") {
+            Variant::On
+        } else {
+            Variant::Plain
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
     Root,
     Child,
@@ -43,6 +60,7 @@ pub enum Rule {
     Dot,
     Bounds,
     Center,
+    Phase,
     Parse,
 }
 
@@ -57,6 +75,7 @@ impl Rule {
             Rule::Dot => "icon-dot",
             Rule::Bounds => "icon-bounds",
             Rule::Center => "icon-center",
+            Rule::Phase => "icon-phase",
             Rule::Parse => "icon-parse",
         }
     }
@@ -76,14 +95,17 @@ impl Rule {
                 "Icons are tinted at runtime, so `fill` and `stroke` may only be `black` or `none`"
             }
             Rule::Solid => {
-                "Draw in outline; solids are only one group of identical dots or squares, or a single solid shape that is the whole icon, written as fill=\"black\" stroke=\"none\""
+                "Draw in outline; solids are only one group of identical dots or squares, a single solid shape that is the whole icon, or the one filled region of a `-on` state, written as fill=\"black\" stroke=\"none\""
             }
-            Rule::Dot => "Solid dots use a radius from 1 to 1.25",
+            Rule::Dot => "Solid dots use a radius from 0.875 to 1.25",
             Rule::Bounds => {
                 "Ink, stroke included, stays inside the 1 px safe margin; shrink or shift the drawing minimally"
             }
             Rule::Center => {
                 "The ink box, stroke included, is centred on the grid within 0.25 on both axes; rebalance the drawing so neighbouring icons share their margins"
+            }
+            Rule::Phase => {
+                "A horizontal or vertical stroke blurs on both edges at 2x when neither edge lands on a half pixel; move its centreline to end in .125, .375, .625 or .875"
             }
             Rule::Parse => "Fix the markup so it parses as SVG",
         }
@@ -133,7 +155,7 @@ fn solid_shape(node: roxmltree::Node) -> Solid {
     Solid { tag, shape }
 }
 
-pub fn validate(source: &str, grid: Grid) -> Vec<Finding> {
+pub fn validate(source: &str, grid: Grid, variant: Variant) -> Vec<Finding> {
     let mut found = Vec::new();
     let trimmed = source.trim_end();
     if !trimmed.starts_with(&grid.header()) || !trimmed.ends_with("</svg>") {
@@ -219,11 +241,12 @@ pub fn validate(source: &str, grid: Grid) -> Vec<Finding> {
         let square = first.tag == "rect" && first.shape.first() == first.shape.get(1);
         let marks = identical && (first.tag == "circle" || square);
         let whole = solids.len() == 1 && elements == 1;
-        if !marks && !whole {
+        let state = solids.len() == 1 && variant == Variant::On;
+        if !marks && !whole && !state {
             found.push(finding(
                 Rule::Solid,
                 format!(
-                    "{} solid elements that are neither one group of identical dots or squares nor the whole icon",
+                    "{} solid elements that are neither one group of identical dots or squares, the whole icon, nor one on-state region",
                     solids.len()
                 ),
             ));
@@ -313,6 +336,76 @@ pub fn center_finding(bounds: Option<Bounds>, grid: Grid) -> Option<Finding> {
     })
 }
 
+pub fn phase_findings(source: &str) -> Result<Vec<Finding>, String> {
+    let tree = Tree::from_str(source, &Options::default()).map_err(|error| error.to_string())?;
+    let mut found = Vec::new();
+    group_phase(tree.root(), &mut found);
+    Ok(found)
+}
+
+fn group_phase(group: &Group, found: &mut Vec<Finding>) {
+    for node in group.children() {
+        match node {
+            Node::Group(inner) => group_phase(inner, found),
+            Node::Path(path) => {
+                if path.stroke().is_some() {
+                    path_phase(path.data(), found);
+                }
+            }
+            Node::Image(_) | Node::Text(_) => {}
+        }
+    }
+}
+
+fn path_phase(data: &Path, found: &mut Vec<Finding>) {
+    let mut start: Option<Point> = None;
+    let mut current: Option<Point> = None;
+    for segment in data.segments() {
+        match segment {
+            PathSegment::MoveTo(point) => {
+                start = Some(point);
+                current = Some(point);
+            }
+            PathSegment::LineTo(point) => {
+                if let Some(from) = current {
+                    line_phase(from, point, found);
+                }
+                current = Some(point);
+            }
+            PathSegment::QuadTo(_, point) | PathSegment::CubicTo(_, _, point) => {
+                current = Some(point);
+            }
+            PathSegment::Close => {
+                if let (Some(from), Some(to)) = (current, start) {
+                    line_phase(from, to, found);
+                }
+                current = start;
+            }
+        }
+    }
+}
+
+fn line_phase(from: Point, to: Point, found: &mut Vec<Finding>) {
+    let along_x = (from.x - to.x).abs() > PHASE_TOLERANCE;
+    let along_y = (from.y - to.y).abs() > PHASE_TOLERANCE;
+    let detail = if along_y && !along_x && !crisp(from.x) {
+        format!("vertical stroke centred on x {}", from.x)
+    } else if along_x && !along_y && !crisp(from.y) {
+        format!("horizontal stroke centred on y {}", from.y)
+    } else {
+        return;
+    };
+    if !found.iter().any(|item| item.detail == detail) {
+        found.push(finding(Rule::Phase, detail));
+    }
+}
+
+fn crisp(centre: f32) -> bool {
+    [centre - STROKE / 2.0, centre + STROKE / 2.0]
+        .iter()
+        .any(|edge| (edge * 2.0 - (edge * 2.0).round()).abs() < PHASE_TOLERANCE)
+}
+
 pub fn fingerprint(source: &str, grid: Grid) -> Result<u64, String> {
     let pixmap = render(source, grid.size(), 4)?;
     let mut hasher = DefaultHasher::new();
@@ -335,7 +428,7 @@ mod tests {
     }
 
     fn rules(source: &str, grid: Grid) -> Vec<Rule> {
-        validate(source, grid)
+        validate(source, grid, Variant::Plain)
             .into_iter()
             .map(|found| found.rule)
             .collect()
@@ -347,14 +440,14 @@ mod tests {
             Grid::Standard,
             "<rect x=\"2.5\" y=\"5\" width=\"11\" height=\"8.5\" rx=\"3.5\"/><circle cx=\"6\" cy=\"9.25\" r=\"1.25\" fill=\"black\" stroke=\"none\"/><circle cx=\"10\" cy=\"9.25\" r=\"1.25\" fill=\"black\" stroke=\"none\"/><path d=\"M8 2.5V5\"/>",
         );
-        assert!(validate(&source, Grid::Standard).is_empty());
+        assert!(validate(&source, Grid::Standard, Variant::Plain).is_empty());
     }
 
     #[test]
     fn root_must_match_its_grid() {
         let source = icon(Grid::Standard, "<path d=\"M3 6h6\"/>");
         assert_eq!(rules(&source, Grid::Micro), vec![Rule::Root]);
-        let loose = source.replace("stroke-width=\"1\"", "stroke-width=\"1.5\"");
+        let loose = source.replace("stroke-width=\"1.25\"", "stroke-width=\"1.5\"");
         assert_eq!(rules(&loose, Grid::Standard), vec![Rule::Root]);
     }
 
@@ -392,17 +485,18 @@ mod tests {
             Grid::Standard,
             "<rect x=\"4.5\" y=\"4.5\" width=\"7\" height=\"7\" rx=\"2\" fill=\"black\" stroke=\"none\"/>",
         );
-        assert!(validate(&whole, Grid::Standard).is_empty());
+        assert!(validate(&whole, Grid::Standard, Variant::Plain).is_empty());
         let accent = icon(
             Grid::Standard,
             "<path d=\"M3 13h10\"/><rect x=\"4.5\" y=\"4.5\" width=\"7\" height=\"5\" rx=\"2\" fill=\"black\" stroke=\"none\"/>",
         );
         assert_eq!(rules(&accent, Grid::Standard), vec![Rule::Solid]);
+        assert!(validate(&accent, Grid::Standard, Variant::On).is_empty());
         let pixels = icon(
             Grid::Standard,
             "<rect x=\"2.5\" y=\"2.5\" width=\"3\" height=\"3\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/><rect x=\"10.5\" y=\"10.5\" width=\"3\" height=\"3\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/>",
         );
-        assert!(validate(&pixels, Grid::Standard).is_empty());
+        assert!(validate(&pixels, Grid::Standard, Variant::Plain).is_empty());
         let bars = icon(
             Grid::Standard,
             "<rect x=\"2.5\" y=\"2.5\" width=\"3\" height=\"5\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/><rect x=\"10.5\" y=\"2.5\" width=\"3\" height=\"5\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/>",
@@ -419,14 +513,14 @@ mod tests {
     fn dots_keep_their_radius_range() {
         let source = icon(
             Grid::Standard,
-            "<circle cx=\"8\" cy=\"8\" r=\"0.9\" fill=\"black\" stroke=\"none\"/>",
+            "<circle cx=\"8\" cy=\"8\" r=\"0.75\" fill=\"black\" stroke=\"none\"/>",
         );
         assert_eq!(rules(&source, Grid::Standard), vec![Rule::Dot]);
     }
 
     #[test]
     fn bounds_include_the_stroke() {
-        let inside = icon(Grid::Standard, "<path d=\"M1.5 8h13\"/>");
+        let inside = icon(Grid::Standard, "<path d=\"M1.625 8.125h12.75\"/>");
         let measured = ink_bounds(&inside, Grid::Standard).unwrap().unwrap();
         assert!(
             (measured.left - 1.0).abs() <= BOUNDS_TOLERANCE,
@@ -437,7 +531,7 @@ mod tests {
             "{measured:?}"
         );
         assert_eq!(bounds_finding(Some(measured), Grid::Standard), None);
-        let outside = icon(Grid::Standard, "<path d=\"M1 8h13\"/>");
+        let outside = icon(Grid::Standard, "<path d=\"M1.25 8.125h13\"/>");
         let measured = ink_bounds(&outside, Grid::Standard).unwrap();
         assert_eq!(
             bounds_finding(measured, Grid::Standard).map(|found| found.rule),
@@ -461,6 +555,37 @@ mod tests {
         assert_eq!(
             center_finding(measured, Grid::Standard).map(|found| found.rule),
             Some(Rule::Center)
+        );
+    }
+
+    #[test]
+    fn on_state_variant_follows_the_name() {
+        assert_eq!(Variant::of("sidebar-on"), Variant::On);
+        assert_eq!(Variant::of("sidebar"), Variant::Plain);
+        assert_eq!(Variant::of("icon"), Variant::Plain);
+    }
+
+    #[test]
+    fn strokes_keep_one_edge_on_a_device_pixel() {
+        let phases = |body: &str| -> Vec<Rule> {
+            phase_findings(&icon(Grid::Standard, body))
+                .unwrap()
+                .into_iter()
+                .map(|found| found.rule)
+                .collect()
+        };
+        assert!(phases("<path d=\"M3 8.125h10M8.375 3v10\"/>").is_empty());
+        assert!(
+            phases("<rect x=\"1.625\" y=\"2.625\" width=\"12.75\" height=\"10.75\" rx=\"1.375\"/>")
+                .is_empty()
+        );
+        assert!(phases("<circle cx=\"8\" cy=\"8\" r=\"5\"/><path d=\"M3 3l10 10\"/>").is_empty());
+        assert!(phases("<path d=\"M3 8h10\" fill=\"black\" stroke=\"none\"/>").is_empty());
+        assert_eq!(phases("<path d=\"M3 8h10\"/>"), vec![Rule::Phase]);
+        assert_eq!(phases("<path d=\"M8.5 3v10\"/>"), vec![Rule::Phase]);
+        assert_eq!(
+            phases("<rect x=\"2\" y=\"2.625\" width=\"12\" height=\"10.75\" rx=\"1.375\"/>"),
+            vec![Rule::Phase, Rule::Phase]
         );
     }
 

@@ -56,6 +56,8 @@ export function revealThread(thread: ThreadView) {
   if (currentThreadId() !== parent.threadId) openThread(parent.threadId, parent.envId);
 }
 
+export const sidebarShown = () => (isNarrow() ? drawerOpen() : !sidebarCollapsed());
+
 export function toggleSidebar() {
   if (settingsOpen()) return;
   if (isNarrow()) setDrawerOpen(!drawerOpen());
