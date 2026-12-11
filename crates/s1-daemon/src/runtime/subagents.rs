@@ -195,6 +195,7 @@ impl Runtime {
                 | DriverEvent::TurnCursor { .. }
                 | DriverEvent::Exited { .. }
                 | DriverEvent::SteerRejected { .. }
+                | DriverEvent::WakeStarted
                 | DriverEvent::BackgroundTasks(_)
                 | DriverEvent::GitStatus(_)
                 | DriverEvent::Limits(_)
@@ -217,8 +218,21 @@ impl Runtime {
     }
 
     pub(super) fn begin_mirror(&mut self) {
-        if self.turn.is_some() {
+        if self.open_driver_turn() {
+            self.mirroring = true;
+        }
+    }
+
+    pub(super) fn begin_wake(&mut self) {
+        if self.mirroring || self.conn.is_none() {
             return;
+        }
+        self.open_driver_turn();
+    }
+
+    fn open_driver_turn(&mut self) -> bool {
+        if self.turn.is_some() {
+            return false;
         }
         let turn_id = TurnId::new();
         let at = now_ms();
@@ -226,15 +240,15 @@ impl Runtime {
             .store()
             .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
         {
-            tracing::error!(thread = %self.thread_id, "mirrored turn insert failed: {err}");
-            return;
+            tracing::error!(thread = %self.thread_id, "driver-started turn insert failed: {err}");
+            return false;
         }
         self.announce_turn(&turn_id, at);
         self.turn = Some(turn_id);
         self.output_window = None;
-        self.mirroring = true;
         self.last_message = None;
         self.set_status(ThreadStatus::Running);
+        true
     }
 
     pub(super) fn mirror_prompt(&mut self, parent: ThreadId, text: String) {

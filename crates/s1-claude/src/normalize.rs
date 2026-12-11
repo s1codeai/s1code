@@ -112,7 +112,7 @@ pub struct Turn {
     sidechain: bool,
 }
 
-fn is_top_level(frame: &Value) -> bool {
+pub fn is_top_level(frame: &Value) -> bool {
     frame.get("parent_tool_use_id").is_none_or(Value::is_null)
 }
 

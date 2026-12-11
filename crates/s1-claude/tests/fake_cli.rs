@@ -525,6 +525,36 @@ async fn background_agent_mirrors_into_a_subagent_that_outlives_the_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn claude_waking_after_a_background_agent_opens_its_own_turn() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .expect("start");
+    assert!(matches!(next(&mut handle).await, DriverEvent::Ready { .. }));
+    handle.send(DriverCommand::prompt("delegate"));
+    until(&mut handle, turn_ended).await;
+    until(&mut handle, child_ended).await;
+    let wake = until(&mut handle, turn_ended).await;
+    assert!(
+        matches!(wake.first(), Some(DriverEvent::WakeStarted)),
+        "{wake:?}"
+    );
+    assert!(wake.iter().any(|e| matches!(
+        e,
+        DriverEvent::TextDone { channel: DeltaChannel::Message, text: Some(t), .. } if t == "Child said pong"
+    )), "{wake:?}");
+    assert!(matches!(
+        wake.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+    shutdown(handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_subagent_tool_approval_is_asked_in_the_child_and_its_reply_closes_the_child() {
     let harness = Harness::new();
     let mut handle = ClaudeProvider::new()

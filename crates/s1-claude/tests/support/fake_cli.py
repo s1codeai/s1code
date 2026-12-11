@@ -164,6 +164,10 @@ while True:
         result("launched")
         out({"type": "assistant", "message": {"id": "msg_child_2", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "pong"}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a97", "session_id": session, "uuid": "c-2"})
         out({"type": "system", "subtype": "task_notification", "task_id": "a97", "tool_use_id": "toolu_agent", "status": "completed", "output_file": "", "summary": "pong", "session_id": session})
+        init()
+        stream(0, "msg_wake", ["Child ", "said pong"])
+        out({"type": "assistant", "message": {"id": "msg_wake", "model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "Child said pong"}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-wake"})
+        result("Child said pong")
     elif text == "delegate-sync":
         init()
         agent = {"description": "List files", "prompt": "Run ls.", "subagent_type": "general-purpose"}

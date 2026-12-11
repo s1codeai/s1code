@@ -19,7 +19,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::attachments::{self, Budget};
+use crate::attachments::{self, Budget, Content};
 use crate::launch::{LaunchSpec, SessionEnv, session_args, session_environment};
 use crate::normalize::{Ctx, TailRequest, Turn};
 #[cfg(windows)]
@@ -811,6 +811,36 @@ impl Session {
         self.schedule(IDLE_TIMEOUT, generation, Timer::Idle(self.idle_epoch));
     }
 
+    fn holds_background(&self) -> bool {
+        !self.subagents.is_empty() || !self.background.tasks().is_empty()
+    }
+
+    fn on_idle(&mut self, epoch: u64) {
+        if epoch != self.idle_epoch || self.turn.is_some() || !self.pending.is_empty() {
+            return;
+        }
+        if self.holds_background() {
+            self.arm_idle();
+            return;
+        }
+        if let Some(process) = self.process.as_mut() {
+            process.close();
+        }
+    }
+
+    fn open_wake(&mut self, kind: &str, frame: &Value) {
+        if self.turn.is_some()
+            || !matches!(kind, "stream_event" | "assistant")
+            || !crate::normalize::is_top_level(frame)
+            || self.live_process().is_none()
+        {
+            return;
+        }
+        self.idle_epoch += 1;
+        self.turn = Some(Turn::new(Content::default(), &self.config.cwd));
+        self.events.emit(DriverEvent::WakeStarted);
+    }
+
     fn on_internal(&mut self, message: Internal) -> Flow {
         let current = self.process.as_ref().map(|p| p.generation);
         match message {
@@ -846,15 +876,7 @@ impl Session {
                             process.kill();
                         }
                     }
-                    Timer::Idle(epoch) => {
-                        if epoch == self.idle_epoch
-                            && self.turn.is_none()
-                            && self.pending.is_empty()
-                            && let Some(process) = self.process.as_mut()
-                        {
-                            process.close();
-                        }
-                    }
+                    Timer::Idle(epoch) => self.on_idle(epoch),
                 }
                 Flow::Continue
             }
@@ -1052,6 +1074,7 @@ impl Session {
                 }
             }
         }
+        self.open_wake(kind, frame);
         let mut out = Vec::new();
         let mut stopped = Vec::new();
         let mut tail: Option<TailRequest> = None;
@@ -1110,3 +1133,6 @@ impl Session {
         self.tails.insert(request.tool_key, handle);
     }
 }
+
+#[cfg(test)]
+mod idle_tests;

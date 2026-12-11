@@ -164,6 +164,7 @@ pub enum DriverEvent {
         attachments: Vec<SavedAttachment>,
         text: String,
     },
+    WakeStarted,
     TurnEnded {
         stop: StopReason,
         failure: Option<(SystemCode, String)>,

@@ -52,6 +52,7 @@ impl Runtime {
                     wake,
                 });
             }
+            DriverEvent::WakeStarted => self.begin_wake(),
             DriverEvent::TurnEnded {
                 stop,
                 failure,

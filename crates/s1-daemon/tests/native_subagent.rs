@@ -92,7 +92,21 @@ fn driver(log: Log) -> DriverHandle {
         while let Some(command) = rx.recv().await {
             log.lock().unwrap().push(command.clone());
             match command {
-                DriverCommand::Prompt { text, .. } if text == "background" => {
+                DriverCommand::Prompt { text, .. } if text.starts_with("background") => {
+                    let wake = (text == "background-wake")
+                        .then(|| {
+                            [
+                                DriverEvent::WakeStarted,
+                                DriverEvent::TextDone {
+                                    key: "wake-msg".into(),
+                                    channel: DeltaChannel::Message,
+                                    text: Some("The reviewer reported back".into()),
+                                },
+                                ended(StopReason::EndTurn),
+                            ]
+                        })
+                        .into_iter()
+                        .flatten();
                     for event in [
                         DriverEvent::Tool {
                             key: "sub".into(),
@@ -124,7 +138,10 @@ fn driver(log: Log) -> DriverHandle {
                             text: Some("Background review done".into()),
                         }),
                         child(ended(StopReason::EndTurn)),
-                    ] {
+                    ]
+                    .into_iter()
+                    .chain(wake)
+                    {
                         let _ = tx.send(event);
                     }
                 }
@@ -501,4 +518,44 @@ async fn a_background_subagent_settles_its_row_after_the_parent_turn() {
         rows.iter()
             .all(|(_, (_, _, conclusion))| conclusion.as_deref() != Some("Async agent launched"))
     );
+}
+
+#[tokio::test]
+async fn a_wake_after_background_work_runs_as_its_own_turn() {
+    let mut h = harness().await;
+    let parent = h.thread.clone();
+    h.send(&parent, "background-wake").await;
+    let mut turns = Vec::new();
+    let mut ended = 0;
+    let mut wake_text = None;
+    while ended < 2 {
+        let frame = tokio::time::timeout(Duration::from_secs(10), h.events.recv())
+            .await
+            .expect("timed out")
+            .expect("closed");
+        let Some((id, event)) = frame.thread_event() else {
+            continue;
+        };
+        if id != parent {
+            continue;
+        }
+        match event {
+            ThreadEvent::TurnStarted { turn_id, .. } => turns.push(turn_id),
+            ThreadEvent::TurnEnded { .. } => ended += 1,
+            ThreadEvent::AgentMsg { item } if ended == 1 => {
+                wake_text = match item.body {
+                    ItemBody::AgentMsg { text, .. } => Some((item.turn_id, text)),
+                    _ => None,
+                };
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(turns.len(), 2);
+    assert_eq!(
+        wake_text,
+        Some((turns[1].clone(), "The reviewer reported back".to_owned()))
+    );
+    let summary = h.store.thread(&parent).unwrap();
+    assert_eq!(summary.status, s1_protocol::model::ThreadStatus::Completed);
 }
