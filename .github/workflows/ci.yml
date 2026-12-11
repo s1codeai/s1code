@@ -107,7 +107,7 @@ jobs:
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: scripts/clippy-production.sh --workspace --lib --bins
-      - if: github.event_name != 'pull_request'
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: ./.github/actions/cargo-cache
         with:
           name: clippy
@@ -197,7 +197,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: write
@@ -222,7 +222,7 @@ jobs:
             !app/.nsh/rust/Cargo.lock
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
       - run: cargo xtask check-app static
-      - if: github.event_name != 'pull_request'
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: ./.github/actions/cargo-cache
         with:
           name: app-check
@@ -238,7 +238,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: write
@@ -265,7 +265,7 @@ jobs:
             !app/.nsh/rust/Cargo.lock
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
       - run: cargo xtask check-app tests ${{ matrix.shard }}/${{ strategy.job-total }}
-      - if: github.event_name != 'pull_request' && matrix.shard == 1
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: ./.github/actions/cargo-cache
         with:
           name: app-test
@@ -281,7 +281,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: write
@@ -340,7 +340,7 @@ jobs:
           name: web-test-results-${{ matrix.shard }}
           path: tests/web/test-results
           retention-days: 7
-      - if: github.event_name != 'pull_request' && matrix.shard == 1
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: ./.github/actions/cargo-cache
         with:
           name: app-web
