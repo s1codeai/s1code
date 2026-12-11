@@ -32,7 +32,7 @@ test("several tasks group by kind in T3 order with the newest progress", () => {
 });
 
 test("pull request watches name the pull request and compact when there are several", () => {
-  expect(backgroundLine([work("p", { kind: "monitor", pullRequestNumber: 105, holds: true })])?.title).toBe("Waiting · Watching pull request #105");
+  expect(backgroundLine([work("p", { kind: "monitor", pullRequestNumber: 10567, holds: true })])?.title).toBe("Waiting · Watching pull request #10567");
   expect(
     backgroundLine([work("p1", { kind: "monitor", pullRequestNumber: 12 }), work("p2", { kind: "monitor", pullRequestNumber: 34 })])?.title,
   ).toBe("Running · Watching pull requests #12 and #34");
