@@ -8145,6 +8145,10 @@ updates.dismiss:
   en: "Dismiss"
   zh-CN: "关闭"
 
+updates.dismissNotice:
+  en: "Dismiss"
+  zh-CN: "忽略"
+
 updates.restart:
   en: "Restart"
   zh-CN: "重启"

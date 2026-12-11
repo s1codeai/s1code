@@ -1,7 +1,7 @@
 import { computed, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, tn } from "../../i18n/format";
-import { json, persisted } from "../../lib/persisted";
+import { persisted, strings } from "../../lib/persisted";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { reportAsync } from "../../shared/feedback";
@@ -10,10 +10,13 @@ import { dismissUpdates, laterUpdates, retryUpdates, updates } from "../../store
 import type { UpdateMachineView, UpdateRunView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Glyph, type GlyphKind } from "../../ui/Glyph";
+import { IconButton } from "../../ui/IconButton";
 import { ListItem } from "../../ui/ListItem";
 import { Popover } from "../../ui/Popover";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { openUpdates } from "./dialog";
+import { updateNoticeShown } from "./notice";
 import { progressText, updateFailure, updateMachineName } from "./presentation";
 
 const visibleRun = () => {
@@ -170,10 +173,7 @@ function ProgressCapsule(props: { run: UpdateRunView }) {
   );
 }
 
-const dismissed = persisted("version-skew-dismissals", [], json<string[]>((data) => {
-  if (Array.isArray(data) && data.every((item) => typeof item === "string")) return data;
-  return undefined;
-}));
+const dismissed = persisted("version-skew-dismissals", [], strings);
 
 const noticeKey = (machine: UpdateMachineView) => JSON.stringify([machine.envId, machine.current, updates().appVersion]);
 
@@ -202,15 +202,23 @@ export function SidebarVersionNotice(props: { closeDrawer: () => void }) {
 
 export function SidebarUpdate(props: { closeDrawer: () => void }) {
   return (
-    <If when={visibleRun()} else={
-      <If when={updates().hasUpdates}>
-        <Button testID="sidebar-updates" variant="outline" icon="arrow-down" label={t("updates.everything")} onPress={() => {
-          props.closeDrawer();
-          openUpdates();
-        }} />
+    <>
+      <If when={!visibleRun() && updateNoticeShown()}>
+        <IconButton
+          testID="sidebar-updates"
+          icon="arrow-down"
+          badge
+          label={t("updates.everything")}
+          tooltip={<Tip label={t("updates.everything")} placement="top" />}
+          onPress={() => {
+            props.closeDrawer();
+            openUpdates();
+          }}
+        />
       </If>
-    }>
-      {(run) => <ProgressCapsule run={run()} />}
-    </If>
+      <View class="min-w-0 flex-1 flex-row justify-end">
+        <If when={visibleRun()}>{(run) => <ProgressCapsule run={run()} />}</If>
+      </View>
+    </>
   );
 }
