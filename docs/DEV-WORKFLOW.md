@@ -71,6 +71,8 @@
 
 `release.yml` 在推送 `vX.Y.Z` 标签时发布稳定版（标签版本必须与 `Cargo.toml` 和 `app/nsh.json` 一致），在默认分支每日定时或手动触发时发布 `X.Y.Z-nightly.YYYYMMDD.N` 预发行版；定时触发时若自上一个夜间版以来没有新提交则跳过，发布后只保留最近三个夜间版。两个通道都使用各自的 `v<版本>` 标签，应用用 `nsh 0.8.1` 的 `source: "runtime"` 读取所选通道的签名清单。发布不重跑测试：开始构建前等待这个提交在 `ci.yml` 上的运行，没有成功的就不发。
 
+`main` 上的版本号始终是下一个要发的正式版。发完 `vX.Y.Z` 立刻把 `main` 升到 `X.Y.(Z+1)`，此后的夜间版都叫 `X.Y.(Z+1)-nightly.*`，排在已发布的正式版之后；想发正式版时直接推 `vX.Y.(Z+1)` 标签，不用再改版本号。忘了升版本时，夜间版不比最新正式版新，`release.yml` 会直接失败并提示升版本，而不是发出一个用户收不到的夜间版。OTA 与基准版本比对原生代码时忽略只改版本号的行，所以升版本不影响在已发布版本上推 OTA。
+
 每个版本的产物：
 
 - `s1code-macos-arm64.dmg`、`s1code-macos-x64.dmg`：Apple 芯片与 Intel 各一个经 Developer ID 签名与 Apple 公证装订的安装包，在两台 macOS runner 上并行由 `./scripts/package-macos.sh --arch arm64|x86_64 --dmg --notarize` 生成。最新稳定版的固定下载地址是 `https://github.com/s1codeai/s1code/releases/latest/download/<文件名>`。

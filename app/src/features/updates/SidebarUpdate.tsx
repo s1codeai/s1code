@@ -13,6 +13,7 @@ import { Glyph, type GlyphKind } from "../../ui/Glyph";
 import { IconButton } from "../../ui/IconButton";
 import { ListItem } from "../../ui/ListItem";
 import { Popover } from "../../ui/Popover";
+import { errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { openUpdates } from "./dialog";
@@ -79,6 +80,29 @@ function ProgressCapsule(props: { run: UpdateRunView }) {
     clock.every(1_000, () => now.set(Date.now()));
     return clock.cancel;
   });
+  const rowProgress = (row: UpdateRunView["machines"][number]) => {
+    const text = progressText(row.progress);
+    if (row.progress === "done" || row.progress === "failed" || row.progress === "waiting") return text;
+    const detail = row.percent != null && row.progress === "downloading"
+      ? t("updates.percent", { percent: row.percent })
+      : formatDuration(Math.max(0, now() - row.startedAt));
+    return `${text} ${t("list.dot")} ${detail}`;
+  };
+  const runStatus = (): Status | null => {
+    const failure = props.run.appError;
+    if (failure) return errorStatus(updateFailure(failure));
+    const late = slow();
+    if (late) return warningStatus(t("updates.slow", { status: progressText(late.progress), time: formatDuration(now() - late.startedAt) }));
+    const version = props.run.appTarget && props.run.phase === "updating" ? props.run.appTarget : undefined;
+    if (!version) return null;
+    return {
+      tone: "neutral",
+      text: props.run.appPercent != null
+        ? t("updates.appDownloadingPercent", { version, percent: props.run.appPercent })
+        : t("updates.appDownloading", { version }),
+      testID: "updates-app-progress",
+    };
+  };
   const slow = computed(() => props.run.machines.find((row) => (
     row.progress === "agents" || row.progress === "downloading" || row.progress === "restarting"
   ) && now() - row.startedAt >= 180_000));
@@ -123,38 +147,16 @@ function ProgressCapsule(props: { run: UpdateRunView }) {
     >
       <View class="w-[290px] gap-2 p-3" testID="updates-progress-popover">
         <Txt weight="semibold">{label()}</Txt>
-        <If when={slow()}>{(row) => (
-          <Txt size="small" tone="warning">{t("updates.slow", {
-            status: progressText(row().progress), time: formatDuration(now() - row().startedAt),
-          })}</Txt>
-        )}</If>
-        <If when={props.run.appTarget && props.run.phase === "updating" ? props.run.appTarget : undefined}>
-          {(version) => (
-            <Txt size="small" tone="3" testID="updates-app-progress">
-              {props.run.appPercent != null
-                ? t("updates.appDownloadingPercent", { version: version(), percent: props.run.appPercent })
-                : t("updates.appDownloading", { version: version() })}
-            </Txt>
-          )}
-        </If>
-        <If when={props.run.appError}>{(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}</If>
+        <StatusLine status={runStatus()} testID="updates-run-status" />
         <Scroll class="max-h-[240px]" contentClass="gap-2">
           <Each of={props.run.machines} key={(row) => row.envId}>{(row) => (
-            <View class="gap-1" testID={`update-progress-${row().envId}`}>
+            <View class="gap-0.5" testID={`update-progress-${row().envId}`}>
               <View class="min-w-0 flex-row justify-between gap-2">
-                <Txt size="small" weight="medium" shrink>{updateMachineName(row().envId, row().label)}</Txt>
-                <Txt size="small" tone={row().progress === "failed" ? "destructive" : "3"}>{progressText(row().progress)}</Txt>
+                <Txt size="small" weight="medium" lines={1} shrink>{updateMachineName(row().envId, row().label)}</Txt>
+                <Txt size="small" tone={row().progress === "failed" ? "destructive" : "3"} tabular>{rowProgress(row())}</Txt>
               </View>
-              <If when={row().progress !== "done" && row().progress !== "failed" && row().progress !== "waiting"}>
-                <Txt size="small" tone="4" tabular>{(() => {
-                  const percent = row().percent;
-                  return percent != null && row().progress === "downloading"
-                    ? t("updates.percent", { percent })
-                    : formatDuration(Math.max(0, now() - row().startedAt));
-                })()}</Txt>
-              </If>
-              <If when={row().daemonError}>{(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}</If>
-              <If when={row().agentError}>{(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}</If>
+              <StatusLine status={errorStatus([row().daemonError, row().agentError]
+                .flatMap((failure) => failure ? [updateFailure(failure)] : []).join(" "))} />
             </View>
           )}</Each>
         </Scroll>

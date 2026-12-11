@@ -118,6 +118,11 @@ export function Bubble(props: { itemId: string }) {
         )}
       </If>
       <View class="w-full flex-row items-end justify-end gap-1">
+        <If when={pending()}>
+          <View class="shrink-0 pb-2 pr-1">
+            <Txt testID={scopedTestId(scope, "pending-user-message")} size="small" tone="4">{t("delegation.queued")}</Txt>
+          </View>
+        </If>
         <If when={rewindable()}>
           <View class="shrink-0 pb-1.5" classList={{ "opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow() }}>
             <IconButton
@@ -156,9 +161,6 @@ export function Bubble(props: { itemId: string }) {
           </If>
         </View>
       </View>
-      <If when={pending()}>
-        <Txt testID={scopedTestId(scope, "pending-user-message")} size="small" tone="4">{t("delegation.queued")}</Txt>
-      </If>
     </View>
   );
 }

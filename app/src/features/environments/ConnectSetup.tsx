@@ -11,9 +11,10 @@ import { SettingCard, SettingRow } from "../../ui/Setting";
 import { Switch } from "../../ui/Switch";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
+import { StatusLine } from "../../ui/Status";
 import { openAccount } from "./Account";
 import { dismissFreshSignIn, freshSignIn } from "./accountState";
-import { type LinkFailure, LinkFailureNotice } from "./TunnelUsage";
+import { type LinkFailure, linkFailureStatus, TunnelLimitNotice } from "./TunnelUsage";
 
 type Step = "publish" | "devices";
 
@@ -76,10 +77,14 @@ export function ConnectSetupDialog() {
         if (!open) close();
       }}
       status={
-        <>
-          <Checkbox testID="connect-setup-hide" label={t("connect.setup.dontShow")} checked={hide()} onChange={hide.set} />
-          <Txt size="small" tone="3">{t("connect.setup.dontShow")}</Txt>
-        </>
+        <If when={linkFailureStatus(failure(), { testID: "connect-setup-error" })} else={
+          <>
+            <Checkbox testID="connect-setup-hide" label={t("connect.setup.dontShow")} checked={hide()} onChange={hide.set} />
+            <Txt size="small" tone="3">{t("connect.setup.dontShow")}</Txt>
+          </>
+        }>
+          {(status) => <StatusLine status={status()} />}
+        </If>
       }
       actions={
         <If when={step() === "publish"}>
@@ -112,7 +117,7 @@ export function ConnectSetupDialog() {
             </If>
           </SettingCard>
         </If>
-        <LinkFailureNotice failure={failure()} onManage={openAccount} testID="connect-setup-error" />
+        <TunnelLimitNotice failure={failure()} onManage={openAccount} />
       </View>
     </Dialog>
   );

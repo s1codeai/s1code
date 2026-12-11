@@ -13,6 +13,7 @@ import { Segmented } from "../../ui/Segmented";
 import { TextField } from "../../ui/TextField";
 import { showToast } from "../../ui/Toast";
 import { MiddleTxt, Txt } from "../../ui/Txt";
+import { errorStatus, StatusLine, type Status } from "../../ui/Status";
 import { CopyButton } from "../../shared/CopyButton";
 
 type PublishTarget = { envId: string; cwd: string };
@@ -136,6 +137,12 @@ export function PublishRepositoryDialog(props: {
     result.set(null);
     void check();
   });
+  const footerStatus = (): Status | null => {
+    const failure = errorStatus(busy() ? null : error(), { testID: "publish-repository-error" });
+    if (failure) return failure;
+    const text = account();
+    return text ? { tone: "neutral", text, testID: "publish-provider-github" } : null;
+  };
   const account = () => {
     const state = readiness();
     if (state.state === "checking") return t("repository.checkingAccount");
@@ -165,13 +172,8 @@ export function PublishRepositoryDialog(props: {
       onOpenChange={(open) => { if (!open) props.onClose(); }}
       onSubmit={result() ? undefined : primary}
       status={
-        <If when={result() ? null : account()}>
-          {(text) => (
-            <>
-              <GitHubLogo size={14} tone="3" />
-              <Txt size="small" tone="3" lines={1} shrink testID="publish-provider-github">{text()}</Txt>
-            </>
-          )}
+        <If when={!result()}>
+          <StatusLine status={footerStatus()} leading={footerStatus()?.tone === "neutral" ? <GitHubLogo size={14} tone="3" /> : undefined} />
         </If>
       }
       actions={
@@ -231,13 +233,6 @@ export function PublishRepositoryDialog(props: {
           {(message) => (
             <DialogNotice tone="neutral" testID="publish-provider-hint">
               <Txt size="small" tone="2">{message()}</Txt>
-            </DialogNotice>
-          )}
-        </If>
-        <If when={!busy() ? error() : null}>
-          {(text) => (
-            <DialogNotice tone="error" testID="publish-repository-error">
-              <Txt size="small" tone="destructive">{text()}</Txt>
             </DialogNotice>
           )}
         </If>

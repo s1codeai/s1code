@@ -6,6 +6,7 @@ import type { ActionResult } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { Select, type SelectOption } from "../../ui/Select";
 import { SettingRow, type SettingRowProps } from "../../ui/Setting";
+import type { Status } from "../../ui/Status";
 import { Switch } from "../../ui/Switch";
 import { MiddleTxt } from "../../ui/Txt";
 import { focusOnRequest, targetRow } from "./navigation";
@@ -88,11 +89,11 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
   );
 }
 
-type ControlRow = { entry: SettingEntry; label?: string; description?: string; effect?: string; reset?: RowReset; disabled?: boolean };
+type ControlRow = { entry: SettingEntry; label?: string; description?: string; status?: Status | null; effect?: string; reset?: RowReset; disabled?: boolean };
 
 export function SwitchRow(props: ControlRow & { testID: string; checked: boolean; save: (checked: boolean) => Saving }) {
   return (
-    <Row entry={props.entry} description={props.description} effect={props.effect} reset={props.reset}>
+    <Row entry={props.entry} description={props.description} status={props.status} effect={props.effect} reset={props.reset}>
       <Switch
         testID={props.testID}
         label={props.label ?? props.entry.label()}
@@ -106,7 +107,7 @@ export function SwitchRow(props: ControlRow & { testID: string; checked: boolean
 
 export function SelectRow<V extends string>(props: ControlRow & { testID: string; value: V; options: SelectOption<V>[]; save: (value: V) => Saving }) {
   return (
-    <Row entry={props.entry} description={props.description} effect={props.effect} reset={props.reset}>
+    <Row entry={props.entry} description={props.description} status={props.status} effect={props.effect} reset={props.reset}>
       <Select
         testID={props.testID}
         disabled={props.disabled}
@@ -119,7 +120,7 @@ export function SelectRow<V extends string>(props: ControlRow & { testID: string
   );
 }
 
-export function Target(props: { entry: SettingEntry; children: JSX.Element }) {
+export function Target(props: { entry: SettingEntry; shrink?: boolean; children: JSX.Element }) {
   const ref = focusOnRequest(() => props.entry.id, targetRow);
   return (
     <View
@@ -128,6 +129,7 @@ export function Target(props: { entry: SettingEntry; children: JSX.Element }) {
       focusable={targetRow() === props.entry.id}
       accessibilityLabel={props.entry.label()}
       class="focus:ring-2 focus:ring-focus"
+      classList={{ "min-w-0 shrink rounded-full": props.shrink === true }}
     >
       {props.children}
     </View>

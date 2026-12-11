@@ -9,6 +9,7 @@ import type { AppDevicePromptView, AppSignInFailure, AppSignInView } from "../..
 import { Glyph } from "../../../ui/Glyph";
 import { Button } from "../../../ui/Button";
 import { Txt } from "../../../ui/Txt";
+import { errorStatus } from "../../../ui/Status";
 import { Row, settingText } from "../rows";
 import { CopyButton } from "../../../shared/CopyButton";
 
@@ -56,6 +57,10 @@ function DevicePrompt(props: { prompt: AppDevicePromptView }) {
 export function GitHubAppSignIn(props: { envId: string; signedIn: boolean; account?: string | null; onChanged: () => void }) {
   const prompt = signal<AppDevicePromptView | null>(null);
   const error = signal<AppSignInView | null>(null);
+  const failure = () => {
+    const value = error();
+    return value ? signInError(value) : null;
+  };
   const start = task(async () => {
     error.set(null);
     const envId = props.envId;
@@ -87,10 +92,10 @@ export function GitHubAppSignIn(props: { envId: string; signedIn: boolean; accou
       : t("settings.githubApp.rateLimit");
   };
   return (
-    <Row entry={githubAppEntry} testID="settings-github-app" description={summary()} detail={
+    <Row entry={githubAppEntry} testID="settings-github-app" description={summary()}
+      status={errorStatus(failure(), { testID: "github-app-error" })} detail={
       <View class="gap-2">
         <If when={prompt()}>{(value) => <DevicePrompt prompt={value()} />}</If>
-        <If when={error()}>{(value) => <Txt testID="github-app-error" size="small" tone="destructive">{signInError(value())}</Txt>}</If>
         <If when={props.signedIn}>
           <View class="flex-row items-center gap-1">
             <Glyph kind="success" />

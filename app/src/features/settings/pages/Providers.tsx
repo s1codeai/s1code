@@ -14,7 +14,7 @@ import {
 } from "../../../store/settings";
 import { agentOf, agentsIn, isOnline, settingsIn } from "../../../store/session";
 import { settingsTarget as env } from "../../environments/target";
-import { SettingsScopeSentence } from "../SettingsScopeSentence";
+import { SettingsScope, settingsMachineChoice } from "../SettingsScope";
 import type { AgentSettingsView, AgentView } from "../../../store/types";
 import { AgentLogo } from "../../../ui/AgentLogo";
 import { Button } from "../../../ui/Button";
@@ -189,7 +189,8 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
   ].filter(Boolean).join(" · ");
   return (
     <View testID={`provider-detail-${id()}`}>
-      <ProviderBreadcrumb title={props.agent.name} back={showProviders} />
+      <ProviderBreadcrumb title={props.agent.name} back={showProviders}
+        machine={settingsMachineChoice() ? <SettingsScope bare machineTestID="providers-target" onMachineChange={showProviders} /> : undefined} />
       <Target entry={entries().provider}>
         <View class="min-h-14 flex-row items-center gap-3 pt-1">
           <View class="size-10 shrink-0 items-center justify-center rounded-(--radius-card) bg-surface-1">
@@ -314,6 +315,7 @@ function Overview() {
     <>
       <SettingsHeader
         title={t("settings.page.providers")}
+        titleTrailing={<SettingsScope machineTestID="providers-target" onMachineChange={showProviders} />}
         description={summary()}
         trailing={
           <>
@@ -324,7 +326,6 @@ function Overview() {
           </>
         }
       />
-      <SettingsScopeSentence machineTestID="providers-target" onMachineChange={showProviders} />
       <AgentMaintenanceRows envId={env()} />
       <Each of={populated()} key={(group) => group.id}>
         {(group) => (
@@ -376,13 +377,11 @@ export function ProvidersPage() {
     <View testID="settings-page-providers">
       <If when={providerPage().type === "add" || inline()} else={
         <If when={detail().length > 0} else={<><Overview /><HealthInterval /></>}>
-          <SettingsScopeSentence machineTestID="providers-target" onMachineChange={showProviders} />
           <Each of={detail()} key={(page) => page.agent.agentId}>
             {(page) => <Detail agent={page().agent} action={page().action} />}
           </Each>
         </If>
       }>
-        <SettingsScopeSentence machineTestID="providers-target" onMachineChange={showProviders} />
         <Target entry={rows.add}>
           <AddProvider inline={inline()} begin={addProvider} close={showProviders} created={selectProvider} />
         </Target>

@@ -9,6 +9,7 @@ import { isNarrow } from "../../ui/layout";
 import { Button } from "../../ui/Button";
 import { Dialog, DialogNotice } from "../../ui/Dialog";
 import { Markdown } from "../../ui/Markdown";
+import { busyStatus, errorStatus, StatusLine, type Status } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { dismissUpdateNotice, updateNoticeShown } from "./notice";
 import { skipText, updateFailure, updateMachineName } from "./presentation";
@@ -116,6 +117,17 @@ export function UpdateDialogHost() {
   const appInstallable = () => Boolean(appTarget() && updates().appCanInstall);
   const appManualUrl = () => (appTarget() && !updates().appCanInstall ? updates().appUrl : undefined);
   const canRun = () => !updateBusy() && (rows().length > 0 || appInstallable());
+  const checkStatus = (): Status | null => {
+    const view = updates();
+    if (view.loadingRelease || view.loadingApp) return busyStatus(t("updates.checking"), { testID: "updates-checking" });
+    const failures = [
+      view.releaseFailure && t("updates.checkFailed", { reason: updateFailure(view.releaseFailure) }),
+      view.appFailure && t("updates.appCheckFailed", { reason: updateFailure(view.appFailure) }),
+    ].filter((text): text is string => Boolean(text));
+    if (failures.length > 0) return errorStatus(failures.join(" "), { testID: "updates-check-failed" });
+    if (rows().length === 0 && !appTarget()) return { tone: "neutral", text: t("updates.current"), testID: "updates-current" };
+    return null;
+  };
   const close = () => {
     request.set(null);
     expanded.set(false);
@@ -162,15 +174,7 @@ export function UpdateDialogHost() {
         </View>
       }
     >
-      <If when={updates().loadingRelease || updates().loadingApp}>
-        <Txt size="small" tone="3" testID="updates-checking">{t("updates.checking")}</Txt>
-      </If>
-      <If when={updates().loadingRelease ? undefined : updates().releaseFailure}>
-        {(failure) => <Txt size="small" tone="destructive">{t("updates.checkFailed", { reason: updateFailure(failure()) })}</Txt>}
-      </If>
-      <If when={updates().loadingApp ? undefined : updates().appFailure}>
-        {(failure) => <Txt size="small" tone="destructive">{t("updates.appCheckFailed", { reason: updateFailure(failure()) })}</Txt>}
-      </If>
+      <StatusLine status={checkStatus()} />
       <If when={appTarget()}>
         {(version) => (
           <View class="gap-1.5" testID="updates-app-plan">
@@ -199,9 +203,7 @@ export function UpdateDialogHost() {
           </View>
         )}
       </If>
-      <If when={rows().length > 0} else={
-        <If when={!updates().loadingRelease && !updates().loadingApp && !updates().releaseFailure && !updates().appFailure && !appTarget()}><Txt tone="3" testID="updates-current">{t("updates.current")}</Txt></If>
-      }>
+      <If when={rows().length > 0}>
         <UpdatePlan rows={rows()} />
       </If>
       <If when={skipped().length > 0}>

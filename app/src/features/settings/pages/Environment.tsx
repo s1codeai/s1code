@@ -48,11 +48,9 @@ function LocalDetails() {
         entry={rows.restart}
         title={desktopText("settings.env.thisMac")}
         detail={
-          <View class="gap-0.5">
-            <View class="flex-row items-center gap-1.5">
-              <Glyph kind={connectionGlyph()} />
-              <Txt size="small" tone="3" lines={1} shrink testID="env-status">{connectionLine()}</Txt>
-            </View>
+          <View class="h-[18px] min-w-0 flex-row items-center gap-1">
+            <Glyph kind={connectionGlyph()} />
+            <Txt size="small" tone="3" lines={1} testID="env-status">{connectionLine()}</Txt>
             <UpdateSubtitle envId={LOCAL} version />
           </View>
         }

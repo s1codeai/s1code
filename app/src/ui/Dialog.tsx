@@ -71,7 +71,7 @@ export function DialogField(props: { label: string; hint?: string; testID?: stri
   );
 }
 
-export function DialogNotice(props: { tone: "error" | "neutral"; title?: string; testID?: string; children: JSX.Element }) {
+export function DialogNotice(props: { tone: "error" | "neutral"; title?: string; testID?: string; children?: JSX.Element }) {
   return (
     <View
       testID={props.testID}

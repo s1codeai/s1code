@@ -56,6 +56,11 @@ jobs:
             version="$base"
             nightly=false
           else
+            stable=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isPrerelease,isDraft -q '[.[] | select((.isPrerelease or .isDraft) | not)][0].tagName // ""')
+            if [[ -n "$stable" ]] && [[ "v$base" == "$stable" || "$(printf '%s\n' "${stable#v}" "$base" | sort -V | tail -n 1)" != "$base" ]]; then
+              echo "::error::Cargo.toml $base is not ahead of the latest release $stable, so its nightly would sort below it. Bump main to the next patch version."
+              exit 1
+            fi
             version="$base-nightly.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
             nightly=true
             last=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isPrerelease -q '[.[] | select(.isPrerelease)][0].tagName // ""')

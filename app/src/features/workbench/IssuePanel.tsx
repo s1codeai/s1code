@@ -1,4 +1,4 @@
-import { computed, openUrl, resource, Scroll, signal, View } from "nsh";
+import { computed, openUrl, resource, Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { openWebLink } from "../thread/open";
 import { task } from "../../lib/reactive";
@@ -12,6 +12,7 @@ import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
+import { showToast } from "../../ui/Toast";
 import { issueError, showIssues } from "../thread/Issues";
 
 const stateLabels: Partial<Record<string, () => string>> = {
@@ -84,15 +85,14 @@ export function IssuePanel(props: { thread: ThreadView; issue: ThreadIssueView }
   const query = computed(() => online() ? JSON.stringify([props.thread.envId, props.thread.threadId, props.issue.url]) : null);
   const data = resource(query, () => loadIssue(props.thread, props.issue));
   const detail = () => data()?.detail;
-  const error = signal<IssueFailure | null>(null);
+  const failed = (reason: IssueFailure) => showToast(() => issueError(reason), { tone: "error", key: "issue-state" });
   const changeState = task(async (state: IssueStateView) => {
     if (!online() || !detail()?.canSetState || props.thread.archived || state.name === detail()?.state.name) return;
-    error.set(null);
     try {
       const result = await setIssueState(props.thread, props.issue, state.name);
-      error.set(result.error ?? null);
+      if (result.error) failed(result.error);
     } catch {
-      error.set("failed");
+      failed("failed");
     } finally {
       data.refetch();
     }
@@ -111,7 +111,7 @@ export function IssuePanel(props: { thread: ThreadView; issue: ThreadIssueView }
           <Txt grow shrink size="small" lines={1} tone="3">{props.issue.key.scope} {props.issue.displayKey}</Txt>
           <IconButton icon="external" label={t("pr.openOnGitHub")} tip onPress={() => openWeb(props.issue.url)} />
           <IconButton icon="refresh" label={t("pr.refresh")} tip disabled={!online() || data.loading()}
-            onPress={() => { error.set(null); data.refetch(); }} />
+            onPress={() => data.refetch()} />
           <Menu label={t("issue.options")} align="end"
             trigger={<MenuIconTrigger icon="more" label={t("issue.options")} testID="issue-panel-options" />}>
             <MenuItem label={t("forge.viewAllIssues")} icon="arrow-right" testID="issue-view-all" onSelect={() => openForgePage("issues")} />
@@ -138,7 +138,6 @@ export function IssuePanel(props: { thread: ThreadView; issue: ThreadIssueView }
             </View>
           )}
         </If>
-        <If when={error()}>{(reason) => <Txt tone="destructive" size="small">{issueError(reason())}</Txt>}</If>
       </View>
       <If when={detail()} else={<View class="px-4 py-3"><Txt tone="3" size="small">{unavailable()}</Txt></View>}>
         {(live) => <IssueBody detail={live()} />}

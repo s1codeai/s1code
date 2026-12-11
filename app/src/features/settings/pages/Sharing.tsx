@@ -16,7 +16,7 @@ import {
 } from "../../../store/environments";
 import { environmentOf, LOCAL } from "../../../store/session";
 import { settingsTarget as targetEnv } from "../../environments/target";
-import { SettingsScopeSentence } from "../SettingsScopeSentence";
+import { SettingsScope } from "../SettingsScope";
 import type {
   AccessLevel,
   ActionResult,
@@ -53,11 +53,12 @@ import { TextField } from "../../../ui/TextField";
 import { Icon } from "../../../ui/Icon";
 import { Pressable } from "../../../ui/Pressable";
 import { Txt } from "../../../ui/Txt";
+import { errorStatus, StatusLine } from "../../../ui/Status";
 import { Row, settingText, Target } from "../rows";
 import { openAccount } from "../../environments/Account";
 import { signedIn, signIn, signInError } from "../../environments/accountState";
 import { refreshCloudEnvironments } from "../../environments/CloudRows";
-import { type LinkFailure, LinkFailureNotice } from "../../environments/TunnelUsage";
+import { type LinkFailure, linkFailureStatus, TunnelLimitNotice } from "../../environments/TunnelUsage";
 import { CopyButton } from "../../../shared/CopyButton";
 
 const rows = {
@@ -179,6 +180,7 @@ function CreateLinkDialog(props: { envId: string; onClose: () => void }) {
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
+      status={<StatusLine status={errorStatus(error(), { testID: "sharing-create-error" })} />}
       actions={
         <If when={link() === null}>
           <Button variant="solid" label={t("sharing.create")} busy={create.busy()} disabled={create.busy()} onPress={() => void create()} testID="sharing-create-link" />
@@ -212,9 +214,6 @@ function CreateLinkDialog(props: { envId: string; onClose: () => void }) {
             />
             <Txt size="small" tone="3">{access() === "readOnly" ? t("sharing.access.readOnlyHint") : t("sharing.access.standardHint")}</Txt>
           </View>
-          <If when={error()}>
-            {(message) => <Txt size="small" tone="destructive" testID="sharing-create-error">{message()}</Txt>}
-          </If>
         </View>
       }>
         {(issuedLink) => (
@@ -371,8 +370,9 @@ function ConnectRows(props: { envId: string; host: ConnectHostState }) {
         entry={rows.connect}
         title={t("connect.title")}
         description={description()}
+        status={linkFailureStatus(props.host.failure(), { testID: "sharing-connect-error" })}
         leading={<Glyph kind={glyph()} />}
-        detail={<LinkFailureNotice failure={props.host.failure()} onManage={openAccount} testID="sharing-connect-error" />}
+        detail={<TunnelLimitNotice failure={props.host.failure()} onManage={openAccount} />}
         testID="sharing-connect-state"
       >
         <If when={current() && !current()?.error ? current() : undefined}>
@@ -534,8 +534,7 @@ export function SharingPage() {
   };
   return (
     <View testID="settings-page-sharing">
-      <SettingsHeader title={t("settings.page.sharing")} />
-      <SettingsScopeSentence machineTestID="sharing-target" />
+      <SettingsHeader title={t("settings.page.sharing")} titleTrailing={<SettingsScope machineTestID="sharing-target" />} />
       <If when={current()} else={<SettingGroup><Row entry={rows.target} title={access.loading() ? t("sharing.loading") : failureText(null)} /></SettingGroup>}>
         {(view) => (
           <If when={!view().error} else={

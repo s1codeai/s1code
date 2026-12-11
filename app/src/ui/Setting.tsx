@@ -1,13 +1,19 @@
 import { View, type JSX, type ViewRef } from "nsh";
+import { t } from "nsh/i18n";
 import { isNarrow } from "./layout";
+import { StatusLine, type Status } from "./Status";
 import { Txt } from "./Txt";
+
+export function TitleSeparator() {
+  return <Txt tone="4">{t("settings.scope.separator")}</Txt>;
+}
 
 export function SettingsHeader(props: { title?: string; description?: string; titleTrailing?: JSX.Element; trailing?: JSX.Element }) {
   return (
     <View class="flex-row flex-wrap items-start gap-x-3 gap-y-2">
       <View class="min-w-[180px] flex-1">
         <If when={props.title || props.titleTrailing}>
-          <View class={props.titleTrailing ? "h-7 flex-row items-center gap-2" : "h-7 justify-center"}>
+          <View class="h-7 min-w-0 flex-row items-center gap-2">
             <If when={props.title}>
               {(title) => <Txt size="heading" weight="medium" lines={1}>{title()}</Txt>}
             </If>
@@ -50,6 +56,7 @@ export function SettingCard(props: { children: JSX.Element; testID?: string }) {
 export type SettingRowProps = {
   title: string;
   description?: string;
+  status?: Status | null;
   detail?: JSX.Element;
   leading?: JSX.Element;
   top?: boolean;
@@ -86,13 +93,7 @@ export function SettingRow(props: SettingRowProps) {
           <If when={props.editor} else={<Txt lines={isNarrow() ? undefined : 1}>{props.title}</Txt>}>
             {(editor) => editor()}
           </If>
-          <If when={props.description}>
-            {(text) => (
-              <Txt size="small" tone="3" lines={isNarrow() ? undefined : 1}>
-                {text()}
-              </Txt>
-            )}
-          </If>
+          <StatusLine status={props.status} hint={props.description} multiline={isNarrow()} />
           {props.detail}
         </View>
         <If when={props.children}>
@@ -114,17 +115,28 @@ export function SettingBlock(props: { children: JSX.Element; testID?: string }) 
   );
 }
 
-export function SettingHeroRow(props: { title: string; description: string; leading: JSX.Element; children?: JSX.Element }) {
+export function SettingHeroRow(props: {
+  title: string;
+  titleTrailing?: JSX.Element;
+  description: string;
+  status?: Status | null;
+  leading: JSX.Element;
+  testID?: string;
+  children?: JSX.Element;
+}) {
   return (
-    <View class="mx-3 flex-row items-center gap-3 border-t border-line-1 py-3.5">
+    <View testID={props.testID} class="mx-3 flex-row items-center gap-3 border-t border-line-1 py-3.5">
       {props.leading}
       <View class="min-w-0 flex-1 gap-0.5">
-        <Txt weight="medium" lines={1}>{props.title}</Txt>
-        <Txt size="small" tone="3" lines={1}>
-          {props.description}
-        </Txt>
+        <View class="min-w-0 flex-row items-center gap-2">
+          <Txt weight="medium" lines={1} shrink>{props.title}</Txt>
+          {props.titleTrailing}
+        </View>
+        <StatusLine status={props.status} hint={props.description} />
       </View>
-      {props.children}
+      <If when={props.children}>
+        <View class="shrink-0 flex-row items-center gap-1.5">{props.children}</View>
+      </If>
     </View>
   );
 }

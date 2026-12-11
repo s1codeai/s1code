@@ -714,6 +714,10 @@ pub fn install_app_updater(
     maybe_auto_restart_bundled();
 }
 
+pub fn newer_than_app(version: &str) -> bool {
+    core::behind(VERSION, version)
+}
+
 pub fn set_channel(channel: UpdateChannel) -> ActionResult {
     let target: s1_protocol::update::ReleaseChannel = channel.into();
     let changed_channel = FLEET.with_borrow_mut(|fleet| {

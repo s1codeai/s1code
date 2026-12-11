@@ -10,6 +10,7 @@ import { SettingGroup, SettingRow } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
+import { warningStatus } from "../../../ui/Status";
 import { showToast } from "../../../ui/Toast";
 import { persist } from "../../../shared/feedback";
 import { settingText, Target } from "../rows";
@@ -20,9 +21,13 @@ export const cleanupEntry = settingText("worktree.cleanup.label", {
 
 type RetentionUnit = "days" | "budget";
 
-const retentionUnits: Record<RetentionUnit, { max: number; fallback: number; hint: () => string; invalid: () => string }> = {
-  days: { max: 3650, fallback: 8, hint: () => t("worktree.cleanup.daysHint"), invalid: () => t("worktree.cleanup.invalidDays") },
-  budget: { max: 1_000_000, fallback: 20, hint: () => t("worktree.budget.hint"), invalid: () => t("worktree.budget.invalid") },
+const retentionUnits: Record<RetentionUnit, { max: number; fallback: number; hint: () => string; offHint: () => string; invalid: () => string }> = {
+  days: {
+    max: 3650, fallback: 8, hint: () => t("worktree.cleanup.daysHint"), offHint: () => t("worktree.cleanup.daysOffHint"), invalid: () => t("worktree.cleanup.invalidDays"),
+  },
+  budget: {
+    max: 1_000_000, fallback: 20, hint: () => t("worktree.budget.hint"), offHint: () => t("worktree.budget.offHint"), invalid: () => t("worktree.budget.invalid"),
+  },
 };
 
 function RetentionRule(props: {
@@ -56,7 +61,7 @@ function RetentionRule(props: {
     persist(pending);
   };
   return (
-    <SettingRow title={props.label} description={enabled() ? unit().hint() : undefined}>
+    <SettingRow title={props.label} description={enabled() ? unit().hint() : unit().offHint()}>
       <If when={enabled()} else={<Txt size="small" tone="3">{t("worktree.cleanup.off")}</Txt>}>
         <TextField testID={props.fieldTestID}
           width="small" label={props.label} value={String(props.value ?? unit().fallback)} placeholder=""
@@ -105,8 +110,8 @@ export function CleanupRules(props: { envId: string; busy: boolean; run: () => v
         <Switch label={t("worktree.cleanup.onUnchanged")} disabled={disabled()}
           checked={rules().unchanged} onChange={(unchanged) => persist(saveWorktreeCleanup(props.envId, { unchanged }))} />
       </SettingRow>
-      <SettingRow title={t("worktree.cleanup.keepWhen")}
-        description={rules().keepWhen === "trackedChanges" ? t("worktree.cleanup.trackedHint") : undefined}>
+      <SettingRow title={t("worktree.cleanup.keepWhen")} description={t("worktree.cleanup.keepWhenHint")}
+        status={rules().keepWhen === "trackedChanges" ? warningStatus(t("worktree.cleanup.trackedHint")) : null}>
         <Select<WorktreeKeepWhen> value={rules().keepWhen} label={t("worktree.cleanup.keepWhen")} disabled={disabled()}
           options={[
             { value: "anyLocalFiles", label: t("worktree.cleanup.anyFiles") },

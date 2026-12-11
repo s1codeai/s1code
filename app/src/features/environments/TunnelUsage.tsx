@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { failureText } from "../../shared/failures";
 import type { FailureCode } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { errorStatus, type Status } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 
 export function TunnelUsage(props: { used: number; limit: number }) {
@@ -28,14 +29,14 @@ export function TunnelUsage(props: { used: number; limit: number }) {
 
 export type LinkFailure = { code: FailureCode | null };
 
-export function LinkFailureNotice(props: { failure: LinkFailure | null; onManage: () => void; testID: string }) {
+export function linkFailureStatus(failure: LinkFailure | null, options: { testID: string }): Status | null {
+  return failure && failure.code !== "tunnelLimit" ? errorStatus(failureText(failure.code), options) : null;
+}
+
+export function TunnelLimitNotice(props: { failure: LinkFailure | null; onManage: () => void }) {
   return (
-    <If when={props.failure}>
-      {(failure) => (
-        <If when={failure().code === "tunnelLimit"} else={<Txt size="small" tone="destructive" testID={props.testID}>{failureText(failure().code)}</Txt>}>
-          <TunnelLimitAlert onManage={props.onManage} />
-        </If>
-      )}
+    <If when={props.failure?.code === "tunnelLimit"}>
+      <TunnelLimitAlert onManage={props.onManage} />
     </If>
   );
 }
