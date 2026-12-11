@@ -38,6 +38,15 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "pull-request-watch-task",
+        pattern: r#"format!\(\s*"pull-request-watch:"#,
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/pull_request.rs"],
+        fix: "derive the monitor through ThreadPullRequestLink::watch_task",
+    },
+    Home {
         name: "project-grouping",
         pattern: r"\bfn build_project_groups\b",
         scan: &["crates", "app/ext/s1-native/src"],

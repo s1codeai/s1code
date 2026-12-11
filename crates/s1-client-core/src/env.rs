@@ -352,6 +352,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn pending_background_includes_only_visible_watches_after_the_turn() {
+        use s1_protocol::pull_request::{PullRequestWatchHold, ThreadPullRequestLinkSource};
+        let mut thread = thread("parent", None, 0);
+        thread.pull_requests.push(serde_json::from_value(serde_json::json!({
+            "host":"GitHub.com", "repository":"Org/Repo","number":42,"url":"url","source":"manual","linked_at":"now",
+            "watch":{"started_at":"now","failed_checks":[],"passed":false,"remarks_through":"now","remark_ids":[],
+            "conflicting":false,"wakes":0}
+        })).unwrap());
+        let pending =
+            |thread: &ThreadSummary| crate::background::pending(thread, ThreadStatus::Completed);
+        assert!(crate::background::pending(&thread, ThreadStatus::Running).is_empty());
+        let work = pending(&thread);
+        assert_eq!(work.len(), 1);
+        assert_eq!(work[0].task_id, "pull-request-watch:github.com/org/repo#42");
+        assert_eq!(work[0].pull_request_number, Some(42));
+        assert!(work[0].label.is_none() && work[0].holds());
+        thread.pull_requests[0]
+            .watch
+            .as_mut()
+            .unwrap()
+            .checks_pending = Some(false);
+        assert!(!crate::background::waiting(&pending(&thread)));
+        thread.pull_requests[0].watch.as_mut().unwrap().until = Some(PullRequestWatchHold::Merged);
+        assert!(crate::background::waiting(&pending(&thread)));
+        thread.pull_requests[0].watch.as_mut().unwrap().until = None;
+        thread.pull_requests[0].snapshot = Some(
+            serde_json::from_value(serde_json::json!({
+                "state":"merged", "title":"PR", "head_branch":"topic", "base_branch":"main",
+                "is_draft":false, "synced_at":"now"
+            }))
+            .unwrap(),
+        );
+        assert!(crate::background::waiting(&pending(&thread)));
+        thread.pull_requests[0].source = ThreadPullRequestLinkSource::StackDismissed;
+        assert!(pending(&thread).is_empty());
+    }
+
     fn permission(id: &str, thread: &str) -> PendingPermission {
         PendingPermission {
             request_id: RequestId::from_raw(id),

@@ -2,6 +2,7 @@ use super::*;
 
 impl Store {
     pub fn reconcile(&self, at: Timestamp) -> StoreResult<RecoveryReport> {
+        self.release_background_on_restart()?;
         let mut report = RecoveryReport::default();
         let threads: Vec<ThreadId> = {
             let conn = self.conn.locked();

@@ -92,6 +92,29 @@ fn driver(log: Log) -> DriverHandle {
         while let Some(command) = rx.recv().await {
             log.lock().unwrap().push(command.clone());
             match command {
+                DriverCommand::Prompt { text, .. }
+                    if text == "monitor" || text == "monitor-exit" =>
+                {
+                    let _ = tx.send(DriverEvent::BackgroundTasks(vec![
+                        s1_provider::BackgroundTask {
+                            task_id: "m1".into(),
+                            kind: s1_protocol::task::BackgroundKind::Monitor,
+                            description: Some("CI".into()),
+                            command: None,
+                            auto_awaited: false,
+                        },
+                    ]));
+                    let _ = tx.send(ended(StopReason::EndTurn));
+                    if text == "monitor-exit" {
+                        let _ = tx.send(DriverEvent::Exited {
+                            detail: "driver exited".into(),
+                        });
+                        break;
+                    }
+                }
+                DriverCommand::Interrupt => {
+                    let _ = tx.send(DriverEvent::BackgroundTasks(vec![]));
+                }
                 DriverCommand::Prompt { text, .. } if text.starts_with("background") => {
                     let wake = (text == "background-wake")
                         .then(|| {
@@ -142,7 +165,12 @@ fn driver(log: Log) -> DriverHandle {
                     .into_iter()
                     .chain(wake)
                     {
+                        let hold = text == "background-held"
+                            && matches!(event, DriverEvent::TurnEnded { .. });
                         let _ = tx.send(event);
+                        if hold {
+                            break;
+                        }
                     }
                 }
                 DriverCommand::Prompt { text, .. } if text.starts_with("delegate") => {
@@ -482,11 +510,17 @@ async fn a_background_subagent_settles_its_row_after_the_parent_turn() {
     };
     let mut rows = Vec::new();
     let mut parent_ended = false;
+    let mut background = Vec::new();
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(10), h.events.recv())
             .await
             .expect("timed out")
             .expect("closed");
+        if let Some(EnvEvent::ThreadUpserted { thread }) = frame.env_event()
+            && thread.thread_id == parent
+        {
+            background.extend(thread.background);
+        }
         let Some((id, event)) = frame.thread_event() else {
             continue;
         };
@@ -506,6 +540,14 @@ async fn a_background_subagent_settles_its_row_after_the_parent_turn() {
     }
     let (after_turn, last) = rows.last().unwrap().clone();
     assert!(after_turn);
+    assert!(
+        background
+            .iter()
+            .any(|work| work.label.as_deref() == Some("Reviewer")
+                && work.child_thread_id == Some(h.child().thread_id)
+                && work.started_at.is_some())
+    );
+    assert!(h.store.thread(&parent).unwrap().background.is_empty());
     assert_eq!(
         last,
         (
@@ -558,4 +600,118 @@ async fn a_wake_after_background_work_runs_as_its_own_turn() {
     );
     let summary = h.store.thread(&parent).unwrap();
     assert_eq!(summary.status, s1_protocol::model::ThreadStatus::Completed);
+}
+
+#[tokio::test]
+async fn recovery_delivers_lost_background_work_only_to_the_next_provider_turn() {
+    for restart in [false, true] {
+        let mut h = harness().await;
+        let id = h.thread.clone();
+        h.send(&id, if restart { "monitor" } else { "monitor-exit" })
+            .await;
+        h.until_turn_ends(&id).await;
+        if restart {
+            h.store.reconcile(1234).unwrap();
+        } else {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while let Some(frame) = h.events.recv().await {
+                    if matches!(frame.env_event(), Some(EnvEvent::ThreadUpserted{thread}) if thread.thread_id == id && thread.background.is_empty()) {break}
+                }
+            }).await.unwrap();
+        }
+        assert!(h.store.thread(&id).unwrap().background.is_empty());
+        h.send(&id, "continue").await;
+        h.until_turn_ends(&id).await;
+        h.send(&id, "again").await;
+        h.until_turn_ends(&id).await;
+        let cause = if restart {
+            "the T3 server restarted"
+        } else {
+            "the agent runtime process exited"
+        };
+        let expected = format!(
+            "Note: {cause}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:\n- monitor: CI (id m1)\n\ncontinue"
+        );
+        let log = h.log.lock().unwrap();
+        assert!(
+            log.iter()
+                .any(|cmd| matches!(cmd, DriverCommand::Prompt{text,..} if text == &expected)),
+            "{log:?}"
+        );
+        assert!(
+            log.iter()
+                .any(|cmd| matches!(cmd, DriverCommand::Prompt{text,..} if text == "again"))
+        );
+    }
+}
+
+#[tokio::test]
+async fn stop_forwards_an_idle_interrupt_and_removes_the_monitor() {
+    let mut h = harness().await;
+    let id = h.thread.clone();
+    h.send(&id, "monitor").await;
+    h.until_turn_ends(&id).await;
+    assert_eq!(h.store.thread(&id).unwrap().background[0].task_id, "m1");
+    h.client
+        .request::<s1_protocol::ops::RunCancel>(&s1_protocol::ops::ThreadRef {
+            thread_id: id.clone(),
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(frame) = h.events.recv().await {
+            if matches!(frame.env_event(), Some(EnvEvent::ThreadUpserted{thread}) if thread.thread_id == id && thread.background.is_empty()) { break }
+        }
+    }).await.unwrap();
+    assert!(
+        h.log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|cmd| matches!(cmd, DriverCommand::Interrupt))
+    );
+}
+
+#[tokio::test]
+async fn stop_after_the_parent_turn_cancels_the_native_child() {
+    let mut h = harness().await;
+    let parent = h.thread.clone();
+    h.send(&parent, "background-held").await;
+    h.until_turn_ends(&parent).await;
+    let child = h.child().thread_id;
+    let summary = h.store.thread(&parent).unwrap();
+    assert!(
+        summary
+            .background
+            .iter()
+            .any(|work| work.child_thread_id.as_ref() == Some(&child))
+    );
+    h.client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: child.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    h.client
+        .request::<s1_protocol::ops::RunCancel>(&s1_protocol::ops::ThreadRef {
+            thread_id: parent.clone(),
+        })
+        .await
+        .unwrap();
+    h.until_turn_ends(&child).await;
+    assert_eq!(
+        h.store.runs(&child).unwrap().last().unwrap().stop_reason,
+        Some(StopReason::Cancelled)
+    );
+    assert!(h.store.thread(&parent).unwrap().background.is_empty());
+    h.send(&parent, "again").await;
+    h.until_turn_ends(&parent).await;
+    assert!(
+        h.log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|cmd| matches!(cmd,DriverCommand::Prompt{text,..} if text=="again"))
+    );
 }

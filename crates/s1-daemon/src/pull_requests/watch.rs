@@ -468,6 +468,19 @@ fn command_targets(args: &[String], key: &ThreadPullRequestKey, branch: bool) ->
 }
 
 impl Engine {
+    pub(crate) fn stop_pull_request_watches(&self, thread: &ThreadId) -> Result<(), RpcError> {
+        let (_, updated) = self.store().update_pull_requests(thread, |thread| {
+            for link in &mut thread.pull_requests {
+                end_watch(link);
+            }
+        })?;
+        if let Some(updated) = updated {
+            self.hub().thread_upserted(&updated);
+            self.pr_watches.refresh();
+        }
+        Ok(())
+    }
+
     pub(crate) fn set_pull_request_watch(
         &self,
         thread: &ThreadId,
@@ -494,6 +507,12 @@ impl Engine {
             self.pr_watches.refresh();
         }
         Ok(result)
+    }
+}
+
+fn end_watch(link: &mut ThreadPullRequestLink) {
+    if let Some(watch) = link.watch.take() {
+        link.ended_watch = Some(watch);
     }
 }
 
@@ -526,10 +545,7 @@ fn change_watch(
             .then(|| CHECKS_ALREADY_PASSED.into()));
     if !watching || ended.is_some() {
         if let Some(index) = index {
-            let link = &mut thread.pull_requests[index];
-            if let Some(watch) = link.watch.take() {
-                link.ended_watch = Some(watch);
-            }
+            end_watch(&mut thread.pull_requests[index]);
         }
         return Ok(WatchPullRequestResult {
             identity,
@@ -654,5 +670,15 @@ mod tests {
         for (link, check) in saved.iter().zip(["build-1", "build-2"]) {
             assert_eq!(link.watch.as_ref().unwrap().failed_checks, [check]);
         }
+        engine.stop_run(&thread).unwrap();
+        apply(&engine, &thread, batch()).unwrap();
+        let stopped = store.thread(&thread).unwrap();
+        assert!(stopped.pending_background(false).is_empty());
+        assert!(
+            stopped
+                .pull_requests
+                .iter()
+                .all(|link| link.ended_watch.is_some())
+        );
     }
 }

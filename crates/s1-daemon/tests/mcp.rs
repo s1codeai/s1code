@@ -357,6 +357,15 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
     .await;
     let task_id = started["taskId"].as_str().unwrap().to_owned();
     let child_id = started["childThreadId"].as_str().unwrap().to_owned();
+    assert!(
+        h.engine
+            .store()
+            .thread(&h.thread.thread_id)
+            .unwrap()
+            .background
+            .iter()
+            .any(|work| work.task_id == task_id)
+    );
     assert_eq!(started["workState"], "working");
     assert_eq!(
         started["next"],
@@ -383,6 +392,13 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
     })
     .await;
     let row = h.engine.store().task(&task_key).unwrap().unwrap();
+    assert!(
+        store
+            .thread(&h.thread.thread_id)
+            .unwrap()
+            .background
+            .is_empty()
+    );
     assert_eq!(row.status, DelegationStatus::Completed);
     assert!(row.summary.is_some());
     let result = std::iter::from_fn(|| events.try_recv().ok())
@@ -1746,4 +1762,52 @@ async fn acp_stdio_bridge_talks_to_the_thread_endpoint() {
     }
     drop(input);
     assert!(process.wait().await.unwrap().success());
+}
+
+#[tokio::test]
+async fn thread_tools_agree_on_stored_background_work() {
+    let h = harness().await;
+    h.engine
+        .store()
+        .start_turn(
+            &h.thread.thread_id,
+            &TurnId::new(),
+            TurnTrigger::User,
+            now_ms(),
+        )
+        .unwrap();
+    let id = sibling(&h).thread_id;
+    let token = token(&h);
+    h.engine
+        .store()
+        .set_background(
+            &id,
+            &[serde_json::from_value(json!({
+                "task_id":"task-a", "kind":"subagent", "child_thread_id":"child", "label":"Test"
+            }))
+            .unwrap()],
+        )
+        .unwrap();
+    let listed = call(
+        &h,
+        &token,
+        "s1_thread_list",
+        json!({"statuses":["waiting"]}),
+    )
+    .await;
+    assert_eq!(listed["threads"][0]["threadId"], id.as_str());
+    let read = call(&h, &token, "s1_thread_read", json!({"threadId":id})).await;
+    assert_eq!(read["thread"]["status"], "waiting");
+    assert_eq!(
+        read["thread"]["pendingBackgroundTasks"][0]["taskId"],
+        "task-a"
+    );
+    let settle = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({"threadId":id,"action":"settle"}),
+    )
+    .await;
+    assert!(settle.to_string().contains("background agents"), "{settle}");
 }

@@ -225,11 +225,10 @@ fn settle_blocker(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Option<
             "Thread {id} has a queued message. Send it or remove it from the queue before settling."
         )));
     }
-    if engine
-        .mcp()
-        .rosters
-        .get(id)
-        .is_some_and(|roster| roster.holds())
+    if thread
+        .pending_background(false)
+        .iter()
+        .any(s1_protocol::task::BackgroundWork::holds)
     {
         return Ok(Some(format!(
             "Thread {id} is still running background agents or commands, and settling would end them. Wait for them to finish, or press Stop, then settle."
@@ -587,7 +586,13 @@ fn settle_when_done(
         return Ok(Some(()));
     }
     let current = engine.store().thread(thread)?;
-    if current.updated_at < requested_at || settle_blocker(engine, &current)?.is_some() {
+    if current.updated_at < requested_at
+        || current
+            .pull_requests
+            .iter()
+            .any(|link| link.watch_task().is_some())
+        || settle_blocker(engine, &current)?.is_some()
+    {
         return Ok(Some(()));
     }
     let organization = settled(current.organization.clone(), engine.clock().now_ms());

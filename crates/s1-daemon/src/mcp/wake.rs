@@ -75,9 +75,11 @@ fn final_message(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String
         }))
 }
 
-pub(super) fn publish_result(engine: &Engine, child: &ThreadId) -> StoreResult<()> {
-    let thread = engine.store().thread(child)?;
-    engine.hub().thread_upserted(&thread);
+pub(super) fn publish_result(engine: &Engine, task: &DelegatedTask) -> StoreResult<()> {
+    engine.publish_background(&task.parent_thread_id);
+    if let Some(child) = &task.child_thread_id {
+        engine.hub().thread_upserted(&engine.store().thread(child)?);
+    }
     Ok(())
 }
 
@@ -109,7 +111,7 @@ async fn settle_child(engine: &Engine, thread: &ThreadId, stop: StopReason) -> S
         },
         now_ms(),
     )?;
-    publish_result(engine, thread)?;
+    publish_result(engine, &task)?;
     deliver(engine, &task.parent_thread_id).await
 }
 

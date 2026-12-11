@@ -124,6 +124,7 @@ impl Engine {
 
     pub fn stop_run(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
         self.interrupt(thread_id);
+        self.stop_pull_request_watches(thread_id)?;
         crate::mcp::delegation::stop_children(
             self,
             thread_id,

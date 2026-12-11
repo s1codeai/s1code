@@ -87,8 +87,48 @@ pub struct BackgroundWork {
 }
 
 impl BackgroundWork {
+    pub fn subagent(
+        task_id: String,
+        child: Option<crate::ids::ThreadId>,
+        title: String,
+        started_at: crate::model::Timestamp,
+    ) -> Self {
+        Self {
+            task_id,
+            kind: BackgroundKind::Subagent,
+            label: (!title.trim().is_empty()).then_some(title),
+            command: None,
+            progress: None,
+            child_thread_id: child,
+            pull_request_number: None,
+            started_at: Some(started_at),
+            awaited: false,
+        }
+    }
+
     pub fn holds(&self) -> bool {
         self.awaited || self.kind.always_holds()
+    }
+}
+
+impl crate::model::ThreadSummary {
+    pub fn pending_background(&self, active: bool) -> Vec<BackgroundWork> {
+        if active {
+            return Vec::new();
+        }
+        let mut work = self.background.clone();
+        for watch in self
+            .pull_requests
+            .iter()
+            .filter_map(crate::pull_request::ThreadPullRequestLink::watch_task)
+        {
+            if let Some(task) = work.iter_mut().find(|task| task.task_id == watch.task_id) {
+                *task = watch;
+            } else {
+                work.push(watch);
+            }
+        }
+        work
     }
 }
 

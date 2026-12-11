@@ -713,7 +713,6 @@ impl Session {
 
     fn fail_hard(&mut self, detail: String) -> Flow {
         self.withdraw_pending();
-        self.cancel_subagents();
         if let Some(mut turn) = self.turn.take() {
             let mut out = Vec::new();
             turn.finish(
@@ -727,11 +726,21 @@ impl Session {
             }
         }
         self.events.exited(detail);
+        self.cancel_subagents();
         Flow::Stop
     }
 
     fn on_interrupt(&mut self) {
         let Some(turn) = self.turn.as_mut() else {
+            if self.holds_background() {
+                if let Some(process) = self.process.as_mut() {
+                    process.close();
+                }
+                self.cancel_subagents();
+                if self.background.clear() {
+                    self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
+                }
+            }
             return;
         };
         if turn.interrupted {
@@ -812,7 +821,7 @@ impl Session {
     }
 
     fn holds_background(&self) -> bool {
-        !self.subagents.is_empty() || !self.background.tasks().is_empty()
+        !self.subagents.is_empty() || self.background.holds()
     }
 
     fn on_idle(&mut self, epoch: u64) {
@@ -896,8 +905,11 @@ impl Session {
             return Flow::Continue;
         };
         self.stop_tails();
-        self.cancel_subagents();
         if process.closing {
+            self.cancel_subagents();
+            if self.background.clear() {
+                self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
+            }
             self.withdraw_pending();
             if self.turn.is_some() {
                 self.finish_turn(StopReason::Cancelled, None, Usage::default());
@@ -996,6 +1008,19 @@ impl Session {
         let subtype = str_of(request, "subtype").unwrap_or_default();
         match subtype {
             "can_use_tool" => self.on_can_use_tool(&id, request, line),
+            "hook_callback" if str_of(request, "callback_id") == Some(crate::wire::STOP_HOOK) => {
+                if request
+                    .pointer("/input/hook_event_name")
+                    .and_then(Value::as_str)
+                    == Some("Stop")
+                    && let Some(crons) = request
+                        .pointer("/input/session_crons")
+                        .and_then(Value::as_array)
+                {
+                    self.background.session_crons = !crons.is_empty();
+                }
+                self.write(crate::wire::success_response(&id, serde_json::json!({})));
+            }
             "hook_callback" => self.write(error_response(
                 &id,
                 &format!(
@@ -1040,18 +1065,22 @@ impl Session {
         }
         let kind = str_of(frame, "type").unwrap_or_default();
         let subtype = str_of(frame, "subtype").unwrap_or_default();
-        if kind == "assistant" {
-            self.background.on_assistant(frame);
+        if self.turn.is_none() && self.process.as_ref().is_some_and(|process| process.closing) {
+            return;
+        }
+        if self.background.observe(
+            kind,
+            frame,
+            self.turn.is_none(),
+            s1_protocol::model::now_ms(),
+        ) {
+            self.events
+                .emit(DriverEvent::BackgroundTasks(self.background.published()));
         }
         if kind == "rate_limit_event"
             && let Some(limits) = crate::limits::usage_limits(frame, s1_protocol::model::now_ms())
         {
             self.events.emit(DriverEvent::Limits(limits));
-        }
-        if kind == "system" && self.background.on_system(frame) {
-            self.events.emit(DriverEvent::BackgroundTasks(
-                self.background.tasks().to_vec(),
-            ));
         }
         if kind == "system" {
             if let Some(mode) = str_of(frame, "permissionMode")
