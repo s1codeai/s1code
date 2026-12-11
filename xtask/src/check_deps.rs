@@ -11,6 +11,8 @@ use serde::Deserialize;
 use crate::source::relative;
 
 const MANIFESTS: [&str; 2] = ["Cargo.toml", "app/ext/s1-native/Cargo.toml"];
+const APP_MANIFEST: &str = "app/nsh.json";
+const APP_LOCK: &str = "app/nsh.lock";
 
 use Kind::Normal;
 
@@ -264,7 +266,7 @@ fn metadata(root: &Path, manifest: &str) -> Result<Metadata> {
         .with_context(|| format!("parsing `cargo metadata` output for {manifest}"))
 }
 
-fn lint_table(root: &Path, manifest: &str, path: &[&str]) -> Result<toml::Value> {
+fn manifest_value(root: &Path, manifest: &str, path: &[&str]) -> Result<toml::Value> {
     let text =
         fs::read_to_string(root.join(manifest)).with_context(|| format!("reading {manifest}"))?;
     let mut value: toml::Value =
@@ -280,14 +282,75 @@ fn lint_table(root: &Path, manifest: &str, path: &[&str]) -> Result<toml::Value>
 
 fn lint_tables(root: &Path) -> Result<Vec<String>> {
     let [workspace, native] = MANIFESTS;
-    let shared = lint_table(root, workspace, &["workspace", "lints"])?;
-    let copied = lint_table(root, native, &["lints"])?;
+    let shared = manifest_value(root, workspace, &["workspace", "lints"])?;
+    let copied = manifest_value(root, native, &["lints"])?;
     if shared == copied {
         return Ok(Vec::new());
     }
     Ok(vec![format!(
         "{native}: [lints] differs from [workspace.lints] in {workspace}. The native crate builds outside the workspace, so copy the table verbatim."
     )])
+}
+
+fn text(value: &toml::Value, manifest: &str, path: &str) -> Result<String> {
+    value
+        .as_str()
+        .map(str::to_owned)
+        .with_context(|| format!("{manifest} {path} is not a string"))
+}
+
+fn app_versions(root: &Path) -> Result<[(&'static str, String); 2]> {
+    let read = |file: &str| -> Result<serde_json::Value> {
+        let text =
+            fs::read_to_string(root.join(file)).with_context(|| format!("reading {file}"))?;
+        serde_json::from_str(&text).with_context(|| format!("parsing {file}"))
+    };
+    let manifest = read(APP_MANIFEST)?;
+    let app = manifest["version"]
+        .as_str()
+        .with_context(|| format!("{APP_MANIFEST} has no version"))?;
+    let lock = read(APP_LOCK)?;
+    let native = lock["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|package| package["name"] == "s1-native")
+        .and_then(|package| package["version"].as_str())
+        .with_context(|| format!("{APP_LOCK} has no s1-native package version"))?;
+    Ok([
+        (APP_MANIFEST, app.to_owned()),
+        (APP_LOCK, native.to_owned()),
+    ])
+}
+
+pub fn version_problems(release: &str, found: &[(&str, String)]) -> Vec<String> {
+    found
+        .iter()
+        .filter(|(_, version)| version != release)
+        .map(|(file, version)| {
+            format!(
+                "{file}: version {version} differs from {release} in Cargo.toml [workspace.package]. Bump every release version together: tags must match it and nightlies are named after it (docs/DEV-WORKFLOW.md)."
+            )
+        })
+        .collect()
+}
+
+fn versions(root: &Path) -> Result<(String, Vec<String>)> {
+    let [workspace, native] = MANIFESTS;
+    let release = text(
+        &manifest_value(root, workspace, &["workspace", "package", "version"])?,
+        workspace,
+        "[workspace.package] version",
+    )?;
+    let native_version = text(
+        &manifest_value(root, native, &["package", "version"])?,
+        native,
+        "[package] version",
+    )?;
+    let mut found = vec![(native, native_version)];
+    found.extend(app_versions(root)?);
+    let problems = version_problems(&release, &found);
+    Ok((release, problems))
 }
 
 pub fn run(root: &Path) -> Result<bool> {
@@ -297,12 +360,14 @@ pub fn run(root: &Path) -> Result<bool> {
     }
     let mut problems = problems(&graph, ALLOWED);
     problems.extend(lint_tables(root)?);
+    let (release, version_problems) = versions(root)?;
+    problems.extend(version_problems);
     for problem in &problems {
         eprintln!("{problem}");
     }
     if problems.is_empty() {
         println!(
-            "check-deps: {} crate(s) and {} internal edge(s) match {TABLE}; both manifests share one lint table",
+            "check-deps: {} crate(s) and {} internal edge(s) match {TABLE}; both manifests share one lint table and release version {release}",
             graph.crates.len(),
             graph.edges.len()
         );
@@ -320,7 +385,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{ALLOWED, Edge, Graph, Kind, Metadata, problems};
+    use super::{ALLOWED, Edge, Graph, Kind, Metadata, problems, version_problems};
 
     fn edge(from: &str, to: &str, kind: Kind) -> Edge {
         Edge {
@@ -473,6 +538,21 @@ mod tests {
                 .iter()
                 .all(|edge| edge.manifest == "app/ext/s1-native/Cargo.toml")
         );
+    }
+
+    #[test]
+    fn release_versions_must_all_match_the_workspace() {
+        let same = [("app/nsh.json", "0.1.2".to_owned())];
+        assert!(version_problems("0.1.2", &same).is_empty());
+        let stale = [
+            ("app/ext/s1-native/Cargo.toml", "0.1.2".to_owned()),
+            ("app/nsh.json", "0.1.1".to_owned()),
+        ];
+        let found = version_problems("0.1.2", &stale);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].starts_with(
+            "app/nsh.json: version 0.1.1 differs from 0.1.2 in Cargo.toml [workspace.package]."
+        ));
     }
 
     #[test]

@@ -76,7 +76,7 @@ test("about page switches update channels, shows localized release notes, and su
   await app.press("id:about-update-channel");
   await app.press("id:about-update-channel-nightly");
   await app.waitFor("id:about-app-update-available");
-  expect(app.texts()).toContain("Update available: 0.1.1 → 0.2.0-nightly.20261210.1");
+  expect(app.texts().some((text) => /^Update available: \d+\.\d+\.\d+ → 0\.2\.0-nightly\.20261210\.1$/.test(text))).toBe(true);
 
   await app.press("id:about-check-updates");
   await app.waitFor("id:updates-app-plan");
