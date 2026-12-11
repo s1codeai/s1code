@@ -494,7 +494,7 @@ function Compose() {
 export function NewThread(props: { gutter: number }) {
   return (
     <>
-      <MainTitleBar />
+      <MainTitleBar besideWorkbench />
       <View class="flex-1 items-center justify-center pb-16" style={{ paddingHorizontal: props.gutter }}>
         <View class="w-full max-w-[640px]">
           <Compose />

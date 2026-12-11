@@ -78,6 +78,41 @@ test("settings shows the logo without history controls", async () => {
   }
 });
 
+test("title bars clear the macOS window controls in the frame they mount", async () => {
+  const modules = { "nsh/desktop": { titleBar: { height: 40, left: 78, right: 0 } } };
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {}, modules });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  const logo = app.layout("id:window-logo");
+  expect(logo?.x).toBe(86);
+  expect(app.layout("id:thread-title")?.x).toBe((app.layout("id:sidebar")?.width ?? 0) + 8);
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-nav");
+  expect(app.layout("id:window-logo")).toEqual(logo);
+  await app.press("id:settings-back");
+  await app.waitFor("id:sidebar");
+  expect(app.layout("id:window-logo")).toEqual(logo);
+  await app.press("id:toggle-sidebar");
+  await app.waitFor("id:sidebar", { state: "gone" });
+  expect(app.layout("id:toggle-sidebar")?.x).toBe(86);
+});
+
+test("title bars clear the Windows caption buttons only where they meet the right edge", async () => {
+  const modules = { "nsh/desktop": { titleBar: { height: 40, left: 0, right: 138 } } };
+  const app = await open("./App.tsx", { ...wide, platform: "windows", storage: {}, modules });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  const end = (id: string) => {
+    const box = app.layout(`id:${id}`);
+    if (!box) throw new Error(`Missing ${id}`);
+    return box.x + box.width;
+  };
+  const clear = end("shell") - 138 - 8;
+  expect(end("toggle-workbench")).toBe(clear);
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:workbench");
+  expect(end("close-workbench")).toBe(clear);
+  expect(end("toggle-details")).toBe((app.layout("id:workbench-pane")?.x ?? 0) - 8);
+});
+
 test("the title opens the thread menu on right click and the topbar shows icon-only pane toggles", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });

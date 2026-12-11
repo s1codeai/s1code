@@ -51,7 +51,7 @@ function ThreadTitle(props: { thread: ThreadView }) {
 
 export function Topbar() {
   return (
-    <MainTitleBar>
+    <MainTitleBar besideWorkbench>
       <If when={currentThread()} else={<TitleLabel testID="thread-title" text={titleText()} />}>
         {(thread) => (
           <>
