@@ -12,8 +12,7 @@ use url::Url;
 #[cfg(unix)]
 pub const INSTALL: &str = "curl -fsSL https://claude.ai/install.sh | bash";
 #[cfg(windows)]
-pub const INSTALL: &str =
-    r#"powershell.exe -NoProfile -Command "irm https://claude.ai/install.ps1 | iex""#;
+pub const INSTALL: &str = "irm https://claude.ai/install.ps1 | iex";
 pub const METHODS: &[&str] = &["claudeai", "console", "sso"];
 
 fn valid_link(value: &str) -> bool {

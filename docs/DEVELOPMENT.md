@@ -57,13 +57,14 @@ Standing exceptions:
 
 ## 3. CI
 
-`.github/workflows/ci.yml` runs on pull requests, pushes to `main`, and `workflow_dispatch`. The `main` ruleset requires only the `Check` job, which passes when every other job passed or was skipped, so adding jobs needs no ruleset change.
+`.github/workflows/ci.yml` runs on pull requests, pushes to `main`, and `workflow_dispatch`. The `main` ruleset requires only the `Check` job, which passes when each job succeeds or is skipped by its path filter, so adding jobs needs no ruleset change.
 
 | Job | Runs | Covers |
 | :--- | :--- | :--- |
-| `Changes` | always | Decides whether `App` runs; fails open |
+| `Changes` | always | Decides whether `App` and `Windows` run; fails open |
 | `Rust` | always | `cargo xtask ci` |
 | `Static daemon` | always, on x86-64 and ARM64 Linux | Builds the musl release, checks the ELF dependencies, runs the CLI, and uploads an executable archive and SHA-256 checksum per target |
+| `Windows` | when Rust crates, workspace Cargo files, Cargo config, `s1-native`, the Windows packaging script, `xtask`, or the workflow changed | Windows clippy and workspace tests |
 | `App` | when `app/`, the crates `s1-native` uses, `s1-daemon`, `s1-provider`, the app checks in `xtask`, a root lockfile, or the workflow changed | `cargo xtask check-app`, then the browser suite |
 
 - No macOS runners: hosted macOS arm64 runners repeatedly failed to pick up jobs. NSH's headless test runner depends on no platform crate, so `check-app` gives the same result on Linux.
