@@ -21,7 +21,7 @@ const TICK_MS = 1_000;
 
 function Action(props: { label: string; testID: string; disabled?: boolean; onPress: () => void }) {
   return (
-    <Pressable shape="row" label={props.label} testID={props.testID} disabled={props.disabled} onPress={props.onPress}>
+    <Pressable shape="chip" label={props.label} testID={props.testID} disabled={props.disabled} onPress={props.onPress}>
       <Txt size="small" tone={props.disabled ? "4" : "1"} hoverTone="1">{props.label}</Txt>
     </Pressable>
   );
@@ -111,7 +111,7 @@ export function BackgroundWorkLine() {
     <If when={hidden() ? null : line()}>
       {(current) => (
         <View class="w-full pb-2" style={{ paddingHorizontal: composerOverhang }}>
-          <View class="h-8 w-full flex-row items-center gap-2 px-3" testID="background-work" accessibilityLabel={current().title}>
+          <View class="h-8 w-full flex-row items-center gap-2 pl-3 pr-1" testID="background-work" accessibilityLabel={current().title}>
             <Icon name={subagents() ? "background-waiting" : "terminal"} size={14} tone="3" />
             <Txt size="small" tone="2" lines={1} shrink testID="background-work-title">{current().title}</Txt>
             <Txt size="small" tone="4" lines={1} grow testID="background-work-detail">{current().detail ?? ""}</Txt>
