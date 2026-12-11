@@ -2,15 +2,16 @@ import { ComposerUpdateStatus } from "../updates/SettingsUpdates";
 import { Button } from "../../ui/Button";
 import { restoreWorktree } from "../../store/worktrees";
 import { threadModel } from "../../store/models";
-import type { ModelSelectionView, WorktreeRecovery } from "../../store/types";
+import type { ActionResult, ModelSelectionView, WorktreeRecovery } from "../../store/types";
 import { Txt } from "../../ui/Txt";
-import { View, type Signal } from "nsh";
+import { computed, signal, View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
-import { task } from "../../lib/reactive";
+import { task, watch } from "../../lib/reactive";
+import { pending } from "../../lib/timers";
 import { projectFollowUp } from "../../store/settings";
 import { agentsIn, approvalsFor, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { EnvironmentNotice } from "../../shared/EnvironmentNotice";
-import { setThreadPlan, switchAgent } from "../../store/threads";
+import { resolveApproval, setThreadPlan, switchAgent } from "../../store/threads";
 import { pendingQuestion } from "./questions";
 import { QuestionDock } from "./QuestionDock";
 import { report, reportAsync } from "../../shared/feedback";
@@ -28,6 +29,8 @@ import { BranchDrift, BranchStatus } from "../workbench/BranchPicker";
 
 export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
+const REQUEST_SWAP_DELAY_MS = 500;
+
 function pendingQuestionOf(scope: ReturnType<typeof ThreadScopeContext>) {
   return pendingQuestion(scope.itemIds().map((id) => scope.item(id)));
 }
@@ -38,20 +41,45 @@ function freshAvailable(scope: ReturnType<typeof ThreadScopeContext>): boolean {
 
 function Dock() {
   const scope = ThreadScopeContext();
-  const pending = () => approvalsFor(scope.threadId());
-  const question = () => pendingQuestionOf(scope);
-  const fresh = () => freshArm(scope.threadId()) !== undefined;
+  const approvals = computed(() => approvalsFor(scope.threadId()).slice(0, 1));
+  const questions = computed(() => {
+    const question = approvals().length === 0 && pendingQuestionOf(scope);
+    return question ? [question] : [];
+  });
+  const currentId = computed(() => approvals()[0]?.requestId ?? questions()[0]?.requestId);
+  const readyId = signal<string>();
+  const activation = pending();
+  watch(currentId, (id) => {
+    if (readyId() === undefined && !activation.waiting()) {
+      readyId.set(id);
+      return;
+    }
+    readyId.set(undefined);
+    activation.after(REQUEST_SWAP_DELAY_MS, () => readyId.set(id));
+  });
+  const decision = task((run: () => Promise<ActionResult>) => reportAsync(run()));
+  const locked = (id: string) => currentId() !== id || readyId() !== id || decision.busy();
+  const submit = (id: string, run: () => Promise<ActionResult>) => {
+    if (!locked(id)) void decision(run);
+  };
   return (
-    <If
-      when={pending()[0]}
-      else={
-        <If when={question()} else={<If when={fresh()}><FreshSessionBanner /></If>}>
-          {(value) => <QuestionDock question={value()} />}
-        </If>
-      }
-    >
-      {(approval) => <ApprovalDock approval={approval()} />}
-    </If>
+    <>
+      <Each of={approvals()} key={(approval) => approval.requestId}>
+        {(approval) => <ApprovalDock
+          approval={approval()}
+          disabled={locked(approval().requestId)}
+          onDecide={(choice) => submit(approval().requestId, () => resolveApproval(approval(), choice))}
+        />}
+      </Each>
+      <Each of={questions()} key={(question) => question.requestId}>
+        {(question) => <QuestionDock
+          question={question()}
+          disabled={locked(question().requestId)}
+          onSubmit={(answers) => submit(question().requestId, () => scope.answerQuestion(question().requestId, answers))}
+        />}
+      </Each>
+      <If when={!currentId() && freshArm(scope.threadId()) !== undefined}><FreshSessionBanner /></If>
+    </>
   );
 }
 

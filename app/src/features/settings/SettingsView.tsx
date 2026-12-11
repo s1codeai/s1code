@@ -253,7 +253,7 @@ function Content() {
   });
   return (
     <View class="h-full min-w-0 flex-1 flex-col bg-background">
-      <TitleBar>
+      <TitleBar left={isNarrow()} right>
         <If when={isNarrow()}>
           <IconButton icon="arrow-left" label={t("settings.back")} onPress={backToSettingsNav} testID="settings-narrow-back" />
           <Txt tone="2" lines={1}>{section()?.label()}</Txt>

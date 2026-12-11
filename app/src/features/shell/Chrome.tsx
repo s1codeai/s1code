@@ -3,8 +3,9 @@ import { t } from "nsh/i18n";
 import { LogoMark } from "../../ui/AppMark";
 import { IconButton } from "../../ui/IconButton";
 import { TitleBar } from "../../ui/TitleBar";
-import { isNarrow } from "../../ui/layout";
+import { isNarrow, isWide } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
+import { workbenchOpen } from "../../shared/panes";
 import { sidebarCollapsed } from "../sidebar/view";
 import { canBack, canForward, goBack, goForward, sidebarShown, toggleSidebar } from "./navigation";
 import { shortcuts } from "../../shared/shortcuts";
@@ -51,7 +52,7 @@ function WindowControls() {
 
 export function SidebarHeader(props: { settings?: boolean }) {
   return (
-    <TitleBar sidebar>
+    <TitleBar sidebar left right={props.settings === true && isNarrow()}>
       <View class="min-w-0 flex-1">
         <LogoMark testID="window-logo" />
       </View>
@@ -60,9 +61,9 @@ export function SidebarHeader(props: { settings?: boolean }) {
   );
 }
 
-export function MainTitleBar(props: { children?: JSX.Element }) {
+export function MainTitleBar(props: { children?: JSX.Element; besideWorkbench?: boolean }) {
   return (
-    <TitleBar>
+    <TitleBar left={isNarrow() || sidebarCollapsed()} right={!(props.besideWorkbench && isWide() && workbenchOpen())}>
       <If when={isNarrow()} else={<If when={sidebarCollapsed()}><WindowControls /></If>}>
         <SidebarToggle testID="open-drawer" />
       </If>

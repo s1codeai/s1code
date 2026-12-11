@@ -3,21 +3,243 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>s1code</title>
-<meta name="description" content="A minimal, text-first workbench for supervising many coding agents from one window.">
+<title>s1code · Many agents. One quiet window.</title>
+<meta name="description" content="A native, text-first workbench for supervising Claude Code, Codex, Gemini and other coding agents, on this machine or your remote ones. 32 MB, no Electron, no telemetry.">
+<meta property="og:title" content="s1code · Many agents. One quiet window.">
+<meta property="og:description" content="A native, text-first workbench for supervising coding agents. Rust daemon, native client, no Electron.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://s1code.dev/">
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151516" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="s1" viewBox="99 99 314 314"><path d="M194 99H238A33 33 0 0 1 238 165H194A29 29 0 0 0 194 223H224A95 95 0 0 1 224 413H132A33 33 0 0 1 132 347H224A29 29 0 0 0 224 289H194A95 95 0 0 1 194 99Z"/><path d="M332 99H380A33 33 0 0 1 413 132V380A33 33 0 0 1 347 380V165H332A33 33 0 0 1 332 99Z"/></symbol>
+<symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></symbol>
+<symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="M10 10l3 3"/></symbol>
+<symbol id="i-folder" viewBox="0 0 16 16"><path d="M2.5 4.5a1 1 0 0 1 1-1h2.6l1.4 1.5h5a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 2.5v1.6M8 11.9v1.6M2.5 8h1.6M11.9 8h1.6M4.1 4.1l1.1 1.1M10.8 10.8l1.1 1.1M4.1 11.9l1.1-1.1M10.8 5.2l1.1-1.1"/></symbol>
+<symbol id="i-laptop" viewBox="0 0 16 16"><rect x="3.5" y="4" width="9" height="6" rx="1"/><path d="M2 12.5h12"/></symbol>
+<symbol id="i-up" viewBox="0 0 16 16"><path d="M8 12V4.5M4.5 7.5L8 4l3.5 3.5"/></symbol>
+</svg>
+
+<header class="top">
+<div class="wrap">
+<a class="wm" href="/" aria-label="s1code"><svg aria-hidden="true"><use href="#s1"/></svg>Code</a>
+<nav>
+<a class="hide-s" href="https://github.com/s1codeai/s1code" data-i18n="nav.github">GitHub</a>
+<a class="hide-s" href="https://github.com/s1codeai/s1code/blob/main/docs/ROADMAP.md" data-i18n="nav.roadmap">Roadmap</a>
+<button class="lang" type="button" id="lang" lang="zh-CN">中文</button>
+<a class="solid" href="#download" data-i18n="nav.download">Download</a>
+</nav>
+</div>
+</header>
+
 <main>
-<h1>s1code</h1>
-<p>A minimal, text-first workbench for supervising many coding agents from one window, on your machine or on remote ones.</p>
-<p class="muted">s1code drives the agent CLIs you already have installed and inherits their configuration: Claude Code, Codex, Gemini, DeepSeek Harness, pi, OpenCode, and any ACP agent.</p>
-<h2>Download</h2>
-<ul>
-<li><a href="https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-arm64.dmg">macOS 14+ on Apple silicon</a></li>
-<li><a href="https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-x64.dmg">macOS 14+ on Intel</a></li>
-</ul>
-<nav><a href="https://github.com/s1codeai/s1code">GitHub</a><a href="/privacy">Privacy</a></nav>
+<section class="hero wrap">
+<h1 data-i18n="hero.title">Many agents.<br>One quiet window.</h1>
+<p class="lede" data-i18n="hero.lede">s1code is a native workbench for supervising Claude Code, Codex, Gemini and the other coding agents you already use, on this machine or your remote ones. Text first, 32 MB, no Electron, no telemetry.</p>
+<div class="actions">
+<a class="btn primary" id="cta" href="https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-arm64.dmg" data-i18n="cta.mac">Download for macOS</a>
+<a class="btn" href="https://github.com/s1codeai/s1code" data-i18n="cta.source">Source on GitHub</a>
+</div>
+<p class="fine" data-i18n="hero.fine">Apple silicon, macOS 14 or later, signed and notarized. Also for <a href="https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-x64.dmg">Intel Macs</a> and <a href="https://github.com/s1codeai/s1code/releases/latest/download/s1code-windows-x64.zip">Windows (preview)</a>.</p>
+</section>
+
+<div class="stage wrap">
+<div class="win" role="img" aria-label="The s1code window: a sidebar of workspaces and threads, a conversation where each tool call is one gray line, an approval request and the composer.">
+<aside class="sb">
+<div class="sb-top"><i class="tl"></i><i class="tl"></i><i class="tl"></i><span class="wm"><svg aria-hidden="true"><use href="#s1"/></svg>Code</span></div>
+<div class="row"><svg class="ic"><use href="#i-plus"/></svg><span class="t">New Chat</span><kbd>⌘N</kbd></div>
+<div class="row"><svg class="ic"><use href="#i-search"/></svg><span class="t">Search</span><kbd>⌘K</kbd></div>
+<div class="grp">Workspaces</div>
+<div class="row"><svg class="ic"><use href="#i-folder"/></svg><span class="t">s1code</span></div>
+<div class="row sel"><i class="st run"></i><span class="t">Fix reconnect race</span><em>Working</em></div>
+<div class="row child"><i class="st need"></i><span class="t">Write failing repro</span><em>1m</em></div>
+<div class="row child"><i class="st run"></i><span class="t">Audit other drivers</span><em>Working</em></div>
+<div class="row"><i class="st"></i><span class="t">Polish settings spacing</span><em>2h</em></div>
+<div class="row"><i class="st"></i><span class="t">Bump version after tag</span><em>1d</em></div>
+<div class="row"><svg class="ic"><use href="#i-folder"/></svg><span class="t">relay</span></div>
+<div class="row"><i class="st"></i><span class="t">Rotate the signing key</span><em>3d</em></div>
+<div class="row sb-foot"><svg class="ic"><use href="#i-gear"/></svg></div>
+</aside>
+<div class="main">
+<div class="bar"><span>Fix reconnect race</span><svg class="ic"><use href="#i-laptop"/></svg></div>
+<div class="chat">
+<div class="me">Events get dropped when the socket reconnects mid-turn. Find it and fix it.</div>
+<div class="fold-line">Worked for 2m 08s</div>
+<p class="say">The client resubscribed before it replayed the events it had missed, so anything emitted in that gap was lost. It now replays from the last acknowledged sequence first, then resubscribes.</p>
+<p class="say">A regression test covers a reconnect in the middle of a turn. Two other drivers share the pattern, so I delegated a repro and an audit.</p>
+<div class="steps">
+<div class="step"><b>Edited</b>session.rs <span class="add">+18</span> <span class="del">−4</span></div>
+<div class="step"><b>Ran</b>cargo test -p s1-client-core</div>
+</div>
+<div class="working"><i class="st run"></i><div class="tick"><div>
+<div class="step"><b>Delegated</b>Write failing repro to Codex</div>
+<div class="step"><b>Delegated</b>Audit other drivers to Gemini</div>
+<div class="step"><b>Read</b>crates/s1-daemon/tests/session.rs</div>
+<div class="step"><b>Waiting</b>on 2 subagents</div>
+<div class="step"><b>Delegated</b>Write failing repro to Codex</div>
+</div></div></div>
+</div>
+<div class="dock"><span class="who">Codex wants to run</span><code>cargo test -p s1-client-core reconnect</code><span class="pill">Deny</span><span class="pill ink">Allow</span></div>
+<div class="composer"><svg class="ic"><use href="#i-plus"/></svg><span>Ask for a follow-up</span><span class="model">Claude Code · High</span><span class="send"><svg><use href="#i-up"/></svg></span></div>
+<dl class="card">
+<div class="kv"><dt>Environment</dt><dd>This Mac</dd></div>
+<div class="kv"><dt>Branch</dt><dd>s1/fix-reconnect-race<small>In its own worktree</small></dd></div>
+<div class="kv"><dt>Changes</dt><dd>3 files <span class="add">+42</span> <span class="del">−7</span></dd></div>
+<div class="kv"><dt>Pull request</dt><dd>#101 <span class="add">Checks passed</span></dd></div>
+</dl>
+</div>
+</div>
+</div>
+
+<div class="wrap">
+
+<section class="sec">
+<div><span class="no">01</span><h2 data-i18n="s1.title">Your agents, the way you already run them.</h2></div>
+<div class="body">
+<p data-i18n="s1.p">s1code drives the agent CLIs installed on your machine and inherits everything they know: sign-ins, subscriptions, hooks, skills and MCP servers. There are no keys to paste and no tokens resold.</p>
+<div class="table">
+<div class="tr"><span>Claude Code</span><code>claude</code><span>stream-json</span></div>
+<div class="tr"><span>Codex</span><code>codex app-server</code><span>JSON-RPC</span></div>
+<div class="tr"><span>Gemini</span><code>agy acp</code><span>ACP</span></div>
+<div class="tr"><span>DeepSeek Harness</span><code>dsh --profile acp</code><span>ACP</span></div>
+<div class="tr"><span>pi</span><code>pi --mode rpc</code><span>JSONL RPC</span></div>
+<div class="tr"><span>OpenCode</span><code>opencode serve</code><span>HTTP + SSE</span></div>
+<div class="tr"><span data-i18n="s1.any">Anything else</span><code data-i18n="s1.cmd">your command</code><span>ACP</span></div>
+</div>
+<p class="note" data-i18n="s1.note">Pick the agent and model per thread. A control shows up only where the agent really supports it.</p>
+</div>
+</section>
+
+<section class="sec">
+<div><span class="no">02</span><h2 data-i18n="s2.title">Prose is the hero.<br>Process is one gray line.</h2></div>
+<div class="body">
+<p data-i18n="s2.p">An agent's answer gets the largest type on the page. Reading a file, searching, editing or running a command is a single quiet line. A whole turn folds into “Worked for 2m 08s”, and detail opens only when you ask for it.</p>
+<div class="demo">
+<details open>
+<summary>Worked for 2m 08s</summary>
+<p class="say">The client resubscribed before it replayed the events it had missed. It now replays from the last acknowledged sequence first, then resubscribes.</p>
+<details class="seg">
+<summary><b>Explored</b>4 files</summary>
+<div class="steps">
+<div class="step"><b>Read</b>crates/s1-client-core/src/net/session.rs</div>
+<div class="step"><b>Searched</b>resubscribe</div>
+<div class="step"><b>Read</b>crates/s1-daemon/tests/session.rs</div>
+</div>
+</details>
+<details class="seg">
+<summary><b>Edited</b>session.rs <span class="add">+18</span> <span class="del">−4</span></summary>
+<pre><span class="del">-    self.subscribe(thread).await?;</span><span class="del">-    self.replay(thread, last_seen).await?;</span><span class="add">+    self.replay(thread, last_acked).await?;</span><span class="add">+    self.subscribe(thread).await?;</span></pre>
+</details>
+<details class="seg">
+<summary><b>Ran</b>cargo test -p s1-client-core</summary>
+<pre>test result: ok. 12 passed; 0 failed; finished in 1.94s</pre>
+</details>
+</details>
+</div>
+<p class="cap" data-i18n="s2.cap">Try it. Every line opens one level deeper.</p>
+<p class="note" data-i18n="s2.note">One ink colour at different strengths. Hue is kept for status: needs you, added, removed.</p>
+</div>
+</section>
+
+<section class="sec">
+<div><span class="no">03</span><h2 data-i18n="s3.title">A worktree per thread.<br>A short path to a pull request.</h2></div>
+<div class="body">
+<p data-i18n="s3.p">Every thread can work in its own git worktree, so five agents can change the same repository without stepping on each other. Commit, push, open the pull request, watch CI and stack the follow-ups, all from the same window.</p>
+<div class="table">
+<div class="tr two"><span data-i18n="s3.k1">Checkpoints</span><span data-i18n="s3.v1">Every turn is captured. Go back to before any message, files included.</span></div>
+<div class="tr two"><span data-i18n="s3.k2">Pull requests</span><span data-i18n="s3.v2">Start a thread from a PR, read the CI logs, restack with one action. GitHub only.</span></div>
+<div class="tr two"><span data-i18n="s3.k3">Storage</span><span data-i18n="s3.v3">Worktree build artifacts are cleaned up on a budget, before they eat your disk.</span></div>
+</div>
+</div>
+</section>
+
+<section class="sec">
+<div><span class="no">04</span><h2 data-i18n="s4.title">Agents that hand work to each other.</h2></div>
+<div class="body">
+<p data-i18n="s4.p">Any thread can delegate. Claude Code plans, Codex writes the fix, Gemini reviews, each in its own sub-thread. Approvals bubble up to the thread you are watching, and results come back when they are done, not when someone polls.</p>
+<div class="tree">
+<div class="tr"><span><i class="st run"></i>Fix reconnect race</span><span>Claude Code</span><span>Working</span></div>
+<div class="tr kid"><span><i class="st need"></i>Write failing repro</span><span>Codex</span><span class="need">Needs you</span></div>
+<div class="tr kid"><span><i class="st run"></i>Audit other drivers</span><span>Gemini</span><span>Working</span></div>
+<div class="tr kid"><span><i class="st"></i>Review the diff</span><span>Claude Code</span><span>Done</span></div>
+</div>
+</div>
+</section>
+
+<section class="sec">
+<div><span class="no">05</span><h2 data-i18n="s5.title">This Mac, or any machine you own.</h2></div>
+<div class="body">
+<p data-i18n="s5.p">The daemon is a single headless binary. Install it as a service on a Linux box or another Mac, pair once, and its threads appear next to your local ones. Connect directly on your network, over Tailscale, or sign in to S1 Connect and skip the port forwarding.</p>
+<pre class="cmd"><span>$ </span>s1-daemon service install
+<span>$ </span>s1-daemon pair --tailscale</pre>
+<p class="note" data-i18n="s5.note">S1 Connect is optional. The <a href="/privacy">privacy page</a> says exactly what it can and cannot see.</p>
+</div>
+</section>
+
+<section class="sec">
+<div><span class="no">06</span><h2 data-i18n="s6.title">Small on purpose.</h2></div>
+<div class="body">
+<p data-i18n="s6.p">A Rust daemon owns all state and side effects. A Native Shell client draws it. Nothing sits in between: no Electron, no Chromium, no Node.js runtime.</p>
+<div class="stats">
+<div><b>32<small>MB</small></b><span data-i18n="s6.a">The whole macOS download</span></div>
+<div><b>0</b><span data-i18n="s6.b">Browsers bundled inside</span></div>
+<div><b>0</b><span data-i18n="s6.c">Telemetry, analytics or crash reports sent</span></div>
+</div>
+</div>
+</section>
+
+<section class="sec" id="credits">
+<div><span class="no">07</span><h2 data-i18n="s7.title">Standing on T3 Code.</h2></div>
+<div class="body">
+<p data-i18n="s7.p1">s1code exists because <a href="https://t3.codes">T3 Code</a> showed what a control plane for coding agents should be. We read its source before every milestone and follow its contracts and behaviour wherever we can: the agent drivers, the orchestration tools and prompts, the git and pull request flows, remote pairing, and the Connect relay, which is derived directly from T3's MIT-licensed code.</p>
+<div class="cmp" role="table" aria-label="T3 Code and s1code compared">
+<div class="head" role="row"><span role="columnheader"></span><span role="columnheader">T3 Code</span><span role="columnheader">s1code</span></div>
+<div role="row"><span data-i18n="cmp.stack">Built with</span><span data-i18n="cmp.stack.t3">TypeScript server, Electron 44</span><span data-i18n="cmp.stack.s1">Rust daemon, native client</span></div>
+<div role="row"><span data-i18n="cmp.dl">macOS download</span><span>224 MB</span><span>32 MB</span></div>
+<div role="row"><span data-i18n="cmp.disk">Installed size</span><span>546 MB</span><span>69 MB</span></div>
+<div role="row"><span data-i18n="cmp.tele">Telemetry</span><span data-i18n="cmp.tele.t3">On by default, opt out with <code>DO_NOT_TRACK=1</code></span><span data-i18n="cmp.tele.s1">None</span></div>
+<div role="row"><span data-i18n="cmp.plat">Platforms</span><span data-i18n="cmp.plat.t3">macOS, Windows, Linux, web, iOS, Android</span><span data-i18n="cmp.plat.s1">macOS, Windows preview</span></div>
+<div role="row"><span data-i18n="cmp.agents">Built-in agents</span><span data-i18n="cmp.agents.t3">9, plus any ACP agent</span><span data-i18n="cmp.agents.s1">6, plus any ACP agent</span></div>
+<div role="row"><span data-i18n="cmp.git">Code hosts</span><span data-i18n="cmp.git.t3">GitHub, GitLab, Bitbucket, Azure DevOps, Forgejo and more</span><span>GitHub</span></div>
+<div role="row"><span data-i18n="cmp.only">Only here</span><span data-i18n="cmp.only.t3">Browser preview, phone notifications, voice input, workflows, SSH hosts</span><span data-i18n="cmp.only.s1">Worktree storage budget, commit graph per thread</span></div>
+</div>
+<p class="cap" data-i18n="cmp.cap">Measured on 2026-12-11 with T3 Code 0.1.15 and s1code 0.1.1 on Apple silicon: download sizes from the release files, installed sizes from <code>scripts/bench-macos.swift</code>.</p>
+<p data-i18n="s7.p2">What is ours is the stack and the surface: a daemon in idiomatic Rust, a native client, and a quieter, text-first interface. If you want the original, with more platforms, phone apps and a far larger community, use <a href="https://github.com/pingdotgg/t3code">T3 Code</a>.</p>
+<p class="legal" data-i18n="s7.legal">s1code is an independent project. It is not affiliated with or endorsed by T3 Tools, Inc.</p>
+</div>
+</section>
+
+<section class="get" id="download">
+<h2 data-i18n="get.title">Give your agents a quieter room.</h2>
+<div class="dl">
+<a href="https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-arm64.dmg"><b data-i18n="get.arm">macOS · Apple silicon</b><span>32 MB</span></a>
+<a href="https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-x64.dmg"><b data-i18n="get.x64">macOS · Intel</b><span>35 MB</span></a>
+<a href="https://github.com/s1codeai/s1code/releases/latest/download/s1code-windows-x64.zip"><b data-i18n="get.win">Windows 10 and 11 · x64 preview</b><span>39 MB</span></a>
+<div><b data-i18n="get.linux">Linux desktop</b><span data-i18n="get.soon">In progress</span></div>
+</div>
+<p class="fine" data-i18n="get.fine">macOS builds are signed with Developer ID and notarized by Apple. The headless daemon for Linux, macOS and Windows is on the <a href="https://github.com/s1codeai/s1code/releases/latest">releases page</a>.</p>
+</section>
+
+</div>
 </main>
+
+<footer class="foot">
+<div class="wrap">
+<a class="wm" href="/" aria-label="s1code"><svg aria-hidden="true"><use href="#s1"/></svg>Code</a>
+<span data-i18n="foot.credit">Inspired by <a href="#credits">T3 Code</a>.</span>
+<nav>
+<a href="https://github.com/s1codeai/s1code" data-i18n="nav.github">GitHub</a>
+<a href="https://github.com/s1codeai/s1code/releases" data-i18n="foot.releases">Releases</a>
+<a href="https://github.com/s1codeai/s1code/blob/main/docs/ROADMAP.md" data-i18n="nav.roadmap">Roadmap</a>
+<a href="/privacy" data-i18n="foot.privacy">Privacy</a>
+</nav>
+</div>
+</footer>
+<script src="/site.js"></script>
 </body>
 </html>
