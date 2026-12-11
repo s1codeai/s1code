@@ -1,9 +1,16 @@
-import { expect, test, type WebSocket as PageSocket } from "@playwright/test";
+import { expect, test, type Page, type WebSocket as PageSocket } from "@playwright/test";
 import { call } from "./daemon";
 
 type Info = { pid: number; restart_unavailable?: string };
 
 const isDaemonSocket = (socket: PageSocket) => new URL(socket.url()).pathname === "/s1-dev/socket";
+
+const nextLiveSocket = (page: Page) =>
+  new Promise<void>((live) => {
+    page.on("websocket", (socket) => {
+      if (isDaemonSocket(socket)) socket.once("framereceived", () => live());
+    });
+  });
 
 test("restarting the supervised daemon brings a new process back and the page reconnects by itself", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
@@ -13,7 +20,7 @@ test("restarting the supervised daemon brings a new process back and the page re
   const before = await call<Info>(origin, "daemon.info");
   expect(before.result?.restart_unavailable).toBeUndefined();
 
-  const reconnected = page.waitForEvent("websocket", isDaemonSocket);
+  const reconnected = nextLiveSocket(page);
   const restart = await call(origin, "daemon.restart");
   expect(restart.ok).toBe(true);
   await reconnected;
@@ -33,7 +40,7 @@ test("Restart daemon in the This Mac menu brings the page back on a new process"
   const restart = page.getByTestId("env-restart");
   await expect(restart).toBeEnabled();
 
-  const reconnected = page.waitForEvent("websocket", isDaemonSocket);
+  const reconnected = nextLiveSocket(page);
   await restart.click();
   await reconnected;
   await expect(page.getByTestId("env-status")).toHaveText("Online");
