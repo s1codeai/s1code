@@ -94,6 +94,7 @@ export function Markdown(props: MarkdownProps) {
   return (
     <TextView
       testID={props.testID}
+      selectable
       markdown={visible()}
       options={{ streaming: props.streaming === true }}
       extensions={(props.tags ?? []).map((tag) => ({ name: tag, tag }))}
