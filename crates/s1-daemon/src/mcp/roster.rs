@@ -39,6 +39,7 @@ impl Roster {
                 command: task.command.clone(),
                 progress: None,
                 child_thread_id: None,
+                pull_request_number: None,
                 started_at: None,
                 awaited: self.awaits(task),
             })
