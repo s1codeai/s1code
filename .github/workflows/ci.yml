@@ -264,10 +264,11 @@ jobs:
             app/.nsh/rust
             !app/.nsh/rust/Cargo.lock
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - run: printf '%s\n' 'case "$0" in *shots.sh) PS4="+ \$(date +%T) "; set -x ;; esac' > .trace.sh
       - run: cargo xtask check-app tests ${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           NSH_VERBOSE: "1"
-          CARGO_LOG: cargo::core::compiler::fingerprint=info
+          BASH_ENV: ${{ github.workspace }}/.trace.sh
       - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: ./.github/actions/cargo-cache
         with:
