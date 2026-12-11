@@ -1,17 +1,23 @@
 [items."M10.1"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/97"
 commit = "dab6b6ad"
-date = "2026-12-10"
+note = "定时任务存储与 `jiff` 调度器（`once`/`interval`/`fixed_time`、时钟回拨与重启恢复），同时复用于 M14 管家双时钟。"
+date = "2026-12-11"
 
 [items."M10.2"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/97"
 commit = "dab6b6ad"
-date = "2026-12-10"
+note = "挂载 `schedule_task`、`list_scheduled_tasks`、`delete_scheduled_task`、`run_scheduled_task_now` 与对应指令。"
+date = "2026-12-11"
 
 [items."M10.3"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/97"
 commit = "a7136422"
-date = "2026-12-10"
+note = "设置 › 自动化页、线程详情卡「Automations」区块、右键菜单跳转与 `app/Automations.test.tsx`。"
+date = "2026-12-11"
 
 [items."M11.1"]
 status = "done"
@@ -179,33 +185,45 @@ date = "2026-12-06"
 
 [items."M14.1"]
 status = "done"
-commit = "068d1fed"
-date = "2026-12-10"
+pr = "https://github.com/s1codeai/s1code/pull/97"
+commit = "20e9f8d6"
+note = "SQLite v36 管家配置、`steward.interpret` 一句话规则解析（`TextGenerator` + 双语规则降级）、`SOUL.md` 围栏合并与 `MEMORY.md` 限行注入，置顶管家线程。"
+date = "2026-12-11"
 
 [items."M14.2"]
 status = "done"
-commit = "068d1fed"
-date = "2026-12-10"
+pr = "https://github.com/s1codeai/s1code/pull/97"
+commit = "20e9f8d6"
+note = "4 类零额度多 Agent 活动传感器（未提交空闲线程、跨线程文件重叠、未推送分支、挂起线程）+ 分支/worktree/缓存/PR/CI/本机健康，复用 M10 调度器双时钟静默采样。"
+date = "2026-12-11"
 
 [items."M14.3"]
 status = "done"
-commit = "068d1fed"
-date = "2026-12-10"
+pr = "https://github.com/s1codeai/s1code/pull/97"
+commit = "20e9f8d6"
+note = "类型化提议卡、批准/驳回/延后/自动清理白名单，稳定 SHA-256 哈希零噪音闸门与 `ItemBody::StewardBriefing` 简报卡（支持一键跳转目标线程）。"
+date = "2026-12-11"
 
 [items."M14.4"]
 status = "done"
-commit = "068d1fed"
-date = "2026-12-10"
+pr = "https://github.com/s1codeai/s1code/pull/97"
+commit = "20e9f8d6"
+note = "只读 Issue 分诊、可选 `Synthesized` 简报润色与模型意图解析；受额度约束、可按工作区关闭并自动降级，全七类 Agent 无阻断。"
+date = "2026-12-11"
 
 [items."M14.5"]
 status = "done"
-commit = "068d1fed"
-date = "2026-12-10"
+pr = "https://github.com/s1codeai/s1code/pull/97"
+commit = "20e9f8d6"
+note = "置顶管家线程 `StewardStatusBar`、`StewardOnboardingCard`（3 预设）、行内 `StewardBriefingCard`、精简 `StewardDialog`（高级抽屉折叠）与左栏静默小点；移除自动 Toast。"
+date = "2026-12-11"
 
 [items."M14.H1"]
 status = "done"
-commit = "068d1fed"
-date = "2026-12-10"
+pr = "https://github.com/s1codeai/s1code/pull/97"
+commit = "20e9f8d6"
+note = "Fake `/patrol` 场景、`crates/s1-daemon/tests/steward.rs` 沙盒活动/零噪音/解析集成测试与 `app/Steward.test.tsx` 端到端测试。"
+date = "2026-12-11"
 
 [items."M16.1"]
 status = "done"
