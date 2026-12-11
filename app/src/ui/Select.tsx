@@ -20,6 +20,8 @@ function SelectTrigger(props: { text: string; leading?: () => JSX.Element; testI
   return (
     <View
       testID={props.testID}
+      role={props.disabled === true ? "button" : undefined}
+      accessibilityState={props.disabled === true ? { disabled: true } : undefined}
       class={`group h-[26px] max-w-[240px] shrink-0 flex-row items-center gap-1.5 rounded-(--radius-row) border border-line-2 bg-raised pr-[7px] pl-[9px] transition-colors duration-100 ${focusRing}`}
       classList={{
         "cursor-pointer hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2": props.disabled !== true,

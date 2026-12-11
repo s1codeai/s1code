@@ -318,6 +318,7 @@ test("commit writing is reachable from the palette and preserves custom instruct
   await socket.close();
   await reconnecting;
   await expect(style).toContainText("Conventional Commits");
+  await expect(style).toBeEnabled();
   await style.click();
   await id("setting-commit-style-custom").click();
   await expect(instructions).toHaveValue("Keep the subject short.\nUse the imperative mood.");
