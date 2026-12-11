@@ -31,7 +31,7 @@ pub(crate) enum Incoming {
 }
 
 pub(crate) struct Peer<W, R> {
-    _child: Option<AgentChild>,
+    child: Option<AgentChild>,
     io: JsonLines<W, R>,
     framing: Framing,
     serial: u64,
@@ -48,7 +48,7 @@ where
 {
     pub fn new(io: JsonLines<W, R>, child: Option<AgentChild>, framing: Framing) -> Self {
         Self {
-            _child: child,
+            child,
             io,
             framing,
             serial: 0,
@@ -77,6 +77,12 @@ where
 
     pub fn mount_bridge(&mut self, bridge: AcpBridge) {
         self.bridge = Some(bridge);
+    }
+
+    pub async fn stop_process(&mut self, timeout: Duration) {
+        if let Some(child) = self.child.as_mut() {
+            s1_provider::process::stop_group(child, timeout).await;
+        }
     }
 
     pub async fn send(&mut self, mut message: Value) -> io::Result<()> {
