@@ -192,7 +192,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
           </View>
           <SettingCard>
           <SettingDisclosure title={t("settings.provider.advanced")}
-            reveal={kind() === "acp" && !registry()} testID="provider-advanced">
+            targeted={kind() === "acp" && !registry()} testID="provider-advanced">
             <SettingBlock>
               <View class="gap-3">
                 <RuntimeFields draft kind={kind()} config={runtimeFor(id(), kind(), draft())} id="provider-wizard" disabled={saving()}

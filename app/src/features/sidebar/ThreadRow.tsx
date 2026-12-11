@@ -1,4 +1,5 @@
-import { signal, View } from "nsh";
+import { createMotion, signal, View } from "nsh";
+import { arrival } from "../../ui/motion";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import { currentEnvId, currentThreadId } from "../../store/selection";
@@ -21,6 +22,7 @@ import { activeSideChat } from "../../shared/panes";
 import { isRenaming } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { archiveAction, finishThreadRename, pinAction } from "./actions";
+import { GitMark, checkoutMismatch, gitMarkLabel, gitMarkState } from "./GitMark";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadMenu } from "./ThreadMenu";
 import { hiddenUrgency, isFolded, rowState, toggleFolded, type RowState } from "./view";
@@ -35,8 +37,8 @@ function checkoutLabel(thread: ThreadView): string {
   if (thread.worktreeRecovery) return t("thread.worktreeUnavailable");
   const verified = thread.gitStatus;
   const expected = thread.branch;
-  if (verified && expected && verified.branch !== expected) {
-    return t("sidebar.checkoutMismatch", { expected, actual: verified.branch ?? t("envbar.detached") });
+  if (expected && checkoutMismatch(thread)) {
+    return t("sidebar.checkoutMismatch", { expected, actual: verified?.branch ?? t("envbar.detached") });
   }
   const branch = verified?.branch ?? expected ?? t("worktree.branchUnknown");
   return thread.worktreeMembers > 1
@@ -74,6 +76,16 @@ function ThreadCard(props: { thread: ThreadView; plan: boolean }) {
           <Icon name="branch" size={14} tone="3" />
           <Txt size="small" lines={2}>{checkoutLabel(props.thread)}</Txt>
         </View>
+      </If>
+      <If when={gitMarkState(props.thread)}>
+        {(state) => (
+          <If when={state().kind !== "clean" && state().kind !== "problem"}>
+            <View class="flex-row items-center gap-2">
+              <GitMark thread={props.thread} state={state()} label="" />
+              <Txt size="small" lines={2}>{gitMarkLabel(props.thread, state(), checkoutLabel(props.thread))}</Txt>
+            </View>
+          </If>
+        )}
       </If>
     </>
   );
@@ -115,7 +127,7 @@ function ChildMark(props: { thread: ThreadView }) {
   const kind = () => agentOf(props.thread.agentId, props.thread.envId)?.kind ?? props.thread.agentId;
   return (
     <If when={state() !== "attention"} else={<StatusGlyph state="attention" testID={`glyph-${props.thread.threadId}`} />}>
-      <AgentLogo kind={kind()} mono={markTone(state())} pulse={state() === "working"} testID={`glyph-${props.thread.threadId}`} />
+      <AgentLogo kind={kind()} mono={markTone(state())} testID={`glyph-${props.thread.threadId}`} />
     </If>
   );
 }
@@ -136,7 +148,8 @@ function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
   );
 }
 
-export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthreads?: ThreadView[]; showMachine?: boolean }) {
+export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthreads?: ThreadView[]; showMachine?: boolean; arriving?: boolean }) {
+  const motion = createMotion({ enter: arrival(props.arriving) });
   const child = () => props.thread.parentThreadId != null;
   const foldable = () => !child() && (props.subthreads?.length ?? 0) > 0;
   const folded = () => foldable() && isFolded(props.thread);
@@ -174,7 +187,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       leading={
         <View class="w-4 shrink-0 items-center">
           <If when={!child()} else={<ChildMark thread={props.thread} />}>
-            <StatusGlyph plan={plan() && state() === rowState(props.thread)} state={state()} testID={`glyph-${props.thread.threadId}`} />
+            <StatusGlyph plan={plan() && state() === rowState(props.thread)} state={state()} identity={threadKey(props.thread)} testID={`glyph-${props.thread.threadId}`} />
           </If>
         </View>
       }
@@ -201,16 +214,21 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
               <Icon name="cloud" size={14} tone={isOnline(props.thread.envId) ? "4" : "warning"} />
             </View>
           </If>
-          <If when={props.thread.worktreePath}>
-            {(path) => <View testID={`thread-worktree-${props.thread.threadId}`} accessibilityLabel={t("sidebar.checkoutLocation", { checkout: checkoutLabel(props.thread), path: shortPath(path()) })}>
-              <Icon name="branch" size={14} tone={props.thread.worktreeRecovery ? "2" : "4"} />
-            </View>}
+          <If when={gitMarkState(props.thread)}>
+            {(mark) => (
+              <GitMark
+                thread={props.thread}
+                state={mark()}
+                label={gitMarkLabel(props.thread, mark(), checkoutLabel(props.thread))}
+                testID={props.thread.worktreePath ? `thread-worktree-${props.thread.threadId}` : `thread-git-${props.thread.threadId}`}
+              />
+            )}
           </If>
           <If
-            when={rowState(props.thread) === "working"}
+            when={state() === "working"}
             else={<Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>}
           >
-            <Txt size="small" tone="focus" testID={`thread-working-${props.thread.threadId}`}>{t("state.working")}</Txt>
+            <Txt size="small" tone="focus" pulse testID={`thread-working-${props.thread.threadId}`}>{t("state.working")}</Txt>
           </If>
         </View>
       }
@@ -222,6 +240,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
     />
   );
   return (
+    <View class="w-full" style={motion.style}>
     <If when={!isNarrow()} else={row()}>
       <ContextMenu
         onOpenChange={(open) => {
@@ -237,5 +256,6 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
         <ThreadMenu thread={props.thread} renameIn="row" foldable={foldable()} />
       </ContextMenu>
     </If>
+    </View>
   );
 }

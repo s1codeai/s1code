@@ -1,5 +1,6 @@
 import { computed, effect, List, signal, untracked, View, type ListRef } from "nsh";
 import { t } from "nsh/i18n";
+import { Pop } from "../../ui/motion";
 import { EdgeFade } from "./EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
 import { columnWidth, isNarrow } from "../../ui/layout";
@@ -201,6 +202,7 @@ export function Conversation(props: { gutter: number }) {
       </If>
       <If when={away()}>
         <View class="absolute inset-x-0 bottom-2 z-20 items-center" style={{ pointerEvents: "box-none" }}>
+          <Pop>
           <FloatingIconButton
             icon="arrow-down"
             iconSize={16}
@@ -212,6 +214,7 @@ export function Conversation(props: { gutter: number }) {
             }}
             testID={scopedTestId(scope, "scroll-bottom")}
           />
+          </Pop>
         </View>
       </If>
     </View>

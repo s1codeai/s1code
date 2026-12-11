@@ -1,11 +1,11 @@
 import { signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { Chevron, layoutNext } from "../../ui/motion";
 import { connectionDetail, failureDetail } from "../../shared/connection";
 import { copyText } from "../../shared/feedback";
 import { environmentName } from "../../shared/names";
 import type { ConnectionHop, EnvironmentView, RecoveryStep, RouteView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Switch } from "../../ui/Switch";
@@ -129,10 +129,10 @@ export function RemoteBody(props: { env: EnvironmentView }) {
       </View>
       <Diagnosis env={props.env} />
       <View class="gap-1">
-        <Pressable shape="chip" label={t("remote.advanced")} expanded={advanced()} onPress={() => advanced.update((open) => !open)} testID={`env-advanced-${props.env.envId}`}>
+        <Pressable shape="chip" label={t("remote.advanced")} expanded={advanced()} onPress={() => { layoutNext(); advanced.update((open) => !open); }} testID={`env-advanced-${props.env.envId}`}>
           <View class="flex-row items-center gap-1">
             <Txt size="small" tone="3">{t("remote.advanced")}</Txt>
-            <Icon name={advanced() ? "chevron-down" : "chevron-right"} size={12} tone="3" />
+            <Chevron open={advanced()} small tone="3" />
           </View>
         </Pressable>
         <If when={advanced()}>

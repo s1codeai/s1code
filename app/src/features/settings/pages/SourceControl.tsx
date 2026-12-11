@@ -75,7 +75,7 @@ function GitHubRow(props: { envId: string; github: SourceControlGitHubView; onCh
         showDetailWhenOpen
         status={<ToolStatus available={available()} label={authLabels[props.github.auth]()} />}
         testID="settings-source-control-github" keepMounted
-        reveal={targetRow() === githubEntry.id || targetRow() === githubAppEntry.id}>
+        targeted={targetRow() === githubEntry.id || targetRow() === githubAppEntry.id}>
         <SettingBlock>
           <If when={githubAccount(props.github)}>
             {(account) => <Txt size="small" tone="3">{account()}</Txt>}

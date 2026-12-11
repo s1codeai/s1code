@@ -2,6 +2,7 @@ import { signal } from "nsh";
 import { clamp } from "../../lib/collections";
 import { flag, json, persisted, readStored, writeStored, type Codec } from "../../lib/persisted";
 import { isCompact } from "../../ui/layout";
+import { layoutNext } from "../../ui/motion";
 import { approvalsFor, LOCAL, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import type { ThreadStatus, ThreadView } from "../../store/types";
@@ -74,6 +75,7 @@ export const isFolded = (thread: ThreadView) => foldedState().includes(sidebarTh
 
 export function toggleFolded(thread: ThreadView) {
   const key = sidebarThreadKey(thread);
+  layoutNext();
   foldedState.update((current) => (current.includes(key) ? current.filter((id) => id !== key) : [...current, key]));
 }
 

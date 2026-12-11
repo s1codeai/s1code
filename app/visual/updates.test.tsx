@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 for (const locale of ["en", "zh-CN"]) {
   test(`fleet update surfaces and retained failure in ${locale}`, async () => {
     const options = { width: 1200, height: 820, storage: { locale } };
-    const app = await open("../App.tsx", options);
+    const app = await open("../App.tsx", { reducedMotion: true, ...options });
     const shot = (name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
     const group = locale === "en" ? "Updates" : "更新";
     const checkSwitch = "id:setting-agent-update-checks";
@@ -105,7 +105,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:about-check-updates");
     await shot("about");
 
-    const reopened = await open("../App.tsx", options);
+    const reopened = await open("../App.tsx", { reducedMotion: true, ...options });
     await reopened.waitFor("id:nav-settings");
     await reopened.press("id:nav-settings");
     await reopened.press("id:settings-nav-providers");
@@ -120,7 +120,7 @@ for (const locale of ["en", "zh-CN"]) {
 
   test(`mixed restart plan and agent command progress in ${locale}`, async () => {
     const shot = (app: Awaited<ReturnType<typeof open>>, name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
-    const plan = await open("./UpdatesHarness.tsx", { width: 1000, height: 760, storage: { locale, updatesVisualFixture: "plan" } });
+    const plan = await open("./UpdatesHarness.tsx", { reducedMotion: true, width: 1000, height: 760, storage: { locale, updatesVisualFixture: "plan" } });
     await plan.waitFor("id:update-plan-running-local >> text:2");
     await plan.waitFor("id:update-plan-running-agent-only >> text:—");
     await plan.setColorScheme("light");
@@ -131,7 +131,7 @@ for (const locale of ["en", "zh-CN"]) {
     await plan.setColorScheme("dark");
     await shot(plan, "dialog-mixed-narrow-dark");
 
-    const agents = await open("./UpdatesHarness.tsx", { width: 760, height: 380, storage: { locale, updatesVisualFixture: "progress" } });
+    const agents = await open("./UpdatesHarness.tsx", { reducedMotion: true, width: 760, height: 380, storage: { locale, updatesVisualFixture: "progress" } });
     await agents.waitFor("id:update-agent-agent-only-codex >> text:Waiting for the package manager");
     await agents.waitFor("id:update-agent-agent-only-claude >> text:Validating the downloaded package");
     await agents.waitFor(`id:update-agent-agent-only-opencode >> text:${locale === "en" ? "The update command exited with code 7." : "更新命令退出，退出码为 7。"}`);
@@ -142,7 +142,7 @@ for (const locale of ["en", "zh-CN"]) {
 
   test(`about keeps a failed check on one line in ${locale}`, async () => {
     const fixture = JSON.stringify({ canSwitchChannel: true, stable: null, nightly: null, checkFailure: { nightly: "releaseNotFound" } });
-    const app = await open("../App.tsx", { width: 1200, height: 820, storage: { locale, "app-updater-fixture": fixture } });
+    const app = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 820, storage: { locale, "app-updater-fixture": fixture } });
     const shot = (name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-about");

@@ -1,6 +1,7 @@
 import { signal, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
+import { Chevron } from "./motion";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
@@ -97,7 +98,7 @@ function ListButton(props: ListItemProps) {
             onPress={disclosure().onToggle}
             class={`size-4 shrink-0 items-center justify-center rounded-[4px] ${focusRing}`}
           >
-            <Icon name={disclosure().open ? "chevron-down" : "chevron-right"} tone="3" hoverTone="1" />
+            <Chevron open={disclosure().open} tone="3" hoverTone="1" />
           </BaseButton>
         )}
       </If>

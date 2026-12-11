@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { toggled } from "../../lib/collections";
@@ -36,6 +36,7 @@ import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
+import { layoutNext, Reveal } from "../../ui/motion";
 import { openAddProject } from "../newthread/actions";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
@@ -49,6 +50,7 @@ import { shortcuts } from "../../shared/shortcuts";
 
 const sectionOpen = signal(true);
 const collapsed = signal<Set<string>>(new Set());
+const groupToggle = signal<string | null>(null);
 const expanded = signal<Set<string>>(new Set());
 
 function ProjectAutoPullMenu(props: { project: ProjectView }) {
@@ -134,6 +136,7 @@ function EmptyRow(props: { label: string; indent?: boolean }) {
 }
 
 function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; showMachine?: boolean }) {
+  const known = new Set(untracked(() => props.all.map(threadKey)));
   const roots = () => sortThreads(props.all.filter((thread) => !thread.parentThreadId));
   const shownRoots = () => {
     if (expanded().has(props.id)) return roots();
@@ -147,7 +150,7 @@ function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; showM
   return (
     <If when={props.all.length > 0} else={<EmptyRow label={t("sidebar.noChats")} indent={props.indent} />}>
       <Each of={withChildren(shownRoots(), props.all)} key={threadKey}>
-        {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} subthreads={childrenOf(thread(), props.all)} showMachine={props.showMachine} />}
+        {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} subthreads={childrenOf(thread(), props.all)} showMachine={props.showMachine} arriving={!known.has(threadKey(thread()))} />}
       </Each>
       <If when={overflow()}>
         <ListItem
@@ -155,7 +158,10 @@ function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; showM
           label={expanded().has(props.id) ? t("sidebar.less") : t("sidebar.more")}
           tone="3"
           indent={props.indent}
-          onPress={() => expanded.update((current) => toggled(current, props.id))}
+          onPress={() => {
+            layoutNext();
+            expanded.update((current) => toggled(current, props.id));
+          }}
         />
       </If>
     </If>
@@ -288,19 +294,25 @@ function Workspace(props: { group: ProjectGroupView }) {
           <GroupNewChat group={props.group} id={id()} onOpenChange={(open) => menuOpen.set(open)} />
         </>
       }
-      onPress={() => collapsed.update((current) => toggled(current, props.group.key))}
+      onPress={() => {
+        groupToggle.set(props.group.key);
+        collapsed.update((current) => toggled(current, props.group.key));
+      }}
     />
   );
   return (
-    <View class="w-full gap-1">
+    <View class="w-full">
       <If when={!isNarrow()} else={row()}>
         <ContextMenu trigger={row()}>
           <GroupMenu group={props.group} />
         </ContextMenu>
       </If>
-      <If when={open()}>
-        <Threads id={props.group.key} all={all()} showMachine={spansMachines()} indent />
-      </If>
+      <Reveal
+        open={open()}
+        animate={groupToggle() === props.group.key}
+        class="-mx-1"
+        content={<View class="w-full gap-1 px-1 pt-1"><Threads id={props.group.key} all={all()} showMachine={spansMachines()} indent /></View>}
+      />
     </View>
   );
 }
@@ -312,7 +324,7 @@ export function ChatsSection() {
   const all = () => listed(scratchProjects().flatMap(allThreadsOf));
   return (
     <If when={all().length > 0}>
-      <View testID="chats-section" class="gap-1">
+      <View testID="chats-section">
         <SectionHeader
           label={t("sidebar.chats")}
           open={chatsOpen()}
@@ -330,9 +342,7 @@ export function ChatsSection() {
             />
           ) : undefined}
         />
-        <If when={chatsOpen()}>
-          <Threads id={NO_WORKSPACE} all={all()} />
-        </If>
+        <Reveal open={chatsOpen()} animate class="-mx-1" content={<View class="w-full gap-1 px-1 pt-1"><Threads id={NO_WORKSPACE} all={all()} /></View>} />
       </View>
     </If>
   );
@@ -340,11 +350,12 @@ export function ChatsSection() {
 
 function FlatList() {
   const all = () => listed(allThreads().filter((thread) => !isScratchThread(thread)));
+  const known = new Set(untracked(() => all().map(threadKey)));
   const roots = () => sortThreads(all().filter((thread) => !thread.parentThreadId));
   return (
     <If when={roots().length > 0} else={<EmptyRow label={t("sidebar.noChats")} />}>
       <Each of={withChildren(roots(), all())} key={threadKey}>
-        {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} subthreads={childrenOf(thread(), all())} />}
+        {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} subthreads={childrenOf(thread(), all())} arriving={!known.has(threadKey(thread()))} />}
       </Each>
     </If>
   );
@@ -352,7 +363,7 @@ function FlatList() {
 
 export function WorkspaceSection() {
   return (
-    <View class="gap-1">
+    <View>
       <SectionHeader
         label={t("sidebar.workspaces")}
         open={sectionOpen()}
@@ -374,7 +385,7 @@ export function WorkspaceSection() {
           </View>
         }
       />
-      <If when={sectionOpen()}>
+      <Reveal open={sectionOpen()} animate class="-mx-1" content={<View class="w-full gap-1 px-1 pt-1">
         <If when={workspaces().length > 0} else={
           <View class="gap-1">
             <EmptyRow label={t("sidebar.noWorkspaces")} />
@@ -391,7 +402,7 @@ export function WorkspaceSection() {
             </View>
           </If>
         </If>
-      </If>
+      </View>} />
     </View>
   );
 }

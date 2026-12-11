@@ -13,6 +13,7 @@ import type { IconName } from "./icons";
 import { isNarrow, popupMargin } from "./layout";
 import { Sheet } from "./Sheet";
 import { boxSize, classes, focusRing, floating } from "./styles";
+import { ease } from "./motion";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 
@@ -51,9 +52,9 @@ export function Menu(props: MenuProps) {
             align={props.align ?? "start"}
             placement={props.placement ?? "bottom"}
             trigger={props.trigger}
-            popupClass={`rounded-(--radius-menu) ${floating} p-[5px] shadow-lg transition-all duration-100`}
-            popupStartingClass="opacity-0 -translate-y-1"
-            popupEndingClass="opacity-0"
+            popupClass={`rounded-(--radius-menu) ${floating} p-[5px] shadow-lg transition ${ease.snap}`}
+            popupStartingClass="opacity-0 scale-[0.97]"
+            popupEndingClass="opacity-0 scale-[0.99]"
             backdropClass="bg-scrim"
           >
             <View
@@ -102,9 +103,9 @@ export function ContextMenu(props: ContextMenuProps) {
           open.set(event.open);
           props.onOpenChange?.(event.open);
         }}
-        popupClass={`rounded-(--radius-menu) ${floating} p-[5px] shadow-lg transition-opacity duration-100`}
-        popupStartingClass="opacity-0"
-        popupEndingClass="opacity-0"
+        popupClass={`rounded-(--radius-menu) ${floating} p-[5px] shadow-lg transition ${ease.snap}`}
+        popupStartingClass="opacity-0 scale-[0.97]"
+        popupEndingClass="opacity-0 scale-[0.99]"
         backdropClass="bg-scrim"
       >
         <View class="w-[200px]">{props.children}</View>

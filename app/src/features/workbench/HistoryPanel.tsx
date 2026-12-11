@@ -1,5 +1,6 @@
 import { Canvas, computed, List, locale, Scroll, signal, token, View } from "nsh";
 import { t } from "nsh/i18n";
+import { Chevron, layoutNext } from "../../ui/motion";
 import { latest, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
@@ -174,12 +175,16 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
       </InteractiveHoverCard>
       <View class="shrink-0 justify-center">
         <IconButton
-          icon={props.expanded ? "chevron-down" : "chevron-right"}
+          icon="chevron-right"
+          turned={props.expanded}
           label={props.expanded ? t("history.collapseFiles", { subject: subject() }) : t("history.expandFiles", { subject: subject() })}
           testID={`history-expand-${info().short}`}
           size={24}
           iconSize={14}
-          onPress={props.toggle}
+          onPress={() => {
+            layoutNext();
+            props.toggle();
+          }}
         />
       </View>
     </View>
@@ -389,12 +394,12 @@ export function HistoryPanel(props: { active: boolean }) {
                   {(row) => (
                     <>
                       <Pressable label={t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })} shape="row"
-                        testID="history-uncommitted" selected={expanded()?.id === dirty.id} onPress={() => toggle(dirty)}>
+                        testID="history-uncommitted" selected={expanded()?.id === dirty.id} onPress={() => { layoutNext(); toggle(dirty); }}>
                         <View class="min-w-0 flex-row items-stretch border-b border-line-1 pr-2" style={{ height: rowHeight() }}>
                           <Graph row={row()} step={step()} columns={columns()} open />
                           <View class="min-w-0 flex-1 flex-row items-center justify-between gap-1.5 px-1.5">
                             <Txt lines={1} weight="medium" grow>{t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })}</Txt>
-                            <Icon name={expanded()?.id === dirty.id ? "chevron-down" : "chevron-right"} size={14} tone="3" />
+                            <Chevron open={expanded()?.id === dirty.id} tone="3" />
                           </View>
                         </View>
                       </Pressable>

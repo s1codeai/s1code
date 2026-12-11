@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 const size = { width: 1200, height: 820 };
 
 test("fleet update entry points install an outdated Fake CLI and recheck the plan", async () => {
-  const app = await open("./App.tsx", { ...size, storage: { locale: "en" } });
+  const app = await open("./App.tsx", { reducedMotion: true, ...size, storage: { locale: "en" } });
   await app.waitFor("id:sidebar-updates-badge", { timeout: 20000 });
   await app.press("id:sidebar-updates");
   await app.waitFor("id:update-plan-local");
@@ -43,7 +43,7 @@ test("fleet update entry points install an outdated Fake CLI and recheck the pla
   const dismissed = app.storage()["update-notice-dismissals"] ?? "";
   expect(dismissed).toContain("1.1.0");
 
-  const reopened = await open("./App.tsx", { ...size, storage: app.storage() });
+  const reopened = await open("./App.tsx", { reducedMotion: true, ...size, storage: app.storage() });
   await reopened.waitFor("id:nav-settings");
   await reopened.keyboard.press("mod+k");
   await reopened.waitFor("id:search-dialog");
@@ -56,7 +56,7 @@ test("fleet update entry points install an outdated Fake CLI and recheck the pla
   await reopened.waitFor("id:updates-dialog", { state: "gone" });
   expect(reopened.shows("id:sidebar-updates")).toBe(false);
 
-  const newer = await open("./App.tsx", {
+  const newer = await open("./App.tsx", { reducedMotion: true,
     ...size,
     storage: { locale: "en", "update-notice-dismissals": dismissed.replace("1.1.0", "1.0.9") },
   });
@@ -95,7 +95,7 @@ test("about page switches update channels, shows localized release notes, and su
     },
     downloadPercent: 60,
   });
-  const app = await open("./App.tsx", {
+  const app = await open("./App.tsx", { reducedMotion: true,
     ...size,
     storage: { locale: "en", "app-updater-fixture": fixture },
   });
@@ -124,7 +124,7 @@ test("about page switches update channels, shows localized release notes, and su
 
 test("about keeps one status line when the nightly check fails", async () => {
   const fixture = JSON.stringify({ canSwitchChannel: true, stable: null, nightly: null, checkFailure: { nightly: "releaseNotFound" } });
-  const app = await open("./App.tsx", { width: 1200, height: 820, storage: { locale: "en", "app-updater-fixture": fixture } });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 820, storage: { locale: "en", "app-updater-fixture": fixture } });
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-update-channel");

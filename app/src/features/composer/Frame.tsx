@@ -1,11 +1,12 @@
 import { View, type JSX } from "nsh";
-import { floating, raised } from "../../ui/styles";
+import { noticeFrame } from "../../ui/Notice";
+import { raised } from "../../ui/styles";
 
 export type FrameKind = "dock" | "dock-flush" | "composer" | "composer-stacked";
 
 const frames: Record<FrameKind, string> = {
-  dock: `w-full rounded-(--radius-dock) ${floating} p-3 shadow-sm`,
-  "dock-flush": `w-full rounded-(--radius-dock) ${floating} shadow-sm`,
+  dock: `${noticeFrame} p-3`,
+  "dock-flush": noticeFrame,
   composer: `w-full relative flex-row items-end gap-1 overflow-hidden rounded-[21px] ${raised} px-2 py-2`,
   "composer-stacked": `w-full relative flex-col overflow-hidden rounded-[21px] ${raised} pt-2.5 pb-2`,
 };

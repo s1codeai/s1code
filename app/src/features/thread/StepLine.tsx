@@ -5,6 +5,7 @@ import { joinParts } from "../../i18n/format";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Txt } from "../../ui/Txt";
+import { Chevron } from "../../ui/motion";
 import type { StepText } from "./describe";
 import { focusRing } from "../../ui/styles";
 
@@ -92,11 +93,8 @@ function Line(props: StepLineProps) {
           )}
         </If>
         <If when={props.onToggle}>
-          <View
-            class="mt-[5px] shrink-0"
-            classList={{ "rotate-90": open(), "transition-transform duration-100 ease-out": !reduceMotion() }}
-          >
-            <Icon name="chevron-right" size={12} tone="4" />
+          <View class="mt-[5px] shrink-0">
+            <Chevron open={open()} small tone="4" />
           </View>
         </If>
       </View>

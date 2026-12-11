@@ -18,7 +18,7 @@ for (const locale of ["en", "zh-CN"]) {
   for (const theme of ["light", "dark"]) {
     for (const size of sizes) {
       test(`picker ${locale} ${theme} ${size.tier}`, async () => {
-        const app = await open("../App.tsx", { width: size.width, height: size.height, storage: { locale, theme } });
+        const app = await open("../App.tsx", { reducedMotion: true, width: size.width, height: size.height, storage: { locale, theme } });
         await app.waitFor("id:agent-menu", { timeout: 10000 });
         await app.press("id:agent-menu");
         await app.waitFor("id:picker-search");
@@ -30,7 +30,7 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 test("composer mention", async () => {
-  const app = await open("../App.tsx", { width: 1000, height: 640, storage: {} });
+  const app = await open("../App.tsx", { reducedMotion: true, width: 1000, height: 640, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.type("id:composer-input", "Hand this to @tools-rich");
   await app.waitFor("id:mention-model:fake/tools-rich");
@@ -43,7 +43,7 @@ test("composer mention", async () => {
 
 for (const locale of ["en", "zh-CN"]) {
   test(`picker comparison ${locale}`, async () => {
-    const app = await open("../App.tsx", { width: 1000, height: 640, platform: "macos", storage: { locale, theme: "light" } });
+    const app = await open("../App.tsx", { reducedMotion: true, width: 1000, height: 640, platform: "macos", storage: { locale, theme: "light" } });
     await app.waitFor("id:agent-menu", { timeout: 10000 });
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
@@ -87,7 +87,7 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 test("Claude restores its model and reasoning after a Codex round trip", async () => {
-  const app = await open("../App.tsx", { width: 1000, height: 640, storage: { locale: "en" } });
+  const app = await open("../App.tsx", { reducedMotion: true, width: 1000, height: 640, storage: { locale: "en" } });
   await app.waitFor("id:agent-menu", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");

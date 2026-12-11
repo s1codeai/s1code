@@ -3,6 +3,7 @@ import { UpdateResults } from "../updates/SidebarUpdate";
 import { keymap, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
+import { trackSettling } from "./settling";
 import { shortcuts } from "../../shared/shortcuts";
 import { columnWidth, composerOverhang, isCompact, isNarrow, isWide, readingGutter } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
@@ -101,6 +102,7 @@ function Main() {
 }
 
 export function Shell() {
+  trackSettling();
   trackPlace();
   trackGit();
   trackAutoPull();

@@ -7,9 +7,9 @@ import { isOnline, projectOf, threadOf } from "../../store/session";
 import type { BranchEntryView, BranchFailure, ThreadRef, ThreadView } from "../../store/types";
 import { loadBranchPicker, pickBranch } from "../../store/workbench";
 import { Button } from "../../ui/Button";
+import { Notice, NoticeSlot } from "../../ui/Notice";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
-import { IconButton } from "../../ui/IconButton";
 import { Popover } from "../../ui/Popover";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { showToast } from "../../ui/Toast";
@@ -259,15 +259,16 @@ export function BranchDrift(props: { thread: ThreadView; draft: string }) {
     if (previous) await choose(props.thread, previous, false);
   });
   return (
-    <If when={key() && key() === revealed() && key() !== dismissed() ? drift() : null}>
+    <NoticeSlot when={key() && key() === revealed() && key() !== dismissed() ? drift() : null} identity={props.thread.threadId}>
       {(branch) => (
-        <View testID="branch-drift" class="min-w-0 flex-row flex-wrap items-center gap-2 rounded-md border border-line-1 bg-raised px-2.5 py-1">
-          <Icon name="branch" tone="3" />
-          <Txt grow shrink tone="2">{t("branchPicker.changed", { branch: branch().previous })}</Txt>
-          <Button label={t("branchPicker.restore")} testID="branch-drift-restore" disabled={!canOpenBranchPicker(props.thread)} busy={restore.busy()} onPress={() => void restore()} />
-          <IconButton icon="close" size={24} label={t("branchPicker.dismiss")} onPress={() => dismissed.set(key())} />
-        </View>
+        <Notice
+          icon="branch"
+          title={t("branchPicker.changed", { branch: branch().previous })}
+          testID="branch-drift"
+          actions={<Button label={t("branchPicker.restore")} testID="branch-drift-restore" disabled={!canOpenBranchPicker(props.thread)} busy={restore.busy()} onPress={() => void restore()} />}
+          dismiss={{ label: t("branchPicker.dismiss"), onPress: () => dismissed.set(key()) }}
+        />
       )}
-    </If>
+    </NoticeSlot>
   );
 }

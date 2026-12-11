@@ -1,5 +1,6 @@
 import { computed, effect, resource, signal, View, type JSX, type Signal } from "nsh";
 import { t } from "nsh/i18n";
+import { Swap } from "../../ui/motion";
 import { watch } from "../../lib/reactive";
 import { nextFrame, wait } from "../../lib/timers";
 import { agentsIn, projectOf, threads, agentOf } from "../../store/session";
@@ -59,8 +60,9 @@ function PlusButton(props: { testID: string; onReference: () => void; onPickImag
   );
 }
 
-function SendButton(props: { busy: boolean; disabled: boolean; testID: string; stopTestID?: string; onSend: () => void; onStop?: () => void }) {
+function SendButton(props: { busy: boolean; disabled: boolean; testID: string; stopTestID?: string; identity?: unknown; onSend: () => void; onStop?: () => void }) {
   return (
+    <Swap value={props.busy} identity={props.identity}>
     <If
       when={props.busy}
       else={
@@ -79,6 +81,7 @@ function SendButton(props: { busy: boolean; disabled: boolean; testID: string; s
     >
       <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} tip={{ placement: "top" }} onPress={() => props.onStop?.()} testID={props.stopTestID ?? "stop"} />
     </If>
+    </Swap>
   );
 }
 
@@ -365,6 +368,7 @@ export function ComposerBar(props: {
             </View>
           </If>
           <SendButton
+            identity={props.threadId}
             busy={props.busy === true}
             disabled={props.disabled}
             testID={props.sendID}

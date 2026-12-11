@@ -1,5 +1,6 @@
 import { Image, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { Chevron, layoutNext } from "../../../ui/motion";
 import { formatAge, formatDuration } from "../../../i18n/format";
 import { askConfirm } from "../../../shared/confirm";
 import { reportAsync } from "../../../shared/feedback";
@@ -50,7 +51,6 @@ import { Segmented } from "../../../ui/Segmented";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
-import { Icon } from "../../../ui/Icon";
 import { Pressable } from "../../../ui/Pressable";
 import { Txt } from "../../../ui/Txt";
 import { errorStatus, StatusLine } from "../../../ui/Status";
@@ -130,10 +130,10 @@ function OtherEndpoints(props: { endpoints: PairingEndpointView[]; code: string 
   const open = signal(false);
   return (
     <View class="gap-1">
-      <Pressable shape="chip" label={t("sharing.otherAddresses")} expanded={open()} onPress={() => open.update((value) => !value)} testID="sharing-other-addresses">
+      <Pressable shape="chip" label={t("sharing.otherAddresses")} expanded={open()} onPress={() => { layoutNext(); open.update((value) => !value); }} testID="sharing-other-addresses">
         <View class="flex-row items-center gap-1">
           <Txt size="small" tone="3">{t("sharing.otherAddresses")}</Txt>
-          <Icon name={open() ? "chevron-down" : "chevron-right"} size={12} tone="3" />
+          <Chevron open={open()} small tone="3" />
         </View>
       </Pressable>
       <If when={open()}>

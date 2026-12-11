@@ -5,6 +5,7 @@ import { windowFocused } from "../lib/windowFocus";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { focusRing } from "./styles";
+import { ease } from "./motion";
 import { Txt } from "./Txt";
 
 export type ToastTone = "info" | "success" | "error";
@@ -102,9 +103,9 @@ function Toasts(props: { closeOnEscape: boolean }) {
               transitionStatus={entry().status}
               swipeDirection="down"
               onDismissRequest={() => dismiss(entry().id)}
-              startingClass="opacity-0 translate-y-1.5"
-              endingClass="opacity-0"
-              class="max-w-[560px] flex-row items-center gap-2 self-center bg-ink py-1.5 pl-[13px] shadow-lg transition-all duration-150"
+              startingClass="opacity-0 translate-y-3 scale-[0.96]"
+              endingClass="opacity-0 scale-[0.98]"
+              class={`max-w-[560px] flex-row items-center gap-2 self-center bg-ink py-1.5 pl-[13px] shadow-lg transition ${ease.lively}`}
               classList={{
                 "rounded-full": !content()?.detail,
                 "rounded-xl": Boolean(content()?.detail),
