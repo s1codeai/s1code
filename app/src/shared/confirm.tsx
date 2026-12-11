@@ -7,7 +7,7 @@ import { MiddleTxt, Txt } from "../ui/Txt";
 
 export type ConfirmRequest = {
   title: string;
-  target: { icon: "branch" | "chat" | "cloud" | "folder" | "terminal"; name: string };
+  target: { icon: "branch" | "chat" | "cloud" | "folder" | "laptop" | "terminal"; name: string };
   body: string;
   action: string;
   secondary?: string;

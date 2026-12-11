@@ -23,6 +23,9 @@ tokio = { version = "1", features = ["sync"] }
 s1-client-core = { path = "../../../crates/s1-client-core", features = ["net"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "io-util", "macros"] }
 
+[dev-dependencies]
+tempfile = "3"
+
 [lints.rust]
 unsafe_code = "forbid"
 unused_must_use = "deny"

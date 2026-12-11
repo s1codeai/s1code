@@ -105,13 +105,13 @@ struct Service {
     root: PathBuf,
     backups: PathBuf,
     socket: PathBuf,
-    bind: SocketAddr,
+    bind: Option<SocketAddr>,
     state: State,
     free: fn(&Path) -> io::Result<u64>,
     prepared_timeout: Duration,
 }
 
-pub async fn launch(home: &Path, socket: &Path, bind: SocketAddr) -> Result<()> {
+pub async fn launch(home: &Path, socket: &Path, bind: Option<SocketAddr>) -> Result<()> {
     let (mut terminate, mut interrupt) = (
         signal(SignalKind::terminate())?,
         signal(SignalKind::interrupt())?,

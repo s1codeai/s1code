@@ -7,12 +7,12 @@ use s1_provider::expand_home;
 use s1_provider::output::Utf8Carry;
 #[cfg(windows)]
 use s1_provider::process::stop_group;
+use s1_provider::process::{AgentChild, agent_command, configure_background_group};
 #[cfg(unix)]
 use s1_provider::process::{Termination, signal_group};
-use s1_provider::process::{agent_command, configure_background_group};
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
+use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 #[cfg(windows)]
 use tokio::sync::oneshot;
 use tokio::sync::{mpsc, watch};
@@ -46,7 +46,7 @@ pub fn app_server_env(env: &s1_provider::Env) -> s1_provider::Env {
 }
 
 pub(super) async fn wait_child(
-    mut child: Child,
+    mut child: AgentChild,
     #[cfg(unix)] pid: Option<u32>,
     #[cfg(windows)] stop: oneshot::Receiver<()>,
     exit: watch::Sender<Option<ExitStatus>>,

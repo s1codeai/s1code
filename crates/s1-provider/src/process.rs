@@ -1,6 +1,9 @@
+#[cfg(any(unix, test))]
+use std::io;
+#[cfg(unix)]
+use std::io::PipeWriter;
 #[cfg(unix)]
 use std::io::Write;
-use std::io::{self, PipeWriter};
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -9,7 +12,9 @@ use command_fds::{CommandFdExt, FdMapping};
 use nix::sys::signal::{Signal, killpg};
 #[cfg(unix)]
 use nix::unistd::Pid;
-use tokio::process::{Child, Command};
+#[cfg(unix)]
+use tokio::process::Child;
+use tokio::process::Command;
 
 #[cfg(unix)]
 pub const OWNER_FD: i32 = 3;
@@ -17,13 +22,13 @@ pub const OWNER_FD: i32 = 3;
 pub const GATE_FD: i32 = 4;
 
 #[cfg(unix)]
-pub struct Gate {
+struct Gate {
     ready: PipeWriter,
     owner: PipeWriter,
 }
 
 #[cfg(unix)]
-pub fn watch_group(command: &mut Command) -> io::Result<Gate> {
+fn watch_group(command: &mut Command) -> io::Result<Gate> {
     let (owner_read, owner) = io::pipe()?;
     let (ready_read, ready) = io::pipe()?;
     command.process_group(0);
@@ -44,7 +49,7 @@ pub fn watch_group(command: &mut Command) -> io::Result<Gate> {
 
 #[cfg(unix)]
 impl Gate {
-    pub fn release(mut self) -> io::Result<PipeWriter> {
+    fn release(mut self) -> io::Result<PipeWriter> {
         self.ready.write_all(b"ready\n")?;
         Ok(self.owner)
     }
@@ -103,79 +108,34 @@ pub fn configure_background_group(command: &mut Command) {
     command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
 }
 
-#[cfg(windows)]
-pub struct Gate;
+#[cfg(unix)]
+pub type AgentChild = Child;
+#[cfg(unix)]
+pub type GroupWatch = PipeWriter;
 
-#[cfg(windows)]
-pub fn watch_group(command: &mut Command) -> io::Result<Gate> {
-    configure_background_group(command);
-    Ok(Gate)
+#[cfg(unix)]
+pub fn spawn_agent(command: &mut Command) -> io::Result<AgentChild> {
+    command.spawn()
 }
 
-#[cfg(windows)]
-impl Gate {
-    pub fn release(self) -> io::Result<PipeWriter> {
-        let (_, writer) = io::pipe()?;
-        Ok(writer)
+#[cfg(unix)]
+pub fn spawn_watched(command: &mut Command) -> io::Result<(AgentChild, GroupWatch)> {
+    let gate = watch_group(command)?;
+    let mut child = command.spawn()?;
+    match gate.release() {
+        Ok(watch) => Ok((child, watch)),
+        Err(error) => {
+            let _ = child.start_kill();
+            Err(error)
+        }
     }
 }
 
 #[cfg(windows)]
-fn taskkill(pid: u32, termination: Termination) -> std::process::Command {
-    use std::os::windows::process::CommandExt;
-    let mut command = std::process::Command::new(system_tool("taskkill.exe"));
-    command
-        .args(["/T", "/PID", &pid.to_string()])
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    if let Termination::Force = termination {
-        command.arg("/F");
-    }
-    command
-}
+mod windows_job;
 
 #[cfg(windows)]
-pub fn signal_group(pid: u32, termination: Termination) {
-    if let Err(error) = taskkill(pid, termination).status() {
-        tracing::warn!(pid, %error, "failed to run taskkill");
-    }
-}
-
-#[cfg(windows)]
-pub async fn stop_group(child: &mut Child, grace: Duration) {
-    let Some(pid) = child.id() else {
-        return;
-    };
-    let waited = tokio::time::timeout(grace, async {
-        let _ = Command::from(taskkill(pid, Termination::Graceful))
-            .kill_on_drop(true)
-            .status()
-            .await;
-        child.wait().await
-    })
-    .await;
-    if matches!(waited, Ok(Ok(_))) || matches!(child.try_wait(), Ok(Some(_))) {
-        return;
-    }
-    let killed = Command::from(taskkill(pid, Termination::Force))
-        .status()
-        .await;
-    if !killed.is_ok_and(|status| status.success()) {
-        let _ = child.start_kill();
-    }
-    let _ = child.wait().await;
-}
-
-#[cfg(windows)]
-pub fn kill_tree_on_drop(child: &mut Child) {
-    if matches!(child.try_wait(), Ok(None))
-        && let Some(pid) = child.id()
-    {
-        signal_group(pid, Termination::Force);
-    }
-}
+pub use windows_job::{AgentChild, GroupWatch, spawn_agent, spawn_watched, stop_group};
 
 #[cfg(windows)]
 fn system_tool(name: &str) -> std::path::PathBuf {
@@ -211,7 +171,7 @@ pub fn agent_command(program: &str, env: &crate::Env) -> Command {
     command
 }
 
-pub async fn kill_child(child: &mut Child) {
+pub async fn kill_child(child: &mut AgentChild) {
     #[cfg(unix)]
     let _ = child.kill().await;
     #[cfg(windows)]
@@ -246,20 +206,76 @@ mod tests {
         );
     }
 
+    #[test]
+    fn job_fixture() {
+        use std::io::Write;
+        match std::env::var("S1_JOB_FIXTURE").as_deref() {
+            Ok("leader") => {
+                let mut worker = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "process::tests::job_fixture", "--nocapture"])
+                    .env("S1_JOB_FIXTURE", "worker")
+                    .spawn()
+                    .unwrap();
+                writeln!(io::stdout(), "descendant:{}", worker.id()).unwrap();
+                let _ = worker.try_wait().unwrap();
+            }
+            Ok("worker") => {
+                std::sync::Barrier::new(2).wait();
+            }
+            _ => {}
+        }
+    }
+
+    #[tokio::test]
+    async fn dropping_the_watch_closes_output_held_by_an_orphaned_descendant() {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "process::tests::job_fixture", "--nocapture"])
+            .env("S1_JOB_FIXTURE", "leader")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped());
+        let (mut child, watch) = spawn_watched(&mut command).unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(line) = lines.next_line().await.unwrap() {
+                if line.contains("descendant:") {
+                    return;
+                }
+            }
+            panic!("fixture exited before starting its descendant");
+        })
+        .await
+        .unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), child.wait_for_leader())
+                .await
+                .unwrap()
+                .unwrap()
+                .success()
+        );
+        drop(watch);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while lines.next_line().await.unwrap().is_some() {}
+        })
+        .await
+        .unwrap();
+    }
+
     #[tokio::test]
     async fn stopping_a_shim_closes_the_output_held_by_its_descendant() {
         let dir = tempfile::tempdir().unwrap();
         let shim = dir.path().join("fixture.cmd");
         std::fs::write(
             &shim,
-            "@echo off\r\npowershell.exe -NoProfile -Command \"Write-Output ready; Wait-Event -Timeout 20\"\r\n",
+            "@echo off\r\npowershell.exe -NoProfile -Command \"Write-Output ready; [Console]::In.ReadLine()\"\r\n",
         )
         .unwrap();
-        let mut child = agent_command(shim.to_str().unwrap(), &inherited())
+        let mut command = agent_command(shim.to_str().unwrap(), &inherited());
+        command
             .kill_on_drop(true)
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        let mut child = spawn_agent(&mut command).unwrap();
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let ready = tokio::time::timeout(Duration::from_secs(10), lines.next_line()).await;
         stop_group(&mut child, Duration::ZERO).await;

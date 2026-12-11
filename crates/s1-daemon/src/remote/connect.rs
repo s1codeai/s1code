@@ -302,6 +302,19 @@ impl Host {
             "serverVersion":crate::service::update::VERSION,"orchestrationProtocolVersion":s1_protocol::PROTOCOL_VERSION.major,"capabilities":{"repositoryIdentity":false,"accessTokenRenewal":true}})
     }
 
+    fn check_relay(&self, relay: &str) -> Result<String, RpcError> {
+        let relay = origin_url(relay)?;
+        if self
+            .change
+            .borrow()
+            .as_ref()
+            .is_some_and(|link| link.relay_issuer == relay)
+        {
+            return Err(ErrorCode::AlreadyExists.into());
+        }
+        Ok(relay)
+    }
+
     async fn link(
         &self,
         engine: &Engine,
@@ -309,10 +322,7 @@ impl Host {
         relay: &str,
         bearer: &str,
     ) -> Result<(), RpcError> {
-        if self.change.borrow().is_some() {
-            return Err(ErrorCode::AlreadyExists.into());
-        }
-        let relay = origin_url(relay)?;
+        let relay = self.check_relay(relay)?;
         #[derive(Deserialize)]
         struct Challenge {
             challenge: String,
@@ -332,7 +342,7 @@ impl Host {
                 .json(&json!({"proof":proof,"managedTunnelsEnabled":true})),
         )
         .await?;
-        self.install(origin, &relay, link)
+        self.install(engine, origin, &relay, link)
     }
 
     pub(super) fn link_proof(
@@ -342,12 +352,9 @@ impl Host {
         relay: &str,
         challenge: &str,
     ) -> Result<String, RpcError> {
-        if self.change.borrow().is_some() {
-            return Err(ErrorCode::AlreadyExists.into());
-        }
-        origin_url(relay)?;
+        let relay = self.check_relay(relay)?;
         let now = proof::challenge_time(challenge).map_err(super::management::rpc_error)?;
-        proof::sign(&origin.identity,"s1-env-link+jwt",relay,now,now+300,json!({
+        proof::sign(&origin.identity,"s1-env-link+jwt",&relay,now,now+300,json!({
             "challenge":challenge,"descriptor":Self::descriptor(engine,origin),
             "environmentPublicKey":proof::pem(&origin.identity),"origin":self.local(),"scopes":["managed_tunnels"],
             "endpoint":{"providerKind":"cloudflare_tunnel","httpBaseUrl":format!("http://{}",self.addr),"wsBaseUrl":format!("ws://{}",self.addr)}
@@ -356,13 +363,12 @@ impl Host {
 
     pub(super) fn install(
         &self,
+        engine: &Engine,
         origin: &Origin,
         relay: &str,
         mut link: Link,
     ) -> Result<(), RpcError> {
-        if self.change.borrow().is_some() {
-            return Err(ErrorCode::AlreadyExists.into());
-        }
+        let relay = self.check_relay(relay)?;
         if link.environment_id != origin.identity.id.to_string()
             || origin_url(&link.relay_issuer)? != relay
             || link.endpoint_runtime.provider_kind != "cloudflare_tunnel"
@@ -372,10 +378,30 @@ impl Host {
         }
         proof::public_key(&link.cloud_mint_public_key).map_err(super::management::rpc_error)?;
         link.endpoint.http_base_url = origin_url(&link.endpoint.http_base_url)?;
-        link.relay_issuer = relay.to_owned();
+        link.relay_issuer = relay;
         link.disabled = false;
         link.remote_revoked = false;
+        let previous = self.change.borrow().clone();
+        if let Some(mut old) = previous {
+            self.deactivate(engine, origin, &mut old)?;
+        }
         self.save(Some(link))
+    }
+
+    fn deactivate(
+        &self,
+        engine: &Engine,
+        origin: &Origin,
+        link: &mut Link,
+    ) -> Result<(), RpcError> {
+        link.disabled = true;
+        self.save(Some(link.clone()))?;
+        engine
+            .store()
+            .withdraw_connect(engine.clock().now_ms())
+            .map_err(super::management::rpc_error)?;
+        origin.invalidation.send_replace(());
+        Ok(())
     }
 
     async fn unlink(
@@ -392,13 +418,7 @@ impl Host {
         let Some(mut link) = previous else {
             return Ok(());
         };
-        link.disabled = true;
-        self.save(Some(link.clone()))?;
-        engine
-            .store()
-            .withdraw_connect(engine.clock().now_ms())
-            .map_err(super::management::rpc_error)?;
-        origin.invalidation.send_replace(());
+        self.deactivate(engine, origin, &mut link)?;
         if let Some(account) = account {
             withdraw_link(&self.http, &link, &account).await?;
             self.save(None)?;

@@ -20,6 +20,8 @@ The initial migration targets an empty PostgreSQL database. Its single `DO` bloc
 
 Production uses `relay.s1code.dev`. Other stages use `relay-<stage>.s1code.dev`. All managed tunnel hostnames include the stage and a digest of the stage, account and environment. `S1CODE_RELAY_ZONE_OWNER_STAGE` selects the Alchemy stage that owns the shared zone and defaults to `prod`. `S1CODE_RELAY_HYPERDRIVE_ID` selects the stage's existing database binding.
 
+The `prod` stage serves stable and nightly builds with the Clerk production instance and the Neon `prod` branch. `dev-owner` is the development stage and owns the `s1code.dev` zone, so both GitHub Environments (`relay-prod` and `relay-dev-owner`) set `S1CODE_RELAY_ZONE_OWNER_STAGE=dev-owner`; never destroy `dev-owner`. Release builds embed the `prod` relay, Clerk instance and client ID, and debug builds and the Web client embed `dev-owner` (`crates/s1-protocol/src/connect.rs`).
+
 The public Clerk OAuth application for the device flow is configured with `S1CODE_CLERK_CLIENT_ID` on the Worker and client. The Worker checks the authenticated OAuth client ID before accepting an access-token subject. The interactive JWT flow uses the relay-specific Clerk audience. The recorded daemon and relay envelopes in `fixtures/connect-v1.json` use an isolated loopback deployment and disposable signing keys.
 
 ## Deploy
@@ -32,3 +34,5 @@ npm run deploy -- --stage <stage> --yes --no-input
 ```
 
 `migrate` reads `RELAY_DATABASE_MIGRATION_URL`. `deploy` reads `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_JWT_AUDIENCE`, `S1CODE_CLERK_CLIENT_ID`, `S1CODE_RELAY_HYPERDRIVE_ID`, `S1CODE_RELAY_ZONE_OWNER_STAGE`, `S1CODE_RELAY_CLIENT_CONFIG_ENV` and, when set, `CLERK_WEBHOOK_SIGNING_SECRET`. The first deploy in an account needs `npx alchemy state bootstrap --backend cloudflare`. The `Deploy S1 Connect relay` workflow runs both steps with the stage's `relay-<stage>` GitHub Environment.
+
+The production Google OAuth consent screen links to the home and privacy pages on `s1code.dev`, so keep them in step with what the relay stores. They live in `infra/site/` and deploy with `npx wrangler deploy` from that directory, using the same Cloudflare account and token.

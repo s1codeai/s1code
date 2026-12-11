@@ -2,9 +2,10 @@ import { openUrl, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText, Target } from "../rows";
 import { setPref } from "../prefs";
-import { agentsIn, LOCAL } from "../../../store/session";
+import { agentsIn, LOCAL, localEnvironment } from "../../../store/session";
 import { appBuildInfo, displayAppVersion, setUpdateChannel, updateBusy, updates } from "../../../store/updates";
 import type { UpdateChannel } from "../../../store/types";
+import { desktopText } from "../../../i18n/locale";
 import { AppMark } from "../../../ui/AppMark";
 import { Button } from "../../../ui/Button";
 import { Markdown } from "../../../ui/Markdown";
@@ -17,7 +18,7 @@ import { settingsOnline, settingsTarget } from "../../environments/target";
 import { SettingsScopeSentence } from "../SettingsScopeSentence";
 import { currentDaemonInfo } from "../daemon";
 import { closeSettings } from "../navigation";
-import { reportAsync } from "../../../shared/feedback";
+import { reportAsync, reveal } from "../../../shared/feedback";
 import { openUpdates } from "../../updates/dialog";
 import { MachineUpdateButton, UpdateSubtitle } from "../../updates/SettingsUpdates";
 import { updateChannel, updateFailure } from "../../updates/presentation";
@@ -44,6 +45,11 @@ function diagnostics(daemon: DaemonInfoView | null): string {
   if (daemon) {
     lines.push(`s1-daemon ${daemon.daemonVersion} (protocol ${daemon.protocol}, pid ${daemon.pid})`);
     lines.push(`home ${daemon.home}`);
+    lines.push(`settings ${daemon.settingsPath}`);
+    lines.push(`database ${daemon.databasePath}`);
+    lines.push(`socket ${daemon.socket}`);
+    if (daemon.logPath) lines.push(`log ${daemon.logPath}`);
+    if (daemon.shellPath) lines.push(`PATH ${daemon.shellPath}`);
   }
   for (const agent of agents()) {
     lines.push(`${agent.agentId} ${agent.status} ${agent.version ?? "-"} ${agent.command}`);
@@ -52,6 +58,7 @@ function diagnostics(daemon: DaemonInfoView | null): string {
 }
 
 const copy = settingText("settings.about.copy");
+const logs = settingText("settings.about.logs", { keywords: ["log", "daemon", "debug"] });
 const setup = settingText("welcome.reopenTitle", { keywords: ["welcome", "onboarding", "install", "import"] });
 const product = settingText("settings.about.product", { aliases: ["settings.group.versions"] });
 const channel = settingText("updates.channel");
@@ -59,9 +66,12 @@ const daemonVersion = settingText("settings.about.daemon");
 const protocol = settingText("settings.about.protocol");
 const agentVersion = (id: string, name: string) => settingText("settings.group.versions", { scope: id, label: name });
 
+const localLog = () => (settingsTarget() === LOCAL ? currentDaemonInfo()?.logPath ?? null : null);
+
 export const aboutRows = () => [
   copy,
-  setup,
+  ...(localLog() ? [logs] : []),
+  ...(localEnvironment() ? [setup] : []),
   product,
   channel,
   ...(settingsOnline() ? [daemonVersion, protocol] : []),
@@ -133,12 +143,21 @@ export function AboutPage() {
             <CopyButton variant="outline" label={copy.label()} text={() => diagnostics(daemon())} testID="about-copy" />
           </Target>
         </SettingHeroRow>
-        <Row entry={setup} description={t("welcome.reopenHint")}>
-          <Button variant="outline" label={t("welcome.reopen")} onPress={() => {
-            closeSettings();
-            openWelcome();
-          }} testID="about-open-welcome" />
-        </Row>
+        <If when={localLog()}>
+          {(path) => (
+            <Row entry={logs}>
+              <Button variant="outline" label={desktopText("settings.env.reveal")} onPress={() => reveal(path())} testID="about-logs" />
+            </Row>
+          )}
+        </If>
+        <If when={localEnvironment()}>
+          <Row entry={setup} description={t("welcome.reopenHint")}>
+            <Button variant="outline" label={t("welcome.reopen")} onPress={() => {
+              closeSettings();
+              openWelcome();
+            }} testID="about-open-welcome" />
+          </Row>
+        </If>
       </SettingGroup>
       <SettingGroup label={t("settings.group.versions")}>
         <Row dense entry={product} detail={appDetail()}>

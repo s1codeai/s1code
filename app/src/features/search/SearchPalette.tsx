@@ -18,6 +18,7 @@ import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { openCloneProject, openNewProject, pickProject } from "../newthread/actions";
 import { openPairDialog } from "../environments/actions";
+import { localEnvironmentAvailable, localEnvironmentEntry } from "../environments/LocalEnvironment";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
@@ -140,6 +141,17 @@ function appCommands(): PaletteCommand[] {
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: () => pickProject() },
     { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: openNewProject },
     { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openPairDialog },
+    ...(localEnvironmentAvailable() ? [{
+      id: "action:local-environment",
+      label: localEnvironmentEntry.label(),
+      keywords: [...localEnvironmentEntry.terms("en"), ...localEnvironmentEntry.terms("zh-CN")],
+      group,
+      icon: "laptop" as const,
+      run: () => {
+        openSettingEntry("environment", localEnvironmentEntry);
+        setSettingsOpen(true);
+      },
+    }] : []),
     { id: "action:browse-prs", label: t("forge.pullRequests"), group, icon: "pull-request", run: () => openForgePage("pullRequests") },
     { id: "action:browse-issues", label: t("forge.issues"), group, icon: "info", run: () => openForgePage("issues") },
     { id: "action:check-updates", label: t("updates.check"), group, icon: "refresh", run: () => openUpdates("everything", undefined, undefined, true) },

@@ -142,7 +142,7 @@ mod portable {
         bail!("service preflight requires macOS or Linux")
     }
 
-    pub async fn launch(_home: &Path, _socket: &Path, _bind: SocketAddr) -> Result<()> {
+    pub async fn launch(_home: &Path, _socket: &Path, _bind: Option<SocketAddr>) -> Result<()> {
         bail!("service launcher requires macOS or Linux")
     }
 

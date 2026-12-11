@@ -57,13 +57,14 @@ Standing exceptions:
 
 ## 3. CI
 
-`.github/workflows/ci.yml` runs on pull requests, pushes to `main`, and `workflow_dispatch`. The `main` ruleset requires only the `Check` job, which passes when every other job passed or was skipped, so adding jobs needs no ruleset change.
+`.github/workflows/ci.yml` runs on pull requests, pushes to `main`, and `workflow_dispatch`. The `main` ruleset requires only the `Check` job, which passes when each job succeeds or is skipped by its path filter, so adding jobs needs no ruleset change.
 
 | Job | Runs | Covers |
 | :--- | :--- | :--- |
-| `Changes` | always | Decides whether `App` runs; fails open |
+| `Changes` | always | Decides whether `App` and `Windows` run; fails open |
 | `Rust` | always | `cargo xtask ci` |
 | `Static daemon` | always, on x86-64 and ARM64 Linux | Builds the musl release, checks the ELF dependencies, runs the CLI, and uploads an executable archive and SHA-256 checksum per target |
+| `Windows` | when Rust crates, workspace Cargo files, Cargo config, `s1-native`, the Windows packaging script, `xtask`, or the workflow changed | Windows clippy and workspace tests |
 | `App` | when `app/`, the crates `s1-native` uses, `s1-daemon`, `s1-provider`, the app checks in `xtask`, a root lockfile, or the workflow changed | `cargo xtask check-app`, then the browser suite |
 
 - No macOS runners: hosted macOS arm64 runners repeatedly failed to pick up jobs. NSH's headless test runner depends on no platform crate, so `check-app` gives the same result on Linux.
@@ -131,13 +132,14 @@ The client's wasm dependency graph must not contain `wasm-bindgen` (ARCHITECTURE
 
 ### 5.3 Native Builds
 
-Only when the developer asks. `./scripts/native.sh <port>` rejects `8790`, creates a fresh `S1_HOME` and a private socket, and seeds the same replay as Web. `./scripts/package-macos.sh` builds the production app without the Fake driver and fails if the bundled daemon contains it; `--dmg` also writes the installer from `app/assets/installer/`; `--with-fake` builds `s1code Demo.app` with its own bundle identifier and data directory.
+Only when the developer asks. `./scripts/native.sh <port>` rejects `8790`, creates a fresh `S1_HOME` and a private socket, and seeds the same replay as Web. `./scripts/package-macos.sh` builds the production app without the Fake driver and fails if the bundled daemon contains it or if the app or daemon contains a development S1 Connect endpoint (`scripts/check-release-endpoints.py`; `release.yml` runs the same check on every platform); `--dmg` also writes the installer from `app/assets/installer/`; `--with-fake` builds `s1code Demo.app` with its own bundle identifier and data directory.
 
 | Variable | Read by | Purpose |
 | :--- | :--- | :--- |
 | `S1_HOME` | App and daemon CLI | Overrides the build's default data directory |
 | `S1_SOCKET` | App only | Overrides the socket the client connects to |
 | `S1_DAEMON_BIN` | App | Explicit path to `s1-daemon` |
+| `S1CODE_RELAY_URL`, `S1CODE_CLERK_URL`, `S1CODE_CLERK_CLIENT_ID` | Daemon CLI and tests | Override the S1 Connect endpoints; release builds embed `relay.s1code.dev` and the Clerk production instance, debug builds and the Web client embed `dev-owner` |
 
 ### 5.4 App Tests
 

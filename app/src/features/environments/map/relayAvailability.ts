@@ -31,10 +31,9 @@ const labels: Record<RelayAvailability["kind"], () => string> = {
   error: () => t("env.map.relayError"),
 };
 
-export function relayStatus(availability: RelayAvailability = checking, named = false) {
+export function relayStatus(availability: RelayAvailability = checking) {
   const reason = "code" in availability ? failureText(availability.code) : null;
-  const state = named ? t("connect.notAdded") : t("env.map.offered");
-  const text = t("env.map.accountStatus", { state, relay: labels[availability.kind]() });
+  const text = t("env.map.accountStatus", { state: t("env.map.offered"), relay: labels[availability.kind]() });
   return { text, glyph: glyphs[availability.kind], reason };
 }
 

@@ -4,15 +4,13 @@ use std::process::Stdio;
 
 use s1_protocol::onboarding::{AuthPhase, AuthState, Interaction};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
 
 use crate::LaunchCommand;
-#[cfg(windows)]
-use crate::process::kill_tree_on_drop;
+use crate::process::{AgentChild, agent_command, configure_background_group, spawn_agent};
 #[cfg(unix)]
 use crate::process::{Termination, signal_group};
-use crate::process::{agent_command, configure_background_group};
 
 #[cfg(unix)]
 pub type UrlCapture = tokio::net::unix::pipe::Receiver;
@@ -66,23 +64,21 @@ impl AuthContext {
     }
 }
 
-pub struct SetupChild(pub Child);
+pub struct SetupChild(pub AgentChild);
 
 impl SetupChild {
     pub fn spawn(cmd: &mut Command) -> io::Result<Self> {
         configure_background_group(cmd);
-        Ok(Self(cmd.kill_on_drop(true).spawn()?))
+        Ok(Self(spawn_agent(cmd.kill_on_drop(true))?))
     }
 }
 
+#[cfg(unix)]
 impl Drop for SetupChild {
     fn drop(&mut self) {
-        #[cfg(unix)]
         if let Some(pid) = self.0.id() {
             signal_group(pid, Termination::Force);
         }
-        #[cfg(windows)]
-        kill_tree_on_drop(&mut self.0);
     }
 }
 

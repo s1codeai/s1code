@@ -230,3 +230,33 @@ test("discovery waits for compatibility and sign-out invalidates a pending listi
   await assert.rejects(stale, /authentication/);
   await assert.rejects(readFile(catalog), {code: "ENOENT"});
 });
+
+test("a host replaces an unavailable relay without reusing its account or approvals", { timeout: 30000 }, async (t) => {
+  const old = await fakeRelay();
+  const next = await fakeRelay({ approveDevice: true });
+  t.after(() => old.close());
+  t.after(() => next.close());
+  const [host, viewer] = await Promise.all([peer(t, old), peer(t, old)]);
+  const first = JSON.parse(await host.cmd("link"));
+  await old.untilReady(first.environment_id);
+  await host.cmd("approval", "true");
+  await assert.rejects(viewer.cmd("join", first.environment_id), /approval_pending/);
+  const [pending] = JSON.parse(await host.cmd("status")).devices;
+  await host.cmd("approve", pending.key);
+  await viewer.cmd("join", first.environment_id);
+  host.useRelay(next);
+  old.setAvailable(false);
+  await assert.rejects(host.cmd("list"), /authentication/);
+  await assert.rejects(readFile(host.home + "/secrets/connect-account.json"), { code: "ENOENT" });
+  await host.cmd("login", "--headless");
+  const second = JSON.parse(await host.cmd("link"));
+  assert.equal(second.environment_id, first.environment_id);
+  assert.equal(second.relay, next.issuer);
+  assert.equal(second.require_approval, true);
+  assert.deepEqual(second.devices, []);
+  await Promise.all([next.untilReady(second.environment_id), old.untilDisconnected(first.environment_id)]);
+  assert.equal(JSON.parse(await host.cmd("list"))[0].environmentId, first.environment_id);
+  await assert.rejects(host.cmd("link"), /already_exists/);
+  await host.restart();
+  assert.equal(JSON.parse(await host.cmd("status")).relay, next.issuer);
+});

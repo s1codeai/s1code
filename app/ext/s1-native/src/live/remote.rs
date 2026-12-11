@@ -82,7 +82,7 @@ pub fn code(failure: Failure) -> FailureCode {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn worker() -> Result<&'static tokio::runtime::Runtime, Failure> {
+pub(super) fn worker() -> Result<&'static tokio::runtime::Runtime, Failure> {
     static RUNTIME: std::sync::OnceLock<Result<tokio::runtime::Runtime, Failure>> =
         std::sync::OnceLock::new();
     RUNTIME
@@ -183,16 +183,20 @@ pub async fn reconcile(force: bool) -> ActionResult {
     }
     let result = match perform(remote::load_report()).await {
         Ok(report) => {
+            let primary = match crate::state::primary_id() {
+                Ok(id) => id,
+                Err(code) => return ActionResult::failed(code),
+            };
             let pinned = report.local_pin.is_some_and(|(value, _)| value);
             let mut pins_changed =
                 STATE.with_borrow_mut(|s| std::mem::replace(&mut s.local_pinned, pinned) != pinned);
             let mut invalid = report.invalid;
             let mut present = std::collections::HashSet::new();
             for row in report.entries {
-                present.insert(row.id.clone());
-                if crate::state::is_primary(&row.id) {
+                if primary.as_deref() == Some(&row.id) {
                     continue;
                 }
+                present.insert(row.id.clone());
                 let installed = super::with_live(&row.id, |live| {
                     live.remote.as_mut().map(|e| {
                         pins_changed |= e.pinned != row.preferences.pinned;
@@ -277,13 +281,13 @@ pub async fn preview(
                 ..Default::default()
             }
         }
-        Ok(invite) if crate::state::is_primary(&invite.descriptor.environment_id) => {
-            PairingPreview {
-                code: Some(FailureCode::AlreadyExists),
-                ..Default::default()
-            }
-        }
         Ok(invite) => {
+            if let Some(result) = crate::state::primary_action(&invite.descriptor.environment_id) {
+                return PairingPreview {
+                    code: Some(result.code.unwrap_or(FailureCode::AlreadyExists)),
+                    ..Default::default()
+                };
+            }
             let id = next_attempt();
             let result = PairingPreview {
                 attempt_id: Some(id.clone()),
@@ -306,9 +310,6 @@ pub fn cancel(id: &str) {
 }
 
 pub(crate) async fn register_connect(issued: Saved) -> ActionResult {
-    if crate::state::is_primary(&issued.id) {
-        return ActionResult::with_id(LOCAL.into());
-    }
     let id = next_attempt();
     INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued)));
     let result = confirm(id.clone(), String::new()).await;
@@ -334,28 +335,33 @@ pub async fn confirm(id: String, label: String) -> ActionResult {
     let _guard = edit.lock().await;
     let attempt = INVITES.with_borrow(|invites| invites.get(&id).cloned());
     let issued = match attempt {
-        Some(Attempt::Preview(invite))
-            if crate::state::is_primary(&invite.descriptor.environment_id) =>
-        {
-            cancel(&id);
-            return ActionResult::with_id(LOCAL.into());
-        }
-        Some(Attempt::Preview(invite)) => match perform(remote::confirm(invite, label)).await {
-            Ok(issued) => {
-                INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued.clone())));
-                Some(issued)
-            }
-            Err(Failure::Authentication) => {
+        Some(Attempt::Preview(invite)) => {
+            if let Some(result) = crate::state::primary_action(&invite.descriptor.environment_id) {
                 cancel(&id);
-                return ActionResult::failed(FailureCode::PairingExpired);
+                return result;
             }
-            Err(e) => return ActionResult::failed(code(e)),
-        },
+            match perform(remote::confirm(invite, label)).await {
+                Ok(issued) => {
+                    INVITES
+                        .with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued.clone())));
+                    Some(issued)
+                }
+                Err(Failure::Authentication) => {
+                    cancel(&id);
+                    return ActionResult::failed(FailureCode::PairingExpired);
+                }
+                Err(e) => return ActionResult::failed(code(e)),
+            }
+        }
         Some(Attempt::Issued(issued)) => Some(issued),
         Some(Attempt::Registered(_)) => None,
         None => return ActionResult::failed(FailureCode::PairingExpired),
     };
     let (env, ready) = if let Some(issued) = issued {
+        if let Some(result) = crate::state::primary_action(&issued.id) {
+            cancel(&id);
+            return result;
+        }
         let saved = match perform(async move { remote::save_pairing(&issued).await }).await {
             Ok(s) => s,
             Err(e) => return ActionResult::failed(code(e)),
@@ -400,6 +406,9 @@ pub async fn confirm(id: String, label: String) -> ActionResult {
 }
 
 pub async fn set_pinned(env: String, pinned: bool) -> ActionResult {
+    if !crate::state::known(&env) {
+        return ActionResult::failed(FailureCode::UnknownEnvironment);
+    }
     if env != LOCAL {
         return edit(env, remote::CatalogEdit::Pinned(pinned)).await;
     }

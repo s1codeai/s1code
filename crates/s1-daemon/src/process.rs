@@ -204,23 +204,52 @@ pub(crate) fn service_child(
     program: &Path,
     home: &Path,
     socket: &Path,
-    bind: std::net::SocketAddr,
+    bind: Option<std::net::SocketAddr>,
     context_variable: &str,
     context: &str,
     channel: std::os::unix::net::UnixStream,
 ) -> io::Result<Child> {
     let channel: std::os::fd::OwnedFd = channel.into();
-    Command::new(program)
+    let mut command = Command::new(program);
+    command
         .arg("--home")
         .arg(home)
         .arg("--socket")
         .arg(socket)
-        .arg("serve")
-        .arg("--remote-bind")
-        .arg(bind.to_string())
+        .arg("serve");
+    if let Some(bind) = bind {
+        command.arg("--remote-bind").arg(bind.to_string());
+    }
+    command
         .env(context_variable, context)
         .stdin(Stdio::from(channel))
         .process_group(0)
         .kill_on_drop(true)
         .spawn()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    #[tokio::test]
+    async fn dropping_a_tunnel_generation_stops_its_connector() {
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/connect/connector.sh");
+        let mut child = connector(&fixture, "fixture", false).unwrap();
+        let mut stderr = BufReader::new(child.stderr.take().unwrap()).lines();
+        assert_eq!(
+            stderr.next_line().await.unwrap().as_deref(),
+            Some("started")
+        );
+        drop(child);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), stderr.next_line())
+                .await
+                .unwrap()
+                .unwrap()
+                .is_none()
+        );
+    }
 }

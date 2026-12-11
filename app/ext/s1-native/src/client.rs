@@ -333,15 +333,22 @@ impl Client {
         cfg!(not(target_arch = "wasm32"))
     }
 
+    pub fn local_environment_enabled() -> bool {
+        live::local_environment_enabled()
+    }
+
+    pub async fn set_local_environment_enabled(enabled: bool) -> ActionResult {
+        live::set_local_enabled(enabled).await
+    }
+
     pub async fn refresh_environments() -> ActionResult {
         live::remote::reconcile(true).await
     }
     pub async fn restore_environments(expects_primary: Option<bool>, sys: System) -> ActionResult {
         live::configure(sys);
-        crate::state::STATE.with_borrow_mut(|s| {
-            s.discovery_ready = true;
-            s.primary_expected = expects_primary.unwrap_or(cfg!(not(target_arch = "wasm32")))
-        });
+        if let Err(code) = crate::state::begin_discovery(expects_primary) {
+            return ActionResult::failed(code);
+        }
         connect::refresh_discovery();
         live::remote::restore().await
     }
@@ -444,6 +451,17 @@ impl Client {
         live::remote::forget(env_id).await
     }
 
+    pub async fn set_network_access(env_id: String, enabled: bool) -> ActionResult {
+        match rpc::call::<s1_protocol::ops::NetworkAccessConfigure>(
+            &env_id,
+            &s1_protocol::remote::NetworkAccessOptions { enabled },
+        )
+        .await
+        {
+            Ok(_) => actions::restart_daemon(&env_id).await,
+            Err(e) => ActionResult::failed(e.code),
+        }
+    }
     pub async fn set_tailscale_serve(
         env_id: String,
         enabled: bool,
@@ -920,7 +938,7 @@ impl Client {
         live::configure(sys);
         live::remote::start_restore();
         #[cfg(not(target_arch = "wasm32"))]
-        return live::start();
+        return live::connect_local();
         #[cfg(target_arch = "wasm32")]
         ActionResult::failed(FailureCode::LiveUnavailable)
     }
@@ -1801,10 +1819,14 @@ mod tests {
     const FOREIGN: &str = "elsewhere";
 
     fn wait<T>(future: impl Future<Output = T>) -> T {
+        let home = tempfile::tempdir().unwrap();
         tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap()
-            .block_on(future)
+            .block_on(s1_client_core::net::with_application_home(
+                home.path().into(),
+                future,
+            ))
     }
 
     fn id() -> String {

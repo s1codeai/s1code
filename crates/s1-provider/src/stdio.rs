@@ -6,6 +6,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufRea
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
 use crate::driver::StartError;
+use crate::process::{AgentChild, spawn_agent};
 
 pub struct JsonLines<W, R> {
     writer: Option<W>,
@@ -62,13 +63,13 @@ where
     }
 }
 
-pub fn spawn_piped(command: &mut Command) -> io::Result<(Child, ChildLines)> {
-    let mut child = command
+pub fn spawn_piped(command: &mut Command) -> io::Result<(AgentChild, ChildLines)> {
+    command
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
+        .stderr(Stdio::null());
+    let mut child = spawn_agent(command)?;
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(io::Error::other("missing stdio pipes"));
     };

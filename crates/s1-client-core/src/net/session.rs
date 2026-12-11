@@ -254,41 +254,55 @@ pub(super) enum Outcome {
 pub(super) type Watched = HashMap<ThreadId, Option<u64>>;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn run(config: SessionConfig, mut inbox: SessionInbox, updates: mpsc::Sender<Update>) {
+pub async fn run(config: SessionConfig, inbox: SessionInbox, updates: mpsc::Sender<Update>) {
+    run_until(config, inbox, updates, std::future::pending()).await;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn run_until(
+    config: SessionConfig,
+    mut inbox: SessionInbox,
+    updates: mpsc::Sender<Update>,
+    shutdown: impl Future<Output = ()>,
+) {
+    tokio::pin!(shutdown);
     let mut watched = Watched::new();
     let mut failures = 0u32;
     loop {
-        if updates.send(Update::Link(Link::Connecting)).await.is_err() {
-            return;
+        tokio::select! {
+            biased;
+            () = &mut shutdown => return,
+            sent = updates.send(Update::Link(Link::Connecting)) => if sent.is_err() { return; },
         }
-        let outcome = match open(&config).await {
-            Ok(conn) => {
-                run_local(
-                    conn,
-                    &config,
-                    &mut inbox,
-                    &updates,
-                    &mut watched,
-                    &mut failures,
-                )
-                .await
-            }
+        let connection = tokio::select! {
+            biased;
+            () = &mut shutdown => return,
+            connection = connect_local(&config.socket) => connection,
+        };
+        let connection = match connection {
+            Ok(conn) => Ok(conn),
+            Err(_) => launch_and_connect(&config).await,
+        };
+        let outcome = match connection {
+            Ok(conn) => tokio::select! {
+                biased;
+                () = &mut shutdown => return,
+                outcome = run_local(conn, &config, &mut inbox, &updates, &mut watched, &mut failures) => outcome,
+            },
             Err(reason) => Outcome::Failed(reason),
         };
         let reason = match outcome {
             Outcome::Closed => return,
             Outcome::Failed(reason) => reason,
         };
-        if updates
-            .send(Update::Link(Link::Offline(reason)))
-            .await
-            .is_err()
-        {
-            return;
-        }
         failures = failures.saturating_add(1);
-        if !wait(backoff(failures), &mut inbox, &mut watched).await {
-            return;
+        tokio::select! {
+            biased;
+            () = &mut shutdown => return,
+            retry = async {
+                updates.send(Update::Link(Link::Offline(reason))).await.is_ok()
+                    && wait(backoff(failures), &mut inbox, &mut watched).await
+            } => if !retry { return; },
         }
     }
 }
@@ -384,10 +398,7 @@ async fn wait(delay: Duration, inbox: &mut SessionInbox, watched: &mut Watched) 
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn open(config: &SessionConfig) -> Result<Connection, OfflineReason> {
-    if let Ok(conn) = connect_local(&config.socket).await {
-        return Ok(conn);
-    }
+async fn launch_and_connect(config: &SessionConfig) -> Result<Connection, OfflineReason> {
     let Some(launch) = &config.launch else {
         return Err(OfflineReason::DaemonUnreachable);
     };
@@ -403,6 +414,49 @@ async fn open(config: &SessionConfig) -> Result<Connection, OfflineReason> {
         }
     }
     Err(OfflineReason::DaemonStartTimeout)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn stop_local_daemon(socket: &std::path::Path) -> Result<(), RpcError> {
+    use s1_protocol::ops::DaemonStop;
+    use std::io::ErrorKind;
+
+    let stop = async {
+        let mut conn = match connect_local(socket).await {
+            Ok(conn) => conn,
+            Err(TransportError::Io(error))
+                if matches!(
+                    error.kind(),
+                    ErrorKind::NotFound | ErrorKind::ConnectionRefused
+                ) =>
+            {
+                return Ok(());
+            }
+            Err(_) => return Err(ErrorCode::Disconnected.into()),
+        };
+        match greet(
+            &mut conn,
+            "s1code",
+            s1_protocol::update::VERSION,
+            None,
+            PROTOCOL_VERSION,
+        )
+        .await
+        {
+            Ok(_) => (),
+            Err(error) if error.code == ErrorCode::ProtocolMismatch => (),
+            Err(error) => return Err(error),
+        }
+        let request = Request::new::<DaemonStop>("stop", &Empty {}).map_err(RpcError::internal)?;
+        match exchange(&mut conn, &request).await?.decode::<DaemonStop>() {
+            Ok(_) => Ok(()),
+            Err(error) if error.code == ErrorCode::StopUnsupported => Ok(()),
+            Err(error) => Err(error),
+        }
+    };
+    tokio::time::timeout(START_TIMEOUT, stop)
+        .await
+        .map_err(|_| ErrorCode::Disconnected)?
 }
 
 pub(super) async fn greet(
@@ -780,6 +834,82 @@ mod tests {
                 OfflineReason::from(&server.negotiate(PROTOCOL_VERSION).unwrap_err()),
                 reason
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn stopping_a_local_session_prevents_reconnect_with_handles_outstanding() {
+        let home = tempfile::tempdir().unwrap();
+        let socket = home.path().join("s");
+        let listener = s1_transport::LocalListener::bind(&socket).await.unwrap();
+        let (handle, inbox) = channel();
+        let (updates, mut observed) = mpsc::channel(4);
+        let (shutdown, signal) = oneshot::channel();
+        let config = SessionConfig {
+            socket,
+            launch: None,
+            client_name: "test".into(),
+            client_version: "test".into(),
+        };
+        let run = tokio::spawn(run_until(config, inbox, updates, async {
+            signal.await.unwrap();
+        }));
+        let mut connection = listener.accept().await.unwrap();
+        assert_eq!(
+            connection.recv_json::<Request>().await.unwrap().unwrap().op,
+            Hello::NAME
+        );
+        shutdown.send(()).unwrap();
+        run.await.unwrap();
+        assert!(connection.recv_json::<Request>().await.unwrap().is_none());
+        assert!(matches!(
+            observed.recv().await,
+            Some(Update::Link(Link::Connecting))
+        ));
+        assert!(observed.recv().await.is_none());
+        assert_eq!(
+            handle
+                .request::<EnvSubscribe>(&Empty {})
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::Disconnected
+        );
+    }
+
+    #[tokio::test]
+    async fn disable_probes_without_launching_and_preserves_daemon_refusals() {
+        use s1_protocol::ops::DaemonStop;
+
+        let home = tempfile::tempdir().unwrap();
+        let socket = home.path().join("s");
+        assert!(stop_local_daemon(&socket).await.is_ok());
+        let listener = s1_transport::LocalListener::bind(&socket).await.unwrap();
+        for (code, expected) in [
+            (ErrorCode::StopUnsupported, Ok(())),
+            (ErrorCode::UnknownOp, Err(ErrorCode::UnknownOp)),
+        ] {
+            let serve = async {
+                let mut conn = listener.accept().await.unwrap();
+                let hello = conn.recv_json::<Request>().await.unwrap().unwrap();
+                assert_eq!(hello.op, Hello::NAME);
+                conn.send_json(&ServerMessage::Response(Response::failure(
+                    hello.id,
+                    ErrorCode::ProtocolMismatch.into(),
+                )))
+                .await
+                .unwrap();
+                let stop = conn.recv_json::<Request>().await.unwrap().unwrap();
+                assert_eq!(stop.op, DaemonStop::NAME);
+                conn.send_json(&ServerMessage::Response(Response::failure(
+                    stop.id,
+                    code.into(),
+                )))
+                .await
+                .unwrap();
+            };
+            let ((), result) = tokio::join!(serve, stop_local_daemon(&socket));
+            assert_eq!(result.map_err(|e| e.code), expected);
         }
     }
 

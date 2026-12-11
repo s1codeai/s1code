@@ -44,7 +44,7 @@
 
 ## 4. 总体拓扑
 
-- **客户端**：桌面端启动时拉起并托管本机 `s1-daemon`（已在运行则复用），同时可连接任意多个远程 Daemon（称为环境）。关闭窗口不中断任何任务。
+- **客户端**：桌面端启动时拉起并托管本机 `s1-daemon`（已在运行则复用），同时可连接任意多个远程 Daemon（称为环境）。关闭窗口不中断任何任务。「本地环境」关闭时桌面端不连接也不拉起本机 Daemon，只恢复远程环境（见 [设置 §3.8](./SETTINGS.md)）。
 - **`s1-daemon`**：单二进制，负责 Agent 进程生命周期、归一化、本机编排调度（§8）、权限裁决与 SQLite 持久化。
 - **`S1 Connect`**：中继处理账号和环境授权。会话流量经过独立的 `Cloudflare Tunnel`。
 
@@ -148,9 +148,9 @@ Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode �
 
 ### 6.1 传输
 
-本机客户端使用私有的 Unix 套接字。远程客户端通过独立的 HTTP 服务交换凭据，再用有效的 `rpc` 票据升级 `/ws`。升级后，WebSocket 二进制消息承载连续的字节流，读写双方沿用本机连接的 `FrameCodec`、协议协商、快照和事件序号。WebSocket 消息边界可以落在帧内。开发预览的 `--dev-ws` 与 Agent 的 `/mcp` 继续使用各自的监听器与认证。
+本机客户端在 Unix 使用私有套接字，在 Windows 从用户数据目录的 `run/daemon.sock` 读取随机命名管道。Daemon 先创建管道再原子发布名称，重启时替换失效的名称。远程客户端通过独立的 HTTP 服务交换凭据，再用有效的 `rpc` 票据升级 `/ws`。升级后，WebSocket 二进制消息承载连续的字节流，读写双方沿用本机连接的 `FrameCodec`、协议协商、快照和事件序号。WebSocket 消息边界可以落在帧内。开发预览的 `--dev-ws` 与 Agent 的 `/mcp` 继续使用各自的监听器与认证。
 
-远程监听器默认绑定回环地址。首次使用系统分配的端口并将端口写入数据目录，重启时重新绑定。显式设置 `--remote-bind` 或 `S1_REMOTE_BIND` 可开放私网地址；服务检查 TCP 连接两端的地址。通配绑定只公布可达的私网接口，忽略容器和隔离网桥。客户端可匿名读取 `/.well-known/s1/environment`，按环境身份识别路由。
+远程监听器默认绑定回环地址。首次使用系统分配的端口并将端口写入数据目录，重启时重新绑定。本机的「局域网访问」偏好开启时绑定通配地址，偏好存放在数据目录，切换后重启 Daemon 生效；显式设置 `--remote-bind` 或 `S1_REMOTE_BIND` 时以参数为准并锁定该偏好。服务检查 TCP 连接两端的地址。通配绑定只公布可达的私网接口，忽略容器和隔离网桥。客户端可匿名读取 `/.well-known/s1/environment`，按环境身份识别路由。
 
 主机可通过 `s1-daemon pair --tailscale` 使用 MagicDNS 的 HTTPS 地址。它检查 `tailscale status --json`、证书能力、已响应的环境身份和 Serve 根路径的现有占用者，再使用 `tailscale serve --bg` 建立持久映射，默认端口为 `443`。证书尚在配置时，配对命令提示等待；环境描述只公布已验证的地址。客户端并行探测已保存的路由，为首选路由保留最多 500 毫秒的优先时间，通过可用路由重新协商协议、获取快照并恢复线程和终端订阅。会话就绪以收到首份环境快照为准；快照同步有独立的超时。在线客户端通过当前会话探测存活并重新获取端点，首选路由完成身份核对和快照同步后才切换。休眠唤醒和网络变化会提前触发探测。
 
@@ -176,7 +176,9 @@ Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode �
 
 中继可以读取账号与环境标识、公钥、端点以及暂时经手的配对凭据。`Cloudflare` 边缘终止客户端的 `TLS`，可以读取经过隧道的应用数据。端到端 `Noise` 留待后续阶段。回归测试使用签名中继、托管连接器替身和两台隔离 Daemon，替身中继按真实中继的规则校验请求体中的证明密钥指纹，并模拟 `Clerk` 开发实例对浏览器来源的限制。
 
-部署由 `infra/relay/alchemy.run.ts` 描述，状态存放在 `Cloudflare` 账号中的 `Alchemy` 状态库。数据库沿用已有的 `Neon` 分支和 `Hyperdrive` 配置，迁移以单独的迁移角色执行，运行时角色只有读写数据的权限。`Clerk` 开发实例拒绝不带开发浏览器令牌的浏览器来源请求，客户端遇到这个错误时先领取令牌再重试，原生客户端不受影响。正式实例上线前需要重新确认浏览器来源的登录路径。
+部署由 `infra/relay/alchemy.run.ts` 描述，状态存放在 `Cloudflare` 账号中的 `Alchemy` 状态库。`prod` stage 部署到 `relay.s1code.dev`，使用 `Clerk` 正式实例和 `Neon` 的 `prod` 分支；`dev-owner` 是开发 stage，持有 `s1code.dev` 区域，`prod` 只引用它。每个 stage 有自己的 `Hyperdrive` 配置，迁移以单独的迁移角色执行，运行时角色只有读写数据的权限。`Clerk` 开发实例拒绝不带开发浏览器令牌的浏览器来源请求，客户端遇到这个错误时先领取令牌再重试，原生客户端不受影响；Web 客户端只用于开发，连的是开发实例。
+
+端点是构建期常量：release 构建内置正式中继、`Clerk` 正式实例和对应的公开 Client ID，debug 构建和只用于开发的 Web 客户端内置 `dev-owner`，测试通过环境变量覆盖。发布流水线拒绝含开发端点字符串的产物。客户端保存的账号与构建的中继不一致时作废并提示一次重新登录。主机的关联属于另一个中继时，客户端提示重新开启；重新开启用新账号关联并替换旧关联，旧隧道尽力释放。
 
 ### 6.4 Daemon 之间
 
@@ -324,7 +326,7 @@ Thread 流的订阅规则：
 
 | Agent | crate | 进程 | 协议 |
 | :--- | :--- | :--- | :--- |
-| Claude Code | `s1-claude` | 每个 Thread 一个常驻 `claude` 进程。外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
+| Claude Code | `s1-claude` | 每个 Thread 一个常驻 `claude` 进程。在 Unix 外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
 | Codex | `s1-codex` | 同一提供方实例的 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
 | Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（一次握手协商 v1 或 v2）；`agy models` 被动探测；前 3 档映射到原生模式，`full-access` 照 T3 映射到原生 `default` 并在客户端自动放行 `session/request_permission` |
 | DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；`--patch` 将被动探测的会话历史重定向到临时目录并禁用投影缓存；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume`；权限档位映射到原生 `DSH_PERMISSION_MODE`（逐项审批 `read-only`、自动接受编辑与 `auto` `workspace-write`、完全访问 `danger-full-access`），中途换档在空闲时重启进程并 `session/resume` |
@@ -445,7 +447,7 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 ## 12. 重启与崩溃恢复
 
-Agent 进程随 Daemon 一起结束（Claude 由看护脚本在 Daemon 退出后结束整个进程组）。Daemon 启动时对账：
+Windows 会话的 Agent 进程在恢复执行前加入启用 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的 Job Object。会话退出或 Daemon 崩溃关闭句柄时，系统会结束 Job 中的进程，包括在父进程退出后仍存活的后代。Unix 的 Claude Code 通过看护脚本在 Daemon 退出后结束整个进程组。Daemon 启动时对账：
 
 | 重启前的状态 | 处理 |
 | :--- | :--- |
@@ -454,7 +456,9 @@ Agent 进程随 Daemon 一起结束（Claude 由看护脚本在 Daemon 退出后
 | `pending` 的权限请求 | 标记 `expired`，界面明确提示 |
 | 队列中的消息 | 保留，Thread 恢复可用后继续发送 |
 
-主动重启走 `daemon.restart`：由服务 launcher 或以 `serve --supervised` 启动的 Daemon 才接受，否则回 `restart_unsupported`，`daemon.info` 的 `restart_unavailable` 同样给出这个错误码，设置页据此禁用按钮并说明原因。接受后 Daemon 先回复，再关闭所有连接，以退出码 `75` 结束；Web 预览的看护进程（`scripts/web-daemon.mjs`）见到 `75` 就重新拉起，macOS 客户端在重连时自己重新拉起 Daemon（`crates/s1-client-core/src/net/launch.rs` 以 `--supervised` 启动）。客户端重连后重取 `daemon.info`，显示新的 PID。
+主动重启走 `daemon.restart`：由服务 launcher 或以 `serve --supervised` 启动的 Daemon 才接受，否则回 `restart_unsupported`，`daemon.info` 的 `restart_unavailable` 同样给出这个错误码，设置页据此禁用按钮并说明原因。接受后 Daemon 先回复，再关闭所有连接，以退出码 `75` 结束；Web 预览的看护进程（`scripts/web-daemon.mjs`）见到 `75` 就重新拉起，macOS 客户端在重连时自己重新拉起 Daemon（`crates/s1-client-core/src/net/launch.rs` 以 `--supervised` 启动）。客户端重连后重取 `daemon.info`。
+
+关闭「本地环境」走 `daemon.stop`：同样先回复，再取消运行中的轮次、关闭终端、远程监听器和 Connect 隧道，以退出码 `0` 结束，看护进程和客户端都不会重新拉起；客户端在发请求前先停止本机连接的重连。作为服务运行的 Daemon 回 `stop_unsupported`，`daemon.info` 的 `stop_unavailable` 给出同一个错误码，客户端保留服务、照常关闭本地环境。
 
 通过 `service install` 安装的 `systemd` 或 `launchd` 服务启动固定的 launcher。已有服务重跑安装命令后切换到这条路径。launcher 持有独占锁，只有它写入 `runtime/service-state.json`。Daemon 按指定版本下载 GitHub Release 归档，验证已签名的 `SHA256SUMS`，再启动候选二进制以只读方式核对数据库和 launcher 协议。预检成功才原子发布 `runtime/versions/<version>/`。单独暂存只走到这一步。
 
@@ -569,6 +573,7 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 构建缓存与存储预算 | 无 | 保留 worktree 的同时清理构建产物；按预算与低磁盘提醒主动回收 | 重复构建产物是磁盘占用的主因 |
 | 详情卡分组 | 环境行含机器与 worktree 选择 | 环境行只管运行环境，分支行管检出位置与分支 | 一行一个概念 |
 | 选区加入侧聊 | 只能加入主对话 | 另有「加入侧聊」与 `⇧⌘S` | 按 Cursor 的入口 |
+| Windows Agent 会话回收 | 通过 `taskkill /T /F` 回收进程树 | 通过 Job Object 管理会话内的进程 | 父进程先退出时仍可回收后代 |
 | OpenCode 版本 | 支持 1.x 与 2.x | 只支持 2.x 及以上 | 不维护旧 API |
 | `dsh` 权限 | 不设 `DSH_PERMISSION_MODE` | 按档位设置，换档时空闲重启并恢复会话 | 让「每次询问」名副其实 |
 | pi 版本 | 跟随最新 | 保留 0.73.x 兼容 | 本机常见版本 |
@@ -590,5 +595,11 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 设置页的组合 | 设备差异偏好在设备页，项目与机器信息在不同的设置面板 | 现有差异偏好按机器编辑，源码托管和工作区页在「所有项目」显示机器设置，选中具体项目后显示项目设置 | 这些页面沿用现有 Daemon 存储和导航（待开发者确认） |
 | 归档设置页 | 归档列表在设置之外 | 设置内保留归档列表，按机器查看和恢复 | 沿用 s1code 的归档入口（待开发者确认） |
 | 设置的机器默认与项目范围 | 可同时向多台环境写入机器默认，项目组可切换检出 | 机器默认一次只编辑一台机器，项目始终使用所属机器 | 每台机器独立保存默认值，项目归属按开发者于 2026-12-09 的决定（待开发者确认） |
+| 环境页的本机 | 环境列表只列保存的远程环境，本机只出现在「此应用」的本地环境开关里 | 另有「这台 Mac」一行：状态、版本、更新提示和更多菜单（重启 Daemon、置顶、重命名、共享与访问），下挂保持唤醒 | 开发者于 2026-12-10 采纳方案建议 |
+| S1 Connect 账号入口 | 设置侧栏底部 | 环境页页首的卡片 | 开发者于 2026-12-08 决定把 S1 Connect 并入环境页，2026-12-10 确认保留 |
+| 连接地址的展示 | Network access 描述里给出地址，路由与诊断列出地址 | 主视图不显示地址；地址只在「添加设备」对话框和连接方式的菜单里 | 开发者于 2026-12-10 要求不向用户展示用不上的地址 |
+| 关闭本地环境 | 服务是应用的子进程，随应用重启停止 | Daemon 独立于应用运行，关闭前先发 `daemon.stop` 停止应用拉起的 Daemon；以后台服务运行的保留，确认框说明 | s1code 的 Daemon 在应用退出后继续运行 |
+| Daemon 详情 | 无 | 设置页不显示 PID、路径与 Socket，About 的诊断信息和日志一行保留排障入口 | 开发者于 2026-12-10 采纳方案建议 |
+| 中继的域名区域 | `prod` stage 持有并保留 API 与隧道 DNS 区域 | `dev-owner` stage 持有 `s1code.dev`，`prod` 引用 | 不迁移区域归属，避免误删域名 |
 | 项目管家（M14，待定） | Labs Workflows 做仓库分诊 | 规则巡检加提议卡，不搬 Workflows 引擎 | 开发者尚未拍板 |
 

@@ -251,6 +251,7 @@ export async function fakeRelay({ approveDevice = false, reportStatus = (status)
         res.on("close", () => {
           if (link.connector !== res) return;
           link.connector = null;
+          ready.dispatchEvent(new Event("closed:" + link.id));
           for (const socket of link.sockets) socket.destroy();
         });
         return;
@@ -502,6 +503,7 @@ export async function fakeRelay({ approveDevice = false, reportStatus = (status)
       l.invalid = true;
       invalidate(l);
     },
+    untilDisconnected: (id) => links.get(id)?.connector ? once(ready, "closed:" + id) : Promise.resolve(),
     untilReady: (id, signal) => (links.get(id)?.connector ? Promise.resolve() : once(ready, id, { signal })),
     close: () => {
       for (const l of links.values()) {

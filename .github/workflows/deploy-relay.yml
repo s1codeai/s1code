@@ -7,6 +7,7 @@ on:
         description: Relay stage. Its GitHub Environment is relay-<stage>.
         type: choice
         options:
+          - prod
           - dev-owner
       force:
         description: Redeploy every resource, including ones with no detected changes.

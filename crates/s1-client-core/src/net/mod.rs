@@ -17,4 +17,4 @@ pub use s1_transport::default_socket_path;
 pub use session::{SessionHandle, SessionInbox, Update, channel, remote_channel};
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use session::{SessionConfig, run};
+pub use session::{SessionConfig, run, run_until, stop_local_daemon};

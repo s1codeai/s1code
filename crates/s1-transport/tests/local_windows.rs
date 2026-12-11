@@ -16,8 +16,6 @@ async fn local_pipe_serves_overlapping_connections_and_releases_its_name() {
         LocalListener::bind(&path).await,
         Err(TransportError::Io(error)) if error.kind() == ErrorKind::AddrInUse
     ));
-    drop(listener);
-    let listener = LocalListener::bind(&path).await.unwrap();
 
     let clients = async {
         let (first, second) = tokio::join!(connect_local(&path), connect_local(&path));
@@ -48,4 +46,40 @@ async fn local_pipe_serves_overlapping_connections_and_releases_its_name() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn binding_replaces_a_stale_pointer_with_a_fresh_name() {
+    let home = tempfile::tempdir().unwrap();
+    let path = default_socket_path(home.path());
+    let listener = LocalListener::bind(&path).await.unwrap();
+    let first = std::fs::read_to_string(&path).unwrap();
+    let suffix = first.strip_prefix(r"\\.\pipe\s1code-").unwrap();
+    assert_eq!(suffix.len(), 32);
+    assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    drop(listener);
+    assert!(!path.exists());
+
+    std::fs::write(&path, &first).unwrap();
+    let listener = LocalListener::bind(&path).await.unwrap();
+    let second = std::fs::read_to_string(&path).unwrap();
+    assert_ne!(first, second);
+    std::fs::write(&path, &first).unwrap();
+    drop(listener);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), first);
+}
+
+#[tokio::test]
+async fn connecting_without_a_published_name_returns_not_found() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("socket");
+    for empty in [false, true] {
+        if empty {
+            std::fs::write(&path, "").unwrap();
+        }
+        assert!(matches!(
+            connect_local(&path).await,
+            Err(TransportError::Io(error)) if error.kind() == ErrorKind::NotFound
+        ));
+    }
 }
