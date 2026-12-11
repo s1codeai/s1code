@@ -267,6 +267,7 @@ jobs:
       - run: cargo xtask check-app tests ${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           NSH_VERBOSE: "1"
+          CARGO_LOG: cargo::core::compiler::fingerprint=info
       - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: ./.github/actions/cargo-cache
         with:
