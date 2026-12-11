@@ -9,6 +9,37 @@ pub struct Config {
     pub client_id: String,
 }
 
+fn relay_override() -> Option<String> {
+    std::env::var("S1CODE_RELAY_URL").ok()
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        use s1_protocol::connect::{BUILT_IN_CLERK, BUILT_IN_CLIENT_ID, BUILT_IN_RELAY};
+        Self {
+            relay: relay_override().unwrap_or_else(|| BUILT_IN_RELAY.into()),
+            clerk: std::env::var("S1CODE_CLERK_URL").unwrap_or_else(|_| BUILT_IN_CLERK.into()),
+            client_id: std::env::var("S1CODE_CLERK_CLIENT_ID")
+                .unwrap_or_else(|_| BUILT_IN_CLIENT_ID.into()),
+        }
+    }
+}
+
+pub fn configured_relay() -> Result<String, Failure> {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(relay) = super::web::host()?.relay_override()? {
+        return secure_origin(&relay);
+    }
+    match relay_override() {
+        Some(relay) => secure_origin(&relay),
+        None => Ok(s1_protocol::connect::BUILT_IN_RELAY.into()),
+    }
+}
+
+pub fn relay_changed(relay: &str) -> Result<bool, Failure> {
+    Ok(relay != configured_relay()?)
+}
+
 pub async fn verification_code() -> Result<String, Failure> {
     super::proof::verification_code().await
 }
@@ -231,11 +262,14 @@ impl Login {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Ord, PartialOrd, Eq, PartialEq)]
 pub struct Storage {
     #[cfg(not(target_arch = "wasm32"))]
     dir: std::path::PathBuf,
 }
+
+static RELAY_CHANGES: std::sync::Mutex<std::collections::BTreeSet<Storage>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
 
 impl Storage {
     pub fn local() -> Result<Self, Failure> {
@@ -271,7 +305,7 @@ impl Storage {
     pub(super) fn require_generation(&self, generation: &str) -> Result<(), Failure> {
         let account: Account = serde_json::from_str(&self.raw()?.ok_or(Failure::Authentication)?)
             .map_err(|_| Failure::Storage)?;
-        if account.generation == generation {
+        if account.generation == generation && !relay_changed(&account.config.relay)? {
             Ok(())
         } else {
             Err(Failure::Authentication)
@@ -279,12 +313,35 @@ impl Storage {
     }
 
     pub async fn read(&self) -> Result<Option<Account>, Failure> {
-        #[cfg(not(target_arch = "wasm32"))]
-        let raw = self.raw()?;
-        #[cfg(target_arch = "wasm32")]
-        let raw = super::web::host()?.account().await?;
-        raw.map(|s| serde_json::from_str(&s).map_err(|_| Failure::Storage))
-            .transpose()
+        loop {
+            #[cfg(not(target_arch = "wasm32"))]
+            let raw = self.raw()?;
+            #[cfg(target_arch = "wasm32")]
+            let raw = super::web::host()?.account().await?;
+            let Some(raw) = raw else { return Ok(None) };
+            let account: Account = serde_json::from_str(&raw).map_err(|_| Failure::Storage)?;
+            if !relay_changed(&account.config.relay)? {
+                return Ok(Some(account));
+            }
+            match self.replace_raw(Some(raw), None, true).await {
+                Ok(()) => {
+                    RELAY_CHANGES
+                        .lock()
+                        .map_err(|_| Failure::Storage)?
+                        .insert(self.clone());
+                    return Ok(None);
+                }
+                Err(Failure::Authentication) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    pub fn take_relay_change(&self) -> Result<bool, Failure> {
+        Ok(RELAY_CHANGES
+            .lock()
+            .map_err(|_| Failure::Storage)?
+            .remove(self))
     }
 
     pub async fn replace(
@@ -293,14 +350,22 @@ impl Storage {
         new: Option<&Account>,
     ) -> Result<(), Failure> {
         let account_changed = old.map(|a| &a.generation) != new.map(|a| &a.generation);
-        let forget_removed = old.is_some();
         let encode = |v: Option<&Account>| {
             v.map(serde_json::to_string)
                 .transpose()
                 .map_err(|_| Failure::Storage)
         };
-        let old = encode(old)?;
-        let new = encode(new)?;
+        self.replace_raw(encode(old)?, encode(new)?, account_changed)
+            .await
+    }
+
+    async fn replace_raw(
+        &self,
+        old: Option<String>,
+        new: Option<String>,
+        account_changed: bool,
+    ) -> Result<(), Failure> {
+        let forget_removed = old.is_some();
         #[cfg(not(target_arch = "wasm32"))]
         {
             use std::io::Write;
@@ -608,7 +673,7 @@ mod tests {
     fn config() -> Config {
         Config {
             clerk: "https://clerk.invalid".into(),
-            relay: "https://relay.invalid".into(),
+            relay: configured_relay().unwrap(),
             client_id: "client".into(),
         }
     }
@@ -642,6 +707,40 @@ mod tests {
         waiting.abort();
         assert!(waiting.await.err().unwrap().is_cancelled());
         assert!(tokio::net::TcpStream::connect(address).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn replacing_a_relay_signs_out_and_notifies_only_the_detecting_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::at(dir.path());
+        let old = Account {
+            config: Config {
+                relay: "https://old.invalid".into(),
+                ..config()
+            },
+            generation: "old".into(),
+            identity: None,
+            expires_at: i64::MAX,
+            access: "access".into(),
+            refresh: "refresh".into(),
+        };
+        storage.replace(None, Some(&old)).await.unwrap();
+        assert!(matches!(
+            storage.active().await,
+            Err(Failure::Authentication)
+        ));
+        assert!(storage.read().await.unwrap().is_none());
+        assert!(!storage.dir.join("connect-account.json").exists());
+        assert!(storage.take_relay_change().unwrap());
+        assert!(!storage.take_relay_change().unwrap());
+        let next = Account {
+            config: config(),
+            generation: "new".into(),
+            ..old
+        };
+        storage.replace(None, Some(&next)).await.unwrap();
+        assert_eq!(storage.active().await.unwrap().generation, "new");
+        assert!(!storage.take_relay_change().unwrap());
     }
 
     #[tokio::test]

@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use s1_provider::process::{AgentChild, spawn_agent};
 use s1_provider::stdio::{ChildPipes, take_pipes};
 use serde_json::{Value, json};
-use tokio::process::Child;
 use tokio::sync::{OnceCell, mpsc, oneshot, watch};
 
 use crate::approval;
@@ -111,12 +111,12 @@ impl AppServer {
         let env = app_server_env(env);
         let mut args: Vec<&str> = wire::APP_SERVER_ARGS.to_vec();
         args.extend(extra.iter().map(String::as_str));
-        let mut child = spawn_command(program, &args, &env).spawn()?;
+        let mut child = spawn_agent(&mut spawn_command(program, &args, &env))?;
         let pipes = take_pipes(&mut child)?;
         Ok(Self::start(child, pipes))
     }
 
-    fn start(child: Child, pipes: ChildPipes) -> Arc<Self> {
+    fn start(child: AgentChild, pipes: ChildPipes) -> Arc<Self> {
         #[cfg(unix)]
         let pid = child.id();
         let (out_tx, out_rx) = mpsc::unbounded_channel();

@@ -27,6 +27,7 @@ test("a signed-in device verifies a headless host and the restarted daemon spend
       env: {
         ...process.env,
         S1_HOST_TEST_CLIENT: viewer.home,
+        S1CODE_RELAY_URL: relay.issuer,
         S1_HOST_TEST_ID: record.requestId,
         S1_HOST_TEST_CODE: record.code,
         S1_HOST_TEST_DECISION: decision,

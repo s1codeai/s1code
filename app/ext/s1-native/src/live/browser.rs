@@ -31,6 +31,19 @@ pub fn initialize(system: System) {
 }
 
 impl Host for Browser {
+    fn relay_override(&self) -> Result<Option<String>, Failure> {
+        #[derive(serde::Deserialize)]
+        struct Override {
+            relay: String,
+        }
+        let Some(raw) = Storage::get_item("connect-config") else {
+            return Ok(None);
+        };
+        serde_json::from_str::<Option<Override>>(&raw)
+            .map(|config| config.map(|value| value.relay))
+            .map_err(|_| Failure::Storage)
+    }
+
     fn http(
         &self,
         method: &str,

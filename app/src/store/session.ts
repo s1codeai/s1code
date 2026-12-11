@@ -94,6 +94,11 @@ export const isOnline = (envId: string) => environmentOf(envId)?.connection === 
 export const localOnline = () => isOnline(LOCAL);
 export const environments = () => environmentsSignal();
 export const remoteEnvironments = () => environmentsSignal().filter((env) => env.kind === "remote");
+export function defaultEnvId(): string {
+  if (localEnvironment()) return LOCAL;
+  const remote = remoteEnvironments();
+  return (remote.find((env) => env.connection === "online") ?? remote[0])?.envId ?? LOCAL;
+}
 
 export const agentsIn = agentsByEnv.of;
 export const stewardsIn = stewardsByEnv.of;

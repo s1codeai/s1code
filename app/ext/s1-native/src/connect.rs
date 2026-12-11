@@ -35,11 +35,11 @@ pub struct ConnectConfigView {
 }
 
 pub fn built_in_config() -> ConnectConfigView {
-    use s1_protocol::connect::{BUILT_IN_CLERK, BUILT_IN_CLIENT_ID, BUILT_IN_RELAY};
+    let config = Config::default();
     ConnectConfigView {
-        relay: BUILT_IN_RELAY.into(),
-        clerk: BUILT_IN_CLERK.into(),
-        client_id: BUILT_IN_CLIENT_ID.into(),
+        relay: config.relay,
+        clerk: config.clerk,
+        client_id: config.client_id,
     }
 }
 
@@ -112,6 +112,7 @@ pub struct ConnectDeviceView {
 
 #[derive(Clone, Default, PartialEq, JsObject)]
 pub struct ConnectHostView {
+    pub relay_changed: bool,
     pub revision: Option<String>,
     pub env_id: Option<String>,
     pub cloud_user_id: Option<String>,
@@ -257,15 +258,27 @@ pub async fn finish(id: u32) -> ActionResult {
 }
 
 pub async fn account() -> ConnectAccountView {
-    match perform(async { Storage::local()?.read().await }).await {
-        Ok(Some(a)) => ConnectAccountView {
+    match perform(async {
+        let storage = Storage::local()?;
+        Ok((storage.read().await?, storage.take_relay_change()?))
+    })
+    .await
+    {
+        Ok((None, true)) => {
+            remote::account_changed();
+            if let Some(error) = remote::reconcile(true).await.code {
+                eprintln!("Could not reload environments after relay change: {error:?}");
+            }
+            ConnectAccountView::failed(FailureCode::RelayChanged.into())
+        }
+        Ok((Some(a), _changed)) => ConnectAccountView {
             signed_in: true,
             identity: a.identity,
             relay: Some(a.config.relay),
             expires_at: Some(a.expires_at as f64),
             error: None,
         },
-        Ok(None) => ConnectAccountView::default(),
+        Ok((None, false)) => ConnectAccountView::default(),
         Err(e) => ConnectAccountView::failed(code(e).into()),
     }
 }
@@ -290,16 +303,14 @@ pub async fn sign_out() -> ActionResult {
 }
 
 pub async fn list() -> ConnectListView {
-    let primary = crate::state::primary_id();
+    let primary = match crate::state::primary_id() {
+        Ok(primary) => primary,
+        Err(code) => return ConnectListView::failed(code.into()),
+    };
     let pending_primary = crate::state::STATE
         .with_borrow(|s| !s.discovery_ready || (s.primary_expected && primary.is_none()));
     let result = perform(async move {
         let account = Storage::local()?.active().await?;
-        #[cfg(not(target_arch = "wasm32"))]
-        let primary = match primary {
-            Some(id) => Some(id),
-            None => s1_client_core::net::remote::local_environment_id()?,
-        };
         Ok((account.listing().await?, primary))
     })
     .await;
@@ -411,8 +422,8 @@ pub async fn check(id: String) -> ActionResult {
 }
 
 pub async fn join(id: String, label: String) -> ActionResult {
-    if crate::state::is_primary(&id) {
-        return ActionResult::with_id(crate::state::LOCAL.into());
+    if let Some(result) = crate::state::primary_action(&id) {
+        return result;
     }
     let result = perform(async move {
         let account = Storage::local()?.active().await?;
@@ -435,7 +446,17 @@ pub async fn join(id: String, label: String) -> ActionResult {
 }
 
 fn host_view(status: HostStatus) -> ConnectHostView {
+    let relay_changed = match status
+        .relay
+        .as_deref()
+        .map(account::relay_changed)
+        .transpose()
+    {
+        Ok(changed) => changed.unwrap_or(false),
+        Err(error) => return ConnectHostView::failed(code(error).into()),
+    };
     ConnectHostView {
+        relay_changed,
         revision: Some(status.revision),
         env_id: Some(status.environment_id),
         cloud_user_id: status.cloud_user_id,
@@ -531,5 +552,33 @@ pub async fn unlink_host(env: &str) -> ConnectHostView {
             error: Some(code(e)),
             ..host_view(pending)
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linked_host_prompts_for_reenable_only_on_a_different_relay() {
+        let mut status = HostStatus {
+            revision: "before".into(),
+            environment_id: "machine".into(),
+            cloud_user_id: None,
+            relay: None,
+            endpoint: None,
+            tunnel: TunnelStatus::Unlinked,
+            can_link: true,
+            can_manage_devices: true,
+            can_change_policy: true,
+            require_approval: false,
+            devices: vec![],
+        };
+        assert!(!host_view(status.clone()).relay_changed);
+        status.relay = Some("https://old.invalid".into());
+        status.tunnel = TunnelStatus::Online;
+        assert!(host_view(status.clone()).relay_changed);
+        status.relay = Some(account::configured_relay().unwrap());
+        assert!(!host_view(status).relay_changed);
     }
 }

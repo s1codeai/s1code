@@ -2,7 +2,7 @@ import { batch, signal } from "nsh";
 import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
 import { threadModel } from "./models";
-import { agentsIn, allThreads, connect, environmentOf, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
+import { agentsIn, allThreads, connect, defaultEnvId, environmentOf, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
 import type { ForgeListKind, ModelSelectionView, PermissionMode, ProjectGroupView, ProjectView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
 
 export const forgePage = signal<ForgeListKind | null>(null);
@@ -28,7 +28,7 @@ export const item = mainFeed.item;
 export const isComposingNew = () => composingNew();
 export function newThreadEnv(): string {
   const envId = newThreadTarget().envId;
-  return environmentOf(envId) ? envId : LOCAL;
+  return environmentOf(envId) ? envId : defaultEnvId();
 }
 export const preferredProject = () => (newThreadTarget().envId === newThreadEnv() ? newThreadTarget().projectId : null);
 export const setPreferredProject = (projectId: string | null) => newThreadTarget.set({ envId: newThreadEnv(), projectId });

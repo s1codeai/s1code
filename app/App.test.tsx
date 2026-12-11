@@ -108,11 +108,12 @@ test("search opens from the sidebar and the shortcut, and jumps to a chat", asyn
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-search");
   await app.waitFor("id:search-dialog");
-  for (const expected of ["Chats", "Workspaces", "Actions", "Add environment", "Open workspace"]) {
+  for (const expected of ["Actions", "Add environment", "Open workspace"]) {
     expect(app.texts()).toContain(expected);
   }
   await app.type("id:search-command", "sandbox");
   await app.waitFor("text:New chat in sandbox");
+  expect(app.shows("id:search-dialog >> text:Workspaces")).toBe(true);
   await app.clear("id:search-command");
   await app.type("id:search-command", "pars");
   await app.waitFor("text:Open workspace", { state: "gone" });
@@ -163,8 +164,7 @@ test("settings switch the language at run time", async () => {
   expect(app.storage().locale).toBe("zh-CN");
   await app.press("id:settings-nav-environment");
   await app.waitFor("id:settings-page-environment");
-  await app.press("id:env-details");
-  await app.waitFor("id:env-path-home");
+  await app.waitFor("text:智能体运行时保持唤醒");
   await app.press("id:settings-nav-general");
   await app.press("id:setting-locale");
   await app.press("id:setting-locale-en");
@@ -218,12 +218,25 @@ for (const [locale, reason] of [
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-environment");
     await app.waitFor("id:env-map");
+    await app.press("id:env-local-menu");
     await app.waitFor(`text:${reason}`);
     expect(app.enabled("id:env-restart")).toBe(false);
-    await app.press("id:env-details");
-    await app.waitUntil(() => app.texts().some((text) => /PID \d+/.test(text)));
   });
 }
+
+test("without a local environment the environments page lists only remote machines and the empty state offers a way back", async () => {
+  const app = await open("./RemoteOnlyHarness.tsx", { ...wide, storage: { locale: "en" } });
+  await app.waitFor("id:env-map");
+  await app.waitFor("id:env-map-details >> id:env-remote-studio");
+  expect(app.shows("id:env-map-node-local")).toBe(false);
+  expect(app.shows("id:harness-local-details")).toBe(false);
+  await app.press("id:env-show-list");
+  await app.waitFor("id:env-list");
+  expect(app.shows("id:harness-local-details")).toBe(false);
+  await app.waitFor("id:computer-off >> text:Local environment is off");
+  expect(app.shows("id:computer-off-settings")).toBe(true);
+  expect(app.shows("id:computer-off-add")).toBe(true);
+});
 
 test("the environment map shows route states and opens the selected environment details", async () => {
   const app = await open("./EnvironmentHarness.tsx", { ...wide, storage: { locale: "en" } });
@@ -239,7 +252,7 @@ test("the environment map shows route states and opens the selected environment 
   ];
   for (const [id, label] of routes) await app.waitFor(`id:env-map-wire-${id} >> text:${label}`);
   await app.waitFor("id:connect-env-status-spare");
-  expect(app.texts()).toContain("Not added · Relay online");
+  expect(app.texts()).toContain("Not added · Online");
   expect(app.accessibility("id:env-show-map")?.selected).toBe(true);
   await app.press("id:env-map-node-build");
   const details = "id:env-map-details";

@@ -65,27 +65,30 @@ test("automations support pause/resume, run now, and delete with confirmation to
   await app.press("id:settings-nav-automations");
   await app.waitFor("id:settings-page-automations >> text:Check parser regressions");
 
-  await app.press("label:Pause >> nth=0");
-  await app.waitFor("text:Next run: Paused");
-  await app.press("label:Resume >> nth=0");
-  await app.waitFor("text:Next run: Paused", { state: "gone" });
+  const parserRow = "id:automation-title-check-parser-regressions";
+  const triageRow = "id:automation-title-morning-triage";
 
-  await app.press("label:Run now >> nth=0");
+  await app.press(`${parserRow} >> label:Pause`);
+  await app.waitFor(`${parserRow} >> text:Next run: Paused`);
+  await app.press(`${parserRow} >> label:Resume`);
+  await app.waitFor(`${parserRow} >> text:Next run: Paused`, { state: "gone" });
+
+  await app.press(`${parserRow} >> label:Run now`);
   await app.waitFor("id:toast >> text:Automation started", { timeout: 15000 });
   await app.waitUntil(() => app.texts().some((text) => text.startsWith("Succeeded · ")), { timeout: 20000 });
 
-  await app.press("label:Delete >> nth=0");
+  await app.press(`${parserRow} >> label:Delete`);
   await app.waitFor("id:confirm-dialog");
   await app.press("id:confirm-cancel");
   await app.waitFor("id:confirm-dialog", { state: "gone" });
   expect(app.shows("id:settings-page-automations >> text:Check parser regressions")).toBe(true);
 
-  await app.press("label:Delete >> nth=0");
+  await app.press(`${parserRow} >> label:Delete`);
   await app.waitFor("id:confirm-dialog");
   await app.press("id:confirm-accept");
   await app.waitFor("id:settings-page-automations >> text:Check parser regressions", { state: "gone" });
 
-  await app.press("label:Delete >> nth=0");
+  await app.press(`${triageRow} >> label:Delete`);
   await app.waitFor("id:confirm-dialog");
   await app.press("id:confirm-accept");
   await app.waitFor("id:automations-empty");

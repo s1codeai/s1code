@@ -272,6 +272,7 @@ impl Store {
         }
         tx.commit()?;
         Ok(AccessSnapshot {
+            network_access: Default::default(),
             endpoints: vec![],
             can_configure_serve: false,
             links,

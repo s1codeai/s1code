@@ -110,9 +110,18 @@ pub struct ListedEnvironment {
     pub linked_at: String,
 }
 
+#[cfg(any(debug_assertions, target_arch = "wasm32"))]
 pub const BUILT_IN_RELAY: &str = "https://relay-dev-owner.s1code.dev";
+#[cfg(any(debug_assertions, target_arch = "wasm32"))]
 pub const BUILT_IN_CLERK: &str = "https://unbiased-raptor-7301.clerk.accounts.dev";
+#[cfg(any(debug_assertions, target_arch = "wasm32"))]
 pub const BUILT_IN_CLIENT_ID: &str = "BWKQg36ZPUOToRK4";
+#[cfg(not(any(debug_assertions, target_arch = "wasm32")))]
+pub const BUILT_IN_RELAY: &str = "https://relay.s1code.dev";
+#[cfg(not(any(debug_assertions, target_arch = "wasm32")))]
+pub const BUILT_IN_CLERK: &str = "https://clerk.s1code.dev";
+#[cfg(not(any(debug_assertions, target_arch = "wasm32")))]
+pub const BUILT_IN_CLIENT_ID: &str = "d81CgNpaHB9alEnz";
 
 pub const MANAGED_TUNNEL_LIMIT: u32 = 10;
 pub const MANAGED_TUNNEL_PROVIDER: &str = "cloudflare_tunnel";

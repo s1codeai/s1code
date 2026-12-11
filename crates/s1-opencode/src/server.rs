@@ -10,10 +10,9 @@ use base64::Engine;
 use http_body_util::BodyExt;
 #[cfg(windows)]
 use s1_provider::process::agent_command;
-use s1_provider::process::{stop_group, watch_group};
+use s1_provider::process::{AgentChild, GroupWatch, spawn_watched, stop_group};
 use s1_provider::{LaunchCommand, StartError};
 use serde_json::Value;
-use tokio::process::Child;
 #[cfg(unix)]
 use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
@@ -209,7 +208,7 @@ fn lock(routes: &Mutex<Routes>) -> MutexGuard<'_, Routes> {
 fn spawn_process(
     command: &LaunchCommand,
     cwd: Option<&Path>,
-) -> io::Result<(Child, io::PipeWriter, Client)> {
+) -> io::Result<(AgentChild, GroupWatch, Client)> {
     let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
     let mut random = [0u8; 32];
     getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
@@ -245,9 +244,7 @@ fn spawn_process(
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
-    let gate = watch_group(&mut cmd)?;
-    let child = cmd.spawn()?;
-    let owner = gate.release()?;
+    let (child, owner) = spawn_watched(&mut cmd)?;
     Ok((child, owner, Client::new(port, auth)))
 }
 
@@ -365,7 +362,7 @@ fn dispatch_event(routes: &Mutex<Routes>, event: Value) {
     }
 }
 
-async fn wait_ready(client: &Client, child: &mut Child) -> Result<String, StartError> {
+async fn wait_ready(client: &Client, child: &mut AgentChild) -> Result<String, StartError> {
     timeout(STARTUP_TIMEOUT, async {
         loop {
             if let Ok(Some(status)) = child.try_wait() {

@@ -12,8 +12,8 @@ use s1_daemon::rpc::server::{self, Principal};
 use s1_daemon::service::update::VERSION;
 use s1_daemon::store::Store;
 use s1_protocol::ops::{
-    DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonUpdate, Empty, EnvSubscribe, Hello,
-    HelloParams, HelloResult,
+    DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonStop, DaemonUpdate, Empty, EnvSubscribe,
+    Hello, HelloParams, HelloResult,
 };
 use s1_protocol::remote::Grants;
 use s1_protocol::rpc::{Request, Response};
@@ -58,6 +58,10 @@ fn stage_binary(runtime: &Path, version: &str) -> std::path::PathBuf {
 }
 
 async fn launch_ready(home: &Path, socket: &Path) -> Child {
+    start_ready(home, socket, &["service-launcher"]).await
+}
+
+async fn start_ready(home: &Path, socket: &Path, args: &[&str]) -> Child {
     let agents = s1_provider::AgentRegistry::builtin()
         .specs()
         .iter()
@@ -78,7 +82,7 @@ async fn launch_ready(home: &Path, socket: &Path) -> Child {
         .arg(home)
         .arg("--socket")
         .arg(socket)
-        .arg("service-launcher")
+        .args(args)
         .env_clear()
         .env("HOME", home)
         .env("SHELL", "/bin/sh")
@@ -107,6 +111,50 @@ async fn launch_ready(home: &Path, socket: &Path) -> Child {
     .expect("candidate activation deadline");
 
     launcher
+}
+
+#[tokio::test]
+async fn daemon_stop_acknowledges_then_exits_successfully() {
+    for args in [&["serve"][..], &["serve", "--supervised"]] {
+        let home = tempfile::Builder::new()
+            .prefix("s1stop")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let socket = home.path().join("daemon.sock");
+        let mut child = start_ready(home.path(), &socket, args).await;
+        let mut conn = s1_transport::connect_local(&socket).await.unwrap();
+        assert!(
+            request::<Hello>(&mut conn, hello(PROTOCOL_VERSION))
+                .await
+                .ok
+        );
+        let info = request::<DaemonInfoGet>(&mut conn, Empty {})
+            .await
+            .decode::<DaemonInfoGet>()
+            .unwrap();
+        assert_eq!(info.stop_unavailable, None);
+        assert!(request::<DaemonStop>(&mut conn, Empty {}).await.ok);
+        assert!(
+            tokio::time::timeout(DEADLINE, child.wait())
+                .await
+                .unwrap()
+                .unwrap()
+                .success()
+        );
+        assert!(s1_transport::connect_local(&socket).await.is_err());
+        for file in ["remote-port", "connect-port"] {
+            let port: u16 = fs::read_to_string(home.path().join(file))
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap();
+            assert!(
+                tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+                    .await
+                    .is_err()
+            );
+        }
+    }
 }
 
 async fn stop_launcher(mut launcher: Child) {
@@ -174,6 +222,20 @@ IFS= read -r stop <&0
         greeting.update.installation,
         Some(DaemonInstallation::Service)
     );
+    let info = request::<DaemonInfoGet>(&mut connection, Empty {})
+        .await
+        .decode::<DaemonInfoGet>()
+        .unwrap();
+    assert_eq!(info.stop_unavailable, Some(ErrorCode::StopUnsupported));
+    assert_eq!(
+        request::<DaemonStop>(&mut connection, Empty {})
+            .await
+            .error
+            .unwrap()
+            .code,
+        ErrorCode::StopUnsupported
+    );
+    assert!(request::<DaemonInfoGet>(&mut connection, Empty {}).await.ok);
     let outcome = greeting.update_outcome.unwrap();
     assert_eq!(outcome.status, UpdateOutcomeStatus::Committed);
     assert_eq!(outcome.target_version, VERSION);

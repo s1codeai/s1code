@@ -23,23 +23,20 @@ test("restarting the supervised daemon brings a new process back and the page re
   expect(after.result?.pid).not.toBe(before.result?.pid);
 });
 
-test("Restart daemon in Settings shows the new process once the page is back", async ({ page, baseURL }) => {
+test("Restart daemon in the This Mac menu brings the page back on a new process", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   await page.goto("/");
   await page.getByTestId("nav-settings").click();
   await page.getByTestId("settings-nav-environment").click();
   const before = await call<Info>(origin, "daemon.info");
-  await page.getByTestId("env-details").click();
-  const status = page.getByTestId("env-process");
-  await expect(status).toContainText(`PID ${before.result?.pid}`);
+  await page.getByTestId("env-local-menu").click();
   const restart = page.getByTestId("env-restart");
   await expect(restart).toBeEnabled();
 
   const reconnected = page.waitForEvent("websocket", isDaemonSocket);
   await restart.click();
   await reconnected;
-  await expect(restart).toBeEnabled();
+  await expect(page.getByTestId("env-status")).toHaveText("Online");
   const after = await call<Info>(origin, "daemon.info");
   expect(after.result?.pid).not.toBe(before.result?.pid);
-  await expect(status).toContainText(`PID ${after.result?.pid}`);
 });

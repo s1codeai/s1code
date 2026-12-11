@@ -1,5 +1,6 @@
+#![cfg(unix)]
+
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -122,16 +123,10 @@ async fn create_sandbox_repo(root: &Path) -> PathBuf {
 }
 
 fn fake_gh_env(base: &Path, address: Option<std::net::SocketAddr>) -> Env {
-    let bin = base.join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    let gh = bin.join("gh");
-    let fixture = scripts_dir()
-        .join("fixtures/fake-github/bin/gh")
+    let bin = scripts_dir()
+        .join("fixtures/fake-github/bin")
         .canonicalize()
         .unwrap();
-    let wrapper = format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", fixture.to_str().unwrap());
-    fs::write(&gh, wrapper).unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
     let mut vars: Vec<(String, String)> = vec![
         ("HOME".into(), base.display().to_string()),
         ("PATH".into(), format!("{}:/usr/bin:/bin", bin.display())),

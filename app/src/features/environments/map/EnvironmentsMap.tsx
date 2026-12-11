@@ -173,7 +173,7 @@ export function EnvironmentsMap(props: {
   };
   const rows = computed(() => {
     const nodes: Node[] = [
-      { kind: "local", id: LOCAL, wires: [{ id: LOCAL, network: t("transport.local"), state: localState() }] },
+      ...(props.local ? [{ kind: "local", id: LOCAL, wires: [{ id: LOCAL, network: t("transport.local"), state: localState() }] } satisfies Node] : []),
       ...props.remote.map((env): Node => ({
         kind: "remote", id: env.envId, env,
         wires: env.routes.map((route) => ({ id: route.id, network: routeNetworkName(route), state: routeState(env, route) })),
@@ -253,7 +253,7 @@ export function EnvironmentsMap(props: {
                     onSelect={props.onSelect}
                     onAdd={props.onAdd}
                     onToggleGroup={(stack) => {
-                      if (stack.expanded && groupOf(rowForSelection()) === stack.group) props.onSelect(LOCAL);
+                      if (stack.expanded && groupOf(rowForSelection()) === stack.group) props.onSelect(rows()[0]?.node.id ?? LOCAL);
                       if (opened().has(stack.group) === stack.expanded) opened.update((current) => toggled(current, stack.group));
                     }}
                   />

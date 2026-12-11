@@ -10,8 +10,7 @@
   </array>
   <key>EnvironmentVariables</key>
   <dict>
-    {home_env}
-    <key>S1_REMOTE_BIND</key><string>{bind}</string>
+    {home_env}{bind}
     <key>PATH</key><string>{path}</string>
   </dict>
   <key>WorkingDirectory</key><string>{user_home}</string>

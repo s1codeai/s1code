@@ -9,9 +9,13 @@ pub enum FirstRunDecision {
 
 pub fn first_run<'a>(
     catalog_ready: bool,
+    local_enabled: bool,
     primary: Option<(&'a EnvState, &'a Link)>,
     others: impl Iterator<Item = (&'a EnvState, &'a Link, bool)>,
 ) -> (FirstRunDecision, bool) {
+    if !local_enabled {
+        return (FirstRunDecision::App, false);
+    }
     let Some((env, link)) = primary else {
         return (FirstRunDecision::Pending, false);
     };
@@ -61,6 +65,7 @@ mod tests {
         assert_eq!(
             first_run(
                 true,
+                true,
                 Some((&scratch, &Link::Online)),
                 [(&empty, &offline, true)].into_iter()
             ),
@@ -69,16 +74,22 @@ mod tests {
         assert_eq!(
             first_run(
                 true,
+                true,
                 Some((&scratch, &Link::Online)),
                 [(&empty, &offline, false)].into_iter()
             ),
             (FirstRunDecision::Wizard, false)
         );
         assert_eq!(
-            first_run(true, Some((&empty, &Link::Online)), std::iter::empty()),
+            first_run(
+                true,
+                true,
+                Some((&empty, &Link::Online)),
+                std::iter::empty()
+            ),
             (FirstRunDecision::Pending, false)
         );
-        let run = |ready, env, link| first_run(ready, Some((env, link)), std::iter::empty());
+        let run = |ready, env, link| first_run(ready, true, Some((env, link)), std::iter::empty());
         assert_eq!(
             run(false, &scratch, &Link::Online),
             (FirstRunDecision::Pending, false)
@@ -97,6 +108,7 @@ mod tests {
         );
         assert_eq!(
             first_run(
+                true,
                 true,
                 Some((&scratch, &Link::Online)),
                 [(&actual, &Link::Connecting, false)].into_iter()

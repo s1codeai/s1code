@@ -94,6 +94,9 @@ if [[ "$flavor" == production ]] && grep -aq S1_FAKE_AGENT_UPDATE_EXIT_CODE "$da
   echo "the production daemon must not contain the Fake driver" >&2
   exit 1
 fi
+if [[ "$flavor" == production ]]; then
+  python3 scripts/check-release-endpoints.py "$bundle/Contents/MacOS/s1code" "$daemon"
+fi
 codesign "${sign_args[@]}" "$daemon"
 codesign "${sign_args[@]}" --preserve-metadata=entitlements,flags "$bundle"
 codesign --verify --deep --strict "$bundle"

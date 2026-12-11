@@ -169,25 +169,29 @@ where
 
 pub fn environment_list() -> Vec<EnvironmentView> {
     STATE.with_borrow(|s| {
-        let mut views = vec![env::environment(
-            LOCAL,
-            s.slots
-                .get(LOCAL)
-                .map(|live| &live.link)
-                .unwrap_or(&s1_client_core::Link::Connecting),
-        )];
-        views[0].pinned = s.local_pinned;
-        views[0].restore_error = s.restore_error;
-        if let Some(hello) = &s.primary {
-            let local = s.slots.get(LOCAL);
-            views[0].advertised_label = hello.daemon_name.clone();
-            views[0].label = hello.daemon_name.clone();
-            if local.is_some_and(|live| live.link == s1_client_core::Link::Online) {
-                views[0].rename_blocked = env::rename_blocked(
-                    s1_client_core::net::remote::RenameAccess::connected(hello),
-                );
+        let mut views = Vec::new();
+        if crate::live::local_environment_enabled() {
+            let mut view = env::environment(
+                LOCAL,
+                s.slots
+                    .get(LOCAL)
+                    .map(|live| &live.link)
+                    .unwrap_or(&s1_client_core::Link::Connecting),
+            );
+            view.pinned = s.local_pinned;
+            view.restore_error = s.restore_error;
+            if let Some(hello) = &s.primary {
+                let local = s.slots.get(LOCAL);
+                view.advertised_label = hello.daemon_name.clone();
+                view.label = hello.daemon_name.clone();
+                if local.is_some_and(|live| live.link == s1_client_core::Link::Online) {
+                    view.rename_blocked = env::rename_blocked(
+                        s1_client_core::net::remote::RenameAccess::connected(hello),
+                    );
+                }
+                view.server_version = Some(hello.daemon_version.clone());
             }
-            views[0].server_version = Some(hello.daemon_version.clone());
+            views.push(view);
         }
         views.extend(
             s.slots.iter().filter_map(|(id, live)| {
@@ -288,6 +292,7 @@ pub fn scheduled_task_list(env_id: &str) -> Vec<ScheduledTaskView> {
         list.sort_by(|a, b| {
             a.created_at
                 .total_cmp(&b.created_at)
+                .then_with(|| a.title.cmp(&b.title))
                 .then_with(|| a.task_id.cmp(&b.task_id))
         });
         list

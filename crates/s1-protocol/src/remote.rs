@@ -308,8 +308,32 @@ pub struct AuthorizedClient {
     pub connected: bool,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct NetworkAccess {
+    pub enabled: bool,
+    pub active: bool,
+    pub locked: bool,
+}
+
+impl Default for NetworkAccess {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            active: false,
+            locked: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NetworkAccessOptions {
+    pub enabled: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AccessSnapshot {
+    #[serde(default)]
+    pub network_access: NetworkAccess,
     #[serde(default)]
     pub endpoints: Vec<ShareEndpoint>,
     #[serde(default)]
@@ -355,6 +379,17 @@ crate::string_enum! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_access_snapshots_lock_the_network_setting() {
+        let snapshot: AccessSnapshot = serde_json::from_value(serde_json::json!({
+            "links": [], "clients": [], "scopes": []
+        }))
+        .unwrap();
+        assert!(snapshot.network_access.locked);
+        assert!(!snapshot.network_access.enabled);
+        assert!(!snapshot.network_access.active);
+    }
 
     #[test]
     fn maintenance_endpoints_and_headers_are_frozen() {

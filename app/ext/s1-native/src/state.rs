@@ -19,9 +19,21 @@ pub struct State {
 
 thread_local! {pub static STATE:RefCell<State>=RefCell::new(State::default());}
 
-pub fn is_primary(id: &str) -> bool {
-    STATE.with_borrow(|s| s.primary.as_ref().and_then(|p| p.environment_id.as_deref()) == Some(id))
+pub fn primary_action(id: &str) -> Option<crate::bridge::ActionResult> {
+    use crate::{bridge::ActionResult, codes::FailureCode};
+    match primary_id() {
+        Ok(primary) if primary.as_deref() == Some(id) => {
+            Some(if crate::live::local_environment_enabled() {
+                ActionResult::with_id(LOCAL.into())
+            } else {
+                ActionResult::failed(FailureCode::AlreadyExists)
+            })
+        }
+        Ok(_) => None,
+        Err(code) => Some(ActionResult::failed(code)),
+    }
 }
+
 pub fn primary(hello: s1_protocol::ops::HelloResult) {
     if let Some(id) = &hello.environment_id
         && STATE.with_borrow(|s| s.slots.contains_key(id))
@@ -37,8 +49,24 @@ pub fn primary(hello: s1_protocol::ops::HelloResult) {
     });
     crate::topics::post_environments();
 }
-pub fn primary_id() -> Option<String> {
-    STATE.with_borrow(|s| s.primary.as_ref().and_then(|p| p.environment_id.clone()))
+pub fn primary_id() -> Result<Option<String>, crate::codes::FailureCode> {
+    let primary = STATE.with_borrow(|s| s.primary.as_ref().and_then(|p| p.environment_id.clone()));
+    #[cfg(not(target_arch = "wasm32"))]
+    if primary.is_none() {
+        return s1_client_core::net::remote::local_environment_id()
+            .map_err(crate::live::remote::code);
+    }
+    Ok(primary)
+}
+
+pub fn begin_discovery(expects_primary: Option<bool>) -> Result<(), crate::codes::FailureCode> {
+    let enabled = crate::live::local_enabled()?;
+    STATE.with_borrow_mut(|s| {
+        s.discovery_ready = true;
+        s.primary_expected =
+            enabled && expects_primary.unwrap_or(cfg!(not(target_arch = "wasm32")));
+    });
+    Ok(())
 }
 
 pub fn rename_access(id: &str) -> s1_client_core::net::remote::RenameAccess {
@@ -70,7 +98,11 @@ pub fn online_ids() -> Vec<String> {
 }
 
 pub fn known(id: &str) -> bool {
-    id == LOCAL || STATE.with_borrow(|s| s.slots.contains_key(id))
+    if id == LOCAL {
+        crate::live::local_environment_enabled()
+    } else {
+        STATE.with_borrow(|s| s.slots.contains_key(id))
+    }
 }
 
 pub fn with_store<T>(id: &str, f: impl FnOnce(&ClientStore) -> T) -> Option<T> {
@@ -119,7 +151,7 @@ mod tests {
             daemon_version: "test".into(),
             version: s1_protocol::PROTOCOL_VERSION,
         });
-        assert!(is_primary(local));
+        assert_eq!(primary_id().unwrap().as_deref(), Some(local));
         assert!(!known(local) && known(peer));
         STATE.with_borrow_mut(|s| *s = Default::default());
     }

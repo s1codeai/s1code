@@ -35,7 +35,7 @@ fn setup(script: &str) -> (tempfile::TempDir, Service) {
         home,
         root,
         backups,
-        bind: ([127, 0, 0, 1], 0).into(),
+        bind: None,
         state,
         free: free_space,
         prepared_timeout: Duration::from_secs(10),

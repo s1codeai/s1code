@@ -248,7 +248,14 @@ impl EnvState {
     }
 
     pub fn scheduled_tasks(&self) -> impl Iterator<Item = &ScheduledTaskSummary> {
-        self.scheduled_tasks.values()
+        let mut tasks: Vec<&ScheduledTaskSummary> = self.scheduled_tasks.values().collect();
+        tasks.sort_by(|a, b| {
+            a.created_at
+                .cmp(&b.created_at)
+                .then_with(|| a.title.cmp(&b.title))
+                .then_with(|| a.task_id.cmp(&b.task_id))
+        });
+        tasks.into_iter()
     }
 
     pub fn scheduled_task(&self, id: &ScheduledTaskId) -> Option<&ScheduledTaskSummary> {
@@ -987,5 +994,60 @@ mod tests {
             .scheduled_tasks
         );
         assert_eq!(env.scheduled_tasks().count(), 0);
+    }
+
+    #[test]
+    fn scheduled_tasks_sort_deterministically_by_created_at_title_and_id() {
+        use s1_protocol::schedule::TaskSchedule;
+
+        let make = |id: &str, title: &str, created_at: i64| ScheduledTaskSummary {
+            task_id: ScheduledTaskId::from_raw(id),
+            project_id: ProjectId::from_raw("prj_1"),
+            thread_id: None,
+            title: title.into(),
+            prompt: "Run".into(),
+            schedule: TaskSchedule::Interval { every_ms: 60_000 },
+            timezone: "UTC".into(),
+            enabled: true,
+            fresh_session: true,
+            client_request_id: None,
+            next_run_at: None,
+            last_scheduled_for: None,
+            last_run_at: None,
+            last_status: None,
+            last_thread_id: None,
+            last_error: None,
+            created_at,
+            updated_at: created_at,
+        };
+
+        let mut env = EnvState::default();
+        for task in [
+            make("sch_01", "Morning triage", 100),
+            make("sch_03", "Check parser regressions", 100),
+            make("sch_02", "Check parser regressions", 100),
+            make("sch_04", "Later task", 200),
+        ] {
+            env.apply(
+                env.env_seq + 1,
+                EnvEvent::ScheduledTaskUpserted {
+                    task: Box::new(task),
+                },
+            );
+        }
+
+        let ordered: Vec<(&str, &str)> = env
+            .scheduled_tasks()
+            .map(|task| (task.task_id.as_str(), task.title.as_str()))
+            .collect();
+        assert_eq!(
+            ordered,
+            vec![
+                ("sch_02", "Check parser regressions"),
+                ("sch_03", "Check parser regressions"),
+                ("sch_01", "Morning triage"),
+                ("sch_04", "Later task"),
+            ]
+        );
     }
 }

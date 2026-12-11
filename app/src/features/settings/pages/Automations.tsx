@@ -37,6 +37,13 @@ const taskEntry = (entry: ScheduledTaskView) =>
 
 export const automationsRows = () => [automationsPageEntry, ...scheduledTasksIn(settingsTarget()).map(taskEntry)];
 
+function automationSlug(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
 function AutomationRow(props: { task: ScheduledTaskView }) {
   const entry = () => props.task;
   const online = () => isOnline(entry().envId);
@@ -154,46 +161,48 @@ function AutomationRow(props: { task: ScheduledTaskView }) {
   };
 
   return (
-    <SettingRow
-      testID={`automation-${entry().taskId}`}
-      title={entry().title}
-      description={description()}
-      detail={detail()}
-      focusable={focused()}
-      rowRef={(next) => {
-        rowRef = next;
-        focusRef(next);
-      }}
-    >
-      <Switch
-        testID={`automation-${entry().taskId}-enabled`}
-        label={entry().enabled ? t("automations.pause") : t("automations.resume")}
-        checked={entry().enabled}
-        disabled={!online() || toggleEnabled.busy()}
-        onChange={(checked) => {
-          rowRef?.focus();
-          void toggleEnabled(checked);
+    <View testID={`automation-title-${automationSlug(entry().title)}`}>
+      <SettingRow
+        testID={`automation-${entry().taskId}`}
+        title={entry().title}
+        description={description()}
+        detail={detail()}
+        focusable={focused()}
+        rowRef={(next) => {
+          rowRef = next;
+          focusRef(next);
         }}
-      />
-      <Button
-        variant="outline"
-        testID={`automation-${entry().taskId}-run`}
-        label={t("automations.runNow")}
-        busy={runNow.busy()}
-        disabled={!online() || runNow.busy()}
-        onPress={() => void runNow()}
-      />
-      <IconButton
-        icon="trash"
-        size={26}
-        iconSize={14}
-        label={t("automations.delete")}
-        tip={{ placement: "top" }}
-        testID={`automation-${entry().taskId}-delete`}
-        disabled={!online() || removeTask.busy()}
-        onPress={() => void removeTask()}
-      />
-    </SettingRow>
+      >
+        <Switch
+          testID={`automation-${entry().taskId}-enabled`}
+          label={entry().enabled ? t("automations.pause") : t("automations.resume")}
+          checked={entry().enabled}
+          disabled={!online() || toggleEnabled.busy()}
+          onChange={(checked) => {
+            rowRef?.focus();
+            void toggleEnabled(checked);
+          }}
+        />
+        <Button
+          variant="outline"
+          testID={`automation-${entry().taskId}-run`}
+          label={t("automations.runNow")}
+          busy={runNow.busy()}
+          disabled={!online() || runNow.busy()}
+          onPress={() => void runNow()}
+        />
+        <IconButton
+          icon="trash"
+          size={26}
+          iconSize={14}
+          label={t("automations.delete")}
+          tip={{ placement: "top" }}
+          testID={`automation-${entry().taskId}-delete`}
+          disabled={!online() || removeTask.busy()}
+          onPress={() => void removeTask()}
+        />
+      </SettingRow>
+    </View>
   );
 }
 

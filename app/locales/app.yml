@@ -1524,14 +1524,6 @@ settings.env.copy:
   en: "Copy"
   zh-CN: "复制"
 
-settings.env.dataDir:
-  en: "Data folder"
-  zh-CN: "数据目录"
-
-settings.env.database:
-  en: "Database"
-  zh-CN: "数据库"
-
 settings.env.keepAwake:
   en: "Keep awake while agents work"
   zh-CN: "智能体运行时保持唤醒"
@@ -1539,10 +1531,6 @@ settings.env.keepAwake:
 settings.env.keepAwakeHint:
   en: "Stops idle sleep while a chat runs or waits for approval"
   zh-CN: "有对话在运行或等待审批时，阻止系统空闲睡眠"
-
-settings.env.logs:
-  en: "Logs"
-  zh-CN: "日志"
 
 settings.env.offline:
   en: "Offline"
@@ -1552,10 +1540,6 @@ settings.env.online:
   en: "Online"
   zh-CN: "在线"
 
-settings.env.onlineLine:
-  en: "%{state} · %{detail}"
-  zh-CN: "%{state} · %{detail}"
-
 settings.env.restart:
   en: "Restart daemon"
   zh-CN: "重启 Daemon"
@@ -1563,18 +1547,6 @@ settings.env.restart:
 settings.env.reveal:
   en: "Show in Finder"
   zh-CN: "在 Finder 中显示"
-
-settings.env.settingsFile:
-  en: "Settings file"
-  zh-CN: "设置文件"
-
-settings.env.socket:
-  en: "Socket"
-  zh-CN: "Socket"
-
-settings.env.statusLine:
-  en: "s1-daemon %{version} · up %{uptime}"
-  zh-CN: "s1-daemon %{version} · 已运行 %{uptime}"
 
 settings.env.thisMac:
   en: "This Mac"
@@ -2159,22 +2131,6 @@ settings.agent.envKeyPlaceholder:
 settings.agent.envValuePlaceholder:
   en: "value"
   zh-CN: "值"
-
-settings.env.path:
-  en: "PATH"
-  zh-CN: "PATH"
-
-settings.env.pid:
-  en: "PID %{pid}"
-  zh-CN: "PID %{pid}"
-
-settings.env.process:
-  en: "Process"
-  zh-CN: "进程"
-
-settings.env.details:
-  en: "Daemon details"
-  zh-CN: "Daemon 详情"
 
 settings.about.product:
   en: "s1code"
@@ -5698,20 +5654,20 @@ remote.pair.link:
   zh-CN: "配对链接或地址"
 
 remote.pair.linkPlaceholder:
-  en: "https://host/pair#token=… or host:port"
-  zh-CN: "https://host/pair#token=… 或 host:port"
+  en: "Pairing link or address"
+  zh-CN: "配对链接或地址"
 
 remote.pair.linkHint:
-  en: "Paste a link from Sharing & access or s1-daemon pair, or enter an address and code. Links expire in 5 minutes."
-  zh-CN: "粘贴「共享与访问」或 s1-daemon pair 生成的链接，或输入地址和配对码。链接 5 分钟后失效。"
+  en: "Paste a link from Sharing & access › Add device on the other machine, or enter its address and code. Links expire in 5 minutes."
+  zh-CN: "粘贴对方机器「共享与访问 › 添加设备」生成的链接，或输入地址和配对码。链接 5 分钟后失效。"
 
 remote.pair.deviceName:
   en: "Device name"
   zh-CN: "设备名称"
 
 remote.pair.deviceHint:
-  en: "The host lists this device under this name and can revoke it."
-  zh-CN: "宿主机会以此名称列出本设备，并可随时撤销。"
+  en: "The other machine lists this device under this name and can revoke it."
+  zh-CN: "对方机器会以此名称列出本设备，并可随时撤销。"
 
 remote.pair.webDevice:
   en: "s1code in a browser"
@@ -5818,8 +5774,8 @@ remote.pair.codePlaceholder:
   zh-CN: "ABCD2345EFGH"
 
 remote.route.add:
-  en: "Add route"
-  zh-CN: "添加路由"
+  en: "Add connection"
+  zh-CN: "添加连接方式"
 
 remote.route.added:
   en: "Added a route to %{name}"
@@ -5830,8 +5786,8 @@ remote.route.confirmTitle:
   zh-CN: "添加这个地址？"
 
 remote.route.hint:
-  en: "Pair this machine over another address, like its Tailscale name, to add a backup route instead of a duplicate."
-  zh-CN: "用另一个地址（如 Tailscale 名称）再次配对同一台机器，添加备用路由而非重复环境。"
+  en: "Pair this machine over another address, like its Tailscale name, to add a backup connection instead of a duplicate."
+  zh-CN: "用另一个地址（如 Tailscale 名称）再次配对这台机器，可添加备用连接方式，不会新建重复环境。"
 
 remote.route.inUse:
   en: "In use"
@@ -5842,16 +5798,16 @@ remote.route.lastHint:
   zh-CN: "环境至少要保留一条路由"
 
 remote.route.learned:
-  en: "Learned from the host"
-  zh-CN: "由宿主机提供"
+  en: "Provided by the machine"
+  zh-CN: "由对方机器提供"
 
 remote.route.learnedHint:
   en: "The host advertises this route"
   zh-CN: "这条路由由宿主机自动提供"
 
 remote.route.menu:
-  en: "Route actions"
-  zh-CN: "路由操作"
+  en: "Connection actions"
+  zh-CN: "连接方式操作"
 
 remote.route.moveDown:
   en: "Move down"
@@ -5862,8 +5818,8 @@ remote.route.moveUp:
   zh-CN: "上移"
 
 remote.route.remove:
-  en: "Remove route"
-  zh-CN: "移除路由"
+  en: "Remove connection"
+  zh-CN: "移除连接方式"
 
 remote.route.removeBody:
   en: "%{name} stops trying this address."
@@ -5882,8 +5838,8 @@ remote.route.title:
   zh-CN: "为 %{name} 添加路由"
 
 remote.routes:
-  en: "Routes"
-  zh-CN: "路由"
+  en: "Connections"
+  zh-CN: "连接方式"
 
 remote.ssh.placeholder:
   en: "user@host or SSH alias"
@@ -5961,10 +5917,6 @@ settings.target:
   en: "Environment"
   zh-CN: "环境"
 
-sharing.endpoints:
-  en: "Network address"
-  zh-CN: "网络地址"
-
 sharing.endpoint.ready:
   en: "Other devices on the network can connect"
   zh-CN: "同一网络中的其他设备可以连接"
@@ -5982,8 +5934,8 @@ sharing.tailscale:
   zh-CN: "Tailscale HTTPS"
 
 sharing.tailscaleHint:
-  en: "Serve this machine on your tailnet with tailscale serve"
-  zh-CN: "通过 tailscale serve 在你的 tailnet 中开放这台机器"
+  en: "Devices on your tailnet can connect over HTTPS"
+  zh-CN: "tailnet 中的设备可以通过 HTTPS 连接"
 
 sharing.links:
   en: "Pairing links"
@@ -6056,10 +6008,6 @@ sharing.hideQr:
 sharing.qrLabel:
   en: "QR code that opens the pairing link on another device"
   zh-CN: "在其他设备上打开配对链接的二维码"
-
-sharing.cliHint:
-  en: "To expose this environment on the network, run s1-daemon pair on the host."
-  zh-CN: "如需在网络上开放这个环境，请在宿主机上运行 s1-daemon pair。"
 
 sharing.linkMeta:
   en: "Invite link · expires in %{expires}"
@@ -6189,10 +6137,6 @@ connect.codeExpires:
   en: "The code expires in %{duration}."
   zh-CN: "验证码将在 %{duration}后失效。"
 
-connect.signedInVia:
-  en: "Signed in via %{relay}"
-  zh-CN: "已通过 %{relay} 登录"
-
 connect.none:
   en: "No machines on this account yet"
   zh-CN: "这个账号下还没有机器"
@@ -6218,8 +6162,8 @@ connect.awaitingCode:
   zh-CN: "等待宿主机批准 · 验证码 %{code}"
 
 connect.hostHint:
-  en: "Run s1-daemon connect link on the host, or manage access there"
-  zh-CN: "在宿主机运行 s1-daemon connect link，或到有管理权限的设备上操作"
+  en: "Run s1-daemon connect link on that machine, or turn on S1 Connect from a device that can manage it"
+  zh-CN: "在那台机器上运行 s1-daemon connect link，或到有管理权限的设备上开启"
 
 connect.requireApproval:
   en: "Require approval for new devices"
@@ -6265,10 +6209,6 @@ settings.group.connections:
   en: "Connections"
   zh-CN: "连接"
 
-settings.group.daemon:
-  en: "Local daemon"
-  zh-CN: "本机 Daemon"
-
 connect.account:
   en: "S1 Connect account"
   zh-CN: "S1 Connect 账号"
@@ -6286,19 +6226,15 @@ connect.thisMachineNamed:
   zh-CN: "%{name}（本机）"
 
 connect.tunnels.usage:
-  en: "%{used} of %{limit} tunnels in use"
-  zh-CN: "已用 %{used} / %{limit} 条隧道"
-
-connect.tunnels.managed:
-  en: "Tunnel"
-  zh-CN: "隧道"
+  en: "%{used} of %{limit} machines use S1 Connect"
+  zh-CN: "%{used} / %{limit} 台机器已开启 S1 Connect"
 
 connect.tunnels.limitTitle:
-  en: "You're out of S1 Connect tunnels"
-  zh-CN: "S1 Connect 隧道已用完"
+  en: "S1 Connect limit reached"
+  zh-CN: "S1 Connect 名额已用完"
 
 connect.tunnels.limitBody:
-  en: "Unlink an unused machine, or connect over Tailscale instead."
+  en: "Unlink a machine you no longer use, or connect over Tailscale instead."
   zh-CN: "解除不再使用机器的关联，或改用 Tailscale 连接。"
 
 connect.tunnels.manage:
@@ -6368,10 +6304,6 @@ connect.adding:
 connect.add:
   en: "Add"
   zh-CN: "添加"
-
-connect.notAdded:
-  en: "S1 Connect · Not added"
-  zh-CN: "S1 Connect · 未添加"
 
 connect.approval.title:
   en: "A device wants to connect to %{env}"
@@ -6546,20 +6478,20 @@ env.map.idle:
   zh-CN: "未使用"
 
 env.map.relayChecking:
-  en: "Checking relay status…"
-  zh-CN: "正在检查中继状态…"
+  en: "Checking…"
+  zh-CN: "正在检查…"
 
 env.map.relayOnline:
-  en: "Relay online"
-  zh-CN: "中继在线"
+  en: "Online"
+  zh-CN: "在线"
 
 env.map.relayOffline:
-  en: "Relay offline"
-  zh-CN: "中继离线"
+  en: "Offline"
+  zh-CN: "离线"
 
 env.map.relayError:
-  en: "Relay status unavailable"
-  zh-CN: "无法获取中继状态"
+  en: "Status unavailable"
+  zh-CN: "无法获取状态"
 
 env.map.offered:
   en: "Not added"
@@ -9108,3 +9040,131 @@ automations.error.noAvailableAgent:
 automations.error.unknown:
   en: "Error: %{code}"
   zh-CN: "错误：%{code}"
+
+remote.route.copy:
+  en: "Copy address"
+  zh-CN: "复制地址"
+
+remote.advanced:
+  en: "Advanced"
+  zh-CN: "高级"
+
+sharing.network:
+  en: "Network access"
+  zh-CN: "局域网访问"
+
+sharing.networkHint:
+  en: "Devices on the same network can connect"
+  zh-CN: "同一网络中的设备可以连接"
+
+sharing.networkLocked:
+  en: "Set by the daemon's launch options"
+  zh-CN: "由 Daemon 启动参数决定"
+
+sharing.networkOnTitle:
+  en: "Turn on network access?"
+  zh-CN: "开启局域网访问？"
+
+sharing.networkOffTitle:
+  en: "Turn off network access?"
+  zh-CN: "关闭局域网访问？"
+
+sharing.networkOnBody:
+  en: "Devices on your network can reach this computer once you pair them. The daemon restarts, so running chats stop."
+  zh-CN: "配对后，同一网络中的设备就能连接本机。Daemon 会重启，正在运行的对话会停止。"
+
+sharing.networkOffBody:
+  en: "Devices connected over your local network disconnect. S1 Connect and Tailscale HTTPS keep working. The daemon restarts, so running chats stop."
+  zh-CN: "通过局域网连接的设备会断开，S1 Connect 和 Tailscale HTTPS 不受影响。Daemon 会重启，正在运行的对话会停止。"
+
+sharing.networkOn:
+  en: "Restart and turn on"
+  zh-CN: "重启并开启"
+
+sharing.networkOff:
+  en: "Restart and turn off"
+  zh-CN: "重启并关闭"
+
+sharing.otherAddresses:
+  en: "Other addresses"
+  zh-CN: "其他地址"
+
+sharing.onlyThisMachine:
+  en: "Only this machine can open this link. Turn on network access or Tailscale HTTPS first, or use S1 Connect instead."
+  zh-CN: "这个链接只能在这台机器上打开。请先开启局域网访问或 Tailscale HTTPS，或改用 S1 Connect。"
+
+connect.relayChanged:
+  en: "Turn S1 Connect on again so your devices can keep reaching this machine"
+  zh-CN: "请重新开启 S1 Connect，让你的设备继续连接这台机器"
+
+settings.env.restarting:
+  en: "Restarting…"
+  zh-CN: "正在重启…"
+
+settings.env.local:
+  en: "Local environment"
+  zh-CN: "本地环境"
+
+settings.env.local.onHint:
+  en: "Runs agents on this computer. Turn off to use only remote environments."
+  zh-CN: "在本机运行智能体。关闭后仅使用远程环境。"
+
+settings.env.local.offHint:
+  en: "Agents run only in remote environments"
+  zh-CN: "仅在远程环境中运行智能体"
+
+settings.env.local.offTitle:
+  en: "Turn off the local environment?"
+  zh-CN: "关闭本地环境？"
+
+settings.env.local.offBody:
+  en: "s1code restarts and stops the daemon on this computer. Agents and terminals running here stop, and other devices can no longer reach this computer. Your projects, history and remote environments stay."
+  zh-CN: "s1code 将重启并停止本机 Daemon。正在运行的智能体和终端会停止，其他设备也无法再连接本机。你的项目、历史记录和远程环境不受影响。"
+
+settings.env.local.serviceBody:
+  en: "s1code restarts without connecting to this computer. Its daemon runs as a background service and keeps running; run s1-daemon service uninstall to stop it. Your projects, history and remote environments stay."
+  zh-CN: "s1code 将重启，不再连接本机。本机 Daemon 作为后台服务运行，不会停止；如需停止，请运行 s1-daemon service uninstall。你的项目、历史记录和远程环境不受影响。"
+
+settings.env.local.turnOff:
+  en: "Restart and turn off"
+  zh-CN: "重启并关闭"
+
+settings.env.local.onTitle:
+  en: "Turn on the local environment?"
+  zh-CN: "开启本地环境？"
+
+settings.env.local.onBody:
+  en: "s1code restarts and starts the daemon on this computer."
+  zh-CN: "s1code 将重启并启动本机 Daemon。"
+
+settings.env.local.turnOn:
+  en: "Restart and turn on"
+  zh-CN: "重启并开启"
+
+empty.computerOff.title:
+  en: "Local environment is off"
+  zh-CN: "本地环境已关闭"
+
+empty.computerOff.body:
+  en: "Turn it back on, or add a remote environment."
+  zh-CN: "重新开启本地环境，或添加远程环境。"
+
+empty.computerOff.settings:
+  en: "Open environment settings"
+  zh-CN: "打开环境设置"
+
+settings.about.logs:
+  en: "Logs"
+  zh-CN: "日志"
+
+failure.relayChanged:
+  en: "Sign in to S1 Connect again after this update"
+  zh-CN: "更新后需要重新登录 S1 Connect"
+
+failure.stopUnsupported:
+  en: "This daemon runs as a background service and can't be stopped here"
+  zh-CN: "这个 Daemon 作为后台服务运行，无法在这里停止"
+
+failure.unsupported:
+  en: "Not available here"
+  zh-CN: "当前不支持此操作"

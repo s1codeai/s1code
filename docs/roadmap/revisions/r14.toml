@@ -1,9 +1,9 @@
 revision = 14
-title = "v0.1 发布与全平台移植"
+title = "v0.1 发布、全平台移植与 S1 Connect 正式上线"
 date = "2026-12-09"
 state = "draft"
 parent = 13
-summary = "发布 v0.1：经 Developer ID 签名与 Apple 公证的 macOS DMG 安装包及精简的发布流水线（不带 Fake Agent、不带 Web）；Windows 与 Linux 桌面从 `LATER.7` 拆为 M17 全平台移植，v0.1 之后再开工。"
+summary = "发布 v0.1：经 Developer ID 签名与 Apple 公证的 macOS DMG 安装包及精简的发布流水线（不带 Fake Agent、不带 Web）；Windows 与 Linux 桌面从 `LATER.7` 拆为 M17 全平台移植，v0.1 之后再开工。S1 Connect 部署正式中继，发布构建改连正式端点；连接设置收敛到 T3 的颗粒度，新增本地环境开关与局域网访问。"
 window_start = "2026-12-01"
 window_weeks = 12
 next = ["M16.H1", "M16.1", "M16.2", "M7.H1", "M16.6", "M16.7", "M16.3", "M7.1", "M16.8", "M16.9", "M3a.H1", "M16.5", "M16.4", "M16.10", "M16.11", "M16.12", "M3a.1", "M7.H2", "M16.15", "M7.2", "M16.13", "M3a.7", "M3a.2", "M16.14", "M7.3"]
@@ -78,6 +78,31 @@ why = "远程与一键更新要求常驻服务与 launcher 在 Windows 上可用
 kind = "added"
 target = "M17.7"
 why = "每个平台都要能一键安装"
+
+[[changes]]
+kind = "rescoped"
+target = "M4a.2"
+why = "开发者 2026-12-10 要求正式上线：`prod` 部署到 `relay.s1code.dev`，使用 Clerk 正式实例与 Neon `prod` 分支，登录方式与开发实例一致；`dev-owner` 保留为开发 stage 并继续持有 `s1code.dev` 区域"
+
+[[changes]]
+kind = "added"
+target = "M4a.7"
+why = "此前所有构建（含 v0.1.0）都写死连 `dev-owner` 与 Clerk 开发实例；开发者 2026-12-10 决定不做「正式栈上线前隐藏」，直接切到正式端点"
+
+[[changes]]
+kind = "added"
+target = "M4a.8"
+why = "开发者 2026-12-10 指出设置里给了用户用不上的地址等细节，要求对照 T3 的展示颗粒度收敛"
+
+[[changes]]
+kind = "added"
+target = "M3a.8"
+why = "应用拉起的 Daemon 只监听回环，局域网配对需要手动传参；照 T3 的 Network access 补上开关"
+
+[[changes]]
+kind = "added"
+target = "M3a.9"
+why = "开发者 2026-12-10 认为「本机不参与环境，只调外部」很重要，照 T3「此应用 › 本地环境」实现"
 
 [[blocks]]
 id = "B0"
@@ -1073,6 +1098,22 @@ detail = """
 effort = "S"
 layers = ["D", "scripts"]
 
+[[milestones.items]]
+id = "M3a.8"
+title = "局域网访问开关"
+detail = """
+照 T3 的 Network access：本机的偏好开启时绑定通配地址并沿用保存的端口，切换后重启 Daemon；显式 `--remote-bind` 或 `S1_REMOTE_BIND` 锁定偏好"""
+effort = "S"
+layers = ["P", "D", "N", "A"]
+
+[[milestones.items]]
+id = "M3a.9"
+title = "本地环境开关"
+detail = """
+照 T3「此应用 › 本地环境」：关闭时停止应用拉起的 Daemon（新增 `daemon.stop`，后台服务除外）并重启应用，之后只使用远程环境；新对话、添加项目、设置范围、`⌘K` 与连接图不再默认本机，没有环境时显示「本地环境已关闭」"""
+effort = "L"
+layers = ["P", "D", "C", "N", "A"]
+
 [[milestones]]
 id = "M4a"
 name = "S1 Connect 中继（`s1code.dev`）"
@@ -1137,7 +1178,7 @@ layers = ["infra/relay"]
 id = "M4a.2"
 title = "部署到 `relay.s1code.dev`"
 detail = """
-部署到 `relay.s1code.dev`：alchemy 栈、Clerk、Neon 与 Hyperdrive、密钥与 CI 工作流（账号由开发者操作）；允许先部署个人 stage"""
+部署到 `relay.s1code.dev`：alchemy 栈、Clerk 正式实例（登录方式与开发实例一致）、Neon `prod` 分支与 Hyperdrive、`relay-prod` 环境的密钥与部署工作流；`dev-owner` 保留为开发 stage 并持有 `s1code.dev` 区域"""
 effort = "M"
 layers = ["infra/relay", "CI"]
 
@@ -1168,6 +1209,22 @@ title = "改写架构与路线图里的中继章节"
 detail = "改写 `ARCHITECTURE.md` §6.1、§6.3、§6.4 与 `ROADMAP.md` 的 M4"
 effort = "S"
 layers = ["docs"]
+
+[[milestones.items]]
+id = "M4a.7"
+title = "正式端点与旧中继迁移"
+detail = """
+release 构建内置正式中继、Clerk 正式实例与 Client ID，debug 构建内置 `dev-owner`，测试用环境变量覆盖；发布流水线拒绝含开发端点的产物；属于旧中继的账号作废并提示一次重新登录，属于旧中继的主机关联提示重新开启并替换"""
+effort = "S"
+layers = ["P", "D", "C", "N", "A", "CI"]
+
+[[milestones.items]]
+id = "M4a.8"
+title = "连接设置收敛"
+detail = """
+照 T3 的颗粒度：主视图不显示中继、隧道与各个地址，地址只在添加设备与连接方式菜单里；Daemon 详情移出设置页，排障走 About 的诊断信息；连接方式只显示类型与状态；统一用词（环境、设备、连接方式、S1 Connect）"""
+effort = "M"
+layers = ["A", "docs"]
 
 [[milestones]]
 id = "M4b"

@@ -8,8 +8,9 @@ import {
   allThreads,
   allThreadsOf,
   isScratchThread,
+  defaultEnvId,
   NO_WORKSPACE,
-  scratchProject,
+  scratchProjectIn,
   scratchProjects,
   settingsIn,
   source,
@@ -349,7 +350,7 @@ function Workspace(props: { group: ProjectGroupView }) {
 const chatsOpen = signal(true);
 
 export function ChatsSection() {
-  const scratch = () => scratchProject();
+  const scratch = () => scratchProjectIn(defaultEnvId());
   const all = () => listed(scratchProjects().flatMap(allThreadsOf));
   return (
     <If when={all().length > 0}>
@@ -366,7 +367,7 @@ export function ChatsSection() {
               label={t("nav.newChat")}
               tooltip={<Tip label={t("nav.newChat")} placement="top" />}
               disabled={source() === "pending"}
-              onPress={() => newChat({ envId: LOCAL, projectId: scratch()?.projectId ?? NO_WORKSPACE })}
+              onPress={() => newChat({ envId: defaultEnvId(), projectId: scratch()?.projectId ?? NO_WORKSPACE })}
               testID="chats-new"
             />
           ) : undefined}

@@ -134,7 +134,13 @@ impl Service {
         let installed = definition.is_some();
         let mut bind = definition
             .as_deref()
-            .map(|d| Unit::installed_bind(&self.manager.kind, d))
+            .map(|d| -> Result<_> {
+                let explicit = Unit::installed_bind(&self.manager.kind, d)?;
+                Ok(
+                    crate::remote::network_access::Preference::at(&self.unit.launch.home, explicit)
+                        .bind()?,
+                )
+            })
             .transpose()?;
         if let Some(addr) = &mut bind
             && addr.port() == 0

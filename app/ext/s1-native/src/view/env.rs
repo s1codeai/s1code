@@ -573,6 +573,7 @@ pub struct DaemonInfoView {
     pub log_path: String,
     pub shell_path: String,
     pub restart_unavailable: Option<FailureCode>,
+    pub stop_unavailable: Option<FailureCode>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -957,6 +958,7 @@ pub fn daemon_info(d: &DaemonInfo) -> DaemonInfoView {
         log_path: text(&d.log_path),
         shell_path: text(&d.shell_path),
         restart_unavailable: d.restart_unavailable.map(FailureCode::from),
+        stop_unavailable: d.stop_unavailable.map(FailureCode::from),
     }
 }
 

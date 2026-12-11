@@ -31,6 +31,8 @@ pub mod host_requests;
 pub(crate) mod maintenance;
 mod proof;
 pub use catalog::{Catalog, CatalogCleanup, CatalogRow, load, load_report, pin_local, remove};
+#[cfg(not(target_arch = "wasm32"))]
+pub use catalog::{local_enabled, set_local_enabled};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Phase {
