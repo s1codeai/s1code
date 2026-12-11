@@ -265,6 +265,8 @@ jobs:
             !app/.nsh/rust/Cargo.lock
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
       - run: cargo xtask check-app tests ${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          NSH_VERBOSE: "1"
       - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: ./.github/actions/cargo-cache
         with:
