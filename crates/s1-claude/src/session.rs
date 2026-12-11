@@ -1,6 +1,6 @@
 use std::collections::HashMap;
-use std::io::PipeWriter;
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -16,13 +16,17 @@ use s1_provider::{
 };
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
+use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::attachments::{self, Budget};
 use crate::launch::{LaunchSpec, SessionEnv, session_args, session_environment};
 use crate::normalize::{Ctx, TailRequest, Turn};
-use crate::process::{ExitInfo, kill_group, push_tail, schedule_close_escalation, spawn_group};
+#[cfg(windows)]
+use crate::process::CLOSE_TERM_DELAY;
+use crate::process::{ExitInfo, push_tail, spawn_group};
+#[cfg(unix)]
+use crate::process::{kill_group, schedule_close_escalation};
 use crate::result::{conversation_missing, signed_out_message};
 use crate::tail::{TailHandle, spawn_tail, task_output_root};
 use crate::tasks::{TaskState, fresh_tasks, task_store_dir};
@@ -30,6 +34,7 @@ use crate::wire::{
     CONVERSATION_NOT_FOUND, Priority, context_usage_frame, control_request_id, elicitation_decline,
     error_response, initialize_frame, interrupt_frame, user_message_frame, uuid_v4,
 };
+use s1_provider::process::{AgentChild, GroupWatch};
 
 mod permission;
 
@@ -65,9 +70,14 @@ enum Internal {
 
 struct Process {
     generation: u64,
+    #[cfg(unix)]
     pid: i32,
     writer: Option<mpsc::UnboundedSender<String>>,
-    _watch: Option<PipeWriter>,
+    #[cfg(unix)]
+    _watch: GroupWatch,
+    #[cfg(windows)]
+    watch: GroupWatch,
+    #[cfg(unix)]
     exited: Arc<AtomicBool>,
     stderr: Arc<Mutex<String>>,
     mode: PermissionMode,
@@ -87,11 +97,10 @@ struct Process {
 
 impl Process {
     fn kill(&self) {
-        #[cfg(windows)]
-        if self.exited.load(Ordering::SeqCst) {
-            return;
-        }
+        #[cfg(unix)]
         kill_group(self.pid);
+        #[cfg(windows)]
+        self.watch.kill();
     }
 
     fn stderr_tail(&self) -> String {
@@ -104,7 +113,10 @@ impl Process {
         }
         self.closing = true;
         self.writer = None;
+        #[cfg(unix)]
         schedule_close_escalation(self.pid, self.exited.clone());
+        #[cfg(windows)]
+        self.watch.kill_after(CLOSE_TERM_DELAY);
     }
 }
 
@@ -293,7 +305,9 @@ impl Session {
         let spawned = spawn_group(&self.config.cwd, &self.program, &args, &env)?;
         self.next_generation += 1;
         let generation = self.next_generation;
+        #[cfg(unix)]
         let pid = spawned.pid;
+        #[cfg(unix)]
         let exited = Arc::new(AtomicBool::new(false));
         let stderr_tail = Arc::new(Mutex::new(String::new()));
 
@@ -302,6 +316,7 @@ impl Session {
             spawned.child,
             #[cfg(unix)]
             pid,
+            #[cfg(unix)]
             exited.clone(),
         );
         Self::spawn_stderr_tail(spawned.pipes.stderr, stderr_tail.clone());
@@ -320,9 +335,14 @@ impl Session {
         ));
         self.process = Some(Process {
             generation,
+            #[cfg(unix)]
             pid,
             writer: Some(writer_tx),
-            _watch: Some(spawned.watch),
+            #[cfg(unix)]
+            _watch: spawned.watch,
+            #[cfg(windows)]
+            watch: spawned.watch,
+            #[cfg(unix)]
             exited,
             stderr: stderr_tail,
             mode: self.desired_mode,
@@ -393,13 +413,14 @@ impl Session {
     }
 
     fn spawn_exit_waiter(
-        mut child: Child,
+        mut child: AgentChild,
         #[cfg(unix)] pid: i32,
-        exited: Arc<AtomicBool>,
+        #[cfg(unix)] exited: Arc<AtomicBool>,
     ) -> oneshot::Receiver<ExitInfo> {
         let (status_tx, status_rx) = oneshot::channel::<ExitInfo>();
         tokio::spawn(async move {
             let status = child.wait().await.ok();
+            #[cfg(unix)]
             exited.store(true, Ordering::SeqCst);
             #[cfg(unix)]
             kill_group(pid);

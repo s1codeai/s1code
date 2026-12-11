@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use crate::process::agent_command;
+use crate::process::{agent_command, spawn_agent};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -50,7 +50,8 @@ pub async fn run_cli(
     stdin: &str,
     cli: &str,
 ) -> Result<CliOutput, TextError> {
-    let mut child = agent_command(program, &request.env)
+    let mut command = agent_command(program, &request.env);
+    command
         .args(args)
         .env_clear()
         .envs(&request.env)
@@ -58,15 +59,14 @@ pub async fn run_cli(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|err| {
-            if err.kind() == std::io::ErrorKind::NotFound {
-                TextError::new(format!("Command not found: {cli}"))
-            } else {
-                TextError::new(format!("Failed to spawn {cli} CLI process: {err}"))
-            }
-        })?;
+        .kill_on_drop(true);
+    let mut child = spawn_agent(&mut command).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            TextError::new(format!("Command not found: {cli}"))
+        } else {
+            TextError::new(format!("Failed to spawn {cli} CLI process: {err}"))
+        }
+    })?;
     let mut input = child.stdin.take();
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();

@@ -1,7 +1,9 @@
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Stdio;
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -12,20 +14,24 @@ use s1_protocol::model::{
 use s1_provider::json::str_of;
 #[cfg(unix)]
 use s1_provider::process::Termination;
-use s1_provider::process::agent_command;
+#[cfg(windows)]
+use s1_provider::process::stop_group;
+use s1_provider::process::{agent_command, spawn_agent};
 use s1_provider::stdio::{ChildPipes, take_pipes};
 use s1_provider::{Env, LaunchCommand, ProviderAccount, ProviderStatus, expand_home};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use crate::launch::{apply_sdk_environment, claude_environment};
-use crate::process::schedule_close_escalation;
+#[cfg(windows)]
+use crate::process::CLOSE_TERM_DELAY;
 #[cfg(unix)]
-use crate::process::signal_process;
+use crate::process::{schedule_close_escalation, signal_process};
 use crate::wire::{control_request_id, probe_initialize_frame};
 
 pub const VERSION_TIMEOUT: Duration = Duration::from_secs(20);
 pub const CAPABILITIES_TIMEOUT: Duration = Duration::from_secs(25);
+#[cfg(unix)]
 const PROBE_FORCE_KILL_AFTER: Duration = Duration::from_secs(1);
 const MCP_CONFIG_FLAG: &str = "--mcp-config";
 const MANAGED_MCP_CONFIG: &str = if cfg!(target_os = "macos") {
@@ -98,7 +104,7 @@ async fn run_version(program: &str, env: &Env) -> VersionOutcome {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = match command.spawn() {
+    let mut child = match spawn_agent(&mut command) {
         Ok(child) => child,
         Err(error) if error.kind() == ErrorKind::NotFound => return VersionOutcome::Missing,
         Err(_) => return VersionOutcome::SpawnFailed,
@@ -141,7 +147,7 @@ async fn run_version(program: &str, env: &Env) -> VersionOutcome {
                 });
             }
             #[cfg(windows)]
-            s1_provider::process::stop_group(&mut child, PROBE_FORCE_KILL_AFTER).await;
+            stop_group(&mut child, Duration::ZERO).await;
             VersionOutcome::TimedOut
         }
     }
@@ -346,10 +352,12 @@ async fn probe_account(
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
-    let Ok(mut child) = command.spawn() else {
+    let Ok(mut child) = spawn_agent(&mut command) else {
         return AccountOutcome::Failed;
     };
+    #[cfg(unix)]
     let pid = child.id().map(|p| p as i32).unwrap_or_default();
+    #[cfg(unix)]
     let exited = Arc::new(AtomicBool::new(false));
     let Ok(ChildPipes {
         mut stdin,
@@ -409,12 +417,24 @@ async fn probe_account(
         .await
         .unwrap_or(AccountOutcome::TimedOut);
     drop(stdin);
-    let watcher = exited.clone();
+    #[cfg(unix)]
+    {
+        let watcher = exited.clone();
+        tokio::spawn(async move {
+            let _ = child.wait().await;
+            watcher.store(true, Ordering::SeqCst);
+        });
+        schedule_close_escalation(pid, exited);
+    }
+    #[cfg(windows)]
     tokio::spawn(async move {
-        let _ = child.wait().await;
-        watcher.store(true, Ordering::SeqCst);
+        if tokio::time::timeout(CLOSE_TERM_DELAY, child.wait())
+            .await
+            .is_err()
+        {
+            stop_group(&mut child, Duration::ZERO).await;
+        }
     });
-    schedule_close_escalation(pid, exited);
     outcome
 }
 

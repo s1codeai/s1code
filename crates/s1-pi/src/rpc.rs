@@ -1,12 +1,12 @@
 use std::io;
 use std::time::Duration;
 
+use s1_provider::process::AgentChild;
 use s1_provider::process::kill_child;
 use s1_provider::{JsonLines, SessionConfig, StartError};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufRead, AsyncWrite};
-use tokio::process::Child;
 
 pub(crate) const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const EXIT_GRACE: Duration = Duration::from_secs(3);
@@ -68,20 +68,11 @@ where
 }
 
 pub(crate) struct Peer<W, R> {
-    child: Option<Child>,
+    child: Option<AgentChild>,
     _bridge_dir: Option<TempDir>,
     io: JsonLines<W, R>,
     pub dialect: Dialect,
     pub serial: u64,
-}
-
-#[cfg(windows)]
-impl<W, R> Drop for Peer<W, R> {
-    fn drop(&mut self) {
-        if let Some(child) = &mut self.child {
-            s1_provider::process::kill_tree_on_drop(child);
-        }
-    }
 }
 
 impl<W, R> Peer<W, R>
@@ -103,7 +94,7 @@ where
         }
     }
 
-    pub fn owning(mut self, child: Child, bridge_dir: TempDir) -> Self {
+    pub fn owning(mut self, child: AgentChild, bridge_dir: TempDir) -> Self {
         self.child = Some(child);
         self._bridge_dir = Some(bridge_dir);
         self

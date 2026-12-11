@@ -1,7 +1,9 @@
-use std::io::{self, PipeWriter};
+use std::io;
 use std::path::Path;
 use std::process::Stdio;
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -10,9 +12,10 @@ use nix::sys::signal::Signal;
 use s1_provider::Env;
 #[cfg(windows)]
 use s1_provider::process::agent_command;
-use s1_provider::process::{Termination, signal_group as signal_tree, watch_group};
+use s1_provider::process::{AgentChild, GroupWatch, spawn_watched};
+#[cfg(unix)]
+use s1_provider::process::{Termination, signal_group as signal_tree};
 use s1_provider::stdio::{ChildPipes, take_pipes};
-use tokio::process::Child;
 #[cfg(unix)]
 use tokio::process::Command;
 
@@ -23,6 +26,7 @@ pub const STDERR_TAIL_LENGTH: usize = 2048;
 
 pub const CLOSE_TERM_DELAY: Duration = Duration::from_millis(2000);
 
+#[cfg(unix)]
 pub const CLOSE_KILL_DELAY: Duration = Duration::from_millis(5000);
 
 #[cfg(unix)]
@@ -60,10 +64,11 @@ pub fn wrapper_args(cwd: &Path, program: &str, args: &[String]) -> Vec<String> {
 }
 
 pub struct Spawned {
-    pub child: Child,
+    pub child: AgentChild,
+    #[cfg(unix)]
     pub pid: i32,
     pub pipes: ChildPipes,
-    pub watch: PipeWriter,
+    pub watch: GroupWatch,
 }
 
 pub fn spawn_group(cwd: &Path, program: &str, args: &[String], env: &Env) -> io::Result<Spawned> {
@@ -86,17 +91,12 @@ pub fn spawn_group(cwd: &Path, program: &str, args: &[String], env: &Env) -> io:
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(cfg!(windows));
-    let gate = watch_group(&mut command)?;
-    let mut child = command.spawn()?;
-    drop(command);
-    let pid = child.id().map(|id| id as i32).unwrap_or_default();
-    let opened = gate
-        .release()
-        .and_then(|watch| Ok((watch, take_pipes(&mut child)?)));
-    match opened {
-        Ok((watch, pipes)) => Ok(Spawned {
+    let (mut child, watch) = spawn_watched(&mut command)?;
+    match take_pipes(&mut child) {
+        Ok(pipes) => Ok(Spawned {
+            #[cfg(unix)]
+            pid: child.id().map(|id| id as i32).unwrap_or_default(),
             child,
-            pid,
             pipes,
             watch,
         }),
@@ -107,21 +107,21 @@ pub fn spawn_group(cwd: &Path, program: &str, args: &[String], env: &Env) -> io:
     }
 }
 
+#[cfg(unix)]
 pub fn signal_process(pid: i32, exited: &AtomicBool, termination: Termination) {
     if pid > 1 && !exited.load(Ordering::SeqCst) {
-        #[cfg(unix)]
         s1_provider::process::signal_process(pid as u32, termination);
-        #[cfg(windows)]
-        signal_tree(pid as u32, termination);
     }
 }
 
+#[cfg(unix)]
 pub fn kill_group(pid: i32) {
     if pid > 1 {
         signal_tree(pid as u32, Termination::Force);
     }
 }
 
+#[cfg(unix)]
 pub fn schedule_close_escalation(pid: i32, exited: Arc<AtomicBool>) {
     tokio::spawn(async move {
         tokio::time::sleep(CLOSE_TERM_DELAY).await;
