@@ -35,6 +35,20 @@ pub fn retired(before: &[String], now: &[String]) -> BTreeSet<String> {
         .collect()
 }
 
+fn joins_word(outside: Option<char>, edge: Option<char>) -> bool {
+    outside.is_some_and(char::is_alphanumeric) && edge.is_some_and(char::is_alphanumeric)
+}
+
+fn shows(line: &str, text: &str) -> bool {
+    line.match_indices(text).any(|(at, _)| {
+        !joins_word(line[..at].chars().next_back(), text.chars().next())
+            && !joins_word(
+                line[at + text.len()..].chars().next(),
+                text.chars().next_back(),
+            )
+    })
+}
+
 pub fn stale(path: &str, source: &str, retired: &BTreeSet<String>) -> Vec<String> {
     source
         .lines()
@@ -42,7 +56,7 @@ pub fn stale(path: &str, source: &str, retired: &BTreeSet<String>) -> Vec<String
         .flat_map(|(i, line)| {
             retired
                 .iter()
-                .filter(move |text| line.contains(text.as_str()))
+                .filter(move |text| shows(line, text))
                 .map(move |text| {
                     format!(
                         "{path}:{}: the test expects \"{text}\", which {LOCALES} no longer has [stale-copy]. Match the new text or a testID.",
@@ -95,6 +109,18 @@ mod tests {
         let now = texts(&["Connected", "Pull request merged", "Keep me"]);
         let found: Vec<_> = retired(&before, &now).into_iter().collect();
         assert_eq!(found, ["Connected via", "Setting saved"]);
+    }
+
+    #[test]
+    fn identifiers_containing_a_retired_word_are_not_copy() {
+        let retired: BTreeSet<String> = ["Socket".to_owned(), "Database".to_owned()].into();
+        let source = "const isDaemonSocket = (socket: PageSocket) => true;\nconst db = new Promise<IDBDatabase>(() => {});\nawait page.getByText(\"Socket\");\n";
+        assert_eq!(
+            stale("tests/web/a.spec.ts", source, &retired),
+            [
+                "tests/web/a.spec.ts:3: the test expects \"Socket\", which app/locales/app.yml no longer has [stale-copy]. Match the new text or a testID."
+            ]
+        );
     }
 
     #[test]

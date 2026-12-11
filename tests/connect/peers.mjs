@@ -82,6 +82,10 @@ export async function peer(t, relay, browser = false, { signIn = true } = {}) {
     home,
     cmd,
     run,
+    useRelay: (next) => {
+      env.S1CODE_RELAY_URL = next.issuer;
+      env.S1CODE_CLERK_URL = next.issuer;
+    },
     stop,
     restart: async () => {
       await stop();
@@ -105,9 +109,15 @@ if (import.meta.main) {
       .split("\n")
       .find((line) => line.startsWith("Pairing URL: "))
       .slice("Pairing URL: ".length);
-    console.log(JSON.stringify({ viewer: viewer.home, connect: linked.endpoint, link }));
-    for await (const _chunk of process.stdin) {
-    }
+    const test = spawn(process.argv[2], process.argv.slice(3), {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        S1CODE_RELAY_URL: relay.issuer,
+        S1_CONNECT_ROUTE_FIXTURE: JSON.stringify({ viewer: viewer.home, connect: linked.endpoint, link }),
+      },
+    });
+    assert.equal((await once(test, "exit"))[0], 0);
   } finally {
     for (const cleanup of cleanups.reverse()) await cleanup();
   }

@@ -527,9 +527,6 @@ impl Runtime {
                     .is_some_and(|conn| instances.contains(&conn.agent_id))
                 {
                     self.shutdown();
-                    if let Some(turn) = self.turn_id() {
-                        self.finish_turn(&turn, StopReason::Cancelled, Usage::default());
-                    }
                 }
                 let _ = reply.send(Ok(()));
             }
@@ -647,7 +644,10 @@ impl Runtime {
     }
 
     fn shutdown(&mut self) {
-        self.cancel();
+        if self.turn.is_some() {
+            self.driver(DriverCommand::Interrupt);
+            self.end_turn(StopReason::Cancelled, None, Usage::default());
+        }
         self.drop_conn();
     }
 }

@@ -7,8 +7,20 @@ use std::collections::BTreeMap;
 #[serde(untagged)]
 pub enum CatalogRow {
     Environment(Box<Saved>),
-    Removed { removed_id: String, revision: u64 },
-    LocalPin { local_pinned: bool, revision: u64 },
+    Removed {
+        removed_id: String,
+        revision: u64,
+    },
+    LocalPin {
+        local_pinned: bool,
+        #[serde(default = "enabled_by_default")]
+        local_enabled: bool,
+        revision: u64,
+    },
+}
+
+const fn enabled_by_default() -> bool {
+    true
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -40,6 +52,17 @@ mod platform {
     }
     pub async fn load_report() -> Result<super::Catalog, Failure> {
         read(&folder()?)
+    }
+    pub fn local_enabled() -> Result<bool, Failure> {
+        let path = file(&folder()?, "local")?;
+        match std::fs::read(path) {
+            Ok(data) => match serde_json::from_slice(&data).map_err(|_| Failure::Storage)? {
+                CatalogRow::LocalPin { local_enabled, .. } => Ok(local_enabled),
+                CatalogRow::Environment(_) | CatalogRow::Removed { .. } => Err(Failure::Storage),
+            },
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(enabled_by_default()),
+            Err(_) => Err(Failure::Storage),
+        }
     }
     fn read(dir: &Path) -> Result<super::Catalog, Failure> {
         let files = match std::fs::read_dir(dir) {
@@ -102,11 +125,15 @@ mod platform {
         }
         let path = file(&dir, id)?;
         let current = match std::fs::read(&path) {
-            Ok(data) => Some(
-                serde_json::from_slice::<CatalogRow>(&data)
-                    .map_err(|_| Failure::Storage)?
-                    .revision(),
-            ),
+            Ok(data) => {
+                let row =
+                    serde_json::from_slice::<CatalogRow>(&data).map_err(|_| Failure::Storage)?;
+                if row.key() != id || (id == "local" && !matches!(row, CatalogRow::LocalPin { .. }))
+                {
+                    return Err(Failure::Storage);
+                }
+                Some(row.revision())
+            }
             Err(e) if e.kind() == ErrorKind::NotFound => None,
             Err(_) => return Err(Failure::Storage),
         };
@@ -149,6 +176,50 @@ mod platform {
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn local_preferences_migrate_and_serialize_concurrent_edits() {
+            use crate::net::remote::{load_report, pin_local, set_local_enabled};
+            use crate::net::with_application_home;
+            let home = tempfile::tempdir().unwrap();
+            let dir = home.path().join("environments");
+            std::fs::create_dir(&dir).unwrap();
+            let file = dir.join("local.json");
+            with_application_home(home.path().into(), async {
+                assert!(local_enabled().unwrap());
+                std::fs::write(&file, br#"{"local_pinned":false,"revision":8}"#).unwrap();
+                assert!(local_enabled().unwrap());
+                let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+                let other = barrier.clone();
+                let pin = tokio::spawn(with_application_home(home.path().into(), async move {
+                    other.wait().await;
+                    pin_local(true).await
+                }));
+                barrier.wait().await;
+                set_local_enabled(false).await.unwrap();
+                pin.await.unwrap().unwrap();
+                let saved = load_report().await.unwrap();
+                assert!(!saved.local_enabled && !local_enabled().unwrap());
+                assert_eq!(saved.local_pin, Some((true, 10)));
+                let stale = CatalogRow::LocalPin {
+                    local_pinned: false,
+                    local_enabled: true,
+                    revision: 9,
+                };
+                assert!(!change("local", Some(8), Some(&stale), None).await.unwrap());
+                set_local_enabled(true).await.unwrap();
+                assert_eq!(load_report().await.unwrap().local_pin, Some((true, 11)));
+                assert!(local_enabled().unwrap());
+                std::fs::write(
+                    &file,
+                    br#"{"local_pinned":false,"local_enabled":0,"revision":12}"#,
+                )
+                .unwrap();
+                assert_eq!(local_enabled(), Err(Failure::Storage));
+                assert_eq!(set_local_enabled(false).await, Err(Failure::Storage));
+            })
+            .await;
+        }
+
         #[test]
         fn reloads_and_repairs_one_private_file_per_identity() {
             #[cfg(unix)]
@@ -213,12 +284,24 @@ mod platform {
     }
 }
 
-#[derive(Default)]
 pub struct Catalog {
     pub entries: Vec<Saved>,
     pub invalid: bool,
     pub removed: BTreeMap<String, u64>,
     pub local_pin: Option<(bool, u64)>,
+    pub local_enabled: bool,
+}
+
+impl Default for Catalog {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            invalid: false,
+            removed: BTreeMap::new(),
+            local_pin: None,
+            local_enabled: enabled_by_default(),
+        }
+    }
 }
 
 impl Catalog {
@@ -264,8 +347,12 @@ impl Catalog {
             }
             CatalogRow::LocalPin {
                 local_pinned,
+                local_enabled,
                 revision,
-            } => self.local_pin = Some((local_pinned, revision)),
+            } => {
+                self.local_pin = Some((local_pinned, revision));
+                self.local_enabled = local_enabled;
+            }
         }
     }
 }
@@ -277,6 +364,8 @@ pub struct CatalogCleanup {
 
 pub(super) use platform::change;
 pub use platform::load_report;
+#[cfg(not(target_arch = "wasm32"))]
+pub use platform::local_enabled;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) use platform::prepare_account_change;
 
@@ -331,10 +420,22 @@ pub async fn remove(id: &str) -> Result<(), Failure> {
     }
 }
 pub async fn pin_local(pinned: bool) -> Result<(), Failure> {
+    edit_local(Some(pinned), None).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn set_local_enabled(enabled: bool) -> Result<(), Failure> {
+    edit_local(None, Some(enabled)).await
+}
+
+async fn edit_local(pinned: Option<bool>, enabled: Option<bool>) -> Result<(), Failure> {
     loop {
-        let previous = load_report().await?.local_pin.map(|(_, rev)| rev);
+        let catalog = load_report().await?;
+        let previous = catalog.local_pin.map(|(_, rev)| rev);
         let next = CatalogRow::LocalPin {
-            local_pinned: pinned,
+            local_pinned: pinned
+                .unwrap_or_else(|| catalog.local_pin.is_some_and(|(pinned, _)| pinned)),
+            local_enabled: enabled.unwrap_or(catalog.local_enabled),
             revision: next_revision(previous)?,
         };
         if change("local", previous, Some(&next), None).await? {

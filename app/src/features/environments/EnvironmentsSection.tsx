@@ -62,7 +62,7 @@ function RemoteRow(props: { env: EnvironmentView; details?: boolean }) {
 }
 
 function OfferedDetails(props: { env: ConnectEnvironmentView; availability?: RelayAvailability }) {
-  const status = () => relayStatus(props.availability, true);
+  const status = () => relayStatus(props.availability);
   return (
     <SettingRow
       title={props.env.label}
@@ -83,6 +83,7 @@ export function EnvironmentsSection(props: {
   localDetails: () => JSX.Element;
   add: JSX.Element;
   account?: JSX.Element;
+  thisApp?: JSX.Element;
   onAdd?: () => void;
 }) {
   const width = signal(0);
@@ -98,9 +99,11 @@ export function EnvironmentsSection(props: {
   const showMap = () => roomForMap() && picked() !== "list";
   const pinned = computed(() => props.remote.filter((env) => env.pinned));
   const others = computed(() => props.remote.filter((env) => !env.pinned));
-  const remote = () => props.remote.find((env) => env.envId === selected());
-  const offered = () => props.cloud.find((env) => env.envId === selected());
-  const activeId = () => remote()?.envId ?? offered()?.envId ?? LOCAL;
+  const fallbackId = () => (props.local ? LOCAL : props.remote[0]?.envId ?? props.cloud[0]?.envId ?? LOCAL);
+  const known = (id: string) => (id === LOCAL ? props.local !== undefined : props.remote.some((env) => env.envId === id) || props.cloud.some((env) => env.envId === id));
+  const activeId = () => (known(selected()) ? selected() : fallbackId());
+  const remote = () => props.remote.find((env) => env.envId === activeId());
+  const offered = () => props.cloud.find((env) => env.envId === activeId());
   watch(targetRow, (target) => {
     if (target && props.remote.some((env) => remoteEntry(env).id === target)) picked.set("list");
     if (target && target === "settings.env.restart") selected.set(LOCAL);
@@ -128,9 +131,12 @@ export function EnvironmentsSection(props: {
         }
       />
       {props.account}
+      {props.thisApp}
       <If when={showMap()} else={
         <View testID="env-list">
-          <SettingGroup label={desktopText("settings.env.thisMac")}>{props.localDetails()}</SettingGroup>
+          <If when={props.local}>
+            <SettingGroup label={desktopText("settings.env.thisMac")}>{props.localDetails()}</SettingGroup>
+          </If>
           <If when={pinned().length > 0}>
             <SettingGroup label={t("env.pinned")} testID="env-pinned-group">
               <Each of={pinned()} key={(env) => env.envId}>{(env) => <RemoteRow env={env()} />}</Each>
@@ -161,7 +167,7 @@ export function EnvironmentsSection(props: {
           <View testID="env-map-details" ref={(view) => { detailsView = view; }} class="min-w-0">
             <SettingCard>
               <If when={remote()} else={
-                <If when={offered()} else={props.localDetails()}>
+                <If when={offered()} else={<If when={props.local}>{props.localDetails()}</If>}>
                   {(env) => <OfferedDetails env={env()} availability={props.relayAvailability.get(env().envId)} />}
                 </If>
               }>

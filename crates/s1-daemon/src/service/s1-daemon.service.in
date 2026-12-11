@@ -6,8 +6,7 @@ StartLimitBurst=5
 [Service]
 Type=exec
 WorkingDirectory=%h
-{home_env}
-Environment="S1_REMOTE_BIND={bind}"
+{home_env}{bind}
 ExecStart={program}{socket} service-launcher
 KillMode=mixed
 OOMPolicy=continue

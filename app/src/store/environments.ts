@@ -27,3 +27,6 @@ export const revokeAuthorizedClient = (envId: string, id: string): Promise<Actio
 export const revokeOtherClients = (envId: string): Promise<ActionResult> => Client.revokeOtherClients(envId);
 export const setTailscaleServe = (envId: string, enabled: boolean, port?: number): Promise<ActionResult> =>
   Client.setTailscaleServe(envId, enabled, port ?? null);
+export const setNetworkAccess = (envId: string, enabled: boolean): Promise<ActionResult> => Client.setNetworkAccess(envId, enabled);
+export const localEnvironmentEnabled = (): boolean => Client.localEnvironmentEnabled();
+export const setLocalEnvironmentEnabled = (enabled: boolean): Promise<ActionResult> => Client.setLocalEnvironmentEnabled(enabled);

@@ -24,7 +24,24 @@ mod native;
 mod web;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{client_msg_id, start};
+pub use native::{client_msg_id, connect_local, local_enabled, set_local_enabled};
+
+#[cfg(target_arch = "wasm32")]
+pub fn local_enabled() -> Result<bool, crate::codes::FailureCode> {
+    Ok(true)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn set_local_enabled(_enabled: bool) -> ActionResult {
+    ActionResult::failed(crate::codes::FailureCode::Unsupported)
+}
+
+pub fn local_environment_enabled() -> bool {
+    local_enabled().unwrap_or_else(|code| {
+        eprintln!("could not read local environment setting: {code:?}");
+        false
+    })
+}
 #[cfg(target_arch = "wasm32")]
 pub use web::{client_msg_id, closed, opened, receive};
 

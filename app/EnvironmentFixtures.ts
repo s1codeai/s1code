@@ -1,0 +1,40 @@
+import type { RelayAvailability } from "./src/features/environments/map/relayAvailability";
+import type { ConnectEnvironmentView, EnvironmentView, RouteView } from "./src/store/types";
+
+const route = (id: string, network: RouteView["network"], fields: Partial<RouteView> = {}): RouteView => ({
+  id, network, origin: `https://${id}.example`, connect: false, inUse: false, signInRefused: false, learned: false,
+  ...fields,
+});
+
+const environment = (envId: string, label: string, fields: Partial<EnvironmentView> = {}): EnvironmentView => ({
+  envId, label, advertisedLabel: label, kind: "remote", enabled: true, pinned: false,
+  phase: "connected", connection: "online", transport: "webSocket", routes: [], sshTargets: [], attempt: 0,
+  ...fields,
+});
+
+export const local = environment("local", "This Mac", { kind: "local", transport: "local" });
+export const remote = [
+  environment("studio", "Studio", {
+    pinned: true,
+    activeRoute: "tailnet",
+    routes: [
+      route("tailnet", "tailnet", { inUse: true }),
+      route("lan", "lan", { learned: true }),
+      route("internet", "public", { signInRefused: true }),
+    ],
+  }),
+  environment("build", "Build server", {
+    phase: "backoff", connection: "reconnecting", attempt: 3, retryAt: Date.now() + 60_000, failure: "dns",
+    routes: [route("build-lan", "lan")],
+    diagnosis: { headline: "backoff", cause: "dns", failedHop: "socket", steps: ["checkNetwork", "retry"] },
+  }),
+  environment("unlinked", "Old workstation", {
+    phase: "backoff", connection: "reconnecting", attempt: 8, retryAt: Date.now() + 60_000, transport: "connect", failure: "notLinked",
+    routes: [route("relay", "public", { connect: true })],
+  }),
+  environment("lab", "Lab", { enabled: false, phase: "available", connection: "available", routes: [route("lab-lan", "lan")] }),
+];
+export const cloud: ConnectEnvironmentView[] = [
+  { envId: "spare", label: "Spare Mac", origin: "https://spare.example", linkedAt: "", pinned: false, paired: false, currentHost: false, managedTunnel: true },
+];
+export const availability = new Map<string, RelayAvailability>([["spare", { kind: "online" }]]);

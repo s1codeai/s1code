@@ -13,12 +13,36 @@ use s1_protocol::{
 
 #[derive(Clone, Default, PartialEq, JsObject)]
 pub struct HostAccessView {
+    pub network_access: NetworkAccessView,
     pub endpoints: Vec<ShareEndpointView>,
     pub can_configure_serve: bool,
     pub links: Vec<PairingLinkView>,
     pub clients: Vec<AuthorizedClientView>,
     pub scopes: Vec<String>,
     pub error: Option<FailureCode>,
+}
+
+#[derive(Clone, PartialEq, JsObject)]
+pub struct NetworkAccessView {
+    pub enabled: bool,
+    pub active: bool,
+    pub locked: bool,
+}
+
+impl From<s1_protocol::remote::NetworkAccess> for NetworkAccessView {
+    fn from(state: s1_protocol::remote::NetworkAccess) -> Self {
+        Self {
+            enabled: state.enabled,
+            active: state.active,
+            locked: state.locked,
+        }
+    }
+}
+
+impl Default for NetworkAccessView {
+    fn default() -> Self {
+        s1_protocol::remote::NetworkAccess::default().into()
+    }
 }
 
 #[derive(Clone, PartialEq, JsObject)]
@@ -161,6 +185,7 @@ rpc::fallible!(HostAccessView, IssuedPairingLink);
 pub async fn snapshot(env: &str) -> HostAccessView {
     match rpc::call::<AccessGet>(env, &Empty {}).await {
         Ok(s) => HostAccessView {
+            network_access: s.network_access.into(),
             endpoints: s
                 .endpoints
                 .into_iter()

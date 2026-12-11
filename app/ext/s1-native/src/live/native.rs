@@ -1,18 +1,19 @@
-use std::path::PathBuf;
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use nsh_core::prelude::*;
+use s1_client_core::Link;
 use s1_client_core::net::{self, DaemonLaunch, SessionConfig};
-use s1_client_core::{ClientStore, Link};
 use s1_protocol::RpcError;
 use s1_protocol::ids::ClientMsgId;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use super::{Live, Session, install, watch};
 use crate::actions;
 use crate::bridge::ActionResult;
 use crate::codes::FailureCode;
 use crate::state::LOCAL;
-use crate::state::STATE;
 use crate::topics::watched_threads;
 
 pub fn client_msg_id(_session: &Session) -> ClientMsgId {
@@ -45,52 +46,88 @@ fn candidates(executable: &str) -> Vec<PathBuf> {
     list
 }
 
-fn is_live() -> bool {
-    STATE.with_borrow(|state| state.slots.contains_key(LOCAL))
+struct LocalTask {
+    shutdown: oneshot::Sender<()>,
+    finished: oneshot::Receiver<()>,
 }
 
-pub fn start() -> ActionResult {
-    if is_live() {
+thread_local! {
+    static TASK: RefCell<Option<LocalTask>> = const { RefCell::new(None) };
+    static ENABLED: Cell<Option<bool>> = const { Cell::new(None) };
+    static SWITCH: Rc<futures::lock::Mutex<()>> = Rc::new(futures::lock::Mutex::new(()));
+}
+
+pub fn local_enabled() -> Result<bool, FailureCode> {
+    if let Some(enabled) = ENABLED.get() {
+        return Ok(enabled);
+    }
+    let enabled = net::remote::local_enabled().map_err(super::remote::code)?;
+    ENABLED.set(Some(enabled));
+    Ok(enabled)
+}
+
+fn socket(home: &Path) -> PathBuf {
+    std::env::var_os("S1_SOCKET")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| net::default_socket_path(home))
+}
+
+pub fn connect_local() -> ActionResult {
+    match local_enabled() {
+        Ok(true) => (),
+        Ok(false) => return ActionResult::ok(),
+        Err(code) => return ActionResult::failed(code),
+    }
+    let switch = SWITCH.with(Clone::clone);
+    if switch.try_lock().is_none() || TASK.with_borrow(Option::is_some) {
         return ActionResult::ok();
     }
+    start_session()
+}
+
+fn start_session() -> ActionResult {
     let Some(home) = net::application_home() else {
         return ActionResult::failed(FailureCode::HomeUnknown);
     };
-    let socket = std::env::var_os("S1_SOCKET")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| net::default_socket_path(&home));
     let executable = format!("s1-daemon{}", std::env::consts::EXE_SUFFIX);
     let program = net::find_program(&candidates(&executable), &executable)
         .unwrap_or_else(|| PathBuf::from(executable));
     let config = SessionConfig {
-        socket,
+        socket: socket(&home),
         launch: Some(DaemonLaunch::new(program, home)),
         client_name: "s1code".into(),
         client_version: s1_protocol::update::VERSION.into(),
     };
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return ActionResult::failed(FailureCode::SessionStartFailed);
+    };
     let (session, inbox) = net::channel();
     let (tx, rx) = mpsc::channel(128);
+    let (shutdown, signal) = oneshot::channel();
+    let (done, finished) = oneshot::channel();
     let thread = std::thread::Builder::new()
         .name("s1-session".into())
         .spawn(move || {
-            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            else {
-                return;
-            };
-            runtime.block_on(net::run(config, inbox, tx));
+            runtime.block_on(net::run_until(config, inbox, tx, async {
+                let _ = signal.await;
+            }));
+            let _ = done.send(());
         });
     if thread.is_err() {
         return ActionResult::failed(FailureCode::SessionStartFailed);
     }
+    TASK.replace(Some(LocalTask { shutdown, finished }));
+    let store = super::with_live(LOCAL, |live| std::mem::take(&mut live.store)).unwrap_or_default();
     let generation = install(
         LOCAL,
         Live {
             remote: None,
             generation: 0,
-            store: ClientStore::default(),
+            store,
             link: Link::Connecting,
             session: Some(Session::Network(session)),
         },
@@ -98,6 +135,152 @@ pub fn start() -> ActionResult {
     for thread in watched_threads(LOCAL) {
         watch(LOCAL, &thread);
     }
-    spawn(super::remote::pump(LOCAL.into(), generation, rx));
+    nsh_core::element::Owner::detached()
+        .run(|| spawn(super::remote::pump(LOCAL.into(), generation, rx)));
     ActionResult::ok()
+}
+
+pub async fn set_local_enabled(enabled: bool) -> ActionResult {
+    change_local_environment(
+        enabled,
+        change_enabled(enabled),
+        start_session,
+        nsh_core::element::desktop::restart,
+    )
+    .await
+}
+
+async fn change_local_environment(
+    enabled: bool,
+    apply: impl Future<Output = Result<(), FailureCode>>,
+    restore_session: impl FnOnce() -> ActionResult,
+    restart: impl FnOnce(),
+) -> ActionResult {
+    let switch = SWITCH.with(Clone::clone);
+    let _guard = switch.lock().await;
+    match local_enabled() {
+        Ok(current) if current == enabled => return ActionResult::ok(),
+        Err(error) => return ActionResult::failed(error),
+        Ok(_) => (),
+    }
+    let task = TASK.take();
+    let had_session = task.is_some();
+    if let Some(task) = task {
+        let _ = task.shutdown.send(());
+        if let Err(error) = task.finished.await {
+            eprintln!("local session exited unexpectedly: {error}");
+        }
+    }
+    if let Err(code) = apply.await {
+        if had_session {
+            let restored = restore_session();
+            if !restored.ok {
+                return restored;
+            }
+        }
+        return ActionResult::failed(code);
+    }
+    ENABLED.set(Some(enabled));
+    restart();
+    ActionResult::ok()
+}
+
+async fn change_enabled(enabled: bool) -> Result<(), FailureCode> {
+    let home = net::application_home().ok_or(FailureCode::HomeUnknown)?;
+    let socket = socket(&home);
+    super::remote::worker()
+        .map_err(super::remote::code)?
+        .spawn(net::with_application_home(home, async move {
+            if !enabled {
+                net::stop_local_daemon(&socket)
+                    .await
+                    .map_err(|error| FailureCode::from(error.code))?;
+            }
+            net::remote::set_local_enabled(enabled)
+                .await
+                .map_err(super::remote::code)
+        }))
+        .await
+        .map_err(|_| FailureCode::SessionStartFailed)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_refused_stop_releases_the_old_session_before_restoring_it() {
+        let home = tempfile::tempdir().unwrap();
+        net::with_application_home(home.path().to_owned(), async {
+            let (shutdown, stopping) = oneshot::channel();
+            let (stopped, finished) = oneshot::channel();
+            let retired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let done = retired.clone();
+            let old = tokio::spawn(async move {
+                stopping.await.unwrap();
+                done.store(true, std::sync::atomic::Ordering::Release);
+                stopped.send(()).unwrap();
+            });
+            TASK.replace(Some(LocalTask { shutdown, finished }));
+            let restored = Cell::new(false);
+            let result = change_local_environment(
+                false,
+                async {
+                    assert!(retired.load(std::sync::atomic::Ordering::Acquire));
+                    Err(FailureCode::UnknownOp)
+                },
+                || {
+                    restored.set(true);
+                    ActionResult::ok()
+                },
+                || panic!("a refusal must keep the app running"),
+            )
+            .await;
+            old.await.unwrap();
+            assert_eq!(result.code, Some(FailureCode::UnknownOp));
+            assert!(restored.get() && local_enabled().unwrap());
+            assert!(!home.path().join("environments/local.json").exists());
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn disabled_local_startup_only_restores_remote_environments() {
+        let home = tempfile::tempdir().unwrap();
+        net::with_application_home(home.path().to_owned(), async {
+            net::remote::set_local_enabled(false).await.unwrap();
+            let id = "6dd49b5c-c3eb-44fc-a507-d156b0d808e4";
+            std::fs::write(home.path().join("environment-id"), id).unwrap();
+            assert!(!crate::client::Client::local_environment_enabled());
+            assert!(connect_local().ok);
+            crate::state::begin_discovery(Some(true)).unwrap();
+            assert!(crate::state::STATE.with_borrow(|s| s.discovery_ready && !s.primary_expected));
+            assert!(TASK.with_borrow(Option::is_none));
+            assert!(crate::topics::environment_list().is_empty());
+            assert!(!crate::state::known(LOCAL));
+            assert!(crate::updates::view().machines.is_empty());
+            assert_eq!(
+                crate::onboarding::first_run(true).decision,
+                crate::codes::FirstRunDecision::App
+            );
+            assert_eq!(
+                crate::state::primary_action(id).unwrap().code,
+                Some(FailureCode::AlreadyExists)
+            );
+            assert!(
+                crate::connect::join(id.into(), "device".into()).await.code
+                    == Some(FailureCode::AlreadyExists)
+            );
+            assert!(set_local_enabled(false).await.ok);
+            assert!(!net::default_socket_path(home.path()).exists());
+            let result =
+                change_local_environment(true, change_enabled(true), start_session, || {
+                    assert!(net::remote::local_enabled().unwrap());
+                    assert!(local_enabled().unwrap());
+                })
+                .await;
+            assert!(result.ok && net::remote::local_enabled().unwrap());
+        })
+        .await;
+    }
 }

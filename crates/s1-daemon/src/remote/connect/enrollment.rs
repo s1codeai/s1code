@@ -40,6 +40,8 @@ impl LocalStatus {
 pub struct Record {
     pub request_id: RequestId,
     relay: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replaces_relay: Option<String>,
     host_key_thumbprint: String,
     pub masked_address: String,
     pub status: LocalStatus,
@@ -237,7 +239,12 @@ impl Enrollment {
             .as_ref()
             .is_some_and(|l| !l.disabled && l.relay_issuer == record.relay);
         let challenge = match result {
-            Ok(view) if view.status.active() && host.change.borrow().is_some() => {
+            Ok(view)
+                if view.status.active()
+                    && host.change.borrow().as_ref().is_some_and(|link| {
+                        record.replaces_relay.as_ref() != Some(&link.relay_issuer)
+                    }) =>
+            {
                 Self::cancel_previous(&host.http, &origin.identity, &record, now).await;
                 current.status = LocalStatus::Relay(Status::Cancelled);
                 current.last_error = None;
@@ -274,7 +281,7 @@ impl Enrollment {
         let Some(mut current) = self.current(&record.request_id)? else {
             return Ok(false);
         };
-        match response.and_then(|link| host.install(origin, &record.relay, link)) {
+        match response.and_then(|link| host.install(engine, origin, &record.relay, link)) {
             Ok(()) => {
                 current.status = LocalStatus::Relay(Status::Linked);
                 current.last_error = None;
@@ -307,7 +314,10 @@ pub async fn create(home: &Path, relay: &str, address: &str) -> anyhow::Result<O
     let identity = Identity::load(home)?;
     let enrollment = Enrollment::at(home);
     let _lock = enrollment.lock().await?;
-    if let Some(link) = super::read_optional::<Link>(&Binding::path(home))? {
+    let old = super::read_optional::<Link>(&Binding::path(home))?;
+    if let Some(link) = &old
+        && link.relay_issuer == relay
+    {
         anyhow::ensure!(!link.disabled, "unlink_pending");
         return Ok(None);
     }
@@ -344,6 +354,7 @@ pub async fn create(home: &Path, relay: &str, address: &str) -> anyhow::Result<O
     .await?;
     let rec = Record {
         request_id: view.request_id,
+        replaces_relay: old.map(|link| link.relay_issuer),
         relay,
         host_key_thumbprint: host_request::key_thumbprint(&proof::pem(&identity))
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?,
@@ -455,6 +466,7 @@ mod tests {
         let mut record = Record {
             request_id: id.clone(),
             relay: "https://relay.test".into(),
+            replaces_relay: None,
             host_key_thumbprint: "key".into(),
             masked_address: "u***@example.test".into(),
             status: LocalStatus::Relay(Status::Approved),

@@ -10,8 +10,8 @@ use s1_protocol::ids::ClientMsgId;
 use s1_protocol::item::ItemBody;
 use s1_protocol::model::AgentStatus;
 use s1_protocol::ops::{
-    AgentList, AgentRefresh, DaemonInfoGet, DaemonRestart, Empty, EnvSubscribe, MessageSend,
-    MessageSendParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
+    AgentList, AgentRefresh, DaemonInfoGet, DaemonRestart, DaemonStop, Empty, EnvSubscribe,
+    MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
     ProjectUpdate, ProjectUpdateParams, SettingsGet, SettingsUpdate, ThreadCreate,
     ThreadCreateParams, ThreadDelete, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
     ThreadUpdate, ThreadUpdateParams,
@@ -68,6 +68,30 @@ async fn harness_with_launcher(launcher: Arc<s1_daemon::agent::launcher::Launche
         project,
         _dir: dir,
     }
+}
+
+#[tokio::test]
+async fn debug_web_cannot_configure_the_daemon_listener() {
+    use s1_daemon::rpc::server::{Principal, handle_as};
+    use s1_protocol::{ops::NetworkAccessConfigure, remote::NetworkAccessOptions};
+    let h = harness(Duration::ZERO).await;
+    let (client_io, server_io) = tokio::io::duplex(1 << 16);
+    let (close, closed) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(handle_as(
+        h.engine,
+        Connection::new(server_io),
+        Principal::DebugWeb,
+        async { closed.await.unwrap() },
+    ));
+    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("browser").await.unwrap();
+    let error = client
+        .request::<NetworkAccessConfigure>(&NetworkAccessOptions { enabled: true })
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::LocalOwnerRequired);
+    close.send(()).unwrap();
+    task.await.unwrap();
 }
 
 fn create(h: &Harness) -> ThreadCreateParams {
@@ -902,6 +926,46 @@ async fn restart_needs_a_supervisor_and_then_closes_every_connection() {
         .await
         .unwrap_err();
     assert_eq!(after.code, ErrorCode::Disconnected);
+}
+
+#[tokio::test]
+async fn daemon_stop_cancels_a_running_turn_before_exit() {
+    let mut h = harness(Duration::ZERO).await;
+    let thread = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            model_id: Some("approvals".into()),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    h.client
+        .request::<MessageSend>(&MessageSendParams {
+            thread_id: thread.thread_id.clone(),
+            client_msg_id: ClientMsgId::new(),
+            text: "review".into(),
+            fresh_context: false,
+            context: None,
+        })
+        .await
+        .unwrap();
+    env_event(&mut h.events, |event| {
+        matches!(event, EnvEvent::PermissionPending { .. })
+    })
+    .await;
+    let engine = h.engine.clone();
+    let shutdown = tokio::spawn(async move {
+        engine.stop_requested().await;
+        engine.close_connections().await;
+        engine.shutdown().await;
+    });
+    h.client.request::<DaemonStop>(&Empty {}).await.unwrap();
+    shutdown.await.unwrap();
+    assert_eq!(
+        h.store.runs(&thread.thread_id).unwrap()[0].stop_reason,
+        Some(s1_protocol::event::StopReason::Cancelled)
+    );
 }
 
 async fn second_message_turn(follow_up: FollowUp, project: Option<FollowUp>) -> bool {

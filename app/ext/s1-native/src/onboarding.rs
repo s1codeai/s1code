@@ -37,8 +37,12 @@ pub fn first_run(ready: bool) -> FirstRunView {
                     }),
                 )
             });
-        let (decision, persist_completion) =
-            s1_client_core::onboarding::first_run(ready, local, others);
+        let (decision, persist_completion) = s1_client_core::onboarding::first_run(
+            ready,
+            crate::live::local_environment_enabled(),
+            local,
+            others,
+        );
         FirstRunView {
             decision: decision.into(),
             persist_completion,

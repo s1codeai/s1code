@@ -132,13 +132,14 @@ The client's wasm dependency graph must not contain `wasm-bindgen` (ARCHITECTURE
 
 ### 5.3 Native Builds
 
-Only when the developer asks. `./scripts/native.sh <port>` rejects `8790`, creates a fresh `S1_HOME` and a private socket, and seeds the same replay as Web. `./scripts/package-macos.sh` builds the production app without the Fake driver and fails if the bundled daemon contains it; `--dmg` also writes the installer from `app/assets/installer/`; `--with-fake` builds `s1code Demo.app` with its own bundle identifier and data directory.
+Only when the developer asks. `./scripts/native.sh <port>` rejects `8790`, creates a fresh `S1_HOME` and a private socket, and seeds the same replay as Web. `./scripts/package-macos.sh` builds the production app without the Fake driver and fails if the bundled daemon contains it or if the app or daemon contains a development S1 Connect endpoint (`scripts/check-release-endpoints.py`; `release.yml` runs the same check on every platform); `--dmg` also writes the installer from `app/assets/installer/`; `--with-fake` builds `s1code Demo.app` with its own bundle identifier and data directory.
 
 | Variable | Read by | Purpose |
 | :--- | :--- | :--- |
 | `S1_HOME` | App and daemon CLI | Overrides the build's default data directory |
 | `S1_SOCKET` | App only | Overrides the socket the client connects to |
 | `S1_DAEMON_BIN` | App | Explicit path to `s1-daemon` |
+| `S1CODE_RELAY_URL`, `S1CODE_CLERK_URL`, `S1CODE_CLERK_CLIENT_ID` | Daemon CLI and tests | Override the S1 Connect endpoints; release builds embed `relay.s1code.dev` and the Clerk production instance, debug builds and the Web client embed `dev-owner` |
 
 ### 5.4 App Tests
 

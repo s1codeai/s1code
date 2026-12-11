@@ -33,7 +33,7 @@ export function CloudRow(props: { env: ConnectEnvironmentView; availability?: Re
       busy.set(false);
     }
   };
-  const relay = () => relayStatus(props.availability, !props.select);
+  const relay = () => relayStatus(props.availability);
   const status = () => {
     const code = waiting();
     if (code !== null) return code ? t("connect.awaitingCode", { code }) : t("connect.awaiting");

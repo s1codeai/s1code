@@ -129,6 +129,7 @@ jobs:
           if grep -aq S1_FAKE_AGENT_UPDATE_EXIT_CODE "$binary"; then
             exit 1
           fi
+          python3 scripts/check-release-endpoints.py "$binary"
           [[ "$("$binary" --version)" == "s1-daemon $S1_DAEMON_VERSION" ]]
           tar -czf "$ARCHIVE" -C "target/$TARGET/release" s1-daemon
       - uses: actions/upload-artifact@v4
@@ -227,6 +228,7 @@ jobs:
           install -m 755 "target/macos/production/${{ matrix.target }}/release/s1-daemon" "$RUNNER_TEMP/daemon/s1-daemon"
           codesign --force --sign "$S1_MACOS_SIGN_IDENTITY" --timestamp --options runtime "$RUNNER_TEMP/daemon/s1-daemon"
           codesign --verify --strict "$RUNNER_TEMP/daemon/s1-daemon"
+          python3 scripts/check-release-endpoints.py "$RUNNER_TEMP/daemon/s1-daemon"
           COPYFILE_DISABLE=1 tar -czf "dist/$ARCHIVE" -C "$RUNNER_TEMP/daemon" s1-daemon
       - name: Delete temporary keychain
         if: always()
@@ -289,6 +291,8 @@ jobs:
         run: |
           & scripts/package-windows.ps1
           $daemon = "target\windows\s1code\s1-daemon.exe"
+          python scripts/check-release-endpoints.py $daemon "target\windows\s1code\s1code.exe"
+          if ($LASTEXITCODE -ne 0) { throw "development endpoint found in Windows package" }
           $reported = (& $daemon --version).Trim()
           if ($reported -ne "s1-daemon $env:S1_DAEMON_VERSION") {
             throw "unexpected daemon version: $reported"

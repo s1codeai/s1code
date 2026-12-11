@@ -6,6 +6,7 @@ use super::{CatalogRow, Failure};
 pub use s1_transport::{Connection, SOCKET_CHUNK, SOCKET_MESSAGE_LIMIT};
 
 pub trait Host {
+    fn relay_override(&self) -> Result<Option<String>, Failure>;
     fn http(
         &self,
         method: &str,

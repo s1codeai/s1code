@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
-    DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonUpdate, Empty, EnvSubscribe, Hello,
-    HistoryPage, TerminalAttach, TerminalDetach, ThreadHistory, ThreadSubscribe,
+    DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonStop, DaemonUpdate, Empty, EnvSubscribe,
+    Hello, HistoryPage, TerminalAttach, TerminalDetach, ThreadHistory, ThreadSubscribe,
     ThreadSubscription, ThreadUnsubscribe,
 };
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
@@ -32,12 +32,14 @@ pub(crate) const SESSION_OPS: &[&str] = &[
     s1_protocol::ops::PairIssue::NAME,
     s1_protocol::ops::AccessGet::NAME,
     s1_protocol::ops::ServeConfigure::NAME,
+    s1_protocol::ops::NetworkAccessConfigure::NAME,
     s1_protocol::ops::PairRevoke::NAME,
     s1_protocol::ops::SessionRevoke::NAME,
     s1_protocol::ops::OtherSessionsRevoke::NAME,
     s1_protocol::ops::DevicesList::NAME,
     s1_protocol::ops::DeviceRevoke::NAME,
     EnvSubscribe::NAME,
+    DaemonStop::NAME,
     ThreadSubscribe::NAME,
     ThreadUnsubscribe::NAME,
     TerminalAttach::NAME,
@@ -93,25 +95,29 @@ pub(crate) async fn handle(
     tokio::pin!(invalid);
     let (mut writer, mut reader) = conn.split();
     let (out, mut out_rx) = mpsc::channel::<ServerMessage>(128);
-    let (handoffs, mut handoff_rx) = mpsc::channel::<(ServerMessage, String)>(1);
+    let (handoffs, mut handoff_rx) = mpsc::channel::<(ServerMessage, AfterWrite)>(1);
     let response_engine = engine.clone();
     let mut writer_task = tokio::spawn(async move {
         loop {
             tokio::select! {
-                message = out_rx.recv() => {
-                    let Some(message) = message else { break; };
+                Some(message) = out_rx.recv() => {
                     if writer.send_json(&message).await.is_err() {
                         break;
                     }
                 }
-                handoff = handoff_rx.recv() => {
-                    let Some((message, id)) = handoff else { break; };
+                Some((message, action)) = handoff_rx.recv() => {
                     let result = writer.send_json(&message).await;
-                    response_engine.update_response_written(id).await;
+                    match action {
+                        AfterWrite::Update(id) => response_engine.update_response_written(id).await,
+                        AfterWrite::Stop => if result.is_ok() && let Err(error) = response_engine.request_stop() {
+                            tracing::error!(%error, "daemon stop failed after acknowledgement");
+                        },
+                    }
                     if result.is_err() {
                         break;
                     }
                 }
+                else => break,
             }
         }
     });
@@ -169,11 +175,16 @@ pub(crate) async fn handle(
     drop(closing);
 }
 
+enum AfterWrite {
+    Update(String),
+    Stop,
+}
+
 struct Client {
     engine: Arc<Engine>,
     out: mpsc::Sender<ServerMessage>,
     operations: Arc<tokio::sync::Semaphore>,
-    handoffs: mpsc::Sender<(ServerMessage, String)>,
+    handoffs: mpsc::Sender<(ServerMessage, AfterWrite)>,
     greeted: bool,
     incompatible: bool,
     maintenance: bool,
@@ -224,7 +235,7 @@ impl Client {
         }
         if self.incompatible
             && matches!(self.principal, Principal::LocalOwner)
-            && op == DaemonRestart::NAME
+            && matches!(op, DaemonRestart::NAME | DaemonStop::NAME)
         {
             return true;
         }
@@ -260,6 +271,7 @@ impl Client {
             | s1_protocol::ops::ConnectHost::NAME
             | s1_protocol::ops::PairIssue::NAME
             | s1_protocol::ops::AccessGet::NAME
+            | s1_protocol::ops::NetworkAccessConfigure::NAME
             | s1_protocol::ops::ServeConfigure::NAME
             | s1_protocol::ops::PairRevoke::NAME
             | s1_protocol::ops::SessionRevoke::NAME
@@ -291,6 +303,7 @@ impl Client {
                     });
                 self.reply(&request.id, result);
             }
+            DaemonStop::NAME => self.stop(&request),
             Hello::NAME => self.hello(&request),
             EnvSubscribe::NAME => self.subscribe_env(&request, redact).await,
             s1_protocol::ops::SettingsGet::NAME | s1_protocol::ops::SettingsUpdate::NAME
@@ -325,6 +338,25 @@ impl Client {
                 let result = self.engine.handle(&request).await;
                 self.reply(&request.id, result);
             }
+        }
+    }
+
+    fn stop(&self, request: &Request) {
+        let allowed = request.params::<DaemonStop>().and_then(|_| {
+            if self.principal != Principal::LocalOwner {
+                return Err(ErrorCode::LocalOwnerRequired.into());
+            }
+            self.engine
+                .stop_unavailable()
+                .map_or(Ok(()), |code| Err(code.into()))
+        });
+        if let Err(error) = allowed {
+            self.reply(&request.id, Err(error));
+            return;
+        }
+        let reply = response(&request.id, Ok(serde_json::json!(Empty {})));
+        if self.handoffs.try_send((reply, AfterWrite::Stop)).is_err() {
+            self.lagged.notify_one();
         }
     }
 
@@ -422,7 +454,7 @@ impl Client {
             let response = response(&request.id, result);
             if let Some(id) = update_id {
                 if let Some(handoffs) = handoffs.upgrade() {
-                    let _ = handoffs.send((response, id)).await;
+                    let _ = handoffs.send((response, AfterWrite::Update(id))).await;
                 }
             } else if let Some(out) = out.upgrade() {
                 let _ = out.send(response).await;
