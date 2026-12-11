@@ -196,13 +196,13 @@ const HOMES: &[Home] = &[
         fix: "derive pairing and verification codes using the protocol alphabet",
     },
     Home {
-        name: "popup-title-bar-margin",
+        name: "title-bar-area",
         pattern: r"\btitleBar\(\)",
         scan: APP,
         extensions: TSX,
         code: Code::All,
-        homes: &["app/src/ui/layout.ts"],
-        fix: "keep popups out of the hidden title bar strip with popupMargin() from app/src/ui/layout.ts; macOS gives presses there to window dragging",
+        homes: &["app/src/ui/layout.ts", "app/src/ui/TitleBar.tsx"],
+        fix: "keep popups out of the hidden title bar strip with popupMargin() from app/src/ui/layout.ts (macOS gives presses there to window dragging), and draw title bars with app/src/ui/TitleBar.tsx, which clears the window controls",
     },
     Home {
         name: "browser-remote-storage",
