@@ -64,9 +64,8 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         PREFIX: cargo-${{ inputs.name }}-${{ runner.os }}-
-        KEY: cargo-${{ inputs.name }}-${{ runner.os }}-${{ inputs.toolchain }}-${{ github.sha }}
       run: |
-        gh cache list --repo "$GITHUB_REPOSITORY" --key "$PREFIX" --limit 100 --json id,key \
-          --jq ".[] | select(.key != \"$KEY\") | .id" \
+        gh cache list --repo "$GITHUB_REPOSITORY" --key "$PREFIX" --sort created_at --order desc --limit 100 --json id \
+          --jq '.[2:][] | .id' \
           | xargs -r -n1 gh cache delete --repo "$GITHUB_REPOSITORY" \
           || echo "::warning::Could not prune older $PREFIX caches"
