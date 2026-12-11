@@ -60,6 +60,7 @@ import { trackAutoPull } from "../workbench/gitFlow";
 import { trackDiffDefaults } from "../workbench/diff";
 import { trackProactivePanels } from "../workbench/proactivePanels";
 import { WaitingBanner } from "../workbench/WaitingBanner";
+import { ownInput } from "../../lib/input";
 
 const DETAILS_TOP = 44;
 const DETAILS_BOTTOM = 12;
@@ -215,7 +216,7 @@ function WideContent() {
 
 function Workspace() {
   return (
-    <View testID="shell" class="flex-1 flex-row bg-background">
+    <View testID="shell" class="flex-1 flex-row bg-background" {...ownInput}>
       <If when={!isNarrow()} else={<WorkspaceContent />}>
         <LeadingSplit
           testID="sidebar-split"

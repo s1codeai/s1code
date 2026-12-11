@@ -1,5 +1,5 @@
-import { createMotion, signal, View } from "nsh";
-import { arrival } from "../../ui/motion";
+import { cleanup, createMotion, signal, View } from "nsh";
+import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import { currentEnvId, currentThreadId } from "../../store/selection";
@@ -26,6 +26,7 @@ import { GitMark, checkoutMismatch, gitMarkLabel, gitMarkState } from "./GitMark
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadMenu } from "./ThreadMenu";
 import { hiddenUrgency, isFolded, rowState, toggleFolded, type RowState } from "./view";
+import { pressGate, rowsMayMove, trackRow, type PressGate } from "./shiftGuard";
 
 function agentSource(thread: ThreadView): string {
   const agent = agentOf(thread.agentId, thread.envId);
@@ -91,7 +92,7 @@ function ThreadCard(props: { thread: ThreadView; plan: boolean }) {
   );
 }
 
-function HoverActions(props: { thread: ThreadView }) {
+function HoverActions(props: { thread: ThreadView; gate: PressGate }) {
   const pin = () => pinAction(props.thread);
   const archive = () => archiveAction(props.thread);
   return (
@@ -101,7 +102,10 @@ function HoverActions(props: { thread: ThreadView }) {
         size={24}
         label={pin().label}
         tooltip={<Tip label={pin().label} placement="top" />}
-        onPress={() => pin().run()}
+        onPressDown={props.gate.down}
+        onPress={() => {
+          if (props.gate.take()) pin().run();
+        }}
         testID={`thread-pin-${props.thread.threadId}`}
       />
       <IconButton
@@ -109,7 +113,10 @@ function HoverActions(props: { thread: ThreadView }) {
         size={24}
         label={archive().label}
         tooltip={<Tip label={archive().label} placement="top" />}
-        onPress={() => archive().run()}
+        onPressDown={props.gate.down}
+        onPress={() => {
+          if (props.gate.take()) archive().run();
+        }}
         testID={`thread-archive-${props.thread.threadId}`}
       />
     </>
@@ -148,8 +155,13 @@ function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
   );
 }
 
-export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthreads?: ThreadView[]; showMachine?: boolean; arriving?: boolean }) {
+export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthreads?: ThreadView[]; showMachine?: boolean; arriving?: boolean; leaving?: boolean }) {
   const motion = createMotion({ enter: arrival(props.arriving) });
+  const leaving = () => props.leaving === true;
+  departure(motion, leaving);
+  const gate = pressGate(() => threadKey(props.thread));
+  let untrack: (() => void) | undefined;
+  cleanup(() => untrack?.());
   const child = () => props.thread.parentThreadId != null;
   const foldable = () => !child() && (props.subthreads?.length ?? 0) > 0;
   const folded = () => foldable() && isFolded(props.thread);
@@ -165,7 +177,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
   const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && rowState(props.thread) !== "attention";
   const actions = () => {
     if (isNarrow()) return <NarrowActions thread={props.thread} foldable={foldable()} />;
-    return isLive() ? <HoverActions thread={props.thread} /> : undefined;
+    return isLive() ? <HoverActions thread={props.thread} gate={gate} /> : undefined;
   };
   const row = () => (
     <ListItem
@@ -232,7 +244,9 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
           </If>
         </View>
       }
+      onPressDown={gate.down}
       onPress={() => {
+        if (!gate.take()) return;
         cardOpen.set(false);
         revealThread(props.thread);
         setDrawerOpen(false);
@@ -240,7 +254,17 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
     />
   );
   return (
-    <View class="w-full" style={motion.style}>
+    <View
+      class="w-full bg-sidebar"
+      classList={{ "pointer-events-none": leaving() }}
+      accessibilityElementsHidden={leaving()}
+      style={motion.style}
+      ref={(view) => {
+        untrack?.();
+        untrack = trackRow(threadKey(props.thread), view);
+      }}
+      onLayout={rowsMayMove}
+    >
     <If when={!isNarrow()} else={row()}>
       <ContextMenu
         onOpenChange={(open) => {

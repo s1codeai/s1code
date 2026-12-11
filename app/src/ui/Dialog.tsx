@@ -7,6 +7,7 @@ import { Sheet } from "./Sheet";
 import { Txt } from "./Txt";
 import { floating } from "./styles";
 import { DialogToasts } from "./Toast";
+import { ownInput } from "../lib/input";
 
 export type DialogSize = "small" | "default" | "wide";
 
@@ -37,7 +38,7 @@ const widths: Record<DialogSize, string> = {
 
 function Content(props: DialogProps) {
   return (
-    <View class="min-h-0 shrink">
+    <View class="min-h-0 shrink" {...ownInput}>
       <View class="min-h-6 shrink-0 flex-row items-center gap-3 px-4 pt-3.5">
         <Txt size="title" weight="semibold" grow lines={1} testID="dialog-title">{props.title}</Txt>
         {props.meta}

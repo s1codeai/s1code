@@ -1,4 +1,4 @@
-import { signal, untracked, View } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { toggled } from "../../lib/collections";
@@ -36,7 +36,7 @@ import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { layoutNext, Reveal } from "../../ui/motion";
+import { glide, retain, Reveal } from "../../ui/motion";
 import { openAddProject } from "../newthread/actions";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
@@ -46,6 +46,7 @@ import { OptionsMenu } from "./OptionsMenu";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { childrenOf, listed, sidebarView, sortThreads, visibleLimit, withChildren } from "./view";
+import { rowsMayMove } from "./shiftGuard";
 import { shortcuts } from "../../shared/shortcuts";
 
 const sectionOpen = signal(true);
@@ -136,7 +137,6 @@ function EmptyRow(props: { label: string; indent?: boolean }) {
 }
 
 function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; showMachine?: boolean }) {
-  const known = new Set(untracked(() => props.all.map(threadKey)));
   const roots = () => sortThreads(props.all.filter((thread) => !thread.parentThreadId));
   const shownRoots = () => {
     if (expanded().has(props.id)) return roots();
@@ -147,21 +147,31 @@ function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; showM
     ));
   };
   const overflow = () => roots().length > visibleLimit();
+  const kept = retain(() => withChildren(shownRoots(), props.all), threadKey);
+  const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
   return (
-    <If when={props.all.length > 0} else={<EmptyRow label={t("sidebar.noChats")} indent={props.indent} />}>
-      <Each of={withChildren(shownRoots(), props.all)} key={threadKey}>
-        {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} subthreads={childrenOf(thread(), props.all)} showMachine={props.showMachine} arriving={!known.has(threadKey(thread()))} />}
-      </Each>
+    <If when={kept().length > 0} else={<EmptyRow label={t("sidebar.noChats")} indent={props.indent} />}>
+      <View ref={flow} class="w-full gap-1" onLayout={rowsMayMove}>
+        <Each of={kept()} key={(entry) => threadKey(entry.item)}>
+          {(entry) => (
+            <ThreadRow
+              thread={entry().item}
+              leaving={entry().leaving}
+              nested={entry().item.parentThreadId != null}
+              subthreads={childrenOf(entry().item, props.all)}
+              showMachine={props.showMachine}
+              arriving={entry().arriving}
+            />
+          )}
+        </Each>
+      </View>
       <If when={overflow()}>
         <ListItem
           testID={`workspace-more-${props.id}`}
           label={expanded().has(props.id) ? t("sidebar.less") : t("sidebar.more")}
           tone="3"
           indent={props.indent}
-          onPress={() => {
-            layoutNext();
-            expanded.update((current) => toggled(current, props.id));
-          }}
+          onPress={() => expanded.update((current) => toggled(current, props.id))}
         />
       </If>
     </If>
@@ -301,7 +311,7 @@ function Workspace(props: { group: ProjectGroupView }) {
     />
   );
   return (
-    <View class="w-full">
+    <View class="w-full" onLayout={rowsMayMove}>
       <If when={!isNarrow()} else={row()}>
         <ContextMenu trigger={row()}>
           <GroupMenu group={props.group} />
@@ -324,7 +334,7 @@ export function ChatsSection() {
   const all = () => listed(scratchProjects().flatMap(allThreadsOf));
   return (
     <If when={all().length > 0}>
-      <View testID="chats-section">
+      <View testID="chats-section" onLayout={rowsMayMove}>
         <SectionHeader
           label={t("sidebar.chats")}
           open={chatsOpen()}
@@ -350,20 +360,32 @@ export function ChatsSection() {
 
 function FlatList() {
   const all = () => listed(allThreads().filter((thread) => !isScratchThread(thread)));
-  const known = new Set(untracked(() => all().map(threadKey)));
   const roots = () => sortThreads(all().filter((thread) => !thread.parentThreadId));
+  const kept = retain(() => withChildren(roots(), all()), threadKey);
+  const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
   return (
-    <If when={roots().length > 0} else={<EmptyRow label={t("sidebar.noChats")} />}>
-      <Each of={withChildren(roots(), all())} key={threadKey}>
-        {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} subthreads={childrenOf(thread(), all())} arriving={!known.has(threadKey(thread()))} />}
-      </Each>
+    <If when={kept().length > 0} else={<EmptyRow label={t("sidebar.noChats")} />}>
+      <View ref={flow} class="w-full gap-1" onLayout={rowsMayMove}>
+        <Each of={kept()} key={(entry) => threadKey(entry.item)}>
+          {(entry) => (
+            <ThreadRow
+              thread={entry().item}
+              leaving={entry().leaving}
+              nested={entry().item.parentThreadId != null}
+              subthreads={childrenOf(entry().item, all())}
+              arriving={entry().arriving}
+            />
+          )}
+        </Each>
+      </View>
     </If>
   );
 }
 
 export function WorkspaceSection() {
+  const groupsFlow = glide(() => projectGroups().map((group) => group.key).join("\n"), undefined, "snap");
   return (
-    <View>
+    <View onLayout={rowsMayMove}>
       <SectionHeader
         label={t("sidebar.workspaces")}
         open={sectionOpen()}
@@ -395,7 +417,7 @@ export function WorkspaceSection() {
           </View>
         }>
           <If when={sidebarView().grouping === "workspace"} else={<FlatList />}>
-            <View class="gap-2">
+            <View ref={groupsFlow} class="gap-2">
               <Each of={projectGroups()} key={(group) => group.key}>
                 {(group) => <Workspace group={group()} />}
               </Each>

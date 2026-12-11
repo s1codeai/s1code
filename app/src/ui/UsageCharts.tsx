@@ -2,6 +2,7 @@ import { computed, signal, token, View } from "nsh";
 import { Area, Cell, Grid, Plot, PlotAxis } from "nsh/base/plot";
 import { Txt } from "./Txt";
 import { focusRing, floating } from "./styles";
+import { glide } from "./motion";
 
 const agentColors = {
   claude: "usage-agent-claude",
@@ -34,9 +35,10 @@ export function UsageDot(props: UsagePaint) {
 }
 
 export function UsageShare(props: UsagePaint & { share: number; model?: boolean }) {
+  const fill = glide(() => props.share, undefined, "smooth");
   return (
     <View class="w-full overflow-hidden rounded-full bg-line-1" classList={{ "h-0.5": props.model, "h-1": !props.model }}>
-      <View class="h-full rounded-full" style={{ width: `${props.share * 100}%`, backgroundColor: token(agentColors[props.hue]), opacity: opacity(props.tint) }} />
+      <View ref={fill} class="h-full rounded-full" style={{ width: `${props.share * 100}%`, backgroundColor: token(agentColors[props.hue]), opacity: opacity(props.tint) }} />
     </View>
   );
 }

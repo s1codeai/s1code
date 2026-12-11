@@ -34,6 +34,7 @@ export type ListItemProps = {
   testID?: string;
   editor?: JSX.Element;
   onPress?: () => void;
+  onPressDown?: () => void;
   buttonRef?: (button: ViewRef) => void;
 };
 
@@ -75,6 +76,7 @@ function ListButton(props: ListItemProps) {
       accessibilityLabel={props.label}
       tooltip={props.tooltip}
       onPress={props.onPress}
+      onPressDown={props.onPressDown}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       class={`group w-full flex-row items-center gap-2 rounded-(--radius-row) pl-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 ${focusRing} disabled:opacity-40`}

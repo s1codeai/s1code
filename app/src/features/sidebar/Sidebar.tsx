@@ -1,5 +1,5 @@
 import { SidebarUpdate, SidebarVersionNotice } from "../updates/SidebarUpdate";
-import { effect, signal, View, Scroll } from "nsh";
+import { cleanup, effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, environmentOf, isOnline, LOCAL, source, threadKey } from "../../store/session";
 import { currentThread, currentThreadId } from "../../store/selection";
@@ -18,6 +18,8 @@ import { newChat } from "./actions";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { markSeen, passesFilter } from "./view";
+import { rowsMayMove, setListOrigin } from "./shiftGuard";
+import { glide, retain } from "../../ui/motion";
 import { ChatsSection, WorkspaceSection } from "./WorkspaceSection";
 import { shortcuts } from "../../shared/shortcuts";
 
@@ -28,14 +30,18 @@ function Pinned() {
     allThreads()
       .filter((thread) => thread.pinned && passesFilter(thread))
       .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
+  const kept = retain(pinned, threadKey);
+  const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
   return (
-    <If when={pinned().length > 0}>
-      <View class="gap-1">
+    <If when={kept().length > 0}>
+      <View class="gap-1" onLayout={rowsMayMove}>
         <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
         <If when={pinnedOpen()}>
-          <Each of={pinned()} key={threadKey}>
-            {(thread) => <ThreadRow thread={thread()} />}
-          </Each>
+          <View ref={flow} class="w-full gap-1" onLayout={rowsMayMove}>
+            <Each of={kept()} key={(entry) => threadKey(entry.item)}>
+              {(entry) => <ThreadRow thread={entry().item} leaving={entry().leaving} arriving={entry().arriving} />}
+            </Each>
+          </View>
         </If>
       </View>
     </If>
@@ -43,6 +49,7 @@ function Pinned() {
 }
 
 export function Sidebar() {
+  cleanup(() => setListOrigin(null));
   effect(() => {
     const current = currentThread();
     if (current) markSeen(current);
@@ -81,10 +88,12 @@ export function Sidebar() {
             openWorktreeSettings(entry().envId);
           }} />}
       </Each>
-      <Scroll class="min-h-0 flex-1" contentClass="gap-4 pt-4 pb-2">
-        <Pinned />
-        <WorkspaceSection />
-        <ChatsSection />
+      <Scroll class="min-h-0 flex-1" contentClass="pt-4 pb-2">
+        <View ref={setListOrigin} class="w-full gap-4">
+          <Pinned />
+          <WorkspaceSection />
+          <ChatsSection />
+        </View>
       </Scroll>
       <SidebarVersionNotice closeDrawer={() => setDrawerOpen(false)} />
       <View class="min-h-7 flex-row items-center gap-1">

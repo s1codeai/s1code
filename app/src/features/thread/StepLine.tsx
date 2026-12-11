@@ -5,7 +5,7 @@ import { joinParts } from "../../i18n/format";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Txt } from "../../ui/Txt";
-import { Chevron } from "../../ui/motion";
+import { Chevron, Shimmer } from "../../ui/motion";
 import type { StepText } from "./describe";
 import { focusRing } from "../../ui/styles";
 
@@ -48,15 +48,11 @@ function Line(props: StepLineProps) {
         )}
       </If>
       <View class="min-w-0 shrink flex-row items-start gap-1.5">
-        <Txt
-          size="step"
-          tone={verbTone()}
-          pulse={live()}
-          lines={1}
-          shrink={!props.text.object}
-        >
-          {props.text.verb}
-        </Txt>
+        <Shimmer active={live()} value={props.text.verb} class={props.text.object ? "shrink-0" : "min-w-0 shrink"}>
+          <Txt size="step" tone={verbTone()} lines={1} shrink={!props.text.object}>
+            {props.text.verb}
+          </Txt>
+        </Shimmer>
         <If when={props.text.who}>
           {(who) => (
             <Txt size="step" tone="2">

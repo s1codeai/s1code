@@ -23,6 +23,7 @@ export type IconButtonProps = {
   tip?: boolean | Omit<TipProps, "label">;
   testID?: string;
   onPress?: () => void;
+  onPressDown?: () => void;
 };
 
 const looks: Record<IconButtonVariant, string> = {
@@ -55,6 +56,7 @@ export function IconButton(props: IconButtonProps) {
       tooltip={tooltip()}
       hitSlop={isNarrow() ? (44 - size()) / 2 : 0}
       onPress={props.onPress}
+      onPressDown={props.onPressDown}
       class={classes("group shrink-0 items-center justify-center transition-colors duration-100 disabled:opacity-40", focusRing, boxSize[size()], looks[props.variant ?? "plain"])}
     >
       <If when={props.badge} else={icon()}>

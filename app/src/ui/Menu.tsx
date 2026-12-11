@@ -16,6 +16,7 @@ import { boxSize, classes, focusRing, floating } from "./styles";
 import { ease } from "./motion";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
+import { noteInput } from "../lib/input";
 
 type Presentation = { sheet: boolean; close: () => void };
 
@@ -336,7 +337,10 @@ export function MenuItem(props: MenuItemProps) {
           role={role()}
           disabled={props.disabled}
           closeOnSelect={props.closeOnSelect}
-          onSelect={props.onSelect}
+          onSelect={() => {
+            noteInput();
+            props.onSelect?.();
+          }}
           accessibilityLabel={props.label}
           accessibilityDescription={props.description}
           indicatorClass="hidden"
@@ -353,6 +357,7 @@ export function MenuItem(props: MenuItemProps) {
         selected={props.checked === true}
         accessibilityLabel={props.label}
         onPress={() => {
+          noteInput();
           props.onSelect?.();
           if (props.checkable !== "multiple" || props.closeOnSelect !== false) presentation.close();
         }}
