@@ -10,9 +10,9 @@ import { draftOf } from "../../shared/drafts";
 export type Grouping = "workspace" | "none";
 export type Ordering = "updated" | "created";
 export type ShowCount = "five" | "ten" | "all";
-export type RowState = "attention" | "error" | "unread" | "working" | "draft" | "done";
+export type RowState = "attention" | "error" | "unread" | "working" | "waiting" | "draft" | "done";
 
-export const rowStates: RowState[] = ["attention", "error", "unread", "working", "draft", "done"];
+export const rowStates: RowState[] = ["attention", "error", "unread", "working", "waiting", "draft", "done"];
 
 type SidebarView = {
   grouping: Grouping;
@@ -163,6 +163,7 @@ export function rowState(thread: ThreadView): RowState {
   if (approvalsFor(thread.threadId).length > 0) return "attention";
   const fromStatus = statusState[thread.status];
   if (fromStatus) return fromStatus;
+  if (thread.backgroundWaiting) return "waiting";
   if (isUnread(thread)) return "unread";
   if (draftOf(thread).trim().length > 0) return "draft";
   return "done";

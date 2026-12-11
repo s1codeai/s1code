@@ -208,7 +208,14 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
           </If>
           <If
             when={rowState(props.thread) === "working"}
-            else={<Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>}
+            else={
+              <If
+                when={rowState(props.thread) === "waiting"}
+                else={<Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>}
+              >
+                <Txt size="small" tone="3" testID={`thread-waiting-${props.thread.threadId}`}>{t("state.waiting")}</Txt>
+              </If>
+            }
           >
             <Txt size="small" tone="focus" testID={`thread-working-${props.thread.threadId}`}>{t("state.working")}</Txt>
           </If>

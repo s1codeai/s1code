@@ -59,6 +59,7 @@ import { trackAutoPull } from "../workbench/gitFlow";
 import { trackDiffDefaults } from "../workbench/diff";
 import { trackProactivePanels } from "../workbench/proactivePanels";
 import { WaitingBanner } from "../workbench/WaitingBanner";
+import { BackgroundWorkLine } from "../thread/BackgroundWork";
 
 const DETAILS_TOP = 44;
 const DETAILS_BOTTOM = 12;
@@ -87,6 +88,7 @@ function Main() {
             style={{ maxWidth: columnWidth, paddingHorizontal: gutter() - composerOverhang }}
           >
             <WaitingBanner />
+            <BackgroundWorkLine />
             <Composer />
           </View>
         </View>

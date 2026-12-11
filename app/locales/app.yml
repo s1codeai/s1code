@@ -2196,6 +2196,10 @@ state.working:
   en: "Working"
   zh-CN: "进行中"
 
+state.waiting:
+  en: "Waiting"
+  zh-CN: "等待"
+
 state.draft:
   en: "Draft"
   zh-CN: "草稿"
@@ -3484,6 +3488,130 @@ settings.key.newSideChat:
 settings.key.reopenPane:
   en: "Reopen closed tab"
   zh-CN: "重新打开已关闭的标签"
+
+background.waiting:
+  en: "Waiting · %{label}"
+  zh-CN: "等待 · %{label}"
+
+background.running:
+  en: "Running · %{label}"
+  zh-CN: "运行中 · %{label}"
+
+background.waitingOn:
+  en: "Waiting on %{work}"
+  zh-CN: "等待 %{work}"
+
+background.runningWork:
+  en: "Running %{work}"
+  zh-CN: "正在运行 %{work}"
+
+background.lone.subagent:
+  en: "a subagent"
+  zh-CN: "1 个子任务"
+
+background.lone.command:
+  en: "a command"
+  zh-CN: "1 个命令"
+
+background.lone.monitor:
+  en: "a monitor"
+  zh-CN: "1 个监控"
+
+background.lone.backgroundTask:
+  en: "a background task"
+  zh-CN: "1 个后台任务"
+
+background.count.subagent.one:
+  en: "%{count} subagent"
+  zh-CN: "%{count} 个子任务"
+
+background.count.subagent.other:
+  en: "%{count} subagents"
+  zh-CN: "%{count} 个子任务"
+
+background.count.command.one:
+  en: "%{count} command"
+  zh-CN: "%{count} 个命令"
+
+background.count.command.other:
+  en: "%{count} commands"
+  zh-CN: "%{count} 个命令"
+
+background.count.monitor.one:
+  en: "%{count} monitor"
+  zh-CN: "%{count} 个监控"
+
+background.count.monitor.other:
+  en: "%{count} monitors"
+  zh-CN: "%{count} 个监控"
+
+background.count.backgroundTask.one:
+  en: "%{count} background task"
+  zh-CN: "%{count} 个后台任务"
+
+background.count.backgroundTask.other:
+  en: "%{count} background tasks"
+  zh-CN: "%{count} 个后台任务"
+
+background.noun.subagent:
+  en: "Subagent"
+  zh-CN: "子任务"
+
+background.noun.command:
+  en: "Command"
+  zh-CN: "命令"
+
+background.noun.monitor:
+  en: "Monitor"
+  zh-CN: "监控"
+
+background.noun.backgroundTask:
+  en: "Background task"
+  zh-CN: "后台任务"
+
+background.separator:
+  en: ", "
+  zh-CN: "、"
+
+background.last:
+  en: " and "
+  zh-CN: "、"
+
+background.pullRequest:
+  en: "Watching pull request #%{number}"
+  zh-CN: "监控拉取请求 #%{number}"
+
+background.pullRequests:
+  en: "Watching pull requests %{numbers}"
+  zh-CN: "监控拉取请求 %{numbers}"
+
+background.details:
+  en: "Details"
+  zh-CN: "详情"
+
+background.stop:
+  en: "Stop"
+  zh-CN: "停止"
+
+background.stopping:
+  en: "Stopping..."
+  zh-CN: "正在停止…"
+
+background.stopFailed:
+  en: "Failed to stop background work."
+  zh-CN: "无法停止后台工作。"
+
+background.dialogTitle:
+  en: "Background work"
+  zh-CN: "后台工作"
+
+background.statusRunning:
+  en: "Running"
+  zh-CN: "运行中"
+
+background.openSubagent:
+  en: "Open subagent"
+  zh-CN: "打开子任务"
 
 waiting.open:
   en: "Open"
