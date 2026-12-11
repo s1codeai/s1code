@@ -12,8 +12,9 @@ use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
-    ActionCode, BackgroundKind, CreationSource, DelegationStatus, InteractionMode, PendingRequestKind,
-    PermissionMode, PullRequestState, ThreadStatus, WorktreeRecovery, WorktreeSetup,
+    ActionCode, BackgroundKind, CreationSource, DelegationStatus, InteractionMode,
+    PendingRequestKind, PermissionMode, PullRequestState, ThreadStatus, WorktreeRecovery,
+    WorktreeSetup,
 };
 use crate::issues::ThreadIssueView;
 use crate::workbench::GitRefView;
