@@ -23,7 +23,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cargo xtask <check-comments | check-i18n | check-deps | check-homes | lint-app | test-app <file>... [--target web|macos] | dev-commands | check-docs | check-icons | icons [write|check|sheet [name...]] | roadmap [write|check|status|fork|adopt] | lint | check-app | ci | mcp-tool-use>";
+const USAGE: &str = "usage: cargo xtask <check-comments | check-i18n | check-deps | check-homes | lint-app | test-app <file>... [--target web|macos] | dev-commands | check-docs | check-icons | icons [write|check|sheet [name...]] | roadmap [write|check|status|fork|adopt] | lint | check-app [static | tests [K/N]] | ci | mcp-tool-use>";
 
 fn main() -> ExitCode {
     let task = env::args().nth(1);
@@ -33,7 +33,7 @@ fn main() -> ExitCode {
         Some("check-i18n") => i18n::run(&root),
         Some("check-deps") => check_deps::run(&root),
         Some("lint-app") => lint_app::run(&root),
-        Some("check-app") => check_app::run(&root),
+        Some("check-app") => check_app::run(&root, env::args().skip(2)),
         Some("lint") => ci::lint(&root),
         Some("dev-commands") => dev_commands::run(&root),
         Some("check-docs") => doc_lang::run(&root),

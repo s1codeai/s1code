@@ -1,10 +1,5 @@
 import { expect, open, test } from "nsh/test";
-
-const wide = { width: 1200, height: 800 };
-
-function missingKeys(texts: string[]): string[] {
-  return texts.filter((text) => text.startsWith("en.") || text.startsWith("zh-CN."));
-}
+import { missingKeys, wide } from "./LiveTestKit";
 
 test("the window controls collapse the sidebar into the top bar and remember it", async () => {
   const app = await open("./App.tsx", { ...wide, storage: {} });

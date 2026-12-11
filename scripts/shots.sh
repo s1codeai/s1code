@@ -94,7 +94,7 @@ if [ "$file" = "app/visual/project-clone.test.tsx" ]; then
   export S1_FAKE_CLONE_STALL=1
 fi
 case "$file" in
-  app/App.test.tsx|app/visual/settings.test.tsx|app/visual/commit-writing.test.tsx|app/visual/github-app-sign-in.test.tsx)
+  app/App.test.tsx|app/Settings.test.tsx|app/Workbench.test.tsx|app/visual/settings.test.tsx|app/visual/commit-writing.test.tsx|app/visual/github-app-sign-in.test.tsx)
     export S1_TEST_ACP_REGISTRY_EXECUTABLE="$root/crates/s1-daemon/tests/fixtures/acp-registry/agent.py"
     export GH_CONFIG_DIR="$work/gh"
     unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
