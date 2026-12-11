@@ -2676,7 +2676,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "s1-acp"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "http",
  "http-body-util",
@@ -2692,7 +2692,7 @@ dependencies = [
 
 [[package]]
 name = "s1-claude"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -2710,7 +2710,7 @@ dependencies = [
 
 [[package]]
 name = "s1-client-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "base64 0.22.1",
  "futures",
@@ -2732,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "s1-codex"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "base64 0.22.1",
  "nix 0.32.0",
@@ -2748,7 +2748,7 @@ dependencies = [
 
 [[package]]
 name = "s1-daemon"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2812,7 +2812,7 @@ dependencies = [
 
 [[package]]
 name = "s1-opencode"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2834,7 +2834,7 @@ dependencies = [
 
 [[package]]
 name = "s1-pi"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "base64 0.22.1",
  "s1-protocol",
@@ -2846,7 +2846,7 @@ dependencies = [
 
 [[package]]
 name = "s1-protocol"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "base64 0.22.1",
  "pulldown-cmark",
@@ -2860,7 +2860,7 @@ dependencies = [
 
 [[package]]
 name = "s1-provider"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "command-fds",
  "http",
@@ -2883,7 +2883,7 @@ dependencies = [
 
 [[package]]
 name = "s1-transport"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "bytes",
  "futures",
@@ -2902,7 +2902,7 @@ dependencies = [
 
 [[package]]
 name = "s1-wire"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "bytes",
  "futures",
@@ -4598,7 +4598,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "clap",
