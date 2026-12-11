@@ -223,6 +223,7 @@ enum SetRule {
     Unregistered,
     Duplicate,
     Unused,
+    State,
 }
 
 impl SetRule {
@@ -234,6 +235,7 @@ impl SetRule {
             SetRule::Unregistered => "icon-unregistered",
             SetRule::Duplicate => "icon-duplicate",
             SetRule::Unused => "icon-unused",
+            SetRule::State => "icon-state",
         }
     }
 
@@ -257,6 +259,9 @@ impl SetRule {
             SetRule::Unused => {
                 "No call site in app/src uses this icon; wire it up or remove it from the registry and delete its files"
             }
+            SetRule::State => {
+                "An on-state is `<base>-on`: the base icon's drawing plus one filled region, so register the base icon too"
+            }
         }
     }
 }
@@ -270,12 +275,19 @@ fn report(path: &str, line: Option<usize>, id: &str, detail: &str, advice: &str)
 
 pub fn file_problems(name: &str, grid: Grid, source: &str) -> Vec<String> {
     let path = file_path(grid, name);
-    let mut found = svg::validate(source, grid);
+    let mut found = svg::validate(source, grid, svg::Variant::of(name));
     match svg::ink_bounds(source, grid) {
         Ok(bounds) => {
             found.extend(svg::bounds_finding(bounds, grid));
             found.extend(svg::center_finding(bounds, grid));
         }
+        Err(error) => found.push(svg::Finding {
+            rule: svg::Rule::Parse,
+            detail: error,
+        }),
+    }
+    match svg::phase_findings(source) {
+        Ok(items) => found.extend(items),
         Err(error) => found.push(svg::Finding {
             rule: svg::Rule::Parse,
             detail: error,
@@ -383,6 +395,20 @@ fn registry_problems<'s>(
                 SetRule::Missing,
                 format!(
                     "`{}` declares `micro = true` but its 12 px master is missing",
+                    entry.name
+                ),
+            );
+        }
+        if let Some(base) = entry.name.strip_suffix("-on")
+            && !set.entries.iter().any(|other| other.name == base)
+        {
+            set_problem(
+                out,
+                line,
+                REGISTRY,
+                SetRule::State,
+                format!(
+                    "`{}` is an on-state of `{base}`, which is not registered",
                     entry.name
                 ),
             );
@@ -534,8 +560,8 @@ pub fn run(root: &Path, mut args: impl Iterator<Item = String>) -> Result<bool> 
 mod tests {
     use super::*;
 
-    const LINE: &str = "<path d=\"M3 8h10\"/>";
-    const CROSS: &str = "<path d=\"M8 3v10\"/>";
+    const LINE: &str = "<path d=\"M3 8.125h10\"/>";
+    const CROSS: &str = "<path d=\"M8.125 3v10\"/>";
 
     fn entry(name: &str, meaning: &str, micro: bool) -> Entry {
         Entry {
@@ -584,7 +610,7 @@ mod tests {
             &[
                 (Grid::Standard, "plus", CROSS),
                 (Grid::Standard, "close", LINE),
-                (Grid::Micro, "close", "<path d=\"M3 6h6\"/>"),
+                (Grid::Micro, "close", "<path d=\"M3 6.125h6\"/>"),
             ],
         );
         assert_eq!(
@@ -651,6 +677,39 @@ mod tests {
         );
         let found = problems(&set, "\"minus\"");
         assert_eq!(ids(&found), vec!["icon-unused", "icon-duplicate"]);
+    }
+
+    #[test]
+    fn on_states_need_their_base_icon() {
+        let accent = "<path d=\"M3 8.125h10\"/><path d=\"M6.5 6.5h3v3h-3z\" fill=\"black\" stroke=\"none\"/>";
+        let paired = set(
+            vec![
+                entry("panel", "面板", false),
+                entry("panel-on", "面板打开", false),
+            ],
+            &[
+                (Grid::Standard, "panel", LINE),
+                (Grid::Standard, "panel-on", accent),
+            ],
+        );
+        assert_eq!(
+            problems(&paired, "\"panel\" \"panel-on\""),
+            Vec::<String>::new()
+        );
+        let orphan = set(
+            vec![entry("panel-on", "面板打开", false)],
+            &[(Grid::Standard, "panel-on", accent)],
+        );
+        assert_eq!(ids(&problems(&orphan, "\"panel-on\"")), vec!["icon-state"]);
+    }
+
+    #[test]
+    fn blurred_strokes_are_reported() {
+        let set = set(
+            vec![entry("minus", "减少", false)],
+            &[(Grid::Standard, "minus", "<path d=\"M3 8h10\"/>")],
+        );
+        assert_eq!(ids(&problems(&set, "\"minus\"")), vec!["icon-phase"]);
     }
 
     #[test]

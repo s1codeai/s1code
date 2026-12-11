@@ -6,7 +6,7 @@ import { TitleBar } from "../../ui/TitleBar";
 import { isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { sidebarCollapsed } from "../sidebar/view";
-import { canBack, canForward, goBack, goForward, toggleSidebar } from "./navigation";
+import { canBack, canForward, goBack, goForward, sidebarShown, toggleSidebar } from "./navigation";
 import { shortcuts } from "../../shared/shortcuts";
 
 function SidebarToggle(props: { testID: string }) {
@@ -16,7 +16,7 @@ function SidebarToggle(props: { testID: string }) {
   };
   return (
     <IconButton
-      icon="sidebar"
+      icon={sidebarShown() ? "sidebar-on" : "sidebar"}
       label={label()}
       tooltip={<Tip label={label()} shortcut={shortcuts.toggleSidebar} placement="bottom" />}
       onPress={toggleSidebar}

@@ -208,8 +208,7 @@ function Strip() {
           testID="maximize-workbench"
         />
         <IconButton
-          icon="workbench"
-          selected
+          icon="workbench-on"
           label={t("workbench.hide")}
           tip={{ shortcut: shortcuts.workbench }}
           onPress={hideWorkbench}

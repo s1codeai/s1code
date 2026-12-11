@@ -67,6 +67,7 @@ pub fn render(root: &Path, set: &Set) -> Result<String> {
         "families": families,
         "icons": icons,
         "theme": { "light": light, "dark": dark },
+        "stroke": svg::STROKE,
     });
     let encoded = serde_json::to_string(&data)
         .unwrap_or_else(|_| "null".into())
