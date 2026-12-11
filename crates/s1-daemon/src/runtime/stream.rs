@@ -14,6 +14,7 @@ impl Runtime {
             DriverEvent::Subagent { key, update } => self.on_subagent(key, update),
             DriverEvent::BackgroundTasks(tasks) => {
                 self.shared.mcp.rosters.replace(&self.thread_id, tasks);
+                self.publish_background();
                 self.shared.mcp.notices.status_changed();
             }
             DriverEvent::Context(report) => self.on_context(report),
@@ -64,6 +65,15 @@ impl Runtime {
                 self.fail_open_turn(detail);
             }
         }
+    }
+
+    pub(super) fn publish_background(&self) {
+        crate::mcp::roster::publish(
+            &self.shared.store,
+            &self.shared.hub,
+            &self.shared.mcp.rosters,
+            &self.thread_id,
+        );
     }
 
     pub(super) fn on_context(&self, mut report: s1_protocol::context::ContextReport) {
@@ -161,6 +171,7 @@ impl Runtime {
         self.end_subagents();
         self.conn = None;
         self.shared.mcp.rosters.close(&self.thread_id);
+        self.publish_background();
         self.request_checkout_cleanup();
     }
 

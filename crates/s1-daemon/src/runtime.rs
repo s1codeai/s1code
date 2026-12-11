@@ -637,6 +637,7 @@ impl Runtime {
             false
         };
         self.shared.mcp.rosters.close(&self.thread_id);
+        self.publish_background();
         if had_session {
             self.request_checkout_cleanup();
         }

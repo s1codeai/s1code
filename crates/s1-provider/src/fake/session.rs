@@ -155,6 +155,9 @@ impl Session {
                     self.model = options.model;
                 }
                 DriverCommand::SetInteractionMode(mode) => self.interaction = mode,
+                DriverCommand::Interrupt => {
+                    self.events.emit(DriverEvent::BackgroundTasks(Vec::new()))
+                }
                 DriverCommand::Shutdown => break,
                 _ => {}
             }

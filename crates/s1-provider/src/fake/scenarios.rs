@@ -39,6 +39,7 @@ enum Step {
     Plan,
     Workflow,
     Stream,
+    Background,
     Stress,
     Steer,
     Withdraw,
@@ -289,6 +290,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         "stream",
         "Watch a long command stream and truncate its output",
         &[Stream],
+    ),
+    scenario(
+        "background",
+        "Leave a CI monitor and a dev server running after the turn",
+        &[Background],
     ),
     scenario(
         "stress",
@@ -545,6 +551,7 @@ impl Turn<'_> {
             Plan => self.revised_plan().await,
             Workflow => self.workflow().await,
             Stream => self.stream().await,
+            Background => self.background().await,
             Stress => self.stress().await,
             Withdraw => self.withdraw().await,
             Reset => {
@@ -996,6 +1003,28 @@ impl Turn<'_> {
             );
         }
         self.message(summary).await
+    }
+
+    async fn background(&mut self) -> Result<(), Stop> {
+        let monitor = self.key("monitor");
+        let server = self.key("server");
+        self.emit(DriverEvent::BackgroundTasks(vec![
+            BackgroundTask {
+                task_id: monitor,
+                kind: BackgroundKind::Monitor,
+                description: Some("Watch CI for pull request #105".into()),
+                command: Some("gh pr checks 105 --watch".into()),
+                auto_awaited: true,
+            },
+            BackgroundTask {
+                task_id: server,
+                kind: BackgroundKind::Command,
+                description: None,
+                command: Some("npm run dev".into()),
+                auto_awaited: false,
+            },
+        ]));
+        self.message("CI is running, so I'm watching the checks and will report back when they finish. The dev server stays up at http://localhost:5173.").await
     }
 
     async fn stream(&mut self) -> Result<(), Stop> {

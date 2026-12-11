@@ -337,6 +337,7 @@ const MIGRATIONS: &[(i64, Step)] = &[
         INSERT INTO connect_policy VALUES(1,0);
         CREATE TABLE connect_devices (key TEXT PRIMARY KEY, label TEXT, requested_at INTEGER NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','approved','denied')));
         CREATE TABLE connect_replays (marker TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);")),
+    (34, Step::Sql("ALTER TABLE threads ADD COLUMN background TEXT;")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {

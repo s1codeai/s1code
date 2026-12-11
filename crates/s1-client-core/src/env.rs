@@ -342,6 +342,7 @@ mod tests {
             issues: Vec::new(),
             context_updated_at: None,
             pending_request: None,
+            background: Vec::new(),
             archived: false,
             created_by: Default::default(),
             creation_source: Default::default(),

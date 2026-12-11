@@ -2,7 +2,11 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
 
 use s1_protocol::ids::ThreadId;
+use s1_protocol::task::BackgroundWork;
 use s1_provider::BackgroundTask;
+
+use crate::rpc::hub::Hub;
+use crate::store::Store;
 
 use crate::sync::LockExt;
 
@@ -21,6 +25,36 @@ impl Roster {
         self.tasks
             .iter()
             .any(|task| task.kind.always_holds() || self.awaits(task))
+    }
+}
+
+impl Roster {
+    pub fn work(&self) -> Vec<BackgroundWork> {
+        self.tasks
+            .iter()
+            .map(|task| BackgroundWork {
+                task_id: task.task_id.clone(),
+                kind: task.kind,
+                label: task.description.clone(),
+                command: task.command.clone(),
+                progress: None,
+                child_thread_id: None,
+                started_at: None,
+                awaited: self.awaits(task),
+            })
+            .collect()
+    }
+}
+
+pub fn publish(store: &Store, hub: &Hub, rosters: &Rosters, thread: &ThreadId) {
+    let work = rosters
+        .get(thread)
+        .map(|roster| roster.work())
+        .unwrap_or_default();
+    match store.set_background(thread, &work) {
+        Ok(Some(summary)) => hub.thread_upserted(&summary),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(%thread, %error, "background work update failed"),
     }
 }
 

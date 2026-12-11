@@ -66,6 +66,30 @@ impl BackgroundKind {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundWork {
+    pub task_id: String,
+    pub kind: BackgroundKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_thread_id: Option<crate::ids::ThreadId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<crate::model::Timestamp>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub awaited: bool,
+}
+
+impl BackgroundWork {
+    pub fn holds(&self) -> bool {
+        self.awaited || self.kind.always_holds()
+    }
+}
+
 string_enum! {
     pub enum TransferKind {
         Fork => "fork",

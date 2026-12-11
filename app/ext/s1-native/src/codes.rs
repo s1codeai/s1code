@@ -575,6 +575,15 @@ mirror!(
 );
 
 mirror!(
+    BackgroundKind = task::BackgroundKind {
+        Subagent,
+        Command,
+        Monitor,
+        BackgroundTask,
+    }
+);
+
+mirror!(
     DelegationStatus = item::DelegationStatus {
         Queued,
         Starting,

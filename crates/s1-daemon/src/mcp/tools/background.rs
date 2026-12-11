@@ -55,6 +55,12 @@ pub fn background_wait(
     if matched.is_empty() && args.waiting {
         return Err(ToolError::invalid(UNMATCHED));
     }
+    crate::mcp::roster::publish(
+        cx.engine.store(),
+        cx.engine.hub(),
+        &cx.engine.mcp().rosters,
+        &thread.thread_id,
+    );
     cx.engine.notices().status_changed();
     Ok(BackgroundWaitResult {
         unmatched: requested
