@@ -67,7 +67,7 @@ Standing exceptions:
 | `Test unit` / `Test integration` | Rust changed | `--lib --bins` / every `tests/*.rs` plus doc tests, which link the same non-test libraries |
 | `Scripts` | `scripts/`, `tests/connect/`, or crates changed | The `dev-ws` session test, the Node script and Connect tests, the fake GitHub test |
 | `App check` | the app or crates it runs changed | `cargo xtask check-app static` |
-| `App test 1–3` | same as `App check` | `cargo xtask check-app tests K/3`; the largest file (`App.test.tsx`) gets a shard to itself |
+| `App test 1–3` | same as `App check` | `cargo xtask check-app tests K/3`, files spread by size; keep each live file to a few hundred lines so no shard waits on one file |
 | `Web 1–3` | the app, the browser suite, or its scripts changed | `playwright test --shard K/3` |
 | `Windows clippy` / `Windows test unit, fake, integration` | Rust crates, `s1-native`, `xtask`, or the Windows packaging script changed | Windows clippy; workspace tests split by target (`--lib --bins`, `--test 'f*'`, `--test '[!f]*'`, since `fake_live` alone runs for 90 s) |
 | `Warm Linux cache` / `Warm Windows cache` | pushes and manual runs | Build every unit the other jobs build and save the shared caches |
@@ -154,7 +154,7 @@ Only when the developer asks. `./scripts/native.sh <port>` rejects `8790`, creat
 
 - Use `cargo xtask test-app <file>...`, never bare `nsh test`: it gives every UI suite a fresh home, socket, and Fake daemon.
 - `tests/web` needs `npm ci --prefix tests/web` and `cd tests/web && npx playwright install chromium` once.
-- `app/App.test.tsx` runs in English and Chinese and asserts that no `en.` or `zh-CN.` missing-key prefix appears.
+- `app/App.test.tsx`, `app/Settings.test.tsx`, and `app/Workbench.test.tsx` run in English and Chinese and assert that no `en.` or `zh-CN.` missing-key prefix appears.
 - Screenshots land in `app/shots/`, which Git ignores.
 
 ## 6. Test Layers
