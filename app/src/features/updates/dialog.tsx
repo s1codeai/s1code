@@ -1,4 +1,4 @@
-import { computed, signal, View, type JSX, type ViewRef } from "nsh";
+import { computed, openUrl, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { joinParts, tn } from "../../i18n/format";
@@ -8,6 +8,7 @@ import type { UpdateMachineView, UpdateSelection } from "../../store/types";
 import { isNarrow } from "../../ui/layout";
 import { Button } from "../../ui/Button";
 import { Dialog, DialogNotice } from "../../ui/Dialog";
+import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
 import { skipText, updateFailure, updateMachineName } from "./presentation";
 
@@ -96,6 +97,7 @@ export function UpdatePlan(props: { rows: UpdateMachineView[] }) {
 
 export function UpdateDialogHost() {
   const expanded = signal(false);
+  const notesExpanded = signal(false);
   const readyToCheck = computed(() => request() !== null && updates().connected);
   watch(readyToCheck, (ready) => {
     if (ready) checkUpdates(false);
@@ -110,10 +112,13 @@ export function UpdateDialogHost() {
   const skipped = computed(() => selected().filter((machine) => machine.skip || machine.agents.some((agent) => !agent.oneClick)));
   const interrupted = computed(() => rows().reduce((count, row) => count + (row.action ? row.running : 0), 0));
   const appTarget = () => request()?.selection === "everything" ? updates().appTarget : undefined;
-  const canRun = () => !updateBusy() && (rows().length > 0 || Boolean(appTarget()));
+  const appInstallable = () => Boolean(appTarget() && updates().appCanInstall);
+  const appManualUrl = () => (appTarget() && !updates().appCanInstall ? updates().appUrl : undefined);
+  const canRun = () => !updateBusy() && (rows().length > 0 || appInstallable());
   const close = () => {
     request.set(null);
     expanded.set(false);
+    notesExpanded.set(false);
   };
   const submit = () => {
     const spec = request();
@@ -133,19 +138,62 @@ export function UpdateDialogHost() {
       onOpen={() => cancel?.focus()}
       onOpenChange={(open) => { if (!open) close(); }}
       onSubmit={submit}
-      actions={<Button testID="updates-confirm" variant="solid" label={t("updates.confirm")} disabled={!canRun()} onPress={submit} />}
+      actions={
+        <View class="flex-row items-center gap-2">
+          <If when={appManualUrl()}>
+            {(url) => (
+              <Button
+                testID="updates-download-manual"
+                variant="outline"
+                icon="arrow-down"
+                label={t("updates.openDownload")}
+                onPress={() => void openUrl(url())}
+              />
+            )}
+          </If>
+          <Button testID="updates-confirm" variant="solid" label={t("updates.confirm")} disabled={!canRun()} onPress={submit} />
+        </View>
+      }
     >
-      <If when={updates().loadingRelease}>
+      <If when={updates().loadingRelease || updates().loadingApp}>
         <Txt size="small" tone="3" testID="updates-checking">{t("updates.checking")}</Txt>
       </If>
       <If when={updates().loadingRelease ? undefined : updates().releaseFailure}>
         {(failure) => <Txt size="small" tone="destructive">{t("updates.checkFailed", { reason: updateFailure(failure()) })}</Txt>}
       </If>
+      <If when={updates().loadingApp ? undefined : updates().appFailure}>
+        {(failure) => <Txt size="small" tone="destructive">{t("updates.appCheckFailed", { reason: updateFailure(failure()) })}</Txt>}
+      </If>
       <If when={appTarget()}>
-        {(version) => <Txt size="small" weight="medium">{t("updates.appPlan", { version: version() })}</Txt>}
+        {(version) => (
+          <View class="gap-1.5" testID="updates-app-plan">
+            <Txt size="small" weight="medium">
+              {updates().appCanInstall
+                ? t("updates.appPlan", { version: version() })
+                : t("updates.appManual", { version: version() })}
+            </Txt>
+            <If when={updates().appNotes}>
+              {(notes) => (
+                <View class="items-start gap-1">
+                  <Button
+                    testID="updates-release-notes-toggle"
+                    icon={notesExpanded() ? "chevron-down" : "chevron-right"}
+                    label={t("updates.releaseNotes")}
+                    onPress={() => notesExpanded.set(!notesExpanded())}
+                  />
+                  <If when={notesExpanded()}>
+                    <Scroll class="max-h-[180px] w-full rounded-(--radius-box) border border-line-1 bg-surface-1" contentClass="p-2.5" testID="updates-release-notes">
+                      <Markdown text={notes()} size="small" />
+                    </Scroll>
+                  </If>
+                </View>
+              )}
+            </If>
+          </View>
+        )}
       </If>
       <If when={rows().length > 0} else={
-        <If when={!updates().loadingRelease && !updates().releaseFailure && !appTarget()}><Txt tone="3" testID="updates-current">{t("updates.current")}</Txt></If>
+        <If when={!updates().loadingRelease && !updates().loadingApp && !updates().releaseFailure && !updates().appFailure && !appTarget()}><Txt tone="3" testID="updates-current">{t("updates.current")}</Txt></If>
       }>
         <UpdatePlan rows={rows()} />
       </If>

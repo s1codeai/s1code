@@ -67,9 +67,33 @@ pub struct DaemonTarget {
     pub staging: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AppUpdateKind {
+    App,
+    Package,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AppUpdate {
     pub version: String,
+    pub kind: AppUpdateKind,
+    pub notes: Option<String>,
+    pub url: String,
+    pub can_install: bool,
+    pub shell: bool,
+}
+
+impl AppUpdate {
+    pub fn app(version: impl Into<String>) -> Self {
+        Self {
+            version: version.into(),
+            kind: AppUpdateKind::App,
+            notes: None,
+            url: String::new(),
+            can_install: true,
+            shell: false,
+        }
+    }
 }
 
 pub struct Machine<'a> {
@@ -164,7 +188,8 @@ impl Plan {
     }
 
     pub fn has_updates(&self) -> bool {
-        self.app.is_some() || self.machines.iter().any(MachinePlan::actionable)
+        self.app.as_ref().is_some_and(|app| app.can_install)
+            || self.machines.iter().any(MachinePlan::actionable)
     }
 
     pub fn interrupted(&self) -> u32 {
@@ -193,17 +218,51 @@ pub fn channel(version: &str) -> ReleaseChannel {
     }
 }
 
+pub fn should_auto_restart_bundled(
+    shell_version: &str,
+    daemon_version: &str,
+    installation: Option<DaemonInstallation>,
+    connection: Connection,
+    running: u32,
+    upgraded_to: Option<&str>,
+) -> bool {
+    if installation != Some(DaemonInstallation::AppBundled) || daemon_version == shell_version {
+        return false;
+    }
+    match connection {
+        Connection::DaemonUpdateRequired => true,
+        Connection::Connected => running == 0 || upgraded_to == Some(shell_version),
+        Connection::TurnedOff
+        | Connection::ConnectionError
+        | Connection::NotConnected
+        | Connection::Loading
+        | Connection::ClientUpdateRequired => false,
+    }
+}
+
 pub fn plan(
     app_version: &str,
+    selected_channel: ReleaseChannel,
     app: Option<AppUpdate>,
     release: Option<&DaemonRelease>,
     machines: &[Machine<'_>],
 ) -> Plan {
-    let release_channel = channel(app_version);
-    let app = app.filter(|update| {
-        channel(&update.version) == release_channel && behind(app_version, &update.version)
+    let release_channel = selected_channel;
+    let app = app.filter(|update| match update.kind {
+        AppUpdateKind::App => {
+            channel(&update.version) == release_channel && behind(app_version, &update.version)
+        }
+        AppUpdateKind::Package => {
+            !behind(&update.version, app_version) && !update.version.is_empty()
+        }
     });
-    let baseline = app.as_ref().map_or(app_version, |update| &update.version);
+    let app_replaces_bundle = app
+        .as_ref()
+        .is_some_and(|update| update.can_install && update.kind == AppUpdateKind::App);
+    let baseline = app
+        .as_ref()
+        .filter(|update| update.can_install && update.kind == AppUpdateKind::App)
+        .map_or(app_version, |update| &update.version);
     let target = release
         .filter(|r| {
             r.channel == release_channel
@@ -229,7 +288,7 @@ pub fn plan(
                 app_version,
                 daemon_target,
                 release_channel,
-                app.is_some(),
+                app_replaces_bundle,
             );
             let (daemon, skip) = match decision {
                 Ok(daemon) => (daemon, None),

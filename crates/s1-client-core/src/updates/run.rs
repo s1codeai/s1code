@@ -170,6 +170,7 @@ pub struct Run {
     pub phase: RunPhase,
     pub restart_at: Option<i64>,
     pub machines: Vec<MachineRun>,
+    pub app_percent: Option<u8>,
     pub app_failure: Option<Problem>,
 }
 
@@ -177,6 +178,7 @@ pub enum Event<'a> {
     Progress(&'a str, Progress),
     AgentsFinished(&'a str, u32, Option<Problem>),
     DaemonFinished(&'a str, Result<bool, Problem>),
+    AppProgress(Option<u8>),
     Countdown,
     Installing,
     Postponed,
@@ -208,6 +210,7 @@ impl Run {
                     daemon_failure: None,
                 })
                 .collect(),
+            app_percent: None,
             app_failure: None,
         }
     }
@@ -241,6 +244,9 @@ impl Run {
                     machine.progress = settled(machine);
                     machine.started_at = now;
                 }
+            }
+            Event::AppProgress(percent) => {
+                self.app_percent = percent;
             }
             Event::Countdown => {
                 self.phase = RunPhase::Countdown;
@@ -580,18 +586,19 @@ pub async fn execute(host: &impl UpdateHost, plan: &Plan) {
         .await;
         join_all(remotes).await;
     };
+    let installable_app = plan.app.as_ref().filter(|app| app.can_install);
     let download = async {
-        if let Some(app) = &plan.app {
+        if let Some(app) = installable_app {
             host.download_app(app).await
         } else {
             Ok(())
         }
     };
     let (_, _, mut app_result) = futures::join!(join_all(staging), fleet, download);
-    let needs_restart = !bundled.is_empty() || plan.app.is_some() && app_result.is_ok();
+    let needs_restart = !bundled.is_empty() || installable_app.is_some() && app_result.is_ok();
     if needs_restart && confirm_restart(host).await {
         run_daemons(host, &bundled).await;
-        if let Some(app) = &plan.app
+        if let Some(app) = installable_app
             && app_result.is_ok()
         {
             app_result = host.install_app(app).await;

@@ -2,7 +2,8 @@ import { mount, signal } from "nsh";
 import { Application, isAvailable, Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Head } from "nsh/web";
-import { restorePrefs } from "./src/features/settings/prefs";
+import { prefs, restorePrefs } from "./src/features/settings/prefs";
+import { initAppUpdater } from "./src/store/updates";
 import { restoreSeen } from "./src/features/sidebar/view";
 import { watchApprovals, watchFinished } from "./src/features/shell/notify";
 import { setWindowFocused } from "./src/lib/windowFocus";
@@ -17,7 +18,7 @@ const windowOpen = signal(true);
 
 restoreLocale();
 restoreTheme();
-void restorePrefs();
+void restorePrefs().then(() => initAppUpdater(prefs().updateChannel));
 void restoreSeen();
 void Promise.all([restorePersisted(), restoreDrafts()]).then(boot);
 

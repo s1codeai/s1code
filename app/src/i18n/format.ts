@@ -1,8 +1,10 @@
 import { locale } from "nsh";
 import { t } from "nsh/i18n";
 
+const dynamicT = t as (key: string, params?: Record<string, unknown>) => string;
+
 export function tn(key: string, count: number, params?: Record<string, unknown>): string {
-  return t(count === 1 ? `${key}.one` : `${key}.other`, { ...params, count });
+  return dynamicT(count === 1 ? `${key}.one` : `${key}.other`, { ...params, count });
 }
 
 function pad(value: number): string {

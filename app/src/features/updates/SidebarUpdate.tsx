@@ -86,7 +86,15 @@ function ProgressCapsule(props: { run: UpdateRunView }) {
     if (props.run.phase === "installing") return t("updates.progress.restarting");
     const waiting = slow();
     if (waiting) return updateMachineName(waiting.envId, waiting.label);
-    if (props.run.phase !== "finished") return t("updates.progressCount", { done: props.run.done, total: props.run.machines.length });
+    if (props.run.phase !== "finished") {
+      if (props.run.machines.length === 0 && props.run.appTarget) {
+        const percent = props.run.appPercent;
+        return percent != null
+          ? t("updates.appDownloadingPercent", { version: props.run.appTarget, percent })
+          : t("updates.appDownloading", { version: props.run.appTarget });
+      }
+      return t("updates.progressCount", { done: props.run.done, total: props.run.machines.length });
+    }
     const failed = props.run.machines.filter((row) => row.progress === "failed");
     const [only] = failed;
     if (only && failed.length === 1) return t("updates.machineFailed", { machine: updateMachineName(only.envId, only.label) });
@@ -117,6 +125,15 @@ function ProgressCapsule(props: { run: UpdateRunView }) {
             status: progressText(row().progress), time: formatDuration(now() - row().startedAt),
           })}</Txt>
         )}</If>
+        <If when={props.run.appTarget && props.run.phase === "updating" ? props.run.appTarget : undefined}>
+          {(version) => (
+            <Txt size="small" tone="3" testID="updates-app-progress">
+              {props.run.appPercent != null
+                ? t("updates.appDownloadingPercent", { version: version(), percent: props.run.appPercent })
+                : t("updates.appDownloading", { version: version() })}
+            </Txt>
+          )}
+        </If>
         <If when={props.run.appError}>{(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}</If>
         <Scroll class="max-h-[240px]" contentClass="gap-2">
           <Each of={props.run.machines} key={(row) => row.envId}>{(row) => (
@@ -126,9 +143,12 @@ function ProgressCapsule(props: { run: UpdateRunView }) {
                 <Txt size="small" tone={row().progress === "failed" ? "destructive" : "3"}>{progressText(row().progress)}</Txt>
               </View>
               <If when={row().progress !== "done" && row().progress !== "failed" && row().progress !== "waiting"}>
-                <Txt size="small" tone="4" tabular>{row().percent != null && row().progress === "downloading"
-                  ? t("updates.percent", { percent: row().percent })
-                  : formatDuration(Math.max(0, now() - row().startedAt))}</Txt>
+                <Txt size="small" tone="4" tabular>{(() => {
+                  const percent = row().percent;
+                  return percent != null && row().progress === "downloading"
+                    ? t("updates.percent", { percent })
+                    : formatDuration(Math.max(0, now() - row().startedAt));
+                })()}</Txt>
               </If>
               <If when={row().daemonError}>{(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}</If>
               <If when={row().agentError}>{(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}</If>
@@ -165,7 +185,7 @@ export function SidebarVersionNotice(props: { closeDrawer: () => void }) {
         <View testID="updates-version-skew" class="gap-1 px-2 pb-1.5">
           <Txt size="small" tone="warning">{t("updates.versionSkew", {
             machine: updateMachineName(machine().envId, machine().label),
-            server: machine().current, client: updates().appVersion,
+            server: machine().current ?? "—", client: updates().appVersion,
           })}</Txt>
           <View class="flex-row flex-wrap gap-1">
             <Button label={t("updates.check")} onPress={() => {

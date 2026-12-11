@@ -8258,8 +8258,36 @@ updates.channel:
   zh-CN: "更新通道"
 
 updates.channelUnavailable:
-  en: "Channel selection arrives with app updates"
-  zh-CN: "应用更新功能推出后即可切换通道"
+  en: "Channel switching is available in the installed desktop app."
+  zh-CN: "仅在已安装的桌面应用中支持切换更新通道。"
+
+updates.channelHint:
+  en: "Switching channels never downgrades; it takes effect on the next newer release."
+  zh-CN: "切换通道不会降级，将在目标通道出现更高版本时生效。"
+
+updates.releaseNotes:
+  en: "Release notes"
+  zh-CN: "更新说明"
+
+updates.appManual:
+  en: "s1code %{version} is available, but this installation cannot update in place."
+  zh-CN: "发现 s1code %{version}，但当前安装位置无法原地更新。"
+
+updates.openDownload:
+  en: "Download update"
+  zh-CN: "下载更新"
+
+updates.appDownloading:
+  en: "Downloading s1code %{version}…"
+  zh-CN: "正在下载 s1code %{version}…"
+
+updates.appDownloadingPercent:
+  en: "Downloading s1code %{version} (%{percent}%)…"
+  zh-CN: "正在下载 s1code %{version}（%{percent}%）…"
+
+updates.appCheckFailed:
+  en: "Could not check app updates. %{reason}"
+  zh-CN: "无法检查应用更新。%{reason}"
 
 updates.skip.turnedOff:
   en: "Turned off"

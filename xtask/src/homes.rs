@@ -98,6 +98,15 @@ const HOMES: &[Home] = &[
         fix: "merge usage across machines in s1-client-core",
     },
     Home {
+        name: "app-updater-bridge",
+        pattern: r#"from\s+["']nsh/updater["']"#,
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/appUpdater.ts"],
+        fix: "route nsh/updater calls through app/src/store/appUpdater.ts",
+    },
+    Home {
         name: "connection-event-context",
         pattern: r"\bpub fn (?:web_(?:opened|received|closed)|wake_connections|set_network_available)\s*\((?![^{]*\bModuleCx\b)",
         scan: &["app/ext/s1-native/src/client.rs"],
