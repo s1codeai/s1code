@@ -77,14 +77,12 @@ test("about page switches update channels, shows localized release notes, and su
   await app.press("id:about-update-channel-nightly");
   await app.waitFor("id:about-app-update-available");
   expect(app.texts()).toContain("Update available: 0.1.1 → 0.2.0-nightly.20261210.1");
-  await app.press("id:about-release-notes-toggle");
-  await app.waitFor("id:about-release-notes");
-  expect(app.texts().join("\n")).toContain("Delta patches enabled");
 
   await app.press("id:about-check-updates");
   await app.waitFor("id:updates-app-plan");
   await app.press("id:updates-release-notes-toggle");
   await app.waitFor("id:updates-release-notes");
+  expect(app.texts().join("\n")).toContain("Delta patches enabled");
   expect(app.enabled("id:updates-confirm")).toBe(true);
   await app.press("id:updates-confirm");
   await app.waitFor("id:updates-dialog", { state: "gone" });
@@ -92,4 +90,26 @@ test("about page switches update channels, shows localized release notes, and su
   await app.waitFor("id:updates-inline-later");
   await app.press("id:updates-inline-later");
   await app.waitFor("id:updates-capsule", { state: "gone" });
+}, 45000);
+
+test("about keeps one status line when the nightly check fails", async () => {
+  const fixture = JSON.stringify({ canSwitchChannel: true, stable: null, nightly: null, checkFailure: { nightly: "releaseNotFound" } });
+  const app = await open("./App.tsx", { width: 1200, height: 820, storage: { locale: "en", "app-updater-fixture": fixture } });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:about-update-channel");
+  await app.waitFor("text:You're on the latest version");
+  const hero = app.layout("id:about-app")!;
+  const channel = app.layout("id:about-update-channel")!;
+  expect(app.shows("id:settings-scope")).toBe(false);
+  await app.press("id:about-update-channel");
+  await app.press("id:about-update-channel-nightly");
+  await app.waitFor("id:about-app >> text:Could not check app updates. The release could not be found.");
+  expect(app.shows("id:about-app-update-failure")).toBe(true);
+  expect(app.layout("id:about-app")!.height).toBe(hero.height);
+  expect(app.layout("id:about-update-channel")!.y).toBe(channel.y);
+  await app.press("id:about-update-channel");
+  await app.press("id:about-update-channel-stable");
+  await app.waitFor("text:You're on the latest version");
+  expect(app.shows("id:about-app-update-failure")).toBe(false);
 }, 45000);

@@ -22,6 +22,7 @@ import { Button } from "../../ui/Button";
 import { Glyph } from "../../ui/Glyph";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { LoginTerminal } from "../settings/providers/Login";
 import { CopyButton } from "../../shared/CopyButton";
 
@@ -130,6 +131,10 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
   const auth = signal<AuthView | null>(null);
   const terminal = signal<string | null>(null);
   const failure = signal<string | null>(null);
+  const statusGlyph = () => {
+    if (props.agent.status === "ready") return <Glyph kind="success" />;
+    return props.agent.status === "checking" ? <Glyph kind="spin" /> : undefined;
+  };
   const unmounted = new AbortController();
   const live = () => !unmounted.signal.aborted;
   cleanup(() => unmounted.abort());
@@ -211,13 +216,12 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
         <AgentLogo kind={props.agent.kind} size={18} />
         <View class="min-w-0 flex-1">
           <Txt lines={1}>{props.agent.name}</Txt>
-          <View class="flex-row items-center gap-1.5">
-            <If when={props.agent.status === "ready"}><Glyph kind="success" /></If>
-            <If when={props.agent.status === "checking"}><Glyph kind="spin" /></If>
-            <Txt size="small" tone="3" lines={1} shrink testID={`welcome-agent-status-${props.agent.agentId}`}>
-              {install()?.phase ? installPhases[install()?.phase ?? "idle"]() : statusTexts[props.agent.status]()}
-            </Txt>
-          </View>
+          <StatusLine
+            status={errorStatus(failure())}
+            leading={failure() ? undefined : statusGlyph()}
+            hint={install()?.phase ? installPhases[install()?.phase ?? "idle"]() : statusTexts[props.agent.status]()}
+            testID={`welcome-agent-status-${props.agent.agentId}`}
+          />
         </View>
         <If when={busy()} else={action()}>
           <Button label={t("common.cancel")} onPress={cancel} testID={`welcome-cancel-${props.agent.agentId}`} />
@@ -230,7 +234,6 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
           void refreshProviders(LOCAL);
         }} />}
       </If>
-      <If when={failure()}>{(message) => <Txt size="small" tone="destructive">{message()}</Txt>}</If>
     </View>
   );
 }

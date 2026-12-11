@@ -201,7 +201,7 @@ impl Plan {
     }
 }
 
-fn behind(current: &str, target: &str) -> bool {
+pub fn behind(current: &str, target: &str) -> bool {
     semver::Version::parse(current.trim_start_matches('v'))
         .ok()
         .zip(semver::Version::parse(target.trim_start_matches('v')).ok())

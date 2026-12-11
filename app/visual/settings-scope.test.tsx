@@ -12,7 +12,8 @@ for (const locale of ["en", "zh-CN"]) {
     for (const page of ["providers", "chat", "workspaces", "source-control", "diffs", "sharing", "archived", "about"]) {
       await app.press(`id:settings-nav-${page}`);
       await app.waitFor(`id:settings-page-${page}`);
-      await app.waitFor("id:settings-scope");
+      if (page === "chat" || page === "workspaces" || page === "source-control") await app.waitFor("id:settings-scope");
+      else expect(app.shows("id:settings-scope")).toBe(false);
       if (page === "source-control") await app.waitFor("id:settings-source-control-git");
       if (page === "sharing") await app.waitFor("id:sharing-machine");
       for (const theme of ["light", "dark"] as const) {

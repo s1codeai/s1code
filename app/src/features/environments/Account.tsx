@@ -16,6 +16,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { SettingCard, SettingRow } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { account, accountName, cancelSignIn, signedIn, signIn, signInAttempt, signInError, signOut } from "./accountState";
 import { refreshCloudEnvironments } from "./CloudRows";
 import { TunnelUsage } from "./TunnelUsage";
@@ -201,7 +202,7 @@ function HostRequestRow(props: { request: ConnectHostRequestView; busy: boolean;
           <Txt size="small" tone="3">{t("connect.hostRequest.reported", { platform: props.request.platform, arch: props.request.arch, version: props.request.version })}</Txt>
           <If when={observed()}>{(where) => <Txt size="small" tone="3">{t("connect.hostRequest.seenFrom", { place: where() })}</Txt>}</If>
           <Txt size="small" tone="3">{t("connect.hostRequest.requested", { age: requested() })}</Txt>
-          <If when={props.request.code} else={<Txt size="small" tone="destructive">{t("connect.hostRequest.keyMismatch")}</Txt>}>
+          <If when={props.request.code} else={<StatusLine status={errorStatus(t("connect.hostRequest.keyMismatch"))} />}>
             {(code) => (
               <>
                 <Txt size="code" tone="1" testID={`connect-host-request-code-${props.request.requestId}`}>{code()}</Txt>

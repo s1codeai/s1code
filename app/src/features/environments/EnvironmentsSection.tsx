@@ -35,12 +35,7 @@ function RemoteRow(props: { env: EnvironmentView; details?: boolean }) {
       entry={remoteEntry(props.env)}
       title={environmentName(props.env)}
       testID={`env-remote-${props.env.envId}`}
-      detail={
-        <View class="items-start">
-          <RemoteStatus env={props.env} />
-          <UpdateSubtitle envId={props.env.envId} version />
-        </View>
-      }
+      detail={<RemoteStatus env={props.env} trailing={<UpdateSubtitle envId={props.env.envId} version />} />}
       body={open() ? <RemoteBody env={props.env} /> : undefined}
     >
       <RemoveUnlinked env={props.env} />

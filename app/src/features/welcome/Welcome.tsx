@@ -20,6 +20,7 @@ import { Checkbox } from "../../ui/Checkbox";
 import { SettingCard } from "../../ui/Setting";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { AgentSetupRow, FIRST_CLASS } from "./AgentSetup";
 import { MainTitleBar } from "../shell/Chrome";
 
@@ -85,7 +86,11 @@ function Projects(props: { selection: () => Set<string>; setSelection: (next: Se
   return (
     <If when={props.scan()} else={
       <View class="flex-row items-center gap-3 py-2">
-        <Txt grow tone="2">{t("welcome.projects.prompt")}</Txt>
+        <View class="min-w-0 flex-1">
+          <If when={failure()} else={<Txt tone="2" lines={1} shrink>{t("welcome.projects.prompt")}</Txt>}>
+            {(message) => <StatusLine status={errorStatus(message(), { testID: "welcome-projects-error" })} />}
+          </If>
+        </View>
         <Button variant="outline" label={t("welcome.projects.find")} busy={find.busy()} disabled={find.busy()} onPress={() => void find()} testID="welcome-projects-find" />
       </View>
     }>
@@ -108,7 +113,6 @@ function Projects(props: { selection: () => Set<string>; setSelection: (next: Se
         </If>
         <If when={props.scan()?.truncated}><Txt size="small" tone="warning">{t("welcome.projects.truncated")}</Txt></If>
       </View>
-      <If when={failure()}>{(message) => <Txt size="small" tone="destructive">{message()}</Txt>}</If>
     </If>
   );
 }
@@ -177,8 +181,9 @@ export function WelcomePage() {
             </Section>
           </If>
           <View class="w-full flex-row items-center justify-end gap-3 border-t border-line-1 pt-5">
-            <If when={ready() === 0}><Txt size="small" tone="3" grow>{t("welcome.projectsLater")}</Txt></If>
-            <If when={failure()}>{(message) => <Txt size="small" tone="destructive" grow>{message()}</Txt>}</If>
+            <View class="min-w-0 flex-1">
+              <StatusLine status={errorStatus(failure())} hint={ready() === 0 ? t("welcome.projectsLater") : undefined} />
+            </View>
             <Button variant="solid" label={startLabel()} busy={finish.busy()} disabled={finish.busy()} onPress={() => void finish()} testID="welcome-start" />
           </View>
         </View>

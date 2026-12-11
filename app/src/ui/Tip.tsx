@@ -8,6 +8,7 @@ export type TipProps = {
   label: string;
   detail?: string;
   detailRow?: boolean;
+  wrap?: boolean;
   shortcut?: string;
   placement?: "top" | "bottom" | "left" | "right";
 };
@@ -24,13 +25,14 @@ export function Tip(props: TipProps) {
         "px-[9px]": props.shortcut === undefined,
         "py-1.5": props.detail !== undefined,
         "max-w-[272px] transition-all": props.detailRow === true,
+        "max-w-[320px]": props.wrap === true,
         "transition-opacity": props.detailRow !== true,
       }}
       startingClass={props.detailRow ? "opacity-0 scale-[0.98]" : "opacity-0"}
       endingClass={props.detailRow ? "opacity-0 scale-[0.98]" : "opacity-0"}
     >
-      <View class="gap-0.5" classList={{ "min-w-0 shrink": props.detailRow === true }}>
-        <Txt shrink={props.detailRow}>{props.label}</Txt>
+      <View class="gap-0.5" classList={{ "min-w-0 shrink": props.detailRow === true || props.wrap === true }}>
+        <Txt shrink={props.detailRow || props.wrap}>{props.label}</Txt>
         <If when={props.detail}>
           {(detail) => (
             <Txt size="small" tone="3" tabular>

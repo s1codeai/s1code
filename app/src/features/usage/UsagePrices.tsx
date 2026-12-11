@@ -9,6 +9,7 @@ import { Button } from "../../ui/Button";
 import { SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
+import { errorStatus, StatusLine } from "../../ui/Status";
 
 type Price = SettingsView["usagePriceOverrides"][number];
 const fields = ["input", "output", "cache_read", "cache_write"] as const;
@@ -164,16 +165,16 @@ function UsagePriceEditor(props: { machine: EnvironmentView }) {
                   </View>
                 )}
               </Each>
-              <View class="flex-row flex-wrap justify-end gap-1.5">
+              <View class="flex-row flex-wrap items-center justify-end gap-1.5">
+                <View class="min-w-0 flex-1">
+                  <StatusLine status={errorStatus(error() ? t("usage.price.failed") : null)} />
+                </View>
                 <If when={form().locked}>
                   <Button label={t("usage.price.remove")} testID="usage-price-remove" disabled={busy()} onPress={() => void savePrice(form().model, null)} />
                 </If>
                 <Button label={t("usage.price.cancel")} disabled={savePrice.busy()} onPress={() => draft.set(null)} />
                 <Button label={t("usage.price.save")} variant="solid" testID="usage-price-save" disabled={busy() || parse(form()) === null} onPress={save} />
               </View>
-              <If when={error()}>
-                <Txt size="small" tone="destructive">{t("usage.price.failed")}</Txt>
-              </If>
             </View>
           </SettingBlock>
         )}

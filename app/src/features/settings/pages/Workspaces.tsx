@@ -25,7 +25,7 @@ import { BranchNaming, branchNamingEntry } from "./BranchNaming";
 import { openRepositorySettings, openSetting, targetRow } from "../navigation";
 import { scopedSettings, setProjectSettingsTarget, settingsOnline, settingsProject, settingsProjectId, settingsProjects, settingsTarget } from "../../environments/target";
 import { StartFromOriginRow, startFromOriginEntry } from "./Chat";
-import { SettingsScopeSentence } from "../SettingsScopeSentence";
+import { SettingsScope } from "../SettingsScope";
 import { SettingDisclosure } from "../SettingDisclosure";
 
 const addWorkspace = settingText("settings.workspace.add");
@@ -213,6 +213,7 @@ export function WorkspacesPage() {
     <View testID="settings-page-workspaces">
       <SettingsHeader
         title={t("settings.page.workspaces")}
+        titleTrailing={<SettingsScope projectTestID="setting-branch-naming-scope" />}
         description={t("settings.workspacesHint")}
         trailing={
           <Target entry={addWorkspace}>
@@ -220,7 +221,6 @@ export function WorkspacesPage() {
           </Target>
         }
       />
-      <SettingsScopeSentence projectTestID="setting-branch-naming-scope" />
       <If when={showWorktreeSettingsFirst() && settingsProjectId() === null}><WorktreeManagement /></If>
       <SettingGroup>
         <If when={projects().length > 0} else={<SettingRow title={t("settings.workspace.none")} description={t("settings.workspace.noneHint")} />}>

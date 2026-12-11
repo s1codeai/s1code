@@ -8,6 +8,7 @@ import { environmentOf, environments } from "../../store/session";
 import type { ConnectDeviceView, ConnectHostView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { raised } from "../../ui/styles";
+import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { openSharing } from "../settings/navigation";
 
@@ -52,14 +53,13 @@ export function DeviceApprovalHost() {
     const stops = ids ? ids.split("\n").map(follow) : [];
     return () => stops.forEach((stop) => stop());
   });
-  const failure = signal<string | null>(null);
   const first = () => requests()[0];
+  const failed = (text: string) => showToast(() => text, { tone: "error", key: "connect-approval" });
   const decide = (request: Request, pending: Promise<ConnectHostView>) => {
-    failure.set(null);
     pending.then((view) => {
-      if (view.error) failure.set(failureText(view.error));
+      if (view.error) failed(failureText(view.error));
       else hosts.update((current) => ({ ...current, [request.envId]: view }));
-    }).catch(() => failure.set(failureText(null)));
+    }).catch(() => failed(failureText(null)));
   };
   const review = (request: Request) => {
     dismissed.update((current) => new Set([...current, `${request.envId}:${request.device.key}`]));
@@ -81,7 +81,6 @@ export function DeviceApprovalHost() {
                 ? t("connect.approval.body", { device: name(), code: request().device.verificationCode ?? "" })
                 : name()}
             </Txt>
-            <If when={failure()}>{(message) => <Txt size="small" tone="destructive">{message()}</Txt>}</If>
             <View class="flex-row items-center justify-end gap-2">
               <Button label={t("connect.approval.review")} onPress={() => review(request())} testID="connect-approval-review" />
               <Button label={t("connect.device.deny")} onPress={() => decide(request(), denyConnectDevice(request().envId, request().device.key))} testID="connect-approval-deny" />

@@ -8,8 +8,10 @@ import { isOnline, isScratch } from "../../store/session";
 import { preparePullRequestThread, pullRequestReference, resolvePullRequest } from "../../store/threads";
 import type { ProjectView, PullRequestCheckoutMode, PullRequestThreadFailure } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Dialog, DialogNotice } from "../../ui/Dialog";
+import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
+import { isNarrow } from "../../ui/layout";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { TextField } from "../../ui/TextField";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
@@ -99,13 +101,16 @@ function CheckoutDialog(props: { intent: Intent }) {
             busy={modeInProgress() === "worktree"} onPress={() => void choose("worktree")} />
         </>
       }>
-      <View class="min-w-0 flex-row">
-        <TextField value={reference()} label={t("prThread.field")} width="full" autoFocus submitOnly
-          onEdit={(value) => { reference.set(value); touched.set(false); error.set(null); }}
-          placeholder={t("prThread.placeholder")} disabled={choose.busy()} testID="pr-thread-reference" onCommit={() => {
-            if (ready()) void choose("worktree");
-            else { debounce.cancel(); settled.set(parsed()); touched.set(true); }
-          }} />
+      <View class="min-w-0 gap-1">
+        <View class="min-w-0 flex-row">
+          <TextField value={reference()} label={t("prThread.field")} width="full" autoFocus submitOnly
+            onEdit={(value) => { reference.set(value); touched.set(false); error.set(null); }}
+            placeholder={t("prThread.placeholder")} disabled={choose.busy()} testID="pr-thread-reference" onCommit={() => {
+              if (ready()) void choose("worktree");
+              else { debounce.cancel(); settled.set(parsed()); touched.set(true); }
+            }} />
+        </View>
+        <StatusLine reserve status={errorStatus(message(), { testID: "pr-thread-error" })} multiline={isNarrow()} />
       </View>
       <If when={pull()}>
         {(pr) => (
@@ -120,9 +125,6 @@ function CheckoutDialog(props: { intent: Intent }) {
             <Txt size="small" tone="3">{prState({ state: pr().state, isDraft: false })}</Txt>
           </View>
         )}
-      </If>
-      <If when={message()}>
-        {(error) => <DialogNotice tone="error" testID="pr-thread-error"><Txt size="small" tone="destructive">{error()}</Txt></DialogNotice>}
       </If>
     </Dialog>
   );

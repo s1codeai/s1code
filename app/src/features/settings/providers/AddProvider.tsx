@@ -10,7 +10,8 @@ import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
 import { IconButton } from "../../../ui/IconButton";
 import { ListItem } from "../../../ui/ListItem";
-import { SettingBlock, SettingCard } from "../../../ui/Setting";
+import { SettingBlock, SettingCard, SettingsHeader } from "../../../ui/Setting";
+import { errorStatus, StatusLine } from "../../../ui/Status";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { report } from "../../../shared/feedback";
@@ -19,6 +20,7 @@ import { DriverTiles, driverMissing, firstInstance, type BuiltIn } from "./Drive
 import { EnvironmentEditor } from "./EnvironmentEditor";
 import { supportsLogin } from "./Login";
 import { ProviderBreadcrumb } from "./ProviderBreadcrumb";
+import { SettingsScope, settingsMachineChoice } from "../SettingsScope";
 import { SettingDisclosure } from "../SettingDisclosure";
 import { AcpRegistrySection } from "./registry/AcpRegistrySection";
 import { configHomes, driverName, drivers, RuntimeFields } from "./runtime";
@@ -137,9 +139,12 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
     <View testID="provider-wizard">
       <If when={props.inline && stage() === "choose"} else={
         <ProviderBreadcrumb title={title()} back={props.close} disabled={saving()}
-          choose={stage() === "account" ? () => stage.set("choose") : undefined} />
+          choose={stage() === "account" ? () => stage.set("choose") : undefined}
+          machine={settingsMachineChoice() ? <SettingsScope bare machineTestID="providers-target" onMachineChange={props.close} /> : undefined} />
       }>
-        <View class="mb-4"><Txt size="heading" weight="medium">{title()}</Txt></View>
+        <View class="mb-4">
+          <SettingsHeader title={title()} titleTrailing={<SettingsScope machineTestID="providers-target" onMachineChange={props.close} />} />
+        </View>
       </If>
       <If when={stage() === "choose"}>
         <View class="gap-5" testID="provider-choose">
@@ -174,7 +179,6 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
               <TextField width="full" disabled={saving()} label={t("settings.provider.name")} placeholder={driverName(kind())}
                 value={draft().name} onEdit={(name) => updateDraft({ name })} testID="provider-wizard-name" />
             </View>
-            <If when={!draft().name.trim()}><Txt size="small" tone="destructive">{t("settings.provider.nameRequired")}</Txt></If>
             <View class="flex-row items-center gap-1.5">
               <Txt size="small" tone="3">{t("settings.provider.instanceId")}</Txt>
               <If when={editingId()} else={<Txt size="code" tone="3" testID="provider-instance-id">{id()}</Txt>}>
@@ -184,7 +188,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
               <IconButton icon={editingId() ? "check" : "rename"} label={t("settings.provider.editId")}
                 disabled={saving()} onPress={() => editingId.update((value) => !value)} testID="provider-edit-id" />
             </View>
-            <If when={error()}>{(text) => <Txt size="small" tone="destructive">{text()}</Txt>}</If>
+            <StatusLine reserve status={errorStatus(draft().name.trim() ? error() : t("settings.provider.nameRequired"))} />
           </View>
           <SettingCard>
           <SettingDisclosure title={t("settings.provider.advanced")}
@@ -193,7 +197,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
               <View class="gap-3">
                 <RuntimeFields draft kind={kind()} config={runtimeFor(id(), kind(), draft())} id="provider-wizard" disabled={saving()}
                   onChange={(field, value) => updateDraft({ runtime: { ...draft().runtime, [field]: value } })} />
-                <If when={commandMissing()}><Txt size="small" tone="3">{t("settings.provider.commandRequired")}</Txt></If>
+                <StatusLine reserve={kind() === "acp" && !registry()} hint={commandMissing() ? t("settings.provider.commandRequired") : undefined} />
                 <Txt>{t("settings.agent.env")}</Txt>
                 <EnvironmentEditor values={draft().env} disabled={saving()} save={(env) => updateDraft({ env })} />
               </View>

@@ -6,10 +6,12 @@ import { isOnline, threadOf } from "../../store/session";
 import { linkPullRequest, unlinkPullRequest } from "../../store/threads";
 import type { FailureCode, PullRequestView, ThreadRef, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Dialog, DialogNotice } from "../../ui/Dialog";
+import { Dialog } from "../../ui/Dialog";
 import { IconButton } from "../../ui/IconButton";
 import { TextField } from "../../ui/TextField";
 import { Icon } from "../../ui/Icon";
+import { isNarrow } from "../../ui/layout";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 
@@ -61,6 +63,11 @@ function ManagePullRequests(props: { thread: ThreadView }) {
   const url = signal("");
   const busy = signal(false);
   const error = signal<FailureCode | null | undefined>(undefined);
+  const errorText = () => {
+    const code = error();
+    if (code === undefined) return null;
+    return errorStatus(code === "invalidParams" ? t("pr.invalidUrl") : failureText(code));
+  };
   const writable = () => isOnline(props.thread.envId) && !props.thread.archived;
   const canLink = () => writable() && !busy() && url().trim() !== "";
   async function update(pr?: PullRequestView) {
@@ -111,13 +118,13 @@ function ManagePullRequests(props: { thread: ThreadView }) {
       </Each>
         </View>
       </If>
-      <View class="min-w-0 flex-row">
-        <TextField value={url()} testID="thread-pr-url" label={t("pr.url")} placeholder={t("pr.url")} width="full" autoFocus
-          disabled={!writable() || busy()} submitOnly onEdit={url.set} onCommit={() => void update()} />
+      <View class="min-w-0 gap-1">
+        <View class="min-w-0 flex-row">
+          <TextField value={url()} testID="thread-pr-url" label={t("pr.url")} placeholder={t("pr.url")} width="full" autoFocus
+            disabled={!writable() || busy()} submitOnly onEdit={url.set} onCommit={() => void update()} />
+        </View>
+        <StatusLine reserve status={errorText()} multiline={isNarrow()} />
       </View>
-      <If when={error() !== undefined}>
-        <DialogNotice tone="error"><Txt size="small" tone="destructive">{error() === "invalidParams" ? t("pr.invalidUrl") : failureText(error())}</Txt></DialogNotice>
-      </If>
     </Dialog>
   );
 }

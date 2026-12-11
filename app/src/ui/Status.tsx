@@ -1,0 +1,63 @@
+import { View, type JSX } from "nsh";
+import { Glyph } from "./Glyph";
+import { Tip } from "./Tip";
+import { Txt } from "./Txt";
+import type { Tone } from "./styles";
+
+export type StatusTone = "neutral" | "busy" | "warning" | "error";
+
+export type Status = { tone: StatusTone; text: string; testID?: string };
+
+const tones: Record<StatusTone, Tone> = {
+  neutral: "3",
+  busy: "3",
+  warning: "warning",
+  error: "destructive",
+};
+
+const loud: Record<StatusTone, boolean> = { neutral: false, busy: false, warning: true, error: true };
+
+type StatusOptions = { testID?: string };
+
+export const busyStatus = (text: string, options: StatusOptions = {}): Status => ({ tone: "busy", text, ...options });
+export const errorStatus = (text: string | null | undefined, options: StatusOptions = {}): Status | null =>
+  text ? { tone: "error", text, ...options } : null;
+export const warningStatus = (text: string, options: StatusOptions = {}): Status => ({ tone: "warning", text, ...options });
+
+function fullText(status: Status | null | undefined): JSX.Element | undefined {
+  return status && loud[status.tone] ? <Tip label={status.text} wrap placement="top" /> : undefined;
+}
+
+export function StatusLine(props: {
+  status?: Status | null;
+  hint?: string;
+  leading?: JSX.Element;
+  multiline?: boolean;
+  reserve?: boolean;
+  testID?: string;
+}) {
+  const shown = (): Status | null => props.status ?? (props.hint ? { tone: "neutral", text: props.hint } : null);
+  const clamped = () => props.multiline !== true;
+  return (
+    <If when={shown() || props.leading || props.reserve}>
+      <View
+        testID={props.testID}
+        class="min-w-0 flex-row gap-1.5"
+        classList={{ "h-[18px] items-center": clamped(), "min-h-[18px] items-start": !clamped() }}
+        tooltip={clamped() ? fullText(props.status) : undefined}
+      >
+        {props.leading}
+        <If when={shown()}>
+          {(line) => (
+            <>
+              <If when={line().tone === "busy"}><View class="h-[18px] justify-center"><Glyph kind="spin" /></View></If>
+              <Txt size="small" tone={tones[line().tone]} lines={clamped() ? 1 : undefined} shrink testID={line().testID}>
+                {line().text}
+              </Txt>
+            </>
+          )}
+        </If>
+      </View>
+    </If>
+  );
+}

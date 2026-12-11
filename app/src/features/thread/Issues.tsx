@@ -7,8 +7,10 @@ import { isOnline, threadOf } from "../../store/session";
 import { linkIssue, unlinkIssue } from "../../store/threads";
 import type { IssueFailure, ThreadIssueView, ThreadRef, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Dialog, DialogNotice } from "../../ui/Dialog";
+import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
+import { isNarrow } from "../../ui/layout";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { TextField } from "../../ui/TextField";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
@@ -66,6 +68,10 @@ export function IssueDetailsRow(props: { thread: ThreadView; issue: ThreadIssueV
 function ManageIssues(props: { thread: ThreadView }) {
   const url = signal("");
   const error = signal<IssueFailure | null>(null);
+  const errorText = () => {
+    const reason = error();
+    return errorStatus(reason ? issueError(reason) : null);
+  };
   const writable = () => isOnline(props.thread.envId) && !props.thread.archived;
   const update = task(async (issue?: ThreadIssueView) => {
     const value = url().trim();
@@ -109,13 +115,13 @@ function ManageIssues(props: { thread: ThreadView }) {
       </Each>
         </View>
       </If>
-      <View class="min-w-0 flex-row">
-        <TextField value={url()} testID="thread-issue-url" label={t("issue.url")} placeholder={t("issue.url")} width="full" autoFocus
-          disabled={!writable() || update.busy()} submitOnly onEdit={url.set} onCommit={() => void update()} />
+      <View class="min-w-0 gap-1">
+        <View class="min-w-0 flex-row">
+          <TextField value={url()} testID="thread-issue-url" label={t("issue.url")} placeholder={t("issue.url")} width="full" autoFocus
+            disabled={!writable() || update.busy()} submitOnly onEdit={url.set} onCommit={() => void update()} />
+        </View>
+        <StatusLine reserve status={errorText()} multiline={isNarrow()} />
       </View>
-      <If when={error()}>
-        {(reason) => <DialogNotice tone="error"><Txt size="small" tone="destructive">{issueError(reason())}</Txt></DialogNotice>}
-      </If>
     </Dialog>
   );
 }

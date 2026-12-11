@@ -7,6 +7,8 @@ import type { RegistryAgentView, RegistryCatalogView, RegistryFailure } from "..
 import { Button } from "../../../../ui/Button";
 import { IconButton } from "../../../../ui/IconButton";
 import { SearchField } from "../../../../ui/TextField";
+import { errorStatus, StatusLine } from "../../../../ui/Status";
+import { showToast } from "../../../../ui/Toast";
 import { Txt } from "../../../../ui/Txt";
 
 const featured = ["cline", "github-copilot-cli", "qwen-code"];
@@ -51,6 +53,10 @@ export function AcpRegistrySection(props: {
     .map((agent) => agent.name)
     .join(", ");
   const reload = () => search.refetch();
+  const failureStatus = () => {
+    const error = failure();
+    return errorStatus(error ? failureLabel(error) : null);
+  };
   const prepare = async (agent: RegistryAgentView, install: boolean) => {
     if (preparing()) return;
     failure.set(null);
@@ -59,12 +65,13 @@ export function AcpRegistrySection(props: {
     try {
       const error = await acpRegistryPrepare(agent, install, env());
       if (error) {
-        failure.set(error);
         if (error === "confirmationRequired") confirmation.set(agent);
         if (error === "catalogChanged") {
           confirmation.set(null);
           reload();
         }
+        if (confirmation()) failure.set(error);
+        else showToast(() => failureLabel(error), { tone: "error" });
         return;
       }
       confirmation.set(null);
@@ -98,7 +105,7 @@ export function AcpRegistrySection(props: {
           </If>
           <If when={isOnline(env()) ? catalog()?.error : undefined}>{(error) => (
             <RegistryLine>
-              <Txt grow tone="destructive" size="small">{failureLabel(error())}</Txt>
+              <View class="min-w-0 flex-1"><StatusLine status={errorStatus(failureLabel(error()))} /></View>
               <Button label={t("settings.registry.retry")} onPress={reload} />
             </RegistryLine>
           )}</If>
@@ -107,9 +114,6 @@ export function AcpRegistrySection(props: {
           </If>
           <If when={confirmation()} else={
             <>
-              <If when={failure()}>{(error) => (
-                <RegistryLine><Txt tone="destructive" size="small">{failureLabel(error())}</Txt></RegistryLine>
-              )}</If>
               <Each of={visible()} key={(agent) => agent.agentId}>{(agent) => (
                 <RegistryRow agent={agent()} preparing={preparing()} online={isOnline(env())} choose={() => {
                   if (agent().availability === "installed") void prepare(agent(), false);
@@ -127,8 +131,7 @@ export function AcpRegistrySection(props: {
           }>{(agent) => (
             <View class="gap-1 border-t border-line-1 py-2.5" testID="provider-registry-confirmation">
               <Txt weight="medium">{t("settings.registry.confirmTitle", { name: agent().name })}</Txt>
-              <Txt tone="3" size="small">{t("settings.registry.confirmDescription", { version: agent().version })}</Txt>
-              <If when={failure()}>{(error) => <Txt tone="destructive" size="small">{failureLabel(error())}</Txt>}</If>
+              <StatusLine status={failureStatus()} hint={t("settings.registry.confirmDescription", { version: agent().version })} />
               <View class="mt-1 flex-row items-center justify-end gap-1">
                 <Button label={t("common.cancel")} disabled={!!preparing()}
                   testID="provider-registry-cancel-install" onPress={() => { confirmation.set(null); failure.set(null); }} />

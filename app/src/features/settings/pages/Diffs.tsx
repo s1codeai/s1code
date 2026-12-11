@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { scopedSettings, settingsOnline, settingsTarget } from "../../environments/target";
-import { SettingsScopeSentence } from "../SettingsScopeSentence";
+import { SettingsScope } from "../SettingsScope";
 import { saveDiffSettings } from "../../../store/settings";
 import type { DiffColorScheme, DiffSettingsView } from "../../../store/types";
 import { diffColors } from "../../../ui/PatchView";
@@ -59,8 +59,7 @@ function DiffColorSwatches(props: { scheme: DiffColorScheme }) {
 export function DiffsPage() {
   return (
     <View testID="settings-page-diffs">
-      <SettingsHeader title={diffSettingsPage.label()} />
-      <SettingsScopeSentence />
+      <SettingsHeader title={diffSettingsPage.label()} titleTrailing={<SettingsScope />} />
       <SettingGroup label={t("settings.diffs.group")}>
         <SelectRow
           entry={rows.layout}

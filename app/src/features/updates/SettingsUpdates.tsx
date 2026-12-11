@@ -8,6 +8,7 @@ import { DialogNotice } from "../../ui/Dialog";
 import { Glyph } from "../../ui/Glyph";
 import { Txt } from "../../ui/Txt";
 import { SettingBlock, SettingGroup } from "../../ui/Setting";
+import { busyStatus, errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
 import { openUpdates } from "./dialog";
 import { agentStatusText, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
 import { CopyButton } from "../../shared/CopyButton";
@@ -21,31 +22,30 @@ export function FleetUpdateButton(props: { agents?: boolean }) {
   );
 }
 
+export function machineUpdateStatus(machine: UpdateMachineView): Status | null {
+  if (machine.failure) return errorStatus(updateFailure(machine.failure), { testID: `update-failure-${machine.envId}` });
+  if (machine.action === "restartBundled") return warningStatus(t("updates.restartBundled", { target: machine.target ?? "—" }));
+  if (!machine.updateAvailable) return null;
+  const available = t("updates.available", { current: machine.current ?? "—", target: machine.target ?? "—" });
+  return warningStatus(machine.skip ? `${available} · ${skipText(machine)}` : available, { testID: `update-available-${machine.envId}` });
+}
+
 export function UpdateSubtitle(props: { envId: string; version?: boolean }) {
-  const row = () => updateMachine(props.envId);
+  const machine = () => updateMachine(props.envId);
+  const status = () => {
+    const current = machine();
+    return current ? machineUpdateStatus(current) : null;
+  };
+  const hint = () => {
+    const current = props.version ? machine()?.current : undefined;
+    return current ? t("updates.daemonVersion", { version: current }) : undefined;
+  };
   return (
-    <If when={row()}>
-      {(machine) => (
-        <View class="min-w-0 gap-0.5">
-          <If when={props.version ? machine().current : undefined}>
-            {(version) => <Txt size="small" tone="3">{t("updates.daemonVersion", { version: version() })}</Txt>}
-          </If>
-          <If when={machine().action === "restartBundled"}>
-            <Txt size="small" tone="warning">{t("updates.restartBundled", { target: machine().target ?? "—" })}</Txt>
-          </If>
-          <If when={machine().updateAvailable && machine().action !== "restartBundled"}>
-            <Txt size="small" tone="warning" testID={`update-available-${machine().envId}`}>
-              {t("updates.available", { current: machine().current ?? "—", target: machine().target ?? "—" })}
-            </Txt>
-          </If>
-          <If when={machine().updateAvailable && machine().skip && !machine().failure}>
-            <Txt size="small" tone="3">{skipText(machine())}</Txt>
-          </If>
-          <If when={machine().failure}>
-            {(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}
-          </If>
-        </View>
-      )}
+    <If when={status() || hint()}>
+      <View class="min-w-0 shrink flex-row items-center gap-1">
+        <Txt size="small" tone="4">{t("list.dot")}</Txt>
+        <StatusLine status={status()} hint={hint()} />
+      </View>
     </If>
   );
 }
@@ -73,20 +73,23 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
   const recommended = () => props.agent.latest && t("updates.available", {
     current: props.agent.current ?? "—", target: props.agent.latest,
   });
-  const description = () => updating() && props.agent.status
-    ? agentStatusText(props.agent.status)
-    : recommended() || (props.agent.status ? agentStatusText(props.agent.status) : undefined);
+  const hint = () => recommended() || (props.agent.status ? agentStatusText(props.agent.status) : undefined);
+  const status = (): Status | null => {
+    if (props.agent.failure) return errorStatus(updateFailure(props.agent.failure));
+    if (!updating()) return null;
+    return busyStatus(props.agent.progress || (props.agent.status ? agentStatusText(props.agent.status) : t("updates.progress.agents")));
+  };
   return (
     <SettingBlock testID={`update-agent-${props.machine.envId}-${props.agent.agentId}`}>
       <View class="min-w-0 gap-1">
         <View class="flex-row flex-wrap items-center justify-between gap-2">
-          <View class="min-w-[135px] flex-1 gap-1">
+          <View class="min-w-[135px] flex-1 gap-0.5">
             <If when={props.showMachine}>
-              <Txt size="small" weight="medium" shrink>{t("updates.agentMachine", {
+              <Txt size="small" weight="medium" lines={1} shrink>{t("updates.agentMachine", {
                 machine: updateMachineName(props.machine.envId, props.machine.label), name: props.agent.name,
               })}</Txt>
             </If>
-            <If when={description()}>{(description) => <Txt size="small" tone="3">{description()}</Txt>}</If>
+            <StatusLine status={status()} hint={hint()} />
           </View>
           <If when={props.agent.oneClick} else={
             <If when={updating() ? undefined : props.agent.command}>
@@ -97,8 +100,6 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
               onPress={() => openUpdates("agent", props.machine.envId, props.agent.agentId)} testID={`update-agent-start-${props.agent.agentId}`} />
           </If>
         </View>
-        <If when={props.agent.failure}>{(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}</If>
-        <If when={updating() ? props.agent.progress : undefined}>{(progress) => <Txt size="small" tone="3" lines={2}>{progress()}</Txt>}</If>
         <If when={props.agent.output}>
           {(output) => (
             <View class="items-start gap-1">
@@ -141,16 +142,23 @@ export function ComposerUpdateStatus(props: { envId: string; testID: string }) {
     <If when={current()}>
       {(row) => (
         <DialogNotice tone={row().progress === "failed" ? "error" : "neutral"} testID={props.testID}>
-          <View class="flex-row flex-wrap items-center gap-2">
+          <View class="min-w-0 flex-row items-center gap-2">
             <Glyph kind={row().progress === "failed" ? "destructive" : "spin"} />
-            <Txt size="small" weight="medium" shrink>{t("updates.composer", {
+            <Txt size="small" weight="medium" lines={1} shrink>{t("updates.composer", {
               machine: updateMachineName(row().machine.envId, row().machine.label), status: progressText(row().progress),
             })}</Txt>
+            <If when={row().machine.failure}>
+              {(failure) => (
+                <View class="min-w-0 flex-1 flex-row items-center gap-1">
+                  <Txt size="small" tone="4">{t("list.dot")}</Txt>
+                  <StatusLine status={errorStatus(updateFailure(failure()))} />
+                </View>
+              )}
+            </If>
             <If when={row().machine.retry}>
-              <Button label={t("updates.retry")} onPress={() => reportAsync(retryUpdates(props.envId))} />
+              <View class="ml-auto"><Button label={t("updates.retry")} onPress={() => reportAsync(retryUpdates(props.envId))} /></View>
             </If>
           </View>
-          <If when={row().machine.failure}>{(failure) => <Txt size="small" tone="destructive">{updateFailure(failure())}</Txt>}</If>
         </DialogNotice>
       )}
     </If>

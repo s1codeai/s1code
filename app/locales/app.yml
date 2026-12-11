@@ -528,6 +528,10 @@ list.separator:
   en: ", "
   zh-CN: "，"
 
+list.dot:
+  en: "·"
+  zh-CN: "·"
+
 delegation.group.one:
   en: "%{count} subagent"
   zh-CN: "%{count} 个子智能体"
@@ -1404,13 +1408,17 @@ settings.about.copy:
   en: "Copy diagnostics"
   zh-CN: "复制诊断信息"
 
-settings.about.daemon:
-  en: "Daemon"
-  zh-CN: "Daemon"
+settings.about.copyHint:
+  en: "Versions, machines and agent status for bug reports"
+  zh-CN: "版本、机器与智能体状态，用于反馈问题"
 
-settings.about.protocol:
-  en: "Protocol"
-  zh-CN: "协议"
+settings.about.upToDate:
+  en: "You're on the latest version"
+  zh-CN: "已是最新版本"
+
+settings.about.version:
+  en: "Current version"
+  zh-CN: "当前版本"
 
 settings.agent.addVar:
   en: "Add variable"
@@ -1485,8 +1493,8 @@ settings.archived.restore:
   zh-CN: "恢复"
 
 settings.archivedHint:
-  en: "Archived chats stay on this machine until you delete them"
-  zh-CN: "归档的对话保留在本机，直到你删除"
+  en: "Archived chats stay on their machine until you delete them"
+  zh-CN: "归档的对话保留在所在机器上，直到你删除"
 
 settings.back:
   en: "Back"
@@ -1624,9 +1632,9 @@ settings.group.preferences:
   en: "Language & appearance"
   zh-CN: "语言与外观"
 
-settings.group.versions:
-  en: "Versions"
-  zh-CN: "版本"
+settings.group.diagnostics:
+  en: "Diagnostics"
+  zh-CN: "诊断"
 
 settings.healthInterval:
   en: "Check interval"
@@ -2395,10 +2403,6 @@ usage.pageHint:
 usage.machine.filter:
   en: "Filter usage by machine"
   zh-CN: "按机器筛选用量"
-
-usage.machine.separator:
-  en: "/"
-  zh-CN: "/"
 
 usage.machine.all:
   en: "All machines"
@@ -4419,6 +4423,10 @@ worktree.budget.rule:
 worktree.budget.hint:
   en: "Press Enter to save the budget in GB"
   zh-CN: "按 Enter 保存预算（单位：GB）"
+
+worktree.budget.offHint:
+  en: "Turn it on to choose a budget in GB"
+  zh-CN: "开启后设置预算（单位：GB）"
 worktree.budget.invalid:
   en: "Enter a whole number of GB from 1 to 1,000,000."
   zh-CN: "请输入 1 到 1,000,000 之间的整数（GB）。"
@@ -4608,6 +4616,10 @@ worktree.cleanup.afterSettledDays:
 worktree.cleanup.daysHint:
   en: "Press Enter to save the number of days"
   zh-CN: "按 Enter 保存天数"
+
+worktree.cleanup.daysOffHint:
+  en: "Turn it on to choose the number of days"
+  zh-CN: "开启后设置天数"
 worktree.cleanup.off:
   en: "Off"
   zh-CN: "关闭"
@@ -4677,6 +4689,10 @@ worktree.cleanup.unchanged:
 worktree.cleanup.trackedHint:
   en: "Deletes untracked and ignored files, including .env"
   zh-CN: "会删除未跟踪和已忽略的文件，包括 .env"
+
+worktree.cleanup.keepWhenHint:
+  en: "Which local changes keep a worktree from being deleted"
+  zh-CN: "哪些本地改动能让 Worktree 不被删除"
 worktree.move:
   en: "Move to new worktree"
   zh-CN: "移到新 Worktree"
@@ -5885,17 +5901,9 @@ settings.page.sharing:
   en: "Sharing & access"
   zh-CN: "共享与访问"
 
-settings.scope.for:
-  en: "Applying settings for"
-  zh-CN: "设置应用于"
-
-settings.scope.on:
-  en: "on"
-  zh-CN: "在"
-
-settings.scope.onMachine:
-  en: "Applying settings on"
-  zh-CN: "设置应用于"
+settings.scope.separator:
+  en: "/"
+  zh-CN: "/"
 
 settings.scope.project:
   en: "Project scope"
@@ -8552,6 +8560,10 @@ empty.computerOff.settings:
 settings.about.logs:
   en: "Logs"
   zh-CN: "日志"
+
+settings.about.logsHint:
+  en: "The daemon's log file on this computer"
+  zh-CN: "本机 Daemon 的日志文件"
 
 failure.relayChanged:
   en: "Sign in to S1 Connect again after this update"

@@ -189,6 +189,25 @@ fn updates_only_use_newer_releases_on_the_active_channel() {
 }
 
 #[test]
+fn updates_offer_only_nightlies_newer_than_the_running_app() {
+    for (current, target, newer) in [
+        ("0.1.1", "0.1.0-nightly.20261209.4", false),
+        ("0.1.1", "0.1.1-nightly.20261212.5", false),
+        ("0.1.1", "0.1.2-nightly.20261212.5", true),
+        (
+            "0.1.0-nightly.20261209.4",
+            "0.1.0-nightly.20261209.10",
+            true,
+        ),
+        ("0.1.0-nightly.20261209.4", "0.1.0", true),
+        ("0.1.1", "v0.1.1", false),
+        ("0.1.1", "not-a-version", false),
+    ] {
+        assert_eq!(behind(current, target), newer, "{current} -> {target}");
+    }
+}
+
+#[test]
 fn updates_agent_groups_require_the_same_actionable_command() {
     let daemon = hello("1.2.0");
     for (second, allowed) in [

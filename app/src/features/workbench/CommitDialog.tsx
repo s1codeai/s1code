@@ -182,7 +182,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
       </If>
       <GitProgress actions={git.progress()} />
       <If when={git.dialogInfo()?.unresolvedConflicts}>
-        <DialogNotice tone="error"><Txt size="small" tone="destructive">{t("git.action.error.unresolvedConflicts")}</Txt></DialogNotice>
+        <DialogNotice tone="error" title={t("git.action.error.unresolvedConflicts")} />
       </If>
       <If when={git.dialogInfo()?.merging && !git.dialogInfo()?.unresolvedConflicts}>
         <DialogNotice tone="neutral"><Txt size="small" tone="2">{t("git.action.mergeFullIndex")}</Txt></DialogNotice>
@@ -190,10 +190,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
       <If when={git.result()}>
         {(failure) => (
           <If when={!hookFailureShown(failure()) || (!git.progress().some((action) => action.lines.length > 0) && Boolean(failure().stdout || failure().stderr))}>
-          <DialogNotice tone="error">
-            <If when={!hookFailureShown(failure())}>
-              <Txt size="small" tone="destructive">{errorText(failure())}</Txt>
-            </If>
+          <DialogNotice tone="error" title={hookFailureShown(failure()) ? undefined : errorText(failure())}>
             <If when={!git.progress().some((action) => action.lines.length > 0)}>
               <CommandOutput result={failure()} />
             </If>

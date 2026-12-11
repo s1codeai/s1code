@@ -5,7 +5,7 @@ import { environmentName } from "../../shared/names";
 import type { EnvironmentView, UsageStatus, UsageView } from "../../store/types";
 import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
-import { Txt } from "../../ui/Txt";
+import { TitleSeparator } from "../../ui/Setting";
 import { toggleUsageMachine, type UsageSelection } from "./machines";
 
 export const usageStatusLabel: Record<UsageStatus, () => string> = {
@@ -42,7 +42,7 @@ export function UsageMachineFilter(props: {
   }
   return (
     <View class="min-w-0 shrink flex-row items-center gap-2">
-      <If when={!isNarrow()}><Txt tone="3">{t("usage.machine.separator")}</Txt></If>
+      <If when={!isNarrow()}><TitleSeparator /></If>
       <Menu
         label={t("usage.machine.filter")}
         testID="usage-machine-filter"

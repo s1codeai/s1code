@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { discoverSourceControl } from "../../../store/settings";
 import { isOnline } from "../../../store/session";
 import { scopedSettings, settingsProject, settingsProjectId, settingsTarget } from "../../environments/target";
-import { SettingsScopeSentence } from "../SettingsScopeSentence";
+import { SettingsScope } from "../SettingsScope";
 import type { SourceControlAuthStatus, SourceControlGitHubView, SourceControlToolView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Glyph } from "../../../ui/Glyph";
@@ -148,8 +148,10 @@ function MachineSourceControl(props: { envId: string }) {
 export function SourceControlPage() {
   return (
     <View testID="settings-page-source-control">
-      <SettingsHeader title={t("settings.page.sourceControl")} />
-      <Target entry={repositoryScope}><SettingsScopeSentence projectTestID="setting-repository-scope" /></Target>
+      <SettingsHeader
+        title={t("settings.page.sourceControl")}
+        titleTrailing={<Target entry={repositoryScope} shrink><SettingsScope projectTestID="setting-repository-scope" /></Target>}
+      />
       <If when={settingsProjectId() === null}>
         <Each of={[settingsTarget()]} key={(id) => id}>
           {(envId) => <MachineSourceControl envId={envId()} />}

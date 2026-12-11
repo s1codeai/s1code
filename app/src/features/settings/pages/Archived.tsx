@@ -2,18 +2,16 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText } from "../rows";
 import { formatStamp } from "../../../i18n/format";
-import { archivedThreads, projectOf, isOnline } from "../../../store/session";
+import { archivedThreads, environmentOf, environments, projectOf, isOnline } from "../../../store/session";
 import { restoreThread } from "../../../store/threads";
 import type { ThreadView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { persist } from "../../../shared/feedback";
-import { threadTitle, workspaceName } from "../../../shared/names";
+import { environmentName, threadTitle, workspaceName } from "../../../shared/names";
 import { deleteWithConfirm } from "../../sidebar/actions";
 import { prefs } from "../prefs";
-import { settingsTarget } from "../../environments/target";
-import { SettingsScopeSentence } from "../SettingsScopeSentence";
 
 const archivedEntry = (thread: ThreadView) => settingText("settings.archived.restore", {
   scope: thread.threadId,
@@ -24,14 +22,15 @@ const archivedEntry = (thread: ThreadView) => settingText("settings.archived.res
 
 const noArchived = settingText("settings.archived.none", { aliases: ["settings.archived.restore", "settings.archived.delete"] });
 
-const scopedThreads = () => archivedThreads().filter((thread) => thread.envId === settingsTarget());
-export const archivedRows = () => scopedThreads().length ? scopedThreads().map(archivedEntry) : [noArchived];
+export const archivedRows = () => archivedThreads().length ? archivedThreads().map(archivedEntry) : [noArchived];
 
 function ArchivedRow(props: { thread: ThreadView }) {
   const meta = () => {
     const name = workspaceName(projectOf(props.thread));
     const when = formatStamp(props.thread.updatedAt, prefs().timeFormat);
-    return name ? t("settings.archived.meta", { workspace: name, when }) : when;
+    const place = environments().length > 1 ? environmentName(environmentOf(props.thread.envId)) : undefined;
+    const where = [place, name].filter(Boolean).join(" · ");
+    return where ? t("settings.archived.meta", { workspace: where, when }) : when;
   };
   return (
     <Row entry={archivedEntry(props.thread)} title={threadTitle(props.thread)} description={meta()} testID={`archived-${props.thread.threadId}`}>
@@ -56,11 +55,10 @@ function ArchivedRow(props: { thread: ThreadView }) {
 }
 
 export function ArchivedPage() {
-  const list = () => scopedThreads().sort((a, b) => b.updatedAt - a.updatedAt);
+  const list = () => [...archivedThreads()].sort((a, b) => b.updatedAt - a.updatedAt);
   return (
     <View testID="settings-page-archived">
       <SettingsHeader title={t("settings.page.archived")} description={t("settings.archivedHint")} />
-      <SettingsScopeSentence />
       <SettingGroup>
         <If when={list().length > 0} else={<Row entry={noArchived} description={t("settings.archived.noneHint")} />}>
           <Each of={list()} key={(thread) => thread.threadId}>

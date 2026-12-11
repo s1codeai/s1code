@@ -9,6 +9,7 @@ import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { showToast } from "../../ui/Toast";
 import { defaultDeviceName, pairRequest, receivePairingLinks } from "./actions";
 
@@ -209,14 +210,7 @@ export function PairDialogHost() {
             </>
           )}
         </If>
-        <If
-          when={error()}
-          else={
-            <Txt size="small" tone="3">{hint()}</Txt>
-          }
-        >
-          {(message) => <Txt testID="pair-error" size="small" tone="destructive">{message()}</Txt>}
-        </If>
+        <StatusLine status={errorStatus(error(), { testID: "pair-error" })} hint={hint()} multiline />
       </View>
     </Dialog>
   );

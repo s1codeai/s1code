@@ -675,6 +675,10 @@ impl Client {
         updates::VERSION.to_owned()
     }
 
+    pub fn newer_than_app(version: String) -> bool {
+        updates::newer_than_app(&version)
+    }
+
     pub fn updates() -> UpdatesView {
         updates::view()
     }
