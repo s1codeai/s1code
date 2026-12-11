@@ -6259,6 +6259,10 @@ connect.tunnel.starting:
   en: "Starting the tunnel…"
   zh-CN: "正在启动隧道…"
 
+connect.tunnel.linking:
+  en: "Linking this machine…"
+  zh-CN: "正在关联这台机器…"
+
 connect.tunnel.unlinkPending:
   en: "Unlinking…"
   zh-CN: "正在解除关联…"

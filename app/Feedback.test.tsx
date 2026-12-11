@@ -1,6 +1,5 @@
 import { expect, open, test } from "nsh/test";
-
-const wide = { width: 1200, height: 800 };
+import { wide } from "./LiveTestKit";
 
 test("copy buttons confirm in place and repeated copies replace one toast", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });

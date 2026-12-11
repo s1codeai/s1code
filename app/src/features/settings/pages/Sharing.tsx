@@ -323,7 +323,7 @@ function useConnectHost(envId: () => string) {
   });
   const apply = (pending: Promise<ConnectHostView>) => {
     failure.set(null);
-    pending.then((next) => {
+    return pending.then((next) => {
       if (next.error) failure.set({ code: next.error });
       else {
         view.set(next);
@@ -354,16 +354,29 @@ function ConnectRows(props: { envId: string; host: ConnectHostState }) {
   const current = () => props.host.view();
   const relayChanged = () => current()?.relayChanged === true;
   const linked = () => isLinked(current()) && !relayChanged();
+  const switching = signal<boolean | null>(null);
+  const toggle = task(async (on: boolean) => {
+    switching.set(on);
+    try {
+      await props.host.apply(on ? linkConnectHost(props.envId) : unlinkConnectHost(props.envId));
+    } finally {
+      switching.set(null);
+    }
+  });
   const description = () => {
     const view = current();
+    const target = switching();
+    if (target !== null) return target ? t("connect.tunnel.linking") : t("connect.tunnel.unlinkPending");
     if (!view) return t("sharing.loading");
     if (view.error) return t("connect.hostHint");
     if (relayChanged()) return t("connect.relayChanged");
     if (!signedIn() && !linked()) return signInError() ?? t("connect.host.signedOut");
     return connectDescriptions[view.tunnel ?? "unlinked"]();
   };
-  const glyph = (): GlyphKind => (relayChanged() ? "warning" : tunnelGlyphs[current()?.tunnel ?? "unlinked"]);
-  const toggle = (on: boolean) => props.host.apply(on ? linkConnectHost(props.envId) : unlinkConnectHost(props.envId));
+  const glyph = (): GlyphKind => {
+    if (switching() !== null) return "spin";
+    return relayChanged() ? "warning" : tunnelGlyphs[current()?.tunnel ?? "unlinked"];
+  };
   return (
     <>
       <Row
@@ -384,8 +397,8 @@ function ConnectRows(props: { envId: string; host: ConnectHostState }) {
                 testID="sharing-connect-switch"
                 label={t("connect.title")}
                 checked={linked()}
-                disabled={!view().canLink || view().tunnel === "unlinkPending" || view().tunnel === "starting"}
-                onChange={toggle}
+                disabled={toggle.busy() || !view().canLink || view().tunnel === "unlinkPending" || view().tunnel === "starting"}
+                onChange={(on) => void toggle(on)}
               />
             </If>
           )}
