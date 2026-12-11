@@ -8,18 +8,9 @@ use crate::{
     check_app, check_deps, comments, dev_commands, doc_lang, homes, i18n, icons, lint_app, roadmap,
 };
 
-pub const PRODUCTION_LINTS: [&str; 8] = [
-    "-D",
-    "warnings",
-    "-D",
-    "clippy::too_many_lines",
-    "-D",
-    "clippy::unwrap_used",
-    "-D",
-    "clippy::match_wildcard_for_single_variants",
-];
+pub const PRODUCTION_CLIPPY: &str = "scripts/clippy-production.sh";
 
-const PRODUCTION_CLIPPY: [&str; 6] = ["clippy", "--locked", "--workspace", "--lib", "--bins", "--"];
+const PRODUCTION_SCOPE: [&str; 3] = ["--workspace", "--lib", "--bins"];
 
 enum Step {
     Cargo(&'static [&'static str]),
@@ -79,11 +70,7 @@ impl Step {
     fn name(&self) -> String {
         match self {
             Step::Cargo(args) => format!("cargo {}", args.join(" ")),
-            Step::ProductionClippy => format!(
-                "cargo {} {}",
-                PRODUCTION_CLIPPY.join(" "),
-                PRODUCTION_LINTS.join(" ")
-            ),
+            Step::ProductionClippy => format!("{PRODUCTION_CLIPPY} {}", PRODUCTION_SCOPE.join(" ")),
             Step::DevCommands => "cargo xtask dev-commands".to_owned(),
             Step::Docs => "cargo xtask check-docs".to_owned(),
             Step::Roadmap => "cargo xtask roadmap check".to_owned(),
@@ -102,10 +89,12 @@ impl Step {
     fn run(&self, root: &Path) -> Result<bool> {
         match self {
             Step::Cargo(args) => self.cargo(root, args),
-            Step::ProductionClippy => self.cargo(
-                root,
-                &[&PRODUCTION_CLIPPY[..], &PRODUCTION_LINTS[..]].concat(),
-            ),
+            Step::ProductionClippy => Ok(Command::new(root.join(PRODUCTION_CLIPPY))
+                .args(PRODUCTION_SCOPE)
+                .current_dir(root)
+                .status()
+                .with_context(|| format!("starting `{}`", self.name()))?
+                .success()),
             Step::DevCommands => dev_commands::run(root),
             Step::Docs => doc_lang::run(root),
             Step::Roadmap => roadmap::check_step(root),
