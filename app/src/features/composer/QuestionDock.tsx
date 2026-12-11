@@ -1,18 +1,18 @@
 import { signal, View } from "nsh";
-import { task } from "../../lib/reactive";
 import { Input } from "../../ui/Input";
 import { t } from "nsh/i18n";
-import type { ItemView } from "../../store/types";
+import type { AnswerView, ItemView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Frame } from "./Frame";
 import { Glyph } from "../../ui/Glyph";
 import { Txt } from "../../ui/Txt";
-import { reportAsync } from "../../shared/feedback";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { answerValues, type Draft } from "./questions";
 
 export type QuestionDockProps = {
   question: ItemView;
+  disabled: boolean;
+  onSubmit: (answers: AnswerView[]) => void;
 };
 
 export function QuestionDock(props: QuestionDockProps) {
@@ -30,12 +30,10 @@ export function QuestionDock(props: QuestionDockProps) {
     }
   };
   const ready = () => props.question.questions.every((question) => answerValues(draftOf(question.id)).length > 0);
-  const send = task(() => {
-    const answers = props.question.questions.map((question) => ({ questionId: question.id, values: answerValues(draftOf(question.id)) }));
-    return reportAsync(scope.answerQuestion(props.question.requestId, answers));
-  });
   const submit = () => {
-    if (ready()) void send();
+    if (props.disabled || !ready()) return;
+    const answers = props.question.questions.map((question) => ({ questionId: question.id, values: answerValues(draftOf(question.id)) }));
+    props.onSubmit(answers);
   };
   return (
     <Frame kind="dock" testID={scopedTestId(scope, "question-dock")}>
@@ -82,7 +80,7 @@ export function QuestionDock(props: QuestionDockProps) {
         )}
       </Each>
       <View class="mt-2 flex-row items-center justify-end gap-1">
-        <Button variant="solid" label={t("question.submit")} disabled={!ready() || send.busy()} onPress={submit} testID="question-submit" />
+        <Button variant="solid" label={t("question.submit")} disabled={!ready() || props.disabled} onPress={submit} testID="question-submit" />
       </View>
     </Frame>
   );

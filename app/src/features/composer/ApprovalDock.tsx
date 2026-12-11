@@ -1,14 +1,12 @@
-import { Scroll, signal, View } from "nsh";
+import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { threads, isOnline } from "../../store/session";
-import { resolveApproval } from "../../store/threads";
 import type { ApprovalView, Decision } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import { composerOverhang } from "../../ui/layout";
 import { Txt } from "../../ui/Txt";
-import { reportAsync } from "../../shared/feedback";
 import { agentName } from "../../shared/names";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { approvalIcon, approvalRequest, approvalSubject } from "./approvalText";
@@ -16,11 +14,12 @@ import { Frame } from "./Frame";
 
 export type ApprovalDockProps = {
   approval: ApprovalView;
+  disabled: boolean;
+  onDecide: (decision: Decision) => void;
 };
 
 export function ApprovalDock(props: ApprovalDockProps) {
   const threadScope = ThreadScopeContext();
-  const deciding = signal<string | null>(null);
   const thread = () => threads().find((candidate) => candidate.threadId === props.approval.threadId && candidate.envId === props.approval.envId);
   const agent = () => agentName(thread()?.agentId ?? "", props.approval.envId);
   const sourceTitle = () => props.approval.threadId !== threadScope.threadId() ? thread()?.title : undefined;
@@ -28,16 +27,9 @@ export function ApprovalDock(props: ApprovalDockProps) {
   const extendedScope = () => props.approval.offersSession && (scope().length > 24 || scope().includes("\n"));
   const sessionLabel = () => scope() ? t("approval.allowSession", { scope: scope() }) : t("approval.allowSessionShort");
   const reachable = () => isOnline(props.approval.envId);
-  const locked = () => !reachable() || deciding() === props.approval.requestId;
+  const locked = () => !reachable() || props.disabled;
   const decide = (decision: Decision) => {
-    const requestId = props.approval.requestId;
-    if (locked()) return;
-    deciding.set(requestId);
-    reportAsync(
-      resolveApproval(props.approval, decision).finally(() => {
-        if (deciding() === requestId) deciding.set(null);
-      }),
-    );
+    if (!locked()) props.onDecide(decision);
   };
   return (
     <View class="w-full" style={{ paddingHorizontal: composerOverhang }}>
