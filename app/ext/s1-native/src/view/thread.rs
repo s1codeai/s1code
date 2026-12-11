@@ -192,6 +192,7 @@ pub struct BackgroundWorkView {
     pub child_thread_id: Option<String>,
     pub pull_request_number: Option<f64>,
     pub started_at: Option<f64>,
+    pub scheduled_at: Option<f64>,
     pub holds: bool,
 }
 
@@ -207,6 +208,7 @@ impl From<s1_protocol::task::BackgroundWork> for BackgroundWorkView {
             child_thread_id: work.child_thread_id.bridge(),
             pull_request_number: work.pull_request_number.map(|number| number as f64),
             started_at: work.started_at.bridge(),
+            scheduled_at: work.scheduled_at.bridge(),
         }
     }
 }

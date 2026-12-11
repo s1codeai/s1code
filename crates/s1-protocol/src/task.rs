@@ -82,6 +82,8 @@ pub struct BackgroundWork {
     pub pull_request_number: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<crate::model::Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_at: Option<crate::model::Timestamp>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub awaited: bool,
 }
@@ -102,6 +104,7 @@ impl BackgroundWork {
             child_thread_id: child,
             pull_request_number: None,
             started_at: Some(started_at),
+            scheduled_at: None,
             awaited: false,
         }
     }

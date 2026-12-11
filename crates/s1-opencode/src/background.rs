@@ -53,6 +53,7 @@ impl Background {
             description: label,
             command,
             auto_awaited: false,
+            scheduled_at: None,
         };
         self.tasks.insert(
             id.to_owned(),

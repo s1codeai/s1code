@@ -34,6 +34,7 @@ impl Roster {
                 child_thread_id: None,
                 pull_request_number: None,
                 started_at: None,
+                scheduled_at: task.scheduled_at,
                 awaited: self.awaits(task),
             })
             .chain(self.native.values().cloned())
@@ -214,6 +215,7 @@ mod tests {
             description: None,
             command: None,
             auto_awaited: auto,
+            scheduled_at: None,
         }
     }
 

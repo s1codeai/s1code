@@ -1015,6 +1015,7 @@ impl Turn<'_> {
                 description: Some("Watch CI for pull request #105".into()),
                 command: Some("gh pr checks 105 --watch".into()),
                 auto_awaited: true,
+                scheduled_at: None,
             },
             BackgroundTask {
                 task_id: server,
@@ -1022,6 +1023,7 @@ impl Turn<'_> {
                 description: None,
                 command: Some("npm run dev".into()),
                 auto_awaited: false,
+                scheduled_at: None,
             },
         ]));
         self.message("CI is running, so I'm watching the checks and will report back when they finish. The dev server stays up at http://localhost:5173.").await
@@ -1035,6 +1037,7 @@ impl Turn<'_> {
             description: Some("Run parser suite".into()),
             command: Some("cargo test".into()),
             auto_awaited: true,
+            scheduled_at: None,
         }]));
         let mut output = HeadTail::default();
         for batch in 0..48 {

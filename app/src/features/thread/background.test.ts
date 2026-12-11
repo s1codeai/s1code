@@ -38,6 +38,10 @@ test("pull request watches name the pull request and compact when there are seve
   ).toBe("Running · Watching pull requests #12 and #34");
 });
 
+test("a scheduled wakeup is named like T3", () => {
+  expect(backgroundLine([work("w", { kind: "backgroundTask", scheduledAt: 1_800_000_000_000, holds: true })])?.title).toBe("Waiting · Scheduled wakeup");
+});
+
 test("details headings fall back to the kind noun", () => {
   expect(workHeading(work("x", { kind: "backgroundTask" }))).toBe("Background task");
   expect(workHeading(work("y", { label: "Dev server", command: "npm run dev" }))).toBe("Dev server");

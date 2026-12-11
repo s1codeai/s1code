@@ -69,6 +69,7 @@ impl BackgroundWait {
                 description: None,
                 command: None,
                 auto_awaited: false,
+                scheduled_at: None,
             })
             .collect();
         engine.mcp().rosters.replace(&thread.thread_id, tasks);

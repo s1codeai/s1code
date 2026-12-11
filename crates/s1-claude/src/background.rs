@@ -87,6 +87,7 @@ impl Roster {
                 description: None,
                 command: None,
                 auto_awaited: false,
+                scheduled_at: self.scheduled_for,
             });
         }
         tasks
@@ -178,6 +179,7 @@ impl Roster {
                         .and_then(|task| task.command.clone())
                         .or_else(|| tool.and_then(|tool| self.commands.get(&tool).cloned())),
                     auto_awaited: earlier.is_some_and(|task| task.auto_awaited),
+                    scheduled_at: None,
                     task_id,
                 })
             })
@@ -219,6 +221,7 @@ impl Roster {
             description: owned_text_of(frame, "description"),
             command,
             auto_awaited,
+            scheduled_at: None,
         };
         match earlier {
             Some(index) => self.tasks[index] = task,

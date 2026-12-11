@@ -102,6 +102,7 @@ fn driver(log: Log) -> DriverHandle {
                             description: Some("CI".into()),
                             command: None,
                             auto_awaited: false,
+                            scheduled_at: None,
                         },
                     ]));
                     let _ = tx.send(ended(StopReason::EndTurn));

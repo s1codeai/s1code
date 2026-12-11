@@ -243,6 +243,7 @@ pub struct BackgroundTask {
     pub description: Option<String>,
     pub command: Option<String>,
     pub auto_awaited: bool,
+    pub scheduled_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

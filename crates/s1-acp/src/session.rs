@@ -618,6 +618,7 @@ where
                 .get("rawInput")
                 .and_then(|input| owned_text_of(input, "command")),
             auto_awaited: true,
+            scheduled_at: None,
         })
     }
 

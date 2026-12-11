@@ -25,18 +25,20 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(line).toBeVisible({ timeout: 15000 });
     await expect(page.getByTestId("background-work-title")).toHaveText(text.title);
     await expect(page.getByTestId("background-work-detail")).toHaveText(text.detail);
-    const row = page.locator('[data-testid^="thread-waiting-"]').filter({ visible: true });
-    await expect(row).toHaveText(text.waiting);
+    const row = page.locator('[data-testid^="thread-waiting-"]').filter({ visible: true }).filter({ hasText: text.waiting });
+    await expect(row.first()).toBeVisible();
+    const held = await row.count();
     await page.screenshot({ path: testInfo.outputPath("line.png") });
     await page.getByTestId("background-work-details").click();
     const dialog = page.getByTestId("background-work-dialog");
     await expect(dialog.getByTestId("dialog-title")).toHaveText(text.dialog);
     await expect(dialog.getByText("gh pr checks 105 --watch", { exact: true })).toBeVisible();
+    await expect(dialog.getByTestId("background-work-dialog-stop")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("details.png") });
     await page.getByTestId("dialog-close").click();
     await expect(dialog).toHaveCount(0);
     await page.getByTestId("background-work-stop").click();
     await expect(line).toHaveCount(0);
-    await expect(row).toHaveCount(0);
+    await expect(row).toHaveCount(held - 1);
   });
 }

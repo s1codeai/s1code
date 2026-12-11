@@ -3585,6 +3585,10 @@ background.pullRequests:
   en: "Watching pull requests %{numbers}"
   zh-CN: "监控拉取请求 %{numbers}"
 
+background.scheduledWakeup:
+  en: "Scheduled wakeup"
+  zh-CN: "定时唤醒"
+
 background.details:
   en: "Details"
   zh-CN: "详情"

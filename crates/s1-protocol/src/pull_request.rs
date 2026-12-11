@@ -177,6 +177,7 @@ impl ThreadPullRequestLink {
             child_thread_id: None,
             pull_request_number: Some(u64::from(key.number.get())),
             started_at: None,
+            scheduled_at: None,
             awaited: watch.checks_pending != Some(false)
                 || watch.until == Some(PullRequestWatchHold::Merged)
                 || self

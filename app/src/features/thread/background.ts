@@ -42,6 +42,7 @@ function joinAll(parts: string[]): string {
 
 export function workLabel(work: BackgroundWorkView): string | null {
   if (work.pullRequestNumber != null) return t("background.pullRequest", { number: work.pullRequestNumber });
+  if (work.scheduledAt != null) return t("background.scheduledWakeup");
   const label = work.label?.trim();
   if (label) return label;
   const command = work.command ? commandText(work.command) : "";

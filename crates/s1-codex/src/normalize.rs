@@ -157,6 +157,7 @@ impl Items {
                 description: command.description.clone(),
                 command: s1_provider::json::non_blank(&command.command).map(str::to_owned),
                 auto_awaited: false,
+                scheduled_at: None,
             })
             .collect();
         tasks.sort_by(|a, b| a.task_id.cmp(&b.task_id));
