@@ -85,10 +85,10 @@ where
     tokio::spawn(async move {
         let mut session = Session::new(&mut peer, &events, profile, opened, config);
         let result = session.run(commands).await;
-        session.end_background().await;
         if let Err(error) = result {
             events.exited(error.to_string());
         }
+        session.end_background().await;
     });
     Ok(handle)
 }

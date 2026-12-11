@@ -590,7 +590,14 @@ impl Runtime {
     fn cancel(&mut self) {
         if self.turn.is_none() {
             match self.store().thread(&self.thread_id) {
-                Ok(thread) if !thread.background.is_empty() => {
+                Ok(thread)
+                    if !thread.background.is_empty()
+                        || self
+                            .conn
+                            .as_ref()
+                            .and_then(|conn| self.shared.launcher.spec(&conn.agent_id))
+                            .is_some_and(|spec| spec.kind == s1_protocol::AgentKind::Claude) =>
+                {
                     self.driver(DriverCommand::Interrupt);
                     if thread.background.iter().any(|task| {
                         self.shared

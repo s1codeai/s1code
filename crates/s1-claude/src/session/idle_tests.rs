@@ -14,28 +14,25 @@ fn assistant(content: Value) -> Value {
 
 #[test]
 fn a_background_agent_holds_the_process_until_its_notification() {
-    let (mut session, _handle) = session();
+    let (mut session, mut handle) = session();
     session.turn = Some(Turn::new(Content::default(), &session.config.cwd));
-    let agent = json!({"description": "Say pong", "prompt": "Reply with pong."});
-    session.on_message(&assistant(json!([
-        {"type": "tool_use", "id": "toolu_agent", "name": "Agent", "input": agent}
-    ])));
-    session.on_message(&json!({
-        "type": "user",
-        "message": {"role": "user", "content": [{"tool_use_id": "toolu_agent", "type": "tool_result", "content": [{"type": "text", "text": "Async agent launched successfully."}]}]},
-        "parent_tool_use_id": null,
-        "tool_use_result": {"isAsync": true, "status": "async_launched"}
-    }));
+    for tool in ["first", "second"] {
+        session.on_message(&assistant(json!([{"type":"tool_use","id":tool,"name":"Agent","input":{"description":"Review","prompt":"Check it."}}])));
+        session.on_message(&json!({"type":"user","message":{"role":"user","content":[{"tool_use_id":tool,"type":"tool_result","content":"Launched"}]},
+            "parent_tool_use_id":null,"tool_use_result":{"isAsync":true,"status":"async_launched"}}));
+    }
     session.on_message(
-        &json!({"type": "result", "subtype": "success", "is_error": false, "result": "launched"}),
+        &json!({"type":"result","subtype":"success","is_error":false,"result":"launched"}),
     );
-    assert!(session.turn.is_none());
-    assert!(session.holds_background());
-    session.on_message(&json!({
-        "type": "system", "subtype": "task_notification", "task_id": "a97",
-        "tool_use_id": "toolu_agent", "status": "completed", "summary": "pong"
-    }));
-    assert!(!session.holds_background());
+    assert!(session.turn.is_none() && session.holds_background());
+    for (tool, status, stop) in [
+        ("first", "failed", StopReason::Failed),
+        ("second", "completed", StopReason::EndTurn),
+    ] {
+        session.on_message(&json!({"type":"system","subtype":"task_notification","task_id":tool,"tool_use_id":tool,"status":status,"summary":"review"}));
+        assert_eq!(session.holds_background(), tool == "first");
+        assert!(std::iter::from_fn(|| handle.events.try_recv().ok()).any(|e| matches!(e, DriverEvent::Subagent {key, update:s1_provider::SubagentUpdate::Event(event)} if key == tool && matches!(*event, DriverEvent::TurnEnded{stop:actual,..} if actual == stop))));
+    }
 }
 
 #[test]
@@ -53,9 +50,10 @@ fn a_background_command_holds_the_process_while_it_is_listed() {
 
 #[test]
 fn root_output_without_a_live_process_opens_no_wake() {
-    let (mut session, _handle) = session();
+    let (mut session, mut handle) = session();
     session.on_message(&assistant(json!([{"type": "text", "text": "late"}])));
     assert!(session.turn.is_none());
+    assert!(handle.events.try_recv().is_err());
 }
 
 #[test]
@@ -70,6 +68,12 @@ fn a_confirmed_scheduled_wakeup_holds_until_cancelled() {
     assert!(session.holds_background());
     assert!(
         matches!(handle.events.try_recv(), Ok(DriverEvent::BackgroundTasks(tasks)) if tasks.iter().any(|task| task.task_id == "claude-scheduled-wakeup" && task.description.is_none()))
+    );
+    session.on_message(&call);
+    session.on_message(&result(180000));
+    assert!(
+        matches!(handle.events.try_recv(), Ok(DriverEvent::BackgroundTasks(tasks))
+        if tasks.iter().any(|task| task.scheduled_at == Some(180000)))
     );
     session.on_message(&call);
     session.on_message(&result(0));
@@ -89,5 +93,111 @@ fn session_crons_only_pin_the_process() {
         session.on_control_request(&frame, "");
         assert_eq!(session.holds_background(), active);
         assert!(handle.events.try_recv().is_err());
+    }
+}
+
+#[cfg(unix)]
+#[path = "../../tests/support/config.rs"]
+mod config;
+
+#[cfg(unix)]
+async fn dispatch_until(
+    session: &mut Session,
+    deadline: Duration,
+    done: impl Fn(&Session) -> bool,
+) {
+    tokio::time::timeout(deadline, async {
+        while !done(session) {
+            let message = session.internal_rx.recv().await.unwrap();
+            assert!(session.on_internal(message) == Flow::Continue);
+        }
+    })
+    .await
+    .expect("session did not reach the expected state");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn idle_timer_rearms_for_each_hold_and_releases_the_cli_after_the_last_one() {
+    use s1_provider::testing::{Lifelines, WAIT};
+
+    use s1_protocol::task::BackgroundKind::{BackgroundTask, Command, Monitor};
+    for (kind, expected) in [
+        ("bash", Some((Command, Some("npm start"), false, None))),
+        ("monitor", Some((Monitor, Some("tail -f log"), true, None))),
+        (
+            "timer",
+            Some((Command, Some("sleep 5 && date"), true, None)),
+        ),
+        ("agent", None),
+        ("wakeup", Some((BackgroundTask, None, false, Some(1)))),
+        ("cron", None),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let groups = dir.path().join("groups");
+        let _groups = Lifelines::bind(&groups);
+        let gate = dir.path().join("gate");
+        let release = Lifelines::bind(&gate);
+        let mut config = config::config(dir.path(), dir.path(), &groups, None);
+        config
+            .env
+            .insert("FAKE_CLAUDE_GATE".into(), gate.display().to_string());
+        let (mut handle, events, commands) = DriverHandle::channel();
+        let mut session = Session::new(config, events, commands);
+        session.boot().await.unwrap();
+        session.on_command(DriverCommand::prompt(format!("hold-{kind}")));
+        dispatch_until(&mut session, WAIT, |s| s.turn.is_none()).await;
+        assert!(session.holds_background(), "{kind}");
+        let reported: Vec<_> = std::iter::from_fn(|| handle.events.try_recv().ok()).collect();
+        let published: Vec<_> = reported
+            .iter()
+            .filter_map(|event| match event {
+                DriverEvent::BackgroundTasks(tasks) => Some(tasks),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        if let Some((work_kind, command, awaited, scheduled)) = expected {
+            let [task] = published.as_slice() else {
+                panic!("{kind}: {published:?}")
+            };
+            assert_eq!(task.kind, work_kind);
+            assert_eq!(task.command.as_deref(), command);
+            assert_eq!(task.description.as_deref(), command.map(|_| "Job"));
+            assert_eq!(task.auto_awaited, awaited);
+            assert_eq!(task.scheduled_at, scheduled);
+        } else {
+            assert!(published.is_empty(), "{kind}");
+        }
+
+        let gate = release.next().await;
+        tokio::time::pause();
+        for _ in 0..2 {
+            let epoch = session.idle_epoch;
+            dispatch_until(&mut session, IDLE_TIMEOUT * 2, |s| {
+                s.idle_epoch > epoch || s.live_process().is_none()
+            })
+            .await;
+            assert!(session.live_process().is_some(), "{kind}");
+        }
+        tokio::time::resume();
+        drop(gate);
+        dispatch_until(&mut session, WAIT, |s| !s.holds_background()).await;
+        tokio::time::pause();
+        dispatch_until(&mut session, IDLE_TIMEOUT * 2, |s| {
+            s.live_process().is_none()
+        })
+        .await;
+        tokio::time::resume();
+        session.on_command(DriverCommand::prompt("hello"));
+        dispatch_until(&mut session, WAIT, |s| s.turn.is_none()).await;
+        let stdin = std::fs::read_to_string(dir.path().join("stdin.jsonl")).unwrap();
+        let initialized = stdin
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|frame| frame["request"]["subtype"] == "initialize")
+            .count();
+        assert_eq!(initialized, 2, "{kind}");
+        session.shutdown().await;
     }
 }

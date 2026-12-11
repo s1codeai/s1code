@@ -87,7 +87,7 @@ impl Store {
         )
     }
 
-    pub(super) fn open_turn(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {
+    pub(crate) fn open_turn(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {
         Ok(self
             .conn
             .locked()

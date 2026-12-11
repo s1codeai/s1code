@@ -169,7 +169,7 @@ def scenario(thread_id, turn_id, prompt):
         notify("serverRequest/resolved", {"threadId": thread_id, "requestId": request_id})
         notify("item/completed", dict(base, item=command_item(item_id, "declined"), completedAtMs=3))
         finish(thread_id, turn_id)
-    elif prompt in ("subagent", "subagent-approve", "background-child"):
+    elif prompt in ("subagent", "subagent-approve", "background-child", "background-child-completes", "background-child-fails"):
         child, child_turn = "child-" + turn_id, "child-turn-" + turn_id
         child_base = {"threadId": child, "turnId": child_turn}
         activity = {"type": "subAgentActivity", "agentThreadId": child, "agentPath": "/root/say_hello"}
@@ -196,8 +196,13 @@ def scenario(thread_id, turn_id, prompt):
             agent_message(thread_id, turn_id, "msg-" + turn_id, "child said Hello.")
             finish(thread_id, turn_id)
 
-        if prompt == "background-child":
+        if prompt.startswith("background-child"):
             finish(thread_id, turn_id)
+            if prompt == "background-child-completes":
+                agent_message(child, child_turn, "late-reply", "Hello.")
+                finish(child, child_turn)
+            elif prompt == "background-child-fails":
+                finish(child, child_turn, "failed", {"message":"Child failed"})
         elif prompt == "subagent-approve":
             server_request("item/commandExecution/requestApproval",
                            approval_params(child, child_turn, "child-exec"), finish_child)

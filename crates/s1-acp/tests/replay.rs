@@ -969,11 +969,17 @@ async fn agy_full_access_auto_approves_and_switches_modes_without_restarting() {
 
 #[tokio::test]
 async fn background_calls_outlive_settlement_and_cancel_on_idle_stop() {
+    for profile in [AcpProfile::generic(), AcpProfile::agy(), AcpProfile::dsh()] {
+        assert_detached_call_lifecycle(profile).await;
+    }
+}
+
+async fn assert_detached_call_lifecycle(profile: AcpProfile) {
     use s1_protocol::task::BackgroundKind;
     use s1_provider::testing::{ready, turn_ended, until};
     let (mut agent, writer, reader) = pipe();
     let (opened, ()) = tokio::join!(
-        session::start_io(AcpProfile::generic(), base_config(), writer, reader),
+        session::start_io(profile, base_config(), writer, reader),
         handshake(
             &mut agent,
             json!({"protocolVersion":1}),
@@ -1004,6 +1010,9 @@ async fn background_calls_outlive_settlement_and_cancel_on_idle_stop() {
         && tasks.iter().all(|t| t.kind == BackgroundKind::Command && t.auto_awaited
             && t.description.as_deref() == Some("Check") && t.command.as_deref() == Some("make"))))
     );
+    handle.send(DriverCommand::prompt("Continue while both checks run"));
+    let follow = agent.read().await;
+    assert_eq!(follow["method"], "session/prompt");
     agent
         .write(
             &json!({"method":"session/update","params":{"sessionId":"s1","update":{
@@ -1015,6 +1024,14 @@ async fn background_calls_outlive_settlement_and_cancel_on_idle_stop() {
         if tasks.len() == 1 && tasks[0].task_id == "a")
     })
     .await;
+    respond(&mut agent, &follow, json!({"stopReason":"end_turn"})).await;
+    let follow = until(&mut handle, turn_ended).await;
+    assert!(
+        !follow
+            .iter()
+            .any(|event| matches!(event, DriverEvent::BackgroundTasks(_))),
+        "{follow:?}"
+    );
     handle.send(DriverCommand::Interrupt);
     let cancel = agent.read().await;
     assert_eq!(cancel["method"], "session/cancel");
@@ -1027,7 +1044,7 @@ async fn background_calls_outlive_settlement_and_cancel_on_idle_stop() {
 }
 
 #[tokio::test]
-async fn v2_process_exit_withdraws_tools_detached_at_idle() {
+async fn v2_process_exit_preserves_detached_tools_for_the_loss_note() {
     use s1_provider::testing::{ready, turn_ended, until};
     let (mut agent, writer, reader) = pipe();
     let (opened, ()) = tokio::join!(
@@ -1060,5 +1077,10 @@ async fn v2_process_exit_withdraws_tools_detached_at_idle() {
         matches!(event, DriverEvent::Exited { .. })
     })
     .await;
-    assert!(matches!(&closed[0], DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()));
+    assert!(
+        !closed
+            .iter()
+            .any(|event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty())),
+        "{closed:?}"
+    );
 }

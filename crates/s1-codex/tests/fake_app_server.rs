@@ -701,8 +701,19 @@ async fn process_crash_ends_turn_then_exits_and_next_start_respawns() {
         .await
         .unwrap();
     ready(&mut handle).await;
+    for prompt in ["background", "background-child"] {
+        handle.send(DriverCommand::prompt(prompt));
+        until(&mut handle, turn_ended).await;
+    }
     handle.send(DriverCommand::prompt("crash"));
     let events = until(&mut handle, |e| matches!(e, DriverEvent::Exited { .. })).await;
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty())),
+        "{events:?}"
+    );
+    assert!(!events.iter().any(|event| matches!(event, DriverEvent::Subagent { update, .. } if matches!(child_event(update), Some(DriverEvent::TurnEnded { .. })))), "{events:?}");
     let turn_end = events.iter().find_map(|e| match e {
         DriverEvent::TurnEnded {
             stop,
@@ -1090,5 +1101,38 @@ async fn idle_stop_routes_to_a_still_running_native_child() {
         fake.received("turn/interrupt")[0]["params"],
         json!({"threadId":"child-turn-2","turnId":"child-turn-turn-2"})
     );
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn native_child_reports_completion_or_failure_after_the_root_turn() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::Auto, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    for (prompt, expected) in [
+        ("background-child-completes", StopReason::EndTurn),
+        ("background-child-fails", StopReason::Failed),
+    ] {
+        handle.send(DriverCommand::prompt(prompt));
+        let root = until(&mut handle, turn_ended).await;
+        let children = child_events(&root);
+        let (key, _) = children
+            .iter()
+            .find(|(_, update)| matches!(update, SubagentUpdate::Started { .. }))
+            .unwrap();
+        assert!(
+            !children
+                .iter()
+                .any(|(_, update)| child_event(update).is_some_and(turn_ended))
+        );
+        let late = until(&mut handle, |e| matches!(e, DriverEvent::Subagent { key: id, update } if id == key && matches!(child_event(update), Some(DriverEvent::TurnEnded { stop, .. }) if *stop == expected))).await;
+        if expected == StopReason::EndTurn {
+            assert!(child_events(&late).iter().any(|(_, update)| matches!(child_event(update), Some(DriverEvent::TextDone {text:Some(text),..}) if text == "Hello.")));
+        }
+    }
     provider.shutdown().await;
 }

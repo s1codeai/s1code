@@ -930,7 +930,7 @@ impl Session {
 
     fn on_exited(&mut self, detail: String) {
         let mut out = Vec::new();
-        self.release_items();
+        self.items.cancel_running(None, &mut out);
         self.withdraw_approvals(&mut out);
         if let Some(turn) = self.turn.take() {
             let failure = Some((SystemCode::AgentExited, detail.clone()));
