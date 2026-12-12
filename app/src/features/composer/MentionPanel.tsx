@@ -42,6 +42,7 @@ export function MentionList(props: { width: number; suggestions: Suggestion[]; h
               testID={`mention-${entry().key}`}
               label={entry().label}
               selected={props.suggestions[props.highlighted]?.key === entry().key}
+              focusable={false}
               icon={kinds[entry().kind].icon}
               leading={<If when={modelKind(entry())}>{(kind) => <AgentLogo kind={kind()} />}</If>}
               trailing={

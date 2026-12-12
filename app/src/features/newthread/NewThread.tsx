@@ -26,7 +26,7 @@ import type { AgentView, EnvironmentView, ModelSelectionView, PermissionMode, Wo
 import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
-import { composerInset } from "../../ui/layout";
+import { composerInset, readingGutter } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { Button } from "../../ui/Button";
 import { failureText } from "../../shared/failures";
@@ -141,7 +141,6 @@ function chosenAgent(): AgentView | undefined {
 function WorkspaceMenu() {
   return (
     <Menu
-      testID="new-project-menu"
       label={t("new.project")}
       align="start"
       placement="bottom"
@@ -198,7 +197,7 @@ function WorktreePickers(props: {
   };
   return (
     <>
-      <Menu label={t("envbar.runOn")} align="start" placement="bottom" testID="new-worktree-mode"
+      <Menu label={t("envbar.runOn")} align="start" placement="bottom"
         trigger={<MenuTrigger variant="inline" testID="new-worktree-mode" icon="folder" label={label()} />}
       >
         <MenuItem testID="new-mode-root" checkable checked={mode() === "root"} label={t("new.worktree.current")}
@@ -224,7 +223,7 @@ function WorktreePickers(props: {
         )}
       </If>
       <If when={mode() === "worktree"}>
-        <Menu label={t("new.worktree.selectRef")} align="start" placement="bottom" testID="new-worktree-base"
+        <Menu label={t("new.worktree.selectRef")} align="start" placement="bottom"
           trigger={<MenuTrigger variant="inline" testID="new-worktree-base" icon="branch" label={refLabel()} />}
         >
           <If when={props.options.hasRemote}>
@@ -491,11 +490,11 @@ function Compose() {
   );
 }
 
-export function NewThread(props: { gutter: number }) {
+export function NewThread() {
   return (
     <>
       <MainTitleBar besideWorkbench />
-      <View class="flex-1 items-center justify-center pb-16" style={{ paddingHorizontal: props.gutter }}>
+      <View class={`flex-1 items-center justify-center pb-16 ${readingGutter}`}>
         <View class="w-full max-w-[640px]">
           <Compose />
         </View>

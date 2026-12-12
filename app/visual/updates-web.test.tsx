@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("Web shows only fleet offers and confirms daemon completion after a fresh handshake", async () => {
-  const app = await open("./UpdatesHarness.tsx", { reducedMotion: true, width: 1100, height: 750, storage: { locale: "en" } });
+  const app = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "web", width: 1100, height: 750, storage: { locale: "en" } });
   expect(app.shows("id:sidebar-updates")).toBe(false);
   await app.press("id:web-connect-daemon");
   await app.waitFor("id:sidebar-updates");

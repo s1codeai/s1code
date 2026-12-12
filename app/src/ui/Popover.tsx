@@ -1,4 +1,4 @@
-import { type JSX } from "nsh";
+import { type JSX, type ViewRef } from "nsh";
 import { Popover as BasePopover } from "nsh/base";
 import { popupMargin } from "./layout";
 import { floating } from "./styles";
@@ -6,7 +6,8 @@ import { ease } from "./motion";
 
 export type PopoverProps = {
   open: boolean;
-  trigger: JSX.Element;
+  trigger?: JSX.Element;
+  anchor?: ViewRef | null;
   placement?: "top" | "bottom";
   align?: "start" | "end";
   offset?: number;
@@ -25,6 +26,7 @@ export function Popover(props: PopoverProps) {
       offset={props.offset ?? 8}
       margin={props.margin ?? popupMargin()}
       trigger={props.trigger}
+      anchor={props.anchor}
       popupClass={`overflow-hidden rounded-(--radius-menu) ${floating} shadow-lg transition ${ease.snap}`}
       popupStartingClass="opacity-0 scale-[0.97]"
       popupEndingClass="opacity-0 scale-[0.99]"

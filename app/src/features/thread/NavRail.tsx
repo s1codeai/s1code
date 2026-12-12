@@ -2,6 +2,7 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { item } from "../../store/selection";
 import { plainContextText } from "../../store/threads";
+import { readingRail } from "../../ui/layout";
 import { HoverCard } from "../../ui/Tip";
 import { NavTick } from "./NavTick";
 import { Pressable } from "../../ui/Pressable";
@@ -81,7 +82,7 @@ export function NavRail(props: { anchors: Anchor[]; active: number; onJump: (anc
   };
   return (
     <If when={props.anchors.length >= 2}>
-      <View testID="nav-rail" class="absolute bottom-0 left-2 top-0 justify-center" style={{ pointerEvents: "box-none" }}>
+      <View testID="nav-rail" class={`absolute bottom-0 left-2 top-0 justify-center ${readingRail}`} style={{ pointerEvents: "box-none" }}>
         <Each of={window().list} key={(anchor) => anchor.itemId}>
           {(anchor) => {
             const position = () => window().start + window().list.indexOf(anchor());

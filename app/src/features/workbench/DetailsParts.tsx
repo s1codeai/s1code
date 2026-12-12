@@ -8,7 +8,7 @@ import { Menu } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { focusRing, type Tone } from "../../ui/styles";
-import { MiddleTxt, Txt } from "../../ui/Txt";
+import { Txt } from "../../ui/Txt";
 
 export function Divider() {
   return <View class="-mx-1.5 my-1.5 h-px bg-line-1" />;
@@ -75,7 +75,7 @@ function RowBody(props: {
       <View class="min-w-0 flex-1" classList={{ "flex-row items-center gap-2": Boolean(props.note) }}>
         <Swap value={props.label} kind="fade" class="min-w-0">
           <If when={props.middle} else={<Txt tone="1" lines={1}>{props.label}</Txt>}>
-            <MiddleTxt tone="1" value={props.label} tail={10} />
+            <Txt tone="1" shrink lines={1} middle>{props.label}</Txt>
           </If>
         </Swap>
         <If when={props.note}>
@@ -188,7 +188,6 @@ export function SplitRow(props: {
   menuTooltip?: string;
   menuDisabled?: boolean;
   menuHidden?: boolean;
-  menuTestID?: string;
   triggerTestID?: string;
   busy?: boolean;
   success?: boolean;
@@ -246,7 +245,6 @@ export function SplitRow(props: {
             label={props.menuLabel}
             align="end"
             width={compact() ? "default" : "details"}
-            testID={props.menuTestID}
             onOpenChange={changeOpen}
             trigger={
               <View testID={props.triggerTestID} accessibilityLabel={props.menuLabel} tooltip={menuTip()}

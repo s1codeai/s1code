@@ -11,7 +11,7 @@ async function newChatInSandbox(app: App, zh: boolean) {
 }
 
 test("a completed fake turn ends with a collapsed turn and the answer, without a file card", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.waitFor("id:copy-answer");
   const texts = app.texts();
@@ -37,7 +37,7 @@ test("a completed fake turn ends with a collapsed turn and the answer, without a
 });
 
 test("expanding the turn shows prose between segment summaries, and each summary opens its steps", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
   await app.waitFor("id:worked");
   await app.press("id:worked");
   await app.waitFor("text:Read 1 file, Searched 1 time");
@@ -66,7 +66,7 @@ test("expanding the turn shows prose between segment summaries, and each summary
 });
 
 test("the sidebar lists workspaces with their chats and folds them", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   const texts = app.texts();
   for (const expected of ["New chat", "Search", "Workspaces", "sandbox"]) {
@@ -100,7 +100,7 @@ test("hovering a row reveals its actions and a right click opens its menu", asyn
 });
 
 test("search opens from the sidebar and the shortcut, and jumps to a chat", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-search");
   await app.waitFor("id:search-dialog");
@@ -126,7 +126,7 @@ test("search opens from the sidebar and the shortcut, and jumps to a chat", asyn
 });
 
 test("the live conversation is translated", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale: "zh-CN" } });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "zh-CN" } });
   await app.waitFor("text:用时", { timeout: 10000 });
   const texts = app.texts();
   for (const expected of ["sandbox", "新对话", "搜索", "工作区"]) {
@@ -148,7 +148,7 @@ test("the live conversation is translated", async () => {
 });
 
 test("settings switch the language at run time", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-page-general");
@@ -183,7 +183,7 @@ test("closing the window keeps the app running until it is reopened", async () =
 
 for (const locale of ["en", "zh-CN"]) {
   test(`a starter fills the roomy new chat composer in ${locale}`, async () => {
-    const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale } });
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
     await app.waitFor("id:worked", { timeout: 10000 });
     await app.press("id:nav-new");
     await app.waitFor("id:new-starters");
@@ -207,7 +207,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 for (const locale of ["en", "zh-CN"]) {
   test(`a real fake turn accepts or denies an approval in ${locale}`, async () => {
-    const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale } });
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
     await app.waitFor("id:copy-answer", { timeout: 10000 });
     if (locale === "en") await app.setViewport(360, 720);
     const answer = app.layout("id:answer-row");
@@ -298,7 +298,7 @@ test("the details card summarizes the agent crew and expands it into a tree in b
 
 for (const locale of ["en", "zh-CN"]) {
   test(`a chat with no workspace lands under Chats in ${locale}`, async () => {
-    const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale } });
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
     const zh = locale === "zh-CN";
     const none = zh ? "无工作区" : "No workspace";
     const prompt = zh
@@ -327,7 +327,7 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 test("a new chat starts in the project of the chat being viewed", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale: "en" } });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-project-menu");
@@ -349,7 +349,7 @@ for (const locale of ["en", "zh-CN"]) {
     const zh = locale === "zh-CN";
     const prompt = zh ? "回退测试的问题" : "Question to rewind";
     const entry = `label:${zh ? "从这里编辑" : "Edit from here"}`;
-    const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale } });
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
     const ready = () => app.shows(entry) && app.enabled(entry);
     await newChatInSandbox(app, zh);
     await app.type("id:new-input", prompt);
@@ -372,7 +372,7 @@ for (const locale of ["en", "zh-CN"]) {
 for (const locale of ["en", "zh-CN"]) {
   test(`clear arms a fresh session that the next message starts in ${locale}`, async () => {
     const zh = locale === "zh-CN";
-    const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale } });
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
     await newChatInSandbox(app, zh);
     await app.type("id:new-input", zh ? "清空前的问题" : "Question before clearing");
     await app.press("id:new-send");
@@ -458,11 +458,12 @@ test("a grandchild approval docks in the root thread and is approved there", asy
 });
 
 test("a queued approval waits for a fresh decision", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {}, clock: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {}, clock: {} });
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
   await app.type("id:picker-search", "inbox");
+  await app.waitFor("id:model-inbox", { timeout: 10000 });
   await app.press("id:model-inbox");
   await app.type("id:new-input", "Review the pending requests");
   await app.press("id:new-send");
@@ -486,7 +487,7 @@ test("a queued approval waits for a fresh decision", async () => {
 });
 
 test("question drafts belong to the displayed request", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   for (const prompt of ["Review first parser", "Review second parser"]) {
     await app.press("id:nav-new");

@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("the commit dialog shows hook failures and can retry with a generated message", async () => {
-  const app = await open("../App.tsx", { reducedMotion: true, width: 1280, height: 820, storage: { locale: "en", "details-card": "1" } });
+  const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 820, storage: { locale: "en", "details-card": "1" } });
   await app.waitFor("id:details-checkout >> text:main", { timeout: 20000 });
   await app.waitFor("id:git-action-primary", { timeout: 20000 });
   await app.waitUntil(() => app.enabled("id:git-action-primary"), { timeout: 20000 });

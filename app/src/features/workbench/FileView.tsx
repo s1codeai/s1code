@@ -66,7 +66,6 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
       <Menu
         label={t("files.more")}
         align="end"
-        testID="file-more"
         trigger={<MenuIconTrigger icon="more" iconSize={14} label={t("files.more")} description={selectionDescription()} testID="file-more-trigger" />}
       >
         <If when={readable()}>

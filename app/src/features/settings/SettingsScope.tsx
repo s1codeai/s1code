@@ -51,7 +51,6 @@ export function SettingsScope(props: { projectTestID?: string; machineTestID?: s
           <If when={!props.bare}><TitleSeparator /></If>
           <Menu
             label={t("settings.target")}
-            testID={machineID()}
             trigger={<MenuTrigger variant="picker" testID={machineID()} leading={<EnvIndicator envId={settingsTarget()} />} label={machineName()} />}
           >
             <Each of={environments()} key={(machine) => machine.envId}>
@@ -73,7 +72,7 @@ export function SettingsScope(props: { projectTestID?: string; machineTestID?: s
           {(testID) => (
             <>
               <If when={!props.bare || machineChoice()}><TitleSeparator /></If>
-              <Menu label={t("settings.scope.project")} testID={testID()} trigger={<MenuTrigger variant="picker" testID={testID()} label={projectName()} />}>
+              <Menu label={t("settings.scope.project")} trigger={<MenuTrigger variant="picker" testID={testID()} label={projectName()} />}>
                 <MenuItem
                   testID={`${testID()}-default`}
                   checkable

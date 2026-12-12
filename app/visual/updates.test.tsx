@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 for (const locale of ["en", "zh-CN"]) {
   test(`app and provider updates share a single button and a grouped plan in ${locale}`, async () => {
     const offer = JSON.stringify({ stable: { kind: "package", version: "0.2.0", build: 42 } });
-    const mixed = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 820,
+    const mixed = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 820,
       storage: { locale, "app-updater-fixture": offer } });
     await mixed.waitFor("id:sidebar-updates");
     await mixed.press("id:sidebar-updates");
@@ -20,7 +20,7 @@ for (const locale of ["en", "zh-CN"]) {
 
   test(`fleet update surfaces and retained failure in ${locale}`, async () => {
     const options = { width: 1200, height: 820, storage: { locale } };
-    const app = await open("../App.tsx", { reducedMotion: true, ...options });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", ...options });
     const shot = (name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
     const group = locale === "en" ? "Updates" : "更新";
     const checkSwitch = "id:setting-agent-update-checks";
@@ -130,7 +130,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:about-check-updates");
     await shot("about");
 
-    const reopened = await open("../App.tsx", { reducedMotion: true, ...options });
+    const reopened = await open("../App.tsx", { reducedMotion: true, platform: "macos", ...options });
     await reopened.waitFor("id:nav-settings");
     await reopened.press("id:nav-settings");
     await reopened.press("id:settings-nav-providers");
@@ -145,7 +145,7 @@ for (const locale of ["en", "zh-CN"]) {
 
   test(`mixed restart plan and agent command progress in ${locale}`, async () => {
     const shot = (app: Awaited<ReturnType<typeof open>>, name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
-    const plan = await open("./UpdatesHarness.tsx", { reducedMotion: true, width: 1000, height: 760, storage: { locale, updatesVisualFixture: "plan" } });
+    const plan = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 760, storage: { locale, updatesVisualFixture: "plan" } });
     await plan.waitFor(`id:update-plan-local >> text:${locale === "en" ? "2 running threads" : "2 个对话运行中"}`);
     expect(plan.shows("id:update-plan-running-agent-only")).toBe(false);
     await plan.setColorScheme("light");
@@ -156,7 +156,7 @@ for (const locale of ["en", "zh-CN"]) {
     await plan.setColorScheme("dark");
     await shot(plan, "dialog-mixed-narrow-dark");
 
-    const agents = await open("./UpdatesHarness.tsx", { reducedMotion: true, width: 760, height: 380, storage: { locale, updatesVisualFixture: "progress" } });
+    const agents = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "macos", width: 760, height: 380, storage: { locale, updatesVisualFixture: "progress" } });
     await agents.waitFor("id:update-agent-agent-only-codex >> text:Waiting for the package manager");
     await agents.waitFor("id:update-agent-agent-only-claude >> text:Validating the downloaded package");
     await agents.waitFor(`id:update-agent-agent-only-opencode >> text:${locale === "en" ? "The update command exited with code 7." : "更新命令退出，退出码为 7。"}`);
@@ -167,7 +167,7 @@ for (const locale of ["en", "zh-CN"]) {
 
   test(`about keeps a failed check on one line in ${locale}`, async () => {
     const fixture = JSON.stringify({ canSwitchChannel: true, stable: null, nightly: null, checkFailure: { nightly: "releaseNotFound" } });
-    const app = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 820, storage: { locale, "app-updater-fixture": fixture } });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 820, storage: { locale, "app-updater-fixture": fixture } });
     const shot = (name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-about");

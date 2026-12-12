@@ -85,9 +85,10 @@ pub struct Open {
     pub line: usize,
     pub col: usize,
     pub motion: bool,
+    pub platform: bool,
 }
 
-fn names_motion(call: &CallExpression<'_>) -> bool {
+fn names(call: &CallExpression<'_>, option: &str) -> bool {
     let Some(Argument::ObjectExpression(options)) = call.arguments.get(1) else {
         return false;
     };
@@ -95,7 +96,7 @@ fn names_motion(call: &CallExpression<'_>) -> bool {
         ObjectPropertyKind::ObjectProperty(property) => property
             .key
             .static_name()
-            .is_some_and(|name| name == "reducedMotion"),
+            .is_some_and(|name| name == option),
         ObjectPropertyKind::SpreadProperty(_) => false,
     })
 }
@@ -156,7 +157,8 @@ impl<'a> Visit<'a> for Finder<'_> {
             self.found.push(Open {
                 line,
                 col,
-                motion: names_motion(call),
+                motion: names(call, "reducedMotion"),
+                platform: names(call, "platform"),
             });
         }
         walk::walk_call_expression(self, call);
@@ -176,6 +178,7 @@ pub fn check_file(root: &Path, path: &Path) -> Result<Vec<String>> {
         .filter(|open| !open.motion)
         .map(|open| format!("{shown}:{}:{}: pass `reducedMotion` to open() (true, or false in a test that checks motion) so the run does not follow the machine's motion setting", open.line, open.col))
         .collect();
+    problems.extend(found.iter().filter(|open| !open.platform).map(|open| format!("{shown}:{}:{}: pass `platform` to open() (\"macos\", or another desktop or \"web\" for what differs there): without it the headless app runs as iOS, which s1code does not ship", open.line, open.col)));
     if !LIVE_TESTS.contains(&shown.as_str()) && !WEB_FIXTURES.contains(&shown.as_str()) {
         problems.extend(found.iter().map(|open| format!("{shown}:{}:{}: register the live app test in LIVE_TESTS to run it with an isolated daemon", open.line, open.col)));
     }

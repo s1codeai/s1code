@@ -4808,3 +4808,63 @@ dependencies = [
  "cc",
  "pkg-config",
 ]
+
+[[patch.unused]]
+name = "nsh-base"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+
+[[patch.unused]]
+name = "nsh-bundler"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+
+[[patch.unused]]
+name = "nsh-core"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+
+[[patch.unused]]
+name = "nsh-dev"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+
+[[patch.unused]]
+name = "nsh-engine"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+
+[[patch.unused]]
+name = "nsh-gpu"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+
+[[patch.unused]]
+name = "nsh-i18n"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+
+[[patch.unused]]
+name = "nsh-js"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+
+[[patch.unused]]
+name = "nsh-macros"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+
+[[patch.unused]]
+name = "nsh-package"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+
+[[patch.unused]]
+name = "nsh-testing"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+
+[[patch.unused]]
+name = "nsh-updater"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"

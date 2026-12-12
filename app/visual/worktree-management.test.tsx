@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("Worktrees lists linked checkouts and reports why cleanup keeps them", async () => {
-  const app = await open("../App.tsx", { reducedMotion: true, width: 1280, height: 920, storage: { locale: "en", "details-card": "1" } });
+  const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 920, storage: { locale: "en", "details-card": "1" } });
   await app.waitFor("id:sidebar-low-disk", { timeout: 20000 });
   await app.screenshot("app/shots/worktree-low-disk-en.png");
   await app.press("id:nav-new");
@@ -62,7 +62,7 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
 
 
 test("the Worktrees storage overview and workspace preview in zh-CN", async () => {
-  const app = await open("../App.tsx", { reducedMotion: true, width: 1280, height: 920, storage: { locale: "zh-CN" } });
+  const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 920, storage: { locale: "zh-CN" } });
   await app.waitFor("id:sidebar-low-disk", { timeout: 20000 });
   await app.screenshot("app/shots/worktree-low-disk-zh-CN.png");
   await app.press("id:sidebar-low-disk");

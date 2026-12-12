@@ -69,7 +69,7 @@ function ScopeMenu(props: { retry: () => void }) {
   const turns = () => panelTurns();
   const commits = () => history()?.commits ?? [];
   return (
-    <Menu label={t("diff.scope.label")} width="narrow" testID="diff-scope" trigger={<MenuTrigger variant="toolbar" label={scopeLabel()} testID="diff-scope-trigger" />}>
+    <Menu label={t("diff.scope.label")} width="narrow" trigger={<MenuTrigger variant="toolbar" label={scopeLabel()} testID="diff-scope-trigger" />}>
       <MenuItem label={t("diff.scope.base")} checkable checked={scope() === "base"} testID="diff-scope-base" onSelect={() => requestDiffScope("base")} />
       <MenuItem label={t("diff.scope.uncommitted")} checkable checked={scope() === "uncommitted"} testID="diff-scope-uncommitted" onSelect={() => requestDiffScope("uncommitted")} />
       <MenuItem label={t("diff.scope.latestTurn")} checkable checked={scope() === "turn" && turnId() === null} testID="diff-scope-turn" onSelect={() => requestDiffScope("turn")} />
@@ -129,7 +129,7 @@ function BaseMenu(props: { thread: ThreadView; retry: () => void }) {
   };
   return (
     <View class="min-w-0 shrink flex-row items-center">
-      <Menu label={t("diff.base")} width="narrow" testID="diff-base" trigger={<MenuTrigger variant="toolbar" leading={<Txt size="small" tone="4">{t("diff.against")}</Txt>} label={current() || t("diff.auto")} testID="diff-base-trigger" />}>
+      <Menu label={t("diff.base")} width="narrow" trigger={<MenuTrigger variant="toolbar" leading={<Txt size="small" tone="4">{t("diff.against")}</Txt>} label={current() || t("diff.auto")} testID="diff-base-trigger" />}>
         <MenuItem label={t("diff.auto")} description={refs()?.defaultBase ?? undefined} checkable checked={baseFor(props.thread) === undefined} onSelect={() => choose(null)} />
         <If when={refs()?.error}>
           <MenuItem label={t("diff.retryRefs")} onSelect={props.retry} />
@@ -210,7 +210,7 @@ function DiffControls(props: { narrow: boolean; layout: DiffCommand[]; buttons: 
         </Each>
       </View>
     }>
-      <Menu label={t("diff.options")} align="end" testID="diff-options"
+      <Menu label={t("diff.options")} align="end"
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("diff.options")} testID="diff-options-trigger" />}>
         <MenuNote text={t("diff.layout")} />
         <DiffMenuItems items={props.layout} />

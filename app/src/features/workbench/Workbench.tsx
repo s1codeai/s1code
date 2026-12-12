@@ -7,7 +7,7 @@ import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
-import { columnWidth, composerOverhang, isNarrow, readingGutter } from "../../ui/layout";
+import { columnWidth, composerGutter, isNarrow, readingPane } from "../../ui/layout";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { PanelTab } from "../../ui/PanelTab";
 import { Pressable } from "../../ui/Pressable";
@@ -207,7 +207,6 @@ function Strip() {
           <Menu
             label={t("workbench.openPanel")}
             width="narrow"
-            testID="workbench-add"
             trigger={<MenuIconTrigger icon="plus" size={26} testID="workbench-add-trigger" />}
           >
             <LaunchItems testPrefix="add" />
@@ -267,14 +266,12 @@ function Launcher() {
 }
 
 function SideChat(props: { pane: ChatPane }) {
-  const gutter = signal(21);
   const thread = () => paneThread(props.pane);
   return (
     <ThreadScopeContext.Provider value={sideScope}>
       <View
         testID="side-chat"
-        class="h-full min-h-0 min-w-0 flex-1 flex-col bg-background"
-        onLayout={({ bounds }) => gutter.set(readingGutter(bounds.size.width))}
+        class={`h-full min-h-0 min-w-0 flex-1 flex-col bg-background ${readingPane}`}
       >
         <PanelBar>
           <Txt size="small" tone="2" lines={1} grow testID="side-chat-title">
@@ -311,11 +308,8 @@ function SideChat(props: { pane: ChatPane }) {
             <View class="h-px flex-1 bg-line-1" />
           </View>
         </If>
-        <Conversation gutter={gutter()} />
-        <View
-          class="w-full shrink-0 self-center pb-3"
-          style={{ maxWidth: columnWidth, paddingHorizontal: Math.max(8, gutter() - composerOverhang) }}
-        >
+        <Conversation />
+        <View class={`w-full shrink-0 self-center pb-3 ${composerGutter}`} style={{ maxWidth: columnWidth }}>
           <Composer />
         </View>
       </View>

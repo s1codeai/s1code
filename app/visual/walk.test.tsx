@@ -9,7 +9,7 @@ const compact: Size = { width: 760, height: 800 };
 const narrow: Size = { width: 400, height: 820 };
 
 async function settle(size: Size, storage: Record<string, string>) {
-  const app = await open("../App.tsx", { reducedMotion: true, ...size, storage });
+  const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", ...size, storage });
   await app.setViewport(size.width, size.height);
   await app.wait(400);
   return app;

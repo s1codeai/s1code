@@ -57,7 +57,7 @@ function Ring(props: { usage: ContextUsage; identity: unknown }) {
   );
 }
 
-export function ContextRing() {
+export function ContextRing(props: { lift: () => number }) {
   const scope = ThreadScopeContext();
   const usage = () => contextUsage(scope.turns(), scope.threadId());
   const label = () => {
@@ -83,6 +83,7 @@ export function ContextRing() {
         label={label()}
         testID={scopedTestId(scope, "context-ring")}
         cardID={scopedTestId(scope, "usage-tip")}
+        offset={props.lift()}
         trigger={
           <View class="size-6 items-center justify-center">
             <Ring usage={usage() ?? { used: 0, max: null }} identity={scope.threadId()} />

@@ -65,11 +65,13 @@
 | 页面没更新 | 刷新浏览器；还不行就 `./scripts/dev.sh restart` |
 | 改了 `locales/app.yml` 没刷新 | NSH 的限制：随便保存一个 TSX 文件，或 `./scripts/dev.sh restart` |
 | 日志里出现另一个 `open in a browser` 地址 | 那是 NSH 的内部端口，连不上 Daemon，忽略它 |
+| 原生窗口顶部出现 `Update ready · Reload` | NSH 0.9.0 起桌面宿主不再每次保存都重载：点它或按 `⌘R` 应用最新构建。Web 预览仍然即存即更新 |
+| cargo 提示 `patch ... was not used in the crate graph` | 预期内的提示，来自根 `.cargo/config.toml` 里把 `nsh-testing` 及其依赖的 NSH crate 指向 `v0.9.0` tag 的补丁，原因与移除时机见 [DEVELOPMENT.md](./DEVELOPMENT.md) §5.1 |
 
 
 ## 发布
 
-`release.yml` 在推送 `vX.Y.Z` 标签时发布稳定版（标签版本必须与 `Cargo.toml` 和 `app/nsh.json` 一致），在默认分支每日定时或手动触发时发布 `X.Y.Z-nightly.YYYYMMDD.N` 预发行版；定时触发时若自上一个夜间版以来没有新提交则跳过，发布后只保留最近三个夜间版。两个通道都使用各自的 `v<版本>` 标签，应用用 `nsh 0.8.1` 的 `source: "runtime"` 读取所选通道的签名清单。发布不重跑测试：开始构建前等待这个提交在 `ci.yml` 上的运行，没有成功的就不发。
+`release.yml` 在推送 `vX.Y.Z` 标签时发布稳定版（标签版本必须与 `Cargo.toml` 和 `app/nsh.json` 一致），在默认分支每日定时或手动触发时发布 `X.Y.Z-nightly.YYYYMMDD.N` 预发行版；定时触发时若自上一个夜间版以来没有新提交则跳过，发布后只保留最近三个夜间版。两个通道都使用各自的 `v<版本>` 标签，应用用 `nsh 0.9.0` 的 `source: "runtime"` 读取所选通道的签名清单。发布不重跑测试：开始构建前等待这个提交在 `ci.yml` 上的运行，没有成功的就不发。
 
 `main` 上的版本号始终是下一个要发的正式版。发完 `vX.Y.Z` 立刻把 `main` 升到 `X.Y.(Z+1)`，此后的夜间版都叫 `X.Y.(Z+1)-nightly.*`，排在已发布的正式版之后；想发正式版时直接推 `vX.Y.(Z+1)` 标签，不用再改版本号。忘了升版本时，夜间版不比最新正式版新，`release.yml` 会直接失败并提示升版本，而不是发出一个用户收不到的夜间版。OTA 与基准版本比对原生代码时忽略只改版本号的行，所以升版本不影响在已发布版本上推 OTA。
 
@@ -104,7 +106,7 @@ Apple 签名与公证（`release.yml` 必需，缺任何一项直接失败）：
 
 ### 应用更新签名
 
-在受控机器上用 `nsh 0.8.1` 生成三套密钥。用离线的 `root.secret` 为 `release.pub` 签发允许发布 `dev.s1code.app` 的证书，证书到期前重新签发。
+在受控机器上用 `nsh 0.9.0` 生成三套密钥。用离线的 `root.secret` 为 `release.pub` 签发允许发布 `dev.s1code.app` 的证书，证书到期前重新签发。
 
 ```bash
 mkdir -p keys

@@ -26,7 +26,6 @@ const showOrder: ShowCount[] = ["five", "ten", "all"];
 export function OptionsMenu() {
   return (
     <Menu
-      testID="sidebar-options"
       label={t("sidebar.options")}
       align="start"
       width="default"

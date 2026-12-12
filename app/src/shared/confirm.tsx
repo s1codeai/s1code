@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
-import { MiddleTxt, Txt } from "../ui/Txt";
+import { Txt } from "../ui/Txt";
 
 export type ConfirmRequest = {
   title: string;
@@ -81,7 +81,7 @@ export function ConfirmHost() {
               <If when={request().target.icon === "folder"} else={
                 <Txt testID="confirm-target" weight="medium" lines={2} shrink>{request().target.name}</Txt>
               }>
-                <MiddleTxt testID="confirm-target" weight="medium" grow value={request().target.name} />
+                <Txt testID="confirm-target" weight="medium" grow lines={1} middle>{request().target.name}</Txt>
               </If>
             </View>
             <Txt testID="confirm-consequence" tone="2">{request().body}</Txt>

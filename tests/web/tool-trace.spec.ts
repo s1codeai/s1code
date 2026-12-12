@@ -82,7 +82,7 @@ for (const locale of ["en", "zh-CN"]) {
       await expect.soft(images.nth(index)).toHaveAccessibleName(locale === "en" ? `Tool output image ${index + 1}` : `工具输出图片 ${index + 1}`);
     }
     await compare.click();
-    const lookup = page.getByRole("button", { name: /docs\/lookup/ }).last();
+    const lookup = page.getByRole("button", { name: /docs\/lookup parser references/ });
     await expect(lookup).toBeVisible();
     await lookup.click();
     await expect(page.getByText("Two matches", { exact: false }).filter({ visible: true }).last()).toBeVisible();

@@ -21,6 +21,7 @@ export type ListItemProps = {
   leading?: JSX.Element;
   description?: JSX.Element;
   accessory?: JSX.Element;
+  focusable?: boolean;
   trailing?: JSX.Element;
   actions?: JSX.Element;
   actionsPinned?: boolean;
@@ -73,6 +74,7 @@ function ListButton(props: ListItemProps) {
       testID={props.testID}
       disabled={props.disabled}
       selected={props.selected}
+      focusable={props.focusable}
       accessibilityLabel={props.label}
       tooltip={props.tooltip}
       onPress={props.onPress}

@@ -73,7 +73,7 @@ test("the right panel in zh-CN at a compact width", async () => {
   await capture(app, "zh-02-launcher");
 }, 60000);
 
-const selectionFrame = { width: 1280, height: 800, platform: "macos" as const };
+const selectionFrame = { width: 1280, height: 800 };
 const parser = "src/parser.rs";
 
 async function openParser(app: Awaited<ReturnType<typeof open>>) {
@@ -100,7 +100,7 @@ async function selectParser(app: Awaited<ReturnType<typeof open>>, locale: strin
 
 for (const locale of ["en", "zh-CN"]) {
   test(`M12 file selection and context chips in ${locale}`, async () => {
-    const app = await open("../App.tsx", { reducedMotion: true, ...selectionFrame, storage: { theme: "light", locale } });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", ...selectionFrame, storage: { theme: "light", locale } });
     const chip = locale === "en" ? "parser.rs L1 to L2" : "parser.rs L1 至 L2";
     await openParser(app);
     await selectParser(app, locale);
@@ -127,7 +127,7 @@ for (const locale of ["en", "zh-CN"]) {
   }, 60000);
 
   test(`M12 diff selection in ${locale}`, async () => {
-    const app = await open("../App.tsx", { reducedMotion: true, ...selectionFrame, storage: { theme: "light", locale } });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", ...selectionFrame, storage: { theme: "light", locale } });
     await app.waitFor("id:worked", { timeout: 10000 });
     await app.keyboard.press("mod+shift+d");
     await app.waitFor("id:workbench-diff");
@@ -144,7 +144,7 @@ for (const locale of ["en", "zh-CN"]) {
   }, 60000);
 
   test(`M12 terminal selection in ${locale}`, async () => {
-    const app = await open("../App.tsx", { reducedMotion: true, ...selectionFrame, storage: { theme: "light", locale } });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", ...selectionFrame, storage: { theme: "light", locale } });
     await app.waitFor("id:worked", { timeout: 10000 });
     await app.keyboard.press("mod+j");
     await app.waitFor("id:terminal-view");

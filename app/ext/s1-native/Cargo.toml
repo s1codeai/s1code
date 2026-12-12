@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
-nsh-core = "=0.8.1"
+nsh-core = "=0.9.0"
 s1-client-core = { path = "../../../crates/s1-client-core", features = ["remote"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 futures = "0.3"

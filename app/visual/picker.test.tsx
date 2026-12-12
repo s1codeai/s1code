@@ -18,7 +18,7 @@ for (const locale of ["en", "zh-CN"]) {
   for (const theme of ["light", "dark"]) {
     for (const size of sizes) {
       test(`picker ${locale} ${theme} ${size.tier}`, async () => {
-        const app = await open("../App.tsx", { reducedMotion: true, width: size.width, height: size.height, storage: { locale, theme } });
+        const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: size.width, height: size.height, storage: { locale, theme } });
         await app.setViewport(size.width, size.height);
         await app.waitFor("id:agent-menu", { timeout: 10000 });
         await app.press("id:agent-menu");
@@ -40,7 +40,7 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 test("composer mention", async () => {
-  const app = await open("../App.tsx", { reducedMotion: true, width: 1000, height: 640, storage: {} });
+  const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 640, storage: {} });
   await app.setViewport(1280, 820);
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.type("id:composer-input", "Hand this to @tools-rich");
@@ -53,7 +53,7 @@ test("composer mention", async () => {
 }, 60000);
 
 test("Claude exposes older models by scrolling and by their original IDs", async () => {
-  const app = await open("../App.tsx", { reducedMotion: true, storage: { locale: "zh-CN", theme: "light" } });
+  const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", storage: { locale: "zh-CN", theme: "light" } });
   await app.setViewport(1280, 820);
   await app.waitFor("id:agent-menu", { timeout: 10000 });
   await app.press("id:agent-menu");
@@ -130,7 +130,7 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 test("Claude restores its model and reasoning after a Codex round trip", async () => {
-  const app = await open("../App.tsx", { reducedMotion: true, width: 1000, height: 640, storage: { locale: "en" } });
+  const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 640, storage: { locale: "en" } });
   await app.setViewport(1280, 820);
   await app.waitFor("id:agent-menu", { timeout: 10000 });
   await app.waitUntil(() => app.enabled("id:nav-new"));

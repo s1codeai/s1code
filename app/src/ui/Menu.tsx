@@ -1,4 +1,4 @@
-import { context, signal, View, type JSX } from "nsh";
+import { context, signal, View, type JSX, type Signal } from "nsh";
 import {
   Button as BaseButton,
   ContextMenu as BaseContextMenu,
@@ -10,16 +10,22 @@ import {
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow, popupMargin } from "./layout";
-import { Sheet } from "./Sheet";
 import { boxSize, classes, focusRing, floating } from "./styles";
 import { ease } from "./motion";
 import { Tip } from "./Tip";
+import { DialogToasts } from "./Toast";
 import { Txt } from "./Txt";
 import { noteInput } from "../lib/input";
 
-type Presentation = { sheet: boolean; close: () => void };
+const SheetContext = context<() => boolean>(() => false);
+const DrilledContext = context<Signal<boolean> | null>(null);
 
-const MenuContext = context<Presentation>({ sheet: false, close: () => {} });
+function coveredBySubmenu(): () => boolean {
+  const sheet = SheetContext();
+  const drilled = DrilledContext();
+  return () => sheet() && drilled?.() === true;
+}
+
 const TriggerContext = context<{ label?: string; open: () => boolean }>({ open: () => false });
 
 export type MenuProps = {
@@ -28,57 +34,54 @@ export type MenuProps = {
   align?: "start" | "end";
   placement?: "top" | "bottom";
   width?: "default" | "wide" | "narrow" | "details";
-  hitSlop?: number;
   onOpenChange?: (open: boolean) => void;
-  testID?: string;
   children: JSX.Element;
 };
 
+const popupLook = `rounded-(--radius-menu) ${floating} p-[5px] shadow-lg transition ${ease.snap}`;
+const sheetLook = "max-h-[80%] rounded-t-[18px] border-t border-line-1 bg-raised px-2 pb-4 shadow-xl";
+
 export function Menu(props: MenuProps) {
   const open = signal(false);
-  const changeOpen = (next: boolean) => {
-    open.set(next);
-    props.onOpenChange?.(next);
-  };
+  const drilled = signal(false);
+  const sheet = () => isNarrow();
   return (
     <TriggerContext.Provider value={{ label: props.label, open }}>
-      <If
-        when={isNarrow()}
-        else={
-          <BaseMenu
-            onOpenChange={(event) => changeOpen(event.open)}
-            offset={6}
-            margin={popupMargin()}
-            align={props.align ?? "start"}
-            placement={props.placement ?? "bottom"}
-            trigger={props.trigger}
-            popupClass={`rounded-(--radius-menu) ${floating} p-[5px] shadow-lg transition ${ease.snap}`}
-            popupStartingClass="opacity-0 scale-[0.97]"
-            popupEndingClass="opacity-0 scale-[0.99]"
-            backdropClass="bg-scrim"
-          >
+      <BaseMenu
+        presentation={sheet() ? "sheet" : "popover"}
+        onOpenChange={(event) => {
+          open.set(event.open);
+          if (!event.open) drilled.set(false);
+          props.onOpenChange?.(event.open);
+        }}
+        offset={6}
+        margin={popupMargin()}
+        align={props.align ?? "start"}
+        placement={props.placement ?? "bottom"}
+        trigger={props.trigger}
+        popupClass={sheet() ? sheetLook : popupLook}
+        popupStartingClass="opacity-0 scale-[0.97]"
+        popupEndingClass="opacity-0 scale-[0.99]"
+        backdropClass="bg-scrim"
+        grabber
+        grabberClass="mx-auto mt-2 mb-1 h-1 w-[34px] rounded-full bg-line-2"
+      >
+        <SheetContext.Provider value={sheet}>
+          <DrilledContext.Provider value={drilled}>
             <View
               classList={{
-                "w-[286px]": props.width === undefined || props.width === "default",
-                "w-[330px]": props.width === "wide",
-                "w-[220px]": props.width === "narrow",
-                "w-[272px]": props.width === "details",
+                "w-[286px]": !sheet() && (props.width === undefined || props.width === "default"),
+                "w-[330px]": !sheet() && props.width === "wide",
+                "w-[220px]": !sheet() && props.width === "narrow",
+                "w-[272px]": !sheet() && props.width === "details",
               }}
             >
               {props.children}
             </View>
-          </BaseMenu>
-        }
-      >
-        <BaseButton testID={props.testID} accessibilityLabel={props.label} hitSlop={props.hitSlop} onPress={() => changeOpen(true)} class={`cursor-pointer rounded-full ${focusRing}`}>
-          {props.trigger}
-        </BaseButton>
-        <Sheet open={open()} label={props.label} onOpenChange={changeOpen}>
-          <MenuContext.Provider value={{ sheet: true, close: () => changeOpen(false) }}>
-            <View class="px-2">{props.children}</View>
-          </MenuContext.Provider>
-        </Sheet>
-      </If>
+          </DrilledContext.Provider>
+          <If when={sheet()}><DialogToasts /></If>
+        </SheetContext.Provider>
+      </BaseMenu>
     </TriggerContext.Provider>
   );
 }
@@ -103,10 +106,10 @@ export function ContextMenu(props: ContextMenuProps) {
           open.set(event.open);
           props.onOpenChange?.(event.open);
         }}
-        popupClass={`rounded-(--radius-menu) ${floating} p-[5px] shadow-lg transition ${ease.snap}`}
+        presentation="popover"
+        popupClass={popupLook}
         popupStartingClass="opacity-0 scale-[0.97]"
         popupEndingClass="opacity-0 scale-[0.99]"
-        backdropClass="bg-scrim"
       >
         <View class="w-[200px]">{props.children}</View>
       </BaseContextMenu>
@@ -204,6 +207,7 @@ export type MenuIconTriggerProps = {
   label?: string;
   description?: string;
   tooltip?: JSX.Element;
+  hitSlop?: number;
   testID?: string;
 };
 
@@ -228,6 +232,7 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
       accessibilityLabel={label()}
       tooltip={tip()}
       accessibilityDescription={props.description}
+      hitSlop={props.hitSlop}
       class={classes("group shrink-0 items-center justify-center", boxSize[props.size ?? 28], iconTriggerLooks[variant()])}
       classList={{ "bg-surface-2": variant() === "plain" && props.active === true }}
     >
@@ -294,66 +299,45 @@ function ItemBody(props: MenuItemProps) {
 }
 
 export function MenuItem(props: MenuItemProps) {
-  const presentation = MenuContext();
+  const sheet = SheetContext();
   const role = () => {
     if (props.checkable === "multiple") return "menuitemcheckbox";
     return props.checkable ? "menuitemradio" : "menuitem";
   };
   return (
-    <If
-      when={presentation.sheet}
-      else={
-        <BaseMenuItem
-          testID={props.testID}
-          checked={props.checkable ? props.checked === true : undefined}
-          role={role()}
-          disabled={props.disabled}
-          closeOnSelect={props.closeOnSelect}
-          onSelect={() => {
-            noteInput();
-            props.onSelect?.();
-          }}
-          accessibilityLabel={props.label}
-          accessibilityDescription={props.description}
-          indicatorClass="hidden"
-          class="group flex-row items-start gap-2 rounded-(--radius-row) px-[9px] py-1.5 hover:bg-surface-2 focus:bg-surface-2 active:bg-surface-3 disabled:opacity-40"
-        >
-          <Lead {...props} />
-          <ItemBody {...props} />
-        </BaseMenuItem>
-      }
+    <BaseMenuItem
+      testID={props.testID}
+      checked={props.checkable ? props.checked === true : undefined}
+      role={role()}
+      disabled={props.disabled}
+      closeOnSelect={props.closeOnSelect}
+      onSelect={() => {
+        noteInput();
+        props.onSelect?.();
+      }}
+      accessibilityLabel={props.label}
+      accessibilityDescription={props.description}
+      indicatorClass="hidden"
+      class="group flex-row gap-2 rounded-(--radius-row) px-[9px] disabled:opacity-40"
+      classList={{
+        "items-start py-1.5 hover:bg-surface-2 focus:bg-surface-2 active:bg-surface-3": !sheet(),
+        [`min-h-11 items-center py-2 active:bg-surface-2 ${focusRing}`]: sheet(),
+      }}
     >
-      <BaseButton
-        testID={props.testID}
-        disabled={props.disabled}
-        selected={props.checked === true}
-        accessibilityLabel={props.label}
-        onPress={() => {
-          noteInput();
-          props.onSelect?.();
-          if (props.checkable !== "multiple" || props.closeOnSelect !== false) presentation.close();
-        }}
-        class={`min-h-11 flex-row items-center gap-2 rounded-(--radius-row) px-[9px] py-2 active:bg-surface-2 ${focusRing} disabled:opacity-40`}
-      >
-        <Lead {...props} />
-        <ItemBody {...props} />
-      </BaseButton>
-    </If>
+      <Lead {...props} />
+      <ItemBody {...props} />
+    </BaseMenuItem>
   );
 }
 
 export function MenuSeparator() {
-  const presentation = MenuContext();
-  return (
-    <If when={presentation.sheet} else={<BaseMenuSeparator class="mx-[9px] my-[5px] h-px bg-line-1" />}>
-      <View class="mx-[9px] my-[5px] h-px bg-line-1" />
-    </If>
-  );
+  return <BaseMenuSeparator class="mx-[9px] my-[5px] h-px bg-line-1" />;
 }
 
 export function MenuNote(props: { text: string; tone?: "3" | "warning"; leading?: JSX.Element; detail?: string; testID?: string }) {
+  const covered = coveredBySubmenu();
   return (
-    <View testID={props.testID} class="flex-row items-center gap-1.5 px-[9px] pt-1.5 pb-1">
+    <View testID={props.testID} class="flex-row items-center gap-1.5 px-[9px] pt-1.5 pb-1" classList={{ hidden: covered() }}>
       <If when={props.leading}>{props.leading}</If>
       <Txt size="small" tone={props.tone ?? "3"} shrink lines={props.tone === "warning" ? undefined : 1}>
         {props.text}
@@ -373,10 +357,15 @@ export type SubMenuProps = {
 };
 
 function SubTrigger(props: SubMenuProps) {
+  const sheet = SheetContext();
   return (
     <View
       testID={props.testID}
-      class="group flex-row items-center gap-2 rounded-(--radius-row) px-[9px] py-1.5 hover:bg-surface-2 focus:bg-surface-2 aria-expanded:bg-surface-2"
+      class="group flex-row items-center gap-2 rounded-(--radius-row) px-[9px]"
+      classList={{
+        "py-1.5 hover:bg-surface-2 focus:bg-surface-2 aria-expanded:bg-surface-2": !sheet(),
+        "min-h-11 py-2 active:bg-surface-2": sheet(),
+      }}
     >
       <If when={props.icon}>
         {(name) => <Icon name={name()} tone="2" />}
@@ -399,26 +388,42 @@ function SubTrigger(props: SubMenuProps) {
   );
 }
 
-export function SubMenu(props: SubMenuProps) {
-  const presentation = MenuContext();
+function SubBack(props: { label: string }) {
   return (
-    <If
-      when={presentation.sheet}
-      else={
-        <BaseSubmenu offset={4} trigger={<SubTrigger {...props} />}>
-          <View class="w-[220px]">{props.children}</View>
-        </BaseSubmenu>
-      }
+    <View class="min-h-11 flex-row items-center gap-2 rounded-(--radius-row) px-[9px] py-2 active:bg-surface-2">
+      <Icon name="chevron-left" size={12} tone="3" />
+      <Txt tone="3" grow lines={1}>
+        {props.label}
+      </Txt>
+    </View>
+  );
+}
+
+export function SubMenu(props: SubMenuProps) {
+  const sheet = SheetContext();
+  const around = DrilledContext();
+  const drilled = signal(false);
+  return (
+    <BaseSubmenu
+      offset={4}
+      trigger={<SubTrigger {...props} />}
+      back={<SubBack label={props.label} />}
+      onOpenChange={(event) => {
+        around?.set(event.open);
+        if (!event.open) drilled.set(false);
+      }}
     >
-      <MenuNote text={props.label} />
-      {props.children}
-    </If>
+      <DrilledContext.Provider value={drilled}>
+        <View classList={{ "w-[220px]": !sheet() }}>{props.children}</View>
+      </DrilledContext.Provider>
+    </BaseSubmenu>
   );
 }
 
 export function MenuHeader(props: { label: string; action?: string; testID?: string; onAction?: () => void }) {
+  const covered = coveredBySubmenu();
   return (
-    <View class="h-7 flex-row items-center pl-[9px] pr-1">
+    <View class="h-7 flex-row items-center pl-[9px] pr-1" classList={{ hidden: covered() }}>
       <Txt size="small" tone="3" grow>
         {props.label}
       </Txt>

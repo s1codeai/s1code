@@ -8,7 +8,7 @@ async function closePicker(app: Awaited<ReturnType<typeof open>>) {
 
 for (const locale of ["en", "zh-CN"]) {
   test(`changing the selected scenario changes the next ordinary message in ${locale}`, async () => {
-    const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, storage: { locale } });
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 800, storage: { locale } });
     await app.waitFor("id:agent-menu");
     await app.press("id:nav-new");
     for (const [model, result] of [["profile", "capabilities"], ["tools-rich", "One command failed."]] as const) {
@@ -27,7 +27,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 for (const locale of ["en", "zh-CN"]) {
   test(`background Details shows the running server output after settlement in ${locale}`, async () => {
-    const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, storage: { locale } });
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 800, storage: { locale } });
     await app.waitFor("id:agent-menu");
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
@@ -47,7 +47,7 @@ for (const locale of ["en", "zh-CN"]) {
   });
 
   test(`rich tool details in ${locale}`, async () => {
-    const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 1000, storage: { locale, theme: "light" } });
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 1000, storage: { locale, theme: "light" } });
     const capture = async (name: string) => {
       try {
         await app.screenshot(`app/shots/tools-rich-${locale}-${name}.png`);

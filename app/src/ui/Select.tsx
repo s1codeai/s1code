@@ -42,7 +42,6 @@ export function Select<V extends string>(props: SelectProps<V>) {
   return (
     <If when={!props.disabled} else={<SelectTrigger text={current()?.label ?? ""} leading={current()?.leading} testID={props.testID} disabled />}>
       <Menu
-        testID={props.testID}
         label={props.label}
         align="end"
         width="narrow"

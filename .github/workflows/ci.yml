@@ -19,7 +19,7 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
   CARGO_NET_RETRY: 10
-  NSH_VERSION: 0.8.1
+  NSH_VERSION: 0.9.0
   WINDOWS_PACKAGES: -p s1-wire -p s1-protocol -p s1-transport -p s1-provider -p s1-client-core -p s1-claude -p s1-codex -p s1-opencode -p s1-acp -p s1-pi -p s1-daemon
 
 jobs:

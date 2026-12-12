@@ -15,7 +15,7 @@ function expectMirroredIcons(app: App) {
 
 test("a saved stable channel still checks on startup and app updates exclude providers", async () => {
   const fixture = JSON.stringify({ stable: { version: "9.1.0" }, downloadFailure: "checksumMismatch" });
-  const app = await open("./App.tsx", { reducedMotion: true, ...size, storage: {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", prefs: JSON.stringify({ updateChannel: "stable" }), "app-updater-fixture": fixture,
   } });
   await app.waitFor("id:sidebar-updates-badge", { timeout: 20000 });
@@ -53,7 +53,7 @@ test("a saved stable channel still checks on startup and app updates exclude pro
 
 test("a failed update keeps its sidebar button clear of the error toast", async () => {
   const fixture = JSON.stringify({ stable: { version: "9.1.0" }, downloadFailure: "checksumMismatch" });
-  const app = await open("./App.tsx", { reducedMotion: true, width: 740, height: 720, storage: {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 740, height: 720, storage: {
     locale: "en", "sidebar.width": "300", "app-updater-fixture": fixture,
   } });
   await app.waitFor("id:sidebar-updates-badge");
@@ -77,7 +77,7 @@ test("a failed update keeps its sidebar button clear of the error toast", async 
 });
 
 test("fleet update entry points install an outdated Fake CLI and recheck the plan", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...size, storage: { locale: "en" } });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: { locale: "en" } });
   await app.waitFor("id:sidebar-updates-badge", { timeout: 20000 });
   expectMirroredIcons(app);
   expect(app.accessibility("id:sidebar-updates")?.label).toBe("Update providers");
@@ -124,7 +124,7 @@ test("fleet update entry points install an outdated Fake CLI and recheck the pla
   const dismissed = app.storage()["update-notice-dismissals"] ?? "";
   expect(dismissed).toContain("1.1.0");
 
-  const reopened = await open("./App.tsx", { reducedMotion: true, ...size, storage: app.storage() });
+  const reopened = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: app.storage() });
   await reopened.waitFor("id:nav-settings");
   await reopened.keyboard.press("mod+k");
   await reopened.waitFor("id:search-dialog");
@@ -137,7 +137,7 @@ test("fleet update entry points install an outdated Fake CLI and recheck the pla
   await reopened.waitFor("id:updates-dialog", { state: "gone" });
   expect(reopened.shows("id:sidebar-updates")).toBe(false);
 
-  const newer = await open("./App.tsx", { reducedMotion: true,
+  const newer = await open("./App.tsx", { reducedMotion: true, platform: "macos",
     ...size,
     storage: { locale: "en", "update-notice-dismissals": dismissed.replace("1.1.0", "1.0.9") },
   });
@@ -177,7 +177,7 @@ test("about page switches update channels, shows localized release notes, and su
     },
     downloadPercent: 60,
   });
-  const app = await open("./App.tsx", { reducedMotion: true,
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos",
     ...size,
     storage: { locale: "en", "app-updater-fixture": fixture },
   });
@@ -209,7 +209,7 @@ test("about page switches update channels, shows localized release notes, and su
 
 test("about keeps one status line when the nightly check fails", async () => {
   const fixture = JSON.stringify({ canSwitchChannel: true, stable: null, nightly: null, checkFailure: { nightly: "releaseNotFound" } });
-  const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 820, storage: { locale: "en", "app-updater-fixture": fixture } });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 820, storage: { locale: "en", "app-updater-fixture": fixture } });
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-update-channel");
@@ -231,7 +231,7 @@ test("about keeps one status line when the nightly check fails", async () => {
 
 test("package builds are distinct from app releases and manual downloads cannot be installed", async () => {
   const fixture = JSON.stringify({ stable: { kind: "package", version: "9.2.0", build: 42 } });
-  const app = await open("./App.tsx", { reducedMotion: true, width: 400, height: 760, storage: {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 400, height: 760, storage: {
     locale: "zh-CN", "app-updater-fixture": fixture,
   } });
   await app.press("id:open-drawer");
@@ -244,7 +244,7 @@ test("package builds are distinct from app releases and manual downloads cannot 
   await app.press("id:updates-dismiss-notice");
   await app.waitFor("id:updates-dialog", { state: "gone" });
   expect(app.storage()["update-notice-dismissals"]).toContain("42");
-  const manual = await open("./App.tsx", { reducedMotion: true, ...size, storage: {
+  const manual = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-updater-fixture": JSON.stringify({ stable: { version: "9.2.0", url: "https://example.com", canInstall: false } }),
   } });
   await manual.waitFor("id:sidebar-updates-badge");
@@ -258,7 +258,7 @@ test("package builds are distinct from app releases and manual downloads cannot 
 }, 45000);
 
 test("the app verifies a restart before reporting success and does not repeat the notice", async () => {
-  const first = await open("./App.tsx", { reducedMotion: true, ...size, storage: {
+  const first = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-upgrade-target": "99.9.9",
   } });
   await first.waitFor("id:toast >> text:s1code restarted without the expected update.");
@@ -266,7 +266,7 @@ test("the app verifies a restart before reporting success and does not repeat th
   await first.press("id:settings-nav-about");
   await first.waitFor("id:about-version");
   const version = first.texts().find((text) => /^\d+\.\d+\.\d+/.test(text));
-  const app = await open("./App.tsx", { reducedMotion: true, ...size, storage: {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-upgrade-target": JSON.stringify({ version, partial: true }),
   } });
   await app.waitFor("id:toast >> text:Some updates failed");

@@ -1,4 +1,4 @@
-import { computed, effect, resource, signal, View, type JSX } from "nsh";
+import { computed, effect, resource, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Swap } from "../../ui/motion";
 import { watch } from "../../lib/reactive";
@@ -13,7 +13,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { Popover } from "../../ui/Popover";
 import { RichEditor, focus, insertContent, type PastedFiles } from "../../ui/RichEditor";
-import { composerInset } from "../../ui/layout";
+import { composerInset, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { modelName } from "../../store/models";
 import { prefs } from "../settings/prefs";
@@ -49,11 +49,9 @@ function PlusButton(props: { testID: string; onReference: () => void; onPickImag
   return (
     <View class="size-6 shrink-0">
       <Menu
-        testID={props.testID}
         label={t("composer.add")}
         placement="top"
-        hitSlop={10}
-        trigger={<MenuIconTrigger icon="plus" size={24} iconSize={14} variant="round" testID={props.testID} />}
+        trigger={<MenuIconTrigger icon="plus" size={24} iconSize={14} variant="round" hitSlop={isNarrow() ? 10 : 0} testID={props.testID} />}
       >
         <MenuItem label={t("composer.addFiles")} disabled={!props.onPickImages} onSelect={() => props.onPickImages?.()} />
         <MenuItem label={t("composer.referenceFile")} onSelect={props.onReference} />
@@ -111,7 +109,7 @@ export function ComposerBar(props: {
   busy?: boolean;
   disabled: boolean;
   autoFocus?: boolean;
-  accessory?: JSX.Element;
+  accessory?: (lift: () => number) => JSX.Element;
   statusLeading?: JSX.Element;
   controlsBelow?: boolean;
   controlsID?: string;
@@ -125,6 +123,7 @@ export function ComposerBar(props: {
   const draftTarget = () => (props.threadId && props.envId ? { envId: props.envId, threadId: props.threadId } : null);
   const stacked = signal(false);
   const highlighted = signal(0);
+  const bar = signal<ViewRef | null>(null);
   const width = signal(0);
   const height = signal(0);
   const lift = () => (props.controlsBelow ? Math.max(8, height() - 16) : 8);
@@ -293,6 +292,7 @@ export function ComposerBar(props: {
   });
   return (
     <View
+      ref={(view) => bar.set(view)}
       class="relative w-full rounded-[21px]"
       classList={{ "ring-2 ring-focus/50": dragging() && attachKey() !== null }}
       onLayout={({ bounds }) => { width.set(bounds.size.width); height.set(bounds.size.height); }}
@@ -300,11 +300,9 @@ export function ComposerBar(props: {
       onFileDragLeave={() => dragging.set(false)}
       onFileDrop={dropFiles}
     >
-      <View class="absolute left-0 top-0">
-        <Popover open={listOpen()} placement="top" trigger={<View class="size-px" />} onOpenChange={(open) => { if (!open) editor.closeList(); }}>
-          <MentionList width={width()} suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
-        </Popover>
-      </View>
+      <Popover open={listOpen()} placement="top" anchor={bar()} onOpenChange={(open) => { if (!open) editor.closeList(); }}>
+        <MentionList width={width()} suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
+      </Popover>
       <Frame kind={tall() ? "composer-stacked" : "composer"} testID={props.barID}>
         <If when={props.attachKey}>
           {(key) => <DraftAttachments envId={props.envId} attachKey={key()} testID={`${props.barID}-attachments`} />}
@@ -364,7 +362,7 @@ export function ComposerBar(props: {
             />
           </If>
           <If when={!props.controlsBelow}>
-            {props.accessory}
+            {props.accessory?.(lift)}
             <View class="min-w-0 shrink">
               {props.picker(picker, lift)}
             </View>
@@ -388,7 +386,7 @@ export function ComposerBar(props: {
           <View class="min-w-0 shrink">
             {props.picker(picker, lift)}
           </View>
-          {props.accessory}
+          {props.accessory?.(lift)}
         </View>
       </If>
     </View>

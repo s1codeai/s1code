@@ -99,7 +99,6 @@ function WorkspaceRow(props: { project: ProjectView }) {
         align="end"
         width="narrow"
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} testID={`workspace-${props.project.projectId}-more`} />}
-        testID={`workspace-${props.project.projectId}-more`}
       >
         <MenuItem label={t("settings.workspace.rename")} disabled={!isOnline(props.project.envId)} onSelect={() => startRename(projectKey(props.project), "settings")} />
         <If when={props.project.envId === LOCAL}>

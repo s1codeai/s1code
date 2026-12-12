@@ -8,7 +8,7 @@ import { Select, type SelectOption } from "../../ui/Select";
 import { SettingRow, type SettingRowProps } from "../../ui/Setting";
 import type { Status } from "../../ui/Status";
 import { Switch } from "../../ui/Switch";
-import { MiddleTxt } from "../../ui/Txt";
+import { Txt } from "../../ui/Txt";
 import { focusOnRequest, targetRow } from "./navigation";
 import { CopyIconButton } from "../../shared/CopyButton";
 
@@ -140,7 +140,7 @@ export function PathRow(props: { entry: SettingEntry; path: string; display?: st
   return (
     <Row dense entry={props.entry} testID={props.testID}>
       <View class="max-w-[340px] shrink">
-        <MiddleTxt size="code" tone="3" shrink value={props.display ?? props.path} />
+        <Txt size="code" tone="3" shrink lines={1} middle>{props.display ?? props.path}</Txt>
       </View>
       <CopyIconButton size={26} iconSize={14} label={t("settings.env.copy")} tip={{ placement: "top" }} text={() => props.path} />
       <If when={props.reveal !== false}>
