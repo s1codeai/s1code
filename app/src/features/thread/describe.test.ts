@@ -56,11 +56,11 @@ test("the recorded ACP edit keeps one identity as its status changes", () => {
 
 test("web search uses search verbs and counts in both locales", () => {
   const web = (action: ItemView["action"], status: ItemView["status"]) => ({
-    kind: "generic", action, status, tool: "web_search", target: "Rust Tokio", preview: "", images: [], webResults: [],
+    kind: "generic", action, status, tool: "web_search", webSearch: true, target: "Rust Tokio", preview: "", images: [], webResults: [],
   } as unknown as ItemView);
   for (const [locale, running, searched, count, fetched] of [
-    ["en", "Searching", "Searched", "Searched 2 times", "Fetched"],
-    ["zh-CN", "正在搜索", "搜索", "搜索 2 次", "获取"],
+    ["en", "Searching", "Searched", "Searched the web 2 times", "Fetched"],
+    ["zh-CN", "正在搜索", "搜索", "搜索网页 2 次", "获取"],
   ] as const) {
     withLocale(locale, () => {
       const search = web("search", "completed");
@@ -95,15 +95,37 @@ test("a move names both files without a zero diff", () => {
   expect(label.removed).toBeUndefined();
 });
 
-test("a long settled summary names the first kinds and counts the rest", () => {
+test("a settled summary prioritizes changes and commands, retaining their order and counting other calls", () => {
   const items = [
-    read("read", "a", "completed"), read("search", "b", "completed"), read("list", "c", "completed"),
-    read("search", "d", "completed"), { kind: "execCommand", status: "completed" } as ItemView,
+    read("read", "a", "completed"), read("search", "b", "completed"), read("read", "a", "completed"),
+    { kind: "execCommand", status: "completed" } as ItemView,
+    { kind: "editDiff", action: "edit", path: "src/a", status: "completed" } as ItemView,
+    { kind: "editDiff", action: "edit", path: "src/a", status: "completed" } as ItemView,
     { kind: "execCommand", status: "completed" } as ItemView,
   ];
-  const label = exploredSummary(items, undefined, true);
-  expect(label.verb.endsWith(t("explore.more.other", { count: 2 }))).toBe(true);
-  expect(label.verb.includes(t("explore.searches.other", { count: 2 }))).toBe(true);
+  expect(exploredSummary(items).verb).toBe("Ran 2 commands, Changed 1 file, 3 more");
+});
+
+test("read and change summaries each count distinct paths and keep anonymous calls", () => {
+  const file = read("read", "src/a", "completed");
+  const change = { kind: "editDiff", action: "create", path: "src/a", status: "completed" } as ItemView;
+  expect(exploredSummary([
+    file, change, file, { ...file, target: "test/a" }, { ...file, target: "" },
+    { ...change, action: "edit" }, { ...change, action: "delete", path: "test/a" },
+  ]).verb).toBe("Read 3 files, Changed 2 files");
+});
+
+test("a live segment keeps the latest success between calls and never animates a failed or waiting action", () => {
+  const running = read("read", "src/a", "running");
+  const last = { kind: "execCommand", itemId: "cmd", command: "cargo test", status: "completed", durationMs: 560 } as ItemView;
+  const items = [{ ...running, status: "completed" } as ItemView, last];
+  expect(exploredSummary(items, undefined, true)).toMatchObject({ verb: "Running", object: "cargo test", live: true, trailer: undefined });
+  expect(exploredSummary([running, last], undefined, true).object).toBe("a");
+  expect(exploredSummary([running, { ...last, status: "pending" }], { itemId: "cmd" } as ApprovalView, true))
+    .toMatchObject({ waiting: true, live: false });
+  expect(exploredSummary([{ ...last, exitCode: 1 }], undefined, true).live).toBe(false);
+  expect(exploredSummary([{ ...last, status: "cancelled" }], undefined, true).live).toBe(false);
+  expect(exploredSummary(items).verb).toBe("Read 1 file, Ran 1 command");
 });
 
 test("thought formatting preserves English briefly and stays concise in zh-CN", () => {
@@ -137,6 +159,8 @@ test("a segment summary leaves thoughts out unless it holds nothing else", () =>
   expect(exploredSummary([thought, thought]).verb).toBe(t("explore.thoughts.other", { count: 2 }));
   const live = exploredSummary([read("read", "a", "completed"), { ...thought, status: "running", text: "Comparing both paths." }]);
   expect(live).toMatchObject({ verb: "Thinking", object: "Comparing both paths.", live: true, expandable: true });
+  const opened = exploredSummary([read("read", "a", "completed"), { ...thought, status: "running", text: "Comparing both paths." }], undefined, true, true);
+  expect(opened).toMatchObject({ verb: "Thinking", object: undefined, live: true });
 });
 
 test("zh-CN trace labels compose full lines cleanly across step kinds", () => {
@@ -175,8 +199,8 @@ test("zh-CN trace labels compose full lines cleanly across step kinds", () => {
       read("list", "src", "completed"),
       { kind: "execCommand", status: "failed" } as ItemView,
       { kind: "delegation", agentId: "fake", target: "Review", taskStatus: "completed" } as ItemView,
-    ], undefined, true);
-    expect(summary.verb).toBe("读取 1 个文件，查看 1 个目录，运行 1 条命令，另有 1 项");
+    ]);
+    expect(summary.verb).toBe("运行 1 条命令，委派 1 个子任务，另有 2 项");
     expect(summary.trailer).toBe("1 项失败");
   });
 });

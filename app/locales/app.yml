@@ -168,10 +168,6 @@ step.thinking:
   en: "Thinking"
   zh-CN: "思考中"
 
-step.working:
-  en: "Working for"
-  zh-CN: "已工作"
-
 step.tasks:
   en: "Tasks %{done}/%{total}"
   zh-CN: "任务 %{done}/%{total}"
@@ -424,6 +420,14 @@ explore.searches.other:
   en: "Searched %{count} times"
   zh-CN: "搜索 %{count} 次"
 
+explore.web.one:
+  en: "Searched the web %{count} time"
+  zh-CN: "搜索网页 %{count} 次"
+
+explore.web.other:
+  en: "Searched the web %{count} times"
+  zh-CN: "搜索网页 %{count} 次"
+
 explore.pages.one:
   en: "Fetched %{count} page"
   zh-CN: "获取 %{count} 个网页"
@@ -441,36 +445,12 @@ explore.lists.other:
   zh-CN: "查看 %{count} 个目录"
 
 explore.edits.one:
-  en: "Edited %{count} file"
-  zh-CN: "编辑 %{count} 个文件"
+  en: "Changed %{count} file"
+  zh-CN: "改动 %{count} 个文件"
 
 explore.edits.other:
-  en: "Edited %{count} files"
-  zh-CN: "编辑 %{count} 个文件"
-
-explore.creates.one:
-  en: "Created %{count} file"
-  zh-CN: "新建 %{count} 个文件"
-
-explore.creates.other:
-  en: "Created %{count} files"
-  zh-CN: "新建 %{count} 个文件"
-
-explore.deletes.one:
-  en: "Deleted %{count} file"
-  zh-CN: "删除 %{count} 个文件"
-
-explore.deletes.other:
-  en: "Deleted %{count} files"
-  zh-CN: "删除 %{count} 个文件"
-
-explore.moves.one:
-  en: "Moved %{count} file"
-  zh-CN: "移动 %{count} 个文件"
-
-explore.moves.other:
-  en: "Moved %{count} files"
-  zh-CN: "移动 %{count} 个文件"
+  en: "Changed %{count} files"
+  zh-CN: "改动 %{count} 个文件"
 
 explore.agents.one:
   en: "Ran %{count} subagent"
@@ -535,10 +515,6 @@ explore.failed.one:
 explore.failed.other:
   en: "%{count} failed"
   zh-CN: "%{count} 项失败"
-
-explore.tools:
-  en: "Tool activity"
-  zh-CN: "工具活动"
 
 explore.more.one:
   en: "%{count} more"

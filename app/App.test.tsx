@@ -43,7 +43,7 @@ test("expanding the turn shows prose between segment summaries, and each summary
   await app.waitFor("text:Read 1 file, Searched 1 time");
   expect(app.count("id:trace-segment")).toBe(2);
   const folded = app.texts();
-  for (const expected of ["Thought", "Tasks 3/3", "Edited 1 file, Ran 1 command"]) {
+  for (const expected of ["Thought", "Tasks 3/3", "Changed 1 file, Ran 1 command"]) {
     expect(folded).toContain(expected);
   }
   expect(folded.some((text) => text.includes("The test expects keys and values to be trimmed"))).toBe(true);
@@ -51,10 +51,11 @@ test("expanding the turn shows prose between segment summaries, and each summary
   await app.press("text:Read 1 file, Searched 1 time");
   await app.waitFor("text:2 matches in 2 files");
   expect(app.texts()).toContain("Searched");
-  await app.press("text:Edited 1 file, Ran 1 command");
+  expect(app.texts()).toContain("Read 1 file, Searched 1 time");
+  await app.press("text:Changed 1 file, Ran 1 command");
   await app.waitFor("text:cargo test");
   const texts = app.texts();
-  for (const expected of ["Edited", "parser.rs", "Ran", "+1", "−1"]) {
+  for (const expected of ["Changed 1 file, Ran 1 command", "Edited", "parser.rs", "Ran", "+1", "−1"]) {
     expect(texts).toContain(expected);
   }
   expect(texts.filter((text) => /^\d+ steps?$/.test(text)).length).toBe(0);
@@ -138,7 +139,7 @@ test("the live conversation is translated", async () => {
   await app.press("id:worked");
   await app.waitFor("text:读取 1 个文件，搜索 1 次");
   await app.press("text:读取 1 个文件，搜索 1 次");
-  await app.press("text:编辑 1 个文件，运行 1 条命令");
+  await app.press("text:改动 1 个文件，运行 1 条命令");
   await app.waitFor("text:2 个文件 2 处匹配");
   for (const expected of ["已思考", "任务 3/3", "编辑", "运行", "2 个文件 2 处匹配"]) {
     expect(app.texts()).toContain(expected);

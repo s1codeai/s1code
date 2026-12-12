@@ -5,7 +5,7 @@ import { rootOf, threadOf } from "../../store/session";
 import { plainContextText } from "../../store/threads";
 import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode, ThreadView } from "../../store/types";
 import { agentName } from "../../shared/names";
-import { failedItem } from "./rows";
+import { canKeepLive, failedItem, isLive } from "./rows";
 import { baseName, relativePath } from "./paths";
 import { s1ToolName, s1ToolText } from "./s1tools";
 
@@ -168,8 +168,8 @@ function planSummary(item: ItemView): string {
     : t("step.tasks", { done, total });
 }
 
-export function describeItem(item: ItemView, approval: ApprovalView | undefined, expanded = false): StepText {
-  const live = item.status === "running" || (item.status === "pending" && !approval);
+export function describeItem(item: ItemView, approval: ApprovalView | undefined, expanded = false, tail = false): StepText {
+  const live = !approval && (isLive(item) || (tail && canKeepLive(item)));
   if (approval && item.kind !== "execCommand") {
     return {
       verb: t("step.awaitingApproval"),
@@ -214,8 +214,8 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         object: editObject(item, expanded),
         trailer: outcome,
         trailerTone: outcomeTone,
-        added: item.status === "completed" && item.action !== "move" ? item.added : undefined,
-        removed: item.action === "create" || item.action === "move" ? undefined : item.removed,
+        added: !live && item.status === "completed" && item.action !== "move" ? item.added : undefined,
+        removed: live || item.action === "create" || item.action === "move" ? undefined : item.removed,
         live,
         expandable: item.hunks.length > 0,
       };
@@ -304,72 +304,85 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
   }
 }
 
-type CountLabel = (count: number) => string;
+type Category = Exclude<ActionCode, "create" | "move" | "delete"> | "web" | "thought" | "plan" | "question" | "system" | "userMsg";
 
-const actionCounts: Record<ActionCode, CountLabel> = {
-  read: (count) => tn("explore.reads", count),
-  search: (count) => tn("explore.searches", count),
-  list: (count) => tn("explore.lists", count),
-  edit: (count) => tn("explore.edits", count),
-  create: (count) => tn("explore.creates", count),
-  delete: (count) => tn("explore.deletes", count),
-  move: (count) => tn("explore.moves", count),
-  execute: (count) => tn("explore.commands", count),
-  delegate: (count) => tn("explore.agents", count),
-  fetch: (count) => tn("explore.pages", count),
-  call: (count) => tn("explore.calls", count),
+const categories: Record<Category, { priority: number; label: (count: number) => string }> = {
+  edit: { priority: 0, label: count => tn("explore.edits", count) },
+  execute: { priority: 0, label: count => tn("explore.commands", count) },
+  delegate: { priority: 0, label: count => tn("explore.agents", count) },
+  read: { priority: 1, label: count => tn("explore.reads", count) },
+  search: { priority: 1, label: count => tn("explore.searches", count) },
+  web: { priority: 1, label: count => tn("explore.web", count) },
+  list: { priority: 1, label: count => tn("explore.lists", count) },
+  fetch: { priority: 1, label: count => tn("explore.pages", count) },
+  call: { priority: 2, label: count => tn("explore.calls", count) },
+  thought: { priority: 2, label: count => tn("explore.thoughts", count) },
+  plan: { priority: 2, label: count => tn("explore.plans", count) },
+  question: { priority: 2, label: count => tn("explore.questions", count) },
+  system: { priority: 2, label: count => tn("explore.events", count) },
+  userMsg: { priority: 2, label: count => tn("explore.messages", count) },
 };
 
-const otherCounts = {
-  thoughts: (count: number) => tn("explore.thoughts", count),
-  plans: (count: number) => tn("explore.plans", count),
-  questions: (count: number) => tn("explore.questions", count),
-  events: (count: number) => tn("explore.events", count),
-  messages: (count: number) => tn("explore.messages", count),
-};
-
-function countLabel(item: ItemView): CountLabel {
+function category(item: ItemView): Category {
   switch (item.kind) {
-    case "thought": return otherCounts.thoughts;
-    case "plan": return otherCounts.plans;
-    case "question": return otherCounts.questions;
-    case "system": return otherCounts.events;
-    case "userMsg": return otherCounts.messages;
-    case "delegation": return actionCounts.delegate;
-    case "execCommand": return actionCounts.execute;
-    default: return actionCounts[item.action ?? "call"];
+    case "thought": case "plan": case "question": case "system": case "userMsg": return item.kind;
+    case "delegation": return "delegate";
+    case "execCommand": return "execute";
+    case "editDiff": return "edit";
+    default: {
+      const action = item.action ?? "call";
+      if (action === "search" && item.webSearch) return "web";
+      return action === "create" || action === "delete" || action === "move" ? "edit" : action;
+    }
   }
 }
 
-const summaryParts = 3;
-
-export function activeItem(items: ItemView[], approval?: ApprovalView, ended = false): ItemView | undefined {
-  const waiting = approval && items.find((item) => item.itemId === approval.itemId);
-  if (waiting || ended) return waiting;
-  return items.findLast((item) => item.kind !== "plan" && (item.status === "running" || item.status === "pending"));
+function actionCount(kind: Category, items: ItemView[]): number {
+  if (kind !== "edit" && kind !== "read") return items.length;
+  const files = new Set<string>();
+  let unnamed = 0;
+  for (const item of items) {
+    const path = item.viewedImage || item.newPath || item.path || (item.target !== item.tool && item.target);
+    if (path) files.add(workspacePath(path));
+    else unnamed++;
+  }
+  return files.size + unnamed;
 }
 
-export function exploredSummary(items: ItemView[], approval?: ApprovalView, ended = false): StepText {
-  const active = activeItem(items, approval, ended);
+export function activeItem(items: ItemView[], approval?: ApprovalView, tail = false): ItemView | undefined {
+  const waiting = approval && items.find((item) => item.itemId === approval.itemId);
+  const last = items.at(-1);
+  return waiting ?? items.findLast(item => item.kind !== "plan" && isLive(item)) ??
+    (tail && canKeepLive(last) ? last : undefined);
+}
+
+export function exploredSummary(items: ItemView[], approval?: ApprovalView, tail = false, open = false): StepText {
+  const active = activeItem(items, approval, tail);
   const waiting = active !== undefined && active.itemId === approval?.itemId;
 
   const failures = items.filter((item) => failedItem(item) ||
     (item.kind === "delegation" && childStatus(item) === "failed")).length;
   const failure = failures ? tn("explore.failed", failures) : undefined;
   if (active) {
-    const label = describeItem(active, waiting ? approval : undefined);
+    const label = describeItem(active, waiting ? approval : undefined, open && active.kind === "thought", tail);
     return { ...label, expandable: true, trailer: failure ?? label.trailer, trailerTone: failure ? "destructive" : label.trailerTone };
   }
   const tools = items.filter((item) => item.kind !== "thought");
-  const counts = new Map<CountLabel, number>();
+  const groups = new Map<Category, ItemView[]>();
   for (const item of tools.length > 0 ? tools : items) {
-    const key = countLabel(item);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    const key = category(item);
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
   }
-  const entries = Array.from(counts);
-  const shown = entries.slice(0, summaryParts);
-  const hidden = entries.slice(summaryParts).reduce((sum, [, count]) => sum + count, 0);
-  const parts = shown.map(([label, count]) => label(count));
+  const ranked = [...groups.keys()].sort((a, b) => categories[a].priority - categories[b].priority);
+  const shown = ranked.slice(0, 2);
+  const parts: string[] = [];
+  let hidden = 0;
+  for (const [key, group] of groups) {
+    if (shown.includes(key)) parts.push(categories[key].label(actionCount(key, group)));
+    else hidden += group.length;
+  }
   if (hidden > 0) parts.push(tn("explore.more", hidden));
   return { verb: joinParts(parts), trailer: failure, trailerTone: failure ? "destructive" : undefined, live: false, expandable: true };
 }

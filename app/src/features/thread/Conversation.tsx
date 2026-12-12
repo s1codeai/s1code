@@ -43,7 +43,7 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
     case "step":
       return <ItemStep itemId={as<"step">().itemId} nested={as<"step">().nested} tail={as<"step">().tail === true} />;
     case "explored":
-      return <ExploredStep rowKey={as<"explored">().key} itemIds={as<"explored">().itemIds} open={as<"explored">().open} tail={as<"explored">().tail === true} />;
+      return <ExploredStep rowKey={as<"explored">().groupKey} itemIds={as<"explored">().itemIds} open={as<"explored">().open} tail={as<"explored">().tail === true} />;
     case "text":
       return <AgentText itemId={as<"text">().itemId} footer={as<"text">().footer} />;
     case "plan":

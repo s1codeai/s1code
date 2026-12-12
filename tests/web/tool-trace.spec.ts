@@ -118,7 +118,11 @@ test("a streaming command stays folded until opened, follows its output, and the
   await expect(running).toHaveAttribute("aria-expanded", "false");
   await expect(output).toHaveCount(0);
   await expect(working).toBeVisible();
-  await expect(working).toContainText("Working for");
+  await expect(working).toContainText(/Working\s*·\s*\d+/);
+  const header = await working.boundingBox();
+  const line = await running.boundingBox();
+  if (!header || !line) throw new Error("Activity is missing");
+  expect(Math.round(line.y - header.y - header.height)).toBe(4);
   await expect(page.getByTestId("conversation").getByText("cargo test", { exact: true }).filter({ visible: true })).toHaveCount(1);
   const original = await running.elementHandle();
   await running.focus();

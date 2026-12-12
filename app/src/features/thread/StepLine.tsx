@@ -11,6 +11,7 @@ import { focusRing } from "../../ui/styles";
 
 export type StepLineProps = {
   text: StepText;
+  active?: boolean;
   open?: boolean;
   revealObject?: boolean;
   icon?: IconName;
@@ -21,6 +22,7 @@ export type StepLineProps = {
 function Line(props: StepLineProps) {
   const open = () => props.open === true;
   const live = computed(() => props.text.live);
+  const active = () => props.active && live();
   const verbTone = () => {
     if (live()) return "1";
     return props.text.waiting ? "warning" : "3";
@@ -41,18 +43,26 @@ function Line(props: StepLineProps) {
       <If when={props.icon}>
         {(icon) => (
           <View class="h-[22px] w-6 shrink-0 items-center justify-center">
-            <If when={props.text.mark === "s1"} else={<Icon name={icon()} size={16} tone="3" />}>
+            <If when={props.text.mark === "s1"} else={
+              <If when={active()} else={<Icon name={icon()} size={16} tone={props.text.waiting ? "warning" : "3"} />}>
+                <Shimmer active value={props.text.verb}>
+                  <View class="flex-row items-center gap-0.5" accessibilityElementsHidden>
+                    <View class="size-[3px] rounded-full bg-fg-1" />
+                    <View class="size-[3px] rounded-full bg-fg-1" />
+                    <View class="size-[3px] rounded-full bg-fg-1" />
+                  </View>
+                </Shimmer>
+              </If>
+            }>
               <ToolMark />
             </If>
           </View>
         )}
       </If>
       <View class="min-w-0 shrink flex-row items-start gap-1.5">
-        <Shimmer active={live()} value={props.text.verb} class={props.text.object ? "shrink-0" : "min-w-0 shrink"}>
-          <Txt size="step" tone={verbTone()} lines={1} shrink={!props.text.object}>
-            {props.text.verb}
-          </Txt>
-        </Shimmer>
+        <Txt size="step" weight={active() ? "medium" : "normal"} tone={verbTone()} lines={1} shrink={!props.text.object}>
+          {props.text.verb}
+        </Txt>
         <If when={props.text.who}>
           {(who) => (
             <Txt size="step" tone="2">
