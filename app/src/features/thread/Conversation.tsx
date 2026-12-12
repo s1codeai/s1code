@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { Pop } from "../../ui/motion";
 import { EdgeFade } from "./EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
-import { columnWidth, isNarrow } from "../../ui/layout";
+import { columnWidth, isNarrow, readingGutter } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { watch } from "../../lib/reactive";
 import { isExpanded, lastToggled } from "./expanded";
@@ -57,20 +57,20 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
   }
 }
 
-function RowView(props: { scope: ThreadScope; row: () => Row; gutter: number; fresh: (key: string) => boolean }) {
+function RowView(props: { scope: ThreadScope; row: () => Row; fresh: (key: string) => boolean }) {
   const kind = computed<Row["kind"]>((previous) => props.row()?.kind ?? previous ?? "working");
   const gap = computed<Gap>((previous) => props.row()?.gap ?? previous ?? 0);
   return (
     <View
-      class="w-full self-center"
-      style={{ maxWidth: columnWidth, paddingHorizontal: props.gutter, paddingTop: gap() }}
+      class={`w-full self-center ${readingGutter}`}
+      style={{ maxWidth: columnWidth, paddingTop: gap() }}
     >
       {() => rowBody(props.scope, kind(), props.row, props.fresh)}
     </View>
   );
 }
 
-export function Conversation(props: { gutter: number }) {
+export function Conversation() {
   const scope = ThreadScopeContext();
   let activeTurnId: string | undefined;
   const rows = computed(() => {
@@ -203,11 +203,11 @@ export function Conversation(props: { gutter: number }) {
         contentClass="pt-4 pb-6"
         class="flex-1"
       >
-        {(row) => <RowView scope={scope} row={row} gutter={props.gutter} fresh={fresh} />}
+        {(row) => <RowView scope={scope} row={row} fresh={fresh} />}
       </List>
       <EdgeFade edge="top" visible={above()} testID={scopedTestId(scope, "fade-top")} />
       <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
-      <If when={scope.role === "main" && !isNarrow() && props.gutter >= 24}>
+      <If when={scope.role === "main" && !isNarrow()}>
         <NavRail anchors={anchors()} active={activeAnchor(anchors(), visible().first, visible().last)} onJump={jump} />
       </If>
       <If when={away()}>

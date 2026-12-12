@@ -568,8 +568,8 @@ const HOMES: &[Home] = &[
         scan: APP,
         extensions: TSX,
         code: Code::All,
-        homes: &["app/src/ui/Tip.tsx"],
-        fix: "use Tip or HoverCard from app/src/ui/Tip.tsx",
+        homes: &["app/src/ui/Tip.tsx", "app/src/ui/InteractiveHoverCard.tsx"],
+        fix: "use Tip or HoverCard from app/src/ui/Tip.tsx, or InteractiveHoverCard for a card the pointer and keyboard can enter",
     },
     Home {
         name: "status-line",

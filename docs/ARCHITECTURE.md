@@ -489,13 +489,13 @@ lib（只依赖 nsh）在最底层，各层都可引用
 
 ### 13.2 桥接契约
 
-`s1-native` 是一个 nshm 模块，对 TSX 暴露状态与动作两类接口（具体导出函数见 `app/ext/s1-native/src/client.rs`）。NSH 0.7.2 可用的原语是 `#[module]` 函数（同步或返回 Promise）与 `Callback<T>` 参数；文档里「Rust 返回 Signal、TSX 得到只读 Accessor」的写法在 0.7.2 编译不过，因此状态读取采用「同步快照 + 变更监听」：
+`s1-native` 是一个 nshm 模块，对 TSX 暴露状态与动作两类接口（具体导出函数见 `app/ext/s1-native/src/client.rs`）。桥接用的原语是 `#[module]` 函数（同步或返回 Promise）与 `Callback<T>` 参数，状态读取采用「同步快照 + 变更监听」：
 
 - **环境与列表状态**：启动时取一次快照，之后由 Rust 在变更时推送（环境、工作区、Thread 摘要、Agent、待审批、设置等），每个订阅返回 `Stop` 句柄并随 owner 自动释放。
 - **Thread 条目按需订阅**：条目分两级订阅。一级只推某 Thread 的条目 id 列表（增删时变化）；二级推单个条目的 `ItemUpdate`（`full` 或 `append`），一批更新里某条目只有文字追加时只传追加的片段，其他变化（新建、状态或字段变化、结束、重连补齐）才推整条，避免高频全量穿过桥接。某 Thread 的首个条目列表监听触发向 Daemon 订阅，最后一个停止时退订；再次订阅带上已知 `seq` 补齐缺失事件。
 - **动作**：改变状态的动作在 TSX 侧都是 Promise，以 `{ ok, code, id }` 报告结果，失败只给错误码，不返回自然语言错误句。`code` 的类型是 `s1-native` 的 `FailureCode`（`PropEnum`，TSX 里是字符串联合）：协议的 `ErrorCode` 经穷举的 `From` 映射进来，界面用 `Record<FailureCode, …>` 为每个码选文案，新增码时 Rust 编译与 `nsh check` 都会要求补齐两端。视图字段与动作参数里的状态、类别、动作与权限档位也用同样的 `PropEnum`（多数由 `codes.rs` 从协议枚举生成，双向穷举映射），TSX 不经手协议字符串，未知值在桥接边界就被拒绝。线程状态由 `s1-client-core` 统一给出：已知轮次全部结束而环境流的状态更新未到时，按最后一轮的结束原因给出落定状态，界面不自行推断。`revealPath` 这类本机系统操作同步返回是否成功，`pickFolder`、`daemonInfo` 这类查询返回值或空。
 
-TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store/` 把快照与推送镜像成 TSX signal，对 `features` 只导出读取函数与动作；日后升级到带 Rust Accessor 的 NSH 版本时只改 `src/store`。
+TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store/` 把快照与推送镜像成 TSX signal，对 `features` 只导出读取函数与动作。NSH 0.8 起 `#[module]` 函数可以直接返回 `Signal` 或 `Memo`、TSX 得到受跟踪的 `Accessor`；这套桥接是在 0.7.2 上定型的，尚未迁移。迁移要让 `s1-native` 为每份状态持有 NSH 信号，并重新核对订阅的释放与重连补齐，是单独的一项工作，届时 TSX 侧只改 `src/store`。
 
 ### 13.3 线程模型
 
@@ -524,7 +524,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 - 文案在 `app/locales/app.yml`（rust-i18n 格式，每个键同时列出 `en` 与 `zh-CN`），用 `nsh/i18n` 的 `t(key, params)` 取用。`t` 是响应式的，必须在显示处调用，不能提前存进常量。
 - 默认语言：NSH 默认跟随系统语言，本项目启动时同步 `setLocale("en")`，再异步读保存的选择覆盖。测试因此用 `storage: { locale: "zh-CN" }` 预置中文，`locale` 选项会被启动时的 `en` 覆盖。
 - 回退：键在当前语言缺失时回退到 `en`；`en` 也没有时界面显示 `<语言>.<键>`，缺口一眼可见。
-- NSH 没有复数规则与相对时间格式化：需要区分数量的键拆成 `.one` 与 `.other`，时长与相对时间由 `app/src/i18n` 用文案键拼出。
+- NSH 没有 `Intl.PluralRules`：需要区分数量的键拆成 `.one` 与 `.other`。时长与相对时间是本项目自己的紧凑写法（如 `4m`），由 `app/src/i18n` 用文案键拼出，不用 `Intl.RelativeTimeFormat` 的完整句式；数字与日期用 `Intl`。
 - 来自 Rust 与 Daemon 的一切面向用户的信息都是代码加参数，翻译只发生在 TSX。
 
 ### 13.8 系统集成
@@ -543,7 +543,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 
 | 风险 | 影响 | 应对 |
 | :--- | :--- | :--- |
-| NSH 很新（v0.7） | 桥接、虚拟列表、输入法、Diff 等可能有未知问题 | 关键组件已在 0.7.2 实测；状态全在 Rust，视图层可整体更换；备选依次为 NSH 纯 Rust 模板、GPUI |
+| NSH 很新（v0.9） | 桥接、虚拟列表、输入法、Diff 等可能有未知问题；小版本之间会改行为 | 版本钉死，升级时跑全量无头测试并复核本项目绕开的限制；状态全在 Rust，视图层可整体更换；备选依次为 NSH 纯 Rust 模板、GPUI |
 | Claude / Codex CLI 协议变化 | 字段改名、新增请求类型 | 照 T3 Code 跟进；未知请求按 T3 的方式回 `-32601` 或取消；探测版本，T3 标记为不可用的版本拒绝启动 |
 | 子 Agent 失控 | 资源与账单 | 一键全部取消；轮询限流 |
 | 并行写入冲突 | 文件互相覆盖 | 需要隔离时用 Worktree |

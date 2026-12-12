@@ -115,7 +115,6 @@ export function GitActions(props: { thread: ThreadView; changes?: boolean }) {
           menuDisabled={git.busy() || !hasMenuContent()}
           menuHidden={Boolean(running()) && !props.changes}
           onMenuOpen={refresh}
-          menuTestID={id("action-options")}
           triggerTestID={id("action-menu")}
           busy={Boolean(running())}
           success={Boolean(git.success())}

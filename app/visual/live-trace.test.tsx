@@ -4,7 +4,7 @@ const shots = "app/shots/live-trace";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`a running turn in ${locale}`, async () => {
-    const app = await open("../App.tsx", { reducedMotion: true,
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos",
       width: 1100,
       height: 760,
       storage: { theme: "light", locale },

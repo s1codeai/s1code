@@ -1,2 +1,11 @@
 [alias]
 xtask = "run -q -p xtask --"
+
+[patch.crates-io]
+nsh-testing = { git = "https://github.com/longbridge/nsh", tag = "v0.9.0" }
+
+[patch."https://github.com/longbridge/nsh"]
+nsh-core = "=0.9.0"
+nsh-dev = "=0.9.0"
+nsh-engine = "=0.9.0"
+nsh-js = "=0.9.0"

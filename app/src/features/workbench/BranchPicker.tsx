@@ -13,7 +13,7 @@ import { Icon } from "../../ui/Icon";
 import { Popover } from "../../ui/Popover";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { showToast } from "../../ui/Toast";
-import { MiddleTxt, Txt } from "../../ui/Txt";
+import { Txt } from "../../ui/Txt";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 
 type PickerTarget = ThreadRef & { anchor: symbol | null };
@@ -71,7 +71,7 @@ function BranchRow(props: { entry: BranchEntryView }) {
     <ContextMenu
       trigger={<View testID={`branch-picker-ref-${props.entry.name}`} class="h-8 w-full min-w-0 flex-row items-center gap-2">
         <Icon name="branch" size={16} tone="3" />
-        <MiddleTxt grow value={props.entry.name} />
+        <Txt grow lines={1} middle>{props.entry.name}</Txt>
         <If when={badge()}>
           {(label) => <View class="shrink-0 rounded-sm bg-surface-2 px-1.5"><Txt size="kbd" tone="3">{label()}</Txt></View>}
         </If>
@@ -235,7 +235,7 @@ export function BranchStatus(props: { thread: ThreadView; testID: string }) {
         class="h-6 min-w-0 flex-row items-center gap-1 rounded-sm px-1.5 hover:bg-surface-2"
         classList={{ "opacity-40": !canOpenBranchPicker(props.thread) }}>
         <Icon name="branch" size={16} tone="3" />
-        <MiddleTxt size="small" shrink tone="3" value={props.thread.branchPickerName ?? t("envbar.detached")} />
+        <Txt size="small" shrink tone="3" lines={1} middle>{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
         <Icon name="chevron-down" size={12} tone="4" />
       </View>
     } />

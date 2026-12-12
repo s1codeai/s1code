@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`worktree location saves and resets in ${locale}`, async () => {
-    const app = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 860, storage: { locale } });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 860, storage: { locale } });
     await app.waitFor("id:worked", { timeout: 20000 });
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-workspaces");

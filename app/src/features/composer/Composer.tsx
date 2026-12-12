@@ -270,7 +270,7 @@ export function Composer() {
           onSend={send}
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(panel, lift) => <ThreadPicker panel={panel} lift={lift} />}
-          accessory={<ContextRing />}
+          accessory={(lift) => <ContextRing lift={lift} />}
           statusLeading={
             <If when={scope.thread()?.branchPickerAvailable ? scope.thread() : null}>
               {(thread) => <BranchStatus thread={thread()} testID={id("composer-branch-picker")} />}

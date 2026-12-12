@@ -27,7 +27,7 @@ defaults:
     shell: bash
 
 env:
-  NSH_VERSION: 0.8.1
+  NSH_VERSION: 0.9.0
 
 jobs:
   publish:

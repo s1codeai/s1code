@@ -64,7 +64,7 @@ function EnvironmentRow(props: { thread: ThreadView }) {
     </MenuRow>
   );
   return (
-    <Menu label={t("envbar.runOn")} align="end" width="details" testID="details-location-menu" trigger={trigger}>
+    <Menu label={t("envbar.runOn")} align="end" width="details" trigger={trigger}>
       <MenuNote text={t("details.runsOn", { name: label() })} />
       <If when={!online()}>
         <MenuNote text={connectionDetail(env())} />
@@ -91,7 +91,6 @@ function EditorRow(props: { thread: ThreadView }) {
           label={t("details.openIn", { editor: editorLabel(editor().kind) })}
           testID="details-editor"
           menuLabel={t("details.chooseEditor")}
-          menuTestID="details-editor-menu"
           onPress={() => openInEditor(props.thread, editor().kind)}
         >
           <Each of={editorChoicesFor(props.thread)} key={(candidate) => candidate.kind}>
@@ -178,7 +177,7 @@ function CheckoutRow(props: { thread: ThreadView }) {
     <If when={root()}>
       {(path) => (
         <If when={props.thread.branchPickerAvailable} else={
-          <Menu label={t("details.checkout.menu")} align="end" width="details" testID="details-checkout-menu" trigger={trigger}>
+          <Menu label={t("details.checkout.menu")} align="end" width="details" trigger={trigger}>
             {menuItems(path)}
           </Menu>
         }>
@@ -191,7 +190,6 @@ function CheckoutRow(props: { thread: ThreadView }) {
               detail={placeLabel()}
               disabled={!canOpenBranchPicker(props.thread)}
               menuLabel={t("details.checkout.menu")}
-              menuTestID="details-checkout-menu"
               triggerTestID="details-checkout-options"
               renderControl={(body) => (
                 <BranchPopover thread={props.thread} placement="bottom" trigger={

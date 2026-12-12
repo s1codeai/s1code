@@ -6,7 +6,7 @@ import { Checkbox } from "../../ui/Checkbox";
 import { Dialog, DialogNotice } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
 import { TextField } from "../../ui/TextField";
-import { MiddleTxt, Txt } from "../../ui/Txt";
+import { Txt } from "../../ui/Txt";
 import { tn } from "../../i18n/format";
 import { shortPath } from "../../shared/names";
 import { DiffCounts } from "../../shared/DiffCounts";
@@ -100,7 +100,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
       meta={
         <View class="min-w-0 shrink flex-row items-center gap-1.5" testID="git-commit-branch">
           <Icon name="branch" size={14} tone="3" />
-          <MiddleTxt tone="2" value={git.retryBranch() ?? git.dialogInfo()?.branch ?? ""} />
+          <Txt tone="2" shrink lines={1} middle>{git.retryBranch() ?? git.dialogInfo()?.branch ?? ""}</Txt>
           <If when={git.dialogInfo()?.isDefaultBranch && !git.retryBranch()}>
             <Txt size="small" tone="warning">{t("git.action.defaultBranch")}</Txt>
           </If>
@@ -146,7 +146,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
                   : tn("git.action.fileCount", git.files().length, { selected: git.selected().length, total: git.files().length })}
               </Txt>
               <If when={git.target()?.cwd} else={<View class="flex-1" />}>
-                {(root) => <MiddleTxt size="small" tone="4" grow value={shortPath(root())} testID="git-commit-folder" />}
+                {(root) => <Txt size="small" tone="4" grow testID="git-commit-folder" lines={1} middle>{shortPath(root())}</Txt>}
               </If>
               <If when={git.files().length > 0}>
                 <DiffCounts added={totals().additions} removed={totals().deletions} showZero />
@@ -162,7 +162,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
                           checked={isSelected(file().path)} disabled={git.busy()}
                           testID={`git-include-${file().path}`} onChange={(checked) => git.toggle(file().path, checked)} />
                       </If>
-                      <MiddleTxt size="code" grow tone={isSelected(file().path) ? "1" : "4"} value={file().path} />
+                      <Txt size="code" grow tone={isSelected(file().path) ? "1" : "4"} lines={1} middle>{file().path}</Txt>
                       <If when={file().status === "conflicted"} else={
                         <If when={isSelected(file().path)}>
                           <DiffCounts added={file().additions} removed={file().deletions} showZero />

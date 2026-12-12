@@ -45,7 +45,6 @@ export function UsageMachineFilter(props: {
       <If when={!isNarrow()}><TitleSeparator /></If>
       <Menu
         label={t("usage.machine.filter")}
-        testID="usage-machine-filter"
         trigger={<MenuTrigger variant="picker" testID="usage-machine-filter" label={label()} />}
       >
         <MenuItem

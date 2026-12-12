@@ -91,7 +91,7 @@ export function ConnectCard(props: { list?: ConnectListView }) {
           >
             <SettingRow title={accountName()} description={summary()} leading={<Avatar />} testID="connect-account">
               <Button variant="outline" label={t("connect.accountPage")} onPress={openAccount} testID="connect-account-open" />
-              <Menu label={t("connect.account")} align="end" width="narrow" testID="connect-account-menu"
+              <Menu label={t("connect.account")} align="end" width="narrow"
                 trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} label={t("connect.account")} testID="connect-account-trigger" />}>
                 <MenuItem icon="refresh" label={t("connect.refresh")} onSelect={refreshCloudEnvironments} testID="connect-card-refresh" />
                 <MenuSeparator />

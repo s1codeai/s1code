@@ -4,7 +4,7 @@ for (const locale of ["en", "zh-CN"]) {
   test(`initializes Git from details, the command palette, and new chat in ${locale}`, async () => {
     const zh = locale === "zh-CN";
     const label = zh ? "初始化 Git" : "Initialize Git";
-    const app = await open("../App.tsx", { reducedMotion: true, width: 1280, height: 820, storage: { locale, "details-card": "1" } });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 820, storage: { locale, "details-card": "1" } });
     const shot = async (name: string) => {
       if (!zh) await app.screenshot(`app/shots/git-init-${name}.png`);
     };

@@ -42,7 +42,7 @@ type Update = (changes: Partial<ForgeListOptions>) => void;
 
 export function ForgeSort(props: { kind: ForgeListKind; value: ForgeListSort; onSelect: (value: ForgeListSort) => void }) {
   return (
-    <Menu label={t("forge.sort")} testID="forge-sort" width="narrow"
+    <Menu label={t("forge.sort")} width="narrow"
       trigger={<MenuTrigger variant="control" label={t("forge.sort")} icon="arrow-down" testID="forge-sort" />}>
       <Each of={sorts[props.kind]} key={(value) => value}>
         {(value) => <MenuItem label={sortLabels[value()]()} checkable checked={props.value === value()}
@@ -54,7 +54,7 @@ export function ForgeSort(props: { kind: ForgeListKind; value: ForgeListSort; on
 
 export function ForgeHost(props: { host?: string; hosts: string[]; onSelect: (host?: string) => void }) {
   return (
-    <Menu label={t("forge.host")} testID="forge-host" width="narrow" align="end"
+    <Menu label={t("forge.host")} width="narrow" align="end"
       trigger={<MenuTrigger variant="control" label={props.host ?? t("forge.all")} icon="branch" testID="forge-host" />}>
       <MenuItem label={t("forge.all")} checkable checked={!props.host} onSelect={() => props.onSelect()} />
       <Each of={props.hosts} key={(host) => host}>
@@ -101,7 +101,7 @@ function FilterSelect<T extends string>(props: {
   return (
     <View class="min-w-0 flex-row items-center justify-between gap-2">
       <Txt size="small" tone="2">{props.label}</Txt>
-      <Menu label={props.label} testID={props.testID} width="narrow" align="end"
+      <Menu label={props.label} width="narrow" align="end"
         trigger={<MenuTrigger variant="control" label={props.name(props.value)} testID={props.testID} />}>
         <Each of={props.options} key={(option) => option}>
           {(option) => <MenuItem label={props.name(option())} checkable checked={props.value === option()}
@@ -170,7 +170,7 @@ export function ForgeFilters(props: {
         <If when={props.kind === "pullRequests"} else={
           <View class="min-w-0 flex-row items-center justify-between gap-2">
             <Txt size="small" tone="2">{t("forge.projects")}</Txt>
-            <Menu label={t("forge.projects")} testID="forge-project" width="narrow" align="end"
+            <Menu label={t("forge.projects")} width="narrow" align="end"
               trigger={<MenuTrigger variant="control" label={t("forge.projects")} testID="forge-project" />}>
               <MenuItem label={t("forge.allProjects")} onSelect={() => props.onChange({ excludedProjects: [] })} />
               <Each of={props.repositories} key={repositoryKey}>
@@ -266,7 +266,7 @@ export function ForgeViews(props: {
   }
   return (
     <>
-      <Menu label={t("forge.views")} testID="forge-views" align="end"
+      <Menu label={t("forge.views")} align="end"
         trigger={<MenuTrigger variant="control" label={selected()?.name ?? t("forge.views")} icon="pin" testID="forge-views" />}>
         <If when={views()().length === 0}><MenuNote text={t("forge.noViews")} /></If>
         <Each of={views()()} key={(view) => view.id}>

@@ -1,5 +1,5 @@
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-export PATH="$HOME/.nsh/bin:$PATH"
+export PATH="${NSH_INSTALL_DIR:-$HOME/.nsh}/bin:$PATH"
 work="$(mktemp -d /tmp/s1.XXXXXX)"
 socket="$work/daemon.sock"
 daemon="$root/target/debug/s1-daemon"

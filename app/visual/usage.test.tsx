@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`Usage with one machine in ${locale}`, async () => {
-    const app = await open("../App.tsx", { reducedMotion: true, width: 1100, height: 900, storage: { locale } });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1100, height: 900, storage: { locale } });
     await app.waitFor("id:nav-settings", { timeout: 20000 });
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-usage");
@@ -20,7 +20,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 for (const locale of ["en", "zh-CN"]) {
   test(`the usage popup fits context and plan limits in two rows in ${locale}`, async () => {
-    const app = await open("../App.tsx", { reducedMotion: true, width: 1000, height: 680, storage: { locale, theme: locale === "en" ? "light" : "dark" } });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 680, storage: { locale, theme: locale === "en" ? "light" : "dark" } });
     await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
     await app.press("id:nav-new");
     await app.waitFor("id:new-agent-menu");
@@ -45,7 +45,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 for (const locale of ["en", "zh-CN"]) {
   test(`the trend tooltip shows the total and largest series in two lines in ${locale}`, async () => {
-    const app = await open("./HoverReadingFixture.tsx", { reducedMotion: true, storage: { locale, theme: locale === "en" ? "light" : "dark" } });
+    const app = await open("./HoverReadingFixture.tsx", { reducedMotion: true, platform: "macos", storage: { locale, theme: locale === "en" ? "light" : "dark" } });
     await app.setViewport(650, 460);
     await app.waitFor("id:sample-trend");
     await app.hover("id:sample-trend");

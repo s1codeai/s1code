@@ -107,13 +107,15 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 
 | Tool | Purpose | Install |
 | :--- | :--- | :--- |
-| NSH, version `NSH_VERSION` in `xtask/src/check_app.rs` | All `nsh` commands | `curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v<version> sh` |
+| NSH, version `NSH_VERSION` in `xtask/src/check_app.rs` | All `nsh` commands | `curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v<version> sh`. Scripts take `nsh` from `${NSH_INSTALL_DIR:-~/.nsh}/bin`, so a second release unpacked elsewhere can be tried without replacing the installed one |
 | `wasm32-unknown-unknown` | Web target | `rustup target add wasm32-unknown-unknown` |
 | `llvm-tools` | `llvm-ar` for Web builds | `rustup component add llvm-tools` |
 | Node.js | Same-origin Web daemon proxy | — |
 | Google Chrome | `--target web` | — |
 
 There are three lockfiles. The root `Cargo.lock` serves the workspace. `app/ext/s1-native/Cargo.lock` serves `cargo` commands run inside that crate. `app/.nsh/rust/Cargo.lock` is the one the NSH host workspace builds releases from; it is tracked because regenerating it resolves to the latest versions. CI does not compare versions across them, so `s1-native` pins `nsh-core`, `serde`, and `serde_json` with `=`: check NSH's version before upgrading any of them.
+
+`.cargo/config.toml` patches `nsh-testing` to NSH's `v0.9.0` Git tag. The crate published to crates.io as 0.9.0 was cut one commit before the tag and does not compile for wasm32, which the development Web host (`./scripts/dev.sh`, `tests/web`) links; the tag differs from it by that one line. The second `[patch]` table keeps the tagged crate's own `nsh-*` dependencies on crates.io so every build has a single `nsh-core`. The patch lives in the root config because `nsh` runs Cargo in the directory it was started from, and only a file every caller sees keeps `app/.nsh/rust/Cargo.lock` stable. Until it is removed, Cargo prints `patch ... was not used in the crate graph` for the root workspace and both lockfiles outside `app/.nsh` carry `[[patch.unused]]` entries; leave them. Delete both tables, and refresh the three lockfiles, in the change that moves `NSH_VERSION` past 0.9.0.
 
 The Web client is a development surface only: release archives and the macOS app do not ship it. A QR invitation opens the daemon’s `/pair` page, which offers the installed app. To make a development daemon also serve the Web client, run `./scripts/package-web.sh target/site` and set `S1_WEB_ROOT` to `target/site/s1code` as an absolute path.
 

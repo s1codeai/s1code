@@ -2,7 +2,7 @@ import { open, test } from "nsh/test";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`push names the differing upstream before writing to it in ${locale}`, async () => {
-    const app = await open("../App.tsx", { reducedMotion: true, width: 1280, height: 820, storage: { locale, "details-card": "1" } });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 820, storage: { locale, "details-card": "1" } });
     await app.waitUntil(() => app.enabled("id:git-action-menu"), { timeout: 20000 });
     await app.screenshot(`app/shots/git-push-destination-before-${locale}.png`);
     await app.press("id:git-action-menu");

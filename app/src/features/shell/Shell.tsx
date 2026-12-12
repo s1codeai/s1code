@@ -5,7 +5,7 @@ import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { trackSettling } from "./settling";
 import { shortcuts } from "../../shared/shortcuts";
-import { columnWidth, composerOverhang, isCompact, isNarrow, isWide, readingGutter } from "../../ui/layout";
+import { columnWidth, composerGutter, isCompact, isNarrow, isWide, readingPane } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
 import { LeadingSplit, Split } from "../../ui/Split";
 import { ToastHost } from "../../ui/Toast";
@@ -71,26 +71,18 @@ const DETAILS_BOTTOM = 12;
 const computerOff = () => !localEnvironmentEnabled() && catalogReady() && environments().length === 0;
 
 function Main() {
-  const width = signal(0);
   const height = signal(0);
-  const gutter = () => readingGutter(width());
   return (
     <View
       testID={currentThreadId() === null ? "new-thread" : "main"}
-      class="relative h-full min-w-0 flex-1 flex-col bg-background"
-      onLayout={({ bounds }) => {
-        width.set(bounds.size.width);
-        height.set(bounds.size.height);
-      }}
+      class={`relative h-full min-w-0 flex-1 flex-col bg-background ${readingPane}`}
+      onLayout={({ bounds }) => height.set(bounds.size.height)}
     >
-      <If when={currentThreadId() !== null} else={<If when={computerOff()} else={<NewThread gutter={gutter()} />}><ComputerOff /></If>}>
+      <If when={currentThreadId() !== null} else={<If when={computerOff()} else={<NewThread />}><ComputerOff /></If>}>
         <Topbar />
         <View class="min-h-0 flex-1 flex-col">
-          <Conversation gutter={gutter()} />
-          <View
-            class="w-full shrink-0 self-center pb-3"
-            style={{ maxWidth: columnWidth, paddingHorizontal: gutter() - composerOverhang }}
-          >
+          <Conversation />
+          <View class={`w-full shrink-0 self-center pb-3 ${composerGutter}`} style={{ maxWidth: columnWidth }}>
             <WaitingBanner />
             <BackgroundWorkLine />
             <Composer />
@@ -158,7 +150,7 @@ export function Shell() {
   });
   return (
     <View
-      class="flex-1 flex-row bg-background"
+      class="flex-1 flex-row bg-background antialiased"
       style={{
         paddingTop: "env(safe-area-inset-top)",
         paddingBottom: "env(safe-area-inset-bottom)",

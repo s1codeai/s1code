@@ -20,7 +20,7 @@ const themes = ["light", "dark"] as const;
 
 for (const locale of ["en", "zh-CN"]) {
   test(`every settings page in ${locale}`, async () => {
-    const app = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 1400, storage: { locale } });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 1400, storage: { locale } });
     await app.waitFor("id:sidebar", { timeout: 20000 });
     await app.screenshot(`${shots}-sidebar-${locale}.png`);
     await app.press("id:nav-settings");
@@ -35,7 +35,7 @@ for (const locale of ["en", "zh-CN"]) {
   }, 180000);
 
   test(`environment map with remote machines in ${locale}`, async () => {
-    const app = await open("../EnvironmentHarness.tsx", { reducedMotion: true, width: 1200, height: 860, storage: { locale } });
+    const app = await open("../EnvironmentHarness.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 860, storage: { locale } });
     await app.waitFor("id:env-map");
     for (const theme of themes) {
       await app.setColorScheme(theme);
@@ -52,7 +52,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 for (const locale of ["en", "zh-CN"]) {
   test(`remote-only environments and the empty state in ${locale}`, async () => {
-    const app = await open("../RemoteOnlyHarness.tsx", { reducedMotion: true, width: 1200, height: 1500, storage: { locale } });
+    const app = await open("../RemoteOnlyHarness.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 1500, storage: { locale } });
     await app.waitFor("id:env-map");
     await app.waitFor("id:computer-off");
     await app.screenshot(`${shots}-remote-only-${locale}.png`);
@@ -61,7 +61,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 for (const [name, width, height] of [["compact", 760, 800], ["narrow", 400, 820]] as const) {
   test(`sidebar footer, environments and sharing at ${name} width`, async () => {
-    const app = await open("../App.tsx", { reducedMotion: true, width, height, storage: { locale: "en" } });
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width, height, storage: { locale: "en" } });
     await app.setViewport(width, height);
     const narrow = name === "narrow";
     await app.waitFor(narrow ? "id:open-drawer" : "id:sidebar", { timeout: 20000 });

@@ -270,7 +270,13 @@ Git 工作区的新对话页显示运行位置和基准 ref。未发送的草稿
 
 实现要点：
 
-- 窗口宽度小于 600px 时，`ui/Menu` 改用 `Sheet` 呈现。NSH 的 `Menu` 只在手机形态才变成底部抽屉，不看窗口宽度。
+- 窄档（窗口宽度小于 600px）时 `ui/Menu` 让 NSH 的 `Menu` 以 `presentation="sheet"` 呈现成底部抽屉，其余宽度固定为 `"popover"`；右键菜单始终是弹层。抽屉里的子菜单原位替换菜单项，顶部一行返回上一级；`MenuNote`、`MenuHeader` 这类不是菜单项的标题在子菜单打开期间自己隐藏（NSH 只替换菜单项与分隔线）。窄档的判定就是 NSH 的 `horizontalSizeClass()`，与 `Menu`、`SplitView` 等组件同一条线。
+- 跟随所在面板宽度而不是窗口宽度的样式用容器查询：对话区与侧聊各是一个 `@container`，阅读栏留白、输入框留白与导航刻度的显隐写成 `@[360px]:`、`@[640px]:` 类（`ui/layout.ts`），不在组件里测量宽度再回写样式，拖动分隔条时不会有一帧旧留白。
+- 贴着输入框弹出的内容都落在整个输入框上方，不盖住发送按钮：提及与命令列表用 `Popover` 的 `anchor` 贴输入框本身；模型选择器与用量卡片的触发器在输入框下方一行，按输入框高度上抬。
+- 可点击的悬停卡片（`ui/InteractiveHoverCard`）是受控的 NSH `HoverCard`：悬停延时、指针在触发器与卡片之间移动时的保持由 NSH 负责，这里只补键盘打开、焦点进出与收回。
+- 只读的悬停预览（`ui/Tip` 的 `HoverCard`：左栏对话行、消息导航、子任务成员）是受控的 NSH `Tooltip`，不是 `HoverCard`。NSH 0.9.0 起，监听外部按压的弹层（`HoverCard`、`Popover`、菜单）打开期间，落在弹层之外的右键只负责关掉它，不再打开任何菜单，落在它自己的触发器上也一样；`Tooltip` 不接收指针与按压，所以预览显示时右键对话行仍然直接打开菜单。带右键菜单的触发器不要挂 `HoverCard`。
+- NSH 0.9.0 起，桌面端贴着锚点的弹层（菜单、弹出框、提示、悬停卡片）各在一个随窗口移动的子窗口里，可以伸出应用窗口；`margin` 在桌面端量的是到屏幕工作区边缘的距离，Web 上仍是到窗口边缘。弹层打开时 macOS 会把键盘焦点给它里面第一个可聚焦的视图，所以由别处的按键驱动的列表（输入框上方的提及与命令列表）要给行设 `focusable={false}`，否则第一行会一直留着焦点环。
+- 壳层根视图带 `antialiased`：macOS 上文字用灰度抗锯齿，深色主题下不再发粗，与 Cursor 的观感一致。子树继承这一设置；原生 `Input` 仍用 AppKit 自己的渲染。
 - `ToastStack` 必须给宽度（`w-full`），否则提示条宽度为 0。
 - `ui/TitleBar` 自己给窗口按钮留避让：调用方用 `left`、`right` 声明这条标题栏是否贴着窗口左、右缘，避让宽度在渲染时同步取自 `titleBar()`。NSH 0.9.0 及以前的 `nsh/base` `TitleBar` 要等异步测量才知道自己在窗口里的位置，挂载后的第一帧一律按贴着窗口左缘算避让，于是侧栏标题栏右移 8pt、主区顶栏与工作台标签条右移一个红绿灯宽度，下一帧才归位，进出设置页时左上角会闪一下。上游已在 v0.9.0 之后的 longbridge/nsh#5297 改为同一批次内测量；升级到包含它的版本、确认进出设置不再闪之后，改回直接包一层 `nsh/base` 的 `TitleBar`，去掉 `left`、`right`。padding 写在内层 `View` 上，外层的 padding 就是这份避让。
 
@@ -289,7 +295,7 @@ Git 工作区的新对话页显示运行位置和基准 ref。未发送的草稿
 
 ## 10. NSH 组件映射
 
-组件名来自 NSH 文档，已在 0.7.2 上实测。NSH 文档站跟随 `main` 分支，比发布版超前，写代码前以已安装的 crate 为准。
+组件名来自 NSH 文档，当前钉在 0.9.0。NSH 文档站跟随 `main` 分支，比发布版超前，写代码前以已安装的 crate 或对应版本标签下的文档为准。
 
 | 界面部件 | NSH 组件 | 备注 |
 | :--- | :--- | :--- |
@@ -308,9 +314,9 @@ Git 工作区的新对话页显示运行位置和基准 ref。未发送的草稿
 
 效果与样式的实测结论：
 
-- 渐隐：`style={{ maskImage: `linear-gradient(to right, ${token("ink")} 70%, transparent)` }}` 配合 `line-clamp-1 text-clip`，macOS 与 Web 生效；Windows 与 GPUI 不绘制遮罩，在这些目标上改回 `text-ellipsis`。Web 上英文会按单词断开后整词裁掉，若在意也改回省略号。
+- 渐隐：`style={{ maskImage: `linear-gradient(to right, ${token("ink")} 70%, transparent)` }}` 配合 `line-clamp-1 text-clip`，macOS、Windows 与 Web 生效；GPUI 不绘制遮罩。Web 上英文会按单词断开后整词裁掉，若在意改回省略号。路径、分支名这类首尾都要看见的文字用 `Txt` 的 `middle`（`textOverflow: "ellipsis-middle"`），不自己拆成两段。
 - 动效只做轻量的状态变化：开合用临界阻尼弹簧，小物件（勾、圆点、图标替换）允许约 3% 的回弹；只有用户刚点的那一项才动，数据驱动的开合、首次加载、恢复、重连、切换对话或环境、跨越窄屏断点与打开抽屉时一律瞬时（`ui/motion.tsx` 的静默期与身份比较）。离场内容不接受点击、对读屏隐藏。悬停替换（文件夹与折叠箭头、时间与行操作）保持瞬时。全站只有一个旋转件：`loader` 圆弧。系统开启减少动态效果时一切落在终态，圆弧静止。
-- NSH 的 `Collapsible` 在 `reveal` 变化时会重建整个区域，所以 `reveal` 必须恒定；逐次决定动不动只能通过 `revealSpring`（不动时给近乎瞬时的弹簧），且它要写在 `open` 之前。Web 预览不对区域高度做弹簧动画（只淡入），macOS 等原生端才有完整的展开。NSH 的 Tailwind 不支持 `transition-[…]`，用 `transition`、`transition-transform` 等。
+- NSH 的 `Collapsible`（0.9.0 仍是如此）在 `reveal` 变化时会重建整个区域，所以 `reveal` 必须恒定；逐次决定动不动只能通过 `revealSpring`（不动时给近乎瞬时的弹簧），且它要写在 `open` 之前。Web 预览不对区域高度做弹簧动画（只淡入），macOS 等原生端才有完整的展开。NSH 的 Tailwind 不支持 `transition-[…]`，用 `transition`、`transition-transform` 等。
 - 测试一律显式传 `reducedMotion`（lint 检查），Playwright 全局用 `reducedMotion: "reduce"`，避免结果随开发机的系统设置变化。
 - 进行态只在行首三点上使用 `ui/motion.tsx` 的 `Shimmer`，动词和对象保持静止。开启减少动态效果时三点静止。
 - 左栏列表照 T3（`Sidebar.motion.ts`、`Sidebar.shiftGuard.ts`）：每个列表用 `glide` 在键序变化的同一轮对自身调用 `animateLayout`，只动这个列表及被它推开的兄弟，不波及对话区；被移除的行原位保留 160 毫秒淡出后再收拢，新行自上方落入。行被非你本人的操作挪动后 500 毫秒内不接受点击，挪动不足半行不算；你本人 500 毫秒内的按压或按键引起的挪动不设防，好让连续归档顺手。本人输入在壳层根视图、对话框、底部抽屉与菜单项上用 `ownInput` 记录：无头测试的按压不触发 `onMouseUp` 但会冒泡 `onTouchStart`。基础按钮的 `onPressDown` 不带事件，键盘激活也一并按指针处理。

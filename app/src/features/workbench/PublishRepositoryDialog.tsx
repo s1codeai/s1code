@@ -12,7 +12,7 @@ import { Dialog, DialogField, DialogNotice } from "../../ui/Dialog";
 import { Segmented } from "../../ui/Segmented";
 import { TextField } from "../../ui/TextField";
 import { showToast } from "../../ui/Toast";
-import { MiddleTxt, Txt } from "../../ui/Txt";
+import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine, type Status } from "../../ui/Status";
 import { CopyButton } from "../../shared/CopyButton";
 
@@ -244,7 +244,7 @@ export function PublishRepositoryDialog(props: {
             {(name) => (
               <View class="min-w-0 flex-row items-center gap-2 rounded-(--radius-row) bg-surface-2 py-1 pl-2.5 pr-1">
                 <GitHubLogo size={14} tone="3" />
-                <MiddleTxt size="code" grow value={name()} />
+                <Txt size="code" grow lines={1} middle>{name()}</Txt>
                 <If when={result()?.remoteUrl}>
                   {(url) => <CopyButton label={t("repository.copyRemoteUrl")} text={url} />}
                 </If>

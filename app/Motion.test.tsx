@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("notices, reveals and swaps land in their end state with motion on", async () => {
-  const app = await open("./MotionHarness.tsx", { reducedMotion: false, clock: {}, width: 480, height: 420 });
+  const app = await open("./MotionHarness.tsx", { reducedMotion: false, platform: "macos", clock: {}, width: 480, height: 420 });
   await app.waitFor("id:toggle-notice");
   await app.press("id:toggle-notice");
   await app.waitFor("id:notice >> text:Branch changed from main");
@@ -22,7 +22,7 @@ test("notices, reveals and swaps land in their end state with motion on", async 
 });
 
 test("the sidebar drops a press on a row something else just moved, and only for a moment", async () => {
-  const app = await open("./ShiftHarness.tsx", { reducedMotion: true, clock: {}, width: 420, height: 360 });
+  const app = await open("./ShiftHarness.tsx", { reducedMotion: true, platform: "macos", clock: {}, width: 420, height: 360 });
   await app.waitFor("id:row-a");
   await app.clock?.runFor(1100);
   await app.press("id:row-a");

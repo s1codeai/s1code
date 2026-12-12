@@ -1,5 +1,5 @@
 import { cleanup, context, signal, View, type JSX, type Signal } from "nsh";
-import { HoverCard as BaseHoverCard, Tooltip as BaseTooltip } from "nsh/base";
+import { Tooltip as BaseTooltip } from "nsh/base";
 import { Kbd } from "./Kbd";
 import { hoverMargin, hoverWidth } from "./layout";
 import { Txt } from "./Txt";
@@ -81,23 +81,28 @@ export function HoverCard(props: HoverCardProps) {
   const popup = () => props.compact ? "rounded-lg duration-75" : "rounded-(--radius-menu) duration-100";
   return (
     <NestedTip.Provider value={nested}>
-      <BaseHoverCard
-        open={props.open}
-        onOpenChange={(event) => props.onOpenChange(event.open)}
-        placement={props.placement ?? "right"}
-        align={props.compact ? "center" : "start"}
-        offset={props.compact ? 6 : 10}
-        margin={hoverMargin()}
-        openDelay={props.compact ? 0 : 550}
-        closeDelay={props.compact ? 0 : 100}
-        trigger={props.trigger}
-        popupClass={nested() ? "hidden" : `${hintSurface} ${popup()} px-2.5 py-1.5 transition-opacity`}
-        popupStyle={{ maxWidth: hoverWidth() }}
-        popupStartingClass="opacity-0"
-        popupEndingClass="opacity-0"
+      <View
+        tooltip={
+          <BaseTooltip
+            open={props.open}
+            onOpenChange={(event) => props.onOpenChange(event.open)}
+            placement={props.placement ?? "right"}
+            align={props.compact ? "center" : "start"}
+            offset={props.compact ? 6 : 10}
+            margin={hoverMargin()}
+            delay={props.compact ? 0 : 550}
+            class={`${hintSurface} ${popup()} px-2.5 py-1.5 transition-opacity`}
+            classList={{ hidden: nested() !== null }}
+            style={{ maxWidth: hoverWidth() }}
+            startingClass="opacity-0"
+            endingClass="opacity-0"
+          >
+            <HintText label={props.title} detail={props.detail} detailTone={props.detailTone} small={props.compact} />
+          </BaseTooltip>
+        }
       >
-        <HintText label={props.title} detail={props.detail} detailTone={props.detailTone} small={props.compact} />
-      </BaseHoverCard>
+        {props.trigger}
+      </View>
     </NestedTip.Provider>
   );
 }

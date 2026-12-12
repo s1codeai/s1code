@@ -1,4 +1,4 @@
-export PATH="$HOME/.nsh/bin:$PATH"
+export PATH="${NSH_INSTALL_DIR:-$HOME/.nsh}/bin:$PATH"
 host="$(rustc -vV | sed -n 's/^host: //p')"
 export AR_wasm32_unknown_unknown="$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-ar"
 if [ ! -x "$AR_wasm32_unknown_unknown" ]; then

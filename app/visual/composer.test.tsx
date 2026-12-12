@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("the mention popup leaves the conversation in place", async () => {
-  const app = await open("../App.tsx", { reducedMotion: true, width: 1180, height: 800, storage: {} });
+  const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1180, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   const conversation = app.layout("id:conversation");
   await app.screenshot("app/shots/composer-01-empty.png");

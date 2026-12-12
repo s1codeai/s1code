@@ -1,4 +1,4 @@
-import { reduceMotion, Text, token, View, type JSX } from "nsh";
+import { reduceMotion, Text, token, type JSX } from "nsh";
 import { classes, textTone, type Tone } from "./styles";
 
 export type TxtSize = "ui" | "small" | "kbd" | "step" | "code" | "title" | "heading" | "hero" | "display";
@@ -11,6 +11,7 @@ export type TxtProps = {
   weight?: "normal" | "medium" | "semibold";
   lines?: 1 | 2 | 3;
   fade?: boolean;
+  middle?: boolean;
   grow?: boolean;
   shrink?: boolean;
   pulse?: boolean;
@@ -54,6 +55,7 @@ const lineClamps: Record<1 | 2 | 3, string> = {
 export function Txt(props: TxtProps) {
   const style = () => {
     if (props.fade) return { maskImage: `linear-gradient(to right, ${token("ink")} 82%, transparent)` };
+    if (props.middle) return { textOverflow: "ellipsis-middle" as const };
     return props.pulse === true && !reduceMotion() ? breath : undefined;
   };
   return (
@@ -82,22 +84,3 @@ export function Txt(props: TxtProps) {
   );
 }
 
-
-export function MiddleTxt(props: Pick<TxtProps, "size" | "tone" | "weight" | "grow" | "shrink" | "hoverTone" | "testID"> & { value: string; tail?: number }) {
-  const parts = () => {
-    const characters = Array.from(props.value);
-    const tail = props.tail ?? 18;
-    if (characters.length <= tail + 6) return { start: props.value, end: "" };
-    const endLength = Math.min(tail, Math.floor(characters.length / 2));
-    return { start: characters.slice(0, -endLength).join(""), end: characters.slice(-endLength).join("") };
-  };
-  return (
-    <View testID={props.testID} accessibilityLabel={props.value} class="min-w-0 flex-row"
-      classList={{ "flex-1": props.grow === true, shrink: props.shrink === true }}>
-      <Txt size={props.size} tone={props.tone} weight={props.weight} hoverTone={props.hoverTone} shrink lines={1}>{parts().start}</Txt>
-      <If when={parts().end}>
-        {(end) => <Txt size={props.size} tone={props.tone} weight={props.weight} hoverTone={props.hoverTone} lines={1}>{end()}</Txt>}
-      </If>
-    </View>
-  );
-}
