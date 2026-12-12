@@ -407,7 +407,7 @@ mod tests {
             DelegationStatus::Interrupted
         );
         let note = store.background_note(&owner).unwrap().unwrap().text;
-        assert!(note.contains(&format!("- subagent: Review (id {})", followup.task_id)));
+        assert!(!note.contains(followup.task_id.as_str()));
         let seq = hub.env_seq();
         publish();
         assert_eq!(hub.env_seq(), seq);

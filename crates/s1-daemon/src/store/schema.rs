@@ -342,6 +342,13 @@ const MIGRATIONS: &[(i64, Step)] = &[
         id INTEGER PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
         cause TEXT NOT NULL, work TEXT NOT NULL, delivered_turn_id TEXT);
         CREATE INDEX pending_background_losses ON background_losses(thread_id) WHERE delivered_turn_id IS NULL;")),
+    (36, Step::Sql("ALTER TABLE background_losses ADD COLUMN session_id TEXT;
+        ALTER TABLE background_losses ADD COLUMN restart_source TEXT;
+        ALTER TABLE background_losses ADD COLUMN cut_short INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE turns ADD COLUMN restart_losses INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE turns ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX turns_by_thread ON turns(thread_id);
+        CREATE INDEX restart_sources ON background_losses(thread_id) WHERE restart_source IS NOT NULL;")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -420,6 +427,7 @@ mod tests {
                  CREATE TABLE trusted_devices (device_id TEXT PRIMARY KEY, device_name TEXT NOT NULL,
                      x25519_pub BLOB NOT NULL, paired_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, revoked_at INTEGER);
                  CREATE TABLE threads (branch TEXT, worktree_path TEXT, {column} TEXT);
+                 CREATE TABLE turns (thread_id TEXT);
                  INSERT INTO threads (branch, {column}) VALUES ('topic', '{value}');
                  PRAGMA user_version = 25;"
             ))

@@ -1,15 +1,17 @@
 use super::*;
 
+const CONTINUE_PROMPT: &str = "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
+
 impl Runtime {
     pub(super) async fn start_next(&mut self) {
-        if self.rejected.is_empty()
-            && self
-                .store()
-                .queue_len(&self.thread_id)
-                .is_ok_and(|len| len == 0)
-        {
-            return;
-        }
+        let restart = match self.store().pending_turn(&self.thread_id) {
+            Ok(None) if self.rejected.is_empty() => return,
+            Ok(pending) => pending == Some(TurnTrigger::Restart),
+            Err(error) => {
+                tracing::error!(thread = %self.thread_id, %error, "pending turn lookup failed");
+                return;
+            }
+        };
         let Ok((path, checkout)) = self.shared.reserve_thread(&self.thread_id).await else {
             return;
         };
@@ -30,6 +32,23 @@ impl Runtime {
                 .is_err()
         {
             return;
+        }
+        if restart {
+            let enabled = self.shared.launcher.can_continue_after_restart(&thread);
+            match self
+                .store()
+                .start_restart_turn(&self.thread_id, enabled, now_ms())
+            {
+                Ok(Some(turn)) => {
+                    self.start_turn(Next::Restart(turn), checkout).await;
+                    return;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!(thread = %self.thread_id, %error, "restart admission failed");
+                    return;
+                }
+            }
         }
         if !self.rejected.is_empty() {
             let rejected = std::mem::take(&mut self.rejected);
@@ -63,37 +82,29 @@ impl Runtime {
         next: Next,
         checkout: tokio::sync::OwnedMutexGuard<()>,
     ) {
-        let (turn_id, fresh, schema) = match &next {
-            Next::Queued(entry) => (
-                entry.turn_id.clone(),
-                entry.fresh_context,
-                entry.output_schema.as_ref(),
-            ),
-            Next::Rejected(..) => (TurnId::new(), false, None),
-        };
-        if fresh {
-            self.reset_driver();
-        }
-        self.seed_own_history();
-        let at = now_ms();
-        if let Err(err) = self
-            .store()
-            .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
-            .and_then(|()| self.store().record_turn_request(&turn_id, fresh, schema))
-        {
-            tracing::error!(thread = %self.thread_id, "turn insert failed: {err}");
+        let Some((turn_id, trigger, at)) = self.prepare_turn(&next) else {
             if let Next::Rejected(carried) = next {
                 self.rejected.push(carried);
             }
             return;
-        }
-        self.announce_turn(&turn_id, at);
+        };
+        self.announce_turn(&turn_id, trigger, at);
         let wake = match &next {
+            Next::Restart(..) => true,
             Next::Queued(entry) => crate::mcp::wake::is_wake(entry),
             Next::Rejected(carried) => carried.wake,
         };
         self.steered_wakes.clear();
         let (mut text, attachments) = match next {
+            Next::Restart(turn) => {
+                self.system_item(&turn_id, SystemCode::RestartContinuation, Map::new());
+                let text = if turn.cut_short {
+                    CONTINUE_PROMPT.to_owned()
+                } else {
+                    String::new()
+                };
+                (text, Vec::new())
+            }
             Next::Queued(entry) => {
                 if !self.deliver_message(&entry, &turn_id, at) {
                     self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
@@ -148,17 +159,43 @@ impl Runtime {
         }
         self.remember_local_branch().await;
         self.checkpoint_baseline(&turn_id).await;
-        self.send_initial_prompt(&turn_id, text, attachments, wake);
+        self.send_initial_prompt(text, attachments, wake);
+    }
+
+    fn prepare_turn(&mut self, next: &Next) -> Option<(TurnId, TurnTrigger, Timestamp)> {
+        let (turn_id, fresh, schema) = match next {
+            Next::Restart(turn) => return Some((turn.id.clone(), TurnTrigger::Restart, turn.at)),
+            Next::Queued(entry) => (
+                entry.turn_id.clone(),
+                entry.fresh_context,
+                entry.output_schema.as_ref(),
+            ),
+            Next::Rejected(..) => (TurnId::new(), false, None),
+        };
+        if fresh {
+            self.reset_driver();
+        }
+        self.seed_own_history();
+        let at = now_ms();
+        if let Err(err) = self
+            .store()
+            .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
+            .and_then(|()| self.store().record_turn_request(&turn_id, fresh, schema))
+        {
+            tracing::error!(thread = %self.thread_id, "turn insert failed: {err}");
+            return None;
+        }
+        Some((turn_id, TurnTrigger::User, at))
     }
 
     fn send_initial_prompt(
         &mut self,
-        turn: &TurnId,
         mut text: String,
         attachments: Vec<SavedAttachment>,
         wake: bool,
     ) {
         let note = match self.store().background_note(&self.thread_id) {
+            Ok(_) if attachments.is_empty() && maintenance_command(&text) => None,
             Ok(note) => note,
             Err(error) => {
                 tracing::error!(thread = %self.thread_id, %error, "background note read failed");
@@ -171,20 +208,18 @@ impl Runtime {
             }
         };
         if let Some(note) = &note {
-            text = format!("{}\n\n{text}", note.text);
+            text = if text.is_empty() {
+                note.text.clone()
+            } else {
+                format!("{}\n\n{text}", note.text)
+            };
         }
         if self.driver(DriverCommand::Prompt {
             text,
             attachments,
             wake,
         }) {
-            if let Some(note) = note
-                && let Err(error) =
-                    self.store()
-                        .delivered_background_note(&self.thread_id, turn, note)
-            {
-                tracing::error!(thread = %self.thread_id, %error, "background note delivery save failed");
-            }
+            self.background_note = note;
         } else {
             self.on_driver_closed();
         }
@@ -462,6 +497,14 @@ impl Runtime {
         let at = now_ms();
         if let Err(err) = self.store().end_turn(turn, stop, usage.clone(), at) {
             tracing::error!(thread = %self.thread_id, "turn end save failed: {err}");
+        }
+        if let Some(note) = self.background_note.take()
+            && !matches!(stop, StopReason::Failed | StopReason::Cancelled)
+            && let Err(error) = self
+                .store()
+                .delivered_background_note(&self.thread_id, turn, note)
+        {
+            tracing::error!(thread = %self.thread_id, %error, "background note delivery save failed");
         }
         self.capture_checkpoint(turn);
         let shared = self.shared.clone();

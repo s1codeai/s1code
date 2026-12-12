@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { call } from "./daemon";
 
 type Locale = "en" | "zh-CN";
 
@@ -6,6 +7,7 @@ const copy = {
   en: {
     search: "Search test scenarios…",
     waiting: "Waiting",
+    resumed: "Resumed after the daemon restarted",
     dialog: "Background work",
     mixed: { title: "Waiting on 1 command and 1 monitor", detail: "Watch CI for pull request #105, npm run dev" },
     server: { title: "Running · npm run dev" },
@@ -14,6 +16,7 @@ const copy = {
   "zh-CN": {
     search: "搜索测试场景…",
     waiting: "等待",
+    resumed: "守护进程重启后已继续对话",
     dialog: "后台工作",
     mixed: { title: "等待 1 个命令、1 个监控", detail: "Watch CI for pull request #105、npm run dev" },
     server: { title: "运行中 · npm run dev" },
@@ -79,6 +82,17 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(page.getByTestId("background-work")).toHaveCount(0);
     await expect(waiting).toHaveCount(0);
     await archive(page, `Watch CI and keep the dev server up (${locale})`);
+  });
+
+  test(`lost CI work resumes once after the daemon restarts in ${locale}`, async ({ page, baseURL }) => {
+    const waiting = await start(page, locale, "background", "Continue CI after a restart");
+    await expect(waiting).toHaveText(text.waiting);
+    const restart = await call(baseURL ?? "", "daemon.restart");
+    expect(restart.ok).toBe(true);
+    await expect(page.getByText(text.resumed, { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByTestId("background-work")).toHaveCount(0);
+    await expect(waiting).toHaveCount(0);
+    await archive(page, `Continue CI after a restart (${locale})`);
   });
 
   test(`a dev server alone runs without holding the thread in ${locale}`, async ({ page }, testInfo) => {

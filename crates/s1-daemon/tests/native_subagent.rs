@@ -754,7 +754,7 @@ async fn background_output_updates_the_original_command_until_completion_or_stop
 }
 
 #[tokio::test]
-async fn recovery_delivers_lost_background_work_only_to_the_next_provider_turn() {
+async fn restart_prompts_once_for_awaited_work_and_exit_waits_for_a_message() {
     for restart in [false, true] {
         let mut h = harness().await;
         let id = h.thread.clone();
@@ -838,6 +838,9 @@ async fn recovery_delivers_lost_background_work_only_to_the_next_provider_turn()
         if restart {
             h.engine.shutdown().await;
             h.engine.recover().unwrap();
+            h.until_turn_ends(&id).await;
+            h.engine.shutdown().await;
+            h.engine.recover().unwrap();
         } else {
             driver
                 .send(DriverEvent::Exited {
@@ -852,8 +855,10 @@ async fn recovery_delivers_lost_background_work_only_to_the_next_provider_turn()
             }).await.unwrap();
         }
         assert!(h.store.thread(&id).unwrap().background.is_empty());
-        h.send(&id, "continue").await;
-        h.until_turn_ends(&id).await;
+        if !restart {
+            h.send(&id, "continue").await;
+            h.until_turn_ends(&id).await;
+        }
         h.send(&id, "again").await;
         h.until_turn_ends(&id).await;
         let cause = if restart {
@@ -861,8 +866,9 @@ async fn recovery_delivers_lost_background_work_only_to_the_next_provider_turn()
         } else {
             "the agent runtime process exited"
         };
+        let suffix = if restart { "" } else { "\n\ncontinue" };
         let expected = format!(
-            "Note: {cause}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:\n- monitor: CI (id m1)\n- shell: Dev server (id server)\n- shell: Timer (id timer)\n- subagent: Reviewer (id agent)\n- task: claude-scheduled-wakeup\n\ncontinue"
+            "Note: {cause}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:\n- monitor: CI (id m1)\n- shell: Dev server (id server)\n- shell: Timer (id timer)\n- subagent: Reviewer (id agent)\n- task: claude-scheduled-wakeup{suffix}"
         );
         let log = h.log.lock().unwrap();
         let prompts: Vec<_> = log
@@ -874,6 +880,35 @@ async fn recovery_delivers_lost_background_work_only_to_the_next_provider_turn()
             .collect();
         assert_eq!(prompts, ["manual", "manual", &expected, "again"]);
     }
+}
+
+#[tokio::test]
+async fn an_unheld_monitor_waits_for_the_next_message_and_skips_compaction() {
+    let mut h = harness().await;
+    let id = h.thread.clone();
+    h.send(&id, "monitor").await;
+    h.until_turn_ends(&id).await;
+    h.engine.shutdown().await;
+    h.engine.recover().unwrap();
+    for text in ["/compact", "continue", "again"] {
+        h.send(&id, text).await;
+        h.until_turn_ends(&id).await;
+    }
+    let log = h.log.lock().unwrap();
+    let prompts: Vec<_> = log
+        .iter()
+        .filter_map(|command| {
+            if let DriverCommand::Prompt { text, .. } = command {
+                Some(text.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(prompts.len(), 4);
+    assert_eq!(prompts[1], "/compact");
+    assert!(prompts[2].ends_with("- monitor: CI (id m1)\n\ncontinue"));
+    assert_eq!(prompts[3], "again");
 }
 
 #[tokio::test]

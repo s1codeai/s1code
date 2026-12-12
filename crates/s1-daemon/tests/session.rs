@@ -444,7 +444,50 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     );
     let status = client.store.env().thread(&id).unwrap().status;
     assert_ne!(status, ThreadStatus::Idle);
+    client.handle.watch(held.clone(), None);
+    client
+        .until("automatic restart turn", |c| {
+            c.store.thread(&held).is_some_and(|state| {
+                state.turns().last().is_some_and(|turn| {
+                    turn.trigger == s1_protocol::event::TurnTrigger::Restart
+                        && turn.ended_at.is_some()
+                })
+            })
+        })
+        .await;
+    let recovered = client.store.thread(&held).unwrap();
+    assert_eq!(recovered.turns().len(), 2);
+    assert!(recovered.items().any(|item| matches!(
+        item.body,
+        ItemBody::System {
+            code: SystemCode::RestartContinuation,
+            ..
+        }
+    )));
+    assert_eq!(
+        recovered
+            .items()
+            .filter(|item| matches!(item.body, ItemBody::UserMsg { .. }))
+            .count(),
+        1
+    );
     drop(restarted);
+    client
+        .until("second disconnect", |c| matches!(c.link, Link::Offline(_)))
+        .await;
+    let _again = Daemon::start(&db, &socket);
+    client
+        .until("second restart", |c| c.link == Link::Online)
+        .await;
+    let after = client.send(&held, "Check progress").await;
+    client
+        .until("next user turn", |c| {
+            c.store
+                .thread(&held)
+                .is_some_and(|state| state.item(&after.item_id).is_some())
+        })
+        .await;
+    assert_eq!(client.store.thread(&held).unwrap().turns().len(), 3);
 }
 
 #[cfg(unix)]

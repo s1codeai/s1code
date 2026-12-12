@@ -24,6 +24,7 @@ const rows = {
   startFromOrigin: settingText("settings.worktree.startFromRemoteDefault", { aliases: ["new.worktree.startFromOrigin"] }),
   sendKey: settingText("settings.sendKey"),
   followUp: settingText("settings.followUp"),
+  continueAfterRestart: settingText("settings.continueAfterRestart"),
 };
 
 export const chatRows = () => Object.values(rows);
@@ -155,12 +156,33 @@ function ChatDefaults() {
 }
 
 export function ChatPage() {
+  const restart = () => {
+    const enabled = overrides()?.continueAfterRestart;
+    if (enabled == null) return null;
+    return enabled ? "on" : "off";
+  };
   const valid = () => settingsProjectId() === null || settingsProject() !== undefined;
   return (
     <View testID="settings-page-chat">
       <SettingsHeader title={t("settings.page.chat")} titleTrailing={<SettingsScope projectTestID="settings-chat-project" />} />
       <If when={valid()} else={<SettingGroup><SettingRow title={t("settings.scope.unavailable")} /></SettingGroup>}>
         <ChatDefaults />
+      </If>
+      <If when={valid()}>
+        <SettingGroup label={t("settings.group.general")}>
+          <DefaultRow<"on" | "off">
+            entry={rows.continueAfterRestart}
+            description={t("settings.continueAfterRestartHint")}
+            testID="setting-continue-after-restart"
+            machineValue={scopedSettings().continueAfterRestart ? "on" : "off"}
+            projectValue={restart()}
+            options={[
+              { value: "on", label: t("settings.autoPullOn") },
+              { value: "off", label: t("settings.autoPullOff") },
+            ]}
+            save={(value) => save({ continue_after_restart: value === null ? null : value === "on" })}
+          />
+        </SettingGroup>
       </If>
       <SettingGroup label={t("settings.group.composer")}>
         <Row
