@@ -16,6 +16,7 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { Swap } from "../../ui/motion";
+import type { IconName } from "../../ui/icons";
 
 const target = signal<ThreadRef | null>(null);
 
@@ -31,8 +32,8 @@ export function PullRequestChip(props: { thread: ThreadView }) {
         <Pressable shape="chip" testID="thread-pr-chip" label={links().length === 1 ? t("pr.openPanel") : t("pr.chipCount", { count: links().length })}
           onPress={() => openThreadPullRequests(props.thread)}>
           <View class="flex-row items-center gap-1.5">
-            <Swap value={pullRequestTone(primary())} identity={primary().url}>
-              <Icon name="pull-request" size={14} tone={pullRequestTone(primary())} />
+            <Swap value={`${pullRequestIcon(primary())}:${pullRequestTone(primary())}`} identity={primary().url}>
+              <Icon name={pullRequestIcon(primary())} size={14} tone={pullRequestTone(primary())} />
             </Swap>
             <Txt size="small" tone="2">{links().length === 1
               ? t("pr.number", { number: primary().number })
@@ -53,6 +54,10 @@ const stateLabels: Record<NonNullable<PullRequestView["state"]>, () => string> =
 export function prState(pr: Pick<PullRequestView, "state" | "isDraft">) {
   if (pr.state === "open" && pr.isDraft) return t("pr.draft");
   return pr.state ? stateLabels[pr.state]() : t("pr.unknown");
+}
+
+export function pullRequestIcon(pr: Pick<PullRequestView, "state">): Extract<IconName, "pull-request" | "merged"> {
+  return pr.state === "merged" ? "merged" : "pull-request";
 }
 
 export function pullRequestTone(pr: Pick<PullRequestView, "state" | "isDraft">): "success" | "destructive" | "merged" | "3" {

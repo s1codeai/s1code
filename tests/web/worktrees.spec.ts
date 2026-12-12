@@ -60,11 +60,10 @@ test("cancelling worktree removal after deleting its thread preserves the checko
   await page.getByTestId("thread-title").click({ button: "right" });
   await page.getByTestId("thread-menu-move-worktree").click();
   await page.getByTestId("confirm-accept").click();
-  const indicator = row.getByTestId(/^thread-worktree-/);
-  await expect(indicator).toBeVisible();
   await row.hover();
   const hint = page.getByTestId("hint-text");
   await expect(hint).toContainText(/worktrees\/repo\//);
+  await expect(row.getByTestId(/^thread-pull-requests-/)).toHaveCount(0);
   expect((await hint.boundingBox())!.height).toBeLessThanOrEqual(38);
   await page.screenshot({ path: testInfo.outputPath("worktree.png") });
   await page.getByTestId("thread-title").click({ button: "right" });
@@ -74,7 +73,7 @@ test("cancelling worktree removal after deleting its thread preserves the checko
   await expect(dialog).toBeVisible();
   const path = (await dialog.getByTestId("confirm-target").innerText()).replaceAll("\n", "");
   await dialog.getByTestId("confirm-cancel").click();
-  await expect(indicator).toHaveCount(0);
+  await expect(row).toHaveCount(0);
   await page.getByTestId("nav-settings").click();
   await page.getByTestId("settings-nav-workspaces").click();
   await expect(page.getByTestId(`managed-worktree-${path}`)).toBeVisible();

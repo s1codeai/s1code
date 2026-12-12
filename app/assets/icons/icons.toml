@@ -275,6 +275,11 @@ meaning = "拉取请求"
 family = "object"
 
 [[icon]]
+name = "merged"
+meaning = "拉取请求已合并"
+family = "status"
+
+[[icon]]
 name = "plan"
 meaning = "计划"
 family = "object"

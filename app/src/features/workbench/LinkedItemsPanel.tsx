@@ -9,19 +9,20 @@ import { unlinkIssue, unlinkPullRequest } from "../../store/threads";
 import type { PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
+import type { IconName } from "../../ui/icons";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import type { Tone } from "../../ui/styles";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { issueError, showIssues } from "../thread/Issues";
-import { prState, pullRequestTone, showPullRequests } from "../thread/PullRequests";
+import { prState, pullRequestIcon, pullRequestTone, showPullRequests } from "../thread/PullRequests";
 import { loadPanel, pullRequestStatus, WatchButton } from "./PullRequestPanel";
 import { issueStateName, useIssueDetail } from "./IssuePanel";
 
 type Link = ThreadIssueView | PullRequestView;
 
-function LinkRow(props: { thread: ThreadView; link: Link; title: string; subtitle: string; status?: string; closed?: boolean; tone: Tone }) {
+function LinkRow(props: { thread: ThreadView; link: Link; title: string; subtitle: string; status?: string; closed?: boolean; icon: IconName; tone: Tone }) {
   const issue = () => "key" in props.link;
   const pr = () => "number" in props.link ? props.link : null;
   const options = () => issue() ? t("issue.options") : t("pr.options");
@@ -47,7 +48,7 @@ function LinkRow(props: { thread: ThreadView; link: Link; title: string; subtitl
   return (
     <View class="h-[70px] min-w-0 flex-row items-center gap-1 rounded-(--radius-row) pl-2 pr-1 hover:bg-surface-2">
       <Pressable shape="fill" label={joinParts([props.title, props.subtitle])} onPress={open}>
-        <Icon name={issue() ? "info" : "pull-request"} tone={props.tone} size={16} />
+        <Icon name={props.icon} tone={props.tone} size={16} />
         <View class="min-w-0 flex-1 gap-0.5 pl-1">
           <Txt weight="medium" lines={1}>{props.title}</Txt>
           <Txt tone="3" size="small" lines={1}>{props.subtitle}</Txt>
@@ -79,7 +80,7 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView }) {
   }
   return <LinkRow thread={props.thread} link={props.issue} title={detail()?.title ?? props.issue.title}
     status={detail() ? [...(detail()?.assignees ?? []), tn("issue.commentCount", detail()?.commentCount ?? 0)].join(" · ") : undefined}
-    subtitle={subtitle()} tone={detail()?.state.category === "open" ? "success" : "3"} />;
+    subtitle={subtitle()} icon="info" tone={detail()?.state.category === "open" ? "success" : "3"} />;
 }
 
 function PullRow(props: { thread: ThreadView; pr: PullRequestView }) {
@@ -94,7 +95,7 @@ function PullRow(props: { thread: ThreadView; pr: PullRequestView }) {
     const position = (props.pr.stackDepth ?? 0) + 1;
     return [kind === "native" ? t("pr.stackPosition", { position }) : t("pr.chainPosition", { position }), summary].join(" · ");
   }
-  return <LinkRow thread={props.thread} link={props.pr} tone={pullRequestTone(current())}
+  return <LinkRow thread={props.thread} link={props.pr} icon={pullRequestIcon(current())} tone={pullRequestTone(current())}
     title={current().title ?? t("pr.number", { number: props.pr.number })} status={status()}
     closed={current().state === "closed" || current().state === "merged"}
     subtitle={t("pr.reference", { repository: props.pr.repository, number: props.pr.number, state: prState(current()) })} />;

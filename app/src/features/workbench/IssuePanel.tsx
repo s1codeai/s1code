@@ -8,7 +8,7 @@ import { canWriteSourceControl, isOnline } from "../../store/session";
 import { loadIssue, loadIssueComments, setIssueState } from "../../store/threads";
 import type { IssueCommentsLoad, IssueDetailView, IssueFailure, IssueLoad, IssueStateView, ThreadIssueView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { prState, pullRequestTone } from "../thread/PullRequests";
+import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { openForgePage } from "../shell/navigation";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -87,7 +87,7 @@ export function IssueBody(props: { detail: IssueDetailView; loadOlder: CommentsL
           <Each of={props.detail.linkedPullRequests} key={(pr) => pr.url}>
             {(pr) => <Pressable shape="row" label={pr().title} onPress={() => openWebLink(pr().url)}>
               <View class="min-w-0 flex-row items-center gap-2 py-1">
-                <Icon name="pull-request" size={14} tone={pullRequestTone({ state: pr().state, isDraft: false })} />
+                <Icon name={pullRequestIcon(pr())} size={14} tone={pullRequestTone({ state: pr().state, isDraft: false })} />
                 <View class="min-w-0 flex-1 gap-0.5">
                   <Txt tone="2" size="small" lines={1}>{pr().title}</Txt>
                   <Txt tone="3" size="small" lines={1}>{[prState({ state: pr().state, isDraft: false }),

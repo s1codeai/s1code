@@ -20,7 +20,7 @@ import { HintText, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { hoverWidth, isNarrow } from "../../ui/layout";
 import { DiffCounts } from "../../shared/DiffCounts";
-import { prState, pullRequestTone } from "../thread/PullRequests";
+import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { baseName } from "../thread/paths";
 import { commit, requestDiffScope } from "./diff";
 import { gitInfoRevision } from "./git";
@@ -102,7 +102,7 @@ function Badges(props: { item: GitHistoryCommitView; inline?: boolean }) {
           const info = () => ({ state: pr().state, isDraft: pr().draft });
           return (
             <View class={badgeClass}>
-              <Icon name="pull-request" size={14} tone={pullRequestTone(info())} />
+              <Icon name={pullRequestIcon(info())} size={14} tone={pullRequestTone(info())} />
               <Txt size="kbd" tone={pullRequestTone(info())} lines={props.inline ? 1 : undefined} shrink>
                 {t("history.prState", { number: pr().number, state: prState(info()) })}
               </Txt>
