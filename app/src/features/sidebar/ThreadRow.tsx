@@ -22,7 +22,8 @@ import { activeSideChat } from "../../shared/panes";
 import { isRenaming } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { archiveAction, finishThreadRename, pinAction } from "./actions";
-import { GitMark, checkoutMismatch, gitMarkLabel, gitMarkState } from "./GitMark";
+import { checkoutMismatch, gitHintKind, gitHintLabel, pullRequestMark, pullRequestsLabel, threadPullRequests } from "./gitHint";
+import { PullRequestMark } from "./PullRequestMark";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadMenu } from "./ThreadMenu";
 import { hiddenUrgency, isFolded, rowState, toggleFolded, type RowState } from "./view";
@@ -43,10 +44,10 @@ function checkoutLabel(thread: ThreadView): string {
 }
 
 function threadHint(thread: ThreadView, plan: boolean): string {
-  const mark = gitMarkState(thread);
-  if (mark?.kind === "problem") return checkoutLabel(thread);
+  const kind = gitHintKind(thread);
+  if (kind === "problem") return checkoutLabel(thread);
   if (plan) return t("sidebar.planReady");
-  if (mark) return gitMarkLabel(thread, mark, checkoutLabel(thread), "card");
+  if (kind) return gitHintLabel(thread, kind, checkoutLabel(thread));
   const env = thread.envId !== LOCAL ? environmentName(environmentOf(thread.envId), thread.envId) : undefined;
   return [threadModelLabel(thread), env, isScratchThread(thread) && t("new.noWorkspace")].filter(Boolean).join(" · ");
 }
@@ -185,13 +186,13 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
               <Icon name="cloud" size={14} tone={isOnline(props.thread.envId) ? "4" : "warning"} />
             </View>
           </If>
-          <If when={gitMarkState(props.thread)}>
+          <If when={pullRequestMark(props.thread)}>
             {(mark) => (
-              <GitMark
-                thread={props.thread}
+              <PullRequestMark
                 state={mark()}
-                label={gitMarkLabel(props.thread, mark(), checkoutLabel(props.thread), "row")}
-                testID={props.thread.worktreePath ? `thread-worktree-${props.thread.threadId}` : `thread-git-${props.thread.threadId}`}
+                label={pullRequestsLabel(threadPullRequests(props.thread))}
+                identity={threadKey(props.thread)}
+                testID={`thread-pull-requests-${props.thread.threadId}`}
               />
             )}
           </If>
@@ -252,7 +253,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
           <HoverCard
             title={threadTitle(props.thread)}
             detail={threadHint(props.thread, plan())}
-            detailTone={gitMarkState(props.thread)?.kind === "problem" ? "warning" : "2"}
+            detailTone={gitHintKind(props.thread) === "problem" ? "warning" : "2"}
             open={cardOpen() && !menuOpen()}
             onOpenChange={(open) => cardOpen.set(open)}
             trigger={row()}

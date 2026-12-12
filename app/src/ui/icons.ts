@@ -39,6 +39,7 @@ import keyboard from "../../assets/icons/keyboard.svg";
 import laptop from "../../assets/icons/laptop.svg";
 import loader from "../../assets/icons/loader.svg";
 import maximize from "../../assets/icons/maximize.svg";
+import merged from "../../assets/icons/merged.svg";
 import minimize from "../../assets/icons/minimize.svg";
 import model from "../../assets/icons/model.svg";
 import more from "../../assets/icons/more.svg";
@@ -122,6 +123,7 @@ export const icons = {
   laptop,
   loader,
   maximize,
+  merged,
   minimize,
   model,
   more,
