@@ -405,6 +405,7 @@ pub enum ContextResetReason {
 #[serde(rename_all = "snake_case")]
 pub enum SystemCode {
     Interrupted,
+    RestartContinuation,
     AgentExited,
     AgentError,
     AgentDisabled,

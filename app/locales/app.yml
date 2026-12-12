@@ -616,6 +616,10 @@ system.interrupted:
   en: "Interrupted, the agent stopped before finishing"
   zh-CN: "已中断，Agent 尚未完成"
 
+system.restartContinuation:
+  en: "Resumed after the daemon restarted"
+  zh-CN: "守护进程重启后已继续对话"
+
 system.agentExited:
   en: "The agent exited"
   zh-CN: "Agent 已退出"
@@ -1611,6 +1615,14 @@ settings.followSteer:
 settings.followSteerHint:
   en: "Hand it to the agent right away"
   zh-CN: "立刻交给正在工作的智能体"
+
+settings.continueAfterRestart:
+  en: "Continue chats after restarts"
+  zh-CN: "重启后继续对话"
+
+settings.continueAfterRestartHint:
+  en: "If a restart interrupts background work the agent was waiting for, ask it to continue."
+  zh-CN: "如果重启中断了智能体正在等待的后台工作，自动请它继续。"
 
 settings.followUp:
   en: "Messages while working"

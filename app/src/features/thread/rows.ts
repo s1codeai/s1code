@@ -243,9 +243,16 @@ export function buildRows(input: RowInput): Row[] {
   for (const group of groupByTurn(input, turns)) {
     builder.startTurn();
     const turn = turns.get(group.turnId);
-    const users = group.items.filter((i) => i.kind === "userMsg" && !i.wake);
-    const rest = group.items.filter((i) => i.kind !== "userMsg" || i.wake);
-    for (const user of users) builder.add({ kind: "bubble", key: `bubble:${user.itemId}`, itemId: user.itemId });
+    const rest: ItemView[] = [];
+    for (const item of group.items) {
+      if (item.kind === "userMsg" && !item.wake) {
+        builder.add({ kind: "bubble", key: `bubble:${item.itemId}`, itemId: item.itemId });
+      } else if (item.kind === "system" && item.systemCode === "restartContinuation") {
+        builder.add({ kind: "step", key: `step:${item.itemId}`, itemId: item.itemId, nested: false });
+      } else {
+        rest.push(item);
+      }
+    }
     const ended = turn?.endedAt != null;
     const last = rest.findLast((item) => item.kind !== "proposedPlan");
     const outcome = ended ? rest.findLast(isProviderFailure) ?? (last?.kind === "system" ? last : undefined) : undefined;

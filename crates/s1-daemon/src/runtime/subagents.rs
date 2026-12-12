@@ -289,7 +289,7 @@ impl Runtime {
             tracing::error!(thread = %self.thread_id, "driver-started turn insert failed: {err}");
             return false;
         }
-        self.announce_turn(&turn_id, at);
+        self.announce_turn(&turn_id, TurnTrigger::User, at);
         self.turn = Some(turn_id);
         self.output_window = None;
         self.last_message = None;

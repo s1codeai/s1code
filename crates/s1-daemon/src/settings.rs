@@ -27,6 +27,7 @@ const MAX_HEALTH_MINUTES: u32 = 24 * 60;
 pub struct SettingsStore {
     path: Option<PathBuf>,
     read_only: bool,
+    load_failed: bool,
     current: RwLock<Settings>,
 }
 
@@ -43,16 +44,19 @@ impl SettingsStore {
         Self {
             path: None,
             read_only: false,
+            load_failed: false,
             current: RwLock::new(settings),
         }
     }
 
     pub fn load(path: &Path) -> Self {
+        let mut load_failed = false;
         let (mut settings, read_only) = match std::fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str::<Settings>(&text) {
                 Ok(settings) => (settings, false),
                 Err(err) => {
                     tracing::warn!(path = %path.display(), "settings file is invalid, using defaults: {err}");
+                    load_failed = true;
                     let backup = path.with_extension("json.invalid");
                     let kept = match std::fs::copy(path, &backup) {
                         Ok(_) => true,
@@ -67,6 +71,7 @@ impl SettingsStore {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => (Settings::default(), false),
             Err(err) => {
                 tracing::error!(path = %path.display(), "cannot read settings, using defaults without saving: {err}");
+                load_failed = true;
                 (Settings::default(), true)
             }
         };
@@ -94,6 +99,7 @@ impl SettingsStore {
         let store = Self {
             path: Some(path.to_owned()),
             read_only,
+            load_failed,
             current: RwLock::new(settings),
         };
         if migrated && let Err(error) = store.persist(&store.get()) {
@@ -153,6 +159,14 @@ impl SettingsStore {
 
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    pub(crate) fn continue_after_restart(&self, project: &ProjectId) -> bool {
+        !self.load_failed
+            && self
+                .current
+                .read_locked()
+                .project_continue_after_restart(project)
     }
 
     pub fn get(&self) -> Settings {
@@ -293,7 +307,7 @@ fn apply_chat_defaults(
     update: ChatDefaultsUpdate,
     known_agent: &impl Fn(&str) -> bool,
 ) -> Result<(), RpcError> {
-    let (permission, follow_up, launch) = if let Some(project_id) = &update.project_id {
+    let (permission, follow_up, restart, launch) = if let Some(project_id) = &update.project_id {
         if update.agent_id.is_some() {
             return Err(invalid("agent_id"));
         }
@@ -304,6 +318,7 @@ fn apply_chat_defaults(
         (
             &mut defaults.permission_mode,
             &mut defaults.follow_up,
+            &mut defaults.continue_after_restart,
             &mut defaults.worktree_launch,
         )
     } else {
@@ -316,6 +331,7 @@ fn apply_chat_defaults(
         (
             &mut settings.defaults.permission_mode,
             &mut settings.defaults.follow_up,
+            &mut settings.defaults.continue_after_restart,
             &mut settings.worktree_launch,
         )
     };
@@ -324,6 +340,9 @@ fn apply_chat_defaults(
     }
     if let Some(mode) = update.follow_up {
         *follow_up = mode;
+    }
+    if let Some(enabled) = update.continue_after_restart {
+        *restart = enabled;
     }
     if let Some(mode) = update.mode {
         launch.mode = mode;
@@ -951,6 +970,7 @@ mod tests {
         let store = SettingsStore::load(&path);
         assert_eq!(store.get(), Settings::default());
         assert!(dir.path().join("settings.json.invalid").exists());
+        assert!(!store.continue_after_restart(&ProjectId::new()));
     }
 
     #[test]

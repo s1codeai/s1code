@@ -36,7 +36,7 @@ use tokio::time::Instant;
 
 use crate::agent::launcher::Launcher;
 use crate::rpc::hub::Hub;
-use crate::store::background::LossCause;
+use crate::store::background::{BackgroundNote, LossCause, RestartTurn, maintenance_command};
 use crate::store::{ContextTransfer, NewThread, PermissionStatus, QueuedMessage, Store};
 use crate::sync::LockExt;
 
@@ -297,6 +297,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         rx,
         conn: None,
         turn: None,
+        background_note: None,
         provider_work: None,
         stream: None,
         ended_text: HashMap::new(),
@@ -359,6 +360,7 @@ struct Runtime {
     rx: mpsc::UnboundedReceiver<Command>,
     conn: Option<Conn>,
     turn: Option<TurnId>,
+    background_note: Option<BackgroundNote>,
     provider_work: Option<crate::agent::maintenance::Work>,
     stream: Option<Stream>,
     ended_text: HashMap<String, Item>,
@@ -390,6 +392,7 @@ struct RejectedSteer {
 }
 
 enum Next {
+    Restart(RestartTurn),
     Queued(Box<QueuedMessage>),
     Rejected(RejectedSteer),
 }
@@ -457,10 +460,10 @@ impl Runtime {
         }
     }
 
-    fn announce_turn(&self, turn_id: &TurnId, at: Timestamp) {
+    fn announce_turn(&self, turn_id: &TurnId, trigger: TurnTrigger, at: Timestamp) {
         self.emit(ThreadEvent::TurnStarted {
             turn_id: turn_id.clone(),
-            trigger: TurnTrigger::User,
+            trigger,
             at,
         });
     }
@@ -675,9 +678,11 @@ impl Runtime {
     fn shutdown(&mut self, cause: LossCause) {
         if self.turn.is_some() {
             self.driver(DriverCommand::Interrupt);
-            self.end_turn(StopReason::Cancelled, None, Usage::default());
         }
         self.drop_conn(Some(cause));
+        if self.turn.is_some() {
+            self.end_turn(StopReason::Cancelled, None, Usage::default());
+        }
     }
 }
 

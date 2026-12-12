@@ -48,6 +48,7 @@ function actionVerb(action: ActionCode | null | undefined, live: boolean): strin
 
 const systemTexts: Record<SystemCode, () => string> = {
   interrupted: () => t("system.interrupted"),
+  restartContinuation: () => t("system.restartContinuation"),
   agentExited: () => t("system.agentExited"),
   agentError: () => t("system.agentError"),
   agentDisabled: () => t("system.agentDisabled"),

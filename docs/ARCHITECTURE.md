@@ -451,7 +451,8 @@ Windows 会话的 Agent 进程在恢复执行前加入启用 `JOB_OBJECT_LIMIT_K
 
 | 重启前的状态 | 处理 |
 | :--- | :--- |
-| `running` 的 Thread | 标记 `interrupted`，追加一条系统事件，未结束的条目标为已取消；下一次发消息时用保存的会话 id 恢复（Claude `--resume`，Codex `thread/resume`） |
+| `running` 的 Thread | 标记 `interrupted`，追加一条系统事件，未结束的条目标为已取消；下次启动轮次时用保存的会话 id 恢复（Claude `--resume`，Codex `thread/resume`） |
+| 提供方的后台工作随重启丢失 | 原会话中，仍在运行的轮次或结束后仍在等结果的轮次可自动继续一次。原生子任务和后台任务默认等待，命令和监视器只在明确等待时触发。其余工作随下次消息提示。续跑资格与新轮次一起提交，提示则等轮次成功结束才算送达 |
 | `running` 或 `queued` 的委派 | 照 T3 的恢复逻辑：子线程的会话按原生 id 恢复；已终态但未送达的结果在启动时投递唤醒（ORCHESTRATION.md §5.2） |
 | `pending` 的权限请求 | 标记 `expired`，界面明确提示 |
 | 队列中的消息 | 保留，Thread 恢复可用后继续发送 |

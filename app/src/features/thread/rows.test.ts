@@ -41,6 +41,20 @@ test("an open turn with one segment lists its steps without a second disclosure"
   expect(rows.map((row) => row.kind)).toEqual(["worked", "step", "step", "text"]);
 });
 
+test("the restart marker precedes the reply even when work is folded", () => {
+  const items = [
+    { itemId: "restart", turnId: "t", kind: "system", systemCode: "restartContinuation", status: "completed" },
+    { itemId: "answer", turnId: "t", kind: "agentMsg", status: "completed" },
+  ] as ItemView[];
+  const rows = buildRows({
+    ids: items.map((item) => item.itemId),
+    item: (id) => items.find((item) => item.itemId === id),
+    turns: [{ turnId: "t", startedAt: 0, endedAt: 100 } as TurnView],
+    isToggled: () => false,
+  });
+  expect(rows.map((row) => row.key)).toEqual(["step:restart", "text:answer"]);
+});
+
 test("an interrupted turn keeps its outcome visible exactly once", () => {
   const items = [
     { itemId: "call", turnId: "t", kind: "execCommand", status: "cancelled" },

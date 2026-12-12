@@ -27,6 +27,15 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("text:sandbox");
     await app.press("text:sandbox");
     const inherited = locale === "en" ? "Inherit machine default" : "继承机器默认";
+    await app.waitFor(`id:setting-continue-after-restart >> text:${inherited}`);
+    await app.press("id:setting-continue-after-restart");
+    await app.waitFor("id:setting-continue-after-restart-off");
+    await app.press("id:setting-continue-after-restart-off");
+    await app.waitFor(`id:setting-continue-after-restart >> text:${locale === "en" ? "Off" : "关闭"}`);
+    await app.press("id:setting-continue-after-restart");
+    await app.waitFor("id:setting-continue-after-restart-default");
+    await app.press("id:setting-continue-after-restart-default");
+    await app.waitFor(`id:setting-continue-after-restart >> text:${inherited}`);
     const steer = locale === "en" ? "Steer" : "插话";
     await app.waitFor(`id:setting-follow-up >> text:${inherited}`);
     await app.waitFor(`text:${locale === "en" ? "Machine default · Queue" : "机器默认 · 排队"}`);

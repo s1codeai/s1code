@@ -137,6 +137,7 @@ export type ChatDefaultsPatch = {
   agent_id?: string | null;
   permission_mode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access" | null;
   follow_up?: FollowUp | null;
+  continue_after_restart?: boolean | null;
   mode?: "local" | "worktree" | null;
   start_from_origin?: boolean | null;
 };

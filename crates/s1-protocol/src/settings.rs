@@ -43,6 +43,8 @@ pub struct ChatDefaults {
     pub permission_mode: Option<PermissionMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_up: Option<FollowUp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continue_after_restart: Option<bool>,
 }
 
 pub const HEALTH_CHECK_MINUTES: u32 = 5;
@@ -368,6 +370,8 @@ pub struct ProjectChatDefaults {
     pub permission_mode: Option<PermissionMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_up: Option<FollowUp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continue_after_restart: Option<bool>,
     #[serde(flatten)]
     pub worktree_launch: WorktreeLaunchSettings,
 }
@@ -394,6 +398,12 @@ pub struct ChatDefaultsUpdate {
         deserialize_with = "deserialize_nullable_update"
     )]
     pub follow_up: Option<Option<FollowUp>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub continue_after_restart: Option<Option<bool>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -902,6 +912,17 @@ impl Settings {
 
     pub fn follow_up(&self) -> FollowUp {
         self.defaults.follow_up.unwrap_or_default()
+    }
+
+    pub fn continue_after_restart(&self) -> bool {
+        self.defaults.continue_after_restart.unwrap_or(true)
+    }
+
+    pub fn project_continue_after_restart(&self, project_id: &ProjectId) -> bool {
+        self.project_chat_defaults
+            .get(project_id)
+            .and_then(|defaults| defaults.continue_after_restart)
+            .unwrap_or_else(|| self.continue_after_restart())
     }
 
     pub fn project_permission_mode(&self, project_id: &ProjectId) -> PermissionMode {

@@ -606,6 +606,7 @@ mirror!(
 mirror!(
     SystemCode = item::SystemCode {
         Interrupted,
+        RestartContinuation,
         AgentExited,
         AgentError,
         AgentDisabled,

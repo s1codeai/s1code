@@ -110,9 +110,10 @@ Daemon 从 [LiteLLM](https://github.com/BerriAI/litellm/blob/main/model_prices_a
 | Default permissions | 下拉：逐项审批 / 自动编辑 / 自动审查 / 完全放行 | Daemon | 新对话页预选；`thread.create` 未指定时使用项目有效值，按 Agent 能力收窄 |
 | New chats run in、Start new worktrees from remote by default | 下拉 | Daemon | 新对话页预选运行位置及从远端分支起步的选项 |
 | Send with | 分段：Enter / ⌘ Enter | 客户端 | 输入框提交键；Enter 模式下 `⇧Enter` 换行，`⌘ Enter` 模式下 `Enter` 换行 |
+| Continue chats after restarts | 下拉 | Daemon | 默认开启。重启导致后台工作中断时，自动继续仍在等待结果的对话。关闭后在下一轮向智能体说明丢失的工作 |
 | Messages while working | 下拉：排队 / 插话 | Daemon | 排队：等这一轮结束再作为新一轮发送；插话：立即作为同一轮的追加输入交给驱动（Claude 写入 stream-json，Codex `turn/steer`）。输入框占位文字随之变化 |
 
-项目可独立覆盖默认提供方、默认权限、放置位置、是否从远端创建 Worktree 和跟进模式。每行显示机器默认值，选择「继承机器默认」后随机器设置更新。项目权限和放置位置用于新对话，跟进模式对该项目已有对话的后续消息也生效。发送键和机器的跟进模式可恢复预设值。
+项目可独立覆盖默认提供方、默认权限、放置位置、是否从远端创建 Worktree、重启后继续对话和跟进模式。每行显示机器默认值，选择「继承机器默认」后随机器设置更新。项目权限和放置位置用于新对话，跟进模式对该项目已有对话的后续消息也生效。发送键和机器的跟进模式可恢复预设值。
 
 ### 3.5 Workspaces
 
