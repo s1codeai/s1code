@@ -1,5 +1,6 @@
 import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
+import { Chevron, layoutNext } from "../../ui/motion";
 import { desktopText } from "../../i18n/locale";
 import { watch } from "../../lib/reactive";
 import { currentThread } from "../../store/selection";
@@ -70,11 +71,18 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
           testID={isDir() ? `file-dir-${props.entry.path}` : `file-tree-${props.entry.path}`}
           label={props.entry.path}
           selected={!isDir() && props.active === props.entry.path}
-          onPress={() => (isDir() ? toggleDir(props.thread, props.entry.path) : openFileInWorkbench(props.entry.path))}
+          onPress={() => {
+            if (!isDir()) {
+              openFileInWorkbench(props.entry.path);
+              return;
+            }
+            layoutNext();
+            toggleDir(props.thread, props.entry.path);
+          }}
         >
           <View class="h-[26px] w-full flex-row items-center gap-1.5 pr-2" classList={{ "opacity-45": props.entry.ignored }} style={{ paddingLeft: indent() }}>
             <If when={isDir()} else={<View class="w-3" />}>
-              <Icon name={props.open ? "chevron-down" : "chevron-right"} size={12} tone="4" />
+              <Chevron open={props.open} small tone="4" />
             </If>
             <Icon name={entryIcon()} size={14} tone="3" />
             <Txt size="small" tone="2" hoverTone="1" lines={1} grow>

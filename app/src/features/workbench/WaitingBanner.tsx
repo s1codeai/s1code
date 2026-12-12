@@ -1,11 +1,8 @@
-import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { approvalsFor, descendantsOf, hasApproval } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
-import { composerOverhang } from "../../ui/layout";
-import { Pressable } from "../../ui/Pressable";
-import { Txt } from "../../ui/Txt";
+import { Notice, NoticeSlot } from "../../ui/Notice";
 import { activeSideChat, openSideChat } from "../../shared/panes";
 import { isSideChat } from "./actions";
 
@@ -31,28 +28,19 @@ export function WaitingBanner() {
     }
     return undefined;
   };
+  const thread = () => currentThread();
   return (
-    <If when={waiting()}>
+    <NoticeSlot when={waiting()} identity={thread()?.threadId}>
       {(entry) => (
-        <View class="w-full pb-2" style={{ paddingHorizontal: composerOverhang }}>
-        <Pressable
-          shape="row"
+        <Notice
+          glyph="focus"
+          title={waitingLabel(entry())}
+          trailing={entry().question ? t("waiting.openQuestion") : t("waiting.open")}
           label={entry().question ? t("waiting.openQuestion") : t("waiting.open")}
           testID="child-waiting"
           onPress={() => openSideChat(entry().thread.threadId, entry().thread.envId)}
-        >
-          <View class="h-8 w-full flex-row items-center gap-2 rounded-(--radius-row) bg-surface-2 px-3">
-            <View class="size-1.5 rounded-full bg-focus" />
-            <Txt size="small" tone="2" lines={1} grow>
-              {waitingLabel(entry())}
-            </Txt>
-            <Txt size="small" tone="1" hoverTone="1">
-              {entry().question ? t("waiting.openQuestion") : t("waiting.open")}
-            </Txt>
-          </View>
-        </Pressable>
-        </View>
+        />
       )}
-    </If>
+    </NoticeSlot>
   );
 }

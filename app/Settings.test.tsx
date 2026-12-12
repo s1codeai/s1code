@@ -5,7 +5,7 @@ const settingsPages = ["general", "providers", "usage", "chat", "workspaces", "s
 
 for (const locale of ["en", "zh-CN"]) {
   test(`every settings page renders in ${locale}`, async () => {
-    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale } });
     await app.waitFor("id:sidebar", { timeout: 10000 });
     await app.press("id:nav-settings");
     for (const page of settingsPages) {
@@ -40,7 +40,7 @@ for (const [locale, reason] of [
   ["zh-CN", "这个 Daemon 是手动启动的，请在启动它的地方重启"],
 ] as const) {
   test(`a daemon that cannot restart itself disables Restart and says why in ${locale}`, async () => {
-    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale } });
     await app.waitFor("id:sidebar", { timeout: 10000 });
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-environment");
@@ -52,7 +52,7 @@ for (const [locale, reason] of [
 }
 
 test("without a local environment the environments page lists only remote machines and the empty state offers a way back", async () => {
-  const app = await open("./RemoteOnlyHarness.tsx", { ...wide, storage: { locale: "en" } });
+  const app = await open("./RemoteOnlyHarness.tsx", { reducedMotion: true, ...wide, storage: { locale: "en" } });
   await app.waitFor("id:env-map");
   await app.waitFor("id:env-map-details >> id:env-remote-studio");
   expect(app.shows("id:env-map-node-local")).toBe(false);
@@ -66,7 +66,7 @@ test("without a local environment the environments page lists only remote machin
 });
 
 test("the environment map shows route states and opens the selected environment details", async () => {
-  const app = await open("./EnvironmentHarness.tsx", { ...wide, storage: { locale: "en" } });
+  const app = await open("./EnvironmentHarness.tsx", { reducedMotion: true, ...wide, storage: { locale: "en" } });
   await app.waitFor("id:env-map");
   const routes = [
     ["studio-tailnet-in-use", "In use"],
@@ -102,7 +102,7 @@ test("the environment map shows route states and opens the selected environment 
 });
 
 test("an unlinked relay-only environment offers removal without a reconnect spinner", async () => {
-  const app = await open("./EnvironmentHarness.tsx", { width: 480, height: 900, storage: { locale: "en" } });
+  const app = await open("./EnvironmentHarness.tsx", { reducedMotion: true, width: 480, height: 900, storage: { locale: "en" } });
   const row = "id:env-remote-unlinked";
   const status = `${row} >> id:env-remote-status-unlinked`;
   const remove = `${row} >> id:env-remote-remove-unlinked-unlinked`;
@@ -121,7 +121,7 @@ test("an unlinked relay-only environment offers removal without a reconnect spin
 });
 
 test("turning a cleanup rule on saves the number it shows without a toast", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:sidebar", { timeout: 10000 });
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-workspaces");
@@ -141,7 +141,7 @@ test("turning a cleanup rule on saves the number it shows without a toast", asyn
 });
 
 test("client preferences persist, reset, and search jumps to a specific row", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:sidebar", { timeout: 10000 });
   await app.press("id:nav-settings");
   await app.press("id:setting-notify-done");
@@ -171,7 +171,7 @@ test("client preferences persist, reset, and search jumps to a specific row", as
 });
 
 test("Usage follows Providers and saves and removes a price override", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:sidebar", { timeout: 10000 });
   await app.press("id:nav-settings");
   expect(app.layout("id:settings-nav-providers")!.y).toBeLessThan(app.layout("id:settings-nav-usage")!.y);
@@ -198,7 +198,7 @@ test("Usage follows Providers and saves and removes a price override", async () 
 });
 
 test("keyboard activation closes the usage card", async () => {
-  const app = await open("./visual/UsageKeyboardFixture.tsx", { width: 540, height: 420, platform: "web" });
+  const app = await open("./visual/UsageKeyboardFixture.tsx", { reducedMotion: true, width: 540, height: 420, platform: "web" });
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   await app.waitFor("id:usage-card-context");
@@ -209,7 +209,7 @@ test("keyboard activation closes the usage card", async () => {
 });
 
 test("the overview toggles a provider and a first instance skips the account step", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { locale: "en" } });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale: "en" } });
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-providers");
   await app.waitFor("id:provider-toggle-fake");
@@ -231,7 +231,7 @@ test("the overview toggles a provider and a first instance skips the account ste
 });
 
 test("provider pages retain the add draft and manage a custom ACP instance", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { locale: "en" } });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale: "en" } });
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-providers");
   await app.waitFor("id:provider-row-fake");
@@ -310,7 +310,7 @@ test("provider pages retain the add draft and manage a custom ACP instance", asy
 });
 
 test("the registry confirms installation and opens an installed ACP provider", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { locale: "en" } });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale: "en" } });
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-providers");
   await app.press("id:provider-add");

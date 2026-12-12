@@ -1,7 +1,7 @@
 import { Mention } from "../../ui/Mention";
 import { Popover } from "../../ui/Popover";
 import { reviewContextLabel, terminalContextLabel, terminalRange, terminalTitle } from "../composer/contextLabel";
-import { Scroll, signal, View } from "nsh";
+import { createMotion, Scroll, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { openThread } from "../../store/selection";
 import { plainContextText } from "../../store/threads";
@@ -18,6 +18,8 @@ import { openFileInWorkbench } from "../../shared/panes";
 import { fileHint, modelReference, threadHint } from "./references";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { scopedTestId, ThreadScopeContext } from "./scope";
+import { arrival } from "../../ui/motion";
+import { watch } from "../../lib/reactive";
 
 function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "context" }>; record: SelectionContextView }) {
   const open = signal(false);
@@ -96,8 +98,17 @@ export function messageParts(text: string, envId: string, records: SelectionCont
   return messageSegments(text, offsets).map((segment) => part(segment, records, envId));
 }
 
-export function Bubble(props: { itemId: string }) {
+export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: string) => boolean }) {
   const scope = ThreadScopeContext();
+  const rise = () => arrival(props.fresh(props.rowKey), "rise");
+  const motion = createMotion({ enter: untracked(rise) });
+  let shown = untracked(() => props.rowKey);
+  watch(() => props.rowKey, (key) => {
+    if (key === shown) return;
+    shown = key;
+    const spec = rise();
+    if (spec) void motion.play(spec);
+  });
   const value = () => scope.item(props.itemId);
   const parts = () => messageParts(value()?.text ?? "", scope.thread()?.envId ?? "", value()?.selectionContext);
   const pending = () => value()?.status === "pending";
@@ -110,7 +121,7 @@ export function Bubble(props: { itemId: string }) {
     if (thread && current) void rewindTo(thread, current.turnId, current.text);
   };
   return (
-    <View class="group w-full items-end gap-1">
+    <View class="group w-full items-end gap-1" style={motion.style}>
       <If when={value()?.delegatedBy}>
         {(agent) => (
           <Txt size="small" tone="4">

@@ -1,7 +1,7 @@
 import { open, test } from "nsh/test";
 
 test("committing and pushing keeps the upstream and hook output visible", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 820, storage: { locale: "en", "details-card": "1" } });
+  const app = await open("../App.tsx", { reducedMotion: true, width: 1280, height: 820, storage: { locale: "en", "details-card": "1" } });
   await app.waitFor("id:details-checkout >> text:main", { timeout: 20000 });
   await app.waitFor("id:git-action-primary", { timeout: 20000 });
   await app.waitUntil(() => app.enabled("id:git-action-primary"), { timeout: 20000 });

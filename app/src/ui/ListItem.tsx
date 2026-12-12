@@ -1,6 +1,7 @@
 import { signal, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
+import { Chevron } from "./motion";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
@@ -33,6 +34,7 @@ export type ListItemProps = {
   testID?: string;
   editor?: JSX.Element;
   onPress?: () => void;
+  onPressDown?: () => void;
   buttonRef?: (button: ViewRef) => void;
 };
 
@@ -74,6 +76,7 @@ function ListButton(props: ListItemProps) {
       accessibilityLabel={props.label}
       tooltip={props.tooltip}
       onPress={props.onPress}
+      onPressDown={props.onPressDown}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       class={`group w-full flex-row items-center gap-2 rounded-(--radius-row) pl-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 ${focusRing} disabled:opacity-40`}
@@ -97,7 +100,7 @@ function ListButton(props: ListItemProps) {
             onPress={disclosure().onToggle}
             class={`size-4 shrink-0 items-center justify-center rounded-[4px] ${focusRing}`}
           >
-            <Icon name={disclosure().open ? "chevron-down" : "chevron-right"} tone="3" hoverTone="1" />
+            <Chevron open={disclosure().open} tone="3" hoverTone="1" />
           </BaseButton>
         )}
       </If>

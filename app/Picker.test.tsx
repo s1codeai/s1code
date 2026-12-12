@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 const wide = { width: 1000, height: 720 };
 
 test("model search selects a fake scenario for an existing chat", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:worked");
   await app.press("id:agent-menu");
   expect(app.shows("id:model-default")).toBe(false);
@@ -14,7 +14,7 @@ test("model search selects a fake scenario for an existing chat", async () => {
 });
 
 test("picking a model closes the picker while reasoning choices apply in place", async () => {
-  const app = await open("./PickerHarness.tsx", { ...wide, storage: {} });
+  const app = await open("./PickerHarness.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:harness-menu-logo");
   await app.press("id:harness-menu");
   await app.press("id:harness-agy-preview");
@@ -36,7 +36,7 @@ test("picking a model closes the picker while reasoning choices apply in place",
 });
 
 test("picking a model in a new chat hands the keyboard back to the composer", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:agent-menu", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
@@ -49,7 +49,7 @@ test("picking a model in a new chat hands the keyboard back to the composer", as
 });
 
 test("reasoning and speed are offered before any model is chosen", async () => {
-  const app = await open("./PickerHarness.tsx", { ...wide, storage: {} });
+  const app = await open("./PickerHarness.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
   await app.press("id:harness-menu");
   await app.press("id:harness-agy-preview");
@@ -60,7 +60,7 @@ test("reasoning and speed are offered before any model is chosen", async () => {
 });
 
 test("the permission menu keeps a child within its parent's tier", async () => {
-  const app = await open("./PickerHarness.tsx", { ...wide, storage: {} });
+  const app = await open("./PickerHarness.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
   await app.press("id:harness-menu");
   await app.press("id:permission-menu");
@@ -71,7 +71,7 @@ test("the permission menu keeps a child within its parent's tier", async () => {
 });
 
 test("sent messages show mentions inline and keep unknown tokens as text", async () => {
-  const app = await open("./PickerHarness.tsx", { ...wide, storage: {} });
+  const app = await open("./PickerHarness.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
   const texts = app.texts();
   expect(texts).toContain("profile");
@@ -83,7 +83,7 @@ test("sent messages show mentions inline and keep unknown tokens as text", async
 });
 
 test("model mentions in the composer show the logo and display name", async () => {
-  const app = await open("./App.tsx", { width: 1200, height: 800, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   const transcript = app.layout("id:conversation");
   await app.type("id:composer-input", "Ask @tools-rich");
@@ -97,7 +97,7 @@ test("model mentions in the composer show the logo and display name", async () =
 
 for (const locale of ["en", "zh-CN"]) {
   test(`new chats expose the single fake agent and all its modes in ${locale}`, async () => {
-    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale } });
     await app.waitFor("id:agent-menu", { timeout: 10000 });
     await app.press("id:nav-new");
     await app.type("id:new-input", "preview");
@@ -113,7 +113,7 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 test("project file mentions work before the first turn and slash commands use the keyboard", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:composer-input", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.type("id:new-input", "@parser");
@@ -131,7 +131,7 @@ test("project file mentions work before the first turn and slash commands use th
 
 for (const locale of ["en", "zh-CN"]) {
   test(`the slash menu lists agent commands and skills and toggles plan mode in ${locale}`, async () => {
-    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale } });
     await app.waitFor("id:composer-input", { timeout: 10000 });
     await app.press("id:nav-new");
     await app.type("id:new-input", "/");
@@ -155,7 +155,7 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 test("a chat with no workspace still lists the agent's commands and skills", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:composer-input", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-project-menu");
@@ -167,7 +167,7 @@ test("a chat with no workspace still lists the agent's commands and skills", asy
 });
 
 test("choosing a skill inserts its invocation and provider commands only appear at the start", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:composer-input", { timeout: 10000 });
   await app.type("id:composer-input", "/rev");
   await app.waitFor("id:mention-skill-review");
@@ -184,7 +184,7 @@ test("choosing a skill inserts its invocation and provider commands only appear 
 
 for (const locale of ["en", "zh-CN"]) {
   test(`ACP reasoning names appear in ${locale}`, async () => {
-    const app = await open("./PickerHarness.tsx", { ...wide, storage: { locale, theme: "light" } });
+    const app = await open("./PickerHarness.tsx", { reducedMotion: true, ...wide, storage: { locale, theme: "light" } });
     await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
     await app.press("id:harness-menu");
     await app.press("id:harness-acp-preview");

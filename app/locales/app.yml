@@ -4703,6 +4703,24 @@ sidebar.checkoutMismatch:
 sidebar.checkoutShared:
   en: "%{branch} · Shared by %{count} threads"
   zh-CN: "%{branch} · %{count} 个对话共用"
+sidebar.git.setup:
+  en: "Setting up the worktree"
+  zh-CN: "正在准备 worktree"
+sidebar.git.pullRequest:
+  en: "Pull request #%{number} · %{state}"
+  zh-CN: "拉取请求 #%{number} · %{state}"
+sidebar.git.ahead.one:
+  en: "%{count} unpushed commit on %{branch}"
+  zh-CN: "%{branch} 有 %{count} 个提交未推送"
+sidebar.git.ahead.other:
+  en: "%{count} unpushed commits on %{branch}"
+  zh-CN: "%{branch} 有 %{count} 个提交未推送"
+sidebar.git.dirty.one:
+  en: "%{count} uncommitted file on %{branch}"
+  zh-CN: "%{branch} 有 %{count} 个文件未提交"
+sidebar.git.dirty.other:
+  en: "%{count} uncommitted files on %{branch}"
+  zh-CN: "%{branch} 有 %{count} 个文件未提交"
 worktree.checkedBase:
   en: "Compared with %{ref}"
   zh-CN: "与 %{ref} 对比"

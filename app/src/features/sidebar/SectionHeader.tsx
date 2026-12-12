@@ -1,5 +1,5 @@
 import { signal, View, type JSX } from "nsh";
-import { Icon } from "../../ui/Icon";
+import { Chevron } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 
@@ -16,7 +16,7 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
           {props.label}
         </Txt>
         <If when={hovered() || !props.open}>
-          <Icon name={props.open ? "chevron-down" : "chevron-right"} size={12} tone="4" hoverTone="2" />
+          <Chevron open={props.open} small tone="4" hoverTone="2" />
         </If>
       </Pressable>
       {props.trailing}

@@ -14,6 +14,7 @@ import { isNarrow } from "../../ui/layout";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
+import { Swap } from "../../ui/motion";
 
 const target = signal<ThreadRef | null>(null);
 
@@ -29,7 +30,9 @@ export function PullRequestChip(props: { thread: ThreadView }) {
         <Pressable shape="chip" testID="thread-pr-chip" label={t("pr.openPanel")}
           onPress={() => openPullRequest(props.thread, primary())}>
           <View class="flex-row items-center gap-1.5">
-            <Icon name="pull-request" size={14} tone={pullRequestTone(primary())} />
+            <Swap value={pullRequestTone(primary())} identity={primary().url}>
+              <Icon name="pull-request" size={14} tone={pullRequestTone(primary())} />
+            </Swap>
             <Txt size="small" tone="2">{links().length === 1
               ? t("pr.number", { number: primary().number })
               : t("pr.chipCount", { count: links().length })}</Txt>

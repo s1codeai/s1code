@@ -2,7 +2,7 @@ import { open, test } from "nsh/test";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`find the project sparse checkout setting in ${locale}`, async () => {
-    const app = await open("../App.tsx", {
+    const app = await open("../App.tsx", { reducedMotion: true,
       platform: "macos", width: 1200, height: 860, storage: { locale, theme: "light" },
     });
     await app.waitFor("id:nav-settings");

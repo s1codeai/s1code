@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`settings scope in ${locale}`, async () => {
-    const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale } });
+    const app = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 860, storage: { locale } });
     await app.waitFor("id:sidebar", { timeout: 20000 });
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-nav-general");

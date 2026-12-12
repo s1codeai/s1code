@@ -9,8 +9,7 @@ import { cancelRun } from "../../store/threads";
 import type { BackgroundWorkView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
-import { Icon } from "../../ui/Icon";
-import { composerOverhang } from "../../ui/layout";
+import { Notice, NoticeSlot } from "../../ui/Notice";
 import { Pressable } from "../../ui/Pressable";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
@@ -104,22 +103,30 @@ export function BackgroundWorkLine() {
   const single = () => (work().length === 1 ? work()[0] : undefined);
   const subagents = () => work().some((item) => item.kind === "subagent");
   return (
-    <If when={line()}>
+    <NoticeSlot when={line()} identity={thread()?.threadId}>
       {(current) => (
-        <View class="w-full pb-2" style={{ paddingHorizontal: composerOverhang }}>
-          <View class="h-8 w-full flex-row items-center gap-2 pl-3 pr-1" testID="background-work" accessibilityLabel={current().title}>
-            <Icon name={subagents() ? "background-waiting" : "terminal"} size={14} tone="3" />
-            <Txt size="small" tone="2" lines={1} shrink testID="background-work-title">{current().title}</Txt>
-            <Txt size="small" tone="4" lines={1} grow testID="background-work-detail">{current().detail ?? ""}</Txt>
-            <If when={single()?.startedAt}>{(since) => <Elapsed since={since()} />}</If>
-            <Action label={t("background.details")} testID="background-work-details" onPress={() => open.set(true)} />
-            <Action
-              label={stopping() ? t("background.stopping") : t("background.stop")}
-              testID="background-work-stop"
-              disabled={stopping()}
-              onPress={stop}
-            />
-          </View>
+        <>
+          <Notice
+            icon={subagents() ? "background-waiting" : "terminal"}
+            title={current().title}
+            titleTone="2"
+            detail={current().detail ?? undefined}
+            tip
+            label={current().title}
+            testID="background-work"
+            actions={
+              <>
+                <If when={single()?.startedAt}>{(since) => <Elapsed since={since()} />}</If>
+                <Action label={t("background.details")} testID="background-work-details" onPress={() => open.set(true)} />
+                <Action
+                  label={stopping() ? t("background.stopping") : t("background.stop")}
+                  testID="background-work-stop"
+                  disabled={stopping()}
+                  onPress={stop}
+                />
+              </>
+            }
+          />
           <Dialog
             open={open()}
             title={t("background.dialogTitle")}
@@ -143,8 +150,8 @@ export function BackgroundWorkLine() {
               )}
             </If>
           </Dialog>
-        </View>
+        </>
       )}
-    </If>
+    </NoticeSlot>
   );
 }

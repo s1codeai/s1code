@@ -1,6 +1,7 @@
 import { Canvas, token, View } from "nsh";
 import { t } from "nsh/i18n";
 import { clamp } from "../../lib/collections";
+import { animatedValue } from "../../ui/motion";
 import { contextUsage, type ContextUsage } from "../workbench/context";
 import { agentOf } from "../../store/session";
 import { openThread } from "../../store/selection";
@@ -16,8 +17,15 @@ function percent(usage: ContextUsage): number | null {
   return Math.round(clamp((usage.used / usage.max) * 100, 0, 100));
 }
 
-function Ring(props: { usage: ContextUsage }) {
+const top = -Math.PI / 2;
+
+function endAngle(value: number | null): number {
+  return value === null || value <= 0 ? top : top + (Math.PI * 2 * Math.max(value, 6)) / 100;
+}
+
+function Ring(props: { usage: ContextUsage; identity: unknown }) {
   const share = () => percent(props.usage);
+  const end = animatedValue(() => endAngle(share()), () => props.identity);
   const fill = () => {
     const value = props.usage.max ? (props.usage.used / props.usage.max) * 100 : 0;
     if (value > 90) return token("destructive");
@@ -41,7 +49,7 @@ function Ring(props: { usage: ContextUsage }) {
         cx.fillStyle = fill();
         cx.beginPath();
         cx.moveTo(center, center);
-        cx.arc(center, center, radius - 2, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * Math.max(value, 6)) / 100);
+        cx.arc(center, center, radius - 2, top, end);
         cx.closePath();
         cx.fill();
       }}
@@ -77,7 +85,7 @@ export function ContextRing() {
         cardID={scopedTestId(scope, "usage-tip")}
         trigger={
           <View class="size-6 items-center justify-center">
-            <Ring usage={usage() ?? { used: 0, max: null }} />
+            <Ring usage={usage() ?? { used: 0, max: null }} identity={scope.threadId()} />
           </View>
         }
       >

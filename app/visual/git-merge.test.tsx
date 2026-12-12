@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`the merge commit uses the complete staging area in ${locale}`, async () => {
-    const app = await open("../App.tsx", { width: 1280, height: 820, storage: { locale, "details-card": "1" } });
+    const app = await open("../App.tsx", { reducedMotion: true, width: 1280, height: 820, storage: { locale, "details-card": "1" } });
     await app.waitFor("id:git-action-primary", { timeout: 20000 });
     await app.waitUntil(() => app.enabled("id:git-action-menu"));
     await app.press("id:git-action-menu");

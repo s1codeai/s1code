@@ -1,5 +1,6 @@
 import { computed, keymap, Scroll, signal, type Signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { Chevron, layoutNext } from "../../ui/motion";
 import { agentSettings, saveAgentSettings } from "../../store/settings";
 import { modelName, modelOf, pickerSelection, visibleModels, type SelectionResolver } from "../../store/models";
 import type { AgentView, ModelSelectionView, ModelView, PermissionMode } from "../../store/types";
@@ -391,8 +392,8 @@ function PickerBody(props: ModelPickerProps & { onPicked: () => void }) {
             <If when={fold()}>
               <View class="mt-1 border-t border-line-1 pt-1">
                 <Pressable testID="picker-more-models" label={t("picker.moreModels")} shape="option"
-                  selected={moreOpen()} onPress={() => moreOpen.update((open) => !open)}>
-                  <Icon name={moreOpen() ? "chevron-down" : "chevron-right"} size={12} tone="3" />
+                  selected={moreOpen()} onPress={() => { layoutNext(); moreOpen.update((open) => !open); }}>
+                  <Chevron open={moreOpen()} small tone="3" />
                   <Txt grow tone="3">{t("picker.moreModels")}</Txt>
                   <Txt size="small" tone="4">{String(more().length)}</Txt>
                 </Pressable>

@@ -3,7 +3,7 @@ import { Button } from "../../ui/Button";
 import { restoreWorktree } from "../../store/worktrees";
 import { threadModel } from "../../store/models";
 import type { ActionResult, ModelSelectionView, WorktreeRecovery } from "../../store/types";
-import { Txt } from "../../ui/Txt";
+import { Notice, NoticeSlot } from "../../ui/Notice";
 import { computed, signal, View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
@@ -64,21 +64,31 @@ function Dock() {
   };
   return (
     <>
-      <Each of={approvals()} key={(approval) => approval.requestId}>
-        {(approval) => <ApprovalDock
-          approval={approval()}
-          disabled={locked(approval().requestId)}
-          onDecide={(choice) => submit(approval().requestId, () => resolveApproval(approval(), choice))}
-        />}
-      </Each>
-      <Each of={questions()} key={(question) => question.requestId}>
-        {(question) => <QuestionDock
-          question={question()}
-          disabled={locked(question().requestId)}
-          onSubmit={(answers) => submit(question().requestId, () => scope.answerQuestion(question().requestId, answers))}
-        />}
-      </Each>
-      <If when={!currentId() && freshArm(scope.threadId()) !== undefined}><FreshSessionBanner /></If>
+      <NoticeSlot when={approvals()[0]} identity={scope.threadId()} swap={approvals()[0]?.requestId}>
+        {(approval) => (
+          <Each of={[approval()]} key={(entry) => entry.requestId}>
+            {(entry) => <ApprovalDock
+              approval={entry()}
+              disabled={locked(entry().requestId)}
+              onDecide={(choice) => submit(entry().requestId, () => resolveApproval(entry(), choice))}
+            />}
+          </Each>
+        )}
+      </NoticeSlot>
+      <NoticeSlot when={questions()[0]} identity={scope.threadId()} swap={questions()[0]?.requestId}>
+        {(question) => (
+          <Each of={[question()]} key={(entry) => entry.requestId}>
+            {(entry) => <QuestionDock
+              question={entry()}
+              disabled={locked(entry().requestId)}
+              onSubmit={(answers) => submit(entry().requestId, () => scope.answerQuestion(entry().requestId, answers))}
+            />}
+          </Each>
+        )}
+      </NoticeSlot>
+      <NoticeSlot when={!currentId() && freshArm(scope.threadId()) !== undefined} identity={scope.threadId()}>
+        {() => <FreshSessionBanner />}
+      </NoticeSlot>
     </>
   );
 }
@@ -201,29 +211,28 @@ export function Composer() {
   };
   const id = (name: string) => scopedTestId(scope, name);
   return (
-    <View testID={id("composer")} class="w-full self-center gap-2">
+    <View testID={id("composer")} class="w-full self-center">
       <Dock />
-      <If when={scope.thread()}>
-        {(thread) => <>
-          <ComposerUpdateStatus envId={thread().envId} testID={id("composer-update-status")} />
-          <EnvironmentNotice envId={thread().envId} testID={id("env-notice")} />
-        </>}
-      </If>
-      <If when={setup() ? undefined : recovery()}>
-        {(status) => <View class="flex-row flex-wrap items-center gap-2">
-          <Txt testID={id("worktree-removed")} tone="warning" shrink>{worktreeMessages[status()]()}</Txt>
-          <If when={status() === "failed" || status() === "branchInUse"}>
-            <Button
-              testID={id("worktree-restore")}
-              label={t("thread.restoreWorktree")}
-              variant="outline"
-              busy={restore.busy()}
-              disabled={restore.busy() || busy()}
-              onPress={() => void restore()}
-            />
-          </If>
-        </View>}
-      </If>
+      <ComposerUpdateStatus envId={scope.thread()?.envId} identity={scope.threadId()} testID={id("composer-update-status")} />
+      <EnvironmentNotice envId={scope.thread()?.envId} identity={scope.threadId()} testID={id("env-notice")} />
+      <NoticeSlot when={setup() ? undefined : recovery()} identity={scope.threadId()}>
+        {(status) => (
+          <Notice
+            glyph="warning"
+            title={worktreeMessages[status()]()}
+            testID={id("worktree-removed")}
+            actions={status() === "failed" || status() === "branchInUse" ? (
+              <Button
+                testID={id("worktree-restore")}
+                label={t("thread.restoreWorktree")}
+                busy={restore.busy()}
+                disabled={restore.busy() || busy()}
+                onPress={() => void restore()}
+              />
+            ) : undefined}
+          />
+        )}
+      </NoticeSlot>
       <If when={scope.thread()}>
         {(thread) => <BranchDrift thread={thread()} draft={draft()} />}
       </If>

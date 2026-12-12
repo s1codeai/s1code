@@ -169,7 +169,7 @@ function WorktreeLocation() {
         </If>
       </Row>
       <StartFromOriginRow machineOnly />
-      <SettingDisclosure title={t("settings.provider.advanced")} testID="settings-worktree-advanced" reveal={targetRow() === submodulesEntry.id}>
+      <SettingDisclosure title={t("settings.provider.advanced")} testID="settings-worktree-advanced" targeted={targetRow() === submodulesEntry.id}>
         <SelectRow<WorktreeSubmodules>
           entry={submodulesEntry}
           description={t("settings.worktree.submodulesHint")}

@@ -130,7 +130,7 @@ export function CommitWriting() {
         />
       </Row>
       <SettingDisclosure title={t("settings.provider.advanced")} testID="settings-writing-advanced"
-        reveal={[templates, writerModel, textModel].some((entry) => entry.id === targetRow())}>
+        targeted={[templates, writerModel, textModel].some((entry) => entry.id === targetRow())}>
         <SwitchRow
           entry={templates}
           testID="setting-follow-pr-templates"

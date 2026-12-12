@@ -76,7 +76,7 @@ export function SettingRow(props: SettingRowProps) {
       ref={props.rowRef}
       focusable={props.focusable}
       accessibilityLabel={props.focusable ? props.title : undefined}
-      class="mx-3 border-t border-line-1 focus:rounded-(--radius-row) focus:bg-surface-2 focus:ring-2 focus:ring-focus"
+      class="mx-3 border-t border-line-1 transition-colors duration-200 focus:rounded-(--radius-row) focus:bg-surface-2 focus:ring-2 focus:ring-focus"
     >
       <View
         class="flex-row gap-4"

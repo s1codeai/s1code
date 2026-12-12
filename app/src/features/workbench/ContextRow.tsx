@@ -1,12 +1,12 @@
 import { locale, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { Chevron, layoutNext } from "../../ui/motion";
 import { task } from "../../lib/reactive";
 import { agentOf } from "../../store/session";
 import { agentSettings, saveAgentSettings } from "../../store/settings";
 import type { ThreadView, ContextReportView, ContextSliceView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { MeterBar, StackedBar, Swatch } from "../../ui/ContextBar";
-import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
 import { Switch } from "../../ui/Switch";
 import { Tip } from "../../ui/Tip";
@@ -51,9 +51,9 @@ function DetailList(props: { label: string; count: number; testID: string; items
   const open = signal(false);
   return (
     <If when={props.count > 0}>
-      <Pressable shape="row" label={props.label} testID={props.testID} expanded={open()} onPress={() => open.update((value) => !value)}>
+      <Pressable shape="row" label={props.label} testID={props.testID} expanded={open()} onPress={() => { layoutNext(); open.update((value) => !value); }}>
         <View class="h-7 w-full flex-row items-center gap-2.5 px-2.5">
-          <Icon name={open() ? "chevron-down" : "chevron-right"} size={12} tone="4" />
+          <Chevron open={open()} small tone="4" />
           <Txt tone="2" hoverTone="1" lines={1} grow>
             {props.label}
           </Txt>

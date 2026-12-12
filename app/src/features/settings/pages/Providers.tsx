@@ -260,11 +260,11 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
         </If>
       </ProviderDefaults>
       <SettingGroup>
-        <SettingDisclosure title={t("settings.page.models")} detail={modelSummary()} testID="provider-models" reveal={reveal(providerModelListRows(props.agent))}>
+        <SettingDisclosure title={t("settings.page.models")} detail={modelSummary()} testID="provider-models" targeted={reveal(providerModelListRows(props.agent))}>
           <ProviderModelList agent={props.agent} />
         </SettingDisclosure>
         <SettingDisclosure title={t("settings.provider.runtime")} detail={runtimeSummary()} testID="provider-runtime"
-          reveal={props.action === "locate" || reveal(Object.values(entries().runtime))}>
+          targeted={props.action === "locate" || reveal(Object.values(entries().runtime))}>
           <SettingBlock>
             <View class="gap-3">
               <RuntimeFields kind={props.agent.kind} config={config()} disabled={!isOnline(env())} id={`provider-${id()}`}
@@ -274,7 +274,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
           </SettingBlock>
         </SettingDisclosure>
         <SettingDisclosure title={t("settings.agent.env")} detail={t("settings.provider.variableCount", { n: config().env.length })}
-          testID="provider-environment" reveal={reveal([entries().env])}>
+          testID="provider-environment" targeted={reveal([entries().env])}>
           <Target entry={entries().env}>
             <SettingBlock>
               <EnvironmentEditor values={config().env} disabled={!isOnline(env())} save={(env) => save({ env })} />

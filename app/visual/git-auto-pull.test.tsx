@@ -2,7 +2,7 @@ import { open, test } from "nsh/test";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`find automatic pull settings and project overrides in ${locale}`, async () => {
-    const app = await open("../App.tsx", {
+    const app = await open("../App.tsx", { reducedMotion: true,
       platform: "macos", width: 1200, height: 860, storage: { locale, theme: "light" },
     });
     const workspace = "id:sidebar >> text:auto-pull-demo";

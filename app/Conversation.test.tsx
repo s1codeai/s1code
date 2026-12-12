@@ -10,7 +10,7 @@ function top(app: Awaited<ReturnType<typeof open>>, selector: string): number {
 }
 
 test("expanding Worked for in a short thread keeps the line in place and opens the steps below it", async () => {
-  const app = await open("./App.tsx", { ...short, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...short, storage: {} });
   await app.waitFor("id:worked", { timeout: 10000 });
   const before = top(app, "id:worked");
   await app.press("id:worked");
@@ -25,7 +25,7 @@ test("expanding Worked for in a short thread keeps the line in place and opens t
 });
 
 test("expanding a visible Worked for while pinned to the bottom keeps the line in place", async () => {
-  const app = await open("./App.tsx", { width: 1000, height: 340, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 1000, height: 340, storage: {} });
   await app.waitFor("id:worked", { timeout: 10000 });
   await app.waitUntil(() => app.viewStyle("id:fade-top")?.opacity === 1 && app.viewStyle("id:fade-bottom")?.opacity === 0);
   const list = app.layout("id:conversation");
@@ -44,7 +44,7 @@ test("expanding a visible Worked for while pinned to the bottom keeps the line i
 });
 
 test("a completed live turn is pinned to the end of its answer", async () => {
-  const app = await open("./App.tsx", { ...tall, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...tall, storage: {} });
   await app.waitFor("id:copy-answer", { timeout: 15000 });
   await app.waitUntil(() => app.viewStyle("id:fade-bottom")?.opacity === 0);
   const list = app.layout("id:conversation");
@@ -56,7 +56,7 @@ test("a completed live turn is pinned to the end of its answer", async () => {
 });
 
 test("edge fades show only where content is scrolled beyond the edge", async () => {
-  const app = await open("./App.tsx", { ...tall, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...tall, storage: {} });
   await app.waitFor("id:worked", { timeout: 10000 });
   await app.press("id:worked");
   await app.waitFor("text:Thought");
@@ -69,7 +69,7 @@ test("edge fades show only where content is scrolled beyond the edge", async () 
 });
 
 test("a long draft leaves the previous reply readable in a short window", async () => {
-  const app = await open("./App.tsx", { width: 600, height: 480, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 600, height: 480, storage: {} });
   await app.waitFor("id:worked", { timeout: 10000 });
   await app.waitFor("id:composer-input");
   await app.type("id:composer-input", "Document the relevant parser behavior. ".repeat(48));
@@ -83,7 +83,7 @@ test("a long draft leaves the previous reply readable in a short window", async 
 });
 
 test("a long streamed answer stays pinned to its end, and sending again brings back a reader who scrolled away", async () => {
-  const app = await open("./App.tsx", { ...short, storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, ...short, storage: {} });
   await app.waitFor("id:worked", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
@@ -116,7 +116,7 @@ const svg = "app/fixtures/diagram.svg";
 const pixel = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="), (char) => char.charCodeAt(0));
 
 test("a pasted image is staged in the composer, sent with the message and shown in its bubble", async () => {
-  const app = await open("./App.tsx", { width: 1200, height: 800, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
   await app.waitFor("id:copy-answer", { timeout: 10000 });
   await app.paste("id:composer-input", { files: [shot] });
   await app.waitFor("id:composer-bar-attachments >> label:Preview shot.png");
@@ -130,7 +130,7 @@ test("a pasted image is staged in the composer, sent with the message and shown 
 });
 
 test("an image staged on the new chat page can be removed, picked again and travels with the first message", async () => {
-  const app = await open("./App.tsx", { width: 1200, height: 800, platform: "macos", storage: {} });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
   await app.waitFor("id:copy-answer", { timeout: 10000 });
   await app.press("id:nav-new");
   const strip = "id:new-composer-bar-attachments";

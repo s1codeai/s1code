@@ -15,7 +15,7 @@ async function capture(app: App, name: string): Promise<boolean> {
 }
 
 test("polished chat ui against an isolated daemon", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 820, storage: { locale: "en" } });
+  const app = await open("../App.tsx", { reducedMotion: true, width: 1280, height: 820, storage: { locale: "en" } });
   if (!(await capture(app, "00-launch"))) return;
   await app.waitFor("id:sidebar", { timeout: 20000 });
   await app.wait(1500);

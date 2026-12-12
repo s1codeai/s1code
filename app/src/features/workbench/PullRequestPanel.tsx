@@ -1,5 +1,6 @@
 import { computed, lifecycle, openUrl, resource, Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { Swap } from "../../ui/motion";
 import { openWebLink } from "../thread/open";
 import { persisted } from "../../lib/persisted";
 import { task, watch } from "../../lib/reactive";
@@ -186,12 +187,14 @@ export function PullRequestPanelContent(props: { panel: PullRequestPanelView; ta
       </Each>
     </If>,
     checks: () => <If when={props.panel.checks.length} else={<PanelEmpty text={t("pr.noChecks")} />}>
-      <Each of={props.panel.checks}>
+      <Each of={props.panel.checks} key={(check) => check.name}>
         {(check) => (
           <View class="min-w-0 flex-row items-center gap-2 border-b border-line-1 py-2">
             <View class="min-w-0 flex-1 gap-0.5">
               <Txt weight="medium">{check().name}</Txt>
-              <Txt size="small" tone={check().status === "failure" ? "destructive" : "3"}>{checkLabel[check().status]()}</Txt>
+              <Swap value={check().status} kind="fade" class="self-start">
+                <Txt size="small" tone={check().status === "failure" ? "destructive" : "3"}>{checkLabel[check().status]()}</Txt>
+              </Swap>
               <If when={check().description}>{(description) => <Txt size="small" tone="3">{description()}</Txt>}</If>
             </View>
             <If when={check().url}>{(url) => <IconButton icon="external" label={t("pr.openOnGitHub")} onPress={() => openWeb(url())} />}</If>

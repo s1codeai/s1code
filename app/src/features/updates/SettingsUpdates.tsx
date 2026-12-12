@@ -1,11 +1,11 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { layoutNext } from "../../ui/motion";
 import { reportAsync } from "../../shared/feedback";
 import { retryUpdates, updateBusy, updateMachine, updates } from "../../store/updates";
 import type { AgentMaintenanceView, UpdateMachineView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { DialogNotice } from "../../ui/Dialog";
-import { Glyph } from "../../ui/Glyph";
+import { Notice, NoticeSlot } from "../../ui/Notice";
 import { Txt } from "../../ui/Txt";
 import { SettingBlock, SettingGroup } from "../../ui/Setting";
 import { busyStatus, errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
@@ -103,7 +103,7 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
         <If when={props.agent.output}>
           {(output) => (
             <View class="items-start gap-1">
-              <Button icon={outputOpen() ? "chevron-down" : "chevron-right"} label={t("updates.output")} onPress={() => outputOpen.set(!outputOpen())} />
+              <Button icon="chevron-right" turned={outputOpen()} label={t("updates.output")} onPress={() => { layoutNext(); outputOpen.set(!outputOpen()); }} />
               <If when={outputOpen()}><Txt size="code" tone="3" shrink>{output()}</Txt></If>
             </View>
           )}
@@ -131,36 +131,30 @@ export function AgentMaintenanceRows(props: { envId: string; agentId?: string })
   );
 }
 
-export function ComposerUpdateStatus(props: { envId: string; testID: string }) {
+const failureText = (failure: Parameters<typeof updateFailure>[0] | null | undefined) => (failure ? updateFailure(failure) : undefined);
+
+export function ComposerUpdateStatus(props: { envId?: string; identity?: unknown; testID: string }) {
   const current = () => {
-    const machine = updateMachine(props.envId);
+    const machine = props.envId ? updateMachine(props.envId) : undefined;
     return machine?.progress === "restarting" || machine?.progress === "downloading" || machine?.progress === "failed"
       ? { machine, progress: machine.progress }
       : undefined;
   };
   return (
-    <If when={current()}>
+    <NoticeSlot when={current()} identity={props.identity}>
       {(row) => (
-        <DialogNotice tone={row().progress === "failed" ? "error" : "neutral"} testID={props.testID}>
-          <View class="min-w-0 flex-row items-center gap-2">
-            <Glyph kind={row().progress === "failed" ? "destructive" : "spin"} />
-            <Txt size="small" weight="medium" lines={1} shrink>{t("updates.composer", {
-              machine: updateMachineName(row().machine.envId, row().machine.label), status: progressText(row().progress),
-            })}</Txt>
-            <If when={row().machine.failure}>
-              {(failure) => (
-                <View class="min-w-0 flex-1 flex-row items-center gap-1">
-                  <Txt size="small" tone="4">{t("list.dot")}</Txt>
-                  <StatusLine status={errorStatus(updateFailure(failure()))} />
-                </View>
-              )}
-            </If>
-            <If when={row().machine.retry}>
-              <View class="ml-auto"><Button label={t("updates.retry")} onPress={() => reportAsync(retryUpdates(props.envId))} /></View>
-            </If>
-          </View>
-        </DialogNotice>
+        <Notice
+          glyph={row().progress === "failed" ? "destructive" : "spin"}
+          title={t("updates.composer", {
+            machine: updateMachineName(row().machine.envId, row().machine.label), status: progressText(row().progress),
+          })}
+          detail={failureText(row().machine.failure)}
+          testID={props.testID}
+          actions={row().machine.retry && props.envId ? (
+            <Button label={t("updates.retry")} onPress={() => reportAsync(retryUpdates(props.envId ?? ""))} />
+          ) : undefined}
+        />
       )}
-    </If>
+    </NoticeSlot>
   );
 }

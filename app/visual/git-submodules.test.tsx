@@ -2,7 +2,7 @@ import { open, test } from "nsh/test";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`select a worktree submodule mode in ${locale}`, async () => {
-    const app = await open("../App.tsx", {
+    const app = await open("../App.tsx", { reducedMotion: true,
       platform: "macos", width: 1280, height: 950, storage: { locale, theme: "light" },
     });
     const english = locale === "en";

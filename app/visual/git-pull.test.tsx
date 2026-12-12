@@ -3,7 +3,7 @@ import { open, test } from "nsh/test";
 for (const locale of ["en", "zh-CN"]) {
   test(`reports the fetched upstream after pulling in ${locale}`, async () => {
     const english = locale === "en";
-    const app = await open("../App.tsx", {
+    const app = await open("../App.tsx", { reducedMotion: true,
       platform: "macos", width: 1280, height: 820, storage: { locale, theme: "light", "details-card": "1" },
     });
     const title = `id:sidebar >> text:Pull ${locale}`;

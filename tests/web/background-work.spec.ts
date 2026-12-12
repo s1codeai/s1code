@@ -43,17 +43,24 @@ async function start(page: Page, locale: Locale, scenario: string, task: string)
   return waitingMark(page, prompt);
 }
 
+async function archive(page: Page, prompt: string) {
+  const row = page.getByTestId("sidebar").getByRole("button", { name: prompt, exact: true });
+  await row.click({ button: "right" });
+  await page.getByTestId("thread-menu-archive").click();
+  await expect(row).toHaveCount(0);
+}
+
 for (const locale of ["en", "zh-CN"] as const) {
   const text = copy[locale];
 
   test(`a monitor and a dev server stay visible after the turn, survive a reload and stop in ${locale}`, async ({ page }, testInfo) => {
     const waiting = await start(page, locale, "background", "Watch CI and keep the dev server up");
-    await expect(page.getByTestId("background-work-title")).toHaveText(text.mixed.title);
-    await expect(page.getByTestId("background-work-detail")).toHaveText(text.mixed.detail);
+    await expect(page.getByTestId("background-work")).toContainText(text.mixed.title);
+    await expect(page.getByTestId("background-work")).toContainText(text.mixed.detail);
     await expect(waiting).toHaveText(text.waiting);
     await page.screenshot({ path: testInfo.outputPath("line.png") });
     await page.reload();
-    await expect(page.getByTestId("background-work-title")).toHaveText(text.mixed.title, { timeout: 20000 });
+    await expect(page.getByTestId("background-work")).toContainText(text.mixed.title, { timeout: 20000 });
     await expect(waiting).toHaveText(text.waiting);
     await page.getByTestId("background-work-details").click();
     const dialog = page.getByTestId("background-work-dialog");
@@ -66,12 +73,12 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId("background-work")).toHaveCount(0);
     await expect(waiting).toHaveCount(0);
+    await archive(page, `Watch CI and keep the dev server up (${locale})`);
   });
 
   test(`a dev server alone runs without holding the thread in ${locale}`, async ({ page }, testInfo) => {
     const waiting = await start(page, locale, "background-server", "Start the dev server");
-    await expect(page.getByTestId("background-work-title")).toHaveText(text.server.title);
-    await expect(page.getByTestId("background-work-detail")).toHaveText("");
+    await expect(page.getByTestId("background-work")).toContainText(text.server.title);
     await expect(waiting).toHaveCount(0);
     await page.getByTestId("background-work-details").click();
     await expect(page.getByTestId("background-work-dialog").getByText(locale === "en" ? "Running" : "运行中", { exact: true })).toBeVisible();
@@ -79,12 +86,13 @@ for (const locale of ["en", "zh-CN"] as const) {
     await page.screenshot({ path: testInfo.outputPath("server.png") });
     await page.getByTestId("background-work-stop").click();
     await expect(page.getByTestId("background-work")).toHaveCount(0);
+    await archive(page, `Start the dev server (${locale})`);
   });
 
   test(`a background subagent shows its progress, opens and is cancelled by Stop in ${locale}`, async ({ page }, testInfo) => {
     const waiting = await start(page, locale, "background-subagent", "Review the parser in the background");
-    await expect(page.getByTestId("background-work-title")).toHaveText(text.subagent.title);
-    await expect(page.getByTestId("background-work-detail")).toHaveText(text.subagent.detail);
+    await expect(page.getByTestId("background-work")).toContainText(text.subagent.title);
+    await expect(page.getByTestId("background-work")).toContainText(text.subagent.detail);
     await expect(page.getByTestId("background-elapsed")).toBeVisible();
     await expect(waiting).toHaveText(text.waiting);
     await page.screenshot({ path: testInfo.outputPath("subagent.png") });
@@ -99,5 +107,6 @@ for (const locale of ["en", "zh-CN"] as const) {
     await page.getByTestId("background-work-stop").click();
     await expect(page.getByTestId("background-work")).toHaveCount(0);
     await expect(waiting).toHaveCount(0);
+    await archive(page, `Review the parser in the background (${locale})`);
   });
 }
