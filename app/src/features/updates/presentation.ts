@@ -1,10 +1,11 @@
 import { t } from "nsh/i18n";
+import { displayAppVersion } from "../../store/updates";
 import { environmentOf, LOCAL } from "../../store/session";
 import { environmentName } from "../../shared/names";
 import { failureText } from "../../shared/failures";
 import type {
   AgentMaintenanceStatus, UpdateChannel, UpdateFailureKind, UpdateFailureView,
-  UpdateMachineView, UpdateProgress, UpdateRollbackKind, UpdateSkip,
+  UpdateMachineView, UpdateProgress, UpdateRollbackKind, UpdateSkip, UpdatesView,
 } from "../../store/types";
 
 export function updateMachineName(id: string, label: string): string {
@@ -96,4 +97,16 @@ export function updateFailure(failure: UpdateFailureView): string {
     ? t("updates.failure.commandExit", { code: failure.exitCode })
     : failures[failure.kind]();
   return failure.rollback ? t("updates.failure.detail", { message, detail: rollbacks[failure.rollback]() }) : message;
+}
+
+export function appUpdateLabel(view: UpdatesView): string {
+  if (view.appKind === "package") return t("updates.package");
+  return view.appShell ? t("updates.shell") : t("updates.software");
+}
+
+export function appVersions(view: UpdatesView): string {
+  const current = view.appKind === "package" ? displayAppVersion() : view.shellVersion;
+  const version = view.appTarget ?? "—";
+  const target = view.appBuild != null ? t("updates.build", { version, build: view.appBuild }) : version;
+  return current === version ? target : t("updates.versions", { current, target });
 }

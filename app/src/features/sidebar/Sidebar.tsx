@@ -1,4 +1,4 @@
-import { SidebarUpdate, SidebarVersionNotice } from "../updates/SidebarUpdate";
+import { SidebarUpdate } from "../updates/SidebarUpdate";
 import { cleanup, effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, environmentOf, isOnline, LOCAL, source, threadKey } from "../../store/session";
@@ -95,7 +95,6 @@ export function Sidebar() {
           <ChatsSection />
         </View>
       </Scroll>
-      <SidebarVersionNotice closeDrawer={() => setDrawerOpen(false)} />
       <View class="min-h-7 flex-row items-center gap-1">
         <IconButton
           testID="nav-settings"

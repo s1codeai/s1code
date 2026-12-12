@@ -6,7 +6,10 @@ use nsh_core::prelude::*;
 use s1_client_core::{
     Link, OfflineReason,
     net::{SessionHandle, remote::Failure},
-    updates::{self as core, Connection, Event, Handshake, Plan, Problem, Progress, Run, RunPhase},
+    updates::{
+        self as core, Connection, Event, Handshake, Plan, Problem, Progress, Run, RunPhase,
+        Selection,
+    },
 };
 use s1_protocol::{
     ErrorCode, Op, RpcError,
@@ -14,7 +17,7 @@ use s1_protocol::{
     update::{
         AgentUpdateFailure, AgentUpdateParams, AgentUpdateResult, DaemonInstallation,
         DaemonRelease, DaemonReleaseQuery, DaemonUpdateAccepted, DaemonUpdateFailure,
-        DaemonUpdateParams, ProtocolMismatchData, RollbackReason,
+        DaemonUpdateParams, ProtocolMismatchData, ReleaseChannel, RollbackReason,
     },
 };
 use tokio::sync::watch;
@@ -204,6 +207,7 @@ pub enum AppUpdateOpKind {
 pub struct AppUpdateOffer {
     pub version: String,
     pub kind: AppUpdateKind,
+    pub build: Option<f64>,
     pub notes: Option<String>,
     pub url: String,
     pub can_install: bool,
@@ -227,6 +231,7 @@ pub struct UpdateRunView {
     pub restart_at: Option<f64>,
     pub retry: bool,
     pub failed: bool,
+    pub postponed: bool,
     pub done: u32,
     pub agents_updated: u32,
     pub daemons_updated: u32,
@@ -244,6 +249,9 @@ pub struct UpdatesView {
     pub app_url: Option<String>,
     pub app_can_install: bool,
     pub app_kind: Option<AppUpdateKind>,
+    pub app_build: Option<f64>,
+    pub app_shell: bool,
+    pub interrupted: u32,
     pub channel: UpdateChannel,
     pub can_switch_channel: bool,
     pub target: String,
@@ -253,6 +261,8 @@ pub struct UpdatesView {
     pub update_keys: Vec<String>,
     pub has_agents: bool,
     pub has_daemons: bool,
+    pub loading_agents: bool,
+    pub agent_failure: Option<UpdateFailureView>,
     pub loading_release: bool,
     pub loading_app: bool,
     pub connected: bool,
@@ -263,7 +273,10 @@ pub struct UpdatesView {
 struct Fleet {
     channel: s1_protocol::update::ReleaseChannel,
     release: Option<DaemonRelease>,
+    loading_agents: bool,
+    agent_failure: Option<Problem>,
     loading_release: bool,
+    awaiting_nightly: bool,
     app: Option<core::AppUpdate>,
     loading_app: bool,
     app_failure: Option<Problem>,
@@ -286,7 +299,10 @@ impl Default for Fleet {
         Self {
             channel: core::channel(VERSION),
             release: None,
+            loading_agents: false,
+            agent_failure: None,
             loading_release: false,
+            awaiting_nightly: false,
             app: None,
             loading_app: false,
             app_failure: None,
@@ -531,10 +547,62 @@ fn machine_view(
     }
 }
 
+fn run_view(state: &State, fleet: &Fleet, run: &Run) -> UpdateRunView {
+    UpdateRunView {
+        id: fleet.run_id,
+        phase: run.phase.into(),
+        machines: run
+            .machines
+            .iter()
+            .map(|row| {
+                let observed = state.slots.get(&row.id).and_then(live_daemon_update);
+                UpdateRunMachineView {
+                    env_id: row.id.clone(),
+                    label: row.label.clone(),
+                    progress: row.progress(observed).into(),
+                    started_at: row.started_at as f64,
+                    percent: observed
+                        .and_then(|update| update.progress_percent)
+                        .map(u32::from),
+                    daemon_error: row.daemon_failure.clone().map(Into::into),
+                    agent_error: row
+                        .agent_failures
+                        .first()
+                        .map(|(_, error)| error.clone().into()),
+                }
+            })
+            .collect(),
+        restart_at: run.restart_at.map(|time| time as f64),
+        retry: run.phase == RunPhase::Finished
+            && run.machines.iter().any(core::MachineRun::retryable),
+        failed: run.failed(),
+        postponed: run.postponed,
+        agents_updated: run.machines.iter().map(|row| row.agents_updated).sum(),
+        daemons_updated: run.machines.iter().filter(|row| row.daemon_updated).count() as u32,
+        app_target: fleet.run_app_target.clone(),
+        app_percent: run.app_percent.map(u32::from),
+        app_error: run.app_failure.clone().map(Into::into),
+        done: run
+            .machines
+            .iter()
+            .filter(|machine| machine.progress == Progress::Done)
+            .count() as u32,
+    }
+}
+
 pub fn view() -> UpdatesView {
+    selected_view(Selection::Everything, None, None)
+}
+
+pub fn selected_view(selection: Selection, env: Option<&str>, agent: Option<&str>) -> UpdatesView {
     STATE.with_borrow(|state| {
         FLEET.with_borrow(|fleet| {
-            let plan = plan(state, fleet);
+            let scope = selection.scope(fleet.run.as_ref());
+            let mut plan = plan(state, fleet);
+            if selection != Selection::Everything {
+                plan = plan.select(selection, env, agent, fleet.run.as_ref());
+            }
+            let interrupted = plan.interrupted();
             let update_keys = plan.update_keys();
             let has_updates = !update_keys.is_empty();
             let has_agents = plan
@@ -542,43 +610,7 @@ pub fn view() -> UpdatesView {
                 .iter()
                 .any(|machine| machine.agents.iter().any(|agent| agent.one_click));
             let has_daemons = plan.machines.iter().any(|machine| machine.daemon.is_some());
-            let run = fleet.run.as_ref().map(|run| UpdateRunView {
-                id: fleet.run_id,
-                phase: run.phase.into(),
-                machines: run
-                    .machines
-                    .iter()
-                    .map(|row| {
-                        let observed = state.slots.get(&row.id).and_then(live_daemon_update);
-                        UpdateRunMachineView {
-                            env_id: row.id.clone(),
-                            label: row.label.clone(),
-                            progress: row.progress(observed).into(),
-                            started_at: row.started_at as f64,
-                            percent: observed
-                                .and_then(|update| update.progress_percent)
-                                .map(u32::from),
-                            daemon_error: row.daemon_failure.clone().map(Into::into),
-                            agent_error: row.agent_failure.clone().map(Into::into),
-                        }
-                    })
-                    .collect(),
-                restart_at: run.restart_at.map(|time| time as f64),
-                retry: run.phase == RunPhase::Finished
-                    && run.machines.iter().any(core::MachineRun::retryable),
-                failed: run.failed(),
-                agents_updated: run.machines.iter().map(|row| row.agents_updated).sum(),
-                daemons_updated: run.machines.iter().filter(|row| row.daemon_updated).count()
-                    as u32,
-                app_target: fleet.run_app_target.clone(),
-                app_percent: run.app_percent.map(u32::from),
-                app_error: run.app_failure.clone().map(Into::into),
-                done: run
-                    .machines
-                    .iter()
-                    .filter(|machine| machine.progress == Progress::Done)
-                    .count() as u32,
-            });
+            let run = fleet.run.as_ref().map(|run| run_view(state, fleet, run));
             let app = plan.app;
             UpdatesView {
                 app_version: plan.app_version.clone(),
@@ -591,6 +623,12 @@ pub fn view() -> UpdatesView {
                     .map(|item| item.url.clone()),
                 app_can_install: app.as_ref().is_some_and(|item| item.can_install),
                 app_kind: app.as_ref().map(|item| item.kind.into()),
+                app_build: app
+                    .as_ref()
+                    .and_then(|item| item.build)
+                    .map(|build| build as f64),
+                app_shell: app.as_ref().is_some_and(|item| item.shell),
+                interrupted,
                 channel: plan.channel.into(),
                 can_switch_channel: fleet.can_switch_channel,
                 machines: plan
@@ -607,11 +645,24 @@ pub fn view() -> UpdatesView {
                 update_keys,
                 has_agents,
                 has_daemons,
-                loading_release: fleet.loading_release,
-                loading_app: fleet.loading_app,
+                loading_agents: scope.providers && fleet.loading_agents,
+                agent_failure: (selection == Selection::Everything)
+                    .then(|| fleet.agent_failure.clone())
+                    .flatten()
+                    .map(Into::into),
+                loading_release: scope.daemons && fleet.loading_release,
+                loading_app: scope.app && fleet.loading_app,
                 connected: state.slots.values().any(release_host),
-                release_failure: fleet.release_failure.clone().map(Into::into),
-                app_failure: fleet.app_failure.clone().map(Into::into),
+                release_failure: scope
+                    .daemons
+                    .then(|| fleet.release_failure.clone())
+                    .flatten()
+                    .map(Into::into),
+                app_failure: scope
+                    .app
+                    .then(|| fleet.app_failure.clone())
+                    .flatten()
+                    .map(Into::into),
             }
         })
     })
@@ -721,13 +772,14 @@ pub fn newer_than_app(version: &str) -> bool {
 pub fn set_channel(channel: UpdateChannel) -> ActionResult {
     let target: s1_protocol::update::ReleaseChannel = channel.into();
     let changed_channel = FLEET.with_borrow_mut(|fleet| {
-        if busy(fleet) {
+        if busy(fleet) || fleet.loading_app {
             return Err(ErrorCode::AlreadyExists);
         }
         if fleet.channel == target {
             return Ok(false);
         }
         fleet.channel = target;
+        fleet.loading_release = false;
         fleet.release = None;
         fleet.release_failure = None;
         fleet.app = None;
@@ -735,12 +787,10 @@ pub fn set_channel(channel: UpdateChannel) -> ActionResult {
         Ok(true)
     });
     match changed_channel {
-        Ok(true) => {
-            changed();
-            check(false);
+        Ok(_) => {
+            check(Selection::Everything, false);
             ActionResult::ok()
         }
-        Ok(false) => ActionResult::ok(),
         Err(code) => ActionResult::failed(code),
     }
 }
@@ -750,11 +800,13 @@ pub fn report_app_check(offer: Option<AppUpdateOffer>, failure: Option<UpdateFai
         fleet.loading_app = false;
         match (offer, failure) {
             (_, Some(kind)) => {
+                fleet.app = None;
                 fleet.app_failure = Some(problem_from_kind(kind));
             }
             (Some(offer), None) => {
                 fleet.app = Some(core::AppUpdate {
                     version: offer.version,
+                    build: offer.build.map(|build| build as u64),
                     kind: offer.kind.into(),
                     notes: offer.notes,
                     url: offer.url,
@@ -802,7 +854,6 @@ fn dispatch_app_check(
 ) {
     let driver = FLEET.with_borrow_mut(|fleet| {
         let driver = fleet.app_driver.clone()?;
-        fleet.loading_app = true;
         fleet.app_op_id = fleet.app_op_id.wrapping_add(1);
         Some((driver, fleet.app_op_id))
     });
@@ -875,32 +926,96 @@ pub fn maybe_auto_restart_bundled() {
     });
 }
 
-pub fn check(refresh_agents: bool) {
-    let active_channel = FLEET.with_borrow(|fleet| fleet.channel);
-    if refresh_agents {
-        let ids = STATE.with_borrow(|state| {
-            state
-                .slots
-                .iter()
-                .filter(|(_, live)| {
-                    live.link == Link::Online
-                        && hello(state, live).is_some_and(|hello| !hello.update.agent_update_denied)
-                })
-                .map(|(id, _)| id.clone())
-                .collect::<Vec<_>>()
-        });
-        background_update(async move {
-            join_all(ids.iter().map(|id| async move {
-                if let Err(error) = request::<AgentRefresh>(id, &Empty {}).await {
-                    eprintln!("agent update check failed for {id}: {}", error.code);
-                }
-            }))
-            .await;
-        });
-    }
-    if FLEET.with_borrow_mut(|fleet| std::mem::replace(&mut fleet.loading_release, true)) {
+fn refresh_providers() {
+    if FLEET.with_borrow_mut(|fleet| std::mem::replace(&mut fleet.loading_agents, true)) {
         return;
     }
+    let ids = STATE.with_borrow(|state| {
+        state
+            .slots
+            .iter()
+            .filter(|(_, live)| {
+                live.link == Link::Online
+                    && hello(state, live).is_some_and(|hello| !hello.update.agent_update_denied)
+            })
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>()
+    });
+    changed();
+    background_update(async move {
+        let results = join_all(ids.iter().map(|id| async move {
+            request::<AgentRefresh>(id, &Empty {})
+                .await
+                .map_err(|error| {
+                    eprintln!("agent update check failed for {id}: {}", error.code);
+                    Problem::from(error)
+                })
+        }))
+        .await;
+        FLEET.with_borrow_mut(|fleet| {
+            fleet.loading_agents = false;
+            fleet.agent_failure = results.into_iter().find_map(Result::err);
+        });
+        changed();
+    });
+}
+
+pub fn check(selection: Selection, refresh_agents: bool) {
+    if FLEET.with_borrow(busy) {
+        return;
+    }
+    if refresh_agents && selection == Selection::Everything {
+        refresh_providers();
+    }
+    let (channel, app, release) = FLEET.with_borrow_mut(|fleet| {
+        let scope = selection.scope(fleet.run.as_ref());
+        let app = scope.app && fleet.can_switch_channel && !fleet.loading_app;
+        if app {
+            fleet.loading_app = true;
+            fleet.awaiting_nightly = fleet.channel == ReleaseChannel::Nightly;
+        }
+        let release = (scope.daemons || fleet.awaiting_nightly)
+            && !std::mem::replace(&mut fleet.loading_release, true);
+        (fleet.channel, app, release)
+    });
+    if app && channel == ReleaseChannel::Stable {
+        dispatch_app_check(channel, None);
+    }
+    if release {
+        check_daemons(channel);
+    } else if app {
+        changed();
+    }
+}
+
+fn finish_release(active_channel: ReleaseChannel, result: Result<Option<DaemonRelease>, Problem>) {
+    let nightly = FLEET.with_borrow_mut(|fleet| {
+        if fleet.channel != active_channel {
+            return false;
+        }
+        fleet.loading_release = false;
+        match result {
+            Ok(release) => {
+                fleet.release = release;
+                fleet.release_failure = None;
+            }
+            Err(error) => {
+                fleet.release = None;
+                fleet.release_failure = Some(error);
+            }
+        }
+        std::mem::take(&mut fleet.awaiting_nightly)
+    });
+    if nightly {
+        let version =
+            FLEET.with_borrow(|fleet| fleet.release.as_ref().map(|item| item.version.clone()));
+        dispatch_app_check(active_channel, version);
+    } else {
+        changed();
+    }
+}
+
+fn check_daemons(active_channel: ReleaseChannel) {
     let mut hosts = STATE.with_borrow(|state| {
         state
             .slots
@@ -911,15 +1026,10 @@ pub fn check(refresh_agents: bool) {
     });
     hosts.sort_by_key(|id| (recovery_required(id), id != LOCAL));
     if hosts.is_empty() {
-        FLEET.with_borrow_mut(|fleet| fleet.loading_release = false);
-        changed();
-        dispatch_app_check(active_channel, None);
+        finish_release(active_channel, Ok(None));
         return;
     }
     changed();
-    if active_channel == s1_protocol::update::ReleaseChannel::Stable {
-        dispatch_app_check(active_channel, None);
-    }
     background_update(async move {
         let result = core::check_release(hosts, |id| async move {
             let epoch = handshake(&id).epoch;
@@ -939,30 +1049,7 @@ pub fn check(refresh_agents: bool) {
             Ok(release)
         })
         .await;
-        let nightly_version = FLEET.with_borrow_mut(|fleet| {
-            fleet.loading_release = false;
-            if fleet.channel != active_channel {
-                return None;
-            }
-            match result {
-                Ok(release) => {
-                    let found = release.as_ref().map(|item| item.version.clone());
-                    fleet.release = release;
-                    fleet.release_failure = None;
-                    found
-                }
-                Err(error) => {
-                    fleet.release_failure = Some(error);
-                    None
-                }
-            }
-        });
-        changed();
-        if active_channel == s1_protocol::update::ReleaseChannel::Nightly
-            && FLEET.with_borrow(|fleet| fleet.channel == active_channel)
-        {
-            dispatch_app_check(active_channel, nightly_version);
-        }
+        finish_release(active_channel, result);
     });
 }
 
@@ -977,15 +1064,27 @@ pub fn start(
     selection: UpdateSelection,
     env: Option<String>,
     agent: Option<String>,
+    keys: &[String],
+    interrupted: u32,
 ) -> ActionResult {
+    let selection = Selection::from(selection);
     let selected = STATE.with_borrow(|state| {
         FLEET.with_borrow(|fleet| {
-            if busy(fleet) {
+            let scope = selection.scope(fleet.run.as_ref());
+            if busy(fleet)
+                || scope.app && fleet.loading_app
+                || scope.daemons && fleet.loading_release
+                || scope.providers && fleet.loading_agents
+            {
                 return Err(ErrorCode::AlreadyExists);
             }
-            let plan =
-                plan(state, fleet).select(selection.into(), env.as_deref(), agent.as_deref());
-            if !plan.has_updates() {
+            let plan = plan(state, fleet).select(
+                selection,
+                env.as_deref(),
+                agent.as_deref(),
+                fleet.run.as_ref(),
+            );
+            if keys.is_empty() || plan.update_keys() != keys || plan.interrupted() > interrupted {
                 return Err(ErrorCode::UpdateUnsupported);
             }
             Ok(plan)

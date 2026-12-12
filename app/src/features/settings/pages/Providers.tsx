@@ -323,7 +323,7 @@ function Overview() {
           <>
             <Button variant="outline" icon="refresh" label={checkLabel()} busy={checking()} disabled={!isOnline(env()) || checking()}
               onPress={checkAll} testID="providers-check-all" />
-            <FleetUpdateButton agents />
+            <FleetUpdateButton providerEnv={env()} />
             <Button variant="solid" icon="plus" label={t("settings.model.add")} disabled={!isOnline(env())} onPress={addProvider} testID="provider-add" />
           </>
         }

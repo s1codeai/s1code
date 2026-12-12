@@ -109,7 +109,12 @@ fn updates_plan_ranks_bundle_daemons_agent_only_and_skipped() {
     assert!(fleet.machines[1].mismatch);
     assert_eq!(fleet.machines[3].skip, Some(Skip::TurnedOff));
     assert_eq!(fleet.interrupted(), 4);
-    assert_eq!(fleet.select(Selection::Agents, None, None).interrupted(), 0);
+    assert_eq!(
+        fleet
+            .select(Selection::Agents, None, None, None)
+            .interrupted(),
+        0
+    );
 }
 
 #[test]
@@ -786,16 +791,37 @@ async fn updates_stage_during_agents_then_finish_daemons_and_restart_bundle_last
 async fn updates_app_downloads_with_fleet_and_later_defers_installation() {
     let daemon = hello("1.0.0");
     let app = AppUpdate::app("1.2.0");
-    let plan = plan(
-        "1.1.0",
-        ReleaseChannel::Stable,
-        Some(app),
-        None,
-        &[machine("remote", &daemon)],
-    );
+    let providers = [agent("fake", "install", true)];
+    let mut remote = machine("remote", &daemon);
+    remote.agents = &providers;
+    let plan = plan("1.1.0", ReleaseChannel::Stable, Some(app), None, &[remote]);
+    for (scope, ops) in [
+        (
+            Selection::Agents,
+            vec!["agent remote/fake", "agent settled remote/fake"],
+        ),
+        (
+            Selection::Daemons,
+            vec!["stage remote", "update remote", "reconnect remote"],
+        ),
+        (
+            Selection::App,
+            vec!["download app", "countdown", "install app"],
+        ),
+    ] {
+        let subset = plan.select(scope, None, None, None);
+        let host = Script::new(&subset, true);
+        execute(&host, &subset).await;
+        assert_eq!(*host.trace.borrow(), ops);
+    }
     for restart in [false, true] {
         let host = Script::new(&plan, restart);
         execute(&host, &plan).await;
+        let run = host.run.borrow();
+        assert_eq!(run.postponed, !restart);
+        assert_eq!(run.machines[0].agents_updated, 1);
+        assert!(run.machines[0].daemon_updated);
+        assert!(!run.failed());
         let trace = host.trace.borrow();
         assert!(trace.iter().any(|event| event == "download app"));
         assert_eq!(
@@ -929,6 +955,7 @@ fn updates_support_forward_channel_switch_and_ota_packages() {
     let ota = AppUpdate {
         version: "0.1.1".into(),
         kind: AppUpdateKind::Package,
+        build: Some(10),
         notes: Some("UI fix".into()),
         url: String::new(),
         can_install: true,
@@ -940,6 +967,11 @@ fn updates_support_forward_channel_switch_and_ota_packages() {
     local.bundled_here = true;
     let ota_plan = plan("0.1.1", ReleaseChannel::Stable, Some(ota), None, &[local]);
     assert!(ota_plan.has_updates());
+    assert!(
+        ota_plan
+            .update_keys()
+            .contains(&r#"["package","0.1.1",10]"#.to_owned())
+    );
     assert_eq!(
         ota_plan.machines[0]
             .daemon
@@ -999,4 +1031,117 @@ fn auto_restart_bundled_policy_respects_upgrade_marker_and_busy_turns() {
         0,
         Some("0.2.0"),
     ));
+}
+
+#[test]
+fn provider_updates_stay_on_the_selected_machine_and_do_not_restart_it() {
+    let old = hello("1.0.0");
+    let outdated = [agent("fake", "install", true)];
+    let mut local = machine("local", &old);
+    let mut remote = machine("remote", &old);
+    local.agents = &outdated;
+    remote.agents = &outdated;
+    let fleet = plan(
+        "1.1.0",
+        ReleaseChannel::Stable,
+        Some(AppUpdate::app("1.2.0")),
+        None,
+        &[local, remote],
+    );
+    let providers = fleet.select(Selection::Agents, Some("remote"), None, None);
+    assert_eq!(
+        providers.update_keys(),
+        [r#"["agent","remote","fake","1.1.0"]"#]
+    );
+    assert_eq!(providers.interrupted(), 0);
+    assert_eq!(
+        fleet.select(Selection::App, None, None, None).update_keys(),
+        [r#"["app","1.2.0"]"#]
+    );
+    assert!(
+        !fleet
+            .select(Selection::Agents, Some("missing"), None, None)
+            .has_updates()
+    );
+    assert_eq!(
+        fleet
+            .select(Selection::Daemons, None, None, None)
+            .update_keys(),
+        [
+            r#"["daemon","local","1.2.0"]"#,
+            r#"["daemon","remote","1.2.0"]"#,
+        ]
+    );
+}
+
+#[test]
+fn full_app_update_accounts_for_bundled_restart_without_a_second_daemon_job() {
+    let mut bundled = hello("1.0.0");
+    bundled.update.installation = Some(DaemonInstallation::AppBundled);
+    let mut local = machine("local", &bundled);
+    local.bundled_here = true;
+    let fleet = plan(
+        "1.0.0",
+        ReleaseChannel::Stable,
+        Some(AppUpdate::app("1.2.0")),
+        None,
+        &[local],
+    );
+    assert_eq!(fleet.interrupted(), 2);
+    let app = fleet.select(Selection::App, None, None, None);
+    assert_eq!(app.interrupted(), 2);
+    assert!(app.machines.iter().all(|machine| !machine.actionable()));
+    assert_eq!(
+        fleet
+            .select(Selection::Daemons, None, None, None)
+            .interrupted(),
+        0
+    );
+    assert_eq!(fleet.update_keys(), [r#"["app","1.2.0"]"#]);
+    assert!(!fleet.machines[0].update_available);
+}
+
+#[test]
+fn package_notice_does_not_share_the_full_app_dismissal() {
+    let mut offer = AppUpdate::app("1.2.0");
+    offer.kind = AppUpdateKind::Package;
+    let fleet = plan("1.2.0", ReleaseChannel::Stable, Some(offer), None, &[]);
+    assert_eq!(fleet.update_keys(), [r#"["package","1.2.0"]"#]);
+}
+
+#[test]
+fn retry_includes_only_failed_items_even_when_new_updates_appear() {
+    let daemon = hello("1.0.0");
+    let agents = [agent("a", "install", true), agent("b", "install", true)];
+    let mut local = machine("local", &daemon);
+    local.agents = &agents;
+    let offer = plan(
+        "1.1.0",
+        ReleaseChannel::Stable,
+        Some(AppUpdate::app("1.2.0")),
+        None,
+        &[local, machine("remote", &daemon)],
+    );
+    let mut run = Run::new(&offer, 0);
+    run.apply(
+        Event::AgentsFinished("local", 1, vec![("a".into(), Problem::Timeout)]),
+        1,
+    );
+    run.apply(Event::DaemonFinished("local", Ok(true)), 2);
+    run.apply(Event::DaemonFinished("remote", Err(Problem::Timeout)), 3);
+    run.apply(Event::Finished(None), 4);
+    let retry = offer.select(Selection::Failed, None, None, Some(&run));
+    assert_eq!(
+        retry.update_keys(),
+        [
+            r#"["agent","local","a","1.1.0"]"#,
+            r#"["daemon","remote","1.2.0"]"#
+        ]
+    );
+    assert_eq!(retry.interrupted(), 2);
+    assert!(
+        !offer
+            .select(Selection::Failed, None, None, None)
+            .has_updates()
+    );
 }

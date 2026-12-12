@@ -87,7 +87,7 @@ pub struct MachineRun {
     pub started_at: i64,
     pub progress: Progress,
     pub agents_updated: u32,
-    pub agent_failure: Option<Problem>,
+    pub agent_failures: Vec<(String, Problem)>,
     pub daemon_updated: bool,
     pub daemon_failure: Option<Problem>,
 }
@@ -171,12 +171,13 @@ pub struct Run {
     pub restart_at: Option<i64>,
     pub machines: Vec<MachineRun>,
     pub app_percent: Option<u8>,
+    pub postponed: bool,
     pub app_failure: Option<Problem>,
 }
 
 pub enum Event<'a> {
     Progress(&'a str, Progress),
-    AgentsFinished(&'a str, u32, Option<Problem>),
+    AgentsFinished(&'a str, u32, Vec<(String, Problem)>),
     DaemonFinished(&'a str, Result<bool, Problem>),
     AppProgress(Option<u8>),
     Countdown,
@@ -205,12 +206,13 @@ impl Run {
                         Progress::Waiting
                     },
                     agents_updated: 0,
-                    agent_failure: None,
+                    agent_failures: Vec::new(),
                     daemon_updated: false,
                     daemon_failure: None,
                 })
                 .collect(),
             app_percent: None,
+            postponed: false,
             app_failure: None,
         }
     }
@@ -228,7 +230,7 @@ impl Run {
             Event::AgentsFinished(id, updated, failure) => {
                 if let Some(machine) = self.machine_mut(id) {
                     machine.agents_updated = updated;
-                    machine.agent_failure = failure;
+                    machine.agent_failures = failure;
                     machine.progress = if machine.target.is_some() {
                         Progress::Waiting
                     } else {
@@ -264,13 +266,14 @@ impl Run {
                 }
             }
             Event::Postponed => {
+                self.postponed = true;
                 self.machines.retain_mut(|machine| {
                     if !machine.progress.active() {
                         return true;
                     }
                     machine.target = None;
                     machine.progress = settled(machine);
-                    machine.agents_updated > 0 || machine.agent_failure.is_some()
+                    machine.agents_updated > 0 || !machine.agent_failures.is_empty()
                 });
             }
         }
@@ -299,6 +302,7 @@ impl Run {
             })
             .collect();
         if !targets.is_empty() {
+            self.postponed = false;
             self.phase = RunPhase::Updating;
         }
         targets
@@ -314,7 +318,7 @@ impl Run {
 }
 
 fn settled(machine: &MachineRun) -> Progress {
-    if machine.daemon_failure.is_some() || machine.agent_failure.is_some() {
+    if machine.daemon_failure.is_some() || !machine.agent_failures.is_empty() {
         Progress::Failed
     } else {
         Progress::Done
@@ -521,23 +525,22 @@ async fn update_daemon(
 
 async fn update_agents(host: &impl UpdateHost, machine: &MachinePlan) {
     let env = &machine.id;
-    let outcomes = join_all(machine.agents.iter().filter(|agent| agent.one_click).map(
-        |agent| async {
-            let id = &agent.id;
-            let before = host.agent_observation(env, id);
-            let result = host.agent(env, id).await.map_err(Problem::Rpc)?;
-            let update = result
-                .agents
-                .iter()
-                .find(|row| row.agent_id == *id)
-                .and_then(|row| row.update.as_ref())
-                .ok_or(Problem::InvalidReply)?;
-            if let Some(result) = agent_result(update) {
-                return result;
-            }
-            host.wait_agent(env, id, before).await
-        },
-    ))
+    let targets = machine.agents.iter().filter(|agent| agent.one_click);
+    let outcomes = join_all(targets.clone().map(|agent| async {
+        let id = &agent.id;
+        let before = host.agent_observation(env, id);
+        let result = host.agent(env, id).await.map_err(Problem::Rpc)?;
+        let update = result
+            .agents
+            .iter()
+            .find(|row| row.agent_id == *id)
+            .and_then(|row| row.update.as_ref())
+            .ok_or(Problem::InvalidReply)?;
+        if let Some(result) = agent_result(update) {
+            return result;
+        }
+        host.wait_agent(env, id, before).await
+    }))
     .await;
     if !outcomes.is_empty() {
         let updated = outcomes
@@ -547,7 +550,10 @@ async fn update_agents(host: &impl UpdateHost, machine: &MachinePlan) {
         host.event(Event::AgentsFinished(
             env,
             updated,
-            outcomes.into_iter().find_map(Result::err),
+            targets
+                .zip(outcomes)
+                .filter_map(|(agent, result)| result.err().map(|error| (agent.id.clone(), error)))
+                .collect(),
         ));
     }
 }

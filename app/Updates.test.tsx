@@ -2,6 +2,44 @@ import { expect, open, test } from "nsh/test";
 
 const size = { width: 1200, height: 820 };
 
+test("a saved stable channel still checks on startup and app updates exclude providers", async () => {
+  const fixture = JSON.stringify({ stable: { version: "9.1.0" }, downloadFailure: "checksumMismatch" });
+  const app = await open("./App.tsx", { reducedMotion: true, ...size, storage: {
+    locale: "en", prefs: JSON.stringify({ updateChannel: "stable" }), "app-updater-fixture": fixture,
+  } });
+  await app.waitFor("id:sidebar-updates-badge", { timeout: 20000 });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:about-app-update-available");
+  await app.press("id:about-update-all");
+  await app.waitFor("id:updates-app-plan");
+  await app.waitFor("id:update-plan-providers", { timeout: 20000 });
+  await app.waitFor("id:updates-confirm >> text:Update all");
+  await app.press("id:updates-cancel");
+  await app.waitFor("id:updates-dialog", { state: "gone" });
+  await app.waitUntil(() => app.enabled("id:about-check-updates"));
+  await app.press("id:about-check-updates");
+  await app.waitFor("id:updates-app-plan");
+  expect(app.shows("id:update-plan-local")).toBe(false);
+  await app.waitUntil(() => app.enabled("id:updates-confirm"));
+  await app.press("id:updates-confirm");
+  await app.waitFor("id:updates-dialog", { state: "gone" });
+  await app.waitFor("id:toast-icon-error");
+  await app.waitFor("id:toast >> text:s1code: The download failed checksum verification.");
+  await app.waitFor("id:updates-floating >> id:sidebar-updates");
+  expect(app.shows("id:updates-retry")).toBe(false);
+  await app.press("id:sidebar-updates");
+  await app.waitFor("id:updates-retry");
+  await app.press("id:updates-retry");
+  await app.waitFor("id:updates-dialog >> text:Retry failed updates");
+  await app.waitFor("id:updates-app-plan");
+  expect(app.shows("id:update-plan-local")).toBe(false);
+  await app.press("id:updates-cancel");
+  await app.waitFor("id:updates-dialog", { state: "gone" });
+  await app.press("id:settings-nav-providers");
+  await app.waitFor("id:update-agent-start-fake");
+}, 45000);
+
 test("fleet update entry points install an outdated Fake CLI and recheck the plan", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...size, storage: { locale: "en" } });
   await app.waitFor("id:sidebar-updates-badge", { timeout: 20000 });
@@ -9,7 +47,10 @@ test("fleet update entry points install an outdated Fake CLI and recheck the pla
   await app.waitFor("id:update-plan-local");
   expect(app.texts()).toContain("Update everything");
   expect(app.texts()).toContain("Fake Agent");
-  expect(app.enabled("id:updates-confirm")).toBe(true);
+  await app.waitFor("id:update-plan-providers >> text:1.0.0 → 1.1.0");
+  expect(app.shows("id:update-plan-system")).toBe(false);
+  expect(app.shows("id:updates-app-plan")).toBe(false);
+  await app.waitUntil(() => app.enabled("id:updates-confirm"));
   expect(app.shows("id:updates-dismiss-notice")).toBe(true);
   expect(app.shows("id:composer-update-status")).toBe(false);
   await app.press("id:updates-cancel");
@@ -37,6 +78,7 @@ test("fleet update entry points install an outdated Fake CLI and recheck the pla
   await app.waitFor("id:settings", { state: "gone" });
 
   await app.press("id:sidebar-updates");
+  await app.waitFor("id:updates-dismiss-notice");
   await app.press("id:updates-dismiss-notice");
   await app.waitFor("id:updates-dialog", { state: "gone" });
   await app.waitFor("id:sidebar-updates", { state: "gone" });
@@ -68,9 +110,10 @@ test("fleet update entry points install an outdated Fake CLI and recheck the pla
   await app.waitFor("id:search-dialog >> text:Update everything");
   await app.keyboard.press("enter");
   await app.waitFor("id:update-plan-local");
+  await app.waitUntil(() => app.enabled("id:updates-confirm"));
   await app.press("id:updates-confirm");
   await app.waitFor("id:updates-dialog", { state: "gone" });
-  await app.waitFor("text:Updated 1 agent.", { timeout: 20000 });
+  await app.waitFor("text:Updated 1 provider.", { timeout: 20000 });
   await app.waitFor("id:updates-capsule", { state: "gone" });
 
   await app.press("id:nav-search");
@@ -102,7 +145,7 @@ test("about page switches update channels, shows localized release notes, and su
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-update-channel");
-  expect(app.enabled("id:about-update-channel")).toBe(true);
+  await app.waitUntil(() => app.enabled("id:about-update-channel"));
   await app.press("id:about-update-channel");
   await app.press("id:about-update-channel-nightly");
   await app.waitFor("id:about-app-update-available");
@@ -113,12 +156,15 @@ test("about page switches update channels, shows localized release notes, and su
   await app.press("id:updates-release-notes-toggle");
   await app.waitFor("id:updates-release-notes");
   expect(app.texts().join("\n")).toContain("Delta patches enabled");
-  expect(app.enabled("id:updates-confirm")).toBe(true);
+  await app.waitUntil(() => app.enabled("id:updates-confirm"));
   await app.press("id:updates-confirm");
   await app.waitFor("id:updates-dialog", { state: "gone" });
-  await app.press("id:settings-back");
-  await app.waitFor("id:updates-inline-later");
-  await app.press("id:updates-inline-later");
+  await app.waitFor("id:updates-floating >> id:sidebar-updates");
+  expect(app.shows("id:updates-later")).toBe(false);
+  await app.press("id:sidebar-updates");
+  await app.waitFor("id:updates-later");
+  await app.press("id:updates-later");
+  await app.waitFor("text:Restart postponed. You can resume from Updates.");
   await app.waitFor("id:updates-capsule", { state: "gone" });
 }, 45000);
 
@@ -143,3 +189,47 @@ test("about keeps one status line when the nightly check fails", async () => {
   await app.waitFor("text:You're on the latest version");
   expect(app.shows("id:about-app-update-failure")).toBe(false);
 }, 45000);
+
+test("package builds are distinct from app releases and manual downloads cannot be installed", async () => {
+  const fixture = JSON.stringify({ stable: { kind: "package", version: "9.2.0", build: 42 } });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 400, height: 760, storage: {
+    locale: "zh-CN", "app-updater-fixture": fixture,
+  } });
+  await app.press("id:open-drawer");
+  await app.waitFor("id:sidebar-updates");
+  await app.press("id:sidebar-updates");
+  await app.waitFor("id:updates-app-plan >> text:界面热更新");
+  expect(app.texts().some((text) => text.includes("9.2.0（构建 42）"))).toBe(true);
+  await app.waitFor("id:updates-dismiss-notice");
+  await app.press("id:updates-dismiss-notice");
+  await app.waitFor("id:updates-dialog", { state: "gone" });
+  expect(app.storage()["update-notice-dismissals"]).toContain("42");
+  const manual = await open("./App.tsx", { reducedMotion: true, ...size, storage: {
+    locale: "en", "app-updater-fixture": JSON.stringify({ stable: { version: "9.2.0", url: "https://example.com", canInstall: false } }),
+  } });
+  await manual.waitFor("id:sidebar-updates-badge");
+  await manual.press("id:nav-settings");
+  await manual.press("id:settings-nav-about");
+  await manual.waitFor("id:about-app-update-available");
+  await manual.press("id:about-check-updates");
+  await manual.waitFor("id:updates-download-manual");
+  await manual.waitFor("id:updates-checking", { state: "gone" });
+  expect(manual.enabled("id:updates-confirm")).toBe(false);
+}, 45000);
+
+test("the app verifies a restart before reporting success and does not repeat the notice", async () => {
+  const first = await open("./App.tsx", { reducedMotion: true, ...size, storage: {
+    locale: "en", "app-upgrade-target": "99.9.9",
+  } });
+  await first.waitFor("id:toast >> text:s1code restarted without the expected update.");
+  await first.press("id:nav-settings");
+  await first.press("id:settings-nav-about");
+  await first.waitFor("id:about-version");
+  const version = first.texts().find((text) => /^\d+\.\d+\.\d+/.test(text));
+  const app = await open("./App.tsx", { reducedMotion: true, ...size, storage: {
+    locale: "en", "app-upgrade-target": JSON.stringify({ version, partial: true }),
+  } });
+  await app.waitFor("id:toast >> text:Some updates failed");
+  expect(app.texts()).toContain(`Updated s1code to ${version}.`);
+  expect(app.storage()["app-upgrade-target"]).toBe("");
+}, 30000);

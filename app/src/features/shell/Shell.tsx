@@ -172,7 +172,7 @@ export function Shell() {
       </If>
       <SearchPalette />
       <UpdateDialogHost />
-      <UpdateResults />
+      <UpdateResults floating={settingsOpen() || welcomeVisible() || (isNarrow() ? !drawerOpen() : sidebarCollapsed())} />
       <BranchPickerHost />
       <PullRequestThreadHost />
       <PullRequestDialogHost />

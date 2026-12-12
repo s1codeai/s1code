@@ -1,4 +1,4 @@
-import { openUrl, View } from "nsh";
+import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText } from "../rows";
 import { setPref } from "../prefs";
@@ -16,7 +16,7 @@ import { currentDaemonInfo } from "../daemon";
 import { closeSettings } from "../navigation";
 import { reportAsync, reveal } from "../../../shared/feedback";
 import { openUpdates } from "../../updates/dialog";
-import { updateChannel, updateFailure } from "../../updates/presentation";
+import { appUpdateLabel, appVersions, updateChannel, updateFailure } from "../../updates/presentation";
 import { openWelcome } from "../../welcome/Welcome";
 import { CopyButton } from "../../../shared/CopyButton";
 
@@ -64,18 +64,21 @@ export const aboutRows = () => [
 
 function appStatus(): Status | null {
   const view = updates();
-  if (view.loadingApp || view.loadingRelease) return busyStatus(t("updates.checking"), { testID: "about-app-checking" });
+  if (view.loadingApp) return busyStatus(t("updates.checking"), { testID: "about-app-checking" });
   if (view.appFailure) return errorStatus(t("updates.appCheckFailed", { reason: updateFailure(view.appFailure) }), { testID: "about-app-update-failure" });
   if (view.appTarget) {
+    const available = view.appKind === "package" || view.appShell
+      ? t("updates.appOffer", { item: appUpdateLabel(view), versions: appVersions(view) })
+      : t("updates.available", { current: view.shellVersion, target: view.appTarget });
     return warningStatus(view.appCanInstall
-      ? t("updates.available", { current: displayAppVersion(), target: view.appTarget })
+      ? available
       : t("updates.appManual", { version: view.appTarget }), { testID: "about-app-update-available" });
   }
   return null;
 }
 
 function AppRow() {
-  const manualUrl = () => (updates().appTarget && !updates().appCanInstall ? updates().appUrl : undefined);
+  const available = () => Boolean(updates().appTarget);
   return (
     <SettingHeroRow
       testID="about-app"
@@ -85,16 +88,13 @@ function AppRow() {
       description={updates().canSwitchChannel ? t("settings.about.upToDate") : t("settings.about.version")}
       status={appStatus()}
     >
-      <If when={manualUrl()}>
-        {(url) => (
-          <Button variant="outline" icon="arrow-down" label={t("updates.openDownload")} onPress={() => void openUrl(url())} testID="about-download-update" />
-        )}
-      </If>
       <Button
         variant="outline"
-        icon={updates().appTarget && updates().appCanInstall ? "arrow-down" : "refresh"}
-        label={updates().appTarget && updates().appCanInstall ? t("updates.confirm") : t("updates.check")}
-        onPress={() => openUpdates("everything", undefined, undefined, true)}
+        icon={available() ? "arrow-down" : "refresh"}
+        label={available() ? t("updates.updateApp") : t("updates.check")}
+        disabled={updateBusy() || updates().loadingApp}
+        busy={updates().loadingApp}
+        onPress={() => openUpdates(updates().canSwitchChannel ? "app" : "everything")}
         testID="about-check-updates"
       />
     </SettingHeroRow>
@@ -104,13 +104,19 @@ function AppRow() {
 export function AboutPage() {
   return (
     <View testID="settings-page-about">
-      <SettingsHeader title={t("settings.page.about")} />
+      <SettingsHeader title={t("settings.page.about")} trailing={
+        <If when={updates().canSwitchChannel}>
+          <Button testID="about-update-all" icon={updates().hasUpdates ? "arrow-down" : "refresh"}
+            disabled={updateBusy()} variant="outline" label={updates().hasUpdates ? t("updates.everything") : t("updates.checkAll")}
+            onPress={() => openUpdates()} />
+        </If>
+      } />
       <SettingGroup>
         <AppRow />
         <SelectRow
           entry={channel}
           value={updates().channel}
-          disabled={!updates().canSwitchChannel || updateBusy()}
+          disabled={!updates().canSwitchChannel || updateBusy() || updates().loadingApp}
           description={updates().canSwitchChannel ? t("updates.channelHint") : t("updates.channelUnavailable")}
           testID="about-update-channel"
           options={[
