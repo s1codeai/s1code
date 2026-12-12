@@ -2,7 +2,6 @@ import { context, signal, View, type JSX } from "nsh";
 import {
   Button as BaseButton,
   ContextMenu as BaseContextMenu,
-  HoverCard as BaseHoverCard,
   Menu as BaseMenu,
   MenuItem as BaseMenuItem,
   MenuSeparator as BaseMenuSeparator,
@@ -116,42 +115,6 @@ export function ContextMenu(props: ContextMenuProps) {
 }
 
 export const menuTriggerOpen = () => TriggerContext().open();
-
-export type HoverCardProps = {
-  open: boolean;
-  trigger: JSX.Element;
-  children: JSX.Element;
-  compact?: boolean;
-  placement?: "left" | "right";
-  onOpenChange: (open: boolean) => void;
-};
-
-export function HoverCard(props: HoverCardProps) {
-  return (
-    <BaseHoverCard
-      open={props.open}
-      onOpenChange={(event) => props.onOpenChange(event.open)}
-      placement={props.placement ?? "right"}
-      align={props.compact ? "center" : "start"}
-      offset={props.compact ? 6 : 10}
-      margin={popupMargin()}
-      openDelay={props.compact ? 0 : 550}
-      closeDelay={props.compact ? 0 : 60}
-      trigger={props.trigger}
-      popupClass={
-        props.compact
-          ? `rounded-lg ${floating} px-2.5 py-2 shadow-md transition-opacity duration-75`
-          : `rounded-(--radius-menu) ${floating} px-3 py-2.5 shadow-lg transition-opacity duration-100`
-      }
-      popupStartingClass="opacity-0"
-      popupEndingClass="opacity-0"
-    >
-      <View class="gap-1" classList={{ "w-[240px] gap-1.5": !props.compact, "max-w-[260px]": props.compact === true }}>
-        {props.children}
-      </View>
-    </BaseHoverCard>
-  );
-}
 
 type MenuTriggerVariant = "picker" | "control" | "inline" | "toolbar";
 

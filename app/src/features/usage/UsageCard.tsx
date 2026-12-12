@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import type { AgentView, LimitsView } from "../../store/types";
 import { LevelBar } from "../../ui/ContextBar";
 import { Icon } from "../../ui/Icon";
+import { hoverWidth } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { compactNumber, formatSpeed, limitRows, resetsIn, windowLabel, type Speed } from "./usage";
@@ -19,7 +20,7 @@ export function LimitMeters(props: { limits: LimitsView | null | undefined; now:
       {(row) => (
         <View class="w-full gap-1" testID={props.testID ? `${props.testID}-${row().kind}` : undefined}>
           <View class="flex-row items-baseline gap-2">
-            <Txt size="small" tone="2" grow lines={1}>{windowLabel(row().kind)}</Txt>
+            <Txt size="small" tone="2" grow>{windowLabel(row().kind)}</Txt>
             <Txt size="small" tone={limitTone(row().used) ?? "1"} tabular>
               {t("usage.percentUsed", { used: row().used })}
             </Txt>
@@ -64,7 +65,7 @@ export function UsageCard(props: {
 }) {
   const share = () => (props.max ? props.used / props.max : null);
   return (
-    <View class="w-[252px] p-1.5" testID="usage-card">
+    <View class="p-1.5" style={{ width: hoverWidth(252) }} testID="usage-card">
       <Section
         testID="usage-card-context"
         buttonRef={props.contextRef}

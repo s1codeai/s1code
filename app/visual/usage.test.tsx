@@ -12,5 +12,8 @@ for (const locale of ["en", "zh-CN"]) {
       await app.setColorScheme(theme);
       await app.screenshot(`app/shots/usage-after-${locale}-${theme}.png`);
     }
+    await app.hover("id:usage-calendar-grid");
+    await app.waitFor("id:usage-chart-reading");
+    await app.screenshot(`app/shots/usage-reading-${locale}.png`);
   }, 60000);
 }

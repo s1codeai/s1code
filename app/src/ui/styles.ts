@@ -5,6 +5,7 @@ export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "warning" | "success" | "d
 export const focusRing = "focus-visible:ring-2 focus-visible:ring-focus";
 export const raised = "border border-line-1 bg-raised";
 export const floating = "border border-line-2 bg-raised";
+export const hintSurface = `${floating} text-pretty shadow-md`;
 export const well = "rounded-(--radius-box) bg-surface-1";
 export const panel = "rounded-(--radius-card) border border-line-1 bg-raised";
 

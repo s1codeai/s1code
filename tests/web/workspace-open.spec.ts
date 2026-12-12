@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test } from "@playwright/test";
 
-test("the web client opens a workspace from a typed folder path with the spaces around it trimmed", async ({ page }) => {
-  const folder = mkdtempSync(join(tmpdir(), "s1-open-"));
+test("opening a trimmed folder path keeps a long workspace name and shortcut inside the drawer tooltip", async ({ page }) => {
+  const folder = mkdtempSync(join(tmpdir(), `s1-open-${"workspace".repeat(8)}-`));
   try {
     await page.goto("/");
     const sidebar = page.getByTestId("sidebar");
@@ -23,7 +23,13 @@ test("the web client opens a workspace from a typed folder path with the spaces 
     await path.fill(`  ${folder}  `);
     await dialog.getByTestId("folder-prompt-open").click();
     await expect(dialog).toBeHidden();
-    await expect(sidebar.getByRole("button", { name: basename(folder), exact: true })).toBeVisible();
+    const workspace = sidebar.getByRole("button", { name: basename(folder), exact: true });
+    await expect(workspace).toBeVisible();
+    await page.setViewportSize({ width: 300, height: 560 });
+    await page.getByTestId("open-drawer").click();
+    await workspace.getByTestId(/^workspace-new-/).hover();
+    await expect(page.getByText(/New chat in s1-open-/)).toBeVisible();
+    await expect(page.getByText(/^N$/i)).toBeInViewport({ ratio: 1 });
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

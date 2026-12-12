@@ -1,16 +1,14 @@
 import { computed, reduceMotion, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, formatDuration, joinParts, tn } from "../../i18n/format";
-import { agentOf, allThreads, approvals, hasApproval } from "../../store/session";
+import { allThreads, approvals, hasApproval } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import type { Tone } from "../../ui/styles";
-import { HoverCard } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
-import { Tip } from "../../ui/Tip";
+import { HoverCard, HoverLine, Tip } from "../../ui/Tip";
 import { breath, Txt } from "../../ui/Txt";
-import { modelName } from "../../store/models";
-import { agentName } from "../../shared/names";
+import { agentKind, threadModelLabel } from "../../shared/models";
 import { crewExpanded, toggleCrewExpanded } from "../../shared/layout";
 import { openSideChat } from "../../shared/panes";
 import { isSideChat } from "./actions";
@@ -29,17 +27,6 @@ function dotClass(state: CrewState): Record<string, boolean> {
 function strongTone(state: CrewState): Tone {
   const tone = crewLooks[state].tone;
   return tone === "4" ? "3" : tone;
-}
-
-function agentKind(agentId: string, envId: string): string {
-  return agentOf(agentId, envId)?.kind ?? agentId;
-}
-
-function sourceOf(thread: ThreadView): string {
-  const agent = agentOf(thread.agentId, thread.envId);
-  const name = agentName(thread.agentId, thread.envId);
-  const withModel = thread.modelId ? t("sidebar.agentModel", { agent: name, model: modelName(agent, thread.modelId) }) : name;
-  return thread.effort ? t("sidebar.agentModel", { agent: withModel, model: thread.effort }) : withModel;
 }
 
 function titleOf(thread: ThreadView): string {
@@ -109,16 +96,11 @@ function MemberCard(props: { member: Member; waitingCount: number }) {
   const thread = () => props.member.thread;
   return (
     <>
-      <Txt weight="medium" lines={2}>
-        {titleOf(thread())}
-      </Txt>
-      <View class="flex-row items-center gap-1.5">
-        <AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={12} />
-        <Txt size="small" tone="2" lines={1} shrink>
-          {sourceOf(thread())}
-        </Txt>
-      </View>
-      <View class="flex-row items-center gap-1.5">
+      <HoverLine
+        leading={<AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={14} />}
+        label={threadModelLabel(thread())}
+      />
+      <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
         <View class="size-1.5 shrink-0 rounded-full" classList={dotClass(props.member.state)} />
         <Txt size="small" tone={strongTone(props.member.state)}>
           {props.member.state === "waiting" && props.waitingCount > 0 ? tn("crew.approvals", props.waitingCount) : crewLooks[props.member.state].label()}
@@ -129,7 +111,7 @@ function MemberCard(props: { member: Member; waitingCount: number }) {
       </View>
       <If when={previewOf(thread())}>
         {(text) => (
-          <Txt size="small" tone="3" lines={3}>
+          <Txt size="small" tone="3">
             {text()}
           </Txt>
         )}
@@ -145,7 +127,7 @@ function MemberRow(props: { member: Member }) {
   const open = signal(false);
   const thread = () => props.member.thread;
   const waitingCount = () => approvals().filter((approval) => approval.threadId === thread().threadId && approval.envId === thread().envId).length;
-  const secondary = () => previewOf(thread()) || sourceOf(thread());
+  const secondary = () => previewOf(thread()) || threadModelLabel(thread());
   const row = (
     <Pressable
       shape="row"
@@ -185,7 +167,7 @@ function MemberRow(props: { member: Member }) {
     </Pressable>
   );
   return (
-    <HoverCard open={open()} onOpenChange={(value) => open.set(value)} placement="left" trigger={row}>
+    <HoverCard title={titleOf(thread())} open={open()} onOpenChange={(value) => open.set(value)} placement="left" trigger={row}>
       <MemberCard member={props.member} waitingCount={waitingCount()} />
     </HoverCard>
   );
@@ -200,7 +182,7 @@ function LeadRow(props: { thread: ThreadView; state: CrewState }) {
       </View>
       <View class="min-w-0 flex-1 pl-2">
         <Txt tone="2" lines={1}>
-          {sourceOf(props.thread)}
+          {threadModelLabel(props.thread)}
         </Txt>
       </View>
       <Txt size="small" tone="4">

@@ -2,10 +2,11 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { item } from "../../store/selection";
 import { plainContextText } from "../../store/threads";
-import { HoverCard } from "../../ui/Menu";
+import { HoverCard } from "../../ui/Tip";
 import { NavTick } from "./NavTick";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
+import { plainMarkdown } from "./preview";
 import type { Row } from "./rows";
 
 export type Anchor = { index: number; itemId: string; replyId: string | null };
@@ -35,44 +36,29 @@ export function activeAnchor(anchors: Anchor[], firstVisible: number, lastVisibl
 }
 
 function plain(text: string, limit: number): string {
-  const line =
-    text
-      .split("\n")
-      .map((entry) => entry.replace(/^(#+|>|[-*+]|\d+\.)\s+/, "").replace(/\*\*|__|[`~]/g, "").trim())
-      .find((entry) => entry.length > 0) ?? "";
-  return line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
-}
-
-function Preview(props: { anchor: Anchor }) {
-  const user = () => plain(plainContextText(item(props.anchor.itemId)?.text ?? ""), 120);
-  const reply = () => (props.anchor.replyId ? plain(item(props.anchor.replyId)?.text ?? "", 120) : "");
-  return (
-    <>
-      <Txt size="small" weight="medium" lines={1}>
-        {user()}
-      </Txt>
-      <If when={reply()}>
-        {(text) => (
-          <Txt size="small" tone="3" lines={1}>
-            {text()}
-          </Txt>
-        )}
-      </If>
-    </>
-  );
+  for (const line of text.split("\n")) {
+    const value = plainMarkdown(line);
+    if (!value) continue;
+    const characters = Array.from(value);
+    return characters.length > limit ? `${characters.slice(0, limit - 1).join("")}…` : value;
+  }
+  return "";
 }
 
 function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump: (anchor: Anchor) => void }) {
   const open = signal(false);
+  const user = () => plainContextText(item(props.anchor.itemId)?.text ?? "");
+  const reply = () => props.anchor.replyId ? plain(item(props.anchor.replyId)?.text ?? "", 120) : "";
   return (
     <HoverCard
       compact
+      title={plain(user(), 120)}
       open={open()}
       onOpenChange={(next) => open.set(next)}
       trigger={
         <Pressable
           testID={`nav-mark-${props.anchor.itemId}`}
-          label={t("thread.jumpTo", { text: plain(plainContextText(item(props.anchor.itemId)?.text ?? ""), 60) })}
+          label={t("thread.jumpTo", { text: plain(user(), 60) })}
           shape="mark"
           onPress={() => {
             open.set(false);
@@ -83,7 +69,7 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
         </Pressable>
       }
     >
-      <Preview anchor={props.anchor} />
+      <If when={reply()}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
     </HoverCard>
   );
 }

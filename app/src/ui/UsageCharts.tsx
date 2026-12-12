@@ -1,7 +1,8 @@
 import { computed, signal, token, View } from "nsh";
 import { Area, Cell, Grid, Plot, PlotAxis } from "nsh/base/plot";
 import { Txt } from "./Txt";
-import { focusRing, floating } from "./styles";
+import { hoverWidth } from "./layout";
+import { focusRing, hintSurface } from "./styles";
 import { glide } from "./motion";
 
 const agentColors = {
@@ -80,28 +81,28 @@ function PlotReading(props: { reading?: ChartReading; point?: TrendPoint; series
   });
   const showTotal = () => Boolean(props.point) && (rows().length === 0 || (props.series?.length ?? 0) > 1);
   return (
-    <View class={`min-w-[148px] max-w-[260px] gap-0.5 rounded-lg ${floating} px-2.5 py-1.5 shadow-md`} testID="usage-chart-reading">
-      <Txt size="small" weight="medium" lines={1}>{reading()?.label ?? ""}</Txt>
-      <If when={props.point} else={<Txt size="small" tone="2" tabular lines={1}>{reading()?.detail ?? ""}</Txt>}>
+    <View class={`min-w-[148px] gap-0.5 rounded-lg ${hintSurface} px-2.5 py-1.5`} style={{ maxWidth: hoverWidth() }} testID="usage-chart-reading">
+      <Txt size="small" weight="medium">{reading()?.label ?? ""}</Txt>
+      <If when={props.point} else={<Txt size="small" tone="2" tabular>{reading()?.detail ?? ""}</Txt>}>
         <Each of={rows()} key={(row) => row.item.id}>
           {(row) => (
-            <View class="flex-row items-center gap-3">
-              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                <UsageDot hue={row().item.hue} tint={row().item.tint} />
-                <Txt size="small" grow lines={1}>{row().item.label}</Txt>
+            <View class="flex-row items-start gap-3">
+              <View class="min-w-0 flex-1 flex-row items-start gap-1.5">
+                <View class="h-[18px] justify-center"><UsageDot hue={row().item.hue} tint={row().item.tint} /></View>
+                <Txt size="small" grow>{row().item.label}</Txt>
               </View>
-              <Txt size="small" tone="2" tabular lines={1}>{row().detail}</Txt>
+              <Txt size="small" tone="2" tabular>{row().detail}</Txt>
             </View>
           )}
         </Each>
         <If when={showTotal()}>
           <If
             when={rows().length > 0 && props.totalLabel}
-            else={<Txt size="small" tone="2" tabular lines={1}>{props.point?.detail ?? ""}</Txt>}
+            else={<Txt size="small" tone="2" tabular>{props.point?.detail ?? ""}</Txt>}
           >
-            <View class="mt-0.5 flex-row items-center gap-3 border-t border-line-1 pt-1">
-              <Txt size="small" tone="3" grow lines={1}>{props.totalLabel}</Txt>
-              <Txt size="small" weight="medium" tabular lines={1}>{props.point?.detail ?? ""}</Txt>
+            <View class="mt-0.5 flex-row items-start gap-3 border-t border-line-1 pt-1">
+              <Txt size="small" tone="3" grow>{props.totalLabel}</Txt>
+              <Txt size="small" weight="medium" tabular>{props.point?.detail ?? ""}</Txt>
             </View>
           </If>
         </If>

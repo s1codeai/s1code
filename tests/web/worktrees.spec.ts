@@ -62,7 +62,7 @@ test("cancelling worktree removal after deleting its thread preserves the checko
   await page.getByTestId("confirm-accept").click();
   const indicator = row.getByTestId(/^thread-worktree-/);
   await expect(indicator).toBeVisible();
-  await indicator.hover();
+  await row.hover();
   await expect(page.getByText(/worktrees\/repo\//).filter({ visible: true }).first()).toBeVisible();
   await page.getByTestId("thread-title").click({ button: "right" });
   await page.getByTestId("thread-menu-delete").click();

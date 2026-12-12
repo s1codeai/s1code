@@ -190,9 +190,9 @@ function EffortList(props: EffortListProps) {
       </Scroll>
       <If when={hint()}>
         {(text) => (
-          <View class="mx-3 shrink-0 border-t border-line-1 px-1 py-1.5" tooltip={<Tip label={text()} wrap placement="top" />}>
-            <Txt testID="picker-effort-description" size="small" tone="3" lines={2}>{text()}</Txt>
-          </View>
+          <Scroll class="mx-3 max-h-[40%] shrink-0 border-t border-line-1" contentClass="px-1 py-1.5">
+            <Txt testID="picker-effort-description" size="small" tone="3">{text()}</Txt>
+          </Scroll>
         )}
       </If>
     </>
@@ -377,7 +377,7 @@ function ModelCatalog(props: ModelCatalogProps) {
       const item = entry();
       if (!selectable(item.agent) && props.agentLockReason) return <Tip label={props.agentLockReason} placement="top" />;
       const description = info()?.description;
-      return <Tip label={item.choice.name} detail={description ?? item.agent.name} wrap placement="top" />;
+      return <Tip label={item.choice.name} detail={description ?? item.agent.name} placement="top" />;
     };
     const favoriteLabel = () => entry().favorite ? t("settings.provider.unfavorite") : t("settings.provider.favorite");
     return (
@@ -622,6 +622,7 @@ export function ModelPicker(props: ModelPickerProps) {
   const effort = () => activeLevel(selected(), current());
   const label = () => props.triggerLabel ?? pickerName(agent(), props.selection?.agentId, model());
   const detail = () => !props.triggerLabel && (effort() || selected()?.efforts.length) ? effortLabel(effort(), selected()) : undefined;
+  const tipDetail = () => [agent()?.name, detail()].filter((part) => part && part !== label()).join(" · ");
   return (
     <Popover
       open={open()}
@@ -637,7 +638,7 @@ export function ModelPicker(props: ModelPickerProps) {
           leading={<If when={props.triggerLabel ? undefined : agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
           label={label()}
           detail={detail()}
-          tooltip={!open() && !props.triggerLabel ? <Tip label={[agent()?.name, label(), detail()].filter(Boolean).join(" · ")} wrap placement="top" /> : undefined}
+          tooltip={!open() && !props.triggerLabel ? <Tip label={label()} detail={tipDetail()} placement="top" /> : undefined}
           detailTestID={`${props.testID}-effort`}
           detailIcon={props.onPermission && current()?.serviceTier && current()?.serviceTier !== "default" ? "zap" : undefined}
         />

@@ -43,7 +43,7 @@ function Body(props: NoticeProps) {
   return (
     <>
       <Lead glyph={props.glyph} icon={props.icon} iconTone={props.iconTone} />
-      <View class="min-w-0 flex-1 gap-0.5 py-1" tooltip={props.tip && !wraps() ? <Tip label={props.title} wrap placement="top" /> : undefined}>
+      <View class="min-w-0 flex-1 gap-0.5 py-1" tooltip={props.tip && !wraps() ? <Tip label={props.title} detail={props.detail} placement="top" /> : undefined}>
         <Txt
           tone={props.titleTone ?? "1"}
           hoverTone={props.onPress ? "1" : undefined}
