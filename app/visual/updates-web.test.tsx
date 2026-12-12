@@ -25,7 +25,12 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   expect(app.shows("id:updates-check-failed")).toBe(false);
   await app.press("id:updates-confirm");
   await app.waitFor("id:updates-dialog", { state: "gone" });
+  await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === "Downloading…");
+  expect(app.shows("id:updates-button-progress")).toBe(true);
+  const unknown = app.layout("id:sidebar-updates");
+  await app.press("id:web-download-progress");
   await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label?.includes("64%") === true);
+  expect(app.layout("id:sidebar-updates")).toEqual(unknown);
   expect(app.shows("id:sidebar-updates >> text:64%")).toBe(false);
   await app.waitFor("id:updates-button-progress");
   const ring = app.layout("id:updates-button-progress");
@@ -44,7 +49,8 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   expect(app.shows("id:sidebar-updates-badge")).toBe(false);
   await app.press("id:web-finish-download");
   await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === "Restarting…");
-  expect(app.shows("id:updates-button-progress")).toBe(false);
+  expect(app.shows("id:updates-button-progress")).toBe(true);
+  expect(app.layout("id:sidebar-updates")).toEqual(unknown);
   await app.waitFor("id:web-composer-update");
   expect(app.texts()).toContain("This Mac · Restarting…");
   await app.press("id:web-finish-restart");

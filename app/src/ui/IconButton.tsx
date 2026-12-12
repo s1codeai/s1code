@@ -3,7 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
-import { ease, Pop, Spinner, Swap } from "./motion";
+import { ease, Pop, Swap } from "./motion";
 import { boxSize, classes, focusRing, floating, type Tone } from "./styles";
 import { Tip, type TipProps } from "./Tip";
 
@@ -38,13 +38,9 @@ export function IconButton(props: IconButtonProps) {
   const restTone = () => props.tone ?? (props.selected ? "1" : "3");
   const icon = () => (
     <Swap value={props.icon}>
-      <If when={props.icon === "loader"} else={
-        <View class={`transition-transform ${ease.snap}`} classList={{ "rotate-90": props.turned === true }}>
-          <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() ? undefined : "1"} />
-        </View>
-      }>
-        <Spinner size={props.iconSize === 14 ? 14 : 16} tone={solid() ? "on-ink" : restTone()} />
-      </If>
+      <View class={`transition-transform ${ease.snap}`} classList={{ "rotate-90": props.turned === true }}>
+        <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() || props.tone ? undefined : "1"} />
+      </View>
     </Swap>
   );
   const tooltip = () => {

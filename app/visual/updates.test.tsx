@@ -58,6 +58,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitUntil(() => (app.layout("id:updates-dialog")?.width ?? 0) > 400);
     await app.press("id:updates-confirm");
     await app.waitFor("id:updates-dialog", { state: "gone" });
+    await app.waitFor("id:updates-button-progress");
+    await shot("provider-updating");
     await app.press("id:sidebar-updates");
     await app.waitFor("id:update-progress-local");
     await shot("capsule-progress");
@@ -69,6 +71,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === failed);
     expect(app.shows(`id:sidebar-updates >> text:${failed}`)).toBe(false);
     expect(app.shows("id:updates-retry")).toBe(false);
+    expect(app.shows("id:updates-button-progress")).toBe(false);
     await shot("failed-button");
     await app.press("id:sidebar-updates");
     await app.waitFor("id:update-progress-local");

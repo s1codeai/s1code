@@ -51,6 +51,31 @@ test("a saved stable channel still checks on startup and app updates exclude pro
   await app.waitFor("id:update-agent-start-fake");
 }, 45000);
 
+test("a failed update keeps its sidebar button clear of the error toast", async () => {
+  const fixture = JSON.stringify({ stable: { version: "9.1.0" }, downloadFailure: "checksumMismatch" });
+  const app = await open("./App.tsx", { reducedMotion: true, width: 740, height: 720, storage: {
+    locale: "en", "sidebar.width": "300", "app-updater-fixture": fixture,
+  } });
+  await app.waitFor("id:sidebar-updates-badge");
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:about-app-update-available");
+  await app.press("id:about-check-updates");
+  await app.waitFor("id:updates-app-plan");
+  await app.waitUntil(() => app.enabled("id:updates-confirm"));
+  await app.press("id:updates-confirm");
+  await app.waitFor("id:updates-dialog", { state: "gone" });
+  await app.waitFor("id:toast-icon-error");
+  await app.press("id:settings-back");
+  await app.waitFor("id:sidebar >> id:sidebar-updates");
+  const toast = app.layout("id:toast")!;
+  const button = app.layout("id:sidebar-updates")!;
+  expect(toast.y + toast.height <= button.y || toast.x >= button.x + button.width).toBe(true);
+  await app.press("id:sidebar-updates");
+  await app.waitFor("id:updates-retry");
+  await app.waitFor("id:toast", { state: "gone" });
+});
+
 test("fleet update entry points install an outdated Fake CLI and recheck the plan", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...size, storage: { locale: "en" } });
   await app.waitFor("id:sidebar-updates-badge", { timeout: 20000 });

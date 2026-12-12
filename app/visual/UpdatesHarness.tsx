@@ -59,6 +59,7 @@ let updateVersion: string | undefined;
 let committed = false;
 let providerChecks = 0;
 let finishDownload: (() => void) | undefined;
+let downloadProgress: ((percent?: number) => void) | undefined;
 
 function connect() {
   webOpened("updates-test", (frame: string) => {
@@ -105,22 +106,25 @@ function connect() {
       case "daemon.release":
         reply({ version: "0.2.0", channel: "stable" });
         break;
-      case "daemon.update":
+      case "daemon.update": {
         if (request.params.stage_only) {
           reply({ target_version: request.params.target_version, staged_only: true });
           break;
         }
-        webReceived(JSON.stringify({
-          stream: "env", seq: 2, event: { type: "daemon_update_changed", update: {
-            target_version: request.params.target_version, phase: "downloading", progress_percent: 64,
+        let sequence = 1;
+        downloadProgress = (percent) => webReceived(JSON.stringify({
+          stream: "env", seq: ++sequence, event: { type: "daemon_update_changed", update: {
+            target_version: request.params.target_version, phase: "downloading", progress_percent: percent,
           } },
         }));
+        downloadProgress();
         finishDownload = () => {
           updateVersion = request.params.target_version;
           reply({ target_version: updateVersion, staged_only: false, update_id: "update-1" });
           webClosed();
         };
         break;
+      }
       default:
         webReceived(JSON.stringify({ id: request.id, ok: false, error: { code: "unknown_op" } }));
     }
@@ -137,6 +141,7 @@ function WebFixture() {
   return (
     <View class="gap-2 p-4">
       <Button label={t("updates.check")} testID="web-connect-daemon" onPress={connect} />
+      <Button label={t("updates.percent", { percent: 64 })} testID="web-download-progress" onPress={() => downloadProgress?.(64)} />
       <Button label={t("updates.confirm")} testID="web-finish-download" onPress={() => finishDownload?.()} />
       <Button label={t("updates.restart")} testID="web-finish-restart" onPress={() => {
         if (!updateVersion) return;

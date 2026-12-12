@@ -1,5 +1,5 @@
 import { UpdateDialogHost } from "../updates/dialog";
-import { UpdateResults } from "../updates/SidebarUpdate";
+import { UpdateResults, visibleUpdateRun } from "../updates/SidebarUpdate";
 import { keymap, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
@@ -107,6 +107,7 @@ function Main() {
 }
 
 export function Shell() {
+  const floatingUpdates = () => settingsOpen() || welcomeVisible() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
   trackSettling();
   trackPlace();
   trackGit();
@@ -172,7 +173,7 @@ export function Shell() {
       </If>
       <SearchPalette />
       <UpdateDialogHost />
-      <UpdateResults floating={settingsOpen() || welcomeVisible() || (isNarrow() ? !drawerOpen() : sidebarCollapsed())} />
+      <UpdateResults floating={floatingUpdates()} />
       <BranchPickerHost />
       <PullRequestThreadHost />
       <PullRequestDialogHost />
@@ -186,7 +187,7 @@ export function Shell() {
       <DeviceApprovalHost />
       <ProjectPromptHost />
       <ConfirmHost />
-      <ToastHost />
+      <ToastHost clearFooter={!floatingUpdates() && Boolean(visibleUpdateRun())} />
     </View>
   );
 }

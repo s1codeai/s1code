@@ -1,16 +1,16 @@
-import { Canvas, computed, Scroll, signal, token, View } from "nsh";
+import { computed, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, tn } from "../../i18n/format";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { showToast } from "../../ui/Toast";
+import { dismissToast, showToast } from "../../ui/Toast";
 import { appUpgrade, dismissUpdates, laterUpdates, updates } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import type { IconName } from "../../ui/icons";
 import { LevelBar } from "../../ui/ContextBar";
-import { animatedValue, Pop } from "../../ui/motion";
+import { Pop, ProgressRing } from "../../ui/motion";
 import { floating, type Tone } from "../../ui/styles";
 import { Popover } from "../../ui/Popover";
 import { errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
@@ -19,7 +19,9 @@ import { openUpdates } from "./dialog";
 import { updateNoticeShown, versionMismatch } from "./notice";
 import { appUpdateLabel, progressText, updateFailure, updateMachineName } from "./presentation";
 
-const visibleRun = () => {
+const failureToast = "update-failure";
+
+export const visibleUpdateRun = () => {
   const run = updates().run;
   return run && (run.phase !== "finished" || run.failed) ? run : undefined;
 };
@@ -60,11 +62,11 @@ export function UpdateResults(props: { floating?: boolean }) {
         row.agentError && t("updates.resultDetail", { machine, failure: updateFailure(row.agentError) }),
       ].filter((text): text is string => Boolean(text));
     }).concat(run.appError ? [t("updates.resultDetail", { machine: t("settings.about.product"), failure: updateFailure(run.appError) })] : []));
-    if (run.failed) showToast(result, { tone: "error", detail });
+    if (run.failed) showToast(result, { key: failureToast, tone: "error", detail });
     else showToast(result, { tone: run.postponed ? "info" : "success" });
   });
   return (
-    <If when={props.floating && visibleRun()}>
+    <If when={props.floating && visibleUpdateRun()}>
       <Pop testID="updates-floating" class={`absolute bottom-20 right-4 rounded-full p-1 shadow-md ${floating}`}>
         <UpdateControl />
       </Pop>
@@ -81,8 +83,10 @@ function noticeTargets() {
   ].filter(Boolean);
 }
 
+const checking = () => updates().loadingAgents || updates().loadingApp || updates().loadingRelease;
+
 function noticeLabel() {
-  if (updates().loadingAgents) return t("updates.checking");
+  if (checking()) return t("updates.checking");
   const view = updates();
   if (noticeTargets().length === 1) {
     if (view.hasAgents) return t("updates.updateAgents");
@@ -182,35 +186,11 @@ function ProgressDetails(props: { run: UpdateRunView; label: string; slow?: Mach
   );
 }
 
-function DownloadRing(props: { percent: number }) {
-  const top = -Math.PI / 2;
-  const end = animatedValue(() => top + Math.PI * 2 * props.percent / 100);
-  return (
-    <Canvas testID="updates-button-progress" class="absolute inset-0" style={{ pointerEvents: "none" }}
-      draw={(cx, size) => {
-        const center = size.width / 2;
-        const radius = center - 3;
-        if (radius <= 0) return;
-        cx.lineWidth = 1.5;
-        cx.strokeStyle = token("line-2");
-        cx.beginPath();
-        cx.arc(center, center, radius, 0, Math.PI * 2);
-        cx.stroke();
-        cx.lineCap = "round";
-        cx.strokeStyle = token("focus");
-        cx.beginPath();
-        cx.arc(center, center, radius, top, end);
-        cx.stroke();
-      }}
-    />
-  );
-}
-
 function UpdateControl(props: { closeDrawer?: () => void }) {
   const now = signal(Date.now());
   const shown = signal(false);
   const clock = pending();
-  const phase = computed(() => visibleRun()?.phase);
+  const phase = computed(() => visibleUpdateRun()?.phase);
   watch(phase, (value) => {
     if (!value) shown.set(false);
     if (!value || value === "finished") return;
@@ -218,25 +198,28 @@ function UpdateControl(props: { closeDrawer?: () => void }) {
     clock.every(1_000, () => now.set(Date.now()));
     return clock.cancel;
   });
-  const slow = computed(() => visibleRun()?.machines.find((row) => (
+  const slow = computed(() => visibleUpdateRun()?.machines.find((row) => (
     row.progress === "agents" || row.progress === "downloading" || row.progress === "restarting"
   ) && now() - row.startedAt >= 180_000));
   const label = () => {
-    const run = visibleRun();
+    const run = visibleUpdateRun();
     return run ? progressLabel(run, now(), slow()) : noticeLabel();
   };
   const percent = () => {
-    const run = visibleRun();
+    const run = visibleUpdateRun();
     if (run?.phase !== "updating") return undefined;
     const active = activeMachines(run);
     if (active.length === 0) return run.appPercent;
     return active.length === 1 && active[0]?.progress === "downloading" ? active[0].percent : undefined;
   };
+  const active = () => phase() === "updating" || phase() === "installing" || (!visibleUpdateRun() && checking());
   const icon = (): IconName => {
-    if (phase() === "finished") return "alert-circle";
-    if (phase() === "countdown") return "refresh";
-    if (percent() != null) return "arrow-down";
-    return visibleRun() || updates().loadingAgents ? "loader" : "arrow-down";
+    const run = visibleUpdateRun();
+    if (!run) return checking() ? "refresh" : "arrow-down";
+    if (run.phase === "finished") return "alert-circle";
+    if (run.phase === "countdown" || run.phase === "installing") return "refresh";
+    const machines = activeMachines(run);
+    return machines.length > 0 && machines.every((row) => row.progress === "restarting") ? "refresh" : "arrow-down";
   };
   const tone = (): Tone | undefined => {
     if (phase() === "finished") return "destructive";
@@ -248,7 +231,8 @@ function UpdateControl(props: { closeDrawer?: () => void }) {
     return value == null ? label() : `${label()} ${t("list.dot")} ${t("updates.percent", { percent: value })}`;
   };
   const change = (open: boolean) => {
-    if (!open || visibleRun()) {
+    if (open && phase() === "finished") dismissToast(failureToast);
+    if (!open || visibleUpdateRun()) {
       shown.set(open);
       return;
     }
@@ -256,7 +240,7 @@ function UpdateControl(props: { closeDrawer?: () => void }) {
     openUpdates();
   };
   return (
-    <View class="relative shrink-0 self-center" testID={visibleRun() ? "updates-capsule" : undefined}>
+    <View class="relative shrink-0 self-center" testID={visibleUpdateRun() ? "updates-capsule" : undefined}>
       <Popover open={shown()} onOpenChange={change} placement="top" align="end"
         trigger={
           <IconButton
@@ -265,25 +249,25 @@ function UpdateControl(props: { closeDrawer?: () => void }) {
             tone={tone()}
             label={buttonLabel()}
             selected={shown()}
-            badge={!visibleRun() && !updates().loadingAgents}
-            tip={shown() ? false : { placement: "top", detail: visibleRun() ? undefined : joinParts(noticeTargets()) }}
+            badge={!visibleUpdateRun() && !checking()}
+            tip={shown() ? false : { placement: "top", detail: visibleUpdateRun() ? undefined : joinParts(noticeTargets()) }}
           />
         }>
-        <If when={visibleRun()}>{(run) => (
+        <If when={visibleUpdateRun()}>{(run) => (
           <ProgressDetails run={run()} now={now()} slow={slow()} label={label()} close={() => {
             shown.set(false);
             props.closeDrawer?.();
           }} />
         )}</If>
       </Popover>
-      <If when={percent() != null}><DownloadRing percent={percent() ?? 0} /></If>
+      <If when={active()}><ProgressRing testID="updates-button-progress" percent={percent()} /></If>
     </View>
   );
 }
 
 export function SidebarUpdate(props: { closeDrawer: () => void }) {
   return (
-    <If when={visibleRun() || updates().loadingAgents || updateNoticeShown()}>
+    <If when={visibleUpdateRun() || updates().loadingAgents || updateNoticeShown()}>
       <UpdateControl closeDrawer={props.closeDrawer} />
     </If>
   );
