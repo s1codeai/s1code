@@ -2859,8 +2859,7 @@ dependencies = [
 [[package]]
 name = "nsh-base"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f3ae811d476a63b86f9f72e9faeb79fb5142905aa56fc1a1226dc3cacb9225f"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "chrono",
  "html5ever",
@@ -2893,8 +2892,7 @@ dependencies = [
 [[package]]
 name = "nsh-core"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d347b52ef47ca3de1bbc95f616f3409116e7bc710b8ad2bd2f6865f7e12d599f"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -2935,8 +2933,7 @@ dependencies = [
 [[package]]
 name = "nsh-dev"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e446e591f227049e1688165a297f7aa32b14bb48ecddd43ab61292f9af51ca6"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "base64 0.22.1",
  "dunce",
@@ -2949,8 +2946,7 @@ dependencies = [
 [[package]]
 name = "nsh-engine"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "519774552341f7d9a400e0d23448dd8af9f888209a1e91c884a80f0550979aa7"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "block2",
  "crossbeam-channel",
@@ -2980,8 +2976,7 @@ dependencies = [
 [[package]]
 name = "nsh-gpu"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce228ca7a94a8741277b349ec2f42667b7e2d7a6c27931d946a51a41e8494a05"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "nsh-core",
  "serde_json",
@@ -2991,8 +2986,7 @@ dependencies = [
 [[package]]
 name = "nsh-i18n"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3fdbf74676d25880061befe982ebc46a060e48c7777153113ba5d11fc68ff15e"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 
 [[package]]
 name = "nsh-ios-app"
@@ -3023,8 +3017,7 @@ dependencies = [
 [[package]]
 name = "nsh-js"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9dd4509f324d23df7d96d5516fbf5f72fe4cd07f46f4deb0a1461ab8d6953cfb"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "futures-util",
  "getrandom 0.4.4",
@@ -3104,8 +3097,7 @@ dependencies = [
 [[package]]
 name = "nsh-macros"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0c99d951535ff1554c865dc365a898223e0217af97f6b0449cc44a5aff9aaef"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -3118,8 +3110,7 @@ dependencies = [
 [[package]]
 name = "nsh-package"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a7686827c80955f275229bb86dc5c94451d30369023d7fa104094325ccaf234"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -3342,8 +3333,7 @@ dependencies = [
 [[package]]
 name = "nsh-updater"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebd8fbd07e2ff97a97015f0d066ad8246209da61aa3bfde547dc8a468c3b4b59"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -7256,3 +7246,8 @@ checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
 dependencies = [
  "zune-core",
 ]
+
+[[patch.unused]]
+name = "nsh-bundler"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"

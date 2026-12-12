@@ -66,7 +66,7 @@
 | 改了 `locales/app.yml` 没刷新 | NSH 的限制：随便保存一个 TSX 文件，或 `./scripts/dev.sh restart` |
 | 日志里出现另一个 `open in a browser` 地址 | 那是 NSH 的内部端口，连不上 Daemon，忽略它 |
 | 原生窗口顶部出现 `Update ready · Reload` | NSH 0.9.0 起桌面宿主不再每次保存都重载：点它或按 `⌘R` 应用最新构建。Web 预览仍然即存即更新 |
-| cargo 提示 `patch ... was not used in the crate graph` | 预期内的提示，来自根 `.cargo/config.toml` 里给 `nsh-testing` 的补丁，原因与移除时机见 [DEVELOPMENT.md](./DEVELOPMENT.md) §5.1 |
+| cargo 提示 `patch ... was not used in the crate graph` | 预期内的提示，来自根 `.cargo/config.toml` 里把 `nsh-testing` 及其依赖的 NSH crate 指向 `v0.9.0` tag 的补丁，原因与移除时机见 [DEVELOPMENT.md](./DEVELOPMENT.md) §5.1 |
 
 
 ## 发布
