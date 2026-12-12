@@ -190,9 +190,9 @@ function EffortList(props: EffortListProps) {
       </Scroll>
       <If when={hint()}>
         {(text) => (
-          <Scroll class="mx-3 max-h-[40%] shrink-0 border-t border-line-1" contentClass="px-1 py-1.5">
-            <Txt testID="picker-effort-description" size="small" tone="3">{text()}</Txt>
-          </Scroll>
+          <View class="mx-3 shrink-0 border-t border-line-1 px-1 py-1.5">
+            <Txt testID="picker-effort-description" size="small" tone="3" lines={2}>{text()}</Txt>
+          </View>
         )}
       </If>
     </>
@@ -375,9 +375,8 @@ function ModelCatalog(props: ModelCatalogProps) {
     };
     const tooltip = () => {
       const item = entry();
-      if (!selectable(item.agent) && props.agentLockReason) return <Tip label={props.agentLockReason} placement="top" />;
-      const description = info()?.description;
-      return <Tip label={item.choice.name} detail={description ?? item.agent.name} placement="top" />;
+      if (!selectable(item.agent) && props.agentLockReason) return { label: props.agentLockReason };
+      return { label: item.choice.name, detail: info()?.description ?? item.agent.name };
     };
     const favoriteLabel = () => entry().favorite ? t("settings.provider.unfavorite") : t("settings.provider.favorite");
     return (

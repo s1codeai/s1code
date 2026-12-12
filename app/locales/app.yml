@@ -2416,6 +2416,10 @@ usage.tokensPerSecond:
   en: "%{rate} tok/s"
   zh-CN: "%{rate} tok/s"
 
+usage.window.shortFiveHour:
+  en: "5h"
+  zh-CN: "5 小时"
+
 usage.window.fiveHour:
   en: "5-hour window"
   zh-CN: "5 小时窗口"

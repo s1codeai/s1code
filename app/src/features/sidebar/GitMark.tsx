@@ -61,14 +61,17 @@ function tone(state: GitMarkState): Tone {
 }
 
 export function gitMarkLabel(thread: ThreadView, state: GitMarkState, checkout: string, place: "row" | "card"): string {
-  const onBranch = (text: string) => place === "card" ? text : joinParts([checkout, text]);
+  const onBranch = (text: string) => place === "card" ? [text, checkout].join(" · ") : joinParts([checkout, text]);
   const labels: Record<GitMarkKind, () => string> = {
     setup: () => t("sidebar.git.setup"),
     problem: () => checkout,
     pr: () => t("sidebar.git.pullRequest", { number: state.pr?.number ?? 0, state: state.pr ? prState(state.pr) : "" }),
     ahead: () => onBranch(tn("sidebar.git.ahead", unpushed(thread))),
     dirty: () => onBranch(tn("sidebar.git.dirty", thread.gitStatus?.dirtyFiles ?? 0)),
-    clean: () => t("sidebar.checkoutLocation", { checkout, path: shortPath(thread.worktreePath ?? "") }),
+    clean: () => {
+      const path = shortPath(thread.worktreePath ?? "");
+      return t("sidebar.checkoutLocation", { checkout, path: place === "card" ? path.split(/[\\/]/).slice(-3).join("/") : path });
+    },
   };
   return labels[state.kind]();
 }

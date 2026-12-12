@@ -1,7 +1,8 @@
-import { View, type JSX, type ViewRef } from "nsh";
+import { signal, View, type JSX, type ViewRef } from "nsh";
 import { Icon } from "../../ui/Icon";
 import { Kbd } from "../../ui/Kbd";
 import { Pressable } from "../../ui/Pressable";
+import { Tip, type TipProps } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 
 export type RailTileProps = {
@@ -48,12 +49,13 @@ export type PickerRowProps = {
   shortcutColumn?: boolean;
   accessory?: JSX.Element;
   accessoryShown?: boolean;
-  tooltip?: JSX.Element;
+  tooltip?: Pick<TipProps, "label" | "detail">;
   testID?: string;
   onPress: () => void;
 };
 
 export function PickerRow(props: PickerRowProps) {
+  const overAccessory = signal(false);
   return (
     <Pressable
       testID={props.testID}
@@ -62,7 +64,7 @@ export function PickerRow(props: PickerRowProps) {
       shape="option"
       selected={props.checked}
       disabled={props.disabled}
-      tooltip={props.tooltip}
+      tooltip={props.tooltip ? <Tip label={props.tooltip.label} detail={props.tooltip.detail} placement="top" suppressed={overAccessory()} /> : undefined}
       onPress={props.onPress}
     >
       <If when={props.leading}>
@@ -97,7 +99,8 @@ export function PickerRow(props: PickerRowProps) {
         </View>
       </If>
       <If when={props.accessory}>
-        <View class="shrink-0" classList={{ "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !props.accessoryShown }}>
+        <View class="shrink-0" classList={{ "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !props.accessoryShown }}
+          onMouseEnter={() => overAccessory.set(true)} onMouseLeave={() => overAccessory.set(false)}>
           {props.accessory}
         </View>
       </If>

@@ -1,7 +1,7 @@
-import { cleanup, context, Scroll, signal, View, type JSX, type Signal } from "nsh";
+import { cleanup, context, signal, View, type JSX, type Signal } from "nsh";
 import { HoverCard as BaseHoverCard, Tooltip as BaseTooltip } from "nsh/base";
 import { Kbd } from "./Kbd";
-import { hoverHeight, hoverMargin, hoverWidth } from "./layout";
+import { hoverMargin, hoverWidth } from "./layout";
 import { Txt } from "./Txt";
 import { hintSurface, type Tone } from "./styles";
 
@@ -9,6 +9,7 @@ export type TipProps = {
   label: string;
   detail?: string;
   detailRow?: boolean;
+  suppressed?: boolean;
   shortcut?: string;
   placement?: "top" | "bottom" | "left" | "right";
 };
@@ -32,6 +33,7 @@ export function Tip(props: TipProps) {
       class={`flex-row items-center gap-3 rounded-lg ${hintSurface} duration-100`}
       style={{ maxWidth: hoverWidth() }}
       classList={{
+        hidden: props.suppressed === true,
         "pl-[9px] pr-[7px]": props.shortcut !== undefined,
         "px-[9px]": props.shortcut === undefined,
         "py-[5px]": !detail(),
@@ -42,31 +44,24 @@ export function Tip(props: TipProps) {
       startingClass={props.detailRow ? "opacity-0 scale-[0.98]" : "opacity-0"}
       endingClass={props.detailRow ? "opacity-0 scale-[0.98]" : "opacity-0"}
     >
-      <View class="min-w-0 shrink gap-0.5">
-        <Txt weight={detail() ? "medium" : "normal"}>{props.label}</Txt>
-        <If when={detail()}>
-          {(text) => <Txt size="small" tone="2" tabular>{text()}</Txt>}
-        </If>
-      </View>
-      <If when={props.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
+      <If when={!props.suppressed}>
+        <HintText label={props.label} detail={detail()} />
+        <If when={props.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
+      </If>
     </BaseTooltip>
   );
 }
 
-export function HoverLine(props: { leading: JSX.Element; label: string; tone?: Tone }) {
+export function HintText(props: { label: string; detail?: string; detailTone?: Tone; small?: boolean }) {
   return (
-    <View class="min-w-0 flex-row items-start gap-2">
-      <View class="h-[18px] w-3.5 shrink-0 items-center justify-center">{props.leading}</View>
-      <Txt size="small" tone={props.tone ?? "2"} shrink>{props.label}</Txt>
+    <View testID="hint-text" class="min-w-0 shrink gap-0.5">
+      <Txt size={props.small ? "small" : "ui"} weight={props.detail ? "medium" : "normal"} lines={props.detail ? 1 : 2}>
+        {props.label}
+      </Txt>
+      <If when={props.detail}>
+        {(detail) => <Txt size="small" tone={props.detailTone ?? "2"} lines={1} tabular>{detail()}</Txt>}
+      </If>
     </View>
-  );
-}
-
-export function HoverBody(props: { children: JSX.Element; contentClass?: string }) {
-  return (
-    <Scroll class="min-h-0 min-w-0" contentClass={props.contentClass} style={{ maxHeight: hoverHeight() }}>
-      {props.children}
-    </Scroll>
   );
 }
 
@@ -74,7 +69,8 @@ export type HoverCardProps = {
   open: boolean;
   trigger: JSX.Element;
   title: string;
-  children: JSX.Element;
+  detail?: string;
+  detailTone?: Tone;
   compact?: boolean;
   placement?: "left" | "right";
   onOpenChange: (open: boolean) => void;
@@ -95,15 +91,12 @@ export function HoverCard(props: HoverCardProps) {
         openDelay={props.compact ? 0 : 550}
         closeDelay={props.compact ? 0 : 100}
         trigger={props.trigger}
-        popupClass={nested() ? "hidden" : `${hintSurface} ${popup()} transition-opacity`}
+        popupClass={nested() ? "hidden" : `${hintSurface} ${popup()} px-2.5 py-1.5 transition-opacity`}
         popupStyle={{ maxWidth: hoverWidth() }}
         popupStartingClass="opacity-0"
         popupEndingClass="opacity-0"
       >
-        <HoverBody contentClass={props.compact ? "gap-1 px-2.5 py-2" : "gap-1.5 px-3 py-2.5"}>
-          <Txt size={props.compact ? "small" : "ui"} weight="medium">{props.title}</Txt>
-          {props.children}
-        </HoverBody>
+        <HintText label={props.title} detail={props.detail} detailTone={props.detailTone} small={props.compact} />
       </BaseHoverCard>
     </NestedTip.Provider>
   );

@@ -217,6 +217,7 @@ function GroupMenu(props: { group: ProjectGroupView }) {
 
 function GroupNewChat(props: { group: ProjectGroupView; id: string; onOpenChange: (open: boolean) => void }) {
   const label = () => t("sidebar.newChatIn", { name: props.group.name });
+  const tip = () => <Tip label={t("nav.newChat")} detail={props.group.name} shortcut={props.group.targets.length === 1 ? shortcuts.newChat : undefined} placement="top" />;
   const preferred = () => preferredGroupProject(props.group);
   const choices = () => [preferred(), ...props.group.targets.filter((target) => target.envId !== preferred().envId)];
   return (
@@ -225,13 +226,13 @@ function GroupNewChat(props: { group: ProjectGroupView; id: string; onOpenChange
         icon="plus"
         size={24}
         label={label()}
-        tooltip={<Tip label={label()} shortcut={shortcuts.newChat} placement="top" />}
+        tooltip={tip()}
         disabled={source() === "pending"}
         onPress={() => newChat(preferred())}
         testID={`workspace-new-${props.id}`}
       />
     }>
-      <Menu label={label()} align="start" onOpenChange={props.onOpenChange} trigger={<MenuIconTrigger icon="plus" size={24} variant="row" testID={`workspace-new-${props.id}`} />}>
+      <Menu label={label()} align="start" onOpenChange={props.onOpenChange} trigger={<MenuIconTrigger icon="plus" size={24} variant="row" tooltip={tip()} testID={`workspace-new-${props.id}`} />}>
         <MenuNote text={label()} />
         <Each of={choices()} key={(project) => project.envId}>
           {(project) => (

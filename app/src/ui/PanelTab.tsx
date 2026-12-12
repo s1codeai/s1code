@@ -1,4 +1,4 @@
-import { signal, View, type JSX } from "nsh";
+import { signal, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -16,7 +16,7 @@ export type PanelTabProps = {
   selected: boolean;
   preview?: boolean;
   badge?: "attention" | "busy" | null;
-  tooltip?: JSX.Element;
+  tooltip?: string;
   testID?: string;
   onPress: () => void;
   onClose: () => void;
@@ -26,13 +26,12 @@ export function PanelTab(props: PanelTabProps) {
   const hovered = signal(false);
   const closeHovered = signal(false);
   const showClose = () => hovered() || isNarrow();
-  const tooltip = () => (closeHovered() || menuTriggerOpen() ? undefined : props.tooltip);
   return (
     <BaseButton
       testID={props.testID}
       selected={props.selected}
       accessibilityLabel={props.label}
-      tooltip={tooltip()}
+      tooltip={props.tooltip ? <Tip label={props.tooltip} suppressed={closeHovered() || menuTriggerOpen()} /> : undefined}
       onPress={props.onPress}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}

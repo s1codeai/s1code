@@ -3,7 +3,7 @@ import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
 import { formatAge, tn } from "../../i18n/format";
 import { currentEnvId, currentThreadId } from "../../store/selection";
-import { environmentOf, isLive, isOnline, isScratchThread, LOCAL, rootOf, threadKey } from "../../store/session";
+import { environmentOf, isLive, isOnline, isScratchThread, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
@@ -12,10 +12,10 @@ import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
-import { HoverCard, HoverLine, Tip } from "../../ui/Tip";
+import { HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { agentKind, threadModelLabel } from "../../shared/models";
-import { environmentName, shortPath, threadTitle } from "../../shared/names";
+import { environmentName, threadTitle } from "../../shared/names";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { revealThread } from "../shell/navigation";
 import { activeSideChat } from "../../shared/panes";
@@ -42,39 +42,13 @@ function checkoutLabel(thread: ThreadView): string {
     : branch;
 }
 
-function ThreadCard(props: { thread: ThreadView; plan: boolean }) {
-  const thread = () => props.thread;
-  const mark = () => gitMarkState(thread());
-  const path = () => isScratchThread(thread()) ? t("new.noWorkspace") : shortPath(rootOf(thread()) ?? "");
-  return (
-    <>
-      <If when={props.plan}>
-        <HoverLine leading={<Icon name="plan" size={14} tone="3" />} label={t("sidebar.planReady")} />
-      </If>
-      <If when={path()}>
-        {(text) => <HoverLine leading={<Icon name="folder" size={14} tone="3" />} label={text()} />}
-      </If>
-      <If when={thread().worktreePath && mark()?.kind !== "problem"}>
-        <HoverLine leading={<Icon name="branch" size={14} tone="3" />} label={checkoutLabel(thread())} />
-      </If>
-      <If when={mark()}>
-        {(state) => (
-          <If when={state().kind !== "clean"}>
-            <HoverLine
-              leading={<GitMark thread={thread()} state={state()} label="" />}
-              label={gitMarkLabel(thread(), state(), checkoutLabel(thread()), "card")}
-              tone={state().kind === "problem" ? "warning" : "2"}
-            />
-          </If>
-        )}
-      </If>
-      <HoverLine
-        leading={<AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={14} mono="3" />}
-        label={threadModelLabel(thread())}
-      />
-      <HoverLine leading={<EnvIndicator envId={thread().envId} />} label={environmentName(environmentOf(thread().envId), thread().envId)} />
-    </>
-  );
+function threadHint(thread: ThreadView, plan: boolean): string {
+  const mark = gitMarkState(thread);
+  if (mark?.kind === "problem") return checkoutLabel(thread);
+  if (plan) return t("sidebar.planReady");
+  if (mark) return gitMarkLabel(thread, mark, checkoutLabel(thread), "card");
+  const env = thread.envId !== LOCAL ? environmentName(environmentOf(thread.envId), thread.envId) : undefined;
+  return [threadModelLabel(thread), env, isScratchThread(thread) && t("new.noWorkspace")].filter(Boolean).join(" · ");
 }
 
 function HoverActions(props: { thread: ThreadView; gate: PressGate }) {
@@ -275,9 +249,14 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
           if (open) cardOpen.set(false);
         }}
         trigger={
-          <HoverCard title={threadTitle(props.thread)} open={cardOpen() && !menuOpen()} onOpenChange={(open) => cardOpen.set(open)} trigger={row()}>
-            <ThreadCard thread={props.thread} plan={plan()} />
-          </HoverCard>
+          <HoverCard
+            title={threadTitle(props.thread)}
+            detail={threadHint(props.thread, plan())}
+            detailTone={gitMarkState(props.thread)?.kind === "problem" ? "warning" : "2"}
+            open={cardOpen() && !menuOpen()}
+            onOpenChange={(open) => cardOpen.set(open)}
+            trigger={row()}
+          />
         }
       >
         <ThreadMenu thread={props.thread} renameIn="row" foldable={foldable()} />

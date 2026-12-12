@@ -45,7 +45,7 @@ test("Worktrees is reachable from search and a retention switch saves the days i
   await expect(page.getByText("Delete settled worktrees", { exact: true })).toBeVisible();
 });
 
-test("cancelling worktree removal after deleting its thread preserves the checkout", async ({ page }) => {
+test("cancelling worktree removal after deleting its thread preserves the checkout", async ({ page }, testInfo) => {
   await page.goto("/");
   const title = "Preserve this worktree after deletion";
   await page.getByTestId("nav-new").click();
@@ -63,7 +63,10 @@ test("cancelling worktree removal after deleting its thread preserves the checko
   const indicator = row.getByTestId(/^thread-worktree-/);
   await expect(indicator).toBeVisible();
   await row.hover();
-  await expect(page.getByText(/worktrees\/repo\//).filter({ visible: true }).first()).toBeVisible();
+  const hint = page.getByTestId("hint-text");
+  await expect(hint).toContainText(/worktrees\/repo\//);
+  expect((await hint.boundingBox())!.height).toBeLessThanOrEqual(38);
+  await page.screenshot({ path: testInfo.outputPath("worktree.png") });
   await page.getByTestId("thread-title").click({ button: "right" });
   await page.getByTestId("thread-menu-delete").click();
   await page.getByTestId("confirm-accept").click();

@@ -6,7 +6,7 @@ import type { ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import type { Tone } from "../../ui/styles";
 import { Pressable } from "../../ui/Pressable";
-import { HoverCard, HoverLine, Tip } from "../../ui/Tip";
+import { HoverCard, Tip } from "../../ui/Tip";
 import { breath, Txt } from "../../ui/Txt";
 import { agentKind, threadModelLabel } from "../../shared/models";
 import { crewExpanded, toggleCrewExpanded } from "../../shared/layout";
@@ -92,46 +92,20 @@ function Elbow(props: { last: boolean; state: CrewState }) {
   );
 }
 
-function MemberCard(props: { member: Member; waitingCount: number }) {
-  const thread = () => props.member.thread;
-  return (
-    <>
-      <HoverLine
-        leading={<AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={14} />}
-        label={threadModelLabel(thread())}
-      />
-      <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
-        <View class="size-1.5 shrink-0 rounded-full" classList={dotClass(props.member.state)} />
-        <Txt size="small" tone={strongTone(props.member.state)}>
-          {props.member.state === "waiting" && props.waitingCount > 0 ? tn("crew.approvals", props.waitingCount) : crewLooks[props.member.state].label()}
-        </Txt>
-        <Txt size="small" tone="4" tabular>
-          {timingOf(thread(), true)}
-        </Txt>
-      </View>
-      <If when={previewOf(thread())}>
-        {(text) => (
-          <Txt size="small" tone="3">
-            {text()}
-          </Txt>
-        )}
-      </If>
-      <Txt size="small" tone="4">
-        {t("crew.openHint")}
-      </Txt>
-    </>
-  );
-}
-
 function MemberRow(props: { member: Member }) {
   const open = signal(false);
   const thread = () => props.member.thread;
   const waitingCount = () => approvals().filter((approval) => approval.threadId === thread().threadId && approval.envId === thread().envId).length;
   const secondary = () => previewOf(thread()) || threadModelLabel(thread());
+  const detail = () => {
+    const state = props.member.state;
+    const status = state === "waiting" && waitingCount() > 0 ? tn("crew.approvals", waitingCount()) : crewLooks[state].label();
+    return [status, timingOf(thread(), true), threadModelLabel(thread())].join(" · ");
+  };
   const row = (
     <Pressable
       shape="row"
-      label={joinParts([titleOf(thread()), crewLooks[props.member.state].label()])}
+      label={joinParts([titleOf(thread()), crewLooks[props.member.state].label(), t("crew.openHint")])}
       testID={`details-session-${thread().threadId}`}
       onPress={() => {
         open.set(false);
@@ -167,9 +141,15 @@ function MemberRow(props: { member: Member }) {
     </Pressable>
   );
   return (
-    <HoverCard title={titleOf(thread())} open={open()} onOpenChange={(value) => open.set(value)} placement="left" trigger={row}>
-      <MemberCard member={props.member} waitingCount={waitingCount()} />
-    </HoverCard>
+    <HoverCard
+      title={titleOf(thread())}
+      detail={detail()}
+      detailTone={strongTone(props.member.state)}
+      open={open()}
+      onOpenChange={(value) => open.set(value)}
+      placement="left"
+      trigger={row}
+    />
   );
 }
 

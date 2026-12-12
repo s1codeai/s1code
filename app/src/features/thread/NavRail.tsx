@@ -5,7 +5,6 @@ import { plainContextText } from "../../store/threads";
 import { HoverCard } from "../../ui/Tip";
 import { NavTick } from "./NavTick";
 import { Pressable } from "../../ui/Pressable";
-import { Txt } from "../../ui/Txt";
 import { plainMarkdown } from "./preview";
 import type { Row } from "./rows";
 
@@ -53,6 +52,7 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
     <HoverCard
       compact
       title={plain(user(), 120)}
+      detail={reply()}
       open={open()}
       onOpenChange={(next) => open.set(next)}
       trigger={
@@ -68,9 +68,7 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
           <NavTick active={props.active} near={props.distance === 1} />
         </Pressable>
       }
-    >
-      <If when={reply()}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
-    </HoverCard>
+    />
   );
 }
 

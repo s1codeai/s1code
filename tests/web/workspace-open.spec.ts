@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test } from "@playwright/test";
 
-test("opening a trimmed folder path keeps a long workspace name and shortcut inside the drawer tooltip", async ({ page }) => {
+test("opening a trimmed folder path keeps a long workspace name and shortcut inside the drawer tooltip", async ({ page }, testInfo) => {
   const folder = mkdtempSync(join(tmpdir(), `s1-open-${"workspace".repeat(8)}-`));
   try {
     await page.goto("/");
@@ -28,8 +28,13 @@ test("opening a trimmed folder path keeps a long workspace name and shortcut ins
     await page.setViewportSize({ width: 300, height: 560 });
     await page.getByTestId("open-drawer").click();
     await workspace.getByTestId(/^workspace-new-/).hover();
-    await expect(page.getByText(/New chat in s1-open-/)).toBeVisible();
+    const text = page.getByTestId("hint-text");
+    await expect(text).toContainText("New chat");
+    await expect(text).toContainText("s1-open-");
     await expect(page.getByText(/^N$/i)).toBeInViewport({ ratio: 1 });
+    await expect(text).toContainText("…");
+    expect((await text.boundingBox())!.height).toBeLessThanOrEqual(38);
+    await page.screenshot({ path: testInfo.outputPath("drawer.png") });
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

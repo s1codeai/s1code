@@ -203,6 +203,7 @@ export type MenuIconTriggerProps = {
   active?: boolean;
   label?: string;
   description?: string;
+  tooltip?: JSX.Element;
   testID?: string;
 };
 
@@ -218,7 +219,8 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
   const label = () => props.label ?? menu.label;
   const tip = () => {
     const text = label();
-    return text && !menu.open() ? <Tip label={text} /> : undefined;
+    if (menu.open()) return undefined;
+    return props.tooltip ?? (text ? <Tip label={text} /> : undefined);
   };
   return (
     <View

@@ -1,4 +1,4 @@
-import { Canvas, computed, List, locale, signal, token, View } from "nsh";
+import { Canvas, computed, List, locale, signal, token, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Chevron, layoutNext } from "../../ui/motion";
 import { latest, watch } from "../../lib/reactive";
@@ -16,7 +16,7 @@ import type { IconName } from "../../ui/icons";
 import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
-import { Tip } from "../../ui/Tip";
+import { HintText, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { hoverWidth, isNarrow } from "../../ui/layout";
 import { DiffCounts } from "../../shared/DiffCounts";
@@ -125,6 +125,40 @@ function Badges(props: { item: GitHistoryCommitView; inline?: boolean }) {
   );
 }
 
+function CommitCard(props: { item: GitHistoryCommitView; subject: string; close: () => void; first: (button: ViewRef) => void }) {
+  const expanded = signal(false);
+  const info = () => props.item.commit;
+  return (
+    <View class="gap-2 p-1.5" style={{ width: hoverWidth() }}>
+      <View class="flex-row items-center gap-1">
+        <View class="min-w-0 flex-1">
+          <Pressable shape="row" label={t("history.commitDetails", { subject: props.subject })} buttonRef={props.first}
+            expanded={expanded()} testID="history-reveal-message" onPress={() => expanded.set(!expanded())}>
+            <View class="flex-row items-center gap-1.5 p-1">
+              <HintText label={props.subject} detail={[info().short, info().author].join(" · ")} />
+              <Chevron open={expanded()} small tone="3" />
+            </View>
+          </Pressable>
+        </View>
+        <Button variant="ghost" icon="copy" label={t("history.copySha")} testID="history-copy-sha"
+          onPress={() => { copyText(info().sha); props.close(); }} />
+      </View>
+      <If when={expanded()}>
+        <View class="gap-2 border-t border-line-1 px-1.5 pb-1.5 pt-2" testID="history-message">
+          <Txt>{props.item.message.trimEnd() || props.subject}</Txt>
+          <Txt size="small" tone="3">
+            {t("history.authorDate", {
+              author: info().author,
+              date: new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(info().timeMs),
+            })}
+          </Txt>
+          <Badges item={props.item} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
 function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: number; head: boolean; expanded: boolean; toggle: () => void }) {
   const info = () => props.item.commit;
   const subject = () => info().subject || t("history.noMessage");
@@ -154,23 +188,7 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
           </View>
         }
       >
-        {(close, first) => (
-          <View class="gap-2 p-3" style={{ width: hoverWidth(290) }}>
-            <Txt>{props.item.message.trimEnd() || subject()}</Txt>
-            <Txt size="small" tone="3">
-              {t("history.authorDate", {
-                author: info().author,
-                date: new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(info().timeMs),
-              })}
-            </Txt>
-            <Badges item={props.item} />
-            <View class="flex-row items-center justify-between gap-2 border-t border-line-1 pt-1">
-              <Txt size="code" tone="2" grow>{info().short}</Txt>
-              <Button variant="ghost" icon="copy" label={t("history.copySha")} testID="history-copy-sha" buttonRef={first}
-                onPress={() => { copyText(info().sha); close(); }} />
-            </View>
-          </View>
-        )}
+        {(close, first) => <CommitCard item={props.item} subject={subject()} close={close} first={first} />}
       </InteractiveHoverCard>
       <View class="shrink-0 justify-center">
         <IconButton

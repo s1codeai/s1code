@@ -28,6 +28,7 @@ test("a long thread title in the compact sidebar", async () => {
   await app.submit("id:thread-title-input");
   await app.waitFor(`id:sidebar >> text:${title}`);
   await app.hover(`id:sidebar >> text:${title}`);
-  await app.waitUntil(() => app.texts().some((text) => text.includes("/sandbox")));
+  await app.waitFor("id:hint-text");
+  expect(app.layout("id:hint-text")!.height).toBeLessThanOrEqual(38);
   await app.screenshot("app/shots/sidebar-hover-long.png");
 }, 30000);

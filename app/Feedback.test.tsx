@@ -114,7 +114,6 @@ test("a workbench tab hides its tooltip while its close button or context menu i
   await app.hover(`${tab}-close`);
   await app.waitFor("text:Close");
   await app.waitUntil(() => labels() === resting);
-  await app.hover("id:sidebar >> text:sandbox");
   await app.hover(tab);
   await app.waitUntil(() => labels() > resting);
   await app.rightClick(tab);

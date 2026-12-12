@@ -555,7 +555,7 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "tooltip-primitive",
-        pattern: r"\b(?:Tooltip as BaseTooltip|HoverCard as BaseHoverCard|function (?:HoverCard|HoverBody|HoverLine))\b",
+        pattern: r"\b(?:Tooltip as BaseTooltip|HoverCard as BaseHoverCard|function (?:HoverCard|HintText))\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,

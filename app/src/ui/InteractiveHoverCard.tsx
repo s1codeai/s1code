@@ -1,7 +1,6 @@
-import { Overlay, signal, View, type JSX, type ViewRef } from "nsh";
+import { Overlay, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { pending } from "../lib/timers";
-import { hoverMargin } from "./layout";
-import { HoverBody } from "./Tip";
+import { hoverHeight, hoverMargin } from "./layout";
 import { focusRing, floating } from "./styles";
 
 export function InteractiveHoverCard(props: {
@@ -117,7 +116,9 @@ export function InteractiveHoverCard(props: {
           class={`rounded-xl ${floating} shadow-lg`}
           testID={props.cardID}
         >
-          <HoverBody>{props.children(activate, (button) => { first = button; })}</HoverBody>
+          <Scroll class="min-h-0 min-w-0" style={{ maxHeight: hoverHeight() }}>
+            {props.children(activate, (button) => { first = button; })}
+          </Scroll>
         </Overlay>
       </If>
     </View>
