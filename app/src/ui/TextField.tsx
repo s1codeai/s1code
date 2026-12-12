@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { signal, View, type InputRef, type JSX } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { Icon } from "./Icon";
 
@@ -63,6 +63,8 @@ export function TextField(props: TextFieldProps) {
 }
 
 export type SearchFieldProps = {
+  inputRef?: (ref: InputRef) => void;
+  trailing?: JSX.Element;
   value: string;
   placeholder: string;
   variant?: "box" | "underline" | "plain";
@@ -86,6 +88,7 @@ export function SearchField(props: SearchFieldProps) {
     >
       <Icon name="search" size={14} tone="4" />
       <BaseInput
+        ref={props.inputRef}
         testID={props.testID}
         value={props.value}
         placeholder={props.placeholder}
@@ -98,6 +101,7 @@ export function SearchField(props: SearchFieldProps) {
         class="h-full min-w-0 flex-1 text-[13px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25"
         classList={{ "pr-[9px]": !underline() && !plain() }}
       />
+      {props.trailing}
     </View>
   );
 }

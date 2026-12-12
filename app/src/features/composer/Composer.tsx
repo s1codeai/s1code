@@ -4,7 +4,7 @@ import { restoreWorktree } from "../../store/worktrees";
 import { threadModel } from "../../store/models";
 import type { ActionResult, ModelSelectionView, WorktreeRecovery } from "../../store/types";
 import { Notice, NoticeSlot } from "../../ui/Notice";
-import { computed, signal, View, type Signal } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
@@ -24,7 +24,7 @@ import { supportedMode } from "./permission";
 import { ComposerBar } from "./ComposerBar";
 import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
 import { FreshSessionBanner } from "./FreshSessionBanner";
-import { ModelPicker } from "./ModelPicker";
+import { ModelPicker, type PickerPanel } from "./ModelPicker";
 import { BranchDrift, BranchStatus } from "../workbench/BranchPicker";
 
 export { permissionHint, permissionLabel, permissionModes } from "./permission";
@@ -93,7 +93,7 @@ function Dock() {
   );
 }
 
-function ThreadPicker(props: { open: Signal<boolean>; lift: () => number }) {
+function ThreadPicker(props: { panel: PickerPanel; lift: () => number }) {
   const scope = ThreadScopeContext();
   const thread = () => scope.thread();
   const parent = () => {
@@ -117,7 +117,7 @@ function ThreadPicker(props: { open: Signal<boolean>; lift: () => number }) {
   };
   return (
     <ModelPicker
-      open={props.open}
+      panel={props.panel}
       offset={props.lift()}
       envId={thread()?.envId ?? ""}
       catalog={agentsIn(thread()?.envId ?? "")}
@@ -269,7 +269,7 @@ export function Composer() {
           disabled={!sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable()}
           onSend={send}
           onStop={() => reportAsync(scope.cancelRun())}
-          picker={(open, lift) => <ThreadPicker open={open} lift={lift} />}
+          picker={(panel, lift) => <ThreadPicker panel={panel} lift={lift} />}
           accessory={<ContextRing />}
           statusLeading={
             <If when={scope.thread()?.branchPickerAvailable ? scope.thread() : null}>

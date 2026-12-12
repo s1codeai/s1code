@@ -48,10 +48,7 @@ pub fn picker_selection(
     let options = remembered_options(settings, agent, &id, &fallback)
         .cloned()
         .unwrap_or_else(|| ModelOptions {
-            effort: model_id
-                .is_none()
-                .then_some(config.default_effort)
-                .flatten(),
+            effort: (id == fallback).then_some(config.default_effort).flatten(),
             service_tier: None,
         });
     selection(agent, id, options)
@@ -247,6 +244,35 @@ mod tests {
         assert_eq!(
             picker_selection(&settings, &claude, Some("opus"), None),
             opus
+        );
+    }
+
+    #[test]
+    fn first_pick_uses_the_configured_models_effort_and_reset_stays_independent() {
+        let claude = agent(
+            "claude",
+            "Claude",
+            vec![
+                model("opus", &["low", "high"], None, true),
+                model("sonnet", &["high"], None, false),
+            ],
+        );
+        let mut settings = Settings::default();
+        settings.upsert(AgentSettings {
+            default_model: Some("opus".into()),
+            default_effort: Some("high".into()),
+            ..AgentSettings::new("claude")
+        });
+        let mut picked = picker_selection(&settings, &claude, Some("opus"), None);
+        assert_eq!(picked.options.effort.as_deref(), Some("high"));
+        picked.options.effort = None;
+        picked.options.service_tier = Some("fast".into());
+        settings.model_memory.remember(picked.clone(), true);
+        let other = picker_selection(&settings, &claude, Some("sonnet"), Some(&picked));
+        assert_eq!(other.options, ModelOptions::default());
+        assert_eq!(
+            picker_selection(&settings, &claude, Some("opus"), Some(&other)),
+            picked
         );
     }
 

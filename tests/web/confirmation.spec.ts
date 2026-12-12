@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pickScenario } from "./scenarios";
 
 test("confirmations identify the target and cancel safely before applying an action", async ({ page }) => {
   await page.addInitScript(() => {
@@ -24,7 +25,7 @@ test("confirmations identify the target and cancel safely before applying an act
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
   await page.getByPlaceholder("Search test scenarios…").fill("profile");
-  await page.getByTestId("model-profile").click();
+  await pickScenario(page, "profile");
   await page.locator("textarea").fill(title);
   await page.getByTestId("new-send").click();
   await expect(page.getByText(/"profile":"fake"/).filter({ visible: true }).last()).toBeVisible();

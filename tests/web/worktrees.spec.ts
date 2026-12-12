@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { pickScenario } from "./scenarios";
 
 async function openWorktrees(page: Page) {
   await page.getByTestId("nav-search").click();
@@ -51,7 +52,7 @@ test("cancelling worktree removal after deleting its thread preserves the checko
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
   await page.getByPlaceholder("Search test scenarios…").fill("profile");
-  await page.getByTestId("model-profile").click();
+  await pickScenario(page, "profile");
   await page.locator("textarea").fill(title);
   await page.getByTestId("new-send").click();
   await expect(page.getByText(/"profile":"fake"/).filter({ visible: true }).last()).toBeVisible();

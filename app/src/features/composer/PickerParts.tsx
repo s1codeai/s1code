@@ -1,10 +1,11 @@
-import { View, type JSX } from "nsh";
+import { View, type JSX, type ViewRef } from "nsh";
 import { Icon } from "../../ui/Icon";
 import { Kbd } from "../../ui/Kbd";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 
 export type RailTileProps = {
+  buttonRef?: (button: ViewRef) => void;
   showName?: boolean;
   label: string;
   selected: boolean;
@@ -20,6 +21,7 @@ export function RailTile(props: RailTileProps) {
     <View class="relative w-full items-center">
       <Pressable
         testID={props.testID}
+        buttonRef={props.buttonRef}
         label={props.label}
         shape={props.showName ? "option" : "tile"}
         selected={props.selected}
@@ -35,6 +37,7 @@ export function RailTile(props: RailTileProps) {
 }
 
 export type PickerRowProps = {
+  buttonRef?: (button: ViewRef) => void;
   label: string;
   leading?: JSX.Element;
   note?: string;
@@ -43,7 +46,6 @@ export type PickerRowProps = {
   disabled?: boolean;
   shortcut?: string;
   shortcutColumn?: boolean;
-  highlight?: boolean;
   accessory?: JSX.Element;
   accessoryShown?: boolean;
   tooltip?: JSX.Element;
@@ -55,11 +57,11 @@ export function PickerRow(props: PickerRowProps) {
   return (
     <Pressable
       testID={props.testID}
+      buttonRef={props.buttonRef}
       label={props.label}
       shape="option"
       selected={props.checked}
       disabled={props.disabled}
-      highlightSelected={props.highlight !== false}
       tooltip={props.tooltip}
       onPress={props.onPress}
     >
@@ -67,12 +69,12 @@ export function PickerRow(props: PickerRowProps) {
         <View class="size-4 shrink-0 items-center justify-center">{props.leading}</View>
       </If>
       <If when={props.inlineCheck} else={
-        <Txt grow lines={1}>
+        <Txt grow lines={1} weight={props.checked ? "medium" : "normal"} tone={props.checked ? "1" : "2"} hoverTone="1">
           {props.label}
         </Txt>
       }>
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-          <Txt lines={1} shrink>
+          <Txt lines={1} shrink weight={props.checked ? "medium" : "normal"} tone={props.checked ? "1" : "2"} hoverTone="1">
             {props.label}
           </Txt>
           <If when={props.checked}>
@@ -82,9 +84,9 @@ export function PickerRow(props: PickerRowProps) {
       </If>
       <If when={props.note}>
         {(note) => (
-          <Txt size="small" tone="4" lines={1}>
-            {note()}
-          </Txt>
+          <View class="max-w-[32%] shrink">
+            <Txt size="small" tone="3" lines={1} shrink>{note()}</Txt>
+          </View>
         )}
       </If>
       <If when={!props.inlineCheck}>
@@ -110,13 +112,13 @@ export function PickerRow(props: PickerRowProps) {
 
 export function PickerHeader(props: { title: string; detail?: string }) {
   return (
-    <View class="h-9 shrink-0 flex-row items-center justify-between gap-3 border-b border-line-1 px-1">
-      <Txt tone="3" lines={1}>
+    <View class="h-9 shrink-0 flex-row items-center justify-between gap-2 border-b border-line-1 px-1">
+      <Txt tone="2" weight="medium" lines={1}>
         {props.title}
       </Txt>
       <If when={props.detail}>
         {(detail) => (
-          <Txt size="small" tone="4" lines={1} shrink>
+          <Txt size="small" tone="3" lines={1} shrink>
             {detail()}
           </Txt>
         )}
@@ -127,8 +129,8 @@ export function PickerHeader(props: { title: string; detail?: string }) {
 
 export function PickerNote(props: { text: string }) {
   return (
-    <View class="h-8 justify-center px-2.5">
-      <Txt size="small" tone="4">
+    <View class="min-h-8 justify-center px-2.5 py-1.5">
+      <Txt size="small" tone="3">
         {props.text}
       </Txt>
     </View>

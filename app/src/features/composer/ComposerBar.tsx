@@ -1,4 +1,4 @@
-import { computed, effect, resource, signal, View, type JSX, type Signal } from "nsh";
+import { computed, effect, resource, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { Swap } from "../../ui/motion";
 import { watch } from "../../lib/reactive";
@@ -23,6 +23,8 @@ import { sendShortcuts } from "../../shared/shortcuts";
 import { DraftAttachments } from "./Attachments";
 import { createComposerEditor } from "./editor";
 import { MentionList } from "./MentionPanel";
+import { createPickerPanel, MainPickerPanel, type PickerPanel } from "./ModelPicker";
+import { mainScope, ThreadScopeContext } from "../thread/scope";
 import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -118,7 +120,7 @@ export function ComposerBar(props: {
   onChange: (text: string) => void;
   onSend: (text: string) => void;
   onStop?: () => void;
-  picker: (open: Signal<boolean>, lift: () => number) => JSX.Element;
+  picker: (panel: PickerPanel, lift: () => number) => JSX.Element;
 }) {
   const draftTarget = () => (props.threadId && props.envId ? { envId: props.envId, threadId: props.threadId } : null);
   const stacked = signal(false);
@@ -126,7 +128,7 @@ export function ComposerBar(props: {
   const width = signal(0);
   const height = signal(0);
   const lift = () => (props.controlsBelow ? Math.max(8, height() - 16) : 8);
-  const pickerOpen = signal(false);
+  const picker = (ThreadScopeContext() === mainScope ? MainPickerPanel() : null) ?? createPickerPanel();
   const attachKey = () => (props.attachments ? props.attachKey ?? null : null);
   const hasAttachments = () => draftAttachments(props.attachKey).length > 0;
   const dragging = signal(false);
@@ -222,7 +224,7 @@ export function ComposerBar(props: {
     const active = editor.mention();
     if (!active?.open) return [];
     if (active.key === "slash") {
-      const builtins: BuiltinCommand[] = [{ name: "model", detail: t("composer.cmd.model"), token: "", run: () => pickerOpen.set(true) }];
+      const builtins: BuiltinCommand[] = [{ name: "model", detail: t("composer.cmd.model"), token: "", run: () => picker.set({}) }];
       if (props.plan) {
         builtins.push(props.plan.active
           ? { name: "default", detail: t("composer.cmd.default"), token: "", atStartOnly: true, run: () => props.plan?.onChange(false) }
@@ -364,7 +366,7 @@ export function ComposerBar(props: {
           <If when={!props.controlsBelow}>
             {props.accessory}
             <View class="min-w-0 shrink">
-              {props.picker(pickerOpen, lift)}
+              {props.picker(picker, lift)}
             </View>
           </If>
           <SendButton
@@ -384,7 +386,7 @@ export function ComposerBar(props: {
             {props.statusLeading}
           </View>
           <View class="min-w-0 shrink">
-            {props.picker(pickerOpen, lift)}
+            {props.picker(picker, lift)}
           </View>
           {props.accessory}
         </View>

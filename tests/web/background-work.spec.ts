@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { call } from "./daemon";
+import { pickScenario } from "./scenarios";
 
 type Locale = "en" | "zh-CN";
 
@@ -42,7 +43,7 @@ async function start(page: Page, locale: Locale, scenario: string, task: string)
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
   await page.getByPlaceholder(copy[locale].search).fill(scenario);
-  await page.getByTestId(`model-${scenario}`).click();
+  await pickScenario(page, scenario);
   await page.locator("textarea").fill(prompt);
   await page.getByTestId("new-send").click();
   await expect(page.getByTestId("background-work")).toBeVisible({ timeout: 15000 });

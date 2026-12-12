@@ -1,6 +1,7 @@
 import { sidebarWidth } from "../sidebar/view";
 import { computed, effect, keymap, Scroll, View, type JSX, type KeyEvent, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { listKeys, moveInList, revealAndFocus } from "../../lib/input";
 import { SidebarHeader } from "../shell/Chrome";
 import type { IconName } from "../../ui/icons";
 import { IconButton } from "../../ui/IconButton";
@@ -37,7 +38,6 @@ import {
   openSettingEntry,
   query,
   returnFocus,
-  revealAndFocus,
   targetRow,
   updateSearch,
 } from "./navigation";
@@ -81,13 +81,6 @@ const groupStarts = new Map(sections.flatMap((section, index) => (
   index > 0 && sections[index - 1]?.group !== section.group ? [[section.page, section.group] as const] : []
 )));
 
-const sectionMoves = new Map<string, (index: number, last: number) => number>([
-  ["ArrowDown", (index, last) => Math.min(index + 1, last)],
-  ["ArrowUp", (index) => Math.max(index - 1, 0)],
-  ["Home", () => 0],
-  ["End", (_, last) => last],
-]);
-const sectionKeys = [...sectionMoves.keys()];
 const searching = () => query().trim().length > 0;
 const resultID = (row: SettingEntry) => `settings-result-${row.id}`;
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase().trim();
@@ -144,10 +137,8 @@ function Search() {
 function Nav(props: { compact?: boolean }) {
   const refs = new Map<SettingsPage, ViewRef>();
   const move = (page: SettingsPage, event: KeyEvent) => {
-    if (event.modifiers.alt || event.modifiers.control || event.modifiers.platform) return;
     const index = sections.findIndex((section) => section.page === page);
-    const step = sectionMoves.get(event.key);
-    const target = step ? sections[step(index, sections.length - 1)] : undefined;
+    const target = moveInList(sections, index, event);
     if (target) revealAndFocus(refs.get(target.page));
   };
   return (
@@ -172,7 +163,7 @@ function Nav(props: { compact?: boolean }) {
                         </If>
                       )}
                     </If>
-                    <View captureKeys={sectionKeys} onKeyDown={(event) => move(entry().page, event)}>
+                    <View captureKeys={listKeys} onKeyDown={(event) => move(entry().page, event)}>
                       <ListItem
                         testID={id()}
                         buttonRef={(button) => {

@@ -314,12 +314,14 @@ view_from!(ServiceTier => TierView { id, name });
 pub struct EffortView {
     pub id: String,
     pub name: String,
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ModelView {
     pub model_id: String,
     pub name: String,
+    pub description: Option<String>,
     pub efforts: Vec<String>,
     pub effort_names: Vec<EffortView>,
     pub default_effort: Option<String>,
@@ -715,13 +717,18 @@ fn model(m: &ModelInfo) -> ModelView {
     ModelView {
         model_id: m.model_id.clone(),
         name: m.name.clone(),
+        description: m.description.clone(),
         efforts: m.efforts.clone(),
         effort_names: m
-            .effort_names
+            .efforts
             .iter()
-            .map(|(id, name)| EffortView {
+            .filter(|id| {
+                m.effort_names.contains_key(*id) || m.effort_descriptions.contains_key(*id)
+            })
+            .map(|id| EffortView {
                 id: id.clone(),
-                name: name.clone(),
+                name: m.effort_names.get(id).cloned().unwrap_or_default(),
+                description: m.effort_descriptions.get(id).cloned(),
             })
             .collect(),
         default_effort: m.default_effort.clone(),

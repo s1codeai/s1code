@@ -581,6 +581,7 @@ impl Provider for TierFixture {
             let mut status = status.await;
             for model in &mut status.models {
                 if model.model_id == "profile" {
+                    model.add_effort("deep", Some("Think longer"), Some("Use more time"));
                     model.service_tiers.push(ServiceTier {
                         id: "fast".into(),
                         name: "Fast".into(),
@@ -617,7 +618,25 @@ async fn model_memory_and_independent_thread_tiers_survive_reconnect() {
     };
     let daemon = start();
     let mut client = Client::connect(&socket);
-    client.until("online", |c| c.link == Link::Online).await;
+    let catalog_loaded = |c: &Client| {
+        c.link == Link::Online
+            && c.store
+                .env()
+                .agents()
+                .iter()
+                .filter(|agent| agent.agent_id == "fake")
+                .flat_map(|agent| &agent.models)
+                .any(|model| {
+                    model.model_id == "profile"
+                        && model.effort_names.get("deep").map(String::as_str)
+                            == Some("Think longer")
+                        && model.effort_descriptions.get("deep").map(String::as_str)
+                            == Some("Use more time")
+                })
+    };
+    client
+        .until("online with model options", catalog_loaded)
+        .await;
     let project = client
         .handle
         .request::<ProjectCreate>(&ProjectCreateParams {
@@ -690,7 +709,7 @@ async fn model_memory_and_independent_thread_tiers_survive_reconnect() {
             title: None,
             permission_mode: None,
             model_id: None,
-            effort: None,
+            effort: Some("deep".into()),
             service_tier: Some("default".into()),
             agent_id: None,
             archived: None,
@@ -700,6 +719,8 @@ async fn model_memory_and_independent_thread_tiers_survive_reconnect() {
         .await
         .unwrap();
     assert_eq!(updated.service_tier.as_deref(), Some("default"));
+    assert_eq!(updated.effort.as_deref(), Some("deep"));
+    assert_eq!(fast.effort, None);
     assert_eq!(fast.service_tier.as_deref(), Some("fast"));
     drop(daemon);
     client
@@ -709,7 +730,14 @@ async fn model_memory_and_independent_thread_tiers_survive_reconnect() {
     client
         .until("online with model memory and both tiers", |c| {
             let env = c.store.env();
-            c.link == Link::Online
+            catalog_loaded(c)
+                && env
+                    .thread(&standard.thread_id)
+                    .and_then(|t| t.effort.as_deref())
+                    == Some("deep")
+                && env
+                    .thread(&fast.thread_id)
+                    .is_some_and(|t| t.effort.is_none())
                 && env
                     .thread(&fast.thread_id)
                     .and_then(|thread| thread.service_tier.as_deref())
@@ -723,8 +751,10 @@ async fn model_memory_and_independent_thread_tiers_survive_reconnect() {
                     .settings()
                     .model_memory
                     .options("fake", "profile")
-                    .and_then(|options| options.service_tier.as_deref())
-                    == Some("default")
+                    .is_some_and(|options| {
+                        options.service_tier.as_deref() == Some("default")
+                            && options.effort.as_deref() == Some("deep")
+                    })
         })
         .await;
 }

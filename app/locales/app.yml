@@ -2128,6 +2128,10 @@ speed.fast:
   en: "Fast"
   zh-CN: "快速"
 
+speed.ultrafast:
+  en: "Ultrafast"
+  zh-CN: "极速"
+
 thread.untitled:
   en: "Untitled chat"
   zh-CN: "未命名对话"
@@ -2161,8 +2165,8 @@ effort.high:
   zh-CN: "高"
 
 effort.xhigh:
-  en: "Extra high"
-  zh-CN: "很高"
+  en: "Extra High"
+  zh-CN: "超高"
 
 effort.max:
   en: "Max"
@@ -2171,6 +2175,10 @@ effort.max:
 effort.ultra:
   en: "Ultra"
   zh-CN: "极致"
+
+effort.persistent:
+  en: "Persistent"
+  zh-CN: "持久"
 
 notify.done:
   en: "%{agent} finished"
@@ -2632,13 +2640,21 @@ picker.search:
   en: "Search models…"
   zh-CN: "搜索模型…"
 
+picker.modelCount.one:
+  en: "%{count} model"
+  zh-CN: "%{count} 个模型"
+
+picker.modelCount.other:
+  en: "%{count} models"
+  zh-CN: "%{count} 个模型"
+
 picker.noMatch:
   en: "No matching models"
   zh-CN: "没有匹配的模型"
 
 picker.noEffort:
-  en: "This model has no reasoning levels."
-  zh-CN: "这个模型没有推理强度可选。"
+  en: "No adjustable levels"
+  zh-CN: "该模型不支持调节强度"
 
 picker.reasoning:
   en: "Reasoning"
@@ -2663,10 +2679,6 @@ picker.noFast:
 picker.noPermission:
   en: "This agent has no permission options."
   zh-CN: "这个智能体没有可选的权限档位。"
-
-picker.permissionUnavailable:
-  en: "Select a model from this agent to use this permission mode."
-  zh-CN: "选择这个智能体的模型后可使用此权限档位。"
 
 picker.agentUnavailable:
   en: "This agent is unavailable."

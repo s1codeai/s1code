@@ -528,7 +528,7 @@ impl Launcher {
                     },
                     version_advisory: advisory,
                     update: self.maintenance.state(&spec.id),
-                    models: merge_models(catalog, &agent, &efforts, spec.kind),
+                    models: merge_models(catalog, &agent, spec.kind),
                     probe_pending: agent.enabled && pending.contains_key(&spec.id),
                     status,
                     enabled: agent.enabled,
@@ -864,7 +864,7 @@ mod tests {
         let custom = claude.models.iter().find(|model| model.custom).unwrap();
         assert!(custom.custom);
         assert_eq!(custom.model_id, "claude-opus-5-5");
-        assert_eq!(custom.efforts, vec!["low", "max"]);
+        assert!(custom.efforts.is_empty());
         let codex = agents.iter().find(|a| a.agent_id == "codex").unwrap();
         assert_eq!(codex.status, AgentStatus::Disabled);
         assert!(!codex.enabled);

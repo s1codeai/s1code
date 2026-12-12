@@ -23,6 +23,18 @@ for line in sys.stdin:
             "sessionId": "registry-fixture",
             "models": {"currentModelId": "fixture", "availableModels": [{"modelId": "fixture", "name": "Fixture Model"}]},
         }
+        if "--picker" in sys.argv:
+            result["configOptions"] = [{
+                "id": "depth",
+                "name": "Reasoning",
+                "category": "thought_level",
+                "type": "select",
+                "currentValue": "low",
+                "options": [
+                    {"value": "low", "name": "Low"},
+                    {"value": "deliberate", "name": "Think longer", "description": "Spend more time on difficult tasks."},
+                ],
+            }]
     else:
         result = {}
     print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)

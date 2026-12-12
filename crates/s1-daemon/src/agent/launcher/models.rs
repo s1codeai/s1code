@@ -4,14 +4,14 @@ use s1_protocol::settings::AgentSettings;
 pub(super) fn merge_models(
     catalog: &[ModelInfo],
     settings: &AgentSettings,
-    efforts: &[String],
     kind: AgentKind,
 ) -> Vec<ModelInfo> {
     let mut list: Vec<ModelInfo> = catalog
         .iter()
         .map(|m| ModelInfo {
-            hidden: settings.hidden_models.contains(&m.model_id),
-            more: settings.more_models.contains(&m.model_id)
+            hidden: m.hidden || settings.hidden_models.contains(&m.model_id),
+            more: !m.hidden
+                && settings.more_models.contains(&m.model_id)
                 && !settings.hidden_models.contains(&m.model_id),
             legacy: m.legacy || legacy(kind, &m.model_id),
             custom: false,
@@ -23,7 +23,6 @@ pub(super) fn merge_models(
             continue;
         }
         list.push(ModelInfo {
-            efforts: efforts.to_vec(),
             custom: true,
             hidden: settings.hidden_models.contains(id),
             more: settings.more_models.contains(id) && !settings.hidden_models.contains(id),
@@ -51,9 +50,6 @@ pub(super) fn merge_models(
 }
 
 pub(super) fn union_efforts(provider: Vec<String>, catalog: &[ModelInfo]) -> Vec<String> {
-    if !provider.is_empty() {
-        return provider;
-    }
     let mut all: Vec<String> = Vec::new();
     for model in catalog {
         for effort in &model.efforts {
@@ -62,7 +58,7 @@ pub(super) fn union_efforts(provider: Vec<String>, catalog: &[ModelInfo]) -> Vec
             }
         }
     }
-    all
+    if all.is_empty() { provider } else { all }
 }
 
 fn legacy(kind: AgentKind, id: &str) -> bool {
@@ -112,5 +108,39 @@ fn legacy(kind: AgentKind, id: &str) -> bool {
         AgentKind::Acp | AgentKind::Dsh | AgentKind::Fake | AgentKind::Opencode | AgentKind::Pi => {
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_preserves_hidden_models_and_uses_discovered_levels_before_provider_defaults() {
+        let catalog = [
+            ModelInfo {
+                efforts: vec!["new".into(), "low".into()],
+                ..ModelInfo::new("visible", "Visible")
+            },
+            ModelInfo {
+                hidden: true,
+                ..ModelInfo::new("internal", "Internal")
+            },
+        ];
+        let efforts = union_efforts(vec!["old".into()], &catalog);
+        assert_eq!(efforts, ["new", "low"]);
+        let mut settings = AgentSettings::new("codex");
+        settings.custom_models.push("manual".into());
+        let choices = merge_models(&catalog, &settings, AgentKind::Codex);
+        assert!(
+            choices
+                .iter()
+                .any(|model| model.model_id == "internal" && model.hidden)
+        );
+        let manual = choices
+            .iter()
+            .find(|model| model.model_id == "manual")
+            .unwrap();
+        assert!(manual.efforts.is_empty());
     }
 }

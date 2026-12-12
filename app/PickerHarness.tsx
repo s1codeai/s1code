@@ -35,6 +35,10 @@ function catalog(): AgentView[] {
       modelId: "acp-model", name: "ACP Model", isDefault: true, custom: false, hidden: false, more: false, legacy: false,
       defaultEffort: "default", serviceTiers: [], efforts: ["default", "off"],
       effortNames: [{ id: "default", name: "Default" }, { id: "off", name: "Disabled" }],
+    }, {
+      modelId: "gateway/alpha", name: "Research Preview", isDefault: false, custom: false, hidden: false, more: false, legacy: false,
+      efforts: ["low", "deep"], effortNames: [{ id: "deep", name: "Think longer" }],
+      serviceTiers: [{ id: "fast", name: "Fast" }],
     }],
   } satisfies AgentView;
   return [...live, { ...fake, agentId: "agy-preview", name: "Gemini", kind: "agy", models, efforts: [] }, acp];

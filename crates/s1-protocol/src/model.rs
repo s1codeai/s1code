@@ -273,10 +273,14 @@ pub struct ServiceTier {
 pub struct ModelInfo {
     pub model_id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub efforts: Vec<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub effort_names: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub effort_descriptions: std::collections::BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -296,6 +300,20 @@ pub struct ModelInfo {
 }
 
 impl ModelInfo {
+    pub fn add_effort(&mut self, id: &str, name: Option<&str>, description: Option<&str>) {
+        if id.trim().is_empty() || self.efforts.iter().any(|level| level == id) {
+            return;
+        }
+        self.efforts.push(id.to_owned());
+        if let Some(name) = name.filter(|name| *name != id) {
+            self.effort_names.insert(id.to_owned(), name.to_owned());
+        }
+        if let Some(description) = description {
+            self.effort_descriptions
+                .insert(id.to_owned(), description.to_owned());
+        }
+    }
+
     pub fn service_tier_ids(&self) -> impl Iterator<Item = &str> {
         use crate::model_selection::STANDARD_TIER;
         (!self.service_tiers.is_empty())

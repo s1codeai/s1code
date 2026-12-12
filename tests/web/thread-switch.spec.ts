@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { pickScenario } from "./scenarios";
 
 const worked = (page: Page) => page.getByTestId("conversation").getByTestId("worked").filter({ visible: true });
 
@@ -7,7 +8,7 @@ async function start(page: Page, prompt: string) {
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
   await page.getByTestId("picker-search").locator("input").fill("tools");
-  await page.getByTestId("model-tools").click();
+  await pickScenario(page, "tools");
   await page.locator("textarea").fill(prompt);
   await page.getByTestId("new-send").click();
   await expect(page.getByTestId("conversation")).toContainText(prompt);

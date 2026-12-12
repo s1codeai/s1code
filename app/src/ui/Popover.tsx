@@ -10,6 +10,7 @@ export type PopoverProps = {
   placement?: "top" | "bottom";
   align?: "start" | "end";
   offset?: number;
+  margin?: number;
   children: JSX.Element;
   onOpenChange: (open: boolean) => void;
 };
@@ -22,7 +23,7 @@ export function Popover(props: PopoverProps) {
       placement={props.placement ?? "bottom"}
       align={props.align ?? "start"}
       offset={props.offset ?? 8}
-      margin={popupMargin()}
+      margin={props.margin ?? popupMargin()}
       trigger={props.trigger}
       popupClass={`overflow-hidden rounded-(--radius-menu) ${floating} shadow-lg transition ${ease.snap}`}
       popupStartingClass="opacity-0 scale-[0.97]"

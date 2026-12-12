@@ -11,7 +11,7 @@ use s1_protocol::model::{
     ModelInfo, ProviderCatalog, ProviderSkill, ServiceTier, SkillScope, SlashCommand,
     SlashCommandInput,
 };
-use s1_provider::json::str_of;
+use s1_provider::json::{owned_text_of, str_of, text_of};
 #[cfg(unix)]
 use s1_provider::process::Termination;
 #[cfg(windows)]
@@ -212,48 +212,47 @@ pub fn model_catalog(models: &Value) -> Vec<ModelInfo> {
     let Some(list) = models.as_array() else {
         return Vec::new();
     };
+    let mut default = list
+        .iter()
+        .find(|entry| entry["value"] == DEFAULT_ENTRY)
+        .and_then(|entry| text_of(entry, "resolvedModel"));
+    let aliases: std::collections::HashSet<_> = list
+        .iter()
+        .filter_map(|entry| {
+            let value = text_of(entry, "value")?;
+            let resolved = text_of(entry, "resolvedModel")?;
+            (value != DEFAULT_ENTRY && value != resolved).then_some(resolved)
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
     list.iter()
         .filter_map(|entry| {
-            let value = entry.get("value").and_then(Value::as_str)?;
-            let resolved = entry.get("resolvedModel").and_then(Value::as_str)?;
-            if value == DEFAULT_ENTRY || value == resolved {
+            let id = text_of(entry, "value")?;
+            if id == DEFAULT_ENTRY || aliases.contains(id) || !seen.insert(id) {
                 return None;
             }
-            let display = entry
-                .get("displayName")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .unwrap_or(value);
-            let efforts = if entry.get("supportsEffort").and_then(Value::as_bool) == Some(true) {
-                entry
-                    .get("supportedEffortLevels")
-                    .and_then(Value::as_array)
-                    .map(|levels| {
-                        levels
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            let service_tiers =
-                if entry.get("supportsFastMode").and_then(Value::as_bool) == Some(true) {
-                    vec![ServiceTier {
-                        id: crate::provider::FAST_TIER.to_owned(),
-                        name: "Fast".to_owned(),
-                    }]
-                } else {
-                    Vec::new()
-                };
-            Some(ModelInfo {
-                efforts,
-                service_tiers,
-                ..ModelInfo::new(value, display)
-            })
+            let display = text_of(entry, "displayName").unwrap_or(id);
+            let mut model = ModelInfo::new(id, display);
+            model.description = owned_text_of(entry, "description");
+            model.is_default = default
+                .is_some_and(|value| value == id || text_of(entry, "resolvedModel") == Some(value));
+            if model.is_default {
+                default = None;
+            }
+            if entry["supportsEffort"] != false
+                && let Some(levels) = entry["supportedEffortLevels"].as_array()
+            {
+                for level in levels.iter().filter_map(Value::as_str) {
+                    model.add_effort(level, None, None);
+                }
+            }
+            if entry["supportsFastMode"] == true {
+                model.service_tiers.push(ServiceTier {
+                    id: crate::provider::FAST_TIER.to_owned(),
+                    name: "Fast".to_owned(),
+                });
+            }
+            Some(model)
         })
         .collect()
 }
@@ -734,40 +733,53 @@ mod tests {
         assert!(fallback < strict);
     }
 
-    const RECORDED_MODELS: &str = r#"[
-        {"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)","description":"Opus 5.5 · Best for everyday, complex tasks","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"],"supportsFastMode":true},
-        {"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus 5.5","description":"For complex work and everyday tasks","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"],"supportsFastMode":true},
-        {"value":"fable","resolvedModel":"claude-fable-5-2","displayName":"Fable 5.2","description":"For your toughest challenges","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"],"supportsFastMode":true},
-        {"value":"sonnet","resolvedModel":"claude-sonnet-5-5","displayName":"Sonnet 5.5","description":"Most efficient for simpler tasks","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]},
-        {"value":"claude-haiku-4-5-20251001","resolvedModel":"claude-haiku-4-5-20251001","displayName":"Haiku 4.5","description":"Fastest for quick answers","supportsThinkingOff":true},
-        {"value":"claude-opus-4-6","resolvedModel":"claude-opus-4-6","displayName":"Opus 4.6","description":"Best for everyday, complex tasks","supportsEffort":true,"supportedEffortLevels":["low","medium","high","max"]}
-    ]"#;
-
     #[test]
-    fn catalog_lists_the_cli_aliases_under_the_names_it_reports() {
-        let models: Value = serde_json::from_str(RECORDED_MODELS).unwrap();
+    fn catalog_keeps_the_cli_aliases_and_unaliased_models_under_their_reported_names() {
+        let models: Value =
+            serde_json::from_str(include_str!("../tests/support/models.json")).unwrap();
         let catalog = model_catalog(&models);
-        let names: Vec<(&str, &str)> = catalog
-            .iter()
-            .map(|m| (m.model_id.as_str(), m.name.as_str()))
-            .collect();
+        let entry = |id: &str| catalog.iter().find(|model| model.model_id == id).unwrap();
+        assert!(!catalog.iter().any(|model| model.model_id == DEFAULT_ENTRY));
+        let opus = entry("opus");
+        assert_eq!(opus.name, "Opus 5.5");
+        assert!(opus.is_default);
+        assert_eq!(opus.efforts, ["low", "medium", "high", "xhigh", "max"]);
+        assert_eq!(opus.service_tiers[0].id, crate::provider::FAST_TIER);
+        assert_eq!(entry("fable").name, "Fable 5.2");
+        assert_eq!(entry("sonnet").name, "Sonnet 5.5");
+        assert!(entry("sonnet").service_tiers.is_empty());
+        assert_eq!(entry("haiku").name, "Haiku 5.5");
+        assert!(entry("claude-haiku-4-5-20251001").efforts.is_empty());
         assert_eq!(
-            names,
-            [
-                ("opus", "Opus 5.5"),
-                ("fable", "Fable 5.2"),
-                ("sonnet", "Sonnet 5.5"),
-            ]
+            entry("claude-opus-4-6").efforts,
+            ["low", "medium", "high", "max"]
         );
-        assert_eq!(catalog[0].efforts.len(), 5);
-        assert_eq!(catalog[0].service_tiers[0].id, crate::provider::FAST_TIER);
-        assert!(catalog[2].service_tiers.is_empty());
+        assert_eq!(entry("claude-sonnet-4-6").name, "Sonnet 4.6");
         assert!(model_catalog(&json!({})).is_empty());
         assert_eq!(
             model_catalog(&json!([{"value":"x","resolvedModel":"y","displayName":"Claude X"}]))[0]
                 .name,
             "Claude X"
         );
+    }
+
+    #[test]
+    fn catalog_takes_levels_from_the_cli_without_requiring_a_resolved_model() {
+        let catalog = model_catalog(&json!([
+            {"value":"default","resolvedModel":"gateway/next"},
+            {"value":"plain","displayName":"Plain","supportsEffort":false,"supportedEffortLevels":["low"]},
+            {"value":"gateway/next","displayName":"Gateway Next","supportedEffortLevels":["low","deep","deep",""]},
+            {"value":"gateway/next","displayName":"Duplicate"},
+            {"value":"   ","displayName":"No ID"}
+        ]));
+        assert_eq!(
+            catalog.iter().map(|m| &*m.model_id).collect::<Vec<_>>(),
+            ["plain", "gateway/next"]
+        );
+        assert!(!catalog[0].is_default);
+        assert!(catalog[0].efforts.is_empty());
+        assert!(catalog[1].is_default);
+        assert_eq!(catalog[1].efforts, ["low", "deep"]);
     }
 
     #[test]

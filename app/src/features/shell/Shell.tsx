@@ -11,6 +11,7 @@ import { LeadingSplit, Split } from "../../ui/Split";
 import { ToastHost } from "../../ui/Toast";
 import { ForgeListPage } from "../forge/ForgeListPage";
 import { Composer } from "../composer/Composer";
+import { createPickerPanel, MainPickerPanel } from "../composer/ModelPicker";
 import { NewThread } from "../newthread/NewThread";
 import { ComputerOff } from "../environments/LocalEnvironment";
 import { localEnvironmentEnabled } from "../../store/environments";
@@ -217,6 +218,13 @@ function WideContent() {
 }
 
 function Workspace() {
+  const picker = createPickerPanel();
+  watch(currentThreadId, () => picker.set(null));
+  watch(forgePage, () => picker.set(null));
+  return <MainPickerPanel.Provider value={picker}><WorkspaceLayout /></MainPickerPanel.Provider>;
+}
+
+function WorkspaceLayout() {
   return (
     <View testID="shell" class="flex-1 flex-row bg-background" {...ownInput}>
       <If when={!isNarrow()} else={<WorkspaceContent />}>
