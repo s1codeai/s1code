@@ -14,12 +14,12 @@ Run the narrowest command that covers the change. Commits and pushes run no full
 | Headless app | `cargo xtask test-app app/App.test.tsx` | Real `App.tsx` against an isolated Fake daemon, in `en` and `zh-CN` |
 | Browser regression | `npm --prefix tests/web test` | Real Chromium over the dev WebSocket |
 | Client-daemon E2E | `./scripts/live-e2e.sh` | Connect, approval, daemon crash and restart recovery |
-| Screenshots | `./scripts/shots.sh settings` or `polish` | `LIVE_TESTS` captures in `app/shots/` |
-| Visual sweep | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | 3 widths × 2 themes × 2 locales |
+| Screenshots | `./scripts/dev.sh`, then capture its URL (§5.5) | Pixels from the running preview; builds nothing more |
 | Real provider smoke | `cargo test -p s1-claude --test live -- --ignored` | One message to the logged-in CLI (also `-p s1-codex`); uses quota, never in CI |
 | Rust CI | `cargo xtask ci` | `lint`, then production clippy, `clippy --locked -D warnings` for all targets, and `test --locked` for the workspace |
 | App CI | `cargo xtask check-app [static | tests [K/N]]` | `static`: `nsh check`, `nsh build` with the warning gate, `s1-native` clippy (all targets, then production). `tests K/N`: shard K of N of the headless tests, split by file size. No argument runs both |
 | Native window | `./scripts/native.sh <port>` | Window, focus, shortcuts, IME. Only when the developer asks |
+| Native screenshots | `./scripts/shots.sh <suite> macos` | `app/visual` captures on the macOS host, 3 widths × 2 themes × 2 locales for `walk`. Only when the developer asks |
 | Local release | `./scripts/package-macos.sh [--arch arm64|x86_64|universal] [--dmg] [--notarize]` | `target/macos/s1code.app`, plus `s1code-macos-<arm64|x64|universal>.dmg` with `--dmg` (Developer ID signed and notarized with `--notarize`). Only when the developer asks |
 | Size and speed | `swift scripts/bench-macos.swift <App.app>...` | On-disk size, launch to first window, idle memory after 10 s. Quit other instances of the app first |
 
@@ -84,7 +84,7 @@ Standing exceptions:
 ## 4. Running the Daemon by Hand
 
 ```sh
-cargo build -p s1-daemon --features fake-agent
+cargo build -p s1-daemon --features dev-ws,fake-agent
 export S1_HOME="$(mktemp -d /tmp/s1dev.XXXXXX)"
 S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 ./target/debug/s1-daemon agents
@@ -159,6 +159,28 @@ Only when the developer asks. `./scripts/native.sh <port>` rejects `8790`, creat
 - `tests/web` needs `npm ci --prefix tests/web` and `cd tests/web && npx playwright install chromium` once.
 - `app/App.test.tsx`, `app/Settings.test.tsx`, and `app/Workbench.test.tsx` run in English and Chinese and assert that no `en.` or `zh-CN.` missing-key prefix appears.
 - Screenshots land in `app/shots/`, which Git ignores.
+- `app/visual` suites capture only on a native host: a headless run draws nothing, so `scripts/shots.sh <suite>` refuses to run without `macos`. They are a native check, not part of the daily loop.
+
+### 5.5 Build Cost and Screenshots
+
+Every worktree compiles its own copy of whatever it runs, so the daily loop stays on the two builds the preview already needs.
+
+| Tier | Commands | Builds in this worktree |
+| :--- | :--- | :--- |
+| Preview | `./scripts/dev.sh`, `tests/web` | `s1-daemon` and the wasm client, once |
+| Headless | `cargo xtask test-app <file>`, `./scripts/live-e2e.sh` | Adds the NSH headless runner; reuses the same daemon |
+| Native | `./scripts/shots.sh <suite> macos`, `cargo xtask test-app <file> --target macos`, `./scripts/native.sh` | Adds a full macOS host. Only when the developer asks |
+
+Capture layout, style, and copy changes from the preview:
+
+1. Run `./scripts/dev.sh` and open its URL with the browser tool the session has (`ego-browser` on the owner's machine).
+2. Fix the viewport in every capture script, 1200 × 800 like `tests/web`, so a pair compares. A browser tool drops the override when its script ends.
+3. Capture the before image first. A TSX edit patches the same page, so the after image needs no rebuild.
+4. Repeat for dark theme and `zh-CN` when the change touches them, and save under `app/shots/`.
+
+The preview reaches every scene the Fake scenarios in the model picker can drive. A scene that depends on a fixture only `scripts/shots.sh` sets up (fake GitHub state, seeded repositories) has no Web capture yet; say so instead of building the native tier for it.
+
+The Web target cannot show the window frame, native menus and dialogs, IME, or native text metrics (ARCHITECTURE §13.5). Those are the only reasons for the native tier.
 
 ## 6. Test Layers
 
@@ -180,7 +202,8 @@ Pick the lowest layer that reproduces the issue.
 | Approvals, reconnect, crash recovery | `cargo test -p s1-daemon --test session` and `./scripts/live-e2e.sh` |
 | Orchestration and `/mcp` tools | `cargo test -p s1-daemon --test mcp` |
 | Settings persistence and hot reload | `cargo test -p s1-daemon --test settings` |
-| Layout and themes | `cargo xtask test-app app/visual/walk.test.tsx --target macos` |
+| Layout, styles, and themes | `./scripts/dev.sh` and a capture of the preview (§5.5) |
+| Window, focus, shortcuts, IME, native controls | `./scripts/shots.sh <suite> macos` or `./scripts/native.sh <port>`, only when the developer asks |
 
 Daemon fixtures:
 
@@ -200,6 +223,9 @@ Daemon fixtures:
 ## 8. Disk Space
 
 Each worktree has its own `target/` and `app/target/`. Check `df -h .` before a cold build; below 20 GiB free, reclaim space first.
+
+- The dev profile keeps line tables for workspace crates and no debug info for dependencies, which is what keeps `target/` small. Backtraces still show workspace file and line.
+- Every local script builds the same daemon variant, `dev-ws,fake-agent`. Build that one by hand too: another feature set compiles the daemon a second time.
 
 - Clean finished worktrees first: from the worktree root, `cargo clean --target-dir ./target` (add `--dry-run` to preview), then the same for `./app/target`.
 - Never delete `~/.s1code`, lockfiles, or tracked files under `app/.nsh`.

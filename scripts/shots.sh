@@ -3,9 +3,9 @@ set -euo pipefail
 
 target=()
 case "${1:-}" in
-  settings|settings-audit|polish|picker|branch-picker|composer|conversation|live-trace|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|github-app-sign-in|updates|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
+  settings|settings-audit|polish|picker|branch-picker|composer|conversation|live-trace|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|github-app-sign-in|updates|walk|workbench) file="app/visual/$1.test.tsx" ;;
   app/*.test.tsx) file="$1" ;;
-  *) echo "usage: scripts/shots.sh <suite> [macos]" >&2; exit 2 ;;
+  *) echo "usage: scripts/shots.sh <suite> macos | scripts/shots.sh app/<file>.test.tsx" >&2; exit 2 ;;
 esac
 case "${2:-}" in
   "") ;;
@@ -13,6 +13,12 @@ case "${2:-}" in
   web) echo "Use the browser suite in tests/web against scripts/web.sh" >&2; exit 2 ;;
   *) exit 2 ;;
 esac
+if [[ "$file" == app/visual/* && ${#target[@]} -eq 0 ]]; then
+  echo "scripts/shots.sh: $file captures only on a native host; a headless run has no pixels." >&2
+  echo "  Layout and style: capture this worktree's preview instead (./scripts/dev.sh, docs/DEVELOPMENT.md §5.5). It builds nothing more." >&2
+  echo "  Native-only check the developer asked for: scripts/shots.sh ${1} macos. It builds the macOS host in this worktree." >&2
+  exit 2
+fi
 source "$(dirname "$0")/lib/daemon.sh"
 export S1_TEST_RELEASE_VERSION=""
 if [ "$file" = "app/visual/updates.test.tsx" ]; then

@@ -240,4 +240,4 @@ PR 面板和 MCP 合并工具都使用此处的默认合并方式。选择「上
 
 ## 6. 测试
 
-Daemon 侧走真实 server 的集成测试在 `crates/s1-daemon/tests/settings.rs`，前端无头用例在 `app/Settings.test.tsx`；截图用 `scripts/shots.sh settings`。
+Daemon 侧走真实 server 的集成测试在 `crates/s1-daemon/tests/settings.rs`，前端无头用例在 `app/Settings.test.tsx`；截图走预览（`docs/DEVELOPMENT.md` §5.5），原生核对才用 `scripts/shots.sh settings macos`。
