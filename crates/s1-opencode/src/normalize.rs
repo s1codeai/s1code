@@ -1,6 +1,7 @@
 use s1_protocol::item::{ActionCode, ItemBody};
 use s1_protocol::model::ModelInfo;
 use s1_provider::ApprovalRequest;
+use s1_provider::json::{owned_text_of, text_of};
 use s1_provider::tool::{ShellCall, ToolCall, ToolOutput, shell_action};
 use serde_json::{Value, json};
 
@@ -20,31 +21,27 @@ pub fn parse_models(body: &Value) -> Vec<ModelInfo> {
     let Some(list) = body["data"].as_array().or_else(|| body.as_array()) else {
         return Vec::new();
     };
+    let mut seen = std::collections::HashSet::new();
     list.iter()
         .filter_map(|entry| {
-            let id = entry["id"].as_str()?;
-            let provider = entry["providerID"].as_str()?;
-            let model_id = format!("{provider}/{id}");
-            let name = entry["name"].as_str().unwrap_or(id);
-            let efforts = entry["variants"]
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|v| {
-                            v["id"]
-                                .as_str()
-                                .or_else(|| v["name"].as_str())
-                                .or_else(|| v.as_str())
-                                .map(str::to_owned)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            Some(ModelInfo {
-                efforts,
-                legacy: older_model(entry, list),
-                ..ModelInfo::new(&model_id, name)
-            })
+            let id = text_of(entry, "id")?;
+            let provider = text_of(entry, "providerID")?;
+            if !seen.insert((provider, id)) {
+                return None;
+            }
+            let mut model = ModelInfo::new(
+                &format!("{provider}/{id}"),
+                text_of(entry, "name").unwrap_or(id),
+            );
+            model.legacy = older_model(entry, list);
+            model.description = owned_text_of(entry, "description");
+            for variant in entry["variants"].as_array().into_iter().flatten() {
+                let name = text_of(variant, "name");
+                if let Some(level) = variant["id"].as_str().or(name).or_else(|| variant.as_str()) {
+                    model.add_effort(level, name, text_of(variant, "description"));
+                }
+            }
+            Some(model)
         })
         .collect()
 }
@@ -211,6 +208,20 @@ pub fn parse_permission(data: &Value) -> Option<ApprovalRequest> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_preserves_variant_names_and_sends_the_original_id() {
+        let models = parse_models(&json!({"data":[{
+            "providerID":"local", "id":"next", "name":"Next",
+            "variants":[{"id":"v2","name":"Think longer"},{"id":"v2"},{"id":""},"instant"]
+        }]}));
+        assert_eq!(models[0].efforts, ["v2", "instant"]);
+        assert_eq!(models[0].effort_names["v2"], "Think longer");
+        assert_eq!(
+            parse_model_ref(&models[0].model_id, Some(&models[0].efforts[0])).unwrap()["variant"],
+            "v2"
+        );
+    }
 
     #[test]
     fn release_line_deprecation_and_base_price_mark_legacy_models() {

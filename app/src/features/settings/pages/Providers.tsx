@@ -27,7 +27,7 @@ import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { askConfirm } from "../../../shared/confirm";
 import { persist, report } from "../../../shared/feedback";
-import { configuredModel, defaultEffortOf, modelName } from "../../../store/models";
+import { configuredModel, modelFamilyName, modelOf, modelVariant } from "../../../store/models";
 import { effortLabel } from "../../../shared/models";
 import { targetRow } from "../navigation";
 import { SelectRow, settingText, SwitchRow, Target, type SettingEntry } from "../rows";
@@ -101,8 +101,10 @@ function providerGroup(agent: AgentView): typeof groups[number]["id"] {
 function defaultLabel(agent: AgentView): string {
   const config = agentSettings(agent.agentId, env());
   const model = configuredModel(agent, config.defaultModel);
-  const effort = config.defaultEffort || defaultEffortOf(agent, model);
-  return [model ? modelName(agent, model) : t("settings.model.agentDefault"), effort && effortLabel(effort)].filter(Boolean).join(" · ");
+  const selected = modelOf(agent, model);
+  if (!selected) return t("settings.model.agentDefault");
+  const effort = modelVariant(selected)?.level ?? (selected.efforts.includes(config.defaultEffort) ? config.defaultEffort : selected.defaultEffort);
+  return [modelFamilyName(selected), effort && effortLabel(effort, selected)].filter(Boolean).join(" · ");
 }
 
 function ProviderRow(props: { agent: AgentView }) {

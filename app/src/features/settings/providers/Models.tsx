@@ -1,4 +1,4 @@
-import { signal, View, type JSX } from "nsh";
+import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText, Target } from "../rows";
 import { agentSettings, refreshProvider, saveAgentSettings, type ModelTier } from "../../../store/settings";
@@ -14,20 +14,33 @@ import { SearchField, TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { persist } from "../../../shared/feedback";
 import { forProvider } from "./selection";
-import { configuredModel, effortsFor, visibleModels } from "../../../store/models";
+import { configuredModel, displayModelName, effortsFor, modelOf, visibleModels } from "../../../store/models";
 import { favoriteIcon } from "../favoriteIcon";
 import { effortLabel } from "../../../shared/models";
+import { defaultVariant, familyVariants, includesModel, modelChoices } from "../../composer/modelChoices";
 
 function modelOptions(agent: AgentView, current: string): SelectOption[] {
   const list: SelectOption[] = [{ value: "", label: t("settings.model.agentDefault") }];
-  for (const model of visibleModels(agent)) list.push({ value: model.modelId, label: model.name });
+  const models = visibleModels(agent);
+  for (const choice of modelChoices(models)) {
+    list.push({ value: includesModel(choice, current) ? current : defaultVariant(choice, models), label: choice.name });
+  }
   if (current && !list.some((option) => option.value === current)) list.push({ value: current, label: current });
   return list;
 }
 
-function effortOptions(agent: AgentView, model: string): SelectOption[] {
-  const efforts = effortsFor(agent, model);
-  return [{ value: "", label: t("settings.model.agentDefault") }, ...efforts.map((effort) => ({ value: effort, label: effortLabel(effort) }))];
+function effortOptions(agent: AgentView, model: string) {
+  const selected = modelOf(agent, model);
+  const variants = familyVariants(visibleModels(agent), selected);
+  if (variants.length) return {
+    byModel: true,
+    options: variants.map(({ modelId, level }) => ({ value: modelId, label: effortLabel(level) })),
+  };
+  const options = selected?.efforts.length ? [
+    { value: "", label: t("settings.model.agentDefault") },
+    ...selected.efforts.map((effort) => ({ value: effort, label: effortLabel(effort, selected) })),
+  ] : [];
+  return { byModel: false, options };
 }
 
 function modelRows(agent: AgentView) {
@@ -40,8 +53,8 @@ function modelRows(agent: AgentView) {
 
 const modelEntry = (agent: AgentView, model: ModelView) => forProvider(agent, settingText("settings.model.visible", {
   scope: model.modelId,
-  label: model.name,
-  args: { model: model.name },
+  label: displayModelName(model),
+  args: { model: displayModelName(model) },
   aliases: model.custom ? ["settings.model.remove"] : [],
   keywords: [model.modelId],
 }));
@@ -54,7 +67,7 @@ export function providerModelRows(agent: AgentView) {
   const entries = modelRows(agent);
   return [
     entries.default,
-    ...(effortsFor(agent, configuredModel(agent, agentSettings(agent.agentId, env()).defaultModel)).length > 0 ? [entries.effort] : []),
+    ...(effortOptions(agent, configuredModel(agent, agentSettings(agent.agentId, env()).defaultModel)).options.length ? [entries.effort] : []),
     ...providerModelListRows(agent),
   ];
 }
@@ -103,7 +116,7 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
         <If
           when={props.model.custom}
           else={
-            <If when={props.model.name.toLowerCase() !== props.model.modelId.toLowerCase()}>
+            <If when={displayModelName(props.model).toLowerCase() !== props.model.modelId.toLowerCase()}>
               <Txt size="code" tone="4" lines={1}>
                 {props.model.modelId}
               </Txt>
@@ -124,7 +137,7 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
         <IconButton icon="trash" size={26} iconSize={14} label={t("settings.model.remove")} onPress={removeCustom} />
       </If>
       <Segmented
-        label={t("settings.model.visible", { model: props.model.name })}
+        label={t("settings.model.visible", { model: displayModelName(props.model) })}
         disabled={!isLive()}
         value={tier()}
         options={[
@@ -142,7 +155,7 @@ export function ProviderModelList(props: { agent: AgentView }) {
   const query = signal("");
   const needle = () => query().trim().toLowerCase();
   const shown = () =>
-    props.agent.models.filter((model) => !needle() || model.modelId.toLowerCase().includes(needle()) || model.name.toLowerCase().includes(needle()));
+    props.agent.models.filter((model) => !needle() || model.modelId.toLowerCase().includes(needle()) || displayModelName(model).toLowerCase().includes(needle()));
   const exact = () => props.agent.models.some((model) => model.modelId.toLowerCase() === needle());
   const canAdd = () => needle().length > 0 && !exact() && !/\s/.test(query().trim());
   const older = () => {
@@ -195,6 +208,7 @@ export function ProviderDefaults(props: { agent: AgentView; children?: JSX.Eleme
   const id = () => props.agent.agentId;
   const config = () => agentSettings(id(), env());
   const currentModel = () => configuredModel(props.agent, config().defaultModel);
+  const levels = computed(() => effortOptions(props.agent, currentModel()));
   const entries = () => modelRows(props.agent);
   return (
     <>
@@ -205,16 +219,21 @@ export function ProviderDefaults(props: { agent: AgentView; children?: JSX.Eleme
           value={config().defaultModel}
           disabled={!isLive()}
           options={modelOptions(props.agent, config().defaultModel)}
-          save={(value) => saveAgentSettings(id(), { defaultModel: value }, env())}
+          save={(value) => {
+            const levels = effortsFor(props.agent, configuredModel(props.agent, value));
+            const clear = config().defaultEffort && !levels.includes(config().defaultEffort);
+            return saveAgentSettings(id(), { defaultModel: value, ...(clear ? { defaultEffort: "" } : {}) }, env());
+          }}
         />
-        <If when={effortsFor(props.agent, currentModel()).length > 0}>
+        <If when={levels().options.length > 0}>
           <SelectRow
             entry={entries().effort}
             testID={`agent-${id()}-default-effort`}
-            value={config().defaultEffort}
+            value={levels().byModel ? currentModel() : config().defaultEffort}
             disabled={!isLive()}
-            options={effortOptions(props.agent, currentModel())}
-            save={(value) => saveAgentSettings(id(), { defaultEffort: value }, env())}
+            options={levels().options}
+            save={(value) => saveAgentSettings(id(), levels().byModel
+              ? { defaultModel: value, defaultEffort: "" } : { defaultEffort: value }, env())}
           />
         </If>
         {props.children}

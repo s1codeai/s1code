@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use s1_protocol::model::{AgentKind, Capabilities, ModelInfo, ProviderCatalog, ServiceTier};
+use s1_protocol::model::{AgentKind, Capabilities, ModelInfo, ProviderCatalog};
 use s1_provider::{
     BoxFuture, DriverHandle, LaunchCommand, Provider, ProviderStatus, SessionConfig, StartError,
     TextError, TextRequest,
@@ -10,7 +10,6 @@ use serde_json::Value;
 use crate::{probe, session, text};
 
 pub const FAST_TIER: &str = "fast";
-const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 const MODELS: [(&str, &str); 4] = [
     ("opus", "Opus"),
     ("fable", "Fable"),
@@ -29,21 +28,10 @@ impl ClaudeProvider {
     }
 }
 
-fn efforts() -> Vec<String> {
-    EFFORTS.iter().map(|effort| (*effort).to_owned()).collect()
-}
-
 fn catalog() -> Vec<ModelInfo> {
     MODELS
         .iter()
-        .map(|(id, name)| ModelInfo {
-            efforts: efforts(),
-            service_tiers: vec![ServiceTier {
-                id: FAST_TIER.to_owned(),
-                name: "Fast".to_owned(),
-            }],
-            ..ModelInfo::new(id, name)
-        })
+        .map(|(id, name)| ModelInfo::new(id, name))
         .collect()
 }
 
@@ -74,10 +62,6 @@ impl Provider for ClaudeProvider {
         })
     }
 
-    fn efforts(&self) -> Vec<String> {
-        efforts()
-    }
-
     fn text_model(&self) -> Option<&'static str> {
         Some(text::TEXT_MODEL)
     }
@@ -92,11 +76,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_uses_cli_aliases_with_efforts_and_fast_tier() {
+    fn fallback_aliases_do_not_claim_unverified_effort_or_speed_support() {
         let models = catalog();
         let ids: Vec<&str> = models.iter().map(|m| m.model_id.as_str()).collect();
         assert_eq!(ids, ["opus", "fable", "sonnet", "haiku"]);
-        assert!(models.iter().all(|m| m.efforts.len() == EFFORTS.len()));
-        assert_eq!(models[0].service_tiers[0].id, FAST_TIER);
+        assert!(
+            models
+                .iter()
+                .all(|m| m.efforts.is_empty() && m.service_tiers.is_empty())
+        );
     }
 }

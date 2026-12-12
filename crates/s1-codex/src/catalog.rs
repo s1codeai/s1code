@@ -1,5 +1,5 @@
 use s1_protocol::model::{ModelInfo, ProviderSkill, ServiceTier, SkillScope};
-use s1_provider::json::{str_of, text_of};
+use s1_provider::json::{owned_text_of, text_of};
 use serde_json::Value;
 
 pub const PREFERRED_DEFAULT_MODELS: [&str; 3] = ["gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra"];
@@ -84,55 +84,56 @@ pub fn skill_infos(response: &Value, cwd: &str) -> Vec<ProviderSkill> {
 }
 
 pub fn model_infos(models: &[Value]) -> Vec<ModelInfo> {
-    let text = |value: &Value, key: &str| str_of(value, key).map(str::to_owned);
+    let mut seen = std::collections::HashSet::new();
     models
         .iter()
-        .filter_map(|model| {
-            let model_id = text(model, "model").or_else(|| text(model, "id"))?;
-            let name = text(model, "displayName")
-                .filter(|n| !n.trim().is_empty())
-                .unwrap_or_else(|| model_id.clone());
-            let efforts = model
-                .get("supportedReasoningEfforts")
-                .and_then(Value::as_array)
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|e| text(e, "reasoningEffort"))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let mut service_tiers: Vec<ServiceTier> = model
-                .get("serviceTiers")
-                .and_then(Value::as_array)
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|tier| {
-                            let id = text(tier, "id")?;
-                            let name = text(tier, "name").unwrap_or_else(|| id.clone());
-                            Some(ServiceTier { id, name })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            if service_tiers.is_empty()
-                && let Some(tiers) = model.get("additionalSpeedTiers").and_then(Value::as_array)
-            {
-                service_tiers.extend(tiers.iter().filter_map(Value::as_str).map(|id| {
-                    ServiceTier {
-                        id: id.to_owned(),
-                        name: id.to_owned(),
-                    }
-                }));
+        .filter_map(|entry| {
+            let id = text_of(entry, "model").or_else(|| text_of(entry, "id"))?;
+            if !seen.insert(id) {
+                return None;
             }
-            Some(ModelInfo {
-                default_effort: text(model, "defaultReasoningEffort"),
-                is_default: model.get("isDefault").and_then(Value::as_bool) == Some(true),
-                hidden: model.get("hidden").and_then(Value::as_bool) == Some(true),
-                efforts,
-                service_tiers,
-                default_service_tier: text(model, "defaultServiceTier"),
-                ..ModelInfo::new(&model_id, &name)
-            })
+            let mut model = ModelInfo::new(id, text_of(entry, "displayName").unwrap_or(id));
+            model.description = owned_text_of(entry, "description");
+            model.is_default = entry["isDefault"] == true;
+            model.hidden = entry["hidden"] == true;
+            for item in entry["supportedReasoningEfforts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                if let Some(level) = item["reasoningEffort"].as_str() {
+                    model.add_effort(level, text_of(item, "name"), text_of(item, "description"));
+                }
+            }
+            model.default_effort = owned_text_of(entry, "defaultReasoningEffort")
+                .filter(|level| model.efforts.contains(level));
+            model.service_tiers = entry["serviceTiers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|tier| {
+                    let id = owned_text_of(tier, "id")?;
+                    let name = owned_text_of(tier, "name").unwrap_or_else(|| id.clone());
+                    Some(ServiceTier { id, name })
+                })
+                .collect();
+            if model.service_tiers.is_empty()
+                && let Some(tiers) = entry["additionalSpeedTiers"].as_array()
+            {
+                model
+                    .service_tiers
+                    .extend(
+                        tiers
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(|id| ServiceTier {
+                                id: id.to_owned(),
+                                name: id.to_owned(),
+                            }),
+                    );
+            }
+            model.default_service_tier = owned_text_of(entry, "defaultServiceTier");
+            Some(model)
         })
         .collect()
 }
@@ -215,7 +216,7 @@ mod tests {
                 "isDefault": true, "hidden": false, "defaultReasoningEffort": "low",
                 "supportedReasoningEfforts": [
                     { "reasoningEffort": "low", "description": "" },
-                    { "reasoningEffort": "max", "description": "" }
+                    { "reasoningEffort": "max", "description": "Think for longer" }
                 ],
                 "serviceTiers": [{ "id": "priority", "name": "Fast", "description": "" }]
             }),
@@ -226,10 +227,31 @@ mod tests {
         assert_eq!(models[0].name, "GPT-6.2-Sol");
         assert!(models[0].is_default);
         assert_eq!(models[0].efforts, vec!["low", "max"]);
+        assert_eq!(models[0].effort_descriptions["max"], "Think for longer");
         assert_eq!(models[0].default_effort.as_deref(), Some("low"));
         assert_eq!(models[0].service_tiers[0].name, "Fast");
         assert_eq!(models[1].name, "bare");
         assert!(models[1].efforts.is_empty());
+    }
+
+    #[test]
+    fn catalog_keeps_new_levels_in_reported_order_and_only_advertises_valid_defaults() {
+        let models = model_infos(&[
+            json!({
+                "model":"openai.gpt-next", "displayName":" GPT Next ",
+                "supportedReasoningEfforts":[
+                    {"reasoningEffort":"fast-think"}, {"reasoningEffort":" "},
+                    {"reasoningEffort":"fast-think"}, {"reasoningEffort":"deep"}
+                ],
+                "defaultReasoningEffort":"retired"
+            }),
+            json!({"model":"openai.gpt-next", "displayName":"Duplicate"}),
+            json!({"model":" ", "id":"other", "displayName":""}),
+        ]);
+        assert_eq!(models[0].name, "GPT Next");
+        assert_eq!(models[0].efforts, ["fast-think", "deep"]);
+        assert_eq!(models[0].default_effort, None);
+        assert_eq!(models[1].model_id, "other");
     }
 
     #[test]

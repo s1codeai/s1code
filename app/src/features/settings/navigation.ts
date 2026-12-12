@@ -1,4 +1,5 @@
 import { effect, signal, type ViewRef } from "nsh";
+import { revealAndFocus } from "../../lib/input";
 import { settingsTarget, setProjectSettingsTarget, setSettingsTarget } from "../environments/target";
 import { setSettingsOpen, setSettingsPage, type SettingsPage } from "../../shared/dialogs";
 import type { SettingEntry } from "./rows";
@@ -56,11 +57,6 @@ export function closeSettings() {
   targetRow.set(null);
   narrowNav.set(true);
   setSettingsOpen(false);
-}
-
-export function revealAndFocus(view?: ViewRef) {
-  view?.reveal({ vertical: "nearest", animated: false });
-  view?.focus();
 }
 
 export function focusOnRequest(id: () => string, request: () => string | null) {

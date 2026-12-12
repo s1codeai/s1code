@@ -157,6 +157,7 @@ type MenuTriggerVariant = "picker" | "control" | "inline" | "toolbar";
 
 export type MenuTriggerProps = {
   label?: string;
+  tooltip?: JSX.Element;
   variant: MenuTriggerVariant;
   icon?: IconName;
   leading?: JSX.Element;
@@ -190,10 +191,12 @@ const triggerLooks: Record<MenuTriggerVariant, { frame: string; clipped: boolean
 export function MenuTrigger(props: MenuTriggerProps) {
   const look = () => triggerLooks[props.variant];
   const warning = () => props.detailTone === "warning";
+  const picker = () => props.variant === "picker";
   return (
     <View
       testID={props.testID}
-      accessibilityLabel={props.variant === "picker" ? props.label : undefined}
+      accessibilityLabel={picker() ? [props.label, props.detail].filter(Boolean).join(", ") : undefined}
+      tooltip={props.tooltip}
       class={`group flex-row items-center ${look().frame}`}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="3" hoverTone="1" />}</If>
@@ -202,6 +205,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
         <Txt
           size={look().quiet ? "small" : "ui"}
           tone={look().quiet ? "3" : "2"}
+          weight={picker() && props.detail ? "medium" : "normal"}
           lines={look().clipped ? 1 : undefined}
           shrink={look().clipped}
           hoverTone={look().clipped ? undefined : "1"}
@@ -212,9 +216,12 @@ export function MenuTrigger(props: MenuTriggerProps) {
       {props.trailing}
       <If when={props.detail}>
         {(detail) => (
-          <Txt size={warning() ? "small" : "ui"} tone={props.detailTone ?? "3"} lines={warning() ? 1 : undefined} testID={props.detailTestID}>
-            {detail()}
-          </Txt>
+          <View class="min-w-0 flex-row items-center" classList={{ "max-w-[96px] shrink": picker() }}>
+            <If when={picker()}><View class="ml-0.5 mr-1.5 h-3 w-px shrink-0 bg-line-2" /></If>
+            <Txt size={warning() || picker() ? "small" : "ui"} tone={props.detailTone ?? "3"} lines={1} shrink testID={props.detailTestID}>
+              {detail()}
+            </Txt>
+          </View>
         )}
       </If>
       <If when={props.detailIcon}>{(name) => <Icon name={name()} size={14} tone="3" />}</If>

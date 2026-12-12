@@ -1,7 +1,7 @@
 import { Client, type AttachOutcome, type ImageInput } from "s1-native";
 import { Picker } from "nsh";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setNewThreadTarget, setPreferredProject, startNewThread } from "./selection";
-import { EFFORT_LEVELS, modelOf } from "./models";
+import { modelFamilyName, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE, settings } from "./session";
 import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
@@ -159,14 +159,12 @@ export async function ensureScratchProject(envId: string): Promise<ActionResult>
   return result;
 }
 
-const EFFORT_SUFFIX = new RegExp(` \\((?:${EFFORT_LEVELS.join("|")})\\)$`, "i");
-
 function readableTokens(text: string, envId: string): string {
   return plainContextText(text)
     .replace(/\[([^[\]\n]{0,512})\]\(\.\/[^)\s]+\)/g, "$1")
     .replace(/model:([^\s/]+)\/(\S+)/g, (token: string, agentId: string, modelId: string) => {
-      const name = modelOf(agentOf(agentId, envId), modelId)?.name;
-      return name ? name.replace(EFFORT_SUFFIX, "") : token;
+      const model = modelOf(agentOf(agentId, envId), modelId);
+      return model ? modelFamilyName(model) : token;
     })
     .replace(/\s+/g, " ");
 }

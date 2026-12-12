@@ -38,6 +38,33 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "composer-model-picker",
+        pattern: r"\b(?:const (?:createPickerPanel|MainPickerPanel)|function ModelPicker)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/composer/ModelPicker.tsx"],
+        fix: "use the model picker and panel state from features/composer/ModelPicker.tsx",
+    },
+    Home {
+        name: "keyboard-list-navigation",
+        pattern: r"\bfunction (?:revealAndFocus|moveInList)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/input.ts"],
+        fix: "use the shared list navigation in app/src/lib/input.ts",
+    },
+    Home {
+        name: "model-effort-metadata",
+        pattern: r"\bfn add_effort\b|\.effort_(?:names|descriptions)\s*\.insert\(",
+        scan: DRIVERS,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/model.rs"],
+        fix: "register reported effort levels with ModelInfo::add_effort",
+    },
+    Home {
         name: "project-grouping",
         pattern: r"\bfn build_project_groups\b",
         scan: &["crates", "app/ext/s1-native/src"],
@@ -550,7 +577,7 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "model-lookup",
-        pattern: r"\.models\.find\(",
+        pattern: r"\.models\.find\(|\bfunction (?:displayModelName|modelVariant|modelFamilyName)\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,

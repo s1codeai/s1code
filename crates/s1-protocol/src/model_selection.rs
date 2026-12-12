@@ -120,6 +120,20 @@ mod tests {
     use serde_json::{json, to_value};
 
     #[test]
+    fn catalog_round_trips_optional_provider_hints_without_changing_selection_ids() {
+        let wire = json!({
+            "model_id": "gateway/alpha", "name": "Alpha", "description": "Preview model",
+            "efforts": ["thorough"], "effort_names": {"thorough": "Think longer"},
+            "effort_descriptions": {"thorough": "For difficult questions"}
+        });
+        let model = serde_json::from_value::<ModelInfo>(wire.clone()).unwrap();
+        assert_eq!(to_value(model).unwrap(), wire);
+        let old = json!({"model_id":"plain","name":"Plain"});
+        let model = serde_json::from_value::<ModelInfo>(old.clone()).unwrap();
+        assert_eq!(to_value(model).unwrap(), old);
+    }
+
+    #[test]
     fn model_options_round_trip_and_drop_unknown_or_unsupported_values() {
         let original = json!({
             "agent_id": "codex", "model_id": "gpt", "effort": "extreme",

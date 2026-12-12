@@ -115,8 +115,9 @@ pub fn parse_models(data: &Value, state: &Value) -> Option<Vec<ModelInfo>> {
         if !seen.insert(slug.clone()) {
             continue;
         }
-        let name = entry["name"].as_str().unwrap_or(&slug);
+        let name = s1_provider::json::text_of(entry, "name").unwrap_or(&slug);
         let mut model = ModelInfo::new(&slug, name);
+        model.is_default = state["model"]["id"] == id && state["model"]["provider"] == provider;
         if entry["reasoning"] == true {
             let level_map = entry["thinkingLevelMap"].as_object();
             model.efforts = THINKING_LEVELS
@@ -128,8 +129,7 @@ pub fn parse_models(data: &Value, state: &Value) -> Option<Vec<ModelInfo>> {
                 })
                 .map(str::to_owned)
                 .collect();
-            if state["model"]["id"] == id
-                && state["model"]["provider"] == provider
+            if model.is_default
                 && let Some(level) = state["thinkingLevel"].as_str()
                 && let Some(index) = THINKING_LEVELS
                     .iter()
@@ -177,4 +177,30 @@ pub fn parse_models(data: &Value, state: &Value) -> Option<Vec<ModelInfo>> {
 
 pub fn split_model_ref(model: &str) -> Option<(&str, &str)> {
     model.split_once('/')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_uses_pi_state_and_each_models_thinking_level_map() {
+        let models = parse_models(
+            &json!({"models":[
+                {"provider":"first","id":"alpha","reasoning":false},
+                {"provider":"second","id":"alpha","reasoning":true,
+                 "thinkingLevelMap":{"high":null,"xhigh":"extra"}},
+            ]}),
+            &json!({"model":{"provider":"second","id":"alpha"},"thinkingLevel":"xhigh"}),
+        )
+        .unwrap();
+        assert!(!models[0].is_default);
+        assert!(models[0].efforts.is_empty());
+        assert!(models[1].is_default);
+        assert_eq!(models[1].default_effort.as_deref(), Some("xhigh"));
+        assert_eq!(
+            models[1].efforts,
+            ["off", "minimal", "low", "medium", "xhigh"]
+        );
+    }
 }

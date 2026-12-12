@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { pickScenario } from "./scenarios";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`model selection drives real tool results and follow-up scrolling in ${locale}`, async ({ page }, testInfo) => {
@@ -14,7 +15,7 @@ for (const locale of ["en", "zh-CN"]) {
     await page.getByTestId("new-agent-fake").click();
     await expect(page.getByTestId("model-import-stream")).toBeVisible();
     await search().fill("tools-rich");
-    await page.getByTestId("model-tools-rich").click();
+    await pickScenario(page, "tools-rich");
     const prompt = "Review these changes";
     await page.locator("textarea").fill(prompt);
     await page.getByTestId("new-send").click();
@@ -89,7 +90,7 @@ for (const locale of ["en", "zh-CN"]) {
     await page.screenshot({ path: testInfo.outputPath("tool-trace.png") });
     await page.getByTestId("agent-menu").click();
     await search().fill("profile");
-    await page.getByTestId("model-profile").click();
+    await pickScenario(page, "profile", "agent-menu");
     const editor = page.locator("textarea").last();
     await editor.focus();
     await page.keyboard.insertText(prompt);
@@ -107,7 +108,7 @@ test("a streaming command stays folded until opened, follows its output, and the
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
   await page.getByPlaceholder("Search test scenarios…").fill("stream");
-  await page.getByTestId("model-stream").click();
+  await pickScenario(page, "stream");
   await page.locator("textarea").fill("Stream the test output");
   await page.getByTestId("new-send").click();
   const running = page.getByRole("button", { name: /Running cargo test/ });
@@ -143,7 +144,7 @@ test("a terminal error stays visible when its trace is folded", async ({ page })
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
   await page.getByPlaceholder("搜索测试场景…").fill("error");
-  await page.getByTestId("model-error").click();
+  await pickScenario(page, "error");
   await page.locator("textarea").fill("检查失败状态");
   await page.getByTestId("new-send").click();
   const outcome = page.getByTestId(/^step-itm_/).filter({ visible: true });
@@ -168,10 +169,9 @@ test("an idle root can switch to an installed provider and return to Fake", asyn
   const model = page.getByTestId(/^model-/).first();
   if (await model.count()) await model.click();
   else await page.getByRole("button", { name: "Use Codex", exact: true }).click();
-  await expect(page.getByTestId("picker-search")).toHaveCount(0);
   await expect(picker).not.toHaveText(before ?? "");
+  await expect(page.getByTestId("picker-search")).toBeVisible();
   await expect(boundaries).toHaveCount(initialCount);
-  await picker.click();
   await page.getByTestId("agent-fake").click();
   await page.getByPlaceholder("Search test scenarios…").fill("delegate");
   await page.getByTestId("model-delegate").click();
@@ -185,7 +185,7 @@ async function startScenario(page: Page, model: string, prompt: string) {
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
   await page.getByTestId("picker-search").locator("input").fill(model);
-  await page.getByTestId(`model-${model}`).click();
+  await pickScenario(page, model);
   await page.locator("textarea").fill(prompt);
   await page.getByTestId("new-send").click();
 }
@@ -432,6 +432,8 @@ test("picker favorites share state with the agent list and follow visible shortc
   await expect(row).toBeVisible();
   await page.keyboard.press("ControlOrMeta+1");
   await expect(trigger).toContainText("profile");
+  await expect(search).toBeVisible();
+  await page.getByTestId("composer-input").click();
   await expect(search).toBeHidden();
 
   await trigger.click();

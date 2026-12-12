@@ -9,22 +9,23 @@ test("model search selects a fake scenario for an existing chat", async () => {
   expect(app.shows("id:model-default")).toBe(false);
   await app.type("id:picker-search", "tools-rich");
   await app.press("id:model-tools-rich");
-  await app.waitFor("text:tools-rich");
+  await app.waitFor("id:agent-menu >> text:tools-rich");
+  expect(app.value("id:picker-search")).toBe("tools-rich");
+  await app.keyboard.press("escape");
   await app.waitFor("id:picker-search", { state: "gone" });
 });
 
-test("picking a model closes the picker while reasoning choices apply in place", async () => {
+test("the picker stays open across model and reasoning choices until dismissed", async () => {
   const app = await open("./PickerHarness.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:harness-menu-logo");
   await app.press("id:harness-menu");
   await app.press("id:harness-agy-preview");
   expect(app.shows("id:harness-menu >> text:profile")).toBe(true);
   await app.press("id:model-gemini-4-neon-low");
-  await app.waitFor("id:picker-search", { state: "gone" });
+  await app.waitFor("id:effort-low");
   expect(app.shows("id:harness-menu >> text:Gemini 4 Neon")).toBe(true);
   expect(app.shows("id:harness-menu >> text:Low")).toBe(true);
-  await app.press("id:harness-menu");
-  await app.waitFor("id:picker-search");
+  expect(app.shows("id:picker-search")).toBe(true);
   expect(app.shows("id:effort-default")).toBe(false);
   expect(app.layout("id:effort-high")!.x > app.layout("id:model-gemini-4-neon-low")!.x).toBe(true);
   await app.press("id:effort-high");
@@ -35,28 +36,69 @@ test("picking a model closes the picker while reasoning choices apply in place",
   expect(app.shows("id:harness-menu >> text:High")).toBe(true);
 });
 
-test("picking a model in a new chat hands the keyboard back to the composer", async () => {
+test("new chat keeps the picker open after a shortcut and accepts input after dismissal", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:agent-menu", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
   await app.press("id:new-agent-fake");
   await app.type("id:picker-search", "tools-rich");
-  await app.press("id:model-tools-rich");
+  await app.waitFor("id:model-tools-rich");
+  await app.keyboard.press("mod+1");
+  await app.waitFor("id:new-agent-menu >> text:tools-rich");
+  expect(app.shows("id:picker-search")).toBe(true);
+  await app.keyboard.press("escape");
   await app.waitFor("id:picker-search", { state: "gone" });
   await app.type("id:new-input", "after picking");
   expect(app.value("id:new-input")).toBe("after picking");
 });
 
-test("reasoning and speed are offered before any model is chosen", async () => {
+test("browsing another agent never retargets the active model's settings", async () => {
   const app = await open("./PickerHarness.tsx", { reducedMotion: true, ...wide, storage: {} });
   await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
   await app.press("id:harness-menu");
   await app.press("id:harness-agy-preview");
-  expect(app.shows("id:effort-low")).toBe(true);
-  expect(app.shows("id:effort-high")).toBe(true);
+  expect(app.shows("id:effort-low")).toBe(false);
+  await app.press("id:model-gemini-4-neon-low");
+  await app.waitFor("id:effort-high");
+  await app.press("id:harness-acp-preview");
+  await app.waitFor("id:model-acp-model");
+  expect(app.shows("id:effort-off")).toBe(false);
   await app.press("id:effort-high");
   await app.waitFor("id:harness-menu >> text:High");
+  expect(app.shows("id:harness-menu >> text:Gemini 4 Neon")).toBe(true);
+  expect(app.shows("id:model-acp-model")).toBe(true);
+  await app.press("id:model-acp-model");
+  await app.waitFor("id:effort-off");
+  expect(app.shows("id:effort-high")).toBe(false);
+  expect(app.accessibility("id:effort-default")?.selected).toBe(true);
+  await app.press("id:effort-off");
+  await app.waitFor("id:harness-menu >> text:Disabled");
+  await app.press("id:effort-default");
+  await app.waitFor("id:harness-menu >> text:Default");
+});
+
+test("search keeps custom reasoning names and supports returning to the provider default", async () => {
+  const app = await open("./PickerHarness.tsx", { reducedMotion: true, ...wide, storage: { locale: "en" } });
+  await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
+  await app.press("id:harness-menu");
+  await app.type("id:picker-search", "gateway/alpha");
+  await app.waitFor("id:model-gateway/alpha");
+  await app.submit("id:picker-search");
+  await app.waitFor("id:harness-menu >> text:Research Preview");
+  expect(app.shows("id:effort-deep >> text:Think longer")).toBe(true);
+  expect(app.accessibility("id:effort-default")?.selected).toBe(true);
+  await app.press("id:effort-deep");
+  await app.waitFor("id:harness-menu >> text:Think longer");
+  await app.press("id:picker-speed-fast");
+  await app.waitUntil(() => app.accessibility("id:picker-speed-fast")?.selected === true);
+  await app.press("id:effort-default");
+  await app.waitUntil(() => app.accessibility("id:effort-default")?.selected === true);
+  expect(app.shows("id:harness-menu >> text:Think longer")).toBe(false);
+  expect(app.accessibility("id:picker-speed-fast")?.selected).toBe(true);
+  expect(app.value("id:picker-search")).toBe("gateway/alpha");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:picker-search", { state: "gone" });
 });
 
 test("the permission menu keeps a child within its parent's tier", async () => {
@@ -68,6 +110,9 @@ test("the permission menu keeps a child within its parent's tier", async () => {
   expect(app.enabled("id:permission-autoAcceptEdits")).toBe(true);
   expect(app.enabled("id:permission-fullAccess")).toBe(false);
   expect(app.texts()).toContain("Can't go broader than the parent chat");
+  await app.press("id:permission-autoAcceptEdits");
+  await app.waitFor("id:permission-autoAcceptEdits", { state: "gone" });
+  expect(app.shows("id:picker-search")).toBe(true);
 });
 
 test("sent messages show mentions inline and keep unknown tokens as text", async () => {
@@ -188,6 +233,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
     await app.press("id:harness-menu");
     await app.press("id:harness-acp-preview");
+    await app.press("id:model-acp-model");
     await app.waitFor("id:effort-off");
     try {
       await app.screenshot(`app/shots/acp-effort-${locale}.png`);
@@ -195,7 +241,7 @@ for (const locale of ["en", "zh-CN"]) {
       if (!String(error).includes("a screenshot needs a real platform")) throw error;
     }
     const texts = app.texts();
-    expect(texts.filter((text) => text === "Default")).toEqual(["Default"]);
+    expect(app.shows(`id:effort-default >> text:${locale === "en" ? "Default" : "默认"}`)).toBe(true);
     expect(texts).toContain("Disabled");
     await app.press("id:effort-off");
     await app.waitFor("id:harness-menu >> text:Disabled");

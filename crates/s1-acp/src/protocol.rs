@@ -1,7 +1,8 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use s1_protocol::model::ModelInfo;
 use s1_protocol::permission::Decision;
+use s1_provider::json::{owned_text_of, text_of};
 use serde_json::{Value, json};
 
 pub(crate) fn initialize(name: &str, version: &str) -> Value {
@@ -55,21 +56,49 @@ pub fn command_names(update: &Value) -> HashSet<String> {
         .collect()
 }
 
+fn reasoning_levels(options: &Value, current: &Value, label: &str) -> ModelInfo {
+    let mut levels = ModelInfo::default();
+    for entry in select_options(options) {
+        if let Some(id) = entry["value"].as_str() {
+            levels.add_effort(id, text_of(entry, label), text_of(entry, "description"));
+        }
+    }
+    levels.default_effort = current
+        .as_str()
+        .filter(|value| levels.efforts.iter().any(|id| id == value))
+        .map(str::to_owned);
+    levels
+}
+
+fn advertised_levels(metadata: &Value, session: &ModelInfo) -> ModelInfo {
+    if metadata["supportsReasoningEffort"] == false {
+        return ModelInfo::default();
+    }
+    if metadata["reasoningEfforts"].is_array() {
+        return reasoning_levels(
+            &metadata["reasoningEfforts"],
+            &metadata["reasoningEffort"],
+            "label",
+        );
+    }
+    session.clone()
+}
+
 pub fn parse_session_meta(result: &Value) -> SessionMeta {
+    let available = result["models"]["availableModels"]
+        .as_array()
+        .filter(|list| !list.is_empty());
     let mut meta = SessionMeta {
         current_model: result["models"]["currentModelId"]
             .as_str()
+            .filter(|id| !id.is_empty())
             .map(str::to_owned),
         has_legacy_modes: result["modes"]["availableModes"].is_array(),
-        has_legacy_models: result["models"]["availableModels"].is_array(),
+        has_legacy_models: available.is_some(),
         ..SessionMeta::default()
     };
-
-    let mut efforts = Vec::new();
-    let mut effort_names = BTreeMap::new();
-    let mut default_effort = None;
+    let mut levels = ModelInfo::default();
     let mut config_models = Vec::new();
-
     if let Some(options) = result["configOptions"].as_array() {
         let has_canonical_effort = options
             .iter()
@@ -91,79 +120,66 @@ pub fn parse_session_meta(result: &Value) -> SessionMeta {
             match category {
                 "thought_level" => {
                     meta.effort_config_id = Some(id.to_owned());
-                    default_effort = option["currentValue"].as_str().map(str::to_owned);
-                    for (value, name) in collect_select_options(&option["options"]) {
-                        if !efforts.contains(&value) {
-                            efforts.push(value.clone());
-                            if name != value {
-                                effort_names.insert(value, name);
-                            }
-                        }
-                    }
+                    levels = reasoning_levels(&option["options"], &option["currentValue"], "name");
                 }
                 "model" => {
                     meta.model_config_id = Some(id.to_owned());
-                    let current = option["currentValue"].as_str();
-                    if meta.current_model.is_none() {
-                        meta.current_model = current.map(str::to_owned);
-                    }
-                    for (value, name) in collect_select_options(&option["options"]) {
-                        let is_default = current == Some(value.as_str());
-                        config_models.push((value, name, is_default));
+                    if available.is_none() {
+                        meta.current_model = option["currentValue"].as_str().map(str::to_owned);
+                        config_models.extend(select_options(&option["options"]));
                     }
                 }
-                "mode" => {
-                    meta.mode_config_id = Some(id.to_owned());
-                }
+                "mode" => meta.mode_config_id = Some(id.to_owned()),
                 _ => {}
             }
         }
     }
-
-    let model = |id: &str, name: &str, is_default: bool| ModelInfo {
-        is_default,
-        efforts: efforts.clone(),
-        effort_names: effort_names.clone(),
-        default_effort: default_effort.clone(),
-        ..ModelInfo::new(id, name)
+    let mut seen = HashSet::new();
+    let mut push = |entry: &Value, key: &str| {
+        let Some(id) = entry[key].as_str().filter(|id| !id.trim().is_empty()) else {
+            return;
+        };
+        if seen.insert(id.to_owned()) {
+            meta.models.push(ModelInfo {
+                model_id: id.to_owned(),
+                name: text_of(entry, "name").unwrap_or(id).to_owned(),
+                description: owned_text_of(entry, "description"),
+                is_default: meta.current_model.as_deref() == Some(id),
+                ..if meta.effort_config_id.is_some() {
+                    advertised_levels(&entry["_meta"], &levels)
+                } else {
+                    ModelInfo::default()
+                }
+            });
+        }
     };
-    if let Some(available) = result["models"]["availableModels"].as_array() {
-        let current = result["models"]["currentModelId"].as_str();
-        for entry in available {
-            let Some(id) = entry["modelId"].as_str() else {
-                continue;
-            };
-            let name = entry["name"].as_str().unwrap_or(id);
-            meta.models.push(model(id, name, current == Some(id)));
+    if let Some(entries) = available {
+        for entry in entries {
+            push(entry, "modelId");
         }
     } else {
-        for (value, name, is_default) in &config_models {
-            meta.models.push(model(value, name, *is_default));
+        for entry in config_models {
+            push(entry, "value");
         }
     }
-    if meta.models.is_empty() && !efforts.is_empty() {
-        meta.models.push(model("default", "Default", true));
+    meta.efforts = levels.efforts.clone();
+    if meta.models.is_empty() && !meta.efforts.is_empty() {
+        meta.models.push(ModelInfo {
+            model_id: "default".into(),
+            name: "Default".into(),
+            is_default: true,
+            ..levels
+        });
     }
-
-    meta.efforts = efforts;
     meta
 }
 
-fn collect_select_options(value: &Value) -> Vec<(String, String)> {
-    let named = |item: &Value| {
-        let value = item["value"].as_str()?;
-        let name = item["name"].as_str().unwrap_or(value);
-        Some((value.to_owned(), name.to_owned()))
-    };
-    value
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|item| match item["options"].as_array() {
-            Some(nested) => nested.iter().filter_map(named).collect::<Vec<_>>(),
-            None => named(item).into_iter().collect(),
-        })
-        .collect()
+fn select_options(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten().flat_map(|item| {
+        item["options"]
+            .as_array()
+            .map_or_else(|| std::slice::from_ref(item), Vec::as_slice)
+    })
 }
 
 pub fn outcome(options: &Value, decision: Decision) -> Value {
@@ -226,6 +242,58 @@ mod tests {
         let model = serde_json::to_value(&meta.models[0]).unwrap();
         assert_eq!(model["efforts"][0], "off");
         assert_eq!(model["effort_names"]["off"], "Off");
+        assert_eq!(
+            model["effort_descriptions"]["high"],
+            "The default balance for most tasks."
+        );
+    }
+
+    #[test]
+    fn catalog_uses_advertised_options_when_the_legacy_model_list_is_empty() {
+        let meta = parse_session_meta(&json!({
+            "models":{"availableModels":[]},
+            "configOptions":[
+                {"id":"engine","category":"model","type":"select","currentValue":"a",
+                 "options":[{"value":"a","name":"Alpha"},{"value":"a","name":"Duplicate"}]},
+                {"id":"depth","category":"thought_level","type":"select","currentValue":"retired",
+                 "options":[{"value":"custom","name":"Take time"}]}
+            ]
+        }));
+        assert!(!meta.has_legacy_models);
+        assert_eq!(
+            meta.models
+                .iter()
+                .map(|m| m.model_id.as_str())
+                .collect::<Vec<_>>(),
+            ["a"]
+        );
+        assert_eq!(meta.models[0].name, "Alpha");
+        assert!(meta.models[0].is_default);
+        assert_eq!(meta.models[0].default_effort, None);
+        assert_eq!(meta.models[0].effort_names["custom"], "Take time");
+    }
+
+    #[test]
+    fn catalog_prefers_per_model_reasoning_metadata_over_the_current_session() {
+        let meta = parse_session_meta(&json!({
+            "models":{"currentModelId":"basic","availableModels":[
+                {"modelId":"basic","name":"Basic"},
+                {"modelId":"plain","name":"Plain","_meta":{"supportsReasoningEffort":false}},
+                {"modelId":"pro","name":"Pro","_meta":{
+                    "reasoningEffort":"deep",
+                    "reasoningEfforts":[{"value":"instant"},{"value":"deep","label":"Think longer"}]
+                }}
+            ]},
+            "configOptions":[{"id":"level","category":"thought_level","type":"select",
+                "currentValue":"low","options":[{"value":"low","name":"Low"}]}]
+        }));
+        assert_eq!(meta.models[0].efforts, ["low"]);
+        assert!(meta.models[1].efforts.is_empty());
+        assert!(meta.models[1].effort_names.is_empty());
+        assert_eq!(meta.models[1].default_effort, None);
+        assert_eq!(meta.models[2].efforts, ["instant", "deep"]);
+        assert_eq!(meta.models[2].effort_names["deep"], "Think longer");
+        assert_eq!(meta.models[2].default_effort.as_deref(), Some("deep"));
     }
 
     #[test]
