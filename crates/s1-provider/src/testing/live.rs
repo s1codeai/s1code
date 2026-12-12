@@ -143,7 +143,10 @@ with socket.socket(socket.AF_UNIX) as stream:
 }
 
 #[cfg(unix)]
-pub async fn interrupt_job(handle: &mut DriverHandle, listener: &super::Lifelines) {
+pub async fn running_job(
+    handle: &mut DriverHandle,
+    listener: &super::Lifelines,
+) -> super::Lifeline {
     use tokio::io::AsyncWriteExt;
 
     let connection = listener.next();
@@ -158,7 +161,16 @@ pub async fn interrupt_job(handle: &mut DriverHandle, listener: &super::Lifeline
         .write_all(b"?")
         .await
         .expect("probe background process");
-    assert!(job.pulse().await, "process exited before idle interrupt");
+    assert!(
+        job.pulse().await,
+        "background process exited before the probe"
+    );
+    job
+}
+
+#[cfg(unix)]
+pub async fn interrupt_job(handle: &mut DriverHandle, listener: &super::Lifelines) {
+    let job = running_job(handle, listener).await;
     interrupt(handle).await;
     job.ended().await;
     eprintln!("Background process answered before idle interrupt and closed its socket afterward");
