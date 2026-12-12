@@ -123,13 +123,14 @@ impl Engine {
     }
 
     pub fn stop_run(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
+        let outcome = if self.store().open_turn(thread_id)?.is_some() {
+            s1_protocol::item::DelegationStatus::Interrupted
+        } else {
+            s1_protocol::item::DelegationStatus::Cancelled
+        };
         self.interrupt(thread_id);
-        crate::mcp::delegation::stop_children(
-            self,
-            thread_id,
-            s1_protocol::item::DelegationStatus::Interrupted,
-        )
-        .map_err(|err| {
+        self.stop_pull_request_watches(thread_id)?;
+        crate::mcp::delegation::stop_children(self, thread_id, outcome).map_err(|err| {
             tracing::warn!(thread = %thread_id, "stopping delegated tasks failed: {err}");
             RpcError::new(ErrorCode::ChildStopFailed).with("thread_id", thread_id.to_string())
         })

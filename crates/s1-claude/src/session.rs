@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use s1_protocol::event::{StopReason, Usage};
-use s1_protocol::item::SystemCode;
+use s1_protocol::item::{ItemStatus, SystemCode};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
 use s1_provider::json::str_of;
@@ -19,9 +19,9 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::attachments::{self, Budget};
+use crate::attachments::{self, Budget, Content};
 use crate::launch::{LaunchSpec, SessionEnv, session_args, session_environment};
-use crate::normalize::{Ctx, TailRequest, Turn};
+use crate::normalize::{Ctx, TailRequest, ToolTrack, Turn};
 #[cfg(windows)]
 use crate::process::CLOSE_TERM_DELAY;
 use crate::process::{ExitInfo, push_tail, spawn_group};
@@ -167,6 +167,7 @@ pub struct Session {
     questions: Vec<PendingQuestion>,
     tasks: TaskState,
     tails: HashMap<String, TailHandle>,
+    detached: HashMap<String, ToolTrack>,
     idle_epoch: u64,
     attachment_budget: Budget,
     signed_out: String,
@@ -225,6 +226,7 @@ impl Session {
             questions: Vec::new(),
             tasks,
             tails: HashMap::new(),
+            detached: HashMap::new(),
             idle_epoch: 0,
             attachment_budget: Budget::default(),
             signed_out,
@@ -265,6 +267,7 @@ impl Session {
     }
 
     fn stop_tails(&mut self) {
+        self.detached.clear();
         for (_, tail) in self.tails.drain() {
             tail.stop();
         }
@@ -289,6 +292,7 @@ impl Session {
 
     fn spawn_process(&mut self, resume: bool) -> std::io::Result<()> {
         self.cancel_subagents();
+        self.stop_tails();
         if self.background.clear() {
             self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
         }
@@ -713,7 +717,6 @@ impl Session {
 
     fn fail_hard(&mut self, detail: String) -> Flow {
         self.withdraw_pending();
-        self.cancel_subagents();
         if let Some(mut turn) = self.turn.take() {
             let mut out = Vec::new();
             turn.finish(
@@ -727,11 +730,22 @@ impl Session {
             }
         }
         self.events.exited(detail);
+        self.cancel_subagents();
         Flow::Stop
     }
 
     fn on_interrupt(&mut self) {
         let Some(turn) = self.turn.as_mut() else {
+            if self.holds_background() {
+                if let Some(process) = self.process.as_mut() {
+                    process.close();
+                }
+                self.cancel_subagents();
+                self.stop_tails();
+                if self.background.clear() {
+                    self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
+                }
+            }
             return;
         };
         if turn.interrupted {
@@ -775,7 +789,7 @@ impl Session {
 
     fn after_turn(&mut self) {
         self.turn = None;
-        self.stop_tails();
+        self.tails.retain(|key, _| self.detached.contains_key(key));
         self.withdraw_pending();
         self.request_context();
         self.arm_idle();
@@ -809,6 +823,36 @@ impl Session {
             .map(|p| p.generation)
             .unwrap_or_default();
         self.schedule(IDLE_TIMEOUT, generation, Timer::Idle(self.idle_epoch));
+    }
+
+    fn holds_background(&self) -> bool {
+        !self.subagents.is_empty() || self.background.holds()
+    }
+
+    fn on_idle(&mut self, epoch: u64) {
+        if epoch != self.idle_epoch || self.turn.is_some() || !self.pending.is_empty() {
+            return;
+        }
+        if self.holds_background() {
+            self.arm_idle();
+            return;
+        }
+        if let Some(process) = self.process.as_mut() {
+            process.close();
+        }
+    }
+
+    fn open_wake(&mut self, kind: &str, frame: &Value) {
+        if self.turn.is_some()
+            || !matches!(kind, "stream_event" | "assistant")
+            || !crate::normalize::is_top_level(frame)
+            || self.live_process().is_none()
+        {
+            return;
+        }
+        self.idle_epoch += 1;
+        self.turn = Some(Turn::new(Content::default(), &self.config.cwd));
+        self.events.emit(DriverEvent::WakeStarted);
     }
 
     fn on_internal(&mut self, message: Internal) -> Flow {
@@ -846,21 +890,22 @@ impl Session {
                             process.kill();
                         }
                     }
-                    Timer::Idle(epoch) => {
-                        if epoch == self.idle_epoch
-                            && self.turn.is_none()
-                            && self.pending.is_empty()
-                            && let Some(process) = self.process.as_mut()
-                        {
-                            process.close();
-                        }
-                    }
+                    Timer::Idle(epoch) => self.on_idle(epoch),
                 }
                 Flow::Continue
             }
             Internal::TailChunk { tool_key, chunk } => {
                 let mut out = Vec::new();
-                if let Some(turn) = self.turn.as_mut() {
+                if let Some(track) = self.detached.get_mut(&tool_key) {
+                    track.append(&chunk);
+                    out.push(track.event(
+                        &tool_key,
+                        &self.config.cwd,
+                        ItemStatus::Running,
+                        None,
+                        false,
+                    ));
+                } else if let Some(turn) = self.turn.as_mut() {
                     turn.on_tail_chunk(&tool_key, &chunk, &mut out);
                 }
                 self.emit_all(out);
@@ -874,8 +919,11 @@ impl Session {
             return Flow::Continue;
         };
         self.stop_tails();
-        self.cancel_subagents();
         if process.closing {
+            self.cancel_subagents();
+            if self.background.clear() {
+                self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
+            }
             self.withdraw_pending();
             if self.turn.is_some() {
                 self.finish_turn(StopReason::Cancelled, None, Usage::default());
@@ -974,6 +1022,19 @@ impl Session {
         let subtype = str_of(request, "subtype").unwrap_or_default();
         match subtype {
             "can_use_tool" => self.on_can_use_tool(&id, request, line),
+            "hook_callback" if str_of(request, "callback_id") == Some(crate::wire::STOP_HOOK) => {
+                if request
+                    .pointer("/input/hook_event_name")
+                    .and_then(Value::as_str)
+                    == Some("Stop")
+                    && let Some(crons) = request
+                        .pointer("/input/session_crons")
+                        .and_then(Value::as_array)
+                {
+                    self.background.session_crons = !crons.is_empty();
+                }
+                self.write(crate::wire::success_response(&id, serde_json::json!({})));
+            }
             "hook_callback" => self.write(error_response(
                 &id,
                 &format!(
@@ -1018,18 +1079,21 @@ impl Session {
         }
         let kind = str_of(frame, "type").unwrap_or_default();
         let subtype = str_of(frame, "subtype").unwrap_or_default();
-        if kind == "assistant" {
-            self.background.on_assistant(frame);
+        if self.turn.is_none() && self.process.as_ref().is_some_and(|process| process.closing) {
+            return;
+        }
+        if self.background.observe(
+            kind,
+            frame,
+            self.turn.is_none(),
+            s1_protocol::model::now_ms(),
+        ) {
+            self.sync_background(frame);
         }
         if kind == "rate_limit_event"
             && let Some(limits) = crate::limits::usage_limits(frame, s1_protocol::model::now_ms())
         {
             self.events.emit(DriverEvent::Limits(limits));
-        }
-        if kind == "system" && self.background.on_system(frame) {
-            self.events.emit(DriverEvent::BackgroundTasks(
-                self.background.tasks().to_vec(),
-            ));
         }
         if kind == "system" {
             if let Some(mode) = str_of(frame, "permissionMode")
@@ -1052,6 +1116,7 @@ impl Session {
                 }
             }
         }
+        self.open_wake(kind, frame);
         let mut out = Vec::new();
         let mut stopped = Vec::new();
         let mut tail: Option<TailRequest> = None;
@@ -1090,6 +1155,55 @@ impl Session {
         self.emit_all(out);
     }
 
+    fn sync_background(&mut self, frame: &Value) {
+        let tasks = self.background.published();
+        let finished: Vec<_> = self
+            .detached
+            .keys()
+            .filter(|key| !tasks.iter().any(|task| task.tool_key.as_ref() == Some(key)))
+            .cloned()
+            .collect();
+        for key in finished {
+            if let Some(mut track) = self.detached.remove(&key) {
+                if let Some(tail) = self.tails.remove(&key) {
+                    let offset = track
+                        .live
+                        .as_ref()
+                        .map_or(0, s1_provider::HeadTail::total_bytes);
+                    track.append(&tail.finish(offset));
+                }
+                let status = match str_of(frame, "status") {
+                    Some("failed") => ItemStatus::Failed,
+                    Some("stopped" | "cancelled") => ItemStatus::Cancelled,
+                    Some(_) | None => ItemStatus::Completed,
+                };
+                self.events
+                    .emit(track.event(&key, &self.config.cwd, status, None, true));
+            }
+        }
+        for task in &tasks {
+            let Some(key) = &task.tool_key else { continue };
+            let confirmed =
+                frame["is_backgrounded"] == true || frame["subtype"] == "background_tasks_changed";
+            let Some(track) = self
+                .turn
+                .as_mut()
+                .and_then(|turn| turn.detach_bash(key, confirmed))
+            else {
+                continue;
+            };
+            self.detached.insert(key.clone(), track);
+            self.start_tail(TailRequest {
+                tool_key: key.clone(),
+                session_id: str_of(frame, "session_id")
+                    .unwrap_or(&self.session_id)
+                    .to_owned(),
+                task_id: task.task_id.clone(),
+            });
+        }
+        self.events.emit(DriverEvent::BackgroundTasks(tasks));
+    }
+
     fn start_tail(&mut self, request: TailRequest) {
         if self.tails.contains_key(&request.tool_key) {
             return;
@@ -1110,3 +1224,6 @@ impl Session {
         self.tails.insert(request.tool_key, handle);
     }
 }
+
+#[cfg(test)]
+mod idle_tests;

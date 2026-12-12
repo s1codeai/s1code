@@ -35,6 +35,7 @@ enum Script {
 }
 
 struct Ended {
+    background_command: Option<String>,
     stop: StopReason,
     failure: Option<(SystemCode, String)>,
     context: u64,
@@ -68,6 +69,7 @@ async fn play(mut turn: Turn<'_>, script: Script) -> Option<Ended> {
         Err(Stop::Shutdown) => return None,
     };
     Some(Ended {
+        background_command: turn.background_command,
         stop,
         failure,
         context: turn.context,
@@ -86,6 +88,7 @@ struct Session {
     proposed: bool,
     turns: u32,
     context: u64,
+    detached: Vec<String>,
     events: EventSink,
 }
 
@@ -113,6 +116,7 @@ impl Session {
             proposed: false,
             turns,
             context: context_tokens(0),
+            detached: Vec::new(),
             events,
         }
     }
@@ -155,10 +159,25 @@ impl Session {
                     self.model = options.model;
                 }
                 DriverCommand::SetInteractionMode(mode) => self.interaction = mode,
+                DriverCommand::Interrupt => self.stop_background(),
                 DriverCommand::Shutdown => break,
                 _ => {}
             }
         }
+    }
+
+    fn stop_background(&mut self) {
+        for key in self.detached.drain(..) {
+            self.events.subagent(
+                &key,
+                DriverEvent::TurnEnded {
+                    stop: StopReason::Cancelled,
+                    failure: None,
+                    usage: Usage::default(),
+                },
+            );
+        }
+        self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
     }
 
     fn script(&mut self, scenario: Option<&'static Scenario>) -> Script {
@@ -197,8 +216,10 @@ impl Session {
             n: self.turns,
             interaction: &mut self.interaction,
             serial: 0,
+            background_command: None,
             active_tool: None,
             subagent: None,
+            detached: &mut self.detached,
             context: self.context,
             cwd: &self.cwd,
             mcp: self.mcp.as_ref(),
@@ -240,5 +261,20 @@ impl Session {
             failure: ended.failure,
             usage,
         });
+        if let Some(key) = ended.background_command {
+            if ended.stop == StopReason::EndTurn {
+                self.events.tool_progress(
+                    key,
+                    exec_body(
+                        &self.cwd.to_string_lossy(),
+                        scenarios::SERVER_COMMAND,
+                        None,
+                        from_text("\u{1b}[32mServer ready\u{1b}[0m\n"),
+                    ),
+                );
+            } else {
+                self.stop_background();
+            }
+        }
     }
 }

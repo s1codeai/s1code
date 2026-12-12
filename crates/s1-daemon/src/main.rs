@@ -419,11 +419,14 @@ async fn serve_until_shutdown(
         }
     };
     recover_on_startup(&engine, service.as_ref()).await?;
-    tracing::info!(socket = %listener.path().display(), "listening");
     if let Some(listener) = mcp {
         let endpoint = s1_daemon::mcp::activate(&engine, listener);
         tracing::info!(%endpoint, "mcp listening");
     }
+    engine
+        .resume_recovered_work()
+        .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?;
+    tracing::info!(socket = %listener.path().display(), "listening");
     #[cfg(all(debug_assertions, feature = "dev-ws"))]
     if let Some(access) = access {
         let port = dev_ws::start(engine.clone(), access).await?;
@@ -552,14 +555,9 @@ async fn recover_on_startup(
         .await
         .map_err(|error| anyhow::anyhow!("worktree recovery failed: {error}"))?;
     let report = match trial_recovery {
-        Some(report) => {
-            engine
-                .resume_recovered_work()
-                .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?;
-            report
-        }
+        Some(report) => report,
         None => engine
-            .recover()
+            .recover_store()
             .map_err(|error| anyhow::anyhow!("recovery failed: {error}"))?,
     };
     engine

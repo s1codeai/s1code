@@ -244,6 +244,7 @@ mod tests {
                     issues: Vec::new(),
                     context_updated_at: None,
                     pending_request: None,
+                    background: Vec::new(),
                     archived: false,
                     organization: Default::default(),
                     created_by: Default::default(),

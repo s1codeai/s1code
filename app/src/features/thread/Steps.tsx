@@ -247,7 +247,7 @@ function GenericDetail(props: { value: ItemView }) {
   );
 }
 
-function Detail(props: { value: ItemView }) {
+export function StepDetail(props: { value: ItemView }) {
   const kind = () => props.value.kind;
   const hasOutput = () => !!(props.value.outputHead || props.value.outputTail || props.value.omittedBytes);
   const awaitingOutput = () => kind() === "execCommand" && !hasOutput() &&
@@ -308,7 +308,7 @@ export function ItemStep(props: { itemId: string; nested: boolean; tail: boolean
               open={shown()}
               onToggle={text().expandable ? () => toggleExpanded(scope.threadId(), key()) : undefined}
             />
-            <Reveal open={shown()} animate={animate()} content={<Detail value={current()} />} />
+            <Reveal open={shown()} animate={animate()} content={<StepDetail value={current()} />} />
           </View>
         );
       }}

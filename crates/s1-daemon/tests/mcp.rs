@@ -357,6 +357,15 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
     .await;
     let task_id = started["taskId"].as_str().unwrap().to_owned();
     let child_id = started["childThreadId"].as_str().unwrap().to_owned();
+    assert!(
+        h.engine
+            .store()
+            .thread(&h.thread.thread_id)
+            .unwrap()
+            .background
+            .iter()
+            .any(|work| work.task_id == task_id)
+    );
     assert_eq!(started["workState"], "working");
     assert_eq!(
         started["next"],
@@ -383,6 +392,13 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
     })
     .await;
     let row = h.engine.store().task(&task_key).unwrap().unwrap();
+    assert!(
+        store
+            .thread(&h.thread.thread_id)
+            .unwrap()
+            .background
+            .is_empty()
+    );
     assert_eq!(row.status, DelegationStatus::Completed);
     assert!(row.summary.is_some());
     let result = std::iter::from_fn(|| events.try_recv().ok())
@@ -1746,4 +1762,84 @@ async fn acp_stdio_bridge_talks_to_the_thread_endpoint() {
     }
     drop(input);
     assert!(process.wait().await.unwrap().success());
+}
+
+#[tokio::test]
+async fn thread_tools_agree_on_stored_background_work() {
+    let h = harness().await;
+    h.engine
+        .store()
+        .start_turn(
+            &h.thread.thread_id,
+            &TurnId::new(),
+            TurnTrigger::User,
+            now_ms(),
+        )
+        .unwrap();
+    let id = sibling(&h).thread_id;
+    let token = token(&h);
+    let store = h.engine.store();
+    for (kind, awaited, status) in [
+        ("command", false, "idle"),
+        ("command", true, "waiting"),
+        ("monitor", false, "idle"),
+        ("monitor", true, "waiting"),
+        ("subagent", false, "waiting"),
+        ("background_task", false, "waiting"),
+    ] {
+        let mut work = json!({"task_id":"task-a","kind":kind,"label":"Test","awaited":awaited});
+        let mut expected = json!({"taskId":"task-a","kind":kind,"description":"Test"});
+        if kind == "subagent" {
+            work["child_thread_id"] = json!("child");
+            expected["childThreadId"] = json!("child");
+        }
+        if awaited {
+            expected["awaited"] = json!(true);
+        }
+        store
+            .set_background(&id, &[serde_json::from_value(work).unwrap()])
+            .unwrap();
+        let listed = call(&h, &token, "s1_thread_list", json!({"statuses":[status]})).await;
+        let listed = listed["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|thread| thread["threadId"] == id.as_str())
+            .unwrap();
+        let read = call(&h, &token, "s1_thread_read", json!({"threadId":id})).await;
+        for view in [listed, &read["thread"]] {
+            assert_eq!(view["pendingBackgroundTasks"], json!([expected]));
+            assert_eq!(view["status"], status);
+        }
+        let settle = call(
+            &h,
+            &token,
+            "s1_thread_organize",
+            json!({"threadId":id,"action":"settle"}),
+        )
+        .await;
+        if status == "waiting" {
+            assert!(settle.to_string().contains("background agents"), "{settle}");
+            assert!(!store.thread(&id).unwrap().organization.settled());
+        } else {
+            assert!(settle["sequence"].is_number(), "{settle}");
+            call(
+                &h,
+                &token,
+                "s1_thread_organize",
+                json!({"threadId":id,"action":"unsettle"}),
+            )
+            .await;
+        }
+    }
+    store.set_background(&id, &[]).unwrap();
+    let settle = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({"threadId":id,"action":"settle"}),
+    )
+    .await;
+    assert!(settle["sequence"].is_number(), "{settle}");
+    assert!(store.thread(&id).unwrap().organization.settled());
 }

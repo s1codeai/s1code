@@ -156,6 +156,39 @@ pub struct ThreadPullRequestLink {
     pub ended_watch: Option<ThreadPullRequestWatch>,
 }
 
+impl ThreadPullRequestLink {
+    pub fn watch_task(&self) -> Option<crate::task::BackgroundWork> {
+        let watch = self
+            .watch
+            .as_ref()
+            .filter(|_| self.source != ThreadPullRequestLinkSource::StackDismissed)?;
+        let key = &self.identity.key;
+        Some(crate::task::BackgroundWork {
+            task_id: format!(
+                "pull-request-watch:{}/{}#{}",
+                key.host.to_ascii_lowercase(),
+                key.repository.to_ascii_lowercase(),
+                key.number
+            ),
+            item_id: None,
+            kind: crate::task::BackgroundKind::Monitor,
+            label: None,
+            command: None,
+            progress: None,
+            child_thread_id: None,
+            pull_request_number: Some(u64::from(key.number.get())),
+            started_at: None,
+            scheduled_at: None,
+            awaited: watch.checks_pending != Some(false)
+                || watch.until == Some(PullRequestWatchHold::Merged)
+                || self
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.state == PullRequestState::Merged),
+        })
+    }
+}
+
 impl ThreadPullRequestKey {
     pub fn matches(&self, other: &Self) -> bool {
         self.number == other.number

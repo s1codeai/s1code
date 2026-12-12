@@ -58,9 +58,17 @@ export function watchApprovals(reveal: () => void) {
   }
 }
 
-function finishedThreads(previous: ThreadView[], next: ThreadView[]): ThreadView[] {
-  const busy = new Set(previous.filter((thread) => thread.busy).map((thread) => thread.threadId));
-  return next.filter((thread) => busy.has(thread.threadId) && finished.has(thread.status) && !thread.parentThreadId);
+const unsettled = (thread: ThreadView) => thread.busy || thread.backgroundWaiting;
+
+export function finishedThreads(previous: ThreadView[], next: ThreadView[]): ThreadView[] {
+  const pending = new Set(previous.filter(unsettled).map((thread) => thread.threadId));
+  return next.filter(
+    (thread) =>
+      pending.has(thread.threadId) &&
+      finished.has(thread.status) &&
+      (thread.status === "failed" || !thread.backgroundWaiting) &&
+      !thread.parentThreadId,
+  );
 }
 
 export function watchFinished(reveal: () => void) {

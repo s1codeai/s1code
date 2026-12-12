@@ -18,6 +18,7 @@ export type NoticeProps = {
   iconTone?: Tone;
   title: string;
   titleTone?: Tone;
+  onTitleClipped?: (clipped: boolean) => void;
   detail?: string;
   tip?: boolean;
   actions?: JSX.Element;
@@ -43,7 +44,15 @@ function Body(props: NoticeProps) {
     <>
       <Lead glyph={props.glyph} icon={props.icon} iconTone={props.iconTone} />
       <View class="min-w-0 flex-1 gap-0.5 py-1" tooltip={props.tip && !wraps() ? <Tip label={props.title} wrap placement="top" /> : undefined}>
-        <Txt tone={props.titleTone ?? "1"} hoverTone={props.onPress ? "1" : undefined} lines={wraps() ? undefined : 1} shrink>{props.title}</Txt>
+        <Txt
+          tone={props.titleTone ?? "1"}
+          hoverTone={props.onPress ? "1" : undefined}
+          lines={wraps() ? undefined : 1}
+          shrink
+          onTextLayout={props.onTitleClipped ? ({ lines }) => props.onTitleClipped?.(!wraps() && (lines.length > 1 || lines[0]?.text !== props.title)) : undefined}
+        >
+          {props.title}
+        </Txt>
         <If when={props.detail}>{(detail) => <Txt size="small" tone="3" lines={2}>{detail()}</Txt>}</If>
       </View>
       <If when={props.trailing}>{(text) => <Txt size="small" tone="2" hoverTone="1">{text()}</Txt>}</If>

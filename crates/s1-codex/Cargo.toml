@@ -19,6 +19,7 @@ tracing.workspace = true
 nix.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 s1-provider = { workspace = true, features = ["testing"] }
 
 [lints]

@@ -3,8 +3,9 @@ use std::time::Duration;
 use s1_claude::ClaudeProvider;
 use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::permission::Decision;
+use s1_protocol::task::BackgroundKind;
 use s1_provider::shell_env::{fix_path, inherited};
-use s1_provider::testing::{next_within, shutdown};
+use s1_provider::testing::{live, next_within, shutdown};
 use s1_provider::{
     DriverCommand, DriverEvent, DriverHandle, LaunchCommand, Provider, SessionConfig,
 };
@@ -240,4 +241,104 @@ async fn live_auto_compact_setting_reaches_claude() {
         );
         shutdown(handle).await;
     }
+}
+
+#[cfg(unix)]
+async fn background_command(prompt: &str, kind: BackgroundKind, awaited: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = live::background_job(dir.path());
+    let mut handle = live::start(&ClaudeProvider::new(), dir.path(), "claude", "haiku", None).await;
+    let events = live::turn(&mut handle, prompt).await;
+    let tasks = live::roster(&events);
+    assert!(
+        tasks.iter().any(|task| task.kind == kind
+            && task.auto_awaited == awaited
+            && task.command.as_deref() == Some("python3 job.py")),
+        "unexpected roster: {tasks:?}"
+    );
+    let output_key = tasks
+        .iter()
+        .find(|task| task.kind == BackgroundKind::Command)
+        .map(|task| task.tool_key.as_deref().expect("linked command"));
+    live::interrupt_job(&mut handle, &listener, output_key).await;
+    shutdown(handle).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "uses a real Claude Code turn"]
+async fn live_background_bash() {
+    background_command(
+        "Call Bash with command 'python3 job.py' and run_in_background=true. End your turn immediately.",
+        BackgroundKind::Command, false,
+    ).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "uses a real Claude Code turn"]
+async fn live_background_monitor() {
+    background_command(
+        "Call Monitor with command exactly 'python3 job.py' (verbatim, no cd, redirects or suffix). End your turn immediately.",
+        BackgroundKind::Monitor, true,
+    ).await;
+}
+
+#[tokio::test]
+#[ignore = "requires Claude Code with ScheduleWakeup enabled"]
+async fn live_background_schedule_wakeup() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut handle = live::start(&ClaudeProvider::new(), dir.path(), "claude", "haiku", None).await;
+    let events = live::turn(&mut handle, "Call ScheduleWakeup for 5 minutes from now, then end your turn. If unavailable, say so; use no substitute.").await;
+    let tasks = live::roster(&events);
+    assert!(
+        tasks
+            .iter()
+            .any(|task| task.kind == BackgroundKind::BackgroundTask && task.scheduled_at.is_some()),
+        "unexpected roster: {tasks:?}"
+    );
+    live::interrupt(&mut handle).await;
+    shutdown(handle).await;
+}
+
+#[tokio::test]
+#[ignore = "uses real Claude Code parent and child turns"]
+async fn live_background_agent_wakes_parent() {
+    use s1_provider::SubagentUpdate;
+    use s1_provider::testing::turn_ended;
+    let dir = tempfile::tempdir().unwrap();
+    let mut handle = live::start(&ClaudeProvider::new(), dir.path(), "claude", "haiku", None).await;
+    let parent = live::turn(&mut handle, "Spawn one background Agent (haiku, run_in_background=true): 'Use Bash to sleep 12 then reply CHILD-PONG'. End your turn immediately. When notified, relay its reply.").await;
+    let key = parent
+        .iter()
+        .find_map(|event| match event {
+            DriverEvent::Subagent {
+                key,
+                update: SubagentUpdate::Started { .. },
+            } => Some(key),
+            _ => None,
+        })
+        .expect("child started before parent ended");
+    let child_ended = |event: &DriverEvent| matches!(event, DriverEvent::Subagent { key: child, update: SubagentUpdate::Event(inner) } if child == key && matches!(**inner, DriverEvent::TurnEnded { stop: StopReason::EndTurn, failure: None, .. }));
+    assert!(!parent.iter().any(child_ended), "child already ended");
+    let child = live::until(&mut handle, child_ended).await;
+    assert!(!child.contains(&DriverEvent::WakeStarted));
+    let follow = live::until(&mut handle, turn_ended).await;
+    let wake = follow
+        .iter()
+        .position(|event| matches!(event, DriverEvent::WakeStarted))
+        .expect("parent woke");
+    let reply: String = follow[wake + 1..]
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::Text {
+                channel: DeltaChannel::Message,
+                delta,
+                ..
+            } => Some(delta.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(reply.contains("CHILD-PONG"), "{reply}");
+    shutdown(handle).await;
 }

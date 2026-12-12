@@ -589,3 +589,345 @@ async fn local_opencode_passive_probe_reads_server_info() {
     assert_eq!(status.authenticated, Some(true));
     assert!(!status.models.is_empty());
 }
+
+#[tokio::test]
+async fn background_work_tracks_shells_children_tasks_and_images_until_stop() {
+    use s1_protocol::task::BackgroundKind;
+    use s1_provider::testing::{ready, turn_ended, until};
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (sse, rx) = mpsc::unbounded_channel();
+    let rx = Arc::new(Mutex::new(Some(rx)));
+    let (prompted, mut prompts) = mpsc::unbounded_channel();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let (port, server_task) = serve({
+        let seen = seen.clone();
+        move |req| {
+            let rx = rx.clone();
+            let seen = seen.clone();
+            let prompted = prompted.clone();
+            let attempts = attempts.clone();
+            async move {
+                let path = req.uri().path().to_owned();
+                if path == "/api/event" {
+                    let stream = futures_sse(rx.lock().unwrap().take());
+                    return Response::new(StreamBody::new(stream).boxed());
+                }
+                seen.lock()
+                    .unwrap()
+                    .push((req.method().to_string(), path.clone()));
+                let reply = match path.as_str() {
+                    "/api/session" => json!({"data":{"id":"root"}}),
+                    "/api/session/root/prompt" => {
+                        prompted.send(()).unwrap();
+                        json!({"data":{"id":"prompt"}})
+                    }
+                    "/api/shell/shell-1/output" => {
+                        let query = req.uri().query().unwrap();
+                        assert!(query.contains("limit=65536"));
+                        if query.contains("cursor=0") {
+                            json!({"data":{"output":"開","cursor":3,"size":9}})
+                        } else {
+                            assert!(query.contains("cursor=3") || query.contains("cursor=9"));
+                            json!({"data":{"output":"ready\n","cursor":9,"size":9}})
+                        }
+                    }
+                    "/api/experimental/job/image/cancel"
+                        if attempts.fetch_add(1, Ordering::SeqCst) == 0 =>
+                    {
+                        return full_json(StatusCode::SERVICE_UNAVAILABLE, json!({}));
+                    }
+                    _ => json!({}),
+                };
+                full_json(StatusCode::OK, reply)
+            }
+        }
+    })
+    .await;
+    let server = ManagedServer::from_existing(Client::new(port, String::new()), "2.4.5".into());
+    let mut handle = session::start_with_server(server.clone(), base_config())
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("start jobs"));
+    prompts.recv().await.unwrap();
+    let send = |kind: &str, mut data: Value| {
+        data["sessionID"] = json!("root");
+        push_sse(&sse, &json!({"type":kind, "data":data}));
+    };
+    let launch_jobs = || {
+        for (id, name, input, meta) in [
+            (
+                "s",
+                "shell",
+                json!({"command":"make"}),
+                json!({"shellID":"shell-1"}),
+            ),
+            (
+                "c",
+                "subagent",
+                json!({"description":"Review","background":true}),
+                json!({"sessionID":"child","status":"running"}),
+            ),
+            (
+                "t",
+                "subagent",
+                json!({"description":"Inspect","background":true}),
+                json!({"status":"running"}),
+            ),
+            (
+                "i",
+                "experimental_image_generate",
+                json!({"prompt":"Sky"}),
+                json!({"jobID":"image","path":"sky","model":"draw"}),
+            ),
+        ] {
+            send("session.tool.input.started", json!({"id":id,"name":name}));
+            send("session.tool.called", json!({"id":id,"input":input}));
+            send(
+                "session.tool.success",
+                json!({"id":id,"metadata":meta,"content":[]}),
+            );
+        }
+    };
+    launch_jobs();
+    push_sse(
+        &sse,
+        &json!({"type":"session.created","data":{"sessionID":"child","parentID":"root"}}),
+    );
+    let permission = |id: &str| {
+        push_sse(
+            &sse,
+            &json!({"type":"permission.asked","data":{
+                "sessionID":"child","id":id,"action":"shell","resources":["make"]
+            }}),
+        );
+    };
+    permission("pending");
+    send("session.execution.succeeded", json!({}));
+    let events = until(&mut handle, turn_ended).await;
+    let tasks = events
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            DriverEvent::BackgroundTasks(tasks) => Some(tasks),
+            _ => None,
+        })
+        .unwrap();
+    let actual: Vec<_> = tasks
+        .iter()
+        .map(|t| {
+            (
+                &*t.task_id,
+                t.kind,
+                t.description.as_deref(),
+                t.command.as_deref(),
+                t.auto_awaited,
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("c", BackgroundKind::Subagent, Some("Review"), None, false),
+            (
+                "image",
+                BackgroundKind::BackgroundTask,
+                Some("Sky"),
+                None,
+                false
+            ),
+            (
+                "shell-1",
+                BackgroundKind::Command,
+                Some("make"),
+                Some("make"),
+                false
+            ),
+            (
+                "t",
+                BackgroundKind::BackgroundTask,
+                Some("Inspect"),
+                None,
+                false
+            ),
+        ]
+    );
+    permission("late");
+    send(
+        "session.text.ended",
+        json!({"assistantMessageID":"barrier","text":"barrier"}),
+    );
+    let idle = until(&mut handle, |event| matches!(event, DriverEvent::TextDone { text: Some(text), .. } if text == "barrier")).await;
+    for id in ["pending", "late"] {
+        assert!(
+            idle.iter().any(
+                |event| matches!(event, DriverEvent::Approval(request) if request.request_key == id)
+            ),
+            "missing idle child approval {id}: {idle:?}"
+        );
+        handle.send(DriverCommand::Answer {
+            request_key: id.to_owned(),
+            decision: Decision::AllowOnce,
+        });
+    }
+    until(&mut handle, |event| {
+        matches!(event, DriverEvent::Tool {
+        key, status: ItemStatus::Running, body: ItemBody::ExecCommand {output,..}, ..
+    } if key == "s" && output.head == "開ready\n")
+    })
+    .await;
+    handle.send(DriverCommand::prompt("continue"));
+    prompts.recv().await.unwrap();
+    send("shell.exited", json!({"id":"shell-1","exit":0}));
+    send(
+        "session.inbox.enqueued",
+        json!({"item":{"type":"synthetic","payload":{"metadata":{"source":"subagent","childID":"child"}}}}),
+    );
+    send("session.execution.succeeded", json!({}));
+    let next = until(&mut handle, turn_ended).await;
+    assert!(next.iter().any(|event| matches!(event, DriverEvent::Tool {
+        key, status: ItemStatus::Completed, body: ItemBody::ExecCommand {output, exit_code:Some(0),..}, ..
+    } if key == "s" && output.head == "開ready\n")));
+    let rosters: Vec<_> = next
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::BackgroundTasks(tasks) => Some(
+                tasks
+                    .iter()
+                    .map(|task| task.task_id.as_str())
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rosters, [vec!["c", "image", "t"], vec!["image", "t"]]);
+    send(
+        "session.tool.failed",
+        json!({"id":"t","error":{"message":"ended"}}),
+    );
+    send(
+        "session.inbox.enqueued",
+        json!({"item":{"type":"synthetic","payload":{"metadata":{"source":"experimental_image_generate","jobID":"image","state":"completed"}}}}),
+    );
+    until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
+    )
+    .await;
+
+    handle.send(DriverCommand::prompt("start jobs again"));
+    prompts.recv().await.unwrap();
+    launch_jobs();
+    send("session.execution.succeeded", json!({}));
+    until(&mut handle, turn_ended).await;
+    handle.send(DriverCommand::Interrupt);
+    until(&mut handle, |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.len() == 1 && tasks[0].task_id == "image")).await;
+    handle.send(DriverCommand::Interrupt);
+    until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
+    )
+    .await;
+    {
+        let seen = seen.lock().unwrap();
+        for (method, path) in [
+            ("POST", "/api/session/root/interrupt"),
+            ("DELETE", "/api/shell/shell-1"),
+            ("POST", "/api/session/child/permission/pending/reply"),
+            ("POST", "/api/session/child/permission/late/reply"),
+            ("POST", "/api/session/child/interrupt"),
+            ("POST", "/api/experimental/job/image/cancel"),
+        ] {
+            assert!(seen.contains(&(method.into(), path.into())));
+        }
+    }
+    handle.send(DriverCommand::Shutdown);
+    server.shutdown().await;
+    server_task.abort();
+}
+
+#[tokio::test]
+async fn reconnect_restores_background_jobs_for_the_session_and_routes_descendant_updates() {
+    use s1_provider::testing::{ready, until};
+    let (first, first_rx) = mpsc::unbounded_channel();
+    let (second, second_rx) = mpsc::unbounded_channel();
+    let streams = Arc::new(Mutex::new(std::collections::VecDeque::from([
+        first_rx, second_rx,
+    ])));
+    let inventory_reads = Arc::new(AtomicUsize::new(0));
+    let image =
+        json!({"kind":"image","sessionID":"child","id":"image","model":"draw","status":"running"});
+    let (port, server_task) = serve({
+        let image = image.clone();
+        move |req| {
+            let streams = streams.clone();
+            let reads = inventory_reads.clone();
+            let image = image.clone();
+            async move {
+                let path = req.uri().path();
+                if path == "/api/event" {
+                    let stream = futures_sse(streams.lock().unwrap().pop_front());
+                    return Response::new(StreamBody::new(stream).boxed());
+                }
+                let value = if path == "/api/experimental/job" {
+                    assert_eq!(req.uri().query(), Some("sessionID=root&descendants=true"));
+                    if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+                        json!({"data":[{"kind":"shell","id":"job","shellID":"shell","sessionID":"root","command":"make","status":"running"}]})
+                    } else {
+                        json!({"data":[image]})
+                    }
+                } else if path == "/api/session/child/permission" {
+                    json!({"data":[{"sessionID":"child","id":"offline","action":"shell","resources":["make"]}]})
+                } else {
+                    json!({})
+                };
+                full_json(StatusCode::OK, value)
+            }
+        }
+    }).await;
+    let server = ManagedServer::from_existing(Client::new(port, String::new()), "2.4.5".into());
+    let mut config = base_config();
+    config.resume = Some("root".into());
+    let mut handle = session::start_with_server(server.clone(), config)
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    until(&mut handle, |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.len() == 1 && tasks[0].task_id == "shell" && tasks[0].command.as_deref() == Some("make") && !tasks[0].auto_awaited)).await;
+    first.send(None).unwrap();
+    until(&mut handle, |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.len() == 1 && tasks[0].task_id == "image")).await;
+    push_sse(
+        &second,
+        &json!({"type":"session.text.ended","data":{"sessionID":"root","assistantMessageID":"barrier","text":"barrier"}}),
+    );
+    let restored = until(&mut handle, |event| matches!(event, DriverEvent::TextDone { text: Some(text), .. } if text == "barrier")).await;
+    assert!(restored.iter().any(|event| matches!(event, DriverEvent::Approval(request) if request.request_key == "offline")), "missing approval after reconnect: {restored:?}");
+    let mut completed = image;
+    completed["status"] = json!("completed");
+    push_sse(
+        &second,
+        &json!({"type":"experimental.job.updated","data":{"info":completed}}),
+    );
+    until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
+    )
+    .await;
+    completed["status"] = json!("running");
+    push_sse(
+        &second,
+        &json!({"type":"experimental.job.updated","data":{"info":completed}}),
+    );
+    until(&mut handle, |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.iter().any(|task| task.task_id == "image"))).await;
+    server.shutdown().await;
+    let lost = until(&mut handle, |event| {
+        matches!(event, DriverEvent::Exited { .. })
+    })
+    .await;
+    assert!(
+        !lost
+            .iter()
+            .any(|event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty())),
+        "{lost:?}"
+    );
+    server_task.abort();
+}

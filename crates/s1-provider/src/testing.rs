@@ -1,3 +1,5 @@
+pub mod live;
+
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 #[cfg(unix)]

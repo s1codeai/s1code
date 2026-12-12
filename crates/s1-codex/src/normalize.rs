@@ -3,10 +3,11 @@ use std::path::PathBuf;
 
 use s1_protocol::event::DeltaChannel;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
-use s1_provider::DriverEvent;
+use s1_protocol::task::BackgroundKind;
 use s1_provider::HeadTail;
 use s1_provider::json::{owned_text_of, str_of};
 use s1_provider::output::from_text;
+use s1_provider::{BackgroundTask, DriverEvent};
 use serde_json::Value;
 
 use crate::approval::{Lookup, display_command};
@@ -38,6 +39,7 @@ pub fn reasoning_key(item_id: &str, stream: &str, index: u64) -> String {
 
 #[derive(Default)]
 struct Command {
+    description: Option<String>,
     command: String,
     cwd: Option<String>,
     exit_code: Option<i32>,
@@ -125,25 +127,73 @@ impl Items {
         }
     }
 
-    pub fn has_running(&self) -> bool {
-        self.tools
-            .values()
-            .any(|t| matches!(t.kind, Kind::Command(_)) && !t.status.is_terminal())
+    fn running_commands(&self) -> impl Iterator<Item = (&str, &str, &Command)> {
+        self.tools.iter().filter_map(|(id, tool)| match &tool.kind {
+            Kind::Command(command) if !tool.status.is_terminal() => {
+                Some((id.as_str(), tool.turn_id.as_str(), command.as_ref()))
+            }
+            Kind::Command(_) | Kind::Files(_) | Kind::Other(_) => None,
+        })
     }
 
-    pub fn running_processes(&self, turn_id: &str) -> Vec<String> {
-        let mut ids: Vec<String> = self
-            .tools
-            .values()
-            .filter(|t| t.turn_id == turn_id && !t.status.is_terminal())
-            .filter_map(|t| match &t.kind {
-                Kind::Command(c) => c.process_id.clone(),
-                _ => None,
+    pub fn has_running(&self) -> bool {
+        self.running_commands().next().is_some()
+    }
+
+    pub fn running_processes(&self, turn_id: Option<&str>) -> BTreeSet<String> {
+        self.running_commands()
+            .filter(|(_, turn, _)| turn_id.is_none_or(|id| id == *turn))
+            .filter_map(|(_, _, c)| c.process_id.clone())
+            .collect()
+    }
+
+    pub fn background(&self, finished: &HashSet<String>) -> Vec<BackgroundTask> {
+        let mut tasks: Vec<_> = self
+            .running_commands()
+            .filter(|(_, turn, _)| finished.contains(*turn))
+            .map(|(id, _, command)| BackgroundTask {
+                task_id: id.to_owned(),
+                tool_key: Some(id.to_owned()),
+                kind: BackgroundKind::Command,
+                description: command.description.clone(),
+                command: s1_provider::json::non_blank(&command.command).map(str::to_owned),
+                auto_awaited: false,
+                scheduled_at: None,
             })
             .collect();
-        ids.sort();
-        ids.dedup();
-        ids
+        tasks.sort_by(|a, b| a.task_id.cmp(&b.task_id));
+        tasks
+    }
+
+    pub fn cancel_processes(&mut self, confirmed: &BTreeSet<String>, out: &mut Vec<DriverEvent>) {
+        let cancelled: Vec<_> = self
+            .running_commands()
+            .filter(|(_, _, c)| {
+                c.process_id
+                    .as_ref()
+                    .is_some_and(|id| confirmed.contains(id))
+            })
+            .map(|(id, _, _)| id.to_owned())
+            .collect();
+        for id in cancelled {
+            self.cancel(&id, out);
+        }
+    }
+
+    pub fn settle_missing(&mut self, live: &BTreeSet<String>, out: &mut Vec<DriverEvent>) {
+        let unclaimed = !live.is_subset(&self.running_processes(None));
+        let exited: Vec<_> = self
+            .running_commands()
+            .filter(|(_, _, c)| {
+                c.process_id
+                    .as_ref()
+                    .map_or(!unclaimed, |pid| !live.contains(pid))
+            })
+            .map(|(id, _, _)| id.to_owned())
+            .collect();
+        for id in exited {
+            self.cancel(&id, out);
+        }
     }
 
     pub fn is_progress(method: &str, params: &Value) -> bool {
@@ -420,6 +470,9 @@ impl Items {
             tool.turn_id = turn_id.to_owned();
         }
         if let Kind::Command(command) = &mut tool.kind {
+            if let Some(label) = owned_text_of(item, "description") {
+                command.description = Some(label);
+            }
             if let Some(text) = str_of(item, "command") {
                 command.command = text.to_owned();
             }
@@ -439,7 +492,12 @@ impl Items {
                 command.process_id = Some(pid.to_owned());
             }
             if let Some(output) = str_of(item, "aggregatedOutput") {
-                command.final_output = Some(output.to_owned());
+                if tool.status.is_terminal() {
+                    command.final_output = Some(output.to_owned());
+                } else if !output.is_empty() {
+                    command.output = HeadTail::default();
+                    command.output.push_str(output);
+                }
             }
         }
         self.emit(item_id, true, out);
@@ -450,14 +508,13 @@ impl Items {
         else {
             return;
         };
-        let tool = self.tools.entry(item_id.to_owned()).or_insert_with(|| {
-            Tool::new(
-                turn_id,
-                Kind::Command(Box::default()),
-                vec![item_id.to_owned()],
-            )
-        });
-        if let Kind::Command(command) = &mut tool.kind {
+        let Some(tool) = self.tools.get_mut(item_id) else {
+            return;
+        };
+        if let Kind::Command(command) = &mut tool.kind
+            && tool.turn_id == turn_id
+            && !tool.status.is_terminal()
+        {
             command.output.push_str(delta);
             self.emit(item_id, false, out);
         }
@@ -591,13 +648,17 @@ impl Items {
             .map(|(id, _)| id.clone())
             .collect();
         for id in ids {
-            if let Some(tool) = self.tools.get_mut(&id) {
-                tool.status = ItemStatus::Cancelled;
-                tool.pending = false;
-            }
-            self.pending.remove(&id);
-            self.emit(&id, true, out);
+            self.cancel(&id, out);
         }
+    }
+
+    fn cancel(&mut self, id: &str, out: &mut Vec<DriverEvent>) {
+        if let Some(tool) = self.tools.get_mut(id) {
+            tool.status = ItemStatus::Cancelled;
+            tool.pending = false;
+        }
+        self.pending.remove(id);
+        self.emit(id, true, out);
     }
 
     pub fn prune(&mut self) {
@@ -803,7 +864,10 @@ mod tests {
                 urgent: true,
             }]
         );
-        assert_eq!(items.running_processes("u"), vec!["44027".to_owned()]);
+        assert_eq!(
+            items.running_processes(Some("u")),
+            BTreeSet::from(["44027".to_owned()])
+        );
         let mut out = Vec::new();
         items.set_approval("exec-1", Approval::Awaited, &mut out);
         assert!(matches!(

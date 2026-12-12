@@ -12,6 +12,7 @@ use serde_json::json;
 
 use Step::*;
 
+pub(super) const SERVER_COMMAND: &str = "npm run dev";
 const PARSER_BEFORE: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('=')?;\n    Some((k, v))\n}\n";
 const PARSER_AFTER: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('=')?;\n    Some((k.trim(), v.trim()))\n}\n";
 const TEST_OUTPUT: &str = "running 3 tests\ntest parses_plain_pair ... ok\ntest trims_key_and_value ... ok\ntest rejects_missing_equals ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n";
@@ -39,6 +40,9 @@ enum Step {
     Plan,
     Workflow,
     Stream,
+    Background,
+    BackgroundServer,
+    BackgroundSubagent,
     Stress,
     Steer,
     Withdraw,
@@ -289,6 +293,21 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         "stream",
         "Watch a long command stream and truncate its output",
         &[Stream],
+    ),
+    scenario(
+        "background",
+        "Leave a CI monitor and a dev server running after the turn",
+        &[Background],
+    ),
+    scenario(
+        "background-server",
+        "Leave only a dev server running after the turn",
+        &[BackgroundServer],
+    ),
+    scenario(
+        "background-subagent",
+        "Leave a native subagent reviewing in the background",
+        &[BackgroundSubagent],
     ),
     scenario(
         "stress",
@@ -545,6 +564,9 @@ impl Turn<'_> {
             Plan => self.revised_plan().await,
             Workflow => self.workflow().await,
             Stream => self.stream().await,
+            Background => self.background().await,
+            BackgroundServer => self.background_server().await,
+            BackgroundSubagent => self.background_subagent().await,
             Stress => self.stress().await,
             Withdraw => self.withdraw().await,
             Reset => {
@@ -998,14 +1020,106 @@ impl Turn<'_> {
         self.message(summary).await
     }
 
+    fn dev_server(&mut self) -> BackgroundTask {
+        let key = self.key("server");
+        self.emit(DriverEvent::tool(
+            &key,
+            ItemStatus::Running,
+            self.exec(SERVER_COMMAND, None, CommandOutput::default()),
+        ));
+        self.background_command = Some(key.clone());
+        BackgroundTask {
+            tool_key: Some(key.clone()),
+            task_id: key,
+            kind: BackgroundKind::Command,
+            description: None,
+            command: Some(SERVER_COMMAND.into()),
+            auto_awaited: false,
+            scheduled_at: None,
+        }
+    }
+
+    async fn background(&mut self) -> Result<(), Stop> {
+        let monitor = self.key("monitor");
+        let server = self.dev_server();
+        self.emit(DriverEvent::BackgroundTasks(vec![
+            BackgroundTask {
+                task_id: monitor,
+                tool_key: None,
+                kind: BackgroundKind::Monitor,
+                description: Some("Watch CI for pull request #105".into()),
+                command: Some("gh pr checks 105 --watch".into()),
+                auto_awaited: true,
+                scheduled_at: None,
+            },
+            server,
+        ]));
+        self.message("CI is running, so I'm watching the checks and will report back when they finish. The dev server stays up at http://localhost:5173.").await
+    }
+
+    async fn background_server(&mut self) -> Result<(), Stop> {
+        let server = self.dev_server();
+        self.emit(DriverEvent::BackgroundTasks(vec![server]));
+        self.message("The dev server is up at http://localhost:5173.")
+            .await
+    }
+
+    async fn background_subagent(&mut self) -> Result<(), Stop> {
+        let key = self.key("subagent");
+        let row = |result: Option<&str>| {
+            ItemBody::generic(
+                ActionCode::Delegate,
+                "subAgent",
+                Some("Parser reviewer".into()),
+                result.map(|text| serde_json::json!(text)),
+            )
+        };
+        self.tool(&key, ItemStatus::Running, row(None));
+        for update in [
+            crate::SubagentUpdate::Started {
+                title: Some("Parser reviewer".into()),
+                model: None,
+            },
+            crate::SubagentUpdate::Prompt("Review the parser change in the background.".into()),
+        ] {
+            self.emit(DriverEvent::Subagent {
+                key: key.clone(),
+                update,
+            });
+        }
+        self.subagent = Some(key.clone());
+        let reading = self.key("message");
+        let read = self
+            .text(
+                &reading,
+                DeltaChannel::Message,
+                &["Reading ", "the parser ", "change."],
+            )
+            .await;
+        self.subagent = None;
+        read?;
+        self.tool(
+            &key,
+            ItemStatus::Completed,
+            row(Some("Async agent launched")),
+        );
+        self.detached.push(key);
+        self.message(
+            "The parser reviewer is running in the background. I'll report back when it finishes.",
+        )
+        .await
+    }
+
     async fn stream(&mut self) -> Result<(), Stop> {
         let key = self.key("stream");
         self.emit(DriverEvent::BackgroundTasks(vec![BackgroundTask {
             task_id: key.clone(),
+            tool_key: Some(key.clone()),
             kind: BackgroundKind::Command,
             description: Some("Run parser suite".into()),
             command: Some("cargo test".into()),
             auto_awaited: true,
+            scheduled_at: None,
         }]));
         let mut output = HeadTail::default();
         for batch in 0..48 {

@@ -344,6 +344,7 @@ fn follow_up_task(
         completed_at: None,
     };
     cx.store().insert_task(&task)?;
+    cx.engine.publish_background(&task.parent_thread_id);
     Ok(Some(task.task_id))
 }
 

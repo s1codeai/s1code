@@ -131,6 +131,24 @@ impl Store {
         self.thread(id)
     }
 
+    pub fn set_background(
+        &self,
+        id: &ThreadId,
+        background: &[s1_protocol::task::BackgroundWork],
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let value = (!background.is_empty())
+            .then(|| serde_json::to_string(background))
+            .transpose()?;
+        let changed = self.conn.locked().execute(
+            "UPDATE threads SET background = ?2 WHERE thread_id = ?1 AND background IS NOT ?2",
+            params![id.as_str(), value],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        self.thread(id).map(Some)
+    }
+
     pub fn set_git_status(
         &self,
         id: &ThreadId,
@@ -554,6 +572,7 @@ impl NewThread {
             issues: Vec::new(),
             context_updated_at: None,
             pending_request: None,
+            background: Vec::new(),
             archived: false,
             created_at: at,
             updated_at: at,

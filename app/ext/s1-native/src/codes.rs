@@ -575,6 +575,15 @@ mirror!(
 );
 
 mirror!(
+    BackgroundKind = task::BackgroundKind {
+        Subagent,
+        Command,
+        Monitor,
+        BackgroundTask,
+    }
+);
+
+mirror!(
     DelegationStatus = item::DelegationStatus {
         Queued,
         Starting,
@@ -597,6 +606,7 @@ mirror!(
 mirror!(
     SystemCode = item::SystemCode {
         Interrupted,
+        RestartContinuation,
         AgentExited,
         AgentError,
         AgentDisabled,

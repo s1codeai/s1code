@@ -16,6 +16,7 @@ pub enum DeltaChannel {
 string_enum! {
     pub enum TurnTrigger {
         User => "user",
+        Restart => "restart",
     }
 }
 

@@ -116,6 +116,12 @@ fn emit_tool(update: &Value, events: &EventSink, tools: &mut ToolCalls, subagent
     let body = tool_body(&update, id);
     match subagents.owner(id) {
         Some(owner) => subagents.child_tool(&owner, id, &update, (status, body), events),
+        None if status == ItemStatus::Running
+            && update["sessionUpdate"] == "tool_call_update"
+            && matches!(body, s1_protocol::item::ItemBody::ExecCommand { .. }) =>
+        {
+            events.tool_progress(id, body)
+        }
         None => events.tool(id, status, body),
     }
 }

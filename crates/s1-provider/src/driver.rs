@@ -164,6 +164,7 @@ pub enum DriverEvent {
         attachments: Vec<SavedAttachment>,
         text: String,
     },
+    WakeStarted,
     TurnEnded {
         stop: StopReason,
         failure: Option<(SystemCode, String)>,
@@ -238,10 +239,12 @@ impl DriverEvent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BackgroundTask {
     pub task_id: String,
+    pub tool_key: Option<String>,
     pub kind: BackgroundKind,
     pub description: Option<String>,
     pub command: Option<String>,
     pub auto_awaited: bool,
+    pub scheduled_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

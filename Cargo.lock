@@ -2697,6 +2697,7 @@ dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
  "nix 0.32.0",
+ "regex",
  "s1-protocol",
  "s1-provider",
  "serde",

@@ -225,11 +225,19 @@ fn settle_blocker(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Option<
             "Thread {id} has a queued message. Send it or remove it from the queue before settling."
         )));
     }
-    if engine
-        .mcp()
-        .rosters
-        .get(id)
-        .is_some_and(|roster| roster.holds())
+    if thread
+        .pull_requests
+        .iter()
+        .any(|link| link.watch_task().is_some())
+    {
+        return Ok(Some(format!(
+            "Thread {id} is watching a pull request. End the watch before settling."
+        )));
+    }
+    if thread
+        .pending_background(false)
+        .iter()
+        .any(s1_protocol::task::BackgroundWork::holds)
     {
         return Ok(Some(format!(
             "Thread {id} is still running background agents or commands, and settling would end them. Wait for them to finish, or press Stop, then settle."

@@ -1500,6 +1500,97 @@ async fn rolling_back_to_the_first_message_starts_a_fresh_session_and_keeps_shar
 }
 
 #[tokio::test]
+async fn restart_skips_unheld_work_and_rechecks_eligibility_before_start() {
+    for case in [
+        "background-server",
+        "archive",
+        "disabled",
+        "removed",
+        "opt-out",
+        "user",
+        "stop",
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().to_owned();
+        let h = Harness::new(temp, &workspace).await;
+        h.run(if case == "background-server" {
+            case
+        } else {
+            "background"
+        })
+        .await;
+        let store = h.engine.store();
+        let id = &h.thread;
+        assert!(!store.thread(id).unwrap().background.is_empty());
+        h.engine.shutdown().await;
+        let launcher = if case == "removed" {
+            Arc::new(s1_daemon::agent::launcher::Launcher::new(
+                s1_provider::AgentRegistry::empty(),
+                Default::default(),
+            ))
+        } else {
+            common::fake_launcher(Duration::ZERO)
+        };
+        let restarted = Engine::new(store.clone(), launcher, "restarted");
+        restarted.recover_store().unwrap();
+        assert!(store.thread(id).unwrap().background.is_empty());
+        if case == "archive" {
+            restarted
+                .update_thread(&s1_protocol::ops::ThreadUpdateParams {
+                    archived: Some(true),
+                    ..s1_protocol::ops::ThreadUpdateParams::new(id.clone())
+                })
+                .await
+                .unwrap();
+        }
+        if case == "disabled" || case == "opt-out" {
+            let patch = if case == "disabled" {
+                serde_json::json!({"agents":[{"agent_id":"fake","enabled":false}]})
+            } else {
+                serde_json::json!({"chat_defaults":{"continue_after_restart":false}})
+            };
+            restarted
+                .launcher()
+                .settings()
+                .update(serde_json::from_value(patch).unwrap(), |_| true)
+                .unwrap();
+        }
+        if case == "stop" {
+            restarted.stop_run(id).unwrap();
+        }
+        if case == "user" {
+            store
+                .enqueue_message(id, &ClientMsgId::new(), "Already handled", now_ms())
+                .unwrap();
+        }
+        let mut events = restarted.hub().subscribe_thread(id);
+        restarted.resume_recovered_work().unwrap();
+        if case == "user" {
+            while !matches!(
+                next(&mut events).await.thread_event(),
+                Some((_, ThreadEvent::TurnEnded { .. }))
+            ) {}
+        }
+        restarted.shutdown().await;
+        assert_eq!(
+            store.runs(id).unwrap().len(),
+            if case == "user" { 2 } else { 1 },
+            "{case}"
+        );
+        assert!(
+            !store.timeline(id).unwrap().iter().any(|item| matches!(
+                item.body,
+                ItemBody::System {
+                    code: s1_protocol::item::SystemCode::RestartContinuation,
+                    ..
+                }
+            )),
+            "{case}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn recovery_captures_the_checkpoint_of_a_turn_cut_short_by_a_crash() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;

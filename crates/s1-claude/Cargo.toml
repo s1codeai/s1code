@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 base64.workspace = true
 getrandom = "0.4.3"
+regex = "1"
 url = "2"
 s1-protocol.workspace = true
 s1-provider.workspace = true
@@ -20,6 +21,7 @@ tracing.workspace = true
 nix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 s1-provider = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 

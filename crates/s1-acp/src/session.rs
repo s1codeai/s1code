@@ -6,6 +6,9 @@ use std::time::Duration;
 use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::shell::is_compact_command;
+use s1_protocol::task::BackgroundKind;
+use s1_provider::BackgroundTask;
+use s1_provider::json::non_blank;
 use s1_provider::process::AgentChild;
 use s1_provider::process::agent_command;
 use s1_provider::{
@@ -44,6 +47,7 @@ pub async fn start(profile: AcpProfile, config: SessionConfig) -> Result<DriverH
         command.env(variable, value);
     }
     command.current_dir(&config.cwd);
+    s1_provider::process::configure_background_group(&mut command);
     let (child, io) =
         spawn_piped(&mut command).map_err(|error| start_error(&config.program, error))?;
     start_peer(profile, config, io, Some(child)).await
@@ -79,10 +83,12 @@ where
         .map_err(|_| StartError::Failed("ACP handshake timed out".into()))??;
     events.ready(opened.session_id.clone());
     tokio::spawn(async move {
-        let session = Session::new(&mut peer, &events, profile, opened, config);
-        if let Err(error) = session.run(commands).await {
+        let mut session = Session::new(&mut peer, &events, profile, opened, config);
+        let result = session.run(commands).await;
+        if let Err(error) = result {
             events.exited(error.to_string());
         }
+        session.end_background().await;
     });
     Ok(handle)
 }
@@ -255,6 +261,13 @@ where
         .await
 }
 
+fn pending_call(fields: &serde_json::Map<String, Value>) -> bool {
+    matches!(
+        fields.get("status").and_then(Value::as_str),
+        None | Some("pending" | "in_progress" | "running")
+    )
+}
+
 struct PendingApproval {
     id: Value,
     options: Value,
@@ -291,6 +304,7 @@ struct Session<'a, W, R> {
     turn: Option<Turn>,
     approvals: HashMap<String, PendingApproval>,
     tools: ToolCalls,
+    detached: Vec<BackgroundTask>,
     subagents: Subagents,
     meter: Meter,
 }
@@ -322,6 +336,7 @@ where
             turn: None,
             approvals: HashMap::new(),
             tools: HashMap::new(),
+            detached: Vec::new(),
             subagents,
             meter: Meter::default(),
             peer,
@@ -332,7 +347,10 @@ where
         }
     }
 
-    async fn run(mut self, mut commands: mpsc::UnboundedReceiver<DriverCommand>) -> io::Result<()> {
+    async fn run(
+        &mut self,
+        mut commands: mpsc::UnboundedReceiver<DriverCommand>,
+    ) -> io::Result<()> {
         let mut ticker = tokio::time::interval(CHILD_POLL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -358,6 +376,11 @@ where
                 Input::Command(command) => self.on_command(command).await?,
                 Input::Peer(Incoming::Frame(frame)) => self.on_frame(&frame).await?,
             };
+            if self.relaunch && self.turn.is_none() && flow.is_continue() {
+                self.end_background().await;
+                self.events.exited(RESTART_FOR_MODE);
+                return Ok(());
+            }
             if flow.is_break() {
                 return Ok(());
             }
@@ -374,12 +397,20 @@ where
                 text, attachments, ..
             }) if self.turn.is_some() => self.events.steer_rejected(text, attachments),
             Some(DriverCommand::Prompt { text, .. }) => self.begin_turn(text).await?,
-            Some(DriverCommand::SetMode(next)) => return self.set_mode(next).await,
+            Some(DriverCommand::SetMode(next)) => self.set_mode(next).await?,
             Some(DriverCommand::Configure(options)) => {
                 self.model = options.model;
                 self.effort = options.effort;
             }
-            Some(DriverCommand::Interrupt) => self.cancel_turn().await?,
+            Some(DriverCommand::Interrupt) => {
+                self.cancel_turn().await?;
+                if self.turn.is_none() && !self.detached.is_empty() {
+                    self.close().await;
+                    self.end_background().await;
+                    self.events.exited("ACP session stopped");
+                    return Ok(ControlFlow::Break(()));
+                }
+            }
             Some(DriverCommand::Answer {
                 request_key,
                 decision,
@@ -387,6 +418,13 @@ where
             Some(_) => {}
         }
         Ok(ControlFlow::Continue(()))
+    }
+
+    async fn end_background(&mut self) {
+        if !self.detached.is_empty() {
+            self.peer.stop_process(CLOSE_TIMEOUT).await;
+            self.publish(Vec::new());
+        }
     }
 
     async fn close(&mut self) {
@@ -408,19 +446,12 @@ where
             self.effort.as_deref(),
         )
         .await;
-        for notification in self.peer.notifications.drain(..) {
+        for notification in std::mem::take(&mut self.peer.notifications) {
             let params = &notification["params"];
             if params["sessionId"] == self.opened.session_id
                 && notification["method"] == "session/update"
             {
-                project_update(
-                    &params["update"],
-                    &mut self.opened.meta,
-                    &mut self.meter,
-                    &mut self.tools,
-                    &mut self.subagents,
-                    self.events,
-                );
+                self.on_update(&params["update"]);
             }
         }
         if let Err(error) = configured {
@@ -464,15 +495,11 @@ where
         Ok(())
     }
 
-    async fn set_mode(&mut self, next: PermissionMode) -> io::Result<ControlFlow<()>> {
+    async fn set_mode(&mut self, next: PermissionMode) -> io::Result<()> {
         self.mode = next;
         self.relaunch = self.profile.mode_env(next) != self.launch_env;
         let Some(turn) = &mut self.turn else {
-            if self.relaunch {
-                self.events.exited(RESTART_FOR_MODE);
-                return Ok(ControlFlow::Break(()));
-            }
-            return Ok(ControlFlow::Continue(()));
+            return Ok(());
         };
         if let Some((method, params)) = self
             .profile
@@ -482,7 +509,7 @@ where
             turn.mode_requests
                 .insert(self.peer.request(method, params).await?);
         }
-        Ok(ControlFlow::Continue(()))
+        Ok(())
     }
 
     async fn cancel_turn(&mut self) -> io::Result<()> {
@@ -535,10 +562,10 @@ where
             }
             None => self.on_response(frame).await?,
         };
-        Ok(match turn_result {
-            Some(result) => self.finish_turn(&result),
-            None => ControlFlow::Continue(()),
-        })
+        if let Some(result) = turn_result {
+            self.finish_turn(&result);
+        }
+        Ok(ControlFlow::Continue(()))
     }
 
     fn on_update(&mut self, update: &Value) -> Option<Value> {
@@ -561,7 +588,45 @@ where
             &mut self.subagents,
             self.events,
         );
+        if let Some(id) = update["toolCallId"].as_str()
+            && self.detached.iter().any(|task| task.task_id == id)
+        {
+            let tasks = self
+                .detached
+                .iter()
+                .filter_map(|task| self.pending_tool(&task.task_id))
+                .collect();
+            self.publish(tasks);
+        }
         None
+    }
+
+    fn pending_tool(&self, id: &str) -> Option<BackgroundTask> {
+        let tool = self.tools.get(id)?;
+        if !pending_call(tool) {
+            return None;
+        }
+        let command = crate::normalize::command(tool);
+        Some(BackgroundTask {
+            task_id: id.to_owned(),
+            tool_key: command.map(|_| id.to_owned()),
+            kind: BackgroundKind::Command,
+            description: tool
+                .get("title")
+                .and_then(Value::as_str)
+                .and_then(non_blank)
+                .map(str::to_owned),
+            command: command.map(str::to_owned),
+            auto_awaited: true,
+            scheduled_at: None,
+        })
+    }
+
+    fn publish(&mut self, tasks: Vec<BackgroundTask>) {
+        if self.detached != tasks {
+            self.detached.clone_from(&tasks);
+            self.events.emit(DriverEvent::BackgroundTasks(tasks));
+        }
     }
 
     async fn on_permission_request(&mut self, frame: &Value) -> io::Result<()> {
@@ -635,9 +700,9 @@ where
         })
     }
 
-    fn finish_turn(&mut self, result: &Value) -> ControlFlow<()> {
+    fn finish_turn(&mut self, result: &Value) {
         let Some(turn) = self.turn.take() else {
-            return ControlFlow::Continue(());
+            return;
         };
         let failure = result
             .get("error")
@@ -673,13 +738,15 @@ where
             self.events
                 .emit(compaction_row(&self.opened.session_id, turn.request));
         }
+        let mut tasks: Vec<_> = self
+            .tools
+            .keys()
+            .filter_map(|id| self.pending_tool(id))
+            .collect();
+        tasks.sort_by(|a, b| a.task_id.cmp(&b.task_id));
+        self.tools.retain(|_, tool| pending_call(tool));
+        self.publish(tasks);
         self.events.turn_ended(stop, failure, usage);
-        if self.relaunch {
-            self.events.exited(RESTART_FOR_MODE);
-            return ControlFlow::Break(());
-        }
         self.approvals.clear();
-        self.tools.clear();
-        ControlFlow::Continue(())
     }
 }

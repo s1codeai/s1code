@@ -165,6 +165,27 @@ impl Store {
             .optional()?)
     }
 
+    pub(crate) fn active_delegated_work(
+        &self,
+        parent: &ThreadId,
+    ) -> StoreResult<Vec<s1_protocol::task::BackgroundWork>> {
+        let active = self.tasks_where(
+            "parent_thread_id = ?1 AND status NOT IN ('completed', 'failed', 'interrupted', 'cancelled')",
+            [parent.as_str()],
+        )?;
+        Ok(active
+            .into_iter()
+            .map(|task| {
+                s1_protocol::task::BackgroundWork::subagent(
+                    task.task_id.to_string(),
+                    task.child_thread_id,
+                    task.title,
+                    task.created_at,
+                )
+            })
+            .collect())
+    }
+
     pub fn tasks_for_parent(&self, parent: &ThreadId) -> StoreResult<Vec<DelegatedTask>> {
         self.tasks_where("parent_thread_id = ?1", [parent.as_str()])
     }
@@ -279,6 +300,117 @@ mod tests {
             updated_at: 1,
             completed_at: None,
         }
+    }
+
+    #[test]
+    fn background_counts_a_shared_child_once_and_keeps_its_first_active_task_id() {
+        let store = Store::open_in_memory().unwrap();
+        let owner = parent(&store);
+        let child = store
+            .create_thread(
+                crate::store::fixtures::new_thread(store.thread(&owner).unwrap().project_id),
+                1,
+            )
+            .unwrap()
+            .thread_id;
+        let mut initial = task(&owner);
+        initial.child_thread_id = Some(child.clone());
+        store.insert_task(&initial).unwrap();
+        let mut followup = task(&owner);
+        followup.child_thread_id = Some(child.clone());
+        followup.client_request_id = None;
+        store.insert_task(&followup).unwrap();
+        let rosters = crate::mcp::roster::Rosters::default();
+        let hub = crate::rpc::hub::Hub::new();
+        let mut events = hub.subscribe_env();
+        let roster_child = ThreadId::new();
+        let native = s1_protocol::task::BackgroundWork::subagent(
+            "native".into(),
+            Some(roster_child),
+            "Native".into(),
+            1,
+        );
+        rosters.start_native(&owner, native.clone());
+        let monitor = s1_provider::BackgroundTask {
+            task_id: "monitor".into(),
+            tool_key: None,
+            kind: s1_protocol::task::BackgroundKind::Monitor,
+            description: Some("CI".into()),
+            command: Some("tail -f log".into()),
+            auto_awaited: true,
+            scheduled_at: None,
+        };
+        rosters.replace(&owner, vec![monitor]);
+        let publish = || crate::mcp::roster::publish(&store, &hub, &rosters, &owner);
+        let mut published = || {
+            let thread = crate::rpc::hub::next_thread_upsert(&mut events, &owner);
+            assert_eq!(thread.background, store.thread(&owner).unwrap().background);
+            thread.background
+        };
+        publish();
+        let work = published();
+        assert_eq!(
+            work.iter().map(|w| w.task_id.as_str()).collect::<Vec<_>>(),
+            ["monitor", "native", initial.task_id.as_str()]
+        );
+        assert_eq!(work[0].label.as_deref(), Some("CI"));
+        assert_eq!(work[0].command.as_deref(), Some("tail -f log"));
+        assert!(work[0].awaited);
+        assert_eq!(work[1], native);
+        assert_eq!(work[2].child_thread_id.as_ref(), Some(&child));
+        assert!(work.iter().all(|w| w.holds()));
+        let seq = hub.env_seq();
+        publish();
+        assert_eq!(hub.env_seq(), seq);
+
+        let shared = s1_protocol::task::BackgroundWork::subagent(
+            "shared".into(),
+            Some(child.clone()),
+            "Shared".into(),
+            1,
+        );
+        rosters.start_native(&owner, shared.clone());
+        publish();
+        assert_eq!(published(), [work[0].clone(), native, shared]);
+        rosters.end_native(&owner, "shared");
+        store
+            .update_task(
+                &initial.task_id,
+                TaskUpdate {
+                    status: Some(DelegationStatus::Completed),
+                    ..TaskUpdate::default()
+                },
+                1234,
+            )
+            .unwrap();
+        publish();
+        assert_eq!(published()[2].task_id, followup.task_id.as_str());
+        rosters
+            .release(
+                &store,
+                &hub,
+                &owner,
+                crate::store::background::LossCause::Exit,
+            )
+            .unwrap();
+        let remaining = published();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].task_id, followup.task_id.as_str());
+        let note = store.background_note(&owner).unwrap().unwrap().text;
+        assert!(note.contains("- subagent: Native (id native)"));
+        assert!(!note.contains(followup.task_id.as_str()));
+
+        store.reconcile(1235).unwrap();
+        assert!(store.thread(&owner).unwrap().background.is_empty());
+        assert_eq!(
+            store.task(&followup.task_id).unwrap().unwrap().status,
+            DelegationStatus::Interrupted
+        );
+        let note = store.background_note(&owner).unwrap().unwrap().text;
+        assert!(!note.contains(followup.task_id.as_str()));
+        let seq = hub.env_seq();
+        publish();
+        assert_eq!(hub.env_seq(), seq);
     }
 
     #[test]

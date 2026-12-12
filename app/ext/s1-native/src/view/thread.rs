@@ -12,8 +12,9 @@ use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
-    ActionCode, CreationSource, DelegationStatus, InteractionMode, PendingRequestKind,
-    PermissionMode, PullRequestState, ThreadStatus, WorktreeRecovery, WorktreeSetup,
+    ActionCode, BackgroundKind, CreationSource, DelegationStatus, InteractionMode,
+    PendingRequestKind, PermissionMode, PullRequestState, ThreadStatus, WorktreeRecovery,
+    WorktreeSetup,
 };
 use crate::issues::ThreadIssueView;
 use crate::workbench::GitRefView;
@@ -182,6 +183,39 @@ pub struct DelegationResultView {
 view_from!(DelegationResult => DelegationResultView { status, preview, completed_at });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BackgroundWorkView {
+    pub task_id: String,
+    pub item_id: Option<String>,
+    pub kind: BackgroundKind,
+    pub label: Option<String>,
+    pub command: Option<String>,
+    pub progress: Option<String>,
+    pub child_thread_id: Option<String>,
+    pub pull_request_number: Option<f64>,
+    pub started_at: Option<f64>,
+    pub scheduled_at: Option<f64>,
+    pub holds: bool,
+}
+
+impl From<s1_protocol::task::BackgroundWork> for BackgroundWorkView {
+    fn from(work: s1_protocol::task::BackgroundWork) -> Self {
+        Self {
+            holds: work.holds(),
+            task_id: work.task_id,
+            item_id: work.item_id.map(s1_protocol::ids::ItemId::into_string),
+            kind: work.kind.into(),
+            label: work.label,
+            command: work.command,
+            progress: work.progress,
+            child_thread_id: work.child_thread_id.bridge(),
+            pull_request_number: work.pull_request_number.map(|number| number as f64),
+            started_at: work.started_at.bridge(),
+            scheduled_at: work.scheduled_at.bridge(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ThreadView {
     pub env_id: String,
     pub thread_id: String,
@@ -213,6 +247,9 @@ pub struct ThreadView {
     pub issues: Vec<ThreadIssueView>,
     pub context_updated_at: Option<f64>,
     pub pending_request: Option<PendingRequestKind>,
+    pub background: Vec<BackgroundWorkView>,
+    pub background_waiting: bool,
+    pub running_subagents: u32,
     pub archived: bool,
     pub pinned: bool,
     pub pinned_at: Option<f64>,
@@ -275,7 +312,11 @@ pub fn thread(
     status: s1_protocol::model::ThreadStatus,
     worktree_members: u32,
 ) -> ThreadView {
+    let background = s1_client_core::background::pending(t, status);
     ThreadView {
+        background_waiting: s1_client_core::background::waiting(&background),
+        running_subagents: s1_client_core::background::running_subagents(t),
+        background: background.into_iter().map(Into::into).collect(),
         env_id: env_id.to_owned(),
         thread_id: t.thread_id.to_string(),
         project_id: t.project_id.to_string(),
@@ -340,5 +381,21 @@ pub fn approval(env_id: &str, p: &PendingPermission) -> ApprovalView {
         offers_session: p.scope.is_some(),
         scope_label: p.scope.as_ref().and_then(|s| s.label.clone()),
         created_at: p.created_at as f64,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_command_keeps_the_transcript_id_separate_from_the_task() {
+        let work = serde_json::from_value::<s1_protocol::task::BackgroundWork>(serde_json::json!({
+            "task_id":"shell-1","kind":"command","item_id":"item-2"
+        }))
+        .unwrap();
+        let view = BackgroundWorkView::from(work);
+        assert_eq!(view.task_id, "shell-1");
+        assert_eq!(view.item_id.as_deref(), Some("item-2"));
     }
 }

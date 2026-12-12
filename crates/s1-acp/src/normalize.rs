@@ -2,7 +2,7 @@ use s1_protocol::context::ContextReport;
 use s1_protocol::event::Usage;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, PlanEntryStatus};
 use s1_provider::DriverEvent;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 pub fn compaction_row(session: &str, request: u64) -> DriverEvent {
     DriverEvent::Tool {
@@ -15,6 +15,7 @@ pub fn compaction_row(session: &str, request: u64) -> DriverEvent {
 
 pub fn item_status(update: &Value) -> ItemStatus {
     match update["status"].as_str() {
+        Some("cancelled") => ItemStatus::Cancelled,
         Some("completed") => ItemStatus::Completed,
         Some("failed") => ItemStatus::Failed,
         Some("pending") => ItemStatus::Pending,
@@ -79,6 +80,105 @@ pub fn action(tool: &Value) -> ActionCode {
     }
 }
 
+fn command_arg(args: &Map<String, Value>) -> Option<&str> {
+    ["CommandLine", "command", "Command"]
+        .iter()
+        .find_map(|key| {
+            args.get(*key)?
+                .as_str()
+                .and_then(s1_provider::json::non_blank)
+        })
+}
+
+pub(crate) fn command(tool: &Map<String, Value>) -> Option<&str> {
+    let input = tool
+        .get("rawInput")
+        .and_then(Value::as_object)
+        .and_then(command_arg);
+    let kind = tool.get("kind").and_then(Value::as_str);
+    if kind == Some("execute") {
+        input.or_else(|| tool.get("title")?.as_str())
+    } else {
+        input.filter(|_| kind.is_none())
+    }
+}
+
+pub(crate) fn exec_body(args: &Map<String, Value>, output: Option<&str>) -> ItemBody {
+    let mut exit_code = None;
+    let mut text = output.unwrap_or_default();
+    if let Some(rest) = text.strip_prefix("Command exited with code ") {
+        let digits: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '-')
+            .collect();
+        exit_code = digits.parse().ok();
+    }
+    if (exit_code.is_some() || text.starts_with("Command output:"))
+        && let Some(at) = text.find("Command output:")
+    {
+        text = text[at + "Command output:".len()..].trim_start_matches(['\r', '\n']);
+    }
+    ItemBody::ExecCommand {
+        command: command_arg(args).unwrap_or_default().to_owned(),
+        cwd: ["Cwd", "cwd"]
+            .iter()
+            .find_map(|key| args.get(*key)?.as_str())
+            .map(str::to_owned),
+        exit_code,
+        duration_ms: None,
+        output: s1_provider::output::from_text(text),
+    }
+}
+
+fn command_body(update: &Value, command: &str) -> ItemBody {
+    let raw = &update["rawOutput"];
+    let content = update["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| {
+            part["content"]["text"]
+                .as_str()
+                .or_else(|| part["text"].as_str())
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let streams = [raw["stdout"].as_str(), raw["stderr"].as_str()]
+        .into_iter()
+        .flatten()
+        .collect::<String>();
+    let output = raw
+        .as_str()
+        .or_else(|| raw["output"].as_str())
+        .unwrap_or(if streams.is_empty() {
+            &content
+        } else {
+            &streams
+        });
+    let mut args = update["rawInput"].as_object().cloned().unwrap_or_default();
+    args.insert("command".into(), Value::String(command.into()));
+    let mut body = exec_body(&args, Some(output));
+    if let ItemBody::ExecCommand {
+        output, exit_code, ..
+    } = &mut body
+    {
+        if let Some(omitted) = raw["omittedBytes"].as_u64()
+            && omitted > 0
+        {
+            output.omitted_bytes = output.omitted_bytes.saturating_add(omitted);
+            if output.tail.is_empty() {
+                output.tail = std::mem::take(&mut output.head);
+            }
+        }
+        *exit_code = raw["exitStatus"]["exitCode"]
+            .as_i64()
+            .or_else(|| raw["exitCode"].as_i64())
+            .and_then(|code| i32::try_from(code).ok())
+            .or(*exit_code);
+    }
+    body
+}
+
 pub fn tool_body(update: &Value, id: &str) -> ItemBody {
     if let Some(diff) = update["content"]
         .as_array()
@@ -97,6 +197,9 @@ pub fn tool_body(update: &Value, id: &str) -> ItemBody {
             removed: summary.removed,
             hunks: summary.hunks,
         };
+    }
+    if let Some(command) = update.as_object().and_then(command) {
+        return command_body(update, command);
     }
     let tool = update["title"].as_str().unwrap_or(id);
     let mut target = update["locations"][0]["path"].as_str();

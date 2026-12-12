@@ -225,6 +225,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         completed_at: None,
     };
     cx.store().insert_task(&task)?;
+    cx.engine.publish_background(&task.parent_thread_id);
     cx.engine.send_message(
         &thread.thread_id,
         &ClientMsgId::from_raw(format!("s1-task:{}", task.task_id)),
