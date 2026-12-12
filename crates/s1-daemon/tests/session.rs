@@ -322,6 +322,21 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     client
         .until("thread listed", |c| c.store.env().thread(&id).is_some())
         .await;
+    let initial = MessageSendParams {
+        title_seed: Some(thread.title.clone()),
+        thread_id: id.clone(),
+        client_msg_id: ClientMsgId::initial(&id),
+        text: format!("{}\nFix the handling of escaped delimiters.", thread.title),
+        fresh_context: false,
+        context: None,
+        attachments: Vec::new(),
+    };
+    let first = client
+        .handle
+        .request::<MessageSend>(&initial)
+        .await
+        .unwrap();
+    assert!(!first.queued);
     client.handle.watch(id.clone(), None);
     client
         .until("thread snapshot", |c| c.store.thread(&id).is_some())
@@ -364,21 +379,6 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     assert!(s1_client_core::background::waiting(&work));
     drop(fresh);
 
-    let initial = MessageSendParams {
-        title_seed: Some(thread.title.clone()),
-        thread_id: id.clone(),
-        client_msg_id: ClientMsgId::initial(&id),
-        text: format!("{}\nFix the handling of escaped delimiters.", thread.title),
-        fresh_context: false,
-        context: None,
-        attachments: Vec::new(),
-    };
-    let first = client
-        .handle
-        .request::<MessageSend>(&initial)
-        .await
-        .unwrap();
-    assert!(!first.queued);
     client
         .until("generated thread title", |c| {
             c.store
