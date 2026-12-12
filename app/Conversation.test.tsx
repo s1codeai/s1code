@@ -145,5 +145,18 @@ test("an image staged on the new chat page can be removed, picked again and trav
   await app.type("id:new-input", "What does this show?");
   await app.press("id:new-send");
   await app.waitFor("role:image[picked.png]", { timeout: 15000 });
+  await app.waitFor("id:thread-title >> text:Generated Title");
   expect(app.shows(strip)).toBe(false);
+});
+
+test("a new chat with only an image gets a generated title", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-input");
+  await app.paste("id:new-input", { files: [shot] });
+  await app.waitFor("id:new-composer-bar-attachments >> label:Preview shot.png");
+  await app.press("id:new-send");
+  await app.waitFor("role:image[shot.png]", { timeout: 15000 });
+  await app.waitFor("id:thread-title >> text:Generated Title");
 });

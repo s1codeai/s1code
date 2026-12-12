@@ -132,7 +132,6 @@ async fn rename(
     action_name: &str,
 ) -> ToolResult<ThreadSummary> {
     let title = first_line_title(&title).unwrap_or_else(|| title.into_string());
-    cx.engine.mcp().titles.cancel(id);
     cx.engine
         .update_thread(&ThreadUpdateParams {
             title: Some(title),
@@ -146,7 +145,7 @@ async fn rename(
 
 fn regenerate_title(cx: &Context<'_>, target: &ThreadSummary, command: &str) -> TitleRegeneration {
     let id = &target.thread_id;
-    let job = cx.engine.mcp().titles.start(id, command, now_ms());
+    let job = cx.engine.titles().start(id, command, now_ms());
     titles::spawn(
         cx.engine.clone(),
         id.clone(),
@@ -508,7 +507,6 @@ fn mark_unread(
 
 async fn archive(cx: &Context<'_>, target: &ThreadSummary) -> ToolResult<OrganizeResult> {
     let id = &target.thread_id;
-    cx.engine.mcp().titles.cancel(id);
     if target.archived {
         return Err(ToolError::refused(format!(
             "Thread {id} is already archived."

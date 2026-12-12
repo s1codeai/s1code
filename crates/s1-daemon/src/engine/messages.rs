@@ -152,7 +152,7 @@ impl Engine {
     }
 
     pub(crate) async fn accept_message(
-        &self,
+        self: &std::sync::Arc<Self>,
         params: MessageSendParams,
     ) -> Result<MessageAccepted, RpcError> {
         if params.fresh_context
@@ -174,7 +174,16 @@ impl Engine {
         let accepted = self
             .enqueue_for_delivery(&params.thread_id, &params.client_msg_id, message)
             .await;
-        let (accepted, _) = accepted.inspect_err(|_| self.forget_claimed(&attachments))?;
+        let (accepted, entry) = accepted.inspect_err(|_| self.forget_claimed(&attachments))?;
+        if let (Some(entry), Some(seed)) = (entry, params.title_seed) {
+            self.start_initial_title(
+                &params.thread_id,
+                &params.client_msg_id,
+                &seed,
+                &entry.text,
+                &entry.attachments,
+            );
+        }
         self.wake(&params.thread_id);
         Ok(accepted)
     }

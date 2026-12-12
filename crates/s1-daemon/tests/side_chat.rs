@@ -169,6 +169,7 @@ impl Harness {
     async fn send(&self, thread_id: &ThreadId, text: &str) {
         self.client
             .request::<MessageSend>(&MessageSendParams {
+                title_seed: Some(text.into()),
                 thread_id: thread_id.clone(),
                 client_msg_id: ClientMsgId::new(),
                 text: text.into(),
@@ -278,6 +279,11 @@ async fn first_side_chat_prompt_carries_the_preamble_but_the_transcript_does_not
     driver.reply("To keep trimming separate.");
     h.turn_ended(&side.thread_id).await;
 
+    assert_eq!(
+        h.store.thread(&side.thread_id).unwrap().title,
+        "Why two helpers?"
+    );
+    assert_eq!(h.store.thread(&parent_id).unwrap().title, "main");
     let items = h.store.timeline(&side.thread_id).unwrap();
     let users: Vec<&str> = items
         .iter()
@@ -418,6 +424,7 @@ async fn side_chat_delivers_selection_to_fake_provider_and_replays_original_cont
     ]);
     h.client
         .request::<MessageSend>(&MessageSendParams {
+            title_seed: None,
             thread_id: side.thread_id.clone(),
             client_msg_id: ClientMsgId::new(),
             text: text.into(),

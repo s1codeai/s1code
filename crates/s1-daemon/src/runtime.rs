@@ -52,6 +52,7 @@ pub struct Shared {
     pub hub: Arc<Hub>,
     pub launcher: Arc<Launcher>,
     pub mcp: Arc<crate::mcp::Mcp>,
+    pub(crate) titles: Arc<crate::titles::TitleJobs>,
     pub runtimes: Arc<Runtimes>,
     pub checkpoints: Arc<crate::checkpoint::Checkpoints>,
     pub(crate) checkout_reservations: Arc<CheckoutReservations>,
@@ -88,6 +89,13 @@ impl CheckoutReservations {
 }
 
 impl Shared {
+    pub(crate) fn update_thread(
+        &self,
+        patch: &ThreadUpdateParams,
+    ) -> crate::store::StoreResult<ThreadSummary> {
+        self.titles.update_thread(&self.store, patch)
+    }
+
     pub(crate) fn checkout_lock(&self, path: &Path) -> Arc<tokio::sync::Mutex<()>> {
         let path =
             crate::worktree::directory::real_location(path).unwrap_or_else(|| path.to_owned());
@@ -630,7 +638,7 @@ impl Runtime {
         if self.turn.is_some() || self.store().queue_len(&self.thread_id)? > 0 {
             return Err(RpcError::new(ErrorCode::ThreadBusy));
         }
-        self.store().update_thread(patch, now_ms())?;
+        self.shared.update_thread(patch)?;
         self.reset_driver();
         Ok(self.store().thread(&self.thread_id)?)
     }

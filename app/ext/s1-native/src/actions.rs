@@ -134,6 +134,7 @@ pub async fn create_thread(
         Some(WorkspaceStrategy::Worktree { .. })
     ) {
         let params = ThreadProvisionParams {
+            generate_title: options.initial_message.is_some(),
             create: params,
             initial_message: options.initial_message,
         };
@@ -187,6 +188,7 @@ pub async fn send_message(
     fresh_context: bool,
     draft_context: Option<String>,
     with_attachments: bool,
+    title_seed: Option<String>,
 ) -> Result<String, Failure> {
     let key = crate::drafts::key(env_id, &thread_id);
     let attachments = if with_attachments {
@@ -204,6 +206,7 @@ pub async fn send_message(
         .map_err(|_| FailureCode::InvalidParams)?;
     let session = rpc::session(env_id)?;
     let params = MessageSendParams {
+        title_seed,
         thread_id: ThreadId::from_raw(thread_id),
         client_msg_id: live::client_msg_id(&session),
         text,
@@ -220,6 +223,7 @@ pub async fn send_initial_message(
     env_id: &str,
     thread_id: String,
     text: String,
+    title_seed: String,
 ) -> Result<String, Failure> {
     let key = crate::drafts::new_thread_key(env_id);
     let attachments = crate::drafts::attachments(&key);
@@ -228,6 +232,7 @@ pub async fn send_initial_message(
     }
     let thread_id = ThreadId::from_raw(thread_id);
     let params = MessageSendParams {
+        title_seed: Some(title_seed),
         client_msg_id: ClientMsgId::initial(&thread_id),
         thread_id,
         text,

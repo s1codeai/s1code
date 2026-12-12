@@ -197,6 +197,7 @@ async fn submodule_modes_populate_worktrees_and_protect_initialized_checkouts() 
             .unwrap();
         let requested = client
             .request::<ThreadProvision>(&ThreadProvisionParams {
+                generate_title: false,
                 initial_message: None,
                 create: ThreadCreateParams {
                     project_id: project.project_id.clone(),
@@ -530,6 +531,7 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
         .unwrap();
     let created = client
         .request::<ThreadProvision>(&ThreadProvisionParams {
+            generate_title: false,
             initial_message: Some("First prompt survives setup".into()),
             create: ThreadCreateParams {
                 project_id: project.project_id,

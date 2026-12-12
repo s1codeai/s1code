@@ -222,6 +222,7 @@ mod tests {
     #[test]
     fn request_shape_matches_architecture() {
         let params = MessageSendParams {
+            title_seed: None,
             thread_id: ThreadId::from_raw("thr_1"),
             client_msg_id: "cm_1".into(),
             text: "hi".into(),

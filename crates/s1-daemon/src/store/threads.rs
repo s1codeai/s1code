@@ -325,6 +325,7 @@ impl Store {
         let changed = self.conn.locked().execute(
             "UPDATE threads SET
                 title = COALESCE(?2, title),
+                title_renamed = title_renamed OR ?2 IS NOT NULL,
                 permission_mode = COALESCE(?3, permission_mode),
                 model_id = NULLIF(COALESCE(?4, model_id), ''),
                 agent_id = COALESCE(?5, agent_id),
@@ -358,6 +359,20 @@ impl Store {
             return Err(StoreError::NotFound("thread"));
         }
         self.thread(&patch.thread_id)
+    }
+
+    pub(crate) fn set_generated_title(
+        &self,
+        id: &ThreadId,
+        title: &str,
+        at: Timestamp,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let changed = self.conn.locked().execute(
+            "UPDATE threads SET title = ?2, title_renamed = 0, updated_at = ?3
+             WHERE thread_id = ?1 AND title != ?2 AND archived_at IS NULL",
+            params![id.as_str(), title, at],
+        )?;
+        (changed > 0).then(|| self.thread(id)).transpose()
     }
 
     pub fn delete_thread(&self, id: &ThreadId) -> StoreResult<Vec<ThreadId>> {

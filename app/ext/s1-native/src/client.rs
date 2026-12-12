@@ -1114,6 +1114,7 @@ impl Client {
         fresh_context: bool,
         draft_context: Option<String>,
         with_attachments: Option<bool>,
+        title_seed: Option<String>,
     ) -> ActionResult {
         let sent = actions::send_message(
             &env_id,
@@ -1122,6 +1123,7 @@ impl Client {
             fresh_context,
             draft_context,
             with_attachments == Some(true),
+            title_seed,
         )
         .await;
         actions::created(sent)
@@ -1167,8 +1169,9 @@ impl Client {
         env_id: String,
         thread_id: String,
         text: String,
+        title_seed: String,
     ) -> ActionResult {
-        actions::created(actions::send_initial_message(&env_id, thread_id, text).await)
+        actions::created(actions::send_initial_message(&env_id, thread_id, text, title_seed).await)
     }
 
     pub async fn cancel_run(env_id: String, thread_id: String) -> ActionResult {
@@ -1934,6 +1937,7 @@ mod tests {
                 false,
                 context,
                 None,
+                None,
             ))
             .code
         };
@@ -1954,6 +1958,7 @@ mod tests {
         let initial = wait(Client::send_initial_message(
             FOREIGN.into(),
             id(),
+            "".into(),
             "".into(),
         ));
         assert_eq!(initial.code, Some(FailureCode::EmptyMessage));

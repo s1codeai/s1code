@@ -268,9 +268,6 @@ pub async fn launch(cx: &Context<'_>, mut args: LaunchArgs) -> ToolResult<Launch
         .settle_thread_in(&project, thread, prepared, seed)
         .await
         .map_err(|err| ToolError::refused(err.to_string()))?;
-    if args.generate_title {
-        start_title_generation(cx, &thread, &message, &claimed);
-    }
     let run_id = if has_message {
         let first = NewMessage {
             delegated_from: Some(delegated_from(&caller)),
@@ -278,7 +275,7 @@ pub async fn launch(cx: &Context<'_>, mut args: LaunchArgs) -> ToolResult<Launch
             attachments: claimed,
             ..NewMessage::text(message)
         };
-        start_first_run(cx, &thread, first)?
+        start_first_run(cx, &thread, first, args.generate_title)?
     } else {
         None
     };
@@ -445,38 +442,25 @@ async fn claim_launch_attachments(
     }
 }
 
-fn start_title_generation(
-    cx: &Context<'_>,
-    thread: &ThreadSummary,
-    message: &str,
-    claimed: &[Attachment],
-) {
-    let request_id = format!("s1-launch:{}:title", thread.thread_id);
-    cx.engine
-        .mcp()
-        .titles
-        .start(&thread.thread_id, &request_id, now_ms());
-    crate::titles::spawn(
-        cx.engine.clone(),
-        thread.thread_id.clone(),
-        request_id,
-        crate::titles::Kind::Initial(crate::titles::Context {
-            message: message.to_owned(),
-            attachments: claimed.to_vec(),
-        }),
-    );
-}
-
 fn start_first_run(
     cx: &Context<'_>,
     thread: &ThreadSummary,
     message: NewMessage,
+    generate_title: bool,
 ) -> ToolResult<Option<TurnId>> {
-    let (_, entry) = cx.engine.enqueue_message(
-        &thread.thread_id,
-        &ClientMsgId::from_raw(format!("s1-launch:{}", thread.thread_id)),
-        message,
-    )?;
+    let key = ClientMsgId::from_raw(format!("s1-launch:{}", thread.thread_id));
+    let (_, entry) = cx
+        .engine
+        .enqueue_message(&thread.thread_id, &key, message)?;
+    if generate_title && let Some(first) = &entry {
+        cx.engine.start_initial_title(
+            &thread.thread_id,
+            &key,
+            &thread.title,
+            &first.text,
+            &first.attachments,
+        );
+    }
     cx.engine.wake(&thread.thread_id);
     Ok(entry.map(|entry| entry.turn_id))
 }

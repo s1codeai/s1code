@@ -322,6 +322,8 @@ pub struct MessageSendParams {
     pub thread_id: ThreadId,
     pub client_msg_id: ClientMsgId,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_seed: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh_context: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -499,6 +501,8 @@ pub struct ThreadProvisionParams {
     pub create: ThreadCreateParams,
     #[serde(default)]
     pub initial_message: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub generate_title: bool,
 }
 
 use crate::onboarding as welcome;

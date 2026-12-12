@@ -271,6 +271,7 @@ impl Client {
     async fn send(&self, thread: &ThreadId, text: &str) -> s1_protocol::ops::MessageAccepted {
         self.handle
             .request::<MessageSend>(&MessageSendParams {
+                title_seed: None,
                 thread_id: thread.clone(),
                 client_msg_id: ClientMsgId::new(),
                 text: text.into(),
@@ -308,7 +309,7 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
             workspace_strategy: None,
             project_id: project.project_id.clone(),
             agent_id: "fake".into(),
-            title: Some("fix parser".into()),
+            title: Some("Please investigate a regression in the parser".into()),
             permission_mode: Some(PermissionMode::ApprovalRequired),
             model_id: None,
             effort: None,
@@ -363,8 +364,37 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     assert!(s1_client_core::background::waiting(&work));
     drop(fresh);
 
-    let first = client.send(&id, "fix the parser").await;
+    let initial = MessageSendParams {
+        title_seed: Some(thread.title.clone()),
+        thread_id: id.clone(),
+        client_msg_id: ClientMsgId::initial(&id),
+        text: format!("{}\nFix the handling of escaped delimiters.", thread.title),
+        fresh_context: false,
+        context: None,
+        attachments: Vec::new(),
+    };
+    let first = client
+        .handle
+        .request::<MessageSend>(&initial)
+        .await
+        .unwrap();
     assert!(!first.queued);
+    client
+        .until("generated thread title", |c| {
+            c.store
+                .env()
+                .thread(&id)
+                .is_some_and(|t| t.title == "Generated Title")
+        })
+        .await;
+    assert!(
+        client
+            .handle
+            .request::<MessageSend>(&initial)
+            .await
+            .unwrap()
+            .duplicate
+    );
     client
         .until("approval", |c| c.store.env().permissions().count() == 1)
         .await;
@@ -430,6 +460,10 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
         })
         .await;
     let history = client.store.thread(&id).unwrap();
+    assert_eq!(
+        client.store.env().thread(&id).unwrap().title,
+        "Generated Title"
+    );
     let interrupted = &history.item(&first.item_id).unwrap().turn_id;
     assert!(
         history

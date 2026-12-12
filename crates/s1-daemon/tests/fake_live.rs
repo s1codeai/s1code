@@ -3478,6 +3478,7 @@ async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_e
     let (client, _events) = DaemonClient::over(Connection::new(client_io));
     client.hello("before-worktree-reconnect").await.unwrap();
     let params = MessageSendParams {
+        title_seed: None,
         thread_id: h.thread.clone(),
         client_msg_id: ClientMsgId::new(),
         text: "Continue after moving the workspace.".into(),
@@ -3822,6 +3823,7 @@ async fn git_commit_push_survives_disconnect_and_does_not_delay_sends() {
         for thread in [&h.thread, &other] {
             client
                 .request::<MessageSend>(&MessageSendParams {
+                    title_seed: None,
                     thread_id: thread.clone(),
                     client_msg_id: ClientMsgId::new(),
                     text: "runs during push".into(),
@@ -4101,6 +4103,13 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
             if branch {
                 assert_eq!(request.model, "parser");
                 assert!(request.prompt.contains("Use a semantic prefix and slash"));
+            } else if request.schema["properties"]["needsRefinement"].is_object() {
+                assert_eq!(request.model, "parser");
+                assert!(
+                    request.prompt.ends_with(
+                        "User message:\nInvestigate the parser\nCheck escaped delimiters."
+                    )
+                );
             }
             let generate = self.driver.generate(request);
             let generating = self.generating.clone();
@@ -4192,6 +4201,41 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
     }
     let named = h.engine.store().thread(&checkouts[0]).unwrap();
     assert_eq!(named.branch.as_deref(), Some("fix/parser"));
+
+    let created = h.engine.handle(&Request {
+        id: "provision".into(),
+        op: "thread.provision".into(),
+        params: serde_json::json!({
+            "project_id": parent.project_id,
+            "agent_id": "fake",
+            "workspace_strategy": { "type": "worktree", "baseRef": "main", "startFromOrigin": false },
+            "title": "Investigate the parser",
+            "initial_message": "Investigate the parser\nCheck escaped delimiters.",
+            "generate_title": true,
+        }),
+    }).await.unwrap();
+    let id = ThreadId::from_raw(created["thread_id"].as_str().unwrap());
+    tokio::time::timeout(Duration::from_secs(10), driver.generating.notified())
+        .await
+        .unwrap();
+    loop {
+        if let Some(EnvEvent::ThreadUpserted { thread }) = next(&mut naming).await.env_event()
+            && thread.thread_id == id
+            && thread.title == "Generated Title"
+        {
+            break;
+        }
+    }
+    driver.release.notify_one();
+    loop {
+        if let Some(EnvEvent::ThreadUpserted { thread }) = next(&mut naming).await.env_event()
+            && thread.thread_id == id
+            && thread.worktree_setup.is_none()
+        {
+            assert_eq!(thread.title, "Generated Title");
+            break;
+        }
+    }
 }
 
 #[tokio::test]

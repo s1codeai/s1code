@@ -349,6 +349,7 @@ const MIGRATIONS: &[(i64, Step)] = &[
         ALTER TABLE turns ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0;
         CREATE INDEX turns_by_thread ON turns(thread_id);
         CREATE INDEX restart_sources ON background_losses(thread_id) WHERE restart_source IS NOT NULL;")),
+    (37, Step::Sql("ALTER TABLE threads ADD COLUMN title_renamed INTEGER NOT NULL DEFAULT 0;")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {

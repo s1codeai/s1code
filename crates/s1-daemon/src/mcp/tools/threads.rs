@@ -528,7 +528,7 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
         pending_requests,
         cx.engine.clock().now_ms(),
     );
-    thread_detail.title_regeneration = cx.engine.mcp().titles.current(&thread.thread_id);
+    thread_detail.title_regeneration = cx.engine.titles().current(&thread.thread_id);
     let mut result = ThreadRead {
         thread: thread_detail,
         recent_runs,
