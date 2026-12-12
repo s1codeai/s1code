@@ -228,9 +228,11 @@ impl Git {
         let args = ["rev-parse", "--show-toplevel"];
         let result = self.command(&args).allow_non_zero_exit().run().await;
         match result {
-            Ok(output) if output.success() => Ok(Some(PathBuf::from(
-                output.stdout_text().trim_end_matches('\n'),
-            ))),
+            Ok(output) if output.success() => {
+                canonicalize(output.stdout_text().trim_end_matches('\n'))
+                    .map(Some)
+                    .map_err(|_| git_failed(&args))
+            }
             Ok(output)
                 if output.stderr_text().lines().any(|line| {
                     line.starts_with("fatal: not a git repository")
