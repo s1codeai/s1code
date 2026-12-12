@@ -1,13 +1,14 @@
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp, joinParts, tn } from "../../i18n/format";
-import { approvals, agentOf } from "../../store/session";
+import { approvals } from "../../store/session";
 import type { ItemView, ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
+import { agentKind } from "../../shared/models";
 import { agentName } from "../../shared/names";
 import { isExpanded, toggleExpanded, toggleGroup } from "./expanded";
 import { Chevron, layoutNext } from "../../ui/motion";
@@ -34,7 +35,7 @@ const statusDots: Record<SubagentStatus, string> = {
 };
 
 function Avatar(props: { agentId: string; envId: string; status?: SubagentStatus; compact?: boolean }) {
-  const kind = () => agentOf(props.agentId, props.envId)?.kind ?? props.agentId;
+  const kind = () => agentKind(props.agentId, props.envId);
   return (
     <View class="relative shrink-0 items-center justify-center rounded-full border border-line-1 bg-background" classList={{ "size-6": !props.compact, "size-4": props.compact }}>
       <AgentLogo kind={kind()} size={props.compact ? 12 : 16} />

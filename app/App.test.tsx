@@ -281,7 +281,8 @@ test("the details card summarizes the agent crew and expands it into a tree in b
   expect(app.shows("id:crew-lead")).toBe(true);
   expect(app.texts()).toContain("Needs you");
   await app.hover("id:crew-tree >> text:Sandbox approvals");
-  await app.waitFor("text:Click to open its chat");
+  await app.waitFor("id:hint-text >> text:Sandbox approvals");
+  expect(app.layout("id:hint-text")!.height).toBeLessThanOrEqual(38);
   await app.press("id:crew-tree >> text:Sandbox approvals");
   await app.waitFor("id:side-chat");
   expect(missingKeys(app.texts())).toEqual([]);

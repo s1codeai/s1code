@@ -37,3 +37,34 @@ test("search opens a thread that has not been loaded since the reload, and keeps
   await expect(page.getByTestId("conversation")).toContainText("Short follow up");
   await expect(worked(page)).toHaveCount(2, { timeout: 20000 });
 });
+
+test("a sidebar preview fits the title and metadata in two lines and yields to row actions", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 760, height: 560 });
+  await page.goto("/");
+  await start(page, "Preview the parser output");
+  await page.getByTestId("thread-title").click({ button: "right" });
+  await page.getByTestId("thread-menu-rename").click();
+  const title = `Review the parser output for ${"unbroken".repeat(12)} and check the final result`;
+  const input = page.getByTestId("thread-title-input").locator("input");
+  await input.fill(title);
+  await input.press("Enter");
+  const row = page.getByTestId("sidebar").getByRole("button", { name: title, exact: true });
+  await row.hover();
+  const preview = page.getByText(/Fake Agent · tools/).filter({ visible: true });
+  await expect(preview).toBeVisible();
+  await expect(page.getByText(/final result$/).filter({ visible: true })).toHaveCount(0);
+  const text = page.getByTestId("hint-text");
+  await expect(text).toContainText("Review the parser output");
+  await expect(text).toContainText("…");
+  expect((await text.boundingBox())!.height).toBeLessThanOrEqual(38);
+  await page.screenshot({ path: testInfo.outputPath("sidebar.png") });
+  await row.getByTestId(/^thread-pin-/).hover();
+  await expect(page.getByText("Pin", { exact: true })).toBeVisible();
+  await expect(preview).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath("pin.png") });
+  await row.hover();
+  await expect(preview).toBeVisible();
+  await row.click({ button: "right" });
+  await expect(page.getByTestId("thread-menu-rename")).toBeVisible();
+  await expect(preview).toBeHidden();
+});

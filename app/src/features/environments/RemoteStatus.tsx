@@ -75,7 +75,7 @@ export function RemoteStatus(props: { env: EnvironmentView; compact?: boolean; t
         </If>
       </View>
     }>
-      <View class="h-[18px] min-w-0 flex-row items-center gap-1" tooltip={loud() ? <Tip label={text()} wrap placement="top" /> : undefined}>
+      <View class="h-[18px] min-w-0 flex-row items-center gap-1" tooltip={loud() ? <Tip label={text()} placement="top" /> : undefined}>
         {line()}
         <If when={retrying()} else={props.trailing}>
           <RetryCountdown retryAt={props.env.retryAt} attempt={props.env.attempt} />

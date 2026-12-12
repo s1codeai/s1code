@@ -9,6 +9,10 @@ function widthClass(): "wide" | "compact" | "narrow" {
 }
 
 export const popupMargin = () => titleBar().height;
+export const hoverMargin = () => Math.max(8, popupMargin());
+const fitHover = (size: number, preferred: number) => Math.max(0, Math.min(preferred, size - 2 * (hoverMargin() + 1)));
+export const hoverWidth = (preferred = 320) => fitHover(windowSize().width, preferred);
+export const hoverHeight = () => fitHover(windowSize().height, 440);
 
 export const isNarrow = () => widthClass() === "narrow";
 export const isCompact = () => widthClass() === "compact";

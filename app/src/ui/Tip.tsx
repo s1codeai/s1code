@@ -1,47 +1,103 @@
-import { View } from "nsh";
-import { Tooltip as BaseTooltip } from "nsh/base";
+import { cleanup, context, signal, View, type JSX, type Signal } from "nsh";
+import { HoverCard as BaseHoverCard, Tooltip as BaseTooltip } from "nsh/base";
 import { Kbd } from "./Kbd";
+import { hoverMargin, hoverWidth } from "./layout";
 import { Txt } from "./Txt";
-import { floating } from "./styles";
+import { hintSurface, type Tone } from "./styles";
 
 export type TipProps = {
   label: string;
   detail?: string;
   detailRow?: boolean;
-  wrap?: boolean;
+  suppressed?: boolean;
   shortcut?: string;
   placement?: "top" | "bottom" | "left" | "right";
 };
 
+const NestedTip = context<Signal<TipProps | null> | null>(null);
+
 export function Tip(props: TipProps) {
+  const nested = NestedTip();
+  const release = () => {
+    if (nested?.() === props) nested.set(null);
+  };
+  if (nested) cleanup(release);
+  const detail = () => props.detail !== props.label ? props.detail : undefined;
   return (
     <BaseTooltip
       placement={props.placement ?? "bottom"}
+      margin={hoverMargin()}
+      onOpenChange={({ open }) => open ? nested?.set(props) : release()}
       offset={6}
       delay={props.detailRow ? 600 : 450}
-      class={`flex-row items-center gap-3 rounded-lg ${floating} py-[5px] shadow-md duration-100`}
+      class={`flex-row items-center gap-3 rounded-lg ${hintSurface} duration-100`}
+      style={{ maxWidth: hoverWidth() }}
       classList={{
+        hidden: props.suppressed === true,
         "pl-[9px] pr-[7px]": props.shortcut !== undefined,
         "px-[9px]": props.shortcut === undefined,
-        "py-1.5": props.detail !== undefined,
-        "max-w-[272px] transition-all": props.detailRow === true,
-        "max-w-[320px]": props.wrap === true,
+        "py-[5px]": !detail(),
+        "py-1.5": !!detail(),
+        "transition-all": props.detailRow === true,
         "transition-opacity": props.detailRow !== true,
       }}
       startingClass={props.detailRow ? "opacity-0 scale-[0.98]" : "opacity-0"}
       endingClass={props.detailRow ? "opacity-0 scale-[0.98]" : "opacity-0"}
     >
-      <View class="gap-0.5" classList={{ "min-w-0 shrink": props.detailRow === true || props.wrap === true }}>
-        <Txt shrink={props.detailRow || props.wrap}>{props.label}</Txt>
-        <If when={props.detail}>
-          {(detail) => (
-            <Txt size="small" tone="3" tabular>
-              {detail()}
-            </Txt>
-          )}
-        </If>
-      </View>
-      <If when={props.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
+      <If when={!props.suppressed}>
+        <HintText label={props.label} detail={detail()} />
+        <If when={props.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
+      </If>
     </BaseTooltip>
+  );
+}
+
+export function HintText(props: { label: string; detail?: string; detailTone?: Tone; small?: boolean }) {
+  return (
+    <View testID="hint-text" class="min-w-0 shrink gap-0.5">
+      <Txt size={props.small ? "small" : "ui"} weight={props.detail ? "medium" : "normal"} lines={props.detail ? 1 : 2}>
+        {props.label}
+      </Txt>
+      <If when={props.detail}>
+        {(detail) => <Txt size="small" tone={props.detailTone ?? "2"} lines={1} tabular>{detail()}</Txt>}
+      </If>
+    </View>
+  );
+}
+
+export type HoverCardProps = {
+  open: boolean;
+  trigger: JSX.Element;
+  title: string;
+  detail?: string;
+  detailTone?: Tone;
+  compact?: boolean;
+  placement?: "left" | "right";
+  onOpenChange: (open: boolean) => void;
+};
+
+export function HoverCard(props: HoverCardProps) {
+  const nested = signal<TipProps | null>(null);
+  const popup = () => props.compact ? "rounded-lg duration-75" : "rounded-(--radius-menu) duration-100";
+  return (
+    <NestedTip.Provider value={nested}>
+      <BaseHoverCard
+        open={props.open}
+        onOpenChange={(event) => props.onOpenChange(event.open)}
+        placement={props.placement ?? "right"}
+        align={props.compact ? "center" : "start"}
+        offset={props.compact ? 6 : 10}
+        margin={hoverMargin()}
+        openDelay={props.compact ? 0 : 550}
+        closeDelay={props.compact ? 0 : 100}
+        trigger={props.trigger}
+        popupClass={nested() ? "hidden" : `${hintSurface} ${popup()} px-2.5 py-1.5 transition-opacity`}
+        popupStyle={{ maxWidth: hoverWidth() }}
+        popupStartingClass="opacity-0"
+        popupEndingClass="opacity-0"
+      >
+        <HintText label={props.title} detail={props.detail} detailTone={props.detailTone} small={props.compact} />
+      </BaseHoverCard>
+    </NestedTip.Provider>
   );
 }

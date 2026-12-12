@@ -98,8 +98,7 @@ function PullRequestPane(props: { pane: Extract<WorkbenchPane, { kind: "pr" }> }
 }
 
 function tabTip(pane: WorkbenchPane) {
-  const label = filePane(pane)?.path ?? (chatPane(pane) ? describePane(pane).label : null);
-  return label ? <Tip label={label} placement="bottom" /> : undefined;
+  return filePane(pane)?.path ?? (chatPane(pane) ? describePane(pane).label : undefined);
 }
 
 function isTerminalPane(pane: WorkbenchPane): pane is TerminalPane {

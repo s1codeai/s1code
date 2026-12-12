@@ -1,7 +1,8 @@
 import { computed, signal, token, View } from "nsh";
 import { Area, Cell, Grid, Plot, PlotAxis } from "nsh/base/plot";
 import { Txt } from "./Txt";
-import { focusRing, floating } from "./styles";
+import { hoverWidth } from "./layout";
+import { focusRing, hintSurface } from "./styles";
 import { glide } from "./motion";
 
 const agentColors = {
@@ -65,46 +66,31 @@ const plotMotion = {
 
 function PlotReading(props: { reading?: ChartReading; point?: TrendPoint; series?: TrendSeries[]; totalLabel?: string }) {
   const reading = () => props.point ?? props.reading;
-  const rows = computed(() => {
+  const largest = computed(() => {
     const point = props.point;
-    const series = props.series ?? [];
-    if (!point || series.length === 0) return [];
-    const active = series
-      .map((item, index) => {
-        const entry = point.series[index];
-        return { item, delta: entry ? entry.end - entry.start : 0, detail: entry?.detail ?? "" };
-      })
-      .filter((row) => row.delta > 0);
-    if (active.length <= 5) return active;
-    return [...active].sort((a, b) => b.delta - a.delta).slice(0, 5);
+    if (!point) return undefined;
+    return props.series?.map((item, index) => {
+      const entry = point.series[index];
+      return { item, delta: entry ? entry.end - entry.start : 0, detail: entry?.detail ?? "" };
+    }).filter((row) => row.delta > 0).sort((a, b) => b.delta - a.delta)[0];
   });
-  const showTotal = () => Boolean(props.point) && (rows().length === 0 || (props.series?.length ?? 0) > 1);
+  const total = () => largest() && (props.series?.length ?? 0) > 1;
   return (
-    <View class={`min-w-[148px] max-w-[260px] gap-0.5 rounded-lg ${floating} px-2.5 py-1.5 shadow-md`} testID="usage-chart-reading">
-      <Txt size="small" weight="medium" lines={1}>{reading()?.label ?? ""}</Txt>
-      <If when={props.point} else={<Txt size="small" tone="2" tabular lines={1}>{reading()?.detail ?? ""}</Txt>}>
-        <Each of={rows()} key={(row) => row.item.id}>
-          {(row) => (
-            <View class="flex-row items-center gap-3">
-              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                <UsageDot hue={row().item.hue} tint={row().item.tint} />
-                <Txt size="small" grow lines={1}>{row().item.label}</Txt>
-              </View>
-              <Txt size="small" tone="2" tabular lines={1}>{row().detail}</Txt>
-            </View>
-          )}
-        </Each>
-        <If when={showTotal()}>
-          <If
-            when={rows().length > 0 && props.totalLabel}
-            else={<Txt size="small" tone="2" tabular lines={1}>{props.point?.detail ?? ""}</Txt>}
-          >
-            <View class="mt-0.5 flex-row items-center gap-3 border-t border-line-1 pt-1">
-              <Txt size="small" tone="3" grow lines={1}>{props.totalLabel}</Txt>
-              <Txt size="small" weight="medium" tabular lines={1}>{props.point?.detail ?? ""}</Txt>
-            </View>
-          </If>
+    <View class={`min-w-[148px] gap-0.5 rounded-lg ${hintSurface} px-2.5 py-1.5`} style={{ maxWidth: hoverWidth() }} testID="usage-chart-reading">
+      <View class="flex-row items-center gap-3">
+        <Txt size="small" weight="medium" lines={1} shrink>{reading()?.label ?? ""}</Txt>
+        <If when={total()}>
+          <Txt size="small" tone="2" tabular lines={1}>{[props.totalLabel, reading()?.detail].join(" · ")}</Txt>
         </If>
+      </View>
+      <If when={largest()} else={<Txt size="small" tone="2" tabular lines={1}>{reading()?.detail ?? ""}</Txt>}>
+        {(row) => (
+          <View class="min-w-0 flex-row items-center gap-1.5">
+            <UsageDot hue={row().item.hue} tint={row().item.tint} />
+            <Txt size="small" lines={1} shrink>{row().item.label}</Txt>
+            <Txt size="small" tone="2" tabular lines={1}>{row().detail}</Txt>
+          </View>
+        )}
       </If>
     </View>
   );

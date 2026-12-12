@@ -1,6 +1,6 @@
-import { Overlay, signal, View, type JSX, type ViewRef } from "nsh";
+import { Overlay, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { pending } from "../lib/timers";
-import { popupMargin } from "./layout";
+import { hoverHeight, hoverMargin } from "./layout";
 import { focusRing, floating } from "./styles";
 
 export function InteractiveHoverCard(props: {
@@ -104,7 +104,7 @@ export function InteractiveHoverCard(props: {
           placement={props.placement ?? "top"}
           align="end"
           offset={5}
-          margin={Math.max(8, popupMargin())}
+          margin={hoverMargin()}
           onPressOutside={close}
           onCancel={() => {
             const restoreFocus = focusWithin || openedWithKeyboard;
@@ -116,7 +116,9 @@ export function InteractiveHoverCard(props: {
           class={`rounded-xl ${floating} shadow-lg`}
           testID={props.cardID}
         >
-          {props.children(activate, (button) => { first = button; })}
+          <Scroll class="min-h-0 min-w-0" style={{ maxHeight: hoverHeight() }}>
+            {props.children(activate, (button) => { first = button; })}
+          </Scroll>
         </Overlay>
       </If>
     </View>

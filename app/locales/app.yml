@@ -56,14 +56,6 @@ search.providerOn:
   en: "%{name} on %{env}"
   zh-CN: "%{env} 的 %{name}"
 
-sidebar.threadSource:
-  en: "%{agent} · %{env}"
-  zh-CN: "%{agent} · %{env}"
-
-sidebar.agentModel:
-  en: "%{agent} · %{model}"
-  zh-CN: "%{agent} · %{model}"
-
 sidebar.collapseChildren:
   en: "Collapse subagents"
   zh-CN: "收起子任务"
@@ -2424,6 +2416,10 @@ usage.tokensPerSecond:
   en: "%{rate} tok/s"
   zh-CN: "%{rate} tok/s"
 
+usage.window.shortFiveHour:
+  en: "5h"
+  zh-CN: "5 小时"
+
 usage.window.fiveHour:
   en: "5-hour window"
   zh-CN: "5 小时窗口"
@@ -2845,6 +2841,14 @@ history.authorDate:
 history.copySha:
   en: "Copy SHA"
   zh-CN: "复制 SHA"
+
+history.showFiles:
+  en: "Show changed files"
+  zh-CN: "显示改动的文件"
+
+history.hideFiles:
+  en: "Hide changed files"
+  zh-CN: "隐藏改动的文件"
 
 history.expandFiles:
   en: "Show changed files for %{subject}"
@@ -4740,17 +4744,17 @@ sidebar.subagentsRunning.other:
   en: "%{count} subagents running"
   zh-CN: "%{count} 个子任务运行中"
 sidebar.git.ahead.one:
-  en: "%{count} unpushed commit on %{branch}"
-  zh-CN: "%{branch} 有 %{count} 个提交未推送"
+  en: "%{count} unpushed commit"
+  zh-CN: "%{count} 个提交未推送"
 sidebar.git.ahead.other:
-  en: "%{count} unpushed commits on %{branch}"
-  zh-CN: "%{branch} 有 %{count} 个提交未推送"
+  en: "%{count} unpushed commits"
+  zh-CN: "%{count} 个提交未推送"
 sidebar.git.dirty.one:
-  en: "%{count} uncommitted file on %{branch}"
-  zh-CN: "%{branch} 有 %{count} 个文件未提交"
+  en: "%{count} uncommitted file"
+  zh-CN: "%{count} 个文件未提交"
 sidebar.git.dirty.other:
-  en: "%{count} uncommitted files on %{branch}"
-  zh-CN: "%{branch} 有 %{count} 个文件未提交"
+  en: "%{count} uncommitted files"
+  zh-CN: "%{count} 个文件未提交"
 worktree.checkedBase:
   en: "Compared with %{ref}"
   zh-CN: "与 %{ref} 对比"

@@ -25,7 +25,7 @@ export const errorStatus = (text: string | null | undefined, options: StatusOpti
 export const warningStatus = (text: string, options: StatusOptions = {}): Status => ({ tone: "warning", text, ...options });
 
 function fullText(status: Status | null | undefined): JSX.Element | undefined {
-  return status && loud[status.tone] ? <Tip label={status.text} wrap placement="top" /> : undefined;
+  return status && loud[status.tone] ? <Tip label={status.text} placement="top" /> : undefined;
 }
 
 export function StatusLine(props: {

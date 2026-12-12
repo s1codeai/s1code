@@ -1,6 +1,7 @@
 import { t } from "nsh/i18n";
-import { effortId, isEffortLevel, type EffortLevel } from "../store/models";
-import type { ModelView } from "../store/types";
+import { effortId, isEffortLevel, modelFamilyName, modelOf, modelVariant, type EffortLevel } from "../store/models";
+import { agentOf } from "../store/session";
+import type { ModelView, ThreadView } from "../store/types";
 
 const effortLabels: Record<EffortLevel, () => string> = {
   off: () => t("effort.off"),
@@ -20,6 +21,18 @@ export function effortLabel(effort: string, model?: ModelView): string {
   if (name && effortId(name) !== effort) return name;
   if (!effort || effort === "default") return t("picker.default");
   return isEffortLevel(effort) ? effortLabels[effort]() : name || effort;
+}
+
+export function agentKind(agentId: string, envId: string): string {
+  return agentOf(agentId, envId)?.kind ?? agentId;
+}
+
+export function threadModelLabel(thread: ThreadView): string {
+  const agent = agentOf(thread.agentId, thread.envId);
+  const model = modelOf(agent, thread.modelId ?? "");
+  const name = model ? modelFamilyName(model) : thread.modelId;
+  const level = (model && modelVariant(model)?.level) || thread.effort;
+  return [...new Set([agent?.name ?? thread.agentId, name, level && effortLabel(level, model)].filter(Boolean))].join(" · ");
 }
 
 export function tierLabel(id: string, name: string): string {

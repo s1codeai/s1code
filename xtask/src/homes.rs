@@ -555,12 +555,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "tooltip-primitive",
-        pattern: r"\bTooltip as BaseTooltip\b",
+        pattern: r"\b(?:Tooltip as BaseTooltip|HoverCard as BaseHoverCard|function (?:HoverCard|HintText))\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/Tip.tsx"],
-        fix: "pass `<Tip label=… />` as the element's `tooltip`",
+        fix: "use Tip or HoverCard from app/src/ui/Tip.tsx",
     },
     Home {
         name: "status-line",
@@ -601,6 +601,15 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["app/src/store/terminal.ts"],
         fix: "show terminal output through `terminalFeed(id, options)`",
+    },
+    Home {
+        name: "thread-model-display",
+        pattern: r"\bfunction (?:threadModelLabel|agentKind)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/shared/models.ts"],
+        fix: "use threadModelLabel or agentKind from shared/models.ts",
     },
     Home {
         name: "model-lookup",

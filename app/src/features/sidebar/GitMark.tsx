@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { tn } from "../../i18n/format";
+import { joinParts, tn } from "../../i18n/format";
 import { shortPath } from "../../shared/names";
 import type { PullRequestView, ThreadView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
@@ -60,15 +60,18 @@ function tone(state: GitMarkState): Tone {
   return state.kind === "setup" ? "4" : tones[state.kind]();
 }
 
-export function gitMarkLabel(thread: ThreadView, state: GitMarkState, checkout: string): string {
-  const branch = thread.gitStatus?.branch ?? thread.branch ?? "";
+export function gitMarkLabel(thread: ThreadView, state: GitMarkState, checkout: string, place: "row" | "card"): string {
+  const onBranch = (text: string) => place === "card" ? [text, checkout].join(" · ") : joinParts([checkout, text]);
   const labels: Record<GitMarkKind, () => string> = {
     setup: () => t("sidebar.git.setup"),
     problem: () => checkout,
     pr: () => t("sidebar.git.pullRequest", { number: state.pr?.number ?? 0, state: state.pr ? prState(state.pr) : "" }),
-    ahead: () => tn("sidebar.git.ahead", unpushed(thread), { branch }),
-    dirty: () => tn("sidebar.git.dirty", thread.gitStatus?.dirtyFiles ?? 0, { branch }),
-    clean: () => t("sidebar.checkoutLocation", { checkout, path: shortPath(thread.worktreePath ?? "") }),
+    ahead: () => onBranch(tn("sidebar.git.ahead", unpushed(thread))),
+    dirty: () => onBranch(tn("sidebar.git.dirty", thread.gitStatus?.dirtyFiles ?? 0)),
+    clean: () => {
+      const path = shortPath(thread.worktreePath ?? "");
+      return t("sidebar.checkoutLocation", { checkout, path: place === "card" ? path.split(/[\\/]/).slice(-3).join("/") : path });
+    },
   };
   return labels[state.kind]();
 }

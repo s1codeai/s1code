@@ -63,6 +63,14 @@ const reasons: Record<string, string> = {
   "gh-feat-pushed": "Open a PR for this branch",
 };
 
+async function openStates(locale: string) {
+  const app = await open("../App.tsx", { width: 1280, height: 2600, platform: "macos", reducedMotion: true,
+    storage: { locale, "details-card": "1", "sidebar.view": JSON.stringify({ show: "all" }) } });
+  await app.setViewport(1280, 2600);
+  await app.waitFor("id:sidebar >> text:State plain", { timeout: 20000 });
+  return app;
+}
+
 async function show(app: App, state: string) {
   const title = `State ${state}`;
   await app.press(`id:sidebar >> text:${title}`);
@@ -102,7 +110,10 @@ async function check(app: App, state: string, want: Expected) {
     expect(app.shows("id:git-action-notice")).toBe(want.notice === true);
     const row = app.layout("id:details-git-actions")!;
     const item = app.layout("id:git-action-commit-only")!;
-    expect(Math.abs(item.x - 5 - row.x)).toBeLessThanOrEqual(1);
+    const title = app.layout("id:thread-title")!;
+    const margin = 2 * title.y + title.height;
+    const right = Math.min(row.x + row.width, app.layout("id:shell")!.width - margin);
+    expect(Math.abs(item.x + item.width + 5 - right)).toBeLessThanOrEqual(1);
     expect(Math.abs(item.width + 10 - row.width)).toBeLessThanOrEqual(1);
   }
   await app.screenshot(`app/shots/git-state-${state}.png`);
@@ -113,18 +124,14 @@ async function check(app: App, state: string, want: Expected) {
 }
 
 test("every checkout state offers the git action its repository allows", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 2600, platform: "macos", reducedMotion: true,
-    storage: { locale: "en", "details-card": "1" } });
-  await app.waitFor("id:sidebar >> text:State plain", { timeout: 20000 });
+  const app = await openStates("en");
   for (const [state, want] of Object.entries(expected)) {
     await check(app, state, want);
   }
 }, 400000);
 
 test("git actions stay available and report on one line while a turn runs", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 2600, platform: "macos", reducedMotion: true,
-    storage: { locale: "en", "details-card": "1" } });
-  await app.waitFor("id:sidebar >> text:State plain", { timeout: 20000 });
+  const app = await openStates("en");
   const oneLine = () => expect(app.layout("id:details-git-actions")!.height).toBe(32);
 
   await show(app, "main-behind");
@@ -166,9 +173,7 @@ test("git actions stay available and report on one line while a turn runs", asyn
 }, 120000);
 
 test("the Chinese labels cover the same states", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 2600, platform: "macos", reducedMotion: true,
-    storage: { locale: "zh-CN", "details-card": "1" } });
-  await app.waitFor("id:sidebar >> text:State plain", { timeout: 20000 });
+  const app = await openStates("zh-CN");
   await show(app, "gh-feat-ahead");
   await settle(app, "推送并创建 PR");
   await app.screenshot("app/shots/git-state-zh-push-create-pr.png");

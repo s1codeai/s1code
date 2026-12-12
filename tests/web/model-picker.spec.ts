@@ -61,6 +61,16 @@ for (const locale of ["en", "zh-CN"]) {
       const picker = id("new-agent-menu");
       await picker.click();
       await id("new-agent-picker-fixture").click();
+      const hint = id("hint-text").filter({ visible: true });
+      await id("model-fixture").hover();
+      await expect(hint).toHaveCount(1);
+      await expect(hint).toContainText("Fixture Model");
+      await id("favorite-fixture").hover();
+      await expect(hint).toHaveCount(1);
+      await expect(hint).toHaveText(locale === "en" ? "Favorite model" : "收藏模型");
+      await page.screenshot({ path: testInfo.outputPath("favorite.png") });
+      await id("model-fixture").hover();
+      await expect(hint).toContainText("Fixture Model");
       await id("model-fixture").click();
       await expect(picker).toContainText("Fixture Model");
       await expect(id("effort-low")).toContainText(locale === "en" ? "Low" : "低");

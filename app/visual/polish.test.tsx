@@ -25,10 +25,10 @@ test("polished chat ui against an isolated daemon", async () => {
   }
   await capture(app, "01-conversation");
   await app.hover("id:nav-settings");
-  await app.wait(900);
+  await app.waitFor("id:hint-text >> text:Settings");
   await capture(app, "02-settings-tooltip");
   await app.hover("id:sidebar >> text:Explain the retry logic in the HTTP client");
-  await app.wait(300);
+  await app.waitFor("id:hint-text >> text:Explain the retry logic in the HTTP client");
   await capture(app, "03-row-hover");
   await app.rightClick("id:sidebar >> text:Explain the retry logic in the HTTP client");
   await app.wait(400);
@@ -59,8 +59,8 @@ test("polished chat ui against an isolated daemon", async () => {
   await app.hover("id:worked >> nth=0");
   await app.wait(400);
   await capture(app, "08b-worked-hover");
-  await app.hover("id:nav-rail");
-  await app.wait(500);
+  await app.hover("id:nav-rail >> role:button >> nth=0");
+  await app.waitFor("id:hint-text");
   await capture(app, "09-nav-rail-hover");
   await app.press("id:agent-menu");
   await app.wait(500);
@@ -83,14 +83,18 @@ test("polished chat ui against an isolated daemon", async () => {
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
   await app.type("id:picker-search", "delegate");
+  await app.waitFor("id:model-delegate");
   await app.press("id:model-delegate");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:picker-search", { state: "gone" });
   await app.type("id:new-input", "Delegate the review");
+  await app.waitUntil(() => app.enabled("id:new-send"));
   await app.press("id:new-send");
   await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
   await app.wait(1500);
   await capture(app, "15-subagents");
   await app.hover("id:sidebar >> text:Sandbox questions");
-  await app.wait(900);
+  await app.waitFor("id:hint-text >> text:Sandbox questions");
   await capture(app, "16-subagent-tooltip");
   await app.hover("id:sidebar >> text:Delegate the review");
   await app.wait(300);
