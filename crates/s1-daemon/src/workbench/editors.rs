@@ -324,16 +324,15 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(home.path().join("Applications/Zed.app")).unwrap();
         let bin = tempfile::tempdir().unwrap();
-        std::fs::write(bin.path().join("subl"), "").unwrap();
+        let subl = bin
+            .path()
+            .join(if cfg!(windows) { "subl.exe" } else { "subl" });
+        std::fs::write(&subl, "").unwrap();
+        std::fs::write(bin.path().join("cursor"), "").unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::write(bin.path().join("cursor"), "").unwrap();
-            std::fs::set_permissions(
-                bin.path().join("subl"),
-                std::fs::Permissions::from_mode(0o755),
-            )
-            .unwrap();
+            std::fs::set_permissions(&subl, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let path = bin.path().display().to_string();
         let locator = Locator {
