@@ -68,8 +68,16 @@ pub struct HelloParams {
     pub client_version: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeAccess {
+    pub manage_links: bool,
+    pub source_control: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HelloResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forge_access: Option<ForgeAccess>,
     #[serde(default)]
     pub capabilities: crate::remote::Capabilities,
     #[serde(default)]
@@ -628,6 +636,7 @@ op_table! {
     GitPreparePullRequestThread = "git.preparePullRequestThread": GitPreparePullRequestThreadInput => GitPreparePullRequestThreadResult;
     PullRequestStackGet = "pullRequests.stack": PullRequestRef => Option<PullRequestStack>;
     ThreadLinkPullRequest = "thread.pull_request.link": ThreadLinkPullRequestParams => Empty;
+    ThreadWatchPullRequest = "thread.pull_request.watch": crate::pull_request::ThreadWatchPullRequestParams => Empty;
     ThreadUnlinkPullRequest = "thread.pull_request.unlink": ThreadUnlinkPullRequestParams => Empty;
     PullRequestPanelGet = "pull_request.panel": PullRequestPanelRequest => Box<PullRequestPanel>;
     PullRequestPanelAct = "pull_request.act": PullRequestPanelActionRequest => PullRequestPanelActionResult;
@@ -635,6 +644,7 @@ op_table! {
     PullRequestStackRebase = "pull_request.stack_rebase": PullRequestStackRebaseRequest => u32;
     ThreadLinkIssue = "thread.issue.link": crate::issue::LinkThreadIssueParams => Empty;
     ThreadUnlinkIssue = "thread.issue.unlink": crate::issue::ThreadIssueRef => Empty;
+    IssueCommentsGet = "sourceControl.issue.comments": crate::issue::IssueCommentsRequest => crate::issue::IssueCommentsPage;
     ThreadIssueGet = "thread.issue.get": crate::issue::ThreadIssueRef => Box<crate::issue::IssueDetail>;
     ThreadIssueSetState = "thread.issue.set_state": crate::issue::SetThreadIssueStateParams => Empty;
 

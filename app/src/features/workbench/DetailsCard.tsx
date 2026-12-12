@@ -2,7 +2,7 @@ import { floating } from "../../ui/styles";
 import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
-import { environmentOf, isOnline, LOCAL, projectOf, rootOf } from "../../store/session";
+import { threadKey, environmentOf, isOnline, LOCAL, projectOf, rootOf } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { canOpenEditor, editorChoicesFor, editorLabel, loadEditors, openInEditor, opensLocally, preferredEditorFor } from "./editors";
@@ -17,6 +17,7 @@ import { EnvIndicator } from "../../shared/EnvIndicator";
 import { copyText, reveal } from "../../shared/feedback";
 import { environmentName, shortPath, shortRef, workspaceName } from "../../shared/names";
 import { detailsRowVisible, resetDetailsRows, setDetailsRowVisible, type DetailsRow } from "../../shared/layout";
+import { persisted, strings } from "../../lib/persisted";
 import { openWorkbench } from "../../shared/panes";
 import { summaryOf } from "./git";
 import { requestDiffScope } from "./diff";
@@ -286,6 +287,36 @@ function RowsMenu() {
   );
 }
 
+const expandedLinks = persisted<string[]>("details-expanded-links", [], strings);
+
+function LinkRows(props: { thread: ThreadView; kind: "pr" | "issues" }) {
+  const key = () => `${threadKey(props.thread)}/${props.kind}`;
+  const expanded = () => expandedLinks().includes(key());
+  const count = () => props.kind === "pr" ? props.thread.pullRequests.length : props.thread.issues.length;
+  const limit = () => expanded() ? count() : 1;
+  function toggle() {
+    const id = key();
+    expandedLinks.update((ids) => ids.includes(id) ? ids.filter((value) => value !== id) : [...ids.slice(-99), id]);
+  }
+  return (
+    <>
+      <If when={props.kind === "pr"} else={
+        <Each of={props.thread.issues.slice(0, limit())} key={(link) => link.url}>
+          {(link) => <IssueDetailsRow thread={props.thread} issue={link()} />}
+        </Each>
+      }>
+        <Each of={props.thread.pullRequests.slice(0, limit())} key={(link) => `${key()}/${link.url}`}>
+          {(link) => <PullRequestDetailsRow thread={props.thread} pr={link()} />}
+        </Each>
+      </If>
+      <If when={count() > 1}>
+        <DetailRow icon={expanded() ? "chevron-down" : "chevron-right"} testID={`details-more-${props.kind}`}
+          label={expanded() ? t("sidebar.less") : t("details.showMoreLinks", { count: count() - 1 })} onPress={toggle} />
+      </If>
+    </>
+  );
+}
+
 export function DetailsCard(props: { maxHeight: number }) {
   return (
     <If when={currentThread()}>
@@ -306,13 +337,11 @@ export function DetailsCard(props: { maxHeight: number }) {
                 <If when={detailsRowVisible("branch")}>
                   <CheckoutRow thread={thread()} />
                 </If>
-                <If when={detailsRowVisible("pr") ? thread().pullRequests[0] : null}>
-                  {(pr) => <PullRequestDetailsRow thread={thread()} pr={pr()} />}
+                <If when={detailsRowVisible("pr")}>
+                  <LinkRows thread={thread()} kind="pr" />
                 </If>
                 <If when={detailsRowVisible("issues")}>
-                  <Each of={thread().issues} key={(link) => link.url}>
-                    {(link) => <IssueDetailsRow thread={thread()} issue={link()} />}
-                  </Each>
+                  <LinkRows thread={thread()} kind="issues" />
                 </If>
                 <If when={detailsRowVisible("git")}>
                   <GitActions thread={thread()} />

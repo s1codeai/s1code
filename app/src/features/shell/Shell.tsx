@@ -45,6 +45,7 @@ import {
   activeWorkbenchPane,
   reopenClosedPane,
   restoreWorkbenchForThread,
+  workbenchOwner,
   toggleWorkbench,
   toggleWorkbenchMaximized,
   toggleWorkbenchPane,
@@ -111,7 +112,7 @@ export function Shell() {
   trackGit();
   trackAutoPull();
   trackContext();
-  watch(currentThreadId, restoreWorkbenchForThread);
+  watch(workbenchOwner, restoreWorkbenchForThread);
   trackFirstRun();
   watch(() => localOnline() || (catalogReady() && !localEnvironmentEnabled()), (ready) => {
     if (ready) void refreshAccount();

@@ -2906,6 +2906,22 @@ workbench.pr:
   en: "Pull request"
   zh-CN: "PR"
 
+workbench.linked:
+  en: "Linked items"
+  zh-CN: "关联项"
+
+workbench.linkedOffline:
+  en: "Reconnect to refresh or manage linked items."
+  zh-CN: "重新连接后可刷新或管理关联项。"
+
+workbench.linkedEmpty:
+  en: "No pull requests or issues linked to this chat."
+  zh-CN: "此对话还没有关联拉取请求或议题。"
+
+details.showMoreLinks:
+  en: "Show %{count} more"
+  zh-CN: "再显示 %{count} 项"
+
 workbench.sideChat:
   en: "Side chat"
   zh-CN: "侧聊"
@@ -7402,9 +7418,37 @@ settings.sourceControl.loginHint:
   en: "Run gh auth login to sign in to GitHub CLI"
   zh-CN: "运行 gh auth login 登录 GitHub CLI"
 
+pr.watch:
+  en: "Watch checks and reviews"
+  zh-CN: "监听检查和评审"
+
+pr.stopWatch:
+  en: "Stop watching this PR"
+  zh-CN: "停止监听此拉取请求"
+
+pr.noReviewDecision:
+  en: "No review decision"
+  zh-CN: "暂无评审结论"
+
+pr.reviewRequired:
+  en: "Review required"
+  zh-CN: "待评审"
+
+pr.stackPosition:
+  en: "Stack · layer %{position}"
+  zh-CN: "原生栈 · 第 %{position} 层"
+
+pr.chainPosition:
+  en: "Branch chain · layer %{position}"
+  zh-CN: "分支链 · 第 %{position} 层"
+
 pr.manage:
   en: "Manage linked pull requests"
   zh-CN: "管理关联拉取请求"
+pr.linkedSummary:
+  en: "%{open} open · %{count} linked"
+  zh-CN: "%{open} 个打开 · %{count} 个已关联"
+
 pr.chipCount:
   en: "%{count} PRs"
   zh-CN: "%{count} 个拉取请求"
@@ -7769,6 +7813,22 @@ issue.manage:
   en: "Manage linked issues"
   zh-CN: "管理关联议题"
 
+issue.reference:
+  en: "%{reference} · %{state}"
+  zh-CN: "%{reference} · %{state}"
+
+issue.offline:
+  en: "Reconnect to view this issue."
+  zh-CN: "重新连接后可查看此议题。"
+
+issue.refresh:
+  en: "Refresh issue"
+  zh-CN: "刷新议题"
+
+issue.copyLink:
+  en: "Copy issue link"
+  zh-CN: "复制议题链接"
+
 issue.options:
   en: "Issue options"
   zh-CN: "议题选项"
@@ -7827,6 +7887,26 @@ issue.labels:
 issue.linkedPullRequests:
   en: "Linked pull requests"
   zh-CN: "关联的拉取请求"
+
+issue.commentCount.one:
+  en: "%{count} comment"
+  zh-CN: "%{count} 条评论"
+
+issue.commentCount.other:
+  en: "%{count} comments"
+  zh-CN: "%{count} 条评论"
+
+issue.loadOlder:
+  en: "Load older comments"
+  zh-CN: "加载更早的评论"
+
+issue.closing:
+  en: "Closes this issue"
+  zh-CN: "合并后关闭议题"
+
+issue.mentioned:
+  en: "Mentions this issue"
+  zh-CN: "提及此议题"
 
 issue.comments:
   en: "Comments"
@@ -8055,6 +8135,10 @@ forge.retry:
 forge.refresh:
   en: "Refresh results"
   zh-CN: "刷新结果"
+
+forge.retryMore:
+  en: "Retry loading more"
+  zh-CN: "重试加载下一页"
 
 forge.more:
   en: "Load more"

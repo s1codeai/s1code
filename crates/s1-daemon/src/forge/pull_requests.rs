@@ -37,7 +37,7 @@ const BRANCH_QUERY: &str =
     "query PullRequestsByHead($owner: String!, $name: String!, $head: String!) {
   repository(owner: $owner, name: $name) {
     pullRequests(first: 20, headRefName: $head, orderBy: {field: UPDATED_AT, direction: DESC}) {
-      nodes { number title url state isDraft baseRefName headRefName updatedAt }
+      nodes { number title url state isDraft isCrossRepository baseRefName headRefName updatedAt }
     }
   }
 }";
@@ -684,11 +684,10 @@ impl Forge {
         let Some(repository) = answer.repository else {
             return Ok(None);
         };
-        let mut nodes = repository
-            .pull_requests
-            .nodes
-            .into_iter()
-            .filter(|node| node.head_ref_name == branch);
+        let mut nodes =
+            repository.pull_requests.nodes.into_iter().filter(|node| {
+                node.head_ref_name == branch && node.is_cross_repository == Some(false)
+            });
         let first = nodes.next();
         let selected = match first {
             Some(node) if matches!(node.state, State::Open) => Some(node),

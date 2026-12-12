@@ -176,6 +176,11 @@ pub fn environment_list() -> Vec<EnvironmentView> {
             view.restore_error = s.restore_error;
             if let Some(hello) = &s.primary {
                 let local = s.slots.get(LOCAL);
+                if let Some(access) = hello.forge_access {
+                    view.manage_links = access.manage_links;
+                    view.source_control_write = access.source_control;
+                    view.watch_pull_requests = access.manage_links;
+                }
                 view.advertised_label = hello.daemon_name.clone();
                 view.label = hello.daemon_name.clone();
                 if local.is_some_and(|live| live.link == s1_client_core::Link::Online) {

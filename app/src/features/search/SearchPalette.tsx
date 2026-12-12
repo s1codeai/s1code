@@ -9,7 +9,7 @@ import { openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from ".
 import { openWorkbench, toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, isComposingNew, newThreadProject, preferredGroupProject, startNewThread, startNewThreadHere } from "../../store/selection";
-import { LOCAL, agentsIn, environmentOf, environments, isLive, projectGroups, projectOf, source, threads } from "../../store/session";
+import { LOCAL, agentsIn, environmentOf, environments, isLive, projectGroups, projectOf, source, threadKey, threads } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
@@ -57,9 +57,13 @@ export function toggleSearch() {
 
 function chatCommands(): PaletteCommand[] {
   return threads().filter((thread) => thread.creationSource !== "sideChat").map((thread) => ({
-    id: `thread:${thread.threadId}`,
+    id: `thread:${threadKey(thread)}`,
     label: threadTitle(thread),
-    keywords: [agentName(thread.agentId, thread.envId), workspaceName(projectOf(thread))],
+    keywords: [
+      agentName(thread.agentId, thread.envId), workspaceName(projectOf(thread)),
+      ...thread.pullRequests.flatMap((pr) => [pr.repository, `#${pr.number}`, `${pr.repository}#${pr.number}`, pr.url]),
+      ...thread.issues.flatMap((issue) => [issue.key.scope, issue.displayKey, `${issue.key.scope}${issue.displayKey}`, issue.url]),
+    ],
     group: t("search.chats"),
     icon: "chat",
     thread,

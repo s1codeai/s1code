@@ -130,6 +130,7 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
         SourceControlFailureReason::Unauthenticated
     );
     stored["values"]["catalog_failures"] = json!({});
+    stored["values"]["pull_search_limit"] = json!(10);
     fs::write(&state, serde_json::to_vec(&stored).unwrap()).unwrap();
     let retry = list(&engine, input.clone(), None).await;
     assert_eq!(retry.entries.len(), 2);

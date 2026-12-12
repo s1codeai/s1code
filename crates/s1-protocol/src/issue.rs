@@ -112,5 +112,26 @@ pub struct IssueDetail {
     pub body: String,
     pub comments: Vec<IssueComment>,
     pub comments_truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comments_cursor: Option<String>,
     pub linked_pull_requests: Vec<IssuePullRequest>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum IssueCommentsTarget {
+    Thread(ThreadIssueRef),
+    Project(crate::forge_list::ForgeListTarget),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueCommentsRequest {
+    pub target: IssueCommentsTarget,
+    pub cursor: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueCommentsPage {
+    pub comments: Vec<IssueComment>,
+    pub next_cursor: Option<String>,
 }

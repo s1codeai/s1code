@@ -35,9 +35,37 @@ if sys.argv[3].endswith("/github-app-sign-in.test.tsx"):
     state["values"]["device_flow"] = {"mode": "authorization_pending"}
     path.write_text(json.dumps(state))
     sys.exit()
-if sys.argv[3].endswith(("/issue-links.test.tsx", "/git-pr.test.tsx", "/project-repository.test.tsx")):
+if sys.argv[3].endswith(("/git-pr.test.tsx", "/project-repository.test.tsx")):
     sys.exit()
-repository = runpy.run_path(sys.argv[1])["Repository"](state["values"])
+github = runpy.run_path(sys.argv[1])
+if sys.argv[3].endswith(("/issue-links.test.tsx", "/forge-lists.test.tsx")):
+    issue = github["issue"]()
+    comment = {"id": "new", "body": "Latest observation", "createdAt": "2026-07-02T00:00:00Z"}
+    older = comment | {"id": "old", "body": "Original report"}
+    issue["comments"] = {"totalCount": 2, "nodes": [comment], "pageInfo": {"hasPreviousPage": True, "startCursor": "new"}}
+    issue["olderComments"] = {"new": github["connection"]([older, comment])}
+    issue["assignees"] = github["connection"]([github["actor"]("s1-reviewer")])
+    closing = {"url": "https://github.com/s1-test/demo/pull/1", "title": "Repair parser", "state": "OPEN"}
+    issue["closedByPullRequestsReferences"] = github["connection"]([closing])
+    issue["timelineItems"] = github["connection"]([{"source": {
+        "__typename": "PullRequest", "url": "https://github.com/s1-test/demo/pull/8",
+        "title": "Parser notes", "state": "MERGED",
+    }}])
+    state["values"]["issues"] = {"2": issue}
+    if sys.argv[3].endswith("/issue-links.test.tsx"):
+        state["values"]["exercise_issue_retry"] = True
+        state["values"]["issues"]["9"] = github["issue"]() | {
+            "id": "I_9", "number": 9, "title": "Release checklist", "body": "",
+            "url": "https://github.com/s1-test/demo/issues/9", "updatedAt": "2026-07-03T00:00:00Z",
+        }
+        for number in range(10, 64):
+            state["values"]["issues"][str(number)] = github["issue"]() | {
+                "id": f"I_{number}", "number": number, "title": f"Parser fixture {number}",
+                "url": f"https://github.com/s1-test/demo/issues/{number}", "updatedAt": "2026-07-02T00:00:00Z",
+            }
+        path.write_text(json.dumps(state))
+        sys.exit()
+repository = github["Repository"](state["values"])
 panel = sys.argv[3].endswith(("/pr-panel.test.tsx", "/forge-lists.test.tsx"))
 checkout = sys.argv[3].endswith("/pr-thread.test.tsx")
 stack = sys.argv[3].endswith("/pr-stack.test.tsx")
@@ -56,6 +84,14 @@ if panel or stack:
 if row:
     repository.set_check("failure")
 if stack:
+    state["values"]["review_decision"] = "APPROVED"
+    state["values"]["issues"] = {
+        str(number): github["issue"]() | {
+            "id": f"I_{number}", "number": number, "title": title,
+            "url": f"https://github.com/s1-test/demo/issues/{number}",
+        }
+        for number, title in [(3, "Reject empty keys"), (4, "Preserve escaped delimiters")]
+    }
     pull["base"]["ref"] = "review/tokens"
     state["values"]["stacks"] = [{
         "id": 4, "number": 4, "url": "https://api.github.com/repos/s1-test/demo/stacks/4",

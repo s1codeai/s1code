@@ -47,6 +47,7 @@ test("mark ready and merge only after the second click", async () => {
   await app.waitFor("text:Confirm merge");
   await app.press("id:pr-merge");
   await app.waitFor("text:Merged");
+  await app.waitFor("id:tab-pr >> id:tab-pr-merged");
   await app.waitFor("id:pr-merge", { state: "gone" });
   await app.waitFor("id:details-pr-action", { state: "gone" });
   expectPullRequestRowInPlace(app);

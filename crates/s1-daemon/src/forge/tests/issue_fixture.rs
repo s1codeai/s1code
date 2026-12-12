@@ -26,6 +26,24 @@ async fn issue_status_preview_falls_back_only_when_github_refuses_the_fields() {
     let (_, found) = forge.issue_detail(&issue).await.unwrap();
     assert_eq!(found.summary.state.name, "In progress");
     assert_eq!(found.states.len(), 1);
+    seed(&|data| {
+        data["values"]["issues"]["2"]["comments"] = json!({
+            "nodes": [{"id":"C2", "body":"Latest","createdAt":"2026-07-03T00:00:00Z"}],
+            "totalCount": 2, "pageInfo":{"hasPreviousPage":true,"startCursor":"newest"}
+        });
+        data["routes"]["POST /graphql IssueComments"] = json!({"status":200,
+        "body":{"data":{"repository":{"issue":{"comments":{
+            "nodes":[{"id":"C1","body":"Earlier","createdAt":"2026-07-02T00:00:00Z"}],
+            "pageInfo":{"hasPreviousPage":false}
+        }}}}}});
+    });
+    let (_, detail) = forge.issue_detail(&issue).await.unwrap();
+    assert_eq!(detail.summary.comment_count, 2);
+    let cursor = detail.comments_cursor.unwrap();
+    assert_eq!(cursor, "newest");
+    let older = forge.issue_comments(&issue, &cursor).await.unwrap();
+    assert_eq!(older.comments[0].body, "Earlier");
+    assert!(older.next_cursor.is_none());
 
     seed(&|data| {
         data["values"]["issues"]["2"]

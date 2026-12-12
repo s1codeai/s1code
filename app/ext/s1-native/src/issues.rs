@@ -1,10 +1,12 @@
 use nsh_core::prelude::*;
 use s1_protocol::issue::{
-    IssueComment, IssueDetail, IssuePullRequest, IssueState, LinkThreadIssueParams,
-    SetThreadIssueStateParams, ThreadIssueKey, ThreadIssueLink, ThreadIssueRef,
+    IssueComment, IssueCommentsRequest, IssueCommentsTarget, IssueDetail, IssuePullRequest,
+    IssueState, LinkThreadIssueParams, SetThreadIssueStateParams, ThreadIssueKey, ThreadIssueLink,
+    ThreadIssueRef,
 };
 use s1_protocol::ops::{
-    Empty, ThreadIssueGet, ThreadIssueSetState, ThreadLinkIssue, ThreadUnlinkIssue,
+    Empty, IssueCommentsGet, ThreadIssueGet, ThreadIssueSetState, ThreadLinkIssue,
+    ThreadUnlinkIssue,
 };
 use s1_protocol::source_control::SourceControlProviderKind;
 
@@ -66,9 +68,11 @@ view_from!(IssueComment => IssueCommentView { id, author, body });
 pub struct IssuePullRequestView {
     pub url: String,
     pub title: String,
+    pub state: crate::codes::PullRequestState,
+    pub closes_issue: bool,
 }
 
-view_from!(IssuePullRequest => IssuePullRequestView { url, title });
+view_from!(IssuePullRequest => IssuePullRequestView { url, title, state, closes_issue });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct IssueDetailView {
@@ -82,6 +86,8 @@ pub struct IssueDetailView {
     pub body: String,
     pub comments: Vec<IssueCommentView>,
     pub comments_truncated: bool,
+    pub comment_count: u32,
+    pub comments_cursor: Option<String>,
     pub linked_pull_requests: Vec<IssuePullRequestView>,
 }
 
@@ -98,6 +104,8 @@ impl From<IssueDetail> for IssueDetailView {
             body: detail.body,
             comments: detail.comments.bridge(),
             comments_truncated: detail.comments_truncated,
+            comment_count: detail.summary.comment_count,
+            comments_cursor: detail.comments_cursor,
             linked_pull_requests: detail.linked_pull_requests.bridge(),
         }
     }
@@ -166,6 +174,46 @@ pub async fn load(env_id: &str, thread_id: String, key: IssueKeyView) -> IssueLo
             error: Some(error.into()),
         },
     }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct IssueCommentsLoad {
+    pub comments: Vec<IssueCommentView>,
+    pub next_cursor: Option<String>,
+    pub error: Option<IssueFailure>,
+}
+
+pub async fn comments(
+    env_id: &str,
+    target: IssueCommentsTarget,
+    cursor: String,
+) -> IssueCommentsLoad {
+    match rpc::call::<IssueCommentsGet>(env_id, &IssueCommentsRequest { target, cursor }).await {
+        Ok(page) => IssueCommentsLoad {
+            comments: page.comments.bridge(),
+            next_cursor: page.next_cursor,
+            error: None,
+        },
+        Err(error) => IssueCommentsLoad {
+            comments: Vec::new(),
+            next_cursor: None,
+            error: Some(error.into()),
+        },
+    }
+}
+
+pub async fn thread_comments(
+    env_id: &str,
+    thread_id: String,
+    key: IssueKeyView,
+    cursor: String,
+) -> IssueCommentsLoad {
+    comments(
+        env_id,
+        IssueCommentsTarget::Thread(key.target(thread_id)),
+        cursor,
+    )
+    .await
 }
 
 pub async fn link(env_id: &str, thread_id: String, url: String) -> IssueActionResult {

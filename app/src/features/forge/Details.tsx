@@ -1,17 +1,18 @@
 import { computed, openUrl, resource, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { linkedForgeThreads, loadForgeIssue, loadForgePullRequest } from "../../store/forge";
+import { linkedForgeThreads, loadForgeIssue, loadForgeIssueComments, loadForgePullRequest } from "../../store/forge";
 import { openIssue, openPullRequest } from "../../shared/panes";
 import { openThread, startNewThreadFromIssue } from "../../store/selection";
-import { allThreads, isOnline, threadOf, workspacesIn } from "../../store/session";
-import type { ForgeEntryView, ForgeListKind, PullRequestChecksState, PullRequestPanelTab } from "../../store/types";
+import { allThreads, environments, isOnline, threadOf, workspacesIn } from "../../store/session";
+import type { ForgeEntryView, ForgeListKind, ForgeThreadView, PullRequestChecksState, PullRequestPanelTab } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { Txt } from "../../ui/Txt";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { issueError } from "../thread/Issues";
-import { IssueBody } from "../workbench/IssuePanel";
+import { IssueBody, IssueRefreshFailure, issueStateName, useIssueRead } from "../workbench/IssuePanel";
 import { checksStateLabel, PullRequestPanelContent, pullRequestPanelTabLabel, pullRequestPanelTabs } from "../workbench/PullRequestPanel";
+import { machineLabel } from "./preferences";
 import { ForgePopup } from "./Controls";
 
 const checkIcons = { passing: "check-circle", failing: "alert-circle", pending: "pending" } as const;
@@ -56,21 +57,22 @@ function DetailActions(props: { row: ForgeEntryView; kind: ForgeListKind }) {
   const project = () => workspacesIn(props.row.target.envId).find((project) => project.projectId === props.row.target.projectId);
   const linked = computed(() => {
     allThreads();
+    environments();
     return linkedForgeThreads(props.kind, props.row.target);
   });
-  function openLinked(id: string) {
-    const thread = threadOf(id, props.row.target.envId);
-    if (!thread) return;
-    openThread(id, thread.envId);
+  function openLinked(link: ForgeThreadView) {
+    const thread = threadOf(link.id, link.envId);
+    if (!thread || thread.archived) return;
     if (props.kind === "pullRequests") {
-      const pr = thread.pullRequests.find((link) => link.url.toLowerCase() === props.row.url.toLowerCase());
-      if (pr) openPullRequest(thread, pr);
+      const pr = thread.pullRequests.find((item) => item.url === link.url);
+      if (!pr) return;
+      openThread(link.id, link.envId);
+      openPullRequest(thread, pr);
     } else {
-      const issue = thread.issues.find((link) => link.url.toLowerCase() === props.row.url.toLowerCase()
-        || (link.key.host === props.row.target.host
-          && link.key.scope.toLowerCase() === props.row.target.repository.toLowerCase()
-          && link.key.key === String(props.row.target.number)));
-      if (issue) openIssue(thread, issue);
+      const issue = thread.issues.find((item) => item.url === link.url);
+      if (!issue) return;
+      openThread(link.id, link.envId);
+      openIssue(thread, issue);
     }
   }
   function start() {
@@ -81,9 +83,9 @@ function DetailActions(props: { row: ForgeEntryView; kind: ForgeListKind }) {
   }
   return (
     <View class="flex-row flex-wrap gap-1">
-      <Each of={linked()} key={(thread) => thread.id}>
-        {(thread) => <Button label={t("forge.openThread", { title: thread().title })} icon="chat" wrap
-          testID="forge-open-thread" variant="outline" onPress={() => openLinked(thread().id)} />}
+      <Each of={linked()} key={(thread) => `${thread.envId}/${thread.id}`}>
+        {(thread) => <Button label={t("forge.openThread", { title: [thread().title, machineLabel(thread().envId)].filter(Boolean).join(" · ") })} icon="chat" wrap
+          testID="forge-open-thread" variant="outline" onPress={() => openLinked(thread())} />}
       </Each>
       <Button label={t("forge.startThread")} icon="new-chat" variant="outline" testID="forge-start-thread"
         disabled={!canOpenPullRequestThread(project())} onPress={start} />
@@ -134,20 +136,31 @@ function PullDetail(props: { row: ForgeEntryView }) {
 
 function IssueDetail(props: { row: ForgeEntryView }) {
   const online = () => isOnline(props.row.target.envId);
-  const data = resource(() => online() ? props.row.target : null, (target) => loadForgeIssue(target));
+  const key = computed(() => online() ? JSON.stringify(props.row.target) : null);
+  const data = useIssueRead(key, () => loadForgeIssue(props.row.target));
   const unavailable = () => {
-    if (!online()) return t("pr.offline");
-    const error = data()?.error;
+    if (!online()) return t("issue.offline");
+    const error = data.failure();
     return error ? issueError(error) : t("issue.loading");
   };
   return (
-    <If when={data()?.detail} else={
+    <If when={data.detail()} else={
       <View class="min-h-0 items-start gap-2 px-4 py-3">
         <Txt tone="3" size="small">{unavailable()}</Txt>
         <If when={!data.loading() && online()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
       </View>
     }>
-      {(detail) => <IssueBody detail={detail()} />}
+      {(detail) => (
+        <>
+          <View class="min-w-0 flex-row items-center gap-2 px-4 pt-2">
+            <Txt grow shrink lines={1} size="small" tone="3">{issueStateName(detail().state)}</Txt>
+            <IconButton icon="refresh" label={t("issue.refresh")} testID="forge-issue-refresh"
+              disabled={!online() || data.loading()} onPress={() => data.refetch()} />
+          </View>
+          <If when={data.failure()}>{(reason) => <IssueRefreshFailure reason={reason()} />}</If>
+          <IssueBody detail={detail()} refreshing={data.loading()} loadOlder={(cursor) => loadForgeIssueComments(props.row.target, cursor)} />
+        </>
+      )}
     </If>
   );
 }

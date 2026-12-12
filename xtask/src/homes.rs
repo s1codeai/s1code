@@ -291,6 +291,15 @@ const HOMES: &[Home] = &[
         fix: "use diffColors from `app/src/ui/PatchView.tsx`",
     },
     Home {
+        name: "git-fetch-remote-urls",
+        pattern: r#"\.\s*(?:strip_suffix|r?split_once)\s*\(\s*" \(fetch\)""#,
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/git/repository_identity.rs"],
+        fix: "parse git remote -v with repository_identity::fetch_remote_urls so partial clone filters are accepted",
+    },
+    Home {
         name: "git-process",
         pattern: r#"\bCommand\s*::\s*new\s*\(\s*"(?:git|gh)"\s*\)"#,
         scan: &["crates/s1-daemon/src"],

@@ -123,6 +123,7 @@ fn source_control_access(op: &str) -> Option<Access> {
         | PullRequestPanelGet::NAME
         | PullRequestPanelStackGet::NAME
         | ThreadIssueGet::NAME
+        | IssueCommentsGet::NAME
         | ForgeList::NAME
         | ForgePullRequestGet::NAME
         | ForgeIssueGet::NAME
@@ -133,6 +134,7 @@ fn source_control_access(op: &str) -> Option<Access> {
         ProjectCreateNew::NAME
         | ThreadLinkPullRequest::NAME
         | ThreadUnlinkPullRequest::NAME
+        | ThreadWatchPullRequest::NAME
         | ThreadLinkIssue::NAME
         | ThreadUnlinkIssue::NAME => Access::Scope(Operate),
         SourceControlSignInStart::NAME
@@ -216,6 +218,8 @@ mod tests {
     fn shell_reads_file_reads_terminal_observation_and_mutations_have_distinct_authority() {
         for (op, expected) in [
             (GitSummaryGet::NAME, Scope::Read),
+            (IssueCommentsGet::NAME, Scope::Read),
+            (ThreadWatchPullRequest::NAME, Scope::Operate),
             (AgentUpdate::NAME, Scope::Providers),
             (DaemonReleaseGet::NAME, Scope::Diagnostics),
             (DaemonUpdate::NAME, Scope::Maintain),

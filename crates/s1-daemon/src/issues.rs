@@ -2,7 +2,8 @@ use std::path::Path;
 
 use s1_protocol::issue::tools::{IssueTargetInput, IssueToolIdentity};
 use s1_protocol::issue::{
-    IssueDetail, LinkThreadIssueParams, SetThreadIssueStateParams, ThreadIssueKey, ThreadIssueLink,
+    IssueCommentsPage, IssueCommentsRequest, IssueCommentsTarget, IssueDetail,
+    LinkThreadIssueParams, SetThreadIssueStateParams, ThreadIssueKey, ThreadIssueLink,
     ThreadIssueLinkSource, ThreadIssueRef,
 };
 use s1_protocol::{ErrorCode, ProjectId, RpcError, ThreadId};
@@ -328,6 +329,28 @@ impl Engine {
         issue.checked_url(&url)?;
         detail.can_set_state &= issue.writable;
         Ok(Box::new(detail))
+    }
+
+    pub(crate) async fn issue_comments(
+        &self,
+        request: IssueCommentsRequest,
+    ) -> Result<IssueCommentsPage, RpcError> {
+        if request.cursor.trim().is_empty() || request.cursor.len() > 4096 {
+            return Err(ErrorCode::InvalidParams.into());
+        }
+        let location = match request.target {
+            IssueCommentsTarget::Thread(target) => {
+                self.linked_issue(&target, false).await?.location
+            }
+            IssueCommentsTarget::Project(target) => IssueLocation {
+                repo: self.forge_list_repository(&target).await?,
+                number: target.number,
+            },
+        };
+        self.forge()
+            .issue_comments(&location, &request.cursor)
+            .await
+            .map_err(|error| error.rpc("issue"))
     }
 
     pub(crate) async fn set_thread_issue_state(

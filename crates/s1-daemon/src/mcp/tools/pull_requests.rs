@@ -8,10 +8,10 @@ use s1_protocol::pull_request::{
 use s1_protocol::{ThreadId, model::ThreadSummary};
 
 use super::{CallError, Context, FailureCode, ToolError, ToolResult};
+use crate::forge::Error;
 use crate::forge::pull_requests::{
     MergeOptions, Repository, StackError, custom_identity, parse_identity,
 };
-use crate::forge::{Error, Priority};
 use crate::mcp::error::{FailureTag, ensure_local};
 
 const CHILD_REPORT: &str =
@@ -635,20 +635,7 @@ pub async fn watch(
     let read = if active {
         None
     } else {
-        let repo =
-            Repository::new(&identity.key.host, &identity.key.repository).ok_or_else(|| {
-                ToolError::invalid("This pull request identifies an invalid GitHub repository.")
-            })?;
-        match cx
-            .engine
-            .forge()
-            .watch_observation(&repo, identity.key.number, Priority::Interactive)
-            .await
-        {
-            Ok(read) => Some(read),
-            Err(Error::RateLimited { .. } | Error::Unreachable) => None,
-            Err(error) => return Err(failure(error)),
-        }
+        cx.engine.watch_baseline(&identity).await.map_err(failure)?
     };
     Ok(cx.engine.set_pull_request_watch(
         &thread.thread_id,

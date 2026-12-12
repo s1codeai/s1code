@@ -34,7 +34,7 @@ use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
 use crate::codes::{UpdateChannel, UpdateSelection};
 use crate::forge_list::{self, ForgeListOptions, ForgeListView, ForgeTargetView, ForgeThreadView};
 use crate::git_history::{self, GitHistoryView, HistoryLanesView};
-use crate::issues::{self, IssueActionResult, IssueKeyView, IssueLoad};
+use crate::issues::{self, IssueActionResult, IssueCommentsLoad, IssueKeyView, IssueLoad};
 use crate::live::browser_host::BrowserRequest;
 use crate::live::remote::{IncomingPairing, PairingPreview};
 use crate::pr_panel::{
@@ -1411,6 +1411,31 @@ impl Client {
 
     pub async fn issue_detail(env_id: String, thread_id: String, key: IssueKeyView) -> IssueLoad {
         issues::load(&env_id, thread_id, key).await
+    }
+
+    pub async fn issue_comments(
+        env_id: String,
+        thread_id: String,
+        key: IssueKeyView,
+        cursor: String,
+    ) -> IssueCommentsLoad {
+        issues::thread_comments(&env_id, thread_id, key, cursor).await
+    }
+
+    pub async fn forge_issue_comments(
+        target: ForgeTargetView,
+        cursor: String,
+    ) -> IssueCommentsLoad {
+        forge_list::issue_comments(target, cursor).await
+    }
+
+    pub async fn watch_pull_request(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+        watching: bool,
+    ) -> ActionResult {
+        pr_panel::watch(&env_id, thread_id, key, watching).await
     }
 
     pub async fn set_issue_state(

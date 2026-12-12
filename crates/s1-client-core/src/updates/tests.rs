@@ -23,6 +23,7 @@ fn hello(version: &str) -> HelloResult {
         environment_id: None,
         version: s1_protocol::PROTOCOL_VERSION,
         capabilities: Default::default(),
+        forge_access: None,
         settings_write: true,
         update: UpdateCapabilities {
             installation: Some(DaemonInstallation::Service),

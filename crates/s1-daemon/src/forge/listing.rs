@@ -19,7 +19,8 @@ use super::pull_requests::Repository;
 use super::{Error, Forge};
 use crate::engine::Engine;
 
-const PAGE_SIZE: u32 = 50;
+const ISSUE_PAGE_SIZE: u32 = 50;
+const PULL_REQUEST_PAGE_SIZE: u32 = 8;
 const CONCURRENCY: usize = 6;
 static SEARCH_TERMS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"[^\s"]*(?:"[^"]*"[^\s"]*|[^\s"]+)|"[^"]*$"#).expect("valid search term pattern")
@@ -146,7 +147,7 @@ impl Engine {
         Ok(selected)
     }
 
-    async fn forge_list_repository(
+    pub(crate) async fn forge_list_repository(
         &self,
         target: &ForgeListTarget,
     ) -> Result<Repository, RpcError> {
@@ -240,10 +241,13 @@ impl Forge {
         let query = search_query(repo, filters);
         match filters.kind {
             ForgeListKind::PullRequests => {
-                self.list_pull_requests(repo, &query, PAGE_SIZE, cursor)
+                self.list_pull_requests(repo, &query, PULL_REQUEST_PAGE_SIZE, cursor)
                     .await
             }
-            ForgeListKind::Issues => self.list_issues(repo, &query, PAGE_SIZE, cursor).await,
+            ForgeListKind::Issues => {
+                self.list_issues(repo, &query, ISSUE_PAGE_SIZE, cursor)
+                    .await
+            }
         }
     }
 }

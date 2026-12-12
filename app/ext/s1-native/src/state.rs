@@ -143,6 +143,7 @@ mod tests {
         primary(s1_protocol::ops::HelloResult {
             machine_label: None,
             capabilities: Default::default(),
+            forge_access: None,
             settings_write: false,
             update: Default::default(),
             update_outcome: None,

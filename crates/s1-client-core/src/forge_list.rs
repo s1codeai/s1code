@@ -283,7 +283,7 @@ pub fn linked_threads<'a>(
     threads: impl Iterator<Item = &'a ThreadSummary>,
     target: ForgeListTarget,
     kind: ForgeListKind,
-) -> Vec<&'a ThreadSummary> {
+) -> Vec<(&'a ThreadSummary, String)> {
     let pr = ThreadPullRequestKey {
         host: target.host.clone(),
         repository: target.repository.clone(),
@@ -296,19 +296,27 @@ pub fn linked_threads<'a>(
         key: target.number.to_string(),
     };
     let mut matches: Vec<_> = threads
-        .filter(|thread| {
-            !thread.archived
-                && match kind {
-                    ForgeListKind::PullRequests => visible_pull_requests(thread)
-                        .iter()
-                        .any(|link| link.identity.key.matches(&pr)),
-                    ForgeListKind::Issues => {
-                        thread.issues.iter().any(|link| link.key.matches(&issue))
-                    }
+        .filter(|thread| !thread.archived)
+        .filter_map(|thread| {
+            let url = match kind {
+                ForgeListKind::PullRequests => {
+                    visible_pull_requests(thread)
+                        .into_iter()
+                        .find(|link| link.identity.key.matches(&pr))?
+                        .identity
+                        .url
                 }
+                ForgeListKind::Issues => thread
+                    .issues
+                    .iter()
+                    .find(|link| link.key.matches(&issue))?
+                    .url
+                    .clone(),
+            };
+            Some((thread, url))
         })
         .collect();
-    matches.sort_by_key(|thread| Reverse(thread.updated_at));
+    matches.sort_by_key(|(thread, _)| Reverse(thread.updated_at));
     matches
 }
 

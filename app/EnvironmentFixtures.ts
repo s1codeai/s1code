@@ -7,6 +7,7 @@ const route = (id: string, network: RouteView["network"], fields: Partial<RouteV
 });
 
 const environment = (envId: string, label: string, fields: Partial<EnvironmentView> = {}): EnvironmentView => ({
+  manageLinks: true, sourceControlWrite: true, watchPullRequests: true,
   envId, label, advertisedLabel: label, kind: "remote", enabled: true, pinned: false,
   phase: "connected", connection: "online", transport: "webSocket", routes: [], sshTargets: [], attempt: 0,
   ...fields,

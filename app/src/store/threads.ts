@@ -48,6 +48,8 @@ export const unlinkIssue = (thread: ThreadRef, issue: ThreadIssueView) =>
   Client.unlinkIssue(thread.envId, thread.threadId, issue.key);
 export const loadIssue = (thread: ThreadRef, issue: ThreadIssueView) =>
   Client.issueDetail(thread.envId, thread.threadId, issue.key);
+export const loadIssueComments = (thread: ThreadRef, issue: ThreadIssueView, cursor: string) =>
+  Client.issueComments(thread.envId, thread.threadId, issue.key, cursor);
 export const setIssueState = (thread: ThreadRef, issue: ThreadIssueView, state: string) =>
   Client.setIssueState(thread.envId, thread.threadId, issue.key, state);
 export const unlinkPullRequest = (thread: ThreadRef, pr: PullRequestView) =>
@@ -58,6 +60,8 @@ export const resolvePullRequest = (project: ProjectView, reference: string) =>
 export const preparePullRequestThread = (project: ProjectView, reference: string, mode: PullRequestCheckoutMode) =>
   Client.preparePullRequestThread(project.envId, project.workspaceRoot, reference, mode);
 const pullRequestKey = (pr: PullRequestView) => ({ host: pr.host, repository: pr.repository, number: pr.number });
+export const watchPullRequest = (thread: ThreadRef, pr: PullRequestView, watching: boolean) =>
+  Client.watchPullRequest(thread.envId, thread.threadId, pullRequestKey(pr), watching);
 export const loadPullRequestPanel = (thread: ThreadRef, pr: PullRequestView, tab: PullRequestPanelTab, cursor: string | null) =>
   Client.pullRequestPanel(thread.envId, thread.threadId, pullRequestKey(pr), tab, cursor ?? undefined);
 export const loadPullRequestStack = (thread: ThreadRef, pr: PullRequestView) =>

@@ -49,6 +49,22 @@ fn recognizes_pull_request_checkout_references_instead_of_running_commands() {
 }
 
 #[test]
+fn linked_watch_and_older_comments_keep_their_complete_targets() {
+    use s1_protocol::issue::IssueCommentsRequest;
+    use s1_protocol::pull_request::ThreadWatchPullRequestParams;
+
+    round_trip::<ThreadWatchPullRequestParams>(json!({
+        "thread_id":"thr_1","host":"github.com","repository":"org/repo","number":4,"watching":false
+    }));
+    for target in [
+        json!({"kind":"thread","thread_id":"thr_1","tracker":"github","host":"github.com","scope":"org/repo","key":"4"}),
+        json!({"kind":"project","project_id":"prj_1","host":"github.com","repository":"org/repo","number":4}),
+    ] {
+        round_trip::<IssueCommentsRequest>(json!({"target":target,"cursor":"cursor"}));
+    }
+}
+
+#[test]
 fn panel_merge_keeps_the_confirmed_head_in_snake_case() {
     round_trip::<PullRequestPanelActionRequest>(json!({
         "thread_id": "thr_1", "host": "github.com", "repository": "acme/core",

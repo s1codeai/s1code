@@ -1319,6 +1319,27 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             .unwrap();
     let (reader, _frames) = s1_client_core::net::DaemonClient::over(read_wire);
     let hello = reader.hello("viewer").await.unwrap();
+    let access = hello.forge_access.unwrap();
+    assert!(!access.manage_links && !access.source_control);
+    let watch = s1_protocol::pull_request::ThreadWatchPullRequestParams {
+        target: s1_protocol::pull_request::panel::PullRequestPanelTarget {
+            thread_id: s1_protocol::ThreadId::from_raw("read-only"),
+            key: s1_protocol::pull_request::ThreadPullRequestKey {
+                host: "github.com".into(),
+                repository: "a/repo".into(),
+                number: std::num::NonZeroU32::MIN,
+            },
+        },
+        watching: true,
+    };
+    assert_eq!(
+        reader
+            .request::<s1_protocol::ops::ThreadWatchPullRequest>(&watch)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InsufficientScope
+    );
     assert!(hello.capabilities.environment_name);
     assert_eq!(
         s1_client_core::net::remote::RenameAccess::connected(&hello),

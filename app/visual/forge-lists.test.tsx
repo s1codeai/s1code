@@ -32,9 +32,21 @@ for (const scenario of [
     await app.waitFor("id:forge-checks-popover", { state: "gone" });
     await app.press("id:forge-open-row");
     await app.waitFor("id:forge-detail >> id:pr-description");
+    if (scenario.width > 1000) {
+      await app.keyboard.press("mod+alt+b");
+      await app.waitFor("id:forge-detail", { state: "gone" });
+      await app.keyboard.press("mod+alt+b");
+      await app.waitFor("id:forge-detail >> id:pr-description");
+    }
     await app.press("id:forge-open-thread");
     await app.waitFor("id:pr-panel");
     await app.waitFor("id:forge-page-pullRequests", { state: "gone" });
+    await app.press("id:pr-panel-options");
+    await app.waitFor("id:pr-view-all");
+    await app.press("id:pr-view-all");
+    await app.waitFor("id:forge-detail >> id:pr-description");
+    await app.press("id:forge-detail-close");
+    await app.waitFor("id:forge-detail", { state: "gone" });
 
     await app.keyboard.press("mod+k");
     await app.waitFor("id:search-dialog");
@@ -95,12 +107,16 @@ test("save a view and retry a failed GitHub search", async () => {
   await app.waitFor(`id:forge-row >> text:${issue}`);
   await app.press("id:forge-open-row");
   await app.waitFor("id:forge-detail >> id:issue-description");
+  await app.press("id:issue-load-older");
+  await app.waitFor("id:forge-detail >> text:Original report");
   await app.press("id:forge-start-thread");
   await app.waitFor("id:forge-draft-issue");
   await app.type("id:new-input", "Review the parser issue");
   await app.submit("id:new-input");
   await app.waitFor("id:thread-issue-chip", { timeout: 10000 });
   await app.press("id:thread-issue-chip");
+  await app.waitFor(`id:linked-items >> text:${issue}`);
+  await app.press(`id:linked-items >> text:${issue}`);
   await app.waitFor("id:issue-panel");
   await app.press("id:issue-panel-options");
   await app.press("id:issue-view-all");

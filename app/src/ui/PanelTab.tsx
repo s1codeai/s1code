@@ -11,7 +11,7 @@ import { focusRing } from "./styles";
 export type PanelTabProps = {
   label: string;
   icon: IconName;
-  iconTone?: "3" | "success" | "destructive" | "warning";
+  iconTone?: "3" | "success" | "destructive" | "warning" | "merged";
   closeLabel: string;
   selected: boolean;
   preview?: boolean;
@@ -42,7 +42,9 @@ export function PanelTab(props: PanelTabProps) {
           when={showClose()}
           else={
             <>
-              <Icon name={props.icon} size={14} tone={props.selected ? "1" : (props.iconTone ?? "3")} hoverTone="1" />
+              <Icon name={props.icon} size={14} tone={props.iconTone ?? (props.selected ? "1" : "3")}
+                testID={props.iconTone === "merged" && props.testID ? `${props.testID}-merged` : undefined}
+                hoverTone={props.iconTone ? undefined : "1"} />
               <If when={props.badge}>
                 {(badge) => (
                   <View
