@@ -95,7 +95,7 @@ export function Sidebar() {
           <ChatsSection />
         </View>
       </Scroll>
-      <View class="min-h-7 flex-row items-center gap-1">
+      <View class="min-h-7 flex-row items-center justify-between">
         <IconButton
           testID="nav-settings"
           icon="settings"

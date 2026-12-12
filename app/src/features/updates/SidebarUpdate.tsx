@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, View } from "nsh";
+import { Canvas, computed, Scroll, signal, token, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, tn } from "../../i18n/format";
 import { watch } from "../../lib/reactive";
@@ -7,15 +7,13 @@ import { showToast } from "../../ui/Toast";
 import { appUpgrade, dismissUpdates, laterUpdates, updates } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Glyph, type GlyphKind } from "../../ui/Glyph";
-import { Icon } from "../../ui/Icon";
+import { IconButton } from "../../ui/IconButton";
+import type { IconName } from "../../ui/icons";
 import { LevelBar } from "../../ui/ContextBar";
-import { Pop, Swap } from "../../ui/motion";
-import { floating } from "../../ui/styles";
-import { ListItem } from "../../ui/ListItem";
+import { animatedValue, Pop } from "../../ui/motion";
+import { floating, type Tone } from "../../ui/styles";
 import { Popover } from "../../ui/Popover";
 import { errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
-import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { openUpdates } from "./dialog";
 import { updateNoticeShown, versionMismatch } from "./notice";
@@ -67,7 +65,7 @@ export function UpdateResults(props: { floating?: boolean }) {
   });
   return (
     <If when={props.floating && visibleRun()}>
-      <Pop testID="updates-floating" class={`absolute bottom-20 right-4 w-[224px] max-w-[90%] rounded-(--radius-menu) p-1 shadow-md ${floating}`}>
+      <Pop testID="updates-floating" class={`absolute bottom-20 right-4 rounded-full p-1 shadow-md ${floating}`}>
         <UpdateControl />
       </Pop>
     </If>
@@ -184,6 +182,30 @@ function ProgressDetails(props: { run: UpdateRunView; label: string; slow?: Mach
   );
 }
 
+function DownloadRing(props: { percent: number }) {
+  const top = -Math.PI / 2;
+  const end = animatedValue(() => top + Math.PI * 2 * props.percent / 100);
+  return (
+    <Canvas testID="updates-button-progress" class="absolute inset-0" style={{ pointerEvents: "none" }}
+      draw={(cx, size) => {
+        const center = size.width / 2;
+        const radius = center - 3;
+        if (radius <= 0) return;
+        cx.lineWidth = 1.5;
+        cx.strokeStyle = token("line-2");
+        cx.beginPath();
+        cx.arc(center, center, radius, 0, Math.PI * 2);
+        cx.stroke();
+        cx.lineCap = "round";
+        cx.strokeStyle = token("focus");
+        cx.beginPath();
+        cx.arc(center, center, radius, top, end);
+        cx.stroke();
+      }}
+    />
+  );
+}
+
 function UpdateControl(props: { closeDrawer?: () => void }) {
   const now = signal(Date.now());
   const shown = signal(false);
@@ -210,9 +232,20 @@ function UpdateControl(props: { closeDrawer?: () => void }) {
     if (active.length === 0) return run.appPercent;
     return active.length === 1 && active[0]?.progress === "downloading" ? active[0].percent : undefined;
   };
-  const glyph = (): GlyphKind => {
+  const icon = (): IconName => {
+    if (phase() === "finished") return "alert-circle";
+    if (phase() === "countdown") return "refresh";
+    if (percent() != null) return "arrow-down";
+    return visibleRun() || updates().loadingAgents ? "loader" : "arrow-down";
+  };
+  const tone = (): Tone | undefined => {
     if (phase() === "finished") return "destructive";
-    return slow() ? "warning" : "spin";
+    if (phase() === "countdown" || slow()) return "warning";
+    return undefined;
+  };
+  const buttonLabel = () => {
+    const value = percent();
+    return value == null ? label() : `${label()} ${t("list.dot")} ${t("updates.percent", { percent: value })}`;
   };
   const change = (open: boolean) => {
     if (!open || visibleRun()) {
@@ -222,31 +255,20 @@ function UpdateControl(props: { closeDrawer?: () => void }) {
     props.closeDrawer?.();
     openUpdates();
   };
-  const leading = (
-    <Swap value={phase() ?? updates().loadingAgents}>
-      <If when={visibleRun() || updates().loadingAgents} else={
-        <View class="relative">
-          <Icon name="arrow-down" size={16} tone="2" />
-          <Pop testID="sidebar-updates-badge" class="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-focus" />
-        </View>
-      }>
-        <Glyph kind={glyph()} />
-      </If>
-    </Swap>
-  );
   return (
-    <View class="relative min-w-0" testID={visibleRun() ? "updates-capsule" : undefined}>
-      <Popover open={shown()} onOpenChange={change} placement="top"
-        trigger={<ListItem testID="sidebar-updates" label={label()} selected={shown()} leading={leading}
-          tooltip={visibleRun() ? undefined : <Tip label={t("updates.everything")} detail={joinParts(noticeTargets())} placement="top" />}
-          trailing={
-            <If when={percent() != null} else={
-              <If when={phase() === "finished"}><Icon name="refresh" size={14} tone="destructive" /></If>
-            }>
-              <Txt size="small" tone="3" tabular>{t("updates.percent", { percent: percent() ?? 0 })}</Txt>
-            </If>
-          }
-        />}>
+    <View class="relative shrink-0 self-center" testID={visibleRun() ? "updates-capsule" : undefined}>
+      <Popover open={shown()} onOpenChange={change} placement="top" align="end"
+        trigger={
+          <IconButton
+            testID="sidebar-updates"
+            icon={icon()}
+            tone={tone()}
+            label={buttonLabel()}
+            selected={shown()}
+            badge={!visibleRun() && !updates().loadingAgents}
+            tip={shown() ? false : { placement: "top", detail: visibleRun() ? undefined : joinParts(noticeTargets()) }}
+          />
+        }>
         <If when={visibleRun()}>{(run) => (
           <ProgressDetails run={run()} now={now()} slow={slow()} label={label()} close={() => {
             shown.set(false);
@@ -254,21 +276,15 @@ function UpdateControl(props: { closeDrawer?: () => void }) {
           }} />
         )}</If>
       </Popover>
-      <If when={percent() != null}>
-        <View class="absolute inset-x-2 bottom-0" style={{ pointerEvents: "none" }}>
-          <LevelBar share={(percent() ?? 0) / 100} testID="updates-button-progress" />
-        </View>
-      </If>
+      <If when={percent() != null}><DownloadRing percent={percent() ?? 0} /></If>
     </View>
   );
 }
 
 export function SidebarUpdate(props: { closeDrawer: () => void }) {
   return (
-    <View class="min-w-0 flex-1">
-      <If when={visibleRun() || updates().loadingAgents || updateNoticeShown()}>
-        <UpdateControl closeDrawer={props.closeDrawer} />
-      </If>
-    </View>
+    <If when={visibleRun() || updates().loadingAgents || updateNoticeShown()}>
+      <UpdateControl closeDrawer={props.closeDrawer} />
+    </If>
   );
 }

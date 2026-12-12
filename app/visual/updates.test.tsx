@@ -65,7 +65,9 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:update-progress-local", { state: "gone" });
     await app.press("id:approval-once");
     await app.waitFor("id:approval-dock", { state: "gone" });
-    await app.waitFor(`id:sidebar-updates >> text:${locale === "en" ? "This Mac failed" : "本机 更新失败"}`);
+    const failed = locale === "en" ? "This Mac failed" : "本机 更新失败";
+    await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === failed);
+    expect(app.shows(`id:sidebar-updates >> text:${failed}`)).toBe(false);
     expect(app.shows("id:updates-retry")).toBe(false);
     await shot("failed-button");
     await app.press("id:sidebar-updates");

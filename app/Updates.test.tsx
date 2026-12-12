@@ -1,6 +1,17 @@
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type App } from "nsh/test";
 
 const size = { width: 1200, height: 820 };
+
+function expectMirroredIcons(app: App) {
+  const sidebar = app.layout("id:sidebar");
+  const settings = app.layout("id:nav-settings");
+  const update = app.layout("id:sidebar-updates");
+  if (!sidebar || !settings || !update) throw new Error("Missing sidebar controls");
+  expect(update.width).toBe(settings.width);
+  expect(update.height).toBe(settings.height);
+  expect(update.y).toBe(settings.y);
+  expect(sidebar.x + sidebar.width - update.x - update.width).toBe(settings.x - sidebar.x);
+}
 
 test("a saved stable channel still checks on startup and app updates exclude providers", async () => {
   const fixture = JSON.stringify({ stable: { version: "9.1.0" }, downloadFailure: "checksumMismatch" });
@@ -43,6 +54,9 @@ test("a saved stable channel still checks on startup and app updates exclude pro
 test("fleet update entry points install an outdated Fake CLI and recheck the plan", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...size, storage: { locale: "en" } });
   await app.waitFor("id:sidebar-updates-badge", { timeout: 20000 });
+  expectMirroredIcons(app);
+  expect(app.accessibility("id:sidebar-updates")?.label).toBe("Update providers");
+  expect(app.shows("id:sidebar-updates >> text:Update providers")).toBe(false);
   await app.press("id:sidebar-updates");
   await app.waitFor("id:update-plan-local");
   expect(app.texts()).toContain("Update everything");
@@ -197,6 +211,7 @@ test("package builds are distinct from app releases and manual downloads cannot 
   } });
   await app.press("id:open-drawer");
   await app.waitFor("id:sidebar-updates");
+  expectMirroredIcons(app);
   await app.press("id:sidebar-updates");
   await app.waitFor("id:updates-app-plan >> text:界面热更新");
   expect(app.texts().some((text) => text.includes("9.2.0（构建 42）"))).toBe(true);
