@@ -2,11 +2,10 @@ import { t } from "nsh/i18n";
 import { joinParts, tn } from "../../i18n/format";
 import { shortPath } from "../../shared/names";
 import type { PullRequestView, ThreadView } from "../../store/types";
-import type { IconName } from "../../ui/icons";
 import type { Tone } from "../../ui/styles";
-import { prState } from "../thread/PullRequests";
+import { prState, type pullRequestIcon } from "../thread/PullRequests";
 
-export type PullRequestMarkState = { icon: Extract<IconName, "pull-request" | "merged">; tone: Tone; extra: number };
+export type PullRequestMarkState = { icon: ReturnType<typeof pullRequestIcon>; tone: Tone; extra: number };
 
 export type GitHintKind = "setup" | "problem" | "pr" | "ahead" | "dirty" | "clean";
 

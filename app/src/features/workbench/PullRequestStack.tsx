@@ -13,7 +13,7 @@ import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { prState, pullRequestTone } from "../thread/PullRequests";
+import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 
 export function usePullRequestStack(props: { thread: ThreadView; pr: PullRequestView }) {
   const source = computed(() => isOnline(props.thread.envId) ? JSON.stringify([
@@ -55,7 +55,7 @@ function StackRow(props: { layer: PullRequestStackLayerView; active: boolean; op
       testID={`pr-stack-layer-${props.layer.number}`}>
       <View class="min-h-7 min-w-0 flex-row items-center gap-2 px-2"
         style={{ marginLeft: Math.min(props.layer.depth, 4) * 10 }}>
-        <Icon name="pull-request" size={14} tone={pullRequestTone(props.layer)} />
+        <Icon name={pullRequestIcon(props.layer)} size={14} tone={pullRequestTone(props.layer)} />
         <Txt grow shrink lines={1} size="small" weight={props.active ? "medium" : "normal"}>{label()}</Txt>
         <Txt size="small" tone="3">{prState(props.layer)}</Txt>
       </View>

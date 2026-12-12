@@ -15,7 +15,7 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { TextField } from "../../ui/TextField";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
-import { prState, pullRequestTone } from "../thread/PullRequests";
+import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 
 type Intent = { project: ProjectView; reference: string };
 const target = signal<Intent | null>(null);
@@ -115,7 +115,7 @@ function CheckoutDialog(props: { intent: Intent }) {
       <If when={pull()}>
         {(pr) => (
           <View class="min-w-0 flex-row items-start gap-2.5 rounded-(--radius-row) bg-surface-2 px-2.5 py-2" testID="pr-thread-preview">
-            <Icon name="pull-request" size={16} tone={pullRequestTone({ state: pr().state, isDraft: false })} />
+            <Icon name={pullRequestIcon(pr())} size={16} tone={pullRequestTone({ state: pr().state, isDraft: false })} />
             <View class="min-w-0 flex-1 gap-0.5">
               <Txt lines={2} weight="medium">{t("prThread.preview", { number: pr().number, title: pr().title })}</Txt>
               <Txt lines={1} tone="3" size="small">

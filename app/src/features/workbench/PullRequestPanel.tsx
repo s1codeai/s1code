@@ -19,7 +19,7 @@ import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { PatchView } from "../../ui/PatchView";
 import { Txt } from "../../ui/Txt";
-import { prState, pullRequestTone, showPullRequests } from "../thread/PullRequests";
+import { prState, pullRequestIcon, pullRequestTone, showPullRequests } from "../thread/PullRequests";
 import { openForgePage } from "../shell/navigation";
 import { PullRequestStack, stackPin, usePullRequestStack } from "./PullRequestStack";
 import { CopyIconButton } from "../../shared/CopyButton";
@@ -314,7 +314,7 @@ export function PullRequestPanel(props: Target) {
     <View class="min-h-0 min-w-0 flex-1" testID="pr-panel">
       <View class="gap-2 border-b border-line-1 px-4 pb-3 pt-3">
         <View class="min-w-0 flex-row items-center gap-1">
-          <Icon name="pull-request" size={16} tone={pullRequestTone(loaded() ?? props.pr)} />
+          <Icon name={pullRequestIcon(loaded() ?? props.pr)} size={16} tone={pullRequestTone(loaded() ?? props.pr)} />
           <Txt grow shrink size="small" lines={1} tone="3">
             {loaded() ? t("pr.branches", { head: loaded()?.headBranch ?? "", base: loaded()?.baseBranch ?? "" }) : props.pr.repository}
           </Txt>
@@ -457,7 +457,7 @@ export function PullRequestDetailsRow(props: Target) {
   return (
     <View testID="details-pr-row" class="w-full">
       <DetailRow
-        icon="pull-request"
+        icon={pullRequestIcon(panel() ?? props.pr)}
         iconTone={pullRequestTone(panel() ?? props.pr)}
         label={panel()?.title ?? props.pr.title ?? props.pr.repository}
         accessibilityLabel={t("pr.openPanel")}

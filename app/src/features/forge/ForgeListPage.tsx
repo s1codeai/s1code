@@ -21,7 +21,7 @@ import { openAddProject } from "../newthread/actions";
 import { openSourceControlSettings } from "../settings/SettingsView";
 import { MainTitleBar } from "../shell/Chrome";
 import { leaveForgePage } from "../shell/navigation";
-import { pullRequestTone } from "../thread/PullRequests";
+import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { issueStateName } from "../workbench/IssuePanel";
 import { ForgeFilters, ForgeHost, ForgeSort, ForgeViews } from "./Controls";
 import { ForgeChecks, ForgeDetail } from "./Details";
@@ -150,7 +150,7 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
       classList={{ "bg-surface-2": props.selected }} testID="forge-row">
       <Pressable shape="fill" selected={props.selected} label={props.row.title} testID="forge-open-row" onPress={props.onSelect}>
         <View class="min-w-0 flex-1 flex-row items-center gap-2.5 px-2.5 py-2">
-          <Icon name={rowGlyph(props.kind)} size={16} tone={glyphTone()} />
+          <Icon name={props.row.pullRequestState ? pullRequestIcon({ state: props.row.pullRequestState }) : rowGlyph(props.kind)} size={16} tone={glyphTone()} />
           <View class="min-w-0 flex-1 gap-0.5">
             <Txt weight="medium" lines={1}>{props.row.title}</Txt>
             <Txt tone="3" size="small" lines={1}>{metadata()}</Txt>
