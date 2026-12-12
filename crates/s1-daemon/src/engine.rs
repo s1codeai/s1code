@@ -117,6 +117,7 @@ impl Engine {
                 hub: hub.clone(),
                 launcher,
                 mcp: Arc::new(crate::mcp::Mcp::with_clock(clock)),
+                titles: Arc::default(),
                 runtimes: Arc::default(),
                 checkpoints: Arc::new(crate::checkpoint::Checkpoints::with_hub(hub)),
                 checkout_reservations: Arc::default(),
@@ -287,6 +288,10 @@ impl Engine {
         if let Some(handle) = handle {
             handle.shutdown().await;
         }
+    }
+
+    pub(crate) fn titles(&self) -> &crate::titles::TitleJobs {
+        &self.shared.titles
     }
 
     pub fn mcp(&self) -> &Arc<crate::mcp::Mcp> {

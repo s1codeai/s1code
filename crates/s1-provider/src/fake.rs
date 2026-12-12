@@ -146,11 +146,12 @@ impl Provider for FakeProvider {
                 Ok(serde_json::json!({ "title": "Update parser handling", "body": body }))
             });
         }
-        let title = if request.prompt.contains("The previous title was") {
-            "Regenerated Title"
-        } else {
-            "Generated Title"
-        };
+        let title = match request.prompt.split_once("\n\nUser message:\n") {
+            Some((_, text)) if !text.contains('\n') && text.chars().count() <= 60 => text,
+            Some(_) => "Generated Title",
+            None => "Regenerated Title",
+        }
+        .to_owned();
         Box::pin(async move { Ok(serde_json::json!({ "title": title, "needsRefinement": false })) })
     }
 

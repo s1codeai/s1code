@@ -98,7 +98,7 @@ export function sendMessage(
   context = composerDrafts.context(composerDrafts.key(envId, threadId), text),
   withAttachments = false,
 ): Promise<ActionResult> {
-  return Client.sendMessage(envId, threadId, text, freshContext, context, withAttachments);
+  return Client.sendMessage(envId, threadId, text, freshContext, context, withAttachments, titleFrom(text, envId));
 }
 
 export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode, choice: ModelSelectionView) {
@@ -187,7 +187,8 @@ type ThreadChoice = {
 };
 
 export async function createThreadFromDraft(choice: ThreadChoice, text: string): Promise<ActionResult> {
-  if (!text.trim()) return { ok: false, code: "emptyMessage" };
+  const attachments = composerDrafts.attachments(composerDrafts.newThreadKey(choice.envId));
+  if (!text.trim() && !attachments.length) return { ok: false, code: "emptyMessage" };
   const created = await Client.createThreadWithOptions(choice.envId, choice.projectId, choice.agentId, {
     permissionMode: choice.mode,
     interactionMode: choice.plan ? "plan" : "default",
@@ -195,7 +196,7 @@ export async function createThreadFromDraft(choice: ThreadChoice, text: string):
     effort: choice.effort,
     serviceTier: choice.serviceTier,
     title: titleFrom(text, choice.envId),
-    initialMessage: text,
+    initialMessage: attachments.length ? undefined : text,
     workspace: choice.workspace,
   });
   if (created.ok && created.id) setPreferredProject(choice.projectId);
@@ -203,7 +204,7 @@ export async function createThreadFromDraft(choice: ThreadChoice, text: string):
 }
 
 export async function sendInitialMessage(envId: string, threadId: string, text: string): Promise<ActionResult> {
-  const sent = await Client.sendInitialMessage(envId, threadId, text);
+  const sent = await Client.sendInitialMessage(envId, threadId, text, titleFrom(text, envId));
   if (sent.ok) openThread(threadId, envId);
   return sent;
 }

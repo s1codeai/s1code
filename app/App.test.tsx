@@ -300,7 +300,9 @@ for (const locale of ["en", "zh-CN"]) {
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, storage: { locale } });
     const zh = locale === "zh-CN";
     const none = zh ? "无工作区" : "No workspace";
-    const prompt = zh ? "随便聊聊旅行计划" : "Chat about weekend plans";
+    const prompt = zh
+      ? "随便聊聊旅行计划，我想找个周末可以去的地方，最好能坐火车到达，附近有适合散步的公园。如果下雨，希望也有室内可以参观的博物馆。"
+      : "Plan a weekend trip by train somewhere with a park and a museum for rainy days";
     await newChatInSandbox(app, zh);
     await app.waitFor("id:new-starters");
     await app.waitFor("id:new-git-initialize");
@@ -310,7 +312,8 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.shows("id:new-starters")).toBe(false);
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
-    await app.waitFor(`id:chats-section >> text:${prompt}`, { timeout: 10000 });
+    await app.waitFor("id:chats-section >> text:Generated Title", { timeout: 10000 });
+    await app.waitFor("id:thread-title >> text:Generated Title");
     expect(app.shows(`id:chats-section >> text:${zh ? "对话" : "Chats"}`)).toBe(true);
     await app.waitFor("id:toggle-details", { timeout: 10000 });
     await app.press("id:toggle-details");

@@ -153,6 +153,7 @@ async fn start_thread(
         .map_err(rpc)?;
     client
         .request::<MessageSend>(&MessageSendParams {
+            title_seed: Some(thread.title.clone()),
             thread_id: thread.thread_id.clone(),
             client_msg_id: ClientMsgId::new(),
             text: request.prompt.to_owned(),

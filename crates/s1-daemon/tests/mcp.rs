@@ -864,7 +864,7 @@ async fn titles_regenerate_in_the_background_like_t3() {
         &h,
         &token,
         "s1_thread_launch",
-        json!({ "title": "Seed", "message": "Fix the flaky login test", "generateTitle": true }),
+        json!({ "title": "Seed", "message": "Fix the flaky login test that fails after a token refresh in the browser", "generateTitle": true }),
     )
     .await;
     let child = s1_protocol::ids::ThreadId::from_raw(launched["threadId"].as_str().unwrap());

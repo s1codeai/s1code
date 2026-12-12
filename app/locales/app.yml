@@ -1897,8 +1897,8 @@ settings.commit.textModel:
   zh-CN: "文本生成模型"
 
 settings.commit.textModelHint:
-  en: "Default model for source control writing and branch names"
-  zh-CN: "源码托管写作与分支命名使用的默认模型"
+  en: "Default model for chat titles, source control writing and branch names"
+  zh-CN: "用于生成对话标题、源码托管文案和分支名的默认模型"
 
 settings.commit.useTextModel:
   en: "Use text generation model"

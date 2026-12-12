@@ -4,7 +4,7 @@ use std::sync::Arc;
 use s1_protocol::checkpoint::{CheckpointRollbackParams, CheckpointRollbackResult};
 use s1_protocol::context::ThreadContext;
 use s1_protocol::event::EnvEvent;
-use s1_protocol::ids::ThreadId;
+use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::ItemBody;
 use s1_protocol::model::{Actor, CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::model_selection::{ModelMemoryUpdate, ModelSelection};
@@ -71,6 +71,7 @@ impl Engine {
         for side in self.side_chats(thread_id)? {
             self.stop_runtime(&side.thread_id).await;
             self.terminals.close_thread(&side.thread_id);
+            self.titles().cancel(&side.thread_id);
             self.store().delete_thread(&side.thread_id)?;
             self.hub().publish_env(&EnvEvent::ThreadRemoved {
                 thread_id: side.thread_id,
@@ -80,6 +81,7 @@ impl Engine {
         self.terminals.close_thread(thread_id);
         let (_, _reservation) = self.reserve_thread(thread_id).await?;
         let thread = self.store().thread(thread_id)?;
+        self.titles().cancel(thread_id);
         let children = self.store().delete_thread(thread_id)?;
         self.request_worktree_cleanup();
         self.clean_up_checkpoints();
@@ -285,7 +287,7 @@ impl Engine {
             }
             self.runtime(&params.thread_id).switch_agent(patch).await?
         } else {
-            self.store().update_thread(&patch, now_ms())?
+            self.shared.update_thread(&patch)?
         };
         if let Some(mode) = params
             .permission_mode
@@ -339,7 +341,7 @@ impl Engine {
                 archived: Some(archived),
                 ..ThreadUpdateParams::new(side.thread_id)
             };
-            let side = self.store().update_thread(&patch, now_ms())?;
+            let side = self.shared.update_thread(&patch)?;
             if archived {
                 self.terminals.close_thread(&side.thread_id);
                 self.reload(&side.thread_id);
@@ -384,6 +386,17 @@ impl Engine {
         if plan.provisions_worktree() {
             let initial = params.initial_message.as_deref();
             let (thread, _task) = self.begin_provision(plan.new, plan.strategy, initial)?;
+            if params.generate_title
+                && let Some(message) = initial
+            {
+                self.start_initial_title(
+                    &thread.thread_id,
+                    &ClientMsgId::initial(&thread.thread_id),
+                    &thread.title,
+                    message,
+                    &[],
+                );
+            }
             return Ok(thread);
         }
         self.create_in_place(plan).await

@@ -17,7 +17,9 @@ async function start(page: Page, prompt: string) {
 
 test("search opens a thread that has not been loaded since the reload, and keeps it live", async ({ page }) => {
   await page.goto("/");
-  await start(page, "Blank probe short");
+  const prompt = "Check why a short conversation opens with a blank transcript after reloading";
+  await start(page, prompt);
+  await expect(page.getByTestId("thread-title")).toHaveText("Generated Title");
   await start(page, "Blank probe long");
   for (let turn = 2; turn <= 8; turn += 1) {
     await page.locator("textarea").fill(`Long turn ${turn}`);
@@ -28,10 +30,10 @@ test("search opens a thread that has not been loaded since the reload, and keeps
   await expect(page.getByTestId("thread-title")).toContainText("Blank probe long");
   await expect(page.getByTestId("conversation")).toContainText("Long turn 8");
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByTestId("search-command").locator("input").fill("Blank probe short");
-  await page.getByTestId("search-dialog").getByText("Blank probe short").first().click();
-  await expect(page.getByTestId("thread-title")).toContainText("Blank probe short");
-  await expect(page.getByTestId("conversation")).toContainText("Blank probe short", { timeout: 5000 });
+  await page.getByTestId("search-command").locator("input").fill("Generated Title");
+  await page.getByTestId("search-dialog").getByText("Generated Title").first().click();
+  await expect(page.getByTestId("thread-title")).toContainText("Generated Title");
+  await expect(page.getByTestId("conversation")).toContainText(prompt, { timeout: 5000 });
   await page.locator("textarea").fill("Short follow up");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("conversation")).toContainText("Short follow up");

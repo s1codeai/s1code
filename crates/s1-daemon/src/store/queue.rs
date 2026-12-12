@@ -223,6 +223,43 @@ fn accepted_item(
 }
 
 impl Store {
+    pub(crate) fn can_seed_title(
+        &self,
+        thread: &ThreadId,
+        seed: &str,
+        message: &ClientMsgId,
+    ) -> StoreResult<bool> {
+        let conn = self.conn.locked();
+        let title: Option<String> = conn.query_row(
+            "SELECT title FROM threads WHERE thread_id = ?1 AND NOT title_renamed AND archived_at IS NULL",
+            [thread.as_str()],
+            |row| row.get(0),
+        ).optional()?;
+        let Some(title) = title else {
+            return Ok(false);
+        };
+        if !crate::titles::replaceable_title(&title, seed) {
+            return Ok(false);
+        }
+        for query in [
+            "SELECT json_extract(payload_json,'$.client_msg_id'), json_extract(payload_json,'$.text'),
+                    json_array_length(payload_json,'$.attachments')
+             FROM thread_items WHERE thread_id = ?1 AND kind = 'user_msg' ORDER BY first_seq",
+            "SELECT client_msg_id, json_extract(payload_json,'$.text'), json_array_length(payload_json,'$.attachments')
+             FROM thread_queue WHERE thread_id = ?1 ORDER BY rowid",
+        ] {
+            let mut statement = conn.prepare(query)?;
+            let mut rows = statement.query([thread.as_str()])?;
+            while let Some(row) = rows.next()? {
+                let has_attachments = row.get::<_, Option<i64>>(2)?.is_some_and(|count| count > 0);
+                if has_attachments || !super::background::maintenance_command(&row.get::<_, String>(1)?) {
+                    return Ok(row.id_opt::<ClientMsgId>(0)?.as_ref() == Some(message));
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub(crate) fn accepted_item(
         &self,
         thread: &ThreadId,
@@ -551,6 +588,36 @@ mod tests {
             .into_iter()
             .map(|entry| entry.text)
             .collect()
+    }
+
+    #[test]
+    fn only_the_first_non_maintenance_prompt_can_seed_a_title() {
+        let store = Store::open_in_memory().unwrap();
+        let id = thread(&store);
+        let compact = push(&store, &id, "/compact", Placement::Back);
+        store.deliver_queued(&compact, &compact.turn_id, 2).unwrap();
+        let first = push(&store, &id, "First prompt", Placement::Back);
+        let later = push(&store, &id, "Follow up", Placement::Back);
+        let eligible = |entry: &QueuedMessage, seed| {
+            store
+                .can_seed_title(&id, seed, entry.client_msg_id.as_ref().unwrap())
+                .unwrap()
+        };
+        assert!(!eligible(&first, "Different title"));
+        assert!(eligible(&first, "t"));
+        assert!(!eligible(&later, "t"));
+        store.deliver_queued(&first, &first.turn_id, 3).unwrap();
+        assert!(!eligible(&later, "t"));
+        store
+            .update_thread(
+                &s1_protocol::ops::ThreadUpdateParams {
+                    title: Some("First prompt".into()),
+                    ..s1_protocol::ops::ThreadUpdateParams::new(id.clone())
+                },
+                4,
+            )
+            .unwrap();
+        assert!(!eligible(&first, "First prompt"));
     }
 
     #[test]

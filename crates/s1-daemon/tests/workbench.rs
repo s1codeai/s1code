@@ -569,6 +569,7 @@ async fn a_running_thread_blocks_ref_changes_on_its_checkout_but_not_commits() {
     h.subscribe().await;
     h.client
         .request::<MessageSend>(&MessageSendParams {
+            title_seed: None,
             thread_id: h.thread.clone(),
             client_msg_id: s1_protocol::ClientMsgId::new(),
             text: "fix the parser".into(),

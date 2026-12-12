@@ -1,14 +1,15 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+use regex::Regex;
 use s1_protocol::attachment::Attachment;
 use s1_protocol::context::plain_context_text;
-use s1_protocol::ids::ThreadId;
+use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{Item, ItemBody};
-use s1_protocol::model::Timestamp;
+use s1_protocol::model::{ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::ThreadUpdateParams;
 use s1_provider::TextError;
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,7 @@ use serde_json::{Value, json};
 use crate::engine::Engine;
 use crate::git::text_generation::TextGenerator;
 use crate::mcp::time::IsoTime;
+use crate::store::{Store, StoreResult, background::maintenance_command};
 use crate::sync::LockExt;
 
 const MAX_CONTEXT: usize = 8_000;
@@ -27,11 +29,31 @@ const MAX_TITLE_CHARS: usize = 120;
 const MAX_FAILURE_CHARS: usize = 300;
 pub const NEW_THREAD: &str = "New thread";
 
+pub(crate) fn replaceable_title(title: &str, seed: &str) -> bool {
+    let title = title.trim();
+    title.is_empty()
+        || title == NEW_THREAD
+        || title == seed.trim()
+        || maintenance_command(title)
+        || title.rsplit_once(" thread ").is_some_and(|(_, number)| {
+            !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TitleRegeneration {
     pub request_id: String,
     pub started_at: String,
+}
+
+impl TitleRegeneration {
+    fn new(request_id: &str, at: Timestamp) -> Self {
+        Self {
+            request_id: request_id.to_owned(),
+            started_at: IsoTime(at).format(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -41,12 +63,23 @@ pub struct TitleJobs {
 
 impl TitleJobs {
     pub fn start(&self, thread: &ThreadId, request_id: &str, at: Timestamp) -> TitleRegeneration {
-        let job = TitleRegeneration {
-            request_id: request_id.to_owned(),
-            started_at: IsoTime(at).format(),
-        };
+        let job = TitleRegeneration::new(request_id, at);
         self.current.locked().insert(thread.clone(), job.clone());
         job
+    }
+
+    pub(crate) fn update_thread(
+        &self,
+        store: &Store,
+        patch: &ThreadUpdateParams,
+    ) -> StoreResult<ThreadSummary> {
+        let jobs =
+            (patch.title.is_some() || patch.archived == Some(true)).then(|| self.current.locked());
+        let updated = store.update_thread(patch, now_ms())?;
+        if let Some(mut jobs) = jobs {
+            jobs.remove(&patch.thread_id);
+        }
+        Ok(updated)
     }
 
     pub fn cancel(&self, thread: &ThreadId) {
@@ -64,17 +97,78 @@ impl TitleJobs {
             .is_some_and(|job| job.request_id == request_id)
     }
 
-    fn finish(&self, thread: &ThreadId, request_id: &str) -> bool {
+    fn finish(&self, thread: &ThreadId, request_id: &str, apply: impl FnOnce()) -> bool {
         let mut current = self.current.locked();
         if current
             .get(thread)
             .is_some_and(|job| job.request_id == request_id)
         {
             current.remove(thread);
+            apply();
             true
         } else {
             false
         }
+    }
+}
+
+impl Engine {
+    fn apply_title(&self, thread: &ThreadId, title: &str) -> StoreResult<()> {
+        if let Some(updated) = self.store().set_generated_title(thread, title, now_ms())? {
+            self.hub().thread_upserted(&updated);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn start_initial_title(
+        self: &Arc<Self>,
+        thread: &ThreadId,
+        message_id: &ClientMsgId,
+        seed: &str,
+        message: &str,
+        attachments: &[Attachment],
+    ) {
+        if attachments.is_empty() && (message.trim().is_empty() || maintenance_command(message)) {
+            return;
+        }
+        let seed = if seed.trim().is_empty() {
+            attachments.first().map_or("", |item| item.name.as_str())
+        } else {
+            seed.trim()
+        };
+        let mut current = self.titles().current.locked();
+        if current.contains_key(thread) {
+            return;
+        }
+        match self.store().can_seed_title(thread, seed, message_id) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(error) => {
+                tracing::warn!(%thread, %error, "checking the initial thread title failed");
+                return;
+            }
+        }
+        if !seed.is_empty()
+            && let Err(error) = self.apply_title(thread, seed)
+        {
+            tracing::warn!(%thread, %error, "setting the initial thread title failed");
+            return;
+        }
+        let request_id = format!("s1-launch:{thread}:{message_id}:title");
+        current.insert(
+            thread.clone(),
+            TitleRegeneration::new(&request_id, now_ms()),
+        );
+        drop(current);
+        spawn(
+            self.clone(),
+            thread.clone(),
+            request_id,
+            Kind::Initial(Context {
+                message: message.to_owned(),
+                attachments: attachments.to_vec(),
+            }),
+        );
     }
 }
 
@@ -556,14 +650,14 @@ pub fn spawn(engine: Arc<Engine>, thread: ThreadId, request_id: String, kind: Ki
     tokio::spawn(async move {
         let (engine, thread, request_id, kind) = (&engine, &thread, &request_id, &kind);
         let outcome = generate_with_retry(matches!(kind, Kind::Initial(_)), || async {
-            if !engine.mcp().titles.is_current(thread, request_id) {
+            if !engine.titles().is_current(thread, request_id) {
                 return None;
             }
             Some(generate(engine, thread, kind).await)
         })
         .await;
         if let Some(outcome) = outcome {
-            complete(engine, thread, request_id, outcome).await;
+            complete(engine, thread, request_id, outcome);
         }
     });
 }
@@ -572,10 +666,14 @@ async fn generate_with_retry<F: Future<Output = Option<Outcome>>>(
     initial: bool,
     mut generate: impl FnMut() -> F,
 ) -> Option<Outcome> {
+    static REFUSAL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:40[13]|forbidden|unauthori[sz]ed|quota|usage limit)\b")
+            .expect("valid title provider refusal pattern")
+    });
     let mut outcome = generate().await?;
     if initial {
         for delay in [Duration::from_secs(2), Duration::from_secs(4)] {
-            if !matches!(outcome, Outcome::Failed(_)) {
+            if !matches!(&outcome, Outcome::Failed(message) if !REFUSAL.is_match(message)) {
                 break;
             }
             tokio::time::sleep(delay).await;
@@ -585,25 +683,20 @@ async fn generate_with_retry<F: Future<Output = Option<Outcome>>>(
     Some(outcome)
 }
 
-async fn complete(engine: &Engine, thread: &ThreadId, request_id: &str, outcome: Outcome) {
-    if !engine.mcp().titles.finish(thread, request_id) {
-        return;
-    }
-    match outcome {
-        Outcome::Renamed(title) => {
-            let params = ThreadUpdateParams {
-                title: Some(title),
-                ..ThreadUpdateParams::new(thread.clone())
-            };
-            if let Err(err) = engine.update_thread(&params).await {
-                tracing::warn!(%thread, "applying the generated title failed: {err}");
+fn complete(engine: &Engine, thread: &ThreadId, request_id: &str, outcome: Outcome) {
+    engine
+        .titles()
+        .finish(thread, request_id, || match outcome {
+            Outcome::Renamed(title) => {
+                if let Err(err) = engine.apply_title(thread, &title) {
+                    tracing::warn!(%thread, "applying the generated title failed: {err}");
+                }
             }
-        }
-        Outcome::Unchanged => {}
-        Outcome::Failed(message) => {
-            tracing::warn!(%thread, "thread title generation failed: {message}")
-        }
-    }
+            Outcome::Unchanged => {}
+            Outcome::Failed(message) => {
+                tracing::warn!(%thread, "thread title generation failed: {message}")
+            }
+        });
 }
 
 async fn generate(engine: &Engine, thread_id: &ThreadId, kind: &Kind) -> Outcome {
@@ -623,8 +716,12 @@ async fn generate(engine: &Engine, thread_id: &ThreadId, kind: &Kind) -> Outcome
     if context.message.is_empty() && context.attachments.is_empty() {
         return Outcome::Failed("This thread has no messages to title yet.".into());
     }
-    let Some(generator) = TextGenerator::for_agent(engine.launcher(), &thread.agent_id) else {
-        return Outcome::Failed("Title generation failed.".into());
+    let Some(generator) = TextGenerator::resolve(
+        engine.launcher(),
+        engine.settings().text_generation_model_selection.as_ref(),
+        Some(&thread.agent_id),
+    ) else {
+        return Outcome::Unchanged;
     };
     let cwd = thread
         .worktree_path
@@ -784,6 +881,47 @@ mod tests {
                 Duration::from_secs(6)
             ]
         );
+        for failure in [
+            "403 Forbidden",
+            "Unauthorized",
+            "usage limit exceeded",
+            "quota",
+        ] {
+            let mut attempts = 0;
+            generate_with_retry(true, || {
+                attempts += 1;
+                std::future::ready(Some(Outcome::Failed(failure.into())))
+            })
+            .await;
+            assert_eq!(attempts, 1);
+        }
+    }
+
+    #[test]
+    fn rename_and_archive_discard_late_titles_even_after_restore() {
+        let jobs = TitleJobs::default();
+        let store = Store::open_in_memory().unwrap();
+        let project = store.create_project("/repo", "repo", None, 0).unwrap();
+        let thread = store
+            .create_thread(crate::store::fixtures::new_thread(project.project_id), 1)
+            .unwrap()
+            .thread_id;
+        let mut patch = ThreadUpdateParams::new(thread.clone());
+        jobs.start(&thread, "first", 2);
+        patch.pinned = Some(true);
+        jobs.update_thread(&store, &patch).unwrap();
+        assert!(jobs.is_current(&thread, "first"));
+        patch.title = Some("Chosen name".into());
+        jobs.update_thread(&store, &patch).unwrap();
+        assert!(!jobs.finish(&thread, "first", || panic!("overwrote manual rename")));
+        jobs.start(&thread, "next", 3);
+        let mut archive = ThreadUpdateParams::new(thread.clone());
+        for value in [true, false] {
+            archive.archived = Some(value);
+            jobs.update_thread(&store, &archive).unwrap();
+        }
+        assert!(!jobs.finish(&thread, "next", || panic!("overwrote restored title")));
+        assert_eq!(store.thread(&thread).unwrap().title, "Chosen name");
     }
 
     #[test]
@@ -792,8 +930,8 @@ mod tests {
         let thread = ThreadId::from_raw("thr_1");
         jobs.start(&thread, "a", 0);
         jobs.start(&thread, "b", 0);
-        assert!(!jobs.finish(&thread, "a"));
-        assert!(jobs.finish(&thread, "b"));
+        assert!(!jobs.finish(&thread, "a", || panic!("stale title")));
+        assert!(jobs.finish(&thread, "b", || {}));
         assert!(jobs.current(&thread).is_none());
     }
 }

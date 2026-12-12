@@ -394,5 +394,5 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 - **workflow 与 setup 脚本**：没有 Claude workflow 与项目 setup 脚本，`s1_workflow_stop` 与 handoff 的 `setupScript` 照 T3 的「不在运行」/ `no-script` 作答。
 - **文档文本抽取**：T3 为 docx、xlsx、pptx、odt、epub、ipynb 等生成 `.txt` 侧车并在提示里注明；s1code 只给出保存路径，由代理自行读取。
 - **评测的 Codex 模型**：T3 的 Codex 评测走代码模式沙箱（模型写 JavaScript 由 T3 执行），Rust 执行器暂不支持 `gpt-*` 模型。
-- **标题生成设置**：T3 可在设置里指定生成标题的模型与标题说明；s1code 固定用线程所属代理的轻量模型（Claude `claude-haiku-5-5`、Codex `gpt-6-luna`），不带标题说明。
+- **标题生成设置**：`s1code` 和 `T3 Code` 都使用通用文本生成模型命名对话。`s1code` 尚不支持自定义标题说明。
 - **M3**：关联环境、移交与 PR 工具未实现，相关用例待功能上线后才能跑通。
