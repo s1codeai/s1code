@@ -9,7 +9,8 @@ use s1_protocol::pull_request::tools::{EndedPullRequestState, WatchPullRequestRe
 use s1_protocol::pull_request::{
     PullRequestIdentity, PullRequestState, PullRequestWatchHold, PullRequestWatchUntil,
     ThreadPullRequestKey, ThreadPullRequestLink, ThreadPullRequestLinkSource,
-    ThreadPullRequestSnapshot, ThreadPullRequestWatch,
+    ThreadPullRequestSnapshot, ThreadPullRequestWatch, ThreadWatchPullRequestParams,
+    visible_pull_requests,
 };
 use s1_protocol::{ErrorCode, RpcError, ThreadId};
 use tokio::sync::{Mutex, Notify, Semaphore};
@@ -481,6 +482,77 @@ impl Engine {
         Ok(())
     }
 
+    pub(crate) async fn watch_baseline(
+        &self,
+        identity: &PullRequestIdentity,
+    ) -> Result<Option<WatchObservation>, Error> {
+        let key = &identity.key;
+        let repo = Repository::new(&key.host, &key.repository).ok_or(Error::Invalid)?;
+        match self
+            .forge()
+            .watch_observation(&repo, key.number, Priority::Interactive)
+            .await
+        {
+            Ok(read) => Ok(Some(read)),
+            Err(Error::RateLimited { .. } | Error::Unreachable) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) async fn watch_linked_pull_request(
+        &self,
+        params: ThreadWatchPullRequestParams,
+    ) -> Result<(), RpcError> {
+        let id = &params.target.thread_id;
+        let key = &params.target.key;
+        let _changes = self.pr_watches.changes.lock().await;
+        let current = self.store().thread(id)?;
+        let link = visible_pull_requests(&current)
+            .into_iter()
+            .find(|link| link.identity.key.matches(key))
+            .ok_or_else(|| RpcError::not_found("pull_request", key.number))?;
+        if current.archived
+            || (params.watching
+                && (!current.can_watch_pull_requests()
+                    || self.store().task_for_child(id)?.is_some()))
+        {
+            return Err(ErrorCode::InvalidParams.into());
+        }
+        if params.watching == link.watch.is_some() {
+            return Ok(());
+        }
+        let read = if params.watching {
+            self.watch_baseline(&link.identity)
+                .await
+                .map_err(super::pull_request_error)?
+        } else {
+            None
+        };
+        let result = self.update_watch(id, |thread| {
+            if thread.archived || (params.watching && !thread.can_watch_pull_requests()) {
+                return Err(ErrorCode::InvalidParams.into());
+            }
+            let still_linked = visible_pull_requests(thread).into_iter().any(|current| {
+                current.identity.key.matches(key) && current.linked_at == link.linked_at
+            });
+            if !still_linked {
+                return Err(RpcError::not_found("pull_request", key.number));
+            }
+            change_watch(
+                thread,
+                link.identity,
+                params.watching,
+                None,
+                read.as_ref(),
+                self.clock().now_ms(),
+            )
+        })?;
+        if result.watching != params.watching {
+            return Err(ErrorCode::InvalidParams.into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn set_pull_request_watch(
         &self,
         thread: &ThreadId,
@@ -489,7 +561,7 @@ impl Engine {
         until: Option<PullRequestWatchUntil>,
         read: Option<&WatchObservation>,
     ) -> Result<WatchPullRequestResult, RpcError> {
-        let (result, updated) = self.store().update_pull_requests(thread, |thread| {
+        self.update_watch(thread, |thread| {
             change_watch(
                 thread,
                 identity,
@@ -498,7 +570,15 @@ impl Engine {
                 read,
                 self.clock().now_ms(),
             )
-        })?;
+        })
+    }
+
+    fn update_watch(
+        &self,
+        thread: &ThreadId,
+        update: impl FnOnce(&mut ThreadSummary) -> Result<WatchPullRequestResult, RpcError>,
+    ) -> Result<WatchPullRequestResult, RpcError> {
+        let (result, updated) = self.store().update_pull_requests(thread, update)?;
         if let Some(updated) = updated {
             self.hub().thread_upserted(&updated);
         }
@@ -545,7 +625,11 @@ fn change_watch(
             .then(|| CHECKS_ALREADY_PASSED.into()));
     if !watching || ended.is_some() {
         if let Some(index) = index {
-            end_watch(&mut thread.pull_requests[index]);
+            let link = &mut thread.pull_requests[index];
+            if let Some(read) = read {
+                link.snapshot = Some(read.snapshot.clone());
+            }
+            end_watch(link);
         }
         return Ok(WatchPullRequestResult {
             identity,
@@ -631,6 +715,48 @@ mod tests {
             .unwrap()
             .thread_id;
         (engine, thread, dir)
+    }
+
+    #[tokio::test]
+    async fn panel_stops_only_the_selected_repository_and_never_revives_an_unlinked_watch() {
+        use s1_protocol::rpc::Request;
+        use serde_json::json;
+
+        let (engine, thread, _dir) = watch_fixture();
+        let number = std::num::NonZeroU32::MIN;
+        for name in ["s1-test/demo", "s1-test/second"] {
+            let pr = Repository::new("github.com", name)
+                .unwrap()
+                .identity(number);
+            engine
+                .set_pull_request_watch(&thread, pr, true, None, None)
+                .unwrap();
+        }
+        let request = |watching| Request {
+            id: "toggle".into(),
+            op: "thread.pull_request.watch".into(),
+            params: json!({"thread_id":thread,"watching":watching,
+                "host":"github.com","repository":"S1-Test/Second","number":1}),
+        };
+        crate::rpc::dispatch::handle(&engine, &request(false))
+            .await
+            .unwrap();
+        let saved = engine.store().thread(&thread).unwrap();
+        assert!(saved.pull_requests[0].watch.is_some());
+        assert!(saved.pull_requests[1].watch.is_none());
+        let key = &saved.pull_requests[1].identity.key;
+        engine.unlink_pull_request(&thread, key).unwrap();
+        assert!(
+            crate::rpc::dispatch::handle(&engine, &request(true))
+                .await
+                .is_err()
+        );
+        let saved = engine.store().thread(&thread).unwrap();
+        assert!(
+            !s1_protocol::pull_request::visible_pull_requests(&saved)
+                .iter()
+                .any(|link| link.identity.key.matches(key))
+        );
     }
 
     #[tokio::test]

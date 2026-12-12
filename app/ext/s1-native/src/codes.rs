@@ -157,6 +157,13 @@ mirror!(
     }
 );
 
+mirror!(
+    PullRequestReviewDecision = pull_request::PullRequestReviewDecision {
+        Approved,
+        ChangesRequested,
+        ReviewRequired
+    }
+);
 mirror!(PullRequestPanelStackKind = panel::PullRequestPanelStackKind { Native, Derived });
 
 mirror!(IssueStateCategory = issue::IssueStateCategory { Open, Closed });

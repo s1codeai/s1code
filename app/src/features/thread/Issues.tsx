@@ -1,9 +1,9 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
-import { openIssue } from "../../shared/panes";
+import { openIssue, openWorkbench } from "../../shared/panes";
 import { openThread } from "../../store/selection";
-import { isOnline, threadOf } from "../../store/session";
+import { canManageLinks, threadOf } from "../../store/session";
 import { linkIssue, unlinkIssue } from "../../store/threads";
 import type { IssueFailure, ThreadIssueView, ThreadRef, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -32,7 +32,7 @@ const issueErrors: Record<IssueFailure, () => string> = {
   unauthenticated: () => t("prThread.unauthenticated"),
   rateLimited: () => t("issue.rateLimited"),
   notFound: () => t("issue.notFound"),
-  disconnected: () => t("pr.offline"),
+  disconnected: () => t("failure.disconnected"),
   failed: () => t("issue.failed"),
 };
 
@@ -44,8 +44,8 @@ export function IssueChip(props: { thread: ThreadView }) {
   return (
     <If when={props.thread.issues[0]}>
       {(issue) => (
-        <Pressable shape="chip" testID="thread-issue-chip" label={t("issue.open")}
-          onPress={() => openIssue(props.thread, issue())}>
+        <Pressable shape="chip" testID="thread-issue-chip" label={t("workbench.linked")}
+          onPress={() => openWorkbench("linked")}>
           <View class="flex-row items-center gap-1.5">
             <Icon name="info" size={14} tone="3" />
             <Txt size="small" tone="2">{props.thread.issues.length === 1
@@ -72,7 +72,7 @@ function ManageIssues(props: { thread: ThreadView }) {
     const reason = error();
     return errorStatus(reason ? issueError(reason) : null);
   };
-  const writable = () => isOnline(props.thread.envId) && !props.thread.archived;
+  const writable = () => canManageLinks(props.thread);
   const update = task(async (issue?: ThreadIssueView) => {
     const value = url().trim();
     if (!writable() || (!issue && !value)) return;

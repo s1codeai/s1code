@@ -270,6 +270,89 @@ status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/42"
 date = "2026-12-06"
 
+[items."M17.1"]
+status = "doing"
+pr = "https://github.com/s1codeai/s1code/pull/85"
+note = "Windows 已有编译、测试和发布流水线，Linux 桌面打包验证仍缺。"
+date = "2026-12-12"
+
+[items."M17.2"]
+status = "doing"
+pr = "https://github.com/s1codeai/s1code/pull/95"
+note = "已使用随机命名管道并拒绝远程客户端，仍需核对管道 ACL 和对端身份。"
+date = "2026-12-12"
+
+[items."M17.3"]
+status = "doing"
+pr = "https://github.com/s1codeai/s1code/pull/95"
+note = "Windows Agent 会话已由 Job Object 管理，Git、终端和 Daemon 的整树终止仍待逐项验收。"
+date = "2026-12-12"
+
+[items."M17.4"]
+status = "doing"
+pr = "https://github.com/s1codeai/s1code/pull/95"
+note = "已适配 ConPTY、路径和文件身份，仍需核对 PowerShell、符号链接与文件替换。"
+date = "2026-12-12"
+
+[items."M17.5"]
+status = "doing"
+pr = "https://github.com/s1codeai/s1code/pull/94"
+note = "已支持 Windows 命令解析和启动参数，仍需按驱动验证权限和升级。"
+date = "2026-12-12"
+
+[items."M17.6"]
+status = "doing"
+pr = "https://github.com/s1codeai/s1code/pull/85"
+note = "已发布 Windows Daemon 的 zip 归档，尚缺计划任务和自更新。"
+date = "2026-12-12"
+
+[items."M17.7"]
+status = "doing"
+pr = "https://github.com/s1codeai/s1code/pull/85"
+note = "已有 Windows 桌面 zip，安装器与 Linux AppImage 尚未交付。"
+date = "2026-12-12"
+
+[items."M18.1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/76"
+note = "跨工作区的列表、筛选和详情已合入，可从全局页打开会话或发起新对话。"
+date = "2026-12-12"
+
+[items."M18.2"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/114"
+commit = "7360dda78253"
+note = "同一会话的关联清单已通过多 PR、多议题和增删后错行回归。"
+date = "2026-12-12"
+
+[items."M18.3"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/114"
+commit = "7360dda78253"
+note = "在隔离私有仓库验证了两条 PR 的独立监听、检查从失败转为通过、草稿转正式与测试分支合并。原生栈使用模拟数据验证。"
+date = "2026-12-12"
+
+[items."M18.4"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/114"
+commit = "7360dda78253"
+note = "已验证真实议题关闭和重开、关联关系及 120 条评论的分页。另有刷新失败保留评论的回归测试。"
+date = "2026-12-12"
+
+[items."M18.5"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/114"
+commit = "7360dda78253"
+note = "已验证跨仓库同号、跨会话切换、只读授权、归档恢复与重连后旧事件隔离。"
+date = "2026-12-12"
+
+[items."M18.6"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/114"
+commit = "7360dda78253"
+note = "全局列表已验证筛选与滚动恢复、部分结果、重试、快捷键和真实大仓库分页。"
+date = "2026-12-12"
+
 [items."M2.1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/16"
@@ -381,6 +464,18 @@ status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/77"
 date = "2026-12-08"
 
+[items."M3a.8"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/96"
+note = "局域网访问开关、端口复用与显式绑定锁定。"
+date = "2026-12-12"
+
+[items."M3a.9"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/96"
+note = "桌面端可关闭本地环境并仅使用远程机器，重新开启后恢复。"
+date = "2026-12-12"
+
 [items."M3a.H1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/77"
@@ -392,10 +487,10 @@ pr = "https://github.com/s1codeai/s1code/pull/77"
 date = "2026-12-08"
 
 [items."M4a.2"]
-status = "doing"
-pr = "https://github.com/s1codeai/s1code/pull/77"
-note = "已部署 dev-owner 阶段（relay-dev-owner.s1code.dev）；正式 relay.s1code.dev 未部署。"
-date = "2026-12-08"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/96"
+note = "正式中继、Clerk 正式实例和 Neon prod 已部署，部署与验证记录见 PR。"
+date = "2026-12-12"
 
 [items."M4a.3"]
 status = "done"
@@ -417,6 +512,18 @@ date = "2026-12-08"
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/77"
 date = "2026-12-08"
+
+[items."M4a.7"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/96"
+note = "正式构建使用生产端点，开发构建与 Web 继续使用开发环境。"
+date = "2026-12-12"
+
+[items."M4a.8"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/96"
+note = "环境与共享设置按连接方式展示，地址收在添加设备流程中。"
+date = "2026-12-12"
 
 [items."M4a.H1"]
 status = "done"
@@ -442,24 +549,28 @@ note = "t3/prepare-v0-1-release"
 date = "2026-12-09"
 
 [items."M4b.2"]
-status = "doing"
-note = "t3/b2c8c96b"
-date = "2026-12-10"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/93"
+note = "签名清单、通道选择、应用与代码包更新已合入。"
+date = "2026-12-12"
 
 [items."M4b.4"]
-status = "doing"
-note = "t3/remote-updates-installer"
-date = "2026-12-08"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/79"
+note = "已合入签名校验、预检、快照、试运行与回滚。"
+date = "2026-12-12"
 
 [items."M4b.5"]
-status = "doing"
-note = "t3/remote-updates-installer；维护连接在 t3/update-compat"
-date = "2026-12-08"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/79"
+note = "已合入逐机更新、重试及跨协议主版本的维护连接。"
+date = "2026-12-12"
 
 [items."M4b.6"]
-status = "doing"
-note = "t3/remote-updates-installer"
-date = "2026-12-08"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/79"
+note = "按安装方式升级 Agent CLI，无法自动升级时提示手动操作。"
+date = "2026-12-12"
 
 [items."M4b.7"]
 status = "done"
@@ -467,10 +578,17 @@ pr = "https://github.com/s1codeai/s1code/pull/84"
 note = "t3/prepare-v0-1-release：release.yml"
 date = "2026-12-09"
 
+[items."M4b.8"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/110"
+note = "重启后继续符合条件的线程，显示后台工作与实时输出。"
+date = "2026-12-12"
+
 [items."M4b.9"]
-status = "doing"
-note = "t3/update-prune"
-date = "2026-12-08"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/79"
+note = "启动、提交和回滚时复核运行文件引用并清理。"
+date = "2026-12-12"
 
 [items."M5.1"]
 status = "done"
@@ -775,8 +893,9 @@ date = "2026-12-06"
 
 [items."M9.2"]
 status = "doing"
-note = "images: paste, drop, picker, preview tiles and bubble thumbnails (t3/fix-image-rendering-text-selection); file attachments remain"
-date = "2026-12-11"
+pr = "https://github.com/s1codeai/s1code/pull/102"
+note = "已支持粘贴、拖拽和选择图片及缩略图预览，普通文件附件仍待补齐。"
+date = "2026-12-12"
 
 [items."M9.3"]
 status = "done"

@@ -275,28 +275,32 @@ pub async fn list(options: ForgeListOptions, more: bool) -> ForgeListView {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ForgeThreadView {
+    pub env_id: String,
+    pub url: String,
     pub id: String,
     pub title: String,
 }
 
 pub fn threads(kind: ForgeListKind, target: ForgeTargetView) -> Vec<ForgeThreadView> {
-    let env_id = target.env_id.clone();
-    if rpc::environment(&env_id).is_err() {
-        return Vec::new();
-    }
     let Some(target) = target.target() else {
         return Vec::new();
     };
-    with_store(&env_id, |store| {
-        linked_threads(store.env().threads(), target, kind.into())
-            .into_iter()
-            .map(|thread| ForgeThreadView {
-                id: thread.thread_id.to_string(),
-                title: thread.title.clone(),
-            })
-            .collect()
-    })
-    .unwrap_or_default()
+    let mut matches = Vec::new();
+    for env_id in online_ids() {
+        with_store(&env_id, |store| {
+            matches.extend(
+                linked_threads(store.env().threads(), target.clone(), kind.into())
+                    .into_iter()
+                    .map(|(thread, url)| ForgeThreadView {
+                        env_id: env_id.clone(),
+                        url,
+                        id: thread.thread_id.to_string(),
+                        title: thread.title.clone(),
+                    }),
+            );
+        });
+    }
+    matches
 }
 
 pub async fn pull_request(
@@ -330,6 +334,26 @@ pub async fn pull_request(
             error: Some(error.code),
         },
     }
+}
+
+pub async fn issue_comments(
+    target: ForgeTargetView,
+    cursor: String,
+) -> crate::issues::IssueCommentsLoad {
+    let env_id = target.env_id.clone();
+    let Some(target) = target.target() else {
+        return crate::issues::IssueCommentsLoad {
+            comments: Vec::new(),
+            next_cursor: None,
+            error: Some(crate::issues::IssueFailure::Reference),
+        };
+    };
+    crate::issues::comments(
+        &env_id,
+        s1_protocol::issue::IssueCommentsTarget::Project(target),
+        cursor,
+    )
+    .await
 }
 
 pub async fn issue(target: ForgeTargetView) -> IssueLoad {

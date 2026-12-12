@@ -96,6 +96,45 @@ async fn read_fixture_pull_request(forge: &Forge, host: &GitHubHost) -> Value {
 }
 
 #[tokio::test]
+async fn branch_lookup_ignores_another_forks_main_even_if_it_is_newer() {
+    let temp = tempfile::tempdir().unwrap();
+    let (_server, address, state) = fixture(temp.path()).await;
+    let forge = Forge::new(fake_path(temp.path()), Clock::default(), None);
+    forge
+        .test_transport
+        .set((address, crate::http::loopback().build().unwrap()))
+        .unwrap();
+    let repo = pull_requests::Repository::new("github.com", "s1-test/demo").unwrap();
+    let node = |number, fork| {
+        json!({
+            "number": number, "title": "Change", "url":format!("https://github.com/s1-test/demo/pull/{number}"),
+            "state":"OPEN","isDraft":false,"headRefName":"main","baseRefName":"stable","isCrossRepository":fork,
+        })
+    };
+    let write = |nodes: Value| {
+        let fixture = json!({"routes":{"POST /graphql PullRequestsByHead":{
+            "body":{"data":{"repository":{"pullRequests":{"nodes":nodes}}}}
+        }}});
+        fs::write(&state, serde_json::to_vec(&fixture).unwrap()).unwrap();
+    };
+    write(json!([node(3, true)]));
+    assert!(
+        forge
+            .branch_pull_request(&repo, "main")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    write(json!([node(3, true), node(4, false)]));
+    let found = forge
+        .branch_pull_request(&repo, "main")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.number.get(), 4);
+}
+
+#[tokio::test]
 async fn pull_request_review_targets_and_merge_use_the_reviewed_head() {
     let temp = tempfile::tempdir().unwrap();
     let (_server, address, state) = fixture(temp.path()).await;

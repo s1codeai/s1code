@@ -65,7 +65,8 @@ export function gitMarkLabel(thread: ThreadView, state: GitMarkState, checkout: 
   const labels: Record<GitMarkKind, () => string> = {
     setup: () => t("sidebar.git.setup"),
     problem: () => checkout,
-    pr: () => t("sidebar.git.pullRequest", { number: state.pr?.number ?? 0, state: state.pr ? prState(state.pr) : "" }),
+    pr: () => thread.pullRequests.length > 1 ? t("pr.chipCount", { count: thread.pullRequests.length })
+      : t("sidebar.git.pullRequest", { number: state.pr?.number ?? 0, state: state.pr ? prState(state.pr) : "" }),
     ahead: () => onBranch(tn("sidebar.git.ahead", unpushed(thread))),
     dirty: () => onBranch(tn("sidebar.git.dirty", thread.gitStatus?.dirtyFiles ?? 0)),
     clean: () => {

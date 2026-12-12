@@ -15,6 +15,7 @@ pub mod model_picker;
 pub mod net;
 pub mod onboarding;
 pub mod project_grouping;
+pub mod pull_requests;
 pub mod store;
 pub mod thread;
 pub mod updates;

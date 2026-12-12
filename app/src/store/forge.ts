@@ -5,4 +5,5 @@ export const browseForge = (options: ForgeListOptions, more = false) => Client.f
 export const linkedForgeThreads = (kind: ForgeListKind, target: ForgeTargetView) => Client.forgeThreads(kind, target);
 export const loadForgePullRequest = (target: ForgeTargetView, tab: PullRequestPanelTab, cursor?: string) =>
   Client.forgePullRequest(target, tab, cursor);
+export const loadForgeIssueComments = (target: ForgeTargetView, cursor: string) => Client.forgeIssueComments(target, cursor);
 export const loadForgeIssue = (target: ForgeTargetView) => Client.forgeIssue(target);

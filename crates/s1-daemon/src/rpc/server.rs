@@ -490,6 +490,10 @@ impl Client {
             .and_then(|mut hello| {
                 if let Principal::PairedClient { grants, .. } = &self.principal {
                     hello.settings_write = grants.contains(Scope::Settings);
+                    if let Some(access) = &mut hello.forge_access {
+                        access.manage_links = grants.contains(Scope::Operate);
+                        access.source_control = grants.contains(Scope::SourceControl);
+                    }
                 }
                 restrict(&mut hello.update);
                 serde_json::to_value(hello).map_err(RpcError::internal)

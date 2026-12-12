@@ -1,6 +1,7 @@
 import { t } from "nsh/i18n";
+import { openWorkbench } from "../../shared/panes";
+import { openThread, startNewThreadOnBranch } from "../../store/selection";
 import { isLive, threadKey } from "../../store/session";
-import { startNewThreadOnBranch } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "./worktree";
@@ -46,6 +47,11 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
         <MenuItem testID="thread-menu-move-worktree" icon="branch" label={t("worktree.move")}
           disabled={!canMoveToWorktree(props.thread)} onSelect={() => void moveThreadToWorktree(props.thread)} />
       </If>
+      <MenuItem testID="thread-menu-linked" icon="pull-request" label={t("workbench.linked")}
+        onSelect={() => {
+          openThread(props.thread.threadId, props.thread.envId);
+          openWorkbench("linked");
+        }} />
       <If when={isLive() && !props.thread.archived}>
         <>
           <MenuItem testID="thread-menu-pr" icon="pull-request" label={t("pr.manage")}

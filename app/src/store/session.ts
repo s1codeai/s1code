@@ -78,6 +78,10 @@ export const approvals = () => approvalsSignal();
 export const environmentOf = (envId: string) => environmentsSignal().find((env) => env.envId === envId);
 export const localEnvironment = () => environmentOf(LOCAL);
 export const isOnline = (envId: string) => environmentOf(envId)?.connection === "online";
+export const canManageLinks = (thread: ThreadRef & { archived: boolean }) =>
+  !thread.archived && isOnline(thread.envId) && environmentOf(thread.envId)?.manageLinks === true;
+export const canWriteSourceControl = (thread: ThreadRef & { archived: boolean }) =>
+  !thread.archived && isOnline(thread.envId) && environmentOf(thread.envId)?.sourceControlWrite === true;
 export const localOnline = () => isOnline(LOCAL);
 export const environments = () => environmentsSignal();
 export const remoteEnvironments = () => environmentsSignal().filter((env) => env.kind === "remote");
@@ -127,7 +131,7 @@ export function absolutePath(thread: ThreadView | undefined, path: string): stri
   return root ? `${root}/${path}` : path;
 }
 
-export const threadKey = (thread: ThreadView) => `${thread.envId}/${thread.threadId}`;
+export const threadKey = (thread: ThreadRef) => `${thread.envId}/${thread.threadId}`;
 
 export const hasApproval = (thread: ThreadRef) =>
   approvalsSignal().some((approval) => approval.threadId === thread.threadId && approval.envId === thread.envId);

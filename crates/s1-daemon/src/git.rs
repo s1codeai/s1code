@@ -125,13 +125,7 @@ impl Git {
         let Some(effective) = self.line(&["remote", "-v"]).await else {
             return Vec::new();
         };
-        let fetch_urls: Vec<_> = effective
-            .lines()
-            .filter_map(|line| {
-                let (name, entry) = line.split_once('\t')?;
-                Some((name, entry.strip_suffix(" (fetch)")?))
-            })
-            .collect();
+        let fetch_urls: Vec<_> = repository_identity::fetch_remote_urls(&effective).collect();
         let mut remotes: Vec<_> = fetch_urls
             .iter()
             .filter_map(|(name, url)| Some(((*name).to_owned(), Repository::from_remote(url)?)))

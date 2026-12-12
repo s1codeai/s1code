@@ -420,6 +420,10 @@ impl Engine {
             machine_label: Some(self.name.clone()),
             capabilities: crate::remote::CAPABILITIES,
             settings_write: true,
+            forge_access: Some(s1_protocol::ops::ForgeAccess {
+                manage_links: true,
+                source_control: true,
+            }),
             environment_id: self
                 .remote
                 .get()

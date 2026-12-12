@@ -1,7 +1,9 @@
 import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { absolutePath, LOCAL } from "../../store/session";
+import { absolutePath, LOCAL, threadKey } from "../../store/session";
+import type { ThreadView } from "../../store/types";
 import { currentThread, openThread } from "../../store/selection";
+import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
@@ -21,6 +23,7 @@ import {
   closeOtherPanes,
   closePanesRightOf,
   hideWorkbench,
+  openWorkbench,
   pinPane,
   replaceTerminalPane,
   reopenClosedPane,
@@ -40,7 +43,9 @@ import { DiffPanel } from "./DiffPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
+import { pullRequestTone } from "../thread/PullRequests";
 import { PullRequestPanel } from "./PullRequestPanel";
+import { LinkedItemsPanel } from "./LinkedItemsPanel";
 import { IssuePanel } from "./IssuePanel";
 import { PanelBar } from "../../ui/PanelBar";
 import { shortcuts } from "../../shared/shortcuts";
@@ -53,51 +58,58 @@ function chatPane(pane: WorkbenchPane) {
   return pane.kind === "chat" ? pane : null;
 }
 
-function prPane(pane: WorkbenchPane) {
-  return pane.kind === "pr" ? pane : null;
-}
-
-function issuePane(pane: WorkbenchPane) {
-  return pane.kind === "issue" ? pane : null;
-}
-
-function IssuePane(props: { url: string }) {
-  const issue = () => currentThread()?.issues.find((link) => link.url === props.url);
+function Unlinked(props: { text: string }) {
   return (
-    <If when={currentThread()}>
-      {(thread) => (
-        <If when={issue()} else={<View class="p-4"><Txt tone="3">{t("issue.noLink")}</Txt></View>}>
-          {(link) => <IssuePanel thread={thread()} issue={link()} />}
-        </If>
-      )}
-    </If>
+    <View class="items-start gap-2 p-4">
+      <Txt tone="3">{props.text}</Txt>
+      <Button label={t("workbench.linked")} variant="outline" onPress={() => openWorkbench("linked")} />
+    </View>
   );
 }
 
-function PullRequestPane(props: { pane: Extract<WorkbenchPane, { kind: "pr" }> }) {
-  const pr = () => {
-    const links = currentThread()?.pullRequests;
-    const linked = links?.find((candidate) => candidate.url === props.pane.url);
-    if (linked) return linked;
-    const anchor = links?.find((candidate) => candidate.url === props.pane.stackAnchor);
-    if (!anchor) return null;
-    return {
-      host: anchor.host, repository: anchor.repository, number: props.pane.number, url: props.pane.url,
-      isDraft: false,
-    };
-  };
-  return (
-    <If when={currentThread()}>
-      {(thread) => (
-        <If when={pr()} else={<View class="p-4"><Txt tone="3">{t("pr.noLink")}</Txt></View>}>
-          {(linked) => <PullRequestPanel thread={thread()} pr={linked()} />}
+type ForgePane = Extract<WorkbenchPane, { kind: "pr" | "issue" | "linked" }>;
+
+function activeForgePanes(pane: WorkbenchPane): ForgePane[] {
+  return pane.kind === "linked" || pane.kind === "issue" || pane.kind === "pr" ? [pane] : [];
+}
+
+function ForgePanel(props: { thread: ThreadView; pane: ForgePane }) {
+  const pane = props.pane;
+  switch (pane.kind) {
+    case "linked":
+      return <LinkedItemsPanel thread={props.thread} />;
+    case "issue":
+      return (
+        <If when={props.thread.issues.find((link) => link.url === pane.url)} else={<Unlinked text={t("issue.noLink")} />}>
+          {(link) => <IssuePanel thread={props.thread} issue={link()} />}
         </If>
-      )}
-    </If>
-  );
+      );
+    case "pr": {
+      const pr = () => {
+        const links = props.thread.pullRequests;
+        const linked = links.find((link) => link.url === pane.url);
+        if (linked) return linked;
+        const anchor = links.find((link) => link.url === pane.stackAnchor);
+        if (!anchor) return null;
+        return { host: anchor.host, repository: anchor.repository, number: pane.number, url: pane.url, isDraft: false, watching: false };
+      };
+      return (
+        <If when={pr()} else={<Unlinked text={t("pr.noLink")} />}>
+          {(link) => <PullRequestPanel thread={props.thread} pr={link()} />}
+        </If>
+      );
+    }
+  }
+}
+
+function tabTone(pane: WorkbenchPane) {
+  if (pane.kind !== "pr") return undefined;
+  const current = currentThread()?.pullRequests.find((link) => link.url === pane.url);
+  return current ? pullRequestTone(current) : undefined;
 }
 
 function tabTip(pane: WorkbenchPane) {
+  if (pane.kind === "pr" || pane.kind === "issue") return pane.url;
   return filePane(pane)?.path ?? (chatPane(pane) ? describePane(pane).label : undefined);
 }
 
@@ -176,6 +188,7 @@ function Strip() {
                   <PanelTab
                     testID={describePane(pane()).testID}
                     icon={describePane(pane()).icon}
+                    iconTone={tabTone(pane())}
                     label={describePane(pane()).label}
                     closeLabel={t("workbench.close")}
                     preview={filePane(pane())?.preview ?? false}
@@ -327,11 +340,12 @@ export function Workbench() {
             <If when={pane().kind === "files" || pane().kind === "file"}>
               <FilesPanel path={filePane(pane())?.path ?? null} />
             </If>
-            <If when={prPane(pane())}>
-              {(pr) => <PullRequestPane pane={pr()} />}
-            </If>
-            <If when={issuePane(pane())}>
-              {(issue) => <IssuePane url={issue().url} />}
+            <If when={currentThread()}>
+              {(thread) => (
+                <Each of={activeForgePanes(pane())} key={(entry) => `${threadKey(thread())}/${entry.id}`}>
+                  {(entry) => <ForgePanel thread={thread()} pane={entry()} />}
+                </Each>
+              )}
             </If>
             <Each of={workbenchPanes().filter(isTerminalPane)} key={(candidate) => candidate.id}>
               {(terminal) => (

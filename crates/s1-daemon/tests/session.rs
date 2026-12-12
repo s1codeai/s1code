@@ -322,6 +322,21 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     client
         .until("thread listed", |c| c.store.env().thread(&id).is_some())
         .await;
+    let initial = MessageSendParams {
+        title_seed: Some(thread.title.clone()),
+        thread_id: id.clone(),
+        client_msg_id: ClientMsgId::initial(&id),
+        text: format!("{}\nFix the handling of escaped delimiters.", thread.title),
+        fresh_context: false,
+        context: None,
+        attachments: Vec::new(),
+    };
+    let first = client
+        .handle
+        .request::<MessageSend>(&initial)
+        .await
+        .unwrap();
+    assert!(!first.queued);
     client.handle.watch(id.clone(), None);
     client
         .until("thread snapshot", |c| c.store.thread(&id).is_some())
@@ -364,21 +379,6 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     assert!(s1_client_core::background::waiting(&work));
     drop(fresh);
 
-    let initial = MessageSendParams {
-        title_seed: Some(thread.title.clone()),
-        thread_id: id.clone(),
-        client_msg_id: ClientMsgId::initial(&id),
-        text: format!("{}\nFix the handling of escaped delimiters.", thread.title),
-        fresh_context: false,
-        context: None,
-        attachments: Vec::new(),
-    };
-    let first = client
-        .handle
-        .request::<MessageSend>(&initial)
-        .await
-        .unwrap();
-    assert!(!first.queued);
     client
         .until("generated thread title", |c| {
             c.store
@@ -1319,6 +1319,27 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             .unwrap();
     let (reader, _frames) = s1_client_core::net::DaemonClient::over(read_wire);
     let hello = reader.hello("viewer").await.unwrap();
+    let access = hello.forge_access.unwrap();
+    assert!(!access.manage_links && !access.source_control);
+    let watch = s1_protocol::pull_request::ThreadWatchPullRequestParams {
+        target: s1_protocol::pull_request::panel::PullRequestPanelTarget {
+            thread_id: s1_protocol::ThreadId::from_raw("read-only"),
+            key: s1_protocol::pull_request::ThreadPullRequestKey {
+                host: "github.com".into(),
+                repository: "a/repo".into(),
+                number: std::num::NonZeroU32::MIN,
+            },
+        },
+        watching: true,
+    };
+    assert_eq!(
+        reader
+            .request::<s1_protocol::ops::ThreadWatchPullRequest>(&watch)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InsufficientScope
+    );
     assert!(hello.capabilities.environment_name);
     assert_eq!(
         s1_client_core::net::remote::RenameAccess::connected(&hello),

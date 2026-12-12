@@ -1,10 +1,12 @@
-import { computed, resource, Scroll, signal, View } from "nsh";
+import { computed, keymap, resource, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { browseForge } from "../../store/forge";
-import { task, watch } from "../../lib/reactive";
+import { latest, task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { environments, workspaces } from "../../store/session";
 import type { ForgeEntryView, ForgeListFailureReason, ForgeListKind, ForgeListOptions, ForgeListView } from "../../store/types";
+import { searchOpen } from "../../shared/dialogs";
+import { shortcuts } from "../../shared/shortcuts";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -59,7 +61,7 @@ function Skeleton() {
 type EmptyKind = "offline" | "error" | "auth" | "projects" | "trackers" | "hidden" | "results" | "filtered" | "empty";
 
 const emptyTitle: Record<EmptyKind, (kind: ForgeListKind) => string> = {
-  offline: () => t("pr.offline"),
+  offline: () => t("failure.disconnected"),
   error: () => t("forge.error"),
   auth: () => t("forge.signIn"),
   projects: () => t("forge.noProjects"),
@@ -169,6 +171,36 @@ const onlineIds = () => environments().filter((env) => env.connection === "onlin
 const anyOnline = () => onlineIds().length > 0;
 const anyConnecting = () => environments().some((env) => env.connection === "connecting");
 
+type ListPosition = { filter: string; selected: string | null; offset: number; pages: number };
+const positions: Partial<Record<ForgeListKind, ListPosition>> = {};
+
+function rowKey(row: ForgeEntryView) {
+  const target = row.target;
+  return JSON.stringify([target.envId, target.projectId, target.host, target.repository, target.number]);
+}
+
+function position(options: ForgeListOptions): ListPosition {
+  const filter = viewKey(options);
+  const previous = positions[options.kind];
+  if (previous?.filter === filter) return previous;
+  const next = { filter, selected: null, offset: 0, pages: 1 };
+  positions[options.kind] = next;
+  return next;
+}
+
+class ListRefreshError extends Error {
+  readonly page: ForgeListView;
+
+  constructor(page: ForgeListView) {
+    super("forge.refresh");
+    this.page = page;
+  }
+}
+
+function failedPage(page: ForgeListView) {
+  return Boolean(page.error || page.failures.length);
+}
+
 export function ForgeListPage(props: { kind: ForgeListKind }) {
   const options = () => preferences[props.kind].options();
   const initial = options();
@@ -179,37 +211,73 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
     settle.after(250, () => settled.set(value));
     return settle.cancel;
   });
-  const request = computed(() => anyOnline() ? {
-    options: settled(),
-    key: JSON.stringify([viewKey(settled()), onlineIds(),
-      workspaces().map((project) => [project.envId, project.projectId, project.workspaceRoot, project.name])]),
-  } : null);
-  const result = resource(request, ({ options }) => browseForge(options));
-  const appended = signal<{ key: string; value: ForgeListView } | null>(null);
-  const data = () => {
-    const extra = appended();
-    return extra && extra.key === request()?.key ? extra.value : result();
-  };
-  const more = task(async () => {
-    const query = request();
-    if (!query || result.loading()) return;
-    const value = await browseForge(query.options, true);
-    if (request() === query) {
-      const previous = data();
-      appended.set({
-        key: query.key,
-        value: value.error && previous ? { ...previous, error: value.error } : value,
-      });
+  const request = computed(() => anyOnline() ? JSON.stringify([viewKey(settled()), onlineIds(),
+    workspaces().map((project) => [project.envId, project.projectId, project.workspaceRoot, project.name])]) : null);
+  const generation = latest();
+  const result = resource(request, async (key, info) => {
+    generation();
+    const options = settled();
+    const pages = position(options).pages;
+    let page = await browseForge(options);
+    if (info.refetching && !page.rows.length && failedPage(page)) throw new ListRefreshError(page);
+    let continuationFailed = false;
+    for (let index = 1; index < pages && page.hasMore && !info.signal.aborted; index++) {
+      const next = await browseForge(options, true);
+      page = next.error ? { ...page, error: next.error } : next;
+      if (failedPage(next)) {
+        continuationFailed = true;
+        break;
+      }
     }
+    return { key, page, continuationFailed };
   });
-  watch(request, () => appended.set(null));
-  const refresh = () => {
-    appended.set(null);
-    result.refetch();
+  const data = () => {
+    const current = result();
+    if (!current || current.key !== request()) return null;
+    const failure = result.error();
+    if (failure instanceof ListRefreshError) {
+      return { ...current.page, error: failure.page.error, failures: failure.page.failures, hasMore: false };
+    }
+    return current.page;
   };
-  const selected = signal<ForgeEntryView | null>(null);
-  const pick = (row: ForgeEntryView) => selected.set(row);
-  const close = () => selected.set(null);
+  const retryMore = () => result()?.continuationFailed === true && !result.error();
+  const more = task(async () => {
+    const key = request();
+    const previous = data();
+    if (!key || !previous?.hasMore || result.loading()) return;
+    const current = generation();
+    const value = await browseForge(settled(), true);
+    if (key !== request() || !current()) return;
+    const continuationFailed = failedPage(value);
+    if (!continuationFailed) position(settled()).pages++;
+    const page = value.error ? { ...previous, error: value.error } : value;
+    result.mutate({ key, page, continuationFailed });
+  });
+  const refresh = () => result.refetch();
+  const selectedKey = signal(position(initial).selected);
+  const collapsed = signal(false);
+  const pickedRow = () => data()?.rows.find((row) => rowKey(row) === selectedKey());
+  const selected = () => collapsed() ? null : pickedRow();
+  const toggleDetail = () => {
+    if (pickedRow() && !searchOpen()) collapsed.update((value) => !value);
+  };
+  const choose = (key: string | null) => {
+    position(settled()).selected = key;
+    selectedKey.set(key);
+    collapsed.set(false);
+  };
+  watch(settled, (value) => selectedKey.set(position(value).selected));
+  const pick = (row: ForgeEntryView) => choose(rowKey(row));
+  const close = () => choose(null);
+  keymap.bind({
+    [shortcuts.workbench]: toggleDetail,
+    [shortcuts.closePane]: () => { if (selected() && !searchOpen()) close(); },
+  });
+  const detail = (row: ForgeEntryView) => (
+    <Each of={[row]} key={rowKey}>
+      {(entry) => <ForgeDetail row={entry()} kind={props.kind} onClose={close} />}
+    </Each>
+  );
   const hosts = () => [...new Set(data()?.repositories.map((repo) => repo.host) ?? [])];
   const pendingList = () => (!anyOnline() && anyConnecting())
     || (anyOnline() && result.loading() && !data()?.rows.length);
@@ -231,13 +299,18 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
   const showList = () => anyOnline() && Boolean(data()?.rows.length);
   const title = () => listTitle[props.kind]();
   const refreshControl = () => <IconButton icon="refresh" label={t("forge.refresh")} testID="forge-refresh" tip
-    disabled={!anyOnline() || result.loading() || more.busy()} onPress={refresh} />;
+    disabled={!anyOnline() || result.loading()} onPress={refresh} />;
   return (
     <View class="relative h-full min-w-0 flex-1 flex-col bg-background" testID={`forge-page-${props.kind}`}>
       <MainTitleBar>
         <IconButton icon="arrow-left" label={t("chrome.back")} onPress={leaveForgePage} testID="forge-back" />
         <Txt weight="medium" lines={1} grow>{title()}</Txt>
         <If when={isNarrow()}>{refreshControl()}</If>
+        <If when={pickedRow()}>
+          <IconButton icon={collapsed() ? "workbench" : "workbench-on"} testID="forge-toggle-detail"
+            label={collapsed() ? t("workbench.show") : t("workbench.hide")} selected={!collapsed()}
+            tip={{ shortcut: shortcuts.workbench }} onPress={toggleDetail} />
+        </If>
       </MainTitleBar>
       <View class="min-h-0 min-w-0 flex-1 flex-row">
         <View class="min-h-0 min-w-0 flex-1">
@@ -264,8 +337,10 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
           <If when={pendingList()} else={
             <If when={showList()} else={<EmptyList kind={props.kind} state={state()} query={settled().query} failure={data()?.failures[0]?.reason}
               refresh={refresh} clearSearch={() => update({ query: "" })} showProjects={() => update({ excludedProjects: [] })} />}>
-              <Scroll class="min-h-0 flex-1" contentClass="gap-0 px-4 pb-4">
-                <If when={data()?.failures.length || data()?.error}>
+              <Scroll class="min-h-0 flex-1" contentClass="gap-0 px-4 pb-4" testID="forge-scroll"
+                contentOffset={{ y: position(settled()).offset }}
+                onScroll={(event) => { position(settled()).offset = Math.max(0, event.offset.y); }}>
+                <If when={!retryMore() && (data()?.failures.length || data()?.error)}>
                   <View class="mx-1 my-2 gap-1 rounded-lg border border-line-1 bg-raised p-2.5" testID="forge-partial-error">
                     <Txt tone="warning" size="small">{t("forge.partialError")}</Txt>
                     <Each of={data()?.failures ?? []} key={(failure) => repositoryKey(failure.repository)}>
@@ -282,12 +357,14 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
                 <If when={props.kind === "issues"}>
                   <View class="px-2.5 pb-1 pt-3"><Txt tone="3" weight="medium" size="small">{t("settings.sourceControl.github")}</Txt></View>
                 </If>
-                <Each of={data()?.rows ?? []} key={(row) => row.url}>
-                  {(row) => <Row row={row()} kind={props.kind} selected={selected()?.url === row().url} onSelect={() => pick(row())} />}
+                <Each of={data()?.rows ?? []} key={rowKey}>
+                  {(row) => <Row row={row()} kind={props.kind} selected={selectedKey() === rowKey(row())} onSelect={() => pick(row())} />}
                 </Each>
                 <If when={data()?.hasMore}>
                   <View class="items-center py-3">
-                    <Button label={t("forge.more")} variant="outline" testID="forge-more" busy={more.busy()}
+                    <If when={retryMore()}><Txt size="small" tone="warning">{t("forge.partialError")}</Txt></If>
+                    <Button label={retryMore() ? t("forge.retryMore") : t("forge.more")} variant="outline"
+                      testID={retryMore() ? "forge-more-retry" : "forge-more"} busy={more.busy()}
                       disabled={result.loading() || more.busy()} onPress={() => void more()} />
                   </View>
                 </If>
@@ -300,12 +377,12 @@ export function ForgeListPage(props: { kind: ForgeListKind }) {
         <If when={isWide() ? selected() : null} else={
           <If when={isWide() ? null : selected()}>
             {(row) => <Sheet open label={row().title} onOpenChange={(open) => { if (!open) close(); }}>
-              <View class="h-[500px] min-h-0"><ForgeDetail row={row()} kind={props.kind} onClose={close} /></View>
+              <View class="h-[500px] min-h-0">{detail(row())}</View>
             </Sheet>}
           </If>
         }>
           {(row) => <View class="h-full w-[38%] min-w-[320px] max-w-[500px] shrink-0 border-l border-line-1">
-            <ForgeDetail row={row()} kind={props.kind} onClose={close} />
+            {detail(row())}
           </View>}
         </If>
       </View>

@@ -21,6 +21,9 @@ pub struct EnvironmentView {
     pub restore_error: Option<FailureCode>,
     pub diagnosis: Option<ConnectionDiagnosis>,
     pub rename_blocked: Option<RenameBlocked>,
+    pub manage_links: bool,
+    pub source_control_write: bool,
+    pub watch_pull_requests: bool,
     pub pinned: bool,
     pub advertised_label: String,
     pub enabled: bool,
@@ -222,6 +225,7 @@ fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<Recove
 pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> EnvironmentView {
     use s1_client_core::net::remote::{Failure, Phase};
     let status = &entry.status;
+    let access = status.hello.as_ref().and_then(|hello| hello.forge_access);
     let (phase, connection) = match status.phase {
         Phase::Available => (EnvironmentPhase::Available, Connection::Available),
         Phase::Offline => (EnvironmentPhase::Offline, Connection::Offline),
@@ -243,6 +247,9 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
         }),
         env_id: id.into(),
         rename_blocked: rename_blocked(status.rename_access()),
+        manage_links: access.is_none_or(|value| value.manage_links),
+        source_control_write: access.is_none_or(|value| value.source_control),
+        watch_pull_requests: access.is_some_and(|value| value.manage_links),
         pinned: entry.pinned,
         advertised_label: status.advertised_label.clone(),
         enabled: status.preferences.enabled,
@@ -650,6 +657,9 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
     EnvironmentView {
         env_id: env_id.to_owned(),
         rename_blocked: Some(RenameBlocked::NotConnected),
+        manage_links: true,
+        source_control_write: true,
+        watch_pull_requests: false,
         pinned: false,
         advertised_label: env_id.into(),
         enabled: true,

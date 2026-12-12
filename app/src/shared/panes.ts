@@ -1,12 +1,14 @@
 import { signal } from "nsh";
 import { json, persisted } from "../lib/persisted";
-import { currentThreadId } from "../store/selection";
-import type { PullRequestView, ThreadIssueView, ThreadRef } from "../store/types";
+import { currentEnvId, currentThreadId } from "../store/selection";
+import { LOCAL, threadKey } from "../store/session";
+import type { PullRequestView, ThreadIssueView, ThreadRef, ThreadView } from "../store/types";
 
 export type WorkbenchPane =
   | { id: "changes"; kind: "changes" }
   | { id: "files"; kind: "files" }
   | { id: "history"; kind: "history" }
+  | { id: "linked"; kind: "linked" }
   | { id: `pr:${string}`; kind: "pr"; url: string; number: number; stackAnchor?: string }
   | { id: `issue:${string}`; kind: "issue"; url: string; displayKey: string }
   | { id: `file:${string}`; kind: "file"; path: string; preview: boolean }
@@ -30,6 +32,7 @@ const MAX_FILE_HISTORY = 50;
 const MAX_RECENT_FILES = 8;
 const MAX_CLOSED = 50;
 const MAX_SAVED_THREADS = 50;
+let displayedOwner: string | null = null;
 const panesSignal = signal<WorkbenchPane[]>([]);
 const activePaneId = signal<string | null>(null);
 const chatFocus = signal<string[]>([]);
@@ -49,7 +52,13 @@ const closedPanes = signal<{ threadId: string; pane: WorkbenchPane }[]>([]);
 export const workbenchPanes = () => panesSignal();
 export const workbenchActiveId = () => activePaneId();
 export const workbenchOpen = () => panelOpen();
-export const workbenchChoice = (threadId: string) => workbenchByThread().get(threadId);
+export function workbenchOwner() {
+  const envId = currentEnvId();
+  const threadId = currentThreadId();
+  return envId && threadId ? threadKey({ envId, threadId }) : null;
+}
+
+export const workbenchChoice = (thread: ThreadRef) => workbenchByThread().get(threadKey(thread));
 
 export const activeWorkbenchPane = (): WorkbenchPane | null => {
   if (!panelOpen()) return null;
@@ -76,7 +85,7 @@ export const canFileBack = () => fileBack().length > 0;
 export const canFileForward = () => fileForward().length > 0;
 export const recentFiles = () => fileRecent();
 export const workbenchIsMaximized = () => panelOpen() && workbenchMaximized();
-export const canReopenPane = () => closedPanes().some((entry) => entry.threadId === currentThreadId());
+export const canReopenPane = () => closedPanes().some((entry) => entry.threadId === workbenchOwner());
 
 const isText = (value: unknown): value is string => typeof value === "string";
 const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText);
@@ -89,6 +98,7 @@ function readPane(data: unknown): WorkbenchPane | undefined {
   if (kind === "changes") return { id: "changes", kind };
   if (kind === "files") return { id: "files", kind };
   if (kind === "history") return { id: "history", kind };
+  if (kind === "linked") return { id: "linked", kind };
   if (kind === "pr" && isText(pane.url) && typeof pane.number === "number" && Number.isSafeInteger(pane.number) && pane.number > 0) {
     return { id: `pr:${pane.url}`, kind, url: pane.url, number: pane.number,
       stackAnchor: isText(pane.stackAnchor) ? pane.stackAnchor : undefined };
@@ -118,7 +128,8 @@ function readSavedWorkbenches(data: unknown): Map<string, ThreadWorkbenchState> 
   const entries = data.map((entry): [string, ThreadWorkbenchState] | undefined => {
     if (!Array.isArray(entry) || !isText(entry[0])) return undefined;
     const state = readThreadWorkbench(entry[1]);
-    return state && [entry[0], state];
+    const key = entry[0].includes("/") ? entry[0] : threadKey({ envId: LOCAL, threadId: entry[0] });
+    return state && [key, state];
   });
   return entries.every((entry) => entry !== undefined) ? new Map(entries) : undefined;
 }
@@ -133,7 +144,8 @@ function snapshot(): ThreadWorkbenchState {
   return { panes: panesSignal(), activeId: activePaneId(), chatFocus: chatFocus(), open: panelOpen(), maximized: workbenchMaximized(), back: fileBack(), forward: fileForward(), recent: fileRecent() };
 }
 
-function saveThreadWorkbench(threadId: string | null = currentThreadId()) {
+function saveThreadWorkbench() {
+  const threadId = displayedOwner;
   if (!threadId) return;
   const state = snapshot();
   workbenchByThread.update((current) => {
@@ -162,7 +174,7 @@ function focusPane(id: string | null) {
 }
 
 function openWorkbenchPane(pane: WorkbenchPane, targetThreadId?: string | null) {
-  const current = currentThreadId();
+  const current = workbenchOwner();
   const owner = targetThreadId ?? current;
   if (!owner) return;
   if (owner !== current) {
@@ -182,16 +194,18 @@ function openWorkbenchPane(pane: WorkbenchPane, targetThreadId?: string | null) 
     );
     return;
   }
+  if (displayedOwner !== owner) restoreWorkbenchForThread(owner);
   panesSignal.set(insertPane(panesSignal(), pane, activePaneId()));
   focusPane(pane.id);
   panelOpen.set(true);
-  saveThreadWorkbench(owner);
+  saveThreadWorkbench();
 }
 
 const simplePanes = {
   changes: { id: "changes", kind: "changes" },
   files: { id: "files", kind: "files" },
   history: { id: "history", kind: "history" },
+  linked: { id: "linked", kind: "linked" },
 } as const satisfies Record<string, WorkbenchPane>;
 
 export function openWorkbench(kind: keyof typeof simplePanes, file?: string) {
@@ -199,12 +213,18 @@ export function openWorkbench(kind: keyof typeof simplePanes, file?: string) {
   openWorkbenchPane(simplePanes[kind]);
 }
 
+export function openThreadPullRequests(thread: ThreadView) {
+  const [only] = thread.pullRequests;
+  if (only && thread.pullRequests.length === 1) openPullRequest(thread, only);
+  else openWorkbenchPane(simplePanes.linked, threadKey(thread));
+}
+
 export function openPullRequest(thread: ThreadRef, pr: Pick<PullRequestView, "url" | "number">, stackAnchor?: string) {
-  openWorkbenchPane({ id: `pr:${pr.url}`, kind: "pr", url: pr.url, number: pr.number, stackAnchor }, thread.threadId);
+  openWorkbenchPane({ id: `pr:${pr.url}`, kind: "pr", url: pr.url, number: pr.number, stackAnchor }, threadKey(thread));
 }
 
 export function openIssue(thread: ThreadRef, issue: ThreadIssueView) {
-  openWorkbenchPane({ id: `issue:${issue.url}`, kind: "issue", url: issue.url, displayKey: issue.displayKey }, thread.threadId);
+  openWorkbenchPane({ id: `issue:${issue.url}`, kind: "issue", url: issue.url, displayKey: issue.displayKey }, threadKey(thread));
 }
 
 function stopOf(pane: WorkbenchPane | null): FileStop | undefined {
@@ -267,7 +287,7 @@ function showStop(stop: FileStop) {
 }
 
 export function openFileInWorkbench(path: string, line?: number, pinned = false) {
-  if (!currentThreadId()) return;
+  if (!workbenchOwner()) return;
   fileTargets.update((current) => {
     const next = new Map(current);
     if (line === undefined) next.delete(path);
@@ -318,7 +338,7 @@ export function replaceTerminalPane(oldId: string, newId: string) {
 }
 
 export function openSideChat(threadId: string, envId: string, parentThreadId?: string | null) {
-  openWorkbenchPane({ id: `chat:${threadId}`, kind: "chat", envId, threadId }, parentThreadId);
+  openWorkbenchPane({ id: `chat:${threadId}`, kind: "chat", envId, threadId }, parentThreadId ? threadKey({ envId, threadId: parentThreadId }) : null);
 }
 
 export function selectWorkbenchPane(id: string) {
@@ -329,7 +349,7 @@ export function selectWorkbenchPane(id: string) {
 }
 
 function remember(panes: WorkbenchPane[]) {
-  const threadId = currentThreadId();
+  const threadId = workbenchOwner();
   if (!threadId) return;
   const kept = panes.filter((pane) => pane.kind !== "terminal");
   if (kept.length === 0) return;
@@ -385,7 +405,7 @@ export function closeAllPanes() {
 }
 
 export function reopenClosedPane() {
-  const threadId = currentThreadId();
+  const threadId = workbenchOwner();
   const stack = closedPanes();
   const index = stack.findLastIndex((closed) => closed.threadId === threadId);
   const entry = stack[index];
@@ -395,7 +415,8 @@ export function reopenClosedPane() {
 }
 
 export function forgetPane(id: string) {
-  closedPanes.update((current) => current.filter((entry) => entry.pane.id !== id));
+  const owner = workbenchOwner();
+  closedPanes.update((current) => current.filter((entry) => entry.threadId !== owner || entry.pane.id !== id));
 }
 
 export function hideWorkbench() {
@@ -440,6 +461,7 @@ export function toggleWorkbenchMaximized() {
 }
 
 export function restoreWorkbenchForThread(threadId: string | null) {
+  displayedOwner = threadId;
   const saved = threadId ? workbenchByThread().get(threadId) : undefined;
   panesSignal.set(saved?.panes ?? []);
   activePaneId.set(saved?.activeId ?? null);

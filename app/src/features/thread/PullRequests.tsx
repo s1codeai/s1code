@@ -1,8 +1,9 @@
 import { openUrl, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { failureText } from "../../shared/failures";
-import { openPullRequest } from "../../shared/panes";
-import { isOnline, threadOf } from "../../store/session";
+import { openThread } from "../../store/selection";
+import { openPullRequest, openThreadPullRequests } from "../../shared/panes";
+import { canManageLinks, threadOf } from "../../store/session";
 import { linkPullRequest, unlinkPullRequest } from "../../store/threads";
 import type { FailureCode, PullRequestView, ThreadRef, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -27,8 +28,8 @@ export function PullRequestChip(props: { thread: ThreadView }) {
   return (
     <If when={links()[0]}>
       {(primary) => (
-        <Pressable shape="chip" testID="thread-pr-chip" label={t("pr.openPanel")}
-          onPress={() => openPullRequest(props.thread, primary())}>
+        <Pressable shape="chip" testID="thread-pr-chip" label={links().length === 1 ? t("pr.openPanel") : t("pr.chipCount", { count: links().length })}
+          onPress={() => openThreadPullRequests(props.thread)}>
           <View class="flex-row items-center gap-1.5">
             <Swap value={pullRequestTone(primary())} identity={primary().url}>
               <Icon name="pull-request" size={14} tone={pullRequestTone(primary())} />
@@ -71,7 +72,7 @@ function ManagePullRequests(props: { thread: ThreadView }) {
     if (code === undefined) return null;
     return errorStatus(code === "invalidParams" ? t("pr.invalidUrl") : failureText(code));
   };
-  const writable = () => isOnline(props.thread.envId) && !props.thread.archived;
+  const writable = () => canManageLinks(props.thread);
   const canLink = () => writable() && !busy() && url().trim() !== "";
   async function update(pr?: PullRequestView) {
     if (!writable() || busy() || (!pr && !canLink())) return;
@@ -103,6 +104,7 @@ function ManagePullRequests(props: { thread: ThreadView }) {
         {(pr) => (
           <View class="min-w-0 flex-row items-center gap-1 rounded-(--radius-row) py-1 pl-2 pr-1 hover:bg-surface-2" testID="thread-pr-row">
             <Pressable shape="fill" label={t("pr.openPanel")} onPress={() => {
+              openThread(props.thread.threadId, props.thread.envId);
               openPullRequest(props.thread, pr());
               target.set(null);
             }}>

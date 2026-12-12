@@ -22,7 +22,9 @@ use s1_protocol::ops::{
     WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
-use s1_protocol::ops::{ForgeIssueGet, ForgeList, ForgePullRequestGet};
+use s1_protocol::ops::{
+    ForgeIssueGet, ForgeList, ForgePullRequestGet, IssueCommentsGet, ThreadWatchPullRequest,
+};
 use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestPanelAct, PullRequestPanelGet,
     PullRequestPanelStackGet, PullRequestStackGet, PullRequestStackRebase,
@@ -195,6 +197,8 @@ routes! {
         ProviderAuthCancel => |e, p| e.cancel_auth(p),
         ThreadLinkIssue => |e, p| async move { done(e.link_thread_issue(p).await.map_err(RpcError::from)) },
         ThreadUnlinkIssue => |e, p| async move { done(e.unlink_issue(&p.thread_id, &p.key).map(|_| ()).map_err(RpcError::from)) },
+        IssueCommentsGet => |e, p| e.issue_comments(p),
+        ThreadWatchPullRequest => |e, p| async move { done(e.watch_linked_pull_request(p).await) },
         ThreadIssueGet => |e, p| async move { e.thread_issue_detail(p).await.map_err(RpcError::from) },
         ThreadIssueSetState => |e, p| async move { done(e.set_thread_issue_state(p).await.map_err(RpcError::from)) },
         GitResolvePullRequest => |e, p| e.resolve_pull_request(p),

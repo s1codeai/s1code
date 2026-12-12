@@ -13,7 +13,7 @@ use crate::forge::listing::ListRows;
 const ROW_FIELDS: &str = "
   number title url state isDraft baseRefName headRefName createdAt updatedAt closedAt mergedAt
   author { login }
-  additions deletions changedFiles mergeable reviewDecision
+  additions deletions mergeable reviewDecision
   labels(first: 20) { nodes { name } }
   reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
   listCommits: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";

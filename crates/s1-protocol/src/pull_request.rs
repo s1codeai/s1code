@@ -5,8 +5,17 @@ use serde::{Deserialize, Serialize};
 use crate::settings::deserialize_nullable_update;
 use crate::{ProjectId, ThreadId};
 
+mod chains;
+pub use chains::derived_parents;
 pub mod panel;
 pub mod tools;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadWatchPullRequestParams {
+    #[serde(flatten)]
+    pub target: panel::PullRequestPanelTarget,
+    pub watching: bool,
+}
 
 crate::string_enum! {
     pub enum PullRequestState { Open => "open", Closed => "closed", Merged => "merged" }
@@ -240,6 +249,17 @@ impl GitStatusPullRequest {
             watch: None,
             ended_watch: None,
         })
+    }
+}
+
+impl crate::model::ThreadSummary {
+    pub fn can_watch_pull_requests(&self) -> bool {
+        !self.archived
+            && !self.worktree_removed
+            && !self.organization.settled()
+            && self.organization.settled_at.is_none()
+            && (self.parent_thread_id.is_none()
+                || self.creation_source == crate::model::CreationSource::SideChat)
     }
 }
 

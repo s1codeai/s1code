@@ -189,7 +189,7 @@ class Repository:
             "body": pull["body"], "url": pull["html_url"], "state": pull_state(pull).upper(),
             "isDraft": pull["draft"], "mergeable": "MERGEABLE",
             "mergeStateStatus": "BLOCKED" if self.conclusion != "success" else "CLEAN",
-            "reviewDecision": None, "additions": 1, "deletions": 0, "changedFiles": 1,
+            "reviewDecision": self.values.get("review_decision"), "additions": 1, "deletions": 0, "changedFiles": 1,
             "createdAt": pull["created_at"], "updatedAt": pull["updated_at"],
             "closedAt": pull["closed_at"], "mergedAt": pull["merged_at"],
             "mergeCommit": {"oid": pull["merge_commit_sha"]} if pull["merged"] else None,
@@ -236,6 +236,8 @@ class Repository:
                 "mergeCommitAllowed": True, "squashMergeAllowed": True, "rebaseMergeAllowed": True,
                 "autoMergeAllowed": False, "viewerPermission": "WRITE", "pullRequest": pull,
             }}
+        if operation == "PullRequestSearch" and variables["rows"] > self.values.get("pull_search_limit", 100):
+            raise FixtureError(502, "Too many pull request rollups for one search")
         if operation in {"PullRequestSearch", "PullRequestListNumber"}:
             row = None if pull is None else {"__typename": "PullRequest", **pull}
             if row:
@@ -248,6 +250,12 @@ class Repository:
         if operation in {"PullRequestsByHead", "PullRequestHeads"}:
             matching = pull and pull["headRefName"] == variables.get("head", pull["headRefName"])
             return {"repository": {"pullRequests": connection([pull] if matching else [])}}
+        if operation == "IssueComments":
+            value = self.require_issue(variables["number"])
+            page = value.get("olderComments", {}).get(variables["before"])
+            if not page:
+                raise FixtureError(422, "Unknown issue comment cursor")
+            return {"repository": {"issue": {"comments": page}}}
         if operation == "IssueParentRepository":
             parent = self.values.get("issue_parent")
             return {"repository": {"parent": {"nameWithOwner": parent} if parent else None}}
@@ -631,6 +639,22 @@ class GitHubHandler(BaseHTTPRequestHandler):
             variables = payload.get("variables", {})
             if not isinstance(operation, str) or not isinstance(variables, dict):
                 raise FixtureError(400, "invalid GraphQL request")
+            if operation in {"IssueSearch", "IssueSearchWithStatus"} and repo.values.get("exercise_issue_retry"):
+                if variables.get("cursor") and not repo.values.get("failed_older_issues"):
+                    repo.values["failed_older_issues"] = True
+                    return 502, {"message": "Fixture next page failed"}, None
+                if variables.get("cursor") and not repo.values.get("exercised_list_refresh"):
+                    repo.values["exercised_list_refresh"] = True
+                    repo.values["fail_list_refresh"] = True
+                if not variables.get("cursor") and repo.values.get("fail_list_refresh"):
+                    del repo.values["fail_list_refresh"]
+                    return 502, {"message": "Fixture list refresh failed"}, None
+            if operation == "IssueComments" and repo.values.get("exercise_issue_retry"):
+                repo.values["fail_issue_refresh"] = variables.get("number")
+            if operation in {"IssueDetail", "IssueDetailWithStatus"} and "fail_issue_refresh" in repo.values \
+                    and variables.get("number") == repo.values["fail_issue_refresh"]:
+                del repo.values["fail_issue_refresh"]
+                return 422, {"message": "Fixture refresh failure"}, None
             if operation in {"PullRequestSearch", "IssueSearch", "IssueSearchWithStatus"} \
                     and "fixture-error" in shlex.split(variables.get("q", "")) \
                     and not repo.values.get("catalog_failed"):

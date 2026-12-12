@@ -86,20 +86,23 @@ fn native_root(path: &str) -> String {
     }
 }
 
+pub(super) fn fetch_remote_urls(remotes: &str) -> impl Iterator<Item = (&str, &str)> {
+    remotes.lines().filter_map(|line| {
+        let (name, value) = line.split_once('\t')?;
+        let (url, suffix) = value.rsplit_once(" (fetch)")?;
+        (suffix.is_empty() || (suffix.starts_with(" [") && suffix.ends_with(']')))
+            .then_some((name, url))
+    })
+}
+
 fn fetch_remote_keys<'a>(remotes: &'a str, config: &'a str) -> BTreeMap<&'a str, String> {
     let mut configured = BTreeMap::new();
     for (name, url) in remote_config(config, ".url") {
         configured.entry(name).or_insert(url);
     }
 
-    remotes
-        .lines()
-        .filter_map(|line| {
-            let (name, value) = line.split_once('\t')?;
-            let (url, suffix) = value.rsplit_once(" (fetch)")?;
-            if !suffix.is_empty() && !suffix.starts_with(" [") {
-                return None;
-            }
+    fetch_remote_urls(remotes)
+        .filter_map(|(name, url)| {
             let written_key = configured.get(name).and_then(|url| repository_key(url));
             let key = written_key
                 .filter(|key| recognized_host(key_host(key)))
@@ -269,6 +272,30 @@ mod tests {
         ] {
             assert_eq!(repository_key(remote), None, "{remote}");
         }
+    }
+
+    #[tokio::test]
+    async fn partial_clone_reports_the_same_github_repository_to_forge_and_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let git = Git::new(temp.path(), None);
+        for args in [
+            ["init", "--quiet"].as_slice(),
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/microsoft/vscode.git",
+            ],
+            &["config", "remote.origin.promisor", "true"],
+            &["config", "remote.origin.partialclonefilter", "blob:none"],
+        ] {
+            let status = git.run(args, git.command(args)).await.unwrap();
+            assert!(status.success());
+        }
+        let identity = git.repository_identity().await.unwrap();
+        assert_eq!(identity.canonical_key, "github.com/microsoft/vscode");
+        let repo = git.github_repository().await.unwrap();
+        assert_eq!(repo.name_with_owner(), "microsoft/vscode");
     }
 
     #[test]

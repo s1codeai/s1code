@@ -385,6 +385,88 @@ mod tests {
     }
 
     #[test]
+    fn relinking_same_number_across_repositories_and_reconnect_keeps_the_exact_target() {
+        use crate::forge_list::linked_threads;
+        use crate::store::ClientStore;
+        use s1_protocol::forge_list::{ForgeListKind, ForgeListTarget};
+        use s1_protocol::pull_request::ThreadPullRequestLinkSource;
+        use s1_protocol::rpc::EventFrame;
+        use serde_json::json;
+
+        let mut first = thread("first", None, 1);
+        let mut second = thread("second", None, 2);
+        let mut one = watched_pr();
+        one.identity.url = "https://github.com/Org/Repo/pull/42/files".into();
+        let mut two = watched_pr();
+        two.identity.key.repository = "Org/Other".into();
+        two.identity.url = "https://github.com/Org/Other/pull/42".into();
+        first.pull_requests = vec![one.clone(), two.clone()];
+        second.pull_requests = vec![one.clone()];
+        first.issues = ["Org/Repo", "Org/Other"]
+            .map(|scope| {
+                serde_json::from_value(json!({
+            "tracker":"github","host":"github.com","scope":scope,"key":"42","project_id":"prj_1",
+            "url":format!("https://github.com/{scope}/issues/42"),"title":"Issue",
+            "source":"manual","linked_at":"now","display_key":"#42"
+        })).unwrap()
+            })
+            .into();
+        let snapshot = |seq: u64, a: &ThreadSummary, b: &ThreadSummary| {
+            serde_json::from_value(json!({
+                "env_seq":seq,"threads":[a,b],"projects":[],"permissions":[],"agents":[]
+            }))
+            .unwrap()
+        };
+        let target = |repository: &str| ForgeListTarget {
+            project_id: first.project_id.clone(),
+            host: "github.com".into(),
+            repository: repository.into(),
+            number: 42.try_into().unwrap(),
+        };
+        let mut store = ClientStore::default();
+        store.reset_env(snapshot(10, &first, &second));
+        let find = |store: &ClientStore, repo, kind| {
+            linked_threads(store.env().threads(), target(repo), kind)
+                .into_iter()
+                .map(|(thread, url)| (thread.title.clone(), url))
+                .collect::<Vec<_>>()
+        };
+        let prs = ForgeListKind::PullRequests;
+        assert_eq!(
+            find(&store, "org/repo", prs),
+            [
+                ("second".into(), one.identity.url.clone()),
+                ("first".into(), one.identity.url.clone())
+            ]
+        );
+        assert_eq!(
+            find(&store, "org/other", ForgeListKind::Issues),
+            [("first".into(), first.issues[1].url.clone())]
+        );
+        let stale = EventFrame::env(
+            11,
+            &EnvEvent::ThreadUpserted {
+                thread: Box::new(first.clone()),
+            },
+        );
+        first.pull_requests[0].source = ThreadPullRequestLinkSource::StackDismissed;
+        first.pull_requests[0].watch = None;
+        second.archived = true;
+        store.reset_env(snapshot(12, &first, &second));
+        store.apply_frame(&stale);
+        assert!(find(&store, "org/repo", prs).is_empty());
+        let rows = crate::pull_requests::for_thread(store.env().thread(&first.thread_id).unwrap());
+        assert_eq!(rows[0].link, two);
+        assert!(rows[0].link.watch.is_some());
+        second.archived = false;
+        store.reset_env(snapshot(13, &first, &second));
+        assert_eq!(
+            find(&store, "org/repo", prs),
+            [("second".into(), one.identity.url)]
+        );
+    }
+
+    #[test]
     fn reconnect_restores_background_and_new_turns_hide_it_until_settlement() {
         use crate::background::{pending, waiting};
         use crate::store::ClientStore;

@@ -5,16 +5,14 @@ use s1_protocol::model::{
     DelegationResult, GitBranchChanges, GitLineChanges, GitStatus, PendingPermission, ThreadSummary,
 };
 use s1_protocol::ops::WorkspaceStrategy;
-use s1_protocol::pull_request::{
-    GitStatusPullRequest, ThreadPullRequestLink, visible_pull_requests,
-};
+use s1_protocol::pull_request::{GitStatusPullRequest, ThreadPullRequestLink};
 use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
     ActionCode, BackgroundKind, CreationSource, DelegationStatus, InteractionMode,
-    PendingRequestKind, PermissionMode, PullRequestState, ThreadStatus, WorktreeRecovery,
-    WorktreeSetup,
+    PendingRequestKind, PermissionMode, PullRequestChecksState, PullRequestPanelStackKind,
+    PullRequestReviewDecision, PullRequestState, ThreadStatus, WorktreeRecovery, WorktreeSetup,
 };
 use crate::issues::ThreadIssueView;
 use crate::workbench::GitRefView;
@@ -148,6 +146,11 @@ pub struct PullRequestView {
     pub title: Option<String>,
     pub state: Option<PullRequestState>,
     pub is_draft: bool,
+    pub watching: bool,
+    pub checks_state: Option<PullRequestChecksState>,
+    pub review_decision: Option<PullRequestReviewDecision>,
+    pub stack_kind: Option<PullRequestPanelStackKind>,
+    pub stack_depth: Option<u32>,
 }
 
 impl From<ThreadPullRequestLink> for PullRequestView {
@@ -162,7 +165,16 @@ impl From<ThreadPullRequestLink> for PullRequestView {
                 .snapshot
                 .as_ref()
                 .is_some_and(|snapshot| snapshot.is_draft),
+            watching: link.watch.is_some(),
+            checks_state: link.snapshot.as_ref().and_then(|s| s.checks_state).bridge(),
+            review_decision: link
+                .snapshot
+                .as_ref()
+                .and_then(|s| s.review_decision)
+                .bridge(),
             title: link.snapshot.map(|snapshot| snapshot.title),
+            stack_kind: None,
+            stack_depth: None,
         }
     }
 }
@@ -244,6 +256,7 @@ pub struct ThreadView {
     pub branch_drift: Option<BranchDriftView>,
     pub git_status: Option<GitStatusView>,
     pub pull_requests: Vec<PullRequestView>,
+    pub can_watch_pull_requests: bool,
     pub issues: Vec<ThreadIssueView>,
     pub context_updated_at: Option<f64>,
     pub pending_request: Option<PendingRequestKind>,
@@ -348,9 +361,14 @@ pub fn thread(
             },
         ),
         git_status: t.git_status.clone().bridge(),
-        pull_requests: visible_pull_requests(t)
+        can_watch_pull_requests: t.can_watch_pull_requests(),
+        pull_requests: s1_client_core::pull_requests::for_thread(t)
             .into_iter()
-            .map(Into::into)
+            .map(|entry| PullRequestView {
+                stack_kind: entry.stack.bridge(),
+                stack_depth: entry.stack.map(|_| entry.depth),
+                ..entry.link.into()
+            })
             .collect(),
         context_updated_at: t.context_updated_at.bridge(),
         issues: t.issues.iter().cloned().map(Into::into).collect(),

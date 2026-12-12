@@ -1,11 +1,11 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use s1_protocol::pull_request::panel::{
     PullRequestPanelStack, PullRequestPanelStackKind, PullRequestPanelStackLayer,
 };
 use s1_protocol::pull_request::{
-    PullRequestStackLayer, PullRequestState, ThreadPullRequestKey, ThreadPullRequestLink,
-    ThreadPullRequestLinkSource,
+    PullRequestStackLayer, ThreadPullRequestKey, ThreadPullRequestLink,
+    ThreadPullRequestLinkSource, derived_parents,
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -62,24 +62,8 @@ pub fn derived_stack(
     let selected = links
         .iter()
         .position(|(link, _)| link.identity.key.matches(target))?;
-    let mut heads = HashMap::new();
-    for (index, (_, snapshot)) in links.iter().enumerate() {
-        heads
-            .entry(snapshot.head_branch.as_str())
-            .and_modify(|slot| *slot = None)
-            .or_insert(Some(index));
-    }
-    let parents: Vec<_> = links
-        .iter()
-        .enumerate()
-        .map(|(index, (link, snapshot))| {
-            let parent = heads
-                .get(snapshot.base_branch.as_str())
-                .copied()
-                .flatten()?;
-            (index != parent && !landed_before_linked(link, links[parent].0)).then_some(parent)
-        })
-        .collect();
+    let members: Vec<_> = links.iter().map(|(link, _)| *link).collect();
+    let parents = derived_parents(&members);
     let mut root = selected;
     let mut ancestors = HashSet::new();
     while let Some(parent) = parents[root] {
@@ -125,29 +109,10 @@ pub fn derived_stack(
     })
 }
 
-fn landed_before_linked(link: &ThreadPullRequestLink, parent: &ThreadPullRequestLink) -> bool {
-    let Some(snapshot) = link
-        .snapshot
-        .as_ref()
-        .filter(|snapshot| snapshot.state != PullRequestState::Open)
-    else {
-        return false;
-    };
-    let ended = snapshot
-        .merged_at
-        .as_ref()
-        .or(snapshot.closed_at.as_ref())
-        .and_then(|value| OffsetDateTime::parse(value, &Rfc3339).ok());
-    let linked = OffsetDateTime::parse(&parent.linked_at, &Rfc3339).ok();
-    ended
-        .zip(linked)
-        .is_some_and(|(ended, linked)| ended < linked)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use s1_protocol::pull_request::GitStatusPullRequest;
+    use s1_protocol::pull_request::{GitStatusPullRequest, PullRequestState};
 
     fn link(number: u32, head: &str, base: &str) -> ThreadPullRequestLink {
         GitStatusPullRequest {

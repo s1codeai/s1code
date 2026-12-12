@@ -32,7 +32,7 @@
 ## 2. 延后范围
 
 - **M3**：peer link（OAuth 配对、密钥库、`S1-Mode-Limit`、转发、远程子任务、`s1_thread_handoff` / `thread_import`、`@机器`）、4 个关联环境工具（由 `catalog.rs` 隐藏）与云端穿透。
-- **Phase 3+ / 未排期**：§4.3 列出的产品专属工具（PR / CI、Issue、定时任务、`request_secret`、`send_to_user`、浏览器 / 设备 / HTML / 主题）。
+- **Phase 3+ / 未排期**：§4.3 列出的产品专属工具（定时任务、`request_secret`、`send_to_user`、浏览器 / 设备 / HTML / 主题）。
 
 ---
 
@@ -138,7 +138,6 @@ flowchart LR
 
 | 内容 | 随哪一阶段照搬 |
 | :--- | :--- |
-| PR 与 CI（16 个工具）、Issue（8 个），以及 PR 链接规则 | M7 |
 | `schedule_task` 等 4 个定时工具 | Phase 3「定时任务」 |
 | `request_secret`、`send_to_user` 及其说明 | 对应能力上线时 |
 | `<runtime_info>`（告诉 Agent 运行在哪个 harness、文件链接与媒体嵌入格式） | 界面支持点击文件链接与嵌入媒体时 |
@@ -153,6 +152,8 @@ flowchart LR
 错误码与文案照 T3：`parent_not_active`、`runtime_mode_escalation_denied`、`invalid_request`、provider 不可用等。
 
 `pull_request_merge.state` 可为 `null`，表示操作已完成但未读回状态。PR 工具按 `SourceControlFailureReason` 区分 Forge 诊断码。T3 的 `alreadyDelivered` 属于工作流信号响应，表示相同信号已投递。
+
+工作台与 `watch_pull_request`、`unwatch_pull_request` 共用同一条监听记录。记录归属会话，目标由主机、仓库和编号确定。在界面停止一项监听不会影响其他 PR 或会话。来自界面的监听必须先有关联，读取检查基线后还会复核关联，防止重新挂上已移除的项。
 
 `pull_request_create` 会关联创建或找到的开放 PR。低于 Full access 时，推送前通过支持表单的 MCP 客户端确认仓库推送钩子。拒绝或取消确认会阻止推送。客户端无法询问时，Daemon 中止推送并返回 `push_hook_approval_unavailable`。
 
@@ -395,4 +396,4 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 - **文档文本抽取**：T3 为 docx、xlsx、pptx、odt、epub、ipynb 等生成 `.txt` 侧车并在提示里注明；s1code 只给出保存路径，由代理自行读取。
 - **评测的 Codex 模型**：T3 的 Codex 评测走代码模式沙箱（模型写 JavaScript 由 T3 执行），Rust 执行器暂不支持 `gpt-*` 模型。
 - **标题生成设置**：`s1code` 和 `T3 Code` 都使用通用文本生成模型命名对话。`s1code` 尚不支持自定义标题说明。
-- **M3**：关联环境、移交与 PR 工具未实现，相关用例待功能上线后才能跑通。
+- **M3**：关联环境与移交未实现，相关用例待功能上线后才能跑通。

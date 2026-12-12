@@ -15,12 +15,12 @@ import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestTone } from "../thread/PullRequests";
 
-export function usePullRequestStack(thread: ThreadView, pr: PullRequestView) {
-  const source = computed(() => isOnline(thread.envId) ? JSON.stringify([
-    thread.threadId, pr.url, pr.state, pr.isDraft,
-    thread.pullRequests.map((link) => [link.url, link.state, link.isDraft]),
+export function usePullRequestStack(props: { thread: ThreadView; pr: PullRequestView }) {
+  const source = computed(() => isOnline(props.thread.envId) ? JSON.stringify([
+    props.thread.envId, props.thread.threadId, props.pr.url, props.pr.state, props.pr.isDraft,
+    props.thread.pullRequests.map((link) => [link.url, link.state, link.isDraft]),
   ]) : null);
-  return resource(source, () => loadPullRequestStack(thread, pr));
+  return resource(source, () => loadPullRequestStack(props.thread, props.pr));
 }
 
 export function stackPin(stack: PullRequestPanelStackView | null | undefined, number: number, action: "merge" | "rebase"): StackPinView | undefined {

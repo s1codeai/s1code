@@ -3,13 +3,14 @@ import { t } from "nsh/i18n";
 import { Swap } from "../../ui/motion";
 import { openWebLink } from "../thread/open";
 import { persisted } from "../../lib/persisted";
+import { reportAsync } from "../../shared/feedback";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
-import { openPullRequest } from "../../shared/panes";
-import { isOnline, LOCAL, settingsIn } from "../../store/session";
-import { loadPullRequestPanel, loadPullRequestStack, markPullRequestReady, mergePullRequest, preferredMergeMethod } from "../../store/threads";
-import type { PullRequestChecksState, PullRequestCheckStatus, PullRequestMergeMethod, PullRequestPanelTab, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
+import { openPullRequest, openWorkbench } from "../../shared/panes";
+import { canManageLinks, canWriteSourceControl, environmentOf, isOnline, LOCAL, settingsIn } from "../../store/session";
+import { loadPullRequestPanel, loadPullRequestStack, markPullRequestReady, mergePullRequest, preferredMergeMethod, watchPullRequest } from "../../store/threads";
+import type { PullRequestChecksState, PullRequestCheckStatus, PullRequestMergeMethod, PullRequestPanelTab, PullRequestPanelView, PullRequestReviewDecision, PullRequestView, StackPinView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Chip } from "../../ui/Chip";
 import { Icon } from "../../ui/Icon";
@@ -81,16 +82,46 @@ function canMerge(panel: PullRequestPanelView) {
     && panel.mergeMethods.length > 0;
 }
 
-function loadPanel(props: Target, tab: () => PullRequestPanelTab, cursor: () => string | null) {
+const reviewDecisionLabels: Record<PullRequestReviewDecision, () => string> = {
+  approved: () => t("pr.approved"),
+  changesRequested: () => t("pr.changesRequested"),
+  reviewRequired: () => t("pr.reviewRequired"),
+};
+
+export function pullRequestStatus(pr: Pick<PullRequestView, "checksState" | "reviewDecision">) {
+  return [
+    pr.checksState ? t("forge.checkSummary", { state: checksStateLabel[pr.checksState]() }) : t("pr.noChecks"),
+    pr.reviewDecision ? reviewDecisionLabels[pr.reviewDecision]() : t("pr.noReviewDecision"),
+  ].join(" · ");
+}
+
+export function WatchButton(props: Target & { closed: boolean }) {
+  const available = () => environmentOf(props.thread.envId)?.watchPullRequests === true
+    && (props.pr.watching || (!props.closed && props.thread.canWatchPullRequests));
+  const enabled = () => available() && canManageLinks(props.thread);
+  const toggle = task(async () => {
+    if (enabled()) await reportAsync(watchPullRequest(props.thread, props.pr, !props.pr.watching));
+  });
+  return (
+    <If when={available()}>
+      <IconButton icon="bell" label={props.pr.watching ? t("pr.stopWatch") : t("pr.watch")}
+        selected={props.pr.watching} badge={props.pr.watching} disabled={!enabled() || toggle.busy()}
+        testID={`pr-${props.pr.watching ? "unwatch" : "watch"}-${props.pr.repository}-${props.pr.number}`}
+        onPress={() => void toggle()} />
+    </If>
+  );
+}
+
+export function loadPanel(props: Target, tab: () => PullRequestPanelTab, cursor: () => string | null) {
   const source = computed(() => isOnline(props.thread.envId)
-    ? JSON.stringify([props.thread.envId, props.thread.threadId, props.pr.url, props.pr.state, props.pr.isDraft, tab(), cursor()])
+    ? JSON.stringify([props.thread.envId, props.thread.threadId, props.pr.url, props.pr.state, props.pr.isDraft, props.pr.watching, props.pr.checksState, props.pr.reviewDecision, tab(), cursor()])
     : null);
   return resource(source, () => loadPullRequestPanel(props.thread, props.pr, tab(), cursor()));
 }
 
 function usePullRequestAction(props: Target, refresh: () => void) {
   const error = signal(false);
-  const writable = () => isOnline(props.thread.envId) && !props.thread.archived;
+  const writable = () => canWriteSourceControl(props.thread);
   const run = task(async (action: "ready" | MergeTarget) => {
     if (!writable()) return;
     error.set(false);
@@ -247,7 +278,7 @@ export function PullRequestPanel(props: Target) {
   const pages = signal<(string | null)[]>([null]);
   const cursor = () => pages().at(-1) ?? null;
   const data = loadPanel(props, tab, cursor);
-  const stackData = usePullRequestStack(props.thread, props.pr);
+  const stackData = usePullRequestStack(props);
   const stack = () => stackData()?.stack;
   const loaded = () => data()?.panel;
   const refreshing = () => data.loading() || stackData.loading();
@@ -287,6 +318,9 @@ export function PullRequestPanel(props: Target) {
           <Txt grow shrink size="small" lines={1} tone="3">
             {loaded() ? t("pr.branches", { head: loaded()?.headBranch ?? "", base: loaded()?.baseBranch ?? "" }) : props.pr.repository}
           </Txt>
+          <If when={props.thread.pullRequests.some((link) => link.url === props.pr.url)}>
+            <WatchButton thread={props.thread} pr={props.pr} closed={(loaded()?.state ?? props.pr.state) !== "open"} />
+          </If>
           <IconButton icon="external" label={t("pr.openOnGitHub")} testID="pr-open-web" tip onPress={() => openWeb(props.pr.url)} />
           <CopyIconButton label={t("pr.copyLink")} testID="pr-copy-link" text={() => props.pr.url} />
           <IconButton icon="refresh" label={t("pr.refresh")} testID="pr-refresh" tip
@@ -295,6 +329,7 @@ export function PullRequestPanel(props: Target) {
             trigger={<MenuIconTrigger icon="more" label={t("pr.options")} testID="pr-panel-options" />}>
             <MenuItem label={t("pr.addToChat")} icon="chat" testID="pr-add-to-chat" disabled={props.thread.archived}
               onSelect={() => addToComposer(props.thread, props.pr.url)} />
+            <MenuItem label={t("workbench.linked")} icon="pull-request" onSelect={() => openWorkbench("linked")} />
             <MenuItem label={t("forge.viewAllPullRequests")} icon="arrow-right" testID="pr-view-all"
               onSelect={() => openForgePage("pullRequests")} />
             <MenuItem label={t("pr.manage")} testID="pr-panel-manage" icon="pull-request"
@@ -305,6 +340,9 @@ export function PullRequestPanel(props: Target) {
           <Txt grow shrink weight="medium" lines={2}>{loaded()?.title ?? props.pr.title ?? props.pr.repository}</Txt>
           <Txt tone="3">{t("pr.number", { number: props.pr.number })}</Txt>
         </View>
+        <If when={loaded()}>
+          {(panel) => <Txt size="small" tone="3" lines={1} testID="pr-status-summary">{pullRequestStatus(panel())}</Txt>}
+        </If>
       </View>
       <Scroll horizontal scrollbar={false} class="shrink-0 border-b border-line-1" contentClass="flex-row gap-0.5 px-2 py-1">
         <Each of={pullRequestPanelTabs}>

@@ -5,8 +5,8 @@ use reqwest::Method;
 use s1_protocol::forge_list::{ForgeListItem, ListedIssue};
 use s1_protocol::issue::tools::{CreateIssueInput, IssueListState};
 use s1_protocol::issue::{
-    IssueComment, IssueDetail, IssuePullRequest, IssueState, IssueStateCategory, IssueSummary,
-    ThreadIssueKey,
+    IssueComment, IssueCommentsPage, IssueDetail, IssuePullRequest, IssueState, IssueStateCategory,
+    IssueSummary, ThreadIssueKey,
 };
 use s1_protocol::pull_request::PullRequestState;
 use s1_protocol::source_control::SourceControlProviderKind;
@@ -123,6 +123,7 @@ struct IssueRepository<T> {
 struct PageInfo {
     has_next_page: Option<bool>,
     has_previous_page: Option<bool>,
+    start_cursor: Option<String>,
     end_cursor: Option<String>,
 }
 
@@ -137,6 +138,18 @@ pub(super) struct Connection<T> {
 impl<T> Connection<T> {
     pub(super) fn nodes(self) -> impl Iterator<Item = T> {
         self.nodes.into_iter().flatten().flatten()
+    }
+
+    fn previous(&self) -> Result<Option<String>, Error> {
+        match self.page_info.as_ref() {
+            Some(page) if page.has_previous_page == Some(true) => page
+                .start_cursor
+                .clone()
+                .filter(|cursor| !cursor.trim().is_empty() && cursor.len() <= 4096)
+                .map(Some)
+                .ok_or(Error::Invalid),
+            Some(_) | None => Ok(None),
+        }
     }
 
     pub(super) fn next(&self) -> Result<Option<String>, Error> {
@@ -403,7 +416,7 @@ const STATUS_FIELDS: &str = "id name category { key state stateReason }";
 const DETAIL_FIELDS: &str = "body createdAt closedAt viewerCanClose viewerCanReopen
     assignees(first: 100) { nodes { login } pageInfo { hasNextPage endCursor } }
     labels(first: 100) { nodes { name } pageInfo { hasNextPage endCursor } }
-    comments(last: 100) { totalCount pageInfo { hasPreviousPage } nodes { id author { login } body createdAt } }
+    comments(last: 100) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt } }
     closedByPullRequestsReferences(first: 20, includeClosedPrs: true) {
         pageInfo { hasNextPage endCursor } nodes { url title state }
     }
@@ -512,6 +525,45 @@ impl Forge {
         self.complete_issue_collections(location, &mut issue)
             .await?;
         issue.decode(repository.planning_statuses)
+    }
+
+    pub(crate) async fn issue_comments(
+        &self,
+        location: &IssueLocation,
+        cursor: &str,
+    ) -> Result<IssueCommentsPage, Error> {
+        #[derive(Deserialize)]
+        struct Comments {
+            comments: Connection<RawComment>,
+        }
+        let mut variables = location.variables();
+        variables["before"] = json!(cursor);
+        let answer: RepositoryAnswer<Comments> = self.graphql(
+            &location.repo.host, Priority::Interactive, &GraphQlRequest {
+                operation_name: "IssueComments",
+                query: "query IssueComments($owner: String!, $name: String!, $number: Int!, $before: String!) {
+                    repository(owner: $owner, name: $name) { issue(number: $number) {
+                        comments(last: 100, before: $before) {
+                            pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt }
+                        }
+                    } }
+                }",
+                variables,
+            }
+        ).await?;
+        let comments = answer
+            .repository
+            .and_then(|repo| repo.issue)
+            .ok_or(Error::NotFound)?
+            .comments;
+        let next_cursor = comments.previous()?;
+        if next_cursor.as_deref() == Some(cursor) {
+            return Err(Error::Invalid);
+        }
+        Ok(IssueCommentsPage {
+            comments: comments.nodes().map(Into::into).collect(),
+            next_cursor,
+        })
     }
 
     async fn issue_detail_query(
@@ -878,18 +930,22 @@ impl RawDetail {
         } else {
             self.viewer_can_set_status.unwrap_or(legacy_can_set)
         };
-        let (comments, comments_truncated, comment_count) =
-            self.row
-                .comments
-                .take()
-                .map_or((Vec::new(), true, 0), |comments| {
-                    let previous = comments
-                        .page_info
-                        .as_ref()
-                        .is_some_and(|info| info.has_previous_page == Some(true));
-                    let count = comments.total_count.unwrap_or_default();
-                    (comments.nodes().map(Into::into).collect(), previous, count)
-                });
+        let connection = self.row.comments.take();
+        let comments_cursor = connection
+            .as_ref()
+            .map(Connection::previous)
+            .transpose()?
+            .flatten();
+        let comments_truncated = comments_cursor.is_some() || connection.is_none();
+        let comment_count = connection
+            .as_ref()
+            .and_then(|page| page.total_count)
+            .unwrap_or_default();
+        let comments = connection
+            .into_iter()
+            .flat_map(Connection::nodes)
+            .map(Into::into)
+            .collect();
         let refs = self
             .closed_by_pull_requests_references
             .into_iter()
@@ -935,6 +991,7 @@ impl RawDetail {
                 body: self.body.unwrap_or_default(),
                 comments,
                 comments_truncated,
+                comments_cursor,
                 linked_pull_requests,
             },
         ))

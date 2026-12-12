@@ -4,6 +4,7 @@ use nsh_core::prelude::*;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
     PullRequestPanelAct, PullRequestPanelGet, PullRequestPanelStackGet, PullRequestStackRebase,
+    ThreadWatchPullRequest,
 };
 use s1_protocol::pull_request::panel::{
     PullRequestPanel, PullRequestPanelAction, PullRequestPanelActionRequest,
@@ -81,6 +82,7 @@ pub struct PullRequestPanelView {
     pub head_branch: String,
     pub base_branch: String,
     pub checks_state: Option<PullRequestChecksState>,
+    pub review_decision: Option<crate::codes::PullRequestReviewDecision>,
     pub mergeability: Option<PullRequestMergeability>,
     pub head_sha: Option<String>,
     pub merge_methods: Vec<PullRequestMergeMethod>,
@@ -102,6 +104,7 @@ impl From<PullRequestPanel> for PullRequestPanelView {
             head_branch: panel.snapshot.head_branch,
             base_branch: panel.snapshot.base_branch,
             checks_state: panel.snapshot.checks_state.bridge(),
+            review_decision: panel.snapshot.review_decision.bridge(),
             mergeability: panel.snapshot.mergeability.bridge(),
             head_sha: panel.head_sha,
             merge_methods: panel.merge_methods.bridge(),
@@ -153,6 +156,22 @@ pub async fn load(
             error: Some(error.code),
         },
     }
+}
+
+pub async fn watch(
+    env_id: &str,
+    thread_id: String,
+    key: PullRequestPanelKey,
+    watching: bool,
+) -> ActionResult {
+    let Some(target) = key.target(thread_id) else {
+        return ActionResult::failed(FailureCode::InvalidParams);
+    };
+    actions::perform::<ThreadWatchPullRequest>(
+        env_id,
+        &s1_protocol::pull_request::ThreadWatchPullRequestParams { target, watching },
+    )
+    .await
 }
 
 pub async fn act(
