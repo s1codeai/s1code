@@ -517,11 +517,11 @@ flowchart LR
 | 状态 | 条目 | 范围项 | 证据 |
 | :--- | :--- | :--- | :--- |
 | ✅ 已完成 | `M18.1` | 跨工作区的 PR 与 Issue 浏览页 | [PR](https://github.com/s1codeai/s1code/pull/76) |
-| ✅ 已完成 | `M18.2` | 工作台的会话关联清单 | `7360dda78253` |
-| ✅ 已完成 | `M18.3` | 逐个 PR 查看检查、评审和启停监听 | `7360dda78253` |
-| ✅ 已完成 | `M18.4` | Issue 状态与关联 PR 同步 | `7360dda78253` |
-| ✅ 已完成 | `M18.5` | 多仓库和重连下的目标隔离 | `7360dda78253` |
-| ✅ 已完成 | `M18.6` | 全局两页与会话详情双向导航 | `7360dda78253` |
+| ✅ 已完成 | `M18.2` | 工作台的会话关联清单 | [PR](https://github.com/s1codeai/s1code/pull/114) |
+| ✅ 已完成 | `M18.3` | 逐个 PR 查看检查、评审和启停监听 | [PR](https://github.com/s1codeai/s1code/pull/114) |
+| ✅ 已完成 | `M18.4` | Issue 状态与关联 PR 同步 | [PR](https://github.com/s1codeai/s1code/pull/114) |
+| ✅ 已完成 | `M18.5` | 多仓库和重连下的目标隔离 | [PR](https://github.com/s1codeai/s1code/pull/114) |
+| ✅ 已完成 | `M18.6` | 全局两页与会话详情双向导航 | [PR](https://github.com/s1codeai/s1code/pull/114) |
 
 </details>
 

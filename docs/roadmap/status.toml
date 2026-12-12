@@ -320,30 +320,35 @@ date = "2026-12-12"
 
 [items."M18.2"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/114"
 commit = "7360dda78253"
 note = "同一会话的关联清单已通过多 PR、多议题和增删后错行回归。"
 date = "2026-12-12"
 
 [items."M18.3"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/114"
 commit = "7360dda78253"
 note = "在隔离私有仓库验证了两条 PR 的独立监听、检查从失败转为通过、草稿转正式与测试分支合并。原生栈使用模拟数据验证。"
 date = "2026-12-12"
 
 [items."M18.4"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/114"
 commit = "7360dda78253"
 note = "已验证真实议题关闭和重开、关联关系及 120 条评论的分页。另有刷新失败保留评论的回归测试。"
 date = "2026-12-12"
 
 [items."M18.5"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/114"
 commit = "7360dda78253"
 note = "已验证跨仓库同号、跨会话切换、只读授权、归档恢复与重连后旧事件隔离。"
 date = "2026-12-12"
 
 [items."M18.6"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/114"
 commit = "7360dda78253"
 note = "全局列表已验证筛选与滚动恢复、部分结果、重试、快捷键和真实大仓库分页。"
 date = "2026-12-12"
