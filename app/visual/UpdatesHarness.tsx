@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { Window } from "nsh/desktop";
 import { webOpened, webReceived, webClosed } from "../src/store/web";
 import { UpdateDialogHost, UpdatePlan } from "../src/features/updates/dialog";
-import { SidebarUpdate, SidebarVersionNotice, UpdateResults } from "../src/features/updates/SidebarUpdate";
+import { SidebarUpdate, UpdateResults } from "../src/features/updates/SidebarUpdate";
 import { AgentUpdateRow, ComposerUpdateStatus, MachineUpdateButton, UpdateSubtitle } from "../src/features/updates/SettingsUpdates";
 import { restoreLocale } from "../src/i18n/locale";
 import { readStored } from "../src/lib/persisted";
@@ -57,6 +57,9 @@ type Request = { id: string; op: string; params: { stage_only?: boolean; target_
 let current = "0.0.9";
 let updateVersion: string | undefined;
 let committed = false;
+let providerChecks = 0;
+let finishDownload: (() => void) | undefined;
+let downloadProgress: ((percent?: number) => void) | undefined;
 
 function connect() {
   webOpened("updates-test", (frame: string) => {
@@ -92,20 +95,36 @@ function connect() {
           agents: [],
         });
         break;
+      case "agent.refresh":
+        providerChecks += 1;
+        if (providerChecks === 1) {
+          webReceived(JSON.stringify({ id: request.id, ok: false, error: { code: "disconnected" } }));
+        } else {
+          reply([]);
+        }
+        break;
       case "daemon.release":
         reply({ version: "0.2.0", channel: "stable" });
         break;
-      case "daemon.update":
-        reply({
-          target_version: request.params.target_version,
-          staged_only: request.params.stage_only,
-          update_id: request.params.stage_only ? undefined : "update-1",
-        });
-        if (!request.params.stage_only) {
-          updateVersion = request.params.target_version;
-          webClosed();
+      case "daemon.update": {
+        if (request.params.stage_only) {
+          reply({ target_version: request.params.target_version, staged_only: true });
+          break;
         }
+        let sequence = 1;
+        downloadProgress = (percent) => webReceived(JSON.stringify({
+          stream: "env", seq: ++sequence, event: { type: "daemon_update_changed", update: {
+            target_version: request.params.target_version, phase: "downloading", progress_percent: percent,
+          } },
+        }));
+        downloadProgress();
+        finishDownload = () => {
+          updateVersion = request.params.target_version;
+          reply({ target_version: updateVersion, staged_only: false, update_id: "update-1" });
+          webClosed();
+        };
         break;
+      }
       default:
         webReceived(JSON.stringify({ id: request.id, ok: false, error: { code: "unknown_op" } }));
     }
@@ -122,6 +141,8 @@ function WebFixture() {
   return (
     <View class="gap-2 p-4">
       <Button label={t("updates.check")} testID="web-connect-daemon" onPress={connect} />
+      <Button label={t("updates.percent", { percent: 64 })} testID="web-download-progress" onPress={() => downloadProgress?.(64)} />
+      <Button label={t("updates.confirm")} testID="web-finish-download" onPress={() => finishDownload?.()} />
       <Button label={t("updates.restart")} testID="web-finish-restart" onPress={() => {
         if (!updateVersion) return;
         current = updateVersion;
@@ -129,7 +150,6 @@ function WebFixture() {
         connect();
       }} />
       <View class="w-[250px]">
-        <SidebarVersionNotice closeDrawer={() => {}} />
         <SidebarUpdate closeDrawer={() => {}} />
       </View>
       <UpdateSubtitle envId={LOCAL} version />

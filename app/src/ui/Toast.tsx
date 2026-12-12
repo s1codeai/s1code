@@ -42,7 +42,7 @@ function tick() {
   if (manager.isEmpty()) ticker.cancel();
 }
 
-function dismiss(id: string) {
+export function dismissToast(id: string) {
   manager.dismiss(id);
   refresh();
 }
@@ -57,10 +57,10 @@ export function showToast(title: () => string, options: ToastOptions = {}) {
   if (!ticker.waiting()) ticker.every(100, tick);
 }
 
-export function ToastHost() {
+export function ToastHost(props: { clearFooter?: boolean }) {
   return (
     <If when={layers().length === 0 && entries().length > 0}>
-      <View class="absolute inset-x-4 bottom-[22px] items-center" style={{ pointerEvents: "box-none" }}>
+      <View class="absolute inset-x-4 items-center" style={{ pointerEvents: "box-none", bottom: props.clearFooter ? 56 : 22 }}>
         <Toasts closeOnEscape />
       </View>
     </If>
@@ -91,7 +91,7 @@ function Toasts(props: { closeOnEscape: boolean }) {
       onExpandedChange={(event) => (expanded = event.expanded)}
       onCancel={() => {
         const newest = entries().filter((entry) => entry.status !== "ending").at(-1);
-        if (newest) dismiss(newest.id);
+        if (newest) dismissToast(newest.id);
       }}
     >
       <Each of={entries()} key={(entry) => entry.id}>
@@ -102,7 +102,7 @@ function Toasts(props: { closeOnEscape: boolean }) {
               testID="toast"
               transitionStatus={entry().status}
               swipeDirection="down"
-              onDismissRequest={() => dismiss(entry().id)}
+              onDismissRequest={() => dismissToast(entry().id)}
               startingClass="opacity-0 translate-y-3 scale-[0.96]"
               endingClass="opacity-0 scale-[0.98]"
               class={`max-w-[560px] flex-row items-center gap-2 self-center bg-ink py-1.5 pl-[13px] shadow-lg transition ${ease.lively}`}
@@ -131,7 +131,7 @@ function Toasts(props: { closeOnEscape: boolean }) {
                     accessibilityLabel={action().label()}
                     onPress={() => {
                       action().onPress();
-                      dismiss(entry().id);
+                      dismissToast(entry().id);
                     }}
                     class={`ml-1 h-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-on-ink/15 px-2.5 hover:bg-on-ink/25 ${focusRing}`}
                   >

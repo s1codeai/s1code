@@ -1,36 +1,50 @@
 import { computed, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, tn } from "../../i18n/format";
-import { persisted, strings } from "../../lib/persisted";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { reportAsync } from "../../shared/feedback";
-import { showToast } from "../../ui/Toast";
-import { dismissUpdates, laterUpdates, retryUpdates, updates } from "../../store/updates";
-import type { UpdateMachineView, UpdateRunView } from "../../store/types";
+import { dismissToast, showToast } from "../../ui/Toast";
+import { appUpgrade, dismissUpdates, laterUpdates, updates } from "../../store/updates";
+import type { UpdateRunView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Glyph, type GlyphKind } from "../../ui/Glyph";
 import { IconButton } from "../../ui/IconButton";
-import { ListItem } from "../../ui/ListItem";
+import type { IconName } from "../../ui/icons";
+import { LevelBar } from "../../ui/ContextBar";
+import { Pop, ProgressRing } from "../../ui/motion";
+import { floating, type Tone } from "../../ui/styles";
 import { Popover } from "../../ui/Popover";
 import { errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
-import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { openUpdates } from "./dialog";
-import { updateNoticeShown } from "./notice";
-import { progressText, updateFailure, updateMachineName } from "./presentation";
+import { updateNoticeShown, versionMismatch } from "./notice";
+import { appUpdateLabel, progressText, updateFailure, updateMachineName } from "./presentation";
 
-const visibleRun = () => {
+const failureToast = "update-failure";
+
+export const visibleUpdateRun = () => {
   const run = updates().run;
   return run && (run.phase !== "finished" || run.failed) ? run : undefined;
 };
 
-export function UpdateResults() {
+export function UpdateResults(props: { floating?: boolean }) {
+  watch(appUpgrade, (upgrade) => {
+    if (!upgrade) return;
+    if (!upgrade.verified) {
+      showToast(() => t("updates.failure.wrongAppVersion"), { tone: "error" });
+      return;
+    }
+    const installed = () => t("updates.appInstalled", { version: upgrade.version });
+    if (upgrade.partial) showToast(() => t("updates.partial"), { tone: "error", detail: installed });
+    else showToast(installed, { tone: "success" });
+  });
   let notified = 0;
   watch(() => updates().run, (run) => {
     if (!run || run.phase !== "finished" || run.id === notified) return;
     notified = run.id;
     const result = () => {
+      if (run.failed) return run.agentsUpdated || run.daemonsUpdated ? t("updates.partial") : t("updates.progress.failed");
+      if (run.postponed) return t("updates.postponed");
+      if (run.appTarget) return t("updates.appInstalled", { version: run.appTarget });
       if (run.agentsUpdated && run.daemonsUpdated) {
         return t("updates.resultMixed", {
           agents: tn("updates.resultAgents", run.agentsUpdated),
@@ -39,60 +53,89 @@ export function UpdateResults() {
       }
       if (run.agentsUpdated) return t("updates.resultUpdated", { targets: tn("updates.resultAgents", run.agentsUpdated) });
       if (run.daemonsUpdated) return t("updates.resultUpdated", { targets: tn("updates.resultDaemons", run.daemonsUpdated) });
-      return t("updates.progress.failed");
+      return t("updates.agentUnchanged");
     };
     const detail = () => joinParts(run.machines.flatMap((row) => {
-      const failed = row.daemonError ?? row.agentError;
-      return failed ? [t("updates.resultDetail", {
-        machine: updateMachineName(row.envId, row.label), failure: updateFailure(failed),
-      })] : [];
-    }).concat(run.appError ? [updateFailure(run.appError)] : []));
-    if (run.failed || run.agentsUpdated || run.daemonsUpdated) showToast(result, run.failed ? { tone: "error", detail } : { tone: "success" });
+      const machine = updateMachineName(row.envId, row.label);
+      return [
+        row.daemonError && t("updates.resultDetail", { machine, failure: updateFailure(row.daemonError) }),
+        row.agentError && t("updates.resultDetail", { machine, failure: updateFailure(row.agentError) }),
+      ].filter((text): text is string => Boolean(text));
+    }).concat(run.appError ? [t("updates.resultDetail", { machine: t("settings.about.product"), failure: updateFailure(run.appError) })] : []));
+    if (run.failed) showToast(result, { key: failureToast, tone: "error", detail });
+    else showToast(result, { tone: run.postponed ? "info" : "success" });
   });
-  return null;
+  return (
+    <If when={props.floating && visibleUpdateRun()}>
+      <Pop testID="updates-floating" class={`absolute bottom-20 right-4 rounded-full p-1 shadow-md ${floating}`}>
+        <UpdateControl />
+      </Pop>
+    </If>
+  );
 }
 
-type CapsuleAction = "later" | "retry" | "dismiss";
-
-const capsuleActions: Record<CapsuleAction, { label: () => string; run: () => void }> = {
-  later: { label: () => t("updates.later"), run: laterUpdates },
-  retry: { label: () => t("updates.retry"), run: () => { void reportAsync(retryUpdates()); } },
-  dismiss: { label: () => t("updates.dismiss"), run: dismissUpdates },
-};
-
-function CapsuleButton(props: { action: CapsuleAction; inline?: boolean }) {
-  const selected = () => capsuleActions[props.action];
-  return <Button
-    testID={`updates-${props.inline ? "inline-" : ""}${props.action}`}
-    label={selected().label()}
-    variant={props.action === "retry" ? "outline" : "ghost"}
-    onPress={() => selected().run()}
-  />;
+function noticeTargets() {
+  const view = updates();
+  return [
+    view.appTarget && (view.appCanInstall || view.appUrl) ? t("updates.noticeVersion", { item: appUpdateLabel(view), version: view.appTarget }) : "",
+    view.hasDaemons || versionMismatch() ? t("updates.system") : "",
+    view.hasAgents ? t("updates.providers") : "",
+  ].filter(Boolean);
 }
 
-function ProgressCapsule(props: { run: UpdateRunView }) {
-  const now = signal(Date.now());
-  const shown = signal(false);
-  const clock = pending();
-  watch(() => props.run.phase, (phase) => {
-    now.set(Date.now());
-    if (phase === "finished") return;
-    clock.every(1_000, () => now.set(Date.now()));
-    return clock.cancel;
-  });
-  const rowProgress = (row: UpdateRunView["machines"][number]) => {
+const checking = () => updates().loadingAgents || updates().loadingApp || updates().loadingRelease;
+
+function noticeLabel() {
+  if (checking()) return t("updates.checking");
+  const view = updates();
+  if (noticeTargets().length === 1) {
+    if (view.hasAgents) return t("updates.updateAgents");
+    if (view.hasDaemons || versionMismatch()) return t("updates.updateDaemons");
+    if (view.appTarget) return t("updates.noticeVersion", { item: appUpdateLabel(view), version: view.appTarget });
+  }
+  return t("updates.everything");
+}
+
+type Machine = UpdateRunView["machines"][number];
+
+function activeMachines(run: UpdateRunView) {
+  return run.machines.filter((row) => row.progress !== "done" && row.progress !== "failed");
+}
+
+function progressLabel(run: UpdateRunView, now: number, slow?: Machine): string {
+  if (run.phase === "countdown" && run.restartAt) {
+    return t("updates.restartIn", { seconds: Math.max(0, Math.ceil((run.restartAt - now) / 1_000)) });
+  }
+  if (run.phase === "installing") return t("updates.progress.restarting");
+  if (slow) return updateMachineName(slow.envId, slow.label);
+  if (run.phase === "updating") {
+    const active = activeMachines(run);
+    const [first] = active;
+    if (first && active.length === 1 && first.progress !== "waiting") return progressText(first.progress);
+    if (!active.length && run.appTarget) return progressText("downloading");
+    return t("updates.progressCount", { done: run.done, total: run.machines.length });
+  }
+  const failed = run.machines.filter((row) => row.progress === "failed");
+  const [only] = failed;
+  if (only && failed.length === 1) return t("updates.machineFailed", { machine: updateMachineName(only.envId, only.label) });
+  if (failed.length > 1) return t("updates.machinesFailed", { count: failed.length });
+  return t("updates.progress.failed");
+}
+
+function ProgressDetails(props: { run: UpdateRunView; label: string; slow?: Machine; now: number; close: () => void }) {
+  const rowProgress = (row: Machine) => {
     const text = progressText(row.progress);
     if (row.progress === "done" || row.progress === "failed" || row.progress === "waiting") return text;
     const detail = row.percent != null && row.progress === "downloading"
       ? t("updates.percent", { percent: row.percent })
-      : formatDuration(Math.max(0, now() - row.startedAt));
+      : formatDuration(Math.max(0, props.now - row.startedAt));
     return `${text} ${t("list.dot")} ${detail}`;
   };
   const runStatus = (): Status | null => {
     const failure = props.run.appError;
     if (failure) return errorStatus(updateFailure(failure));
-    const late = slow();
-    if (late) return warningStatus(t("updates.slow", { status: progressText(late.progress), time: formatDuration(now() - late.startedAt) }));
+    const late = props.slow;
+    if (late) return warningStatus(t("updates.slow", { status: progressText(late.progress), time: formatDuration(props.now - late.startedAt) }));
     const version = props.run.appTarget && props.run.phase === "updating" ? props.run.appTarget : undefined;
     if (!version) return null;
     return {
@@ -103,124 +146,129 @@ function ProgressCapsule(props: { run: UpdateRunView }) {
       testID: "updates-app-progress",
     };
   };
-  const slow = computed(() => props.run.machines.find((row) => (
-    row.progress === "agents" || row.progress === "downloading" || row.progress === "restarting"
-  ) && now() - row.startedAt >= 180_000));
-  const label = () => {
-    if (props.run.phase === "countdown" && props.run.restartAt) {
-      return t("updates.restartIn", { seconds: Math.max(0, Math.ceil((props.run.restartAt - now()) / 1_000)) });
-    }
-    if (props.run.phase === "installing") return t("updates.progress.restarting");
-    const waiting = slow();
-    if (waiting) return updateMachineName(waiting.envId, waiting.label);
-    if (props.run.phase !== "finished") {
-      if (props.run.machines.length === 0 && props.run.appTarget) {
-        const percent = props.run.appPercent;
-        return percent != null
-          ? t("updates.appDownloadingPercent", { version: props.run.appTarget, percent })
-          : t("updates.appDownloading", { version: props.run.appTarget });
-      }
-      return t("updates.progressCount", { done: props.run.done, total: props.run.machines.length });
-    }
-    const failed = props.run.machines.filter((row) => row.progress === "failed");
-    const [only] = failed;
-    if (only && failed.length === 1) return t("updates.machineFailed", { machine: updateMachineName(only.envId, only.label) });
-    if (failed.length > 1) return t("updates.machinesFailed", { count: failed.length });
-    return props.run.failed ? t("updates.progress.failed") : t("updates.progress.done");
-  };
-  const action = (): CapsuleAction | undefined => {
-    if (props.run.phase === "countdown") return "later";
-    if (props.run.phase === "finished") return props.run.retry ? "retry" : "dismiss";
-    return undefined;
-  };
-  const glyph = (): GlyphKind => {
-    if (props.run.phase === "finished") return props.run.failed ? "destructive" : "success";
-    if (slow()) return "warning";
-    return "spin";
-  };
-  const popup = () => (
-    <Popover
-      open={shown()}
-      onOpenChange={shown.set}
-      placement="top"
-      trigger={<ListItem testID="updates-capsule" label={label()} leading={<Glyph kind={glyph()} />} selected={shown()} />}
-    >
-      <View class="w-[290px] gap-2 p-3" testID="updates-progress-popover">
-        <Txt weight="semibold">{label()}</Txt>
-        <StatusLine status={runStatus()} testID="updates-run-status" />
-        <Scroll class="max-h-[240px]" contentClass="gap-2">
-          <Each of={props.run.machines} key={(row) => row.envId}>{(row) => (
-            <View class="gap-0.5" testID={`update-progress-${row().envId}`}>
-              <View class="min-w-0 flex-row justify-between gap-2">
-                <Txt size="small" weight="medium" lines={1} shrink>{updateMachineName(row().envId, row().label)}</Txt>
-                <Txt size="small" tone={row().progress === "failed" ? "destructive" : "3"} tabular>{rowProgress(row())}</Txt>
-              </View>
-              <StatusLine status={errorStatus([row().daemonError, row().agentError]
-                .flatMap((failure) => failure ? [updateFailure(failure)] : []).join(" "))} />
-            </View>
-          )}</Each>
-        </Scroll>
-        <View class="flex-row justify-end gap-1.5">
-          <If when={action() === "retry"}><CapsuleButton action="dismiss" /></If>
-          <If when={action()}>{(value) => <CapsuleButton action={value()} />}</If>
-        </View>
-      </View>
-    </Popover>
-  );
   return (
-    <View class="min-w-0 flex-1 flex-row items-center gap-1">
-      <View class="min-w-0 flex-1">{popup()}</View>
-      <If when={action()}>{(value) => <CapsuleButton action={value()} inline />}</If>
+    <View class="w-[290px] gap-2 p-3" testID="updates-progress-popover">
+      <Txt weight="semibold">{props.label}</Txt>
+      <StatusLine status={runStatus()} testID="updates-run-status" multiline />
+      <If when={props.run.appTarget && props.run.appPercent != null && props.run.phase === "updating"}>
+        <LevelBar share={(props.run.appPercent ?? 0) / 100} testID="updates-download-bar" />
+      </If>
+      <Scroll class="max-h-[240px]" contentClass="gap-2">
+        <Each of={props.run.machines} key={(row) => row.envId}>{(row) => (
+          <View class="gap-0.5" testID={`update-progress-${row().envId}`}>
+            <View class="min-w-0 flex-row justify-between gap-2">
+              <Txt size="small" weight="medium" lines={1} shrink>{updateMachineName(row().envId, row().label)}</Txt>
+              <Txt size="small" tone={row().progress === "failed" ? "destructive" : "3"} tabular>{rowProgress(row())}</Txt>
+            </View>
+            <If when={row().progress === "downloading" && row().percent != null}>
+              <LevelBar share={(row().percent ?? 0) / 100} />
+            </If>
+            <StatusLine multiline status={errorStatus([row().daemonError, row().agentError]
+              .flatMap((failure) => failure ? [updateFailure(failure)] : []).join(" "))} />
+          </View>
+        )}</Each>
+      </Scroll>
+      <If when={props.run.phase === "countdown"}>
+        <View class="flex-row justify-end">
+          <Button testID="updates-later" variant="outline" label={t("updates.later")} onPress={laterUpdates} />
+        </View>
+      </If>
+      <If when={props.run.phase === "finished"}>
+        <View class="flex-row justify-end gap-1.5">
+          <Button testID="updates-dismiss" label={t("updates.dismiss")} onPress={dismissUpdates} />
+          <Button testID="updates-retry" variant="outline" icon="refresh" label={t("updates.retry")} onPress={() => {
+            props.close();
+            openUpdates("failed");
+          }} />
+        </View>
+      </If>
     </View>
   );
 }
 
-const dismissed = persisted("version-skew-dismissals", [], strings);
-
-const noticeKey = (machine: UpdateMachineView) => JSON.stringify([machine.envId, machine.current, updates().appVersion]);
-
-export function SidebarVersionNotice(props: { closeDrawer: () => void }) {
-  const stale = () => updates().machines.find((machine) => machine.mismatch && !dismissed().includes(noticeKey(machine)));
+function UpdateControl(props: { closeDrawer?: () => void }) {
+  const now = signal(Date.now());
+  const shown = signal(false);
+  const clock = pending();
+  const phase = computed(() => visibleUpdateRun()?.phase);
+  watch(phase, (value) => {
+    if (!value) shown.set(false);
+    if (!value || value === "finished") return;
+    now.set(Date.now());
+    clock.every(1_000, () => now.set(Date.now()));
+    return clock.cancel;
+  });
+  const slow = computed(() => visibleUpdateRun()?.machines.find((row) => (
+    row.progress === "agents" || row.progress === "downloading" || row.progress === "restarting"
+  ) && now() - row.startedAt >= 180_000));
+  const label = () => {
+    const run = visibleUpdateRun();
+    return run ? progressLabel(run, now(), slow()) : noticeLabel();
+  };
+  const percent = () => {
+    const run = visibleUpdateRun();
+    if (run?.phase !== "updating") return undefined;
+    const active = activeMachines(run);
+    if (active.length === 0) return run.appPercent;
+    return active.length === 1 && active[0]?.progress === "downloading" ? active[0].percent : undefined;
+  };
+  const active = () => phase() === "updating" || phase() === "installing" || (!visibleUpdateRun() && checking());
+  const icon = (): IconName => {
+    const run = visibleUpdateRun();
+    if (!run) return checking() ? "refresh" : "arrow-down";
+    if (run.phase === "finished") return "alert-circle";
+    if (run.phase === "countdown" || run.phase === "installing") return "refresh";
+    const machines = activeMachines(run);
+    return machines.length > 0 && machines.every((row) => row.progress === "restarting") ? "refresh" : "arrow-down";
+  };
+  const tone = (): Tone | undefined => {
+    if (phase() === "finished") return "destructive";
+    if (phase() === "countdown" || slow()) return "warning";
+    return undefined;
+  };
+  const buttonLabel = () => {
+    const value = percent();
+    return value == null ? label() : `${label()} ${t("list.dot")} ${t("updates.percent", { percent: value })}`;
+  };
+  const change = (open: boolean) => {
+    if (open && phase() === "finished") dismissToast(failureToast);
+    if (!open || visibleUpdateRun()) {
+      shown.set(open);
+      return;
+    }
+    props.closeDrawer?.();
+    openUpdates();
+  };
   return (
-    <If when={stale()}>
-      {(machine) => (
-        <View testID="updates-version-skew" class="gap-1 px-2 pb-1.5">
-          <Txt size="small" tone="warning">{t("updates.versionSkew", {
-            machine: updateMachineName(machine().envId, machine().label),
-            server: machine().current ?? "—", client: updates().appVersion,
-          })}</Txt>
-          <View class="flex-row flex-wrap gap-1">
-            <Button label={t("updates.check")} onPress={() => {
-              props.closeDrawer();
-              openUpdates();
-            }} />
-            <Button testID="updates-dismiss-skew" label={t("updates.dismiss")} onPress={() => dismissed.update((keys) => [...keys.slice(-63), noticeKey(machine())])} />
-          </View>
-        </View>
-      )}
-    </If>
+    <View class="relative shrink-0 self-center" testID={visibleUpdateRun() ? "updates-capsule" : undefined}>
+      <Popover open={shown()} onOpenChange={change} placement="top" align="end"
+        trigger={
+          <IconButton
+            testID="sidebar-updates"
+            icon={icon()}
+            tone={tone()}
+            label={buttonLabel()}
+            selected={shown()}
+            badge={!visibleUpdateRun() && !checking()}
+            tip={shown() ? false : { placement: "top", detail: visibleUpdateRun() ? undefined : joinParts(noticeTargets()) }}
+          />
+        }>
+        <If when={visibleUpdateRun()}>{(run) => (
+          <ProgressDetails run={run()} now={now()} slow={slow()} label={label()} close={() => {
+            shown.set(false);
+            props.closeDrawer?.();
+          }} />
+        )}</If>
+      </Popover>
+      <If when={active()}><ProgressRing testID="updates-button-progress" percent={percent()} /></If>
+    </View>
   );
 }
 
 export function SidebarUpdate(props: { closeDrawer: () => void }) {
   return (
-    <>
-      <If when={!visibleRun() && updateNoticeShown()}>
-        <IconButton
-          testID="sidebar-updates"
-          icon="arrow-down"
-          badge
-          label={t("updates.everything")}
-          tooltip={<Tip label={t("updates.everything")} placement="top" />}
-          onPress={() => {
-            props.closeDrawer();
-            openUpdates();
-          }}
-        />
-      </If>
-      <View class="min-w-0 flex-1 flex-row justify-end">
-        <If when={visibleRun()}>{(run) => <ProgressCapsule run={run()} />}</If>
-      </View>
-    </>
+    <If when={visibleUpdateRun() || updates().loadingAgents || updateNoticeShown()}>
+      <UpdateControl closeDrawer={props.closeDrawer} />
+    </If>
   );
 }

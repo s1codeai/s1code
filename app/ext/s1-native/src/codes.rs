@@ -917,6 +917,8 @@ mirror!(WorktreeCleanupTrigger = worktree::WorktreeCleanupTrigger { Automatic, M
 mirror!(
     UpdateSelection = updates::Selection {
         Everything,
+        Failed,
+        App,
         Agents,
         Daemons,
         Machine,

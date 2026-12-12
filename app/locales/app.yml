@@ -8356,37 +8356,89 @@ updates.updateAll:
   en: "Update all"
   zh-CN: "全部更新"
 
+updates.checkAll:
+  en: "Check all updates"
+  zh-CN: "检查全部更新"
+
+updates.updateApp:
+  en: "Update s1code"
+  zh-CN: "更新 s1code"
+
 updates.updateAgents:
-  en: "Update agents"
-  zh-CN: "更新智能体"
+  en: "Update providers"
+  zh-CN: "更新提供方"
 
 updates.updateAgent:
-  en: "Update agent"
-  zh-CN: "更新智能体"
+  en: "Update provider"
+  zh-CN: "更新提供方"
 
 updates.updateDaemons:
-  en: "Update environments"
-  zh-CN: "更新环境"
+  en: "Update daemons"
+  zh-CN: "更新系统服务"
 
 updates.updateDaemon:
-  en: "Update environment"
-  zh-CN: "更新环境"
+  en: "Update daemon"
+  zh-CN: "更新系统服务"
 
-updates.thisApp:
-  en: "This app"
-  zh-CN: "此应用"
+updates.system:
+  en: "System services · Daemon"
+  zh-CN: "系统服务 · Daemon"
 
-updates.machine:
-  en: "Machine"
-  zh-CN: "机器"
+updates.providers:
+  en: "Provider CLIs"
+  zh-CN: "提供方 CLI"
 
-updates.agents:
-  en: "Agents"
-  zh-CN: "智能体"
+updates.software:
+  en: "App update"
+  zh-CN: "应用版本更新"
 
-updates.running:
-  en: "Running"
-  zh-CN: "运行中"
+updates.package:
+  en: "Interface update"
+  zh-CN: "界面热更新"
+
+updates.shell:
+  en: "Desktop runtime"
+  zh-CN: "桌面运行时更新"
+
+updates.noticeVersion:
+  en: "%{item} · %{version}"
+  zh-CN: "%{item} · %{version}"
+
+updates.build:
+  en: "%{version} (build %{build})"
+  zh-CN: "%{version}（构建 %{build}）"
+
+updates.appOffer:
+  en: "%{item} · %{versions}"
+  zh-CN: "%{item} · %{versions}"
+
+updates.running.one:
+  en: "%{count} running thread"
+  zh-CN: "%{count} 个对话运行中"
+
+updates.running.other:
+  en: "%{count} running threads"
+  zh-CN: "%{count} 个对话运行中"
+
+updates.providerCheckFailed:
+  en: "Could not check provider updates. %{reason}"
+  zh-CN: "无法检查提供方更新。%{reason}"
+
+updates.partial:
+  en: "Some updates failed"
+  zh-CN: "部分更新失败"
+
+updates.postponed:
+  en: "Restart postponed. You can resume from Updates."
+  zh-CN: "已推迟重启，可从更新入口继续。"
+
+updates.appInstalled:
+  en: "Updated s1code to %{version}."
+  zh-CN: "s1code 已更新至 %{version}。"
+
+updates.failure.wrongAppVersion:
+  en: "s1code restarted without the expected update."
+  zh-CN: "重启后未检测到预期的 s1code 更新。"
 
 updates.group:
   en: "Updates"
@@ -8409,12 +8461,12 @@ updates.available:
   zh-CN: "可更新：%{current} → %{target}"
 
 updates.daemonVersion:
-  en: "s1code %{version}"
-  zh-CN: "s1code %{version}"
+  en: "Daemon %{version}"
+  zh-CN: "Daemon %{version}"
 
 updates.appPlan:
-  en: "This app will install %{version} last."
-  zh-CN: "此应用将在最后安装 %{version}。"
+  en: "s1code will restart after the updates finish. You can postpone the restart."
+  zh-CN: "更新完成后 s1code 将自动重启，可在倒计时期间推迟。"
 
 updates.agentSkipped:
   en: "%{agent} needs a manual update or is already updating."
@@ -8443,6 +8495,10 @@ updates.interrupted.other:
 updates.later:
   en: "Later"
   zh-CN: "稍后"
+
+updates.retryFailed:
+  en: "Retry failed updates"
+  zh-CN: "重试失败的更新"
 
 updates.retry:
   en: "Retry"
@@ -8477,20 +8533,20 @@ updates.output:
   zh-CN: "更新输出"
 
 updates.resultAgents.one:
-  en: "%{count} agent"
-  zh-CN: "%{count} 个智能体"
+  en: "%{count} provider"
+  zh-CN: "%{count} 个提供方"
 
 updates.resultAgents.other:
-  en: "%{count} agents"
-  zh-CN: "%{count} 个智能体"
+  en: "%{count} providers"
+  zh-CN: "%{count} 个提供方"
 
 updates.resultDaemons.one:
-  en: "%{count} environment"
-  zh-CN: "%{count} 个环境"
+  en: "%{count} daemon"
+  zh-CN: "%{count} 个系统服务"
 
 updates.resultDaemons.other:
-  en: "%{count} environments"
-  zh-CN: "%{count} 个环境"
+  en: "%{count} daemons"
+  zh-CN: "%{count} 个系统服务"
 
 updates.resultUpdated:
   en: "Updated %{targets}."
@@ -8525,8 +8581,8 @@ updates.percent:
   zh-CN: "%{percent}%"
 
 updates.progress.agents:
-  en: "Updating agents…"
-  zh-CN: "正在更新智能体…"
+  en: "Updating providers…"
+  zh-CN: "正在更新提供方…"
 
 updates.progress.waiting:
   en: "Waiting"

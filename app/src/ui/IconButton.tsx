@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { ease, Pop, Swap } from "./motion";
-import { boxSize, classes, focusRing, floating } from "./styles";
+import { boxSize, classes, focusRing, floating, type Tone } from "./styles";
 import { Tip, type TipProps } from "./Tip";
 
 type IconButtonVariant = "plain" | "solid";
@@ -15,6 +15,7 @@ export type IconButtonProps = {
   variant?: IconButtonVariant;
   size?: 20 | 24 | 26 | 28;
   iconSize?: 14 | 16 | 18;
+  tone?: Tone;
   disabled?: boolean;
   selected?: boolean;
   badge?: boolean;
@@ -34,11 +35,11 @@ const looks: Record<IconButtonVariant, string> = {
 export function IconButton(props: IconButtonProps) {
   const solid = () => props.variant === "solid";
   const size = () => props.size ?? 28;
-  const restTone = () => (props.selected ? "1" : "3");
+  const restTone = () => props.tone ?? (props.selected ? "1" : "3");
   const icon = () => (
     <Swap value={props.icon}>
       <View class={`transition-transform ${ease.snap}`} classList={{ "rotate-90": props.turned === true }}>
-        <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() ? undefined : "1"} />
+        <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() || props.tone ? undefined : "1"} />
       </View>
     </Swap>
   );

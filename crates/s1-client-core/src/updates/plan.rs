@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::{Progress, observed_daemon_progress};
+use super::{Progress, Run, observed_daemon_progress};
 use s1_protocol::model::AgentInfo;
 use s1_protocol::ops::HelloResult;
 use s1_protocol::update::{
@@ -77,6 +77,7 @@ pub enum AppUpdateKind {
 pub struct AppUpdate {
     pub version: String,
     pub kind: AppUpdateKind,
+    pub build: Option<u64>,
     pub notes: Option<String>,
     pub url: String,
     pub can_install: bool,
@@ -88,6 +89,7 @@ impl AppUpdate {
         Self {
             version: version.into(),
             kind: AppUpdateKind::App,
+            build: None,
             notes: None,
             url: String::new(),
             can_install: true,
@@ -112,6 +114,13 @@ pub struct Machine<'a> {
 }
 
 impl Machine<'_> {
+    fn local_bundle(&self) -> bool {
+        self.bundled_here
+            && self
+                .update()
+                .is_some_and(|update| update.installation == Some(DaemonInstallation::AppBundled))
+    }
+
     fn update(&self) -> Option<&UpdateCapabilities> {
         if self.connection == Connection::DaemonUpdateRequired {
             self.maintenance.map(|data| &data.update)
@@ -133,6 +142,7 @@ pub struct MachinePlan {
     pub running: u32,
     pub mismatch: bool,
     pub update_available: bool,
+    pub restarts_with_app: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -147,10 +157,51 @@ pub struct Plan {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Selection {
     Everything,
+    Failed,
+    App,
     Agents,
     Daemons,
     Machine,
     Agent,
+}
+
+#[derive(Default)]
+pub struct Scope {
+    pub app: bool,
+    pub daemons: bool,
+    pub providers: bool,
+}
+
+impl Selection {
+    pub fn scope(self, previous: Option<&Run>) -> Scope {
+        match self {
+            Self::Everything => Scope {
+                app: true,
+                daemons: true,
+                providers: true,
+            },
+            Self::App => Scope {
+                app: true,
+                ..Scope::default()
+            },
+            Self::Agents | Self::Agent => Scope {
+                providers: true,
+                ..Scope::default()
+            },
+            Self::Daemons | Self::Machine => Scope {
+                daemons: true,
+                ..Scope::default()
+            },
+            Self::Failed => previous.map_or_else(Scope::default, |run| Scope {
+                app: run.app_failure.is_some(),
+                daemons: run.machines.iter().any(|row| row.daemon_failure.is_some()),
+                providers: run
+                    .machines
+                    .iter()
+                    .any(|row| !row.agent_failures.is_empty()),
+            }),
+        }
+    }
 }
 
 impl MachinePlan {
@@ -160,29 +211,42 @@ impl MachinePlan {
 }
 
 impl Plan {
-    pub fn select(&self, selection: Selection, env: Option<&str>, agent: Option<&str>) -> Self {
+    pub fn select(
+        &self,
+        selection: Selection,
+        env: Option<&str>,
+        agent: Option<&str>,
+        previous: Option<&Run>,
+    ) -> Self {
+        let scope = selection.scope(previous);
         let mut plan = self.clone();
-        plan.app = plan.app.filter(|_| selection == Selection::Everything);
-        if matches!(selection, Selection::Machine | Selection::Agent) {
+        if !scope.app {
+            plan.app = None;
+        }
+        if matches!(selection, Selection::Machine | Selection::Agent)
+            || selection == Selection::Agents && env.is_some()
+        {
             plan.machines
                 .retain(|machine| Some(machine.id.as_str()) == env);
         }
         for machine in &mut plan.machines {
-            match selection {
-                Selection::Everything => {}
-                Selection::Daemons | Selection::Machine => machine.agents.clear(),
-                Selection::Agents => {
-                    machine.daemon = None;
-                    machine.skip = None;
-                }
-                Selection::Agent => {
-                    machine.daemon = None;
-                    machine.skip = None;
-                    machine
-                        .agents
-                        .retain(|candidate| Some(candidate.id.as_str()) == agent);
-                }
+            machine.restarts_with_app &= scope.app;
+            let retry = selection == Selection::Failed;
+            let failed = previous
+                .filter(|_| retry)
+                .and_then(|run| run.machines.iter().find(|row| row.id == machine.id));
+            if !scope.daemons || retry && !failed.is_some_and(|row| row.daemon_failure.is_some()) {
+                machine.daemon = None;
+                machine.skip = None;
             }
+            machine.agents.retain(|candidate| {
+                scope.providers
+                    && (selection != Selection::Agent || Some(candidate.id.as_str()) == agent)
+                    && (!retry
+                        || failed.is_some_and(|row| {
+                            row.agent_failures.iter().any(|(id, _)| id == &candidate.id)
+                        }))
+            });
         }
         plan
     }
@@ -192,7 +256,13 @@ impl Plan {
             .app
             .iter()
             .filter(|app| app.can_install)
-            .map(|app| serde_json::json!(["app", app.version]));
+            .map(|app| match app.kind {
+                AppUpdateKind::App => serde_json::json!(["app", app.version]),
+                AppUpdateKind::Package => match app.build {
+                    Some(build) => serde_json::json!(["package", app.version, build]),
+                    None => serde_json::json!(["package", app.version]),
+                },
+            });
         let machines = self.machines.iter().flat_map(|machine| {
             let daemon = machine
                 .daemon
@@ -215,7 +285,7 @@ impl Plan {
     pub fn interrupted(&self) -> u32 {
         self.machines
             .iter()
-            .filter(|m| m.daemon.is_some())
+            .filter(|m| m.daemon.is_some() || m.restarts_with_app)
             .map(|m| m.running)
             .sum()
     }
@@ -318,7 +388,6 @@ pub fn plan(
                 id: machine.id.to_owned(),
                 label: machine.label.to_owned(),
                 current: version.map(str::to_owned),
-                daemon,
                 skip,
                 channel: machine
                     .update()
@@ -326,9 +395,16 @@ pub fn plan(
                     .or_else(|| version.map(channel)),
                 agents: agents(machine),
                 running: machine.running,
-                mismatch: mismatch && machine.connection == Connection::Connected,
+                mismatch: mismatch
+                    && machine.connection == Connection::Connected
+                    && !(machine.local_bundle() && app_replaces_bundle),
+                restarts_with_app: app_replaces_bundle
+                    && machine.local_bundle()
+                    && machine.connection == Connection::Connected,
                 update_available: update_available
+                    && (!machine.local_bundle() || daemon.is_some())
                     && (recovery || machine.connection == Connection::Connected),
+                daemon,
             }
         })
         .collect();
@@ -366,10 +442,7 @@ fn daemon(
     app_updates: bool,
 ) -> Result<Option<DaemonTarget>, Skip> {
     let recovery = machine.connection == Connection::DaemonUpdateRequired;
-    let bundled = machine.bundled_here
-        && machine
-            .update()
-            .is_some_and(|update| update.installation == Some(DaemonInstallation::AppBundled));
+    let bundled = machine.local_bundle();
     if !matches!(
         machine.connection,
         Connection::DaemonUpdateRequired | Connection::ClientUpdateRequired

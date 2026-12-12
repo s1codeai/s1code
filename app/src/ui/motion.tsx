@@ -1,5 +1,6 @@
 import {
   batch,
+  Canvas,
   cleanup,
   computed,
   createAnimatedValue,
@@ -7,6 +8,7 @@ import {
   LayoutAnimation,
   reduceMotion,
   signal,
+  token,
   untracked,
   View,
   type AnimatedValue,
@@ -16,6 +18,7 @@ import {
   type ViewRef,
 } from "nsh";
 import { Collapsible } from "nsh/base";
+import { clamp } from "../lib/collections";
 import { watch } from "../lib/reactive";
 import { later } from "../lib/timers";
 import { Icon } from "./Icon";
@@ -139,6 +142,50 @@ export function Spinner(props: { tone?: Tone; size?: 14 | 16; label?: string; te
     <View testID={props.testID} accessibilityLabel={props.label} class="shrink-0 items-center justify-center animate-spin">
       <Icon name="loader" size={props.size ?? 14} tone={props.tone ?? "3"} />
     </View>
+  );
+}
+
+export function ProgressRing(props: { percent?: number | null; testID?: string }) {
+  const top = -Math.PI / 2;
+  const turn = Math.PI * 2;
+  const waiting = () => props.percent == null;
+  const end = animatedValue(() => top + turn * clamp((props.percent ?? 0) / 100, 0, 1), waiting);
+  const angle = createAnimatedValue(0);
+  watch(computed(() => waiting() && !reduceMotion()), (spin) => {
+    if (!spin) return;
+    void angle.keyframes([0, turn], { duration: 1100, easing: "linear", iterations: "infinite" });
+    return () => angle.set(0);
+  });
+  return (
+    <Canvas
+      testID={props.testID}
+      class="pointer-events-none absolute inset-0"
+      draw={(cx, size) => {
+        const x = size.width / 2;
+        const y = size.height / 2;
+        const radius = Math.min(x, y) - 3;
+        if (radius <= 0) return;
+        cx.lineWidth = 1.5;
+        cx.strokeStyle = token("line-2");
+        cx.beginPath();
+        cx.arc(x, y, radius, 0, turn);
+        cx.stroke();
+        if (props.percent === 0) return;
+        cx.lineCap = "round";
+        cx.strokeStyle = token("focus");
+        cx.beginPath();
+        if (waiting()) {
+          cx.translate(x, y);
+          cx.rotate(angle);
+          cx.arc(0, 0, radius, top, top + turn * 0.3);
+          cx.moveTo(0, radius);
+          cx.arc(0, 0, radius, top + Math.PI, top + Math.PI + turn * 0.1);
+        } else {
+          cx.arc(x, y, radius, top, end);
+        }
+        cx.stroke();
+      }}
+    />
   );
 }
 

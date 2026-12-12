@@ -13,16 +13,21 @@ import { openUpdates } from "./dialog";
 import { agentStatusText, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
 import { CopyButton } from "../../shared/CopyButton";
 
-export function FleetUpdateButton(props: { agents?: boolean }) {
+export function FleetUpdateButton(props: { providerEnv?: string }) {
+  const available = () => props.providerEnv
+    ? updateMachine(props.providerEnv)?.agents.some((agent) => agent.oneClick)
+    : updates().hasDaemons;
   return (
-    <If when={props.agents ? updates().hasAgents : updates().hasDaemons}>
-      <Button testID={props.agents ? "agents-update-all" : "environments-update-all"} label={t("updates.updateAll")} icon="arrow-down"
-        variant="outline" disabled={updateBusy()} onPress={() => openUpdates(props.agents ? "agents" : "daemons")} />
+    <If when={available()}>
+      <Button testID={props.providerEnv ? "agents-update-all" : "environments-update-all"}
+        label={props.providerEnv ? t("updates.updateAll") : t("updates.updateDaemons")} icon="arrow-down"
+        variant="outline" disabled={updateBusy()} onPress={() => openUpdates(props.providerEnv ? "agents" : "daemons", props.providerEnv)} />
     </If>
   );
 }
 
 export function machineUpdateStatus(machine: UpdateMachineView): Status | null {
+  if (machine.progress === "downloading" || machine.progress === "restarting") return busyStatus(progressText(machine.progress));
   if (machine.failure) return errorStatus(updateFailure(machine.failure), { testID: `update-failure-${machine.envId}` });
   if (machine.action === "restartBundled") return warningStatus(t("updates.restartBundled", { target: machine.target ?? "—" }));
   if (!machine.updateAvailable) return null;

@@ -688,17 +688,27 @@ impl Client {
         topics::listen(|topics| &mut topics.updates, (), listener)
     }
 
-    pub fn check_updates(refresh_agents: bool, _cx: &mut ModuleCx) {
-        updates::check(refresh_agents);
+    pub fn update_plan(
+        selection: UpdateSelection,
+        env: Option<String>,
+        agent: Option<String>,
+    ) -> UpdatesView {
+        updates::selected_view(selection.into(), env.as_deref(), agent.as_deref())
+    }
+
+    pub fn check_updates(selection: UpdateSelection, refresh_agents: bool, _cx: &mut ModuleCx) {
+        updates::check(selection.into(), refresh_agents);
     }
 
     pub fn start_updates(
         selection: UpdateSelection,
         env: Option<String>,
         agent: Option<String>,
+        keys: Vec<String>,
+        interrupted: u32,
         _cx: &mut ModuleCx,
     ) -> ActionResult {
-        updates::start(selection, env, agent)
+        updates::start(selection, env, agent, &keys, interrupted)
     }
 
     pub fn retry_updates(env: Option<String>, _cx: &mut ModuleCx) -> ActionResult {

@@ -1,6 +1,23 @@
 import { expect, open, test } from "nsh/test";
 
 for (const locale of ["en", "zh-CN"]) {
+  test(`app and provider updates share a single button and a grouped plan in ${locale}`, async () => {
+    const offer = JSON.stringify({ stable: { kind: "package", version: "0.2.0", build: 42 } });
+    const mixed = await open("../App.tsx", { reducedMotion: true, width: 1200, height: 820,
+      storage: { locale, "app-updater-fixture": offer } });
+    await mixed.waitFor("id:sidebar-updates");
+    await mixed.press("id:sidebar-updates");
+    await mixed.waitFor("id:updates-app-plan");
+    await mixed.waitFor("id:update-plan-providers", { timeout: 20000 });
+    await mixed.waitUntil(() => mixed.enabled("id:updates-confirm"));
+    await mixed.setColorScheme("light");
+    await mixed.screenshot(`app/shots/updates-after-app-providers-${locale}.png`);
+    await mixed.setViewport(400, 820);
+    await mixed.waitUntil(() => (mixed.layout("id:updates-dialog")?.width ?? 1000) <= 400);
+    await mixed.setColorScheme("dark");
+    await mixed.screenshot(`app/shots/updates-after-app-providers-narrow-dark-${locale}.png`);
+  }, 30000);
+
   test(`fleet update surfaces and retained failure in ${locale}`, async () => {
     const options = { width: 1200, height: 820, storage: { locale } };
     const app = await open("../App.tsx", { reducedMotion: true, ...options });
@@ -28,29 +45,37 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:sidebar-updates");
     await app.waitFor("id:update-plan-local");
     expect(app.texts()).toContain(locale === "en" ? "Update everything" : "一键更新");
-    await app.waitFor("id:update-plan-running-local >> text:—");
+    expect(app.shows("id:update-plan-running-local")).toBe(false);
+    await app.waitFor("id:update-plan-providers >> text:1.0.0 → 1.1.0");
     expect(app.shows("id:updates-interruption")).toBe(false);
     await app.waitFor("id:updates-checking", { state: "gone" });
     await shot("dialog");
     await app.setViewport(400, 820);
-    await app.waitFor("id:update-plan-header", { state: "gone" });
-    await app.waitFor(`id:update-plan-local >> text:${locale === "en" ? "Running" : "运行中"}`);
+    await app.waitUntil(() => (app.layout("id:updates-dialog")?.width ?? 1000) <= 400);
+    await app.waitFor("id:update-plan-providers >> text:1.0.0 → 1.1.0");
     await shot("dialog-narrow");
     await app.setViewport(options.width, options.height);
-    await app.waitFor("id:update-plan-header");
+    await app.waitUntil(() => (app.layout("id:updates-dialog")?.width ?? 0) > 400);
     await app.press("id:updates-confirm");
     await app.waitFor("id:updates-dialog", { state: "gone" });
-    await app.press("id:updates-capsule");
+    await app.waitFor("id:updates-button-progress");
+    await shot("provider-updating");
+    await app.press("id:sidebar-updates");
     await app.waitFor("id:update-progress-local");
     await shot("capsule-progress");
     await app.keyboard.press("escape");
     await app.waitFor("id:update-progress-local", { state: "gone" });
     await app.press("id:approval-once");
     await app.waitFor("id:approval-dock", { state: "gone" });
-    await app.waitFor(`id:updates-capsule >> text:${locale === "en" ? "This Mac failed" : "本机 更新失败"}`);
-    await app.press("id:updates-capsule");
-    await app.waitFor("id:update-progress-local");
+    const failed = locale === "en" ? "This Mac failed" : "本机 更新失败";
+    await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === failed);
+    expect(app.shows(`id:sidebar-updates >> text:${failed}`)).toBe(false);
     expect(app.shows("id:updates-retry")).toBe(false);
+    expect(app.shows("id:updates-button-progress")).toBe(false);
+    await shot("failed-button");
+    await app.press("id:sidebar-updates");
+    await app.waitFor("id:update-progress-local");
+    await app.waitFor("id:updates-retry");
     await shot("capsule");
     await app.setColorScheme("dark");
     await shot("capsule-dark");
@@ -121,13 +146,13 @@ for (const locale of ["en", "zh-CN"]) {
   test(`mixed restart plan and agent command progress in ${locale}`, async () => {
     const shot = (app: Awaited<ReturnType<typeof open>>, name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
     const plan = await open("./UpdatesHarness.tsx", { reducedMotion: true, width: 1000, height: 760, storage: { locale, updatesVisualFixture: "plan" } });
-    await plan.waitFor("id:update-plan-running-local >> text:2");
-    await plan.waitFor("id:update-plan-running-agent-only >> text:—");
+    await plan.waitFor(`id:update-plan-local >> text:${locale === "en" ? "2 running threads" : "2 个对话运行中"}`);
+    expect(plan.shows("id:update-plan-running-agent-only")).toBe(false);
     await plan.setColorScheme("light");
     await shot(plan, "dialog-mixed");
     await plan.setViewport(400, 760);
-    await plan.waitFor("id:update-plan-header", { state: "gone" });
-    await plan.waitFor(`id:update-plan-agent-only >> text:${locale === "en" ? "Running" : "运行中"}`);
+    await plan.waitUntil(() => (plan.layout("id:updates-fixture-dialog")?.width ?? 1000) <= 400);
+    await plan.waitFor("id:update-plan-agent-only >> text:1.1.0 → 1.2.0");
     await plan.setColorScheme("dark");
     await shot(plan, "dialog-mixed-narrow-dark");
 
