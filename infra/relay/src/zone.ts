@@ -21,9 +21,6 @@ function withLogicalId<Resource extends object>(resource: Resource, logicalId: s
 
 export const RelayDeploymentConfig = Effect.gen(function* () {
   const { stage } = yield* Alchemy.Stack;
-  const zoneOwnerStage = yield* Config.NonEmptyString("S1CODE_RELAY_ZONE_OWNER_STAGE").pipe(
-    Config.withDefault(PRODUCTION_STAGE),
-  );
   const relayApiZoneName = yield* Config.NonEmptyString("S1CODE_RELAY_API_ZONE_NAME").pipe(
     Config.withDefault(RELAY_ZONE_NAME),
   );
@@ -45,7 +42,6 @@ export const RelayDeploymentConfig = Effect.gen(function* () {
 
   return {
     stage,
-    zoneOwnerStage,
     relayPublicDomain,
     relayPublicOrigin: `https://${relayPublicDomain}`,
     relayApiZoneName,
@@ -54,25 +50,25 @@ export const RelayDeploymentConfig = Effect.gen(function* () {
 });
 
 export const ManagedEndpointZone = RelayDeploymentConfig.pipe(
-  Effect.flatMap(({ stage, zoneOwnerStage, managedEndpointZoneName }) =>
-    stage === zoneOwnerStage
+  Effect.flatMap(({ stage, managedEndpointZoneName }) =>
+    stage === PRODUCTION_STAGE
       ? Cloudflare.Zone.Zone("ManagedEndpointZone", { name: managedEndpointZoneName }).pipe(
           adopt(true),
         )
       : Cloudflare.Zone.Zone.ref("ManagedEndpointZone", {
-          stage: zoneOwnerStage,
+          stage: PRODUCTION_STAGE,
         }).pipe(Effect.map((zone) => withLogicalId(zone, "ManagedEndpointZone"))),
   ),
 );
 
 export const RelayApiZone = RelayDeploymentConfig.pipe(
-  Effect.flatMap(({ stage, zoneOwnerStage, relayApiZoneName, managedEndpointZoneName }) =>
+  Effect.flatMap(({ stage, relayApiZoneName, managedEndpointZoneName }) =>
     relayApiZoneName === managedEndpointZoneName
       ? ManagedEndpointZone
-      : stage === zoneOwnerStage
+      : stage === PRODUCTION_STAGE
         ? Cloudflare.Zone.Zone("RelayApiZone", { name: relayApiZoneName }).pipe(adopt(true))
         : Cloudflare.Zone.Zone.ref("RelayApiZone", {
-            stage: zoneOwnerStage,
+            stage: PRODUCTION_STAGE,
           }),
   ),
 );

@@ -9,6 +9,12 @@ on:
         options:
           - prod
           - dev-owner
+      action:
+        description: Deploy the stage, or destroy a development stage that is not needed.
+        type: choice
+        options:
+          - deploy
+          - destroy
       force:
         description: Redeploy every resource, including ones with no detected changes.
         type: boolean
@@ -23,8 +29,8 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy relay ${{ inputs.stage }}
-    if: github.repository == 's1codeai/s1code'
+    name: ${{ inputs.action == 'destroy' && 'Destroy' || 'Deploy' }} relay ${{ inputs.stage }}
+    if: github.repository == 's1codeai/s1code' && !(inputs.action == 'destroy' && inputs.stage == 'prod')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -39,7 +45,6 @@ jobs:
       CLERK_JWT_AUDIENCE: ${{ vars.CLERK_JWT_AUDIENCE }}
       S1CODE_CLERK_CLIENT_ID: ${{ vars.S1CODE_CLERK_CLIENT_ID }}
       S1CODE_RELAY_HYPERDRIVE_ID: ${{ vars.S1CODE_RELAY_HYPERDRIVE_ID }}
-      S1CODE_RELAY_ZONE_OWNER_STAGE: ${{ vars.S1CODE_RELAY_ZONE_OWNER_STAGE }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
@@ -48,12 +53,20 @@ jobs:
           cache: npm
           cache-dependency-path: infra/relay/package-lock.json
       - run: npm ci --ignore-scripts
-      - run: npm run migrate
+      - if: inputs.action != 'destroy'
+        run: npm run migrate
         env:
           RELAY_DATABASE_MIGRATION_URL: ${{ secrets.RELAY_DATABASE_MIGRATION_URL }}
-      - run: npm run deploy -- --stage ${{ inputs.stage }} --yes --no-input ${{ inputs.force && '--force' || '' }}
+      - if: inputs.action != 'destroy'
+        run: npm run deploy -- --stage ${{ inputs.stage }} --yes --no-input ${{ inputs.force && '--force' || '' }}
         env:
           S1CODE_RELAY_CLIENT_CONFIG_ENV: ${{ runner.temp }}/relay-client-config.env
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          CLERK_WEBHOOK_SIGNING_SECRET: ${{ secrets.CLERK_WEBHOOK_SIGNING_SECRET }}
+      - if: inputs.action == 'destroy'
+        run: npm run destroy -- --stage ${{ inputs.stage }} --yes --no-input
+        env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           CLERK_WEBHOOK_SIGNING_SECRET: ${{ secrets.CLERK_WEBHOOK_SIGNING_SECRET }}
