@@ -2,7 +2,7 @@ param(
     [switch]$WithFake,
     [string]$OutDir = "",
     [string]$SignCert = "",
-    [ValidateSet("zip", "msix")]
+    [ValidateSet("zip", "msix", "setup")]
     [string]$Format = "zip"
 )
 
@@ -23,8 +23,8 @@ $version = $versionMatch.Matches[0].Groups[1].Value
 $buildNum = if ($env:S1_APP_BUILD) { $env:S1_APP_BUILD } else { "1" }
 
 $out = if ($OutDir) { $OutDir } else { Join-Path $root "target\windows" }
+$out = (New-Item -ItemType Directory -Force -Path $out).FullName
 $build = Join-Path $out $flavor
-New-Item -ItemType Directory -Force -Path $out | Out-Null
 $stage = Join-Path $out (".package." + [IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
@@ -100,6 +100,16 @@ try {
         Remove-Item -Path $finalDir -Recurse -Force
     }
     Copy-Item -Path $bundleDir -Destination $finalDir -Recurse -Force
+
+    if ($Format -eq "setup") {
+        if ($WithFake -or $arch -ne "x64") { throw "Setup requires a production x64 build" }
+        $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+        $appVersion = if ($env:S1_DAEMON_VERSION) { $env:S1_DAEMON_VERSION } else { $version }
+        & $compiler "/DAppVersion=$appVersion" "/DBundleDir=$finalDir" "/O$out" "$PSScriptRoot\windows-installer.iss"
+        if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+        Write-Output (Join-Path $out "$slug-windows-$arch-setup.exe")
+        return
+    }
 
     $archive = Join-Path $out "$slug-windows-$arch.zip"
     if (Test-Path $archive) {

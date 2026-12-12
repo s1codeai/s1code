@@ -315,7 +315,7 @@ jobs:
       - name: Package Windows app and daemon
         shell: pwsh
         run: |
-          & scripts/package-windows.ps1
+          & scripts/package-windows.ps1 -Format setup
           $daemon = "target\windows\s1code\s1-daemon.exe"
           python scripts/check-release-endpoints.py $daemon "target\windows\s1code\s1code.exe"
           if ($LASTEXITCODE -ne 0) { throw "development endpoint found in Windows package" }
@@ -324,8 +324,24 @@ jobs:
             throw "unexpected daemon version: $reported"
           }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Move-Item -Path "target\windows\s1code-windows-x64.zip" -Destination "dist\s1code-windows-x64.zip" -Force
+          Move-Item -Path "target\windows\s1code-windows-x64-setup.exe" -Destination "dist\s1code-windows-x64-setup.exe" -Force
           Compress-Archive -Path $daemon -DestinationPath "dist\s1-daemon-windows-x64.zip" -Force
+      - name: Verify Windows installation and removal
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP "s1code install"
+          $silent = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
+          $setup = Start-Process "dist\s1code-windows-x64-setup.exe" -ArgumentList ($silent + ('/DIR="' + $install + '"')) -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installation failed: $($setup.ExitCode)" }
+          foreach ($file in "s1code.exe", "s1-daemon.exe") {
+            if ((Get-FileHash "$install\$file").Hash -ne (Get-FileHash "target\windows\s1code\$file").Hash) {
+              throw "Installed $file differs from the packaged binary"
+            }
+          }
+          $remove = Start-Process "$install\unins000.exe" -ArgumentList $silent -Wait -PassThru
+          if ($remove.ExitCode -ne 0 -or (Test-Path "$install\s1code.exe") -or (Test-Path "$install\s1-daemon.exe")) {
+            throw "Uninstall failed: $($remove.ExitCode)"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows
@@ -406,11 +422,11 @@ jobs:
             echo "| :--- | :--- |"
             echo "| macOS 14+ on Apple silicon | [s1code-macos-arm64.dmg]($base/s1code-macos-arm64.dmg) · $(size s1code-macos-arm64.dmg) |"
             echo "| macOS 14+ on Intel | [s1code-macos-x64.dmg]($base/s1code-macos-x64.dmg) · $(size s1code-macos-x64.dmg) |"
-            echo "| Windows 10/11 (x64) | [s1code-windows-x64.zip]($base/s1code-windows-x64.zip) · $(size s1code-windows-x64.zip) |"
+            echo "| Windows 10/11 (x64) | [s1code-windows-x64-setup.exe]($base/s1code-windows-x64-setup.exe) · $(size s1code-windows-x64-setup.exe) |"
             echo "| Linux desktop | Coming soon |"
             echo
             echo "macOS: open the disk image and drag **s1code** onto **Applications**."
-            echo "Windows: unzip and run \`s1code\\s1code.exe\` (if SmartScreen prompts, choose **More info → Run anyway** until Authenticode signing is enabled)."
+            echo "Windows users can run the installer and open **s1code** from the Start menu. The installer is unsigned, so SmartScreen may show a warning."
             echo
             echo "<details><summary>Other files</summary>"
             echo
@@ -451,7 +467,7 @@ jobs:
           unset SIGNING_KEY
           spki=$(openssl pkey -in "$key" -pubout -outform DER | xxd -p -c 256)
           [[ "$spki" == "302a300506032b6570032100$PUBLIC_KEY" ]]
-          files=(s1code-macos-arm64.dmg s1code-macos-x64.dmg s1code-windows-x64.zip s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz s1-daemon-windows-x64.zip)
+          files=(s1code-macos-arm64.dmg s1code-macos-x64.dmg s1code-windows-x64-setup.exe s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz s1-daemon-windows-x64.zip)
           shopt -s nullglob
           files+=("s1code-$VERSION-macos-aarch64.tar.gz" "s1code-$VERSION-macos-x86_64.tar.gz" *.patch latest.json latest.json.sig)
           sha256sum "${files[@]}" > SHA256SUMS
@@ -465,7 +481,7 @@ jobs:
             args=(--prerelease --latest=false --target "$GITHUB_SHA" --title "s1code nightly $VERSION")
           fi
           shopt -s nullglob
-          gh release create "v$VERSION" s1code-macos-*.dmg s1code-windows-*.zip s1-daemon-*.tar.gz s1-daemon-*.zip \
+          gh release create "v$VERSION" s1code-macos-*.dmg s1code-windows-x64-setup.exe s1-daemon-*.tar.gz s1-daemon-*.zip \
             s1code-*-macos-*.tar.gz *.patch latest.json latest.json.sig SHA256SUMS SHA256SUMS.sig \
             --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" "${args[@]}"
       - name: Prune old nightlies

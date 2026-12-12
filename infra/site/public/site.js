@@ -9,7 +9,7 @@
     "cta.mac": "下载 macOS 版",
     "cta.win": "下载 Windows 预览版",
     "cta.source": "GitHub 源码",
-    "hero.fine": `Apple 芯片，macOS 14 及以上，已签名并经 Apple 公证。另有 <a href="${releases}/download/s1code-macos-x64.dmg">Intel Mac 版</a>与 <a href="${releases}/download/s1code-windows-x64.zip">Windows 预览版</a>。`,
+    "hero.fine": `Apple 芯片，macOS 14 及以上，已签名并经 Apple 公证。另有 <a href="${releases}/download/s1code-macos-x64.dmg">Intel Mac 版</a>与 <a href="${releases}/download/s1code-windows-x64-setup.exe">Windows 预览版</a>。`,
     "hero.fine.win": `Windows 10 与 11，x64 预览版，尚未签名。另有 <a href="${releases}/download/s1code-macos-arm64.dmg">Apple 芯片 Mac 版</a>与 <a href="${releases}/download/s1code-macos-x64.dmg">Intel Mac 版</a>。`,
     "s1.title": "你的 Agent，<br>照你原来的方式跑。",
     "s1.p": "s1code 直接驱动本机已安装的 Agent CLI，并继承它们的一切：登录状态、订阅、hooks、技能与 MCP server。不用粘贴密钥，也不转卖 token。",
@@ -80,7 +80,7 @@
   const nodes = [...document.querySelectorAll("[data-i18n]")];
   const cta = document.getElementById("cta");
   if (cta && /Windows/.test(navigator.userAgent)) {
-    cta.href = `${releases}/download/s1code-windows-x64.zip`;
+    cta.href = `${releases}/download/s1code-windows-x64-setup.exe`;
     cta.dataset.i18n = "cta.win";
     document.querySelector('[data-i18n="hero.fine"]').dataset.i18n = "hero.fine.win";
   }

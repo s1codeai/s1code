@@ -39,10 +39,10 @@ It is [inspired by T3 Code](#inspired-by-t3-code) and follows its contracts and 
 | :--- | :--- |
 | macOS 14+ on Apple silicon | [s1code-macos-arm64.dmg](https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-arm64.dmg) |
 | macOS 14+ on Intel | [s1code-macos-x64.dmg](https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-x64.dmg) |
-| Windows 10 and 11 on x64, preview | [s1code-windows-x64.zip](https://github.com/s1codeai/s1code/releases/latest/download/s1code-windows-x64.zip) |
+| Windows 10 and 11 on x64, preview | [s1code-windows-x64-setup.exe](https://github.com/s1codeai/s1code/releases/latest/download/s1code-windows-x64-setup.exe) |
 | Linux desktop | In progress ([roadmap M17](docs/ROADMAP.md)) |
 
-On macOS, open the disk image and drag **s1code** onto **Applications**. On Windows, unzip and run `s1code\s1code.exe`. The Windows build is not signed yet, so SmartScreen asks once: choose **More info**, then **Run anyway**.
+On macOS, open the disk image and drag **s1code** onto **Applications**. On Windows, run the installer and open **s1code** from the Start menu. The installer is unsigned, so SmartScreen may show a warning.
 
 The [releases page](https://github.com/s1codeai/s1code/releases/latest) also has the headless daemon for Linux, macOS and Windows, and a signed `SHA256SUMS`.
 
