@@ -1,0 +1,258 @@
+:root {
+  color-scheme: light dark;
+}
+body {
+  margin: 0;
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif);
+}
+* {
+  box-sizing: border-box;
+}
+main {
+  --paper: #f8f8f7;
+  --ink: #1c1b1d;
+  --soft: #727174;
+  --line: #2320281a;
+  --wash: #29262a0d;
+  --button: #fff;
+  max-width: 960px;
+  margin: 0 auto;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+.night {
+  --paper: #1e1e21;
+  --ink: #f8f8fa;
+  --soft: #b9b9bd;
+  --line: #fff2;
+  --wash: #ffffff12;
+  --button: #434347;
+}
+.surface {
+  background: var(--paper);
+  border-radius: var(--radius, 18px);
+  padding: 16px;
+}
+button {
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.bar,
+.group,
+.choice,
+.utilities,
+.duo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.round {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--wash);
+  color: var(--soft);
+}
+.round:hover {
+  color: var(--ink);
+}
+.group {
+  gap: 1px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--wash);
+}
+.group button {
+  border-radius: 8px;
+  min-height: 28px;
+  padding: 0 13px;
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.group button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--button);
+  box-shadow:
+    0 1px 3px #00000012,
+    0 0 0 0.5px var(--line);
+}
+.choice strong {
+  min-width: 58px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+}
+.settings {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+}
+.duo {
+  justify-content: space-evenly;
+  gap: 0;
+  isolation: isolate;
+  position: relative;
+  margin: 5px 0 15px;
+}
+.duo.compare:before {
+  position: absolute;
+  content: "";
+  height: 80%;
+  width: 1px;
+  background: var(--line);
+  top: 10%;
+  left: 50%;
+}
+figure {
+  width: 46.5%;
+  margin: 0;
+  position: relative;
+}
+figure .reference,
+.small,
+.lead {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  -webkit-user-select: none;
+  user-select: none;
+}
+figure .reference {
+  pointer-events: none;
+}
+figure:before,
+.actor:before {
+  position: absolute;
+  content: "";
+  z-index: -1;
+  left: 20%;
+  width: 60%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, #45374e21, transparent 68%);
+  opacity: 0.68;
+  bottom: 5%;
+  height: 9%;
+}
+.night figure:before,
+.night .actor:before {
+  background: radial-gradient(ellipse at center, #0007, transparent 68%);
+}
+figure.before:before {
+  opacity: 1;
+}
+figure:before {
+  top: 94%;
+  bottom: auto;
+}
+.compare figure:before {
+  top: auto;
+  bottom: 22px;
+}
+figcaption {
+  text-align: center;
+  color: var(--soft);
+  font-size: 12px;
+  line-height: 18px;
+  margin-top: 12px;
+}
+.single figure {
+  width: min(72%, 385px);
+}
+.single {
+  margin: 0 0 24px;
+}
+.cast {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(20px, 3.7vw, 36px) 2.1%;
+  margin-bottom: 10px;
+  padding-bottom: 34px;
+}
+.actor {
+  position: relative;
+  min-width: 0;
+  border-radius: 16px;
+  isolation: isolate;
+}
+.actor:before {
+  bottom: -2%;
+}
+.actor:after {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 3px;
+  border-radius: 4px;
+  bottom: -12px;
+  background: var(--ink);
+  opacity: 0;
+}
+.actor[aria-pressed="true"]:after {
+  opacity: 0.8;
+}
+.single .lead {
+  cursor: pointer;
+}
+.all {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-content: center;
+  background: #f9f8f6;
+  padding: 50px 80px;
+  gap: 48px 40px;
+}
+@media (max-width: 510px) {
+  .surface {
+    padding: 12px;
+  }
+  .choice {
+    gap: 2px;
+  }
+  .choice strong {
+    font-size: 12px;
+    min-width: 46px;
+  }
+  .round {
+    width: 28px;
+    height: 28px;
+  }
+  .group button {
+    padding: 0 10px;
+  }
+  .settings {
+    padding-top: 12px;
+  }
+  .duo {
+    margin: 12px 0;
+  }
+  .duo.single {
+    margin: 10px 0 22px;
+  }
+  .single figure {
+    width: 96%;
+  }
+  .cast {
+    padding-bottom: 23px;
+  }
+  .actor:after {
+    bottom: -8px;
+    height: 2px;
+    width: 13px;
+  }
+}

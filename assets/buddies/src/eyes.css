@@ -1,0 +1,87 @@
+.s1-gaze {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+.s1-gaze .optic {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  container-type: inline-size;
+  transform-origin: 50% 58%;
+}
+.s1-gaze .white,
+.s1-gaze .iris {
+  display: block;
+  position: absolute;
+  border-radius: 50%;
+  aspect-ratio: 1;
+}
+.s1-gaze {
+  --shadow-strength: 0.76;
+}
+.s1-gaze[data-original] {
+  --shadow-strength: 1;
+}
+.s1-gaze .white {
+  inset: 0;
+  background:
+    radial-gradient(ellipse 39% 24% at 34% 19%, #ffffffd4 8%, #fff9 40%, transparent 98%),
+    radial-gradient(
+      circle at 38% 30%,
+      #fff 5%,
+      #fffefa 26%,
+      #f5f4f3 48%,
+      #e2e1e6 64%,
+      #c3c1ca 75%,
+      #aca8b9 85%,
+      #fff 100%
+    );
+  box-shadow:
+    inset -1cqw -2.3cqw 4cqw color-mix(in srgb, var(--dye) 32%, transparent),
+    inset 0 -1.6cqw 2cqw #fff5,
+    0 0.6cqw 2.2cqw -0.35cqw rgb(30 7 24 / calc(0.4 * var(--shadow-strength))),
+    0.4cqw 2cqw 3.8cqw -0.3cqw rgb(36 12 42 / calc(0.29 * var(--shadow-strength))),
+    2cqw 5cqw 9cqw -1cqw rgb(46 16 47 / calc(0.2314 * var(--shadow-strength))),
+    4.3cqw 9cqw 15cqw -3cqw rgb(52 13 33 / calc(0.2 * var(--shadow-strength)));
+}
+.s1-gaze .iris {
+  width: 55%;
+  left: 22.5%;
+  top: 22.5%;
+  transform: translate(var(--x), var(--y));
+  background:
+    radial-gradient(ellipse 46% 31% at 30% 17%, #a2a3ab66 0%, #8584921a 67%, transparent 90%),
+    radial-gradient(
+      ellipse 38% 26% at 73% 81%,
+      color-mix(in srgb, var(--dye) 23%, transparent),
+      transparent 88%
+    ),
+    radial-gradient(circle at 47% 42%, #08080c 3%, #0c0b10 44%, #26242c 63%, #17161e 71%, #08080f 80%);
+  box-shadow:
+    inset 0.4cqw 0.65cqw 1.4cqw #08061050,
+    0 0.5cqw 1.5cqw #0804102b;
+}
+.s1-gaze .iris:before,
+.s1-gaze .iris:after {
+  content: "";
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  aspect-ratio: 1;
+}
+.s1-gaze .iris:before {
+  top: 13.5%;
+  left: 17.5%;
+  width: 21.5%;
+  background: radial-gradient(circle at 44% 38%, #fff 10%, #fffefd 48%, #ffffffc5 79%);
+  box-shadow: 0 0 2cqw #fff5;
+}
+.s1-gaze .iris:after {
+  right: 21%;
+  bottom: 18%;
+  width: 8%;
+  background: #fff8;
+}
