@@ -4,7 +4,7 @@
 
 ## 一句话
 
-日常只用 `./scripts/dev.sh`：每个 worktree 一个常驻的 Web 预览，固定地址，改代码自动生效，不构建 macOS app。
+日常只用 `./scripts/dev.sh`：每个 worktree 一个常驻的 Web 预览，固定地址，改代码自动生效，不构建 macOS app。调样式、看效果、截图都在这个预览上做。
 
 ## 每天怎么用
 
@@ -31,6 +31,20 @@
 | 静态检查 | `cargo xtask lint` |
 | 全量 | 交给 PR 的 CI，本地不跑 |
 
+## 哪些要编译
+
+每个 worktree 的编译产物各自一份，所以日常只停在预览本来就要编的那两样上。
+
+| 档位 | 命令 | 在本 worktree 编什么 |
+| :--- | :--- | :--- |
+| 预览 | `./scripts/dev.sh`、`tests/web` | `s1-daemon` 与 wasm 客户端，只编一次 |
+| 无头 | `cargo xtask test-app <file>`、`./scripts/live-e2e.sh` | 多编一个 NSH 无头运行器，Daemon 复用同一份 |
+| 原生 | `./scripts/shots.sh <套件> macos`、`cargo xtask test-app <file> --target macos`、`./scripts/native.sh` | 多编一份完整的 macOS 宿主，只在你明确要求时 |
+
+- **截图走预览**：无头运行不出图，所以截图不再经过原生宿主。在预览里用浏览器工具（本机是 `ego-browser`）固定视口后截前后对比图，步骤见 [DEVELOPMENT.md](./DEVELOPMENT.md) §5.5。
+- **预览拍不到的**：窗口边框、原生菜单与对话框、输入法、原生文字度量。只有这些才需要原生档。
+- **还没接上的**：依赖假 GitHub 状态或预置仓库的场景目前只有 `shots.sh` 会搭，预览里拍不到。
+
 ## 开发版与正式版
 
 | | 开发版（debug） | 正式版 | Demo 版 |
@@ -48,6 +62,7 @@
 只在你明确要求时：
 
 - `./scripts/native.sh <port>`：检查原生窗口、焦点、快捷键、输入法。
+- `./scripts/shots.sh <套件> macos`：在 macOS 宿主上跑 `app/visual` 截图；不带 `macos` 时脚本直接拒绝并提示走预览。
 - `./scripts/package-macos.sh [--arch arm64|x86_64|universal] [--dmg] [--notarize] [--update-archive]`：打正式包，`--dmg` 生成安装包和更新归档，`--update-archive` 可单独生成更新归档，`--notarize` 用 Developer ID 签名并提交 Apple 公证与装订。
 
 ## Worktree

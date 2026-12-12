@@ -182,7 +182,6 @@ jobs:
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
       - run: cargo build --locked -p xtask
       - run: cargo test --locked --workspace --no-run
-      - run: cargo build --locked -p s1-daemon --features fake-agent
       - run: cargo build --locked -p s1-daemon --features dev-ws,fake-agent
       - run: cargo test --locked -p s1-daemon --features dev-ws,fake-agent --test session --no-run
       - uses: ./.github/actions/cargo-cache
