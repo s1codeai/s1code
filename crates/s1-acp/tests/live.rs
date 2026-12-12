@@ -73,3 +73,65 @@ async fn live_background_dsh() {
     )
     .await;
 }
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "uses real dsh job tools through both the dsh and generic ACP profiles"]
+async fn live_dsh_job_outlives_its_completed_bash_call() {
+    use s1_acp::{AcpProfile, probe::write_dsh_temp_patch};
+
+    let mut generic = AcpProfile::generic();
+    generic.subcommand = AcpProfile::dsh().subcommand;
+    for mut profile in [AcpProfile::dsh(), generic] {
+        let home = tempfile::tempdir().unwrap();
+        let patch = write_dsh_temp_patch(home.path()).unwrap();
+        profile
+            .subcommand
+            .extend(["--patch".into(), patch.display().to_string()]);
+        let dir = tempfile::tempdir().unwrap();
+        let listener = live::background_job(dir.path());
+        let mut handle = live::start(
+            &AcpProvider::new(profile),
+            dir.path(),
+            "dsh",
+            r#"["deepseek-official","deepseek-v4-flash"]"#,
+            Some("off"),
+        )
+        .await;
+        let started = live::turn(
+            &mut handle,
+            "Call bash once with command 'python3 job.py' and run_in_background=true. \
+             No '&' or other tools. End your turn immediately.",
+        )
+        .await;
+        assert_completed_tool(&started, "bash");
+        handle.send(s1_provider::DriverCommand::Interrupt);
+        let listed = live::turn(&mut handle, "Call only job_list once, then end your turn.").await;
+        assert_completed_tool(&listed, "job_list");
+        let job = live::running_job(&mut handle, &listener).await;
+        let stopped = live::turn(
+            &mut handle,
+            "Use only job_kill to stop the job you just listed, then end your turn.",
+        )
+        .await;
+        assert_completed_tool(&stopped, "job_kill");
+        job.ended().await;
+        shutdown(handle).await;
+    }
+}
+
+#[cfg(unix)]
+fn assert_completed_tool(events: &[DriverEvent], name: &str) {
+    let completed = events.iter().any(|event| {
+        matches!(
+            event,
+            DriverEvent::Tool {
+                status: ItemStatus::Completed,
+                body: ItemBody::Generic { tool, .. },
+                ..
+            } if tool == name
+        )
+    });
+    assert!(completed, "expected completed {name}: {events:?}");
+    assert!(live::roster(events).is_empty(), "{events:?}");
+}

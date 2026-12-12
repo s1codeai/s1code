@@ -370,6 +370,8 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 归一化后的条目只有固定的几类，且**只携带代码与数据，不携带句子**：类别与动作代码见 `crates/s1-protocol/src/item.rs` 的 `ItemBody` 与 `ActionCode`。动作代码到 `"Read"` / `"读取"` 这类文字的映射在视图层，见 FRONTEND.md §4。
 
+**ACP 后台命令。** 轮次结束时，驱动只把仍未完成的工具调用列入后台工作，按 `toolCallId` 跟踪后续状态。`dsh` 的 `0.2.2-rc.5` 版在启动后台命令后就把 `bash` 调用标为 `completed`，没有通过 `ACP` 提供任务生命周期或单独停止任务的接口。因此后台栏无法列出或停止这类命令。模型仍能使用 `job_list`、`job_output` 和 `job_kill`。驱动不从工具结果或助手文字推断任务状态。
+
 ### 9.3 原生子 Agent
 
 照 T3：Agent 自己开的子 Agent（Codex 的 `subAgentActivity` / `spawnAgent`、Claude 的 `Agent` / `Task`、Gemini 的 `invoke_subagent`）也得到一个子 Thread。驱动把子 Agent 的事件包成 `DriverEvent::Subagent { key, update }`，`key` 等于父对话里那一行委派条目的 key；`update` 依次是 `Started`（标题与模型）、`Prompt`（子 Agent 收到的任务）与 `Event`（子 Agent 自己的文本、工具、计划、审批与轮次结束）。

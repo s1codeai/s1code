@@ -6,10 +6,10 @@ use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::permission::{Decision, PermissionMode};
 #[cfg(unix)]
 use s1_provider::testing::install_script;
-use s1_provider::testing::{AgentEnd, pipe};
+use s1_provider::testing::{AgentEnd, pipe, ready, turn_ended, until};
 use s1_provider::{
-    DriverCommand, DriverEvent, Env, Instruction, LaunchCommand, McpServerConfig, Provider,
-    SessionConfig,
+    DriverCommand, DriverEvent, DriverHandle, Env, Instruction, LaunchCommand, McpServerConfig,
+    Provider, SessionConfig,
 };
 use serde_json::{Value, json};
 
@@ -967,27 +967,91 @@ async fn agy_full_access_auto_approves_and_switches_modes_without_restarting() {
     server.await.unwrap();
 }
 
-#[tokio::test]
-async fn background_calls_outlive_settlement_and_cancel_on_idle_stop() {
-    for profile in [AcpProfile::generic(), AcpProfile::agy(), AcpProfile::dsh()] {
-        assert_detached_call_lifecycle(profile).await;
-    }
-}
-
-async fn assert_detached_call_lifecycle(profile: AcpProfile) {
-    use s1_protocol::task::BackgroundKind;
-    use s1_provider::testing::{ready, turn_ended, until};
+async fn background_session(profile: AcpProfile, hello: Value) -> (AgentEnd, DriverHandle) {
     let (mut agent, writer, reader) = pipe();
     let (opened, ()) = tokio::join!(
         session::start_io(profile, base_config(), writer, reader),
-        handshake(
-            &mut agent,
-            json!({"protocolVersion":1}),
-            json!({"sessionId":"s1"})
-        )
+        handshake(&mut agent, hello, json!({"sessionId":"s1"}))
     );
     let mut handle = opened.unwrap();
     ready(&mut handle).await;
+    (agent, handle)
+}
+
+#[tokio::test]
+async fn recorded_dsh_job_tools_complete_without_publishing_a_controllable_task() {
+    let discovery: Value =
+        serde_json::from_str(include_str!("fixtures/dsh-discovery.json")).unwrap();
+    let turns: [Value; 2] =
+        serde_json::from_str(include_str!("fixtures/dsh-background.json")).unwrap();
+    for profile in [AcpProfile::dsh(), AcpProfile::generic(), AcpProfile::agy()] {
+        let (mut agent, mut handle) =
+            background_session(profile, discovery["initialize"].clone()).await;
+        for (turn, text) in turns
+            .iter()
+            .zip(["Start a job", "List, read, stop and list it"])
+        {
+            handle.send(DriverCommand::prompt(text));
+            let prompt = agent.read().await;
+            assert_eq!(prompt["method"], "session/prompt");
+            let updates = turn["updates"].as_array().unwrap();
+            for update in updates {
+                let params = json!({"sessionId":"s1","update":update});
+                agent
+                    .write(&json!({"method":"session/update","params":params}))
+                    .await;
+            }
+            respond(&mut agent, &prompt, turn["prompt_result"].clone()).await;
+            let events = until(&mut handle, turn_ended).await;
+            let (end, tools) = events.split_last().unwrap();
+            assert!(matches!(
+                end,
+                DriverEvent::TurnEnded {
+                    stop: StopReason::EndTurn,
+                    ..
+                }
+            ));
+            assert_eq!(tools.len(), updates.len(), "{events:?}");
+            for (event, update) in tools.iter().zip(updates) {
+                let DriverEvent::Tool {
+                    key, status, body, ..
+                } = event
+                else {
+                    panic!("expected only ACP tool events, got {event:?}");
+                };
+                assert_eq!(key, &update["toolCallId"]);
+                if let Some(content) = update.get("content") {
+                    assert_eq!(*status, ItemStatus::Completed);
+                    assert!(
+                        matches!(body, ItemBody::Generic {result: Some(result), ..} if result == content)
+                    );
+                } else {
+                    assert_eq!(*status, ItemStatus::Running);
+                }
+            }
+        }
+        handle.send(DriverCommand::Shutdown);
+        let close = agent.read().await;
+        assert_eq!(close["method"], "session/close");
+        respond(&mut agent, &close, json!({})).await;
+    }
+}
+
+#[tokio::test]
+async fn background_calls_outlive_settlement_and_cancel_on_idle_stop() {
+    for profile in [AcpProfile::generic(), AcpProfile::agy(), AcpProfile::dsh()] {
+        assert_detached_call_lifecycle(profile.clone(), false).await;
+        assert_detached_call_lifecycle(profile, true).await;
+    }
+}
+
+async fn assert_detached_call_lifecycle(profile: AcpProfile, can_close: bool) {
+    use s1_protocol::task::BackgroundKind;
+    let mut hello = json!({"protocolVersion":1});
+    if can_close {
+        hello["agentCapabilities"] = json!({"sessionCapabilities":{"close":{}}});
+    }
+    let (mut agent, mut handle) = background_session(profile, hello).await;
     handle.send(DriverCommand::prompt("Run checks"));
     let prompt = agent.read().await;
     for (id, status) in [
@@ -1036,27 +1100,24 @@ async fn assert_detached_call_lifecycle(profile: AcpProfile) {
     let cancel = agent.read().await;
     assert_eq!(cancel["method"], "session/cancel");
     assert_eq!(cancel["params"]["sessionId"], "s1");
+    if can_close {
+        let close = agent.read().await;
+        assert_eq!(close["method"], "session/close");
+        assert_eq!(close["params"]["sessionId"], "s1");
+        respond(&mut agent, &close, json!({})).await;
+    }
     until(
         &mut handle,
         |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
     )
     .await;
+    assert!(agent.try_read().await.is_none());
 }
 
 #[tokio::test]
 async fn v2_process_exit_preserves_detached_tools_for_the_loss_note() {
-    use s1_provider::testing::{ready, turn_ended, until};
-    let (mut agent, writer, reader) = pipe();
-    let (opened, ()) = tokio::join!(
-        session::start_io(AcpProfile::generic(), base_config(), writer, reader),
-        handshake(
-            &mut agent,
-            json!({"protocolVersion":2,"info":{"name":"fixture","version":"1"}}),
-            json!({"sessionId":"s1"})
-        )
-    );
-    let mut handle = opened.unwrap();
-    ready(&mut handle).await;
+    let hello = json!({"protocolVersion":2,"info":{"name":"fixture","version":"1"}});
+    let (mut agent, mut handle) = background_session(AcpProfile::generic(), hello).await;
     handle.send(DriverCommand::prompt("Run"));
     let prompt = agent.read().await;
     respond(&mut agent, &prompt, json!({})).await;
