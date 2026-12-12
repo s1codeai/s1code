@@ -1,5 +1,7 @@
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(not(windows), test))]
+use std::path::PathBuf;
 
 use s1_protocol::model::AgentKind;
 use s1_provider::{Env, expand_home};
@@ -20,58 +22,30 @@ pub(crate) fn is_executable_file(path: &Path) -> bool {
 }
 
 #[cfg(windows)]
-fn candidate_names(program: &str) -> Vec<String> {
-    if Path::new(program).extension().is_some() {
-        return vec![program.to_owned()];
-    }
-    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned());
-    let mut names = vec![program.to_owned()];
-    for ext in exts.split(';').filter(|ext| !ext.trim().is_empty()) {
-        names.push(format!("{program}{}", ext.trim()));
-    }
-    names
-}
+pub(crate) use s1_provider::shell_env::resolve_executable_in_path as find_executable;
 
+#[cfg(not(windows))]
 pub(crate) fn find_executable(program: &str, path_env: Option<&str>) -> Option<PathBuf> {
-    let candidates: Vec<PathBuf> = if program.contains(std::path::MAIN_SEPARATOR)
-        || (cfg!(windows) && program.contains('/'))
-    {
-        #[cfg(windows)]
-        {
-            candidate_names(program)
-                .into_iter()
-                .map(PathBuf::from)
-                .collect()
-        }
-        #[cfg(not(windows))]
-        {
-            vec![PathBuf::from(program)]
-        }
-    } else {
-        #[cfg(windows)]
-        let names = candidate_names(program);
-        path_env
-            .into_iter()
-            .flat_map(std::env::split_paths)
-            .flat_map(|directory| {
-                #[cfg(windows)]
-                {
-                    names
-                        .iter()
-                        .map(|name| directory.join(name))
-                        .collect::<Vec<_>>()
-                }
-                #[cfg(not(windows))]
-                {
-                    vec![directory.join(program)]
-                }
-            })
-            .collect()
-    };
-    candidates
+    if program.contains(std::path::MAIN_SEPARATOR) {
+        let path = Path::new(program);
+        return is_executable_file(path)
+            .then(|| std::path::absolute(path).ok())
+            .flatten();
+    }
+    path_env
         .into_iter()
+        .flat_map(std::env::split_paths)
+        .map(|directory| directory.join(program))
         .find(|candidate| is_executable_file(candidate))
         .and_then(|found| std::path::absolute(found).ok())
+}
+
+#[cfg(windows)]
+pub(crate) use s1_provider::shell_env::resolve_executable as find_executable_in_env;
+
+#[cfg(not(windows))]
+pub(crate) fn find_executable_in_env(program: &str, env: &Env) -> Option<PathBuf> {
+    find_executable(program, env.get("PATH").map(String::as_str))
 }
 
 pub(crate) fn prepend_path(directory: &Path, path_env: &str) -> Option<OsString> {

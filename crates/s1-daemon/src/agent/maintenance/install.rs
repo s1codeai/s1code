@@ -2,12 +2,13 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use s1_protocol::model::AgentKind;
+use s1_protocol::platform::canonicalize;
 use s1_protocol::update::InstallMethod;
 use s1_provider::{Env, LaunchCommand};
 use serde::Deserialize;
 
 use super::process::probe;
-use crate::agent::path::{find_executable, is_executable_file};
+use crate::agent::path::{find_executable_in_env, is_executable_file};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Binary {
@@ -18,7 +19,7 @@ pub(super) struct Binary {
 impl Binary {
     pub fn find(command: &LaunchCommand) -> Option<Self> {
         let resolved = tool(&command.program, &command.env)?;
-        let real = resolved.canonicalize().ok()?;
+        let real = canonicalize(&resolved).ok()?;
         Some(Self { resolved, real })
     }
 
@@ -112,7 +113,7 @@ pub(super) struct Installation {
 }
 
 fn tool(program: &str, env: &Env) -> Option<PathBuf> {
-    find_executable(program, env.get("PATH").map(String::as_str))
+    find_executable_in_env(program, env)
 }
 
 fn package(kind: AgentKind, version: Option<&semver::Version>) -> Option<&'static str> {
@@ -314,7 +315,7 @@ async fn mise_install(installation: &mut Installation, tool_name: &str, can_upgr
     }
     let Some(active) = probe(&mise, &["which", tool_name], env, &[0])
         .await
-        .and_then(|text| Path::new(text.trim()).canonicalize().ok())
+        .and_then(|text| canonicalize(text.trim()).ok())
     else {
         return true;
     };
@@ -333,7 +334,7 @@ async fn mise_install(installation: &mut Installation, tool_name: &str, can_upgr
     };
     let actual = if shim { &active } else { &binary.real };
     let Some((entry, root)) = entries.into_iter().find_map(|entry| {
-        let root = entry.install_path.canonicalize().ok()?;
+        let root = canonicalize(&entry.install_path).ok()?;
         inside(actual, &root).then_some((entry, root))
     }) else {
         return true;
@@ -441,7 +442,7 @@ fn npm_prefix(real: &Path, package: &str) -> Option<PathBuf> {
 }
 
 fn absolute_home(env: &Env) -> Option<PathBuf> {
-    let home = PathBuf::from(env.get("HOME").or_else(|| env.get("USERPROFILE"))?);
+    let home = PathBuf::from(s1_provider::shell_env::home_from_env(env)?);
     home.is_absolute().then_some(home)
 }
 
@@ -512,7 +513,7 @@ fn native(kind: AgentKind, binary: &Binary, env: &Env, custom: bool) -> Option<(
         }
         AgentKind::Agy if !is_wrapper(real) => {
             let home = absolute_home(&env)?;
-            let home = home.canonicalize().unwrap_or(home);
+            let home = canonicalize(&home).unwrap_or(home);
             if real != &home.join(".local/bin/agy") {
                 return None;
             }
@@ -609,7 +610,7 @@ impl Installation {
         if let Some(brew) = brew
             && probe(&brew, &["--prefix"], env, &[0])
                 .await
-                .and_then(|text| Path::new(text.trim()).canonicalize().ok())
+                .and_then(|text| canonicalize(text.trim()).ok())
                 .as_ref()
                 == Some(&prefix)
         {

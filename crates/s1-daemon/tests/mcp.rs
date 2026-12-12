@@ -13,6 +13,7 @@ use s1_protocol::ids::{TaskId, TurnId};
 use s1_protocol::item::{DelegationStatus, Item, ItemBody, ItemStatus};
 use s1_protocol::model::{ThreadSummary, now_ms};
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::platform::canonicalize;
 use s1_protocol::task::{CompletionDelivery, CompletionWake};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1212,11 +1213,12 @@ async fn launch_and_create_threads_follow_t3() {
     assert_eq!(thread.parent_thread_id, None);
     assert_eq!(thread.created_by, s1_protocol::model::Actor::Agent);
     let worktree = thread.worktree_path.clone().unwrap();
-    let managed = std::fs::canonicalize(home.path().join("worktrees")).unwrap();
-    assert!(
-        std::fs::canonicalize(&worktree)
-            .unwrap()
-            .starts_with(managed)
+    let managed = canonicalize(home.path().join("worktrees")).unwrap();
+    let path = std::path::Path::new(&worktree);
+    let relative = path.strip_prefix(&managed).unwrap();
+    assert_eq!(
+        path.as_os_str(),
+        canonicalize(managed.join(relative)).unwrap().as_os_str()
     );
     assert!(thread.branch.as_deref().unwrap().starts_with("s1code/"));
     let replay = call(

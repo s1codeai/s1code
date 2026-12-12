@@ -31,14 +31,28 @@ pub enum ReadError {
     Failed,
 }
 
-pub fn expand_home(path: &str, env: &Env) -> String {
-    #[cfg(unix)]
-    let home = env.get("HOME").map(String::as_str);
+#[cfg(all(test, windows))]
+#[test]
+fn windows_tilde_uses_the_native_profile_before_msys_home() {
+    let env = Env::from([
+        ("HOME".into(), r"C:\msys\home\developer".into()),
+        ("UserProfile".into(), r"C:\Users\developer".into()),
+    ]);
+    assert_eq!(expand_home("~/.codex", &env), r"C:\Users\developer\.codex");
+}
+
+pub fn home_from_env(env: &Env) -> Option<&str> {
     #[cfg(windows)]
-    let home = windows_env(env, "HOME")
+    let home = windows_env(env, "USERPROFILE")
         .filter(|home| !home.trim().is_empty())
-        .or_else(|| windows_env(env, "USERPROFILE"));
-    expand_home_in(path, home.map(OsStr::new))
+        .or_else(|| windows_env(env, "HOME"));
+    #[cfg(not(windows))]
+    let home = env.get("HOME").map(String::as_str);
+    home.filter(|home| !home.trim().is_empty())
+}
+
+pub fn expand_home(path: &str, env: &Env) -> String {
+    expand_home_in(path, home_from_env(env).map(OsStr::new))
         .to_string_lossy()
         .into_owned()
 }
@@ -567,9 +581,10 @@ mod windows_tests {
     }
 
     #[test]
-    fn resolves_shims_in_pathext_order_within_each_path_directory() {
+    fn resolves_shims_in_pathext_order_ignoring_posix_siblings() {
         let first = tempfile::tempdir().unwrap();
         let second = tempfile::tempdir().unwrap();
+        std::fs::write(first.path().join("agent"), "#!/bin/sh").unwrap();
         let script = first.path().join("agent.PS1");
         let batch = first.path().join("agent.CMD");
         let exe = second.path().join("agent.EXE");
@@ -608,7 +623,7 @@ pub fn fix_path(env: Env) -> Env {
         .map(|(key, value)| (key.to_ascii_uppercase(), value))
         .collect();
     if !env.get("HOME").is_some_and(|home| !home.trim().is_empty())
-        && let Some(profile) = env.get("USERPROFILE").cloned()
+        && let Some(profile) = home_from_env(&env).map(str::to_owned)
     {
         env.insert("HOME".into(), profile);
     }
@@ -645,9 +660,27 @@ fn windows_path_entries(path: &str) -> impl Iterator<Item = PathBuf> + '_ {
 
 #[cfg(windows)]
 pub fn resolve_executable(program: &str, env: &Env) -> Option<PathBuf> {
+    resolve_windows_executable(
+        program,
+        windows_env(env, "PATH"),
+        windows_env(env, "PATHEXT"),
+    )
+}
+
+#[cfg(windows)]
+pub fn resolve_executable_in_path(program: &str, path: Option<&str>) -> Option<PathBuf> {
+    resolve_windows_executable(program, path, std::env::var("PATHEXT").ok().as_deref())
+}
+
+#[cfg(windows)]
+fn resolve_windows_executable(
+    program: &str,
+    path: Option<&str>,
+    extensions: Option<&str>,
+) -> Option<PathBuf> {
     let program = Path::new(program);
     let name = program.file_name()?.to_str()?;
-    let extensions = windows_env(env, "PATHEXT").unwrap_or(".COM;.EXE;.BAT;.CMD;.PS1");
+    let extensions = extensions.unwrap_or(".COM;.EXE;.BAT;.CMD;.PS1");
     let extensions: Vec<_> = extensions
         .split(';')
         .map(|ext| ext.trim().trim_start_matches('.'))
@@ -658,6 +691,9 @@ pub fn resolve_executable(program: &str, env: &Env) -> Option<PathBuf> {
         if program.extension().is_some() && explicit.is_file() {
             return std::path::absolute(explicit).ok();
         }
+        if program.extension().is_some() {
+            return None;
+        }
         extensions.iter().find_map(|ext| {
             let candidate = directory.join(format!("{name}.{ext}"));
             candidate
@@ -667,7 +703,11 @@ pub fn resolve_executable(program: &str, env: &Env) -> Option<PathBuf> {
         })
     };
     if let Some(parent) = program.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-        return find(parent);
+        return find(parent).or_else(|| {
+            (program.extension().is_none() && program.is_file())
+                .then(|| std::path::absolute(program).ok())
+                .flatten()
+        });
     }
-    windows_path_entries(windows_env(env, "PATH").unwrap_or_default()).find_map(|dir| find(&dir))
+    windows_path_entries(path.unwrap_or_default()).find_map(|dir| find(&dir))
 }

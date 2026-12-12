@@ -205,7 +205,7 @@ fn test_app_args(mut args: impl Iterator<Item = String>) -> Result<(Vec<String>,
 
 pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool> {
     let (files, target) = test_app_args(args)?;
-    let app = root.join(APP).canonicalize()?;
+    let app = s1_protocol::platform::canonicalize(root.join(APP))?;
     let mut selected = Vec::new();
     for file in files {
         let input = Path::new(&file);
@@ -214,7 +214,7 @@ pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool>
         } else {
             app.join(input)
         };
-        let path = path.canonicalize().with_context(|| {
+        let path = s1_protocol::platform::canonicalize(&path).with_context(|| {
             format!("missing test file {file}; use cargo xtask test-app <file>")
         })?;
         let local = path

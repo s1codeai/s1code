@@ -5,6 +5,7 @@ use s1_protocol::git_action::{
     GitActionProgressLabel, GitActionProgressPhase, GitPushStep, GitRunStackedActionParams,
 };
 use s1_protocol::ids::ThreadId;
+use s1_protocol::platform::canonicalize;
 use s1_protocol::workbench::{
     GitActionInfo, GitCommitMessage, GitCommitMessageParams, GitPullResult, GitPullStatus,
 };
@@ -409,7 +410,7 @@ impl Engine {
         except: Option<&ThreadId>,
     ) -> Result<(), RpcError> {
         let root = repo::toplevel(path).await;
-        let Some(root) = root.and_then(|root| root.canonicalize().ok()) else {
+        let Some(root) = root.and_then(|root| canonicalize(root).ok()) else {
             return Err(ErrorCode::NotARepository.into());
         };
         for thread in self.store().threads()? {
@@ -423,7 +424,7 @@ impl Engine {
             let cwd = crate::runtime::checkout_of(&thread, &project.workspace_root);
             let checkout = repo::toplevel(&cwd)
                 .await
-                .and_then(|root| root.canonicalize().ok());
+                .and_then(|root| canonicalize(root).ok());
             if checkout.as_ref() == Some(&root)
                 || checkout.is_none()
                     && crate::worktree::directory::real_location(&cwd)

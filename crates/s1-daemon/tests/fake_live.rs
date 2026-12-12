@@ -17,6 +17,7 @@ use s1_protocol::item::{
 };
 use s1_protocol::model::{PendingRequestKind, now_ms};
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::platform::canonicalize;
 use s1_protocol::task::{CompletionDelivery, DelegationMode, InteractionMode};
 use tokio::sync::broadcast;
 
@@ -2279,13 +2280,17 @@ async fn fake_worktree_writes_in_two_separate_managed_checkouts() {
             .then_some(tasks)
         })
         .await;
-    let root = std::fs::canonicalize(h.temp.path().join("daemon/worktrees")).unwrap();
+    let root = canonicalize(h.temp.path().join("daemon/worktrees")).unwrap();
     let mut paths = BTreeSet::new();
     let mut contents = BTreeSet::new();
     for task in tasks {
         let child = store.thread(&task.child_thread_id.unwrap()).unwrap();
         let path = PathBuf::from(child.worktree_path.unwrap());
-        assert!(std::fs::canonicalize(&path).unwrap().starts_with(&root));
+        let relative = path.strip_prefix(&root).unwrap();
+        assert_eq!(
+            path.as_os_str(),
+            canonicalize(root.join(relative)).unwrap().as_os_str()
+        );
         contents.insert(std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap());
         paths.insert(path);
     }
@@ -3580,10 +3585,11 @@ async fn worktrees_at_current_and_previous_roots_keep_edits_isolated() {
         let reply = h.engine.handle(&create).await.unwrap();
         let created: s1_protocol::ThreadSummary = serde_json::from_value(reply).unwrap();
         let path = PathBuf::from(created.worktree_path.unwrap());
-        assert!(
-            std::fs::canonicalize(&path)
-                .unwrap()
-                .starts_with(directory.canonicalize().unwrap())
+        let root = canonicalize(directory).unwrap();
+        let relative = path.strip_prefix(&root).unwrap();
+        assert_eq!(
+            path.as_os_str(),
+            canonicalize(root.join(relative)).unwrap().as_os_str()
         );
         let mut events = h.engine.hub().subscribe_thread(&created.thread_id);
         h.engine

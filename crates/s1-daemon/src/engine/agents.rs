@@ -271,11 +271,7 @@ impl Engine {
         params: ProviderLoginParams,
     ) -> Result<TerminalSummary, RpcError> {
         let command = self.launcher().login(&params.instance_id)?;
-        let cwd = self
-            .launcher()
-            .env()
-            .get("HOME")
-            .or_else(|| self.launcher().env().get("USERPROFILE"))
+        let cwd = s1_provider::shell_env::home_from_env(self.launcher().env())
             .map(PathBuf::from)
             .filter(|path| path.is_dir())
             .unwrap_or_else(|| self.home());

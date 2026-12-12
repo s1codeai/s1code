@@ -101,10 +101,10 @@ async fn draft_thread(
 async fn opens_pr_heads_with_the_checkout_guard_and_preserves_a_dirty_reused_worktree() {
     let temp = tempfile::tempdir().unwrap();
     let (_server, address, _) = fixture(temp.path()).await;
-    let root = crate::worktree::registration::tests::repository(temp.path())
-        .await
-        .canonicalize()
-        .unwrap();
+    let root = s1_protocol::platform::canonicalize(
+        crate::worktree::registration::tests::repository(temp.path()).await,
+    )
+    .unwrap();
     let remote = temp.path().join("origin.git");
     git(temp.path(), &["init", "--bare", remote.to_str().unwrap()]).await;
     let rewrite = format!("url.file://{}.insteadOf", remote.display());

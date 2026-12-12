@@ -1,3 +1,5 @@
+use s1_provider::canonicalize_async;
+
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -105,9 +107,7 @@ async fn claim_folder(base: &Path, stem: &str) -> Result<PathBuf, RpcError> {
     tokio::fs::create_dir_all(base)
         .await
         .map_err(RpcError::internal)?;
-    let base = tokio::fs::canonicalize(base)
-        .await
-        .map_err(RpcError::internal)?;
+    let base = canonicalize_async(base).await.map_err(RpcError::internal)?;
     for attempt in 1..=100 {
         let folder = base.join(if attempt == 1 {
             stem.to_owned()

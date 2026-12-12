@@ -8,6 +8,7 @@ use s1_protocol::ErrorCode;
 use s1_protocol::attachment::{MAX_IMAGE_BYTES, workspace_image_mime};
 use s1_protocol::error::RpcError;
 use s1_protocol::ops::{WorkspaceFileContent, WorkspaceImageContent};
+use s1_protocol::platform::canonicalize;
 use s1_protocol::workbench::{
     EntryKind, WorkspaceEntries, WorkspaceEntry, WorkspaceSearch, WorkspaceSearchHit,
     WorkspaceSearchKind,
@@ -381,7 +382,7 @@ pub fn read_image(root: &Path, requested: &str) -> Result<WorkspaceImageContent,
     let mime_type = workspace_image_mime(requested).ok_or_else(invalid)?;
     let requested_path = Path::new(requested);
     let relative = if requested_path.is_absolute() {
-        let canonical_root = root.canonicalize().map_err(|_| not_found(requested))?;
+        let canonical_root = canonicalize(root).map_err(|_| not_found(requested))?;
         requested_path
             .strip_prefix(root)
             .or_else(|_| requested_path.strip_prefix(&canonical_root))
@@ -447,8 +448,8 @@ pub fn resolve(root: &Path, requested: &str) -> Result<PathBuf, RpcError> {
         return Err(RpcError::new(ErrorCode::InvalidParams).with("path", requested));
     }
     let joined = root.join(relative);
-    let canonical = std::fs::canonicalize(&joined).map_err(|_| not_found(requested))?;
-    let root = std::fs::canonicalize(root).map_err(|_| not_found(requested))?;
+    let canonical = canonicalize(&joined).map_err(|_| not_found(requested))?;
+    let root = canonicalize(root).map_err(|_| not_found(requested))?;
     if !canonical.starts_with(&root) {
         return Err(RpcError::new(ErrorCode::InvalidParams).with("path", requested));
     }

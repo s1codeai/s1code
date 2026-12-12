@@ -37,12 +37,7 @@ pub fn default_home(with_fake: bool) -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("S1_HOME").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(home));
     }
-    let home = std::env::var_os("HOME");
-    #[cfg(windows)]
-    let home = home
-        .filter(|v| !v.is_empty())
-        .or_else(|| std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()));
-    home.map(|home| PathBuf::from(home).join(home_directory(with_fake)))
+    std::env::home_dir().map(|home| home.join(home_directory(with_fake)))
 }
 
 fn home_directory(with_fake: bool) -> &'static str {
@@ -103,9 +98,7 @@ pub fn spawn_daemon(launch: &DaemonLaunch, socket: &Path) -> std::io::Result<()>
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+        command.creation_flags(s1_protocol::platform::BACKGROUND_PROCESS_FLAGS);
     }
     let mut child = command.spawn()?;
     std::thread::Builder::new()

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::{ProjectSummary, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::WorkspaceStrategy;
+use s1_protocol::platform::canonicalize;
 use s1_protocol::pull_request::{
     GitResolvedPullRequest, GitStatusPullRequest, ThreadPullRequestLink,
     ThreadPullRequestLinkSource,
@@ -331,9 +332,7 @@ impl Engine {
         path: &str,
     ) -> Result<(PathBuf, tokio::sync::OwnedMutexGuard<()>), WorkspaceError> {
         let path = nonempty(path, "worktreePath")?;
-        let canonical =
-            std::fs::canonicalize(path).map_err(|_| WorkspaceError::ExistingWorktree)?;
-        let wanted = super::directory::strip_verbatim_prefix(canonical.clone());
+        let wanted = canonicalize(path).map_err(|_| WorkspaceError::ExistingWorktree)?;
         let reservation = self.checkout_lock(&wanted).lock_owned().await;
         if self
             .store()
@@ -346,7 +345,7 @@ impl Engine {
         if !registration::worktree_paths(root)
             .await
             .iter()
-            .any(|path| std::fs::canonicalize(path).is_ok_and(|path| path == canonical))
+            .any(|path| canonicalize(path).is_ok_and(|path| path == wanted))
         {
             return Err(WorkspaceError::ExistingWorktree);
         }
