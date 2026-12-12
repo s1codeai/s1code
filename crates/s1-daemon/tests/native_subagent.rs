@@ -862,7 +862,7 @@ async fn restart_prompts_once_for_awaited_work_and_exit_waits_for_a_message() {
         h.send(&id, "again").await;
         h.until_turn_ends(&id).await;
         let cause = if restart {
-            "the T3 server restarted"
+            "the s1code daemon restarted"
         } else {
             "the agent runtime process exited"
         };

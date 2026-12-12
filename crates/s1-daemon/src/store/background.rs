@@ -263,7 +263,7 @@ impl Store {
 
 fn loss_note(cause: LossCause, work: &[&BackgroundWork]) -> String {
     let cause = match cause {
-        LossCause::Restart => "the T3 server restarted",
+        LossCause::Restart => "the s1code daemon restarted",
         LossCause::Exit => "the agent runtime process exited",
     };
     let mut lines = vec![format!(
@@ -440,7 +440,7 @@ mod tests {
         let text = store.background_note(&thread).unwrap().unwrap().text;
         assert!(
             text.contains("the agent runtime process exited")
-                && text.contains("the T3 server restarted")
+                && text.contains("the s1code daemon restarted")
         );
         assert_eq!(text.matches("- subagent: ").count(), 10);
         assert!(text.ends_with("- and 2 more"));
