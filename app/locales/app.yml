@@ -4709,6 +4709,12 @@ sidebar.git.setup:
 sidebar.git.pullRequest:
   en: "Pull request #%{number} · %{state}"
   zh-CN: "拉取请求 #%{number} · %{state}"
+sidebar.subagentsRunning.one:
+  en: "%{count} subagent running"
+  zh-CN: "%{count} 个子任务运行中"
+sidebar.subagentsRunning.other:
+  en: "%{count} subagents running"
+  zh-CN: "%{count} 个子任务运行中"
 sidebar.git.ahead.one:
   en: "%{count} unpushed commit on %{branch}"
   zh-CN: "%{branch} 有 %{count} 个提交未推送"

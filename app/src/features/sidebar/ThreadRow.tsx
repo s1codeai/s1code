@@ -1,7 +1,7 @@
 import { cleanup, createMotion, signal, View } from "nsh";
 import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
-import { formatAge } from "../../i18n/format";
+import { formatAge, tn } from "../../i18n/format";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import { agentOf, environmentOf, isLive, isOnline, LOCAL, rootOf, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
@@ -235,6 +235,17 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
                 testID={props.thread.worktreePath ? `thread-worktree-${props.thread.threadId}` : `thread-git-${props.thread.threadId}`}
               />
             )}
+          </If>
+          <If when={props.thread.runningSubagents > 0}>
+            <View
+              class="flex-row items-center gap-1"
+              testID={`thread-subagents-${props.thread.threadId}`}
+              accessibilityLabel={tn("sidebar.subagentsRunning", props.thread.runningSubagents)}
+              tooltip={<Tip label={tn("sidebar.subagentsRunning", props.thread.runningSubagents)} />}
+            >
+              <Icon name="subagents" size={14} tone="3" />
+              <Txt size="small" tone="3" tabular>{String(props.thread.runningSubagents)}</Txt>
+            </View>
           </If>
           <If
             when={state() === "working"}

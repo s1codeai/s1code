@@ -9,7 +9,7 @@ const copy = {
     dialog: "Background work",
     mixed: { title: "Waiting on 1 command and 1 monitor", detail: "Watch CI for pull request #105, npm run dev" },
     server: { title: "Running · npm run dev" },
-    subagent: { title: "Waiting · Parser reviewer", detail: "Reading the parser change.", open: "Open subagent" },
+    subagent: { title: "Waiting · Parser reviewer", detail: "Reading the parser change.", open: "Open subagent", badge: "1 subagent running" },
   },
   "zh-CN": {
     search: "搜索测试场景…",
@@ -17,9 +17,12 @@ const copy = {
     dialog: "后台工作",
     mixed: { title: "等待 1 个命令、1 个监控", detail: "Watch CI for pull request #105、npm run dev" },
     server: { title: "运行中 · npm run dev" },
-    subagent: { title: "等待 · Parser reviewer", detail: "Reading the parser change.", open: "打开子任务" },
+    subagent: { title: "等待 · Parser reviewer", detail: "Reading the parser change.", open: "打开子任务", badge: "1 个子任务运行中" },
   },
 } as const;
+
+const subagentBadge = (page: Page, prompt: string) =>
+  page.getByRole("button", { name: prompt, exact: true }).locator('[data-testid^="thread-subagents-"]').filter({ visible: true });
 
 const waitingMark = (page: Page, prompt: string) =>
   page.getByRole("button", { name: prompt, exact: true }).locator('[data-testid^="thread-waiting-"]').filter({ visible: true });
@@ -95,6 +98,9 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(page.getByTestId("background-work")).toContainText(text.subagent.detail);
     await expect(page.getByTestId("background-elapsed")).toBeVisible();
     await expect(waiting).toHaveText(text.waiting);
+    const badge = subagentBadge(page, `Review the parser in the background (${locale})`);
+    await expect(badge).toHaveText("1");
+    await expect(badge).toHaveAttribute("aria-label", text.subagent.badge);
     await page.screenshot({ path: testInfo.outputPath("subagent.png") });
     await page.getByTestId("background-work-details").click();
     const dialog = page.getByTestId("background-work-dialog");
@@ -107,6 +113,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await page.getByTestId("background-work-stop").click();
     await expect(page.getByTestId("background-work")).toHaveCount(0);
     await expect(waiting).toHaveCount(0);
+    await expect(badge).toHaveCount(0);
     await archive(page, `Review the parser in the background (${locale})`);
   });
 }

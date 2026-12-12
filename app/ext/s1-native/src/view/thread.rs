@@ -247,6 +247,7 @@ pub struct ThreadView {
     pub pending_request: Option<PendingRequestKind>,
     pub background: Vec<BackgroundWorkView>,
     pub background_waiting: bool,
+    pub running_subagents: u32,
     pub archived: bool,
     pub pinned: bool,
     pub pinned_at: Option<f64>,
@@ -312,6 +313,7 @@ pub fn thread(
     let background = s1_client_core::background::pending(t, status);
     ThreadView {
         background_waiting: s1_client_core::background::waiting(&background),
+        running_subagents: s1_client_core::background::running_subagents(t),
         background: background.into_iter().map(Into::into).collect(),
         env_id: env_id.to_owned(),
         thread_id: t.thread_id.to_string(),

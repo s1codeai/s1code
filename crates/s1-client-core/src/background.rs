@@ -1,5 +1,5 @@
 use s1_protocol::model::{ThreadStatus, ThreadSummary};
-use s1_protocol::task::BackgroundWork;
+use s1_protocol::task::{BackgroundKind, BackgroundWork};
 
 pub fn pending(thread: &ThreadSummary, status: ThreadStatus) -> Vec<BackgroundWork> {
     thread.pending_background(status.is_busy())
@@ -7,4 +7,13 @@ pub fn pending(thread: &ThreadSummary, status: ThreadStatus) -> Vec<BackgroundWo
 
 pub fn waiting(work: &[BackgroundWork]) -> bool {
     work.iter().any(BackgroundWork::holds)
+}
+
+pub fn running_subagents(thread: &ThreadSummary) -> u32 {
+    let count = thread
+        .background
+        .iter()
+        .filter(|work| work.kind == BackgroundKind::Subagent)
+        .count();
+    u32::try_from(count).unwrap_or(u32::MAX)
 }

@@ -3,7 +3,7 @@ import type { ThreadView } from "../../store/types";
 import { finishedThreads } from "./notify";
 
 function thread(extra: Partial<ThreadView>): ThreadView {
-  return { envId: "local", threadId: "t", status: "completed", busy: false, backgroundWaiting: false, ...extra } as ThreadView;
+  return { envId: "local", threadId: "t", status: "completed", busy: false, backgroundWaiting: false, runningSubagents: 0, ...extra } as ThreadView;
 }
 
 test("done waits until held background work ends", () => {
