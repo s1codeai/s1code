@@ -245,6 +245,8 @@ pub struct ThreadSummary {
     pub context_updated_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_request: Option<PendingRequestSummary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub background: Vec<crate::task::BackgroundWork>,
     #[serde(default)]
     pub archived: bool,
     #[serde(default)]

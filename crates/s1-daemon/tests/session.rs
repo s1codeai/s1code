@@ -326,6 +326,43 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
         .until("thread snapshot", |c| c.store.thread(&id).is_some())
         .await;
 
+    let held = client
+        .handle
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
+            project_id: project.project_id.clone(),
+            agent_id: "fake".into(),
+            title: Some("Background CI".into()),
+            permission_mode: Some(PermissionMode::FullAccess),
+            model_id: Some("background".into()),
+            effort: None,
+            service_tier: None,
+            interaction_mode: None,
+        })
+        .await
+        .unwrap()
+        .thread_id;
+    client.send(&held, "Watch CI").await;
+    client
+        .until("settled with CI still running", |c| {
+            c.store.env().thread(&held).is_some_and(|thread| {
+                thread.status == ThreadStatus::Completed && thread.background.len() == 2
+            })
+        })
+        .await;
+    let work = client.store.env().thread(&held).unwrap().background.clone();
+    let mut fresh = Client::connect(&socket);
+    fresh
+        .until("fresh snapshot with both background tasks", |c| {
+            c.store
+                .env()
+                .thread(&held)
+                .is_some_and(|thread| thread.background == work)
+        })
+        .await;
+    assert!(s1_client_core::background::waiting(&work));
+    drop(fresh);
+
     let first = client.send(&id, "fix the parser").await;
     assert!(!first.queued);
     client
@@ -357,6 +394,14 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     client
         .until("back online", |c| {
             c.link == Link::Online && !c.store.env().permissions().any(|p| p.request_id == expired)
+        })
+        .await;
+    client
+        .until("recovered snapshot withdrew lost CI work", |c| {
+            c.store
+                .env()
+                .thread(&held)
+                .is_some_and(|thread| thread.background.is_empty())
         })
         .await;
     client
@@ -399,7 +444,50 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     );
     let status = client.store.env().thread(&id).unwrap().status;
     assert_ne!(status, ThreadStatus::Idle);
+    client.handle.watch(held.clone(), None);
+    client
+        .until("automatic restart turn", |c| {
+            c.store.thread(&held).is_some_and(|state| {
+                state.turns().last().is_some_and(|turn| {
+                    turn.trigger == s1_protocol::event::TurnTrigger::Restart
+                        && turn.ended_at.is_some()
+                })
+            })
+        })
+        .await;
+    let recovered = client.store.thread(&held).unwrap();
+    assert_eq!(recovered.turns().len(), 2);
+    assert!(recovered.items().any(|item| matches!(
+        item.body,
+        ItemBody::System {
+            code: SystemCode::RestartContinuation,
+            ..
+        }
+    )));
+    assert_eq!(
+        recovered
+            .items()
+            .filter(|item| matches!(item.body, ItemBody::UserMsg { .. }))
+            .count(),
+        1
+    );
     drop(restarted);
+    client
+        .until("second disconnect", |c| matches!(c.link, Link::Offline(_)))
+        .await;
+    let _again = Daemon::start(&db, &socket);
+    client
+        .until("second restart", |c| c.link == Link::Online)
+        .await;
+    let after = client.send(&held, "Check progress").await;
+    client
+        .until("next user turn", |c| {
+            c.store
+                .thread(&held)
+                .is_some_and(|state| state.item(&after.item_id).is_some())
+        })
+        .await;
+    assert_eq!(client.store.thread(&held).unwrap().turns().len(), 3);
 }
 
 #[cfg(unix)]

@@ -162,6 +162,36 @@ impl Launcher {
         &self.settings
     }
 
+    pub(crate) fn can_continue_after_restart(
+        &self,
+        thread: &s1_protocol::model::ThreadSummary,
+    ) -> bool {
+        if !self.settings.continue_after_restart(&thread.project_id)
+            || !self.is_enabled(&thread.agent_id)
+        {
+            return false;
+        }
+        let Some(spec) = self.spec(&thread.agent_id) else {
+            return false;
+        };
+        let health = provider_health(
+            spec.kind,
+            true,
+            self.statuses.locked().results.get(&thread.agent_id),
+        );
+        if health.is_some_and(|h| {
+            h.state == ProviderState::Error || h.auth.status == ProviderAuthStatus::Unauthenticated
+        }) {
+            return false;
+        }
+        self.provider(&spec).is_some_and(|provider| {
+            let caps = provider.capabilities();
+            caps.permission_modes.contains(&thread.permission_mode)
+                && (thread.interaction_mode != s1_protocol::task::InteractionMode::Plan
+                    || caps.plan)
+        })
+    }
+
     pub fn is_enabled(&self, agent_id: &str) -> bool {
         self.settings.get().agent_or_default(agent_id).enabled
     }

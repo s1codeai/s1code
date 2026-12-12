@@ -546,6 +546,41 @@ mod tests {
     }
 
     #[test]
+    fn a_background_command_link_resolves_across_snapshot_and_output_replacement() {
+        let mut state = ThreadState::default();
+        let task: s1_protocol::task::BackgroundWork = serde_json::from_value(serde_json::json!({
+            "kind":"command","task_id":"job","item_id":"itm_cmd"
+        }))
+        .unwrap();
+        let id = task.item_id.unwrap();
+        let mut item = msg(id.as_str(), &TurnId::from_raw("trn_old"), "");
+        item.status = ItemStatus::Running;
+        item.body = ItemBody::ExecCommand {
+            command: "make".into(),
+            cwd: None,
+            exit_code: None,
+            duration_ms: None,
+            output: Default::default(),
+        };
+        state.apply_subscription(ThreadSubscription::Snapshot {
+            snapshot_seq: 1,
+            items: vec![item.clone()],
+            turns: vec![],
+            has_more: false,
+            git_action_progress: vec![],
+        });
+        assert_eq!(state.item(&id), Some(&item));
+        if let ItemBody::ExecCommand { output, .. } = &mut item.body {
+            output.head = "ready".into();
+        }
+        let change = state.apply(2, ThreadEvent::for_item(item.clone()));
+        assert_eq!(change.items, std::slice::from_ref(&id));
+        assert!(!change.list_changed);
+        assert_eq!(state.item(&id), Some(&item));
+        assert!(state.running_turn().is_none());
+    }
+
+    #[test]
     fn snapshot_history_turns_and_permissions() {
         let mut state = ThreadState::default();
         let turn = TurnId::from_raw("trn_1");

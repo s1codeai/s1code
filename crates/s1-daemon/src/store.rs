@@ -20,6 +20,7 @@ use crate::sync::LockExt;
 use crate::workbench::tool_images;
 use row::RowExt;
 
+pub(crate) mod background;
 mod checkpoints;
 mod connect;
 mod events;
@@ -222,7 +223,7 @@ const THREAD_SELECT: &str =
                 'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
-         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues
+         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background
     FROM threads";
 
 const PROJECT_SELECT: &str =
@@ -267,6 +268,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         delegation_result: r.json_opt(28)?,
         context_updated_at: r.get(29)?,
         pending_request: r.json_opt(30)?,
+        background: r.json_opt(38)?.unwrap_or_default(),
         archived: r.get::<_, Option<i64>>(12)?.is_some(),
         created_at: r.get(13)?,
         updated_at: r.get(14)?,
@@ -928,6 +930,45 @@ mod tests {
             )
             .unwrap();
         assert!(store.thread(id).is_err());
+    }
+
+    #[test]
+    fn reconcile_closes_commands_left_on_settled_turns() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let turn = TurnId::new();
+        store.start_turn(id, &turn, TurnTrigger::User, 1).unwrap();
+        let item = Item::new(
+            turn.clone(),
+            ItemStatus::Running,
+            ItemBody::ExecCommand {
+                command: "make".into(),
+                cwd: None,
+                exit_code: None,
+                duration_ms: None,
+                output: Default::default(),
+            },
+            2,
+        );
+        store
+            .append(id, &ThreadEvent::for_item(item.clone()), 2)
+            .unwrap();
+        let task = serde_json::from_value(
+            serde_json::json!({"kind":"command","task_id":"job","item_id":item.item_id}),
+        )
+        .unwrap();
+        store.set_background(id, &[task]).unwrap();
+        store
+            .end_turn(&turn, StopReason::EndTurn, Usage::default(), 3)
+            .unwrap();
+        store.set_status(id, ThreadStatus::Completed, 3).unwrap();
+        store.reconcile(4).unwrap();
+        assert_eq!(
+            store.item(id, &item.item_id).unwrap().unwrap().status,
+            ItemStatus::Cancelled
+        );
+        assert_eq!(store.thread(id).unwrap().status, ThreadStatus::Completed);
+        assert!(store.thread(id).unwrap().background.is_empty());
     }
 
     #[test]

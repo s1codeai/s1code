@@ -1,7 +1,7 @@
 import { cleanup, createMotion, signal, View } from "nsh";
 import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
-import { formatAge } from "../../i18n/format";
+import { formatAge, tn } from "../../i18n/format";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import { agentOf, environmentOf, isLive, isOnline, LOCAL, rootOf, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
@@ -236,9 +236,27 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
               />
             )}
           </If>
+          <If when={props.thread.runningSubagents > 0}>
+            <View
+              class="flex-row items-center gap-1"
+              testID={`thread-subagents-${props.thread.threadId}`}
+              accessibilityLabel={tn("sidebar.subagentsRunning", props.thread.runningSubagents)}
+              tooltip={<Tip label={tn("sidebar.subagentsRunning", props.thread.runningSubagents)} />}
+            >
+              <Icon name="subagents" size={14} tone="3" />
+              <Txt size="small" tone="3" tabular>{String(props.thread.runningSubagents)}</Txt>
+            </View>
+          </If>
           <If
             when={state() === "working"}
-            else={<Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>}
+            else={
+              <If
+                when={state() === "waiting"}
+                else={<Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>}
+              >
+                <Txt size="small" tone="3" testID={`thread-waiting-${props.thread.threadId}`}>{t("state.waiting")}</Txt>
+              </If>
+            }
           >
             <Txt size="small" tone="focus" pulse testID={`thread-working-${props.thread.threadId}`}>{t("state.working")}</Txt>
           </If>

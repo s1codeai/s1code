@@ -40,8 +40,20 @@ impl HeadTail {
             bytes = &bytes[take..];
         }
         self.tail.extend(bytes);
-        if self.tail.len() > self.tail_limit {
-            let excess = self.tail.len() - self.tail_limit;
+        self.trim_tail(self.tail_limit);
+    }
+
+    pub fn total_bytes(&self) -> u64 {
+        self.omitted + (self.head.len() + self.tail.len()) as u64
+    }
+
+    pub fn tail_len(&self) -> usize {
+        self.tail.len()
+    }
+
+    pub fn trim_tail(&mut self, limit: usize) {
+        if self.tail.len() > limit {
+            let excess = self.tail.len() - limit;
             self.tail.drain(..excess);
             self.omitted += excess as u64;
         }

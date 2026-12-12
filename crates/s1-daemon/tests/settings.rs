@@ -253,6 +253,7 @@ async fn project_chat_defaults_preserve_independent_overrides_and_restore_inheri
         patch(serde_json::json!({
             "permission_mode": "full-access",
             "follow_up": "steer",
+            "continue_after_restart": false,
             "mode": "worktree",
             "start_from_origin": true,
         })),
@@ -264,6 +265,7 @@ async fn project_chat_defaults_preserve_independent_overrides_and_restore_inheri
             "project_id": project,
             "permission_mode": "approval-required",
             "follow_up": "queue",
+            "continue_after_restart": true,
             "start_from_origin": false,
         })),
     )
@@ -284,6 +286,7 @@ async fn project_chat_defaults_preserve_independent_overrides_and_restore_inheri
     let json = serde_json::to_value(settings).unwrap();
     let saved = &json["project_chat_defaults"][project.to_string()];
     assert_eq!(saved["follow_up"], "queue");
+    assert_eq!(saved["continue_after_restart"], true);
     assert_eq!(saved["start_from_origin"], false);
     assert!(saved.get("permission_mode").is_none());
     update(
@@ -291,11 +294,13 @@ async fn project_chat_defaults_preserve_independent_overrides_and_restore_inheri
         patch(serde_json::json!({
             "project_id": project,
             "follow_up": null,
+            "continue_after_restart": null,
             "start_from_origin": null,
         })),
     )
     .await;
     let settings = h.client.request::<SettingsGet>(&Empty {}).await.unwrap();
+    assert!(!settings.project_continue_after_restart(&project));
     assert!(
         serde_json::to_value(settings).unwrap()["project_chat_defaults"]
             .get(project.to_string())
@@ -466,7 +471,7 @@ async fn settings_round_trip_and_shape_new_threads() {
             defaults: Some(ChatDefaults {
                 agent_id: Some("fake".into()),
                 permission_mode: Some(PermissionMode::AutoAcceptEdits),
-                follow_up: None,
+                ..ChatDefaults::default()
             }),
             agents: vec![fake],
             ..SettingsUpdateParams::default()

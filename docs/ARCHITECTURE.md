@@ -326,7 +326,7 @@ Thread 流的订阅规则：
 
 | Agent | crate | 进程 | 协议 |
 | :--- | :--- | :--- | :--- |
-| Claude Code | `s1-claude` | 每个 Thread 一个常驻 `claude` 进程。在 Unix 外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
+| Claude Code | `s1-claude` | 每个 Thread 一个 `claude` 进程，空闲 2 分钟关闭；仍有后台 Agent、后台命令或 Monitor 时照 T3 不关闭，后台工作结束后 Claude 自行发起的回合记为新一轮。在 Unix 外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
 | Codex | `s1-codex` | 同一提供方实例的 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
 | Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（一次握手协商 v1 或 v2）；`agy models` 被动探测；前 3 档映射到原生模式，`full-access` 照 T3 映射到原生 `default` 并在客户端自动放行 `session/request_permission` |
 | DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；版本号取 `dsh --version`，因为它的 ACP `agentInfo.version` 写死为 `0.0.1`；`--patch` 将被动探测的会话历史重定向到临时目录并禁用投影缓存；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume`；权限档位映射到原生 `DSH_PERMISSION_MODE`（逐项审批 `read-only`、自动接受编辑与 `auto` `workspace-write`、完全访问 `danger-full-access`），中途换档在空闲时重启进程并 `session/resume` |
@@ -363,12 +363,16 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 两个驱动各自把 CLI 的消息归一成同一套条目：
 
-1. Claude 从助手消息里的 `tool_use` 与随后的 `tool_result` 生成条目：Bash 输出取结果的 `stdout` / `stderr`，Edit / Write 的 diff 取结果里的补丁，TodoWrite 变成计划。只流式转发顶层的文本与思考增量。
+1. Claude 从助手消息里的 `tool_use` 与随后的 `tool_result` 生成条目：前台 `Bash` 的最终输出取结果的 `stdout` / `stderr`，后台 `Bash` 从 `task_started` 对应的任务文件持续读到任务结束，Edit / Write 的 diff 取结果里的补丁，TodoWrite 变成计划。只流式转发顶层的文本与思考增量。
 2. Codex 从 `item/started`、输出增量与 `item/completed` 生成条目：命令输出边跑边追加，结束时以 `aggregatedOutput` 与退出码为准；多文件改动拆成多个条目，第二个起的条目 key 为 `<itemId>_<n>`；`/bin/zsh -lc '…'` 外壳在显示时剥掉。
 3. Shell 命令的分类（读、搜、列、删）统一用 `s1_protocol::shell::effective_words`：环境变量赋值、`time`、`nice`、`timeout`、`env` 与 `rtk` 等透明代理先剥掉（`rtk read` 视为 `cat`），所以经 `rtk` 改写的命令与原命令的分类、裁决、放行范围完全一致。
 4. 条目先以 `pending` 出现（等待审批），获批或被自动放行后提升为 `running`，结束为 `completed` / `failed`，被拒绝为 `cancelled`。
 
+后台命令通过 `BackgroundWork.item_id` 关联启动它的命令条目。回合结束后，驱动继续向原条目发送有界的输出快照，后续回合和重新订阅都沿用这个标识。`Codex` 使用 `outputDelta`，`OpenCode` 按服务端返回的字节游标读取 `shell.output`，`ACP` 使用工具调用更新里的内容。任务停止或进程退出时，尚未收到最终状态的命令记为取消。
+
 归一化后的条目只有固定的几类，且**只携带代码与数据，不携带句子**：类别与动作代码见 `crates/s1-protocol/src/item.rs` 的 `ItemBody` 与 `ActionCode`。动作代码到 `"Read"` / `"读取"` 这类文字的映射在视图层，见 FRONTEND.md §4。
+
+**ACP 后台命令。** 轮次结束时，驱动只把仍未完成的工具调用列入后台工作，按 `toolCallId` 跟踪后续状态。`dsh` 的 `0.2.2-rc.5` 版在启动后台命令后就把 `bash` 调用标为 `completed`，没有通过 `ACP` 提供任务生命周期或单独停止任务的接口。因此后台栏无法列出或停止这类命令。模型仍能使用 `job_list`、`job_output` 和 `job_kill`。驱动不从工具结果或助手文字推断任务状态。
 
 ### 9.3 原生子 Agent
 
@@ -451,7 +455,8 @@ Windows 会话的 Agent 进程在恢复执行前加入启用 `JOB_OBJECT_LIMIT_K
 
 | 重启前的状态 | 处理 |
 | :--- | :--- |
-| `running` 的 Thread | 标记 `interrupted`，追加一条系统事件，未结束的条目标为已取消；下一次发消息时用保存的会话 id 恢复（Claude `--resume`，Codex `thread/resume`） |
+| `running` 的 Thread | 标记 `interrupted`，追加一条系统事件，未结束的条目标为已取消；下次启动轮次时用保存的会话 id 恢复（Claude `--resume`，Codex `thread/resume`） |
+| 提供方的后台工作随重启丢失 | 原会话中，仍在运行的轮次或结束后仍在等结果的轮次可自动继续一次。原生子任务和后台任务默认等待，命令和监视器只在明确等待时触发。其余工作随下次消息提示。续跑资格与新轮次一起提交，提示则等轮次成功结束才算送达 |
 | `running` 或 `queued` 的委派 | 照 T3 的恢复逻辑：子线程的会话按原生 id 恢复；已终态但未送达的结果在启动时投递唤醒（ORCHESTRATION.md §5.2） |
 | `pending` 的权限请求 | 标记 `expired`，界面明确提示 |
 | 队列中的消息 | 保留，Thread 恢复可用后继续发送 |
@@ -555,6 +560,7 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 
 | 范围 | T3 | s1code | 理由 |
 | :--- | :--- | :--- | :--- |
+| 后台 `Bash` 输出 | `Claude` 只对前台命令跟读任务文件，工具返回后停止 | 后台命令也保留跟读，直到任务结束或用户停止 | 后台工作详情需要在回合结束后显示新输出 |
 | `Connect` 应用登录 | Web 与桌面外壳使用 `Clerk` 会话模板，CLI 浏览器授权经托管页转到 `Clerk` | 原生应用直接打开 `Clerk /oauth/authorize`，使用 `PKCE` 和回环回调。Web 客户端保留设备授权 | 两端共用 Rust 账号生命周期，浏览器签名和存储沿用宿主适配器 |
 | `Connect` 托管隧道上限 | 每账户默认 3 条，`T3 Chat` 付费档提高到 10 或 100，可按用户单独覆盖 | 每账户默认 10 条，保留按用户覆盖，无付费档 | s1code 没有订阅体系，开发者拍板默认给 10 条 |
 | 环境连接图 | 展示环境间的链接，使用中继发现状态 | 展示本应用到本机及保存环境的路由。待添加机器在页面打开或账号列表刷新时通过 `checkConnectEnvironment` 检查中继状态 | 客户端快照提供已保存路由的状态。s1code 的账号列表没有中继在线字段，也没有环境间链接功能 |

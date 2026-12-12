@@ -97,6 +97,8 @@ def hold_gate():
         gate.connect(path)
         gate.recv(1)
         gate.close()
+        if os.environ.get("FAKE_CLAUDE_EXIT_ON_RELEASE"):
+            sys.exit(3)
 
 def stream(index, msg_id, text):
     out({"type": "stream_event", "event": {"type": "message_start", "message": {"id": msg_id, "usage": {}}}, "parent_tool_use_id": None, "session_id": session})
@@ -154,7 +156,7 @@ while True:
         answers = reply.get("updatedInput", {}).get("answers", {})
         out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_ask", "type": "tool_result", "content": json.dumps(answers), "is_error": False}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-ask"})
         result("answered")
-    elif text == "delegate":
+    elif text in ("delegate", "hold-agent"):
         init()
         agent = {"description": "Say pong", "prompt": "Reply with pong.", "subagent_type": "general-purpose"}
         out({"type": "assistant", "message": {"id": "msg_agent", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_agent", "name": "Agent", "input": agent, "caller": {"type": "direct"}}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-agent"})
@@ -162,8 +164,58 @@ while True:
         out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_agent", "type": "tool_result", "content": [{"type": "text", "text": "Async agent launched successfully."}]}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-agent", "tool_use_result": {"isAsync": True, "status": "async_launched", "agentId": "a97", "description": "Say pong", "prompt": "Reply with pong."}})
         out({"type": "assistant", "message": {"id": "msg_child", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "thinking it over"}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a97", "session_id": session, "uuid": "c-1"})
         result("launched")
+        if text == "hold-agent":
+            hold_gate()
         out({"type": "assistant", "message": {"id": "msg_child_2", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "pong"}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a97", "session_id": session, "uuid": "c-2"})
         out({"type": "system", "subtype": "task_notification", "task_id": "a97", "tool_use_id": "toolu_agent", "status": "completed", "output_file": "", "summary": "pong", "session_id": session})
+        if text == "hold-agent":
+            continue
+        init()
+        stream(0, "msg_wake", ["Child ", "said pong"])
+        out({"type": "assistant", "message": {"id": "msg_wake", "model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "Child said pong"}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-wake"})
+        result("Child said pong")
+    elif text in ["schedule", "schedule-and-fire", "hold-wakeup"]:
+        init()
+        out({"type":"assistant","message":{"id":"sched","content":[{"type":"tool_use","id":"timer","name":"ScheduleWakeup","input":{}}]}})
+        out({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"timer","content":"scheduled"}]},"tool_use_result":{"scheduledFor":1}})
+        result("scheduled")
+        if text == "hold-wakeup":
+            hold_gate()
+            init()
+        if text == "schedule-and-fire":
+            init()
+            stream(0, "awake", ["awake"])
+            result("awake")
+    elif text == "hold-cron":
+        def crons(jobs):
+            out({"type":"control_request","request_id":"cron-hook","request":{"subtype":"hook_callback","callback_id":"s1-stop","input":{"hook_event_name":"Stop","session_crons":jobs}}})
+        init()
+        crons([{"id":"cron"}])
+        result("cron started")
+        hold_gate()
+        crons([])
+    elif text in ("hold-bash", "hold-monitor", "hold-timer", "wake-bash", "wake-monitor"):
+        init()
+        name = "Monitor" if text.endswith("monitor") else "Bash"
+        command = "tail -f log" if name == "Monitor" else ("sleep 5 && date" if text == "hold-timer" else "npm start")
+        out({"type":"assistant","message":{"id":"tool","content":[{"type":"tool_use","id":"toolu_job","name":name,"input":{"command":command,"run_in_background":True}}]}})
+        out({"type":"system","subtype":"task_started","task_id":"job","task_type":"local_bash","tool_use_id":"toolu_job","description":"Job"})
+        result("launched")
+        if text.startswith("hold-"):
+            hold_gate()
+        if text != "wake-monitor":
+            out({"type":"system","subtype":"task_notification","task_id":"job","tool_use_id":"toolu_job","status":"completed","summary":"done"})
+        if text.startswith("wake-"):
+            stream(0, "wake", ["awake"])
+            while True:
+                msg = read()
+                if msg is None:
+                    sys.exit(0)
+                if msg.get("type") == "user":
+                    break
+            result("steering", {"terminal_reason":"aborted_streaming"})
+            out({"type":"command_lifecycle","command_uuid":msg["uuid"],"state":"started"})
+            result("steer received")
     elif text == "delegate-sync":
         init()
         agent = {"description": "List files", "prompt": "Run ls.", "subagent_type": "general-purpose"}

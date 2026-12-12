@@ -342,6 +342,7 @@ mod tests {
             issues: Vec::new(),
             context_updated_at: None,
             pending_request: None,
+            background: Vec::new(),
             archived: false,
             created_by: Default::default(),
             creation_source: Default::default(),
@@ -349,6 +350,139 @@ mod tests {
             created_at: 0,
             updated_at,
         }
+    }
+
+    fn watched_pr() -> s1_protocol::pull_request::ThreadPullRequestLink {
+        serde_json::from_value(serde_json::json!({
+            "host":"GitHub.com", "repository":"Org/Repo","number":42,"url":"url","source":"manual","linked_at":"now",
+            "watch":{"started_at":"now","failed_checks":[],"passed":false,"remarks_through":"now","remark_ids":[],
+            "conflicting":false,"wakes":0}
+        })).unwrap()
+    }
+
+    #[test]
+    fn running_subagents_count_only_subagents_during_and_after_the_turn() {
+        use crate::background::{pending, running_subagents};
+        use serde_json::json;
+
+        let mut summary = thread("parent", None, 0);
+        summary.status = ThreadStatus::Running;
+        assert_eq!(running_subagents(&summary), 0);
+        summary.background = serde_json::from_value(json!([
+            {"task_id":"server","kind":"command","command":"npm start"},
+            {"task_id":"review","kind":"subagent","label":"Review","child_thread_id":"child-a"},
+            {"task_id":"audit","kind":"subagent","label":"Audit"},
+            {"task_id":"monitor","kind":"monitor","command":"tail -f log","awaited":true}
+        ]))
+        .unwrap();
+        summary.pull_requests.push(watched_pr());
+        assert!(pending(&summary, summary.status).is_empty());
+        assert_eq!(running_subagents(&summary), 2);
+        summary.status = ThreadStatus::Completed;
+        assert_eq!(running_subagents(&summary), 2);
+        summary.background.retain(|work| work.task_id != "review");
+        assert_eq!(running_subagents(&summary), 1);
+    }
+
+    #[test]
+    fn reconnect_restores_background_and_new_turns_hide_it_until_settlement() {
+        use crate::background::{pending, waiting};
+        use crate::store::ClientStore;
+        use s1_protocol::rpc::EventFrame;
+        use serde_json::json;
+
+        let mut summary = thread("parent", None, 0);
+        summary.status = ThreadStatus::Completed;
+        summary.background = serde_json::from_value(json!([
+            {"task_id":"server","kind":"command","command":"npm start","label":"Dev server"},
+            {"task_id":"monitor","kind":"monitor","command":"tail -f log","awaited":true},
+            {"task_id":"timer","kind":"command","command":"sleep 5 && date","awaited":true},
+            {"task_id":"review","kind":"subagent","label":"Review","child_thread_id":"child","started_at":7},
+            {"task_id":"wakeup","kind":"background_task","scheduled_at":12345}
+        ])).unwrap();
+        summary.pull_requests.push(watched_pr());
+        let mut expected = summary.background.clone();
+        expected.push(summary.pull_requests[0].watch_task().unwrap());
+        let id = summary.thread_id.clone();
+        let mut store = ClientStore::default();
+        store.reset_env(
+            serde_json::from_value(json!({
+                "env_seq":10,"threads":[summary],"projects":[],"permissions":[],"agents":[]
+            }))
+            .unwrap(),
+        );
+        let visible = |store: &ClientStore| {
+            let thread = store.env().thread(&id).unwrap();
+            pending(thread, store.status(thread))
+        };
+        assert_eq!(visible(&store), expected);
+        assert!(waiting(&visible(&store)));
+
+        let upsert = |store: &mut ClientStore, seq, summary: &ThreadSummary| {
+            store.apply_frame(&EventFrame::env(
+                seq,
+                &EnvEvent::ThreadUpserted {
+                    thread: Box::new(summary.clone()),
+                },
+            ))
+        };
+        summary.status = ThreadStatus::Running;
+        upsert(&mut store, 11, &summary);
+        assert!(visible(&store).is_empty());
+        assert_eq!(
+            store.env().thread(&id).unwrap().background,
+            summary.background
+        );
+        summary.status = ThreadStatus::Completed;
+        upsert(&mut store, 12, &summary);
+        assert_eq!(visible(&store), expected);
+        summary.background.truncate(1);
+        summary.pull_requests[0].watch = None;
+        assert_eq!(
+            upsert(&mut store, 13, &summary).env.threads,
+            std::slice::from_ref(&id)
+        );
+        assert_eq!(visible(&store), expected[..1]);
+        assert!(!waiting(&visible(&store)));
+        summary.background.clear();
+        upsert(&mut store, 12, &summary);
+        assert_eq!(visible(&store), expected[..1]);
+        upsert(&mut store, 14, &summary);
+        assert!(visible(&store).is_empty());
+    }
+
+    #[test]
+    fn pending_background_includes_only_visible_watches_after_the_turn() {
+        use s1_protocol::pull_request::{PullRequestWatchHold, ThreadPullRequestLinkSource};
+        let mut thread = thread("parent", None, 0);
+        thread.pull_requests.push(watched_pr());
+        let pending =
+            |thread: &ThreadSummary| crate::background::pending(thread, ThreadStatus::Completed);
+        assert!(crate::background::pending(&thread, ThreadStatus::Running).is_empty());
+        let work = pending(&thread);
+        assert_eq!(work.len(), 1);
+        assert_eq!(work[0].task_id, "pull-request-watch:github.com/org/repo#42");
+        assert_eq!(work[0].pull_request_number, Some(42));
+        assert!(work[0].label.is_none() && work[0].holds());
+        thread.pull_requests[0]
+            .watch
+            .as_mut()
+            .unwrap()
+            .checks_pending = Some(false);
+        assert!(!crate::background::waiting(&pending(&thread)));
+        thread.pull_requests[0].watch.as_mut().unwrap().until = Some(PullRequestWatchHold::Merged);
+        assert!(crate::background::waiting(&pending(&thread)));
+        thread.pull_requests[0].watch.as_mut().unwrap().until = None;
+        thread.pull_requests[0].snapshot = Some(
+            serde_json::from_value(serde_json::json!({
+                "state":"merged", "title":"PR", "head_branch":"topic", "base_branch":"main",
+                "is_draft":false, "synced_at":"now"
+            }))
+            .unwrap(),
+        );
+        assert!(crate::background::waiting(&pending(&thread)));
+        thread.pull_requests[0].source = ThreadPullRequestLinkSource::StackDismissed;
+        assert!(pending(&thread).is_empty());
     }
 
     fn permission(id: &str, thread: &str) -> PendingPermission {

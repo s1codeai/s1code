@@ -283,6 +283,9 @@ impl Store {
             context: message.context,
             created_at: at,
         };
+        if !crate::mcp::wake::is_wake(&entry) {
+            Store::dismiss_restart(tx, thread)?;
+        }
         let position: i64 = match message.placement {
             Placement::Back => tx.query_row(
                 "SELECT COALESCE(MAX(position), 0) + 1 FROM thread_queue WHERE thread_id = ?1",

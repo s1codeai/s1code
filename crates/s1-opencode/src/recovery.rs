@@ -25,6 +25,16 @@ pub(crate) struct Pending {
     pub forms: Vec<Value>,
 }
 
+impl Pending {
+    pub async fn read(client: &Client, session: &str) -> io::Result<Self> {
+        let (permissions, forms) = tokio::try_join!(
+            read_pending(client, session, "permission"),
+            read_pending(client, session, "form"),
+        )?;
+        Ok(Self { permissions, forms })
+    }
+}
+
 pub(crate) async fn snapshot(
     client: &Client,
     root: &str,
@@ -46,11 +56,7 @@ pub(crate) async fn snapshot(
                 pending.push((asker.to_owned(), Pending::default()));
                 continue;
             }
-            let (permissions, forms) = tokio::try_join!(
-                read_pending(client, asker, "permission"),
-                read_pending(client, asker, "form"),
-            )?;
-            pending.push((asker.to_owned(), Pending { permissions, forms }));
+            pending.push((asker.to_owned(), Pending::read(client, asker).await?));
         }
     }
     Ok(Snapshot {

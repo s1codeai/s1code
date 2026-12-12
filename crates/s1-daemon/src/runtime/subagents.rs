@@ -6,14 +6,51 @@ impl Runtime {
         let Some(child) = self.subagent_thread(&key, &update) else {
             return;
         };
+        let rosters = &self.shared.mcp.rosters;
+        let ended = matches!(&update, SubagentUpdate::Event(event) if matches!(**event, DriverEvent::TurnEnded { .. }));
+        let mut changed = false;
+        if ended {
+            changed = rosters.end_native(&self.thread_id, &key);
+        } else if !rosters.native_running(&self.thread_id, &key) {
+            match self.store().thread(&child) {
+                Ok(summary) => {
+                    rosters.start_native(
+                        &self.thread_id,
+                        s1_protocol::task::BackgroundWork::subagent(
+                            key.clone(),
+                            Some(child.clone()),
+                            summary.title,
+                            now_ms(),
+                        ),
+                    );
+                    changed = true;
+                }
+                Err(error) => {
+                    tracing::warn!(thread = %child, %error, "subagent background lookup failed")
+                }
+            }
+        }
+        if let SubagentUpdate::Event(event) = &update
+            && let DriverEvent::TextDone {
+                channel: DeltaChannel::Message,
+                text: Some(text),
+                ..
+            }
+            | DriverEvent::Tool {
+                body:
+                    ItemBody::ExecCommand { command: text, .. }
+                    | ItemBody::EditDiff { path: text, .. }
+                    | ItemBody::ReadSearch { target: text, .. },
+                ..
+            } = &**event
+        {
+            changed |= rosters.progress(&self.thread_id, &key, text);
+        }
+        if changed {
+            self.publish_background();
+        }
         if !known && self.tools.contains_key(&key) {
             self.emit_tool(&key);
-        }
-        let ended = matches!(&update, SubagentUpdate::Event(event) if matches!(**event, DriverEvent::TurnEnded { .. }));
-        if ended {
-            self.working_subagents.remove(&key);
-        } else {
-            self.working_subagents.insert(key.clone());
         }
         if matches!(update, SubagentUpdate::Started { .. }) {
             return;
@@ -160,13 +197,22 @@ impl Runtime {
             failure: None,
             usage: Usage::default(),
         };
-        self.working_subagents.clear();
-        for child in self.subagents.values() {
-            handle(&self.shared, child).send(Command::Mirror {
-                parent: self.thread_id.clone(),
-                proxy: None,
-                update: SubagentUpdate::Event(Box::new(ended.clone())),
-            });
+        for (key, child) in self.subagents.drain() {
+            if !self
+                .shared
+                .mcp
+                .rosters
+                .native_running(&self.thread_id, &key)
+            {
+                continue;
+            }
+            if let Some(runtime) = self.shared.runtimes.locked().get(&child) {
+                runtime.send(Command::Mirror {
+                    parent: self.thread_id.clone(),
+                    proxy: None,
+                    update: SubagentUpdate::Event(Box::new(ended.clone())),
+                });
+            }
         }
     }
 
@@ -195,6 +241,7 @@ impl Runtime {
                 | DriverEvent::TurnCursor { .. }
                 | DriverEvent::Exited { .. }
                 | DriverEvent::SteerRejected { .. }
+                | DriverEvent::WakeStarted
                 | DriverEvent::BackgroundTasks(_)
                 | DriverEvent::GitStatus(_)
                 | DriverEvent::Limits(_)
@@ -217,8 +264,21 @@ impl Runtime {
     }
 
     pub(super) fn begin_mirror(&mut self) {
-        if self.turn.is_some() {
+        if self.open_driver_turn() {
+            self.mirroring = true;
+        }
+    }
+
+    pub(super) fn begin_wake(&mut self) {
+        if self.mirroring || self.conn.is_none() {
             return;
+        }
+        self.open_driver_turn();
+    }
+
+    fn open_driver_turn(&mut self) -> bool {
+        if self.turn.is_some() {
+            return false;
         }
         let turn_id = TurnId::new();
         let at = now_ms();
@@ -226,15 +286,15 @@ impl Runtime {
             .store()
             .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
         {
-            tracing::error!(thread = %self.thread_id, "mirrored turn insert failed: {err}");
-            return;
+            tracing::error!(thread = %self.thread_id, "driver-started turn insert failed: {err}");
+            return false;
         }
-        self.announce_turn(&turn_id, at);
+        self.announce_turn(&turn_id, TurnTrigger::User, at);
         self.turn = Some(turn_id);
         self.output_window = None;
-        self.mirroring = true;
         self.last_message = None;
         self.set_status(ThreadStatus::Running);
+        true
     }
 
     pub(super) fn mirror_prompt(&mut self, parent: ThreadId, text: String) {

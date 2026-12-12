@@ -11,13 +11,14 @@ pub fn stop_task(
     task: &DelegatedTask,
     outcome: DelegationStatus,
 ) -> StoreResult<()> {
-    let Some(child) = &task.child_thread_id else {
-        return Ok(());
+    let busy = if let Some(child) = &task.child_thread_id {
+        engine.mutate_queue(child, crate::store::QueueMutation::Clear)?;
+        engine.interrupt(child);
+        stop_children(engine, child, DelegationStatus::Interrupted)?;
+        engine.store().thread(child)?.status.is_busy()
+    } else {
+        false
     };
-    engine.mutate_queue(child, crate::store::QueueMutation::Clear)?;
-    engine.interrupt(child);
-    stop_children(engine, child, DelegationStatus::Interrupted)?;
-    let busy = engine.store().thread(child)?.status.is_busy();
     let settles_now = !busy || outcome == DelegationStatus::Interrupted;
     engine.store().update_task(
         &task.task_id,
@@ -29,7 +30,7 @@ pub fn stop_task(
         now_ms(),
     )?;
     if settles_now {
-        crate::mcp::wake::publish_result(engine, child)?;
+        crate::mcp::wake::publish_result(engine, task)?;
     }
     engine.notices().status_changed();
     Ok(())

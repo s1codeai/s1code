@@ -14,6 +14,7 @@ use s1_provider::{
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use crate::background::{Background, interrupt};
 use crate::http::{Client, check_response, read_location};
 use crate::normalize::{parse_model_ref, tool_body};
 use crate::permissions::{Approvals, answer_permission, cancel_form};
@@ -41,9 +42,10 @@ pub async fn start_with_server(
     events.ready(session_id.clone());
 
     tokio::spawn(async move {
-        Session::open(&server.client, &session_id, config, policy, events)
+        let resumed = config.resume.as_deref() == Some(&session_id);
+        Session::open(&server, &session_id, config, policy, events)
             .await
-            .run(commands, stream)
+            .run(commands, stream, resumed)
             .await;
         server.unsubscribe(&session_id);
         drop(lease);
@@ -124,9 +126,12 @@ async fn mount_instructions(server: &ManagedServer, session_id: &str, config: &S
 enum Input {
     Command(Option<DriverCommand>),
     Event(Option<StreamEvent>),
+    ReadShells,
+    Output(Option<Result<crate::background::ShellRead, tokio::task::JoinError>>),
 }
 
 struct Session<'a> {
+    server: &'a ManagedServer,
     client: &'a Client,
     session_id: &'a str,
     mcp: Option<McpServerConfig>,
@@ -137,6 +142,7 @@ struct Session<'a> {
     busy: bool,
     prompt_id: Option<String>,
     tools: HashMap<String, (String, Value)>,
+    background: Background,
     approvals: Approvals,
     turn: TurnState,
     catalog: Value,
@@ -144,15 +150,17 @@ struct Session<'a> {
 
 impl<'a> Session<'a> {
     async fn open(
-        client: &'a Client,
+        server: &'a ManagedServer,
         session_id: &'a str,
         config: SessionConfig,
         policy: Policy,
         events: EventSink,
     ) -> Self {
-        let catalog = read_location(client, "/api/model", &policy.cwd).await;
+        let catalog = read_location(&server.client, "/api/model", &policy.cwd).await;
         Self {
-            client,
+            background: Background::default(),
+            server,
+            client: &server.client,
             session_id,
             mcp: config.mcp,
             policy,
@@ -168,25 +176,76 @@ impl<'a> Session<'a> {
         }
     }
 
+    async fn recover(&mut self) -> bool {
+        self.background
+            .recover(
+                self.client,
+                self.session_id,
+                &self.policy.cwd,
+                &self.policy.children,
+            )
+            .await;
+        let children = self.background.descendants(self.session_id);
+        self.server.restore_children(self.session_id, &children);
+        self.policy.children.extend(children.iter().cloned());
+        self.background.publish(&self.events, self.busy);
+        if self.busy && !self.reconcile().await {
+            self.events
+                .exited("Could not reconcile the OpenCode turn after reconnecting");
+            return false;
+        }
+        if !self.busy
+            && !matches!(
+                tokio::time::timeout(
+                    RECONCILE_TIMEOUT,
+                    self.approvals
+                        .recover_children(self.client, &self.events, &children)
+                )
+                .await,
+                Ok(Ok(()))
+            )
+        {
+            self.events
+                .exited("Could not restore OpenCode child requests");
+            return false;
+        }
+        true
+    }
+
     async fn run(
         mut self,
         mut commands: mpsc::UnboundedReceiver<DriverCommand>,
         mut stream: mpsc::UnboundedReceiver<StreamEvent>,
+        resumed: bool,
     ) {
+        if resumed && !self.recover().await {
+            return;
+        }
+        let mut reads = tokio::task::JoinSet::new();
+        let mut ticker = tokio::time::interval(Duration::from_secs(2));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             let input = tokio::select! {
+                _ = ticker.tick(), if reads.is_empty() && self.background.has_shells() => Input::ReadShells,
+                result = reads.join_next(), if !reads.is_empty() => Input::Output(result),
                 command = commands.recv() => Input::Command(command),
                 event = stream.recv() => Input::Event(event),
             };
             match input {
+                Input::ReadShells => {
+                    self.background
+                        .read_shells(self.client, &self.policy.cwd, &mut reads)
+                }
+                Input::Output(Some(Ok(read))) => self.background.apply_output(read, &self.events),
+                Input::Output(Some(Err(_)) | None) => {}
                 Input::Command(None | Some(DriverCommand::Shutdown)) => return self.close().await,
                 Input::Command(Some(command)) => self.on_command(command).await,
-                Input::Event(None) => return self.events.exited("OpenCode event stream closed"),
+                Input::Event(None) => {
+                    return self.events.exited("OpenCode event stream closed");
+                }
                 Input::Event(Some(StreamEvent::Reconnected)) => {
-                    if self.busy && !self.reconcile().await {
-                        return self
-                            .events
-                            .exited("Could not reconcile the OpenCode turn after reconnecting");
+                    if !self.recover().await {
+                        return;
                     }
                 }
                 Input::Event(Some(StreamEvent::Native(event))) => self.on_event(&event).await,
@@ -194,10 +253,11 @@ impl<'a> Session<'a> {
         }
     }
 
-    async fn close(&self) {
-        if self.busy {
-            self.interrupt_turn().await;
+    async fn close(&mut self) {
+        if self.busy || !self.background.is_empty() {
+            self.interrupt_work().await;
         }
+        self.background.clear(&self.events);
         if self.mcp.is_some() {
             let _ = self
                 .client
@@ -206,9 +266,19 @@ impl<'a> Session<'a> {
         }
     }
 
-    async fn interrupt_turn(&self) {
-        let path = format!("/api/session/{}/interrupt", self.session_id);
-        let _ = self.client.post_json(&path, json!({})).await;
+    async fn interrupt_work(&mut self) {
+        let stopped = interrupt(self.client, self.session_id).await;
+        self.background
+            .stop(
+                self.client,
+                &self.policy.cwd,
+                self.session_id,
+                &self.policy.children,
+                stopped,
+                &self.events,
+            )
+            .await;
+        self.background.publish(&self.events, self.busy);
     }
 
     async fn on_command(&mut self, command: DriverCommand) {
@@ -217,7 +287,7 @@ impl<'a> Session<'a> {
                 text, attachments, ..
             } => self.prompt(text, attachments).await,
             DriverCommand::Interrupt => {
-                self.interrupt_turn().await;
+                self.interrupt_work().await;
                 self.approvals
                     .reject(self.client, &self.events, self.session_id)
                     .await;
@@ -351,9 +421,14 @@ impl<'a> Session<'a> {
 
     fn end_turn(&mut self, stop: StopReason, detail: Option<String>) {
         self.busy = false;
-        self.approvals.withdraw(&self.events);
+        self.background.settled(&self.events);
+        let children = self.background.descendants(self.session_id);
+        let pending = self.approvals.withdraw(&self.events, &children);
         self.events
             .turn_ended(stop, detail, std::mem::take(&mut self.turn.total));
+        for request in pending {
+            self.approvals.show(&self.events, &request);
+        }
     }
 
     async fn on_event(&mut self, event: &Value) {
@@ -384,7 +459,36 @@ impl<'a> Session<'a> {
                 | "session.tool.success"
                 | "session.tool.failed"),
             ) => self.on_tool(kind, data),
-            Some("permission.asked") if self.busy => self.approvals.show(&self.events, data),
+            Some("session.tool.progress") => self.background_tool("session.tool.progress", data),
+            Some("shell.exited" | "shell.deleted") => {
+                if let Some(id) = data["id"].as_str() {
+                    self.background
+                        .finish_shell(
+                            self.client,
+                            &self.policy.cwd,
+                            &self.events,
+                            id,
+                            data,
+                            event["type"] == "shell.deleted",
+                        )
+                        .await;
+                    self.background.ended(id, self.busy);
+                    self.background.publish(&self.events, self.busy);
+                }
+            }
+            Some("experimental.job.updated") => {
+                self.background.job_update(&data["info"], self.busy);
+                self.background.publish(&self.events, self.busy);
+            }
+            Some("session.inbox.enqueued") => {
+                self.background.report(&data["item"], asker, self.busy);
+                self.background.publish(&self.events, self.busy);
+            }
+            Some("permission.asked")
+                if self.busy || self.background.descendants(self.session_id).contains(asker) =>
+            {
+                self.approvals.show(&self.events, data)
+            }
             Some("permission.replied") => {
                 if let Some(request_key) = data["requestID"].as_str() {
                     self.approvals.replied(&self.events, request_key);
@@ -417,7 +521,29 @@ impl<'a> Session<'a> {
         }
     }
 
+    fn background_tool(&mut self, kind: &str, data: &Value) {
+        let Some(id) = data["id"].as_str() else {
+            return;
+        };
+        let tool = self.tools.get(id);
+        let name = tool.map(|(name, _)| name.as_str()).unwrap_or_default();
+        let input = if kind == "session.tool.called" {
+            &data["input"]
+        } else {
+            tool.map(|(_, input)| input).unwrap_or(&Value::Null)
+        };
+        self.background.tool(
+            kind,
+            data,
+            name,
+            input,
+            data["sessionID"].as_str().unwrap_or(self.session_id),
+        );
+        self.background.publish(&self.events, self.busy);
+    }
+
     fn on_tool(&mut self, kind: &str, data: &Value) {
+        self.background_tool(kind, data);
         let Some(id) = data["id"].as_str() else {
             return;
         };
@@ -442,6 +568,9 @@ impl<'a> Session<'a> {
                     .tools
                     .remove(id)
                     .unwrap_or_else(|| ("tool".into(), Value::Null));
+                if name == "shell" && self.background.emit_running_shell(&self.events, id, data) {
+                    return;
+                }
                 let (status, output) = if kind == "session.tool.success" {
                     (
                         ItemStatus::Completed,

@@ -337,6 +337,18 @@ const MIGRATIONS: &[(i64, Step)] = &[
         INSERT INTO connect_policy VALUES(1,0);
         CREATE TABLE connect_devices (key TEXT PRIMARY KEY, label TEXT, requested_at INTEGER NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','approved','denied')));
         CREATE TABLE connect_replays (marker TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);")),
+    (34, Step::Sql("ALTER TABLE threads ADD COLUMN background TEXT;")),
+    (35, Step::Sql("CREATE TABLE background_losses (
+        id INTEGER PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+        cause TEXT NOT NULL, work TEXT NOT NULL, delivered_turn_id TEXT);
+        CREATE INDEX pending_background_losses ON background_losses(thread_id) WHERE delivered_turn_id IS NULL;")),
+    (36, Step::Sql("ALTER TABLE background_losses ADD COLUMN session_id TEXT;
+        ALTER TABLE background_losses ADD COLUMN restart_source TEXT;
+        ALTER TABLE background_losses ADD COLUMN cut_short INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE turns ADD COLUMN restart_losses INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE turns ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX turns_by_thread ON turns(thread_id);
+        CREATE INDEX restart_sources ON background_losses(thread_id) WHERE restart_source IS NOT NULL;")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -415,6 +427,7 @@ mod tests {
                  CREATE TABLE trusted_devices (device_id TEXT PRIMARY KEY, device_name TEXT NOT NULL,
                      x25519_pub BLOB NOT NULL, paired_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, revoked_at INTEGER);
                  CREATE TABLE threads (branch TEXT, worktree_path TEXT, {column} TEXT);
+                 CREATE TABLE turns (thread_id TEXT);
                  INSERT INTO threads (branch, {column}) VALUES ('topic', '{value}');
                  PRAGMA user_version = 25;"
             ))
@@ -438,6 +451,10 @@ mod tests {
     #[test]
     fn migrates_checked_in_databases_to_latest() {
         for (version, fixture) in [
+            (
+                34,
+                include_bytes!("../../tests/fixtures/schema-v34.sqlite3").as_slice(),
+            ),
             (
                 30,
                 include_bytes!("../../tests/fixtures/schema-v30.sqlite3").as_slice(),
@@ -556,6 +573,20 @@ mod tests {
                 .thread(&s1_protocol::ids::ThreadId::from_raw("fixture-thread"))
                 .unwrap();
             assert_eq!(thread.title, "Git snapshot");
+            if version == 34 {
+                assert_eq!(thread.background[0].task_id, "fixture-job");
+                store.reconcile(1234).unwrap();
+                store.reconcile(5678).unwrap();
+                assert!(
+                    store
+                        .thread(&thread.thread_id)
+                        .unwrap()
+                        .background
+                        .is_empty()
+                );
+                let note = store.background_note(&thread.thread_id).unwrap().unwrap();
+                assert_eq!(note.text.matches("- monitor: fixture-job").count(), 1);
+            }
             assert_eq!(
                 store
                     .project(&s1_protocol::ids::ProjectId::from_raw("fixture-project"))
@@ -646,15 +677,13 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         configure(&conn).unwrap();
         assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
+        let schema_revision = |conn: &Connection| {
+            conn.pragma_query_value(None, "schema_version", |r| r.get::<_, i64>(0))
+                .unwrap()
+        };
+        let first = schema_revision(&conn);
         assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
-        let tables: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM sqlite_master WHERE type = 'table'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(tables, 25);
+        assert_eq!(schema_revision(&conn), first);
         let effort: i64 = conn
             .query_row(
                 "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",

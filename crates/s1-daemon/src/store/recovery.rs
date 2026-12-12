@@ -2,6 +2,7 @@ use super::*;
 
 impl Store {
     pub fn reconcile(&self, at: Timestamp) -> StoreResult<RecoveryReport> {
+        self.release_background_on_restart(at)?;
         let mut report = RecoveryReport::default();
         let threads: Vec<ThreadId> = {
             let conn = self.conn.locked();
@@ -86,7 +87,7 @@ impl Store {
         )
     }
 
-    pub(super) fn open_turn(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {
+    pub(crate) fn open_turn(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {
         Ok(self
             .conn
             .locked()

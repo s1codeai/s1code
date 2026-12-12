@@ -65,6 +65,15 @@ const HOMES: &[Home] = &[
         fix: "register reported effort levels with ModelInfo::add_effort",
     },
     Home {
+        name: "pull-request-watch-task",
+        pattern: r#"format!\(\s*"pull-request-watch:"#,
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/pull_request.rs"],
+        fix: "derive the monitor through ThreadPullRequestLink::watch_task",
+    },
+    Home {
         name: "project-grouping",
         pattern: r"\bfn build_project_groups\b",
         scan: &["crates", "app/ext/s1-native/src"],
@@ -390,6 +399,15 @@ const HOMES: &[Home] = &[
         fix: "generate text through `crate::git::text_generation::TextGenerator`",
     },
     Home {
+        name: "live-background-driver-fixture",
+        pattern: r#""(?:S1_LIVE_MODEL|job\.sock)""#,
+        scan: DRIVERS,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-provider/src/testing/live.rs"],
+        fix: "use s1_provider::testing::live for live CLI setup and the background job lifeline",
+    },
+    Home {
         name: "test-sleep",
         pattern: r"\b(time|thread)::sleep\(",
         scan: &[
@@ -565,6 +583,15 @@ const HOMES: &[Home] = &[
             "app/src/features/thread/Steps.tsx",
         ],
         fix: "show the failure with `StatusLine` and `errorStatus` in the row's status slot, a reserved line or the dialog's `status`, or with `showToast`",
+    },
+    Home {
+        name: "transcript-command-output",
+        pattern: r"\bfunction CommandOutput\b",
+        scan: &["app/src/features/thread"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/thread/ToolDetail.tsx"],
+        fix: "reuse StepDetail from Steps.tsx to show command output and follow a running item",
     },
     Home {
         name: "terminal-stream",

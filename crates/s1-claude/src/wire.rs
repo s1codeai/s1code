@@ -69,6 +69,8 @@ fn frame<T: Serialize>(value: &T) -> String {
     line
 }
 
+pub const STOP_HOOK: &str = "s1-stop";
+
 #[derive(Serialize)]
 struct SessionInitialize<'a> {
     subtype: &'static str,
@@ -78,6 +80,7 @@ struct SessionInitialize<'a> {
     prompt_suggestions: bool,
     #[serde(rename = "appendSystemPrompt", skip_serializing_if = "Option::is_none")]
     append_system_prompt: Option<&'a str>,
+    hooks: serde_json::Value,
 }
 
 pub fn initialize_frame(
@@ -92,6 +95,7 @@ pub fn initialize_frame(
             title,
             prompt_suggestions: false,
             append_system_prompt,
+            hooks: serde_json::json!({"Stop":[{"hookCallbackIds":[STOP_HOOK]}]}),
         },
     )
 }
@@ -556,15 +560,15 @@ mod tests {
     fn initialize_frame_matches_sdk_serialization() {
         assert_eq!(
             initialize_frame("k3j9x0a1b2c", Some("Fix the build"), None),
-            "{\"request_id\":\"k3j9x0a1b2c\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"title\":\"Fix the build\",\"promptSuggestions\":false}}\n"
+            "{\"request_id\":\"k3j9x0a1b2c\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"title\":\"Fix the build\",\"promptSuggestions\":false,\"hooks\":{\"Stop\":[{\"hookCallbackIds\":[\"s1-stop\"]}]}}}\n"
         );
         assert_eq!(
             initialize_frame("abc", None, None),
-            "{\"request_id\":\"abc\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"promptSuggestions\":false}}\n"
+            "{\"request_id\":\"abc\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"promptSuggestions\":false,\"hooks\":{\"Stop\":[{\"hookCallbackIds\":[\"s1-stop\"]}]}}}\n"
         );
         assert_eq!(
             initialize_frame("abc", None, Some("## s1code orchestration")),
-            "{\"request_id\":\"abc\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"promptSuggestions\":false,\"appendSystemPrompt\":\"## s1code orchestration\"}}\n"
+            "{\"request_id\":\"abc\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"promptSuggestions\":false,\"appendSystemPrompt\":\"## s1code orchestration\",\"hooks\":{\"Stop\":[{\"hookCallbackIds\":[\"s1-stop\"]}]}}}\n"
         );
         assert_eq!(
             probe_initialize_frame("abc"),

@@ -130,3 +130,30 @@ async fn live_codex_compact_command_runs_native_compaction() {
     handle.send(DriverCommand::Shutdown);
     provider.shutdown().await;
 }
+
+#[tokio::test]
+#[cfg(unix)]
+#[ignore = "uses a real Codex app-server turn"]
+async fn live_background_terminal() {
+    use s1_protocol::task::BackgroundKind;
+    use s1_provider::testing::{live, shutdown};
+    let provider = CodexProvider::new();
+    let dir = tempfile::tempdir().unwrap();
+    let listener = live::background_job(dir.path());
+    let mut handle = live::start(&provider, dir.path(), "codex", "gpt-6-luna", Some("low")).await;
+    let events = live::turn(&mut handle, "Run exec_command with cmd='python3 job.py' and yield_time_ms=10. Leave the session running. Do not poll it. Immediately end your turn.").await;
+    assert!(live::roster(&events).iter().any(|task| {
+        task.kind == BackgroundKind::Command
+            && task
+                .command
+                .as_deref()
+                .is_some_and(|cmd| cmd.contains("python3 job.py"))
+    }));
+    let output_key = live::roster(&events)
+        .iter()
+        .find(|task| task.kind == BackgroundKind::Command)
+        .map(|task| task.tool_key.as_deref().expect("linked command"));
+    live::interrupt_job(&mut handle, &listener, output_key).await;
+    shutdown(handle).await;
+    provider.shutdown().await;
+}

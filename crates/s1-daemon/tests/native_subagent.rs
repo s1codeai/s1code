@@ -26,7 +26,10 @@ use tokio::sync::mpsc;
 
 type Log = Arc<Mutex<Vec<DriverCommand>>>;
 
+type DriverEvents = mpsc::UnboundedSender<DriverEvent>;
+
 struct ScriptedProvider {
+    source: mpsc::UnboundedSender<DriverEvents>,
     log: Log,
     configs: Arc<Mutex<Vec<SessionConfig>>>,
 }
@@ -39,11 +42,12 @@ impl Provider for ScriptedProvider {
     fn start(&self, config: SessionConfig) -> Start {
         self.configs.lock().unwrap().push(config);
         let log = self.log.clone();
-        Box::pin(async move { Ok(driver(log)) })
+        let source = self.source.clone();
+        Box::pin(async move { Ok(driver(log, source)) })
     }
 
     fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
-        Box::pin(async { ProviderStatus::default() })
+        Box::pin(async { ProviderStatus::installed(None) })
     }
 }
 
@@ -82,17 +86,58 @@ fn ended(stop: StopReason) -> DriverEvent {
     }
 }
 
-fn driver(log: Log) -> DriverHandle {
+fn driver(log: Log, source: mpsc::UnboundedSender<DriverEvents>) -> DriverHandle {
     let (commands, mut rx) = mpsc::unbounded_channel::<DriverCommand>();
     let (tx, events) = mpsc::unbounded_channel();
+    let _ = source.send(tx.clone());
     tokio::spawn(async move {
+        let mut held_child = false;
         let _ = tx.send(DriverEvent::Ready {
             native_id: "parent-native".into(),
         });
         while let Some(command) = rx.recv().await {
             log.lock().unwrap().push(command.clone());
             match command {
-                DriverCommand::Prompt { text, .. } if text == "background" => {
+                DriverCommand::Prompt { text, .. } if text == "manual" => {}
+                DriverCommand::Prompt { text, .. } if text.ends_with("hold-child") => {
+                    held_child = true;
+                }
+                DriverCommand::Prompt { text, .. } if text == "monitor" => {
+                    let _ = tx.send(DriverEvent::BackgroundTasks(vec![
+                        s1_provider::BackgroundTask {
+                            task_id: "m1".into(),
+                            tool_key: None,
+                            kind: s1_protocol::task::BackgroundKind::Monitor,
+                            description: Some("CI".into()),
+                            command: None,
+                            auto_awaited: false,
+                            scheduled_at: None,
+                        },
+                    ]));
+                    let _ = tx.send(ended(StopReason::EndTurn));
+                }
+                DriverCommand::Interrupt if held_child => {
+                    held_child = false;
+                    let _ = tx.send(ended(StopReason::Cancelled));
+                }
+                DriverCommand::Interrupt => {
+                    let _ = tx.send(DriverEvent::BackgroundTasks(vec![]));
+                }
+                DriverCommand::Prompt { text, .. } if text.starts_with("background") => {
+                    let wake = (text == "background-wake")
+                        .then(|| {
+                            [
+                                DriverEvent::WakeStarted,
+                                DriverEvent::TextDone {
+                                    key: "wake-msg".into(),
+                                    channel: DeltaChannel::Message,
+                                    text: Some("The reviewer reported back".into()),
+                                },
+                                ended(StopReason::EndTurn),
+                            ]
+                        })
+                        .into_iter()
+                        .flatten();
                     for event in [
                         DriverEvent::Tool {
                             key: "sub".into(),
@@ -124,8 +169,16 @@ fn driver(log: Log) -> DriverHandle {
                             text: Some("Background review done".into()),
                         }),
                         child(ended(StopReason::EndTurn)),
-                    ] {
+                    ]
+                    .into_iter()
+                    .chain(wake)
+                    {
+                        let hold = text == "background-held"
+                            && matches!(event, DriverEvent::TurnEnded { .. });
                         let _ = tx.send(event);
+                        if hold {
+                            break;
+                        }
                     }
                 }
                 DriverCommand::Prompt { text, .. } if text.starts_with("delegate") => {
@@ -215,6 +268,8 @@ fn driver(log: Log) -> DriverHandle {
 }
 
 struct Harness {
+    engine: Arc<Engine>,
+    source: mpsc::UnboundedReceiver<DriverEvents>,
     store: Arc<Store>,
     client: DaemonClient,
     events: mpsc::UnboundedReceiver<EventFrame>,
@@ -225,17 +280,23 @@ struct Harness {
 }
 
 async fn harness() -> Harness {
+    harness_for(AgentKind::Codex).await
+}
+
+async fn harness_for(kind: AgentKind) -> Harness {
+    let (source, events_rx) = mpsc::unbounded_channel();
     let store = Arc::new(Store::open_in_memory().unwrap());
     let log: Log = Arc::default();
     let configs = Arc::default();
     let launcher = Arc::new(
         Launcher::new(
-            AgentRegistry::empty().with(AgentSpec::new("nat", "Native", AgentKind::Codex, "nat")),
+            AgentRegistry::empty().with(AgentSpec::new("nat", "Native", kind, "nat")),
             Env::new(),
         )
         .with_provider(
-            AgentKind::Codex,
+            kind,
             Arc::new(ScriptedProvider {
+                source,
                 log: log.clone(),
                 configs: Arc::clone(&configs),
             }),
@@ -243,7 +304,10 @@ async fn harness() -> Harness {
     );
     let engine = Engine::new(store.clone(), launcher, "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
-    tokio::spawn(handle_connection(engine, Connection::new(server_io)));
+    tokio::spawn(handle_connection(
+        engine.clone(),
+        Connection::new(server_io),
+    ));
     let (client, events) = DaemonClient::over(Connection::new(client_io));
     client.hello("native-subagent").await.unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -278,6 +342,8 @@ async fn harness() -> Harness {
         .await
         .unwrap();
     Harness {
+        engine,
+        source: events_rx,
         store,
         client,
         events,
@@ -289,6 +355,13 @@ async fn harness() -> Harness {
 }
 
 impl Harness {
+    async fn next_driver(&mut self) -> DriverEvents {
+        tokio::time::timeout(Duration::from_secs(5), self.source.recv())
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
     async fn send(&self, thread: &ThreadId, text: &str) {
         self.client
             .request::<MessageSend>(&MessageSendParams {
@@ -301,6 +374,27 @@ impl Harness {
             })
             .await
             .unwrap();
+    }
+
+    async fn cancel(&self, id: &ThreadId) {
+        self.client
+            .request::<s1_protocol::ops::RunCancel>(&s1_protocol::ops::ThreadRef {
+                thread_id: id.clone(),
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn until_row(&mut self, child: &ThreadId, expected: DelegationStatus) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let frame = self.events.recv().await.unwrap();
+                if let Some((id, ThreadEvent::Item { item })) = frame.thread_event()
+                    && id == self.thread
+                    && matches!(item.body, ItemBody::Delegation { child_thread_id: Some(id), task_status, .. } if id == *child && task_status == expected)
+                { return; }
+            }
+        }).await.unwrap();
     }
 
     async fn until_turn_ends(&mut self, thread: &ThreadId) -> Vec<ThreadId> {
@@ -465,11 +559,17 @@ async fn a_background_subagent_settles_its_row_after_the_parent_turn() {
     };
     let mut rows = Vec::new();
     let mut parent_ended = false;
+    let mut background = Vec::new();
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(10), h.events.recv())
             .await
             .expect("timed out")
             .expect("closed");
+        if let Some(EnvEvent::ThreadUpserted { thread }) = frame.env_event()
+            && thread.thread_id == parent
+        {
+            background.extend(thread.background);
+        }
         let Some((id, event)) = frame.thread_event() else {
             continue;
         };
@@ -489,6 +589,14 @@ async fn a_background_subagent_settles_its_row_after_the_parent_turn() {
     }
     let (after_turn, last) = rows.last().unwrap().clone();
     assert!(after_turn);
+    assert!(
+        background
+            .iter()
+            .any(|work| work.label.as_deref() == Some("Reviewer")
+                && work.child_thread_id == Some(h.child().thread_id)
+                && work.started_at.is_some())
+    );
+    assert!(h.store.thread(&parent).unwrap().background.is_empty());
     assert_eq!(
         last,
         (
@@ -500,5 +608,557 @@ async fn a_background_subagent_settles_its_row_after_the_parent_turn() {
     assert!(
         rows.iter()
             .all(|(_, (_, _, conclusion))| conclusion.as_deref() != Some("Async agent launched"))
+    );
+}
+
+#[tokio::test]
+async fn a_wake_after_background_work_runs_as_its_own_turn() {
+    let mut h = harness().await;
+    let parent = h.thread.clone();
+    h.send(&parent, "background-wake").await;
+    let mut turns = Vec::new();
+    let mut ended = 0;
+    let mut wake_text = None;
+    while ended < 2 {
+        let frame = tokio::time::timeout(Duration::from_secs(10), h.events.recv())
+            .await
+            .expect("timed out")
+            .expect("closed");
+        let Some((id, event)) = frame.thread_event() else {
+            continue;
+        };
+        if id != parent {
+            continue;
+        }
+        match event {
+            ThreadEvent::TurnStarted { turn_id, .. } => turns.push(turn_id),
+            ThreadEvent::TurnEnded { .. } => ended += 1,
+            ThreadEvent::AgentMsg { item } if ended == 1 => {
+                wake_text = match item.body {
+                    ItemBody::AgentMsg { text, .. } => Some((item.turn_id, text)),
+                    _ => None,
+                };
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(turns.len(), 2);
+    assert_eq!(
+        wake_text,
+        Some((turns[1].clone(), "The reviewer reported back".to_owned()))
+    );
+    let summary = h.store.thread(&parent).unwrap();
+    assert_eq!(summary.status, s1_protocol::model::ThreadStatus::Completed);
+}
+
+#[tokio::test]
+async fn background_output_updates_the_original_command_until_completion_or_stop() {
+    for stop in [false, true] {
+        let mut h = harness().await;
+        let id = h.thread.clone();
+        h.send(&id, "manual").await;
+        let driver = h.next_driver().await;
+        driver
+            .send(DriverEvent::tool(
+                "build",
+                ItemStatus::Running,
+                exec("", None),
+            ))
+            .unwrap();
+        driver
+            .send(DriverEvent::BackgroundTasks(vec![
+                s1_provider::BackgroundTask {
+                    task_id: "job".into(),
+                    tool_key: Some("build".into()),
+                    kind: s1_protocol::task::BackgroundKind::Command,
+                    description: None,
+                    command: Some("cargo test".into()),
+                    auto_awaited: false,
+                    scheduled_at: None,
+                },
+            ]))
+            .unwrap();
+        driver.send(ended(StopReason::EndTurn)).unwrap();
+        h.until_turn_ends(&id).await;
+        let original = h
+            .store
+            .timeline(&id)
+            .unwrap()
+            .into_iter()
+            .find(|item| matches!(item.body, ItemBody::ExecCommand { .. }))
+            .unwrap();
+        let summary = h.store.thread(&id).unwrap();
+        let work = s1_client_core::background::pending(
+            &summary,
+            s1_protocol::model::ThreadStatus::Completed,
+        );
+        assert_eq!(work[0].item_id.as_ref(), Some(&original.item_id));
+        driver
+            .send(DriverEvent::tool_progress("build", exec("ready", None)))
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(frame) = h.events.recv().await {
+                if let Some((thread, ThreadEvent::Item { item })) = frame.thread_event()
+                    && thread == id
+                    && item.body == exec("ready", None)
+                {
+                    assert_eq!(item.item_id, original.item_id);
+                    assert_eq!(item.turn_id, original.turn_id);
+                    assert_eq!(item.status, ItemStatus::Running);
+                    return;
+                }
+            }
+            panic!("event stream closed");
+        })
+        .await
+        .unwrap();
+        if stop {
+            h.cancel(&id).await;
+        } else {
+            driver.send(DriverEvent::WakeStarted).unwrap();
+            driver
+                .send(DriverEvent::tool(
+                    "build",
+                    ItemStatus::Completed,
+                    exec("done", Some(0)),
+                ))
+                .unwrap();
+            driver.send(DriverEvent::BackgroundTasks(vec![])).unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(frame) = h.events.recv().await {
+                if matches!(frame.env_event(), Some(EnvEvent::ThreadUpserted {thread}) if thread.thread_id == id && thread.background.is_empty()) {return;}
+            }
+            panic!("event stream closed");
+        }).await.unwrap();
+        if !stop {
+            driver.send(ended(StopReason::EndTurn)).unwrap();
+            h.until_turn_ends(&id).await;
+        }
+        driver
+            .send(DriverEvent::tool_progress("build", exec("late", None)))
+            .unwrap();
+        driver.send(DriverEvent::WakeStarted).unwrap();
+        driver.send(ended(StopReason::EndTurn)).unwrap();
+        h.until_turn_ends(&id).await;
+        let item = h.store.item(&id, &original.item_id).unwrap().unwrap();
+        assert_eq!(item.turn_id, original.turn_id);
+        if stop {
+            assert_eq!(item.body, exec("ready", None));
+            assert_eq!(item.status, ItemStatus::Cancelled);
+        } else {
+            assert_eq!(item.body, exec("done", Some(0)));
+            assert_eq!(item.status, ItemStatus::Completed);
+        }
+    }
+}
+
+#[tokio::test]
+async fn restart_prompts_once_for_awaited_work_and_exit_waits_for_a_message() {
+    for restart in [false, true] {
+        let mut h = harness().await;
+        let id = h.thread.clone();
+        h.send(&id, "manual").await;
+        let driver = h.next_driver().await;
+        use s1_protocol::task::BackgroundKind::{BackgroundTask, Command, Monitor, Subagent};
+        let tasks = [
+            ("m1", Monitor, Some("CI"), Some("tail -f log"), true, None),
+            (
+                "server",
+                Command,
+                Some("Dev server"),
+                Some("npm start"),
+                false,
+                None,
+            ),
+            (
+                "timer",
+                Command,
+                Some("Timer"),
+                Some("sleep 5 && date"),
+                true,
+                None,
+            ),
+            ("agent", Subagent, Some("Reviewer"), None, false, None),
+            (
+                "claude-scheduled-wakeup",
+                BackgroundTask,
+                None,
+                None,
+                false,
+                Some(1000),
+            ),
+        ]
+        .map(|(id, kind, label, command, auto_awaited, scheduled_at)| {
+            s1_provider::BackgroundTask {
+                task_id: id.into(),
+                tool_key: None,
+                kind,
+                description: label.map(str::to_owned),
+                command: command.map(str::to_owned),
+                auto_awaited,
+                scheduled_at,
+            }
+        });
+        driver
+            .send(DriverEvent::BackgroundTasks(tasks.to_vec()))
+            .unwrap();
+        driver.send(ended(StopReason::EndTurn)).unwrap();
+        h.until_turn_ends(&id).await;
+        let work = h.store.thread(&id).unwrap().background;
+        assert_eq!(work.len(), tasks.len());
+        for (entry, task) in work.iter().zip(tasks) {
+            assert_eq!(entry.task_id, task.task_id);
+            assert_eq!(entry.kind, task.kind);
+            assert_eq!(entry.awaited, task.auto_awaited);
+            assert_eq!(entry.label, task.description);
+            assert_eq!(entry.command, task.command);
+            assert_eq!(entry.scheduled_at, task.scheduled_at);
+        }
+
+        h.send(&id, "manual").await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let frame = h.events.recv().await.unwrap();
+                if let Some(EnvEvent::ThreadUpserted { thread }) = frame.env_event()
+                    && thread.thread_id == id
+                    && thread.status.is_busy()
+                {
+                    assert_eq!(thread.background, work);
+                    assert!(s1_client_core::background::pending(&thread, thread.status).is_empty());
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        driver.send(ended(StopReason::EndTurn)).unwrap();
+        h.until_turn_ends(&id).await;
+        assert_eq!(h.store.thread(&id).unwrap().background, work);
+        if restart {
+            h.engine.shutdown().await;
+            h.engine.recover().unwrap();
+            h.until_turn_ends(&id).await;
+            h.engine.shutdown().await;
+            h.engine.recover().unwrap();
+        } else {
+            driver
+                .send(DriverEvent::Exited {
+                    detail: "driver exited".into(),
+                })
+                .unwrap();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let frame = h.events.recv().await.unwrap();
+                    if matches!(frame.env_event(), Some(EnvEvent::ThreadUpserted{thread}) if thread.thread_id == id && thread.background.is_empty()) {break}
+                }
+            }).await.unwrap();
+        }
+        assert!(h.store.thread(&id).unwrap().background.is_empty());
+        if !restart {
+            h.send(&id, "continue").await;
+            h.until_turn_ends(&id).await;
+        }
+        h.send(&id, "again").await;
+        h.until_turn_ends(&id).await;
+        let cause = if restart {
+            "the s1code daemon restarted"
+        } else {
+            "the agent runtime process exited"
+        };
+        let suffix = if restart { "" } else { "\n\ncontinue" };
+        let expected = format!(
+            "Note: {cause}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:\n- monitor: CI (id m1)\n- shell: Dev server (id server)\n- shell: Timer (id timer)\n- subagent: Reviewer (id agent)\n- task: claude-scheduled-wakeup{suffix}"
+        );
+        let log = h.log.lock().unwrap();
+        let prompts: Vec<_> = log
+            .iter()
+            .filter_map(|cmd| match cmd {
+                DriverCommand::Prompt { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(prompts, ["manual", "manual", &expected, "again"]);
+    }
+}
+
+#[tokio::test]
+async fn an_unheld_monitor_waits_for_the_next_message_and_skips_compaction() {
+    let mut h = harness().await;
+    let id = h.thread.clone();
+    h.send(&id, "monitor").await;
+    h.until_turn_ends(&id).await;
+    h.engine.shutdown().await;
+    h.engine.recover().unwrap();
+    for text in ["/compact", "continue", "again"] {
+        h.send(&id, text).await;
+        h.until_turn_ends(&id).await;
+    }
+    let log = h.log.lock().unwrap();
+    let prompts: Vec<_> = log
+        .iter()
+        .filter_map(|command| {
+            if let DriverCommand::Prompt { text, .. } = command {
+                Some(text.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(prompts.len(), 4);
+    assert_eq!(prompts[1], "/compact");
+    assert!(prompts[2].ends_with("- monitor: CI (id m1)\n\ncontinue"));
+    assert_eq!(prompts[3], "again");
+}
+
+#[tokio::test]
+async fn stop_forwards_an_idle_interrupt_and_removes_the_monitor() {
+    let mut h = harness().await;
+    let id = h.thread.clone();
+    h.send(&id, "monitor").await;
+    h.until_turn_ends(&id).await;
+    assert_eq!(h.store.thread(&id).unwrap().background[0].task_id, "m1");
+    h.client
+        .request::<s1_protocol::ops::RunCancel>(&s1_protocol::ops::ThreadRef {
+            thread_id: id.clone(),
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(frame) = h.events.recv().await {
+            if matches!(frame.env_event(), Some(EnvEvent::ThreadUpserted{thread}) if thread.thread_id == id && thread.background.is_empty()) { break }
+        }
+    }).await.unwrap();
+    assert!(
+        h.log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|cmd| matches!(cmd, DriverCommand::Interrupt))
+    );
+}
+
+#[tokio::test]
+async fn stop_after_the_parent_turn_cancels_the_native_child() {
+    let mut h = harness().await;
+    let parent = h.thread.clone();
+    h.send(&parent, "background-held").await;
+    h.until_turn_ends(&parent).await;
+    let child = h.child().thread_id;
+    let summary = h.store.thread(&parent).unwrap();
+    assert!(
+        summary
+            .background
+            .iter()
+            .any(|work| work.child_thread_id.as_ref() == Some(&child))
+    );
+    h.client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: child.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    h.client
+        .request::<s1_protocol::ops::RunCancel>(&s1_protocol::ops::ThreadRef {
+            thread_id: parent.clone(),
+        })
+        .await
+        .unwrap();
+    h.until_turn_ends(&child).await;
+    assert_eq!(
+        h.store.runs(&child).unwrap().last().unwrap().stop_reason,
+        Some(StopReason::Cancelled)
+    );
+    assert!(h.store.thread(&parent).unwrap().background.is_empty());
+    h.send(&parent, "again").await;
+    h.until_turn_ends(&parent).await;
+    assert!(
+        h.log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|cmd| matches!(cmd,DriverCommand::Prompt{text,..} if text=="again"))
+    );
+}
+
+#[tokio::test]
+async fn a_failed_detached_child_leaves_its_sibling_running_until_stop() {
+    for kind in [AgentKind::Claude, AgentKind::Codex] {
+        let mut h = harness_for(kind).await;
+        let id = h.thread.clone();
+        h.send(&id, "manual").await;
+        let tx = h.next_driver().await;
+        tx.send(DriverEvent::WakeStarted).unwrap();
+        for key in ["one", "two"] {
+            tx.send(DriverEvent::Tool {
+                key: key.into(),
+                status: ItemStatus::Running,
+                body: delegate(None),
+                urgent: true,
+            })
+            .unwrap();
+            tx.send(DriverEvent::Subagent {
+                key: key.into(),
+                update: SubagentUpdate::Started {
+                    title: Some(key.into()),
+                    model: None,
+                },
+            })
+            .unwrap();
+            tx.send(DriverEvent::Subagent {
+                key: key.into(),
+                update: SubagentUpdate::Prompt("Review it".into()),
+            })
+            .unwrap();
+        }
+        tx.send(ended(StopReason::EndTurn)).unwrap();
+        h.until_turn_ends(&id).await;
+        let snapshot = h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+        let summary = snapshot
+            .threads
+            .into_iter()
+            .find(|t| t.thread_id == id)
+            .unwrap();
+        let work = summary.background;
+        assert_eq!(
+            work.iter().map(|w| w.task_id.as_str()).collect::<Vec<_>>(),
+            ["one", "two"]
+        );
+        assert!(
+            work.iter()
+                .all(|w| w.holds() && !w.awaited && w.label.as_ref() == Some(&w.task_id))
+        );
+        assert_eq!(h.store.runs(&id).unwrap().len(), 1);
+        let first = work[0].child_thread_id.clone().unwrap();
+        let second = work[1].child_thread_id.clone().unwrap();
+        tx.send(DriverEvent::subagent("one", ended(StopReason::Failed)))
+            .unwrap();
+        h.until_row(&first, DelegationStatus::Failed).await;
+        assert_eq!(h.store.thread(&id).unwrap().background, work[1..]);
+        assert_eq!(
+            h.store.runs(&first).unwrap()[0].stop_reason,
+            Some(StopReason::Failed)
+        );
+        h.cancel(&id).await;
+        h.until_row(&second, DelegationStatus::Cancelled).await;
+        assert!(h.store.thread(&id).unwrap().background.is_empty());
+        assert_eq!(
+            h.store.runs(&second).unwrap()[0].stop_reason,
+            Some(StopReason::Cancelled)
+        );
+        h.cancel(&id).await;
+        assert_eq!(h.store.runs(&id).unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn idle_stop_reaches_claude_when_only_an_unlisted_cron_can_be_running() {
+    let mut h = harness_for(AgentKind::Claude).await;
+    let id = h.thread.clone();
+    h.send(&id, "cron").await;
+    h.until_turn_ends(&id).await;
+    assert!(h.store.thread(&id).unwrap().background.is_empty());
+    h.cancel(&id).await;
+    h.send(&id, "again").await;
+    h.until_turn_ends(&id).await;
+    assert!(
+        h.log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|cmd| matches!(cmd, DriverCommand::Interrupt))
+    );
+    assert_eq!(h.store.runs(&id).unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn detached_delegations_report_failure_and_idle_stop_cancels_the_remaining_child() {
+    use s1_daemon::mcp::{Capability, tools};
+    use s1_protocol::ids::TaskId;
+    use s1_protocol::task::CompletionDelivery;
+    use serde_json::json;
+
+    let mut h = harness().await;
+    h.engine.refresh_agents().await;
+    s1_daemon::mcp::wake::spawn(h.engine.clone());
+    let parent = h.thread.clone();
+    h.send(&parent, "manual").await;
+    let parent_driver = h.next_driver().await;
+    let (scope, _) =
+        h.engine
+            .mcp()
+            .registry
+            .issue(&parent, "nat", false, [Capability::Orchestration].into());
+    let engine = h.engine.clone();
+    let cx = tools::Context::new(&engine, &scope);
+    let mut launch = async |title: &str| {
+        let args = json!({"mode":"async","task":"hold-child","title":title});
+        let started = tools::call(
+            &cx,
+            tools::ToolName::DelegateTask,
+            args.as_object().unwrap().clone(),
+        )
+        .await
+        .unwrap();
+        let child = ThreadId::from_raw(started["childThreadId"].as_str().unwrap());
+        let task = TaskId::from_raw(started["taskId"].as_str().unwrap());
+        (child, task, h.next_driver().await)
+    };
+    let (failed, failed_task, failed_driver) = launch("Build").await;
+    let (held, held_task, _held_driver) = launch("Review").await;
+    parent_driver.send(ended(StopReason::EndTurn)).unwrap();
+    h.until_turn_ends(&parent).await;
+    let work = h.store.thread(&parent).unwrap().background;
+    assert_eq!(work.len(), 2);
+    for (entry, task, child, title) in [
+        (&work[0], &failed_task, &failed, "Build"),
+        (&work[1], &held_task, &held, "Review"),
+    ] {
+        assert_eq!(entry.task_id, task.as_str());
+        assert_eq!(entry.child_thread_id.as_ref(), Some(child));
+        assert_eq!(entry.label.as_deref(), Some(title));
+        assert!(entry.holds() && !entry.awaited && entry.started_at.is_some());
+    }
+
+    failed_driver.send(ended(StopReason::Failed)).unwrap();
+    h.until_turn_ends(&parent).await;
+    assert_eq!(
+        h.store.task(&failed_task).unwrap().unwrap().status,
+        DelegationStatus::Failed
+    );
+    assert_eq!(
+        h.store.thread(&parent).unwrap().background,
+        work[1..],
+        "{:?}",
+        h.log.lock().unwrap()
+    );
+    assert!(h.log.lock().unwrap().iter().any(|cmd| matches!(cmd, DriverCommand::Prompt{text,..} if text.contains(failed_task.as_str()) && text.contains("[failed]"))));
+    let mut changes = h.engine.notices().subscribe();
+    h.cancel(&parent).await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !h.store.thread(&parent).unwrap().background.is_empty()
+            || h.store
+                .runs(&held)
+                .unwrap()
+                .last()
+                .unwrap()
+                .ended_at
+                .is_none()
+        {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        h.store.runs(&held).unwrap()[0].stop_reason,
+        Some(StopReason::Cancelled)
+    );
+    let stopped = h.store.task(&held_task).unwrap().unwrap();
+    assert_eq!(stopped.status, DelegationStatus::Cancelled);
+    assert_eq!(
+        stopped.completion_delivery,
+        Some(CompletionDelivery::Disposed)
     );
 }

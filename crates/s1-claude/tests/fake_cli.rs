@@ -1,28 +1,19 @@
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
 use s1_claude::ClaudeProvider;
 use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, Question, QuestionOption};
 use s1_protocol::permission::{Decision, PermissionMode};
-use s1_provider::shell_env::inherited;
-use s1_provider::testing::{Lifelines, install_script, next, shutdown, turn_ended, until};
+use s1_provider::testing::{Lifelines, next, shutdown, turn_ended, until};
 use s1_provider::{
     ApprovalRequest, DriverCommand, DriverEvent, Provider, SessionConfig, SubagentUpdate,
 };
 use serde_json::Value;
 
-const FAKE_CLAUDE: &str = include_str!("support/fake_cli.py");
-
-static PROGRAM: LazyLock<PathBuf> = LazyLock::new(|| {
-    install_script(
-        Path::new(env!("CARGO_TARGET_TMPDIR")),
-        "fake-claude",
-        FAKE_CLAUDE,
-    )
-});
+#[path = "support/config.rs"]
+mod config;
 
 struct Harness {
     dir: tempfile::TempDir,
@@ -47,20 +38,12 @@ impl Harness {
     }
 
     fn config(&self, resume: Option<&str>) -> SessionConfig {
-        let mut env = inherited();
-        env.insert("FAKE_CLAUDE_LOG".into(), self.logs.display().to_string());
-        env.insert(
-            "FAKE_CLAUDE_LIFELINE".into(),
-            self.dir.path().join("groups").display().to_string(),
-        );
-        env.insert("CLAUDECODE".into(), "1".into());
-        env.remove("MCP_CONNECTION_NONBLOCKING");
-        SessionConfig {
-            env,
-            resume: resume.map(str::to_owned),
-            title: Some("Fake thread".into()),
-            ..SessionConfig::new("thread-1", &self.work, PROGRAM.display().to_string())
-        }
+        config::config(
+            &self.work,
+            &self.logs,
+            &self.dir.path().join("groups"),
+            resume,
+        )
     }
 
     fn gate(&self, config: &mut SessionConfig) -> Lifelines {
@@ -145,7 +128,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     assert_eq!(init["type"], "control_request");
     assert_eq!(
         init["request"],
-        serde_json::json!({"subtype": "initialize", "title": "Fake thread", "promptSuggestions": false})
+        serde_json::json!({"subtype": "initialize", "title": "Fake thread", "promptSuggestions": false, "hooks":{"Stop":[{"hookCallbackIds":["s1-stop"]}]}})
     );
 
     handle.send(DriverCommand::prompt("hello"));
@@ -525,6 +508,36 @@ async fn background_agent_mirrors_into_a_subagent_that_outlives_the_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn claude_waking_after_a_background_agent_opens_its_own_turn() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .expect("start");
+    assert!(matches!(next(&mut handle).await, DriverEvent::Ready { .. }));
+    handle.send(DriverCommand::prompt("delegate"));
+    until(&mut handle, turn_ended).await;
+    until(&mut handle, child_ended).await;
+    let wake = until(&mut handle, turn_ended).await;
+    assert!(
+        matches!(wake.first(), Some(DriverEvent::WakeStarted)),
+        "{wake:?}"
+    );
+    assert!(wake.iter().any(|e| matches!(
+        e,
+        DriverEvent::TextDone { channel: DeltaChannel::Message, text: Some(t), .. } if t == "Child said pong"
+    )), "{wake:?}");
+    assert!(matches!(
+        wake.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+    shutdown(handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_subagent_tool_approval_is_asked_in_the_child_and_its_reply_closes_the_child() {
     let harness = Harness::new();
     let mut handle = ClaudeProvider::new()
@@ -652,4 +665,129 @@ async fn service_tier_is_applied_on_launch_and_cleared_on_resume() {
             .contains(&serde_json::json!(format!("--resume={native_id}")))
     );
     shutdown(handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scheduled_wakeup_clears_on_idle_stop_and_on_a_cli_wake() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .unwrap();
+    for prompt in ["schedule", "schedule-and-fire"] {
+        handle.send(DriverCommand::prompt(prompt));
+        let events = until(&mut handle, turn_ended).await;
+        assert!(events.iter().any(|event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.iter().any(|task| task.task_id == "claude-scheduled-wakeup"))), "{events:?}");
+        if prompt == "schedule" {
+            handle.send(DriverCommand::Interrupt);
+        }
+        until(
+            &mut handle,
+            |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
+        )
+        .await;
+    }
+    let wake = until(&mut handle, turn_ended).await;
+    assert!(
+        wake.iter()
+            .any(|event| matches!(event, DriverEvent::WakeStarted))
+    );
+    assert_eq!(harness.log("spawns.jsonl").len(), 2);
+    shutdown(handle).await;
+}
+
+#[tokio::test]
+async fn bash_notifications_and_bare_monitor_wakes_each_accept_one_steer() {
+    for prompt in ["wake-bash", "wake-monitor"] {
+        let harness = Harness::new();
+        let mut handle = ClaudeProvider::new()
+            .start(harness.config(None))
+            .await
+            .unwrap();
+        handle.send(DriverCommand::prompt(prompt));
+        until(&mut handle, turn_ended).await;
+        let opened = until(&mut handle, |event| {
+            matches!(event, DriverEvent::WakeStarted)
+        })
+        .await;
+        let cleared = opened
+            .iter()
+            .any(|event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()));
+        assert_eq!(cleared, prompt == "wake-bash");
+        handle.send(DriverCommand::prompt("follow the log"));
+        let wake = until(&mut handle, turn_ended).await;
+        assert!(wake.iter().any(|event| matches!(event, DriverEvent::TextDone { text: Some(text), .. } if text == "steer received")), "{wake:?}");
+        assert!(!wake.iter().any(|event| matches!(
+            event,
+            DriverEvent::WakeStarted | DriverEvent::SteerRejected { .. }
+        )));
+        handle.send(DriverCommand::prompt("hello"));
+        let next = until(&mut handle, turn_ended).await;
+        assert!(next.iter().any(|event| matches!(event, DriverEvent::TextDone { text: Some(text), .. } if text == "Hello")));
+        let input = harness.log("stdin.jsonl");
+        let steer: Vec<_> = input
+            .iter()
+            .filter(|frame| frame["message"]["content"] == "follow the log")
+            .collect();
+        assert_eq!(steer.len(), 1);
+        assert_eq!(steer[0]["priority"], "next");
+        shutdown(handle).await;
+    }
+}
+
+#[tokio::test]
+async fn idle_stop_releases_each_pinned_cli_and_a_second_stop_is_harmless() {
+    for kind in ["bash", "timer", "monitor", "agent", "cron"] {
+        let harness = Harness::new();
+        let mut config = harness.config(None);
+        let gate = harness.gate(&mut config);
+        let mut handle = ClaudeProvider::new().start(config).await.unwrap();
+        handle.send(DriverCommand::prompt(format!("hold-{kind}")));
+        until(&mut handle, turn_ended).await;
+        let blocked = gate.next().await;
+        handle.send(DriverCommand::Interrupt);
+        handle.send(DriverCommand::Interrupt);
+        handle.send(DriverCommand::prompt("hello"));
+        let events = until(&mut handle, turn_ended).await;
+        assert!(
+            matches!(
+                events.last(),
+                Some(DriverEvent::TurnEnded {
+                    stop: StopReason::EndTurn,
+                    ..
+                })
+            ),
+            "{events:?}"
+        );
+        match kind {
+            "cron" => assert!(!events.iter().any(|e| matches!(e, DriverEvent::BackgroundTasks(_)))),
+            "agent" => assert!(events.iter().any(|e| matches!(e, DriverEvent::Subagent {update:SubagentUpdate::Event(child),..} if matches!(**child, DriverEvent::TurnEnded { stop:StopReason::Cancelled,.. })))),
+            _ => assert!(events.iter().any(|e| matches!(e, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()))),
+        }
+        assert_eq!(harness.log("spawns.jsonl").len(), 2, "{kind}");
+        drop(blocked);
+        shutdown(handle).await;
+    }
+}
+
+#[tokio::test]
+async fn unexpected_cli_exit_preserves_each_hold_for_daemon_recovery() {
+    for kind in ["bash", "timer", "monitor", "agent", "wakeup", "cron"] {
+        let harness = Harness::new();
+        let mut config = harness.config(None);
+        let gate = harness.gate(&mut config);
+        config
+            .env
+            .insert("FAKE_CLAUDE_EXIT_ON_RELEASE".into(), "1".into());
+        let mut handle = ClaudeProvider::new().start(config).await.unwrap();
+        handle.send(DriverCommand::prompt(format!("hold-{kind}")));
+        until(&mut handle, turn_ended).await;
+        drop(gate.next().await);
+        let lost = until(&mut handle, |e| matches!(e, DriverEvent::Exited { .. })).await;
+        assert!(
+            !lost.iter().any(|e| child_ended(e)
+                || matches!(e, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty())),
+            "{kind}: {lost:?}"
+        );
+    }
 }

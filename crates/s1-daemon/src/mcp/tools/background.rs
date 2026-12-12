@@ -55,6 +55,7 @@ pub fn background_wait(
     if matched.is_empty() && args.waiting {
         return Err(ToolError::invalid(UNMATCHED));
     }
+    cx.engine.publish_background(&thread.thread_id);
     cx.engine.notices().status_changed();
     Ok(BackgroundWaitResult {
         unmatched: requested

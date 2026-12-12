@@ -5,6 +5,7 @@ import arrowDown from "../../assets/icons/arrow-down.svg";
 import arrowLeft from "../../assets/icons/arrow-left.svg";
 import arrowRight from "../../assets/icons/arrow-right.svg";
 import arrowUp from "../../assets/icons/arrow-up.svg";
+import backgroundWaiting from "../../assets/icons/background-waiting.svg";
 import bell from "../../assets/icons/bell.svg";
 import branch from "../../assets/icons/branch.svg";
 import chat from "../../assets/icons/chat.svg";
@@ -87,6 +88,7 @@ export const icons = {
   "arrow-left": arrowLeft,
   "arrow-right": arrowRight,
   "arrow-up": arrowUp,
+  "background-waiting": backgroundWaiting,
   bell,
   branch,
   chat,

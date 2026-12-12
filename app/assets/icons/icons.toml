@@ -365,6 +365,11 @@ meaning = "进行中"
 family = "status"
 
 [[icon]]
+name = "background-waiting"
+meaning = "等待后台工作"
+family = "status"
+
+[[icon]]
 name = "web"
 meaning = "网页搜索"
 family = "action"

@@ -36,6 +36,7 @@ use tokio::time::Instant;
 
 use crate::agent::launcher::Launcher;
 use crate::rpc::hub::Hub;
+use crate::store::background::{BackgroundNote, LossCause, RestartTurn, maintenance_command};
 use crate::store::{ContextTransfer, NewThread, PermissionStatus, QueuedMessage, Store};
 use crate::sync::LockExt;
 
@@ -296,6 +297,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         rx,
         conn: None,
         turn: None,
+        background_note: None,
         provider_work: None,
         stream: None,
         ended_text: HashMap::new(),
@@ -315,7 +317,6 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         rejected: Vec::new(),
         steered_wakes: Vec::new(),
         subagents: HashMap::new(),
-        working_subagents: HashSet::new(),
         proxy: None,
         mirroring: false,
         last_message: None,
@@ -334,6 +335,8 @@ struct Conn {
 
 struct Tool {
     item_id: ItemId,
+    turn_id: TurnId,
+    background: bool,
     created_at: i64,
     status: ItemStatus,
     body: ItemBody,
@@ -359,6 +362,7 @@ struct Runtime {
     rx: mpsc::UnboundedReceiver<Command>,
     conn: Option<Conn>,
     turn: Option<TurnId>,
+    background_note: Option<BackgroundNote>,
     provider_work: Option<crate::agent::maintenance::Work>,
     stream: Option<Stream>,
     ended_text: HashMap<String, Item>,
@@ -378,7 +382,6 @@ struct Runtime {
     rejected: Vec<RejectedSteer>,
     steered_wakes: Vec<String>,
     subagents: HashMap<String, ThreadId>,
-    working_subagents: HashSet<String>,
     proxy: Option<mpsc::UnboundedSender<DriverCommand>>,
     mirroring: bool,
     last_message: Option<String>,
@@ -391,6 +394,7 @@ struct RejectedSteer {
 }
 
 enum Next {
+    Restart(RestartTurn),
     Queued(Box<QueuedMessage>),
     Rejected(RejectedSteer),
 }
@@ -411,7 +415,7 @@ impl Runtime {
                 command = self.rx.recv() => match command {
                     None => break,
                     Some(Command::Shutdown { reply }) => {
-                        self.shutdown();
+                        self.shutdown(LossCause::Restart);
                         let _ = reply.send(());
                         break;
                     }
@@ -458,10 +462,10 @@ impl Runtime {
         }
     }
 
-    fn announce_turn(&self, turn_id: &TurnId, at: Timestamp) {
+    fn announce_turn(&self, turn_id: &TurnId, trigger: TurnTrigger, at: Timestamp) {
         self.emit(ThreadEvent::TurnStarted {
             turn_id: turn_id.clone(),
-            trigger: TurnTrigger::User,
+            trigger,
             at,
         });
     }
@@ -526,7 +530,7 @@ impl Runtime {
                     .as_ref()
                     .is_some_and(|conn| instances.contains(&conn.agent_id))
                 {
-                    self.shutdown();
+                    self.shutdown(LossCause::Exit);
                 }
                 let _ = reply.send(Ok(()));
             }
@@ -534,7 +538,7 @@ impl Runtime {
                 if self.turn.is_some() {
                     self.reload_pending = true;
                 } else {
-                    self.drop_conn();
+                    self.drop_conn(Some(LossCause::Exit));
                 }
             }
             Command::Cancel => self.cancel(),
@@ -590,6 +594,30 @@ impl Runtime {
 
     fn cancel(&mut self) {
         if self.turn.is_none() {
+            match self.store().thread(&self.thread_id) {
+                Ok(thread)
+                    if !thread.background.is_empty()
+                        || self
+                            .conn
+                            .as_ref()
+                            .and_then(|conn| self.shared.launcher.spec(&conn.agent_id))
+                            .is_some_and(|spec| spec.kind == s1_protocol::AgentKind::Claude) =>
+                {
+                    self.driver(DriverCommand::Interrupt);
+                    if thread.background.iter().any(|task| {
+                        self.shared
+                            .mcp
+                            .rosters
+                            .native_running(&self.thread_id, &task.task_id)
+                    }) {
+                        self.drop_conn(None);
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(thread = %self.thread_id, %error, "background stop failed")
+                }
+            }
             return;
         }
         self.interrupting = true;
@@ -602,13 +630,13 @@ impl Runtime {
         if self.turn.is_some() || self.store().queue_len(&self.thread_id)? > 0 {
             return Err(RpcError::new(ErrorCode::ThreadBusy));
         }
-        let thread = self.store().update_thread(patch, now_ms())?;
+        self.store().update_thread(patch, now_ms())?;
         self.reset_driver();
-        Ok(thread)
+        Ok(self.store().thread(&self.thread_id)?)
     }
 
     fn reset_driver(&mut self) {
-        self.drop_conn();
+        self.drop_conn(None);
         self.session_allow.clear();
     }
 
@@ -629,26 +657,35 @@ impl Runtime {
         }
     }
 
-    fn drop_conn(&mut self) {
+    fn drop_conn(&mut self, cause: Option<LossCause>) {
         let had_session = if let Some(conn) = self.conn.take() {
             let _ = conn.commands.send(DriverCommand::Shutdown);
             true
         } else {
             false
         };
-        self.shared.mcp.rosters.close(&self.thread_id);
+        self.end_subagents();
+        self.retain_commands(&[]);
+        if let Some(cause) = cause {
+            self.release_background(cause);
+        } else {
+            self.shared.mcp.rosters.close(&self.thread_id);
+            self.publish_background();
+        }
         if had_session {
             self.request_checkout_cleanup();
         }
         self.forget_kind_allows();
     }
 
-    fn shutdown(&mut self) {
+    fn shutdown(&mut self, cause: LossCause) {
         if self.turn.is_some() {
             self.driver(DriverCommand::Interrupt);
+        }
+        self.drop_conn(Some(cause));
+        if self.turn.is_some() {
             self.end_turn(StopReason::Cancelled, None, Usage::default());
         }
-        self.drop_conn();
     }
 }
 

@@ -71,11 +71,22 @@ impl Store {
         trigger: TurnTrigger,
         at: Timestamp,
     ) -> StoreResult<()> {
-        self.conn.locked().execute(
-            "INSERT INTO turns (turn_id, thread_id, trigger, started_at, agent_id, model_id)
+        Self::insert_turn(&self.conn.locked(), thread, turn, trigger, at, 0)
+    }
+
+    pub(super) fn insert_turn(
+        conn: &Connection,
+        thread: &ThreadId,
+        turn: &TurnId,
+        trigger: TurnTrigger,
+        at: Timestamp,
+        restart_losses: u32,
+    ) -> StoreResult<()> {
+        conn.execute(
+            "INSERT INTO turns (turn_id, thread_id, trigger, started_at, agent_id, model_id, restart_losses)
              VALUES (?1, ?2, ?3, ?4, (SELECT agent_id FROM threads WHERE thread_id = ?2),
-                     (SELECT model_id FROM threads WHERE thread_id = ?2))",
-            params![turn.as_str(), thread.as_str(), trigger.as_str(), at],
+                     (SELECT model_id FROM threads WHERE thread_id = ?2), ?5)",
+            params![turn.as_str(), thread.as_str(), trigger.as_str(), at, restart_losses],
         )?;
         Ok(())
     }

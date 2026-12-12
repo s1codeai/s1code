@@ -310,6 +310,9 @@ impl Engine {
     }
 
     pub fn interrupt(&self, thread: &ThreadId) {
+        if let Err(error) = self.store().request_stop(thread) {
+            tracing::error!(%thread, %error, "stop request save failed");
+        }
         self.runtime(thread).send(Command::Cancel);
     }
 
@@ -361,7 +364,7 @@ impl Engine {
     pub fn resume_recovered_work(&self) -> Result<(), RpcError> {
         self.resume_checkpoints()?;
         for thread in self.store().threads()? {
-            if self.store().queue_len(&thread.thread_id)? > 0 {
+            if self.store().pending_turn(&thread.thread_id)?.is_some() {
                 self.runtime(&thread.thread_id).send(Command::Wake);
             }
         }

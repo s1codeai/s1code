@@ -204,6 +204,12 @@ test("only running subagents count as active", () => {
   expect(subagentActive({ kind: "generic", tool: "subAgent", action: "delegate", status: "completed" } as ItemView)).toBe(false);
 });
 
+test("a restart continuation is a localized system step", () => {
+  const item = { kind: "system", systemCode: "restartContinuation" } as ItemView;
+  withLocale("en", () => expect(describeItem(item, undefined).verb).toBe("Resumed after the daemon restarted"));
+  withLocale("zh-CN", () => expect(describeItem(item, undefined).verb).toBe("守护进程重启后已继续对话"));
+});
+
 test("system failures disclose persisted detail in both locales", () => {
   const item = {
     kind: "system", systemCode: "agentError", systemDetail: "Connection closed mid-response",

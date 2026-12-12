@@ -66,6 +66,78 @@ impl BackgroundKind {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundWork {
+    pub task_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<crate::ids::ItemId>,
+    pub kind: BackgroundKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_thread_id: Option<crate::ids::ThreadId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request_number: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<crate::model::Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_at: Option<crate::model::Timestamp>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub awaited: bool,
+}
+
+impl BackgroundWork {
+    pub fn subagent(
+        task_id: String,
+        child: Option<crate::ids::ThreadId>,
+        title: String,
+        started_at: crate::model::Timestamp,
+    ) -> Self {
+        Self {
+            task_id,
+            item_id: None,
+            kind: BackgroundKind::Subagent,
+            label: (!title.trim().is_empty()).then_some(title),
+            command: None,
+            progress: None,
+            child_thread_id: child,
+            pull_request_number: None,
+            started_at: Some(started_at),
+            scheduled_at: None,
+            awaited: false,
+        }
+    }
+
+    pub fn holds(&self) -> bool {
+        self.awaited || self.kind.always_holds()
+    }
+}
+
+impl crate::model::ThreadSummary {
+    pub fn pending_background(&self, active: bool) -> Vec<BackgroundWork> {
+        if active {
+            return Vec::new();
+        }
+        let mut work = self.background.clone();
+        for watch in self
+            .pull_requests
+            .iter()
+            .filter_map(crate::pull_request::ThreadPullRequestLink::watch_task)
+        {
+            if let Some(task) = work.iter_mut().find(|task| task.task_id == watch.task_id) {
+                *task = watch;
+            } else {
+                work.push(watch);
+            }
+        }
+        work
+    }
+}
+
 string_enum! {
     pub enum TransferKind {
         Fork => "fork",
