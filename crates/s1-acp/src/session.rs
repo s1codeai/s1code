@@ -8,7 +8,7 @@ use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::shell::is_compact_command;
 use s1_protocol::task::BackgroundKind;
 use s1_provider::BackgroundTask;
-use s1_provider::json::{non_blank, owned_text_of};
+use s1_provider::json::non_blank;
 use s1_provider::process::AgentChild;
 use s1_provider::process::agent_command;
 use s1_provider::{
@@ -606,17 +606,17 @@ where
         if !pending_call(tool) {
             return None;
         }
+        let command = crate::normalize::command(tool);
         Some(BackgroundTask {
             task_id: id.to_owned(),
+            tool_key: command.map(|_| id.to_owned()),
             kind: BackgroundKind::Command,
             description: tool
                 .get("title")
                 .and_then(Value::as_str)
                 .and_then(non_blank)
                 .map(str::to_owned),
-            command: tool
-                .get("rawInput")
-                .and_then(|input| owned_text_of(input, "command")),
+            command: command.map(str::to_owned),
             auto_awaited: true,
             scheduled_at: None,
         })

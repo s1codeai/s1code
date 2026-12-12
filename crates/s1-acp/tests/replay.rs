@@ -1074,6 +1074,27 @@ async fn assert_detached_call_lifecycle(profile: AcpProfile, can_close: bool) {
         && tasks.iter().all(|t| t.kind == BackgroundKind::Command && t.auto_awaited
             && t.description.as_deref() == Some("Check") && t.command.as_deref() == Some("make"))))
     );
+    agent
+        .write(
+            &json!({"method":"session/update","params":{"sessionId":"s1","update":{
+        "sessionUpdate":"tool_call_update","toolCallId":"b","kind":"execute",
+        "content":[{"type":"content","content":{"type":"text","text":"ready"}}]}}}),
+        )
+        .await;
+    let updates = until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::Tool {key,..} if key == "b"),
+    )
+    .await;
+    assert!(
+        updates
+            .iter()
+            .any(|event| matches!(event, DriverEvent::Tool {
+        body:s1_protocol::item::ItemBody::ExecCommand {command, output,..},
+        status:s1_protocol::item::ItemStatus::Running, ..
+    } if command == "make" && output.head == "ready")),
+        "{updates:?}"
+    );
     handle.send(DriverCommand::prompt("Continue while both checks run"));
     let follow = agent.read().await;
     assert_eq!(follow["method"], "session/prompt");

@@ -185,6 +185,7 @@ view_from!(DelegationResult => DelegationResultView { status, preview, completed
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct BackgroundWorkView {
     pub task_id: String,
+    pub item_id: Option<String>,
     pub kind: BackgroundKind,
     pub label: Option<String>,
     pub command: Option<String>,
@@ -201,6 +202,7 @@ impl From<s1_protocol::task::BackgroundWork> for BackgroundWorkView {
         Self {
             holds: work.holds(),
             task_id: work.task_id,
+            item_id: work.item_id.map(s1_protocol::ids::ItemId::into_string),
             kind: work.kind.into(),
             label: work.label,
             command: work.command,
@@ -379,5 +381,21 @@ pub fn approval(env_id: &str, p: &PendingPermission) -> ApprovalView {
         offers_session: p.scope.is_some(),
         scope_label: p.scope.as_ref().and_then(|s| s.label.clone()),
         created_at: p.created_at as f64,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_command_keeps_the_transcript_id_separate_from_the_task() {
+        let work = serde_json::from_value::<s1_protocol::task::BackgroundWork>(serde_json::json!({
+            "task_id":"shell-1","kind":"command","item_id":"item-2"
+        }))
+        .unwrap();
+        let view = BackgroundWorkView::from(work);
+        assert_eq!(view.task_id, "shell-1");
+        assert_eq!(view.item_id.as_deref(), Some("item-2"));
     }
 }

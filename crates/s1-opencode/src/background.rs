@@ -9,6 +9,9 @@ use serde_json::Value;
 
 use crate::http::{Client, location_query, read_location};
 
+mod output;
+pub(super) use output::ShellRead;
+
 #[derive(Clone, PartialEq, Eq)]
 enum Target {
     Shell,
@@ -23,6 +26,7 @@ struct Running {
     owner: String,
     target: Target,
     inventory_only: bool,
+    output: output::ShellOutput,
 }
 
 #[derive(Default)]
@@ -47,11 +51,16 @@ impl Background {
         {
             return;
         }
+        let previous = self.tasks.remove(id);
         let task = BackgroundTask {
             task_id: id.to_owned(),
+            tool_key: previous
+                .as_ref()
+                .and_then(|job| job.task.tool_key.clone())
+                .or_else(|| (target == Target::Shell).then(|| id.to_owned())),
             kind,
             description: label,
-            command,
+            command: command.or_else(|| previous.as_ref()?.task.command.clone()),
             auto_awaited: false,
             scheduled_at: None,
         };
@@ -62,6 +71,7 @@ impl Background {
                 owner: owner.to_owned(),
                 target,
                 inventory_only: false,
+                output: previous.map(|job| job.output).unwrap_or_default(),
             },
         );
     }
@@ -73,7 +83,7 @@ impl Background {
             self.tasks.remove(id);
             return;
         }
-        if matches!(name, "subagent" | "task") || self.tasks.contains_key(id) {
+        if matches!(name, "subagent" | "task") || (name != "shell" && self.tasks.contains_key(id)) {
             if event == "session.tool.success" && meta["status"] != "running" {
                 self.tasks.remove(id);
                 return;
@@ -122,6 +132,9 @@ impl Background {
                 command,
                 Target::Shell,
             );
+            if let Some(job) = self.tasks.get_mut(shell) {
+                job.task.tool_key = Some(id.to_owned());
+            }
         }
         if name == "experimental_image_generate"
             && let Some(job) = str_of(meta, "jobID")
@@ -338,6 +351,7 @@ impl Background {
         root: &str,
         children: &HashSet<String>,
         root_stopped: bool,
+        events: &EventSink,
     ) {
         if self
             .tasks
@@ -347,7 +361,10 @@ impl Background {
             self.recover(client, root, cwd, children).await;
         }
         let mut stopped_children = HashSet::new();
-        for (id, running) in self.tasks.clone() {
+        for (id, mut running) in self.tasks.clone() {
+            if running.target == Target::Shell {
+                running.refresh(client, cwd).await;
+            }
             let (method, path) = match &running.target {
                 Target::Shell => (
                     Method::DELETE,
@@ -362,6 +379,9 @@ impl Background {
                     || status == StatusCode::NOT_FOUND && !matches!(running.target, Target::Job(_)))
             {
                 self.tasks.remove(&id);
+                if running.target == Target::Shell {
+                    running.emit(events, s1_protocol::item::ItemStatus::Cancelled, None);
+                }
                 if let Target::Child(child) = running.target {
                     stopped_children.insert(child);
                 }

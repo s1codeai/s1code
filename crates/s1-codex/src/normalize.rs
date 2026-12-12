@@ -153,6 +153,7 @@ impl Items {
             .filter(|(_, turn, _)| finished.contains(*turn))
             .map(|(id, _, command)| BackgroundTask {
                 task_id: id.to_owned(),
+                tool_key: Some(id.to_owned()),
                 kind: BackgroundKind::Command,
                 description: command.description.clone(),
                 command: s1_provider::json::non_blank(&command.command).map(str::to_owned),
@@ -491,7 +492,12 @@ impl Items {
                 command.process_id = Some(pid.to_owned());
             }
             if let Some(output) = str_of(item, "aggregatedOutput") {
-                command.final_output = Some(output.to_owned());
+                if tool.status.is_terminal() {
+                    command.final_output = Some(output.to_owned());
+                } else if !output.is_empty() {
+                    command.output = HeadTail::default();
+                    command.output.push_str(output);
+                }
             }
         }
         self.emit(item_id, true, out);
@@ -502,14 +508,13 @@ impl Items {
         else {
             return;
         };
-        let tool = self.tools.entry(item_id.to_owned()).or_insert_with(|| {
-            Tool::new(
-                turn_id,
-                Kind::Command(Box::default()),
-                vec![item_id.to_owned()],
-            )
-        });
-        if let Kind::Command(command) = &mut tool.kind {
+        let Some(tool) = self.tools.get_mut(item_id) else {
+            return;
+        };
+        if let Kind::Command(command) = &mut tool.kind
+            && tool.turn_id == turn_id
+            && !tool.status.is_terminal()
+        {
             command.output.push_str(delta);
             self.emit(item_id, false, out);
         }

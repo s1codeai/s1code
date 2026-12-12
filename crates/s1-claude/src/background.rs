@@ -85,6 +85,7 @@ impl Roster {
         if self.scheduled_for.is_some() {
             tasks.push(BackgroundTask {
                 task_id: "claude-scheduled-wakeup".into(),
+                tool_key: None,
                 kind: BackgroundKind::BackgroundTask,
                 description: None,
                 command: None,
@@ -174,10 +175,12 @@ impl Roster {
                 let earlier = previous.iter().find(|task| task.task_id == task_id);
                 let tool = self.task_tools.get(&task_id).cloned();
                 let kind = self.kind_of(&task_id, tool.as_deref());
-                let command = earlier
-                    .and_then(|task| task.command.clone())
-                    .or_else(|| tool.and_then(|tool| self.commands.get(&tool).cloned()));
+                let command = earlier.and_then(|task| task.command.clone()).or_else(|| {
+                    tool.as_ref()
+                        .and_then(|tool| self.commands.get(tool).cloned())
+                });
                 Some(BackgroundTask {
+                    tool_key: tool.filter(|_| kind == BackgroundKind::Command),
                     kind,
                     description: owned_text_of(entry, "description")
                         .or_else(|| earlier.and_then(|task| task.description.clone())),
@@ -213,6 +216,7 @@ impl Roster {
         let auto_awaited = auto_awaited(kind, command.as_deref(), earlier.map(|i| &self.tasks[i]));
         let task = BackgroundTask {
             task_id,
+            tool_key: tool.filter(|_| kind == BackgroundKind::Command),
             kind,
             description: owned_text_of(frame, "description"),
             command,

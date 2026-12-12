@@ -77,6 +77,40 @@ pub struct ToolTrack {
     pub live: Option<HeadTail>,
 }
 
+impl ToolTrack {
+    pub fn event(
+        &self,
+        key: &str,
+        cwd: &Path,
+        status: ItemStatus,
+        outcome: Option<&ToolOutcome>,
+        urgent: bool,
+    ) -> DriverEvent {
+        let body = ToolView {
+            name: &self.name,
+            input: &self.input,
+            cwd,
+            creates: self.creates,
+            outcome,
+            live: self.live.as_ref(),
+            duration_ms: Some(self.started.elapsed().as_millis() as u64),
+        }
+        .body();
+        DriverEvent::Tool {
+            key: key.to_owned(),
+            status,
+            body,
+            urgent,
+        }
+    }
+
+    pub fn append(&mut self, chunk: &str) {
+        self.live
+            .get_or_insert_with(HeadTail::default)
+            .push_str(chunk);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TailRequest {
     pub tool_key: String,
@@ -523,32 +557,25 @@ impl Turn {
         let Some(track) = self.tools.get(key) else {
             return;
         };
-        let body = ToolView {
-            name: &track.name,
-            input: &track.input,
-            cwd: &self.cwd,
-            creates: track.creates,
-            outcome,
-            live: track.live.as_ref(),
-            duration_ms: Some(track.started.elapsed().as_millis() as u64),
+        out.push(track.event(key, &self.cwd, status, outcome, urgent));
+    }
+
+    pub fn detach_bash(&mut self, key: &str, confirmed: bool) -> Option<ToolTrack> {
+        let track = self.tools.get(key)?;
+        if normalized_tool_name(&track.name) != "bash"
+            || (!confirmed && track.input["run_in_background"] != true)
+        {
+            return None;
         }
-        .body();
-        out.push(DriverEvent::Tool {
-            key: key.to_owned(),
-            status,
-            body,
-            urgent,
-        });
+        self.tool_order.retain(|id| id != key);
+        self.tools.remove(key)
     }
 
     pub fn on_tail_chunk(&mut self, key: &str, chunk: &str, out: &mut Vec<DriverEvent>) {
         let Some(track) = self.tools.get_mut(key) else {
             return;
         };
-        track
-            .live
-            .get_or_insert_with(HeadTail::default)
-            .push_str(chunk);
+        track.append(chunk);
         let status = track.status;
         let mut events = Vec::new();
         self.emit_tool(key, status, None, false, &mut events);

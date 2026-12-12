@@ -256,7 +256,11 @@ async fn background_command(prompt: &str, kind: BackgroundKind, awaited: bool) {
             && task.command.as_deref() == Some("python3 job.py")),
         "unexpected roster: {tasks:?}"
     );
-    live::interrupt_job(&mut handle, &listener).await;
+    let output_key = tasks
+        .iter()
+        .find(|task| task.kind == BackgroundKind::Command)
+        .map(|task| task.tool_key.as_deref().expect("linked command"));
+    live::interrupt_job(&mut handle, &listener, output_key).await;
     shutdown(handle).await;
 }
 

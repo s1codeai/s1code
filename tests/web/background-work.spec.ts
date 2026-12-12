@@ -69,7 +69,9 @@ for (const locale of ["en", "zh-CN"] as const) {
     const dialog = page.getByTestId("background-work-dialog");
     await expect(dialog.getByTestId("dialog-title")).toHaveText(text.dialog);
     await expect(dialog.getByText("gh pr checks 105 --watch", { exact: true })).toBeVisible();
-    await expect(dialog.getByText("npm run dev", { exact: true })).toHaveCount(2);
+    await expect(dialog.getByText("npm run dev", { exact: true })).toBeVisible();
+    await expect(dialog.getByTestId("background-task-server-1-2").getByText("Server ready", { exact: true })).toBeVisible();
+    await expect(dialog.getByTestId("background-task-monitor-1-1")).not.toContainText("Server ready");
     await expect(dialog.getByText(text.waiting, { exact: true })).toHaveCount(1);
     await dialog.screenshot({ path: testInfo.outputPath("details.png") });
     await dialog.getByTestId("background-work-dialog-stop").click();
@@ -85,6 +87,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(waiting).toHaveCount(0);
     await page.getByTestId("background-work-details").click();
     await expect(page.getByTestId("background-work-dialog").getByText(locale === "en" ? "Running" : "运行中", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("background-work-dialog").getByText("Server ready", { exact: true })).toBeVisible();
     await page.getByTestId("dialog-close").click();
     await page.screenshot({ path: testInfo.outputPath("server.png") });
     await page.getByTestId("background-work-stop").click();
@@ -104,6 +107,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await page.screenshot({ path: testInfo.outputPath("subagent.png") });
     await page.getByTestId("background-work-details").click();
     const dialog = page.getByTestId("background-work-dialog");
+    await expect(dialog.getByText("Server ready")).toHaveCount(0);
     const open = dialog.getByRole("button", { name: text.subagent.open });
     await expect(open).toBeVisible();
     await open.click();

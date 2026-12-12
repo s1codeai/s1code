@@ -26,6 +26,26 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 for (const locale of ["en", "zh-CN"]) {
+  test(`background Details shows the running server output after settlement in ${locale}`, async () => {
+    const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, storage: { locale } });
+    await app.waitFor("id:agent-menu");
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.waitFor("id:picker-search");
+    await app.type("id:picker-search", "background-server");
+    await app.waitFor("id:model-background-server");
+    await app.press("id:model-background-server");
+    await closePicker(app);
+    await app.type("id:new-input", "Start the dev server");
+    await app.press("id:new-send");
+    await app.waitFor("id:background-work-details", { timeout: 15000 });
+    await app.press("id:background-work-details");
+    await app.waitFor("id:background-work-dialog >> text:Server ready");
+    await app.press("id:background-work-dialog-stop");
+    await app.waitFor("id:background-work-dialog", { state: "gone" });
+    await app.waitFor("id:background-work", { state: "gone" });
+  });
+
   test(`rich tool details in ${locale}`, async () => {
     const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 1000, storage: { locale, theme: "light" } });
     const capture = async (name: string) => {

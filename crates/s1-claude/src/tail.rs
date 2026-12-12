@@ -44,6 +44,15 @@ pub fn task_output_root(env: &Env, cwd: &Path) -> PathBuf {
 }
 
 fn locate(root: &Path, session_id: &str, task_id: &str) -> Option<PathBuf> {
+    for id in [session_id, task_id] {
+        if id.is_empty()
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        {
+            return None;
+        }
+    }
     let entries = std::fs::read_dir(root).ok()?;
     for entry in entries.flatten() {
         let candidate = entry
@@ -110,10 +119,28 @@ impl Reader {
 }
 
 pub struct TailHandle {
+    root: PathBuf,
+    session_id: String,
+    task_id: String,
     stop: Option<oneshot::Sender<()>>,
 }
 
 impl TailHandle {
+    pub fn finish(self, offset: u64) -> String {
+        let path = locate(&self.root, &self.session_id, &self.task_id);
+        self.stop();
+        let Some(path) = path else {
+            return String::new();
+        };
+        let mut reader = Reader {
+            offset,
+            ..Reader::default()
+        };
+        let mut rest = reader.read(&path);
+        rest.push_str(&reader.flush());
+        rest
+    }
+
     pub fn stop(mut self) {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
@@ -126,6 +153,12 @@ where
     F: Fn(String) + Send + 'static,
 {
     let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
+    let handle = TailHandle {
+        root: root.clone(),
+        session_id: session_id.clone(),
+        task_id: task_id.clone(),
+        stop: Some(stop_tx),
+    };
     tokio::spawn(async move {
         let mut stopped = false;
         let mut file = None;
@@ -158,9 +191,7 @@ where
             last = pause(&mut stop_rx, &mut stopped).await;
         }
     });
-    TailHandle {
-        stop: Some(stop_tx),
-    }
+    handle
 }
 
 async fn pause(stop: &mut oneshot::Receiver<()>, stopped: &mut bool) -> bool {

@@ -8,7 +8,6 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use s1_provider::Env;
-use s1_provider::output::HeadTail;
 
 const PROFILES: [&str; 2] = ["antigravity-cli", "antigravity-acp"];
 const TRANSCRIPT_BYTES: u64 = 2 * 1024 * 1024;
@@ -357,32 +356,6 @@ fn content_result(output: Option<&str>) -> Option<Value> {
     output.map(|text| json!([{"type": "content", "content": {"type": "text", "text": text}}]))
 }
 
-fn exec_body(args: &Map<String, Value>, output: Option<&str>) -> ItemBody {
-    let mut exit_code = None;
-    let mut text = output.unwrap_or_default();
-    if let Some(rest) = text.strip_prefix("Command exited with code ") {
-        let digits: String = rest
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '-')
-            .collect();
-        exit_code = digits.parse().ok();
-    }
-    if let Some(at) = text.find("Command output:") {
-        text = text[at + "Command output:".len()..].trim_start_matches(['\r', '\n']);
-    }
-    let mut buffer = HeadTail::default();
-    buffer.push_str(text);
-    ItemBody::ExecCommand {
-        command: arg(args, &["CommandLine", "command", "Command"])
-            .unwrap_or_default()
-            .to_owned(),
-        cwd: arg(args, &["Cwd", "cwd"]).map(str::to_owned),
-        exit_code,
-        duration_ms: None,
-        output: buffer.to_output(),
-    }
-}
-
 fn tool_body(name: &str, args: &Map<String, Value>, output: Option<&str>) -> ItemBody {
     let path = arg(
         args,
@@ -397,7 +370,7 @@ fn tool_body(name: &str, args: &Map<String, Value>, output: Option<&str>) -> Ite
         ],
     );
     if EXEC_TOOLS.contains(&name) {
-        return exec_body(args, output);
+        return crate::normalize::exec_body(args, output);
     }
     let read_search = |action, target: Option<&str>| ItemBody::ReadSearch {
         viewed_image_path: None,

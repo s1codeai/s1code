@@ -65,6 +65,7 @@ impl BackgroundWait {
             .iter()
             .map(|task_id| BackgroundTask {
                 task_id: task_id.clone(),
+                tool_key: None,
                 kind: BackgroundKind::Command,
                 description: None,
                 command: None,

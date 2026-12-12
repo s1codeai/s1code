@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
 
-use s1_protocol::ids::ThreadId;
+use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::task::BackgroundWork;
 use s1_provider::BackgroundTask;
 
@@ -15,6 +15,7 @@ pub struct Roster {
     pub tasks: Vec<BackgroundTask>,
     pub awaited: BTreeSet<String>,
     native: BTreeMap<String, BackgroundWork>,
+    items: HashMap<String, ItemId>,
 }
 
 impl Roster {
@@ -27,6 +28,7 @@ impl Roster {
             .iter()
             .map(|task| BackgroundWork {
                 task_id: task.task_id.clone(),
+                item_id: self.items.get(&task.task_id).cloned(),
                 kind: task.kind,
                 label: task.description.clone(),
                 command: task.command.clone(),
@@ -160,6 +162,15 @@ impl Rosters {
     }
 
     pub fn replace(&self, thread: &ThreadId, tasks: Vec<BackgroundTask>) {
+        self.replace_linked(thread, tasks, HashMap::new());
+    }
+
+    pub fn replace_linked(
+        &self,
+        thread: &ThreadId,
+        tasks: Vec<BackgroundTask>,
+        items: HashMap<String, ItemId>,
+    ) {
         let mut live = self.lock();
         let roster = live.entry(thread.clone()).or_default();
         let previously_auto_awaited: BTreeSet<String> = roster
@@ -175,6 +186,7 @@ impl Rosters {
                 roster.awaited.insert(task.task_id.clone());
             }
         }
+        roster.items = items;
         roster.tasks = tasks;
     }
 
@@ -212,6 +224,7 @@ mod tests {
     fn task(id: &str, auto: bool) -> BackgroundTask {
         BackgroundTask {
             task_id: id.into(),
+            tool_key: None,
             kind: BackgroundKind::Command,
             description: None,
             command: None,

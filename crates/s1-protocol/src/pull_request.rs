@@ -170,6 +170,7 @@ impl ThreadPullRequestLink {
                 key.repository.to_ascii_lowercase(),
                 key.number
             ),
+            item_id: None,
             kind: crate::task::BackgroundKind::Monitor,
             label: None,
             command: None,

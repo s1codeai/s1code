@@ -1024,6 +1024,12 @@ async fn background_terminals_survive_settlement_and_stop_when_idle() {
         && !task.auto_awaited
         && task.description.as_deref() == Some(&task.task_id)
         && task.command.as_deref() == Some("/bin/zsh -lc 'echo hello'")));
+    until(&mut handle, |event| {
+        matches!(event, DriverEvent::Tool {
+        key, status:ItemStatus::Running, body:ItemBody::ExecCommand{output,..}, ..
+    } if key == "one" && output.head == "ready\n")
+    })
+    .await;
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(61)).await;
     tokio::time::resume();

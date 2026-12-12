@@ -126,6 +126,8 @@ async fn mount_instructions(server: &ManagedServer, session_id: &str, config: &S
 enum Input {
     Command(Option<DriverCommand>),
     Event(Option<StreamEvent>),
+    ReadShells,
+    Output(Option<Result<crate::background::ShellRead, tokio::task::JoinError>>),
 }
 
 struct Session<'a> {
@@ -219,12 +221,23 @@ impl<'a> Session<'a> {
         if resumed && !self.recover().await {
             return;
         }
+        let mut reads = tokio::task::JoinSet::new();
+        let mut ticker = tokio::time::interval(Duration::from_secs(2));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             let input = tokio::select! {
+                _ = ticker.tick(), if reads.is_empty() && self.background.has_shells() => Input::ReadShells,
+                result = reads.join_next(), if !reads.is_empty() => Input::Output(result),
                 command = commands.recv() => Input::Command(command),
                 event = stream.recv() => Input::Event(event),
             };
             match input {
+                Input::ReadShells => {
+                    self.background
+                        .read_shells(self.client, &self.policy.cwd, &mut reads)
+                }
+                Input::Output(Some(Ok(read))) => self.background.apply_output(read, &self.events),
+                Input::Output(Some(Err(_)) | None) => {}
                 Input::Command(None | Some(DriverCommand::Shutdown)) => return self.close().await,
                 Input::Command(Some(command)) => self.on_command(command).await,
                 Input::Event(None) => {
@@ -262,6 +275,7 @@ impl<'a> Session<'a> {
                 self.session_id,
                 &self.policy.children,
                 stopped,
+                &self.events,
             )
             .await;
         self.background.publish(&self.events, self.busy);
@@ -448,6 +462,16 @@ impl<'a> Session<'a> {
             Some("session.tool.progress") => self.background_tool("session.tool.progress", data),
             Some("shell.exited" | "shell.deleted") => {
                 if let Some(id) = data["id"].as_str() {
+                    self.background
+                        .finish_shell(
+                            self.client,
+                            &self.policy.cwd,
+                            &self.events,
+                            id,
+                            data,
+                            event["type"] == "shell.deleted",
+                        )
+                        .await;
                     self.background.ended(id, self.busy);
                     self.background.publish(&self.events, self.busy);
                 }
@@ -544,6 +568,9 @@ impl<'a> Session<'a> {
                     .tools
                     .remove(id)
                     .unwrap_or_else(|| ("tool".into(), Value::Null));
+                if name == "shell" && self.background.emit_running_shell(&self.events, id, data) {
+                    return;
+                }
                 let (status, output) = if kind == "session.tool.success" {
                     (
                         ItemStatus::Completed,

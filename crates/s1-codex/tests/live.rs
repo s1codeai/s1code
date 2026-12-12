@@ -149,7 +149,11 @@ async fn live_background_terminal() {
                 .as_deref()
                 .is_some_and(|cmd| cmd.contains("python3 job.py"))
     }));
-    live::interrupt_job(&mut handle, &listener).await;
+    let output_key = live::roster(&events)
+        .iter()
+        .find(|task| task.kind == BackgroundKind::Command)
+        .map(|task| task.tool_key.as_deref().expect("linked command"));
+    live::interrupt_job(&mut handle, &listener, output_key).await;
     shutdown(handle).await;
     provider.shutdown().await;
 }

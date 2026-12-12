@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import type { BackgroundKind, BackgroundWorkView } from "../../store/types";
+import type { BackgroundKind, BackgroundWorkView, ItemView } from "../../store/types";
 
 const kindOrder: Record<BackgroundKind, number> = { subagent: 0, command: 1, monitor: 2, backgroundTask: 3 };
 
@@ -50,7 +50,17 @@ export function workLabel(work: BackgroundWorkView): string | null {
 }
 
 export function workHeading(work: BackgroundWorkView): string {
+  if (work.command && (!work.label?.trim() || work.label.trim() === work.command.trim())) return nouns[work.kind]();
   return workLabel(work) ?? nouns[work.kind]();
+}
+
+export function addsToLine(work: BackgroundWorkView): boolean {
+  return !!work.childThreadId || (!!work.command && work.command.trim() !== workLabel(work));
+}
+
+export function runningOutput(work: BackgroundWorkView, item: ItemView | undefined): ItemView | undefined {
+  if (work.kind !== "command" || !item || work.itemId !== item.itemId || item.kind !== "execCommand" || item.status !== "running") return undefined;
+  return item.outputHead || item.outputTail ? item : undefined;
 }
 
 function compactLabels(work: BackgroundWorkView[]): string[] {

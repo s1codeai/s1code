@@ -24,6 +24,7 @@ pub(super) struct Turn<'a> {
     pub(super) n: u32,
     pub(super) interaction: &'a mut InteractionMode,
     pub(super) serial: u32,
+    pub(super) background_command: Option<String>,
     pub(super) active_tool: Option<(String, ItemBody)>,
     pub(super) subagent: Option<String>,
     pub(super) detached: &'a mut Vec<String>,

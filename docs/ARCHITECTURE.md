@@ -363,10 +363,12 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 两个驱动各自把 CLI 的消息归一成同一套条目：
 
-1. Claude 从助手消息里的 `tool_use` 与随后的 `tool_result` 生成条目：Bash 输出取结果的 `stdout` / `stderr`，Edit / Write 的 diff 取结果里的补丁，TodoWrite 变成计划。只流式转发顶层的文本与思考增量。
+1. Claude 从助手消息里的 `tool_use` 与随后的 `tool_result` 生成条目：前台 `Bash` 的最终输出取结果的 `stdout` / `stderr`，后台 `Bash` 从 `task_started` 对应的任务文件持续读到任务结束，Edit / Write 的 diff 取结果里的补丁，TodoWrite 变成计划。只流式转发顶层的文本与思考增量。
 2. Codex 从 `item/started`、输出增量与 `item/completed` 生成条目：命令输出边跑边追加，结束时以 `aggregatedOutput` 与退出码为准；多文件改动拆成多个条目，第二个起的条目 key 为 `<itemId>_<n>`；`/bin/zsh -lc '…'` 外壳在显示时剥掉。
 3. Shell 命令的分类（读、搜、列、删）统一用 `s1_protocol::shell::effective_words`：环境变量赋值、`time`、`nice`、`timeout`、`env` 与 `rtk` 等透明代理先剥掉（`rtk read` 视为 `cat`），所以经 `rtk` 改写的命令与原命令的分类、裁决、放行范围完全一致。
 4. 条目先以 `pending` 出现（等待审批），获批或被自动放行后提升为 `running`，结束为 `completed` / `failed`，被拒绝为 `cancelled`。
+
+后台命令通过 `BackgroundWork.item_id` 关联启动它的命令条目。回合结束后，驱动继续向原条目发送有界的输出快照，后续回合和重新订阅都沿用这个标识。`Codex` 使用 `outputDelta`，`OpenCode` 按服务端返回的字节游标读取 `shell.output`，`ACP` 使用工具调用更新里的内容。任务停止或进程退出时，尚未收到最终状态的命令记为取消。
 
 归一化后的条目只有固定的几类，且**只携带代码与数据，不携带句子**：类别与动作代码见 `crates/s1-protocol/src/item.rs` 的 `ItemBody` 与 `ActionCode`。动作代码到 `"Read"` / `"读取"` 这类文字的映射在视图层，见 FRONTEND.md §4。
 
@@ -557,6 +559,7 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 
 | 范围 | T3 | s1code | 理由 |
 | :--- | :--- | :--- | :--- |
+| 后台 `Bash` 输出 | `Claude` 只对前台命令跟读任务文件，工具返回后停止 | 后台命令也保留跟读，直到任务结束或用户停止 | 后台工作详情需要在回合结束后显示新输出 |
 | `Connect` 应用登录 | Web 与桌面外壳使用 `Clerk` 会话模板，CLI 浏览器授权经托管页转到 `Clerk` | 原生应用直接打开 `Clerk /oauth/authorize`，使用 `PKCE` 和回环回调。Web 客户端保留设备授权 | 两端共用 Rust 账号生命周期，浏览器签名和存储沿用宿主适配器 |
 | `Connect` 托管隧道上限 | 每账户默认 3 条，`T3 Chat` 付费档提高到 10 或 100，可按用户单独覆盖 | 每账户默认 10 条，保留按用户覆盖，无付费档 | s1code 没有订阅体系，开发者拍板默认给 10 条 |
 | 环境连接图 | 展示环境间的链接，使用中继发现状态 | 展示本应用到本机及保存环境的路由。待添加机器在页面打开或账号列表刷新时通过 `checkConnectEnvironment` 检查中继状态 | 客户端快照提供已保存路由的状态。s1code 的账号列表没有中继在线字段，也没有环境间链接功能 |

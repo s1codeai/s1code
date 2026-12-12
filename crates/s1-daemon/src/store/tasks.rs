@@ -333,6 +333,7 @@ mod tests {
         rosters.start_native(&owner, native.clone());
         let monitor = s1_provider::BackgroundTask {
             task_id: "monitor".into(),
+            tool_key: None,
             kind: s1_protocol::task::BackgroundKind::Monitor,
             description: Some("CI".into()),
             command: Some("tail -f log".into()),

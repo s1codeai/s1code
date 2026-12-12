@@ -334,6 +334,8 @@ struct Conn {
 
 struct Tool {
     item_id: ItemId,
+    turn_id: TurnId,
+    background: bool,
     created_at: i64,
     status: ItemStatus,
     body: ItemBody,
@@ -660,6 +662,7 @@ impl Runtime {
             false
         };
         self.end_subagents();
+        self.retain_commands(&[]);
         if let Some(cause) = cause {
             self.release_background(cause);
         } else {

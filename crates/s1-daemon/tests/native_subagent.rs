@@ -106,6 +106,7 @@ fn driver(log: Log, source: mpsc::UnboundedSender<DriverEvents>) -> DriverHandle
                     let _ = tx.send(DriverEvent::BackgroundTasks(vec![
                         s1_provider::BackgroundTask {
                             task_id: "m1".into(),
+                            tool_key: None,
                             kind: s1_protocol::task::BackgroundKind::Monitor,
                             description: Some("CI".into()),
                             command: None,
@@ -651,6 +652,108 @@ async fn a_wake_after_background_work_runs_as_its_own_turn() {
 }
 
 #[tokio::test]
+async fn background_output_updates_the_original_command_until_completion_or_stop() {
+    for stop in [false, true] {
+        let mut h = harness().await;
+        let id = h.thread.clone();
+        h.send(&id, "manual").await;
+        let driver = h.next_driver().await;
+        driver
+            .send(DriverEvent::tool(
+                "build",
+                ItemStatus::Running,
+                exec("", None),
+            ))
+            .unwrap();
+        driver
+            .send(DriverEvent::BackgroundTasks(vec![
+                s1_provider::BackgroundTask {
+                    task_id: "job".into(),
+                    tool_key: Some("build".into()),
+                    kind: s1_protocol::task::BackgroundKind::Command,
+                    description: None,
+                    command: Some("cargo test".into()),
+                    auto_awaited: false,
+                    scheduled_at: None,
+                },
+            ]))
+            .unwrap();
+        driver.send(ended(StopReason::EndTurn)).unwrap();
+        h.until_turn_ends(&id).await;
+        let original = h
+            .store
+            .timeline(&id)
+            .unwrap()
+            .into_iter()
+            .find(|item| matches!(item.body, ItemBody::ExecCommand { .. }))
+            .unwrap();
+        let summary = h.store.thread(&id).unwrap();
+        let work = s1_client_core::background::pending(
+            &summary,
+            s1_protocol::model::ThreadStatus::Completed,
+        );
+        assert_eq!(work[0].item_id.as_ref(), Some(&original.item_id));
+        driver
+            .send(DriverEvent::tool_progress("build", exec("ready", None)))
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(frame) = h.events.recv().await {
+                if let Some((thread, ThreadEvent::Item { item })) = frame.thread_event()
+                    && thread == id
+                    && item.body == exec("ready", None)
+                {
+                    assert_eq!(item.item_id, original.item_id);
+                    assert_eq!(item.turn_id, original.turn_id);
+                    assert_eq!(item.status, ItemStatus::Running);
+                    return;
+                }
+            }
+            panic!("event stream closed");
+        })
+        .await
+        .unwrap();
+        if stop {
+            h.cancel(&id).await;
+        } else {
+            driver.send(DriverEvent::WakeStarted).unwrap();
+            driver
+                .send(DriverEvent::tool(
+                    "build",
+                    ItemStatus::Completed,
+                    exec("done", Some(0)),
+                ))
+                .unwrap();
+            driver.send(DriverEvent::BackgroundTasks(vec![])).unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(frame) = h.events.recv().await {
+                if matches!(frame.env_event(), Some(EnvEvent::ThreadUpserted {thread}) if thread.thread_id == id && thread.background.is_empty()) {return;}
+            }
+            panic!("event stream closed");
+        }).await.unwrap();
+        if !stop {
+            driver.send(ended(StopReason::EndTurn)).unwrap();
+            h.until_turn_ends(&id).await;
+        }
+        driver
+            .send(DriverEvent::tool_progress("build", exec("late", None)))
+            .unwrap();
+        driver.send(DriverEvent::WakeStarted).unwrap();
+        driver.send(ended(StopReason::EndTurn)).unwrap();
+        h.until_turn_ends(&id).await;
+        let item = h.store.item(&id, &original.item_id).unwrap().unwrap();
+        assert_eq!(item.turn_id, original.turn_id);
+        if stop {
+            assert_eq!(item.body, exec("ready", None));
+            assert_eq!(item.status, ItemStatus::Cancelled);
+        } else {
+            assert_eq!(item.body, exec("done", Some(0)));
+            assert_eq!(item.status, ItemStatus::Completed);
+        }
+    }
+}
+
+#[tokio::test]
 async fn recovery_delivers_lost_background_work_only_to_the_next_provider_turn() {
     for restart in [false, true] {
         let mut h = harness().await;
@@ -689,6 +792,7 @@ async fn recovery_delivers_lost_background_work_only_to_the_next_provider_turn()
         .map(|(id, kind, label, command, auto_awaited, scheduled_at)| {
             s1_provider::BackgroundTask {
                 task_id: id.into(),
+                tool_key: None,
                 kind,
                 description: label.map(str::to_owned),
                 command: command.map(str::to_owned),

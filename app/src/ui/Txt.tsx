@@ -17,6 +17,7 @@ export type TxtProps = {
   tabular?: boolean;
   italic?: boolean;
   testID?: string;
+  onTextLayout?: (event: { lines: { text: string }[] }) => void;
 };
 
 export const breath = { animationName: "pulse", animationDuration: 2400, animationTimingFunction: "ease-in-out", animationFrameRate: 24 } as const;
@@ -59,6 +60,7 @@ export function Txt(props: TxtProps) {
     <Text
       testID={props.testID}
       style={style()}
+      onTextLayout={props.onTextLayout}
       class={classes(
         sizes[props.size ?? "ui"],
         textTone[props.tone ?? "1"],

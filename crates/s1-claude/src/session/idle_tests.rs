@@ -35,6 +35,56 @@ fn a_background_agent_holds_the_process_until_its_notification() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn background_bash_tails_its_file_after_the_tool_result_and_turn_end() {
+    use s1_protocol::item::{ItemBody, ItemStatus};
+    let (mut session, mut handle) = session();
+    let root = tempfile::tempdir().unwrap();
+    session.task_root = root.path().into();
+    session.turn = Some(Turn::new(Content::default(), &session.config.cwd));
+    session.on_message(&assistant(json!([{"type":"tool_use","name":"Bash","id":"tool","input":{"command":"make","run_in_background":true}}])));
+    session.on_message(&json!({"type":"system","subtype":"task_started","task_type":"local_bash","task_id":"build","session_id":"sid","tool_use_id":"tool","is_backgrounded":true}));
+    session.on_message(&json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool","content":"Running in background"}]},"tool_use_result":{"backgroundTaskId":"build"}}));
+    session.on_message(
+        &json!({"type":"result","subtype":"success","is_error":false,"result":"launched"}),
+    );
+    assert!(session.turn.is_none());
+    assert!(
+        std::iter::from_fn(|| handle.events.try_recv().ok())
+            .any(|event| matches!(event, DriverEvent::TurnEnded { .. }))
+    );
+    let tasks = root.path().join("project/sid/tasks");
+    std::fs::create_dir_all(&tasks).unwrap();
+    std::fs::write(tasks.join("build.output"), "ready\n").unwrap();
+    let chunk = tokio::time::timeout(Duration::from_secs(2), session.internal_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    session.on_internal(chunk);
+    assert!(matches!(handle.events.try_recv(),Ok(DriverEvent::Tool {
+        key, status: ItemStatus::Running, body:ItemBody::ExecCommand {output,..}, ..
+    }) if key == "tool" && output.head == "ready\n"));
+    std::fs::write(tasks.join("build.output"), "ready\ndone\n").unwrap();
+    session.on_message(&json!({"type":"system","subtype":"task_notification","task_id":"build","tool_use_id":"tool","status":"completed"}));
+    assert!(session.tails.is_empty());
+    assert!(matches!(
+        handle.events.try_recv(),
+        Ok(DriverEvent::Tool {
+            status: ItemStatus::Completed,
+            body:ItemBody::ExecCommand { output,.. },
+            ..
+        }) if output.head == "ready\ndone\n"
+    ));
+    assert!(
+        matches!(handle.events.try_recv(),Ok(DriverEvent::BackgroundTasks(tasks)) if tasks.is_empty())
+    );
+    session.on_internal(Internal::TailChunk {
+        tool_key: "tool".into(),
+        chunk: "late".into(),
+    });
+    assert!(handle.events.try_recv().is_err());
+}
+
 #[test]
 fn a_background_command_holds_the_process_while_it_is_listed() {
     let (mut session, _handle) = session();

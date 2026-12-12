@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import type { BackgroundWorkView } from "../../store/types";
-import { backgroundLine, workHeading } from "./background";
+import type { BackgroundWorkView, ItemView } from "../../store/types";
+import { addsToLine, backgroundLine, runningOutput, workHeading } from "./background";
 
 function work(taskId: string, extra: Partial<BackgroundWorkView> = {}): BackgroundWorkView {
   return { taskId, kind: "command", holds: false, ...extra } as BackgroundWorkView;
@@ -108,4 +108,20 @@ test("details headings name pull requests and scheduled wakeups", () => {
   expect(workHeading(work("w", { kind: "backgroundTask", scheduledAt: 5 }))).toBe("Scheduled wakeup");
   expect(workHeading(work("a", { kind: "subagent" }))).toBe("Subagent");
   expect(workHeading(work("m", { kind: "monitor" }))).toBe("Monitor");
+});
+
+test("a single line needs Details for extra fields or live command text", () => {
+  const task = work("s", { command: "make", itemId: "run" });
+  const item = { itemId: "run", kind: "execCommand", status: "running", outputHead: "", outputTail: "" } as ItemView;
+  expect(addsToLine(task)).toBe(false);
+  expect(addsToLine({ ...task, label: "Build" })).toBe(true);
+  expect(addsToLine({ ...task, command: "make\nmake test" })).toBe(true);
+  expect(addsToLine(work("s", { kind: "subagent", childThreadId: "child" }))).toBe(true);
+  expect(runningOutput(task, item)).toBeUndefined();
+  const printed = { ...item, outputHead: "ready" };
+  expect(runningOutput(task, printed)).toBe(printed);
+  expect(runningOutput(task, { ...printed, status: "completed" })).toBeUndefined();
+  expect(runningOutput(task, { ...printed, itemId: "other" })).toBeUndefined();
+  expect(runningOutput({ ...task, kind: "monitor" }, printed)).toBeUndefined();
+  expect(runningOutput(work("watch", { kind: "monitor", pullRequestNumber: 73 }), printed)).toBeUndefined();
 });
