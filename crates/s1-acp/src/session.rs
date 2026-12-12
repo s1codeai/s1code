@@ -134,10 +134,11 @@ where
     R: AsyncBufRead + Unpin + Send,
 {
     let hello = peer
-        .call(
-            "initialize",
-            initialize(&config.client_name, &config.client_version),
-        )
+        .call("initialize", {
+            let mut params = initialize(&config.client_name, &config.client_version);
+            params["clientCapabilities"]["terminal"] = json!(true);
+            params
+        })
         .await?;
     let v2 = is_v2(&hello);
     let can_resume = session_capability(&hello, "resume");
@@ -261,7 +262,7 @@ where
         .await
 }
 
-fn pending_call(fields: &serde_json::Map<String, Value>) -> bool {
+pub(crate) fn pending_call(fields: &serde_json::Map<String, Value>) -> bool {
     matches!(
         fields.get("status").and_then(Value::as_str),
         None | Some("pending" | "in_progress" | "running")
@@ -271,6 +272,7 @@ fn pending_call(fields: &serde_json::Map<String, Value>) -> bool {
 struct PendingApproval {
     id: Value,
     options: Value,
+    terminal: Option<Value>,
 }
 
 struct Turn {
@@ -286,6 +288,7 @@ struct Turn {
 enum Input {
     Command(Option<DriverCommand>),
     Peer(Incoming),
+    Terminal(crate::terminals::Update),
     Tick,
 }
 
@@ -304,6 +307,7 @@ struct Session<'a, W, R> {
     turn: Option<Turn>,
     approvals: HashMap<String, PendingApproval>,
     tools: ToolCalls,
+    terminals: crate::terminals::Terminals,
     detached: Vec<BackgroundTask>,
     subagents: Subagents,
     meter: Meter,
@@ -336,6 +340,7 @@ where
             turn: None,
             approvals: HashMap::new(),
             tools: HashMap::new(),
+            terminals: crate::terminals::Terminals::new(),
             detached: Vec::new(),
             subagents,
             meter: Meter::default(),
@@ -360,10 +365,21 @@ where
                 tokio::select! {
                     command = commands.recv() => Input::Command(command),
                     incoming = self.peer.incoming() => Input::Peer(incoming?),
+                    Some(update) = self.terminals.updates.recv() => Input::Terminal(update),
                     _ = ticker.tick(), if self.subagents.active() => Input::Tick,
                 }
             };
             let flow = match input {
+                Input::Terminal(update) => {
+                    let (replies, updates) = self.terminals.apply(update, &self.tools);
+                    for reply in replies {
+                        self.peer.send(reply).await?;
+                    }
+                    for update in updates {
+                        self.on_update(&update);
+                    }
+                    ControlFlow::Continue(())
+                }
                 Input::Tick => {
                     self.subagents.poll(&self.tools, self.events);
                     ControlFlow::Continue(())
@@ -520,9 +536,12 @@ where
             }))
             .await?;
         for (key, approval) in std::mem::take(&mut self.approvals) {
-            self.peer
-                .send(json!({"id": approval.id, "result": {"outcome": {"outcome": "cancelled"}}}))
-                .await?;
+            let response = if approval.terminal.is_some() {
+                crate::terminals::error(&approval.id, "Terminal cancelled")
+            } else {
+                json!({"id": approval.id, "result": {"outcome": {"outcome": "cancelled"}}})
+            };
+            self.peer.send(response).await?;
             let withdrawn = DriverEvent::ApprovalWithdrawn {
                 request_key: key.clone(),
             };
@@ -538,10 +557,80 @@ where
         let Some(approval) = self.approvals.remove(request_key) else {
             return Ok(());
         };
+        if let Some(frame) = approval.terminal {
+            if decision == Decision::Deny || self.turn.is_none() {
+                return self
+                    .peer
+                    .send(crate::terminals::error(&approval.id, "Terminal denied"))
+                    .await;
+            }
+            return self.reply_terminal(&frame).await;
+        }
         let selected = outcome(&approval.options, decision);
         self.peer
             .send(json!({"id": approval.id, "result": {"outcome": selected}}))
             .await
+    }
+
+    async fn reply_terminal(&mut self, frame: &Value) -> io::Result<()> {
+        if let Some(reply) = self.terminals.request(frame, &self.config) {
+            self.peer.send(reply).await?;
+        }
+        Ok(())
+    }
+
+    async fn on_terminal(&mut self, frame: &Value) -> io::Result<()> {
+        if frame["method"] != "terminal/create" {
+            return self.reply_terminal(frame).await;
+        }
+        let id = &frame["id"];
+        if self.turn.is_none() {
+            return self
+                .peer
+                .send(crate::terminals::error(id, "No active turn"))
+                .await;
+        }
+        let allowed = match self.profile.client_policy {
+            ClientPolicy::FullAccessOnly => self.mode == PermissionMode::FullAccess,
+            ClientPolicy::AllModes => {
+                disposition(
+                    self.mode,
+                    &self.config.cwd,
+                    Some("execute"),
+                    &ChangedPaths::Unknown,
+                ) == Disposition::Allow
+            }
+        };
+        if allowed {
+            return self.reply_terminal(frame).await;
+        }
+        let key = id.to_string();
+        let params = &frame["params"];
+        let env: Vec<_> = params["env"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry["name"].as_str())
+            .collect();
+        self.approvals.insert(
+            key.clone(),
+            PendingApproval {
+                id: id.clone(),
+                options: Value::Null,
+                terminal: Some(frame.clone()),
+            },
+        );
+        self.events
+            .emit(DriverEvent::Approval(s1_provider::ApprovalRequest {
+                command: Some(
+                    json!({"command":params["command"],"args":params["args"],"env":env})
+                        .to_string(),
+                ),
+                cwd: owned_text_of(params, "cwd"),
+                always_ask: true,
+                ..s1_provider::ApprovalRequest::new(key, s1_protocol::item::ActionCode::Execute)
+            }));
+        Ok(())
     }
 
     async fn on_frame(&mut self, frame: &Value) -> io::Result<ControlFlow<()>> {
@@ -552,6 +641,12 @@ where
         let ours = params["sessionId"] == self.opened.session_id;
         let turn_result = match frame["method"].as_str() {
             Some("session/update") if ours => self.on_update(&params["update"]),
+            Some(method)
+                if ours && method.starts_with("terminal/") && frame.get("id").is_some() =>
+            {
+                self.on_terminal(frame).await?;
+                None
+            }
             Some("session/request_permission") if ours && self.turn.is_some() => {
                 self.on_permission_request(frame).await?;
                 None
@@ -580,6 +675,8 @@ where
             turn.completion = Some(update.clone());
             return None;
         }
+        let linked = self.terminals.link(update);
+        let update = linked.as_ref().unwrap_or(update);
         project_update(
             update,
             &mut self.opened.meta,
@@ -606,17 +703,17 @@ where
         if !pending_call(tool) {
             return None;
         }
+        let command = crate::normalize::command(tool);
         Some(BackgroundTask {
             task_id: id.to_owned(),
+            tool_key: command.map(|_| id.to_owned()),
             kind: BackgroundKind::Command,
             description: tool
                 .get("title")
                 .and_then(Value::as_str)
                 .and_then(non_blank)
                 .map(str::to_owned),
-            command: tool
-                .get("rawInput")
-                .and_then(|input| owned_text_of(input, "command")),
+            command: command.map(str::to_owned),
             auto_awaited: true,
             scheduled_at: None,
         })
@@ -663,6 +760,7 @@ where
             PendingApproval {
                 id: frame["id"].clone(),
                 options: params["options"].clone(),
+                terminal: None,
             },
         );
         self.events.emit(permission_event(

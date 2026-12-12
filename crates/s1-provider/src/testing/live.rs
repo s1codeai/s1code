@@ -134,6 +134,7 @@ from pathlib import Path
 with socket.socket(socket.AF_UNIX) as stream:
     stream.connect(str(Path(__file__).with_name("job.sock")))
     if stream.recv(1):
+        print("background job ready", flush=True)
         stream.sendall(b"1")
         stream.recv(1)
 "#,
@@ -143,9 +144,23 @@ with socket.socket(socket.AF_UNIX) as stream:
 }
 
 #[cfg(unix)]
-pub async fn interrupt_job(handle: &mut DriverHandle, listener: &super::Lifelines) {
-    use tokio::io::AsyncWriteExt;
+impl super::Lifeline {
+    pub async fn signal_job(&mut self) {
+        use tokio::io::AsyncWriteExt;
+        self.0
+            .write_all(b"?")
+            .await
+            .expect("probe background process");
+        assert!(self.pulse().await, "process exited before idle interrupt");
+    }
+}
 
+#[cfg(unix)]
+pub async fn interrupt_job(
+    handle: &mut DriverHandle,
+    listener: &super::Lifelines,
+    output_key: Option<&str>,
+) {
     let connection = listener.next();
     tokio::pin!(connection);
     let mut job = loop {
@@ -154,12 +169,25 @@ pub async fn interrupt_job(handle: &mut DriverHandle, listener: &super::Lifeline
             _ = next(handle) => {}
         }
     };
-    job.0
-        .write_all(b"?")
-        .await
-        .expect("probe background process");
-    assert!(job.pulse().await, "process exited before idle interrupt");
+    job.signal_job().await;
+    let seen = if let Some(expected) = output_key {
+        let printed = |event: &DriverEvent| {
+            matches!(event, DriverEvent::Tool {
+                key, status: s1_protocol::item::ItemStatus::Running,
+                body: s1_protocol::item::ItemBody::ExecCommand { output, .. }, ..
+            } if key == expected && output.head.contains("background job ready"))
+        };
+        tokio::time::timeout(super::WAIT, until(handle, printed))
+            .await
+            .is_ok()
+    } else {
+        true
+    };
     interrupt(handle).await;
     job.ended().await;
+    assert!(
+        seen,
+        "no output on the running command after the turn ended"
+    );
     eprintln!("Background process answered before idle interrupt and closed its socket afterward");
 }

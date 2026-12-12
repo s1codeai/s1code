@@ -558,6 +558,15 @@ const HOMES: &[Home] = &[
         fix: "show the failure with `StatusLine` and `errorStatus` in the row's status slot, a reserved line or the dialog's `status`, or with `showToast`",
     },
     Home {
+        name: "transcript-command-output",
+        pattern: r"\bfunction CommandOutput\b",
+        scan: &["app/src/features/thread"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/thread/ToolDetail.tsx"],
+        fix: "reuse StepDetail from Steps.tsx to show command output and follow a running item",
+    },
+    Home {
         name: "terminal-stream",
         pattern: r"\bClient\.onTerminal\(",
         scan: APP,

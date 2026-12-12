@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use s1_protocol::event::{StopReason, Usage};
-use s1_protocol::item::SystemCode;
+use s1_protocol::item::{ItemStatus, SystemCode};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
 use s1_provider::json::str_of;
@@ -21,7 +21,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::attachments::{self, Budget, Content};
 use crate::launch::{LaunchSpec, SessionEnv, session_args, session_environment};
-use crate::normalize::{Ctx, TailRequest, Turn};
+use crate::normalize::{Ctx, TailRequest, ToolTrack, Turn};
 #[cfg(windows)]
 use crate::process::CLOSE_TERM_DELAY;
 use crate::process::{ExitInfo, push_tail, spawn_group};
@@ -167,6 +167,7 @@ pub struct Session {
     questions: Vec<PendingQuestion>,
     tasks: TaskState,
     tails: HashMap<String, TailHandle>,
+    detached: HashMap<String, ToolTrack>,
     idle_epoch: u64,
     attachment_budget: Budget,
     signed_out: String,
@@ -225,6 +226,7 @@ impl Session {
             questions: Vec::new(),
             tasks,
             tails: HashMap::new(),
+            detached: HashMap::new(),
             idle_epoch: 0,
             attachment_budget: Budget::default(),
             signed_out,
@@ -265,6 +267,7 @@ impl Session {
     }
 
     fn stop_tails(&mut self) {
+        self.detached.clear();
         for (_, tail) in self.tails.drain() {
             tail.stop();
         }
@@ -289,6 +292,7 @@ impl Session {
 
     fn spawn_process(&mut self, resume: bool) -> std::io::Result<()> {
         self.cancel_subagents();
+        self.stop_tails();
         if self.background.clear() {
             self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
         }
@@ -737,6 +741,7 @@ impl Session {
                     process.close();
                 }
                 self.cancel_subagents();
+                self.stop_tails();
                 if self.background.clear() {
                     self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
                 }
@@ -784,7 +789,7 @@ impl Session {
 
     fn after_turn(&mut self) {
         self.turn = None;
-        self.stop_tails();
+        self.tails.retain(|key, _| self.detached.contains_key(key));
         self.withdraw_pending();
         self.request_context();
         self.arm_idle();
@@ -891,7 +896,16 @@ impl Session {
             }
             Internal::TailChunk { tool_key, chunk } => {
                 let mut out = Vec::new();
-                if let Some(turn) = self.turn.as_mut() {
+                if let Some(track) = self.detached.get_mut(&tool_key) {
+                    track.append(&chunk);
+                    out.push(track.event(
+                        &tool_key,
+                        &self.config.cwd,
+                        ItemStatus::Running,
+                        None,
+                        false,
+                    ));
+                } else if let Some(turn) = self.turn.as_mut() {
                     turn.on_tail_chunk(&tool_key, &chunk, &mut out);
                 }
                 self.emit_all(out);
@@ -1074,8 +1088,7 @@ impl Session {
             self.turn.is_none(),
             s1_protocol::model::now_ms(),
         ) {
-            self.events
-                .emit(DriverEvent::BackgroundTasks(self.background.published()));
+            self.sync_background(frame);
         }
         if kind == "rate_limit_event"
             && let Some(limits) = crate::limits::usage_limits(frame, s1_protocol::model::now_ms())
@@ -1140,6 +1153,55 @@ impl Session {
             self.start_tail(request);
         }
         self.emit_all(out);
+    }
+
+    fn sync_background(&mut self, frame: &Value) {
+        let tasks = self.background.published();
+        let finished: Vec<_> = self
+            .detached
+            .keys()
+            .filter(|key| !tasks.iter().any(|task| task.tool_key.as_ref() == Some(key)))
+            .cloned()
+            .collect();
+        for key in finished {
+            if let Some(mut track) = self.detached.remove(&key) {
+                if let Some(tail) = self.tails.remove(&key) {
+                    let offset = track
+                        .live
+                        .as_ref()
+                        .map_or(0, s1_provider::HeadTail::total_bytes);
+                    track.append(&tail.finish(offset));
+                }
+                let status = match str_of(frame, "status") {
+                    Some("failed") => ItemStatus::Failed,
+                    Some("stopped" | "cancelled") => ItemStatus::Cancelled,
+                    Some(_) | None => ItemStatus::Completed,
+                };
+                self.events
+                    .emit(track.event(&key, &self.config.cwd, status, None, true));
+            }
+        }
+        for task in &tasks {
+            let Some(key) = &task.tool_key else { continue };
+            let confirmed =
+                frame["is_backgrounded"] == true || frame["subtype"] == "background_tasks_changed";
+            let Some(track) = self
+                .turn
+                .as_mut()
+                .and_then(|turn| turn.detach_bash(key, confirmed))
+            else {
+                continue;
+            };
+            self.detached.insert(key.clone(), track);
+            self.start_tail(TailRequest {
+                tool_key: key.clone(),
+                session_id: str_of(frame, "session_id")
+                    .unwrap_or(&self.session_id)
+                    .to_owned(),
+                task_id: task.task_id.clone(),
+            });
+        }
+        self.events.emit(DriverEvent::BackgroundTasks(tasks));
     }
 
     fn start_tail(&mut self, request: TailRequest) {

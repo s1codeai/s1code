@@ -1010,6 +1010,27 @@ async fn assert_detached_call_lifecycle(profile: AcpProfile) {
         && tasks.iter().all(|t| t.kind == BackgroundKind::Command && t.auto_awaited
             && t.description.as_deref() == Some("Check") && t.command.as_deref() == Some("make"))))
     );
+    agent
+        .write(
+            &json!({"method":"session/update","params":{"sessionId":"s1","update":{
+        "sessionUpdate":"tool_call_update","toolCallId":"b","kind":"execute",
+        "content":[{"type":"content","content":{"type":"text","text":"ready"}}]}}}),
+        )
+        .await;
+    let updates = until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::Tool {key,..} if key == "b"),
+    )
+    .await;
+    assert!(
+        updates
+            .iter()
+            .any(|event| matches!(event, DriverEvent::Tool {
+        body:s1_protocol::item::ItemBody::ExecCommand {command, output,..},
+        status:s1_protocol::item::ItemStatus::Running, ..
+    } if command == "make" && output.head == "ready")),
+        "{updates:?}"
+    );
     handle.send(DriverCommand::prompt("Continue while both checks run"));
     let follow = agent.read().await;
     assert_eq!(follow["method"], "session/prompt");
@@ -1041,6 +1062,108 @@ async fn assert_detached_call_lifecycle(profile: AcpProfile) {
         |event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty()),
     )
     .await;
+}
+
+#[tokio::test]
+async fn terminal_creation_obeys_the_session_and_execution_policy() {
+    use s1_provider::testing::{next, ready};
+    for profile in [AcpProfile::generic(), AcpProfile::agy(), AcpProfile::dsh()] {
+        let (mut agent, writer, reader) = pipe();
+        let (opened, ()) = tokio::join!(
+            session::start_io(profile, base_config(), writer, reader),
+            handshake(
+                &mut agent,
+                json!({"protocolVersion":1}),
+                json!({"sessionId":"s1"})
+            )
+        );
+        let mut handle = opened.unwrap();
+        ready(&mut handle).await;
+        let request = |session: &str| {
+            json!({"id":10,"method":"terminal/create","params":{
+                "command":"unapproved-command","sessionId":session
+            }})
+        };
+        agent.write(&request("s1")).await;
+        assert_eq!(agent.read().await["error"]["message"], "No active turn");
+        handle.send(DriverCommand::prompt("Start a job"));
+        assert_eq!(agent.read().await["method"], "session/prompt");
+        agent.write(&request("elsewhere")).await;
+        assert_eq!(agent.read().await["error"]["code"], -32601);
+        agent.write(&request("s1")).await;
+        let DriverEvent::Approval(approval) = next(&mut handle).await else {
+            panic!("expected terminal approval");
+        };
+        assert!(approval.always_ask);
+        assert_eq!(approval.action, ActionCode::Execute);
+        handle.send(DriverCommand::Answer {
+            request_key: approval.request_key,
+            decision: Decision::Deny,
+        });
+        assert_eq!(agent.read().await["error"]["message"], "Terminal denied");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_embedded_client_terminal_streams_after_the_turn_and_releases_its_process() {
+    use s1_provider::testing::{live, ready, turn_ended, until};
+    let dir = tempfile::tempdir().unwrap();
+    let listener = live::background_job(dir.path());
+    let mut config = base_config();
+    config.cwd = dir.path().into();
+    config.env = s1_provider::shell_env::inherited();
+    config.mode = PermissionMode::FullAccess;
+    let (mut agent, writer, reader) = pipe();
+    let (opened, ()) = tokio::join!(
+        session::start_io(AcpProfile::generic(), config, writer, reader),
+        handshake(
+            &mut agent,
+            json!({"protocolVersion":1}),
+            json!({"sessionId":"s1"})
+        )
+    );
+    let mut handle = opened.unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("Start a job"));
+    let prompt = agent.read().await;
+    agent.write(&json!({"id":10,"method":"terminal/create","params":{"sessionId":"s1","command":"python3","args":["job.py"]}})).await;
+    let created = agent.read().await;
+    let id = created["result"]["terminalId"]
+        .as_str()
+        .expect("terminal created");
+    agent
+        .write(
+            &json!({"method":"session/update","params":{"sessionId":"s1","update":{
+        "sessionUpdate":"tool_call","toolCallId":"run","kind":"execute","status":"in_progress",
+        "content":[{"type":"terminal","terminalId":id}]}}}),
+        )
+        .await;
+    respond(&mut agent, &prompt, json!({"stopReason":"end_turn"})).await;
+    let turn = until(&mut handle, turn_ended).await;
+    assert!(turn.iter().any(|event|matches!(event,DriverEvent::BackgroundTasks(tasks) if tasks.iter().any(|task|task.tool_key.as_deref()==Some("run") && task.command.as_deref()==Some("python3 job.py")))));
+    let mut job = listener.next().await;
+    job.signal_job().await;
+    until(&mut handle,|event|matches!(event,DriverEvent::Tool {key,status:ItemStatus::Running,body:ItemBody::ExecCommand{output,..},..} if key=="run" && output.head=="background job ready\n")).await;
+    agent.write(&json!({"id":11,"method":"terminal/output","params":{"sessionId":"s1","terminalId":id}})).await;
+    assert_eq!(
+        agent.read().await["result"]["output"],
+        "background job ready\n"
+    );
+    let request = |method: &str, request: u64| {
+        json!({
+            "id":request,"method":method,"params":{"sessionId":"s1","terminalId":id}
+        })
+    };
+    agent.write(&request("terminal/wait_for_exit", 12)).await;
+    agent.write(&request("terminal/kill", 13)).await;
+    assert_eq!(agent.read().await["result"], json!({}));
+    assert_eq!(agent.read().await["id"], 12);
+    job.ended().await;
+    agent.write(&request("terminal/release", 14)).await;
+    assert_eq!(agent.read().await["result"], json!({}));
+    agent.write(&request("terminal/output", 15)).await;
+    assert_eq!(agent.read().await["error"]["message"], "Unknown terminal");
 }
 
 #[tokio::test]

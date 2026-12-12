@@ -4,6 +4,7 @@ import { formatElapsed } from "../../i18n/format";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { openSideChat } from "../../shared/panes";
+import { mainFeed } from "../../store/feed";
 import { currentThread } from "../../store/selection";
 import { cancelRun } from "../../store/threads";
 import type { BackgroundWorkView, ThreadView } from "../../store/types";
@@ -13,7 +14,8 @@ import { Notice, NoticeSlot } from "../../ui/Notice";
 import { Pressable } from "../../ui/Pressable";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
-import { backgroundLine, workHeading } from "./background";
+import { addsToLine, backgroundLine, runningOutput, workHeading } from "./background";
+import { StepDetail } from "./Steps";
 
 const STOP_RETRY_MS = 10_000;
 const TICK_MS = 1_000;
@@ -33,6 +35,12 @@ function Elapsed(props: { since: number }) {
   return <Txt size="small" tone="3" tabular testID="background-elapsed">{formatElapsed(now() - props.since)}</Txt>;
 }
 
+function commandOutput(work: BackgroundWorkView) {
+  if (!work.itemId) return undefined;
+  mainFeed.itemIds();
+  return runningOutput(work, mainFeed.item(work.itemId));
+}
+
 function Section(props: { work: BackgroundWorkView; thread: ThreadView; onOpen: () => void }) {
   return (
     <View class="gap-1.5" testID={`background-task-${props.work.taskId}`}>
@@ -47,6 +55,7 @@ function Section(props: { work: BackgroundWorkView; thread: ThreadView; onOpen: 
           </View>
         )}
       </If>
+      <If when={commandOutput(props.work)}>{(item) => <StepDetail value={item()} />}</If>
       <If when={props.work.progress}>{(progress) => <Txt size="small" tone="3">{progress()}</Txt>}</If>
       <If when={props.work.childThreadId}>
         {(child) => (
@@ -101,6 +110,17 @@ export function BackgroundWorkLine() {
       });
   };
   const single = () => (work().length === 1 ? work()[0] : undefined);
+  const clipped = signal(false);
+  const seen = signal<string | undefined>(undefined);
+  watch(() => {
+    const only = single();
+    if (!only?.itemId || addsToLine(only)) return undefined;
+    return seen() === only.itemId ? only.itemId : commandOutput(only)?.itemId;
+  }, (id) => seen.set(id));
+  const details = () => {
+    const only = single();
+    return !only || addsToLine(only) || clipped() || (!!only.itemId && seen() === only.itemId);
+  };
   const subagents = () => work().some((item) => item.kind === "subagent");
   return (
     <NoticeSlot when={line()} identity={thread()?.threadId}>
@@ -110,6 +130,7 @@ export function BackgroundWorkLine() {
             icon={subagents() ? "background-waiting" : "terminal"}
             title={current().title}
             titleTone="2"
+            onTitleClipped={(value) => clipped.set(value)}
             detail={current().detail ?? undefined}
             tip
             label={current().title}
@@ -117,7 +138,9 @@ export function BackgroundWorkLine() {
             actions={
               <>
                 <If when={single()?.startedAt}>{(since) => <Elapsed since={since()} />}</If>
-                <Action label={t("background.details")} testID="background-work-details" onPress={() => open.set(true)} />
+                <If when={details()}>
+                  <Action label={t("background.details")} testID="background-work-details" onPress={() => open.set(true)} />
+                </If>
                 <Action
                   label={stopping() ? t("background.stopping") : t("background.stop")}
                   testID="background-work-stop"

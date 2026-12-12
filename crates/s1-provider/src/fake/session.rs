@@ -35,6 +35,7 @@ enum Script {
 }
 
 struct Ended {
+    background_command: Option<String>,
     stop: StopReason,
     failure: Option<(SystemCode, String)>,
     context: u64,
@@ -68,6 +69,7 @@ async fn play(mut turn: Turn<'_>, script: Script) -> Option<Ended> {
         Err(Stop::Shutdown) => return None,
     };
     Some(Ended {
+        background_command: turn.background_command,
         stop,
         failure,
         context: turn.context,
@@ -214,6 +216,7 @@ impl Session {
             n: self.turns,
             interaction: &mut self.interaction,
             serial: 0,
+            background_command: None,
             active_tool: None,
             subagent: None,
             detached: &mut self.detached,
@@ -258,5 +261,20 @@ impl Session {
             failure: ended.failure,
             usage,
         });
+        if let Some(key) = ended.background_command {
+            if ended.stop == StopReason::EndTurn {
+                self.events.tool_progress(
+                    key,
+                    exec_body(
+                        &self.cwd.to_string_lossy(),
+                        scenarios::SERVER_COMMAND,
+                        None,
+                        from_text("\u{1b}[32mServer ready\u{1b}[0m\n"),
+                    ),
+                );
+            } else {
+                self.stop_background();
+            }
+        }
     }
 }

@@ -153,9 +153,10 @@ def scenario(thread_id, turn_id, prompt):
         state["background_turn"] = turn_id
         state["live"] = ["4242", "4243"]
         for item_id, pid in [("one", "4242"), ("two", "4243"), ("gone", "4244")]:
-            item = dict(command_item(item_id, "inProgress"), processId=pid, description=item_id)
+            item = dict(command_item(item_id, "inProgress", ""), processId=pid, description=item_id)
             notify("item/started", dict(base, item=item))
         finish(thread_id, turn_id)
+        notify("item/commandExecution/outputDelta", dict(base, itemId="one", delta="ready\n"))
     elif prompt == "finish-one":
         state["live"].remove("4242")
         notify("item/completed", dict(base, turnId=state["background_turn"],

@@ -933,6 +933,45 @@ mod tests {
     }
 
     #[test]
+    fn reconcile_closes_commands_left_on_settled_turns() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let turn = TurnId::new();
+        store.start_turn(id, &turn, TurnTrigger::User, 1).unwrap();
+        let item = Item::new(
+            turn.clone(),
+            ItemStatus::Running,
+            ItemBody::ExecCommand {
+                command: "make".into(),
+                cwd: None,
+                exit_code: None,
+                duration_ms: None,
+                output: Default::default(),
+            },
+            2,
+        );
+        store
+            .append(id, &ThreadEvent::for_item(item.clone()), 2)
+            .unwrap();
+        let task = serde_json::from_value(
+            serde_json::json!({"kind":"command","task_id":"job","item_id":item.item_id}),
+        )
+        .unwrap();
+        store.set_background(id, &[task]).unwrap();
+        store
+            .end_turn(&turn, StopReason::EndTurn, Usage::default(), 3)
+            .unwrap();
+        store.set_status(id, ThreadStatus::Completed, 3).unwrap();
+        store.reconcile(4).unwrap();
+        assert_eq!(
+            store.item(id, &item.item_id).unwrap().unwrap().status,
+            ItemStatus::Cancelled
+        );
+        assert_eq!(store.thread(id).unwrap().status, ThreadStatus::Completed);
+        assert!(store.thread(id).unwrap().background.is_empty());
+    }
+
+    #[test]
     fn reconcile_interrupts_running_threads_and_expires_permissions() {
         let (store, thread) = setup();
         let id = &thread.thread_id;

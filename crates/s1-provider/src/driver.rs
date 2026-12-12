@@ -239,6 +239,7 @@ impl DriverEvent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BackgroundTask {
     pub task_id: String,
+    pub tool_key: Option<String>,
     pub kind: BackgroundKind,
     pub description: Option<String>,
     pub command: Option<String>,

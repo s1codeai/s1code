@@ -12,6 +12,7 @@ use serde_json::json;
 
 use Step::*;
 
+pub(super) const SERVER_COMMAND: &str = "npm run dev";
 const PARSER_BEFORE: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('=')?;\n    Some((k, v))\n}\n";
 const PARSER_AFTER: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('=')?;\n    Some((k.trim(), v.trim()))\n}\n";
 const TEST_OUTPUT: &str = "running 3 tests\ntest parses_plain_pair ... ok\ntest trims_key_and_value ... ok\ntest rejects_missing_equals ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n";
@@ -1019,40 +1020,46 @@ impl Turn<'_> {
         self.message(summary).await
     }
 
+    fn dev_server(&mut self) -> BackgroundTask {
+        let key = self.key("server");
+        self.emit(DriverEvent::tool(
+            &key,
+            ItemStatus::Running,
+            self.exec(SERVER_COMMAND, None, CommandOutput::default()),
+        ));
+        self.background_command = Some(key.clone());
+        BackgroundTask {
+            tool_key: Some(key.clone()),
+            task_id: key,
+            kind: BackgroundKind::Command,
+            description: None,
+            command: Some(SERVER_COMMAND.into()),
+            auto_awaited: false,
+            scheduled_at: None,
+        }
+    }
+
     async fn background(&mut self) -> Result<(), Stop> {
         let monitor = self.key("monitor");
-        let server = self.key("server");
+        let server = self.dev_server();
         self.emit(DriverEvent::BackgroundTasks(vec![
             BackgroundTask {
                 task_id: monitor,
+                tool_key: None,
                 kind: BackgroundKind::Monitor,
                 description: Some("Watch CI for pull request #105".into()),
                 command: Some("gh pr checks 105 --watch".into()),
                 auto_awaited: true,
                 scheduled_at: None,
             },
-            BackgroundTask {
-                task_id: server,
-                kind: BackgroundKind::Command,
-                description: None,
-                command: Some("npm run dev".into()),
-                auto_awaited: false,
-                scheduled_at: None,
-            },
+            server,
         ]));
         self.message("CI is running, so I'm watching the checks and will report back when they finish. The dev server stays up at http://localhost:5173.").await
     }
 
     async fn background_server(&mut self) -> Result<(), Stop> {
-        let server = self.key("server");
-        self.emit(DriverEvent::BackgroundTasks(vec![BackgroundTask {
-            task_id: server,
-            kind: BackgroundKind::Command,
-            description: None,
-            command: Some("npm run dev".into()),
-            auto_awaited: false,
-            scheduled_at: None,
-        }]));
+        let server = self.dev_server();
+        self.emit(DriverEvent::BackgroundTasks(vec![server]));
         self.message("The dev server is up at http://localhost:5173.")
             .await
     }
@@ -1107,6 +1114,7 @@ impl Turn<'_> {
         let key = self.key("stream");
         self.emit(DriverEvent::BackgroundTasks(vec![BackgroundTask {
             task_id: key.clone(),
+            tool_key: Some(key.clone()),
             kind: BackgroundKind::Command,
             description: Some("Run parser suite".into()),
             command: Some("cargo test".into()),

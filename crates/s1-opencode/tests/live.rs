@@ -22,7 +22,11 @@ async fn check_background(prompt: &str, kind: BackgroundKind) {
         tasks.iter().any(|task| task.kind == kind),
         "unexpected roster: {tasks:?}"
     );
-    live::interrupt_job(&mut handle, &listener).await;
+    let output_key = tasks
+        .iter()
+        .find(|task| task.kind == BackgroundKind::Command)
+        .map(|task| task.tool_key.as_deref().expect("linked command"));
+    live::interrupt_job(&mut handle, &listener, output_key).await;
     shutdown(handle).await;
     provider.shutdown().await;
 }

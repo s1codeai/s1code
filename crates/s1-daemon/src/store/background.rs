@@ -15,9 +15,27 @@ pub(crate) struct BackgroundNote {
 }
 
 impl Store {
-    pub(super) fn release_background_on_restart(&self) -> StoreResult<()> {
+    pub(super) fn release_background_on_restart(&self, at: Timestamp) -> StoreResult<()> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
+        let commands: Vec<(ThreadId, Item)> = row::list(
+            &tx,
+            "SELECT t.thread_id, i.payload_json FROM threads t
+             JOIN json_each(t.background) AS task
+             JOIN thread_items i ON i.thread_id = t.thread_id
+                AND i.item_id = json_extract(task.value, '$.item_id')
+             WHERE t.background IS NOT NULL AND json_extract(task.value, '$.kind') = 'command'",
+            [],
+            |row| Ok((row.id(0)?, row.json(1)?)),
+        )?;
+        for (thread, mut item) in commands {
+            if !item.status.is_terminal() && matches!(item.body, ItemBody::ExecCommand { .. }) {
+                item.status = ItemStatus::Cancelled;
+                item.updated_at = at;
+                let event = ThreadEvent::for_item(item);
+                append_in(&tx, &thread, &event, event.item(), at)?;
+            }
+        }
         tx.execute("INSERT INTO background_losses(thread_id,cause,work)
             SELECT thread_id,?1,background FROM threads WHERE background IS NOT NULL AND background != '[]'",
             [LossCause::Restart.as_str()])?;

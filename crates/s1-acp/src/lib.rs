@@ -8,6 +8,7 @@ pub mod probe;
 pub mod profile;
 pub mod protocol;
 pub mod session;
+mod terminals;
 mod updates;
 
 use s1_protocol::model::Capabilities;

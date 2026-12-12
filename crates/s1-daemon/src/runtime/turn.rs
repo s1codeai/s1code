@@ -503,7 +503,7 @@ impl Runtime {
         if std::mem::take(&mut self.mirroring) {
             self.report_to_parent(stop);
         }
-        self.tools.clear();
+        self.tools.retain(|_, tool| tool.background);
         self.ended_text.clear();
         self.dirty_tools.clear();
         self.approved_tools.clear();

@@ -13,7 +13,12 @@ impl Runtime {
             }
             DriverEvent::Subagent { key, update } => self.on_subagent(key, update),
             DriverEvent::BackgroundTasks(tasks) => {
-                self.shared.mcp.rosters.replace(&self.thread_id, tasks);
+                self.retain_commands(&tasks);
+                let items = self.link_commands(&tasks);
+                self.shared
+                    .mcp
+                    .rosters
+                    .replace_linked(&self.thread_id, tasks, items);
                 self.publish_background();
                 self.shared.mcp.notices.status_changed();
             }
@@ -65,6 +70,82 @@ impl Runtime {
                 self.fail_open_turn(detail);
             }
         }
+    }
+
+    pub(super) fn retain_commands(&mut self, tasks: &[s1_provider::BackgroundTask]) {
+        let removed: Vec<_> = self
+            .tools
+            .iter()
+            .filter(|(key, tool)| {
+                tool.background && !tasks.iter().any(|task| task.tool_key.as_ref() == Some(key))
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in removed {
+            if let Some(tool) = self.tools.get_mut(&key)
+                && !tool.status.is_terminal()
+            {
+                tool.status = ItemStatus::Cancelled;
+                self.emit_tool(&key);
+            }
+            self.dirty_tools.remove(&key);
+            self.tools.remove(&key);
+        }
+    }
+
+    fn link_commands(&mut self, tasks: &[s1_provider::BackgroundTask]) -> HashMap<String, ItemId> {
+        let mut items = HashMap::new();
+        for task in tasks {
+            let Some(key) = &task.tool_key else { continue };
+            if task.kind != s1_protocol::task::BackgroundKind::Command {
+                continue;
+            }
+            if !self.tools.contains_key(key)
+                && let Some(command) = &task.command
+            {
+                self.restore_command(key, command);
+            }
+            if let Some(tool) = self.tools.get_mut(key)
+                && matches!(tool.body, ItemBody::ExecCommand { .. })
+                && !tool.status.is_terminal()
+            {
+                tool.background = true;
+                items.insert(task.task_id.clone(), tool.item_id.clone());
+            }
+        }
+        items
+    }
+
+    fn restore_command(&mut self, key: &str, command: &str) {
+        let turn_id = match self.turn_id() {
+            Some(turn) => turn,
+            None => match self.store().last_run(&self.thread_id) {
+                Ok(Some(turn)) => turn,
+                Ok(None) => return,
+                Err(error) => {
+                    tracing::warn!(thread = %self.thread_id, %error, "background command recovery failed");
+                    return;
+                }
+            },
+        };
+        self.tools.insert(
+            key.to_owned(),
+            Tool {
+                item_id: ItemId::new(),
+                turn_id,
+                background: true,
+                created_at: now_ms(),
+                status: ItemStatus::Running,
+                body: ItemBody::ExecCommand {
+                    command: command.into(),
+                    cwd: None,
+                    exit_code: None,
+                    duration_ms: None,
+                    output: Default::default(),
+                },
+            },
+        );
+        self.emit_tool(key);
     }
 
     pub(super) fn publish_background(&self) {
@@ -379,9 +460,18 @@ impl Runtime {
         mut body: ItemBody,
         urgent: bool,
     ) {
-        if self.turn.is_none() {
+        let background = self.tools.get(&key).filter(|tool| tool.background);
+        if background.is_some_and(|tool| {
+            tool.status.is_terminal() || !matches!(body, ItemBody::ExecCommand { .. })
+        }) {
             return;
         }
+        let Some(turn_id) = background
+            .map(|tool| tool.turn_id.clone())
+            .or_else(|| self.turn_id())
+        else {
+            return;
+        };
         if let ItemBody::Generic {
             result: Some(result),
             ..
@@ -395,6 +485,8 @@ impl Runtime {
         }
         let entry = self.tools.entry(key.clone()).or_insert_with(|| Tool {
             item_id: ItemId::new(),
+            turn_id,
+            background: false,
             created_at: now_ms(),
             status,
             body: body.clone(),
@@ -411,9 +503,6 @@ impl Runtime {
     }
 
     pub(super) fn emit_tool(&mut self, key: &str) {
-        let Some(turn_id) = self.turn_id() else {
-            return;
-        };
         let approved = self.approved_tools.contains(key) && !self.has_pending_permission(key);
         let Some(tool) = self.tools.get(key) else {
             return;
@@ -433,7 +522,7 @@ impl Runtime {
         };
         let item = Item {
             item_id: tool.item_id.clone(),
-            turn_id,
+            turn_id: tool.turn_id.clone(),
             status,
             body,
             created_at: tool.created_at,
@@ -441,7 +530,7 @@ impl Runtime {
         };
         let item_id = item.item_id.clone();
         if let Some(seq) = self.emit(ThreadEvent::for_item(item))
-            && status.is_terminal()
+            && (status.is_terminal() || tool.background)
             && let Err(err) = self
                 .store()
                 .compact_item_events(&self.thread_id, &item_id, seq)

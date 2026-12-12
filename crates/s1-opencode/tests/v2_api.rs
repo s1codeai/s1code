@@ -621,6 +621,16 @@ async fn background_work_tracks_shells_children_tasks_and_images_until_stop() {
                         prompted.send(()).unwrap();
                         json!({"data":{"id":"prompt"}})
                     }
+                    "/api/shell/shell-1/output" => {
+                        let query = req.uri().query().unwrap();
+                        assert!(query.contains("limit=65536"));
+                        if query.contains("cursor=0") {
+                            json!({"data":{"output":"開","cursor":3,"size":9}})
+                        } else {
+                            assert!(query.contains("cursor=3") || query.contains("cursor=9"));
+                            json!({"data":{"output":"ready\n","cursor":9,"size":9}})
+                        }
+                    }
                     "/api/experimental/job/image/cancel"
                         if attempts.fetch_add(1, Ordering::SeqCst) == 0 =>
                     {
@@ -760,15 +770,24 @@ async fn background_work_tracks_shells_children_tasks_and_images_until_stop() {
             decision: Decision::AllowOnce,
         });
     }
+    until(&mut handle, |event| {
+        matches!(event, DriverEvent::Tool {
+        key, status: ItemStatus::Running, body: ItemBody::ExecCommand {output,..}, ..
+    } if key == "s" && output.head == "開ready\n")
+    })
+    .await;
     handle.send(DriverCommand::prompt("continue"));
     prompts.recv().await.unwrap();
-    send("shell.exited", json!({"id":"shell-1"}));
+    send("shell.exited", json!({"id":"shell-1","exit":0}));
     send(
         "session.inbox.enqueued",
         json!({"item":{"type":"synthetic","payload":{"metadata":{"source":"subagent","childID":"child"}}}}),
     );
     send("session.execution.succeeded", json!({}));
     let next = until(&mut handle, turn_ended).await;
+    assert!(next.iter().any(|event| matches!(event, DriverEvent::Tool {
+        key, status: ItemStatus::Completed, body: ItemBody::ExecCommand {output, exit_code:Some(0),..}, ..
+    } if key == "s" && output.head == "開ready\n")));
     let rosters: Vec<_> = next
         .iter()
         .filter_map(|event| match event {

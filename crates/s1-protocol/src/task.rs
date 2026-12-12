@@ -69,6 +69,8 @@ impl BackgroundKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackgroundWork {
     pub task_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<crate::ids::ItemId>,
     pub kind: BackgroundKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
@@ -97,6 +99,7 @@ impl BackgroundWork {
     ) -> Self {
         Self {
             task_id,
+            item_id: None,
             kind: BackgroundKind::Subagent,
             label: (!title.trim().is_empty()).then_some(title),
             command: None,

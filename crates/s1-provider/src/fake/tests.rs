@@ -92,6 +92,7 @@ async fn catalog_scripts_settle_each_item_and_end_as_advertised() {
         ));
         handle.send(DriverCommand::prompt("Test this model"));
         let mut items = HashMap::new();
+        let mut background: Vec<String> = Vec::new();
         let mut streams = HashMap::<String, String>::new();
         let mut actions = HashSet::new();
         let mut awaiting = HashSet::new();
@@ -110,6 +111,9 @@ async fn catalog_scripts_settle_each_item_and_end_as_advertised() {
                 other => other,
             };
             match event {
+                DriverEvent::BackgroundTasks(tasks) => {
+                    background = tasks.into_iter().filter_map(|task| task.tool_key).collect();
+                }
                 DriverEvent::Tool { key, status, .. } => {
                     let last: Option<ItemStatus> = items.insert(key, status);
                     assert!(!last.is_some_and(|s| s.is_terminal()), "{}", scenario.name);
@@ -199,7 +203,13 @@ async fn catalog_scripts_settle_each_item_and_end_as_advertised() {
             }
         }
         assert!(streams.is_empty() && awaiting.is_empty());
-        assert!(items.values().all(|s| s.is_terminal()), "{}", scenario.name);
+        assert!(
+            items
+                .iter()
+                .all(|(key, s)| s.is_terminal() || background.contains(key)),
+            "{}",
+            scenario.name
+        );
         if scenario.name == "approvals" {
             assert_eq!(actions.len(), 11);
             assert!(items.values().any(|s| *s == ItemStatus::Cancelled));
@@ -400,4 +410,9 @@ async fn a_dev_server_alone_is_background_work_that_does_not_hold() {
     assert_eq!(tasks[0].kind, BackgroundKind::Command);
     assert_eq!(tasks[0].command.as_deref(), Some("npm run dev"));
     assert!(!tasks[0].auto_awaited);
+    assert!(
+        matches!(handle.events.recv().await, Some(DriverEvent::Tool {
+        key, status:ItemStatus::Running, body: ItemBody::ExecCommand {output,..}, ..
+    }) if tasks[0].tool_key.as_ref() == Some(&key) && output.head.contains("Server ready"))
+    );
 }
