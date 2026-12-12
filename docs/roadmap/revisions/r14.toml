@@ -1,13 +1,12 @@
 revision = 14
-title = "v0.1 发布、全平台移植与 S1 Connect 正式上线"
-date = "2026-12-09"
+title = "v0.1 发布、远程与桌面进展、同一会话管理多个 PR 和 Issue"
+date = "2026-12-12"
 state = "draft"
 parent = 13
-summary = "发布 v0.1：经 Developer ID 签名与 Apple 公证的 macOS DMG 安装包及精简的发布流水线（不带 Fake Agent、不带 Web）；Windows 与 Linux 桌面从 `LATER.7` 拆为 M17 全平台移植，v0.1 之后再开工。S1 Connect 部署正式中继，发布构建改连正式端点；连接设置收敛到 T3 的颗粒度，新增本地环境开关与局域网访问。"
+summary = "按主线截至 #113 的进展校准 v0.1 发布、S1 Connect 正式环境、重启续跑和 Windows 桌面。在 M7 的 GitHub 基础上新增 M18，同一会话可管理多个 PR 和 Issue，逐项监听、查看状态并在全局列表与详情之间往返。"
 window_start = "2026-12-01"
 window_weeks = 12
-next = ["M16.H1", "M16.1", "M16.2", "M7.H1", "M16.6", "M16.7", "M16.3", "M7.1", "M16.8", "M16.9", "M3a.H1", "M16.5", "M16.4", "M16.10", "M16.11", "M16.12", "M3a.1", "M7.H2", "M16.15", "M7.2", "M16.13", "M3a.7", "M3a.2", "M16.14", "M7.3"]
-
+next = ["M18.2", "M18.3", "M18.4", "M18.5", "M18.6", "M4b.3", "M4b.11", "M9.2", "M8.1", "M13.3", "M8.8", "M13.H1", "M13.4", "M10.1"]
 
 [[changes]]
 kind = "rescoped"
@@ -104,6 +103,75 @@ kind = "added"
 target = "M3a.9"
 why = "开发者 2026-12-10 认为「本机不参与环境，只调外部」很重要，照 T3「此应用 › 本地环境」实现"
 
+[[changes]]
+kind = "rescoped"
+target = "M3a.2"
+why = "按 12 月 7 日决定和已合入的配对实现校正验收范围，端到端 `Noise` 仍待后续阶段。"
+
+[[changes]]
+kind = "rescoped"
+target = "M4a.4"
+why = "中继代理签发绑定 `DPoP` 的会话，传输复用已有连接。"
+
+[[changes]]
+kind = "rescoped"
+target = "M7"
+why = "跨工作区的 PR 与 Issue 浏览已随 #76 交付，移出排除项，按 M18.1 记录。"
+
+[[changes]]
+kind = "added"
+target = "M18"
+why = "开发者 12 月 12 日要求优先做好两个面板和同一会话下的多项管理。M7 的单项操作与 PR 栈不能代替会话清单。"
+
+[[changes]]
+kind = "added"
+target = "M18.1"
+why = "补记 #76 已交付的跨工作区列表与详情，区分全局浏览和会话关联。"
+
+[[changes]]
+kind = "added"
+target = "M18.2"
+why = "顶栏显示多项数量却打开第一项，工作台需要能选中任意关联项。"
+
+[[changes]]
+kind = "added"
+target = "M18.3"
+why = "会话可同时跟进独立 PR 与栈，需逐项看检查与评审、启停监听。"
+
+[[changes]]
+kind = "added"
+target = "M18.4"
+why = "Issue 状态改变后，清单、详情与全局列表应一致。"
+
+[[changes]]
+kind = "added"
+target = "M18.5"
+why = "跨仓库同号、切换会话和断线重连时都要能找回选中的对象。"
+
+[[changes]]
+kind = "added"
+target = "M18.6"
+why = "全局浏览与会话清单共用详情数据，补齐双向跳转与回归验证。"
+
+[[changes]]
+kind = "rescoped"
+target = "G3"
+why = "原关卡只覆盖单个 PR。按日常工作方式要求同一会话能同时跟进多个 PR 和 Issue。"
+
+[[blocks]]
+id = "B16"
+name = "会话里的 PR 与 Issue"
+goal = "先让同一会话里的所有关联项可见、可选、可解除，再完善 PR 监听和 Issue 状态。最后核对跨仓库、重连与全局列表。"
+items = ["M18.1", "M18.2", "M18.3", "M18.4", "M18.5", "M18.6"]
+after = ["M7.5", "M7.6", "M7.7", "M12.2", "M12.3"]
+
+[[blocks]]
+id = "B17"
+name = "桌面与远端安装收尾"
+goal = "补齐设备私钥存储，以及远端一行安装与手动更新。"
+items = ["M4b.3", "M4b.11"]
+after = ["M4b.1", "M4b.10"]
+
 [[blocks]]
 id = "B0"
 name = "Git 契约先行"
@@ -167,7 +235,7 @@ items = ["M7.H2", "M7.6"]
 [[blocks]]
 id = "B9"
 name = "远程传输与配对"
-goal = "双 Daemon 测试架、远程 WebSocket 监听、身份、配对与 Noise、设备管理子命令；密码学部分须开发者亲自评审。"
+goal = "双 Daemon 测试架、远程 WebSocket 监听、身份、配对与会话、设备管理子命令；密码学部分须开发者亲自评审。"
 items = ["M3a.H1", "M3a.1", "M3a.2", "M3a.3"]
 
 [[blocks]]
@@ -193,7 +261,7 @@ items = ["M9.1", "M9.2", "M9.4", "M9.5", "M9.7", "M9.8", "M9.9"]
 id = "B13"
 name = "Provider 与用量收尾"
 goal = "能力声明剩余字段、编排指令包装、`/usage` 场景与阈值提示。"
-items = ["M8.1", "M8.8", "M13.H1", "M13.3"]
+items = ["M8.1", "M8.8", "M13.H1", "M13.3", "M13.4"]
 
 [[blocks]]
 id = "B14"
@@ -243,10 +311,10 @@ milestones = ["M6"]
 
 [[gates]]
 id = "G3"
-name = "PR 闭环"
+name = "PR 与 Issue 闭环"
 week = 5
-criteria = "跑通 PR 闭环，T3 只留作对照参考"
-milestones = ["M7"]
+criteria = "同一会话关联至少两个 PR 和两个 Issue，分别查看、跟进和解除关联，重连后仍能从全局列表回到对应详情"
+milestones = ["M7", "M18"]
 
 [[gates]]
 id = "G4"
@@ -934,7 +1002,7 @@ notes = """
 
 **与 M16 的分工（r9）。** `M7.1` 的 Forge 模块是 `M16.13` 发布仓库、`M16.14` 用 PR 开线程与 `M16.20` GitHub App 登录的前置；`M7.2` 补齐状态里的 `pr` 字段，是 `M16.14` 的前置；两者按 `next` 提前；`M7.3` 的 `create_pr` 与 `commit_push_pr` 建在 `M16.9` 组合动作与 `M16.8` 进度流之上。
 
-**砍掉。** GitHub 以外的所有平台、在设置里保存 token、Linear 与 Jira、仓库级 PR 浏览器、行内评审撰写、评审导览、自动合并。GitHub App 登录移入 `M16.20`，PR 栈纳入 `M7.7`。
+**砍掉。** GitHub 以外的所有平台、在设置里保存 token、Linear 与 Jira、行内评审撰写、评审导览、自动合并。GitHub App 登录移入 `M16.20`，PR 栈纳入 `M7.7`。
 """
 
 [[milestones.items]]
@@ -1008,7 +1076,7 @@ layers = ["P", "D", "C", "N", "A"]
 
 [[milestones]]
 id = "M3a"
-name = "远程客户端：WebSocket、配对、Noise、Tailscale"
+name = "远程客户端：WebSocket、配对、DPoP、Tailscale"
 track = "critical"
 weeks = [3, 4]
 depends = ["M2"]
@@ -1021,18 +1089,11 @@ notes = """
 
 **常驻服务（照 T3 `apps/server/src/serviceLauncher.ts` 的安装部分）。** `s1-daemon service install|uninstall|status` 写入 launchd（macOS）或 systemd 用户单元（Linux），远端 Daemon 不依赖终端会话存活；M4b 的远程更新在同一个 launcher 上扩展。
 
-**为 S1 Connect 预留。** 以下各点都是 M3a 本身就要定的结构，按 T3 Connect 的需要一次定对，M4a 直接接入：
-
-- **路由。** 客户端连接按「路由」抽象：目标地址加传输类型。每个环境保存路由列表并支持故障切换，结构照 T3 的多路由。M3a 只实现直连 WebSocket 一种，Connect 届时新增 `ConnectTransport` 一种路由。
-- **监听。** 远程 WebSocket 监听放在专用的回环 HTTP 源上，只承载会话路由，并留出中继回调路由的位置；`/mcp` 不挂在这个源上。Cloudflare Tunnel 日后只指向它。
-- **配对码签发。** 一次性配对 `code` 的签发是 Daemon 内的一个接口，现在由 `pair` 子命令调用；M4a 的中继签发直接复用，`Noise_IKpsk2` 握手不变。
-- **身份。** 环境 id 与身份密钥一次定好存储布局，并能对任意挑战产出签名应答（T3 环境向中继证明身份所需）。
-- **托管子进程。** 规则 3 的统一子进程出口支持长驻进程的启动、健康检查、退避重启与二进制版本校验，供日后托管 `cloudflared`。
-- **协议与设置。** 环境连接状态枚举一次覆盖 T3 中继相关状态（未关联、隧道恢复中等），未启用时不出现；设置结构为 `connect` 段落留位置，不暴露界面。
+**与 S1 Connect 共用的能力。** 直连与中继共用环境身份、会话授权、WebSocket 票据与多路由故障切换。已交付的握手与权限边界见 `ARCHITECTURE.md` §6。端到端 `Noise` 留待后续阶段。
 
 **Agent 覆盖。** 取决于远端机器安装了什么，探测在远端运行；客户端侧没有需要移植的 Agent 逻辑。
 
-**验收。** 预留接缝各有一条单元测试锁定其形状（路由列表的故障切换、配对码接口被两处调用方共用、签名应答可校验、托管子进程的重启与版本校验）。在回环测试架上：配对、远程跑 Fake `/approvals`、轮次中途断链、重连，断言条目、待审批与子任务完成均恰好到达一次；错误配对码与未知公钥返回相同错误；吊销立即断连；`reconnecting` 与 `offline` 场景。
+**验收。** 在回环测试架上配对、远程跑 Fake `/approvals`、轮次中途断链并重连，条目、待审批与子任务完成均恰好到达一次。拒绝错误配对码与证明重放，吊销立即断连。
 
 **风险。** 密码学评审必须由开发者亲自把关。M2 H0 的回环链路已经验证了 WebSocket 会话路径，因此本里程碑重点在身份与配对。
 
@@ -1055,9 +1116,8 @@ layers = ["s1-transport", "D"]
 
 [[milestones.items]]
 id = "M3a.2"
-title = "身份密钥、配对与 Noise"
-detail = """
-身份密钥、`s1://pair` 链接、带限速的 `Noise_IKpsk2` 配对、`Noise_IK` 重连、`trusted_devices`"""
+title = "身份密钥、配对与会话"
+detail = "配对链接、限定权限的会话与绑定 `DPoP` 密钥的续签"
 effort = "L"
 layers = ["s1-transport", "D", "C"]
 
@@ -1142,21 +1202,19 @@ notes = """
 | 数据库 | **Postgres 经 Hyperdrive（已定，决策 12）。** T3 中继只用标准 Postgres：drizzle 迁移、`@effect/sql-pg`、隧道限额里的 `pg_advisory_xact_lock`，测试用 pglite。PlanetScale 只是供应商，换供应商只改 alchemy 栈里的数据库资源，业务代码不动。Cloudflare 本身不提供托管 Postgres，Hyperdrive 只是连接池与查询缓存，需要接一个外部 Postgres；Hyperdrive 已对 Workers 免费计划开放（有每日限额）。首选 Neon 免费档（Hyperdrive 官方支持，闲时缩到零，个人中继的数据量远小于免费额度）；备选自托管 Postgres；Supabase 免费项目闲置会被暂停，不适合常驻。不改 D1，因为要重写方言与并发控制 |
 | 账号与数据拆分 | 与 T3 一致：用户、邮箱、会话与登录全部在 Clerk；中继数据库只存以 Clerk `user_id` 为键的中继表（环境关联、环境凭证、DPoP 证明、受管端点分配、隧道限额、账号删除记录、上游 API 暂停），不存任何账号资料 |
 | Daemon 侧 | 新增 `connect` 模块，对照 T3 `apps/server/src/cloud/`：`connect login`（回环回调的 PKCE 与设备授权）、环境密钥与签名应答、关联与解除、取连接器 token、下载并校验固定版本 `cloudflared`、托管其进程与健康检查、网络变化后重拨、隧道恢复。全部经规则 3 的统一出口 |
-| 传输 | `s1-transport` 新增 `ConnectTransport`：`wss://<隧道主机名>/ws`。隧道只暴露一个专用回环监听，其上只有 WebSocket 与中继回调两类路由；`/mcp` 不经隧道暴露，留到 M3b |
-| 与 Noise 的结合 | 隧道在 Cloudflare 边缘终止 TLS，因此其上仍跑 `ARCHITECTURE.md` §6.1 的 `Noise_IK`，保持「中继与边缘看不到明文」。T3 的「一次性引导凭证」对应 s1code 的一次性配对 `code`：中继请 Daemon 为该设备的静态公钥签发 `code`，客户端随即经隧道完成 `Noise_IKpsk2` 配对并写入 `trusted_devices`，此后重连只用 `Noise_IK`。T3 的 DPoP 证明密钥继续用于中继的 HTTP API |
+| 传输与身份 | 中继代理签发绑定 `DPoP` 的会话，复用直连的票据和 `WebSocket`。隧道在 `Cloudflare` 边缘终止 `TLS`，端到端 `Noise` 尚未启用。经隧道暴露 `/mcp` 留到 M3b |
 | 客户端 | 设置 › 环境里的 S1 Connect：登录、环境列表、在线状态、连接与解除关联；可选的新设备须批准（对应 T3 `requireConnectDeviceApproval`）。Web 目标与原生同一套状态机 |
 
 开工后按表中顺序在同一里程碑内完成，不提前单独部署控制面。
 
 **Agent 覆盖。** 与 provider 无关。
 
-**验收。** 在假中继上：登录、关联、连接、远程跑 Fake `/approvals`、杀掉假 `cloudflared` 后自动恢复、解除关联后立即断连且旧配对码不可用；抓取隧道内的帧只见 Noise 密文；被篡改的中继应答被 Daemon 拒绝；重复关联同一环境 id 到另一把密钥被拒。完成标准另需在真实 `relay.s1code.dev` 上用两台机器手动跑通一次。
+**验收。** 在假中继上：登录、关联、连接、远程跑 Fake `/approvals`、杀掉假 `cloudflared` 后自动恢复、解除关联后立即断连且旧配对码不可用；被篡改的中继应答被 Daemon 拒绝；重复关联同一环境 id 到另一把密钥被拒。完成标准另需在真实 `relay.s1code.dev` 上用两台机器手动跑通一次。
 
 **风险。** 这是全计划里外部依赖最多的一块：Cloudflare 账号权限、Clerk、Postgres 供应商、`cloudflared` 的分发与更新，开工前须由开发者备齐 Cloudflare（Workers、DNS、Tunnel、Hyperdrive 权限的 API token 与隧道配额）、Clerk（含设备授权）与 Neon 账号，并存入 GitHub Actions 密钥。中继签名密钥被攻破时可为攻击者的公钥签发配对码，与 T3 的信任假设相同：以「新设备须批准」开关与指纹展示缓解，并写进文档。注册限额、滥用处置与账号删除照 T3 已有实现一并移植。T3 `cloudflared` 的 QUIC 失败回落 HTTP/2（T3 #48218）与后量子隧道（T3 #48046）一并照搬。
 
 **不在本里程碑。** 移动推送、Live Activity 与移动端遥测（等移动端）、T3 Chat 关联（不适用）、webhook 转发与离线暂存（随 M15.2）、经隧道暴露 `/mcp`（随 M3b）。
 
-**开工时再定。** 隧道主机名所在的域：`s1code.dev` 一级子域，或为隧道单独准备一个域名（二级通配证书需在 Cloudflare 控制台核实）。
 """
 
 [[milestones.items]]
@@ -1191,8 +1249,8 @@ layers = ["D"]
 
 [[milestones.items]]
 id = "M4a.4"
-title = "`ConnectTransport` 与中继签发配对码"
-detail = "`ConnectTransport` 与经中继签发配对码的握手路径"
+title = "中继代理签发会话"
+detail = "绑定 `DPoP` 的会话与环境直连握手"
 effort = "M"
 layers = ["s1-transport", "D", "C"]
 
@@ -1235,7 +1293,7 @@ depends = ["M3a"]
 goal = "s1code 以签名的 macOS 应用发布并自动升级；客户端照 T3 一键更新所有已连接机器上的 Agent CLI、Daemon 与本机应用，Daemon 失败自动回滚。"
 result = "侧栏一个「更新」入口列出每台机器要升级的 Agent CLI 与 Daemon，以及本机应用；确认后先并发升级各机 Agent CLI，再并发升级各机 Daemon（试运行就绪后切换，失败回滚并恢复数据库快照），最后本机应用倒计时重启；客户端与 Daemon 版本不兼容时提示更新而不是出错。"
 notes = """
-**范围调整（2026-12-06）。** 开发者确认多端以 Mac 为主，移动端与其他桌面维持在 `LATER.7`；远程开发需要远端 Daemon 可远程更新，因此 M4b 从窗口之后提前，并吸收远程更新。
+**范围调整（2026-12-06）。** 开发者确认多端以 Mac 为主，移动端留在 `LATER.7`，其他桌面由 M17 跟进；远程开发需要远端 Daemon 可远程更新，因此 M4b 从窗口之后提前，并吸收远程更新。
 
 **重排（2026-12-08，r12）。** 开发者确认照 T3 的「一键更新」做：没有中心推送，客户端作为指挥，对每个已连接环境下发更新请求，每台机器自己升级；范围含远端机器上的 Agent CLI。发布源改为 GitHub Releases（仓库公开；T3 的常驻服务同样下载钉定版本的 GitHub Release 归档；`nsh-updater` 原生支持 `github` 源），不再使用 `releases.s1code.dev`。
 
@@ -1251,7 +1309,7 @@ notes = """
 
 **旧版本运行文件（照 T3 `apps/server/src/cloud/pinnedRuntime.ts` 的清理）。** launcher 在提交或回滚落定后、以及启动时清理 `runtime/versions/` 下的旧运行文件、废弃暂存目录与已落定更新的数据库快照：保留当前版本、上一个已提交版本、持久状态引用的版本与一小时内完成或暂存的目录；持锁复核后先改名为 `.pruned-*` 再删除，被中断的清理下次补完；`service status` 报告运行文件占用。
 
-**手动更新命令（2026-12-08）。** 不能自行更新的机器只显示「需要手动更新」，不提供复制命令；正式安装命令随 M4b.10 的签名安装包一起上线。
+**手动更新命令（2026-12-08）。** 不能自行更新的机器只显示「需要手动更新」，不提供复制命令；正式安装命令由 `M4b.11` 跟进。
 
 **发布签名（2026-12-08）。** Ed25519 发布密钥已生成并配置到 GitHub（secret `S1_RELEASE_SIGNING_KEY`、variable `S1_RELEASE_PUBLIC_KEY`）。
 
@@ -1358,11 +1416,7 @@ depends = ["M3a"]
 goal = "Windows 与 Linux 桌面拥有与 macOS 相同的全部能力：本机 Daemon、Agent、终端、Git、常驻服务、远程与一键更新，每个平台都能一键安装。"
 result = "Release 页面同时提供 macOS DMG、Windows 安装包与 Linux AppImage；三个平台的 CI 都跑全量测试。"
 notes = """
-**节奏（2026-12-09）。** 开发者确认 v0.1 先只发 macOS，M17 暂不开工；开工时按「编译关口与本机 IPC」「进程、文件与 Agent」「常驻服务与安装包」三块依次分派。
-
-**背景（2026-12-09）。** 界面由 NSH 从同一套 TSX 出端，`nsh package` 已支持 Windows 与 Linux；缺口全在 Daemon 与传输层：直接调用了 `nix`、`std::os::unix`、`UnixStream`、进程组与信号，常驻服务只有 launchd 与 systemd。移植不换技术路线，在每个缺口加一层平台抽象，Unix 与 Windows 各一份实现，界面代码不动。
-
-**做法。** 先在 CI 加 `windows-latest` 的 `cargo check`，让编译器列出全部缺口，再按开发块逐个消除；`portable-pty` 已支持 ConPTY，`tokio` 有命名管道，进程树用 Job Object。每块合入时 Windows 上对应的测试转绿；最后一块把 Windows 与 Linux 安装包接进 `release.yml`。照 T3 的 Windows 行为核对 Agent 探测与路径处理。
+**现状（2026-12-12）。** Windows 已有桌面和 Daemon 的 `zip` 发布包、命名管道、终端和首轮驱动适配，后续按各项备注补验。Windows 常驻服务、安装器与 Linux 桌面安装包仍待完成，Linux 的 Daemon 归档单独交付。剩余工作仍按窗口之后安排。
 
 **Agent。** Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP 在 Windows 上逐个给出结论：探测（`.cmd` 与 `.ps1` 垫片、`PATHEXT`、npm 全局目录）、启动、权限与升级。
 """
@@ -1405,7 +1459,7 @@ layers = ["D"]
 [[milestones.items]]
 id = "M17.6"
 title = "Windows 常驻服务与自更新"
-detail = "照 launchd 与 systemd 的契约加 Windows 计划任务；launcher 支持 `.exe` 与 zip 归档，发布资产加 `s1-daemon-x86_64-pc-windows-msvc`"
+detail = "照 launchd 与 systemd 的契约加 Windows 计划任务；launcher 支持 `.exe` 与 zip 归档，使用现有发布资产 `s1-daemon-windows-x64.zip`"
 effort = "M"
 layers = ["D", "CI"]
 
@@ -1535,6 +1589,64 @@ detail = """
 选区加入对话：照 T3 `ComposerContextRecord`，差异行号选区、文件查看器选区与终端选区以引用胶囊插入当前对话输入框；发送时照 T3 `<t3_context>` 信封结构包成 `<s1_context>`，连同文件、行号范围与片段交给 Agent，载荷中的同名标签转义；「加入侧聊」使用当前线程最近聚焦且仍打开的侧聊，没有则新建；有选区时按 `⇧⌘S` 始终新建并带入选区"""
 effort = "M"
 layers = ["C", "N", "A"]
+
+[[milestones]]
+id = "M18"
+name = "同一会话管理多个 PR 和 Issue"
+track = "critical"
+weeks = [2, 5]
+depends = ["M7", "M12"]
+goal = "从工作台看清这次任务关联了哪些 PR 和 Issue、哪些还要处理，并能对选中项采取行动。"
+result = "全局页用来跨项目找工作。会话清单只列当前对话的关联项，先列 Issue，再列 PR。每项可打开独立详情，返回清单后继续处理下一项。"
+notes = """
+**对照。** 以 T3 `36024a8` 的 `ThreadPullRequestsPanel.tsx`、`ThreadStatusIndicators.tsx`、`ThreadDetailsPrRows.tsx`、`ThreadDetailsIssueRows.tsx`、`PullRequestDetailPanel.tsx`、`IssueDetailPanel.tsx`、`PullRequestsPage.tsx` 和 `IssuesPage.tsx` 为准。沿用 M7 的 GitHub 限定。关联列表来自线程快照，PR 栈描述依赖关系，不能把一组独立 PR 当成一个栈。
+
+**验收。** 用假 GitHub 在同一会话关联两个 PR 与两个 Issue。打开第二项、切换详情、解除其中一项再重新关联，其他项保持可用。再测同号不同仓库、同一对象关联两个会话、归档与恢复、离线与重连。手动和 Agent 关联走同一份状态，重复关联不重复显示。原生和 Web 都覆盖 `en` 与 `zh-CN`。
+
+**Agent 覆盖。** Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP 共用会话界面，工具入口沿用 M7 的实际能力。
+"""
+
+[[milestones.items]]
+id = "M18.1"
+title = "跨工作区的 PR 与 Issue 浏览页"
+detail = "从 `⌘K` 搜索、筛选、保存视图、查看详情并跳回关联会话，或从 PR 和 Issue 新建会话"
+effort = "M"
+layers = ["P", "D", "C", "N", "A"]
+
+[[milestones.items]]
+id = "M18.2"
+title = "工作台的会话关联清单"
+detail = "顶栏多 PR 与议题入口打开清单，按仓库、编号和标题选中任一项。复用关联和解除操作，单 PR 保留直达，按会话恢复标签。用假 GitHub 覆盖两类对象同时存在和空清单"
+effort = "S"
+layers = ["A", "scripts"]
+
+[[milestones.items]]
+id = "M18.3"
+title = "逐个 PR 查看检查、评审和启停监听"
+detail = "照 T3 `resolveThreadCurrentPullRequest` 在客户端核心选出当前 PR，优先打开项和栈顶。清单展示每项的检查、评审和监听状态，按目标启停监听。停止一项不影响其余项，已解除的栈层不自动重现"
+effort = "M"
+layers = ["P", "D", "C", "N", "A"]
+
+[[milestones.items]]
+id = "M18.4"
+title = "Issue 状态与关联 PR 同步"
+detail = "可见行展示状态、负责人和评论数，详情支持加载更早评论。区分仅提及与合并后会关闭议题的 PR。关闭或重新打开 Issue 后刷新会话和全局视图，无写权限时仍可读"
+effort = "M"
+layers = ["D", "C", "N", "A"]
+
+[[milestones.items]]
+id = "M18.5"
+title = "多仓库和重连下的目标隔离"
+detail = "用两个仓库的同号对象验证按环境、会话和完整引用定位。切换会话、归档后恢复或断线重连时，从快照恢复关联与监听，丢弃旧详情响应，避免重复唤醒"
+effort = "S"
+layers = ["D", "C", "N", "A"]
+
+[[milestones.items]]
+id = "M18.6"
+title = "全局两页与会话详情双向导航"
+detail = "从全局页进会话再返回时保留筛选、滚动位置与选中项。按仓库、编号或链接从 `⌘K` 找回会话。核对同一对象关联多个会话、只读和部分仓库读取失败"
+effort = "S"
+layers = ["C", "A"]
 
 [[milestones]]
 id = "M8"

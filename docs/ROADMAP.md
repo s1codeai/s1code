@@ -18,8 +18,8 @@
 
 - **工作量**：**S** 为 1 个 PR，不到一天 Agent 工作量加评审；**M** 为 2 到 4 个 PR；**L** 为 5 个及以上 PR，或需要先做一次 spike。
 - **分层**：**P** `s1-protocol`、**D** `s1-daemon`、**C** `s1-client-core`、**N** `app/ext/s1-native`、**A** `app/`。Provider crate 与 `infra/relay` 直接点名。
-- **里程碑编号**：只是名称，不代表执行顺序，具体顺序见下方生成区块。M3 拆成 **M3a**（直连远程）与 **M3b**（关联环境），M4 拆成 **M4a**（S1 Connect 中继）与 **M4b**（打包、常驻与远程更新）；M11 至 M16 为后续新增。
-- **T3 路径**：凡写「T3 `路径`」均指 `pingdotgg/t3code` 的源码树，不在本仓库内。对照基线为 `b1f4a74`（2026-12-05），M16 与 `M7.7` 为 `9d4413a`（2026-12-06）；对照时直接读 T3 源码，已拍板的偏离记在 [ARCHITECTURE.md](./ARCHITECTURE.md) §15。
+- **里程碑编号**：只是名称，不代表执行顺序，具体顺序见下方生成区块。M3 拆成 **M3a**（直连远程）与 **M3b**（关联环境），M4 拆成 **M4a**（S1 Connect 中继）与 **M4b**（打包、常驻与远程更新）；M11 至 M18 为后续新增。
+- **T3 路径**：凡写「T3 `路径`」均指 `pingdotgg/t3code` 的源码树，不在本仓库内。对照基线为 `b1f4a74`（2026-12-05），M16 与 `M7.7` 为 `9d4413a`（2026-12-06），M18 为 [`36024a8`](https://github.com/pingdotgg/t3code/tree/36024a8dd19fcf1f2e5935993c2d06aa8d9184bf/apps/web/src/components)（2026-12-12 核对），交互验收另参照 [`132ca30` 的场景](https://github.com/pingdotgg/t3code/tree/132ca30c4599efcd5331fddbb01e1f4b263fab8c/scripts/scenarios)；对照时直接读 T3 源码，已拍板的偏离记在 [ARCHITECTURE.md](./ARCHITECTURE.md) §15。
 - **日历**：第 1 周始于 2026-12-01，第 12 周止于 2027-02-22。日期仅供参考。吞吐瓶颈在评审与验证，而不在代码量。
 
 ## 产品主张与范围
@@ -33,7 +33,7 @@
 | Provider 大全 | 能力声明层之上接入六个内置 Agent 与任意 ACP 命令；每个 Agent 按其真实支持选择原生协议或 ACP（决策 5） | M8 |
 | 按工具划分的富视图 | 步骤行默认仍是一行灰字；展开后按工具类型给出专属视图；不加彩色外框 | M12 |
 | 跨线程待处理 | 第三轮评审移除左栏收件箱；由线程标签状态点、父线程等待横幅与左栏既有状态点承担，线程内停靠区保留 | M12 |
-| 右侧栏 | 收起时为线程详情卡；展开后为可调宽、按线程记忆标签的面板，承载差异、文件、终端、PR、侧聊与子任务 | M12、M7（PR） |
+| 右侧栏 | 收起时为线程详情卡；展开后为可调宽、按线程记忆标签的面板，承载差异、文件、终端、PR、议题、会话关联清单、侧聊与子任务 | M12、M7、M18 |
 | Worktree 根目录 | 受管根目录加用户自定义存放路径 | M6 |
 | Git 管理 | 完全对齐 T3 `9d4413a`（限于 GitHub，token 不落盘）：状态契约与 HEAD 监听、后台 fetch 与自动 pull、分支选择器、进度流与组合动作、`git init`、克隆、新建与发布仓库、用 PR 开线程、子模块、稀疏与快速检出、GitHub App 登录 | M16（PR 栈在 M7） |
 | 用量监控 | 展示每个已接入 Agent 的剩余额度、窗口与重置时间，以及本机 token 与等效费用统计；不含商业化计费与套餐功能 | M13 |
@@ -62,7 +62,7 @@
 
 ## 适用于每个里程碑的规则
 
-**按并行开发块分派（r9 起）。** 生成区块的「并行开发块」把近期未完成的工作切成可以整块交出去的单元：每块一个 worktree、一个负责的 Agent，块内按条目顺序一 PR 一问题；前置（块或条目）合入后再开依赖它的块；块之间接受少量代码冲突，合并时解决。同时开几块取决于评审吞吐，不再按轨道限制并发数。块之间的优先级为：关键路径（Git 追平 M16 在前，远程 M3a、M4a、M4b 随后）、自动化轨道（M7、M10、M14、M15）、接入轨道、界面轨道；评审跟不上或拖慢关卡时，按优先级从低到高先停。
+**按并行开发块分派（r9 起）。** 生成区块的「并行开发块」把近期未完成的工作切成可以整块交出去的单元：每块一个 worktree、一个负责的 Agent，块内按条目顺序一 PR 一问题；前置（块或条目）合入后再开依赖它的块；块之间接受少量代码冲突，合并时解决。同时开几块取决于评审吞吐，不再按轨道限制并发数。块之间的优先级为：关键路径（M18 的会话关联清单与两类详情完成后，收尾 M4b）、自动化轨道（M7、M10、M14、M15）、接入轨道、界面轨道；评审跟不上或拖慢关卡时，按优先级从低到高先停。
 
 用六道自举关卡衡量进展，各关卡的周次与标准见生成区块。关卡 6 是本窗口最先允许顺延的一道。M8、M13、M9 延期均不影响任何关卡。
 
@@ -78,9 +78,9 @@
 
 ## 里程碑与进度
 
-> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r14「v0.1 发布、全平台移植与 S1 Connect 正式上线」**（草案，待开发者采纳，2026-12-09）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
+> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r14「v0.1 发布、远程与桌面进展、同一会话管理多个 PR 和 Issue」**（草案，待开发者采纳，2026-12-12）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 122/159，进行中 10。
+**窗口内总进度**：🔄 进行中 · 已完成 139/165，进行中 4。
 
 ### 执行顺序
 
@@ -92,11 +92,12 @@
 | [M6：Worktree 生命周期、根目录、提交与推送](#m6worktree-生命周期根目录提交与推送) | 关键路径 | 第 1 周（12-01 → 12-07） | M5 | ✅ 已完成 · 已完成 15/15 |
 | [M16：Git 管理追平 T3](#m16git-管理追平-t3) | 关键路径 | 第 2–5 周（12-08 → 01-04） | M6 | ✅ 已完成 · 已完成 20/20 |
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 自动化轨道 | 第 2–5 周（12-08 → 01-04） | M6 | ✅ 已完成 · 已完成 9/9 |
-| [M3a：远程客户端：WebSocket、配对、Noise、Tailscale](#m3a远程客户端websocket配对noisetailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | 🔄 进行中 · 已完成 8/10 |
-| [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | 🔄 进行中 · 已完成 6/9，进行中 1 |
-| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | 🔄 进行中 · 已完成 4/12，进行中 5 |
-| [M17：全平台：Windows 与 Linux 桌面](#m17全平台windows-与-linux-桌面) | 窗口之后 | 窗口之后 | M3a | ⬜ 未开始 · 已完成 0/7 |
+| [M3a：远程客户端：WebSocket、配对、DPoP、Tailscale](#m3a远程客户端websocket配对dpoptailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | ✅ 已完成 · 已完成 10/10 |
+| [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | ✅ 已完成 · 已完成 9/9 |
+| [M4b：打包、常驻与一键更新](#m4b打包常驻与一键更新) | 关键路径 | 第 6–8 周（01-05 → 01-25） | M3a | 🔄 进行中 · 已完成 10/12 |
+| [M17：全平台：Windows 与 Linux 桌面](#m17全平台windows-与-linux-桌面) | 窗口之后 | 窗口之后 | M3a | 🔄 进行中 · 已完成 0/7，进行中 7 |
 | [M12：右侧工作台：详情卡、五类面板与工具视图](#m12右侧工作台详情卡五类面板与工具视图) | 界面轨道 | 第 1 周（12-01 → 12-07） | M2、M11 | ✅ 已完成 · 已完成 10/10 |
+| [M18：同一会话管理多个 PR 和 Issue](#m18同一会话管理多个-pr-和-issue) | 关键路径 | 第 2–5 周（12-08 → 01-04） | M7、M12 | ✅ 已完成 · 已完成 6/6 |
 | [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 1–6 周（12-01 → 01-11） | M11 | 🔄 进行中 · 已完成 13/15，进行中 1 |
 | [M13：用量监控](#m13用量监控) | 接入轨道 | 第 5–7 周（12-29 → 01-18） | M8 | 🔄 进行中 · 已完成 3/6，进行中 2 |
 | [M9：日常使用顺手度（含行内渲染）](#m9日常使用顺手度含行内渲染) | 界面轨道 | 第 2–6 周（12-08 → 01-11） | M12 | 🔄 进行中 · 已完成 4/11，进行中 1 |
@@ -112,10 +113,26 @@
 | :--- | :--- | :--- | :--- | :--- |
 | G1 单线程自举 | 第 1 周 | 开发者在 s1code 里完成 s1code 的单线程开发，变更面板与「回到这条消息之前」可用，文件恢复在 worktree 线程上验证通过 | M2、M5、M12 | ✅ 已完成 · 已完成 29/29 |
 | G2 worktree 与推送 | 第 1 周 | 每条线程一个 worktree，在 s1code 里完成提交与推送 | M6 | ✅ 已完成 · 已完成 15/15 |
-| G3 PR 闭环 | 第 5 周 | 跑通 PR 闭环，T3 只留作对照参考 | M7 | ✅ 已完成 · 已完成 9/9 |
-| G4 两台机器直连 | 第 4 周 | 开发者自己的两台机器经 M3a 的配对直连互连（局域网或 Tailscale HTTPS），远端 Daemon 以常驻服务运行，在 Mac 客户端里驱动远端线程开发 s1code | M3a | 🔄 进行中 · 已完成 8/10 |
-| G5 外网远程自举 | 第 6 周 | 不在同一网络、不装 Tailscale，经 `relay.s1code.dev` 登录即连上家里的机器，在 s1code 里远程开发 s1code 并完成一次审批 | M4a | 🔄 进行中 · 已完成 6/9，进行中 1 |
+| G3 PR 与 Issue 闭环 | 第 5 周 | 同一会话关联至少两个 PR 和两个 Issue，分别查看、跟进和解除关联，重连后仍能从全局列表回到对应详情 | M7、M18 | ✅ 已完成 · 已完成 15/15 |
+| G4 两台机器直连 | 第 4 周 | 开发者自己的两台机器经 M3a 的配对直连互连（局域网或 Tailscale HTTPS），远端 Daemon 以常驻服务运行，在 Mac 客户端里驱动远端线程开发 s1code | M3a | ✅ 已完成 · 已完成 10/10 |
+| G5 外网远程自举 | 第 6 周 | 不在同一网络、不装 Tailscale，经 `relay.s1code.dev` 登录即连上家里的机器，在 s1code 里远程开发 s1code 并完成一次审批 | M4a | ✅ 已完成 · 已完成 9/9 |
 | G6 管家值守 | 第 10 周 | 项目管家在 s1code 仓库连续值守一周：已合并分支与 worktree 被及时回收，失败的 CI 与过期 PR 以提议卡呈现，开发者批准后由 Daemon 或子线程处理 | M14 | ⬜ 未开始 · 已完成 0/6 |
+
+### 接下来要做
+
+按 `next` 顺序列出前 10 个未完成的 PR 级任务。
+
+| 状态 | 条目 | 任务 | 块 |
+| :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M4b.3` | Keychain 存储私钥 | `B17` |
+| ⬜ 未开始 | `M4b.11` | 远端一行安装与首次启动 | `B17` |
+| 🔄 进行中 | `M9.2` | 用户附件 | `B12` |
+| 🔄 进行中 | `M8.1` | `Capabilities` 与按能力门控 | `B13` |
+| 🔄 进行中 | `M13.3` | 用量页、摘要与额度提示 | `B13` |
+| ⬜ 未开始 | `M8.8` | 编排指令包装 | `B13` |
+| 🔄 进行中 | `M13.H1` | Fake `/usage` 场景 | `B13` |
+| ⬜ 未开始 | `M13.4` | 其余 Agent 的额度来源 | `B13` |
+| ⬜ 未开始 | `M10.1` | 定时存储与调度器 | — |
 
 ### 并行开发块
 
@@ -123,8 +140,9 @@
 
 | 块 | 进度 | 前置 | 条目 | 范围 |
 | :--- | :--- | :--- | :--- | :--- |
+| `B17` 桌面与远端安装收尾 | ⬜ 未开始 · 已完成 0/2 | `M4b.1`、`M4b.10` | `M4b.3` `M4b.11` | 补齐设备私钥存储，以及远端一行安装与手动更新。 |
 | `B12` 日常顺手度 | 🔄 进行中 · 已完成 0/7，进行中 1 | — | `M9.1` `M9.2` `M9.4` `M9.5` `M9.7` `M9.8` `M9.9` | M9 剩余各项互不依赖，可按条目再拆给多个 Agent。 |
-| `B13` Provider 与用量收尾 | 🔄 进行中 · 已完成 0/4，进行中 3 | — | `M8.1` `M8.8` `M13.H1` `M13.3` | 能力声明剩余字段、编排指令包装、`/usage` 场景与阈值提示。 |
+| `B13` Provider 与用量收尾 | 🔄 进行中 · 已完成 0/5，进行中 3 | — | `M8.1` `M8.8` `M13.H1` `M13.3` `M13.4` | 能力声明剩余字段、编排指令包装、`/usage` 场景与阈值提示。 |
 
 ### 依赖图
 
@@ -138,11 +156,12 @@ flowchart LR
     M6["M6：Worktree 生命周期、根目录、提交与推送"]
     M16["M16：Git 管理追平 T3"]
     M7["M7：GitHub 闭环：PR、CI、监听与 Issue"]
-    M3a["M3a：远程客户端：WebSocket、配对、Noise、Tailscale"]
+    M3a["M3a：远程客户端：WebSocket、配对、DPoP、Tailscale"]
     M4a["M4a：S1 Connect 中继（`s1code.dev`）"]
     M4b["M4b：打包、常驻与一键更新"]
     M17["M17：全平台：Windows 与 Linux 桌面（窗口之后）"]
     M12["M12：右侧工作台：详情卡、五类面板与工具视图"]
+    M18["M18：同一会话管理多个 PR 和 Issue"]
     M8["M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode"]
     M13["M13：用量监控"]
     M9["M9：日常使用顺手度（含行内渲染）"]
@@ -153,7 +172,7 @@ flowchart LR
     LATER["LATER：窗口之后的其他事项（窗口之后）"]
     G1(["G1 第 1 周：单线程自举"])
     G2(["G2 第 1 周：worktree 与推送"])
-    G3(["G3 第 5 周：PR 闭环"])
+    G3(["G3 第 5 周：PR 与 Issue 闭环"])
     G4(["G4 第 4 周：两台机器直连"])
     G5(["G5 第 6 周：外网远程自举"])
     G6(["G6 第 10 周：管家值守"])
@@ -168,6 +187,8 @@ flowchart LR
     M3a --> M17
     M2 --> M12
     M11 --> M12
+    M7 ==> M18
+    M12 ==> M18
     M11 --> M8
     M8 --> M13
     M12 --> M9
@@ -186,6 +207,7 @@ flowchart LR
     M12 -.-> G1
     M6 -.-> G2
     M7 -.-> G3
+    M18 -.-> G3
     M3a -.-> G4
     M4a -.-> G5
     M14 -.-> G6
@@ -345,108 +367,54 @@ flowchart LR
 
 </details>
 
-### M3a：远程客户端：WebSocket、配对、Noise、Tailscale
+### M3a：远程客户端：WebSocket、配对、DPoP、Tailscale
 
-**轨道**：关键路径 · **周次**：第 3–4 周（12-15 → 12-28） · **依赖**：M2 · **进度**：🔄 进行中 · 已完成 8/10
+**轨道**：关键路径 · **周次**：第 3–4 周（12-15 → 12-28） · **进度**：✅ 已完成 · 已完成 10/10
 
 **目标。** 同一个客户端以与本机相同的保证驱动另一台机器上的 Daemon，局域网与 Tailscale 开箱可用，并为紧随其后的 M4a 定好身份、加密与传输接缝。
 
-**用户可见结果。** 在远端机器上跑 `s1-daemon service install` 与 `s1-daemon pair --tailscale`，粘贴链接，其线程即作为第二个环境出现；客户端自动学到局域网与 Tailscale 路由并在断开时切换；断网 30 秒后全部事件自动补齐。
+<details><summary>已交付的 10 项与 PR</summary>
 
-| 状态 | 条目 | 范围项 | 工作量 | 分层 |
-| :--- | :--- | :--- | :--- | :--- |
-| ✅ 已完成 | `M3a.H1` | **双 Daemon 测试架与 `/remote` 场景**：双 Daemon 回环测试架与 `/remote` 场景（M11 第 11 项）<br>[PR](https://github.com/s1codeai/s1code/pull/77) | M | 测试、scripts |
-| ✅ 已完成 | `M3a.1` | **受配对保护的远程 WebSocket 监听**：将 M2 的回环 `--dev-ws` 传输提升为受配对保护的远程 WebSocket 监听<br>[PR](https://github.com/s1codeai/s1code/pull/77) | M | s1-transport、D |
-| ✅ 已完成 | `M3a.2` | **身份密钥、配对与 Noise**：身份密钥、`s1://pair` 链接、带限速的 `Noise_IKpsk2` 配对、`Noise_IK` 重连、`trusted_devices`<br>[PR](https://github.com/s1codeai/s1code/pull/77)<br>备注：按 2026-12-07 的 B+ 决定照 T3 实现：配对链接、带范围的会话与 DPoP 绑定密钥；Noise 以后作为附加层再做。 | L | s1-transport、D、C |
-| ✅ 已完成 | `M3a.3` | **`pair` 与设备管理子命令**：`pair`、`devices list`、`devices revoke` 子命令<br>[PR](https://github.com/s1codeai/s1code/pull/77) | S | D |
-| ✅ 已完成 | `M3a.4` | **多环境客户端**：多环境客户端：环境列表、分环境会话、退避重连、配对弹窗、运行位置里的环境选择器<br>[PR](https://github.com/s1codeai/s1code/pull/77) | L | C、N、A |
-| ✅ 已完成 | `M3a.5` | **Linux 静态 `s1-daemon` 构建**：CI 中的 Linux 静态 `s1-daemon` 构建<br>[PR](https://github.com/s1codeai/s1code/pull/77) | S | CI |
-| ✅ 已完成 | `M3a.6` | **Tailscale 路由与 `tailscale serve`**：照 T3 `packages/tailscale`：探测 MagicDNS 名与 HTTPS 能力，`pair --tailscale` 托管 `tailscale serve`，配对链接携带局域网与 tailnet 两条路由，客户端按路由列表故障切换；设置 › 环境显示当前路由<br>[PR](https://github.com/s1codeai/s1code/pull/77) | M | D、s1-transport、C、A |
-| ✅ 已完成 | `M3a.7` | **`s1-daemon service` 常驻服务**：`service install\|uninstall\|status`：launchd 与 systemd 用户单元，开机与登录后自动运行、崩溃退避重启；照 T3 避开 Linux 单元的 `uresourced` 循环（T3 #25185）<br>[PR](https://github.com/s1codeai/s1code/pull/77) | S | D、scripts |
-| ⬜ 未开始 | `M3a.8` | **局域网访问开关**：照 T3 的 Network access：本机的偏好开启时绑定通配地址并沿用保存的端口，切换后重启 Daemon；显式 `--remote-bind` 或 `S1_REMOTE_BIND` 锁定偏好 | S | P、D、N、A |
-| ⬜ 未开始 | `M3a.9` | **本地环境开关**：照 T3「此应用 › 本地环境」：关闭时停止应用拉起的 Daemon（新增 `daemon.stop`，后台服务除外）并重启应用，之后只使用远程环境；新对话、添加项目、设置范围、`⌘K` 与连接图不再默认本机，没有环境时显示「本地环境已关闭」 | L | P、D、C、N、A |
+| 状态 | 条目 | 范围项 | 证据 |
+| :--- | :--- | :--- | :--- |
+| ✅ 已完成 | `M3a.H1` | 双 Daemon 测试架与 `/remote` 场景 | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M3a.1` | 受配对保护的远程 WebSocket 监听 | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M3a.2` | 身份密钥、配对与会话 | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M3a.3` | `pair` 与设备管理子命令 | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M3a.4` | 多环境客户端 | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M3a.5` | Linux 静态 `s1-daemon` 构建 | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M3a.6` | Tailscale 路由与 `tailscale serve` | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M3a.7` | `s1-daemon service` 常驻服务 | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M3a.8` | 局域网访问开关 | [PR](https://github.com/s1codeai/s1code/pull/96) |
+| ✅ 已完成 | `M3a.9` | 本地环境开关 | [PR](https://github.com/s1codeai/s1code/pull/96) |
 
-**节奏（2026-12-06 开发者调整）。** 开发者希望尽早在远程用 s1code 开发 s1code，r7 将 M3a 提前到关键路径前列，M4a 紧随其后。r9 起 Git 管理追平 T3（M16）排在最前，M3a 顺延到第 3–4 周。M3a 不依赖任何外部账号，是最快能用上的远程路径。
-
-**Tailscale（照 T3 `packages/tailscale/src/tailscale.ts`、`apps/server/src/environment/DirectEndpoints.ts`、`apps/server/src/cli/pair.ts`）。** 读 `tailscale status --json` 得到 MagicDNS 名与 HTTPS 能力；`pair --tailscale` 时经统一子进程出口执行 `tailscale serve`（默认 443）把专用回环监听暴露为 tailnet 内 HTTPS，配对链接同时带局域网与 tailnet 路由；未装 Tailscale 或无 HTTPS 能力时如实提示并回落到局域网路由。Tailscale 之上仍跑 `Noise_IK`。
-
-**常驻服务（照 T3 `apps/server/src/serviceLauncher.ts` 的安装部分）。** `s1-daemon service install|uninstall|status` 写入 launchd（macOS）或 systemd 用户单元（Linux），远端 Daemon 不依赖终端会话存活；M4b 的远程更新在同一个 launcher 上扩展。
-
-**为 S1 Connect 预留。** 以下各点都是 M3a 本身就要定的结构，按 T3 Connect 的需要一次定对，M4a 直接接入：
-
-- **路由。** 客户端连接按「路由」抽象：目标地址加传输类型。每个环境保存路由列表并支持故障切换，结构照 T3 的多路由。M3a 只实现直连 WebSocket 一种，Connect 届时新增 `ConnectTransport` 一种路由。
-- **监听。** 远程 WebSocket 监听放在专用的回环 HTTP 源上，只承载会话路由，并留出中继回调路由的位置；`/mcp` 不挂在这个源上。Cloudflare Tunnel 日后只指向它。
-- **配对码签发。** 一次性配对 `code` 的签发是 Daemon 内的一个接口，现在由 `pair` 子命令调用；M4a 的中继签发直接复用，`Noise_IKpsk2` 握手不变。
-- **身份。** 环境 id 与身份密钥一次定好存储布局，并能对任意挑战产出签名应答（T3 环境向中继证明身份所需）。
-- **托管子进程。** 规则 3 的统一子进程出口支持长驻进程的启动、健康检查、退避重启与二进制版本校验，供日后托管 `cloudflared`。
-- **协议与设置。** 环境连接状态枚举一次覆盖 T3 中继相关状态（未关联、隧道恢复中等），未启用时不出现；设置结构为 `connect` 段落留位置，不暴露界面。
-
-**Agent 覆盖。** 取决于远端机器安装了什么，探测在远端运行；客户端侧没有需要移植的 Agent 逻辑。
-
-**验收。** 预留接缝各有一条单元测试锁定其形状（路由列表的故障切换、配对码接口被两处调用方共用、签名应答可校验、托管子进程的重启与版本校验）。在回环测试架上：配对、远程跑 Fake `/approvals`、轮次中途断链、重连，断言条目、待审批与子任务完成均恰好到达一次；错误配对码与未知公钥返回相同错误；吊销立即断连；`reconnecting` 与 `offline` 场景。
-
-**风险。** 密码学评审必须由开发者亲自把关。M2 H0 的回环链路已经验证了 WebSocket 会话路径，因此本里程碑重点在身份与配对。
-
-**砍掉。** M3b 关联环境、Keychain 存储、移动端客户端、局域网发现、Tailscale SSH 与出口节点探测。
+</details>
 
 ### M4a：S1 Connect 中继（`s1code.dev`）
 
-**轨道**：关键路径 · **周次**：第 4–6 周（12-22 → 01-11） · **依赖**：M3a · **进度**：🔄 进行中 · 已完成 6/9，进行中 1
+**轨道**：关键路径 · **周次**：第 4–6 周（12-22 → 01-11） · **进度**：✅ 已完成 · 已完成 9/9
 
 **目标。** 在开发者自己的 Cloudflare 账号与域名 `s1code.dev` 上建立与 T3 Connect 同构的中继，使没有 Tailscale 的机器也能互连。它取代 `ROADMAP.md` M4 里自研密文透传 `s1-relay` 的方案。
 
-**用户可见结果。** 在远端跑 `s1-daemon connect login` 并关联；在任意客户端登录同一账号，该环境自动出现在环境列表里，点一下即连接，无需粘贴配对链接。
+<details><summary>已交付的 9 项与 PR</summary>
 
-| 状态 | 条目 | 范围项 | 工作量 | 分层 |
-| :--- | :--- | :--- | :--- | :--- |
-| ✅ 已完成 | `M4a.H1` | **假中继、假 `cloudflared` 与 `/relay`**：假中继、假 `cloudflared` 与 Fake `/relay` 场景（登录、关联、取隧道、连接、隧道掉线与恢复、吊销），作为本里程碑第一个 PR<br>[PR](https://github.com/s1codeai/s1code/pull/77) | M | s1-provider、测试、scripts |
-| ✅ 已完成 | `M4a.1` | **派生并裁剪 `infra/relay`**：自 T3 `b1f4a74` 派生并裁剪 `infra/relay`，本地测试通过（T3 的测试用 pglite 与 alchemy 测试工具）<br>[PR](https://github.com/s1codeai/s1code/pull/77) | L | infra/relay |
-| 🔄 进行中 | `M4a.2` | **部署到 `relay.s1code.dev`**：部署到 `relay.s1code.dev`：alchemy 栈、Clerk 正式实例（登录方式与开发实例一致）、Neon `prod` 分支与 Hyperdrive、`relay-prod` 环境的密钥与部署工作流；`dev-owner` 保留为开发 stage 并持有 `s1code.dev` 区域<br>[PR](https://github.com/s1codeai/s1code/pull/77)<br>备注：已部署 dev-owner 阶段（relay-dev-owner.s1code.dev）；正式 relay.s1code.dev 未部署。 | M | infra/relay、CI |
-| ✅ 已完成 | `M4a.3` | **Daemon `connect` 模块**：Daemon `connect` 模块<br>[PR](https://github.com/s1codeai/s1code/pull/77) | L | D |
-| ✅ 已完成 | `M4a.4` | **`ConnectTransport` 与中继签发配对码**：`ConnectTransport` 与经中继签发配对码的握手路径<br>[PR](https://github.com/s1codeai/s1code/pull/77)<br>备注：按 B+ 决定照 T3 由中继代理签发 DPoP 绑定会话，取代自定义 ConnectTransport 握手。 | M | s1-transport、D、C |
-| ✅ 已完成 | `M4a.5` | **客户端登录与环境列表**：客户端登录与环境列表界面<br>[PR](https://github.com/s1codeai/s1code/pull/77) | L | C、N、A |
-| ✅ 已完成 | `M4a.6` | **改写架构与路线图里的中继章节**：改写 `ARCHITECTURE.md` §6.1、§6.3、§6.4 与 `ROADMAP.md` 的 M4<br>[PR](https://github.com/s1codeai/s1code/pull/77) | S | docs |
-| ⬜ 未开始 | `M4a.7` | **正式端点与旧中继迁移**：release 构建内置正式中继、Clerk 正式实例与 Client ID，debug 构建内置 `dev-owner`，测试用环境变量覆盖；发布流水线拒绝含开发端点的产物；属于旧中继的账号作废并提示一次重新登录，属于旧中继的主机关联提示重新开启并替换 | S | P、D、C、N、A、CI |
-| ⬜ 未开始 | `M4a.8` | **连接设置收敛**：照 T3 的颗粒度：主视图不显示中继、隧道与各个地址，地址只在添加设备与连接方式菜单里；Daemon 详情移出设置页，排障走 About 的诊断信息；连接方式只显示类型与状态；统一用词（环境、设备、连接方式、S1 Connect） | M | A、docs |
+| 状态 | 条目 | 范围项 | 证据 |
+| :--- | :--- | :--- | :--- |
+| ✅ 已完成 | `M4a.H1` | 假中继、假 `cloudflared` 与 `/relay` | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M4a.1` | 派生并裁剪 `infra/relay` | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M4a.2` | 部署到 `relay.s1code.dev` | [PR](https://github.com/s1codeai/s1code/pull/96) |
+| ✅ 已完成 | `M4a.3` | Daemon `connect` 模块 | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M4a.4` | 中继代理签发会话 | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M4a.5` | 客户端登录与环境列表 | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M4a.6` | 改写架构与路线图里的中继章节 | [PR](https://github.com/s1codeai/s1code/pull/77) |
+| ✅ 已完成 | `M4a.7` | 正式端点与旧中继迁移 | [PR](https://github.com/s1codeai/s1code/pull/96) |
+| ✅ 已完成 | `M4a.8` | 连接设置收敛 | [PR](https://github.com/s1codeai/s1code/pull/96) |
 
-**节奏（2026-12-06 开发者调整，取代第二轮评审的「放到最后整块做」）。** 开发者希望尽早在外网用 s1code 开发 s1code。M4a 紧接 M3a 进入关键路径；允许先把控制面部署到个人 stage 以尽早暴露账号与配额问题，验收仍按下方标准一次完成。
-
-**T3 Connect 的真实形态**（据 T3 `infra/relay` 与 `docs/internals/06_t3-connect.md`）。
-
-- **中继只是控制面，不在数据路径上。** 连接建立后，HTTP 与 WebSocket 流量从客户端直达环境的隧道主机名。
-- **数据路径是 Cloudflare Tunnel。** 中继用 Cloudflare API 为每个环境创建隧道、写入口规则（只指向环境自己的回环 HTTP 源）、建 DNS 记录并取连接器 token；环境侧由服务端托管一个固定版本的 `cloudflared`（T3 `apps/server/src/cloud/ManagedEndpointRuntime.ts`）。
-- **部署栈。** 一个 Cloudflare Worker（T3 `infra/relay/src/worker.ts`），用 alchemy 声明（`alchemy.run.ts`），状态存 Postgres（PlanetScale，经 Hyperdrive，drizzle 迁移），Queues 用于移动推送，一个 Durable Object 用于 webhook 暂存，Cron 每 5 分钟清理过期状态，Axiom 做追踪。它**没有**使用 D1。
-- **身份与信任。** 云端身份用 Clerk（交互式客户端用会话模板 JWT，无头 CLI 用公开 PKCE 客户端或设备授权）。连接时中继请环境签发一枚绑定到客户端 DPoP 证明密钥的一次性引导凭证，客户端直接向环境兑换成环境会话；中继看不到会话 token。环境只接受有界、防重放的中继证明，中继校验环境的签名应答。
-
-**s1code 的实现路径。**
-
-| 层 | 做法 |
-| :--- | :--- |
-| 控制面代码 | 在本仓库新建 `infra/relay`，自 T3 `infra/relay`（MIT）派生并保留署名，按 1 比 1 移植：`src/auth`（`RelayTokens`、`DpopProofs`、`CloudMintSigner`）、`src/environments`（`EnvironmentLinker`、`EnvironmentLinks`、`EnvironmentCredentials`、`EnvironmentConnector`、`ManagedEndpoint*`、`ManagedTunnelLimits`）、`src/accounts`（账号删除与邮件）、`src/persistence`、`src/http/Api.ts` 的对应路由、Cron 清理与预览 stage 清扫。只有没有使用方的模块不移植：`agentActivity` 与 `mobileTelemetry`（无移动端）、`t3chat`（不适用）；`hooks` 的 webhook 转发随 Webhook 触发一起做 |
-| 契约 | 路由与请求应答结构照 T3 `packages/contracts/src/relay.ts` 的环境部分：`/v1/environments`、`/v1/client/environment-links`、连接、状态、隧道恢复、DPoP 换取访问令牌 |
-| 部署 | 沿用 alchemy，不改成 Wrangler：栈里的 DNS 读写绑定、Hyperdrive 与多 stage 域名推导都是 alchemy 资源；`s1code.dev` 托管在开发者的 Cloudflare 账号上。API 域名为 `relay.s1code.dev`，个人 stage 为 `relay-<stage>.s1code.dev`；隧道主机名形如 `prod-<摘要>.<隧道区>`。GitHub Actions 在推送 `main` 时部署 `prod` |
-| 数据库 | **Postgres 经 Hyperdrive（已定，决策 12）。** T3 中继只用标准 Postgres：drizzle 迁移、`@effect/sql-pg`、隧道限额里的 `pg_advisory_xact_lock`，测试用 pglite。PlanetScale 只是供应商，换供应商只改 alchemy 栈里的数据库资源，业务代码不动。Cloudflare 本身不提供托管 Postgres，Hyperdrive 只是连接池与查询缓存，需要接一个外部 Postgres；Hyperdrive 已对 Workers 免费计划开放（有每日限额）。首选 Neon 免费档（Hyperdrive 官方支持，闲时缩到零，个人中继的数据量远小于免费额度）；备选自托管 Postgres；Supabase 免费项目闲置会被暂停，不适合常驻。不改 D1，因为要重写方言与并发控制 |
-| 账号与数据拆分 | 与 T3 一致：用户、邮箱、会话与登录全部在 Clerk；中继数据库只存以 Clerk `user_id` 为键的中继表（环境关联、环境凭证、DPoP 证明、受管端点分配、隧道限额、账号删除记录、上游 API 暂停），不存任何账号资料 |
-| Daemon 侧 | 新增 `connect` 模块，对照 T3 `apps/server/src/cloud/`：`connect login`（回环回调的 PKCE 与设备授权）、环境密钥与签名应答、关联与解除、取连接器 token、下载并校验固定版本 `cloudflared`、托管其进程与健康检查、网络变化后重拨、隧道恢复。全部经规则 3 的统一出口 |
-| 传输 | `s1-transport` 新增 `ConnectTransport`：`wss://<隧道主机名>/ws`。隧道只暴露一个专用回环监听，其上只有 WebSocket 与中继回调两类路由；`/mcp` 不经隧道暴露，留到 M3b |
-| 与 Noise 的结合 | 隧道在 Cloudflare 边缘终止 TLS，因此其上仍跑 `ARCHITECTURE.md` §6.1 的 `Noise_IK`，保持「中继与边缘看不到明文」。T3 的「一次性引导凭证」对应 s1code 的一次性配对 `code`：中继请 Daemon 为该设备的静态公钥签发 `code`，客户端随即经隧道完成 `Noise_IKpsk2` 配对并写入 `trusted_devices`，此后重连只用 `Noise_IK`。T3 的 DPoP 证明密钥继续用于中继的 HTTP API |
-| 客户端 | 设置 › 环境里的 S1 Connect：登录、环境列表、在线状态、连接与解除关联；可选的新设备须批准（对应 T3 `requireConnectDeviceApproval`）。Web 目标与原生同一套状态机 |
-
-开工后按表中顺序在同一里程碑内完成，不提前单独部署控制面。
-
-**Agent 覆盖。** 与 provider 无关。
-
-**验收。** 在假中继上：登录、关联、连接、远程跑 Fake `/approvals`、杀掉假 `cloudflared` 后自动恢复、解除关联后立即断连且旧配对码不可用；抓取隧道内的帧只见 Noise 密文；被篡改的中继应答被 Daemon 拒绝；重复关联同一环境 id 到另一把密钥被拒。完成标准另需在真实 `relay.s1code.dev` 上用两台机器手动跑通一次。
-
-**风险。** 这是全计划里外部依赖最多的一块：Cloudflare 账号权限、Clerk、Postgres 供应商、`cloudflared` 的分发与更新，开工前须由开发者备齐 Cloudflare（Workers、DNS、Tunnel、Hyperdrive 权限的 API token 与隧道配额）、Clerk（含设备授权）与 Neon 账号，并存入 GitHub Actions 密钥。中继签名密钥被攻破时可为攻击者的公钥签发配对码，与 T3 的信任假设相同：以「新设备须批准」开关与指纹展示缓解，并写进文档。注册限额、滥用处置与账号删除照 T3 已有实现一并移植。T3 `cloudflared` 的 QUIC 失败回落 HTTP/2（T3 #48218）与后量子隧道（T3 #48046）一并照搬。
-
-**不在本里程碑。** 移动推送、Live Activity 与移动端遥测（等移动端）、T3 Chat 关联（不适用）、webhook 转发与离线暂存（随 M15.2）、经隧道暴露 `/mcp`（随 M3b）。
-
-**开工时再定。** 隧道主机名所在的域：`s1code.dev` 一级子域，或为隧道单独准备一个域名（二级通配证书需在 Cloudflare 控制台核实）。
+</details>
 
 ### M4b：打包、常驻与一键更新
 
-**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：🔄 进行中 · 已完成 4/12，进行中 5
+**轨道**：关键路径 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M3a · **进度**：🔄 进行中 · 已完成 10/12
 
 **目标。** s1code 以签名的 macOS 应用发布并自动升级；客户端照 T3 一键更新所有已连接机器上的 Agent CLI、Daemon 与本机应用，Daemon 失败自动回滚。
 
@@ -455,19 +423,19 @@ flowchart LR
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
 | ✅ 已完成 | `M4b.1` | **签名的 macOS 应用**：Developer ID 签名与公证的 macOS 应用，`nsh package` 产物经 CI 发布到 GitHub Releases<br>[PR](https://github.com/s1codeai/s1code/pull/84)<br>备注：Developer ID 签名与 Apple 公证装订已配置并随 v0.1.0 发布 | M | CI、scripts |
-| 🔄 进行中 | `M4b.2` | **应用自更新与通道**：`nsh-updater` 的 `github` 源加公钥：`stable` 与 `nightly` 两个通道、签名 `latest.json`、增量补丁与 `.nshpkg` 代码包；关于页切换通道、查看更新说明；应用升级后按包内版本重启本机 Daemon<br>备注：t3/b2c8c96b | M | CI、N、A |
+| ✅ 已完成 | `M4b.2` | **应用自更新与通道**：`nsh-updater` 的 `github` 源加公钥：`stable` 与 `nightly` 两个通道、签名 `latest.json`、增量补丁与 `.nshpkg` 代码包；关于页切换通道、查看更新说明；应用升级后按包内版本重启本机 Daemon<br>[PR](https://github.com/s1codeai/s1code/pull/93)<br>备注：签名清单、通道选择、应用与代码包更新已合入。 | M | CI、N、A |
 | ⬜ 未开始 | `M4b.3` | **Keychain 存储私钥**：Keychain 存储私钥 | S | N |
-| 🔄 进行中 | `M4b.4` | **Daemon launcher 与远程自更新**：照 T3 `serviceLauncher`、`selfUpdate`：GitHub Release 归档下载与 `SHA256SUMS`、签名校验，预检，数据库快照，试运行 `prepared` 握手，持久提交与回滚；`server.update`（含 `stage_only` 与进度事件）与握手结果里的 `update_outcome`<br>备注：t3/remote-updates-installer | L | P、D、C |
-| 🔄 进行中 | `M4b.5` | **一键更新入口与版本兼容**：照 T3 `SidebarUpdatePill`、`UpdateEverythingDialog`、`SidebarUpdateCapsule`：侧栏更新入口、逐机确认框、逐机进度、失败重试、本机应用倒计时与「稍后」；设置里环境、Agent、关于三页的更新动作；版本落后提示<br>备注：t3/remote-updates-installer；维护连接在 t3/update-compat | L | C、N、A |
-| 🔄 进行中 | `M4b.6` | **Agent CLI 一键升级**：照 T3 `maintenanceResolver`、`providerMaintenanceRunner`：按安装方式升级各驱动的 CLI，手动兜底；`agent.update` 与 Agent 快照里的版本提示与升级状态；设置开关关闭最新版本检查<br>备注：t3/remote-updates-installer | L | P、D、C、A |
+| ✅ 已完成 | `M4b.4` | **Daemon launcher 与远程自更新**：照 T3 `serviceLauncher`、`selfUpdate`：GitHub Release 归档下载与 `SHA256SUMS`、签名校验，预检，数据库快照，试运行 `prepared` 握手，持久提交与回滚；`server.update`（含 `stage_only` 与进度事件）与握手结果里的 `update_outcome`<br>[PR](https://github.com/s1codeai/s1code/pull/79)<br>备注：已合入签名校验、预检、快照、试运行与回滚。 | L | P、D、C |
+| ✅ 已完成 | `M4b.5` | **一键更新入口与版本兼容**：照 T3 `SidebarUpdatePill`、`UpdateEverythingDialog`、`SidebarUpdateCapsule`：侧栏更新入口、逐机确认框、逐机进度、失败重试、本机应用倒计时与「稍后」；设置里环境、Agent、关于三页的更新动作；版本落后提示<br>[PR](https://github.com/s1codeai/s1code/pull/79)<br>备注：已合入逐机更新、重试及跨协议主版本的维护连接。 | L | C、N、A |
+| ✅ 已完成 | `M4b.6` | **Agent CLI 一键升级**：照 T3 `maintenanceResolver`、`providerMaintenanceRunner`：按安装方式升级各驱动的 CLI，手动兜底；`agent.update` 与 Agent 快照里的版本提示与升级状态；设置开关关闭最新版本检查<br>[PR](https://github.com/s1codeai/s1code/pull/79)<br>备注：按安装方式升级 Agent CLI，无法自动升级时提示手动操作。 | L | P、D、C、A |
 | ✅ 已完成 | `M4b.7` | **Daemon 发布流水线**：`release.yml`：打 tag 发布稳定版，默认分支每日发布夜间版（无新提交时跳过，只保留最近三个）；产出 arm64 与 x64 两个 DMG、Linux 静态与 macOS 的 `s1-daemon` 归档（只含二进制、按平台命名）、覆盖全部文件的 `SHA256SUMS` 与签名；发布前等待该提交的 CI 通过，夜间版用 thin LTO<br>[PR](https://github.com/s1codeai/s1code/pull/84)<br>备注：t3/prepare-v0-1-release：release.yml | M | CI、scripts |
-| ⬜ 未开始 | `M4b.8` | **重启后继续线程**：照 T3 `RestartContinuation`：Daemon 更新、崩溃或重启后，自动继续受支持的运行中线程；归档、已停止或等待审批的线程不继续，同一轮连续恢复最多 3 次 | M | D、A |
-| 🔄 进行中 | `M4b.9` | **旧版本运行文件清理**：照 T3 `pinnedRuntime` 的清理：launcher 在提交、回滚落定与启动时清理旧运行文件、废弃暂存与已落定的数据库快照，保留当前与上一个版本及被引用的版本；`service status` 报告占用<br>备注：t3/update-prune | M | D |
+| ✅ 已完成 | `M4b.8` | **重启后继续线程**：照 T3 `RestartContinuation`：Daemon 更新、崩溃或重启后，自动继续受支持的运行中线程；归档、已停止或等待审批的线程不继续，同一轮连续恢复最多 3 次<br>[PR](https://github.com/s1codeai/s1code/pull/110)<br>备注：重启后继续符合条件的线程，显示后台工作与实时输出。 | M | D、A |
+| ✅ 已完成 | `M4b.9` | **旧版本运行文件清理**：照 T3 `pinnedRuntime` 的清理：launcher 在提交、回滚落定与启动时清理旧运行文件、废弃暂存与已落定的数据库快照，保留当前与上一个版本及被引用的版本；`service status` 报告占用<br>[PR](https://github.com/s1codeai/s1code/pull/79)<br>备注：启动、提交和回滚时复核运行文件引用并清理。 | M | D |
 | ✅ 已完成 | `M4b.10` | **DMG 安装包与安装界面**：`scripts/package-dmg.sh` 用 `dmgbuild` 按架构生成 DMG：极简的拖入「应用程序」安装界面（`app/assets/installer/`），卷图标与窗口布局固定；有 Developer ID 时签名并公证<br>[PR](https://github.com/s1codeai/s1code/pull/83)<br>备注：t3/prepare-v0-1-release | M | CI、scripts |
 | ⬜ 未开始 | `M4b.11` | **远端一行安装与首次启动**：远端机器一行安装脚本（结尾给出配对链接）、正式的手动更新命令、应用不在「应用程序」里运行时的提示；依赖 M4b.1 的 Developer ID | M | scripts、N、A |
 | ✅ 已完成 | `M4b.12` | **体积与速度对比**：`scripts/bench-macos.swift` 对任意 `.app` 测磁盘占用、启动到首个窗口的时间与空闲 10 秒后的进程树内存，用来与 T3 Code 对比；数字写进发布说明<br>[PR](https://github.com/s1codeai/s1code/pull/83)<br>备注：t3/prepare-v0-1-release | S | scripts |
 
-**范围调整（2026-12-06）。** 开发者确认多端以 Mac 为主，移动端与其他桌面维持在 `LATER.7`；远程开发需要远端 Daemon 可远程更新，因此 M4b 从窗口之后提前，并吸收远程更新。
+**范围调整（2026-12-06）。** 开发者确认多端以 Mac 为主，移动端留在 `LATER.7`，其他桌面由 M17 跟进；远程开发需要远端 Daemon 可远程更新，因此 M4b 从窗口之后提前，并吸收远程更新。
 
 **重排（2026-12-08，r12）。** 开发者确认照 T3 的「一键更新」做：没有中心推送，客户端作为指挥，对每个已连接环境下发更新请求，每台机器自己升级；范围含远端机器上的 Agent CLI。发布源改为 GitHub Releases（仓库公开；T3 的常驻服务同样下载钉定版本的 GitHub Release 归档；`nsh-updater` 原生支持 `github` 源），不再使用 `releases.s1code.dev`。
 
@@ -483,7 +451,7 @@ flowchart LR
 
 **旧版本运行文件（照 T3 `apps/server/src/cloud/pinnedRuntime.ts` 的清理）。** launcher 在提交或回滚落定后、以及启动时清理 `runtime/versions/` 下的旧运行文件、废弃暂存目录与已落定更新的数据库快照：保留当前版本、上一个已提交版本、持久状态引用的版本与一小时内完成或暂存的目录；持锁复核后先改名为 `.pruned-*` 再删除，被中断的清理下次补完；`service status` 报告运行文件占用。
 
-**手动更新命令（2026-12-08）。** 不能自行更新的机器只显示「需要手动更新」，不提供复制命令；正式安装命令随 M4b.10 的签名安装包一起上线。
+**手动更新命令（2026-12-08）。** 不能自行更新的机器只显示「需要手动更新」，不提供复制命令；正式安装命令由 `M4b.11` 跟进。
 
 **发布签名（2026-12-08）。** Ed25519 发布密钥已生成并配置到 GitHub（secret `S1_RELEASE_SIGNING_KEY`、variable `S1_RELEASE_PUBLIC_KEY`）。
 
@@ -495,7 +463,7 @@ flowchart LR
 
 ### M17：全平台：Windows 与 Linux 桌面
 
-**轨道**：窗口之后 · **周次**：窗口之后 · **依赖**：M3a · **进度**：⬜ 未开始 · 已完成 0/7
+**轨道**：窗口之后 · **周次**：窗口之后 · **依赖**：M3a · **进度**：🔄 进行中 · 已完成 0/7，进行中 7
 
 **目标。** Windows 与 Linux 桌面拥有与 macOS 相同的全部能力：本机 Daemon、Agent、终端、Git、常驻服务、远程与一键更新，每个平台都能一键安装。
 
@@ -503,19 +471,15 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M17.1` | **Windows 编译关口**：CI 加 Windows 与 Linux 桌面的编译检查，客户端与 Daemon 的依赖图在 Windows 上可解析；平台相关代码收拢到少数模块 | S | CI |
-| ⬜ 未开始 | `M17.2` | **本机 IPC 抽象**：Unix socket 与 Windows 命名管道共用一套连接接口，覆盖 `s1-transport`、`s1-client-core` 的启动与 Daemon 监听；对端身份校验在 Windows 上用管道 ACL | M | D、C |
-| ⬜ 未开始 | `M17.3` | **进程树与信号**：进程组、`killpg` 与信号换成跨平台的「启动并整树终止」，Windows 用 Job Object；覆盖 Agent、git、终端与 Daemon 自身的监管 | M | D |
-| ⬜ 未开始 | `M17.4` | **文件系统与 shell**：权限位、原子替换、符号链接与路径大小写的平台实现；终端走 ConPTY，默认 shell 与登录环境探测支持 PowerShell | M | D |
-| ⬜ 未开始 | `M17.5` | **Agent 在 Windows 上的探测与升级**：七个驱动逐个核对：可执行文件解析（`.cmd`、`.ps1`、`PATHEXT`）、启动参数、权限与 CLI 升级方式 | M | D |
-| ⬜ 未开始 | `M17.6` | **Windows 常驻服务与自更新**：照 launchd 与 systemd 的契约加 Windows 计划任务；launcher 支持 `.exe` 与 zip 归档，发布资产加 `s1-daemon-x86_64-pc-windows-msvc` | M | D、CI |
-| ⬜ 未开始 | `M17.7` | **Windows 与 Linux 安装包**：`nsh package --target windows` 加安装器、`--target linux --format appimage`；接入 `release.yml` 与发布说明 | M | CI、scripts |
+| 🔄 进行中 | `M17.1` | **Windows 编译关口**：CI 加 Windows 与 Linux 桌面的编译检查，客户端与 Daemon 的依赖图在 Windows 上可解析；平台相关代码收拢到少数模块<br>[PR](https://github.com/s1codeai/s1code/pull/85)<br>备注：Windows 已有编译、测试和发布流水线，Linux 桌面打包验证仍缺。 | S | CI |
+| 🔄 进行中 | `M17.2` | **本机 IPC 抽象**：Unix socket 与 Windows 命名管道共用一套连接接口，覆盖 `s1-transport`、`s1-client-core` 的启动与 Daemon 监听；对端身份校验在 Windows 上用管道 ACL<br>[PR](https://github.com/s1codeai/s1code/pull/95)<br>备注：已使用随机命名管道并拒绝远程客户端，仍需核对管道 ACL 和对端身份。 | M | D、C |
+| 🔄 进行中 | `M17.3` | **进程树与信号**：进程组、`killpg` 与信号换成跨平台的「启动并整树终止」，Windows 用 Job Object；覆盖 Agent、git、终端与 Daemon 自身的监管<br>[PR](https://github.com/s1codeai/s1code/pull/95)<br>备注：Windows Agent 会话已由 Job Object 管理，Git、终端和 Daemon 的整树终止仍待逐项验收。 | M | D |
+| 🔄 进行中 | `M17.4` | **文件系统与 shell**：权限位、原子替换、符号链接与路径大小写的平台实现；终端走 ConPTY，默认 shell 与登录环境探测支持 PowerShell<br>[PR](https://github.com/s1codeai/s1code/pull/95)<br>备注：已适配 ConPTY、路径和文件身份，仍需核对 PowerShell、符号链接与文件替换。 | M | D |
+| 🔄 进行中 | `M17.5` | **Agent 在 Windows 上的探测与升级**：七个驱动逐个核对：可执行文件解析（`.cmd`、`.ps1`、`PATHEXT`）、启动参数、权限与 CLI 升级方式<br>[PR](https://github.com/s1codeai/s1code/pull/94)<br>备注：已支持 Windows 命令解析和启动参数，仍需按驱动验证权限和升级。 | M | D |
+| 🔄 进行中 | `M17.6` | **Windows 常驻服务与自更新**：照 launchd 与 systemd 的契约加 Windows 计划任务；launcher 支持 `.exe` 与 zip 归档，使用现有发布资产 `s1-daemon-windows-x64.zip`<br>[PR](https://github.com/s1codeai/s1code/pull/85)<br>备注：已发布 Windows Daemon 的 zip 归档，尚缺计划任务和自更新。 | M | D、CI |
+| 🔄 进行中 | `M17.7` | **Windows 与 Linux 安装包**：`nsh package --target windows` 加安装器、`--target linux --format appimage`；接入 `release.yml` 与发布说明<br>[PR](https://github.com/s1codeai/s1code/pull/85)<br>备注：已有 Windows 桌面 zip，安装器与 Linux AppImage 尚未交付。 | M | CI、scripts |
 
-**节奏（2026-12-09）。** 开发者确认 v0.1 先只发 macOS，M17 暂不开工；开工时按「编译关口与本机 IPC」「进程、文件与 Agent」「常驻服务与安装包」三块依次分派。
-
-**背景（2026-12-09）。** 界面由 NSH 从同一套 TSX 出端，`nsh package` 已支持 Windows 与 Linux；缺口全在 Daemon 与传输层：直接调用了 `nix`、`std::os::unix`、`UnixStream`、进程组与信号，常驻服务只有 launchd 与 systemd。移植不换技术路线，在每个缺口加一层平台抽象，Unix 与 Windows 各一份实现，界面代码不动。
-
-**做法。** 先在 CI 加 `windows-latest` 的 `cargo check`，让编译器列出全部缺口，再按开发块逐个消除；`portable-pty` 已支持 ConPTY，`tokio` 有命名管道，进程树用 Job Object。每块合入时 Windows 上对应的测试转绿；最后一块把 Windows 与 Linux 安装包接进 `release.yml`。照 T3 的 Windows 行为核对 Agent 探测与路径处理。
+**现状（2026-12-12）。** Windows 已有桌面和 Daemon 的 `zip` 发布包、命名管道、终端和首轮驱动适配，后续按各项备注补验。Windows 常驻服务、安装器与 Linux 桌面安装包仍待完成，Linux 的 Daemon 归档单独交付。剩余工作仍按窗口之后安排。
 
 **Agent。** Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP 在 Windows 上逐个给出结论：探测（`.cmd` 与 `.ps1` 垫片、`PATHEXT`、npm 全局目录）、启动、权限与升级。
 
@@ -539,6 +503,25 @@ flowchart LR
 | ✅ 已完成 | `M12.10` | 终端 | [PR](https://github.com/s1codeai/s1code/pull/18) |
 | ✅ 已完成 | `M12.11` | 侧聊 | [PR](https://github.com/s1codeai/s1code/pull/31) |
 | ✅ 已完成 | `M12.12` | 选区加入对话与侧聊 | [PR](https://github.com/s1codeai/s1code/pull/31) |
+
+</details>
+
+### M18：同一会话管理多个 PR 和 Issue
+
+**轨道**：关键路径 · **周次**：第 2–5 周（12-08 → 01-04） · **进度**：✅ 已完成 · 已完成 6/6
+
+**目标。** 从工作台看清这次任务关联了哪些 PR 和 Issue、哪些还要处理，并能对选中项采取行动。
+
+<details><summary>已交付的 6 项与 PR</summary>
+
+| 状态 | 条目 | 范围项 | 证据 |
+| :--- | :--- | :--- | :--- |
+| ✅ 已完成 | `M18.1` | 跨工作区的 PR 与 Issue 浏览页 | [PR](https://github.com/s1codeai/s1code/pull/76) |
+| ✅ 已完成 | `M18.2` | 工作台的会话关联清单 | `7360dda78253` |
+| ✅ 已完成 | `M18.3` | 逐个 PR 查看检查、评审和启停监听 | `7360dda78253` |
+| ✅ 已完成 | `M18.4` | Issue 状态与关联 PR 同步 | `7360dda78253` |
+| ✅ 已完成 | `M18.5` | 多仓库和重连下的目标隔离 | `7360dda78253` |
+| ✅ 已完成 | `M18.6` | 全局两页与会话详情双向导航 | `7360dda78253` |
 
 </details>
 
@@ -640,7 +623,7 @@ flowchart LR
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
 | ⬜ 未开始 | `M9.1` | **行内渲染**：**行内渲染（决策 4，r4 收窄为照 T3）。** 只渲染围栏 `mermaid`：流式中只显示代码，完成后显示图，「Show code / Show diagram」切换，渲染失败回落为代码块，点击放大，均照 T3 `MarkdownMermaidCodeBlock`；围栏 `html` 不是 T3 能力，移入 `LATER.8`。渲染容器是沙盒：不带同源权限、内容安全策略禁止一切网络请求，mermaid 运行库内联而不走 CDN；NSH 总会注入 `window.nsh.postMessage`，验收为桥只接受高度消息、没有任何能力；高度夹在 T3 的 80 到 2000 之间。Web 目标用沙盒化 `iframe`，原生端先做 spike 找出在 NSH 下嵌入受限 WebView 的做法，确认不可行时才回退并向开发者报告原因。同步改写 `ARCHITECTURE.md` §3 第 1 条关于不用 WebView 的表述（分层：A，可能含 N） | M | A、N |
-| 🔄 进行中 | `M9.2` | **用户附件**：用户附件：粘贴、拖拽与选择；带预览的 chip；按能力门控<br>备注：images: paste, drop, picker, preview tiles and bubble thumbnails (t3/fix-image-rendering-text-selection); file attachments remain | M | P、D、C、N、A |
+| 🔄 进行中 | `M9.2` | **用户附件**：用户附件：粘贴、拖拽与选择；带预览的 chip；按能力门控<br>[PR](https://github.com/s1codeai/s1code/pull/102)<br>备注：已支持粘贴、拖拽和选择图片及缩略图预览，普通文件附件仍待补齐。 | M | P、D、C、N、A |
 | ✅ 已完成 | `M9.3` | **输入框文件提及**：输入框文件提及，由 Daemon 在已跟踪文件上做搜索<br>[PR](https://github.com/s1codeai/s1code/pull/22)<br>提交 `f04f506`<br>备注：输入框 @ 菜单的文件组走 Daemon `workspace.search`，插入相对路径链接。 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M9.4` | **线程内查找**：线程内 `⌘F` 查找，覆盖已加载与更早历史条目 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M9.5` | **统一快捷键注册表**：统一快捷键注册表，同时驱动按键绑定、悬停提示、快捷键页与 `⌘K` 操作；只登记 s1code 现有按键，不在本项改键 | S | A |
@@ -774,9 +757,9 @@ flowchart LR
 
 每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。
 
-#### r14「v0.1 发布、全平台移植与 S1 Connect 正式上线」（2026-12-09，草案，自 r13 分叉）
+#### r14「v0.1 发布、远程与桌面进展、同一会话管理多个 PR 和 Issue」（2026-12-12，草案，自 r13 分叉）
 
-发布 v0.1：经 Developer ID 签名与 Apple 公证的 macOS DMG 安装包及精简的发布流水线（不带 Fake Agent、不带 Web）；Windows 与 Linux 桌面从 `LATER.7` 拆为 M17 全平台移植，v0.1 之后再开工。S1 Connect 部署正式中继，发布构建改连正式端点；连接设置收敛到 T3 的颗粒度，新增本地环境开关与局域网访问。
+按主线截至 #113 的进展校准 v0.1 发布、S1 Connect 正式环境、重启续跑和 Windows 桌面。在 M7 的 GitHub 基础上新增 M18，同一会话可管理多个 PR 和 Issue，逐项监听、查看状态并在全局列表与详情之间往返。
 
 | 类型 | 对象 | 原因 |
 | :--- | :--- | :--- |
@@ -799,6 +782,17 @@ flowchart LR
 | 新增 | `M4a.8` | 开发者 2026-12-10 指出设置里给了用户用不上的地址等细节，要求对照 T3 的展示颗粒度收敛 |
 | 新增 | `M3a.8` | 应用拉起的 Daemon 只监听回环，局域网配对需要手动传参；照 T3 的 Network access 补上开关 |
 | 新增 | `M3a.9` | 开发者 2026-12-10 认为「本机不参与环境，只调外部」很重要，照 T3「此应用 › 本地环境」实现 |
+| 调整范围 | `M3a.2` | 按 12 月 7 日决定和已合入的配对实现校正验收范围，端到端 `Noise` 仍待后续阶段。 |
+| 调整范围 | `M4a.4` | 中继代理签发绑定 `DPoP` 的会话，传输复用已有连接。 |
+| 调整范围 | `M7` | 跨工作区的 PR 与 Issue 浏览已随 #76 交付，移出排除项，按 M18.1 记录。 |
+| 新增 | `M18` | 开发者 12 月 12 日要求优先做好两个面板和同一会话下的多项管理。M7 的单项操作与 PR 栈不能代替会话清单。 |
+| 新增 | `M18.1` | 补记 #76 已交付的跨工作区列表与详情，区分全局浏览和会话关联。 |
+| 新增 | `M18.2` | 顶栏显示多项数量却打开第一项，工作台需要能选中任意关联项。 |
+| 新增 | `M18.3` | 会话可同时跟进独立 PR 与栈，需逐项看检查与评审、启停监听。 |
+| 新增 | `M18.4` | Issue 状态改变后，清单、详情与全局列表应一致。 |
+| 新增 | `M18.5` | 跨仓库同号、切换会话和断线重连时都要能找回选中的对象。 |
+| 新增 | `M18.6` | 全局浏览与会话清单共用详情数据，补齐双向跳转与回归验证。 |
+| 调整范围 | `G3` | 原关卡只覆盖单个 PR。按日常工作方式要求同一会话能同时跟进多个 PR 和 Issue。 |
 
 #### r13「M4b 补兼容恢复、运行文件清理与安装包」（2026-12-08，已采纳，自 r12 分叉）
 
@@ -845,15 +839,13 @@ M4b 补齐主版本不兼容时的维护连接一键更新、旧版本运行文�
 | 12 | 中继的数据库 | Postgres 经 Hyperdrive，首选 Neon；中继代码只依赖标准 Postgres | M4a |
 | 13 | Cloudflare、CI 与 Clerk 账号 | 开发者自己操作 | M4a |
 | 14 | S1 Connect 的节奏 | 紧接 M3a 进入关键路径，允许先部署个人 stage，验收一次完成 | M3a、M4a |
-| 15 | 隧道之上保留 Noise | 与 T3 的有意差异，维持端到端加密 | M4a |
+| 15 | 隧道传输 | 现行会话使用 `DPoP`，`Cloudflare` 边缘终止 `TLS`。端到端 `Noise` 留待后续阶段，见 [架构 §6](./ARCHITECTURE.md) | M3a、M4a |
 | 17 | 回退语义 | 完全照 T3：「回到这条消息之前」，对话回滚加可选文件恢复，文件恢复只限隔离 worktree | M5 |
-| 18 | T3 没有的入口 | 先不做：围栏 `html` 渲染、大体积输出「在工作台打开」、「从 Issue 新建对话」 | `LATER.8` |
+| 18 | T3 没有的入口 | 先不做：围栏 `html` 渲染、大体积输出「在工作台打开」、独立的 `⌘K`「从 Issue 新建对话」命令。全局议题页已可新建对话 | `LATER.8`、`M18.1` |
 | 19 | 其余偏差 | 除本表已列的差异、Worktrees 管理列表、不引入 `t3.json` 与单一 `git` 出口 lint 外，其余照 T3 | 各里程碑 |
 | 20 | Git 管理 | 完全对齐 T3 `9d4413a`，优先于其他工作；T3 没有的（stash、hunk 暂存、合并与变基界面）不做；token 仍不落盘 | M16、`M7.7` |
 | 21 | 开发方式 | 按并行开发块分派，接受少量代码冲突，合并时解决 | 规则（上文） |
 
-## 仍待开发者拍板
+## 后续安排
 
-1. **隧道主机名所在的域。** `s1code.dev` 一级子域，或为隧道单独准备一个域名。M4a 开工时再定，不影响 M4a 之前的工作。
-
-远期工作（移动端、Windows 与 Linux 桌面、Provider 追平与超过 T3 等）见生成区块里的 `LATER`。当前已落地行为以 [ARCHITECTURE.md](./ARCHITECTURE.md) 与 [ORCHESTRATION.md](./ORCHESTRATION.md) 为准。
+优先级与验收标准见上方「接下来要做」和 M18。Windows 与 Linux 桌面已有进展，剩余范围见 M17。关联环境见 M3b，移动端与其余远期事项见 `LATER`。当前已落地行为以 [ARCHITECTURE.md](./ARCHITECTURE.md) 与 [ORCHESTRATION.md](./ORCHESTRATION.md) 为准。
