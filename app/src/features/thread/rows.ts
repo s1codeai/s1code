@@ -6,7 +6,7 @@ export function isProviderFailure(item: ItemView): boolean {
       item.systemCode === "agentDisabled" || item.systemCode === "agentNotFound" || item.systemCode === "agentNotInstalled");
 }
 
-export type Gap = 0 | 4 | 8 | 12 | 16 | 24 | 32;
+export type Gap = 0 | 2 | 4 | 6 | 8 | 12 | 16 | 24 | 32;
 
 export type TurnFooter = { itemId: string; endedAt: number };
 
@@ -17,7 +17,7 @@ export type Row =
   | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean; tail?: true }
   | { kind: "delegation"; key: string; gap: Gap; itemId: string }
   | { kind: "delegates"; key: string; gap: Gap; itemIds: string[]; open: boolean }
-  | { kind: "explored"; key: string; gap: Gap; itemIds: string[]; open: boolean; tail?: true }
+  | { kind: "explored"; key: string; groupKey: string; gap: Gap; itemIds: string[]; open: boolean; tail?: true }
   | { kind: "text"; key: string; gap: Gap; itemId: string; footer?: TurnFooter }
   | { kind: "plan"; key: string; gap: Gap; itemId: string }
   | { kind: "working"; key: string; gap: Gap; startedAt: number }
@@ -116,21 +116,24 @@ function endsWithFooter(row: Row): boolean {
   return row.kind === "text" && row.footer !== undefined;
 }
 
-function rowGap(previous: Row | undefined, kind: Row["kind"], newTurn: boolean): Gap {
+function rowGap(previous: Row | undefined, row: RowInit, newTurn: boolean): Gap {
+  const { kind } = row;
   if (!previous) return 0;
   if (kind === "rule") return 24;
   if (previous.kind === "rule") return 16;
   if (newTurn) return endsWithFooter(previous) ? 4 : 32;
   if (previous.kind === "bubble") return kind === "bubble" ? 8 : 24;
-  if (previous.kind === "working") return kind === "text" || kind === "plan" ? 16 : 8;
-  if (kind === "thinking") return previous.kind === "text" || previous.kind === "plan" ? 12 : 8;
-  if (previous.kind === "worked") return !previous.open && kind === "text" ? 16 : 8;
-  if (kind === "text" || kind === "plan") return 16;
-  if (previous.kind === "text" || previous.kind === "plan") return 12;
+  const activity = kind === "step" || kind === "explored" || kind === "thinking";
+  if (row.kind === "text" && row.footer) return 16;
+  if (kind === "plan") return 16;
+  if (previous.kind === "working" || previous.kind === "worked") return activity ? 4 : 8;
+  if (kind === "text") return previous.kind === "step" || previous.kind === "explored" || previous.kind === "text" ? 8 : 16;
+  if (previous.kind === "plan") return 12;
+  if (previous.kind === "text") return activity ? 6 : 12;
   const followsAgent = previous.kind === "delegation" || previous.kind === "delegates";
   if (kind === "delegation" && followsAgent) return 0;
   if (kind === "delegation" || kind === "delegates" || followsAgent) return 8;
-  return 4;
+  return 2;
 }
 
 class Builder {
@@ -142,7 +145,7 @@ class Builder {
   }
 
   add(row: RowInit) {
-    const gap = rowGap(this.rows.at(-1), row.kind, this.rows.length === this.firstInTurn);
+    const gap = rowGap(this.rows.at(-1), row, this.rows.length === this.firstInTurn);
     this.rows.push({ ...row, gap });
   }
 }
@@ -177,7 +180,9 @@ function processRows(
       const run = items.slice(index, end + 1);
       const key = delegate ? `delegates:${current.itemId}` : exploreKey(current.itemId);
       const open = delegate ? !isToggled(key) : isToggled(key);
-      builder.add({ kind: delegate ? "delegates" : "explored", key, itemIds: run.map((item) => item.itemId), open });
+      const itemIds = run.map((item) => item.itemId);
+      if (delegate) builder.add({ kind: "delegates", key, itemIds, open });
+      else builder.add({ kind: "explored", key, groupKey: key, itemIds, open });
       if (open) {
         for (const entry of run) {
           if (delegate) addDelegation(builder, entry);
@@ -197,11 +202,13 @@ function processRows(
   }
 }
 
-function settled(item: ItemView | undefined): boolean {
-  return !item || failedItem(item) || item.status === "cancelled";
+export function canKeepLive(item: ItemView | undefined): boolean {
+  return !!item && item.status === "completed" && !failedItem(item);
 }
 
-function showsProgress(row: Row | undefined, item: RowInput["item"], active: (entry: ItemView) => boolean): boolean {
+function showsProgress(rows: Row[], key: string, item: RowInput["item"], active: (entry: ItemView) => boolean): boolean {
+  const last = rows.at(-1);
+  const row = last?.kind === "step" && last.nested ? rows.findLast(entry => entry.kind === "explored") : last;
   if (!row) return false;
   switch (row.kind) {
     case "text":
@@ -209,14 +216,21 @@ function showsProgress(row: Row | undefined, item: RowInput["item"], active: (en
     case "step": {
       const value = item(row.itemId);
       if (!traceItem(value)) return !!value && value.kind !== "plan" && isLive(value);
-      if (settled(value)) return false;
+      if (!value || (!isLive(value) && !canKeepLive(value))) return false;
+      row.key = key;
       row.tail = true;
       return true;
     }
-    case "explored":
-      if (settled(item(row.itemIds.at(-1) ?? ""))) return false;
+    case "explored": {
+      const running = row.itemIds.some(id => {
+        const value = item(id);
+        return value && isLive(value);
+      });
+      if (!running && !canKeepLive(item(row.itemIds.at(-1) ?? ""))) return false;
+      row.key = key;
       row.tail = true;
       return true;
+    }
     case "delegation": {
       const value = item(row.itemId);
       return !!value && active(value);
@@ -278,7 +292,8 @@ export function buildRows(input: RowInput): Row[] {
     } else if (turn && !ended) {
       builder.add({ kind: "working", key: turnKey(turn.turnId), startedAt: turn.startedAt });
       processRows(builder, process, input.isToggled, "grouped");
-      if (!showsProgress(builder.rows.at(-1), input.item, active)) builder.add({ kind: "thinking", key: `thinking:${group.turnId}` });
+      const key = `activity:${group.turnId}`;
+      if (!showsProgress(builder.rows, key, input.item, active)) builder.add({ kind: "thinking", key });
     } else {
       processRows(builder, process, input.isToggled, "grouped");
     }

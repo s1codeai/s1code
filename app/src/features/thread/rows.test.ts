@@ -142,7 +142,7 @@ test("turns, speakers, related actions and answer controls have distinct spacing
   };
   const gaps = (open: boolean) => buildRows({ ...input, isToggled: (key) => key === "turn:one" && open }).map((row) => [row.kind, row.gap]);
   expect(gaps(true)).toEqual([
-    ["bubble", 0], ["worked", 24], ["explored", 8], ["delegates", 8],
+    ["bubble", 0], ["worked", 24], ["explored", 4], ["delegates", 8],
     ["delegation", 0], ["delegation", 0], ["text", 16],
     ["bubble", 4], ["text", 24],
   ]);
@@ -210,6 +210,7 @@ test("a running turn opens with the working row, folds thoughts and tools betwee
   };
   const folded = build("running");
   expect(folded.map((row) => row.kind)).toEqual(["bubble", "working", "explored", "text", "explored"]);
+  expect(folded.map((row) => row.gap)).toEqual([0, 24, 4, 8, 6]);
   expect(folded[1]).toEqual({ kind: "working", key: "turn:turn", gap: 24, startedAt: 5 });
   expect(folded.flatMap((row) => (row.kind === "explored" ? [[row.itemIds, row.tail === true]] : [])))
     .toEqual([[["1", "2", "3", "4"], false], [["6", "7"], true]]);
@@ -217,7 +218,28 @@ test("a running turn opens with the working row, folds thoughts and tools betwee
   expect(build("failed").map((row) => row.kind).slice(-2)).toEqual(["explored", "thinking"]);
   const opened = build("completed", (key) => key === "explore:6");
   expect(opened.map((row) => (row.kind === "step" ? `${row.itemId}${row.tail ? "*" : ""}` : row.kind)))
-    .toEqual(["bubble", "working", "explored", "text", "explored", "6", "7*"]);
+    .toEqual(["bubble", "working", "explored", "text", "explored", "6", "7"]);
+  expect(opened[4]).toMatchObject({ tail: true, open: true, key: folded[4]?.key });
+  expect(opened.slice(-2).map(row => row.gap)).toEqual([2, 2]);
+});
+
+test("thinking, a single step and a growing group share one live row without losing the disclosure key", () => {
+  const items = [
+    { itemId: "0", turnId: "t", kind: "userMsg", status: "completed" },
+    { itemId: "1", turnId: "t", kind: "readSearch", status: "running" },
+    { itemId: "2", turnId: "t", kind: "execCommand", status: "failed" },
+    { itemId: "3", turnId: "t", kind: "agentMsg", status: "completed" },
+  ] as ItemView[];
+  const rows = (length: number) => buildRows({
+    ids: items.slice(0, length).map(item => item.itemId), item: id => items[Number(id)],
+    turns: [{ turnId: "t", startedAt: 0 } as TurnView], isToggled: key => key === "explore:1",
+  });
+  const key = rows(1).at(-1)?.key;
+  expect(rows(2).at(-1)).toMatchObject({ kind: "step", key, gap: 4 });
+  expect(rows(3).map(row => row.kind)).toEqual(["bubble", "working", "explored", "step", "step"]);
+  expect(rows(3)[2]).toMatchObject({ key, open: true, tail: true });
+  expect(rows(4)[2]).toMatchObject({ open: true, key: "explore:1" });
+  expect(rows(4).at(-1)).toMatchObject({ kind: "thinking", key, gap: 6 });
 });
 
 test("a running turn shows thinking only when its last row shows no progress of its own", () => {
@@ -240,6 +262,17 @@ test("a running turn shows thinking only when its last row shows no progress of 
   expect(rowsOf(["userMsg", "execCommand", "plan"])).toEqual(["bubble", "working", "step", "step", "thinking"]);
   expect(rowsOf(["userMsg", "question"])).toEqual(["bubble", "working", "step"]);
   expect(rowsOf(["userMsg", "agentMsg"], "completed", 10)).toEqual(["bubble", "text"]);
+});
+
+test("progress updates stay close together while a final answer starts a new paragraph", () => {
+  const items = ["execCommand", "agentMsg", "agentMsg", "agentMsg"].map((kind, index) => ({
+    itemId: String(index), turnId: "t", kind, status: "completed",
+  } as ItemView));
+  const rows = buildRows({
+    ids: items.map(item => item.itemId), item: id => items[Number(id)],
+    turns: [{ turnId: "t", startedAt: 0, endedAt: 100 } as TurnView], isToggled: () => true,
+  });
+  expect(rows.filter(row => row.kind === "text").map(row => row.gap)).toEqual([8, 8, 16]);
 });
 
 test("an opened turn keeps the segments it showed while running, and a turn that is one segment lists its steps", () => {

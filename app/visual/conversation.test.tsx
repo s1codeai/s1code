@@ -20,8 +20,9 @@ for (const size of sizes) {
           height: size.height,
           storage: { theme, locale: lang },
         });
+        await app.setViewport(size.width, size.height);
         await app.waitFor("id:worked", { timeout: 10000 });
-        await app.wait(300);
+        await app.waitFor(size.tier === "narrow" ? "id:open-drawer" : "id:sidebar");
         const name = `${shots}-${size.tier}-${theme}-${lang}`;
         try {
           await app.screenshot(`${name}-1-answer.png`);
@@ -31,10 +32,10 @@ for (const size of sizes) {
         }
         await app.press("id:worked");
         await app.waitFor(lang === "en" ? "text:Thought" : "text:已思考");
-        await app.wait(250);
+        await app.waitFor("id:trace-segment");
         await app.screenshot(`${name}-2-expanded.png`);
         await app.scroll("id:conversation", -200);
-        await app.wait(250);
+        await app.waitUntil(() => app.viewStyle("id:fade-top")?.opacity === 0);
         await app.screenshot(`${name}-3-scrolled.png`);
       });
     }
@@ -63,7 +64,11 @@ for (const locale of locales) {
     await app.type("id:new-input", "Review these changes");
     await app.press("id:new-send");
     await app.waitFor("text:Tool inspection complete. One command failed.", { timeout: 15000 });
+    await app.waitFor("id:worked");
     await app.press("id:worked");
+    await app.waitFor("id:trace-segment >> nth=1");
+    await app.press("id:trace-segment >> nth=1");
+    await app.waitFor("text:parser documentation");
     const tasks = locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure";
     const search = locale === "en" ? "Searched parser documentation" : "搜索 parser documentation";
     const image = locale === "en" ? "Read parser-flow.svg" : "读取 parser-flow.svg";
@@ -80,6 +85,7 @@ for (const locale of locales) {
       await app.screenshot(`${shots}-m12-${locale}-${name}.png`);
       if (name === "web-search") await app.waitFor("id:tool-web-results >> text:https://example.com/parser");
       await app.press(row);
+      await app.waitFor(detail, { state: "gone" });
     }
     await app.press("text:parser preview");
     const toolImage = "id:tool-output-image";

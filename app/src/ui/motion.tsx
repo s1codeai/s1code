@@ -317,7 +317,7 @@ export function animatedValue(value: () => number, identity?: () => unknown, spr
   return node;
 }
 
-const band = 36;
+const band = 12;
 const bandMask = "linear-gradient(to right, transparent, black, transparent)";
 
 const canShimmer = () => !reduceMotion();
