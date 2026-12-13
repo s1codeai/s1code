@@ -48,7 +48,6 @@ test("Git actions wait for the selected thread, worktree and reconnected session
 
   let socket: WebSocketRoute | undefined;
   let hold: ReturnType<typeof Promise.withResolvers<void>> | undefined;
-  let responses = 0;
   let pending = Promise.withResolvers<void>();
   let actions = 0;
   await page.routeWebSocket(/\/s1-dev\/socket\?/, (route) => {
@@ -64,39 +63,34 @@ test("Git actions wait for the selected thread, worktree and reconnected session
     server.onMessage(async (message) => {
       const reply = JSON.parse(String(message)) as { id: string };
       if (requests.delete(reply.id) && hold) {
-        responses += 1;
-        if (responses === 2) pending.resolve();
+        pending.resolve();
         await hold.promise;
       }
       route.send(message);
     });
   });
   const id = (name: string) => page.getByTestId(name);
-  const rows = ["git", "changes-git"];
+  const primary = id("changes-git-action-primary");
+  const menu = id("changes-git-action-menu");
   const select = async (title: string) => {
     await id("sidebar").getByText(title, { exact: true }).click();
     await expect(id("thread-title")).toHaveText(title);
   };
   const waitForActions = async (label: string) => {
-    for (const prefix of rows) await expect(id(`${prefix}-action-primary`)).toHaveText(label);
+    await expect(primary).toHaveText(label);
   };
   const checkPending = async () => {
     await pending.promise;
     const dispatched = actions;
-    for (const prefix of rows) {
-      const primary = id(`${prefix}-action-primary`);
-      const menu = id(`${prefix}-action-menu`);
-      await expect(primary).toBeDisabled();
-      await expect(menu).toBeDisabled();
-      await primary.evaluate((node: HTMLElement) => node.click());
-      await menu.evaluate((node: HTMLElement) => node.click());
-    }
+    await expect(primary).toBeDisabled();
+    await expect(menu).toBeDisabled();
+    await primary.evaluate((node: HTMLElement) => node.click());
+    await menu.evaluate((node: HTMLElement) => node.click());
     await expect(id("git-commit-dialog")).toBeHidden();
     await expect(id("publish-repository-dialog")).toBeHidden();
     expect(actions).toBe(dispatched);
   };
   const pause = () => {
-    responses = 0;
     hold = Promise.withResolvers<void>();
     pending = Promise.withResolvers<void>();
   };
@@ -104,17 +98,27 @@ test("Git actions wait for the selected thread, worktree and reconnected session
 
   await page.goto("/");
   await select("Actions clean fixture");
-  await id("toggle-details").click();
-  const openChanges = async () => {
-    await id("toggle-workbench").click();
-    await id("launch-changes").click();
+  const openChanges = async (path?: string) => {
+    await id("details-changes").click();
+    await expect(id("changes-summary")).toBeVisible();
+    await expect(id("diff-panel")).toBeHidden();
+    await id(path ? `changes-summary-file-${path}` : "details-expand").click();
     await expect(id("diff-panel")).toBeVisible();
+    await expect(id("details-card")).toBeHidden();
+    if (path) await expect(id(`diff-file-${path}`)).toBeVisible();
   };
   await openChanges();
   await waitForActions("Publish repository");
   await select("Actions dirty fixture");
-  await openChanges();
+  await openChanges("dirty.txt");
   await waitForActions("Commit & push");
+  await id("toggle-details").click();
+  await id("details-changes").click();
+  await id("changes-summary-commit").click();
+  await expect(id("git-commit-dialog")).toBeVisible();
+  await expect(id("details-panel")).toHaveCount(0);
+  await id("dialog-close").click();
+  await expect(id("git-commit-dialog")).toBeHidden();
   try {
     pause();
     await select("Actions clean fixture");
@@ -127,7 +131,7 @@ test("Git actions wait for the selected thread, worktree and reconnected session
     pause();
     await id("composer-branch-picker").click();
     await id("branch-picker-ref-linked").click();
-    await expect(id("details-checkout")).toContainText("linked");
+    await expect(id("composer-branch-picker")).toContainText("linked");
     await checkPending();
     resume();
     await waitForActions("Push");

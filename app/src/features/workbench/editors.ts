@@ -6,7 +6,7 @@ import { task } from "../../lib/reactive";
 import type { ThreadView, EditorKind, EditorView } from "../../store/types";
 import { editorList, editorOpen } from "../../store/workbench";
 import { reportAsync, reveal } from "../../shared/feedback";
-import { absolutePath, environmentOf, LOCAL, rootOf } from "../../store/session";
+import { absolutePath, environmentOf, LOCAL, localOnline, rootOf } from "../../store/session";
 import { showToast } from "../../ui/Toast";
 
 const editorLabels: Record<EditorKind, () => string> = {
@@ -32,10 +32,10 @@ const preferred = persisted<EditorKind | null>("preferred-editor", null, {
 });
 
 export const loadEditors = task(async () => {
-  if (list() !== null) return;
+  if (list() !== null || !localOnline()) return;
   await editorList(LOCAL)
     .then((editors) => list.set(editors.editors))
-    .catch(() => list.set([]));
+    .catch(() => list.set(null));
 });
 
 export function editorLabel(kind: EditorKind): string {
@@ -43,12 +43,12 @@ export function editorLabel(kind: EditorKind): string {
 }
 
 export function editorChoices(): EditorView[] {
-  return (list() ?? []).filter((editor) => editor.kind !== "terminal");
+  return (list() ?? []).filter((editor) => editor.kind !== "terminal" && editor.kind !== "finder");
 }
 
 export function preferredEditor(): EditorView | undefined {
   const choices = editorChoices();
-  return choices.find((editor) => editor.kind === preferred()) ?? choices.find((editor) => editor.kind !== "finder") ?? choices[0];
+  return choices.find((editor) => editor.kind === preferred()) ?? choices[0];
 }
 
 export const opensLocally = (thread: Pick<ThreadView, "envId"> | undefined) => thread?.envId === LOCAL;
@@ -80,7 +80,11 @@ function sshHost(envId: string): SshHost | undefined {
   return advertised ? { host: advertised.host, username: advertised.username ?? undefined } : undefined;
 }
 
-export const canOpenEditor = (thread: ThreadView | undefined) => thread !== undefined && (opensLocally(thread) || sshHost(thread.envId) !== undefined);
+export const hasFileManager = (thread: ThreadView | undefined) => opensLocally(thread) && localOnline()
+  && (platform.os === "windows" || list()?.some((editor) => editor.kind === "finder") === true);
+
+export const canOpenEditor = (thread: ThreadView | undefined) => thread !== undefined && preferredEditorFor(thread) !== undefined
+  && (opensLocally(thread) ? localOnline() : sshHost(thread.envId) !== undefined);
 
 function remoteUrl(scheme: RemoteScheme, ssh: SshHost, path: string, isFile: boolean): string {
   const rooted = path.startsWith("/") ? path : `/${path}`;
@@ -132,11 +136,11 @@ export function openInEditor(thread: ThreadView, kind?: EditorKind, path?: strin
     openRemote(thread, kind, path);
     return;
   }
-  const chosen: EditorKind = kind ?? preferredEditor()?.kind ?? "finder";
+  const chosen = kind ?? preferredEditor()?.kind;
+  if (!chosen || !localOnline()) return;
   if (remember) preferred.set(chosen);
-  if (chosen === "finder" && platform.os === "windows") {
-    const target = path === undefined ? rootOf(thread) : absolutePath(thread, path);
-    if (target) reveal(target);
+  if (chosen === "finder" && platform.os === "windows" && path !== undefined) {
+    reveal(absolutePath(thread, path));
     return;
   }
   void reportAsync(editorOpen(thread, chosen, path));

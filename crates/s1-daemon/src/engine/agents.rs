@@ -142,9 +142,19 @@ impl Engine {
         &self,
         params: WorkspaceCatalogParams,
     ) -> Result<WorkspaceCatalog, RpcError> {
-        if self.launcher().spec(&params.agent_id).is_none() {
-            return Err(RpcError::new(ErrorCode::InvalidParams));
-        }
+        let spec = self
+            .launcher()
+            .spec(&params.agent_id)
+            .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams))?;
+        let can_delegate = self.mcp().endpoint().is_some()
+            && match spec.kind {
+                AgentKind::Claude
+                | AgentKind::Codex
+                | AgentKind::Pi
+                | AgentKind::Opencode
+                | AgentKind::Fake => true,
+                AgentKind::Acp | AgentKind::Agy | AgentKind::Dsh => false,
+            };
         let root = self.search_root(params.root)?;
         let catalog = self
             .launcher()
@@ -153,6 +163,7 @@ impl Engine {
             .unwrap_or_default();
         Ok(WorkspaceCatalog {
             agent_id: params.agent_id,
+            can_delegate,
             cwd: root.display().to_string(),
             checked_at: now_ms(),
             catalog,

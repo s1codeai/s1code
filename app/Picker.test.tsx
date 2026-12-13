@@ -131,6 +131,22 @@ test("sent messages show mentions inline and keep unknown tokens as text", async
   expect(texts.some((text) => text.includes("s1-context://"))).toBe(false);
 });
 
+test("delegating from the composer inserts an editable model mention without sending", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 800, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.type("id:composer-input", "Review parser changes.");
+  await app.press("id:plus-menu");
+  await app.waitFor("id:composer-delegate");
+  await app.press("id:composer-delegate");
+  await app.waitFor("id:mention-list");
+  await app.type("id:composer-input", "tools-rich");
+  await app.waitFor("id:mention-model:fake/tools-rich");
+  await app.press("id:mention-model:fake/tools-rich");
+  await app.waitFor("id:mention-chip-model:fake/tools-rich");
+  await app.waitUntil(() => (app.storage()["composer-drafts"] ?? "").includes("Review parser changes. Delegate this task to model:fake/tools-rich"));
+  expect(app.shows("id:stop")).toBe(false);
+});
+
 test("model mentions in the composer show the logo and display name", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });

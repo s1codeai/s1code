@@ -38,7 +38,11 @@ for (const locale of ["en", "zh-CN"]) {
       await app.waitFor("id:sidebar");
       await app.setColorScheme("light");
     }
-    await app.press("id:details-issue-row");
+    await app.press("id:toggle-details");
+    await app.waitFor("id:details-links");
+    await app.press("id:details-links");
+    await app.waitFor("id:details-issue-row");
+    await app.press("id:details-expand");
     await app.waitFor("id:issue-description");
     await app.waitFor(`id:issue-panel >> text:${title}`);
     await app.waitFor("id:issue-load-older");
@@ -107,7 +111,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press(`text:${completed}`);
     await app.waitFor(alternateState, { state: "gone" });
     await app.waitUntil(() => app.texts().includes(completed));
-    await app.press("id:thread-issue-chip");
+    await app.press("id:tab-linked");
     await app.waitFor(`id:linked-items >> text:s1-test/demo #2 · ${completed}`);
     await app.press(`id:linked-items >> text:${title}`);
     await app.waitFor("id:issue-state-menu");

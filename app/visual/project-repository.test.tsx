@@ -1,4 +1,5 @@
 import { open, test } from "nsh/test";
+import { showGitActions } from "./GitTestKit";
 
 for (const variant of [{ name: "dark", width: 1280, height: 820, colorScheme: "dark" as const }]) {
   test(`the publish dialog in ${variant.name}`, async () => {
@@ -8,9 +9,10 @@ for (const variant of [{ name: "dark", width: 1280, height: 820, colorScheme: "d
     });
     await app.waitFor("text:Repository en", { timeout: 15000 });
     await app.press("text:Repository en >> nth=0");
-    await app.waitFor("id:git-action-primary", { timeout: 15000 });
-    await app.waitUntil(() => app.enabled("id:git-action-primary"));
-    await app.press("id:git-action-primary");
+    await showGitActions(app);
+    await app.waitFor("id:changes-git-action-primary", { timeout: 15000 });
+    await app.waitUntil(() => app.enabled("id:changes-git-action-primary"));
+    await app.press("id:changes-git-action-primary");
     await app.waitUntil(() => app.enabled("id:publish-repository-submit"));
     await app.screenshot(`app/shots/repository-publish-${variant.name}.png`);
     await app.press("id:publish-advanced");
@@ -30,9 +32,10 @@ for (const locale of ["en", "zh-CN"]) {
     });
     await app.waitFor(`text:Repository ${locale}`, { timeout: 15000 });
     await app.press(`text:Repository ${locale} >> nth=0`);
-    await app.waitFor("id:git-action-primary", { timeout: 15000 });
-    await app.waitUntil(() => app.enabled("id:git-action-primary"));
-    await app.press("id:git-action-primary");
+    await showGitActions(app);
+    await app.waitFor("id:changes-git-action-primary", { timeout: 15000 });
+    await app.waitUntil(() => app.enabled("id:changes-git-action-primary"));
+    await app.press("id:changes-git-action-primary");
     await app.waitFor("id:publish-provider-github");
     await app.waitUntil(() => app.value("id:publish-repository-name")?.endsWith(`/repo-${locale}`) ?? false);
     await app.waitUntil(() => app.enabled("id:publish-repository-submit"));

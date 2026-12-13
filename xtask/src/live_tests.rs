@@ -18,6 +18,7 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/Conversation.test.tsx",
     "app/Feedback.test.tsx",
     "app/Menu.test.tsx",
+    "app/LinkedItems.test.tsx",
     "app/Motion.test.tsx",
     "app/Picker.test.tsx",
     "app/Scenes.test.tsx",

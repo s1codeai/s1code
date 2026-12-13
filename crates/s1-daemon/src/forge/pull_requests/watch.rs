@@ -22,8 +22,8 @@ const CHECK_CONTEXTS: &str = "query PullRequestWatchChecks($owner: String!, $nam
           contexts(first: 100, after: $after) {
             pageInfo { hasNextPage endCursor }
             nodes { __typename
-              ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
-              ... on StatusContext { context state targetUrl description isRequired(pullRequestNumber: $number) }
+              ... on CheckRun { id name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
+              ... on StatusContext { id context state targetUrl description isRequired(pullRequestNumber: $number) }
             }
           }
         }
@@ -100,7 +100,7 @@ impl Forge {
         let (checks, incomplete_checks) = self
             .watch_checks(repo, number, &mut pull.node, priority)
             .await;
-        pull.snapshot.checks_state = panel::checks_state(&checks, incomplete_checks);
+        panel::summarize_checks(&mut pull.snapshot, &checks, incomplete_checks);
         let viewer = pull.viewer.or_else(|| {
             pull.snapshot
                 .author
@@ -145,9 +145,9 @@ impl Forge {
         let mut checks = Vec::new();
         for _ in 0..CHECK_PAGES {
             let next = contexts.cursor();
-            let more = contexts.has_more();
+            let more = contexts.page_info.as_ref().map(|page| page.has_next_page);
             checks.extend(contexts.nodes.into_iter().map(PullRequestCheck::from));
-            if !more {
+            if more == Some(false) {
                 return (checks, false);
             }
             let (Some(after), Some(head)) = (next, node.head_ref_oid.as_ref()) else {

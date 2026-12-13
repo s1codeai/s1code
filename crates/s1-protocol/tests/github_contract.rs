@@ -70,6 +70,11 @@ fn panel_merge_keeps_the_confirmed_head_in_snake_case() {
         "thread_id": "thr_1", "host": "github.com", "repository": "acme/core",
         "number": 4, "action": "merge", "method": "squash", "expected_head_sha": "abcdef",
     }));
+    round_trip::<PullRequestPanelActionRequest>(json!({
+        "thread_id": "thr_1", "host": "github.com", "repository": "acme/core",
+        "number": 4, "action": "merge", "method": "squash", "expected_head_sha": "abcdef",
+        "expected_version": "reviewed",
+    }));
 }
 
 #[test]

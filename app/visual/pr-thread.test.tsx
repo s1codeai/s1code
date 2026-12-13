@@ -7,9 +7,9 @@ for (const locale of ["en", "zh-CN"]) {
       platform: "macos", width: english ? 1280 : 860, height: 800,
       storage: { locale, "details-card": "1" }, reducedMotion: true,
     });
-    await app.waitFor("id:details-branch-picker", { timeout: 10000 });
+    await app.waitFor("id:composer-branch-picker", { timeout: 10000 });
     if (english) {
-      await app.press("id:details-branch-picker");
+      await app.press("id:composer-branch-picker");
       await app.type("id:branch-picker-commands", "#1");
       await app.waitFor("id:branch-picker-pull-request");
       await app.screenshot("app/shots/pr-thread-picker-en.png");

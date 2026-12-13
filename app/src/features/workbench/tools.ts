@@ -1,0 +1,70 @@
+import {
+  detailsRowVisible, dismissTools, temporaryExpanded, temporaryTools, toolPanel, toolsExpanded, toolsPreference,
+  type SummaryKind, type ToolPanel,
+} from "../../shared/layout";
+import { openIssue, openPullRequest, openWorkbench, toggleWorkbench, workbenchOpen } from "../../shared/panes";
+import { currentThread } from "../../store/selection";
+import type { ThreadView } from "../../store/types";
+import { openCrew } from "./AgentCrew";
+import { openChanges } from "./ChangesSummary";
+
+export const railPinned = () => !workbenchOpen() && toolsPreference();
+export const detailsOpen = () => temporaryTools() || railPinned();
+
+export function toggleDetails() {
+  toolPanel.set(null);
+  temporaryExpanded.set(false);
+  if (workbenchOpen()) temporaryTools.update((shown) => !shown);
+  else if (temporaryTools()) temporaryTools.set(false);
+  else toolsPreference.update((shown) => !shown);
+}
+
+export function revealContext() {
+  if (!detailsOpen()) temporaryTools.set(true);
+  toolPanel.set("context");
+}
+
+export function expandTools(persist: boolean, focus: ToolPanel | null) {
+  if (persist) toolsExpanded.set(true);
+  else temporaryExpanded.set(true);
+  toolPanel.set(focus);
+}
+
+export function collapseTools() {
+  toolsExpanded.set(false);
+  temporaryExpanded.set(false);
+  toolPanel.set(null);
+}
+
+export function openLinkedItems(thread: ThreadView) {
+  const [pr] = thread.pullRequests;
+  const [issue] = thread.issues;
+  if (thread.pullRequests.length + thread.issues.length === 1) {
+    if (pr) return openPullRequest(thread, pr);
+    if (issue) return openIssue(thread, issue);
+  }
+  openWorkbench("linked");
+}
+
+const expand: Record<SummaryKind, (thread: ThreadView) => void> = {
+  changes: openChanges,
+  links: openLinkedItems,
+  crew: openCrew,
+};
+
+export const expandable = (kind: ToolPanel | null): kind is SummaryKind => kind === "changes" || kind === "links" || kind === "crew";
+
+export function expandSummary(kind: SummaryKind) {
+  const thread = currentThread();
+  dismissTools();
+  if (thread) expand[kind](thread);
+}
+
+export function toggleThreadWorkbench() {
+  const kind = toolPanel();
+  const pinnedOpen = toolsExpanded() || temporaryExpanded();
+  if (!workbenchOpen() && !pinnedOpen && expandable(kind)) expandSummary(kind);
+  else toggleWorkbench();
+}
+
+export const linksVisible = () => detailsRowVisible("pr") || detailsRowVisible("issues");

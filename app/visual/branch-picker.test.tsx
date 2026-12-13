@@ -9,16 +9,20 @@ for (const locale of ["en", "zh-CN"]) {
       height: english ? 800 : 760,
       storage: { locale, theme: "light", "details-card": "1" },
     });
-    await app.waitFor("id:details-branch-picker");
-    if (!app.shows("id:details-branch-picker >> text:main")) {
-      await app.press("id:details-branch-picker");
+    await app.waitFor("id:composer-branch-picker");
+    if (!app.shows("id:composer-branch-picker >> text:main")) {
+      await app.press("id:composer-branch-picker");
       await app.press("id:branch-picker-ref-main");
     }
-    await app.waitFor("id:details-branch-picker >> text:main");
     await app.waitFor("id:composer-branch-picker >> text:main");
+    await app.press("id:details-checkout-options");
+    await app.waitFor("id:details-location-copy");
+    await app.waitFor("id:checkout-copy-branch");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:details-location-copy", { state: "gone" });
     await app.screenshot(`app/shots/branch-picker-after-${locale}.png`);
 
-    await app.press("id:details-branch-picker");
+    await app.press("id:composer-branch-picker");
     await app.waitFor("id:branch-picker-ref-alternate");
     expect(app.shows("id:branch-picker-popover")).toBe(true);
     expect(app.shows("id:branch-picker-dialog")).toBe(false);

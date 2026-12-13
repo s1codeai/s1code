@@ -220,6 +220,7 @@ const THREAD_SELECT: &str =
          FROM pending_permissions WHERE thread_id = threads.thread_id AND status = 'pending'
          ORDER BY created_at LIMIT 1),
         (SELECT json_object('request_id', json_extract(payload_json, '$.request_id'),
+                'preview', substr(json_extract(payload_json, '$.questions[0].question'), 1, 256),
                 'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')

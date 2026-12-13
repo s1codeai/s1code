@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { latest, watch } from "../../lib/reactive";
 import { currentThread, currentTurns } from "../../store/selection";
-import { isOnline, threadKey } from "../../store/session";
+import { isOnline } from "../../store/session";
 import { saveDiffSettings } from "../../store/settings";
 import type { DiffLayout, ThreadView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
@@ -26,7 +26,6 @@ import { DiffCounts } from "../../shared/DiffCounts";
 import { baseName } from "../thread/paths";
 import {
   baseFor,
-  bases,
   commit,
   diffEnvironment,
   diffRequest,
@@ -50,6 +49,7 @@ import {
   requestDiffScope,
   scope,
   scopeLabel,
+  selectDiffBase,
   totals,
   tree,
   turnId,
@@ -119,14 +119,7 @@ function ScopeMenu(props: { retry: () => void }) {
 
 function BaseMenu(props: { thread: ThreadView; retry: () => void }) {
   const current = () => baseFor(props.thread) ?? loaded()?.baseRef ?? refs()?.defaultBase ?? "";
-  const choose = (name: string | null) => {
-    bases.update((map) => {
-      const next = new Map(map);
-      if (name === null) next.delete(threadKey(props.thread));
-      else next.set(threadKey(props.thread), name);
-      return next;
-    });
-  };
+  const choose = (name: string | null) => selectDiffBase(props.thread, name ?? undefined);
   return (
     <View class="min-w-0 shrink flex-row items-center">
       <Menu label={t("diff.base")} width="narrow" trigger={<MenuTrigger variant="toolbar" leading={<Txt size="small" tone="4">{t("diff.against")}</Txt>} label={current() || t("diff.auto")} testID="diff-base-trigger" />}>
@@ -475,7 +468,7 @@ export function DiffPanel(props: { width: number }) {
             </View>
           </If>
           <View class="flex-1" />
-          <View class="min-w-0 shrink flex-row justify-end"><GitActions thread={thread()} changes /></View>
+          <View class="min-w-0 shrink flex-row justify-end"><GitActions thread={thread()} /></View>
         </View>}
       </If>
       <If when={loaded()} else={

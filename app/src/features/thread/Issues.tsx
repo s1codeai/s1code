@@ -14,7 +14,6 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { TextField } from "../../ui/TextField";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { DetailRow } from "../workbench/DetailsParts";
 
 const target = signal<ThreadRef | null>(null);
 
@@ -54,14 +53,6 @@ export function IssueChip(props: { thread: ThreadView }) {
         </Pressable>
       )}
     </If>
-  );
-}
-
-export function IssueDetailsRow(props: { thread: ThreadView; issue: ThreadIssueView }) {
-  return (
-    <DetailRow icon="info" label={props.issue.title} accessibilityLabel={t("issue.open")} testID="details-issue-row"
-      detail={<Txt size="small" tone="3">{props.issue.displayKey}</Txt>}
-      onPress={() => openIssue(props.thread, props.issue)} />
   );
 }
 

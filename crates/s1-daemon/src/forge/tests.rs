@@ -131,6 +131,16 @@ async fn branch_lookup_ignores_another_forks_main_even_if_it_is_newer() {
         .unwrap()
         .unwrap();
     assert_eq!(found.number.get(), 4);
+    for repository in [
+        Value::Null,
+        json!({"pullRequests": {"nodes": [], "pageInfo": {"hasNextPage": true}}}),
+    ] {
+        let fixture = json!({"routes":{"POST /graphql PullRequestsByHead":{
+            "body":{"data":{"repository":repository}}
+        }}});
+        fs::write(&state, serde_json::to_vec(&fixture).unwrap()).unwrap();
+        assert!(forge.branch_pull_request(&repo, "main").await.is_err());
+    }
 }
 
 #[tokio::test]
@@ -162,7 +172,7 @@ async fn pull_request_review_targets_and_merge_use_the_reviewed_head() {
     );
     assert!(
         !forge
-            .mark_pull_request_ready(&repo, number)
+            .mark_pull_request_ready(&repo, number, panel.version.as_deref())
             .await
             .unwrap()
             .is_draft
@@ -255,6 +265,65 @@ async fn pull_request_review_targets_and_merge_use_the_reviewed_head() {
             .unwrap(),
         merged
     );
+}
+
+#[tokio::test]
+async fn workbench_merge_rechecks_same_head_after_ci_review_and_base_changes() {
+    use s1_client_core::pull_requests::{PullRequestFocus, panel_reasons};
+
+    let temp = tempfile::tempdir().unwrap();
+    let (_server, address, state) = fixture(temp.path()).await;
+    let forge = Forge::new(fake_path(temp.path()), Clock::default(), None);
+    forge
+        .test_transport
+        .set((address, crate::http::loopback().build().unwrap()))
+        .unwrap();
+    let repo = pull_requests::Repository::new("github.com", "s1-test/demo").unwrap();
+    open_fixture_pull(&forge, &repo.host, false).await;
+    let number = std::num::NonZeroU32::MIN;
+    let mut fixture: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    fixture["values"]["conclusion"] = json!("success");
+    fixture["values"]["review_decision"] = json!("APPROVED");
+    let write = |value: &Value| fs::write(&state, serde_json::to_vec(value).unwrap()).unwrap();
+    write(&fixture);
+    let approved = forge
+        .pull_request_panel(&repo, number, PullRequestPanelTab::Checks, None)
+        .await
+        .unwrap();
+    assert_eq!(approved.checks_complete, Some(true));
+    assert_eq!(approved.checks[0].required, Some(true));
+    assert_eq!(panel_reasons(&approved), [PullRequestFocus::Ready]);
+    let head = approved.head_sha.unwrap();
+    let merge = || {
+        forge.merge_pull_request(
+            &repo,
+            number,
+            &head,
+            MergeOptions {
+                expected_version: approved.version.clone(),
+                ..Default::default()
+            },
+        )
+    };
+    for (key, value) in [
+        ("conclusion", Value::Null),
+        ("conclusion", json!("failure")),
+        ("conclusion", json!("action_required")),
+        ("conclusion", json!("cancelled")),
+        ("review_decision", json!("CHANGES_REQUESTED")),
+        ("review_decision", Value::Null),
+    ] {
+        let mut changed = fixture.clone();
+        changed["values"][key] = value;
+        write(&changed);
+        assert_eq!(merge().await, Err(Error::Invalid));
+    }
+    let mut retargeted = fixture.clone();
+    retargeted["values"]["pull"]["base"]["ref"] = json!("other");
+    write(&retargeted);
+    assert_eq!(merge().await, Err(Error::Invalid));
+    write(&fixture);
+    assert_eq!(merge().await.unwrap().state, PullRequestState::Merged);
 }
 
 fn scripts() -> PathBuf {

@@ -59,6 +59,16 @@ meaning = "退出最大化"
 family = "window"
 
 [[icon]]
+name = "rail-expand"
+meaning = "把工具条展开成完整面板"
+family = "window"
+
+[[icon]]
+name = "rail-collapse"
+meaning = "把完整面板收回工具条"
+family = "window"
+
+[[icon]]
 name = "chevron-down"
 meaning = "展开或下拉"
 family = "navigation"

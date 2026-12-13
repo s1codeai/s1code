@@ -73,10 +73,10 @@ export function preferredMergeMethod(thread: ThreadView, allowed: PullRequestMer
   return Client.preferredPullRequestMergeMethod(thread.envId, thread.projectId, allowed, current, lastSelected);
 }
 
-export const mergePullRequest = (thread: ThreadRef, pr: PullRequestView, method: PullRequestMergeMethod, head: string, pin?: StackPinView) =>
-  Client.mergePullRequest(thread.envId, thread.threadId, pullRequestKey(pr), method, head, pin);
-export const markPullRequestReady = (thread: ThreadRef, pr: PullRequestView) =>
-  Client.markPullRequestReady(thread.envId, thread.threadId, pullRequestKey(pr));
+export const mergePullRequest = (thread: ThreadRef, pr: PullRequestView, method: PullRequestMergeMethod, head: string, version: string, pin?: StackPinView) =>
+  Client.mergePullRequest(thread.envId, thread.threadId, pullRequestKey(pr), method, head, version, pin);
+export const markPullRequestReady = (thread: ThreadRef, pr: PullRequestView, version: string) =>
+  Client.markPullRequestReady(thread.envId, thread.threadId, pullRequestKey(pr), version);
 export const setThreadPlan = (thread: ThreadView, plan: boolean) =>
   Client.setInteractionMode(thread.envId, thread.threadId, plan ? "plan" : "default");
 

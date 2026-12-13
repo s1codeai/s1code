@@ -1,4 +1,5 @@
 import { signal } from "nsh";
+import { dismissTools } from "./layout";
 import { json, persisted } from "../lib/persisted";
 import { currentEnvId, currentThreadId } from "../store/selection";
 import { LOCAL, threadKey } from "../store/session";
@@ -9,6 +10,7 @@ export type WorkbenchPane =
   | { id: "files"; kind: "files" }
   | { id: "history"; kind: "history" }
   | { id: "linked"; kind: "linked" }
+  | { id: "crew"; kind: "crew" }
   | { id: `pr:${string}`; kind: "pr"; url: string; number: number; stackAnchor?: string }
   | { id: `issue:${string}`; kind: "issue"; url: string; displayKey: string }
   | { id: `file:${string}`; kind: "file"; path: string; preview: boolean }
@@ -72,6 +74,8 @@ export const activeSideChat = (): ThreadRef | null => {
   return pane?.kind === "chat" ? { envId: pane.envId, threadId: pane.threadId } : null;
 };
 
+export const recentPaneIds = () => chatFocus();
+
 export function recentlyFocusedChats(): Extract<WorkbenchPane, { kind: "chat" }>[] {
   return chatFocus().flatMap((id) => {
     const pane = panesSignal().find((entry) => entry.id === id);
@@ -99,6 +103,7 @@ function readPane(data: unknown): WorkbenchPane | undefined {
   if (kind === "files") return { id: "files", kind };
   if (kind === "history") return { id: "history", kind };
   if (kind === "linked") return { id: "linked", kind };
+  if (kind === "crew") return { id: "crew", kind };
   if (kind === "pr" && isText(pane.url) && typeof pane.number === "number" && Number.isSafeInteger(pane.number) && pane.number > 0) {
     return { id: `pr:${pane.url}`, kind, url: pane.url, number: pane.number,
       stackAnchor: isText(pane.stackAnchor) ? pane.stackAnchor : undefined };
@@ -137,7 +142,7 @@ function readSavedWorkbenches(data: unknown): Map<string, ThreadWorkbenchState> 
 function storable(state: ThreadWorkbenchState): ThreadWorkbenchState {
   const panes = state.panes.filter((pane) => pane.kind !== "terminal");
   const activeId = panes.some((pane) => pane.id === state.activeId) ? state.activeId : panes[0]?.id ?? null;
-  return { ...state, panes, activeId, open: state.open && panes.length > 0, maximized: state.maximized && panes.length > 0 };
+  return { ...state, panes, activeId, chatFocus: state.chatFocus.filter((id) => id.startsWith("chat:")), open: state.open && panes.length > 0, maximized: state.maximized && panes.length > 0 };
 }
 
 function snapshot(): ThreadWorkbenchState {
@@ -145,6 +150,7 @@ function snapshot(): ThreadWorkbenchState {
 }
 
 function saveThreadWorkbench() {
+  dismissTools();
   const threadId = displayedOwner;
   if (!threadId) return;
   const state = snapshot();
@@ -167,7 +173,7 @@ function recordChatFocus(historical: string[], id: string): string[] {
 }
 
 function focusPane(id: string | null) {
-  if (id && panesSignal().some((pane) => pane.id === id && pane.kind === "chat")) {
+  if (id && panesSignal().some((pane) => pane.id === id && (pane.kind === "chat" || pane.kind === "terminal"))) {
     chatFocus.update((historical) => recordChatFocus(historical, id));
   }
   activePaneId.set(id);
@@ -206,6 +212,7 @@ const simplePanes = {
   files: { id: "files", kind: "files" },
   history: { id: "history", kind: "history" },
   linked: { id: "linked", kind: "linked" },
+  crew: { id: "crew", kind: "crew" },
 } as const satisfies Record<string, WorkbenchPane>;
 
 export function openWorkbench(kind: keyof typeof simplePanes, file?: string) {
@@ -461,6 +468,9 @@ export function toggleWorkbenchMaximized() {
 }
 
 export function restoreWorkbenchForThread(threadId: string | null) {
+  dismissTools();
+  workbenchFile.set(null);
+  fileTargets.set(new Map());
   displayedOwner = threadId;
   const saved = threadId ? workbenchByThread().get(threadId) : undefined;
   panesSignal.set(saved?.panes ?? []);

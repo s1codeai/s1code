@@ -195,17 +195,15 @@ test("the right panel opens tabs from the launcher, previews files, and remember
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:workbench")).toBe(false);
-  expect(app.shows("id:details-card")).toBe(false);
-  await app.keyboard.press("mod+shift+b");
   await app.waitFor("id:details-card");
-  expect(app.storage()["details-card"]).toBe("1");
   await app.keyboard.press("mod+shift+b");
   await app.waitFor("id:details-card", { state: "gone" });
   await app.keyboard.press("mod+shift+b");
   await app.waitFor("id:details-card");
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("id:workbench-launcher");
-  expect(app.shows("id:details-card")).toBe(true);
+  expect(app.shows("id:details-card")).toBe(false);
+  expect(app.storage()["details-card"]).toBe("1");
   expect(app.enabled("id:launch-pr")).toBe(false);
   await app.keyboard.press("d");
   await app.waitFor("id:diff-panel");
@@ -334,12 +332,17 @@ test("the new side chat shortcut carries selected file lines and closing the uns
   const drafts = JSON.parse(app.storage()["composer-drafts"] ?? "{}") as Record<string, { context?: { records: { kind: string }[] } }>;
   const sideId = Object.keys(drafts).find((id) => drafts[id]?.context?.records.some((record) => record.kind === "review-comment"));
   if (!sideId) throw new Error("Side chat draft missing");
-  const detailsRow = `id:details-session-${sideId}`;
-  await app.waitFor(detailsRow);
+  await app.press("id:close-workbench");
+  await app.waitFor("id:details-side");
+  expect(app.shows("id:details-crew")).toBe(false);
+  await app.press("id:details-side");
+  await app.waitFor("id:side-composer-input >> text:parser.rs L1 to L4");
+  expect(app.shows("id:side-chat >> id:selection-context-chip")).toBe(false);
+  expect(app.shows("id:details-card")).toBe(false);
   await app.hover(`id:tab-chat-${sideId}`);
   await app.press(`id:tab-chat-${sideId}-close`);
   await app.waitFor("id:side-chat", { state: "gone" });
-  await app.waitFor(detailsRow, { state: "gone" });
+  await app.waitFor(`id:tab-chat-${sideId}`, { state: "gone" });
   await app.waitUntil(() => !(app.storage()["composer-drafts"] ?? "").includes('"kind":"review-comment"'));
 });
 
@@ -414,7 +417,7 @@ test("the first-message title, search result and jump label show context labels"
 });
 
 for (const locale of ["en", "zh-CN"]) {
-  test(`the context section opens the details card, which compacts the chat and toggles auto-compact in ${locale}`, async () => {
+  test(`the context summary is read only and compaction is available from search in ${locale}`, async () => {
     const zh = locale === "zh-CN";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale, "details-card": "0" } });
     const prompt = zh ? "压缩前先修解析器" : "Fix the parser before compacting";
@@ -441,37 +444,130 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:usage-card-context");
     await app.waitFor("id:details-card");
     expect(app.shows("id:usage-card")).toBe(false);
-    await app.waitFor("id:context-compact-now", { timeout: 10000 });
-    expect(app.storage()["details-context-open"]).toBe("1");
-    expect(app.texts()).toContain(zh ? "压缩对话" : "Compact conversation");
-    await app.waitUntil(() => app.enabled("id:context-compact-now"), { timeout: 10000 });
+    await app.waitFor("id:context-summary");
+    expect(app.storage()["details-card"]).toBe("0");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:details-panel", { state: "gone" });
     const before = app.accessibility("id:context-ring")?.label;
-    await app.press("id:context-compact-now");
+    await app.keyboard.press("mod+k");
+    await app.waitFor("id:search-dialog");
+    const compact = zh ? "压缩对话" : "Compact conversation";
+    await app.type("id:search-command", compact);
+    await app.press(`id:search-dialog >> text:${compact}`);
     await app.waitFor("text:/compact");
     await app.waitUntil(() => {
       const after = app.accessibility("id:context-ring")?.label;
       return after != null && after !== before;
     }, { timeout: 15000 });
-    expect(app.accessibility("id:context-auto-compact")?.checked).toBe("true");
-    await app.press("id:context-auto-compact");
-    await app.waitUntil(() => app.accessibility("id:context-auto-compact")?.checked === "false", { timeout: 10000 });
-    await app.press("id:context-auto-compact");
-    await app.waitUntil(() => app.accessibility("id:context-auto-compact")?.checked === "true", { timeout: 10000 });
     expect(missingKeys(app.texts())).toEqual([]);
   });
 }
 
-test("the details card scrolls inside the window when its sections outgrow it", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 420, storage: { "details-card": "1", "details-context-open": "1" } });
+test("thread tools stay above the composer in a short window", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 420, storage: {} });
   await app.waitFor("id:details-card", { timeout: 10000 });
-  await app.waitFor("id:context-compact", { timeout: 10000 });
-  await app.waitUntil(() => app.layout("id:context-breakdown") !== null);
-  const card = app.layout("id:details-card");
-  expect(card).not.toBeNull();
-  expect(card!.y + card!.height).toBeLessThanOrEqual(420 - 12 + 1);
-  expect(app.layout("id:details-scroll")!.height).toBeLessThanOrEqual(420 - 44 - 12);
-  expect(app.layout("id:context-compact")!.clipped).toBe(false);
-  expect(app.layout("id:context-breakdown")!.clipped).toBe(true);
+  await app.waitFor("id:composer-bar");
+  await app.press("id:details-context");
+  await app.waitFor("id:details-panel");
+  for (const id of ["details-card", "details-panel"]) {
+    const box = app.layout(`id:${id}`)!;
+    expect(box.y + box.height).toBeLessThanOrEqual(app.layout("id:composer-bar")!.y);
+  }
+});
+
+test("one summary at a time, direct tools and a transient rail leave the reading pane intact", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
+  await app.waitFor("id:details-changes", { timeout: 10000 });
+  expect(app.layout("id:details-card")?.width).toBe(36);
+  expect(app.shows("id:toggle-details")).toBe(false);
+  await app.press("id:details-changes");
+  await app.waitFor("id:changes-summary");
+  expect(app.shows("id:workbench")).toBe(false);
+  await app.press("id:details-links");
+  await app.waitFor("id:details-linked-summary");
+  expect(app.shows("id:changes-summary")).toBe(false);
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:linked-items");
+  expect(app.shows("id:details-card")).toBe(false);
+  const original = app.layout("id:workbench");
+  await app.press("id:toggle-details");
+  await app.waitFor("id:details-card");
+  await app.press("id:details-location");
+  await app.waitFor("id:environment-summary");
+  expect(app.layout("id:workbench")).toEqual(original);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:environment-summary", { state: "gone" });
+  expect(app.shows("id:details-card")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:details-card", { state: "gone" });
+  expect(app.shows("id:linked-items")).toBe(true);
+  await app.press("id:toggle-details");
+  await app.press("id:details-files");
+  await app.waitFor("id:files-panel");
+  expect(app.shows("id:details-card")).toBe(false);
+  expect(app.shows("id:tab-linked")).toBe(true);
+  await app.press("id:close-workbench");
+  await app.waitFor("id:details-card");
+  expect(app.shows("id:details-panel")).toBe(false);
+  expect(app.shows("id:toggle-details")).toBe(false);
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:details-card", { state: "gone" });
+  expect(app.shows("id:toggle-details")).toBe(true);
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("id:files-panel");
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:details-card");
+  await app.press("id:tab-linked");
+  await app.waitFor("id:details-card", { state: "gone" });
+  await app.press("id:close-workbench");
+  await app.waitFor("id:workbench", { state: "gone" });
+  expect(app.storage()["details-card"]).toBe("0");
+  expect(app.shows("id:details-card")).toBe(false);
+});
+
+test("the rail expands in place into one panel that stays open where it fits", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1800, height: 900, storage: {} });
+  await app.waitFor("id:tools-expand", { timeout: 10000 });
+  const center = (id: string) => {
+    const box = app.layout(`id:${id}`);
+    if (!box) throw new Error(`Missing ${id}`);
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  expect(center("details-card").x).toBe(center("toggle-workbench").x);
+  const expand = center("tools-expand");
+  await app.press("id:tools-expand");
+  await app.waitFor("id:tools-panel");
+  expect(center("tools-collapse")).toEqual(expand);
+  await app.press("id:tools-row-changes");
+  await app.waitFor("id:tools-open-changes >> id:changes-summary");
+  expect(app.shows("id:details-panel")).toBe(false);
+  await app.press("id:thread-title");
+  expect(app.shows("id:tools-open-changes")).toBe(true);
+  expect(app.storage()["tools-expanded"]).toBe("1");
+  await app.press("id:tools-row-files");
+  await app.waitFor("id:files-panel");
+  expect(app.shows("id:tools-panel")).toBe(false);
+  await app.press("id:close-workbench");
+  await app.waitFor("id:tools-panel");
+  await app.press("id:tools-collapse");
+  await app.waitFor("id:details-card");
+  expect(app.storage()["tools-expanded"]).toBe("0");
+});
+
+test("where the panel would cover the chat it stays open only until the next outside press", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
+  await app.waitFor("id:tools-expand", { timeout: 10000 });
+  await app.press("id:tools-expand");
+  await app.waitFor("id:tools-panel");
+  await app.press("id:thread-title");
+  await app.waitFor("id:tools-panel", { state: "gone" });
+  expect(app.shows("id:details-card")).toBe(true);
+  expect(app.storage()["tools-expanded"]).not.toBe("1");
+  await app.press("id:tools-expand");
+  await app.waitFor("id:tools-panel");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:tools-panel", { state: "gone" });
+  expect(app.shows("id:details-card")).toBe(true);
 });
 
 for (const locale of ["en", "zh-CN"]) {

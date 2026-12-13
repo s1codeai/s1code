@@ -33,7 +33,6 @@ test("Refresh in the Diff panel picks up a commit made outside the app", async (
   git(root, "push", "--quiet", "--set-upstream", "origin", "HEAD");
   await page.reload();
 
-  await page.getByTestId("toggle-details").click();
   await page.getByTestId("toggle-workbench").click();
   await page.getByTestId("launch-changes").click();
   await expect(page.getByTestId("diff-panel")).toBeVisible();
@@ -142,12 +141,13 @@ test("Pull reports an update and a branch that is already synchronized", async (
   const advanced = git(root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Remote change");
   git(root, "push", "--quiet", "origin", `${advanced}:refs/heads/main`);
   await page.reload();
-  await page.getByTestId("toggle-details").click();
-  const primary = page.getByTestId("git-action-primary");
+  await page.getByTestId("details-changes").click();
+  await page.getByTestId("details-expand").click();
+  const primary = page.getByTestId("changes-git-action-primary");
   await expect(primary).toHaveText("Pull");
   await primary.click();
   await expect(primary.getByText("Pulled", { exact: true })).toBeVisible();
-  await expect(primary).toContainText("Updated main from");
+  await expect(page.getByTestId("changes-git-result")).toContainText("Updated main from");
 
   const settings = await call(origin, "settings.update", { automatic_git_fetch_interval: 0 });
   expect(settings.ok).toBe(true);

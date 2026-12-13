@@ -5,7 +5,7 @@ import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { trackSettling } from "./settling";
 import { shortcuts } from "../../shared/shortcuts";
-import { columnWidth, composerGutter, isCompact, isNarrow, isWide, readingPane } from "../../ui/layout";
+import { columnWidth, composerGutter, isNarrow, isWide, readingPane } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
 import { LeadingSplit, Split } from "../../ui/Split";
 import { ToastHost } from "../../ui/Toast";
@@ -46,16 +46,15 @@ import {
   reopenClosedPane,
   restoreWorkbenchForThread,
   workbenchOwner,
-  toggleWorkbench,
   toggleWorkbenchMaximized,
   toggleWorkbenchPane,
   workbenchIsMaximized,
   workbenchOpen,
 } from "../../shared/panes";
-import { detailsOpen, setWorkbenchWidth, toggleDetails, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue } from "../../shared/layout";
+import { dismissTools, toolsPreference, setWorkbenchWidth, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue } from "../../shared/layout";
 import { drawerOpen, openSettings, setDrawerOpen, settingsOpen } from "../../shared/dialogs";
 import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../workbench/actions";
-import { DetailsCard } from "../workbench/DetailsCard";
+import { toggleDetails, toggleThreadWorkbench } from "../workbench/tools";
 import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
 import { trackAutoPull } from "../workbench/gitFlow";
@@ -66,34 +65,40 @@ import { BackgroundWorkLine } from "../thread/BackgroundWork";
 import { ownInput } from "../../lib/input";
 import { HoverPointer } from "../../ui/InteractiveHoverCard";
 
-const DETAILS_TOP = 44;
-const DETAILS_BOTTOM = 12;
-
 const computerOff = () => !localEnvironmentEnabled() && catalogReady() && environments().length === 0;
 
-function Main() {
+function Main(props: { covered?: boolean }) {
+  const width = signal(0);
   const height = signal(0);
+  const composerHeight = signal(0);
+  const clearance = () => {
+    if (!toolsPreference() || workbenchOpen()) return 0;
+    const inset = isNarrow() ? 48 : 36;
+    return Math.max(0, Math.min(inset, columnWidth + inset * 2 - width()));
+  };
   return (
     <View
       testID={currentThreadId() === null ? "new-thread" : "main"}
       class={`relative h-full min-w-0 flex-1 flex-col bg-background ${readingPane}`}
-      onLayout={({ bounds }) => height.set(bounds.size.height)}
+      onLayout={({ bounds }) => {
+        width.set(bounds.size.width);
+        height.set(bounds.size.height);
+      }}
     >
       <If when={currentThreadId() !== null} else={<If when={computerOff()} else={<NewThread />}><ComputerOff /></If>}>
-        <Topbar />
-        <View class="min-h-0 flex-1 flex-col">
+        <Topbar width={width()} availableHeight={height() - composerHeight()} covered={props.covered === true} />
+        <View class="min-h-0 flex-1 flex-col" style={{ paddingRight: clearance() }}>
           <Conversation />
-          <View class={`w-full shrink-0 self-center pb-3 ${composerGutter}`} style={{ maxWidth: columnWidth }}>
+          <View
+            class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
+            onLayout={({ bounds }) => composerHeight.set(bounds.size.height)}
+            style={{ maxWidth: columnWidth }}
+          >
             <WaitingBanner />
             <BackgroundWorkLine />
             <Composer />
           </View>
         </View>
-        <If when={detailsOpen()}>
-          <View class="absolute right-3 top-11 z-10">
-            <DetailsCard maxHeight={height() - DETAILS_TOP - DETAILS_BOTTOM} />
-          </View>
-        </If>
       </If>
     </View>
   );
@@ -107,6 +112,9 @@ export function Shell() {
   trackAutoPull();
   trackContext();
   watch(workbenchOwner, restoreWorkbenchForThread);
+  watch(() => settingsOpen() || !!forgePage() || drawerOpen(), (covered) => {
+    if (covered) dismissTools();
+  });
   trackFirstRun();
   watch(() => localOnline() || (catalogReady() && !localEnvironmentEnabled()), (ready) => {
     if (ready) void refreshAccount();
@@ -135,7 +143,7 @@ export function Shell() {
       setDrawerOpen(false);
       openSettings();
     },
-    [shortcuts.workbench]: inThread(toggleWorkbench),
+    [shortcuts.workbench]: inThread(toggleThreadWorkbench),
     [shortcuts.details]: inThread(toggleDetails),
     [shortcuts.maximize]: inThread(toggleWorkbenchMaximized),
     [shortcuts.changes]: inThread(() => toggleWorkbenchPane("changes")),
@@ -185,7 +193,7 @@ export function Shell() {
   );
 }
 
-function WideContent() {
+function WideContent(props: { width: number }) {
   const open = () => workbenchOpen();
   const maximized = () => open() && workbenchIsMaximized();
   return (
@@ -193,7 +201,7 @@ function WideContent() {
       <Split
         size={workbenchWidthValue()}
         minSize={workbenchMinWidth}
-        maxSize={workbenchMaxWidth()}
+        maxSize={Math.min(workbenchMaxWidth(), Math.max(workbenchMinWidth, props.width - 361))}
         label={t("workbench.resize")}
         firstVisible={!maximized()}
         secondVisible={open()}
@@ -261,29 +269,31 @@ function WorkspaceContent() {
 }
 
 function Content() {
+  const width = signal(0);
+  const full = () => isNarrow() || workbenchIsMaximized();
   return (
-    <View class="h-full min-w-0 flex-1 flex-row">
+    <View class="h-full min-w-0 flex-1 flex-row" onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <If
-        when={isWide()}
+        when={isWide() && (!width() || width() >= workbenchMinWidth + 361)}
         else={
           <View class="relative h-full min-w-0 flex-1 flex-row">
-            <Main />
+            <Main covered={workbenchOpen()} />
             <If when={workbenchOpen()}>
               <View
                 testID="workbench-pane"
                 class="h-full shrink-0"
                 classList={{
-                  "absolute inset-y-0 right-0 z-20 w-[36%] min-w-[320px] max-w-[640px] border-l border-line-1": isCompact() && !workbenchIsMaximized(),
-                  "absolute inset-0 z-20": isNarrow() || (isCompact() && workbenchIsMaximized()),
+                  "absolute inset-y-0 right-0 z-20 w-[36%] min-w-[320px] max-w-[640px] border-l border-line-1": !full(),
+                  "absolute inset-0 z-20": full(),
                 }}
               >
-                <Workbench />
+                <Workbench overlay />
               </View>
             </If>
           </View>
         }
       >
-        <WideContent />
+        <WideContent width={width()} />
       </If>
     </View>
   );

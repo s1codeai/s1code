@@ -428,7 +428,7 @@ pub async fn update(
     if let Some(ready) = input.ready {
         if ready {
             let result = forge
-                .mark_pull_request_ready(&repo, number)
+                .mark_pull_request_ready(&repo, number, None)
                 .await
                 .map_err(failure)?;
             cx.engine
@@ -480,6 +480,7 @@ pub async fn merge(
         method: input.method,
         default_method,
         remove_agent_credits: git.project_removes_agent_credits(&thread.project_id),
+        expected_version: None,
     };
     let _changes = cx.engine.pr_watches.changes.lock().await;
     let result = cx
@@ -539,7 +540,7 @@ async fn merge_stack(
             stack.number,
             &heads,
             method,
-            Some(&cx.scope.thread_id),
+            crate::pull_requests::StackMergeSource::Agent(&cx.scope.thread_id),
         )
         .await
         .map(|result| result.state)

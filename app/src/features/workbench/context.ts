@@ -1,6 +1,8 @@
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
-import { watch } from "../../lib/reactive";
+import { clamp } from "../../lib/collections";
+import { latest, watch } from "../../lib/reactive";
+import { isOnline, threadKey } from "../../store/session";
 import { currentThread, currentTurns } from "../../store/selection";
 import type { ThreadView, TurnView, ContextKind, ContextReportView, ContextSliceView } from "../../store/types";
 import { threadContext } from "../../store/workbench";
@@ -12,12 +14,17 @@ export type ContextGauge = { used: number; window: number; report: ContextReport
 
 export type ContextUsage = { used: number; max: number | null };
 
+export function contextPercent(usage: ContextUsage | null) {
+  if (!usage?.max) return null;
+  return Math.round(clamp((usage.used / usage.max) * 100, 0, 100));
+}
+
 const reports = signal<Map<string, ContextReportView>>(new Map());
 
-const keyOf = (thread: ThreadView) => thread.threadId;
+const currentReport = latest();
 
-export function contextUsage(turns: TurnView[] = currentTurns(), threadId: string | null = currentThread()?.threadId ?? null): ContextUsage | null {
-  const report = threadId ? reports().get(threadId) : undefined;
+export function contextUsage(turns: TurnView[] = currentTurns(), thread = currentThread()): ContextUsage | null {
+  const report = thread ? reports().get(threadKey(thread)) : undefined;
   if (report?.available && report.window > 0) return { used: report.used, max: report.window };
   const turn = turns.findLast((candidate) => candidate.contextTokens != null && candidate.contextTokens > 0);
   if (turn?.contextTokens == null) return null;
@@ -26,20 +33,22 @@ export function contextUsage(turns: TurnView[] = currentTurns(), threadId: strin
 
 export function contextOf(thread: ThreadView | undefined): ContextGauge | null {
   if (!thread) return null;
-  const report = reports().get(keyOf(thread));
+  const report = reports().get(threadKey(thread));
   if (report?.available && report.window > 0) return { used: report.used, window: report.window, report };
-  if (thread.threadId !== currentThread()?.threadId) return null;
-  const usage = contextUsage(currentTurns(), thread.threadId);
+  const current = currentThread();
+  if (!current || threadKey(thread) !== threadKey(current)) return null;
+  const usage = contextUsage(currentTurns(), thread);
   if (!usage?.max) return null;
   return { used: usage.used, window: usage.max, report: null };
 }
 
 function refreshContext(thread: ThreadView | undefined = currentThread()) {
   if (!thread) return;
-  const key = keyOf(thread);
+  const key = threadKey(thread);
+  const fresh = currentReport();
   threadContext(thread)
     .then((view) => {
-      if (view.error) return;
+      if (!fresh() || view.error) return;
       reports.update((current) => new Map(current).set(key, view));
     })
     .catch(() => {});
@@ -47,12 +56,16 @@ function refreshContext(thread: ThreadView | undefined = currentThread()) {
 
 export function trackContext() {
   let last: { key: string; at: number | null; busy: boolean } | null = null;
-  watch(currentThread, (thread) => {
+  watch(() => {
+    const thread = currentThread();
+    return thread && isOnline(thread.envId) ? thread : undefined;
+  }, (thread) => {
     if (!thread) {
+      currentReport();
       last = null;
       return;
     }
-    const key = keyOf(thread);
+    const key = threadKey(thread);
     const at = thread.contextUpdatedAt ?? null;
     if (!last || last.key !== key || last.at !== at || (last.busy && !thread.busy)) refreshContext(thread);
     last = { key, at, busy: thread.busy };

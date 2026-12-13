@@ -3,24 +3,27 @@ import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { visibleTimer } from "../../lib/windowFocus";
-import { environmentOf, isLive, isOnline, LOCAL, rootOf, workspacesIn } from "../../store/session";
+import { canWriteSourceControl, environmentOf, isLive, isOnline, LOCAL, rootOf, workspacesIn } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitDiffFileView, GitPullResultView, GitPullStatus, GitQuickAction, GitStackedActionOptions } from "../../store/types";
 import { gitActionInfo, gitCommitMessage, gitDiff, gitProgress, gitPull, gitRunStackedAction, newGitActionId, onGitAutoPull, onGitProgress } from "../../store/workbench";
 import type { IconName } from "../../ui/icons";
 import { showToast } from "../../ui/Toast";
 import { askChoice, askConfirm } from "../../shared/confirm";
-import { openPullRequest } from "../../shared/panes";
+import { openPullRequest, openWorkbench } from "../../shared/panes";
 import { failureText } from "../../shared/failures";
 import { environmentName, shortPath, shortRef } from "../../shared/names";
-import { gitInfoRevision, refreshGit, refreshGitState } from "./git";
+import { availableCheckout, gitInfoRevision, refreshGit, refreshGitState } from "./git";
+import { canOpenBranchPicker, openBranchPicker } from "./BranchPicker";
+import { requestDiffScope } from "./diff";
 
 type QuickLook = { icon: IconName; label: () => string; hint?: () => string; tip?: () => string; pushHint: () => string };
 
 export const quickActions: Record<GitQuickAction, QuickLook> = {
-  unavailable: { icon: "commit", label: () => t("git.action.commit"), hint: () => t("git.action.unavailable"), pushHint: () => t("git.action.unavailable") },
+  unavailable: { icon: "refresh", label: () => t("diff.refresh"), hint: () => t("git.action.unavailable"), pushHint: () => t("git.action.unavailable") },
   initialize: { icon: "branch", label: () => t("git.action.initialize"), pushHint: () => t("git.action.unavailable") },
-  detached: { icon: "commit", label: () => t("git.action.commit"), hint: () => t("git.action.detached"), pushHint: () => t("git.menu.detached") },
+  detached: { icon: "branch", label: () => t("branchPicker.switch"), hint: () => t("git.action.detached"), pushHint: () => t("git.menu.detached") },
+  conflicts: { icon: "alert-circle", label: () => t("git.action.reviewConflicts"), hint: () => t("git.action.error.unresolvedConflicts"), pushHint: () => t("git.action.error.unresolvedConflicts") },
   commit: { icon: "commit", label: () => t("git.action.commit"), tip: () => t("git.tip.commit"), pushHint: () => t("git.action.noCommitsToPush") },
   commitPush: { icon: "commit", label: () => t("git.action.commitPush"), tip: () => t("git.tip.commitPush"), pushHint: () => t("git.action.noCommitsToPush") },
   commitPushPr: { icon: "pull-request", label: () => t("git.action.commitPushPr"), tip: () => t("git.tip.commitPushPr"), pushHint: () => t("git.action.noCommitsToPush") },
@@ -28,10 +31,10 @@ export const quickActions: Record<GitQuickAction, QuickLook> = {
   createPr: { icon: "pull-request", label: () => t("git.action.createPr"), tip: () => t("git.tip.createPr"), pushHint: () => t("git.action.noCommitsToPush") },
   push: { icon: "push", label: () => t("git.action.push"), tip: () => t("git.tip.push"), pushHint: () => t("git.action.noCommitsToPush") },
   pull: { icon: "pull", label: () => t("git.action.pull"), tip: () => t("git.tip.pull"), pushHint: () => t("git.menu.behind") },
-  diverged: { icon: "commit", label: () => t("git.action.syncRef"), hint: () => t("git.action.diverged"), pushHint: () => t("git.menu.behind") },
+  diverged: { icon: "commit", label: () => t("workbench.history"), hint: () => t("git.action.diverged"), pushHint: () => t("git.menu.behind") },
   noRemote: { icon: "push", label: () => t("repository.publish"), tip: () => t("git.tip.publish"), pushHint: () => t("git.action.noRemote") },
   noCommitsToPush: { icon: "push", label: () => t("git.action.push"), hint: () => t("git.action.noCommitsToPush"), pushHint: () => t("git.action.noCommitsToPush") },
-  upToDate: { icon: "commit", label: () => t("git.action.commit"), hint: () => t("git.action.upToDate"), pushHint: () => t("git.action.noCommitsToPush") },
+  upToDate: { icon: "check", label: () => t("git.action.inSync"), hint: () => t("git.action.upToDate"), pushHint: () => t("git.action.noCommitsToPush") },
 };
 
 const reasonTexts = new Map<string, (result: GitActionView) => string>([
@@ -115,24 +118,29 @@ type CommitTarget = Checkout & { info: GitActionInfoView; action: CommitAction }
 type CommitOptions = { featureBranch: boolean; confirmDefault: boolean; commitMessage?: string; filePaths?: string[] };
 
 function keyOfCheckout(thread: ThreadView | undefined): string {
-  const cwd = rootOf(thread);
-  return thread && cwd && !thread.worktreeRemoved && !thread.worktreeSetup
-    ? JSON.stringify([thread.envId, thread.threadId, cwd])
-    : "";
+  const cwd = availableCheckout(thread);
+  return thread && cwd ? JSON.stringify([thread.envId, thread.threadId, cwd]) : "";
 }
+
+const commitRequests = signal<string | null>(null);
+
+export const commitRequest = () => commitRequests();
+export const requestCommit = (key: string) => commitRequests.set(key);
+export const clearCommitRequest = () => commitRequests.set(null);
 
 export function createGitActions(thread: () => ThreadView) {
   const checkoutKey = () => keyOfCheckout(thread());
   const checkout = (): Checkout => ({ key: checkoutKey(), thread: thread(), cwd: rootOf(thread()) ?? "" });
   const online = () => isOnline(thread().envId);
-  const isCurrent = (key: string) => Boolean(key) && checkoutKey() === key && keyOfCheckout(currentThread()) === key && online();
+  const writable = () => canWriteSourceControl(thread());
+  const isCurrent = (key: string) => Boolean(key) && checkoutKey() === key && keyOfCheckout(currentThread()) === key && writable();
   const stateKey = () => {
     if (!checkoutKey() || !online()) return null;
     const current = thread();
     const status = current.gitStatus;
-    return JSON.stringify([checkoutKey(), current.agentId, current.busy,
+    return JSON.stringify([checkoutKey(), current.agentId, current.busy, writable(), status?.headSha,
       status?.branch, status?.dirtyFiles, status?.ahead, status?.behind, status?.hasUpstream,
-      status?.workingTree, status?.pr?.state]);
+      status?.workingTree, status?.pr?.state, status?.prLookupFailed]);
   };
   const infoKey = () => {
     const state = stateKey();
@@ -156,15 +164,16 @@ export function createGitActions(thread: () => ThreadView) {
     if (!current.value.repo && infoLoad()?.key !== infoKey()) return null;
     return current.value;
   };
-  const info = (): GitActionInfoView | null => settled()?.state === stateKey() ? shown() : null;
-  const loading = () => Boolean(infoKey()) && shown() === null;
+  const failed = () => Boolean(infoKey()) && !infoLoad.loading() && (Boolean(infoLoad.error()) || (infoLoad()?.key === infoKey() && !infoLoad()?.value));
+  const info = (): GitActionInfoView | null => !failed() && settled()?.state === stateKey() ? shown() : null;
+  const loading = () => Boolean(infoKey()) && shown() === null && !failed();
   const settling = () => shown() !== null && info() === null;
   const activeTarget = signal<CommitTarget | null>(null);
   const target = Object.assign(
-    () => activeTarget()?.key === checkoutKey() && online() ? activeTarget() : null,
+    () => activeTarget()?.key === checkoutKey() && writable() ? activeTarget() : null,
     { set: activeTarget.set },
   );
-  watch(() => [checkoutKey(), online()] as const, ([key, connected]) => {
+  watch(() => [checkoutKey(), writable()] as const, ([key, connected]) => {
     if (!connected || activeTarget()?.key !== key) activeTarget.set(null);
   });
   const dialogInfo = () => target()?.info;
@@ -222,15 +231,20 @@ export function createGitActions(thread: () => ThreadView) {
       elapsedTimer.cancel();
     }
   });
-  const busy = work.busy;
+  const activeProgress = () => progressRows().find((entry) => entry.running);
+  const busy = () => work.busy() || Boolean(activeProgress());
 
-  const choice = () => shown()?.action ?? "unavailable";
+  const choice = () => failed() ? "unavailable" : shown()?.action ?? "unavailable";
   const canPrimary = () => {
+    if (failed()) return true;
     const ready = info();
     if (!ready) return false;
     const { action } = ready;
+    if (action === "diverged" || action === "conflicts") return true;
+    if (!writable()) return false;
+    if (action === "detached") return canOpenBranchPicker(thread());
     if (action === "commit" || action === "commitPush" || action === "commitPushPr") {
-      return ready.canCommit && ready.canGenerate && !ready.unresolvedConflicts;
+      return ready.canCommit;
     }
     return (action === "pull" && ready.canPull) || (action === "push" && ready.canPush)
       || ((action === "createPr" || action === "pushCreatePr") && ready.canCreatePr)
@@ -253,7 +267,7 @@ export function createGitActions(thread: () => ThreadView) {
     const current = checkout();
     const options = info();
     if (!options?.canCommit || !isCurrent(current.key)) return;
-    const diff = await gitDiff(current.thread, { scope: "uncommitted", ignoreWhitespace: false });
+    const diff = await gitDiff(current.thread, { scope: "uncommitted", ignoreWhitespace: false, statOnly: true });
     if (!isCurrent(current.key)) return;
     if (diff.error) {
       showToast(() => failureText(diff.error), { tone: "error" });
@@ -445,9 +459,20 @@ export function createGitActions(thread: () => ThreadView) {
   });
 
   const primary = () => work(async () => {
+    if (failed()) return refreshGitState(thread());
     const ready = info();
     if (!ready || !canPrimary()) return;
     const { action } = ready;
+    if (action === "diverged") return openWorkbench("history");
+    if (action === "detached") return openBranchPicker(thread());
+    if (action === "conflicts") {
+      const { key, thread: active } = checkout();
+      const diff = await gitDiff(active, { scope: "uncommitted", ignoreWhitespace: false, statOnly: true });
+      if (key !== checkoutKey() || ready !== info()) return;
+      requestDiffScope("uncommitted");
+      return openWorkbench("changes", diff.files.find((file) => file.status === "conflicted")?.path);
+    }
+    if (action === "commit" && (!ready.canGenerate || ready.merging)) return loadFiles(action);
     if (action === "commit" || action === "commitPush" || action === "commitPushPr") return quickCommit(action, ready);
     if (action === "push") return publishOnly("push");
     if (action === "createPr" || action === "pushCreatePr") return publishOnly("createPr");
@@ -487,6 +512,7 @@ export function createGitActions(thread: () => ThreadView) {
     result,
     retryBranch,
     output,
+    activeProgress,
     progress,
     pushProgress,
     busy,

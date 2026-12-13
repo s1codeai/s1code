@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { Swap } from "../../ui/motion";
 import { latest, watch } from "../../lib/reactive";
 import { nextFrame, wait } from "../../lib/timers";
-import { agentsIn, projectOf, threads, agentOf } from "../../store/session";
+import { agentsIn, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { composerDrafts } from "../../store/threads";
 import type { AttachOutcome, ImageInput, ProjectView } from "../../store/types";
 import { composerSearch, workspaceCatalog } from "../../store/workbench";
@@ -45,7 +45,7 @@ function tooLargeOutcome(names: string[]): AttachOutcome {
   return { added: 0, rejected: names.map((name) => ({ name, reason: "tooLarge" as const })), code: null };
 }
 
-function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void }) {
+function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void; onDelegate?: () => void }) {
   return (
     <View class="size-6 shrink-0">
       <Menu
@@ -55,6 +55,9 @@ function PlusButton(props: { testID: string; onReference: () => void; onPickImag
       >
         <MenuItem label={t("composer.addFiles")} disabled={!props.onPickImages} onSelect={() => props.onPickImages?.()} />
         <MenuItem label={t("composer.referenceFile")} onSelect={props.onReference} />
+        <If when={props.onDelegate}>
+          {(start) => <MenuItem label={t("composer.delegate")} testID="composer-delegate" onSelect={() => start()()} />}
+        </If>
       </Menu>
     </View>
   );
@@ -96,6 +99,7 @@ export function ComposerBar(props: {
   planID?: string;
   threadId?: string | null;
   sideCommand?: boolean;
+  delegate?: boolean;
   onClear?: () => void;
   inputID: string;
   barID: string;
@@ -198,7 +202,7 @@ export function ComposerBar(props: {
   );
   const catalogKey = computed(() => {
     const project = props.project;
-    return project && props.agentId ? [project.envId, project.projectId, props.threadId ?? "", props.agentId].join("\n") : "";
+    return project && props.agentId && isOnline(project.envId) ? [project.envId, project.projectId, props.threadId ?? "", props.agentId].join("\n") : "";
   });
   const catalogLoad = resource(
     () => catalogKey() || null,
@@ -213,9 +217,22 @@ export function ComposerBar(props: {
     return catalogLoad.state() === "ready" && loaded?.key === catalogKey() && !loaded.view.error ? loaded.view : null;
   };
   const trigger = computed(() => editor.mention()?.open ? editor.mention()?.key : undefined);
+  const delegating = signal(false);
+  const targets = () => agentsIn(props.envId).filter((agent) => agent.enabled && agent.available);
+  const canDelegate = () => props.delegate && catalog()?.canDelegate && agentOf(props.agentId, props.envId)?.available
+    && modelSuggestions(targets(), "").length > 0;
+  watch(trigger, (key) => { if (key !== "mention") delegating.set(false); });
+  const startDelegation = () => {
+    if (!canDelegate()) return;
+    const text = `${editor.text() ? " " : ""}${t("composer.delegateDraft")} @`;
+    editor.session.run(focus("end"));
+    delegating.set(true);
+    editor.session.run(insertContent({ type: "text", text }));
+    editor.session.focus();
+  };
   const query = computed(() => editor.mention()?.query ?? "");
   const pathRequest = computed(() =>
-    trigger() === "mention" ? { needle: query(), project: props.project, threadId: props.threadId ?? null } : null,
+    trigger() === "mention" && !delegating() ? { needle: query(), project: props.project, threadId: props.threadId ?? null } : null,
   );
   const pathSearch = resource(pathRequest, async (request, info) => {
     await wait(100);
@@ -231,6 +248,7 @@ export function ComposerBar(props: {
   const suggestions = computed((): Suggestion[] => {
     const active = editor.mention();
     if (!active?.open) return [];
+    if (active.key === "mention" && delegating()) return modelSuggestions(targets(), active.query);
     if (active.key === "slash") {
       const builtins: BuiltinCommand[] = [{ name: "model", detail: t("composer.cmd.model"), token: "", run: () => picker.set({}) }];
       if (props.plan) {
@@ -343,6 +361,7 @@ export function ComposerBar(props: {
           <View class="absolute bottom-2 left-2 shrink-0">
             <PlusButton
               testID={props.plusID}
+              onDelegate={canDelegate() ? startDelegation : undefined}
               onReference={() => {
                 editor.session.run(insertContent({ type: "text", text: editor.text() ? " @" : "@" }));
                 editor.session.focus();

@@ -160,6 +160,8 @@ pub struct GitStatus {
     pub ahead_of_default: u32,
     #[serde(default)]
     pub pr: Option<Box<crate::pull_request::GitStatusPullRequest>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pr_lookup_failed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refs_revision: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -193,6 +195,8 @@ pub struct PendingRequestSummary {
     pub request_id: RequestId,
     pub kind: PendingRequestKind,
     pub created_at: Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -674,6 +678,8 @@ pub struct WorkspaceCatalog {
     pub agent_id: String,
     pub cwd: String,
     pub checked_at: Timestamp,
+    #[serde(default)]
+    pub can_delegate: bool,
     #[serde(flatten)]
     pub catalog: ProviderCatalog,
 }

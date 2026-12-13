@@ -31,7 +31,8 @@ test("a completed fake turn ends with a collapsed turn and the answer, without a
   expect(texts).not.toContain("Allow once");
   expect(texts).not.toContain("Explored");
   expect(app.shows("id:approval-dock")).toBe(false);
-  expect(app.shows("id:toggle-details")).toBe(true);
+  expect(app.shows("id:details-card")).toBe(true);
+  expect(app.shows("id:toggle-details")).toBe(false);
   expect(app.shows("id:toggle-workbench")).toBe(true);
   expect(missingKeys(texts)).toEqual([]);
 });
@@ -303,7 +304,7 @@ test("a parent folds its subagents from the leading chevron without opening and 
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
-test("the details card summarizes the agent crew and expands it into a tree in both locales", async () => {
+test("collaboration opens a compact graph, then a reusable overview and a single approval dock in both locales", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { "details-card": "1" } });
   await app.waitFor("id:details-card", { timeout: 10000 });
   await app.press("id:nav-new");
@@ -312,27 +313,34 @@ test("the details card summarizes the agent crew and expands it into a tree in b
   await app.press("id:model-delegate");
   await app.type("id:new-input", "Coordinate the crew");
   await app.press("id:new-send");
-  await app.waitFor("id:crew-headline", { timeout: 15000 });
-  await app.waitUntil(() => app.texts().some((line) => line.includes("need you")), { timeout: 15000 });
-  expect(app.shows("id:crew-bar")).toBe(true);
-  expect(app.shows("id:crew-tree")).toBe(false);
-  await app.press("id:details-crew-toggle");
-  await app.waitFor("id:crew-tree");
-  expect(app.storage()["details-crew-open"]).toBe("1");
+  await app.waitFor("id:details-crew-badge", { timeout: 15000 });
+  expect(app.shows("id:crew-summary")).toBe(false);
+  await app.press("id:details-crew");
+  await app.waitFor("id:crew-summary >> id:crew-tree", { timeout: 15000 });
   expect(app.shows("id:crew-lead")).toBe(true);
-  expect(app.texts()).toContain("Needs you");
-  await app.hover("id:crew-tree >> text:Sandbox approvals");
-  await app.waitFor("id:hint-text >> text:Sandbox approvals");
-  expect(app.layout("id:hint-text")!.height).toBeLessThanOrEqual(38);
+  expect(app.shows("id:workbench")).toBe(false);
+  await app.waitFor("id:crew-tree >> text:Approval", { timeout: 15000 });
+  await app.press("id:details-expand");
+  await app.waitFor("id:crew-panel >> id:crew-tree");
+  expect(app.shows("id:details-card")).toBe(false);
   await app.press("id:crew-tree >> text:Sandbox approvals");
-  await app.waitFor("id:side-chat");
+  await app.waitFor("id:side-review-in-main");
+  expect(app.shows("id:approval-dock")).toBe(true);
+  expect(app.shows("id:side-approval-dock")).toBe(false);
+  await app.press("id:tab-crew");
+  await app.waitFor("id:crew-panel >> id:crew-tree");
   expect(missingKeys(app.texts())).toEqual([]);
 
-  const zh = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale: "zh-CN", "details-card": "1", "details-crew-open": "1" } });
-  await zh.waitFor("id:crew-tree", { timeout: 10000 });
+  const zh = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale: "zh-CN", "details-card": "1" } });
+  await zh.waitFor("id:details-crew", { timeout: 10000 });
+  await zh.press("id:details-crew");
+  await zh.waitFor("id:crew-summary >> id:crew-tree");
+  expect(zh.shows("id:crew-answer")).toBe(true);
+  await zh.press("id:details-expand");
+  await zh.waitFor("id:crew-panel");
   await zh.waitUntil(() => zh.texts().some((line) => line.includes("个待你处理")), { timeout: 15000 });
-  expect(zh.texts()).toContain("待你处理");
-  expect(zh.texts()).toContain("主 Agent");
+  expect(zh.texts()).toContain("待审批");
+  expect(zh.texts()).toContain("最近进展");
   expect(missingKeys(zh.texts())).toEqual([]);
 });
 
@@ -356,11 +364,12 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:chats-section >> text:Generated Title", { timeout: 10000 });
     await app.waitFor("id:thread-title >> text:Generated Title");
     expect(app.shows(`id:chats-section >> text:${zh ? "对话" : "Chats"}`)).toBe(true);
-    await app.waitFor("id:toggle-details", { timeout: 10000 });
-    await app.press("id:toggle-details");
-    await app.waitFor(`id:details-checkout >> text:${none}`);
-    expect(app.shows("id:details-branch")).toBe(false);
-    expect(app.shows("id:details-checkout-place")).toBe(false);
+    await app.waitFor("id:details-location", { timeout: 10000 });
+    await app.press("id:details-location");
+    await app.waitFor(`id:environment-summary >> text:${none}`);
+    expect(app.shows("id:details-editor")).toBe(false);
+    expect(app.shows("id:details-location-reveal")).toBe(false);
+    expect(app.shows("id:details-path-copy")).toBe(false);
     expect(app.count(`id:sidebar >> text:${none}`)).toBe(0);
     expect(missingKeys(app.texts())).toEqual([]);
   });

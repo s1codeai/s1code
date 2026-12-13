@@ -55,6 +55,14 @@ pub struct PullRequestPanel {
     pub merge_methods: Vec<PullRequestMergeMethod>,
     pub can_mark_ready: bool,
     pub checks: Vec<PullRequestCheck>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checks_complete: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform_allows_merge: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_merge_queue: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
     pub patch: Option<String>,
     pub commits: Vec<PullRequestPanelCommit>,
     pub reviews: Vec<PullRequestPanelReview>,
@@ -74,6 +82,8 @@ pub enum PullRequestPanelAction {
         expected_head_sha: String,
         stack_number: NonZeroU32,
         expected_stack_heads: Vec<PullRequestStackHead>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        expected_stack_base: Option<String>,
     },
 }
 
@@ -83,6 +93,8 @@ pub struct PullRequestPanelActionRequest {
     pub target: PullRequestPanelTarget,
     #[serde(flatten)]
     pub action: PullRequestPanelAction,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_version: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,4 +129,6 @@ pub struct PullRequestStackRebaseRequest {
     pub target: PullRequestPanelTarget,
     pub stack_number: NonZeroU32,
     pub expected_stack_heads: Vec<PullRequestStackHead>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_stack_base: Option<String>,
 }

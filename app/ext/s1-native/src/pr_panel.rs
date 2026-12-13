@@ -47,9 +47,12 @@ pub struct PanelCheckView {
     pub status: PullRequestCheckStatus,
     pub description: Option<String>,
     pub url: Option<String>,
+    pub required: Option<bool>,
+    pub placeholder: Option<bool>,
+    pub run_id: Option<String>,
 }
 
-view_from!(PullRequestCheck => PanelCheckView { name, status, description, url });
+view_from!(PullRequestCheck => PanelCheckView { name, status, description, url, required, placeholder, run_id });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PanelCommitView {
@@ -88,6 +91,11 @@ pub struct PullRequestPanelView {
     pub merge_methods: Vec<PullRequestMergeMethod>,
     pub can_mark_ready: bool,
     pub checks: Vec<PanelCheckView>,
+    pub checks_complete: Option<bool>,
+    pub in_merge_queue: Option<bool>,
+    pub focus: Option<crate::codes::PullRequestFocus>,
+    pub reasons: Vec<crate::codes::PullRequestFocus>,
+    pub version: Option<String>,
     pub patch: Option<String>,
     pub commits: Vec<PanelCommitView>,
     pub reviews: Vec<PanelReviewView>,
@@ -96,7 +104,13 @@ pub struct PullRequestPanelView {
 
 impl From<PullRequestPanel> for PullRequestPanelView {
     fn from(panel: PullRequestPanel) -> Self {
+        let reasons = s1_client_core::pull_requests::panel_reasons(&panel);
         Self {
+            focus: reasons.first().copied().bridge(),
+            reasons: reasons.bridge(),
+            version: panel.version,
+            checks_complete: panel.checks_complete,
+            in_merge_queue: panel.in_merge_queue,
             title: panel.snapshot.title,
             body: panel.body,
             state: panel.snapshot.state.into(),
@@ -174,20 +188,54 @@ pub async fn watch(
     .await
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum PullRequestActionOutcome {
+    Completed,
+    Queued,
+    Verify,
+    Changed,
+    Failed,
+}
+
 pub async fn act(
     env_id: &str,
     thread_id: String,
     key: PullRequestPanelKey,
     action: PullRequestPanelAction,
-) -> ActionResult {
+    version: String,
+) -> PullRequestActionOutcome {
+    use PullRequestActionOutcome as Outcome;
+    use s1_protocol::pull_request::PullRequestState;
     let Some(target) = key.target(thread_id) else {
-        return ActionResult::failed(FailureCode::InvalidParams);
+        return Outcome::Failed;
     };
-    actions::perform::<PullRequestPanelAct>(
-        env_id,
-        &PullRequestPanelActionRequest { target, action },
-    )
-    .await
+    let stack = matches!(action, PullRequestPanelAction::MergeStack { .. });
+    let ready = matches!(action, PullRequestPanelAction::Ready);
+    let request = PullRequestPanelActionRequest {
+        target,
+        action,
+        expected_version: Some(version),
+    };
+    match rpc::call::<PullRequestPanelAct>(env_id, &request).await {
+        Ok(result) if ready && !result.is_draft => Outcome::Completed,
+        Ok(result) if result.state == PullRequestState::Merged => Outcome::Completed,
+        Ok(result) if stack && result.state == PullRequestState::Open => Outcome::Queued,
+        Ok(_) => Outcome::Verify,
+        Err(error) if error.text("reason") == Some("stack_merge_pending") => Outcome::Verify,
+        Err(error)
+            if matches!(
+                error.code,
+                FailureCode::InsufficientScope | FailureCode::NotFound
+            ) || matches!(
+                error.text("reason"),
+                Some("stack_merge_rejected" | "stack_permission" | "forbidden")
+            ) =>
+        {
+            Outcome::Failed
+        }
+        Err(error) if error.code == FailureCode::InvalidParams => Outcome::Changed,
+        Err(_) => Outcome::Verify,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -197,6 +245,7 @@ pub struct PullRequestStackLayerView {
     pub state: PullRequestState,
     pub title: Option<String>,
     pub is_draft: bool,
+    pub draft_known: bool,
     pub head_sha: Option<String>,
     pub depth: u32,
 }
@@ -208,7 +257,8 @@ impl From<PullRequestPanelStackLayer> for PullRequestStackLayerView {
             head_branch: entry.layer.head_branch,
             state: entry.layer.state.into(),
             title: entry.layer.title,
-            is_draft: entry.layer.is_draft.unwrap_or_default(),
+            is_draft: entry.layer.is_draft == Some(true),
+            draft_known: entry.layer.is_draft.is_some(),
             head_sha: entry.layer.head_sha,
             depth: entry.depth,
         }
@@ -271,18 +321,23 @@ pub struct StackHeadView {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct StackPinView {
     pub number: u32,
+    pub base: String,
     pub heads: Vec<StackHeadView>,
 }
 
 impl StackPinView {
-    pub fn into_pin(self) -> Option<(NonZeroU32, Vec<PullRequestStackHead>)> {
+    pub fn into_pin(self) -> Option<(NonZeroU32, String, Vec<PullRequestStackHead>)> {
         let heads = self.heads.into_iter().map(|head| {
             Some(PullRequestStackHead {
                 number: NonZeroU32::new(head.number)?,
                 head_sha: head.head_sha,
             })
         });
-        Some((NonZeroU32::new(self.number)?, heads.collect::<Option<_>>()?))
+        Some((
+            NonZeroU32::new(self.number)?,
+            self.base,
+            heads.collect::<Option<_>>()?,
+        ))
     }
 }
 
@@ -308,7 +363,7 @@ pub async fn rebase_stack(
     key: PullRequestPanelKey,
     pin: StackPinView,
 ) -> StackRebaseResult {
-    let (Some(target), Some((stack_number, expected_stack_heads))) =
+    let (Some(target), Some((stack_number, base, expected_stack_heads))) =
         (key.target(thread_id), pin.into_pin())
     else {
         return StackRebaseResult {
@@ -319,6 +374,7 @@ pub async fn rebase_stack(
     let request = PullRequestStackRebaseRequest {
         target,
         stack_number,
+        expected_stack_base: Some(base),
         expected_stack_heads,
     };
     match rpc::call::<PullRequestStackRebase>(env_id, &request).await {

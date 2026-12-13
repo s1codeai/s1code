@@ -99,6 +99,7 @@ pub struct GitStatusView {
     pub working_tree: Option<GitLineChangesView>,
     pub branch_changes: Option<GitBranchChangesView>,
     pub pr: Option<PullRequestView>,
+    pub pr_lookup_failed: bool,
     pub refs_revision: Option<f64>,
 }
 
@@ -127,6 +128,7 @@ impl Bridge<GitStatusView> for GitStatus {
             has_upstream: self.has_upstream,
             working_tree: self.working_tree.bridge(),
             branch_changes: self.branch_changes.bridge(),
+            pr_lookup_failed: self.pr_lookup_failed,
             refs_revision: self.refs_revision.bridge(),
             pr: self
                 .pr
@@ -147,6 +149,8 @@ pub struct PullRequestView {
     pub state: Option<PullRequestState>,
     pub is_draft: bool,
     pub watching: bool,
+    pub focus: Option<crate::codes::PullRequestFocus>,
+    pub synced_at: Option<String>,
     pub checks_state: Option<PullRequestChecksState>,
     pub review_decision: Option<PullRequestReviewDecision>,
     pub stack_kind: Option<PullRequestPanelStackKind>,
@@ -166,6 +170,15 @@ impl From<ThreadPullRequestLink> for PullRequestView {
                 .as_ref()
                 .is_some_and(|snapshot| snapshot.is_draft),
             watching: link.watch.is_some(),
+            focus: link
+                .snapshot
+                .as_ref()
+                .and_then(s1_client_core::pull_requests::snapshot_focus)
+                .bridge(),
+            synced_at: link
+                .snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.synced_at.clone()),
             checks_state: link.snapshot.as_ref().and_then(|s| s.checks_state).bridge(),
             review_decision: link
                 .snapshot
@@ -260,6 +273,8 @@ pub struct ThreadView {
     pub issues: Vec<ThreadIssueView>,
     pub context_updated_at: Option<f64>,
     pub pending_request: Option<PendingRequestKind>,
+    pub pending_request_id: Option<String>,
+    pub pending_question_preview: Option<String>,
     pub background: Vec<BackgroundWorkView>,
     pub background_waiting: bool,
     pub running_subagents: u32,
@@ -376,6 +391,14 @@ pub fn thread(
             .pending_request
             .as_ref()
             .map(|request| request.kind.into()),
+        pending_request_id: t
+            .pending_request
+            .as_ref()
+            .map(|request| request.request_id.to_string()),
+        pending_question_preview: t
+            .pending_request
+            .as_ref()
+            .and_then(|request| request.preview.clone()),
         archived: t.archived,
         pinned: t.organization.pinned_at.is_some(),
         pinned_at: t.organization.pinned_at.bridge(),

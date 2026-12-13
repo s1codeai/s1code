@@ -4,23 +4,38 @@ import { reportAsync } from "../../shared/feedback";
 import { currentThread } from "../../store/selection";
 import type { ThreadView, GitSummaryView } from "../../store/types";
 import { gitSummary, refreshGitStatus, vcsInit } from "../../store/workbench";
-import { isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
+import { canWriteSourceControl, isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
 import { windowFocused } from "../../lib/windowFocus";
 
-const summaries = signal<Map<string, GitSummaryView>>(new Map());
+const summaries = signal<Map<string, { key: string; view: GitSummaryView }>>(new Map());
 const revisions = signal(0);
 const infoRevisions = signal(0);
 const summaryTurn = latest();
 
-export const summaryOf = (thread: ThreadView | undefined) => (thread ? summaries().get(threadKey(thread)) : undefined);
+export function availableCheckout(thread: ThreadView | undefined) {
+  if (!thread || isScratchThread(thread) || thread.worktreeRemoved || thread.worktreeSetup || thread.worktreeRecovery) return undefined;
+  return rootOf(thread);
+}
+
+function summaryKey(thread: ThreadView) {
+  const status = thread.gitStatus;
+  return JSON.stringify([threadKey(thread), availableCheckout(thread),
+    status?.headSha, status?.branch, status?.dirtyFiles, status?.workingTree, status?.branchChanges]);
+}
+
+export function summaryOf(thread: ThreadView | undefined) {
+  if (!thread) return undefined;
+  const current = summaries().get(threadKey(thread));
+  return current?.key === summaryKey(thread) ? current.view : undefined;
+}
 export const gitRevision = () => revisions();
 export const gitInfoRevision = () => infoRevisions();
 
 export type GitInitTarget = { envId: string; cwd: string; thread?: ThreadView };
 
 export function threadGitInitTarget(thread: ThreadView): GitInitTarget | undefined {
-  const cwd = rootOf(thread);
-  if (!cwd || !isOnline(thread.envId) || isScratchThread(thread) || thread.worktreeRemoved || thread.worktreeSetup) return undefined;
+  const cwd = availableCheckout(thread);
+  if (!cwd || !canWriteSourceControl(thread)) return undefined;
   return { envId: thread.envId, cwd, thread };
 }
 
@@ -35,16 +50,18 @@ export const initializeGit = task((target: GitInitTarget) => reportAsync(
 ));
 
 export function refreshGit(thread: ThreadView | undefined = currentThread()) {
-  if (!thread) return;
+  const active = currentThread();
+  if (!thread || !active || threadKey(active) !== threadKey(thread) || rootOf(thread) !== rootOf(active)) return;
+  if (!isOnline(active.envId) || !availableCheckout(active)) return;
   const fresh = summaryTurn();
-  const key = threadKey(thread);
-  gitSummary(thread)
+  const key = summaryKey(active);
+  gitSummary(active)
     .then((view) => {
-      if (!fresh() && summaries().has(key)) return;
-      summaries.update((current) => new Map(current).set(key, view));
+      if (!fresh()) return;
+      summaries.update((current) => new Map(current).set(threadKey(thread), { key, view }));
       revisions.update((value) => value + 1);
     })
-    .catch(() => {});
+    .catch((error: unknown) => console.error("Failed to refresh Git summary", threadKey(thread), error));
 }
 
 export function refreshGitState(thread: ThreadView | undefined = currentThread()) {
@@ -56,12 +73,16 @@ export function refreshGitState(thread: ThreadView | undefined = currentThread()
 
 export function trackGit() {
   let last: { key: string; busy: boolean } | null = null;
-  watch(currentThread, (thread) => {
-    if (!thread) {
+  watch(() => {
+    const thread = currentThread();
+    return thread && isOnline(thread.envId) ? { thread, key: summaryKey(thread) } : null;
+  }, (next) => {
+    if (!next) {
+      summaryTurn();
       last = null;
       return;
     }
-    const key = threadKey(thread);
+    const { thread, key } = next;
     if (!last || last.key !== key || (last.busy && !thread.busy)) refreshGit(thread);
     last = { key, busy: thread.busy };
   });

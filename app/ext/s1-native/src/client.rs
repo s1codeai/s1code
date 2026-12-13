@@ -38,8 +38,8 @@ use crate::issues::{self, IssueActionResult, IssueCommentsLoad, IssueKeyView, Is
 use crate::live::browser_host::BrowserRequest;
 use crate::live::remote::{IncomingPairing, PairingPreview};
 use crate::pr_panel::{
-    self, PullRequestPanelKey, PullRequestPanelLoad, PullRequestStackLoad, StackPinView,
-    StackRebaseResult,
+    self, PullRequestActionOutcome, PullRequestPanelKey, PullRequestPanelLoad,
+    PullRequestStackLoad, StackPinView, StackRebaseResult,
 };
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{
@@ -1495,17 +1495,19 @@ impl Client {
         key: PullRequestPanelKey,
         method: PullRequestMergeMethod,
         expected_head_sha: String,
+        version: String,
         pin: Option<StackPinView>,
-    ) -> ActionResult {
+    ) -> PullRequestActionOutcome {
         use s1_protocol::pull_request::panel::PullRequestPanelAction;
         let action = if let Some(pin) = pin {
-            let Some((stack_number, expected_stack_heads)) = pin.into_pin() else {
-                return ActionResult::failed(FailureCode::InvalidParams);
+            let Some((stack_number, base, expected_stack_heads)) = pin.into_pin() else {
+                return PullRequestActionOutcome::Failed;
             };
             PullRequestPanelAction::MergeStack {
                 method: method.into(),
                 expected_head_sha,
                 stack_number,
+                expected_stack_base: Some(base),
                 expected_stack_heads,
             }
         } else {
@@ -1514,7 +1516,7 @@ impl Client {
                 expected_head_sha,
             }
         };
-        pr_panel::act(&env_id, thread_id, key, action).await
+        pr_panel::act(&env_id, thread_id, key, action, version).await
     }
 
     pub async fn pull_request_stack(
@@ -1538,12 +1540,14 @@ impl Client {
         env_id: String,
         thread_id: String,
         key: PullRequestPanelKey,
-    ) -> ActionResult {
+        version: String,
+    ) -> PullRequestActionOutcome {
         pr_panel::act(
             &env_id,
             thread_id,
             key,
             s1_protocol::pull_request::panel::PullRequestPanelAction::Ready,
+            version,
         )
         .await
     }
