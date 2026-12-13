@@ -584,11 +584,11 @@ mod windows_tests {
     fn resolves_shims_in_pathext_order_ignoring_posix_siblings() {
         let first = tempfile::tempdir().unwrap();
         let second = tempfile::tempdir().unwrap();
-        std::fs::write(first.path().join("agent"), "#!/bin/sh").unwrap();
+        let posix = first.path().join("agent");
         let script = first.path().join("agent.PS1");
         let batch = first.path().join("agent.CMD");
         let exe = second.path().join("agent.EXE");
-        for file in [&script, &batch, &exe] {
+        for file in [&posix, &script, &batch, &exe] {
             std::fs::write(file, "").unwrap();
         }
         let path = std::env::join_paths([first.path(), second.path()]).unwrap();
