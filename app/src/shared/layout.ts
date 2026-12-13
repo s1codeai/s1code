@@ -1,4 +1,4 @@
-import { windowSize } from "nsh";
+import { signal, windowSize } from "nsh";
 import { clamp, toggled } from "../lib/collections";
 import { flag, json, number, persisted } from "../lib/persisted";
 
@@ -9,15 +9,26 @@ const MIN_WORKBENCH_WIDTH = 360;
 const MIN_CONVERSATION_WIDTH = 360;
 const workbenchWidth = persisted("workbench-width", DEFAULT_WORKBENCH_WIDTH, number((width) => Math.max(MIN_WORKBENCH_WIDTH, Math.round(width))));
 const fileTree = persisted("files-tree-open", true, flag);
-const details = persisted("details-card", false, flag);
+export const toolsPreference = persisted("details-card", true, flag);
+export const toolsExpanded = persisted("tools-expanded", false, flag);
 
 const hiddenRows = persisted<ReadonlySet<DetailsRow>>("details-card-rows", new Set(), {
   parse: json<ReadonlySet<DetailsRow>>(hiddenRowsFrom, new Set()).parse,
   format: (rows) => JSON.stringify([...rows]),
 });
 
-const contextOpen = persisted("details-context-open", false, flag);
-const crewOpen = persisted("details-crew-open", false, flag);
+export type SummaryKind = "changes" | "links" | "crew";
+export type ToolPanel = SummaryKind | "context" | "location";
+
+export const temporaryTools = signal(false);
+export const temporaryExpanded = signal(false);
+export const toolPanel = signal<ToolPanel | null>(null);
+
+export function dismissTools() {
+  toolPanel.set(null);
+  temporaryTools.set(false);
+  temporaryExpanded.set(false);
+}
 
 export const workbenchWidthValue = () => workbenchWidth();
 export const workbenchMinWidth = MIN_WORKBENCH_WIDTH;
@@ -27,12 +38,7 @@ export const workbenchMaxWidth = () =>
 
 export const fileTreeOpen = () => fileTree();
 export const setFileTreeOpen = (open: boolean) => fileTree.set(open);
-export const detailsOpen = () => details();
 export const detailsRowVisible = (row: DetailsRow) => !hiddenRows().has(row);
-export const contextExpanded = () => contextOpen();
-export const crewExpanded = () => crewOpen();
-export const toggleCrewExpanded = () => crewOpen.set(!crewOpen());
-export const toggleContextExpanded = () => contextOpen.set(!contextOpen());
 
 function hiddenRowsFrom(data: unknown): ReadonlySet<DetailsRow> | undefined {
   return Array.isArray(data) ? new Set(data.filter((row): row is DetailsRow => typeof row === "string")) : undefined;
@@ -40,14 +46,6 @@ function hiddenRowsFrom(data: unknown): ReadonlySet<DetailsRow> | undefined {
 
 export function setWorkbenchWidth(width: number) {
   workbenchWidth.set(Math.round(clamp(width, MIN_WORKBENCH_WIDTH, workbenchMaxWidth())));
-}
-
-export const toggleDetails = () => details.set(!details());
-
-export function revealContext() {
-  if (!details()) details.set(true);
-  if (!contextOpen()) contextOpen.set(true);
-  if (hiddenRows().has("context")) setDetailsRowVisible("context", true);
 }
 
 export const setDetailsRowVisible = (row: DetailsRow, visible: boolean) => hiddenRows.set(toggled(hiddenRows(), row, !visible));

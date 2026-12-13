@@ -159,7 +159,7 @@ pub(super) async fn refresh_checkout(
         (CheckoutHead::Repository(branch), Some(status)) if *branch == status.branch => {
             git.checked_out_branch().await? == *branch
         }
-        (CheckoutHead::NoRepository, None) => !git.is_repo().await,
+        (CheckoutHead::NoRepository, None) => !git.is_repo().await?,
         (CheckoutHead::Repository(_), Some(_) | None) | (CheckoutHead::NoRepository, Some(_)) => {
             false
         }
@@ -308,6 +308,7 @@ async fn attach_pull_request(
         Ok(pr) => pr.map(Box::new),
         Err(error) => {
             tracing::debug!(reason = %error.reason(), "could not read branch pull request");
+            status.pr_lookup_failed = true;
             members
                 .iter()
                 .filter_map(|thread| thread.git_status.as_ref()?.pr.as_ref())

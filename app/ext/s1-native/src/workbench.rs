@@ -88,6 +88,7 @@ pub struct GitDiffOptions {
     pub commit: Option<String>,
     pub turn_id: Option<String>,
     pub ignore_whitespace: bool,
+    pub stat_only: Option<bool>,
     pub path: Option<String>,
 }
 
@@ -381,6 +382,7 @@ view_from!(ProviderSkill => ProviderSkillView { name, description, scope, invoke
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct WorkspaceCatalogView {
     pub agent_id: String,
+    pub can_delegate: bool,
     pub cwd: String,
     pub commands: Vec<SlashCommandView>,
     pub skills: Vec<ProviderSkillView>,
@@ -789,6 +791,7 @@ pub async fn diff(env_id: &str, thread_id: String, options: GitDiffOptions) -> G
             .filter(|t| !t.is_empty())
             .map(TurnId::from_raw),
         ignore_whitespace: options.ignore_whitespace,
+        stat_only: options.stat_only.unwrap_or_default(),
         path: options.path.filter(|p| !p.is_empty()),
     };
     rpc::read::<GitDiffGet, _>(env_id, &params, GitDiffView::from).await
@@ -844,6 +847,7 @@ pub async fn search(
 fn catalog_view(catalog: WorkspaceCatalog) -> WorkspaceCatalogView {
     WorkspaceCatalogView {
         agent_id: catalog.agent_id,
+        can_delegate: catalog.can_delegate,
         cwd: catalog.cwd,
         commands: catalog
             .catalog

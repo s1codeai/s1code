@@ -516,6 +516,10 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
         question["questions"][0]["question"],
         "Which sandbox change should we review?"
     );
+    assert_eq!(
+        pending.preview.as_deref(),
+        question["questions"][0]["question"].as_str()
+    );
     assert_eq!(question["questions"][0]["header"], "Question");
 
     let mut parent_frames = h.engine.hub().subscribe_thread(&parent);

@@ -160,7 +160,7 @@ const statusState: Record<ThreadStatus, RowState | null> = {
 };
 
 export function rowState(thread: ThreadView): RowState {
-  if (approvalsFor(thread.threadId).length > 0) return "attention";
+  if (approvalsFor(thread.threadId, thread.envId).length > 0) return "attention";
   const fromStatus = statusState[thread.status];
   if (fromStatus) return fromStatus;
   if (thread.backgroundWaiting) return "waiting";

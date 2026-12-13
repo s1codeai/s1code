@@ -15,7 +15,7 @@ type LargeFile = { kind: "loading" | "error" } | { kind: "loaded"; patch: string
 export const scope = signal<DiffScope>("base");
 export const turnId = signal<string | null>(null);
 export const commit = signal<GitCommitView | null>(null);
-export const bases = signal<Map<string, string>>(new Map());
+const bases = signal<Map<string, string>>(new Map());
 export const tree = persisted("diff-options", { tree: false }, json((data) => {
   if (!data || typeof data !== "object" || !("tree" in data) || typeof data.tree !== "boolean") return undefined;
   return { tree: data.tree };
@@ -63,8 +63,17 @@ function edits(): PatchEdit[] {
     .map((value) => ({ path: value.newPath ?? value.path, turnId: value.turnId, hunks: value.hunks }));
 }
 
-export function baseFor(thread: ThreadView): string | undefined {
-  return bases().get(threadKey(thread));
+const checkoutKey = (thread: ThreadView) => JSON.stringify([threadKey(thread), rootOf(thread)]);
+export const baseFor = (thread: ThreadView) => bases().get(checkoutKey(thread));
+
+export function selectDiffBase(thread: ThreadView, base?: string) {
+  if (baseFor(thread) === base) return;
+  bases.update((current) => {
+    const next = new Map(current);
+    if (base === undefined) next.delete(checkoutKey(thread));
+    else next.set(checkoutKey(thread), base);
+    return next;
+  });
 }
 
 export function panelTurns(): string[] {
@@ -215,8 +224,11 @@ export function emptyText(): string {
   return t("diff.empty.base", { base: loaded()?.baseRef ?? "base" });
 }
 
+export function fileTotals(files: GitDiffView["files"]) {
+  return files.reduce((sum, file) => ({ added: sum.added + file.additions, removed: sum.removed + file.deletions }), { added: 0, removed: 0 });
+}
+
 export function totals(): { added: number; removed: number } {
-  const files = loaded()?.files ?? [];
-  if (files.length > 0) return files.reduce((sum, file) => ({ added: sum.added + file.additions, removed: sum.removed + file.deletions }), { added: 0, removed: 0 });
-  return patchLineTotals(fullPatch());
+  const files = loaded()?.files;
+  return files?.length ? fileTotals(files) : patchLineTotals(fullPatch());
 }

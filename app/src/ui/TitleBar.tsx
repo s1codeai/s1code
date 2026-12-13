@@ -32,7 +32,7 @@ export function TitleBar(props: TitleBarProps) {
     >
       <View
         class="h-full w-full flex-1 flex-row items-center gap-1"
-        classList={{ "px-2": !props.sidebar, "pl-2 pr-0.5": props.sidebar === true }}
+        classList={{ "pl-2 pr-3": !props.sidebar, "pl-2 pr-0.5": props.sidebar === true }}
       >
         {props.children}
       </View>

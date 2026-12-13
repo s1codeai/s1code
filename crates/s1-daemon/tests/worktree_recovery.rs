@@ -467,6 +467,7 @@ async fn sparse_worktree_uses_the_target_ref_and_reviews_outside_its_patterns() 
                 turn_id: None,
                 path,
                 ignore_whitespace: false,
+                stat_only: false,
             })
             .await
             .unwrap();

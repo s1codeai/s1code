@@ -13,7 +13,7 @@ import { PanelNote } from "../../ui/PanelBar";
 import { Txt } from "../../ui/Txt";
 import { copyText } from "../../shared/feedback";
 import { fileLineTarget } from "../../shared/panes";
-import { canOpenEditor, openInEditor, opensLocally } from "./editors";
+import { canOpenEditor, openInEditor, hasFileManager } from "./editors";
 import { fileWrap, isMarkdown, markdownRendered, type FileDoc } from "./files";
 import { formatBytes } from "./fileTree";
 import { SelectionMenu } from "./SelectionMenu";
@@ -88,7 +88,7 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
             }}
           />
         </If>
-        <If when={opensLocally(currentThread())}>
+        <If when={hasFileManager(currentThread())}>
           <MenuItem
             label={desktopText("files.revealInFinder")}
             onSelect={() => {

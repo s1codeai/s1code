@@ -1,5 +1,5 @@
 use nsh_core::prelude::*;
-use s1_client_core::{git_actions, git_history as history_layout};
+use s1_client_core::{git_actions, git_history as history_layout, pull_requests};
 use s1_protocol::git_history;
 use s1_protocol::{
     acp_registry, attachment, checkpoint, context, git_action, item, model, permission,
@@ -165,6 +165,28 @@ mirror!(
     }
 );
 mirror!(PullRequestPanelStackKind = panel::PullRequestPanelStackKind { Native, Derived });
+mirror!(
+    PullRequestFocus = pull_requests::PullRequestFocus {
+        Merged,
+        Closed,
+        Queued,
+        Conflicts,
+        ActionRequired,
+        Failing,
+        Cancelled,
+        ChangesRequested,
+        Draft,
+        Pending,
+        Incomplete,
+        ReviewRequired,
+        NoChecks,
+        UnverifiedChecks,
+        NoReview,
+        VerifyMerge,
+        NoMethod,
+        Ready
+    }
+);
 
 mirror!(IssueStateCategory = issue::IssueStateCategory { Open, Closed });
 
@@ -790,6 +812,7 @@ mirror!(
         Unavailable,
         Initialize,
         Detached,
+        Conflicts,
         Commit,
         CommitPush,
         CommitPushPr,

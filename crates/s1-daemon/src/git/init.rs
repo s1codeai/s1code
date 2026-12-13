@@ -28,7 +28,7 @@ impl Engine {
             return Err(failed());
         }
         let git = self.git_at(&root);
-        if !git.is_repo().await {
+        if !git.is_repo().await.map_err(|_| failed())? {
             git.initialize(None).await?;
         }
         let shared = self.runtime_shared();

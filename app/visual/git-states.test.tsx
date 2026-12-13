@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { showGitActions } from "./GitTestKit";
 
 type App = Awaited<ReturnType<typeof open>>;
 type Item = "commit-only" | "push-only" | "create-pr" | "publish";
@@ -14,34 +15,34 @@ const expected: Record<string, Expected> = {
   "local-untracked": { primary: "Commit", enabled: true, menu: { "commit-only": true, publish: true }, changes: local },
   "local-staged": { primary: "Commit", enabled: true, menu: { "commit-only": true, publish: true }, changes: local },
   "local-slow-hook": { primary: "Commit", enabled: true, menu: { "commit-only": true, publish: true }, changes: local },
-  "detached-clean": { primary: "Commit", enabled: false, menu: { "commit-only": false }, notice: true, changes: "vs main" },
-  "detached-dirty": { primary: "Commit", enabled: false, menu: { "commit-only": false }, notice: true, changes: "vs main" },
-  "merge-conflict": { primary: "Commit", enabled: false, menu: { "commit-only": true }, changes: local },
+  "detached-clean": { primary: "Switch branch", enabled: true, menu: { "commit-only": false }, notice: true, changes: local },
+  "detached-dirty": { primary: "Switch branch", enabled: true, menu: { "commit-only": false }, notice: true, changes: "vs main" },
+  "merge-conflict": { primary: "View conflicts", enabled: true, changes: local },
   "merge-resolved": { primary: "Commit", enabled: true, menu: { "commit-only": true }, changes: local },
-  "main-synced": { primary: "Commit", enabled: false, changes: remote },
+  "main-synced": { primary: "Up to date", enabled: false, changes: local },
   "main-dirty": { primary: "Commit & push", enabled: true, menu: { "commit-only": true, "push-only": false, "create-pr": false }, changes: remote },
   "main-ahead": { primary: "Push", enabled: true, menu: { "commit-only": false, "push-only": true, "create-pr": false }, changes: remote },
-  "main-behind": { primary: "Pull", enabled: true, menu: { "commit-only": false, "push-only": false, "create-pr": false }, notice: true, changes: remote },
-  "main-diverged": { primary: "Sync branch", enabled: false, changes: remote },
+  "main-behind": { primary: "Pull", enabled: true, menu: { "commit-only": false, "push-only": false, "create-pr": false }, notice: true, changes: local },
+  "main-diverged": { primary: "Commit graph", enabled: true, changes: remote },
   "main-dirty-behind": { primary: "Commit", enabled: true, menu: { "commit-only": true, "push-only": false, "create-pr": false }, changes: remote },
   "main-dirty-ahead": { primary: "Commit & push", enabled: true, menu: { "commit-only": true, "push-only": true, "create-pr": false }, changes: remote },
-  "feat-new": { primary: "Push", enabled: false, changes: remote },
+  "feat-new": { primary: "Push", enabled: false, changes: local },
   "feat-ahead": { primary: "Push", enabled: true, menu: { "commit-only": false, "push-only": true, "create-pr": false }, changes: remote },
   "feat-dirty": { primary: "Commit & push", enabled: true, menu: { "commit-only": true, "push-only": false, "create-pr": false }, changes: remote },
-  "feat-pushed": { primary: "Commit", enabled: false, changes: remote },
+  "feat-pushed": { primary: "Up to date", enabled: false, changes: remote },
   "feat-behind": { primary: "Pull", enabled: true, menu: { "commit-only": false, "push-only": false, "create-pr": false }, notice: true, changes: remote },
-  "gh-main-synced": { primary: "Commit", enabled: false, changes: remote },
+  "gh-main-synced": { primary: "Up to date", enabled: false, changes: local },
   "gh-main-dirty": { primary: "Commit & push", enabled: true, menu: { "commit-only": true, "push-only": false, "create-pr": false }, changes: remote },
   "gh-main-ahead": { primary: "Push", enabled: true, menu: { "commit-only": false, "push-only": true, "create-pr": false }, changes: remote },
-  "gh-feat-new": { primary: "Push", enabled: false, changes: remote },
+  "gh-feat-new": { primary: "Push", enabled: false, changes: local },
   "gh-feat-ahead": { primary: "Push & create PR", enabled: true, menu: { "commit-only": false, "push-only": true, "create-pr": true }, changes: remote },
   "gh-feat-dirty": { primary: "Commit, push & create PR", enabled: true, menu: { "commit-only": true, "push-only": false, "create-pr": false }, changes: remote },
   "gh-feat-pushed": { primary: "Create PR", enabled: true, menu: { "commit-only": false, "push-only": false, "create-pr": true }, changes: remote },
   "gh-feat-pushed-ahead": { primary: "Push & create PR", enabled: true, menu: { "commit-only": false, "push-only": true, "create-pr": true }, changes: remote },
-  "gh-feat-level": { primary: "Commit", enabled: false, changes: remote },
+  "gh-feat-level": { primary: "Up to date", enabled: false, changes: local },
   "gh-feat-behind": { primary: "Pull", enabled: true, menu: { "commit-only": false, "push-only": false, "create-pr": false }, notice: true, changes: remote },
-  "gh-feat-diverged": { primary: "Sync branch", enabled: false, changes: remote },
-  "gh-pr-synced": { primary: "Commit", enabled: false, changes: remote },
+  "gh-feat-diverged": { primary: "Commit graph", enabled: true, changes: remote },
+  "gh-pr-synced": { primary: "Up to date", enabled: false, changes: remote },
   "gh-pr-dirty": { primary: "Commit & push", enabled: true, menu: { "commit-only": true, "push-only": false }, changes: remote },
   "gh-pr-ahead": { primary: "Push", enabled: true, menu: { "commit-only": false, "push-only": true }, changes: remote },
   "gh-pr-behind": { primary: "Pull", enabled: true, menu: { "commit-only": false, "push-only": false }, notice: true, changes: remote },
@@ -71,55 +72,51 @@ async function openStates(locale: string) {
   return app;
 }
 
-async function show(app: App, state: string) {
+async function show(app: App, state: string, label?: string) {
   const title = `State ${state}`;
   await app.press(`id:sidebar >> text:${title}`);
   await app.waitFor(`id:thread-title >> text:${title}`);
-  await app.waitFor("id:details-card");
+  await showGitActions(app, label);
 }
 
 async function settle(app: App, label: string) {
-  await app.waitFor(`id:git-action-primary >> text:${label}`, { timeout: 15000 });
+  await app.waitFor(`id:changes-git-action-primary >> text:${label}`, { timeout: 15000 });
 }
 
 async function check(app: App, state: string, want: Expected) {
-  await show(app, state);
+  await show(app, state, want.changes);
   if (want.primary === "Initialize Git") {
-    await app.waitFor("id:git-action-initialize >> text:Initialize Git", { timeout: 15000 });
-    expect(app.shows("id:git-action-primary")).toBe(false);
+    await app.waitFor("id:changes-git-action-initialize >> text:Initialize Git", { timeout: 15000 });
+    expect(app.shows("id:changes-git-action-primary")).toBe(false);
     expect(app.shows("id:details-changes")).toBe(false);
     await app.screenshot(`app/shots/git-state-${state}.png`);
     return;
   }
   await settle(app, want.primary);
-  expect(app.enabled("id:git-action-primary")).toBe(want.enabled);
-  expect(app.shows(`id:details-changes >> text:${want.changes}`)).toBe(true);
-  expect(app.enabled("id:git-action-menu")).toBe(want.menu !== undefined);
+  expect(app.enabled("id:changes-git-action-primary")).toBe(want.enabled);
+  expect(app.enabled("id:changes-git-action-menu")).toBe(want.menu !== undefined);
   const reason = reasons[state];
   if (reason) {
-    await app.hover("id:git-action-primary");
+    await app.hover("id:changes-git-action-primary");
     await app.waitFor(`text:${reason}`);
     await app.screenshot(`app/shots/git-state-${state}-reason.png`);
   }
   if (want.menu) {
-    await app.press("id:git-action-menu");
-    await app.waitFor("id:git-action-commit-only");
-    const shown = Object.fromEntries(items.filter((item) => app.shows(`id:git-action-${item}`))
-      .map((item) => [item, app.enabled(`id:git-action-${item}`)]));
+    await app.press("id:changes-git-action-menu");
+    await app.waitFor("id:changes-git-action-commit-only");
+    const shown = Object.fromEntries(items.filter((item) => app.shows(`id:changes-git-action-${item}`))
+      .map((item) => [item, app.enabled(`id:changes-git-action-${item}`)]));
     expect(shown).toEqual(want.menu);
-    expect(app.shows("id:git-action-notice")).toBe(want.notice === true);
-    const row = app.layout("id:details-git-actions")!;
-    const item = app.layout("id:git-action-commit-only")!;
-    const title = app.layout("id:thread-title")!;
-    const margin = 2 * title.y + title.height;
-    const right = Math.min(row.x + row.width, app.layout("id:shell")!.width - margin);
-    expect(Math.abs(item.x + item.width + 5 - right)).toBeLessThanOrEqual(1);
-    expect(Math.abs(item.width + 10 - row.width)).toBeLessThanOrEqual(1);
+    expect(app.shows("id:changes-git-action-notice")).toBe(want.notice === true);
+    const item = app.layout("id:changes-git-action-commit-only")!;
+    const panel = app.layout("id:diff-panel")!;
+    expect(item.x).toBeGreaterThanOrEqual(panel.x);
+    expect(item.x + item.width).toBeLessThanOrEqual(panel.x + panel.width);
   }
   await app.screenshot(`app/shots/git-state-${state}.png`);
   if (want.menu) {
     await app.keyboard.press("escape");
-    await app.waitFor("id:git-action-commit-only", { state: "gone" });
+    await app.waitFor("id:changes-git-action-commit-only", { state: "gone" });
   }
 }
 
@@ -132,16 +129,16 @@ test("every checkout state offers the git action its repository allows", async (
 
 test("git actions stay available and report on one line while a turn runs", async () => {
   const app = await openStates("en");
-  const oneLine = () => expect(app.layout("id:details-git-actions")!.height).toBe(32);
+  const oneLine = () => expect(app.layout("id:changes-git-actions")!.height).toBe(28);
 
   await show(app, "main-behind");
   await settle(app, "Pull");
   await app.type("id:composer-input", "Check the parser again");
   await app.press("id:send");
   await app.waitFor("id:approval-dock", { timeout: 15000 });
-  expect(app.enabled("id:git-action-primary")).toBe(true);
-  await app.press("id:git-action-primary");
-  await app.waitFor("id:git-action-primary >> text:Pulled", { timeout: 20000 });
+  expect(app.enabled("id:changes-git-action-primary")).toBe(true);
+  await app.press("id:changes-git-action-primary");
+  await app.waitFor("id:changes-git-action-primary >> text:Pulled", { timeout: 20000 });
   expect(app.shows("id:approval-dock")).toBe(true);
   oneLine();
   await app.screenshot("app/shots/git-flow-running-pulled.png");
@@ -151,25 +148,25 @@ test("git actions stay available and report on one line while a turn runs", asyn
   await app.type("id:composer-input", "Check the parser again");
   await app.press("id:send");
   await app.waitFor("id:approval-dock", { timeout: 15000 });
-  expect(app.enabled("id:git-action-primary")).toBe(true);
-  await app.hover("id:git-action-primary");
+  expect(app.enabled("id:changes-git-action-primary")).toBe(true);
+  await app.hover("id:changes-git-action-primary");
   await app.waitFor("text:Commit all changes, message generated");
   await app.screenshot("app/shots/git-flow-hover-primary.png");
-  await app.hover("id:git-action-menu");
+  await app.hover("id:changes-git-action-menu");
   await app.waitFor("text:Git action options");
   await app.screenshot("app/shots/git-flow-hover-menu.png");
-  await app.press("id:git-action-primary");
-  await app.waitFor("id:git-action-primary >> text:Committing...", { timeout: 20000 });
-  expect(app.shows("id:git-action-menu")).toBe(false);
+  await app.press("id:changes-git-action-primary");
+  await app.waitFor("id:changes-git-action-primary >> text:Committing...", { timeout: 20000 });
+  expect(app.shows("id:changes-git-action-menu")).toBe(false);
   oneLine();
   await app.screenshot("app/shots/git-flow-committing.png");
-  await app.waitFor("id:git-action-primary >> text:Committed", { timeout: 20000 });
+  await app.waitFor("id:changes-git-action-primary >> text:Committed", { timeout: 20000 });
   expect(app.shows("id:approval-dock")).toBe(true);
   oneLine();
   await app.screenshot("app/shots/git-flow-committed.png");
-  await app.hover("id:details-changes");
+  await app.hover("id:diff-toolbar");
   await settle(app, "Publish repository");
-  expect(app.enabled("id:git-action-primary")).toBe(true);
+  expect(app.enabled("id:changes-git-action-primary")).toBe(true);
 }, 120000);
 
 test("the Chinese labels cover the same states", async () => {
@@ -177,12 +174,11 @@ test("the Chinese labels cover the same states", async () => {
   await show(app, "gh-feat-ahead");
   await settle(app, "推送并创建 PR");
   await app.screenshot("app/shots/git-state-zh-push-create-pr.png");
-  await show(app, "local-clean");
+  await show(app, "local-clean", "未提交");
   await settle(app, "发布仓库");
-  await app.waitFor("id:details-changes >> text:未提交");
   await show(app, "detached-dirty");
-  await settle(app, "提交");
-  await app.press("id:git-action-menu");
-  await app.waitFor("id:git-action-notice >> text:HEAD 处于游离状态：请先检出分支，再提交、推送或创建拉取请求。");
+  await settle(app, "切换分支");
+  await app.press("id:changes-git-action-menu");
+  await app.waitFor("id:changes-git-action-notice >> text:HEAD 处于游离状态：请先检出分支，再提交、推送或创建拉取请求。");
   await app.screenshot("app/shots/git-state-zh-detached.png");
 }, 60000);

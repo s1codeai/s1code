@@ -790,6 +790,14 @@ composer.referenceFile:
   en: "Reference a workspace file"
   zh-CN: "引用工作区文件"
 
+composer.delegate:
+  en: "Delegate a task…"
+  zh-CN: "委派子任务…"
+
+composer.delegateDraft:
+  en: "Delegate this task to"
+  zh-CN: "请将这项任务委派给"
+
 composer.permission:
   en: "Permission"
   zh-CN: "权限"
@@ -2328,29 +2336,9 @@ context.compact:
   en: "Compact conversation"
   zh-CN: "压缩对话"
 
-context.compactHint:
-  en: "Summarize history to free up context"
-  zh-CN: "总结历史以释放上下文"
-
-context.compactBusy:
-  en: "Available when this turn finishes"
-  zh-CN: "这一轮结束后可用"
-
-context.compactNow:
-  en: "Compact"
-  zh-CN: "压缩"
-
 context.autoCompact:
   en: "Auto-compact"
   zh-CN: "自动压缩"
-
-context.autoCompactHint:
-  en: "Near the limit · all %{agent} chats"
-  zh-CN: "接近上限时 · 所有 %{agent} 对话"
-
-context.autoCompactManaged:
-  en: "Managed by %{agent}"
-  zh-CN: "由 %{agent} 自行管理"
 
 settings.agent.autoCompactHint:
   en: "Compact near the context limit; idle chats pick it up on restart"
@@ -2524,17 +2512,11 @@ usage.empty:
   en: "No usage recorded in this period."
   zh-CN: "当前时间范围内暂无用量记录。"
 
-context.usedShort:
-  en: "%{used}% used"
-  zh-CN: "已用 %{used}%"
 
 context.ratio:
   en: "%{used} / %{max}"
   zh-CN: "%{used} / %{max}"
 
-context.notCounted:
-  en: "—"
-  zh-CN: "—"
 
 context.kind.messages:
   en: "Messages"
@@ -2894,10 +2876,6 @@ workbench.linkedEmpty:
   en: "No pull requests or issues linked to this chat."
   zh-CN: "此对话还没有关联拉取请求或议题。"
 
-details.showMoreLinks:
-  en: "Show %{count} more"
-  zh-CN: "再显示 %{count} 项"
-
 workbench.sideChat:
   en: "Side chat"
   zh-CN: "侧聊"
@@ -3010,13 +2988,127 @@ sideChat.keepRunning:
   en: "Close"
   zh-CN: "关闭"
 
+
+tools.open:
+  en: "Open in right sidebar"
+  zh-CN: "在右侧栏打开"
+
+tools.crew:
+  en: "Subagents"
+  zh-CN: "子任务"
+
+tools.tasks:
+  en: "%{count} tasks"
+  zh-CN: "%{count} 个子任务"
+
+tools.task:
+  en: "1 task"
+  zh-CN: "1 个子任务"
+
+tools.links:
+  en: "PRs & issues"
+  zh-CN: "PR 与议题"
+
+tools.count:
+  en: "PRs %{prs} · Issues %{issues}"
+  zh-CN: "%{prs} PR · %{issues} 议题"
+
+tools.allLinks:
+  en: "View all linked items"
+  zh-CN: "查看全部关联项"
+
+tools.addLinks:
+  en: "Link a PR or issue"
+  zh-CN: "关联 PR 或议题"
+
+tools.noContext:
+  en: "This agent has not reported context usage."
+  zh-CN: "当前 Agent 尚未上报上下文用量。"
+
+tools.unknownBranch:
+  en: "Couldn’t check this branch for a PR."
+  zh-CN: "暂时无法确认当前分支是否有 PR。"
+
+tools.cached:
+  en: "Offline · Showing saved data"
+  zh-CN: "已离线 · 显示上次同步的数据"
+
+
+tools.waiting.one:
+  en: "%{count} needs you"
+  zh-CN: "%{count} 项待处理"
+
+tools.waiting.other:
+  en: "%{count} need you"
+  zh-CN: "%{count} 项待处理"
+
+tools.running:
+  en: "In progress"
+  zh-CN: "进行中"
+
+tools.failed:
+  en: "Needs attention"
+  zh-CN: "出现异常"
+
+tools.expand:
+  en: "Expand"
+  zh-CN: "展开"
+
+tools.collapse:
+  en: "Collapse"
+  zh-CN: "收起"
+
+tools.openIn:
+  en: "Open in"
+  zh-CN: "打开方式"
+
+tools.onBranch:
+  en: "On %{branch}"
+  zh-CN: "分支 %{branch}"
+
+tools.more:
+  en: "+%{count} more"
+  zh-CN: "还有 %{count} 个"
+
+tools.noChanges:
+  en: "No changes"
+  zh-CN: "没有改动"
+
+tools.files.one:
+  en: "%{count} file"
+  zh-CN: "%{count} 个文件"
+
+tools.files.other:
+  en: "%{count} files"
+  zh-CN: "%{count} 个文件"
+
+tools.commit:
+  en: "Commit…"
+  zh-CN: "提交…"
+
+tools.compact:
+  en: "Compact"
+  zh-CN: "压缩"
+
+tools.autoCompactsAt:
+  en: "Auto-compacts at %{percent}"
+  zh-CN: "用到 %{percent} 时自动压缩"
+
+tools.answer:
+  en: "Answer"
+  zh-CN: "去回答"
+
+tools.review:
+  en: "Review"
+  zh-CN: "去审批"
+
 details.show:
-  en: "Show thread details"
-  zh-CN: "显示线程详情"
+  en: "Show thread tools"
+  zh-CN: "显示对话工具条"
 
 details.hide:
-  en: "Hide thread details"
-  zh-CN: "隐藏线程详情"
+  en: "Hide thread tools"
+  zh-CN: "隐藏对话工具条"
 
 details.thisMac:
   en: "This Mac"
@@ -3026,9 +3118,6 @@ details.openIn:
   en: "Open in %{editor}"
   zh-CN: "在 %{editor} 中打开"
 
-details.chooseEditor:
-  en: "Choose editor"
-  zh-CN: "选择编辑器"
 
 details.checkout.menu:
   en: "Checkout"
@@ -3058,29 +3147,57 @@ details.uncommitted:
   en: "Uncommitted"
   zh-CN: "未提交"
 
-details.subagents:
-  en: "Subagents"
-  zh-CN: "子任务"
-
-details.sideChats:
-  en: "Side chats"
-  zh-CN: "侧聊"
-
-details.openSideChat:
-  en: "Open side chat"
-  zh-CN: "打开侧聊"
-
-details.moreSessions.one:
-  en: "%{count} more"
-  zh-CN: "还有 %{count} 个"
-
-details.moreSessions.other:
-  en: "%{count} more"
-  zh-CN: "还有 %{count} 个"
+details.viewDiff:
+  en: "View diff"
+  zh-CN: "查看差异"
 
 crew.lead:
   en: "Lead"
   zh-CN: "主 Agent"
+
+crew.recent:
+  en: "Recent activity"
+  zh-CN: "最近进展"
+
+crew.all:
+  en: "View all tasks"
+  zh-CN: "查看全部子任务"
+
+crew.open:
+  en: "Open task"
+  zh-CN: "打开子任务"
+
+crew.empty:
+  en: "No tasks in this chat"
+  zh-CN: "当前对话没有子任务"
+
+crew.showApprovals:
+  en: "Review approvals in the main chat"
+  zh-CN: "回到主对话处理审批"
+
+crew.archived:
+  en: "Restore this chat first"
+  zh-CN: "请先恢复此对话"
+
+crew.state.queued:
+  en: "Queued"
+  zh-CN: "排队中"
+
+crew.state.starting:
+  en: "Starting"
+  zh-CN: "启动中"
+
+crew.state.interrupted:
+  en: "Interrupted"
+  zh-CN: "已中断"
+
+crew.state.question:
+  en: "Needs reply"
+  zh-CN: "待回复"
+
+crew.state.approval:
+  en: "Approval"
+  zh-CN: "待审批"
 
 crew.openHint:
   en: "Click to open its chat"
@@ -3118,7 +3235,11 @@ crew.count.running:
   en: "%{count} running"
   zh-CN: "%{count} 个运行中"
 
-crew.count.waiting:
+crew.count.waiting.one:
+  en: "%{count} needs you"
+  zh-CN: "%{count} 个待你处理"
+
+crew.count.waiting.other:
   en: "%{count} need you"
   zh-CN: "%{count} 个待你处理"
 
@@ -3165,18 +3286,6 @@ details.row.editor:
 details.row.branch:
   en: "Checkout and branch"
   zh-CN: "检出位置与分支"
-
-details.row.changes:
-  en: "Changes"
-  zh-CN: "改动"
-
-details.row.subagents:
-  en: "Subagents"
-  zh-CN: "子任务"
-
-details.row.context:
-  en: "Context"
-  zh-CN: "上下文"
 
 editor.cursor:
   en: "Cursor"
@@ -3490,8 +3599,8 @@ settings.key.workbenchPanel:
   zh-CN: "展开或收起右侧栏"
 
 settings.key.detailsCard:
-  en: "Show or hide thread details"
-  zh-CN: "显示或隐藏线程详情"
+  en: "Show or hide thread tools"
+  zh-CN: "显示或隐藏对话工具条"
 
 settings.key.maximizePanel:
   en: "Maximize the right panel"
@@ -4180,8 +4289,8 @@ git.action.elapsed:
   en: "%{seconds}s"
   zh-CN: "%{seconds} 秒"
 git.action.reviewMessage:
-  en: "Use Commit in Git action options to enter a message."
-  zh-CN: "请在 Git 操作选项中选择提交并输入提交信息。"
+  en: "Choose files and enter a commit message."
+  zh-CN: "选择文件并输入提交信息。"
 git.action.committed:
   en: "Committed"
   zh-CN: "已提交"
@@ -4231,9 +4340,12 @@ git.action.unavailable:
 git.action.detached:
   en: "Check out a branch before committing or pushing."
   zh-CN: "提交或推送前请先检出分支。"
-git.action.syncRef:
-  en: "Sync branch"
-  zh-CN: "同步分支"
+git.action.reviewConflicts:
+  en: "View conflicts"
+  zh-CN: "查看冲突"
+git.action.inSync:
+  en: "Up to date"
+  zh-CN: "已同步"
 git.action.diverged:
   en: "Branch has diverged from upstream. Rebase/merge first."
   zh-CN: "分支已与上游分叉。请先变基或合并。"
@@ -5932,14 +6044,6 @@ env.notice:
   en: "%{name} — %{state}. Your draft stays here."
   zh-CN: "%{name} — %{state}。草稿会保留在这里。"
 
-details.runsOn:
-  en: "Runs on %{name}"
-  zh-CN: "运行在 %{name}"
-
-details.environmentSettings:
-  en: "Environment settings"
-  zh-CN: "环境设置"
-
 editor.noRemoteEditor:
   en: "No installed editor can open remote folders over SSH"
   zh-CN: "没有已安装的编辑器能通过 SSH 打开远程文件夹"
@@ -7416,6 +7520,58 @@ pr.watch:
 pr.stopWatch:
   en: "Stop watching this PR"
   zh-CN: "停止监听此拉取请求"
+
+pr.checksIncomplete:
+  en: "Some check results are missing"
+  zh-CN: "检查结果不完整"
+
+pr.checksUnverified:
+  en: "Checks need verification"
+  zh-CN: "检查结果待核实"
+
+pr.verifyMerge:
+  en: "Verify merge requirements on GitHub"
+  zh-CN: "请在 GitHub 核实合并条件"
+
+pr.noMethod:
+  en: "No merge method available"
+  zh-CN: "暂无可用的合并方式"
+
+pr.requiredCheck:
+  en: "Required"
+  zh-CN: "必需"
+
+pr.optionalCheck:
+  en: "Optional"
+  zh-CN: "可选"
+
+pr.placeholderCheck:
+  en: "Not reported yet"
+  zh-CN: "尚未上报"
+
+pr.confirmReady:
+  en: "Confirm ready"
+  zh-CN: "确认就绪"
+
+pr.targetChanged:
+  en: "PR changed. Review the latest details."
+  zh-CN: "拉取请求已变化，请重新核对。"
+
+pr.queued:
+  en: "Queued on GitHub. Refresh to check progress."
+  zh-CN: "已在 GitHub 排队，请刷新查看进度。"
+
+pr.verifyOutcome:
+  en: "Result unknown. Refresh to verify before retrying."
+  zh-CN: "结果待核实，重试前请刷新。"
+
+pr.readOnly:
+  en: "Read-only access"
+  zh-CN: "只读"
+
+pr.confirmTarget:
+  en: "%{method} · %{sha} into %{base}"
+  zh-CN: "%{method} · %{sha} 合入 %{base}"
 
 pr.noReviewDecision:
   en: "No review decision"

@@ -1,12 +1,14 @@
 import { expect, open, test } from "nsh/test";
+import { showGitActions } from "./GitTestKit";
 
 test("the commit dialog shows hook failures and can retry with a generated message", async () => {
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 820, storage: { locale: "en", "details-card": "1" } });
-  await app.waitFor("id:details-checkout >> text:main", { timeout: 20000 });
-  await app.waitFor("id:git-action-primary", { timeout: 20000 });
-  await app.waitUntil(() => app.enabled("id:git-action-primary"), { timeout: 20000 });
-  await app.press("id:git-action-menu");
-  await app.press("id:git-action-commit-only");
+  await app.waitFor("id:composer-branch-picker >> text:main", { timeout: 20000 });
+  await showGitActions(app);
+  await app.waitFor("id:changes-git-action-primary", { timeout: 20000 });
+  await app.waitUntil(() => app.enabled("id:changes-git-action-primary"), { timeout: 20000 });
+  await app.press("id:changes-git-action-menu");
+  await app.press("id:changes-git-action-commit-only");
   await app.waitFor("id:git-include-src/parser.rs");
   await app.press("id:git-include-src/parser.rs");
   expect(app.enabled("id:git-commit-confirm")).toBe(false);
@@ -28,5 +30,5 @@ test("the commit dialog shows hook failures and can retry with a generated messa
   await app.waitFor("text:Update selected files");
   await app.keyboard.press("mod+enter");
   await app.waitFor("id:git-commit-dialog", { state: "gone" });
-  await app.waitUntil(() => !app.enabled("id:git-action-primary"), { timeout: 20000 });
+  await app.waitUntil(() => !app.enabled("id:changes-git-action-primary"), { timeout: 20000 });
 });

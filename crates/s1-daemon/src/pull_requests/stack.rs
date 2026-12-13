@@ -19,6 +19,15 @@ use crate::forge::pull_requests::{PinnedStack, Repository, StackError, StackScop
 
 pub(crate) mod derived;
 
+pub(crate) enum StackMergeSource<'a> {
+    Agent(&'a ThreadId),
+    Panel {
+        target: &'a PullRequestPanelTarget,
+        version: &'a str,
+        base: &'a str,
+    },
+}
+
 impl Engine {
     async fn reserve_stack_write(&self, repo: &Repository) -> tokio::sync::OwnedMutexGuard<()> {
         self.reserve_request(&format!(
@@ -168,6 +177,9 @@ impl Engine {
             .await
             .map_err(pull_request_error)?
             .ok_or_else(|| stack_error(StackError::Changed))?;
+        if request.expected_stack_base.as_deref() != Some(stack.base.as_str()) {
+            return Err(stack_error(StackError::Changed));
+        }
         let layers = stack
             .checked_layers(
                 number,
@@ -202,13 +214,26 @@ impl Engine {
         stack_number: NonZeroU32,
         heads: &[PullRequestStackHead],
         method: PullRequestMergeMethod,
-        actor: Option<&ThreadId>,
+        source: StackMergeSource<'_>,
     ) -> Result<PullRequestPanelActionResult, StackError> {
         let _stack = self.reserve_stack_write(repo).await;
         let _changes = self.pr_watches.changes.lock().await;
+        let (actor, confirmation) = match source {
+            StackMergeSource::Agent(id) => (Some(id), None),
+            StackMergeSource::Panel {
+                target,
+                version,
+                base,
+            } => {
+                self.panel_repository(target, true)
+                    .await
+                    .map_err(|_| StackError::Permission)?;
+                (None, Some((version, base)))
+            }
+        };
         let state = self
             .forge()
-            .merge_native_stack(repo, number, stack_number, heads, method)
+            .merge_native_stack(repo, number, stack_number, heads, method, confirmation)
             .await?;
         let result = PullRequestPanelActionResult {
             state,

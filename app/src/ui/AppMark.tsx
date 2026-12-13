@@ -3,10 +3,10 @@ import { t } from "nsh/i18n";
 import inline from "../../assets/logo/mark-inline.svg";
 import mark from "../../assets/logo/mark.svg";
 
-export function AppMark() {
+export function AppMark(props: { small?: boolean }) {
   return (
-    <View class="size-9 items-center justify-center rounded-[9px] bg-ink">
-      <Image src={mark} class="size-[26px] tint-on-ink" />
+    <View class="items-center justify-center bg-ink" classList={{ "size-9 rounded-[9px]": !props.small, "size-7 rounded-[7px]": props.small === true }}>
+      <Image src={mark} class="tint-on-ink" classList={{ "size-[26px]": !props.small, "size-5": props.small === true }} />
     </View>
   );
 }

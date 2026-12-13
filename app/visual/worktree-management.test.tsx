@@ -12,7 +12,7 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
   await app.press("id:new-send");
   await app.waitFor("id:approval-once", { timeout: 20000 });
   await app.press("id:approval-once");
-  await app.waitFor("id:details-checkout >> text:s1code/fix-parser", { timeout: 20000 });
+  await app.waitFor("id:composer-branch-picker >> text:s1code/fix-parser", { timeout: 20000 });
   await app.keyboard.press("mod+k");
   await app.type("id:search-command", "Worktrees");
   await app.waitFor("text:Worktrees");

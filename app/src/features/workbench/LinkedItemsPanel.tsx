@@ -1,4 +1,4 @@
-import { computed, List, openUrl, View } from "nsh";
+import { computed, List, openUrl, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts, tn } from "../../i18n/format";
 import { task } from "../../lib/reactive";
@@ -11,6 +11,7 @@ import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
+import { Segmented } from "../../ui/Segmented";
 import { Pressable } from "../../ui/Pressable";
 import type { Tone } from "../../ui/styles";
 import { showToast } from "../../ui/Toast";
@@ -119,10 +120,46 @@ function LinkedItem(props: { thread: ThreadView; link: Link }) {
   );
 }
 
+type Filter = "all" | "pr" | "issues";
+type LinkPosition = { filter: Filter; offsets: Record<Filter, number> };
+const positions = new Map<string, LinkPosition>();
+
+function linkPosition(thread: ThreadView) {
+  const key = threadKey(thread);
+  const saved = positions.get(key);
+  const position: LinkPosition = saved ?? { filter: "all", offsets: { all: 0, pr: 0, issues: 0 } };
+  positions.delete(key);
+  positions.set(key, position);
+  if (positions.size > 50) {
+    const first = positions.keys().next().value;
+    if (first) positions.delete(first);
+  }
+  return position;
+}
+
 export function LinkedItemsPanel(props: { thread: ThreadView }) {
-  const links = computed(() => [...props.thread.issues, ...props.thread.pullRequests]);
+  const position = linkPosition(props.thread);
+  const filter = signal<Filter>(position.filter);
+  const both = () => props.thread.pullRequests.length > 0 && props.thread.issues.length > 0;
+  const active = () => both() ? filter() : "all";
+  const links = computed(() => {
+    const prs = active() === "issues" ? [] : props.thread.pullRequests;
+    const issues = active() === "pr" ? [] : props.thread.issues;
+    return [...prs, ...issues];
+  });
   return (
     <View class="min-h-0 min-w-0 flex-1" testID="linked-items">
+      <If when={both()}>
+        <View class="items-start px-3 pt-3">
+          <Segmented<Filter> value={active()} label={t("workbench.linked")}
+            options={[
+              { value: "all", label: t("sidebar.show.all"), testID: "linked-filter-all" },
+              { value: "pr", label: t("forge.pullRequests"), testID: "linked-filter-pr" },
+              { value: "issues", label: t("issue.issues"), testID: "linked-filter-issues" },
+            ]}
+            onChange={(value) => { position.filter = value; filter.set(value); }} />
+        </View>
+      </If>
       <If when={!isOnline(props.thread.envId)}>
         <View class="px-3 pt-2"><Txt size="small" tone="3">{t("workbench.linkedOffline")}</Txt></View>
       </If>
@@ -132,14 +169,20 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
           <Txt tone="3" size="small">{t("workbench.linkedEmpty")}</Txt>
         </View>
       }>
-        <List each={links()} keyExtractor={(link) => `${threadKey(props.thread)}:${link.url}`}
-          class="min-h-0 flex-1" contentClass="pb-2" estimatedItemSize={70}>
-          {(link) => (
-            <Each of={[link()]} key={(item) => item.url}>
-              {(item) => <LinkedItem thread={props.thread} link={item()} />}
-            </Each>
+        <Each of={[active()]} key={(value) => value}>
+          {(scope) => (
+            <List each={links()} keyExtractor={(link) => `${threadKey(props.thread)}:${link.url}`}
+              contentOffset={{ y: position.offsets[scope()] }}
+              onScroll={({ offset }) => { position.offsets[scope()] = Math.max(0, offset.y); }}
+              class="min-h-0 flex-1" contentClass="pb-2" estimatedItemSize={70}>
+              {(link) => (
+                <Each of={[link()]} key={(item) => item.url}>
+                  {(item) => <LinkedItem thread={props.thread} link={item()} />}
+                </Each>
+              )}
+            </List>
           )}
-        </List>
+        </Each>
       </If>
       <View class="shrink-0 flex-row flex-wrap items-center justify-end gap-1 border-t border-line-1 px-2 py-1.5">
         <If when={props.thread.pullRequests.length > 0}>

@@ -29,6 +29,8 @@ export function describePane(pane: WorkbenchPane): PaneLook {
       return { icon: "commit", label: t("workbench.history"), testID: "tab-history" };
     case "files":
       return { icon: "folder", label: t("workbench.files"), testID: "tab-files" };
+    case "crew":
+      return { icon: "subagents", label: t("tools.crew"), testID: "tab-crew" };
     case "linked":
       return { icon: "pull-request", label: t("workbench.linked"), testID: "tab-linked" };
     case "pr":

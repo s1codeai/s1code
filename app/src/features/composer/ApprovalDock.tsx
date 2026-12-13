@@ -23,12 +23,13 @@ export function ApprovalDock(props: ApprovalDockProps) {
   const agent = () => agentName(thread()?.agentId ?? "", props.approval.envId);
   const sourceTitle = () => props.approval.threadId !== threadScope.threadId() ? thread()?.title : undefined;
   const scope = () => props.approval.scopeLabel ?? "";
-  const extendedScope = () => props.approval.offersSession && (scope().length > 24 || scope().includes("\n"));
+  const offersSession = () => props.approval.action !== "delete" && props.approval.offersSession;
+  const extendedScope = () => offersSession() && (scope().length > 24 || scope().includes("\n"));
   const sessionLabel = () => scope() ? t("approval.allowSession", { scope: scope() }) : t("approval.allowSessionShort");
   const reachable = () => isOnline(props.approval.envId);
   const locked = () => !reachable() || props.disabled;
   const decide = (decision: Decision) => {
-    if (!locked()) props.onDecide(decision);
+    if (!locked() && (decision !== "allowSession" || offersSession())) props.onDecide(decision);
   };
   return (
     <Frame kind="dock-flush" testID={scopedTestId(threadScope, "approval-dock")}>
@@ -61,7 +62,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
       <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.5">
         <Button label={t("approval.deny")} disabled={locked()} onPress={() => decide("deny")} testID="approval-deny" />
         <View class="min-w-0 flex-1 flex-row items-center justify-end">
-          <If when={props.approval.offersSession}>
+          <If when={offersSession()}>
             <Button
               wrap
               label={extendedScope() ? t("approval.allowSessionShort") : sessionLabel()}

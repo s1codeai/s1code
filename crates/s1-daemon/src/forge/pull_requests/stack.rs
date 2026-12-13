@@ -216,6 +216,7 @@ impl Forge {
         stack_number: NonZeroU32,
         expected: &[PullRequestStackHead],
         method: PullRequestMergeMethod,
+        confirmation: Option<(&str, &str)>,
     ) -> Result<PullRequestState, StackError> {
         let stack = self
             .native_stack(repo, number)
@@ -226,6 +227,24 @@ impl Forge {
         let sha = top.head_sha.as_deref().ok_or(StackError::Changed)?;
         if method == PullRequestMergeMethod::FastForward {
             return Err(StackError::Unsupported);
+        }
+        if let Some((version, base)) = confirmation {
+            if stack.base != base {
+                return Err(StackError::Changed);
+            }
+            for layer in &layers {
+                let mut pull = self.action_detail(repo, layer.number).await?;
+                if pull.node.head_ref_oid != layer.head_sha {
+                    return Err(StackError::Changed);
+                }
+                self.validate_merge(
+                    repo,
+                    &mut pull,
+                    (layer.number == number).then_some(version),
+                    method,
+                )
+                .await?;
+            }
         }
         let number = number.to_string();
         let path = [
@@ -319,11 +338,9 @@ impl PinnedStack for PullRequestStack {
             .filter(|layer| layer.state != PullRequestState::Merged)
             .collect();
         if expected.len() != layers.len()
-            || layers.iter().any(|layer| {
-                expected
-                    .iter()
-                    .find(|head| head.number == layer.number)
-                    .is_none_or(|head| layer.head_sha.as_deref() != Some(head.head_sha.as_str()))
+            || layers.iter().zip(expected).any(|(layer, head)| {
+                head.number != layer.number
+                    || layer.head_sha.as_deref() != Some(head.head_sha.as_str())
             })
         {
             return Err(StackError::Changed);
@@ -331,7 +348,7 @@ impl PinnedStack for PullRequestStack {
         if layers.is_empty()
             || layers.iter().any(|layer| {
                 layer.state != PullRequestState::Open
-                    || (scope == StackScope::Merge && layer.is_draft == Some(true))
+                    || (scope == StackScope::Merge && layer.is_draft != Some(false))
             })
             || (scope == StackScope::Merge && self.layers[index].state != PullRequestState::Open)
         {

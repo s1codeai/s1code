@@ -2,7 +2,7 @@ import { open, test } from "nsh/test";
 
 test("the thread menu can move a local checkout to a worktree", async () => {
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 820, storage: { locale: "en", "details-card": "1" } });
-  await app.waitFor("id:details-checkout >> text:main", { timeout: 20000 });
+  await app.waitFor("id:composer-branch-picker >> text:main", { timeout: 20000 });
   await app.rightClick("id:thread-title");
   await app.waitFor("text:New thread on branch");
   await app.screenshot("app/shots/move-worktree-menu.png");

@@ -217,14 +217,20 @@ impl Git {
         (!text.is_empty()).then_some(text)
     }
 
-    pub async fn is_repo(&self) -> bool {
-        self.line(&["rev-parse", "--is-inside-work-tree"])
-            .await
-            .is_some_and(|out| out == "true")
+    pub async fn is_repo(&self) -> Result<bool, RpcError> {
+        if self.ref_worktree_root().await?.is_some() {
+            return Ok(true);
+        }
+        match self.root.join(".git").symlink_metadata() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && self.root.is_dir() => {
+                Ok(false)
+            }
+            Ok(_) | Err(_) => Err(git_failed(&["rev-parse"])),
+        }
     }
 
     async fn require_repo(&self) -> Result<(), RpcError> {
-        if self.is_repo().await {
+        if self.is_repo().await? {
             Ok(())
         } else {
             Err(RpcError::new(ErrorCode::NotARepository))
@@ -377,7 +383,7 @@ impl Git {
     pub(crate) async fn live_status(
         &self,
     ) -> Result<Option<s1_protocol::model::GitStatus>, RpcError> {
-        if !self.is_repo().await {
+        if !self.is_repo().await? {
             return Ok(None);
         }
         let status = self.checkout_status().await?;
@@ -438,6 +444,7 @@ impl Git {
             working_tree: Some(working_tree?),
             branch_changes,
             pr: None,
+            pr_lookup_failed: false,
             refs_revision: None,
         }))
     }
@@ -502,7 +509,7 @@ impl Git {
     }
 
     pub async fn summary(&self) -> Result<GitSummary, RpcError> {
-        if !self.is_repo().await {
+        if !self.is_repo().await? {
             return Ok(GitSummary::default());
         }
         let status = self
@@ -626,7 +633,7 @@ impl Git {
     }
 
     pub async fn status(&self) -> Option<StatusMap> {
-        if !self.is_repo().await {
+        if !self.is_repo().await.ok()? {
             return None;
         }
         let prefix = self.prefix().await;
@@ -715,6 +722,16 @@ fn whole_records(output: GitOutput, separator: u8) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn broken_checkout_is_not_an_initialization_candidate() {
+        let root = tempfile::tempdir().unwrap();
+        let git = Git::new(root.path(), None);
+        assert!(!git.summary().await.unwrap().repo);
+        std::fs::write(root.path().join(".git"), "gitdir: ./missing\n").unwrap();
+        assert!(git.summary().await.is_err());
+        assert!(git.live_status().await.is_err());
+    }
 
     #[test]
     fn truncated_listings_drop_the_partial_record() {

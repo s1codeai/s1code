@@ -3,7 +3,9 @@ import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
-import { isOnline, projectOf, threadOf } from "../../store/session";
+import { shortPath, workspaceName } from "../../shared/names";
+import { openWorkbench } from "../../shared/panes";
+import { canWriteSourceControl, isOnline, projectOf, threadOf } from "../../store/session";
 import type { BranchEntryView, BranchFailure, ThreadRef, ThreadView } from "../../store/types";
 import { loadBranchPicker, pickBranch } from "../../store/workbench";
 import { Button } from "../../ui/Button";
@@ -11,10 +13,12 @@ import { Notice, NoticeSlot } from "../../ui/Notice";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import { Popover } from "../../ui/Popover";
-import { ContextMenu, MenuItem } from "../../ui/Menu";
+import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
+import { canMoveToWorktree, moveThreadToWorktree } from "../sidebar/worktree";
+import { availableCheckout, summaryOf } from "./git";
 
 type PickerTarget = ThreadRef & { anchor: symbol | null };
 const target = signal<PickerTarget | null>(null);
@@ -37,7 +41,7 @@ const branchFailures: Record<BranchFailure, () => string> = {
 };
 
 export function canOpenBranchPicker(thread: ThreadView): boolean {
-  return thread.branchPickerEnabled && isOnline(thread.envId);
+  return thread.branchPickerEnabled && canWriteSourceControl(thread);
 }
 
 export function openBranchPicker(thread: ThreadView) {
@@ -228,17 +232,53 @@ export function BranchPopover(props: { thread: ThreadView; trigger: JSX.Element;
   );
 }
 
-export function BranchStatus(props: { thread: ThreadView; testID: string }) {
+function CheckoutMenu(props: { thread: ThreadView; path: string }) {
+  const repo = () => props.thread.gitStatus || summaryOf(props.thread)?.repo;
+  const branch = () => props.thread.gitStatus ? props.thread.gitStatus.branch : summaryOf(props.thread)?.branch;
+  const linked = () => Boolean(props.thread.worktreePath);
   return (
-    <BranchPopover thread={props.thread} placement="top" fromContext trigger={
-      <View testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
-        class="h-6 min-w-0 flex-row items-center gap-1 rounded-sm px-1.5 hover:bg-surface-2"
-        classList={{ "opacity-40": !canOpenBranchPicker(props.thread) }}>
-        <Icon name="branch" size={16} tone="3" />
-        <Txt size="small" shrink tone="3" lines={1} middle>{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
-        <Icon name="chevron-down" size={12} tone="4" />
-      </View>
-    } />
+    <Menu placement="top" width="details" label={t("details.checkout.menu")} trigger={
+      <If when={props.thread.branchPickerAvailable} else={
+        <MenuTrigger variant="toolbar" icon="folder" label={workspaceName(projectOf(props.thread))} testID="details-checkout-options" />
+      }>
+        <MenuIconTrigger size={24} icon="chevron-down" iconSize={14} testID="details-checkout-options" />
+      </If>
+    }>
+      <MenuNote text={shortPath(props.path)} />
+      <If when={repo()}>
+        <MenuItem testID="details-checkout-local" checkable checked={!linked()} disabled={linked()} label={t("details.checkout.local")} />
+        <MenuItem testID="details-checkout-worktree" checkable checked={linked()}
+          disabled={!linked() && !canMoveToWorktree(props.thread)}
+          label={linked() ? t("details.checkout.worktree") : t("worktree.move")}
+          onSelect={() => { if (!linked()) void moveThreadToWorktree(props.thread); }} />
+        <MenuSeparator />
+        <MenuItem icon="commit" label={t("workbench.history")} testID="details-open-history" onSelect={() => openWorkbench("history")} />
+      </If>
+      <MenuItem icon="copy" label={t("workspace.copyPath")} testID="details-location-copy" onSelect={() => copyText(props.path)} />
+      <If when={branch()}>
+        {(name) => <MenuItem icon="branch" label={t("details.copyBranch")} testID="checkout-copy-branch" onSelect={() => copyText(name())} />}
+      </If>
+    </Menu>
+  );
+}
+
+export function BranchStatus(props: { thread: ThreadView; testID: string; main: boolean }) {
+  const checkout = () => props.main ? availableCheckout(props.thread) : undefined;
+  return (
+    <View class="min-w-0 shrink flex-row items-center" testID={props.main ? "details-checkout" : undefined}>
+      <If when={props.thread.branchPickerAvailable}>
+        <BranchPopover thread={props.thread} placement="top" fromContext trigger={
+          <View testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
+            class="h-6 min-w-0 shrink flex-row items-center gap-1 rounded-sm px-1.5 hover:bg-surface-2"
+            classList={{ "opacity-40": !canOpenBranchPicker(props.thread) }}>
+            <Icon name="branch" size={16} tone="3" />
+            <Txt size="small" shrink tone="3" lines={1} middle>{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
+            <If when={!checkout()}><Icon name="chevron-down" size={12} tone="4" /></If>
+          </View>
+        } />
+      </If>
+      <If when={checkout()}>{(path) => <CheckoutMenu thread={props.thread} path={path()} />}</If>
+    </View>
   );
 }
 

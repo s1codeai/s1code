@@ -1,6 +1,6 @@
 import { computed, resource, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { task } from "../../lib/reactive";
+import { task, watch } from "../../lib/reactive";
 import { openPullRequest } from "../../shared/panes";
 import { openThread } from "../../store/selection";
 import { allThreads, isOnline } from "../../store/session";
@@ -24,17 +24,17 @@ export function usePullRequestStack(props: { thread: ThreadView; pr: PullRequest
 }
 
 export function stackPin(stack: PullRequestPanelStackView | null | undefined, number: number, action: "merge" | "rebase"): StackPinView | undefined {
-  if (stack?.kind !== "native" || !stack.fresh || stack.number == null) return;
+  if (stack?.kind !== "native" || !stack.fresh || !stack.base || stack.number == null) return;
   const index = stack.layers.findIndex((layer) => layer.number === number);
   if (index < 0 || stack.layers[index]?.state !== "open") return;
   if (action === "rebase" && index !== stack.layers.length - 1) return;
   const heads = [];
   for (const layer of stack.layers.slice(0, index + 1)) {
     if (layer.state === "merged") continue;
-    if (layer.state !== "open" || !layer.headSha || (action === "merge" && layer.isDraft)) return;
+    if (layer.state !== "open" || !layer.headSha || (action === "merge" && (!layer.draftKnown || layer.isDraft))) return;
     heads.push({ number: layer.number, headSha: layer.headSha });
   }
-  return { number: stack.number, heads };
+  return { number: stack.number, base: stack.base, heads };
 }
 
 const rebaseError: Record<StackRebaseError, (result: StackRebaseResult) => string> = {
@@ -74,7 +74,9 @@ export function PullRequestStack(props: {
   const confirmed = signal<string | null>(null);
   const outcome = signal<StackRebaseResult | null>(null);
   const pin = () => stackPin(props.stack, props.pr.number, "rebase");
-  const armed = () => pin() != null && confirmed() === JSON.stringify(pin());
+  const version = computed(() => props.writable && pin() ? JSON.stringify(pin()) : null);
+  watch(version, () => confirmed.set(null));
+  const armed = () => version() != null && confirmed() === version();
   const run = task(async (request: StackPinView) => {
     props.onBusy(true);
     outcome.set(null);
@@ -94,7 +96,7 @@ export function PullRequestStack(props: {
     const request = pin();
     if (!request || !props.writable || run.busy()) return;
     if (!armed()) {
-      confirmed.set(JSON.stringify(request));
+      confirmed.set(version());
       return;
     }
     confirmed.set(null);

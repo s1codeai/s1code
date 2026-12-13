@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { rootOf, isLive } from "../../store/session";
+import { rootOf, isLive, isOnline } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { moveToWorktree } from "../../store/worktrees";
 import { askConfirm } from "../../shared/confirm";
@@ -12,7 +12,7 @@ export function hasLocalCheckout(thread: ThreadView): boolean {
 }
 
 export function canMoveToWorktree(thread: ThreadView): boolean {
-  return isLive() && hasLocalCheckout(thread) && !thread.busy;
+  return isLive() && isOnline(thread.envId) && hasLocalCheckout(thread) && !thread.busy;
 }
 
 export async function moveThreadToWorktree(thread: ThreadView) {

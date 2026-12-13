@@ -453,12 +453,23 @@ impl Engine {
         let can_generate =
             commit_writing::generator(self.launcher(), &self.settings(), Some(&thread.agent_id))
                 .is_some();
-        let pr_open = thread
-            .git_status
-            .as_ref()
-            .filter(|saved| saved.branch == status.branch)
-            .and_then(|saved| saved.pr.as_deref())
-            .is_some_and(|pr| pr.state == s1_protocol::pull_request::PullRequestState::Open);
+        let branch_pr_absent = if has_remote
+            && can_generate
+            && !status.is_default_ref
+            && status.behind == 0
+            && let Some(branch) = &status.branch
+            && let Some(repo) = git.github_repository().await
+        {
+            self.branch_pull_request(&repo, branch)
+                .await
+                .is_ok_and(|pr| {
+                    pr.is_none_or(|pr| {
+                        pr.state != s1_protocol::pull_request::PullRequestState::Open
+                    })
+                })
+        } else {
+            false
+        };
         Ok(GitActionInfo {
             repo: true,
             branch: status.branch,
@@ -470,10 +481,8 @@ impl Engine {
             is_default_branch: status.is_default_ref,
             ahead_of_default: status.ahead_of_default,
             can_generate,
-            can_create_pr: has_remote
-                && can_generate
-                && !pr_open
-                && git.github_repository().await.is_some(),
+            can_create_pr: branch_pr_absent,
+            branch_pr_absent,
             merging: git.merge_in_progress().await,
             unresolved_conflicts: git.unresolved_conflicts().await?,
             busy: thread.status.is_busy(),

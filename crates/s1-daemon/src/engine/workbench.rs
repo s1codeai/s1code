@@ -104,6 +104,13 @@ impl Engine {
             }
             return Err(error);
         }
+        if let Some(status) = thread.git_status
+            && status.pr_lookup_failed
+            && let Some(branch) = status.branch
+            && let Some(repo) = self.git_at(&path).github_repository().await
+        {
+            self.invalidate_branch_pull_request(&repo, &branch);
+        }
         crate::git::thread_status::refresh_thread(&self.shared, &thread_id).await
     }
 

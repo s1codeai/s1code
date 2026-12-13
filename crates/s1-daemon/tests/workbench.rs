@@ -208,6 +208,7 @@ impl Harness {
             base: None,
             commit: None,
             ignore_whitespace: false,
+            stat_only: false,
             path: None,
             turn_id: None,
         };
@@ -1030,6 +1031,9 @@ async fn diff_scopes_cover_base_uncommitted_and_commit() {
     let base = h.diff(DiffScope::Base, |_| {}).await;
     assert_eq!(base.base_ref.as_deref(), Some("main"));
     assert_eq!(paths(&base), vec!["src/a.txt", "src/b.txt", "notes/c.txt"]);
+    let summary = h.diff(DiffScope::Base, |p| p.stat_only = true).await;
+    assert_eq!(summary.files, base.files);
+    assert!(summary.patch.is_empty());
     let untracked = base.files.iter().find(|f| f.path == "notes/c.txt").unwrap();
     assert_eq!(untracked.status, GitFileStatus::Untracked);
     assert_eq!(untracked.additions, 2);
@@ -1203,6 +1207,7 @@ async fn non_repository_workspaces_degrade_to_typed_results() {
             base: None,
             commit: None,
             ignore_whitespace: false,
+            stat_only: false,
             path: None,
             turn_id: None,
         })
@@ -1345,6 +1350,7 @@ impl Harness {
             base: None,
             commit: None,
             ignore_whitespace: false,
+            stat_only: false,
             path: None,
             turn_id: None,
         };
@@ -1389,6 +1395,7 @@ async fn the_workspace_catalog_lists_agent_commands_and_skills_for_a_project_or_
         .await
         .unwrap();
     assert_eq!(project.agent_id, "fake");
+    assert!(!project.can_delegate);
     assert_eq!(
         Path::new(&project.cwd).canonicalize().unwrap(),
         h.dir.path().canonicalize().unwrap()

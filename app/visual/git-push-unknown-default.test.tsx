@@ -1,4 +1,5 @@
 import { open, test } from "nsh/test";
+import { showGitActions } from "./GitTestKit";
 
 const texts = {
   en: { confirm: "text:Push to default branch?", unreachable: "text:Git could not reach the remote repository." },
@@ -9,9 +10,10 @@ for (const locale of ["en", "zh-CN"] as const) {
   test(`pushing the default branch to an unreachable remote confirms first and then names the remote in ${locale}`, async () => {
     const text = texts[locale];
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 820, storage: { locale, "details-card": "1" } });
-    await app.waitUntil(() => app.enabled("id:git-action-menu"), { timeout: 20000 });
-    await app.press("id:git-action-menu");
-    await app.press("id:git-action-push-only");
+    await showGitActions(app);
+    await app.waitUntil(() => app.enabled("id:changes-git-action-menu"), { timeout: 20000 });
+    await app.press("id:changes-git-action-menu");
+    await app.press("id:changes-git-action-push-only");
     await app.waitFor(text.confirm);
     await app.press("id:confirm-accept");
     await app.waitFor(`id:toast >> ${text.unreachable}`, { timeout: 15000 });

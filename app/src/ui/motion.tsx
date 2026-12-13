@@ -236,6 +236,38 @@ export function departure(motion: Motion, leaving: () => boolean): void {
   });
 }
 
+const floatIn: MotionSpec = { duration: 200, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], scale: [0.96, 1] } };
+
+export function Float(props: { enter: boolean; leaving?: boolean; origin?: string; class?: string; testID?: string; children: JSX.Element }) {
+  const motion = createMotion({ enter: props.enter && untracked(moving) ? floatIn : undefined });
+  departure(motion, () => props.leaving === true);
+  return (
+    <View testID={props.testID} class={props.class} style={{ ...motion.style, transformOrigin: props.origin ?? "top right" }}>
+      {props.children}
+    </View>
+  );
+}
+
+export function linger<T>(value: () => T | null, ms = 150): { shown: () => T | null; leaving: () => boolean } {
+  const shown = signal<T | null>(untracked(value));
+  const leaving = signal(false);
+  let stop: (() => void) | undefined;
+  cleanup(() => stop?.());
+  const settleTo = (next: T | null) => batch(() => {
+    leaving.set(false);
+    shown.set(next);
+  });
+  watch(value, (next) => {
+    stop?.();
+    stop = undefined;
+    if (next !== null || untracked(shown) === null) return settleTo(next);
+    if (!untracked(moving)) return settleTo(null);
+    leaving.set(true);
+    stop = later(ms, () => settleTo(null));
+  });
+  return { shown: () => shown(), leaving: () => leaving() };
+}
+
 export type Kept<T> = { item: T; leaving: boolean; arriving: boolean };
 
 type Gone<T> = { item: T; index: number; after: string | null };

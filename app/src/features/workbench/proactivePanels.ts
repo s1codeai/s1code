@@ -1,4 +1,5 @@
 import { watch } from "../../lib/reactive";
+import { toolPanel } from "../../shared/layout";
 import { settingsOpen } from "../../shared/dialogs";
 import { openThreadPullRequests, openWorkbench, workbenchChoice, workbenchOpen } from "../../shared/panes";
 import { currentThread, currentTurns } from "../../store/selection";
@@ -41,7 +42,7 @@ export function trackProactivePanels() {
     const settled = turn?.endedAt != null && thread.status === "completed" && checkpoint != null;
     const handledTurn = sameTurn && previous?.handledTurn === true;
     observed = { key, prUrls, turnId: turn?.turnId, handledTurn: settled || handledTurn, choice: turnChoice };
-    if (workbenchOpen() || turnChoice !== choice) return;
+    if (!previous || workbenchOpen() || toolPanel() || turnChoice !== choice) return;
     if (newLink) {
       openThreadPullRequests(thread);
       return;

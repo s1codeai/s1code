@@ -162,11 +162,12 @@ export function descendantsOf(threadId: string, envId?: string): ThreadView[] {
   return found;
 }
 
-export function approvalsFor(threadId: string | null): ApprovalView[] {
+export function approvalsFor(threadId: string | null, envId?: string | null): ApprovalView[] {
   if (!threadId) return [];
-  const own = threadOf(threadId);
-  const family = new Set([threadId, ...descendantsOf(threadId, own?.envId).map((thread) => thread.threadId)]);
-  return approvalsSignal().filter((approval) => family.has(approval.threadId) && (own === undefined || approval.envId === own.envId));
+  const own = threadOf(threadId, envId ?? undefined);
+  if (!own || own.archived) return [];
+  const family = new Set([threadId, ...descendantsOf(threadId, own.envId).filter((thread) => !thread.archived).map((thread) => thread.threadId)]);
+  return approvalsSignal().filter((approval) => approval.envId === own.envId && family.has(approval.threadId));
 }
 
 function receiveThreads(envId: string, next: ThreadView[]) {
