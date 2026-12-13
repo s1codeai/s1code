@@ -16,6 +16,11 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   const issue = { display_key: "#3", title: "Review a linked pull request", state: { category: "open", name: "Open" },
     author: "reporter", assignees: ["maintainer"], labels: ["bug"], updated_at: timestamp, comment_count: 1 };
   const changes = [
+    "diff --git a/first.txt b/first.txt",
+    "--- /dev/null",
+    "+++ b/first.txt",
+    "@@ -0,0 +1,60 @@",
+    ...Array.from({ length: 60 }, (_, index) => `+earlier change ${index + 1}`),
     "diff --git a/large.txt b/large.txt",
     "new file mode 100644",
     "index 0000000..1111111",
@@ -42,7 +47,9 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   const reviewWrites: unknown[] = [];
   let reviewHead = "a".repeat(40);
   let issueComment = "";
-  let viewed = false;
+  const viewed = new Set([1]);
+  const guideViewed = Promise.withResolvers<void>();
+  const savedViewed = Promise.withResolvers<void>();
   const closedPullRequests = new Set<number>();
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     connection = route;
@@ -91,7 +98,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
           linked_pull_requests: [{ url: "https://github.com/example/repo/pull/1", title: "Short checks list", state: "open", closes_issue: true }] };
         route.send(JSON.stringify({ id, ok: true, result }));
       } else if (op === "sourceControl.pullRequest.reviewGuide" || op === "sourceControl.pullRequest.generateReviewGuide") {
-        const head = "a".repeat(40);
+        const head = reviewHead;
         const target = params;
         if (op.endsWith("generateReviewGuide")) guideWritten = true;
         const guide = guideWritten ? {
@@ -105,12 +112,23 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
         const run = guideWritten ? null : { target, head_sha: head, status: "failed", started_at: 1, failure: "generation" };
         route.send(JSON.stringify({ id, ok: true, result: { guide, run, current_head_sha: head, can_generate: true } }));
       } else if (op === "sourceControl.pullRequest.activity") {
-        route.send(JSON.stringify({ id, ok: true, result: { comments: [], threads: [], commits: [], reactions: [] } }));
+        const threads = params.target.number === 1 ? [1, 2, 3, 4, 4211].map((line) => ({
+          id: `thread-${line}`, path: "large.txt", line, side: "right", resolved: false, outdated: false, truncated: false,
+          comments: [{ id: `comment-${line}`, kind: "review-comment", author: "reviewer", created_at: timestamp,
+            body: `Check the boundary at ${line}.`, reactions: [] }],
+        })) : [];
+        route.send(JSON.stringify({ id, ok: true, result: { comments: [], threads, commits: [], reactions: [] } }));
       } else if (op === "sourceControl.pullRequest.filesViewed") {
-        route.send(JSON.stringify({ id, ok: true, result: { files: [{ path: "large.txt", state: viewed ? "viewed" : "unviewed" }], truncated: false } }));
+        const send = () => route.send(JSON.stringify({ id, ok: true, result: {
+          files: [{ path: "first.txt", state: params.number === 1 ? "viewed" : "unviewed" },
+            { path: "large.txt", state: viewed.has(params.number) ? "viewed" : "unviewed" }], truncated: false,
+        } }));
+        if (params.number === 1) void guideViewed.promise.then(send);
+        else send();
       } else if (op === "sourceControl.pullRequest.setFilesViewed") {
-        viewed = params.files[0].viewed;
-        route.send(JSON.stringify({ id, ok: true, result: {} }));
+        if (params.files[0].viewed) viewed.add(params.target.number);
+        else viewed.delete(params.target.number);
+        void savedViewed.promise.then(() => route.send(JSON.stringify({ id, ok: true, result: {} })));
       } else if (op === "sourceControl.pullRequest.submitReview") {
         reviewWrites.push(params);
         if (reviewWrites.length === 1) {
@@ -184,9 +202,18 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await detail.getByTestId("pr-code-files").click();
   await expect(detail.getByRole("button", { name: "large.txt", exact: true })).toBeVisible();
   expect(requestedCursors).toEqual([...pages.keys()]);
-  await expect(detail.getByText("0 / 1 viewed")).toBeVisible();
-  await detail.getByTestId("pr-file-viewed").last().click();
-  await expect(detail.getByText("1 / 1 viewed")).toBeVisible();
+  await expect(detail.getByText("0 / 2 viewed")).toBeVisible();
+  const viewedButton = detail.getByTestId("diff-tree").getByTestId("pr-file-viewed").last();
+  await viewedButton.click();
+  await expect(detail.getByText("1 / 2 viewed")).toBeVisible();
+  await expect(detail.getByTestId("pr-changes")).not.toContainText("large change 1");
+  await detail.getByRole("button", { name: "large.txt", exact: true }).click();
+  const firstLine = detail.getByTestId("pr-changes").getByText("large change 1", { exact: true });
+  await expect(firstLine).toBeInViewport();
+  savedViewed.resolve();
+  await expect(viewedButton).toBeEnabled();
+  await expect(detail.getByText("1 / 2 viewed")).toBeVisible();
+  await expect(firstLine).toBeInViewport();
   await detail.getByTestId("pr-review-compose").click();
   await page.getByTestId("pr-review-mode").click();
   await page.getByTestId("pr-review-input").getByRole("textbox").fill("Please clarify the parser change.");
@@ -254,14 +281,32 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
     await page.keyboard.press("k");
     await detail.getByTestId("pr-guide-excerpt").click();
     await expect(detail.getByTestId("pr-guide-location")).toHaveText("large.txt:4211");
-    await expect(detail.getByTestId("pr-changes")).toContainText("large change 4211");
+    const cited = detail.getByTestId("pr-changes").getByText("large change 4211", { exact: true });
+    await expect(cited).toBeInViewport();
+    guideViewed.resolve();
+    await expect(detail.getByText("2 / 2 viewed")).toBeVisible();
+    await expect(cited).toBeInViewport();
+    await expect(detail.getByText("Check the boundary at 4211.", { exact: true })).toBeInViewport();
+    await expect(detail.getByTestId("pr-line-editor")).toHaveCount(0);
+    await detail.getByTestId("pr-code-files").click();
+    await viewedButton.click();
+    await expect(detail.getByText("1 / 2 viewed")).toBeVisible();
+    await viewedButton.click();
+    await expect(detail.getByText("2 / 2 viewed")).toBeVisible();
+    await expect(cited).toHaveCount(0);
     await detail.getByTestId("pr-tab-guide").click();
-    await expect(detail.getByTestId("pr-guide-excerpt")).toBeVisible();
+    await detail.getByTestId("pr-guide-excerpt").click();
+    await expect(detail.getByText("2 / 2 viewed")).toBeVisible();
+    await expect(cited).toBeInViewport();
+    await detail.getByTestId("pr-tab-guide").click();
+    await expect(detail.getByRole("button", { name: "Ask about this stop" })).toBeVisible();
   } finally {
     await enableGuides(false);
   }
   await expect(detail.getByTestId("pr-tab-guide")).toHaveCount(0);
   await expect(detail.getByTestId("pr-description")).toBeVisible();
+  await page.getByTestId("forge-detail-maximize").click();
+  await expect(page.getByTestId("forge-page-issues")).toBeVisible();
   await page.getByTestId("review-pull-requests").click();
   const rows = page.getByTestId("forge-group-others").getByTestId("forge-row");
   await expect(rows).toHaveCount(2);

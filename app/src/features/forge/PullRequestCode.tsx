@@ -1,6 +1,7 @@
-import { computed, resource, Scroll, signal, View, type KeyEvent, type JSX } from "nsh";
+import { computed, resource, Scroll, signal, View, type KeyEvent, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
+import { nextFrame } from "../../lib/timers";
 import { loadPullRequestDiff, loadPullRequestFilesViewed, pullRequestSetFilesViewed } from "../../store/forge";
 import { settingsIn } from "../../store/session";
 import type { FileViewedState, PullRequestFileView } from "../../store/types";
@@ -18,7 +19,7 @@ import type { PullRequestReview } from "./PullRequestReview";
 import { ReviewThread } from "./ReviewTimeline";
 import { ReviewInput } from "./ReviewFields";
 import { updateReviewDraft } from "./reviewDrafts";
-import { jumpToGuide, type GuideJump } from "./guide/position";
+import { locateGuide, type GuideJump } from "./guide/position";
 
 function commitPatch(file: PullRequestFileView) {
   const name = (prefix: string, path: string) => /["\\\n\t]/.test(path) ? JSON.stringify(`${prefix}/${path}`) : `${prefix}/${path}`;
@@ -39,18 +40,28 @@ function useViewed(props: CodeProps, files: () => DiffFile[], view: () => DiffVi
   const target = computed(() => {
     const key = props.review.activityKey();
     const target = props.review.target();
-    return key && target && props.review.hasReviewData() ? { key, target, head: props.head } : null;
+    return key && props.review.hasReviewData() ? { key, target, head: props.head } : null;
   });
   const data = resource(target, ({ target }) => loadPullRequestFilesViewed(target));
   const local = signal(new Map<string, FileViewedState>());
   const last = signal<string | null>(null);
   const server = computed(() => new Map(data()?.value?.files.map((file) => [file.path, file.state])));
   const state = (path: string) => local().get(path) ?? server().get(path);
-  watch(() => props.head, () => { local.set(new Map()); last.set(null); });
-  watch(scope, () => last.set(null));
+  const revealed = new Set<string>();
+  watch(() => props.head, () => { local.set(new Map()); last.set(null); revealed.clear(); });
+  watch(scope, () => { last.set(null); revealed.clear(); });
+  const reveal = (path: string, range?: DiffLineRange) => {
+    const reader = view();
+    if (!reader) return;
+    revealed.add(path);
+    reader.expandFile(path);
+    if (range) reader.setSelectedLines(range);
+    else reader.scrollToFile(path);
+  };
+  const foldViewed = (path: string) => !revealed.has(path) && state(path) === "viewed";
   watch(computed(() => ({ server: server(), files: files(), reader: view() })), ({ files, reader }) => {
     if (!reader) return;
-    for (const { path } of files) if (state(path) === "viewed") reader.collapseFile(path);
+    for (const { path } of files) if (foldViewed(path)) reader.collapseFile(path);
   });
   const change = task(async (path: string, shift: boolean) => {
     if (!props.review.writable()) return;
@@ -61,8 +72,10 @@ function useViewed(props: CodeProps, files: () => DiffFile[], view: () => DiffVi
     const paths = shift && anchor >= 0 && index >= 0 ? order.slice(Math.min(anchor, index), Math.max(anchor, index) + 1) : [path];
     last.set(path);
     const previous = local();
+    const opened = paths.filter((name) => revealed.has(name));
     local.set(new Map([...previous, ...paths.map((name) => [name, viewing ? "viewed" : "unviewed"] as const)]));
     for (const name of paths) {
+      revealed.delete(name);
       if (viewing) view()?.collapseFile(name);
       else view()?.expandFile(name);
     }
@@ -70,8 +83,9 @@ function useViewed(props: CodeProps, files: () => DiffFile[], view: () => DiffVi
       { files: paths.map((path) => ({ path, viewed: viewing })) }), false);
     if (!ok) {
       local.set(previous);
+      for (const name of opened) revealed.add(name);
       for (const name of paths) {
-        if (state(name) === "viewed") view()?.collapseFile(name);
+        if (foldViewed(name)) view()?.collapseFile(name);
         else view()?.expandFile(name);
       }
     }
@@ -80,7 +94,13 @@ function useViewed(props: CodeProps, files: () => DiffFile[], view: () => DiffVi
   watch(server, (states) => {
     if (local().size && !change.busy()) local.update((saved) => new Map([...saved].filter(([path, state]) => states.get(path) !== state)));
   });
-  return { data, state, change };
+  return { data, state, change, reveal };
+}
+
+function GuideAnchor(props: { pending: boolean }) {
+  let anchor: ViewRef | undefined;
+  watch(() => props.pending, () => nextFrame(() => anchor?.reveal({ vertical: "center", animated: false })));
+  return <View ref={(ref) => { anchor = ref; }} />;
 }
 
 export function PullRequestCode(props: CodeProps) {
@@ -95,7 +115,7 @@ export function PullRequestCode(props: CodeProps) {
   const scoped = resource(computed(() => {
     const target = props.review.target();
     const commit = scope();
-    return target && commit ? { target, commit } : null;
+    return commit ? { target, commit } : null;
   }), async ({ target, commit }, info) => {
     const files: PullRequestFileView[] = [];
     const seen = new Set<string>();
@@ -115,23 +135,34 @@ export function PullRequestCode(props: CodeProps) {
     const value = scoped();
     return value && value.commit === scope() && !scoped.error() ? value.files.map(commitPatch).join("") : "";
   };
-  const chunks = computed(() => patchChunks(scope() ? scopedPatch() : props.patch).filter((chunk) =>
-    !hideTests() || !isTestPath(diffChunkPath(chunk))));
+  const jump = () => scope() ? undefined : props.jump;
+  const chunks = computed(() => patchChunks(scope() ? scopedPatch() : props.patch).filter((chunk) => {
+    if (!hideTests()) return true;
+    const path = diffChunkPath(chunk);
+    return path === jump()?.path || !isTestPath(path);
+  }));
   const patch = computed(() => chunks().join(""));
   const files = resource(computed(() => {
     const reader = view();
     const current = patch();
     return reader && current.startsWith("diff --git ") ? { reader, current } : null;
   }), ({ reader }) => reader.files());
-  const list = () => patch() ? files() ?? [] : [];
-  const located = resource(computed(() => {
-    const reader = view();
-    return reader && props.jump && !scope() ? { reader, current: patch(), jump: props.jump } : null;
-  }), ({ reader, current, jump }) => jumpToGuide(reader, current, jump));
+  const list = () => patch() && !files.loading() && !files.error() ? files() ?? [] : [];
+  const index = computed(() => diffLines(chunks()));
+  const located = computed(() => {
+    const target = jump();
+    return target ? locateGuide(list(), index(), target) : undefined;
+  });
   const viewed = useViewed(props, list, view, scope);
+  const pending = computed(() => viewed.data.state() === "pending" || props.review.activity.state() === "pending");
+  watch(computed(() => {
+    const target = located();
+    return target?.range || !pending() ? target : undefined;
+  }), (target) => {
+    if (target) viewed.reveal(target.path, target.range);
+  });
   const shift = signal(false);
   const modifiers = (event: KeyEvent) => shift.set(event.modifiers.shift);
-  const index = computed(() => diffLines(chunks()));
   const anchor = signal<Anchor | null>(null);
   const body = signal("");
   const select = (range: DiffLineRange | null) => {
@@ -152,6 +183,11 @@ export function PullRequestCode(props: CodeProps) {
       const line = index().index(file, side, source);
       if (line !== undefined) rows.push({ annotation: { id, side, line }, content });
     };
+    const range = located()?.range;
+    if (range) rows.push({
+      annotation: { id: "guide-location", side: range.side, line: range.start },
+      content: () => <GuideAnchor pending={pending()} />,
+    });
     if (!scope()) {
       for (const thread of props.review.activityValue()?.threads ?? []) {
         if (thread.line != null && !thread.outdated) append(thread.path, thread.side === "left" ? "old" : "new", thread.line,
@@ -236,16 +272,22 @@ export function PullRequestCode(props: CodeProps) {
         })}</Txt>
       </If>
     </View>
-    <If when={props.jump && !located.loading() ? props.jump : undefined}>
+    <If when={files.error() && (showFiles() || jump())}>
+      <View class="shrink-0 flex-row items-center gap-1 px-3">
+        <Txt size="small" tone="3">{t("pr.loadFailed")}</Txt>
+        <Button size="small" label={t("forge.retry")} onPress={() => files.refetch()} />
+      </View>
+    </If>
+    <If when={files.loading() || files.error() ? undefined : jump()}>
       {(jump) => <View class="shrink-0 px-4 py-1">
-        <Txt size="small" lines={1} tone={located() && !located.error() ? "2" : "warning"} testID="pr-guide-location">
-          {located() && !located.error() ? [jump().path, jump().range?.start].filter(Boolean).join(":") : t("guide.missing")}
+        <Txt size="small" lines={1} tone={located() ? "2" : "warning"} testID="pr-guide-location">
+          {located() ? [jump().path, jump().range?.start].filter(Boolean).join(":") : t("guide.missing")}
         </Txt>
       </View>}
     </If>
     <View class="min-h-0 min-w-0 flex-1 @[480px]:flex-row">
       <If when={showFiles()}>
-        <DiffFileTree files={list()} leading onPick={(path) => view()?.scrollToFile(path)}
+        <DiffFileTree files={list()} leading onPick={viewed.reveal}
           accessory={(file) => checkbox(file.path)} />
       </If>
       <If when={patch().startsWith("diff --git ")} else={

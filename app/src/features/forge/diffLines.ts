@@ -1,4 +1,5 @@
 import type { DiffLineRange } from "../../ui/PatchView";
+import { diffRows } from "../workbench/selection";
 
 type Side = DiffLineRange["side"];
 type Span = { file: number; first: number; index: number; count: number };
@@ -24,7 +25,12 @@ export function diffLines(chunks: string[]) {
     offset.old += size.old;
     offset.new += size.new;
   }
+  function index(file: number, side: Side, line: number) {
+    const span = spans[side].find((span) => span.file === file && span.first <= line && line < span.first + span.count);
+    return span ? span.index + line - span.first : undefined;
+  }
   return {
+    index,
     range(range: DiffLineRange) {
       const from = position(spans[range.side], range.start);
       const to = position(spans[range.side], range.end);
@@ -32,9 +38,18 @@ export function diffLines(chunks: string[]) {
       if (to.line - from.line !== range.end - range.start) return;
       return { file: to.file, line: to.line, startLine: from.line === to.line ? undefined : from.line };
     },
-    index(file: number, side: Side, line: number) {
-      const span = spans[side].find((span) => span.file === file && span.first <= line && line < span.first + span.count);
-      return span ? span.index + line - span.first : undefined;
+    excerpt(file: number, range: DiffLineRange) {
+      const { side } = range;
+      const chunk = chunks[file];
+      const start = index(file, side, range.start);
+      const end = index(file, side, range.end);
+      if (!chunk || start === undefined || end === undefined || end < start || end - start !== range.end - range.start) return;
+      const marker = side === "new" ? "+" : "-";
+      for (const row of diffRows(chunk)) {
+        const line = row[side];
+        if (line !== null && range.start <= line && line <= range.end && row.text[0] !== marker) return;
+      }
+      return { side, start, end };
     },
   };
 }
