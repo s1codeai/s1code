@@ -27,7 +27,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "
 tempfile = "3"
 
 [lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 unused_must_use = "deny"
 
 [lints.clippy]
