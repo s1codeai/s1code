@@ -3,7 +3,7 @@ import { scopedSettings, settingsOnline, settingsProjectId, settingsTarget } fro
 import { saveProjectAutoPull, updateSettingsIn } from "../../../store/settings";
 import type { DefaultPullRequestMergeMethod } from "../../../store/types";
 import { SettingGroup } from "../../../ui/Setting";
-import { SelectRow, settingText, SwitchRow } from "../rows";
+import { inheritedOption, SelectRow, settingText, SwitchRow } from "../rows";
 
 export const repositoryScope = settingText("settings.repository.scope", { projectScoped: true });
 const autoPull = settingText("settings.autoPull", { projectScoped: true, keywords: ["pull", "fast forward"] });
@@ -34,7 +34,7 @@ function booleanChoice(value: boolean | null | undefined) {
 
 function repositoryChoices(global: boolean) {
   return [
-    { value: "inherit" as const, label: t("settings.autoPullDefault", { state: global ? t("settings.autoPullOn") : t("settings.autoPullOff") }) },
+    inheritedOption("inherit" as const, global ? t("settings.autoPullOn") : t("settings.autoPullOff")),
     { value: "on" as const, label: t("settings.autoPullOn") },
     { value: "off" as const, label: t("settings.autoPullOff") },
   ];
@@ -66,7 +66,7 @@ export function RepositoryDefaults() {
         testID="setting-default-merge-method" disabled={!settingsOnline()}
         value={settingsProjectId() ? override()?.defaultMergeMethod ?? "inherit" : scopedSettings().defaultMergeMethod}
         options={[
-          ...(settingsProjectId() ? [{ value: "inherit" as const, label: t("settings.autoPullDefault", { state: methodLabels[scopedSettings().defaultMergeMethod]() }) }] : []),
+          ...(settingsProjectId() ? [inheritedOption("inherit" as const, methodLabels[scopedSettings().defaultMergeMethod]())] : []),
           ...mergeOptions(),
         ]}
         save={(value) => save({ default_merge_method: wireMethods[value] })} />

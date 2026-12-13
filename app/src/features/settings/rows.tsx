@@ -105,6 +105,10 @@ export function SwitchRow(props: ControlRow & { testID: string; checked: boolean
   );
 }
 
+export function inheritedOption<V extends string>(value: V, inherited: string): SelectOption<V> {
+  return { value, label: t("settings.scope.useDefault"), detail: inherited, short: t("settings.scope.defaultValue", { value: inherited }) };
+}
+
 export function SelectRow<V extends string>(props: ControlRow & { testID: string; value: V; options: SelectOption<V>[]; save: (value: V) => Saving }) {
   return (
     <Row entry={props.entry} description={props.description} status={props.status} effect={props.effect} reset={props.reset}>

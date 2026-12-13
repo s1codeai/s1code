@@ -88,7 +88,7 @@ test("Worktree branch naming preserves each project override across reloads", as
     await prefix.press("Enter");
     await expect(prefix).toHaveValue("Team/");
     await chooseWorkspace();
-    await expect(mode).toContainText("Inherit (Static prefix)");
+    await expect(mode).toContainText("Default · Static prefix");
     await mode.click();
     await id("setting-branch-naming-mode-custom").click();
     await instructions.fill(detail);
@@ -160,8 +160,8 @@ test("repository defaults override and inherit across a reload", async ({ page, 
     await id("setting-remove-agent-credits").click();
     await scope.click();
     await id(`setting-repository-scope-${project.project_id}`).click();
-    await expect(method).toContainText("Use default (Squash and merge)");
-    await expect(credits).toContainText("Use default (On)");
+    await expect(method).toContainText("Default · Squash and merge");
+    await expect(credits).toContainText("Default · On");
     await method.click();
     await id("setting-default-merge-method-lastSelected").click();
     await expect(method).toHaveText("Last selected");
@@ -178,8 +178,8 @@ test("repository defaults override and inherit across a reload", async ({ page, 
     await id("setting-default-merge-method-inherit").click();
     await credits.click();
     await id("setting-project-remove-agent-credits-inherit").click();
-    await expect(method).toContainText("Use default (Squash and merge)");
-    await expect(credits).toContainText("Use default (On)");
+    await expect(method).toContainText("Default · Squash and merge");
+    await expect(credits).toContainText("Default · On");
   } finally {
     for (const projectId of [undefined, project.project_id]) {
       expect((await call(origin, "settings.update", {

@@ -1956,10 +1956,6 @@ settings.branchNaming:
   en: "Worktree branch naming"
   zh-CN: "Worktree 分支命名"
 
-settings.branchNamingInherited:
-  en: "Inherit (%{mode})"
-  zh-CN: "继承（%{mode}）"
-
 settings.branchNamingStatic:
   en: "Static prefix"
   zh-CN: "固定前缀"
@@ -6143,6 +6139,14 @@ settings.scope.unavailable:
 settings.scope.inherit:
   en: "Inherit machine default"
   zh-CN: "继承机器默认"
+
+settings.scope.useDefault:
+  en: "Use default"
+  zh-CN: "使用默认值"
+
+settings.scope.defaultValue:
+  en: "Default · %{value}"
+  zh-CN: "默认 · %{value}"
 
 settings.scope.inherited:
   en: "Machine default · %{value}"
