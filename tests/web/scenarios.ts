@@ -8,3 +8,21 @@ export async function pickScenario(page: Page, model: string, trigger: "new-agen
   await page.keyboard.press("Escape");
   await expect(search).toBeHidden();
 }
+
+export async function startScenario(page: Page, model: string, prompt: string) {
+  await page.goto("/");
+  await page.getByTestId("nav-new").click();
+  await page.getByTestId("new-agent-menu").click();
+  await page.getByTestId("new-agent-fake").click();
+  await page.getByTestId("picker-search").locator("input").fill(model);
+  await pickScenario(page, model);
+  await page.locator("textarea").fill(prompt);
+  await page.getByTestId("new-send").click();
+}
+
+export async function archiveThread(page: Page, title: string) {
+  const row = page.getByTestId("sidebar").getByRole("button", { name: title, exact: true });
+  await row.click({ button: "right" });
+  await page.getByTestId("thread-menu-archive").click();
+  await expect(row).toHaveCount(0);
+}

@@ -1,10 +1,61 @@
-import { Canvas, token, View } from "nsh";
+import { Canvas, signal, token, View } from "nsh";
 import { clamp } from "../lib/collections";
 import { animatedValue, glide } from "./motion";
 
 export type BarTone = "chart1" | "chart2" | "chart3" | "chart4" | "muted" | "buffer" | "free";
 
 export type BarSegment = { key: string; tone: BarTone; share: number };
+
+type Span = { key: string; tone: BarTone; start: number; end: number };
+
+const barHeight = 6;
+const segmentGap = 2;
+const minSegmentWidth = 2;
+const spanWidth = (span: Span) => span.end - span.start;
+
+function mergeShortSpans(spans: Span[]): Span[] {
+  const merged: Span[] = [];
+  let pending: Span | undefined;
+  for (const span of spans) {
+    if (spanWidth(span) < segmentGap + minSegmentWidth) {
+      pending = pending ? { ...pending, tone: "muted", end: span.end } : span;
+      continue;
+    }
+    if (pending && spanWidth(pending) < minSegmentWidth) {
+      merged.push({ ...span, start: pending.start });
+    } else {
+      if (pending) merged.push(pending);
+      merged.push(span);
+    }
+    pending = undefined;
+  }
+  if (pending) {
+    const previous = merged.at(-1);
+    if (previous && spanWidth(pending) < minSegmentWidth) merged[merged.length - 1] = { ...previous, end: pending.end };
+    else merged.push(pending);
+  }
+  return merged;
+}
+
+export function stackedBarGeometry(segments: BarSegment[], width: number) {
+  const used: Span[] = [];
+  const reserved: Span[] = [];
+  let end = 0;
+  for (const { key, tone, share } of segments) {
+    if (share <= 0 || end >= width) continue;
+    const start = end;
+    end = Math.min(width, start + share * width);
+    if (end <= start) continue;
+    const band = tone === "buffer" || tone === "free" ? reserved : used;
+    band.push({ key, tone, start, end });
+  }
+  return [...mergeShortSpans(used), ...mergeShortSpans(reserved)].map((span, index) => {
+    const gap = index === 0 ? 0 : clamp(spanWidth(span) - minSegmentWidth, 0, segmentGap);
+    const x = span.start + gap;
+    const width = span.end - x;
+    return { key: span.key, tone: span.tone, x, width, radius: Math.min(barHeight, width) / 2 };
+  });
+}
 
 function toneClass(tone: BarTone): Record<string, boolean> {
   return {
@@ -23,15 +74,17 @@ export function Swatch(props: { tone: BarTone }) {
 }
 
 export function StackedBar(props: { segments: BarSegment[]; testID?: string }) {
+  const width = signal(0);
   const bar = glide(() => props.segments.map((segment) => `${segment.key}:${segment.share}`).join(" "), undefined, "smooth");
   return (
-    <View ref={bar} testID={props.testID} class="h-1.5 w-full flex-row gap-0.5 overflow-hidden rounded-full bg-surface-3">
-      <Each of={props.segments.filter((segment) => segment.share > 0)} key={(segment) => segment.key}>
+    <View ref={bar} testID={props.testID} class="relative w-full overflow-hidden rounded-full bg-surface-3"
+      style={{ height: barHeight }} onLayout={(event) => width.set(event.bounds.size.width)}>
+      <Each of={stackedBarGeometry(props.segments, width())} key={(segment) => segment.key}>
         {(segment) => (
           <View
-            class="h-full shrink-0 rounded-full"
+            class="absolute top-0 h-full"
             classList={toneClass(segment().tone)}
-            style={{ width: `${Math.max(1.5, segment().share * 100)}%` }}
+            style={{ left: segment().x, width: segment().width, borderRadius: segment().radius }}
           />
         )}
       </Each>

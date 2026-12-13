@@ -1,10 +1,81 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { archiveThread, startScenario } from "./scenarios";
 
 async function horizontalBounds(element: Locator) {
   const box = await element.boundingBox();
   if (!box) throw new Error(`Missing bounds for ${element}`);
   return { left: box.x, center: box.x + box.width / 2, right: box.x + box.width };
 }
+
+test("the reading inset and composer overhang stay aligned across the wide breakpoint", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+  const main = page.getByTestId("main");
+  const composer = page.getByTestId("composer-bar");
+  const conversation = page.getByTestId("conversation");
+  const bubble = conversation.getByTestId(/^bubble-itm_/).first();
+  await expect(bubble).toBeVisible();
+  const insets: number[] = [];
+  for (const width of [899, 900, 901]) {
+    await page.setViewportSize({ width, height: 980 });
+    const sidebarWidth = width < 900 ? 240 : 260;
+    await expect(page.getByTestId("sidebar")).toHaveCSS("width", `${sidebarWidth}px`);
+    await expect(main).toHaveCSS("width", `${width - sidebarWidth - 1}px`);
+    const user = await horizontalBounds(bubble);
+    expect((await horizontalBounds(conversation)).right - user.right).toBe(32);
+    expect((await horizontalBounds(composer)).right - user.right).toBe(13);
+    insets.push((await horizontalBounds(main)).right - user.right);
+  }
+  expect(new Set(insets).size).toBe(1);
+});
+
+test("the usage card stays open in the hover gap and can be pinned", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+  const ring = page.getByTestId("context-ring");
+  const usage = page.getByTestId("usage-tip");
+  await ring.hover();
+  await expect(usage).toBeVisible();
+  const trigger = await ring.boundingBox();
+  const card = await usage.boundingBox();
+  if (!trigger || !card) throw new Error("Missing usage card bounds");
+  const x = trigger.x + trigger.width / 2;
+  const gap = (trigger.y + card.y + card.height) / 2;
+  expect(card.y + card.height).toBeLessThan(trigger.y);
+  await page.clock.install();
+  await page.mouse.move(x, gap);
+  await page.clock.runFor(300);
+  await expect(usage).toBeVisible();
+  await page.getByTestId("usage-card-context").hover();
+  await expect(usage).toBeVisible();
+  await page.mouse.move(4, 4);
+  await expect(usage).toBeHidden();
+  await ring.click();
+  await expect(usage).toBeVisible();
+  await page.mouse.move(4, 4);
+  await expect(usage).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(usage).toBeHidden();
+});
+
+test("the navigation preview aligns with the hovered message tick", async ({ page }) => {
+  await startScenario(page, "tools", "Open a thread for message navigation");
+  await expect(page.getByTestId("worked")).toBeVisible();
+  const prompt = "Check message navigation";
+  await page.getByTestId("composer-input").locator("textarea").fill(prompt);
+  await page.getByTestId("send").click();
+  await expect(page.getByTestId("conversation").getByTestId("worked")).toHaveCount(2);
+  const tick = page.getByTestId("nav-rail").getByRole("button", { name: `Jump to “${prompt}”` });
+  await tick.hover();
+  const preview = page.getByTestId("nav-preview").filter({ hasText: prompt });
+  await expect(preview).toBeVisible();
+  const [box, bar] = await Promise.all([preview.boundingBox(), tick.boundingBox()]);
+  if (!box || !bar) throw new Error("Missing navigation preview bounds");
+  const bottom = page.viewportSize()!.height - 8;
+  expect(Math.round(box.y)).toBe(Math.round(Math.min(bottom - box.height, Math.max(8, bar.y))));
+  await page.mouse.move(4, 4);
+  await archiveThread(page, "Open a thread for message navigation");
+});
 
 for (const width of [1180, 420]) {
   test(`the transcript and composer share their column width and inner axes at ${width}px`, async ({ page }) => {

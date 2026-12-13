@@ -16,8 +16,10 @@ export type CommandPaletteProps = {
   testID?: string;
   listTestID?: string;
   filterable?: boolean;
+  separated?: boolean;
   loading?: boolean;
   anchored?: boolean;
+  maxHeight?: number;
   renderItem: (entry: CommandEntry) => JSX.Element;
   onOpenChange: (open: boolean) => void;
   onQueryChange: (query: string) => void;
@@ -33,12 +35,14 @@ export function CommandPalette(props: CommandPaletteProps) {
         filterable={props.filterable}
         loading={props.loading}
         autoFocus
-        separator={false}
+        separator={props.separated === true}
+        separatorClass="mx-2 my-[5px] h-px bg-line-1"
         placeholder={props.placeholder}
         accessibilityLabel={props.accessibilityLabel}
         searchBarClass="h-11 flex-row items-center gap-2 border-b border-line-1 px-3.5"
         searchClass="flex-1 text-[14px] leading-5 text-fg-1 placeholder:text-fg-4 caret-fg-1"
-        listClass="max-h-[362px] p-[5px]"
+        listClass="p-[5px]"
+        listStyle={{ maxHeight: Math.min(362, Math.max(0, (props.maxHeight ?? Infinity) - 44)) }}
         itemClass="rounded-(--radius-row) px-2 focus:bg-surface-2 disabled:opacity-40"
         groupClass="px-2 pt-2.5 pb-1 text-[12px] leading-[18px] text-fg-3"
         searchPrefix={<Icon name="search" tone="3" />}

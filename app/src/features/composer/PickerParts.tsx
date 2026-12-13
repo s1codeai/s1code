@@ -2,7 +2,7 @@ import { signal, View, type JSX, type ViewRef } from "nsh";
 import { Icon } from "../../ui/Icon";
 import { Kbd } from "../../ui/Kbd";
 import { Pressable } from "../../ui/Pressable";
-import { Tip, type TipProps } from "../../ui/Tip";
+import { ClipText, Tip, type TipProps } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 
 export type RailTileProps = {
@@ -56,6 +56,12 @@ export type PickerRowProps = {
 
 export function PickerRow(props: PickerRowProps) {
   const overAccessory = signal(false);
+  const asked = signal(false);
+  const labelClipped = signal(false);
+  const noteClipped = signal(false);
+  const shown = () => [props.label, ...(props.note ? [props.note] : [])];
+  const weight = () => props.checked ? "medium" : "normal";
+  const ask = (open: boolean) => asked.set(open);
   return (
     <Pressable
       testID={props.testID}
@@ -64,21 +70,20 @@ export function PickerRow(props: PickerRowProps) {
       shape="option"
       selected={props.checked}
       disabled={props.disabled}
-      tooltip={props.tooltip ? <Tip label={props.tooltip.label} detail={props.tooltip.detail} placement="top" suppressed={overAccessory()} /> : undefined}
+      tooltip={props.tooltip
+        ? <Tip label={props.tooltip.label} detail={props.tooltip.detail} placement="top" suppressed={overAccessory()} shown={shown()}
+          clipped={labelClipped() || (props.note !== undefined && noteClipped())} onOpenChange={ask} />
+        : undefined}
       onPress={props.onPress}
     >
       <If when={props.leading}>
         <View class="size-4 shrink-0 items-center justify-center">{props.leading}</View>
       </If>
       <If when={props.inlineCheck} else={
-        <Txt grow lines={1} weight={props.checked ? "medium" : "normal"} tone={props.checked ? "1" : "2"} hoverTone="1">
-          {props.label}
-        </Txt>
+        <ClipText fill text={props.label} probe={asked()} weight={weight()} tone={props.checked ? "1" : "2"} hoverTone="1" onClip={(clipped) => labelClipped.set(clipped)} />
       }>
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-          <Txt lines={1} shrink weight={props.checked ? "medium" : "normal"} tone={props.checked ? "1" : "2"} hoverTone="1">
-            {props.label}
-          </Txt>
+          <ClipText text={props.label} probe={asked()} weight={weight()} tone={props.checked ? "1" : "2"} hoverTone="1" onClip={(clipped) => labelClipped.set(clipped)} />
           <If when={props.checked}>
             <Icon name="check" size={12} tone="1" />
           </If>
@@ -87,7 +92,7 @@ export function PickerRow(props: PickerRowProps) {
       <If when={props.note}>
         {(note) => (
           <View class="max-w-[32%] shrink">
-            <Txt size="small" tone="3" lines={1} shrink>{note()}</Txt>
+            <ClipText text={note()} probe={asked()} size="small" tone="3" onClip={(clipped) => noteClipped.set(clipped)} />
           </View>
         )}
       </If>

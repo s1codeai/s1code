@@ -147,6 +147,18 @@ test("an image staged on the new chat page can be removed, picked again and trav
   await app.waitFor("role:image[picked.png]", { timeout: 15000 });
   await app.waitFor("id:thread-title >> text:Generated Title");
   expect(app.shows(strip)).toBe(false);
+  for (const width of [400, 320]) {
+    await app.setViewport(width, 800);
+    await app.waitFor("role:image[picked.png]");
+    expect(app.layout("id:main")!.width).toBe(width);
+    const image = app.layout("role:image[picked.png]")!;
+    const text = app.layout("text:What does this show?")!;
+    const composer = app.layout("id:composer-bar")!;
+    expect(Math.abs(image.width - Math.min(256, (composer.width - 26) * 0.86))).toBeLessThan(1);
+    expect(image.x).toBeGreaterThanOrEqual(composer.x + 13);
+    expect(image.x + image.width).toBe(composer.x + composer.width - 13);
+    expect(text.y - 8 - image.y - image.height).toBe(4);
+  }
 });
 
 test("a new chat with only an image gets a generated title", async () => {

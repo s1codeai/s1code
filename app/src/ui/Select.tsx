@@ -4,7 +4,15 @@ import { Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
 
-export type SelectOption<V extends string = string> = { value: V; label: string; description?: string; leading?: () => JSX.Element; disabled?: boolean };
+export type SelectOption<V extends string = string> = {
+  value: V;
+  label: string;
+  description?: string;
+  detail?: string;
+  short?: string;
+  leading?: () => JSX.Element;
+  disabled?: boolean;
+};
 
 export type SelectProps<V extends string = string> = {
   value: V;
@@ -39,13 +47,15 @@ function SelectTrigger(props: { text: string; leading?: () => JSX.Element; testI
 
 export function Select<V extends string>(props: SelectProps<V>) {
   const current = () => props.options.find((option) => option.value === props.value) ?? props.options[0];
+  const text = () => current()?.short ?? current()?.label ?? "";
+  const explained = () => props.options.some((option) => option.description !== undefined);
   return (
-    <If when={!props.disabled} else={<SelectTrigger text={current()?.label ?? ""} leading={current()?.leading} testID={props.testID} disabled />}>
+    <If when={!props.disabled} else={<SelectTrigger text={text()} leading={current()?.leading} testID={props.testID} disabled />}>
       <Menu
         label={props.label}
         align="end"
-        width="narrow"
-        trigger={<SelectTrigger text={current()?.label ?? ""} leading={current()?.leading} testID={props.testID} />}
+        width={explained() ? "wide" : "narrow"}
+        trigger={<SelectTrigger text={text()} leading={current()?.leading} testID={props.testID} />}
       >
         <Each of={props.options} key={(option) => option.value}>
           {(option) => (
@@ -56,7 +66,7 @@ export function Select<V extends string>(props: SelectProps<V>) {
               disabled={option().disabled}
               label={option().label}
               leading={option().leading?.()}
-              description={option().description}
+              description={option().description ?? option().detail}
               onSelect={() => {
                 if (option().value !== props.value) props.onChange(option().value);
               }}

@@ -419,6 +419,9 @@ PYTHON
       seed "plain-search-$locale" "Plain search $locale"
       seed "plain-new-$locale" "Plain new $locale"
     done ;;
+  app/Workbench.test.tsx)
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 SEED_GIT=1 seed history "Commit graph fixture"
+    seed sandbox "fix parser" ;;
   *) seed sandbox "fix parser" ;;
 esac
 mkdir -p "$root/app/shots"

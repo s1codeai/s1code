@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { pickScenario } from "./scenarios";
+import { pickScenario, startScenario } from "./scenarios";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`model selection drives real tool results and follow-up scrolling in ${locale}`, async ({ page }, testInfo) => {
@@ -183,17 +183,6 @@ test("an idle root can switch to an installed provider and return to Fake", asyn
   await expect(boundaries).toHaveCount(initialCount);
 });
 
-async function startScenario(page: Page, model: string, prompt: string) {
-  await page.goto("/");
-  await page.getByTestId("nav-new").click();
-  await page.getByTestId("new-agent-menu").click();
-  await page.getByTestId("new-agent-fake").click();
-  await page.getByTestId("picker-search").locator("input").fill(model);
-  await pickScenario(page, model);
-  await page.locator("textarea").fill(prompt);
-  await page.getByTestId("new-send").click();
-}
-
 async function openSegments(page: Page) {
   const folded = page.getByTestId("conversation").locator('[data-testid="trace-segment"][aria-expanded="false"]').filter({ visible: true });
   await expect(folded.first()).toBeVisible();
@@ -265,6 +254,7 @@ test("a subagent group keeps its header in place and opens each child thread", a
   const second = convo.getByRole("link", { name: "Sandbox worktree B, completed" });
   const update = convo.getByText("Received the delegated task update.", { exact: true }).first();
   await expect(update).toBeVisible({ timeout: 20000 });
+  await expect(convo.getByTestId("working")).toHaveCount(0);
   await expandWorked(convo.getByTestId("worked").first());
   await Promise.all([first, second].map(child => expect(child).toBeVisible({ timeout: 15000 })));
   await group.scrollIntoViewIfNeeded();
@@ -322,6 +312,20 @@ test("terminal text opens the app context menu and the floating trigger keeps th
   await expect(page.getByTestId("terminal-copy")).toBeVisible();
   await expect(page.getByTestId("terminal-add-to-chat")).toBeDisabled();
   await page.keyboard.press("Escape");
+  await expect(page.getByTestId("terminal-copy")).toBeHidden();
+
+  const box = await terminal.boundingBox();
+  if (!box) throw new Error("Missing terminal bounds");
+  for (const y of [Math.round(box.height / 2), Math.round(box.height - 8)]) {
+    await terminal.click({ button: "right", position: { x: 32, y } });
+    const copy = page.getByTestId("terminal-copy");
+    await expect(copy).toBeVisible();
+    await expect(page.getByTestId("terminal-clear")).toBeInViewport({ ratio: 1 });
+    const copyBox = await copy.boundingBox();
+    expect(Math.abs(copyBox!.y - (box.y + y))).toBeLessThan(160);
+    await page.keyboard.press("Escape");
+    await expect(copy).toBeHidden();
+  }
 
   await selectTerminalOutput(output);
   const actions = page.getByRole("button", { name: "Selection actions", exact: true });

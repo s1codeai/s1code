@@ -49,7 +49,7 @@ function DiffSwitch(props: { field: SwitchKey; entry: SettingEntry; description:
 function DiffColorSwatches(props: { scheme: DiffColorScheme }) {
   const colors = () => diffColors[props.scheme];
   return (
-    <View class="shrink-0 gap-1" classList={{ "flex-row": props.scheme === "redGreen", "flex-row-reverse": props.scheme === "blueOrange" }}>
+    <View class="w-5 shrink-0 items-center gap-1" classList={{ "flex-row": props.scheme === "redGreen", "flex-row-reverse": props.scheme === "blueOrange" }}>
       <View class={`size-2 rounded-full ${colors().removed.indicator}`} />
       <View class={`size-2 rounded-full ${colors().added.indicator}`} />
     </View>

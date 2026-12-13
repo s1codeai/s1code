@@ -1,6 +1,6 @@
 import { UpdateDialogHost } from "../updates/dialog";
 import { UpdateResults, visibleUpdateRun } from "../updates/SidebarUpdate";
-import { keymap, signal, View } from "nsh";
+import { keymap, signal, View, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { trackSettling } from "./settling";
@@ -63,6 +63,7 @@ import { trackProactivePanels } from "../workbench/proactivePanels";
 import { WaitingBanner } from "../workbench/WaitingBanner";
 import { BackgroundWorkLine } from "../thread/BackgroundWork";
 import { ownInput } from "../../lib/input";
+import { HoverPointer } from "../../ui/InteractiveHoverCard";
 
 const computerOff = () => !localEnvironmentEnabled() && catalogReady() && environments().length === 0;
 
@@ -221,14 +222,20 @@ function WideContent(props: { width: number }) {
 
 function Workspace() {
   const picker = createPickerPanel();
+  const pointer = signal<((point: Point) => void) | null>(null);
   watch(currentThreadId, () => picker.set(null));
   watch(forgePage, () => picker.set(null));
-  return <MainPickerPanel.Provider value={picker}><WorkspaceLayout /></MainPickerPanel.Provider>;
+  return <MainPickerPanel.Provider value={picker}>
+    <HoverPointer.Provider value={pointer}><WorkspaceLayout /></HoverPointer.Provider>
+  </MainPickerPanel.Provider>;
 }
 
 function WorkspaceLayout() {
+  const pointer = HoverPointer();
+  const move = ({ pagePosition }: { pagePosition: Point }) => pointer?.()?.(pagePosition);
   return (
-    <View testID="shell" class="flex-1 flex-row bg-background" {...ownInput}>
+    <View testID="shell" class="flex-1 flex-row bg-background" {...ownInput}
+      onMouseMove={pointer?.() ? move : undefined} onMouseLeave={pointer?.() ? move : undefined}>
       <If when={!isNarrow()} else={<WorkspaceContent />}>
         <LeadingSplit
           testID="sidebar-split"

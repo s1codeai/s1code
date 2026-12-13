@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { reportAsync } from "../../shared/feedback";
 import type { ContextReportView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { MeterBar, StackedBar, Swatch } from "../../ui/ContextBar";
+import { MeterBar, StackedBar, Swatch, type BarSegment } from "../../ui/ContextBar";
 import { Txt } from "../../ui/Txt";
 import { compactReady, compactSupported, compactThread } from "./compact";
 import { contextOf, contextUsage, kindLabel, orderedSlices, sectionOf, toneOf, type ContextTone } from "./context";
@@ -42,10 +42,19 @@ function ContextBreakdown(props: { report: ContextReportView }) {
   const shown = () => used().slice(0, SHOWN_KINDS);
   const rest = () => used().slice(SHOWN_KINDS).reduce((sum, slice) => sum + slice.tokens, 0);
   const free = () => Math.max(0, props.report.window - props.report.used);
-  const segments = () =>
-    orderedSlices(props.report.slices)
-      .filter((slice) => sectionOf(slice.kind) === "used" || (sectionOf(slice.kind) === "reserve" && slice.kind !== "freeSpace"))
-      .map((slice) => ({ key: slice.kind, tone: toneOf(slice.kind), share: slice.tokens / props.report.window }));
+  const segments = (): BarSegment[] => {
+    const measured = used();
+    const { used: usedTokens, window } = props.report;
+    const total = measured.reduce((sum, slice) => sum + slice.tokens, 0);
+    const scale = total > usedTokens ? usedTokens / total : 1;
+    return [
+      ...measured.map((slice) => ({ key: slice.kind, tone: toneOf(slice.kind), share: slice.tokens * scale / window })),
+      { key: "unattributed", tone: "muted", share: Math.max(0, usedTokens - total) / window },
+      ...orderedSlices(props.report.slices).filter((slice) => sectionOf(slice.kind) === "reserve" && slice.kind !== "freeSpace").map((slice) => ({
+        key: slice.kind, tone: toneOf(slice.kind), share: slice.tokens / window,
+      })),
+    ];
+  };
   return (
     <View class="w-full pb-1" testID="context-breakdown">
       <View class="w-full px-2 pb-1.5 pt-1">

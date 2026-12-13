@@ -24,6 +24,7 @@ import { ApprovalDock } from "./ApprovalDock";
 import { ContextRing } from "./ContextRing";
 import { supportedMode } from "./permission";
 import { ComposerBar } from "./ComposerBar";
+import type { PopoverAnchor } from "../../ui/Popover";
 import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
 import { FreshSessionBanner } from "./FreshSessionBanner";
 import { ModelPicker, type PickerPanel } from "./ModelPicker";
@@ -105,7 +106,7 @@ function Dock() {
   );
 }
 
-function ThreadPicker(props: { panel: PickerPanel; lift: () => number }) {
+function ThreadPicker(props: { panel: PickerPanel; anchor: () => PopoverAnchor }) {
   const scope = ThreadScopeContext();
   const thread = () => scope.thread();
   const parent = () => {
@@ -130,7 +131,7 @@ function ThreadPicker(props: { panel: PickerPanel; lift: () => number }) {
   return (
     <ModelPicker
       panel={props.panel}
-      offset={props.lift()}
+      composerAnchor={props.anchor()}
       envId={thread()?.envId ?? ""}
       catalog={agentsIn(thread()?.envId ?? "")}
       testID={scopedTestId(scope, "agent-menu")}
@@ -274,13 +275,13 @@ export function Composer() {
           disabled={!sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable()}
           onSend={send}
           onStop={() => reportAsync(scope.cancelRun())}
-          picker={(panel, lift) => <ThreadPicker panel={panel} lift={lift} />}
+          picker={(panel, anchor) => <ThreadPicker panel={panel} anchor={anchor} />}
           accessory={(lift) => <ContextRing lift={lift} />}
-          statusLeading={
+          statusLeading={(anchor) => (
             <If when={scope.thread()}>
-              {(thread) => <BranchStatus thread={thread()} main={scope === mainScope} testID={id("composer-branch-picker")} />}
+              {(thread) => <BranchStatus thread={thread()} main={scope === mainScope} composerAnchor={anchor()} testID={id("composer-branch-picker")} />}
             </If>
-          }
+          )}
           controlsBelow
           controlsID={id("composer-controls")}
         />

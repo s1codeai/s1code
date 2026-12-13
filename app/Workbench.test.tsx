@@ -1,5 +1,92 @@
 import { expect, open, test, type App } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
+import { stackedBarGeometry, type BarSegment } from "./src/ui/ContextBar";
+
+const geometryTolerance = 1e-8;
+
+test("context bar omits zero shares and fits a tiny share inside its true extent", () => {
+  const segment: BarSegment = { key: "messages", tone: "chart1", share: 0 };
+  expect(stackedBarGeometry([segment], 200)).toEqual([]);
+  const tiny = stackedBarGeometry([{ ...segment, share: 0.001 }], 200);
+  expect(tiny.map(({ x, width, radius }) => ({ x, width, radius }))).toEqual([{ x: 0, width: 0.2, radius: 0.1 }]);
+});
+
+test("context bar subtracts gaps without moving the used or reserved extent", () => {
+  const segments: BarSegment[] = [
+    { key: "messages", tone: "chart1", share: 0.25 },
+    { key: "tools", tone: "chart2", share: 0.065 },
+    { key: "skills", tone: "muted", share: 0.0075 },
+    { key: "memory", tone: "muted", share: 0.0075 },
+    { key: "buffer", tone: "buffer", share: 0.665 },
+  ];
+  const geometry = stackedBarGeometry(segments, 200);
+  expect(geometry.map(({ tone }) => tone)).toEqual(["chart1", "chart2", "muted", "buffer"]);
+  const usedEnd = geometry[2]!.x + geometry[2]!.width;
+  expect(Math.abs(geometry[2]!.width - 2)).toBeLessThan(geometryTolerance);
+  expect(Math.abs(usedEnd - 66)).toBeLessThan(geometryTolerance);
+  expect(Math.abs(geometry[3]!.x - usedEnd - 2)).toBeLessThan(geometryTolerance);
+  expect(Math.abs(geometry[3]!.x + geometry[3]!.width - 199)).toBeLessThan(geometryTolerance);
+});
+
+test("context bar fits many members and retains its final segment at full capacity", () => {
+  const segments: BarSegment[] = Array.from({ length: 100 }, (_, index) => ({
+    key: `member-${index}`, tone: "chart3", share: 0.009,
+  }));
+  segments.push({ key: "buffer", tone: "buffer", share: 0.1 });
+  const geometry = stackedBarGeometry(segments, 200);
+  expect(geometry.length).toBeLessThan(segments.length);
+  expect(geometry.at(-1)?.tone).toBe("buffer");
+  expect(geometry.some(({ width, radius }) => width <= 0 || radius > Math.min(width, 6) / 2)).toBe(false);
+  const end = geometry.at(-1)!;
+  expect(Math.abs(end.x + end.width - 200)).toBeLessThan(geometryTolerance);
+});
+
+for (const [kind, command, field] of [
+  ["issues", "Issues", "forge-assignee"],
+  ["pullRequests", "Pull requests", "forge-author"],
+] as const) {
+  test(`the ${kind} filters align their inputs and stack them in a narrow sheet`, async () => {
+    const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "web", storage: { locale: "en" } });
+    await app.waitFor("id:nav-search", { timeout: 10000 });
+    await app.press("id:nav-search");
+    await app.type("id:search-command", command);
+    const action = `id:search-dialog >> text:${command}`;
+    await app.waitFor(action);
+    await app.press(action);
+    await app.waitFor(`id:forge-page-${kind}`);
+    await app.press("id:forge-filters");
+    await app.waitFor(`id:${field}`);
+    expect(app.layout(`id:${field}`)?.x).toBe(app.layout("id:forge-label")?.x);
+    await app.press("id:forge-filters");
+    await app.waitFor(`id:${field}`, { state: "gone" });
+    await app.setViewport(270, 820);
+    await app.press("id:forge-filters");
+    await app.waitFor("id:forge-state");
+    await app.scroll("id:forge-state", 350);
+    await app.waitFor(`id:${field}`);
+    expect(app.layout(`id:${field}`)!.y).toBeGreaterThan(app.layout(`text:${kind === "issues" ? "Assignees" : "Author"}`)!.y + 12);
+  });
+}
+
+test("the commit card grows downward and omits a subject-only message", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "web", storage: { locale: "en" } });
+  const thread = "id:sidebar >> text:Commit graph fixture";
+  await app.waitFor(thread, { timeout: 10000 });
+  await app.press(thread);
+  await app.waitFor("id:thread-title >> text:Commit graph fixture");
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:launch-history");
+  await app.press("id:launch-history");
+  const row = "id:history-scroll >> text:Seed";
+  await app.waitFor(row, { timeout: 10000 });
+  await app.hover(row);
+  await app.waitFor("id:history-copy-sha");
+  const copy = app.layout("id:history-copy-sha")!;
+  await app.press("id:history-reveal-message");
+  await app.waitFor("id:history-message");
+  expect(app.layout("id:history-copy-sha")?.y).toBe(copy.y);
+  expect(app.shows("id:history-message >> text:Seed")).toBe(false);
+});
 
 test("the narrow layout moves the sidebar into a drawer", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 420, height: 820, storage: {} });
@@ -33,6 +120,24 @@ test("the compact layout keeps a narrower sidebar and the workbench overlays", a
   expect(app.layout("id:workbench")).toEqual(panel);
   await app.press("id:close-workbench");
   await app.waitFor("id:workbench", { state: "gone" });
+});
+
+test("compact file search spans the panel and clearing results restores the tree", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 760, height: 800, storage: {} });
+  await app.waitFor("id:worked", { timeout: 10000 });
+  await app.keyboard.press("mod+shift+f");
+  await app.waitFor("id:file-dir-src");
+  await app.waitFor("id:files-home-search");
+  const panel = app.layout("id:files-panel")!;
+  const search = app.layout("id:files-home-search")!;
+  expect(search.width).toBeGreaterThan(panel.width / 2);
+  expect(search.y + search.height).toBeLessThanOrEqual(app.layout("id:files-tree")!.y);
+  await app.type("id:files-home-search", "parser");
+  await app.waitFor("id:file-hit-src/parser.rs");
+  await app.waitFor("id:files-tree", { state: "gone" });
+  await app.press("id:files-clear-search");
+  await app.waitFor("id:file-dir-src");
+  expect(app.value("id:files-home-search")).toBe("");
 });
 
 test("dragging the sidebar edge resizes it, keeps the width, and moves its window controls along", async () => {
@@ -329,6 +434,10 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:context-ring", { timeout: 10000 });
     await app.press("id:context-ring");
     expect(app.shows("id:details-card")).toBe(false);
+    await app.waitFor("id:usage-card-context");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:usage-card-context", { state: "gone" });
+    await app.hover("id:composer-input");
     await app.hover("id:context-ring");
     await app.waitFor("id:usage-card-context");
     await app.hover("id:usage-card-context");

@@ -66,7 +66,7 @@ function DefaultRow<V extends string>(props: DefaultRowProps<V>) {
   const current = () => projectScoped() ? props.projectValue ?? inherit : props.machineValue;
   const options = (): SelectOption<V | "">[] => {
     const value = current();
-    const inherited: SelectOption<""> = { value: inherit, label: t("settings.scope.inherit"), description: label() };
+    const inherited: SelectOption<""> = { value: inherit, label: t("settings.scope.inherit"), detail: label() };
     const choices = projectScoped() ? [inherited, ...props.options] : props.options;
     return value && !choices.some((option) => option.value === value)
       ? [...choices, { value, label: props.currentLabel?.(value) ?? value, disabled: true }]

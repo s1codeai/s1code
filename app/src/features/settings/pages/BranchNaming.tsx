@@ -6,7 +6,7 @@ import type { BranchNamingMode } from "../../../store/types";
 import { Select } from "../../../ui/Select";
 import { SettingGroup } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
-import { Row, settingText } from "../rows";
+import { inheritedOption, Row, settingText } from "../rows";
 
 export const branchNamingEntry = settingText("settings.branchNaming", {
   aliases: ["settings.branchNamingPrefix", "settings.branchNamingInstructions"],
@@ -38,7 +38,7 @@ export function BranchNaming() {
         <Select<BranchNamingMode | ""> testID="setting-branch-naming-mode" label={branchNamingEntry.label()}
           value={settingsProjectId() ? override()?.mode ?? "" : mode()} disabled={!settingsOnline()}
           options={[
-            ...(settingsProjectId() ? [{ value: "" as const, label: t("settings.branchNamingInherited", { mode: labels[scopedSettings().branchNamingMode]() }) }] : []),
+            ...(settingsProjectId() ? [inheritedOption("" as const, labels[scopedSettings().branchNamingMode]())] : []),
             ...Object.entries(labels).map(([value, label]) => ({ value: value as BranchNamingMode, label: label() })),
           ]}
           onChange={(value) => persist(save({ mode: value || null }))}

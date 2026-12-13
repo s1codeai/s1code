@@ -184,7 +184,21 @@ test("Restoring local branch drift and switching intentionally through the picke
   await expect(page.getByTestId("branch-drift")).toHaveCount(0);
 
   await trigger.click();
-  await page.getByTestId("branch-picker-ref-web-picker-branch").click();
+  await expect(page.getByTestId("branch-picker-refresh")).toBeVisible();
+  const refresh = await page.getByTestId("branch-picker-refresh").boundingBox();
+  const mainRow = await page.getByTestId("branch-picker-ref-main").boundingBox();
+  expect(refresh?.height).toBe(mainRow?.height);
+  expect(refresh!.y).toBeGreaterThanOrEqual(mainRow!.y + mainRow!.height + 11);
+  const refreshText = await page.getByTestId("branch-picker-refresh").getByText("Refresh refs").boundingBox();
+  const branchText = await page.getByTestId("branch-picker-ref-main").getByText("main", { exact: true }).boundingBox();
+  expect(refreshText?.x).toBe(branchText?.x);
+  const picker = page.getByTestId("branch-picker-popover");
+  const composer = page.getByTestId("composer-bar");
+  const branch = page.getByTestId("branch-picker-ref-web-picker-branch");
+  await expect(branch).toBeVisible();
+  const [box, bar] = await Promise.all([picker.boundingBox(), composer.boundingBox()]);
+  expect(Math.round(bar!.y - box!.y - box!.height)).toBeGreaterThanOrEqual(8);
+  await branch.click();
   await expect(trigger).toContainText("web-picker-branch");
   await expect(page.getByTestId("branch-drift")).toHaveCount(0);
   await trigger.click();

@@ -824,7 +824,7 @@ permission.auto:
 
 permission.autoHint:
   en: "The agent's automatic review approves routine actions and asks about risky ones"
-  zh-CN: "由 Agent 的自动审查放行常规操作，有风险的仍会问你"
+  zh-CN: "Agent 审查后放行常规操作，有风险先问你"
 
 permission.fullAccess:
   en: "Full access"
@@ -1963,10 +1963,6 @@ settings.timeRelative:
 settings.branchNaming:
   en: "Worktree branch naming"
   zh-CN: "Worktree 分支命名"
-
-settings.branchNamingInherited:
-  en: "Inherit (%{mode})"
-  zh-CN: "继承（%{mode}）"
 
 settings.branchNamingStatic:
   en: "Static prefix"
@@ -3506,6 +3502,10 @@ files.search:
   en: "Search files"
   zh-CN: "搜索文件"
 
+files.clearSearch:
+  en: "Clear search"
+  zh-CN: "清除搜索"
+
 files.searching:
   en: "Searching…"
   zh-CN: "搜索中…"
@@ -4856,6 +4856,18 @@ sidebar.git.count.closed:
 sidebar.git.more:
   en: "+%{count}"
   zh-CN: "+%{count}"
+sidebar.subagentsWaiting.one:
+  en: "%{count} subagent waiting for approval"
+  zh-CN: "%{count} 个子任务等待审批"
+sidebar.subagentsWaiting.other:
+  en: "%{count} subagents waiting for approval"
+  zh-CN: "%{count} 个子任务等待审批"
+sidebar.subagentsFailed.one:
+  en: "%{count} subagent failed"
+  zh-CN: "%{count} 个子任务失败"
+sidebar.subagentsFailed.other:
+  en: "%{count} subagents failed"
+  zh-CN: "%{count} 个子任务失败"
 sidebar.subagentsRunning.one:
   en: "%{count} subagent running"
   zh-CN: "%{count} 个子任务运行中"
@@ -6247,6 +6259,14 @@ settings.scope.unavailable:
 settings.scope.inherit:
   en: "Inherit machine default"
   zh-CN: "继承机器默认"
+
+settings.scope.useDefault:
+  en: "Use default"
+  zh-CN: "使用默认值"
+
+settings.scope.defaultValue:
+  en: "Default · %{value}"
+  zh-CN: "默认 · %{value}"
 
 settings.scope.inherited:
   en: "Machine default · %{value}"
