@@ -78,6 +78,13 @@ view_from!(PullRequestPanelReview => PanelReviewView { id, author, body, created
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PullRequestPanelView {
+    pub permissions: Option<crate::review::ReviewPermissionsView>,
+    pub author: Option<String>,
+    pub updated_at: Option<String>,
+    pub additions: Option<u32>,
+    pub deletions: Option<u32>,
+    pub changed_files: Option<u32>,
+
     pub title: String,
     pub body: Option<String>,
     pub state: PullRequestState,
@@ -111,6 +118,12 @@ impl From<PullRequestPanel> for PullRequestPanelView {
             version: panel.version,
             checks_complete: panel.checks_complete,
             in_merge_queue: panel.in_merge_queue,
+            permissions: panel.permissions.bridge(),
+            author: panel.snapshot.author.map(|a| a.login),
+            updated_at: panel.snapshot.updated_at,
+            additions: panel.snapshot.additions,
+            deletions: panel.snapshot.deletions,
+            changed_files: panel.snapshot.changed_files,
             title: panel.snapshot.title,
             body: panel.body,
             state: panel.snapshot.state.into(),

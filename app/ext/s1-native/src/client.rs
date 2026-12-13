@@ -1,3 +1,11 @@
+use crate::review::{
+    self, FilesViewedLoad, ForgeCandidatesLoad, ForgeLinkedThreadsLoad, IssueCommentInputView,
+    IssueSetStateView, IssueTimelineLoad, IssueUpdateView, PullRequestActivityLoad,
+    PullRequestCommentView, PullRequestDiffLoad, PullRequestUpdateView, RequestReviewersView,
+    ReviewWriteResult, RunActionView, SetFilesViewedView, SetLabelsView, SetReactionView,
+    SubmitReviewView, ThreadReplyView, ThreadResolutionView,
+};
+use s1_protocol::{ops, review as r};
 use std::num::NonZeroU32;
 
 use nsh_core::file_dialog::OpenDialog;
@@ -1397,6 +1405,239 @@ impl Client {
         key: IssueKeyView,
     ) -> IssueActionResult {
         issues::unlink(&env_id, thread_id, key).await
+    }
+
+    pub async fn forge_pull_request_run_action(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: RunActionView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestRunAction, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_update(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: PullRequestUpdateView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestUpdate, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_comment(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: PullRequestCommentView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestComment, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_submit_review(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: SubmitReviewView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestSubmitReview, _>(
+            target,
+            expected_head_sha,
+            change.try_into(),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_reply_to_thread(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: ThreadReplyView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestReplyToThread, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_set_thread_resolution(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: ThreadResolutionView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestSetThreadResolution, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_set_reaction(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: SetReactionView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestSetReaction, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_request_reviewers(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: RequestReviewersView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestRequestReviewers, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_set_labels(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: SetLabelsView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestSetLabels, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_set_files_viewed(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: SetFilesViewedView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestSetFilesViewed, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_issue_comment(
+        target: ForgeTargetView,
+        change: IssueCommentInputView,
+    ) -> ReviewWriteResult {
+        review::write_issue::<ops::ForgeIssueComment, _>(target, change.into()).await
+    }
+
+    pub async fn forge_issue_update(
+        target: ForgeTargetView,
+        change: IssueUpdateView,
+    ) -> ReviewWriteResult {
+        review::write_issue::<ops::ForgeIssueUpdate, _>(target, change.into()).await
+    }
+
+    pub async fn forge_issue_set_state(
+        target: ForgeTargetView,
+        change: IssueSetStateView,
+    ) -> ReviewWriteResult {
+        review::write_issue::<ops::ForgeIssueSetState, _>(target, change.into()).await
+    }
+
+    pub async fn forge_issue_set_reaction(
+        target: ForgeTargetView,
+        change: SetReactionView,
+    ) -> ReviewWriteResult {
+        review::write_issue::<ops::ForgeIssueSetReaction, _>(target, change.into()).await
+    }
+
+    pub async fn forge_pull_request_reviewer_candidates(
+        target: ForgeTargetView,
+        query: Option<String>,
+    ) -> ForgeCandidatesLoad {
+        review::read::<ops::ForgePullRequestReviewerCandidates, _>(target, |target| {
+            r::CandidatesInput { target, query }
+        })
+        .await
+    }
+
+    pub async fn forge_pull_request_label_candidates(
+        target: ForgeTargetView,
+        query: Option<String>,
+    ) -> ForgeCandidatesLoad {
+        review::read::<ops::ForgePullRequestLabelCandidates, _>(target, |target| {
+            r::CandidatesInput { target, query }
+        })
+        .await
+    }
+
+    pub async fn forge_pull_request_files_viewed(target: ForgeTargetView) -> FilesViewedLoad {
+        review::read::<ops::ForgePullRequestFilesViewed, _>(target, |target| target).await
+    }
+
+    pub async fn forge_pull_request_activity(
+        target: ForgeTargetView,
+        cursor: Option<String>,
+    ) -> PullRequestActivityLoad {
+        review::read::<ops::ForgePullRequestActivity, _>(target, |target| r::ActivityInput {
+            target,
+            cursor,
+        })
+        .await
+    }
+
+    pub async fn forge_pull_request_diff(
+        target: ForgeTargetView,
+        commit: Option<String>,
+        cursor: Option<String>,
+        path: Option<String>,
+    ) -> PullRequestDiffLoad {
+        review::read::<ops::ForgePullRequestDiff, _>(target, |target| r::DiffInput {
+            target,
+            commit,
+            cursor,
+            path,
+        })
+        .await
+    }
+
+    pub async fn forge_pull_request_linked_threads(
+        target: ForgeTargetView,
+    ) -> ForgeLinkedThreadsLoad {
+        review::read::<ops::ForgePullRequestLinkedThreads, _>(target, |target| target).await
+    }
+
+    pub async fn forge_issue_candidates(
+        target: ForgeTargetView,
+        query: Option<String>,
+    ) -> ForgeCandidatesLoad {
+        review::read::<ops::ForgeIssueCandidates, _>(target, |target| r::CandidatesInput {
+            target,
+            query,
+        })
+        .await
+    }
+
+    pub async fn forge_issue_linked_threads(target: ForgeTargetView) -> ForgeLinkedThreadsLoad {
+        review::read::<ops::ForgeIssueLinkedThreads, _>(target, |target| target).await
+    }
+
+    pub async fn forge_issue_timeline(target: ForgeTargetView) -> IssueTimelineLoad {
+        review::read::<ops::ForgeIssueTimeline, _>(target, |target| target).await
     }
 
     pub async fn forge_list(options: ForgeListOptions, more: bool) -> ForgeListView {

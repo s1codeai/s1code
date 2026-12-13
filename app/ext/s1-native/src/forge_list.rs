@@ -144,6 +144,7 @@ pub struct ForgeEntryView {
     pub viewer_review_requested: bool,
     pub group: Option<crate::codes::PullRequestGroup>,
     pub head_sha: Option<String>,
+    pub stack_number: Option<u32>,
     pub head_branch: Option<String>,
     pub base_branch: Option<String>,
     pub review_decision: Option<crate::codes::PullRequestReviewDecision>,
@@ -188,6 +189,7 @@ fn row(
             viewer,
             group,
             viewer_review_requested: pr.requested_viewer,
+            stack_number: pr.stack_number.map(NonZeroU32::get),
             head_sha: pr.head_sha,
             head_branch: Some(pr.snapshot.head_branch),
             base_branch: Some(pr.snapshot.base_branch),
@@ -210,6 +212,7 @@ fn row(
             viewer,
             group,
             viewer_review_requested: false,
+            stack_number: None,
             head_sha: None,
             head_branch: None,
             base_branch: None,
@@ -222,8 +225,16 @@ fn row(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ForgeViewerView {
+    pub env_id: String,
+    pub host: String,
+    pub login: String,
+}
+
 #[derive(Debug, Default, Clone, PartialEq, JsObject)]
 pub struct ForgeListView {
+    pub viewers: Vec<ForgeViewerView>,
     pub project_count: u32,
     pub repositories: Vec<ForgeRepositoryView>,
     pub rows: Vec<ForgeEntryView>,
@@ -299,6 +310,19 @@ pub async fn list(options: ForgeListOptions, more: bool) -> ForgeListView {
             .map(|(env_id, entry)| {
                 let viewers = merged.viewers.get(&env_id);
                 row(env_id, entry, viewers, &order)
+            })
+            .collect(),
+        viewers: merged
+            .viewers
+            .into_iter()
+            .flat_map(|(env_id, logins)| {
+                logins
+                    .into_iter()
+                    .map(move |(host, login)| ForgeViewerView {
+                        env_id: env_id.clone(),
+                        host,
+                        login,
+                    })
             })
             .collect(),
         failures: merged

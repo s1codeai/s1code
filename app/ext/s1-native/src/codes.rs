@@ -1007,3 +1007,65 @@ mirror!(
         Unchanged
     }
 );
+
+use s1_protocol::{pull_request::tools as review_tools, review};
+mirror!(
+    ReviewAction = review::ReviewAction {
+        Merge,
+        EnableAutoMerge,
+        DisableAutoMerge,
+        Ready,
+        Draft,
+        Close,
+        Reopen,
+        DeleteBranch
+    }
+);
+mirror!(
+    ReactionContent = review::ReactionContent {
+        ThumbsUp,
+        ThumbsDown,
+        Laugh,
+        Hooray,
+        Confused,
+        Heart,
+        Rocket,
+        Eyes
+    }
+);
+mirror!(
+    FileViewedState = review::FileViewedState {
+        Unviewed,
+        Viewed,
+        Dismissed
+    }
+);
+mirror!(
+    IssueEventKind = review::IssueEventKind {
+        Closed,
+        Reopened,
+        Labeled,
+        Unlabeled,
+        Assigned,
+        Unassigned,
+        Renamed,
+        Referenced
+    }
+);
+mirror!(ReviewSide = review::ReviewSide { Left, Right });
+mirror!(
+    ReviewCommentKind = review::ReviewCommentKind {
+        IssueComment,
+        Review,
+        ReviewComment
+    }
+);
+mirror!(
+    PullRequestReviewVerdict = review_tools::PullRequestReviewVerdict {
+        Comment,
+        Approve,
+        RequestChanges
+    }
+);
+mirror!(PullRequestUpdateState = review_tools::PullRequestUpdateState { Open, Closed });
+mirror!(ReviewLineSide = review_tools::ReviewLineSide { New, Old });
