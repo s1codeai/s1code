@@ -53,10 +53,8 @@ test("new chat keeps the picker open after a shortcut and accepts input after di
   expect(app.shows("id:picker-search")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitFor("id:picker-search", { state: "gone" });
-  await app.press("id:new-input");
-  await app.keyboard.press("mod+a");
-  await app.type("id:new-input", "after picking");
-  expect(app.value("id:new-input")).toBe("after picking");
+  await app.type("id:new-input", " after picking");
+  expect(app.value("id:new-input")).toBe("Keep the draft visible after picking");
 });
 
 test("browsing another agent never retargets the active model's settings", async () => {
