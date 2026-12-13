@@ -38,6 +38,15 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "review-guide-writer",
+        pattern: r"\bfunction (?:useGuideWriter|guideKey)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/forge/guide/writer.ts"],
+        fix: "use the shared PR guide writer and identity in features/forge/guide/writer.ts",
+    },
+    Home {
         name: "composer-model-picker",
         pattern: r"\b(?:const (?:createPickerPanel|MainPickerPanel)|function ModelPicker)\b",
         scan: APP,

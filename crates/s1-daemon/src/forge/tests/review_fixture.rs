@@ -10,16 +10,30 @@ struct ReviewFixture {
 
 impl ReviewFixture {
     async fn new() -> Self {
+        Self::with_launcher(false).await
+    }
+
+    async fn with_launcher(fake: bool) -> Self {
+        use s1_protocol::model::AgentKind;
+        use s1_provider::{AgentSpec, fake::FakeProvider};
         let temp = tempfile::tempdir().unwrap();
         let (server, address, state) = fixture(temp.path()).await;
+        let registry = AgentRegistry::empty();
+        let launcher = if fake {
+            let registry = registry.with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake"));
+            Launcher::new(registry, fake_path(temp.path()))
+                .with_provider(AgentKind::Fake, Arc::new(FakeProvider::new(Duration::ZERO)))
+        } else {
+            Launcher::new(registry, fake_path(temp.path()))
+        };
         let engine = Engine::new(
             Arc::new(Store::open(&temp.path().join("daemon.db")).unwrap()),
-            Arc::new(Launcher::new(
-                AgentRegistry::empty(),
-                fake_path(temp.path()),
-            )),
+            Arc::new(launcher),
             "review-test",
         );
+        if fake {
+            engine.refresh_agents().await;
+        }
         engine
             .forge()
             .test_transport
@@ -422,4 +436,124 @@ async fn issue_edits_are_scoped_to_issues_and_timeline_reads_reflect_the_state()
             json!([])
         );
     }
+}
+
+impl ReviewFixture {
+    async fn enable_guides(&self) {
+        let settings = self
+            .engine
+            .handle(&Request {
+                id: "enable".into(),
+                op: "settings.update".into(),
+                params: json!({"review_guides_enabled":true}),
+            })
+            .await
+            .unwrap();
+        assert_eq!(settings["review_guides_enabled"], true);
+    }
+}
+
+#[tokio::test]
+async fn review_guide_requires_opt_in_and_a_capable_agent() {
+    let fixture = ReviewFixture::new().await;
+    let generate = || fixture.call("pullRequest.generateReviewGuide", fixture.target(1));
+    assert_eq!(
+        generate().await.unwrap_err().params["reason"],
+        "guides_disabled"
+    );
+    fixture.enable_guides().await;
+    assert_eq!(
+        generate().await.unwrap_err().params["reason"],
+        "no_text_generator"
+    );
+}
+
+#[tokio::test]
+async fn review_guide_runs_in_background_and_reloads_the_pinned_excerpt() {
+    let fixture = ReviewFixture::with_launcher(true).await;
+    fixture.enable_guides().await;
+    let read = || fixture.call("pullRequest.reviewGuide", fixture.target(1));
+    assert!(read().await.unwrap()["guide"].is_null());
+    let mut events = fixture.engine.hub().subscribe_env();
+    let answer = fixture
+        .call("pullRequest.generateReviewGuide", fixture.target(1))
+        .await
+        .unwrap();
+    assert_eq!(answer["run"]["status"], "running");
+    let started = events.recv().await.unwrap().event;
+    assert_eq!(started["type"], "review_guide_changed");
+    assert_eq!(started["run"], answer["run"]);
+    let done = events.recv().await.unwrap().event;
+    assert_eq!(done["run"]["status"], "ready");
+    assert_eq!(done["run"]["target"], fixture.target(1));
+    let loaded = read().await.unwrap();
+    assert_eq!(loaded["guide"]["head_sha"], "a".repeat(40));
+    assert_eq!(loaded["guide"]["agent_id"], "fake");
+    let excerpt = &loaded["guide"]["stops"][0]["excerpts"][0];
+    assert_eq!(excerpt["path"], "src/parser.rs");
+    assert_eq!(excerpt["start"], 1);
+    assert_eq!(excerpt["end"], 1);
+    assert_eq!(excerpt["lines"], json!(["new"]));
+    let snapshot = serde_json::to_value(fixture.engine.env_snapshot(0).await.unwrap()).unwrap();
+    assert_eq!(snapshot["review_guide_runs"][0], done["run"]);
+    let rewrite = fixture
+        .call("pullRequest.generateReviewGuide", fixture.target(1))
+        .await
+        .unwrap();
+    assert_eq!(rewrite["guide"], loaded["guide"]);
+    assert_eq!(
+        events.recv().await.unwrap().event["run"]["status"],
+        "running"
+    );
+    assert_eq!(events.recv().await.unwrap().event["run"]["status"], "ready");
+}
+
+#[tokio::test]
+async fn review_guide_joins_a_running_head_and_keeps_old_guides_after_a_push() {
+    use s1_protocol::review_guide::{GuideRun, ReviewGuide};
+    let fixture = ReviewFixture::with_launcher(true).await;
+    fixture.enable_guides().await;
+    let target = fixture.target(1);
+    let run: GuideRun = serde_json::from_value(json!({
+        "target":target, "head_sha":"a".repeat(40), "started_at":1, "status":"running"
+    }))
+    .unwrap();
+    fixture.engine.review_guides.locked().push(run.clone());
+    let joined = fixture
+        .call("pullRequest.generateReviewGuide", target.clone())
+        .await
+        .unwrap();
+    assert_eq!(joined["run"], json!(run));
+    let guide = ReviewGuide {
+        head_sha: run.head_sha,
+        generated_at: 1,
+        agent_id: "fake".into(),
+        model_id: "fake-text".into(),
+        stops: vec![],
+    };
+    fixture
+        .engine
+        .store()
+        .save_review_guide(&run.target, &guide)
+        .unwrap();
+    let mut state: Value = serde_json::from_slice(&fs::read(&fixture.state).unwrap()).unwrap();
+    state["values"]["pull"]["head"]["sha"] = json!("b".repeat(40));
+    fs::write(&fixture.state, serde_json::to_vec(&state).unwrap()).unwrap();
+    let current = fixture
+        .call("pullRequest.reviewGuide", target.clone())
+        .await
+        .unwrap();
+    assert_eq!(current["current_head_sha"], "b".repeat(40));
+    assert_eq!(current["guide"], json!(guide));
+    let mut events = fixture.engine.hub().subscribe_env();
+    let next = fixture
+        .call("pullRequest.generateReviewGuide", target)
+        .await
+        .unwrap();
+    assert_eq!(next["run"]["head_sha"], "b".repeat(40));
+    assert_eq!(
+        events.recv().await.unwrap().event["run"]["status"],
+        "running"
+    );
+    assert_eq!(events.recv().await.unwrap().event["run"]["status"], "ready");
 }

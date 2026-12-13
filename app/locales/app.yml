@@ -9191,3 +9191,127 @@ forge.crumb:
 pr.branchComparison:
   en: "%{base} ← %{head}"
   zh-CN: "%{base} ← %{head}"
+
+settings.commit.reviewGuides:
+  en: "Review guides"
+  zh-CN: "评审导览"
+settings.commit.reviewGuidesHint:
+  en: "Show the Guide tab on pull requests. Writing a guide sends the diff and settled review comments to the text generation model."
+  zh-CN: "在拉取请求中显示导览标签。撰写导览时会将差异和已解决或过时的评审评论发给文本生成模型。"
+pr.guide:
+  en: "Guide"
+  zh-CN: "导览"
+guide.write:
+  en: "Write guide"
+  zh-CN: "撰写导览"
+guide.rewrite:
+  en: "Rewrite guide"
+  zh-CN: "重写导览"
+guide.retry:
+  en: "Try again"
+  zh-CN: "重试"
+guide.empty:
+  en: "No review guide yet"
+  zh-CN: "还没有评审导览"
+guide.description:
+  en: "Follow the change in reading order, with code excerpts and questions for the reviewer."
+  zh-CN: "按阅读顺序查看改动片段和需要评审者判断的问题。"
+guide.noProvider:
+  en: "No text generation model is available. Enable and sign in to Claude Code or Codex in Settings."
+  zh-CN: "没有可用的文本生成模型。请在设置中启用并登录 Claude Code 或 Codex。"
+guide.writing:
+  en: "Writing a review guide…"
+  zh-CN: "正在撰写评审导览…"
+guide.writingHint:
+  en: "You can leave this page. You’ll be notified when the guide is ready."
+  zh-CN: "可以离开此页面。导览就绪时会通知你。"
+guide.rewriting:
+  en: "Rewriting this guide. You’ll be notified when it’s ready."
+  zh-CN: "正在重写导览。就绪时会通知你。"
+guide.ready:
+  en: "Review guide ready"
+  zh-CN: "评审导览已就绪"
+guide.open:
+  en: "Open guide"
+  zh-CN: "打开导览"
+guide.failed:
+  en: "Could not write a review guide"
+  zh-CN: "未能撰写评审导览"
+guide.failure.read:
+  en: "Could not load the diff or review activity."
+  zh-CN: "无法加载差异或评审动态。"
+guide.failure.generate:
+  en: "Check the text generation model in Source control settings."
+  zh-CN: "请检查源码托管设置中的文本生成模型。"
+guide.failure.invalid:
+  en: "The model returned an invalid guide."
+  zh-CN: "模型返回的导览无效。"
+guide.failure.save:
+  en: "Could not save the guide."
+  zh-CN: "无法保存导览。"
+guide.failure.changed:
+  en: "The head commit changed while the guide was being prepared."
+  zh-CN: "准备导览时最新提交发生了变化。"
+guide.stale:
+  en: "Written before the latest push."
+  zh-CN: "此导览写于最近一次推送之前。"
+guide.stop:
+  en: "Stop %{current} of %{total}"
+  zh-CN: "第 %{current} 站，共 %{total} 站"
+guide.read:
+  en: "%{read} of %{total} read"
+  zh-CN: "已读 %{read} 站，共 %{total} 站"
+guide.next:
+  en: "Next stop"
+  zh-CN: "下一站"
+guide.previous:
+  en: "Previous stop"
+  zh-CN: "上一站"
+guide.tradeoff:
+  en: "A tradeoff to weigh"
+  zh-CN: "需要权衡的取舍"
+guide.contract:
+  en: "A contract to check"
+  zh-CN: "需要核对的契约"
+guide.product:
+  en: "A product decision"
+  zh-CN: "产品决策"
+guide.risk:
+  en: "A risk to assess"
+  zh-CN: "需要评估的风险"
+guide.accessibility:
+  en: "An accessibility decision"
+  zh-CN: "无障碍决策"
+guide.other:
+  en: "Other files"
+  zh-CN: "其他文件"
+guide.files:
+  en: "Files in this stop"
+  zh-CN: "本站文件"
+guide.lookClosely:
+  en: "Look closely"
+  zh-CN: "重点关注"
+guide.notes:
+  en: "Notes on this stop"
+  zh-CN: "本站注解"
+guide.questions:
+  en: "Questions to consider"
+  zh-CN: "值得思考的问题"
+guide.ask:
+  en: "Ask about this stop"
+  zh-CN: "询问本站内容"
+guide.askPrompt:
+  en: "Help me review “%{title}” in %{url}. %{question}"
+  zh-CN: "帮我评审 %{url} 中的「%{title}」。%{question}"
+guide.noFiles:
+  en: "This change has no files to tour."
+  zh-CN: "这次改动没有可导览的文件。"
+guide.inCode:
+  en: "Open %{path} in Code"
+  zh-CN: "在代码中打开 %{path}"
+guide.removed:
+  en: "Removed code"
+  zh-CN: "已删除的代码"
+guide.missing:
+  en: "These lines are no longer in the loaded diff."
+  zh-CN: "当前差异中已找不到这些行。"

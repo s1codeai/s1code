@@ -12,7 +12,7 @@ export type ReviewEntry = {
   row?: ForgeEntryView;
 };
 
-export const requestedPullRequest = signal<{ url: string } | null>(null);
+export const requestedPullRequest = signal<{ url: string; guideTarget?: ForgeTargetView } | null>(null);
 
 export function pullRequestFromUrl(url: string): PullRequestReference | undefined {
   const match = /^https?:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?(?:[?#].*)?$/i.exec(url);

@@ -31,6 +31,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   const requestedCursors: (string | undefined)[] = [];
   let connection: WebSocketRoute | undefined;
   let afterReconnect = false;
+  let guideWritten = false;
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     connection = route;
     const server = route.connectToServer();
@@ -56,6 +57,20 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
           comments: [{ id: "comment-1", author: "reporter", body: "One observation", created_at: timestamp }], comments_truncated: false,
           linked_pull_requests: [{ url: "https://github.com/example/repo/pull/1", title: "Short checks list", state: "open", closes_issue: true }] };
         route.send(JSON.stringify({ id, ok: true, result }));
+      } else if (op === "sourceControl.pullRequest.reviewGuide" || op === "sourceControl.pullRequest.generateReviewGuide") {
+        const head = "a".repeat(40);
+        const target = params;
+        if (op.endsWith("generateReviewGuide")) guideWritten = true;
+        const guide = guideWritten ? {
+          head_sha: head, agent_id: "fake", model_id: "fake-text", generated_at: 100,
+          stops: [
+            { title: "Inspect the last section", summary: "", questions: [], files: [], notes: [],
+              excerpts: [{ path: "large.txt", side: "new", start: 4211, end: 4211, lines: ["large change 4211"], caption: "" }] },
+            { title: "Check the boundary", summary: "", questions: [], files: [], notes: [], excerpts: [] },
+          ],
+        } : null;
+        const run = guideWritten ? null : { target, head_sha: head, status: "failed", started_at: 1, failure: "generation" };
+        route.send(JSON.stringify({ id, ok: true, result: { guide, run, current_head_sha: head, can_generate: true } }));
       } else if (op === "sourceControl.pullRequest.get") {
         const number = params.target.number;
         const checks = Array.from({ length: number === 1 ? 1 : 8 }, (_, index) => ({ name: `Check ${index + 1}`, status: "success" }));
@@ -122,6 +137,30 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await connection?.close({ code: 1001 });
   await expect(detail.getByTestId("pr-title")).toHaveText("Reloaded pull request", { timeout: 15000 });
   await expect(page.getByTestId("review-tab-issues-3")).toBeVisible();
+  const enableGuides = async (enabled: boolean) => {
+    expect((await call(baseURL ?? "", "settings.update", { review_guides_enabled: enabled })).ok).toBe(true);
+  };
+  await expect(detail.getByTestId("pr-tab-guide")).toHaveCount(0);
+  await enableGuides(true);
+  try {
+    await detail.getByTestId("pr-tab-guide").click();
+    await expect(page.getByTestId("forge-page-pullRequests")).not.toBeVisible();
+    await expect(detail.getByTestId("pr-guide-write")).toHaveText("Try again");
+    await detail.getByTestId("pr-guide-write").click();
+    await expect(detail.getByTestId("pr-guide-excerpt")).toContainText("large change 4211");
+    await page.keyboard.press("j");
+    await expect(detail.getByTestId("pr-guide-stop")).toContainText("Check the boundary");
+    await page.keyboard.press("k");
+    await detail.getByTestId("pr-guide-excerpt").click();
+    await expect(detail.getByTestId("pr-guide-location")).toHaveText("large.txt:4211");
+    await expect(detail.getByTestId("pr-changes")).toContainText("large change 4211");
+    await detail.getByTestId("pr-tab-guide").click();
+    await expect(detail.getByTestId("pr-guide-excerpt")).toBeVisible();
+  } finally {
+    await enableGuides(false);
+  }
+  await expect(detail.getByTestId("pr-tab-guide")).toHaveCount(0);
+  await expect(detail.getByTestId("pr-description")).toBeVisible();
 });
 
 test("GitHub pages read daemon workspaces in the browser", async ({ page }) => {

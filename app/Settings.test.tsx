@@ -16,6 +16,8 @@ for (const locale of ["en", "zh-CN"]) {
         expect(app.texts()).toContain(locale === "en" ? "Terminal" : "终端");
       }
       if (page === "source-control") {
+        await app.waitFor("id:setting-review-guides");
+        expect(app.texts()).toContain(locale === "en" ? "Review guides" : "评审导览");
         await app.waitFor("id:settings-source-control-git");
         await app.waitFor("id:settings-source-control-github");
         await app.press("id:settings-source-control-github");

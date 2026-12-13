@@ -11,6 +11,7 @@ use crate::engine::Engine;
 
 mod candidates;
 mod files;
+mod guide;
 pub(super) mod reactions;
 mod timeline;
 

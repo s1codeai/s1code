@@ -211,6 +211,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
   return {
     refresh,
     onMenuClose: () => { if (armed("menu")) confirm.clear(); },
+    askGuide: props.thread.archived ? undefined : useThread,
     primary: () => (
       <>
         <If when={panel()?.state === "merged" || panel()?.state === "closed"} else={

@@ -4,8 +4,8 @@ import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { copyText } from "../../shared/feedback";
 import { DiffCounts } from "../../shared/DiffCounts";
-import { isOnline } from "../../store/session";
-import type { PullRequestPanelLoad, PullRequestPanelTab, PullRequestPanelView } from "../../store/types";
+import { isOnline, settingsIn } from "../../store/session";
+import type { ForgeTargetView, PullRequestPanelLoad, PullRequestPanelTab, PullRequestPanelView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
@@ -13,10 +13,13 @@ import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { openWebLink } from "../thread/open";
 import { pullRequestStatus, sectionOf, selectSection } from "../workbench/pullRequestStatus";
+import { GuideMenuItem, GuideTab } from "./guide/Guide";
+import { useGuideWriter } from "./guide/writer";
+import type { GuideJump } from "./guide/position";
 import { ageOf, PullRequestCode, PullRequestRows } from "./PullRequestContent";
 
 export type PullRequestReader = (section: PullRequestPanelTab, cursor?: string) => Promise<PullRequestPanelLoad>;
-export type PullRequestDetailTab = "summary" | "timeline" | "code";
+export type PullRequestDetailTab = "summary" | "guide" | "timeline" | "code";
 
 export type PullRequestDetailState = {
   panel: () => PullRequestPanelView | undefined;
@@ -35,12 +38,15 @@ export type PullRequestDetailSlots = {
   writeMenu?: (state: PullRequestDetailState) => JSX.Element;
   closingMenu?: (state: PullRequestDetailState) => JSX.Element;
   refresh?: () => void;
+  askGuide?: (message: string) => void;
   onMenuClose?: () => void;
   stack?: (state: PullRequestDetailState) => JSX.Element;
   composer?: (state: PullRequestDetailState) => JSX.Element;
 };
 
 type DetailProps = {
+  target: ForgeTargetView;
+  onMaximize?: () => void;
   envId: string;
   repository: string;
   number: number;
@@ -62,19 +68,22 @@ type DetailProps = {
 
 const tabLabel: Record<PullRequestDetailTab, () => string> = {
   summary: () => t("pr.summary"),
+  guide: () => t("pr.guide"),
   timeline: () => t("pr.timeline"),
   code: () => t("pr.code"),
 };
 
-const detailTabs: PullRequestDetailTab[] = ["summary", "timeline", "code"];
-const detailTab: Record<PullRequestPanelTab, PullRequestDetailTab> = {
+const detailTabs: PullRequestDetailTab[] = ["summary", "guide", "timeline", "code"];
+const detailTab: Record<PullRequestPanelTab | "guide", PullRequestDetailTab> = {
+  guide: "guide",
   description: "summary",
   changes: "code",
   commits: "timeline",
   checks: "timeline",
   reviews: "timeline",
 };
-const sections: Record<PullRequestDetailTab, PullRequestPanelTab> = {
+const sections: Record<PullRequestDetailTab, PullRequestPanelTab | "guide"> = {
+  guide: "guide",
   summary: "description",
   timeline: "checks",
   code: "changes",
@@ -129,7 +138,7 @@ function readMessage(online: boolean, loading: boolean) {
   return loading ? t("pr.loading") : t("pr.loadFailed");
 }
 
-function PullRequestPatch(props: { envId: string; read: PullRequestReader; readKey: string | null; head?: string }) {
+function PullRequestPatch(props: { envId: string; read: PullRequestReader; readKey: string | null; head?: string; jump?: GuideJump }) {
   const data = resource(() => props.readKey, async (_, info) => {
     const result = await props.read("changes");
     const panel = result.panel;
@@ -158,18 +167,29 @@ function PullRequestPatch(props: { envId: string; read: PullRequestReader; readK
         <If when={props.readKey && !data.loading()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
       </View>
     }>
-      {(value) => <PullRequestCode envId={props.envId} patch={value().patch} />}
+      {(value) => <PullRequestCode envId={props.envId} patch={value().patch} jump={props.jump} />}
     </If>
   );
 }
 
 export function PullRequestDetail(props: DetailProps) {
-  const tab = () => detailTab[sectionOf(props.scopeKey)];
+  const guides = () => settingsIn(props.envId).reviewGuidesEnabled;
+  const tabs = computed(() => detailTabs.filter((choice) => choice !== "guide" || guides()));
+  const tab = computed(() => {
+    const requested = detailTab[sectionOf(props.scopeKey)];
+    return requested === "guide" && !guides() ? "summary" : requested;
+  });
+  const jump = signal<GuideJump | undefined>(undefined);
+  const openCode = (location: GuideJump) => {
+    jump.set(location);
+    selectSection(props.scopeKey, "changes");
+  };
   const key = computed(() => isOnline(props.envId) ? props.readKey() : null);
   const data = usePullRequestRead(key, () => props.read("description"));
   const panel = () => data()?.panel ?? undefined;
   const activityRevision = signal(0);
   const readKey = computed(() => key() ? JSON.stringify([key(), activityRevision(), panel()?.headSha]) : null);
+  const writer = useGuideWriter(props, readKey, () => tab() === "guide");
   const pinned = signal<string | null>(null);
   const codeKey = computed(() => key() ? JSON.stringify([props.scopeKey, pinned()]) : null);
   const headChanged = () => Boolean(panel()?.headSha && pinned() && panel()?.headSha !== pinned());
@@ -219,6 +239,7 @@ export function PullRequestDetail(props: DetailProps) {
           <View class="flex-row flex-wrap items-center gap-1 rounded-lg bg-surface-2 px-2 py-1" testID="pr-new-commits">
             <Txt grow shrink size="small">{t("pr.newCommits", { sha: pinned()?.slice(0, 8) ?? "" })}</Txt>
             <Button label={t("pr.loadNewCommits")} size="small" variant="outline" onPress={() => {
+              jump.set(undefined);
               pinned.set(panel()?.headSha ?? null);
               refresh();
             }} />
@@ -243,6 +264,7 @@ export function PullRequestDetail(props: DetailProps) {
               disabled={!key() || data.loading()} onSelect={actions?.refresh ?? refresh} />
             {props.slots.handoffMenu?.(detailState)}
             {actions?.handoffMenu?.(detailState)}
+            <GuideMenuItem writer={writer} />
             {props.slots.writeMenu?.(detailState)}
             {actions?.writeMenu?.(detailState)}
             <MenuSeparator />
@@ -255,9 +277,9 @@ export function PullRequestDetail(props: DetailProps) {
         </View>
       </View>
       <View class="shrink-0 flex-row flex-wrap items-center gap-1 border-b border-line-1 px-3 py-1">
-        <Each of={detailTabs} key={(choice) => choice}>
+        <Each of={tabs()} key={(choice) => choice}>
           {(choice) => <Button size="small" label={tabLabel[choice()]()} testID={`pr-tab-${choice()}`}
-            selected={tab() === choice()} onPress={() => selectSection(props.scopeKey, sections[choice()])} />}
+            selected={tab() === choice()} onPress={() => { jump.set(undefined); selectSection(props.scopeKey, sections[choice()]); }} />}
         </Each>
         <If when={panel()}>
           {(value) => <Txt size="small" tone="3" shrink lines={1} testID="pr-status-summary">{pullRequestStatus(value())}</Txt>}
@@ -265,8 +287,11 @@ export function PullRequestDetail(props: DetailProps) {
       </View>
       {props.slots.stack?.(detailState)}
       {actions?.stack?.(detailState)}
+      <If when={tab() === "guide"}>
+        <GuideTab writer={writer} url={props.url} target={props.target} onOpen={openCode} onAsk={actions?.askGuide} />
+      </If>
       <If when={tab() === "code"} else={
-        <Scroll class="min-h-0 flex-1" contentClass="gap-4 px-4 py-3">
+        <If when={tab() !== "guide"}><Scroll class="min-h-0 flex-1" contentClass="gap-4 px-4 py-3">
           <If when={tab() === "summary"} else={
             <>
               <PullRequestActivity read={props.read} readKey={readKey()} section="commits" />
@@ -295,9 +320,9 @@ export function PullRequestDetail(props: DetailProps) {
             </If>
           </If>
           <PullRequestActivity read={props.read} readKey={readKey()} section="reviews" />
-        </Scroll>
+        </Scroll></If>
       }>
-        <PullRequestPatch envId={props.envId} read={props.read} readKey={codeKey()} head={pinned() ?? undefined} />
+        <PullRequestPatch jump={jump()} envId={props.envId} read={props.read} readKey={codeKey()} head={pinned() ?? undefined} />
       </If>
       {props.slots.composer?.(detailState)}
     </View>

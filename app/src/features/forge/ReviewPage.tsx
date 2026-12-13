@@ -27,11 +27,13 @@ const emptyTabs: Tabs = { entries: [], selected: null };
 export function ReviewPage(props: { kind: ForgeListKind }) {
   const tabs = signal<Tabs>(emptyTabs);
   const collapsed = signal(false);
+  const maximized = signal(false);
   const listRevision = signal(0);
   const repositories = signal<ForgeRepositoryView[] | null>(null);
   const requestLink = signal<{ url: string; title?: string } | null>(null);
   const selected = computed(() => tabs().entries.find((entry) => reviewEntryKey(entry) === tabs().selected));
   const visible = () => collapsed() ? undefined : selected();
+  const expanded = () => maximized() && !!visible();
   const visibleEntries = computed(() => {
     const entry = visible();
     return entry ? [entry] : [];
@@ -123,7 +125,10 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
   watch(requestedPullRequest, (link) => {
     if (!link) return;
     requestedPullRequest.set(null);
-    follow(link.url);
+    if (link.guideTarget) {
+      pick({ kind: "pullRequests", target: link.guideTarget, url: link.url });
+      maximized.set(true);
+    } else follow(link.url);
   });
 
   const toggle = () => {
@@ -167,10 +172,13 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
             }}
           </Each>
         </Scroll>
+        <IconButton icon={maximized() ? "minimize" : "maximize"} testID="forge-detail-maximize"
+          label={maximized() ? t("workbench.restore") : t("workbench.maximize")}
+          onPress={() => maximized.update((value) => !value)} />
         <IconButton icon="close" label={t("common.close")} testID="forge-detail-close" onPress={closeSelected} />
       </View>
       <Each of={visibleEntries()} key={reviewEntryKey}>
-        {(entry) => <ForgeDetail entry={entry()} onPullRequestLink={follow} onChanged={() => listRevision.update((value) => value + 1)} />}
+        {(entry) => <ForgeDetail entry={entry()} onMaximize={() => maximized.set(true)} onPullRequestLink={follow} onChanged={() => listRevision.update((value) => value + 1)} />}
       </Each>
     </View>
   );
@@ -194,18 +202,23 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
         </If>
       </MainTitleBar>
       <View class="min-h-0 min-w-0 flex-1 flex-row">
-        <Each of={[props.kind]} key={(kind) => kind}>
-          {(kind) => <ForgeListPage kind={kind()} selected={selected()} onSelect={pick} onPullRequestLink={follow}
-            revision={listRevision()} onRepositories={receiveRepositories} onRows={(rows) => updateRows(kind(), rows)} />}
-        </Each>
-        <If when={isWide() && visible()} else={
-          <If when={isWide() ? undefined : visible()}>
+        <View class="min-h-0 min-w-0 flex-1" classList={{ hidden: expanded() }}>
+          <Each of={[props.kind]} key={(kind) => kind}>
+            {(kind) => <ForgeListPage kind={kind()} selected={selected()} onSelect={pick} onPullRequestLink={follow}
+              revision={listRevision()} onRepositories={receiveRepositories} onRows={(rows) => updateRows(kind(), rows)} />}
+          </Each>
+        </View>
+        <If when={(isWide() || expanded()) && visible()} else={
+          <If when={isWide() || expanded() ? undefined : visible()}>
             {(entry) => <Sheet open label={entry().title ?? entry().url} onOpenChange={(open) => { if (!open) collapsed.set(true); }}>
               <View class="h-[500px] min-h-0">{detail()}</View>
             </Sheet>}
           </If>
         }>
-          <View class="h-full w-[48%] min-w-[320px] max-w-[720px] shrink-0 border-l border-line-1">{detail()}</View>
+          <View class="h-full min-w-0" classList={{
+            "flex-1": expanded(),
+            "w-[48%] min-w-[320px] max-w-[720px] shrink-0 border-l border-line-1": !expanded(),
+          }}>{detail()}</View>
         </If>
       </View>
     </View>

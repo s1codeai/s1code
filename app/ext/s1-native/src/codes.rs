@@ -1008,7 +1008,32 @@ mirror!(
     }
 );
 
-use s1_protocol::{pull_request::tools as review_tools, review};
+use s1_protocol::{pull_request::tools as review_tools, review, review_guide};
+mirror!(
+    GuideStatus = review_guide::GuideStatus {
+        Running,
+        Ready,
+        Failed
+    }
+);
+mirror!(
+    GuideFailure = review_guide::GuideFailure {
+        ReadChange,
+        HeadChanged,
+        Generation,
+        InvalidGuide,
+        Save
+    }
+);
+mirror!(
+    GuideAttentionKind = review_guide::GuideAttentionKind {
+        Tradeoff,
+        Contract,
+        Product,
+        Risk,
+        Accessibility
+    }
+);
 mirror!(
     ReviewAction = review::ReviewAction {
         Merge,

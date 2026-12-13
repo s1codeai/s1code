@@ -23,12 +23,13 @@ export function loadPanel(props: Target, tab: () => PullRequestPanelTab, cursor:
 }
 
 export function PullRequestPanel(props: Target) {
-  const linked = useLinkedForgeThreads(() => "pullRequests", () => ({
+  const target = () => ({
     envId: props.thread.envId, projectId: props.thread.projectId, host: props.pr.host,
     repository: props.pr.repository, number: props.pr.number,
-  }));
+  });
+  const linked = useLinkedForgeThreads(() => "pullRequests", target);
   return (
-    <PullRequestDetail envId={props.thread.envId} repository={props.pr.repository} number={props.pr.number} url={props.pr.url}
+    <PullRequestDetail target={target()} envId={props.thread.envId} repository={props.pr.repository} number={props.pr.number} url={props.pr.url}
       title={props.pr.title ?? undefined} scopeKey={pullRequestKey(props.thread, props.pr)}
       readKey={() => readKey(props)} read={(section, cursor) => loadPullRequestPanel(props.thread, props.pr, section, cursor ?? null)}
       slots={{ actions: () => <LinkedThreadsButton count={linked().length} url={props.pr.url} /> }}

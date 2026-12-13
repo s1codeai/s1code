@@ -16,6 +16,7 @@ mod onboarding;
 mod pr_panel;
 mod pr_thread;
 mod review;
+mod review_guide;
 mod rpc;
 mod source_control;
 mod state;

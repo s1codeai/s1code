@@ -802,6 +802,8 @@ pub struct Settings {
     pub source_control_writer_model_selection: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_generation_model_selection: Option<ModelSelection>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_guides_enabled: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub add_project_base_directory: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1008,6 +1010,8 @@ pub struct SettingsUpdateParams {
     )]
     pub text_generation_model_selection: Option<Option<ModelSelection>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_guides_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub add_project_base_directory: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ghq_clone_layout: Option<bool>,
@@ -1045,6 +1049,18 @@ mod tests {
         .apply(&mut agent);
         assert!(agent.more_models.is_empty());
         assert_eq!(agent.hidden_models, ["new"]);
+    }
+
+    #[test]
+    fn review_guides_are_opt_in_and_can_be_turned_off() {
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!old.review_guides_enabled);
+        for enabled in [true, false] {
+            let patch: SettingsUpdateParams =
+                serde_json::from_value(serde_json::json!({"review_guides_enabled":enabled}))
+                    .unwrap();
+            assert_eq!(patch.review_guides_enabled, Some(enabled));
+        }
     }
 
     #[test]

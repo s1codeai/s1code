@@ -66,6 +66,7 @@ function sameRepository(thread: NonNullable<ReturnType<typeof currentThread>>, t
 
 export function ForgeDetail(props: {
   entry: ReviewEntry;
+  onMaximize: () => void;
   onPullRequestLink: (url: string, title: string, context: ForgeTargetView) => void;
   onChanged: () => void;
 }) {
@@ -114,7 +115,7 @@ export function ForgeDetail(props: {
   );
 
   const pullRequest = (target?: ReturnType<typeof editablePR>) => (
-    <PullRequestDetail envId={props.entry.target.envId} repository={props.entry.target.repository} number={props.entry.target.number}
+    <PullRequestDetail target={props.entry.target} onMaximize={props.onMaximize} envId={props.entry.target.envId} repository={props.entry.target.repository} number={props.entry.target.number}
       url={props.entry.url} title={props.entry.title} author={props.entry.row?.author ?? undefined}
       updatedAt={props.entry.row?.updatedAt ?? undefined} additions={props.entry.row?.additions ?? undefined}
       deletions={props.entry.row?.deletions ?? undefined} labels={props.entry.row?.labels} scopeKey={reviewEntryKey(props.entry)}

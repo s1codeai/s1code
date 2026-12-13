@@ -65,11 +65,12 @@ export function pullRequestReasons(panel: PullRequestPanelView) {
   return panel.reasons.map((reason) => labels[reason]().label).join(" · ");
 }
 
-const sections = signal(new Map<string, PullRequestPanelTab>());
+type Section = PullRequestPanelTab | "guide";
+const sections = signal(new Map<string, Section>());
 export const pullRequestKey = (thread: ThreadRef, pr: PullRequestView) => JSON.stringify([threadKey(thread), pr.url]);
 export const sectionOf = (key: string) => sections().get(key) ?? "description";
 
-export function selectSection(key: string, tab: PullRequestPanelTab) {
+export function selectSection(key: string, tab: Section) {
   sections.update((saved) => {
     const next = new Map(saved);
     next.delete(key);
