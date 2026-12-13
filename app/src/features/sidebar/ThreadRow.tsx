@@ -194,7 +194,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       tone={props.thread.archived || child() ? "3" : "2"}
       selected={selected()}
       leading={
-        <View class="w-4 shrink-0 items-center">
+        <View class="w-[18px] shrink-0 items-center">
           <If when={!child()} else={<ChildMark thread={props.thread} />}>
             <StatusGlyph plan={shownPlan()} state={state()} identity={threadKey(props.thread)} testID={`glyph-${props.thread.threadId}`} />
           </If>

@@ -29,7 +29,6 @@ import { currentThread, preferredGroupProject } from "../../store/selection";
 import { saveProjectAutoPull } from "../../store/settings";
 import { setProjectAgent } from "../../store/threads";
 import type { ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
-import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
@@ -129,8 +128,8 @@ function WorkspaceMenu(props: { project: ProjectView; inGroup?: boolean }) {
 
 function EmptyRow(props: { label: string; indent?: boolean }) {
   return (
-    <View class="h-8 justify-center" classList={{ "pl-8 pr-2": props.indent === true, "px-2": props.indent !== true }}>
-      <Txt tone="4" lines={1}>
+    <View class="h-8 justify-center" classList={{ "pl-9 pr-2": props.indent === true, "px-2": props.indent !== true }}>
+      <Txt size="nav" tone="4" lines={1}>
         {props.label}
       </Txt>
     </View>
@@ -148,7 +147,7 @@ function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; showM
   const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
   return (
     <If when={kept().length > 0} else={<EmptyRow label={t("sidebar.noChats")} indent={props.indent} />}>
-      <View ref={flow} class="w-full gap-1" onLayout={rowsMayMove}>
+      <View ref={flow} class="w-full gap-0.5" onLayout={rowsMayMove}>
         <Each of={kept()} key={(entry) => threadKey(entry.item)}>
           {(entry) => (
             <ThreadRow
@@ -166,7 +165,7 @@ function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; showM
         <ListItem
           testID={`workspace-more-${props.id}`}
           label={preview().hidden > 0 ? t("sidebar.showMore", { count: preview().hidden }) : t("sidebar.less")}
-          leading={<View classList={{ "rotate-180": preview().hidden === 0 }}><Icon name="chevron-down" tone="3" /></View>}
+          indent
           tone="3"
           onPress={() => expanded.update((current) => toggled(current, props.id))}
         />
@@ -318,7 +317,7 @@ function Workspace(props: { group: ProjectGroupView }) {
         open={open()}
         animate={groupToggle() === props.group.key}
         class="-mx-1"
-        content={<View class="w-full gap-1 px-1 pt-1"><Threads id={props.group.key} all={all()} showMachine={spansMachines()} indent /></View>}
+        content={<View class="w-full gap-0.5 px-1 pb-2.5 pt-0.5"><Threads id={props.group.key} all={all()} showMachine={spansMachines()} indent /></View>}
       />
     </View>
   );
@@ -348,7 +347,7 @@ export function ChatsSection() {
             />
           ) : undefined}
         />
-        <Reveal open={chatsOpen()} animate class="-mx-1" content={<View class="w-full gap-1 px-1 pt-1"><Threads id={NO_WORKSPACE} all={all()} /></View>} />
+        <Reveal open={chatsOpen()} animate class="-mx-1" content={<View class="w-full gap-0.5 px-1 pt-0.5"><Threads id={NO_WORKSPACE} all={all()} /></View>} />
       </View>
     </If>
   );
@@ -361,7 +360,7 @@ function FlatList() {
   const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
   return (
     <If when={kept().length > 0} else={<EmptyRow label={t("sidebar.noChats")} />}>
-      <View ref={flow} class="w-full gap-1" onLayout={rowsMayMove}>
+      <View ref={flow} class="w-full gap-0.5" onLayout={rowsMayMove}>
         <Each of={kept()} key={(entry) => threadKey(entry.item)}>
           {(entry) => (
             <ThreadRow
@@ -402,9 +401,9 @@ export function WorkspaceSection() {
           </>
         }
       />
-      <Reveal open={sectionOpen()} animate class="-mx-1" content={<View class="w-full gap-1 px-1 pt-1">
+      <Reveal open={sectionOpen()} animate class="-mx-1" content={<View class="w-full gap-0.5 px-1 pt-0.5">
         <If when={workspaces().length > 0} else={
-          <View class="gap-1">
+          <View class="gap-0.5">
             <EmptyRow label={t("sidebar.noWorkspaces")} />
             <If when={isLive()}>
               <ListItem testID="empty-add-project" icon="workspace-add" label={t("new.addProject")} onPress={openAddProject} />
@@ -412,7 +411,7 @@ export function WorkspaceSection() {
           </View>
         }>
           <If when={sidebarView().grouping === "workspace"} else={<FlatList />}>
-            <View ref={groupsFlow} class="gap-2">
+            <View ref={groupsFlow} class="gap-0.5">
               <Each of={projectGroups()} key={(group) => group.key}>
                 {(group) => <Workspace group={group()} />}
               </Each>

@@ -8,7 +8,7 @@ import { worktreeDiskPressures } from "../../store/worktrees";
 import { environmentName } from "../../shared/names";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
-import { ListItem } from "../../ui/ListItem";
+import { ListItem, NavRows } from "../../ui/ListItem";
 import { Tip } from "../../ui/Tip";
 import { openSearch } from "../search/SearchPalette";
 import { SidebarHeader } from "../shell/Chrome";
@@ -37,7 +37,7 @@ function Pinned() {
       <View class="gap-1" onLayout={rowsMayMove}>
         <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
         <If when={pinnedOpen()}>
-          <View ref={flow} class="w-full gap-1" onLayout={rowsMayMove}>
+          <View ref={flow} class="w-full gap-0.5" onLayout={rowsMayMove}>
             <Each of={kept()} key={(entry) => threadKey(entry.item)}>
               {(entry) => <ThreadRow thread={entry().item} leaving={entry().leaving} arriving={entry().arriving} />}
             </Each>
@@ -55,59 +55,61 @@ export function Sidebar() {
     if (current) markSeen(current);
   });
   return (
-    <View testID="sidebar" class="h-full w-full flex-col bg-sidebar px-2 pb-3">
-      <SidebarHeader />
-      <View class="gap-0.5 pt-2">
-        <ListItem
-          testID="nav-new"
-          icon="new-chat"
-          label={t("nav.newChat")}
-          selected={currentThreadId() === null}
-          disabled={source() === "pending"}
-          hint={<Kbd keys={shortcuts.newChat} />}
-          onPress={() => newChat()}
-        />
-        <ListItem
-          testID="nav-search"
-          icon="search"
-          label={t("nav.search")}
-          hint={<Kbd keys={shortcuts.search} />}
-          onPress={() => {
-            setDrawerOpen(false);
-            openSearch();
-          }}
-        />
-      </View>
-      <Each of={worktreeDiskPressures().filter(({ envId }) => isOnline(envId))} key={({ envId }) => envId}>
-        {(entry) => <ListItem testID={entry().envId === LOCAL ? "sidebar-low-disk" : `sidebar-low-disk-${entry().envId}`} icon="alert-circle"
-          label={entry().envId === LOCAL
-            ? t("sidebar.lowDisk", { free: storageSize(entry().pressure.freeBytes) })
-            : t("sidebar.lowDiskOn", { free: storageSize(entry().pressure.freeBytes), env: environmentName(environmentOf(entry().envId), entry().envId) })}
-          onPress={() => {
-            setDrawerOpen(false);
-            openWorktreeSettings(entry().envId);
-          }} />}
-      </Each>
-      <Scroll class="min-h-0 flex-1" contentClass="pt-4 pb-2">
-        <View ref={setListOrigin} class="w-full gap-4">
-          <Pinned />
-          <WorkspaceSection />
-          <ChatsSection />
+    <NavRows.Provider value={true}>
+      <View testID="sidebar" class="h-full w-full flex-col bg-sidebar px-2 pb-3">
+        <SidebarHeader />
+        <View class="gap-0.5 pt-2">
+          <ListItem
+            testID="nav-new"
+            icon="new-chat"
+            label={t("nav.newChat")}
+            selected={currentThreadId() === null}
+            disabled={source() === "pending"}
+            hint={<Kbd keys={shortcuts.newChat} />}
+            onPress={() => newChat()}
+          />
+          <ListItem
+            testID="nav-search"
+            icon="search"
+            label={t("nav.search")}
+            hint={<Kbd keys={shortcuts.search} />}
+            onPress={() => {
+              setDrawerOpen(false);
+              openSearch();
+            }}
+          />
         </View>
-      </Scroll>
-      <View class="min-h-7 flex-row items-center justify-between">
-        <IconButton
-          testID="nav-settings"
-          icon="settings"
-          label={t("nav.settings")}
-          tooltip={<Tip label={t("nav.settings")} shortcut={shortcuts.settings} placement="top" />}
-          onPress={() => {
-            setDrawerOpen(false);
-            setSettingsOpen(true);
-          }}
-        />
-        <SidebarUpdate closeDrawer={() => setDrawerOpen(false)} />
+        <Each of={worktreeDiskPressures().filter(({ envId }) => isOnline(envId))} key={({ envId }) => envId}>
+          {(entry) => <ListItem testID={entry().envId === LOCAL ? "sidebar-low-disk" : `sidebar-low-disk-${entry().envId}`} icon="alert-circle"
+            label={entry().envId === LOCAL
+              ? t("sidebar.lowDisk", { free: storageSize(entry().pressure.freeBytes) })
+              : t("sidebar.lowDiskOn", { free: storageSize(entry().pressure.freeBytes), env: environmentName(environmentOf(entry().envId), entry().envId) })}
+            onPress={() => {
+              setDrawerOpen(false);
+              openWorktreeSettings(entry().envId);
+            }} />}
+        </Each>
+        <Scroll class="min-h-0 flex-1" contentClass="pt-4 pb-2">
+          <View ref={setListOrigin} class="w-full gap-4">
+            <Pinned />
+            <WorkspaceSection />
+            <ChatsSection />
+          </View>
+        </Scroll>
+        <View class="min-h-7 flex-row items-center justify-between">
+          <IconButton
+            testID="nav-settings"
+            icon="settings"
+            label={t("nav.settings")}
+            tooltip={<Tip label={t("nav.settings")} shortcut={shortcuts.settings} placement="top" />}
+            onPress={() => {
+              setDrawerOpen(false);
+              setSettingsOpen(true);
+            }}
+          />
+          <SidebarUpdate closeDrawer={() => setDrawerOpen(false)} />
+        </View>
       </View>
-    </View>
+    </NavRows.Provider>
   );
 }

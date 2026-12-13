@@ -1,7 +1,7 @@
 import { reduceMotion, Text, token, type JSX } from "nsh";
 import { classes, textTone, type Tone } from "./styles";
 
-export type TxtSize = "ui" | "small" | "kbd" | "step" | "code" | "title" | "heading" | "hero" | "stat" | "display";
+export type TxtSize = "ui" | "nav" | "small" | "kbd" | "step" | "code" | "title" | "heading" | "hero" | "stat" | "display";
 
 export type TxtProps = {
   children?: JSX.Element;
@@ -25,6 +25,7 @@ export const breath = { animationName: "pulse", animationDuration: 2400, animati
 
 const sizes: Record<TxtSize, string> = {
   ui: "text-[13px] leading-[18px]",
+  nav: "text-[14px] leading-5",
   small: "text-[12px] leading-[18px]",
   kbd: "text-[11px] leading-4",
   step: "leading-[22px] text-[14px]",
