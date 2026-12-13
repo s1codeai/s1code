@@ -1,5 +1,41 @@
 import { expect, open, test, type App } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
+import { stackedBarGeometry, type BarSegment } from "./src/ui/ContextBar";
+
+test("context bar omits zero shares and fits a tiny share inside its true extent", () => {
+  const segment: BarSegment = { key: "messages", tone: "chart1", share: 0 };
+  expect(stackedBarGeometry([segment], 200)).toEqual([]);
+  const tiny = stackedBarGeometry([{ ...segment, share: 0.001 }], 200);
+  expect(tiny.map(({ x, width, radius }) => ({ x, width, radius }))).toEqual([{ x: 0, width: 0.2, radius: 0.1 }]);
+});
+
+test("context bar subtracts gaps without moving the used or reserved extent", () => {
+  const segments: BarSegment[] = [
+    { key: "messages", tone: "chart1", share: 0.25 },
+    { key: "tools", tone: "chart2", share: 0.06 },
+    { key: "skills", tone: "muted", share: 0.0075 },
+    { key: "memory", tone: "muted", share: 0.0125 },
+    { key: "buffer", tone: "buffer", share: 0.665 },
+  ];
+  const geometry = stackedBarGeometry(segments, 200);
+  expect(geometry.map(({ tone }) => tone)).toEqual(["chart1", "chart2", "muted", "buffer"]);
+  expect(geometry[2]!.x + geometry[2]!.width).toBeCloseTo(66, 8);
+  expect(geometry[3]!.x - (geometry[2]!.x + geometry[2]!.width)).toBeCloseTo(2, 8);
+  expect(geometry[3]!.x + geometry[3]!.width).toBeCloseTo(199, 8);
+});
+
+test("context bar fits many members and retains its final segment at full capacity", () => {
+  const segments: BarSegment[] = Array.from({ length: 100 }, (_, index) => ({
+    key: `member-${index}`, tone: "chart3", share: 0.009,
+  }));
+  segments.push({ key: "buffer", tone: "buffer", share: 0.1 });
+  const geometry = stackedBarGeometry(segments, 200);
+  expect(geometry.length).toBeLessThan(segments.length);
+  expect(geometry.at(-1)?.tone).toBe("buffer");
+  expect(geometry.some(({ width, radius }) => width <= 0 || radius > Math.min(width, 6) / 2)).toBe(false);
+  const end = geometry.at(-1)!;
+  expect(end.x + end.width).toBeCloseTo(200, 8);
+});
 
 test("the narrow layout moves the sidebar into a drawer", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 420, height: 820, storage: {} });

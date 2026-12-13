@@ -6,7 +6,7 @@ import { agentOf } from "../../store/session";
 import { agentSettings, saveAgentSettings } from "../../store/settings";
 import type { ThreadView, ContextReportView, ContextSliceView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { MeterBar, StackedBar, Swatch } from "../../ui/ContextBar";
+import { MeterBar, StackedBar, Swatch, type BarSegment } from "../../ui/ContextBar";
 import { Pressable } from "../../ui/Pressable";
 import { Switch } from "../../ui/Switch";
 import { Tip } from "../../ui/Tip";
@@ -83,12 +83,19 @@ function DetailList(props: { label: string; count: number; testID: string; items
 function ContextBreakdown(props: { report: ContextReportView }) {
   const slices = () => orderedSlices(props.report.slices);
   const section = (name: ContextSection) => slices().filter((slice) => sectionOf(slice.kind) === name);
-  const segments = () =>
-    [...section("used"), ...section("reserve").filter((slice) => slice.kind !== "freeSpace")].map((slice) => ({
-      key: slice.kind,
-      tone: toneOf(slice.kind),
-      share: slice.tokens / props.report.window,
-    }));
+  const segments = (): BarSegment[] => {
+    const { used, window } = props.report;
+    const measured = section("used");
+    const total = measured.reduce((sum, slice) => sum + slice.tokens, 0);
+    const scale = total > used ? used / total : 1;
+    return [
+      ...measured.map((slice) => ({ key: slice.kind, tone: toneOf(slice.kind), share: slice.tokens * scale / window })),
+      { key: "unattributed", tone: "muted", share: Math.max(0, used - total) / window },
+      ...section("reserve").filter((slice) => slice.kind !== "freeSpace").map((slice) => ({
+        key: slice.kind, tone: toneOf(slice.kind), share: slice.tokens / window,
+      })),
+    ];
+  };
   return (
     <View class="w-full pb-1" testID="context-breakdown">
       <View class="w-full flex-row items-center gap-2 px-2.5 pb-2 pt-0.5">
