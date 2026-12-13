@@ -1,6 +1,9 @@
 import { computed, resource, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import { task } from "../../lib/reactive";
+import { task, watch } from "../../lib/reactive";
+import { pending } from "../../lib/timers";
+import { showToast } from "../../ui/Toast";
+import { repairPullRequest, type Repair } from "./handoff";
 import { askConfirm } from "../../shared/confirm";
 import { loadPullRequestActivity, loadPullRequestLabelCandidates, loadPullRequestReviewerCandidates, pullRequestComment,
   pullRequestRequestReviewers, pullRequestRunAction, pullRequestSetLabels, pullRequestSetReaction,
@@ -36,6 +39,19 @@ const actionLabels: Record<Action, () => string> = {
   ready: () => t("pr.readyForReview"), draft: () => t("review.convertToDraft"), close: () => t("review.closePullRequest"),
   reopen: () => t("review.reopen"), deleteBranch: () => t("review.deleteBranch"),
 };
+const busyLabel: Record<Action, () => string> = {
+  merge: () => t("review.merging"), ready: () => t("review.markingReady"), close: () => t("review.closing"),
+  draft: () => t("review.drafting"), reopen: () => t("review.reopening"), deleteBranch: () => t("review.deleting"),
+  enableAutoMerge: () => t("review.enablingAuto"), disableAutoMerge: () => t("review.disablingAuto"),
+};
+const confirmed: Record<Action, (panel: PullRequestPanelView) => boolean> = {
+  merge: (panel) => panel.state === "merged" || panel.inMergeQueue === true,
+  ready: (panel) => !panel.isDraft, draft: (panel) => panel.isDraft,
+  close: (panel) => panel.state === "closed", reopen: (panel) => panel.state === "open",
+  deleteBranch: (panel) => panel.permissions?.canDeleteBranch === false,
+  enableAutoMerge: (panel) => Boolean(panel.permissions?.autoMergeEnabled || panel.inMergeQueue || panel.state === "merged"),
+  disableAutoMerge: (panel) => !panel.permissions?.autoMergeEnabled && !panel.inMergeQueue,
+};
 const primaryBadges = { auto: () => t("review.autoOn"), merged: () => t("pr.merged"), closed: () => t("pr.closed") };
 const primaryTestIDs = { merge: "pr-merge", ready: "pr-mark-ready", enableAutoMerge: "pr-enable-auto" } as const;
 const confirmLabels: Partial<Record<Confirm, () => string>> = {
@@ -62,20 +78,49 @@ export function usePullRequestReview(options: {
   const panel = detail.panel;
   const permissions = () => panel()?.permissions;
   const draft = () => reviewDraft(options.scope());
-  const activity = resource(options.activityKey, () => loadPullRequestActivity(options.target()));
-  const activityValue = () => options.activityKey() ? activity()?.value : undefined;
+  const activity = resource(options.activityKey, async (_, info) => {
+    const target = options.target();
+    const head = detail.expectedHeadSha();
+    const value = await loadPullRequestActivity(target, info.signal);
+    if (!value) throw new Error("Review activity unavailable");
+    return { scope: options.scope(), head, value };
+  });
+  const activityValue = () => {
+    const loaded = activity();
+    return loaded?.scope === options.scope() && loaded.head === detail.expectedHeadSha() ? loaded.value : undefined;
+  };
+  const writing = signal(false);
+  const actionPending = signal<Action | null>(null);
+  const feedback = signal<"sending" | "refreshing" | "failed" | "rejected" | "confirmed" | null>(null);
+  const canRepair = () => Boolean(options.handoff && panel()?.headSha && !detail.headChanged() && !detail.refreshing());
+  const repair = (intent: Repair) => {
+    const value = panel();
+    if (value && canRepair()) repairPullRequest(options.target(), options.url(), value, intent);
+  };
+  watch(() => [activity.loading(), activity.error(), activity(), feedback()] as const, ([loading, error, result, state]) => {
+    if (state === "refreshing" && !loading && (result || error)) feedback.set(error ? "failed" : "confirmed");
+  });
   const permission = () => Boolean(permissions() && forgeWritable(options.target().envId) && options.allow());
-  const writable = () => permission() && !detail.refreshing() && !detail.headChanged() && Boolean(detail.expectedHeadSha());
+  const writable = () => permission() && !writing() && !actionPending() && !detail.refreshing() && !detail.headChanged() && Boolean(detail.expectedHeadSha());
   const write = async (run: (target: ForgeTargetView, head: string) => Promise<ReviewWriteResult>, refresh = true) => {
     const target = options.target();
     const head = detail.expectedHeadSha();
     if (!head || !writable()) return false;
-    const ok = await reviewWrite(() => run(target, head), detail.rejectHead);
-    if (ok && refresh) {
-      detail.refresh();
-      options.onChanged?.();
+    writing.set(true);
+    if (refresh) feedback.set("sending");
+    try {
+      const ok = await reviewWrite(() => run(target, head), detail.rejectHead);
+      if (refresh) {
+        if (ok) {
+          detail.refresh();
+          options.onChanged?.();
+          feedback.set("refreshing");
+        } else feedback.set(detail.headChanged() ? null : "rejected");
+      }
+      return ok;
+    } finally {
+      writing.set(false);
     }
-    return ok;
   };
   const methods = () => panel()?.mergeMethods ?? [];
   const method = () => reviewMergeMethod(options.target(), methods());
@@ -84,14 +129,34 @@ export function usePullRequestReview(options: {
       chooseReviewMergeMethod(options.target(), value());
     }} />}
   </Each>;
+  const verifyTimer = pending();
+  const verifyUntil = signal(0);
   const mutate = task(async (action: Action, mergeMethod?: PullRequestMergeMethod) => {
-    const url = options.url();
-    const ok = await write((target, head) => pullRequestRunAction(target, head, { action, mergeMethod }), false);
-    if (ok) {
-      setRowOverride(url, action);
-      detail.refresh();
-      options.onChanged?.();
+    const target = options.target();
+    const head = detail.expectedHeadSha();
+    if (!writable() || !head) return;
+    actionPending.set(action);
+    const ok = await reviewWrite(() => pullRequestRunAction(target, head, { action, mergeMethod }), detail.rejectHead);
+    if (!ok) {
+      actionPending.set(null);
+      return;
     }
+    detail.refresh();
+    verifyUntil.set(Date.now() + 15_000);
+  });
+  watch(() => [actionPending(), panel(), detail.refreshing(), verifyUntil()] as const, ([action, current, loading, until]) => {
+    if (!action || !until || loading) return;
+    if (current && confirmed[action](current)) {
+      if (action !== "merge" || current.state === "merged") setRowOverride(options.url(), action);
+      actionPending.set(null);
+      verifyUntil.set(0);
+      options.onChanged?.();
+    } else if (Date.now() >= until || detail.headChanged()) {
+      actionPending.set(null);
+      verifyUntil.set(0);
+      showToast(() => t("pr.verifyOutcome"), { tone: "error" });
+    } else verifyTimer.after(1500, detail.refresh);
+    return verifyTimer.cancel;
   });
   const deleteBranch = async () => {
     const target = options.target();
@@ -133,6 +198,10 @@ export function usePullRequestReview(options: {
   const primary = () => {
     const current = panel();
     return current ? reviewPrimary(current, canMerge()) : null;
+  };
+  const primaryValues = (): NonNullable<ReturnType<typeof reviewPrimary>>[] => {
+    const value = primary();
+    return value ? [value] : [];
   };
   const reviewStarted = () => Boolean(draft().summary.trim() || draft().lines.length);
   const openReview = () => { mode.set("review"); open.set(true); };
@@ -178,31 +247,30 @@ export function usePullRequestReview(options: {
       open.set(false);
     }
   });
-  const busy = () => mutate.busy() || sendReview.busy() || sendComment.busy();
+  const busy = () => Boolean(actionPending()) || writing() || mutate.busy() || sendReview.busy() || sendComment.busy();
   const confirmPress = (action: Confirm, run: () => void, build: (press: () => void) => JSX.Element) =>
     <View onTouchStart={(event) => { if (armed(action, "primary")) event.stopPropagation(); }}>
       {build(() => trigger(action, "primary", run))}
     </View>;
 
-  const primaryControl = () => {
-    const value = primary();
-    if (!value) return <></>;
+  const primaryControl = (value: NonNullable<ReturnType<typeof primary>>) => {
     if (value === "merged" || value === "closed" || value === "auto") {
       return <Txt size="small" weight="medium" tone={value === "merged" ? "merged" : "3"}>
         {primaryBadges[value]()}
       </Txt>;
     }
     if (value === "resolve") return <Button label={t("pr.resolveConflicts")} variant="outline" testID="pr-fix"
-      disabled={!options.handoff} onPress={() => options.handoff?.(t("pr.resolvePrompt", { url: options.url() }))} />;
+      disabled={!canRepair()} onPress={() => repair("resolve")} />;
     const action = value;
     const label = () => {
+      if (actionPending() === action) return busyLabel[action]();
       const chosen = method();
       if (armed(action, "primary")) return confirmLabels[action]?.() ?? actionLabels[action]();
       return action === "merge" && chosen ? mergeLabel[chosen]() : actionLabels[action]();
     };
     return <View class="flex-row items-center gap-0.5">
       {confirmPress(action, () => void mutate(action, action === "ready" ? undefined : method() ?? undefined), (press) =>
-        <Button variant="solid" label={label()} disabled={!writable() || busy()} busy={mutate.busy()}
+        <Button variant="solid" icon={action === "ready" ? "check" : "merged"} label={label()} disabled={!writable() || busy()} busy={actionPending() === action}
           testID={primaryTestIDs[action]} onPress={press} />)}
       <If when={action !== "ready"}><Menu label={t("pr.mergeMethod")} align="end" width="narrow"
         trigger={<MenuIconTrigger icon="chevron-down" label={t("pr.mergeMethod")} size={26} testID="pr-merge-method" />}>
@@ -216,6 +284,7 @@ export function usePullRequestReview(options: {
     </View>;
   };
   const menuActionLabel = (action: Action) => {
+    if (actionPending() === action) return busyLabel[action]();
     if (armed(action, "menu")) return confirmLabels[action]?.() ?? actionLabels[action]();
     if (action === "disableAutoMerge" && panel()?.inMergeQueue) return t("review.removeFromQueue");
     return actionLabels[action]();
@@ -245,7 +314,34 @@ export function usePullRequestReview(options: {
     update: (change: Parameters<typeof pullRequestUpdate>[2]) => write((target, head) => pullRequestUpdate(target, head, change)),
     react: (change: Parameters<typeof pullRequestSetReaction>[2]) => write((target, head) => pullRequestSetReaction(target, head, change)),
     menuClosed: () => { if (confirm.value()?.control === "menu") confirm.clear(); },
-    primary: () => <If when={primary()}>{() => primaryControl()}</If>,
+    repair, canRepair,
+    primary: () => <If when={actionPending()} else={
+      <Each of={primaryValues()} key={(action) => action}>
+        {(action) => primaryControl(action())}
+      </Each>
+    }>{(action) => <View class="min-w-0 flex-row items-center gap-1">
+      <Button variant="solid" disabled busy icon="check" label={busyLabel[action()]()} testID="pr-action-busy" />
+      <If when={action() === "merge"}>
+        <Txt size="small" shrink>{t("pr.confirmTarget", { method: mergeLabel[method() ?? "merge"](), sha: detail.expectedHeadSha()?.slice(0, 8) ?? "", base: panel()?.baseBranch ?? "" })}</Txt>
+      </If>
+    </View>}</If>,
+    feedback: () => <If when={feedback() || activity.error()}>
+      <View class="flex-row items-center gap-1 px-4" testID="pr-write-feedback">
+        <If when={feedback() === "failed" || activity.error()} else={
+          <If when={feedback() === "rejected"} else={
+            <Txt size="small" tone="3">{feedback() === "confirmed" ? t("review.saved") : t("review.saving")}</Txt>
+          }>
+            <Txt size="small" tone="warning">{t("review.retryWrite")}</Txt>
+          </If>
+        }>
+          <Txt size="small" tone="warning">{t("review.refreshFailed")}</Txt>
+          <Button label={t("forge.retry")} size="small" disabled={activity.loading()} onPress={() => {
+            activity.refetch();
+            feedback.set("refreshing");
+          }} />
+        </If>
+      </View>
+    </If>,
     approve: () => <If when={canApprove()}>
       <If when={reviewStarted()} else={
         <If when={approved()} else={confirmPress("approve", () => void sendReview("approve", true), (press) =>
@@ -266,7 +362,9 @@ export function usePullRequestReview(options: {
           disabled={!writable()} onSelect={() => void write((target, head) =>
             pullRequestUpdate(target, head, { maintainerCanModify: permissions()?.maintainerCanModify !== true }))} />
       </If>
-      <If when={canChangeState() && primary() !== "ready"}>{actionItem(panel()?.isDraft ? "ready" : "draft")}</If>
+      <If when={canChangeState() && primary() !== "ready"}>
+        <If when={panel()?.isDraft} else={actionItem("draft")}>{actionItem("ready")}</If>
+      </If>
       <If when={!panel()?.inMergeQueue && canMerge() && (primary() === "enableAutoMerge" || primary() === "auto")}>{actionItem("merge")}</If>
       <If when={canMerge() && permissions()?.autoMergeEnabled} else={
         <If when={primary() !== "enableAutoMerge" && primary() !== "resolve" && !panel()?.isDraft && canMerge() && permissions()?.canEnableAutoMerge}>
@@ -288,7 +386,7 @@ export function usePullRequestReview(options: {
     </If>,
     metadata: () => <If when={permissions()}>
       {(value) => <>
-        <ReviewPicker label={t("review.reviewers")} values={value().reviewers} testID="pr-reviewers"
+        <ReviewPicker people label={t("review.reviewers")} values={value().reviewers} testID="pr-reviewers"
           allowed={writable() && value().canRequestReviewers} load={async (query) => {
             const reply = await loadPullRequestReviewerCandidates(options.target(), query);
             return { error: reply.error, values: reply.value?.people.map((person) => ({ value: person.login })) ?? [] };
@@ -377,11 +475,11 @@ function ReviewComposer(props: {
   </View>;
 }
 
-export function ReviewHandoff(props: { url: string; handoff?: Handoff }) {
+export function ReviewHandoff(props: { handoff?: Handoff; canRepair: boolean; onRepair: () => void }) {
   return <>
     <MenuSeparator />
-    <MenuItem label={t("pr.askQuestion")} icon="chat" testID="pr-add-to-chat" disabled={!props.handoff} onSelect={() => props.handoff?.(props.url)} />
-    <MenuItem label={t("pr.explain")} icon="chat" disabled={!props.handoff} onSelect={() => props.handoff?.(t("pr.explainPrompt", { url: props.url }))} />
-    <MenuItem label={t("pr.fixFindings")} icon="alert-circle" testID="pr-fix-findings" disabled={!props.handoff} onSelect={() => props.handoff?.(t("pr.fixPrompt", { url: props.url }))} />
+    <MenuItem label={t("pr.askQuestion")} icon="chat" testID="pr-add-to-chat" disabled={!props.handoff} onSelect={() => props.handoff?.("")} />
+    <MenuItem label={t("pr.explain")} icon="chat" disabled={!props.handoff} onSelect={() => props.handoff?.(t("pr.explainPrompt"))} />
+    <MenuItem label={t("pr.fixFindings")} icon="alert-circle" testID="pr-fix-findings" disabled={!props.canRepair} onSelect={props.onRepair} />
   </>;
 }

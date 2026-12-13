@@ -52,12 +52,13 @@ type CandidateLoad = { values: Candidate[]; error?: FailureCode | null };
 export type LoadCandidates = (query: string) => Promise<CandidateLoad>;
 
 function CandidateChoices(props: {
-  label: string; load: LoadCandidates; picked: string[]; busy?: boolean; limit?: number; single?: boolean;
+  people?: boolean; label: string; load: LoadCandidates; picked: string[]; busy?: boolean; limit?: number; single?: boolean;
   onChange: (value: string[]) => void;
 }) {
   const text = signal("");
   const query = signal("");
   const debounce = pending();
+  const loading = () => props.people ? t("review.loadingPeople") : t("review.loadingLabels");
   const choices = resource(query, (value) => props.load(value));
   const options = () => {
     const needle = query().toLowerCase();
@@ -90,7 +91,7 @@ function CandidateChoices(props: {
         <Button size="small" label={t("forge.retry")} onPress={() => choices.refetch()} />
       </If>
       <If when={choices.loading() || (!choices.error() && !choices()?.error && !options().length)}>
-        <Txt tone="3" size="small">{choices.loading() ? t("pr.loading") : t("review.noCandidates")}</Txt>
+        <Txt tone="3" size="small">{choices.loading() ? loading() : t("review.noCandidates")}</Txt>
       </If>
     </Scroll>
   </View>;
@@ -98,7 +99,7 @@ function CandidateChoices(props: {
 
 export function ReviewPicker(props: {
   label: string; values: string[]; allowed: boolean; testID: string; load: LoadCandidates; limit?: number;
-  single?: boolean; filter?: boolean;
+  single?: boolean; filter?: boolean; people?: boolean;
   save: (values: string[], baseline: string[]) => Promise<boolean>;
 }) {
   const open = signal(false);
@@ -125,7 +126,7 @@ export function ReviewPicker(props: {
   const picker = () => <ForgePopup label={props.filter ? shown().join(", ") || t("forge.any") : props.label}
     icon="plus" iconOnly={!props.filter} testID={props.testID} open={open()} onOpenChange={setOpen}>
     <If when={open()}>
-      <CandidateChoices label={props.label} load={props.load} picked={shown()} limit={props.limit} single={props.single}
+      <CandidateChoices people={props.people} label={props.label} load={props.load} picked={shown()} limit={props.limit} single={props.single}
         onChange={(values) => {
           const next = working();
           if (next) working.set({ ...next, values });

@@ -1,7 +1,9 @@
 import { openUrl, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import type { PullRequestCheckStatus, PullRequestPanelView } from "../../store/types";
+import type { PanelCheckView, PullRequestCheckStatus, PullRequestPanelView } from "../../store/types";
+import { failingCheck } from "./handoff";
+import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
 import { Swap } from "../../ui/motion";
@@ -36,7 +38,7 @@ function requirementLabel(required: boolean | null | undefined) {
   return required ? t("pr.requiredCheck") : t("pr.optionalCheck");
 }
 
-export function PullRequestRows(props: { panel: PullRequestPanelView; section: "commits" | "checks" | "reviews" }) {
+export function PullRequestRows(props: { panel: PullRequestPanelView; section: "commits" | "checks" | "reviews"; onFix?: (check: PanelCheckView) => void }) {
   const content: Record<typeof props.section, () => JSX.Element> = {
     commits: () => <If when={props.panel.commits.length} else={<PanelEmpty text={t("diff.scope.noCommits")} />}>
       <Each of={props.panel.commits} key={(commit) => commit.sha}>
@@ -51,7 +53,7 @@ export function PullRequestRows(props: { panel: PullRequestPanelView; section: "
     checks: () => <>
       <If when={props.panel.checksComplete !== true}><Txt tone="warning" size="small">{t("pr.checksIncomplete")}</Txt></If>
       <If when={props.panel.checksComplete && !props.panel.checks.length}><PanelEmpty text={t("pr.noChecks")} /></If>
-      <Each of={props.panel.checks} key={(check) => check.runId ?? JSON.stringify([check.name, check.url])}>
+      <Each of={props.panel.checks.slice().sort((a, b) => Number(failingCheck(b)) - Number(failingCheck(a)))} key={(check) => check.runId ?? JSON.stringify([check.name, check.url])}>
         {(check) => (
           <View class="min-w-0 flex-row items-center gap-2 border-b border-line-1 py-2">
             <View class="min-w-0 flex-1 gap-0.5">
@@ -64,6 +66,9 @@ export function PullRequestRows(props: { panel: PullRequestPanelView; section: "
               </Swap>
               <If when={check().description}>{(description) => <Txt size="small" tone="3">{description()}</Txt>}</If>
             </View>
+            <If when={props.onFix && failingCheck(check())}>
+              <Button size="small" icon="tool" label={t("review.fixJob")} testID="pr-fix-check" onPress={() => props.onFix?.(check())} />
+            </If>
             <If when={check().url}>{(url) => <IconButton icon="external" label={t("pr.openOnGitHub")} onPress={() => openWeb(url())} />}</If>
           </View>
         )}

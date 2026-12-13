@@ -3,8 +3,9 @@ import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { windowFocused } from "../../lib/windowFocus";
-import { loadForgePullRequest, pullRequestRunAction } from "../../store/forge";
+import { loadForgeStack, loadForgePullRequest, pullRequestRunAction } from "../../store/forge";
 import type { ForgeEntryView, ForgeListOptions, RunActionView } from "../../store/types";
+import { Tip } from "../../ui/Tip";
 import { Button } from "../../ui/Button";
 import { showToast } from "../../ui/Toast";
 import { dropRowOverride, forgeRowIdentity, overlayRow, rowOverrides, setRowOverride } from "./listState";
@@ -31,22 +32,38 @@ const keyOf = (row: ForgeEntryView) => forgeRowIdentity(row.url);
 const canClose = (row: ForgeEntryView) => row.pullRequestState === "open" && forgeWritable(row.target.envId)
   && !working().has(keyOf(row));
 
+function mergeBlocker(row: ForgeEntryView) {
+  if (row.mergeability === "conflicting") return t("review.conflictingMerge");
+  if (row.stackNumber || row.stackMember) return t("review.stackMergeTip");
+  return undefined;
+}
+
 async function perform(row: ForgeEntryView, action: Action) {
   const key = keyOf(row);
-  if (working().has(key) || !forgeWritable(row.target.envId)) return false;
+  if (working().has(key) || !forgeWritable(row.target.envId) || (action === "merge" && mergeBlocker(row))) return false;
   working.update((current) => new Set(current).add(key));
   try {
-    return await reviewWrite(async () => {
-      const panel = !row.headSha || action === "merge" ? (await loadForgePullRequest(row.target, "description")).panel : null;
-      const sha = row.headSha ?? panel?.headSha;
-      const mergeMethod = action === "merge" ? reviewMergeMethod(row.target, panel?.mergeMethods ?? []) : undefined;
-      if (!sha || (action === "merge" && !mergeMethod)) throw new Error("Pull request action unavailable");
-      setRowOverride(row.url, action);
-      return pullRequestRunAction(row.target, sha, { action, mergeMethod: mergeMethod ?? undefined });
-    }).then((ok) => {
-      if (!ok) dropRowOverride(key);
-      return ok;
-    });
+    const panel = !row.headSha || action === "merge" ? (await loadForgePullRequest(row.target, "description")).panel : null;
+    const sha = row.headSha ?? panel?.headSha;
+    const mergeMethod = action === "merge" ? reviewMergeMethod(row.target, panel?.mergeMethods ?? []) : undefined;
+    if (!sha || (action === "merge" && !mergeMethod)) throw new Error("Pull request action unavailable");
+    if (action === "merge") {
+      if (!panel || panel.headSha !== sha || panel.state !== "open" || panel.isDraft || panel.mergeability === "conflicting") {
+        showToast(() => t("pr.targetChanged"), { tone: "error" });
+        return false;
+      }
+      const membership = await loadForgeStack(row.target, panel.baseBranch, panel.headBranch);
+      if (membership.error || membership.stack) {
+        showToast(() => membership.stack ? t("review.stackMergeTip") : t("review.retryStack"), { tone: "error" });
+        return false;
+      }
+    } else setRowOverride(row.url, action);
+    const ok = await reviewWrite(() => pullRequestRunAction(row.target, sha, { action, mergeMethod: mergeMethod ?? undefined }));
+    if (!ok) dropRowOverride(key);
+    return ok;
+  } catch {
+    showToast(() => t("pr.loadFailed"), { tone: "error" });
+    return false;
   } finally {
     working.update((current) => new Set([...current].filter((id) => id !== key)));
   }
@@ -137,7 +154,7 @@ export function PullRequestSpeedActions(props: { row: ForgeEntryView; speed: Spe
   const busy = computed(() => working().has(key()));
   return <If when={props.speed.shift() || busy() || props.speed.sweep()?.keys.length}>
     <Each of={speedActions(props.row)} key={(action) => action}>
-      {(action) => <View onTouchStart={(event) => {
+      {(action) => <View tooltip={action() === "merge" && mergeBlocker(props.row) ? <Tip label={mergeBlocker(props.row) ?? ""} /> : undefined} onTouchStart={(event) => {
         if (action() !== "close" || !canClose(props.row)) return;
         const touch = event.changedTouches[0];
         if (touch && touch.pointerType !== "touch") props.speed.sweep.set({
@@ -146,7 +163,7 @@ export function PullRequestSpeedActions(props: { row: ForgeEntryView; speed: Spe
       }}>
         <Button variant="outline" size="small" label={labels[action()]()} testID={`forge-speed-${action()}`}
           selected={action() === "close" && props.speed.sweep()?.keys.includes(key())}
-          busy={busy()} disabled={busy() || !forgeWritable(props.row.target.envId) || (action() === "merge" && Boolean(props.row.stackNumber))}
+          busy={busy()} disabled={busy() || !forgeWritable(props.row.target.envId) || (action() === "merge" && Boolean(mergeBlocker(props.row)))}
           onPress={() => void props.speed.single(props.row, action())} />
       </View>}
     </Each>

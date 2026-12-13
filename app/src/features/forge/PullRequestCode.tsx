@@ -80,7 +80,7 @@ function useViewed(props: CodeProps, files: () => DiffFile[], view: () => DiffVi
       else view()?.expandFile(name);
     }
     const ok = await props.review.write((target, head) => pullRequestSetFilesViewed(target, head,
-      { files: paths.map((path) => ({ path, viewed: viewing })) }), false);
+      { files: paths.map((path) => ({ path, viewed: viewing })) }));
     if (!ok) {
       local.set(previous);
       for (const name of opened) revealed.add(name);
@@ -89,7 +89,7 @@ function useViewed(props: CodeProps, files: () => DiffFile[], view: () => DiffVi
         else view()?.expandFile(name);
       }
     }
-    data.refetch();
+    if (!ok) data.refetch();
   });
   watch(server, (states) => {
     if (local().size && !change.busy()) local.update((saved) => new Map([...saved].filter(([path, state]) => states.get(path) !== state)));
@@ -191,7 +191,8 @@ export function PullRequestCode(props: CodeProps) {
     if (!scope()) {
       for (const thread of props.review.activityValue()?.threads ?? []) {
         if (thread.line != null && !thread.outdated) append(thread.path, thread.side === "left" ? "old" : "new", thread.line,
-          thread.id, () => <ReviewThread thread={thread} review={props.review} canResolve={props.canResolve === true} />);
+          thread.id, () => <ReviewThread thread={props.review.activityValue()?.threads.find((entry) => entry.id === thread.id) ?? thread}
+            review={props.review} canResolve={props.canResolve === true} />);
       }
       for (const note of props.review.draft().lines) {
         if (note.head !== props.head) continue;
@@ -225,7 +226,7 @@ export function PullRequestCode(props: CodeProps) {
     if (!current || !handoff) return;
     const snippet = await view()?.selectedText();
     const lines = current.startLine ? `${current.startLine}–${current.line}` : String(current.line);
-    handoff([props.review.url(), `${current.path}:${lines}`, snippet?.trim(), body().trim()].filter(Boolean).join("\n\n"));
+    handoff([`${current.path}:${lines}`, snippet?.trim(), body().trim()].filter(Boolean).join("\n\n"));
     clear();
   };
   function editor() {

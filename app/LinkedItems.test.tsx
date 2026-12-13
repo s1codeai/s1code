@@ -9,6 +9,7 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   expect(app.shows("id:pr-merge")).toBe(false);
   await app.press("id:details-expand");
   await app.waitFor("id:pr-description");
+  await app.waitFor("id:pr-merge");
   await app.waitUntil(() => app.enabled("id:pr-merge"));
   await app.press("id:pr-merge");
   await app.waitFor("id:pr-merge-target");
@@ -99,8 +100,8 @@ test("a thread guide is opt-in, opens code at the cited range and supports rewri
   await app.press("id:pr-panel-options");
   await app.waitFor("id:pr-fix-findings");
   expect(app.count("id:pr-fix-findings")).toBe(1);
-  await app.press("id:pr-fix-findings");
-  await app.waitUntil(() => (app.storage()["composer-drafts"] ?? "").includes("Investigate and fix the failing checks"));
+  await app.press("id:pr-add-to-chat");
+  await app.waitUntil(() => (app.storage()["composer-drafts"] ?? "").includes("[#1](https://github.com/s1-test/demo/pull/1)"));
   await app.press("id:pr-panel-options");
   await app.waitFor("id:pr-guide-menu >> text:Rewrite guide");
   await app.press("id:pr-guide-menu");

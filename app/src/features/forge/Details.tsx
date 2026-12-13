@@ -1,12 +1,12 @@
 import { computed, resource, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { loadForgeIssue, loadForgeIssueComments, loadForgePullRequest } from "../../store/forge";
-import { currentThread, openThread, startNewThread, startNewThreadFromIssue } from "../../store/selection";
+import { currentThread, openThread, startNewThreadFromIssue } from "../../store/selection";
 import { allThreads, canManageLinks, isOnline, threadOf, workspacesIn } from "../../store/session";
-import { composerDrafts, linkPullRequest } from "../../store/threads";
+import { linkPullRequest } from "../../store/threads";
 import type { ForgeEntryView, ForgeTargetView, PullRequestChecksState, PullRequestCheckoutMode } from "../../store/types";
 import { task } from "../../lib/reactive";
-import { draftsChanged } from "../../shared/drafts";
+import { addToComposer, openReviewDraft, repairPullRequest } from "./handoff";
 import { reportAsync } from "../../shared/feedback";
 import { Button } from "../../ui/Button";
 import { Menu, MenuItem, MenuTrigger, SubMenu } from "../../ui/Menu";
@@ -16,7 +16,7 @@ import { checksStateLabel } from "../workbench/pullRequestStatus";
 import { ForgePopup } from "./ForgePopup";
 import { IssueDetail } from "./IssueDetail";
 import { IssueLinkButton, LinkedThreadsButton, useLinkedForgeThreads } from "./LinkedThreads";
-import { addToComposer, useThreadPullRequestActions } from "./PullRequestActions";
+import { useThreadPullRequestActions } from "./PullRequestActions";
 import { PullRequestRows } from "./PullRequestContent";
 import { PullRequestDetail } from "./PullRequestDetail";
 import { reviewEntryKey, type ReviewEntry } from "./targets";
@@ -55,7 +55,8 @@ function Checks(props: { row: ForgeEntryView; status: PullRequestChecksState }) 
         </View>
       }>
         {(panel) => <Scroll class="min-h-0 shrink" contentClass="gap-2 px-4 py-3">
-          <PullRequestRows section="checks" panel={panel()} />
+          <PullRequestRows section="checks" panel={panel()}
+            onFix={(check) => repairPullRequest(props.row.target, props.row.url, panel(), { check })} />
         </Scroll>}
       </If>
     </View>
@@ -114,27 +115,20 @@ export function ForgeDetail(props: {
   );
 
   const handoff = (message: string) => {
-    const thread = editablePR()?.thread ?? linkTarget();
-    if (thread) {
+    const thread = currentThread();
+    const { url, target } = props.entry;
+    if (thread && !thread.archived && sameRepository(thread, target)) {
       openThread(thread.threadId, thread.envId);
-      addToComposer(thread, message);
-    } else {
-      const workspace = project();
-      if (!workspace) return;
-      startNewThread({ envId: workspace.envId, projectId: workspace.projectId });
-      const key = composerDrafts.newThreadKey(workspace.envId);
-      const saved = composerDrafts.text(key).trimEnd();
-      composerDrafts.setText(key, saved ? `${saved}\n\n${message}` : message);
-      draftsChanged();
-    }
+      addToComposer(thread, url, target.number, message);
+    } else openReviewDraft(target, url, message);
   };
   const pullRequest = (target?: ReturnType<typeof editablePR>) => (
-    <PullRequestDetail target={props.entry.target} onMaximize={props.onMaximize} allowWrite handoff={handoff} onChanged={props.onChanged}
+    <PullRequestDetail onOpenLayer={props.onPullRequestLink} watchedHead={editablePR()?.pr.watchedHeadSha} target={props.entry.target} onMaximize={props.onMaximize} allowWrite handoff={handoff} onChanged={props.onChanged}
       stackMerge={Boolean(target?.pr.stackKind || props.entry.row?.stackNumber)}
       url={props.entry.url} title={props.entry.title} author={props.entry.row?.author ?? undefined}
       updatedAt={props.entry.row?.updatedAt ?? undefined} additions={props.entry.row?.additions ?? undefined}
       deletions={props.entry.row?.deletions ?? undefined} labels={props.entry.row?.labels} scopeKey={reviewEntryKey(props.entry)}
-      readKey={() => JSON.stringify([props.entry.target, props.revision, props.entry.row?.headSha, props.entry.row?.pullRequestState, target?.pr.syncedAt, target?.pr.state, target?.pr.isDraft])}
+      readKey={() => JSON.stringify([props.entry.target, props.revision, props.entry.row?.headSha, props.entry.row?.pullRequestState, editablePR()?.pr.syncedAt, editablePR()?.pr.state, editablePR()?.pr.isDraft, editablePR()?.pr.watchedHeadSha])}
       read={(section, cursor) => loadForgePullRequest(props.entry.target, section, cursor)}
       useActions={target && ((state) => useThreadPullRequestActions({
         get thread() { return editablePR()?.thread ?? target.thread; },

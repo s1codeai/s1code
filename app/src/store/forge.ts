@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
 import type {
-  ForgeListKind, ForgeListOptions, ForgeTargetView, PullRequestPanelTab,
+  PanelCheckView, ForgeListKind, ForgeListOptions, ForgeTargetView, PullRequestPanelTab,
   IssueCommentInputView,
   IssueSetStateView,
   IssueUpdateView,
@@ -24,6 +24,10 @@ export const refreshForge = (options: ForgeListOptions) => {
 export const linkedForgeThreads = (kind: ForgeListKind, target: ForgeTargetView) => Client.forgeThreads(kind, target);
 export const loadForgePullRequest = (target: ForgeTargetView, tab: PullRequestPanelTab, cursor?: string) =>
   Client.forgePullRequest(target, tab, cursor);
+export const loadForgeStack = (target: ForgeTargetView, base: string, head: string) =>
+  Client.forgePullRequestStack(target, base, head);
+export const loadPullRequestCheckLogs = (target: ForgeTargetView, head: string, job?: PanelCheckView) =>
+  Client.forgePullRequestCheckLogs(target, head, job?.name, job?.url ?? undefined);
 export const loadForgeIssueComments = (target: ForgeTargetView, cursor: string) => Client.forgeIssueComments(target, cursor);
 export const loadForgeIssue = (target: ForgeTargetView) => Client.forgeIssue(target);
 
@@ -61,8 +65,26 @@ export const loadPullRequestLabelCandidates = (target: ForgeTargetView, query?: 
   Client.forgePullRequestLabelCandidates(target, query);
 export const loadPullRequestFilesViewed = (target: ForgeTargetView) =>
   Client.forgePullRequestFilesViewed(target);
-export const loadPullRequestActivity = (target: ForgeTargetView, cursor?: string) =>
-  Client.forgePullRequestActivity(target, cursor);
+export async function loadPullRequestActivity(target: ForgeTargetView, signal?: { aborted: boolean }) {
+  const result = await Client.forgePullRequestActivity(target);
+  const value = result.value;
+  if (!value) return;
+  const threads = new Map(value.threads.map((item) => [item.id, item]));
+  const comments = new Map(value.comments.map((item) => [item.id, item]));
+  let cursor = value.nextCursor;
+  const seen = new Set<string>();
+  while (cursor) {
+    if (signal?.aborted) return;
+    if (seen.has(cursor)) throw new Error("Repeated review activity cursor");
+    seen.add(cursor);
+    const page = (await Client.forgePullRequestActivity(target, cursor)).value;
+    if (!page) return;
+    for (const thread of page.threads) threads.set(thread.id, thread);
+    for (const comment of page.comments) comments.set(comment.id, comment);
+    cursor = page.nextCursor;
+  }
+  return { ...value, threads: [...threads.values()], comments: [...comments.values()], nextCursor: cursor };
+}
 export const loadPullRequestDiff = (target: ForgeTargetView, commit?: string, cursor?: string, path?: string) =>
   Client.forgePullRequestDiff(target, commit, cursor, path);
 export const loadPullRequestLinkedThreads = (target: ForgeTargetView) =>

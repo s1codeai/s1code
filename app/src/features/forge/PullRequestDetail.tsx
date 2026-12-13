@@ -5,6 +5,8 @@ import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { copyText } from "../../shared/feedback";
 import { DiffCounts } from "../../shared/DiffCounts";
+import { useReviewStack } from "./ReviewStack";
+import { failureMessage } from "./failures";
 import { isOnline, settingsIn } from "../../store/session";
 import type { ForgeTargetView, PullRequestPanelLoad, PullRequestPanelTab, PullRequestPanelView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -47,9 +49,11 @@ export type PullRequestDetailSlots = {
   handoff?: (message: string) => void;
   onMenuClose?: () => void;
   stack?: (state: PullRequestDetailState) => JSX.Element;
+  blockMerge?: () => boolean;
+  stackMerge?: () => boolean;
 };
 
-type DetailProps = {
+export type DetailProps = {
   target: ForgeTargetView;
   onMaximize?: () => void;
   url: string;
@@ -68,6 +72,8 @@ type DetailProps = {
   handoff?: ((message: string) => void) | undefined;
   onChanged?: () => void;
   stackMerge?: boolean;
+  watchedHead?: string | null;
+  onOpenLayer?: (url: string, title: string, context: ForgeTargetView) => void;
   onBack?: () => void;
   onCollapse?: () => void;
 };
@@ -95,13 +101,27 @@ const sections: Record<PullRequestDetailTab, PullRequestPanelTab | "guide"> = {
   code: "changes",
 };
 
-export function usePullRequestRead(source: () => string | null, load: () => Promise<PullRequestPanelLoad>) {
-  const data = resource(source, async (key) => ({ key, result: await load() }));
+class PanelError extends Error {
+  readonly failure: PullRequestPanelLoad;
+  constructor(failure: PullRequestPanelLoad) { super("Pull request unavailable"); this.failure = failure; }
+}
+
+export function usePullRequestRead(source: () => string | null, load: () => Promise<PullRequestPanelLoad>, scope: () => string | null = source) {
+  const data = resource(source, async () => {
+    const identity = scope();
+    const result = await load();
+    if (!result.panel) throw new PanelError(result);
+    return { identity, result };
+  });
   const current = () => {
     const value = data();
-    return !data.error() && value && value.key === source() ? value.result : undefined;
+    return value && value.identity === scope() ? value.result : undefined;
   };
-  return Object.assign(current, { loading: data.loading, refetch: data.refetch });
+  const failure = () => {
+    const error = data.error();
+    return error instanceof PanelError ? error.failure : undefined;
+  };
+  return Object.assign(current, { loading: data.loading, refetch: data.refetch, failure, error: data.error });
 }
 
 function PullRequestActivity(props: {
@@ -193,28 +213,39 @@ export function PullRequestDetail(props: DetailProps) {
     selectSection(props.scopeKey, "changes");
   };
   const key = computed(() => isOnline(props.target.envId) ? props.readKey() : null);
-  const data = usePullRequestRead(key, () => props.read("description"));
+  const data = usePullRequestRead(key, () => props.read("description"), () => props.scopeKey);
   const panel = () => data()?.panel ?? undefined;
   const activityRevision = signal(0);
   const readKey = computed(() => key() ? JSON.stringify([key(), activityRevision(), panel()?.headSha]) : null);
-  const activityKey = computed(() => readKey() ? JSON.stringify([readKey(), panel()?.version]) : null);
   const writer = useGuideWriter(props, readKey, () => tab() === "guide");
   const pinned = signal<string | null>(null);
-  const codeKey = computed(() => key() ? JSON.stringify([props.scopeKey, pinned()]) : null);
+  const codeKey = computed(() => key() && pinned() ? JSON.stringify([props.scopeKey, pinned()]) : null);
+  const activityKey = computed(() => codeKey() && panel()?.permissions && panel()?.headSha === pinned()
+    ? JSON.stringify([codeKey(), activityRevision(), panel()?.version]) : null);
   const rejected = signal(false);
   const loadHead = signal(false);
-  const headChanged = () => rejected() || Boolean(panel()?.headSha && pinned() && panel()?.headSha !== pinned());
+  const watchedChange = signal<string | null>(null);
+  let previousWatch = props.watchedHead;
+  watch(() => props.watchedHead, (head) => {
+    if (head && previousWatch && previousWatch !== head && pinned()) watchedChange.set(head);
+    previousWatch = head;
+  });
+  const headChanged = () => rejected() || Boolean(pinned() && ((panel()?.headSha && panel()?.headSha !== pinned())
+    || (watchedChange() && watchedChange() !== pinned())));
+  const stack = useReviewStack(props, key, panel);
   const refresh = () => {
     data.refetch();
+    stack.refresh();
     activityRevision.update((value) => value + 1);
   };
   watch(computed(() => !data.loading() ? panel()?.headSha : undefined), (head) => {
     if (!head || (pinned() && !loadHead())) return;
-    if (loadHead() && rejected() && pinned() === head) {
+    if (loadHead() && (rejected() || watchedChange()) && pinned() === head) {
       loadHead.set(false);
       return;
     }
     pinned.set(head);
+    watchedChange.set(null);
     rejected.set(false);
     loadHead.set(false);
   });
@@ -231,12 +262,15 @@ export function PullRequestDetail(props: DetailProps) {
     target: () => props.target, detail: detailState,
     scope: () => reviewEntryKey({ kind: "pullRequests", target: props.target, url: props.url }),
     activityKey, url: () => props.url,
-    allow: () => props.allowWrite, get handoff() { return props.handoff ?? actions?.handoff; },
-    onChanged: () => props.onChanged?.(), useStackMerge: () => props.stackMerge === true,
+    allow: () => props.allowWrite && !data.error() && !!key(), get handoff() { return props.handoff ?? actions?.handoff; },
+    onChanged: () => props.onChanged?.(), useStackMerge: () => stack.blockMerge() || actions?.blockMerge?.() === true,
   });
   const modern = review.hasReviewData;
-  const oldPrimary = () => Boolean(actions && (!modern() || (props.stackMerge && panel()?.focus === "ready")));
-  const unavailable = () => readMessage(Boolean(key()), data.loading());
+  const oldPrimary = () => Boolean(actions && (!modern() || (actions.stackMerge?.() && panel()?.focus === "ready")));
+  const unavailable = () => {
+    const failure = data.failure();
+    return key() && failure && !data.loading() ? failureMessage(failure, props.target) : readMessage(Boolean(key()), data.loading());
+  };
   keymap.bind("mod+shift+c", () => copyText(props.url));
   return (
     <View class="min-h-0 min-w-0 flex-1" testID="pr-panel">
@@ -277,6 +311,7 @@ export function PullRequestDetail(props: DetailProps) {
               const latest = panel()?.headSha;
               if (latest && latest !== pinned()) {
                 pinned.set(latest);
+                watchedChange.set(null);
                 rejected.set(false);
               } else loadHead.set(true);
               refresh();
@@ -301,7 +336,7 @@ export function PullRequestDetail(props: DetailProps) {
             {actions?.linkMenu?.(detailState)}
             <MenuItem label={t("pr.refresh")} icon="refresh" testID="pr-refresh"
               disabled={!key() || data.loading()} onSelect={actions?.refresh ?? refresh} />
-            <ReviewHandoff url={props.url} handoff={review.handoff} />
+            <ReviewHandoff handoff={review.handoff} canRepair={review.canRepair()} onRepair={() => review.repair("findings")} />
             <GuideMenuItem writer={writer} />
             {props.slots.writeMenu?.(detailState)}
             <If when={modern()} else={actions?.writeMenu?.(detailState)}>{review.writeMenu()}</If>
@@ -324,15 +359,23 @@ export function PullRequestDetail(props: DetailProps) {
           {(value) => <Txt size="small" tone="3" shrink lines={1} testID="pr-status-summary">{pullRequestStatus(value())}</Txt>}
         </If>
       </View>
+      <If when={panel() && (data.error() || !key() || data.loading())}>
+        <View class="flex-row items-center gap-1 px-4">
+          <Txt tone="3" size="small" shrink>{unavailable()}</Txt>
+          <If when={key() && !data.loading()}><Button size="small" label={t("forge.retry")} onPress={refresh} /></If>
+        </View>
+      </If>
+      <If when={panel() && !data.error()}>{review.feedback()}</If>
+      {stack.render()}
       {props.slots.stack?.(detailState)}
       {actions?.stack?.(detailState)}
       <If when={tab() === "guide"}>
-        <GuideTab writer={writer} url={props.url} target={props.target} onOpen={openCode} onAsk={actions?.handoff ?? props.handoff} />
+        <GuideTab writer={writer} url={props.url} target={props.target} onOpen={openCode} onAsk={review.handoff} />
       </If>
       <If when={tab() === "code"} else={
         <If when={tab() !== "guide"}><Scroll class="min-h-0 flex-1" contentClass="gap-4 px-4 py-3">
           <If when={tab() === "summary"} else={
-            <If when={review.activityValue()} else={<PullRequestActivity read={props.read} readKey={readKey()} section="commits" />}>
+            <If when={review.activityValue()} else={<If when={panel() && !modern()}><PullRequestActivity read={props.read} readKey={readKey()} section="commits" /></If>}>
               <ReviewTimeline review={review} canResolve={panel()?.permissions?.canResolve} />
             </If>
           }>
@@ -357,11 +400,11 @@ export function PullRequestDetail(props: DetailProps) {
             <If when={panel()}>
               {(value) => <View class="gap-1 border-t border-line-1 pt-3">
                 <Txt size="small" weight="medium">{t("pr.checks")}</Txt>
-                <PullRequestRows panel={value()} section="checks" />
+                <PullRequestRows panel={value()} section="checks" onFix={review.canRepair() ? (check) => review.repair({ check }) : undefined} />
               </View>}
             </If>
           </If>
-          <If when={review.activityValue()} else={<PullRequestActivity read={props.read} readKey={readKey()} section="reviews" />}>
+          <If when={review.activityValue()} else={<If when={panel() && !modern()}><PullRequestActivity read={props.read} readKey={readKey()} section="reviews" /></If>}>
             <If when={tab() === "summary"}><ReviewTimeline review={review} summary /></If>
           </If>
         </Scroll></If>

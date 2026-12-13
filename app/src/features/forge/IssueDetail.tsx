@@ -20,6 +20,7 @@ import { openWebLink } from "../thread/open";
 import { ageOf } from "./PullRequestContent";
 import { IssueComposer, useIssueWrites, type IssueWrites } from "./IssueWrites";
 import { ReviewEdit, ReviewPicker, ReviewReactions } from "./ReviewFields";
+import { pausedUntil } from "./failures";
 import { reviewWrite } from "./writes";
 import { reviewEntryKey } from "./targets";
 
@@ -97,7 +98,7 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
           save={(labels) => props.writes.update({ labels })} />
       </If>
       <If when={props.detail.assignees.length || remote()?.canAssign}>
-        <ReviewPicker label={t("issue.assignees")} values={props.detail.assignees} testID="issue-assignees"
+        <ReviewPicker people label={t("issue.assignees")} values={props.detail.assignees} testID="issue-assignees"
           allowed={props.writes.allowed() && remote()?.canAssign === true} load={props.writes.people}
           save={(assignees) => props.writes.update({ assignees })} />
       </If>
@@ -160,16 +161,18 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
 class IssueReadError extends Error {
   readonly reason: IssueFailure;
 
-  constructor(reason: IssueFailure) {
+  readonly retryAt?: number | null;
+  constructor(reason: IssueFailure, retryAt?: number | null) {
     super(reason);
     this.reason = reason;
+    this.retryAt = retryAt;
   }
 }
 
 export function useIssueRead(query: () => string | null, read: () => Promise<IssueLoad>) {
   const data = resource(query, async (key) => {
     const result = await read();
-    if (!result.detail) throw new IssueReadError(result.error ?? "failed");
+    if (!result.detail) throw new IssueReadError(result.error ?? "failed", result.retryAt);
     return { key, detail: result.detail };
   });
   const detail = () => {
@@ -181,12 +184,16 @@ export function useIssueRead(query: () => string | null, read: () => Promise<Iss
     if (error instanceof IssueReadError) return error.reason;
     return error ? "failed" : null;
   };
-  return { detail, failure, loading: data.loading, refetch: data.refetch };
+  const retryAt = () => {
+    const error = data.error();
+    return error instanceof IssueReadError ? error.retryAt : null;
+  };
+  return { detail, failure, retryAt, loading: data.loading, refetch: data.refetch };
 }
 
 
-function IssueRefreshFailure(props: { reason: IssueFailure }) {
-  return <View class="px-4 py-2"><StatusLine status={errorStatus(issueError(props.reason),
+function IssueRefreshFailure(props: { message: string }) {
+  return <View class="px-4 py-2"><StatusLine status={errorStatus(props.message,
     { testID: "issue-refresh-failed" })} multiline /></View>;
 }
 
@@ -240,6 +247,8 @@ export function IssueDetail(props: {
   const state = { detail, refreshing, refresh };
   const unavailable = () => {
     if (!online()) return t("issue.offline");
+    const reset = data.retryAt();
+    if (reset) return pausedUntil(reset, props.target.host);
     const failure = data.failure();
     return failure ? issueError(failure) : t("issue.loading");
   };
@@ -295,7 +304,7 @@ export function IssueDetail(props: {
           </Menu>
         </View>
       </View>
-      <If when={detail() && data.failure()}>{(reason) => <IssueRefreshFailure reason={reason()} />}</If>
+      <If when={detail() && data.failure()}><IssueRefreshFailure message={unavailable()} /></If>
       <If when={detail()} else={
         <View class="items-start gap-2 px-4 py-3">
           <Txt tone="3" size="small">{unavailable()}</Txt>

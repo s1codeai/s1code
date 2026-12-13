@@ -2,11 +2,13 @@ import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { failureText } from "../../shared/failures";
+import { preparingRepair } from "../forge/handoff";
+import { checkoutFailure } from "./checkoutFailure";
+import { Spinner } from "../../ui/motion";
 import { startNewThreadFromPullRequest } from "../../store/selection";
 import { isOnline, isScratch } from "../../store/session";
 import { preparePullRequestThread, pullRequestReference, resolvePullRequest } from "../../store/threads";
-import type { ProjectView, PullRequestCheckoutMode, PullRequestThreadFailure } from "../../store/types";
+import type { ProjectView, PullRequestCheckoutMode } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
@@ -27,16 +29,6 @@ export function canOpenPullRequestThread(project: ProjectView | undefined): proj
 export function openPullRequestThread(project: ProjectView, reference = "", mode?: PullRequestCheckoutMode) {
   if (canOpenPullRequestThread(project)) target.set({ project, reference, mode });
 }
-
-const errors: Record<PullRequestThreadFailure, () => string> = {
-  invalidReference: () => t("prThread.invalid"),
-  wrongRepository: () => t("prThread.wrongRepository"),
-  trackedChanges: () => t("prThread.trackedChanges"),
-  branchInUse: () => t("prThread.branchInUse"),
-  headUnavailable: () => t("prThread.headUnavailable"),
-  missingTool: () => t("prThread.missingTool"),
-  unauthenticated: () => t("prThread.unauthenticated"),
-};
 
 function CheckoutDialog(props: { intent: Intent }) {
   const reference = signal(props.intent.reference);
@@ -65,7 +57,7 @@ function CheckoutDialog(props: { intent: Intent }) {
     try {
       const result = await preparePullRequestThread(project(), value, mode);
       if (!result.checkout) {
-        error.set(result.reason ? errors[result.reason]() : failureText(result.error));
+        error.set(checkoutFailure(result));
         return;
       }
       startNewThreadFromPullRequest(project(), result.checkout);
@@ -82,7 +74,7 @@ function CheckoutDialog(props: { intent: Intent }) {
     if (!isOnline(project().envId)) return t("failure.disconnected");
     if (matches() && resolution()?.error) {
       const result = resolution();
-      return result?.reason ? errors[result.reason]() : failureText(result?.error);
+      return checkoutFailure(result ?? {});
     }
     if (touched() && !parsed()) return t("prThread.invalid");
     return null;
@@ -136,5 +128,14 @@ function CheckoutDialog(props: { intent: Intent }) {
 }
 
 export function PullRequestThreadHost() {
-  return <If when={target()}>{(intent) => <CheckoutDialog intent={intent()} />}</If>;
+  return <>
+    <If when={target()}>{(intent) => <CheckoutDialog intent={intent()} />}</If>
+    <If when={preparingRepair()}>{(intent) =>
+      <Dialog open title={t("review.preparing")} dismissLabel={t("common.cancel")} meta={<Spinner tone="3" />}
+        testID="pr-preparing" onOpenChange={(open) => { if (!open) preparingRepair.set(null); }}>
+        <Txt tone="2" lines={2}>{intent().panel.title}</Txt>
+        <Txt size="small" tone="3">{intent().panel.headBranch}</Txt>
+      </Dialog>}
+    </If>
+  </>;
 }
