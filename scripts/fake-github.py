@@ -195,11 +195,15 @@ class Repository:
             "mergeCommit": {"oid": pull["merge_commit_sha"]} if pull["merged"] else None,
             "mergedBy": actor() if pull["merged"] else None, "author": actor(),
             "headRefName": pull["head"]["ref"], "baseRefName": pull["base"]["ref"],
-            "headRefOid": pull["head"]["sha"], "isCrossRepository": False, "maintainerCanModify": True,
-            "headRepositoryOwner": {"login": LOGIN}, "headRepository": {"nameWithOwner": REPO, "viewerPermission": "WRITE"},
-            "headRef": {"id": "REF_demo"}, "baseRef": {"compare": {"behindBy": 0}},
-            "viewerCanUpdate": True, "viewerDidAuthor": True, "viewerCanUpdateBranch": True,
-            "autoMergeRequest": None, "reviewRequests": connection(), "labels": connection(),
+            "headRefOid": pull["head"]["sha"], "isCrossRepository": self.values.get("fork", False),
+            "maintainerCanModify": pull.get("maintainer_can_modify", True),
+            "headRepositoryOwner": {"login": LOGIN}, "headRepository": {"id": "R_1", "nameWithOwner": REPO, "viewerPermission": "WRITE", "defaultBranchRef": {"name": "main"}},
+            "headRef": {"id": "REF_demo", "target": {"oid": pull["head"]["sha"]}}, "baseRef": {"compare": {"behindBy": 0}},
+            "viewerCanUpdate": True, "viewerDidAuthor": not self.values.get("other_author", False), "viewerCanUpdateBranch": True,
+            "isInMergeQueue": self.values.get("queued") is not None, "isMergeQueueEnabled": self.values.get("merge_queue", False),
+            "autoMergeRequest": self.values.get("auto"), "reviewRequests": connection(self.values.get("requests", [])),
+            "labels": connection([{"name": label} for label in self.values.get("labels", [])]),
+            "reactionGroups": self.values.get("reactions", {}).get("PR_1", []),
             "comments": connection(self.values.get("comments", [])), "reviews": connection(self.values["reviews"]),
             "reviewThreads": connection(self.values.get("threads", [])), "mergeQueueRemovals": {"filteredCount": 0},
             "commits": connection([{"commit": {
@@ -232,9 +236,9 @@ class Repository:
         if operation in {"PullRequest", "PullRequestCore", "PullRequestByNumber", "PullRequestSummary",
                          "PullRequestPreview", "PullRequestCheckContexts", "PullRequestActivity",
                          "PullRequestWatchFingerprint", "PullRequestNodeId", "ReviewThreads", "PullRequestCommits"}:
-            return {"repository": {
+            return {"viewer": actor(), "repository": {
                 "mergeCommitAllowed": True, "squashMergeAllowed": True, "rebaseMergeAllowed": True,
-                "autoMergeAllowed": False, "viewerPermission": "WRITE", "pullRequest": pull,
+                "autoMergeAllowed": True, "viewerPermission": "WRITE", "pullRequest": pull,
             }}
         if operation == "PullRequestSearch" and variables["rows"] > self.values.get("pull_search_limit", 100):
             raise FixtureError(502, "Too many pull request rollups for one search")
@@ -281,6 +285,55 @@ class Repository:
             self.move_issue(value, status["category"]["state"], status["category"].get("stateReason"))
             value["status"] = status
             return {"setIssueStatus": {"clientMutationId": None}}
+        if operation == "ForgeCandidates":
+            return {"repository": {"pullRequest": pull if variables["pull"] else None,
+                    "assignableUsers": connection([actor("other")]), "labels": connection([{"name": "bug"}])}}
+        if operation == "IssueTimeline":
+            value = self.require_issue(variables["number"])
+            events = [{"__typename": "ClosedEvent", "id": "E1", "actor": actor(), "createdAt": now()}] if value["state"] == "CLOSED" else []
+            return {"viewer": actor(), "repository": {"viewerPermission": "WRITE", "issue": {
+                "viewerCanUpdate": True, "locked": False, "timelineItems": connection(events),
+                "reactionGroups": self.values.get("reactions", {}).get(value["id"], []),
+            }}}
+        if operation == "ConvertPullRequestToDraft":
+            self.require_pull()["draft"] = True
+            return {"convertPullRequestToDraft": {"pullRequest": self.graphql_pull()}}
+        if operation == "EnqueuePullRequest":
+            self.values["queued"] = variables["input"]["expectedHeadOid"]
+            return {"enqueuePullRequest": {"mergeQueueEntry": {"pullRequest": self.graphql_pull()}}}
+        if operation == "DequeuePullRequest":
+            self.values["queued"] = None
+            return {"dequeuePullRequest": {"clientMutationId": None}}
+        if operation == "DeletePullRequestBranch":
+            self.values["deleted"] = variables["input"]
+            return {"updateRefs": {"clientMutationId": None}}
+        if operation == "EnablePullRequestAutoMerge":
+            mutation = variables["input"]
+            if mutation["expectedHeadOid"] != self.require_pull()["head"]["sha"]:
+                raise FixtureError(409, "Head changed")
+            self.values["auto"] = {"mergeMethod": mutation["mergeMethod"]}
+            return {"enablePullRequestAutoMerge": {"pullRequest": self.graphql_pull()}}
+        if operation == "DisablePullRequestAutoMerge":
+            self.values["auto"] = None
+            return {"disablePullRequestAutoMerge": {"pullRequest": self.graphql_pull()}}
+        if operation == "SetFileViewed":
+            results = {}
+            for i in range((len(variables) - 1) // 2):
+                self.values.setdefault("viewed", {})[variables[f"path{i}"]] = variables[f"viewed{i}"]
+                results[f"file{i}"] = {"clientMutationId": None}
+            return results
+        if operation == "PullRequestFilesViewed":
+            viewed = self.values.get("viewed", {})
+            files = [{"path": name, "viewerViewedState": "VIEWED" if viewed.get(name) else "UNVIEWED"}
+                     for name in ["src/parser.rs", "src/lib.rs"]]
+            return {"repository": {"pullRequest": {"files": connection(files)}}}
+        if operation == "ReactionSubject":
+            return {"node": None}
+        if operation in {"AddReaction", "RemoveReaction"}:
+            groups = self.values.setdefault("reactions", {})
+            group = {"content": variables["content"], "viewerHasReacted": True, "reactors": connection([actor()])}
+            groups[variables["subject"]] = [group] if operation == "AddReaction" else []
+            return {"reaction": {"clientMutationId": None}}
         if operation == "MergePullRequest":
             mutation = variables.get("input", {})
             if not isinstance(mutation, dict):
@@ -380,12 +433,15 @@ class Repository:
 
     def search_catalog(self, variables, rows):
         terms = shlex.split(variables["q"])
-        scope = next((term[5:] for term in terms if term.startswith("repo:")), REPO)
-        mode = self.values.get("catalog_failures", {}).get(scope)
-        if mode:
-            raise FixtureError(mode, "Fixture repository cannot be read")
-        if scope.lower() != REPO:
-            rows = self.values.get("catalog_rows", {}).get(scope, [])
+        scopes = [term[5:] for term in terms if term.startswith("repo:")] or [REPO]
+        catalog = []
+        for scope in scopes:
+            mode = self.values.get("catalog_failures", {}).get(scope)
+            if mode:
+                raise FixtureError(mode, "Fixture repository cannot be read")
+            values = rows if scope.lower() == REPO else self.values.get("catalog_rows", {}).get(scope, [])
+            catalog.extend({**value, "repository": {"nameWithOwner": scope}} for value in values)
+        rows = catalog
         state = next((term[3:].upper() for term in terms[2:] if term in {"is:open", "is:closed", "is:merged"}), None)
         draft = next((term[6:] == "true" for term in terms if term.startswith("draft:")), None)
         qualifiers = dict(term.split(":", 1) for term in terms[2:] if ":" in term)
@@ -403,6 +459,10 @@ class Repository:
                 return False
             if "author" in qualifiers and (value.get("author") or {}).get("login") != qualifiers["author"].replace("@me", LOGIN):
                 return False
+            if "review-requested" in qualifiers and not value.get("teamRequested"):
+                reviewers = value.get("reviewRequests", connection())["nodes"]
+                if not any((r.get("requestedReviewer") or {}).get("login") == LOGIN for r in reviewers):
+                    return False
             if "label" in qualifiers and qualifiers["label"] not in [label["name"] for label in value.get("labels", connection())["nodes"]]:
                 return False
             if "assignee" in qualifiers and qualifiers["assignee"].replace("@me", LOGIN) not in [actor["login"] for actor in value.get("assignees", connection())["nodes"]]:
@@ -443,6 +503,15 @@ class Repository:
             return 200, value | {"html_url": value["url"]}
         if method == "PATCH" and len(parts) == 1:
             value = self.require_issue(number)
+            if "state" not in body:
+                for key in ("title", "body"):
+                    if key in body:
+                        value[key] = body[key]
+                if "labels" in body:
+                    value["labels"] = connection([{"name": name} for name in body["labels"]])
+                if "assignees" in body:
+                    value["assignees"] = connection([actor(login) for login in body["assignees"]])
+                return 200, value
             state = body["state"].upper()
             reason = body.get("state_reason", "reopened" if state == "OPEN" else "completed").upper()
             self.move_issue(value, state, reason)
@@ -517,9 +586,24 @@ class Repository:
                 return 200, []
         if method == "GET" and path == f"{API}/pulls/1":
             return 200, self.require_pull()
+        if method == "GET" and path in {f"{API}/pulls/1/files", f"{API}/commits/{SHA}"}:
+            files = [{"filename": "src/parser.rs", "status": "modified", "additions": 1, "deletions": 1,
+                      "patch": "@@ -1 +1 @@\n-old\n+new\n"}]
+            return 200, files if path.endswith("/files") else {"files": files}
+        if path == f"{API}/pulls/1/requested_reviewers" and method in {"POST", "DELETE"}:
+            users = [{"requestedReviewer": actor(login)} for login in body["reviewers"]]
+            teams = [{"requestedReviewer": {"combinedSlug": f"s1-test/{slug}"}} for slug in body["team_reviewers"]]
+            self.values["requests"] = users + teams if method == "POST" else []
+            return 200, self.require_pull()
+        if path == f"{API}/issues/1/labels" and method == "POST":
+            self.values["labels"] = body["labels"]
+            return 200, []
+        if path.startswith(f"{API}/issues/1/labels/") and method == "DELETE":
+            self.values["labels"].remove(path.split("/")[-1])
+            return 200, []
         if method == "PATCH" and path == f"{API}/pulls/1":
             pull = self.require_pull()
-            for key in ("title", "body", "state"):
+            for key in ("title", "body", "state", "maintainer_can_modify"):
                 if key in body:
                     pull[key] = body[key]
             pull["updated_at"] = now()

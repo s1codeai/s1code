@@ -1,0 +1,425 @@
+use super::*;
+
+struct ReviewFixture {
+    engine: Arc<Engine>,
+    state: PathBuf,
+    project_id: s1_protocol::ProjectId,
+    _server: Child,
+    _home: tempfile::TempDir,
+}
+
+impl ReviewFixture {
+    async fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let (server, address, state) = fixture(temp.path()).await;
+        let engine = Engine::new(
+            Arc::new(Store::open(&temp.path().join("daemon.db")).unwrap()),
+            Arc::new(Launcher::new(
+                AgentRegistry::empty(),
+                fake_path(temp.path()),
+            )),
+            "review-test",
+        );
+        engine
+            .forge()
+            .test_transport
+            .set((address, crate::http::loopback().build().unwrap()))
+            .unwrap();
+        let id = super::listing_fixture::add_workspace(
+            &engine,
+            temp.path(),
+            "demo",
+            "git@github.com:s1-test/demo.git",
+        )
+        .await;
+        open_fixture_pull(
+            engine.forge(),
+            &GitHubHost::parse("github.com").unwrap(),
+            false,
+        )
+        .await;
+
+        Self {
+            engine,
+            state,
+            project_id: id,
+            _server: server,
+            _home: temp,
+        }
+    }
+
+    fn target(&self, number: u32) -> Value {
+        json!({"host":"github.com","repository":"s1-test/demo","project_id":self.project_id,"number":number})
+    }
+
+    fn write(&self, mut params: Value) -> Value {
+        params["target"] = self.target(1);
+        params["expected_head_sha"] = json!("a".repeat(40));
+        params
+    }
+
+    async fn call(&self, op: &str, params: Value) -> Result<Value, s1_protocol::RpcError> {
+        let request = Request {
+            id: "test".into(),
+            op: format!("sourceControl.{op}"),
+            params,
+        };
+        Box::pin(crate::rpc::dispatch::handle(&self.engine, &request)).await
+    }
+}
+
+#[tokio::test]
+async fn target_review_checks_head_subject_and_line_comment_ownership() {
+    let fixture = ReviewFixture::new().await;
+    let mut stale = fixture.write(json!({"title":"wrong"}));
+    stale["expected_head_sha"] = json!("b".repeat(40));
+    let err = fixture.call("pullRequest.update", stale).await.unwrap_err();
+    assert_eq!(err.params.get("reason"), Some(&json!("head_changed")));
+    assert!(
+        fixture
+            .call(
+                "pullRequest.runAction",
+                fixture.write(json!({"action":"delete-branch"}))
+            )
+            .await
+            .is_err()
+    );
+    assert!(
+        fixture
+            .call(
+                "pullRequest.submitReview",
+                fixture.write(json!({"verdict":"approve","body":"","comments":[]}))
+            )
+            .await
+            .is_err()
+    );
+    assert!(
+        fixture
+            .call(
+                "pullRequest.setReaction",
+                fixture.write(json!({"subject_id":"wrong","content":"eyes","reacted":true}))
+            )
+            .await
+            .is_err()
+    );
+    let line = json!({"path":"src/parser.rs","line":3,"startLine":2,"side":"new","body":"test"});
+    fixture
+        .call(
+            "pullRequest.submitReview",
+            fixture.write(json!({"verdict":"comment","body":"","comments":[line]})),
+        )
+        .await
+        .unwrap();
+    let activity = fixture
+        .call("pullRequest.activity", json!({"target":fixture.target(1)}))
+        .await
+        .unwrap();
+    let thread = &activity["threads"][0]["id"];
+    assert_eq!(thread, "PRRT_1_0");
+    assert!(
+        fixture
+            .call(
+                "pullRequest.replyToThread",
+                fixture.write(json!({"thread_id":"elsewhere","body":"no"}))
+            )
+            .await
+            .is_err()
+    );
+    fixture
+        .call(
+            "pullRequest.replyToThread",
+            fixture.write(json!({"thread_id":thread,"body":"reply"})),
+        )
+        .await
+        .unwrap();
+    for resolved in [true, false] {
+        fixture
+            .call(
+                "pullRequest.setThreadResolution",
+                fixture.write(json!({"thread_id":thread,"resolved":resolved})),
+            )
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn target_actions_follow_the_viewer_and_pin_the_merge_queue() {
+    let fixture = ReviewFixture::new().await;
+    for action in [
+        "draft",
+        "ready",
+        "enable-auto-merge",
+        "disable-auto-merge",
+        "close",
+        "reopen",
+    ] {
+        fixture
+            .call(
+                "pullRequest.runAction",
+                fixture.write(json!({"action":action,"merge_method":"squash"})),
+            )
+            .await
+            .unwrap();
+    }
+    let mut stored: Value = serde_json::from_slice(&fs::read(&fixture.state).unwrap()).unwrap();
+    stored["values"]["fork"] = json!(true);
+    fs::write(&fixture.state, serde_json::to_vec(&stored).unwrap()).unwrap();
+    fixture
+        .call(
+            "pullRequest.update",
+            fixture.write(json!({"maintainer_can_modify":false})),
+        )
+        .await
+        .unwrap();
+    let panel = fixture
+        .call(
+            "pullRequest.get",
+            json!({"target":fixture.target(1),"tab":"description"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(panel["permissions"]["maintainer_can_modify"], false);
+    stored["values"]["other_author"] = json!(true);
+    fs::write(&fixture.state, serde_json::to_vec(&stored).unwrap()).unwrap();
+    for (verdict, body) in [("approve", ""), ("request-changes", "Revise this")] {
+        fixture
+            .call(
+                "pullRequest.submitReview",
+                fixture.write(json!({"verdict":verdict,"body":body,"comments":[]})),
+            )
+            .await
+            .unwrap();
+    }
+    let mut stored: Value = serde_json::from_slice(&fs::read(&fixture.state).unwrap()).unwrap();
+    stored["values"]["merge_queue"] = json!(true);
+    stored["values"]["conclusion"] = json!("success");
+    fs::write(&fixture.state, serde_json::to_vec(&stored).unwrap()).unwrap();
+    fixture
+        .call(
+            "pullRequest.runAction",
+            fixture.write(json!({"action":"merge","merge_method":"squash"})),
+        )
+        .await
+        .unwrap();
+    let queued: Value = serde_json::from_slice(&fs::read(&fixture.state).unwrap()).unwrap();
+    assert_eq!(queued["values"]["queued"], "a".repeat(40));
+    fixture
+        .call(
+            "pullRequest.runAction",
+            fixture.write(json!({"action":"disable-auto-merge"})),
+        )
+        .await
+        .unwrap();
+    let panel = fixture
+        .call(
+            "pullRequest.get",
+            json!({"target":fixture.target(1),"tab":"description"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(panel["permissions"]["auto_merge_enabled"], false);
+}
+
+#[tokio::test]
+async fn target_changes_are_reversible_and_commit_diffs_are_scoped() {
+    let fixture = ReviewFixture::new().await;
+    for flag in [true, false] {
+        fixture.call("pullRequest.setFilesViewed",
+            fixture.write(json!({"files":[{"path":"src/parser.rs","viewed":flag},{"path":"src/lib.rs","viewed":!flag}]})),
+        )
+        .await
+        .unwrap();
+        let viewed = fixture
+            .call("pullRequest.filesViewed", fixture.target(1))
+            .await
+            .unwrap();
+        assert_eq!(
+            viewed["files"][1]["state"],
+            if flag { "unviewed" } else { "viewed" }
+        );
+        assert_eq!(
+            viewed["files"][0]["state"],
+            if flag { "viewed" } else { "unviewed" }
+        );
+        fixture
+            .call(
+                "pullRequest.setReaction",
+                fixture.write(json!({"content":"eyes","reacted":flag})),
+            )
+            .await
+            .unwrap();
+        fixture
+            .call(
+                "pullRequest.requestReviewers",
+                fixture.write(json!({"reviewers":["other","s1-test/team"],"requested":flag})),
+            )
+            .await
+            .unwrap();
+        fixture
+            .call(
+                "pullRequest.setLabels",
+                fixture.write(json!({"labels":["bug"],"applied":flag})),
+            )
+            .await
+            .unwrap();
+        let panel = fixture
+            .call(
+                "pullRequest.get",
+                json!({"target":fixture.target(1),"tab":"description"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            panel["permissions"]["labels"],
+            if flag { json!(["bug"]) } else { json!([]) }
+        );
+        assert_eq!(
+            panel["permissions"]["reviewers"],
+            if flag {
+                json!(["other", "s1-test/team"])
+            } else {
+                json!([])
+            }
+        );
+        let activity = fixture
+            .call("pullRequest.activity", json!({"target":fixture.target(1)}))
+            .await
+            .unwrap();
+        assert_eq!(!activity["reactions"].as_array().unwrap().is_empty(), flag);
+    }
+    let files = fixture
+        .call(
+            "pullRequest.diff",
+            json!({"target":fixture.target(1),"commit":"aaaaaaa"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(files["files"][0]["path"], "src/parser.rs");
+    assert!(
+        fixture
+            .call(
+                "pullRequest.diff",
+                json!({"target":fixture.target(1),"commit":"eeeeeee"})
+            )
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn closing_with_a_comment_protects_the_source_branch() {
+    let fixture = ReviewFixture::new().await;
+    fixture
+        .call(
+            "pullRequest.update",
+            fixture.write(json!({"title":"Edited","body":""})),
+        )
+        .await
+        .unwrap();
+    fixture
+        .call(
+            "pullRequest.comment",
+            fixture.write(json!({"body":"done","state":"closed"})),
+        )
+        .await
+        .unwrap();
+    fixture
+        .call(
+            "pullRequest.runAction",
+            fixture.write(json!({"action":"delete-branch"})),
+        )
+        .await
+        .unwrap();
+    let stored: Value = serde_json::from_slice(&fs::read(&fixture.state).unwrap()).unwrap();
+    assert_eq!(stored["values"]["pull"]["title"], "Edited");
+    assert_eq!(
+        stored["values"]["deleted"]["refUpdates"][0]["beforeOid"],
+        "a".repeat(40)
+    );
+}
+
+#[tokio::test]
+async fn issue_edits_are_scoped_to_issues_and_timeline_reads_reflect_the_state() {
+    let fixture = ReviewFixture::new().await;
+    for op in [
+        "pullRequest.reviewerCandidates",
+        "pullRequest.labelCandidates",
+        "issue.candidates",
+    ] {
+        let n = if op.starts_with("issue.") { 2 } else { 1 };
+        let answer = fixture
+            .call(op, json!({"target":fixture.target(n)}))
+            .await
+            .unwrap();
+        assert!(
+            !answer["labels"].as_array().unwrap().is_empty()
+                || !answer["people"].as_array().unwrap().is_empty()
+        );
+    }
+    fixture
+        .call(
+            "issue.comment",
+            json!({"target":fixture.target(2),"body":"posted"}),
+        )
+        .await
+        .unwrap();
+    fixture.call("issue.update",
+        json!({"target":fixture.target(2),"title":"Retitled","labels":[],"assignees":["other"]}),
+    )
+    .await
+    .unwrap();
+    fixture
+        .call(
+            "issue.setState",
+            json!({"target":fixture.target(2),"state":"Completed"}),
+        )
+        .await
+        .unwrap();
+    fixture
+        .call(
+            "issue.setReaction",
+            json!({"target":fixture.target(2),"content":"heart","reacted":true}),
+        )
+        .await
+        .unwrap();
+    let issue = fixture.call("issue.get", fixture.target(2)).await.unwrap();
+    assert_eq!(issue["title"], "Retitled");
+    assert_eq!(issue["state"]["category"], "closed");
+    assert_eq!(issue["assignees"], json!(["other"]));
+    assert!(
+        fixture
+            .call(
+                "issue.update",
+                json!({"target":fixture.target(1),"body":"not an issue"})
+            )
+            .await
+            .is_err()
+    );
+    let activity = fixture
+        .call("issue.timeline", fixture.target(2))
+        .await
+        .unwrap();
+    assert_eq!(activity["events"][0]["kind"], "closed");
+    assert_eq!(activity["reactions"][0]["content"], "heart");
+    fixture
+        .call(
+            "issue.setState",
+            json!({"target":fixture.target(2),"state":"Open"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture.call("issue.get", fixture.target(2)).await.unwrap()["state"]["category"],
+        "open"
+    );
+    for (kind, n) in [("issue", 2), ("pullRequest", 1)] {
+        assert_eq!(
+            fixture
+                .call(&format!("{kind}.linkedThreads"), fixture.target(n))
+                .await
+                .unwrap()["threads"],
+            json!([])
+        );
+    }
+}

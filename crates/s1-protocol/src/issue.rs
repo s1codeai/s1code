@@ -75,6 +75,8 @@ pub struct IssueState {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssueComment {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<crate::review::ForgeReaction>,
     pub id: String,
     pub author: Option<String>,
     pub body: String,

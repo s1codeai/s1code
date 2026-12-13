@@ -31,6 +31,8 @@ crate::string_enum! {
     }
 }
 
+pub const PULL_REQUEST_LIMIT: usize = 500;
+
 pub type ForgeListCursors = BTreeMap<String, String>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +53,14 @@ pub struct ForgeListFilters {
     pub assignee: Option<String>,
     #[serde(default)]
     pub labels: Vec<String>,
+}
+
+impl ForgeListFilters {
+    pub fn grouped(&self) -> bool {
+        self.kind == ForgeListKind::PullRequests
+            && self.involvement == ForgeListInvolvement::All
+            && self.query.trim().is_empty()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +87,10 @@ pub struct ForgeListFailure {
 pub struct ListedPullRequest {
     pub identity: PullRequestIdentity,
     pub snapshot: ThreadPullRequestSnapshot,
+    #[serde(default)]
+    pub head_sha: Option<String>,
+    #[serde(default)]
+    pub stack_number: Option<NonZeroU32>,
     pub requested_viewer: bool,
     pub created_at: String,
     pub labels: Vec<String>,
@@ -106,6 +120,8 @@ pub struct ForgeListEntry {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForgeListPage {
+    #[serde(default)]
+    pub viewers: BTreeMap<String, String>,
     pub project_count: u32,
     pub repositories: Vec<ForgeListRepository>,
     pub entries: Vec<ForgeListEntry>,
@@ -126,4 +142,19 @@ pub struct ForgePullRequestInput {
     pub target: ForgeListTarget,
     pub tab: PullRequestPanelTab,
     pub cursor: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn viewer_logins_round_trip_and_older_pages_still_decode() {
+        let mut old = json!({"project_count": 0, "repositories": [], "entries": [], "failures": [], "next_cursors": {}});
+        serde_json::from_value::<ForgeListPage>(old.clone()).unwrap();
+        old["viewers"] = json!({"github.com":"me"});
+        let page: ForgeListPage = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(serde_json::to_value(page).unwrap(), old);
+    }
 }

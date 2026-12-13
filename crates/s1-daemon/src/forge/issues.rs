@@ -136,6 +136,12 @@ pub(super) struct Connection<T> {
 }
 
 impl<T> Connection<T> {
+    pub(super) fn has_more(&self) -> bool {
+        self.page_info
+            .as_ref()
+            .is_some_and(|p| p.has_next_page == Some(true))
+    }
+
     pub(super) fn nodes(self) -> impl Iterator<Item = T> {
         self.nodes.into_iter().flatten().flatten()
     }
@@ -282,6 +288,8 @@ struct Label {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawComment {
+    #[serde(default, deserialize_with = "super::review::reactions::decode")]
+    reaction_groups: Vec<s1_protocol::review::ForgeReaction>,
     id: String,
     author: Option<Actor>,
     body: String,
@@ -292,6 +300,7 @@ impl From<RawComment> for IssueComment {
     fn from(raw: RawComment) -> Self {
         Self {
             id: raw.id,
+            reactions: raw.reaction_groups,
             author: raw.author.map(|actor| actor.login),
             body: raw.body,
             created_at: raw.created_at,
@@ -416,7 +425,7 @@ const STATUS_FIELDS: &str = "id name category { key state stateReason }";
 const DETAIL_FIELDS: &str = "body createdAt closedAt viewerCanClose viewerCanReopen
     assignees(first: 100) { nodes { login } pageInfo { hasNextPage endCursor } }
     labels(first: 100) { nodes { name } pageInfo { hasNextPage endCursor } }
-    comments(last: 100) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt } }
+    comments(last: 100) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt ...ReviewReactions } }
     closedByPullRequestsReferences(first: 20, includeClosedPrs: true) {
         pageInfo { hasNextPage endCursor } nodes { url title state }
     }
@@ -541,13 +550,13 @@ impl Forge {
         let answer: RepositoryAnswer<Comments> = self.graphql(
             &location.repo.host, Priority::Interactive, &GraphQlRequest {
                 operation_name: "IssueComments",
-                query: "query IssueComments($owner: String!, $name: String!, $number: Int!, $before: String!) {
+                query: reaction_document!("query IssueComments($owner: String!, $name: String!, $number: Int!, $before: String!) {
                     repository(owner: $owner, name: $name) { issue(number: $number) {
                         comments(last: 100, before: $before) {
-                            pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt }
+                            pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt ...ReviewReactions }
                         }
                     } }
-                }",
+                }"),
                 variables,
             }
         ).await?;
@@ -585,7 +594,8 @@ impl Forge {
             repository(owner: $owner, name: $name) {{
                 {planning} issue(number: $number) {{ {ISSUE_ROW} {DETAIL_FIELDS} {status} }}
             }}
-        }}"
+        }}{}",
+            reaction_document!("")
         );
         let answer: RepositoryAnswer<RawDetail> = self
             .graphql(
@@ -790,6 +800,10 @@ impl Forge {
             "query IssueNodeId($owner: String!, $name: String!, $number: Int!) {
                 repository(owner: $owner, name: $name) { issue(number: $number) { id state stateReason } }
             }").await
+    }
+
+    pub(super) async fn issue_id(&self, location: &IssueLocation) -> Result<String, Error> {
+        Ok(self.verified_issue(location).await?.id)
     }
 
     pub(crate) async fn comment_on_issue(

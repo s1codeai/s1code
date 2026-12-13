@@ -20,7 +20,6 @@ use super::{Error, Forge};
 use crate::engine::Engine;
 
 const ISSUE_PAGE_SIZE: u32 = 50;
-const PULL_REQUEST_PAGE_SIZE: u32 = 8;
 const CONCURRENCY: usize = 6;
 static SEARCH_TERMS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"[^\s"]*(?:"[^"]*"[^\s"]*|[^\s"]+)|"[^"]*$"#).expect("valid search term pattern")
@@ -48,6 +47,12 @@ impl Engine {
             .forge_list_repositories(projects, &filters, &slots, &mut page)
             .await?;
 
+        if filters.kind == ForgeListKind::PullRequests && exact_number(&filters).is_none() {
+            self.forge()
+                .search_pulls(selected, &filters, input.cursors.as_ref(), &mut page)
+                .await;
+            return Ok(page);
+        }
         let mut reads = JoinSet::new();
         for (key, (repository, repo)) in selected {
             let cursor = match &input.cursors {
@@ -72,7 +77,10 @@ impl Engine {
         while let Some(result) = reads.join_next().await {
             let (key, cursor, repository, result) = result.map_err(RpcError::internal)??;
             match result {
-                Ok((rows, next)) => {
+                Ok(((rows, next), viewer)) => {
+                    if let Some(viewer) = viewer {
+                        page.viewers.insert(repository.host.clone(), viewer);
+                    }
                     page.entries
                         .extend(rows.into_iter().map(|item| ForgeListEntry {
                             repository: repository.clone(),
@@ -206,7 +214,7 @@ impl Forge {
         repo: &Repository,
         filters: &ForgeListFilters,
         cursor: Option<&str>,
-    ) -> Result<ListRows, Error> {
+    ) -> Result<(ListRows, Option<String>), Error> {
         if let Some(number) = exact_number(filters) {
             let found = match filters.kind {
                 ForgeListKind::PullRequests => self.listed_pull_request(repo, number).await,
@@ -218,37 +226,34 @@ impl Forge {
                     self.issue_detail(&location).await.map(|(_, detail)| {
                         let key = location.key();
                         let url = format!("https://{}/{}/issues/{}", key.host, key.scope, number);
-                        Some(ForgeListItem::Issue(Box::new(ListedIssue {
-                            number,
-                            key,
-                            url,
-                            summary: detail.summary,
-                            created_at: detail.created_at,
-                        })))
+                        (
+                            Some(ForgeListItem::Issue(Box::new(ListedIssue {
+                                number,
+                                key,
+                                url,
+                                summary: detail.summary,
+                                created_at: detail.created_at,
+                            }))),
+                            None,
+                        )
                     })
                 }
             };
-            let rows = match found {
-                Ok(item) => item
-                    .into_iter()
-                    .filter(|item| matches_state(item, filters.state))
-                    .collect(),
-                Err(Error::NotFound) => Vec::new(),
+            let (item, viewer) = match found {
+                Ok(result) => result,
+                Err(Error::NotFound) => (None, None),
                 Err(error) => return Err(error),
             };
-            return Ok((rows, None));
+            let rows = item
+                .into_iter()
+                .filter(|item| matches_state(item, filters.state))
+                .collect();
+            return Ok(((rows, None), viewer));
         }
-        let query = search_query(repo, filters);
-        match filters.kind {
-            ForgeListKind::PullRequests => {
-                self.list_pull_requests(repo, &query, PULL_REQUEST_PAGE_SIZE, cursor)
-                    .await
-            }
-            ForgeListKind::Issues => {
-                self.list_issues(repo, &query, ISSUE_PAGE_SIZE, cursor)
-                    .await
-            }
-        }
+        let query = search_query(std::iter::once(repo), filters);
+        self.list_issues(repo, &query, ISSUE_PAGE_SIZE, cursor)
+            .await
+            .map(|page| (page, None))
     }
 }
 
@@ -320,15 +325,16 @@ fn qualifier(words: &mut Vec<String>, key: &str, value: Option<&str>) {
     }
 }
 
-fn search_query(repo: &Repository, filters: &ForgeListFilters) -> String {
+pub(super) fn search_query<'a>(
+    repos: impl Iterator<Item = &'a Repository>,
+    filters: &ForgeListFilters,
+) -> String {
     let kind = match filters.kind {
         ForgeListKind::PullRequests => "pr",
         ForgeListKind::Issues => "issue",
     };
-    let mut words = vec![
-        format!("is:{kind}"),
-        format!("repo:{}", repo.name_with_owner()),
-    ];
+    let mut words = vec![format!("is:{kind}")];
+    words.extend(repos.map(|repo| format!("repo:{}", repo.name_with_owner())));
     if filters.state != ForgeListState::All {
         words.push(format!("is:{}", filters.state));
         if filters.kind == ForgeListKind::PullRequests && filters.state == ForgeListState::Closed {
@@ -355,7 +361,15 @@ fn search_query(repo: &Repository, filters: &ForgeListFilters) -> String {
     qualifier(&mut words, "status", filters.checks.as_deref());
     qualifier(&mut words, "author", filters.author.as_deref());
     qualifier(&mut words, "assignee", filters.assignee.as_deref());
-    for label in filters.labels.iter().take(10) {
+    for label in filters
+        .labels
+        .iter()
+        .take(if filters.kind == ForgeListKind::Issues {
+            20
+        } else {
+            10
+        })
+    {
         qualifier(&mut words, "label", Some(label));
     }
     for term in SEARCH_TERMS.find_iter(&filters.query).take(30) {

@@ -124,6 +124,15 @@ fn source_control_access(op: &str) -> Option<Access> {
         | PullRequestPanelStackGet::NAME
         | ThreadIssueGet::NAME
         | IssueCommentsGet::NAME
+        | ForgePullRequestReviewerCandidates::NAME
+        | ForgePullRequestLabelCandidates::NAME
+        | ForgePullRequestFilesViewed::NAME
+        | ForgePullRequestActivity::NAME
+        | ForgePullRequestDiff::NAME
+        | ForgePullRequestLinkedThreads::NAME
+        | ForgeIssueCandidates::NAME
+        | ForgeIssueLinkedThreads::NAME
+        | ForgeIssueTimeline::NAME
         | ForgeList::NAME
         | ForgePullRequestGet::NAME
         | ForgeIssueGet::NAME
@@ -151,6 +160,20 @@ fn source_control_access(op: &str) -> Option<Access> {
         | ProjectCloneCancel::NAME
         | ProjectCloneRetry::NAME
         | SourceControlPublishRepository::NAME
+        | ForgePullRequestRunAction::NAME
+        | ForgePullRequestUpdate::NAME
+        | ForgePullRequestComment::NAME
+        | ForgePullRequestSubmitReview::NAME
+        | ForgePullRequestReplyToThread::NAME
+        | ForgePullRequestSetThreadResolution::NAME
+        | ForgePullRequestSetReaction::NAME
+        | ForgePullRequestRequestReviewers::NAME
+        | ForgePullRequestSetLabels::NAME
+        | ForgePullRequestSetFilesViewed::NAME
+        | ForgeIssueComment::NAME
+        | ForgeIssueUpdate::NAME
+        | ForgeIssueSetState::NAME
+        | ForgeIssueSetReaction::NAME
         | PullRequestPanelAct::NAME
         | PullRequestStackRebase::NAME
         | ThreadIssueSetState::NAME => Access::Scope(SourceControl),

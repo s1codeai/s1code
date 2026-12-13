@@ -21,11 +21,13 @@ use super::{Error, Forge, GitHubHost, GraphQlRequest, Priority, RestRequest};
 
 mod actions;
 pub(crate) use actions::MergeOptions;
+mod activity;
 mod ci;
 mod listing;
 mod merge_message;
 mod mutations;
 mod panel;
+pub(super) mod review;
 mod stack;
 mod watch;
 pub(crate) use stack::{PinnedStack, StackError, StackScope};
@@ -42,37 +44,42 @@ const BRANCH_QUERY: &str =
     }
   }
 }";
-const CORE_QUERY: &str = "query PullRequestCore($owner: String!, $name: String!, $number: Int!,
+const CORE_QUERY: &str = reaction_document!("query PullRequestCore($owner: String!, $name: String!, $number: Int!,
     $headRef: String!, $threads: Boolean!, $comments: Boolean!,
     $reviews: Boolean!, $afterThreads: String, $afterComments: String, $afterReviews: String) {
   viewer { login }
   repository(owner: $owner, name: $name) {
-    mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerPermission
+    mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerPermission autoMergeAllowed
     defaultBranchRef { name }
     pullRequest(number: $number) {
       id number title url body state isDraft baseRefName headRefName headRefOid updatedAt closedAt mergedAt
-      viewerCanUpdate viewerDidAuthor
+      viewerCanUpdate viewerDidAuthor maintainerCanModify
+      headRepository { id viewerPermission defaultBranchRef { name } }
+      headRef { target { oid } }
+      labels(first:100) { nodes {name} }
+      reviewRequests(first:100) {nodes {requestedReviewer {... on User {login} ... on Team {combinedSlug} ... on Bot {login}}}}
+      ...ReviewReactions @include(if:$comments)
       isCrossRepository headRepositoryOwner { login }
       author { login avatarUrl ... on User { name } }
-      additions deletions changedFiles mergeable mergeStateStatus isInMergeQueue reviewDecision autoMergeRequest { mergeMethod }
+      additions deletions changedFiles mergeable mergeStateStatus isInMergeQueue isMergeQueueEnabled reviewDecision autoMergeRequest { mergeMethod }
       baseRef { compare(headRef: $headRef) { behindBy } }
       reviewThreads(first: 100, after: $afterThreads) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          id path line isResolved isOutdated
+          id path line diffSide isResolved isOutdated
           comments(first: 20) @include(if: $threads) {
             pageInfo { hasNextPage endCursor }
-            nodes { id body createdAt lastEditedAt author { login } }
+            nodes { id body createdAt lastEditedAt author { login } ...ReviewReactions }
           }
         }
       }
       comments(first: 100, after: $afterComments) @include(if: $comments) {
         pageInfo { hasNextPage endCursor }
-        nodes { id body createdAt lastEditedAt author { login } }
+        nodes { id body createdAt lastEditedAt author { login } ...ReviewReactions }
       }
       reviews(first: 100, after: $afterReviews) @include(if: $reviews) {
         pageInfo { hasNextPage endCursor }
-        nodes { id body submittedAt lastEditedAt state author { login } }
+        nodes { id body submittedAt lastEditedAt state author { login } commit {oid} ...ReviewReactions }
       }
       commits(last: 1) {
         nodes { commit { oid statusCheckRollup { contexts(first: 100) {
@@ -85,7 +92,7 @@ const CORE_QUERY: &str = "query PullRequestCore($owner: String!, $name: String!,
       }
     }
   }
-}";
+}");
 
 #[derive(Clone)]
 pub(crate) struct Repository {
@@ -227,6 +234,15 @@ struct Node {
     viewer_did_author: Option<bool>,
     is_cross_repository: Option<bool>,
     head_repository_owner: Option<Actor>,
+    head_repository: Option<review::HeadRepository>,
+    head_ref: Option<review::HeadRef>,
+    maintainer_can_modify: Option<bool>,
+    #[serde(rename = "labels")]
+    review_labels: Option<Nodes<review::Label>>,
+    #[serde(rename = "reviewRequests")]
+    requests: Option<Nodes<review::Requested>>,
+    #[serde(default, deserialize_with = "super::review::reactions::decode")]
+    reaction_groups: Vec<s1_protocol::review::ForgeReaction>,
     base_ref_name: String,
     head_ref_name: String,
     updated_at: Option<String>,
@@ -236,6 +252,7 @@ struct Node {
     mergeable: Option<String>,
     merge_state_status: Option<String>,
     is_in_merge_queue: Option<bool>,
+    is_merge_queue_enabled: Option<bool>,
     review_decision: Option<String>,
     additions: Option<u32>,
     deletions: Option<u32>,
@@ -303,6 +320,7 @@ struct DetailRepo {
     squash_merge_allowed: Option<bool>,
     rebase_merge_allowed: Option<bool>,
     viewer_permission: Option<String>,
+    auto_merge_allowed: Option<bool>,
     default_branch_ref: Option<DefaultRef>,
 }
 
@@ -313,10 +331,7 @@ struct DefaultRef {
 
 impl DetailRepo {
     fn merge_methods(&self) -> Vec<PullRequestMergeMethod> {
-        if !matches!(
-            self.viewer_permission.as_deref(),
-            Some("WRITE" | "MAINTAIN" | "ADMIN")
-        ) {
+        if !review::can_write(self.viewer_permission.as_deref()) {
             return Vec::new();
         }
         [
@@ -339,6 +354,13 @@ struct ActivityCursor {
 }
 
 impl ActivityCursor {
+    fn encode(self) -> Result<Option<String>, Error> {
+        (self.threads.is_some() || self.comments.is_some() || self.reviews.is_some())
+            .then(|| serde_json::to_string(&self).map(|json| format!("conversation:{json}")))
+            .transpose()
+            .map_err(|_| Error::Invalid)
+    }
+
     fn read(cursor: Option<&str>) -> Result<Option<Self>, Error> {
         match cursor {
             None => Ok(None),
@@ -461,6 +483,9 @@ impl From<Check> for PullRequestCheck {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Comment {
+    #[serde(default, deserialize_with = "super::review::reactions::decode")]
+    reaction_groups: Vec<s1_protocol::review::ForgeReaction>,
+    commit: Option<review::Oid>,
     id: String,
     body: String,
     author: Option<Actor>,
@@ -495,6 +520,7 @@ impl Comment {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReviewThread {
+    diff_side: Option<String>,
     id: String,
     path: String,
     line: Option<NonZeroU32>,
@@ -531,6 +557,9 @@ pub(crate) struct PullRequest {
     merge_methods: Vec<PullRequestMergeMethod>,
     viewer: Option<String>,
     default_branch: Option<String>,
+    can_write: bool,
+    can_triage: bool,
+    auto_merge_allowed: bool,
 }
 
 pub(crate) struct CheckoutPullRequest {
@@ -669,6 +698,9 @@ impl Node {
             merge_methods,
             viewer: None,
             default_branch: None,
+            can_write: false,
+            can_triage: false,
+            auto_merge_allowed: false,
         }
     }
 }
@@ -764,7 +796,7 @@ impl Forge {
             Cow::Owned(
                 CORE_QUERY
                     .replace("isRequired(pullRequestNumber: $number)", "")
-                    .replace("isInMergeQueue", ""),
+                    .replace("isInMergeQueue isMergeQueueEnabled", ""),
             )
         };
         let answer: DetailAnswer = self.graphql(&repo.host, priority, &GraphQlRequest {
@@ -785,6 +817,10 @@ impl Forge {
             .filter(|node| node.number == number)
             .ok_or(Error::NotFound)?;
         let mut pull = node.detail(repo, timestamp(self.clock.now_ms()), merge_methods);
+        pull.can_write = review::can_write(repository.viewer_permission.as_deref());
+        pull.can_triage =
+            pull.can_write || repository.viewer_permission.as_deref() == Some("TRIAGE");
+        pull.auto_merge_allowed = repository.auto_merge_allowed == Some(true);
         pull.viewer = answer.viewer.map(|viewer| viewer.login);
         pull.default_branch = repository
             .default_branch_ref
@@ -955,10 +991,7 @@ fn conversation(
             .then(|| node.reviews.as_ref().and_then(Nodes::cursor))
             .flatten(),
     };
-    let next_cursor = (next.threads.is_some() || next.comments.is_some() || next.reviews.is_some())
-        .then(|| serde_json::to_string(&next).map(|json| format!("conversation:{json}")))
-        .transpose()
-        .map_err(|_| Error::Invalid)?;
+    let next_cursor = next.encode()?;
     let review_threads = sections.contains("threads").then(|| {
         threads
             .into_iter()

@@ -57,12 +57,14 @@ view_from!(IssueState => IssueStateView { category, name });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct IssueCommentView {
+    pub reactions: Vec<crate::review::ForgeReactionView>,
+    pub created_at: String,
     pub id: String,
     pub author: Option<String>,
     pub body: String,
 }
 
-view_from!(IssueComment => IssueCommentView { id, author, body });
+view_from!(IssueComment => IssueCommentView { id, author, body, created_at,reactions });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct IssuePullRequestView {
