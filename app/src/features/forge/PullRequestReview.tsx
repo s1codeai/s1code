@@ -1,0 +1,401 @@
+import { computed, resource, signal, View, type JSX } from "nsh";
+import { t } from "nsh/i18n";
+import { task } from "../../lib/reactive";
+import { askConfirm } from "../../shared/confirm";
+import { loadPullRequestActivity, loadPullRequestLabelCandidates, loadPullRequestReviewerCandidates, pullRequestComment,
+  pullRequestRequestReviewers, pullRequestRunAction, pullRequestSetLabels, pullRequestSetReaction,
+  pullRequestSubmitReview, pullRequestUpdate } from "../../store/forge";
+import type { ForgeTargetView, PullRequestMergeMethod, PullRequestPanelView, ReviewWriteResult,
+  RunActionView, SubmitReviewView } from "../../store/types";
+import { Button } from "../../ui/Button";
+import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { Popover } from "../../ui/Popover";
+import { Segmented } from "../../ui/Segmented";
+import { Sheet } from "../../ui/Sheet";
+import { isNarrow } from "../../ui/layout";
+import { Txt } from "../../ui/Txt";
+import { reviewConfirmation } from "./confirmation";
+import type { PullRequestDetailState } from "./PullRequestDetail";
+import { chooseReviewMergeMethod, mergeLabel, reviewMergeMethod } from "./PullRequestActions";
+import { ReviewInput, ReviewPicker } from "./ReviewFields";
+import { setRowOverride } from "./listState";
+import { reviewDraft, updateReviewDraft } from "./reviewDrafts";
+import { forgeWritable, reviewWrite } from "./writes";
+
+type Action = RunActionView["action"];
+type Verdict = SubmitReviewView["verdict"];
+type Handoff = (message: string) => void;
+type Confirm = Action | "approve";
+type Mode = "comment" | "review";
+const verdictLabels: Record<Verdict, () => string> = {
+  comment: () => t("review.comment"), approve: () => t("review.approve"), requestChanges: () => t("review.requestChanges"),
+};
+const verdicts = Object.keys(verdictLabels) as Verdict[];
+const actionLabels: Record<Action, () => string> = {
+  merge: () => t("pr.mergeNow"), enableAutoMerge: () => t("review.enableAuto"), disableAutoMerge: () => t("review.disableAuto"),
+  ready: () => t("pr.readyForReview"), draft: () => t("review.convertToDraft"), close: () => t("review.closePullRequest"),
+  reopen: () => t("review.reopen"), deleteBranch: () => t("review.deleteBranch"),
+};
+const primaryBadges = { auto: () => t("review.autoOn"), merged: () => t("pr.merged"), closed: () => t("pr.closed") };
+const primaryTestIDs = { merge: "pr-merge", ready: "pr-mark-ready", enableAutoMerge: "pr-enable-auto" } as const;
+const confirmLabels: Partial<Record<Confirm, () => string>> = {
+  merge: () => t("pr.confirmMerge"), enableAutoMerge: () => t("review.confirmAuto"),
+  close: () => t("review.confirmClose"),
+  approve: () => t("review.confirmApprove"),
+};
+
+export function reviewPrimary(panel: PullRequestPanelView, canMerge: boolean) {
+  if (panel.state === "merged" || panel.state === "closed") return panel.state;
+  if (panel.mergeability === "conflicting" || panel.focus === "conflicts") return "resolve";
+  if (panel.isDraft) return panel.canMarkReady ? "ready" : null;
+  if (panel.permissions?.autoMergeEnabled || panel.inMergeQueue) return "auto";
+  if (canMerge && panel.checksState && panel.checksState !== "passing" && panel.permissions?.canEnableAutoMerge) return "enableAutoMerge";
+  return canMerge ? "merge" : null;
+}
+
+export function usePullRequestReview(options: {
+  target: () => ForgeTargetView | undefined; detail: PullRequestDetailState; scope: () => string;
+  activityKey: () => string | null; url: () => string; allow: () => boolean;
+  handoff?: Handoff; onChanged?: () => void; useStackMerge?: () => boolean;
+}) {
+  const { detail } = options;
+  const panel = detail.panel;
+  const permissions = () => panel()?.permissions;
+  const draft = () => reviewDraft(options.scope());
+  const activity = resource(options.activityKey, () => {
+    const target = options.target();
+    return target ? loadPullRequestActivity(target) : Promise.resolve(undefined);
+  });
+  const activityValue = () => options.activityKey() ? activity()?.value : undefined;
+  const permission = () => {
+    const target = options.target();
+    return Boolean(target && permissions() && forgeWritable(target.envId) && options.allow());
+  };
+  const writable = () => permission() && !detail.refreshing() && !detail.headChanged() && Boolean(detail.expectedHeadSha());
+  const write = async (run: (target: ForgeTargetView, head: string) => Promise<ReviewWriteResult>, refresh = true) => {
+    const target = options.target();
+    const head = detail.expectedHeadSha();
+    if (!target || !head || !writable()) return false;
+    const ok = await reviewWrite(() => run(target, head), detail.rejectHead);
+    if (ok && refresh) {
+      detail.refresh();
+      options.onChanged?.();
+    }
+    return ok;
+  };
+  const methods = () => panel()?.mergeMethods ?? [];
+  const method = () => {
+    const target = options.target();
+    return target ? reviewMergeMethod(target, methods()) : null;
+  };
+  const menuMethods = () => <Each of={methods()} key={(value) => value}>
+    {(value) => <MenuItem label={mergeLabel[value()]()} checked={method() === value()} checkable onSelect={() => {
+      const target = options.target();
+      if (target) chooseReviewMergeMethod(target, value());
+    }} />}
+  </Each>;
+  const mutate = task(async (action: Action, mergeMethod?: PullRequestMergeMethod) => {
+    const url = options.url();
+    const ok = await write((target, head) => pullRequestRunAction(target, head, { action, mergeMethod }), false);
+    if (ok) {
+      setRowOverride(url, action);
+      detail.refresh();
+      options.onChanged?.();
+    }
+  });
+  const deleteBranch = async () => {
+    const target = options.target();
+    const branch = panel()?.headBranch;
+    const head = detail.expectedHeadSha();
+    const scope = options.scope();
+    if (!target || !branch || !head || !writable() || !permissions()?.canDeleteBranch) return;
+    const accepted = await askConfirm({
+      title: t("review.deleteBranch"),
+      target: { icon: "branch", name: branch },
+      body: t("review.confirmDeleteBranch", { repository: target.repository }),
+      action: t("review.deleteBranch"),
+      destructive: true,
+    });
+    if (accepted && scope === options.scope() && head === detail.expectedHeadSha() && branch === panel()?.headBranch
+      && permissions()?.canDeleteBranch) await mutate("deleteBranch");
+  };
+  const open = signal(false);
+  const mode = signal<Mode>("comment");
+  const verdict = signal<Verdict>("comment");
+  const approvedHead = signal<string | null>(null);
+  const approved = () => {
+    const viewer = permissions()?.viewer?.toLowerCase();
+    const head = detail.expectedHeadSha();
+    if (!viewer || !head) return false;
+    return approvedHead() === head || activityValue()?.comments.filter((comment) =>
+      comment.kind === "review" && comment.author?.toLowerCase() === viewer && comment.commitSha === head
+      && ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(comment.reviewState ?? ""))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.reviewState === "APPROVED";
+  };
+  const reviewOpen = () => panel()?.state === "open" && !panel()?.isDraft;
+  const canApprove = () => permission() && reviewOpen() && permissions()?.canApprove === true;
+  const canChangeState = () => permissions()?.canEdit === true || panel()?.canMarkReady === true;
+  const commentState = () => {
+    if (!canChangeState() || panel()?.state === "merged") return;
+    return panel()?.state === "open" ? "closed" : "open";
+  };
+  const canMerge = () => methods().length > 0 && options.useStackMerge?.() !== true;
+  const primary = () => {
+    const current = panel();
+    return current ? reviewPrimary(current, canMerge()) : null;
+  };
+  const reviewStarted = () => Boolean(draft().summary.trim() || draft().lines.length);
+  const openReview = () => { mode.set("review"); open.set(true); };
+  const openComposer = (value: boolean) => {
+    if (value) mode.set(reviewStarted() ? "review" : "comment");
+    open.set(value);
+  };
+  const confirm = reviewConfirmation<{ action: Confirm; control: "primary" | "menu" }>(computed(() =>
+    writable() ? JSON.stringify([options.scope(), detail.expectedHeadSha(), method(), panel()?.state, panel()?.isDraft]) : null));
+  const armed = (action: Confirm, control: "primary" | "menu") =>
+    confirm.value()?.action === action && confirm.value()?.control === control;
+  const trigger = (action: Confirm, control: "primary" | "menu", run: () => void) => {
+    if (!writable()) return;
+    if (!confirmLabels[action] || armed(action, control)) {
+      confirm.clear();
+      run();
+    } else confirm.arm({ action, control }, control === "primary");
+  };
+  const sendReview = task(async (choice: Verdict, quick = false) => {
+    if (choice !== "comment" && !canApprove()) return;
+    const key = options.scope();
+    const saved = reviewDraft(key);
+    const head = detail.expectedHeadSha();
+    const body = quick ? "" : saved.summary.trim();
+    const lines = quick ? [] : saved.lines;
+    if (lines.some((line) => line.head !== head) || (choice !== "approve" && !body && !lines.length)) return;
+    const comments = lines.map(({ path, line, startLine, side, body }) => ({ path, line, startLine, side, body }));
+    if (!await write((target, head) => pullRequestSubmitReview(target, head, { verdict: choice, body, comments }))) return;
+    if (choice === "approve") approvedHead.set(head);
+    else if (choice === "requestChanges") approvedHead.set(null);
+    const sent = new Set(lines.map(({ id }) => id));
+    if (!quick) updateReviewDraft(key, (draft) => ({
+      ...draft, lines: draft.lines.filter(({ id }) => !sent.has(id)), summary: draft.summary === saved.summary ? "" : draft.summary,
+    }));
+    open.set(false);
+  });
+  const sendComment = task(async (state?: "open" | "closed") => {
+    const key = options.scope();
+    const body = reviewDraft(key).comment;
+    if (!body.trim() || (state && !canChangeState())) return;
+    if (await write((target, head) => pullRequestComment(target, head, { body: body.trim(), state }))) {
+      updateReviewDraft(key, (draft) => draft.comment === body ? { ...draft, comment: "" } : draft);
+      open.set(false);
+    }
+  });
+  const busy = () => mutate.busy() || sendReview.busy() || sendComment.busy();
+  const confirmPress = (action: Confirm, run: () => void, build: (press: () => void) => JSX.Element) =>
+    <View onTouchStart={(event) => { if (armed(action, "primary")) event.stopPropagation(); }}>
+      {build(() => trigger(action, "primary", run))}
+    </View>;
+
+  const primaryControl = () => {
+    const value = primary();
+    if (!value) return <></>;
+    if (value === "merged" || value === "closed" || value === "auto") {
+      return <Txt size="small" weight="medium" tone={value === "merged" ? "merged" : "3"}>
+        {primaryBadges[value]()}
+      </Txt>;
+    }
+    if (value === "resolve") return <Button label={t("pr.resolveConflicts")} variant="outline" testID="pr-fix"
+      disabled={!options.handoff} onPress={() => options.handoff?.(t("pr.resolvePrompt", { url: options.url() }))} />;
+    const action = value;
+    const label = () => {
+      const chosen = method();
+      if (armed(action, "primary")) return confirmLabels[action]?.() ?? actionLabels[action]();
+      return action === "merge" && chosen ? mergeLabel[chosen]() : actionLabels[action]();
+    };
+    return <View class="flex-row items-center gap-0.5">
+      {confirmPress(action, () => void mutate(action, action === "ready" ? undefined : method() ?? undefined), (press) =>
+        <Button variant="solid" label={label()} disabled={!writable() || busy()} busy={mutate.busy()}
+          testID={primaryTestIDs[action]} onPress={press} />)}
+      <If when={action !== "ready"}><Menu label={t("pr.mergeMethod")} align="end" width="narrow"
+        trigger={<MenuIconTrigger icon="chevron-down" label={t("pr.mergeMethod")} size={26} testID="pr-merge-method" />}>
+        {menuMethods()}
+      </Menu></If>
+      <If when={armed("merge", "primary")}>
+        <Txt size="small" tone="2" lines={2} shrink testID="pr-merge-target">
+          {t("pr.confirmTarget", { method: method() ? mergeLabel[method() ?? "merge"]() : t("pr.merge"), sha: detail.expectedHeadSha()?.slice(0, 8) ?? "", base: panel()?.baseBranch ?? "" })}
+        </Txt>
+      </If>
+    </View>;
+  };
+  const menuActionLabel = (action: Action) => {
+    if (armed(action, "menu")) return confirmLabels[action]?.() ?? actionLabels[action]();
+    if (action === "disableAutoMerge" && panel()?.inMergeQueue) return t("review.removeFromQueue");
+    return actionLabels[action]();
+  };
+  const actionItem = (action: Action, destructive = false) => <MenuItem
+    label={menuActionLabel(action)}
+    disabled={!writable() || busy()} destructive={destructive} testID={`pr-action-${action}`}
+    closeOnSelect={!confirmLabels[action] || armed(action, "menu")}
+    onSelect={() => trigger(action, "menu", () => void mutate(action, action === "merge" || action === "enableAutoMerge" ? method() ?? undefined : undefined))} />;
+  const changes = (values: string[], before: string[], apply: (target: ForgeTargetView, head: string, values: string[], add: boolean) => Promise<ReviewWriteResult>) =>
+    write(async (target, head) => {
+      const removed = before.filter((value) => !values.includes(value));
+      const added = values.filter((value) => !before.includes(value));
+      if (removed.length) {
+        const reply = await apply(target, head, removed, false);
+        if (reply.error) return reply;
+      }
+      return added.length ? apply(target, head, added, true) : {};
+    }).then((ok) => {
+      if (!ok) detail.refresh();
+      return ok;
+    });
+
+  return {
+    draft, activity, activityValue, activityKey: options.activityKey, hasReviewData: () => Boolean(permissions()), permission, writable, write,
+    get handoff() { return options.handoff; }, target: options.target, scope: options.scope, url: options.url,
+    update: (change: Parameters<typeof pullRequestUpdate>[2]) => write((target, head) => pullRequestUpdate(target, head, change)),
+    react: (change: Parameters<typeof pullRequestSetReaction>[2]) => write((target, head) => pullRequestSetReaction(target, head, change)),
+    menuClosed: () => { if (confirm.value()?.control === "menu") confirm.clear(); },
+    primary: () => <If when={primary()}>{() => primaryControl()}</If>,
+    approve: () => <If when={canApprove()}>
+      <If when={reviewStarted()} else={
+        <If when={approved()} else={confirmPress("approve", () => void sendReview("approve", true), (press) =>
+          <Button label={armed("approve", "primary") ? t("review.confirmApprove") : t("review.approve")}
+            variant={primary() === "merge" ? "outline" : "solid"} disabled={!writable() || busy()} testID="pr-approve" onPress={press} />)}>
+          <Txt size="small" tone="success" testID="pr-you-approved">{t("review.youApproved")}</Txt>
+        </If>
+      }>
+        <Button label={t("review.finishReview")} variant={primary() === "merge" ? "outline" : "solid"} onPress={openReview}
+          trailing={<If when={draft().lines.length}><Txt tabular size="small">{draft().lines.length}</Txt></If>}
+          testID="pr-finish-review" />
+      </If>
+    </If>,
+    writeMenu: () => <If when={permission() && panel()?.state === "open"}>
+      <MenuSeparator />
+      <If when={permissions()?.canEditMaintainers}>
+        <MenuItem label={t("review.maintainerEdits")} checkable checked={permissions()?.maintainerCanModify === true}
+          disabled={!writable()} onSelect={() => void write((target, head) =>
+            pullRequestUpdate(target, head, { maintainerCanModify: permissions()?.maintainerCanModify !== true }))} />
+      </If>
+      <If when={canChangeState() && primary() !== "ready"}>{actionItem(panel()?.isDraft ? "ready" : "draft")}</If>
+      <If when={!panel()?.inMergeQueue && canMerge() && (primary() === "enableAutoMerge" || primary() === "auto")}>{actionItem("merge")}</If>
+      <If when={canMerge() && permissions()?.autoMergeEnabled} else={
+        <If when={primary() !== "enableAutoMerge" && primary() !== "resolve" && !panel()?.isDraft && canMerge() && permissions()?.canEnableAutoMerge}>
+          {actionItem("enableAutoMerge")}
+        </If>
+      }>{actionItem("disableAutoMerge")}</If>
+      <If when={!panel()?.inMergeQueue && !panel()?.isDraft && primary() !== "resolve" && canMerge() && methods().length > 1}>
+        <MenuNote text={t("pr.mergeMethod")} />{menuMethods()}
+      </If>
+    </If>,
+    closingMenu: () => <If when={permission() && (canChangeState() || permissions()?.canDeleteBranch)}>
+      <MenuSeparator />
+      <If when={canChangeState() && panel()?.state === "open"}>{actionItem("close", true)}</If>
+      <If when={canChangeState() && panel()?.state === "closed"}>{actionItem("reopen")}</If>
+      <If when={permissions()?.canDeleteBranch}>
+        <MenuItem label={t("review.deleteBranch")} destructive disabled={!writable() || busy()} testID="pr-action-deleteBranch"
+          onSelect={() => void deleteBranch()} />
+      </If>
+    </If>,
+    metadata: () => <If when={permissions()}>
+      {(value) => <>
+        <ReviewPicker label={t("review.reviewers")} values={value().reviewers} testID="pr-reviewers"
+          allowed={writable() && value().canRequestReviewers} load={async (query) => {
+            const target = options.target();
+            if (!target) return { values: [] };
+            const reply = await loadPullRequestReviewerCandidates(target, query);
+            return { error: reply.error, values: reply.value?.people.map((person) => ({ value: person.login })) ?? [] };
+          }} save={(values, before) => changes(values, before, (target, head, reviewers, requested) =>
+            pullRequestRequestReviewers(target, head, { reviewers, requested }))} />
+        <ReviewPicker label={t("issue.labels")} values={value().labels} testID="pr-labels"
+          allowed={writable() && value().canLabel} load={async (query) => {
+            const target = options.target();
+            if (!target) return { values: [] };
+            const reply = await loadPullRequestLabelCandidates(target, query);
+            return { error: reply.error, values: reply.value?.labels.map((label) => ({ value: label.name })) ?? [] };
+          }} save={(values, before) => changes(values, before, (target, head, labels, applied) =>
+            pullRequestSetLabels(target, head, { labels, applied }))} />
+      </>}
+    </If>,
+    composer: () => <If when={permission()}>
+      <ReviewComposer open={open()} onOpen={openComposer} mode={mode()} onMode={mode.set} verdict={verdict()} onVerdict={verdict.set}
+        scope={options.scope()} head={detail.expectedHeadSha()} canReview={canApprove()} canWrite={writable()}
+        changeState={commentState()}
+        busy={busy()} submit={() => mode() === "comment" ? void sendComment() : void sendReview(verdict())}
+        submitState={(state) => void sendComment(state)} />
+    </If>,
+  };
+}
+
+export type PullRequestReview = ReturnType<typeof usePullRequestReview>;
+
+function ReviewComposer(props: {
+  open: boolean; onOpen: (open: boolean) => void; mode: Mode; onMode: (mode: Mode) => void;
+  verdict: Verdict; onVerdict: (verdict: Verdict) => void; scope: string; head: string | null;
+  canReview: boolean; canWrite: boolean; changeState?: "open" | "closed"; busy: boolean;
+  submit: () => void; submitState: (state: "open" | "closed") => void;
+}) {
+  const draft = () => reviewDraft(props.scope);
+  const stale = () => draft().lines.some((line) => line.head !== props.head);
+  const blocked = () => !props.canWrite || props.busy || (props.mode === "comment" ? !draft().comment.trim()
+    : stale() || (props.verdict !== "comment" && !props.canReview)
+      || (props.verdict !== "approve" && !draft().summary.trim() && !draft().lines.length));
+  const submit = () => { if (!blocked()) props.submit(); };
+  const trigger = (onPress?: () => void) =>
+    <Button label={t("review.modeReview")} accessibilityLabel={t("review.button", { count: draft().lines.length })}
+      icon="chat" variant="solid" testID="pr-review-compose" onPress={onPress} trailing={
+        <View class="rounded-full border border-line-2 px-1.5"><Txt tabular size="small" tone="on-ink">{draft().lines.length}</Txt></View>
+      } />;
+  const content = () =>
+    <If when={props.open}>
+      <View class="max-w-full gap-2 p-3" classList={{ "w-[290px]": !isNarrow() }} testID="pr-review-popover">
+        <Segmented<Mode> label={t("review.mode")} value={props.mode} onChange={props.onMode}
+          options={[{ value: "comment", label: t("review.comment") }, { value: "review", label: t("review.modeReview"), testID: "pr-review-mode" }]} />
+        <ReviewInput label={props.mode === "comment" ? t("review.leaveComment") : t("review.summary")}
+          value={props.mode === "comment" ? draft().comment : draft().summary} testID="pr-review-input"
+          disabled={props.busy} submit={submit} onEdit={(body) => {
+            updateReviewDraft(props.scope, (value) => props.mode === "comment" ? { ...value, comment: body } : { ...value, summary: body });
+          }} />
+        <If when={props.mode === "review"}>
+          <Segmented<Verdict> label={t("review.verdict")} value={props.verdict} onChange={props.onVerdict}
+            options={(props.canReview ? verdicts : ["comment"] as const).map((value) => ({ value, label: verdictLabels[value]() }))} />
+          <If when={stale()}><Txt tone="warning" size="small">{t("review.staleDraft")}</Txt></If>
+          <Each of={draft().lines} key={(line) => line.id}>
+            {(line) => <View class="flex-row items-center gap-2">
+              <Txt grow shrink size="small" lines={2}>{[line().path + ":" + line().line, line().body].join(" · ")}</Txt>
+              <Button label={t("review.removeDraft")} size="small" onPress={() => updateReviewDraft(props.scope,
+                (value) => ({ ...value, lines: value.lines.filter(({ id }) => id !== line().id) }))} />
+            </View>}
+          </Each>
+        </If>
+        <View class="flex-row flex-wrap justify-end gap-1">
+          <If when={props.mode === "comment" ? props.changeState : undefined}>
+            {(state) => <Button size="small" label={state() === "closed" ? t("review.closeWithComment") : t("review.reopenWithComment")}
+              disabled={blocked()} onPress={() => props.submitState(state())} />}
+          </If>
+          <Button size="small" variant="solid" label={props.mode === "comment" ? t("review.postComment") : t("review.submitReview")}
+            keys="mod+enter" testID="pr-review-submit" busy={props.busy} disabled={blocked()} onPress={submit} />
+        </View>
+      </View>
+    </If>;
+  return <View class="shrink-0 flex-row justify-end px-4 pb-3 pt-1">
+    <If when={isNarrow()} else={
+      <Popover open={props.open} onOpenChange={props.onOpen} placement="top" align="end" trigger={trigger()}>
+        {content()}
+      </Popover>
+    }>
+      {trigger(() => props.onOpen(true))}
+      <Sheet open={props.open} label={t("review.modeReview")} onOpenChange={props.onOpen}>
+        {content()}
+      </Sheet>
+    </If>
+  </View>;
+}
+
+export function ReviewHandoff(props: { url: string; handoff?: Handoff }) {
+  return <If when={props.handoff}>
+    <MenuSeparator />
+    <MenuItem label={t("pr.askQuestion")} icon="chat" testID="pr-add-to-chat" onSelect={() => props.handoff?.(props.url)} />
+    <MenuItem label={t("pr.explain")} icon="chat" onSelect={() => props.handoff?.(t("pr.explainPrompt", { url: props.url }))} />
+    <MenuItem label={t("pr.fixFindings")} icon="alert-circle" testID="pr-fix-findings" onSelect={() => props.handoff?.(t("pr.fixPrompt", { url: props.url }))} />
+  </If>;
+}

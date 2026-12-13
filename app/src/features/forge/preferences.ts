@@ -82,7 +82,7 @@ function readOptions(kind: ForgeListKind, value: unknown): ForgeListOptions | un
     host: text(value.host), draft: typeof value.draft === "boolean" ? value.draft : undefined,
     review: option(["approved", "changes_requested", "required", "none"], value.review),
     checks: option(["success", "failure"], value.checks),
-    author: text(value.author), assignee: text(value.assignee), labels: list(value.labels, labelLimit),
+    author: text(value.author), assignee: text(value.assignee), labels: list(value.labels, kind === "issues" ? 20 : labelLimit),
   };
 }
 

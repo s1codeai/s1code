@@ -7,9 +7,10 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   if (!project) throw new Error("missing workspace");
   const timestamp = new Date().toISOString();
   const repository = { project_id: project.project_id, project_name: project.name, host: "github.com", name: "example/repo" };
-  const snapshots = ["Short checks list", "Long checks list"].map((title) => ({
+  const snapshots = ["Short checks list", "Long checks list", "Requested review", "Second other pull request"].map((title, index) => ({
     title, state: "open", is_draft: false, base_branch: "main", head_branch: "feature", updated_at: timestamp,
-    synced_at: timestamp, checks_state: "passing",
+    synced_at: timestamp, checks_state: "passing", head_sha: "a".repeat(40),
+    author: { login: index === 0 ? "viewer" : "contributor" },
   }));
   const issueUrl = "https://github.com/example/repo/issues/3";
   const issue = { display_key: "#3", title: "Review a linked pull request", state: { category: "open", name: "Open" },
@@ -32,19 +33,30 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   let connection: WebSocketRoute | undefined;
   let afterReconnect = false;
   let guideWritten = false;
+  let issueState = "Open";
+  let issueLabels = ["bug"];
+  const issueEdits: unknown[] = [];
+  let recordIssueEdit: (edit: unknown) => void = () => {};
+  const savedIssueEdit = new Promise<unknown>((resolve) => { recordIssueEdit = resolve; });
+  const issueWrites: unknown[] = [];
+  const reviewWrites: unknown[] = [];
+  let reviewHead = "a".repeat(40);
+  let issueComment = "";
+  let viewed = false;
+  const closedPullRequests = new Set<number>();
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     connection = route;
     const server = route.connectToServer();
     route.onMessage((data) => {
       const { id, op, params } = JSON.parse(String(data));
       if (op === "sourceControl.list" && params.filters.kind === "pull_requests") {
-        const entries = snapshots.map((snapshot, index) => ({ repository, item: {
+        const entries = snapshots.flatMap((snapshot, index) => closedPullRequests.has(index + 1) ? [] : [{ repository, item: {
           kind: "pull_request", value: {
             identity: { host: repository.host, repository: repository.name, number: index + 1, url: `https://github.com/example/repo/pull/${index + 1}` },
-            snapshot, requested_viewer: false, created_at: timestamp, labels: [],
+            snapshot, head_sha: reviewHead, requested_viewer: index === 2, created_at: timestamp, labels: [],
           },
-        } }));
-        route.send(JSON.stringify({ id, ok: true, result: { project_count: 1, repositories: [repository], entries, failures: [], next_cursors: {} } }));
+        } }]);
+        route.send(JSON.stringify({ id, ok: true, result: { project_count: 1, repositories: [repository], entries, failures: [], next_cursors: {}, viewers: { "github.com": "viewer" } } }));
       } else if (op === "sourceControl.list" && params.filters.kind === "issues") {
         const entries = [{ repository, item: { kind: "issue", value: {
           number: 3, key: { tracker: "github", host: repository.host, scope: repository.name, key: "3" },
@@ -52,9 +64,30 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
         } } }];
         const repositories = [repository, { ...repository, project_id: "other-host", host: "github.example.com" }];
         route.send(JSON.stringify({ id, ok: true, result: { project_count: 2, repositories, entries, failures: [], next_cursors: {} } }));
+      } else if (op === "sourceControl.issue.candidates") {
+        const labels = ["bug", "triage"].map((name) => ({ name, applied: issueLabels.includes(name) }));
+        route.send(JSON.stringify({ id, ok: true, result: { labels, people: [], truncated: false } }));
+      } else if (op === "sourceControl.issue.update") {
+        issueEdits.push(params);
+        recordIssueEdit(params);
+        if (params.labels) issueLabels = params.labels;
+        route.send(JSON.stringify({ id, ok: true, result: {} }));
+      } else if (op === "sourceControl.issue.timeline") {
+        const events = issueState === "Completed" ? [{ id: "close-1", kind: "closed", actor: "viewer", created_at: timestamp }] : [];
+        route.send(JSON.stringify({ id, ok: true, result: { events, reactions: [], viewer: "viewer",
+          can_edit: true, can_label: true, can_assign: true, can_comment: true } }));
+      } else if (op === "sourceControl.issue.comment") {
+        issueComment = params.body;
+        route.send(JSON.stringify({ id, ok: true, result: {} }));
+      } else if (op === "sourceControl.issue.setState") {
+        issueWrites.push(params);
+        issueState = params.state;
+        route.send(JSON.stringify({ id, ok: true, result: {} }));
       } else if (op === "sourceControl.issue.get") {
-        const result = { ...issue, states: [], can_set_state: false, created_at: timestamp, body: "An issue to review.",
-          comments: [{ id: "comment-1", author: "reporter", body: "One observation", created_at: timestamp }], comments_truncated: false,
+        const states = [issue.state, { category: "closed", name: "Completed" }];
+        const result = { ...issue, labels: issueLabels, state: states.find(({ name }) => name === issueState), states, can_set_state: true, created_at: timestamp, body: "An issue to review.",
+          comments: [{ id: "comment-1", author: "reporter", body: "One observation", created_at: timestamp },
+            ...(issueComment ? [{ id: "comment-2", author: "viewer", body: issueComment, created_at: timestamp }] : [])], comments_truncated: false,
           linked_pull_requests: [{ url: "https://github.com/example/repo/pull/1", title: "Short checks list", state: "open", closes_issue: true }] };
         route.send(JSON.stringify({ id, ok: true, result }));
       } else if (op === "sourceControl.pullRequest.reviewGuide" || op === "sourceControl.pullRequest.generateReviewGuide") {
@@ -71,14 +104,36 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
         } : null;
         const run = guideWritten ? null : { target, head_sha: head, status: "failed", started_at: 1, failure: "generation" };
         route.send(JSON.stringify({ id, ok: true, result: { guide, run, current_head_sha: head, can_generate: true } }));
+      } else if (op === "sourceControl.pullRequest.activity") {
+        route.send(JSON.stringify({ id, ok: true, result: { comments: [], threads: [], commits: [], reactions: [] } }));
+      } else if (op === "sourceControl.pullRequest.filesViewed") {
+        route.send(JSON.stringify({ id, ok: true, result: { files: [{ path: "large.txt", state: viewed ? "viewed" : "unviewed" }], truncated: false } }));
+      } else if (op === "sourceControl.pullRequest.setFilesViewed") {
+        viewed = params.files[0].viewed;
+        route.send(JSON.stringify({ id, ok: true, result: {} }));
+      } else if (op === "sourceControl.pullRequest.submitReview") {
+        reviewWrites.push(params);
+        if (reviewWrites.length === 1) {
+          reviewHead = "b".repeat(40);
+          route.send(JSON.stringify({ id, ok: false, error: { code: "invalid_params", params: { reason: "head_changed" } } }));
+        } else route.send(JSON.stringify({ id, ok: true, result: {} }));
+      } else if (op === "sourceControl.pullRequest.runAction" && params.action === "close") {
+        closedPullRequests.add(params.target.number);
+        route.send(JSON.stringify({ id, ok: true, result: {} }));
       } else if (op === "sourceControl.pullRequest.get") {
         const number = params.target.number;
         const checks = Array.from({ length: number === 1 ? 1 : 8 }, (_, index) => ({ name: `Check ${index + 1}`, status: "success" }));
         const patch = params.tab === "changes" ? pages.get(params.cursor ?? undefined) : undefined;
         if (params.tab === "changes") requestedCursors.push(params.cursor ?? undefined);
-        const snapshot = afterReconnect ? { ...snapshots[number - 1], title: "Reloaded pull request" } : snapshots[number - 1];
+        const snapshot = {
+          ...snapshots[number - 1],
+          ...(afterReconnect ? { title: "Reloaded pull request" } : {}),
+          ...(closedPullRequests.has(number) ? { state: "closed" } : {}),
+        };
         const result = { snapshot, checks, merge_methods: [], can_mark_ready: false, commits: [], reviews: [],
-          head_sha: "a".repeat(40), body: "A related [pull request](https://github.com/example/repo/pull/2).", ...patch };
+          head_sha: reviewHead, permissions: { viewer: "viewer", can_approve: number !== 1, can_edit: false,
+            can_edit_maintainers: false, can_request_reviewers: false, can_label: false, can_resolve: true,
+            can_delete_branch: closedPullRequests.has(number), can_enable_auto_merge: false, auto_merge_enabled: false, labels: [], reviewers: [] }, body: "A related [pull request](https://github.com/example/repo/pull/2).", ...patch };
         route.send(JSON.stringify({ id, ok: true, result }));
       } else {
         server.send(data);
@@ -90,6 +145,16 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   const palette = page.getByTestId("search-dialog");
   await palette.getByPlaceholder("Search chats, workspaces and actions…").fill("Pull requests");
   await palette.getByText("Pull requests", { exact: true }).click();
+  await expect(page.getByTestId("forge-group-authored")).toHaveText(/Authored\s*1/);
+  await expect(page.getByTestId("forge-group-reviewRequested")).toHaveText(/Review requested\s*1/);
+  await expect(page.getByTestId("forge-group-others")).toHaveText(/Others\s*2/);
+  await page.keyboard.press("ControlOrMeta+f");
+  const search = page.getByTestId("forge-search").getByRole("textbox");
+  await expect(search).toBeFocused();
+  await search.fill("https://github.com/example/repo/pull/1");
+  await search.press("Enter");
+  await expect(page.getByTestId("review-tab-pullRequests-1")).toBeVisible();
+  await expect(search).toHaveValue("");
   const popover = page.getByTestId("forge-checks-popover");
   const openChecks = (title: string) => page.getByTestId("forge-row")
     .filter({ has: page.getByRole("button", { name: title, exact: true }) }).getByTestId("forge-row-checks").click();
@@ -119,6 +184,26 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await detail.getByTestId("pr-code-files").click();
   await expect(detail.getByRole("button", { name: "large.txt", exact: true })).toBeVisible();
   expect(requestedCursors).toEqual([...pages.keys()]);
+  await expect(detail.getByText("0 / 1 viewed")).toBeVisible();
+  await detail.getByTestId("pr-file-viewed").last().click();
+  await expect(detail.getByText("1 / 1 viewed")).toBeVisible();
+  await detail.getByTestId("pr-review-compose").click();
+  await page.getByTestId("pr-review-mode").click();
+  await page.getByTestId("pr-review-input").getByRole("textbox").fill("Please clarify the parser change.");
+  await page.getByTestId("pr-review-submit").click();
+  await expect(detail.getByTestId("pr-new-commits")).toBeVisible();
+  await expect(page.getByTestId("pr-review-input").getByRole("textbox")).toHaveValue("Please clarify the parser change.");
+  await page.getByTestId("pr-review-compose").click();
+  await detail.getByText("Load new commits", { exact: true }).click();
+  await expect(detail.getByTestId("pr-new-commits")).toHaveCount(0);
+  await detail.getByTestId("pr-review-compose").click();
+  await expect(page.getByTestId("pr-review-input").getByRole("textbox")).toHaveValue("Please clarify the parser change.");
+  await page.getByTestId("pr-review-submit").click();
+  await expect(page.getByTestId("pr-review-popover")).toHaveCount(0);
+  expect(reviewWrites).toMatchObject([
+    { expected_head_sha: "a".repeat(40), verdict: "comment", body: "Please clarify the parser change." },
+    { expected_head_sha: "b".repeat(40), verdict: "comment", body: "Please clarify the parser change." },
+  ]);
 
   await page.getByTestId("review-tab-pullRequests-2").click({ button: "right" });
   await page.getByText("Close others", { exact: true }).click();
@@ -129,6 +214,22 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await page.getByRole("button", { name: issue.title, exact: true }).click();
   await expect(detail.getByTestId("issue-description")).toHaveText("An issue to review.");
   await expect(detail.getByText("One observation", { exact: true })).toBeVisible();
+  await detail.getByTestId("issue-state-menu").click();
+  await page.getByRole("menuitem", { name: "Completed", exact: true }).click();
+  await expect(detail.getByTestId("issue-current-state")).toHaveText("Completed");
+  expect(issueWrites).toMatchObject([{ target: { project_id: project.project_id, host: repository.host, repository: repository.name, number: 3 }, state: "Completed" }]);
+  await expect(detail.getByText(/viewer · closed this issue/)).toBeVisible();
+  const labels = detail.getByTestId("issue-labels");
+  await labels.click();
+  await page.getByRole("button", { name: "triage", exact: true }).click();
+  expect(issueEdits).toEqual([]);
+  await labels.click();
+  expect(await savedIssueEdit).toMatchObject({ labels: ["bug", "triage"] });
+  await expect(detail.getByText("triage", { exact: true })).toBeVisible();
+  await detail.getByTestId("issue-comment-input").getByRole("textbox").fill("Posted from Review.");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(detail.getByText("Posted from Review.", { exact: true })).toBeVisible();
+  await expect(detail.getByTestId("issue-comment-input").getByRole("textbox")).toHaveValue("");
   await detail.getByRole("button", { name: "Short checks list", exact: true }).click();
   await expect(page.getByTestId("review-tab-issues-3")).toBeVisible();
   await expect(page.getByTestId("review-tab-pullRequests-1")).toBeVisible();
@@ -161,6 +262,34 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   }
   await expect(detail.getByTestId("pr-tab-guide")).toHaveCount(0);
   await expect(detail.getByTestId("pr-description")).toBeVisible();
+  await page.getByTestId("review-pull-requests").click();
+  const rows = page.getByTestId("forge-group-others").getByTestId("forge-row");
+  await expect(rows).toHaveCount(2);
+  await page.keyboard.down("Shift");
+  try {
+    await rows.first().hover();
+    const close = rows.first().getByTestId("forge-speed-close");
+    await expect(close).toBeVisible();
+    const origin = await close.boundingBox();
+    const destination = await rows.last().getByTestId("forge-speed-close").boundingBox();
+    if (!origin || !destination) throw new Error("missing sweep buttons");
+    await page.mouse.move(origin.x + origin.width / 2, origin.y + origin.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByText("Closed 2 of 2", { exact: true })).toBeVisible();
+    await expect(rows).toHaveCount(0);
+    expect([...closedPullRequests].sort()).toEqual([2, 4]);
+  } finally {
+    await page.keyboard.up("Shift");
+  }
+  await page.getByTestId("review-tab-pullRequests-2").click();
+  await detail.getByTestId("pr-panel-options").click();
+  await page.getByTestId("pr-action-deleteBranch").click();
+  const confirmation = page.getByTestId("confirm-dialog");
+  await expect(confirmation).toContainText("Delete this branch from example/repo?");
+  await confirmation.getByTestId("confirm-cancel").click();
+  await expect(confirmation).toHaveCount(0);
 });
 
 test("GitHub pages read daemon workspaces in the browser", async ({ page }) => {

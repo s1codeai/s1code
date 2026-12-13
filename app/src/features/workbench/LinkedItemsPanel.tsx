@@ -6,7 +6,7 @@ import { copyText, reportAsync } from "../../shared/feedback";
 import { openIssue, openPullRequest } from "../../shared/panes";
 import { canManageLinks, isOnline, threadKey } from "../../store/session";
 import { loadIssue, unlinkIssue, unlinkPullRequest } from "../../store/threads";
-import type { IssueLoad, PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
+import type { IssueLoad, PullRequestLinkSource, PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -24,6 +24,14 @@ import { ageOf } from "../forge/PullRequestContent";
 import { issueStateName } from "./IssuePanel";
 
 type Link = ThreadIssueView | PullRequestView;
+
+const sources: Record<PullRequestLinkSource, () => string> = {
+  manual: () => t("review.linkManual"),
+  created: () => t("review.linkCreated"),
+  agent: () => t("review.linkAgent"),
+  stack: () => t("review.linkStack"),
+  stackDismissed: () => t("review.dismissedStack"),
+};
 
 function WatchingMark() {
   return <Canvas class="size-3.5 shrink-0" accessibilityLabel={t("pr.watching")} testID="linked-watching" draw={(context) => {
@@ -64,6 +72,10 @@ function LinkRow(props: { thread: ThreadView; link: Link; title: string; subtitl
     if ("key" in link) openIssue(props.thread, link);
     else openPullRequest(props.thread, link);
   }
+  const unlinkLabel = () => {
+    if (issue()) return t("issue.unlink");
+    return pr()?.source === "stack" ? t("review.dismissStack") : t("pr.unlink");
+  };
   const rowMenu = () => (
     <>
       <MenuItem label={t("pr.openOnGitHub")} icon="external" onSelect={() => void openUrl(props.link.url)} />
@@ -72,7 +84,7 @@ function LinkRow(props: { thread: ThreadView; link: Link; title: string; subtitl
         {(link) => <PullRequestWatchItem thread={props.thread} pr={link()} closed={props.closed === true} />}
       </If>
       <MenuSeparator />
-      <MenuItem label={issue() ? t("issue.unlink") : t("pr.unlink")} testID="linked-unlink" destructive
+      <MenuItem label={unlinkLabel()} testID="linked-unlink" destructive
         disabled={!canManageLinks(props.thread) || unlink.busy()} onSelect={() => void unlink()} />
     </>
   );
@@ -123,8 +135,11 @@ function PullRow(props: { thread: ThreadView; pr: PullRequestView }) {
     const position = (props.pr.stackDepth ?? 0) + 1;
     return [kind === "native" ? t("pr.stackPosition", { position }) : t("pr.chainPosition", { position }), summary].join(" · ");
   }
-  const subtitle = () => joinParts([t("pr.reference", { repository: props.pr.repository, number: props.pr.number, state: prState(current()) }),
-    props.pr.stackKind ? t("pr.linkedToThread") : ""].filter(Boolean));
+  const subtitle = () => {
+    const source = props.pr.source;
+    return joinParts([t("pr.reference", { repository: props.pr.repository, number: props.pr.number, state: prState(current()) }),
+      source ? sources[source]() : ""].filter(Boolean));
+  };
   return <LinkRow thread={props.thread} link={props.pr} icon={pullRequestIcon(current())} tone={pullRequestTone(current())}
     title={current().title ?? t("pr.number", { number: props.pr.number })} status={status()}
     closed={current().state === "closed" || current().state === "merged"}

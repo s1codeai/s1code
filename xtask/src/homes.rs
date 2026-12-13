@@ -545,6 +545,15 @@ const HOMES: &[Home] = &[
         fix: "send the request with `s1_provider::http::send`",
     },
     Home {
+        name: "forge-review-fields",
+        pattern: r"\bfunction (?:ReviewEdit|ReviewPicker|ReviewInput|ReviewReactions)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/forge/ReviewFields.tsx"],
+        fix: "use the shared editable fields, candidate picker, and reactions from forge/ReviewFields",
+    },
+    Home {
         name: "browser-storage",
         pattern: r"\bStorage\.(getItem|setItem|removeItem)\(",
         scan: APP,

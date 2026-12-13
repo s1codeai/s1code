@@ -68,7 +68,7 @@ export const loadPullRequestStack = (thread: ThreadRef, pr: PullRequestView) =>
   Client.pullRequestStack(thread.envId, thread.threadId, pullRequestKey(pr));
 export const rebasePullRequestStack = (thread: ThreadRef, pr: PullRequestView, pin: StackPinView) =>
   Client.rebasePullRequestStack(thread.envId, thread.threadId, pullRequestKey(pr), pin);
-export function preferredMergeMethod(thread: ThreadView, allowed: PullRequestMergeMethod[], current: PullRequestMergeMethod | null, lastSelected: PullRequestMergeMethod) {
+export function preferredMergeMethod(thread: Pick<ThreadView, "envId" | "projectId">, allowed: PullRequestMergeMethod[], current: PullRequestMergeMethod | null, lastSelected: PullRequestMergeMethod) {
   settings();
   return Client.preferredPullRequestMergeMethod(thread.envId, thread.projectId, allowed, current, lastSelected);
 }

@@ -9,7 +9,7 @@ import { openPullRequest } from "../../shared/panes";
 import { openThread } from "../../store/selection";
 import { canManageLinks, canWriteSourceControl, environmentOf, isOnline } from "../../store/session";
 import { markPullRequestReady, mergePullRequest, preferredMergeMethod, unlinkPullRequest, watchPullRequest } from "../../store/threads";
-import type { PullRequestActionOutcome, PullRequestMergeMethod, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
+import type { ForgeTargetView, PullRequestActionOutcome, PullRequestMergeMethod, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
@@ -24,7 +24,7 @@ import type { PullRequestDetailSlots, PullRequestDetailState } from "./PullReque
 type Target = { thread: ThreadView; pr: PullRequestView };
 type MergeTarget = { version: string; method: PullRequestMergeMethod; head: string; pin?: StackPinView };
 
-const mergeLabel: Record<PullRequestMergeMethod, () => string> = {
+export const mergeLabel: Record<PullRequestMergeMethod, () => string> = {
   merge: () => t("pr.mergeCommit"),
   squash: () => t("pr.squash"),
   rebase: () => t("pr.rebase"),
@@ -38,6 +38,25 @@ const lastSelectedMethod = persisted<PullRequestMergeMethod | null>("pull-reques
   },
   format: (value) => value ?? "",
 });
+
+const methodKey = (target: ForgeTargetView) =>
+  JSON.stringify([target.envId, target.host.toLowerCase(), target.repository.toLowerCase(), target.number]);
+
+export function reviewMergeMethod(target: ForgeTargetView, allowed: PullRequestMergeMethod[]) {
+  const last = lastSelectedMethod() ?? allowed[0];
+  return last ? preferredMergeMethod(target, allowed, methodsByPullRequest().get(methodKey(target)) ?? null, last) : null;
+}
+
+export function chooseReviewMergeMethod(target: ForgeTargetView, value: PullRequestMergeMethod) {
+  methodsByPullRequest.update((previous) => {
+    const next = new Map(previous);
+    const id = methodKey(target);
+    next.delete(id);
+    next.set(id, value);
+    return new Map([...next].slice(-100));
+  });
+  lastSelectedMethod.set(value);
+}
 
 type WriteState = Exclude<PullRequestActionOutcome, "completed"> | "busy";
 const writes = signal(new Map<string, WriteState>());
@@ -88,7 +107,7 @@ function usePullRequestAction(props: Target & { onChanged?: () => void }, refres
   return { state, blocked, writable, run, verified };
 }
 
-function addToComposer(thread: ThreadView, message: string) {
+export function addToComposer(thread: ThreadView, message: string) {
   const current = draftOf(thread).trimEnd();
   setDraft(thread, current ? `${current}\n\n${message}` : message);
   requestDraftFocus(thread);
@@ -132,12 +151,8 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
 
   const pin = () => stackPin(stack(), props.pr.number, "merge");
   const methods = () => (panel()?.mergeMethods ?? []).filter((method) => !pin() || method !== "fastForward");
-  const methodKey = () => JSON.stringify([props.thread.envId, props.pr.host, props.pr.repository, props.pr.number]);
-  const selected = () => {
-    const allowed = methods();
-    const last = lastSelectedMethod() ?? allowed[0];
-    return last ? preferredMergeMethod(props.thread, allowed, methodsByPullRequest().get(methodKey()) ?? null, last) : null;
-  };
+  const methodTarget = () => ({ ...props.pr, envId: props.thread.envId, projectId: props.thread.projectId });
+  const selected = () => reviewMergeMethod(methodTarget(), methods());
   const validStack = () => !stackData.error() && stackData() != null && !stackData()?.error && stack()?.fresh !== false
     && (stack()?.kind !== "native" || pin()?.heads.at(-1)?.headSha === panel()?.headSha);
   const enabled = () => !refreshing() && !rebasing() && action.writable() && !action.blocked() && !detail.headChanged();
@@ -179,14 +194,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
     return current ? pullRequestReasons(current) : "";
   };
   const chooseMethod = (value: PullRequestMergeMethod) => {
-    methodsByPullRequest.update((previous) => {
-      const next = new Map(previous);
-      const id = methodKey();
-      next.delete(id);
-      next.set(id, value);
-      return new Map([...next].slice(-100));
-    });
-    lastSelectedMethod.set(value);
+    chooseReviewMergeMethod(methodTarget(), value);
     confirm.clear();
   };
   const methodsMenu = () => (

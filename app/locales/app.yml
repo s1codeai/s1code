@@ -9104,9 +9104,6 @@ forge.linkedThreads:
   en: "Linked chats · %{count}"
   zh-CN: "关联对话 · %{count}"
 
-forge.linkToCurrentThread:
-  en: "Link to this chat"
-  zh-CN: "关联到当前对话"
 
 forge.moveTabLeft:
   en: "Move tab left"
@@ -9164,9 +9161,6 @@ pr.watching:
   en: "Watching"
   zh-CN: "正在监听"
 
-pr.linkedToThread:
-  en: "Linked to this chat"
-  zh-CN: "已关联到此对话"
 
 pr.syncedAt:
   en: "synced %{time} ago"
@@ -9315,3 +9309,338 @@ guide.removed:
 guide.missing:
   en: "These lines are no longer in the loaded diff."
   zh-CN: "当前差异中已找不到这些行。"
+review.reviewRequested:
+  en: "Review requested"
+  zh-CN: "请求我审阅"
+
+review.others:
+  en: "Others"
+  zh-CN: "其他"
+
+review.trackerGroup.one:
+  en: "GitHub · %{host} · %{count} project"
+  zh-CN: "GitHub · %{host} · %{count} 个项目"
+
+review.trackerGroup.other:
+  en: "GitHub · %{host} · %{count} projects"
+  zh-CN: "GitHub · %{host} · %{count} 个项目"
+
+review.closedBatch:
+  en: "Closed %{count} of %{total}"
+  zh-CN: "已关闭 %{count} / %{total}"
+
+review.close:
+  en: "Close"
+  zh-CN: "关闭"
+
+review.reopen:
+  en: "Reopen"
+  zh-CN: "重新打开"
+
+review.editTitle:
+  en: "Edit title"
+  zh-CN: "编辑标题"
+
+review.save:
+  en: "Save"
+  zh-CN: "保存"
+
+review.findCandidates:
+  en: "Search %{label}"
+  zh-CN: "搜索%{label}"
+
+review.noCandidates:
+  en: "No matches"
+  zh-CN: "无匹配结果"
+
+review.thumbsUp:
+  en: "Thumbs up"
+  zh-CN: "赞"
+
+review.thumbsDown:
+  en: "Thumbs down"
+  zh-CN: "踩"
+
+review.laugh:
+  en: "Laugh"
+  zh-CN: "笑"
+
+review.hooray:
+  en: "Hooray"
+  zh-CN: "庆祝"
+
+review.confused:
+  en: "Confused"
+  zh-CN: "困惑"
+
+review.heart:
+  en: "Heart"
+  zh-CN: "爱心"
+
+review.rocket:
+  en: "Rocket"
+  zh-CN: "火箭"
+
+review.eyes:
+  en: "Eyes"
+  zh-CN: "关注"
+
+review.addReaction:
+  en: "Add reaction"
+  zh-CN: "添加表情"
+
+review.leaveComment:
+  en: "Leave a comment"
+  zh-CN: "留下评论"
+
+review.postComment:
+  en: "Post comment"
+  zh-CN: "发表评论"
+
+review.eventClosed:
+  en: "closed this issue"
+  zh-CN: "关闭了此议题"
+
+review.eventReopened:
+  en: "reopened this issue"
+  zh-CN: "重新打开了此议题"
+
+review.eventLabeled:
+  en: "added a label"
+  zh-CN: "添加了标签"
+
+review.eventUnlabeled:
+  en: "removed a label"
+  zh-CN: "移除了标签"
+
+review.eventAssigned:
+  en: "assigned this issue"
+  zh-CN: "指派了此议题"
+
+review.eventUnassigned:
+  en: "removed an assignee"
+  zh-CN: "移除了指派人"
+
+review.eventRenamed:
+  en: "renamed this issue"
+  zh-CN: "修改了议题标题"
+
+review.eventReferenced:
+  en: "referenced this issue"
+  zh-CN: "引用了此议题"
+
+review.approve:
+  en: "Approve"
+  zh-CN: "批准"
+
+review.youApproved:
+  en: "You approved"
+  zh-CN: "你已批准"
+
+review.confirmApprove:
+  en: "Confirm approval?"
+  zh-CN: "确认批准？"
+
+review.finishReview:
+  en: "Finish review"
+  zh-CN: "完成审阅"
+
+review.requestChanges:
+  en: "Request changes"
+  zh-CN: "请求修改"
+
+review.comment:
+  en: "Comment"
+  zh-CN: "评论"
+
+review.enableAuto:
+  en: "Enable auto-merge"
+  zh-CN: "启用自动合并"
+
+review.disableAuto:
+  en: "Disable auto-merge"
+  zh-CN: "停用自动合并"
+
+review.confirmAuto:
+  en: "Confirm auto-merge?"
+  zh-CN: "确认启用自动合并？"
+
+review.autoOn:
+  en: "Auto-merge on"
+  zh-CN: "已启用自动合并"
+
+review.convertToDraft:
+  en: "Convert to draft"
+  zh-CN: "转为草稿"
+
+review.closePullRequest:
+  en: "Close pull request"
+  zh-CN: "关闭拉取请求"
+
+review.confirmClose:
+  en: "Confirm close?"
+  zh-CN: "确认关闭？"
+
+review.deleteBranch:
+  en: "Delete branch"
+  zh-CN: "删除分支"
+
+review.confirmDeleteBranch:
+  en: "Delete this branch from %{repository}?"
+  zh-CN: "从 %{repository} 删除此分支？"
+
+review.removeFromQueue:
+  en: "Remove from queue"
+  zh-CN: "移出合并队列"
+
+review.maintainerEdits:
+  en: "Allow edits from maintainers"
+  zh-CN: "允许维护者编辑"
+
+review.reviewers:
+  en: "Reviewers"
+  zh-CN: "审阅人"
+
+review.button:
+  en: "Review · %{count}"
+  zh-CN: "审阅 · %{count}"
+
+review.mode:
+  en: "Composer mode"
+  zh-CN: "撰写模式"
+
+review.modeReview:
+  en: "Review"
+  zh-CN: "审阅"
+
+review.summary:
+  en: "Review summary"
+  zh-CN: "审阅摘要"
+
+review.verdict:
+  en: "Verdict"
+  zh-CN: "审阅结论"
+
+review.staleDraft:
+  en: "Some draft comments refer to an earlier commit. Remove them and select lines on the current diff before submitting."
+  zh-CN: "部分草稿评论针对旧提交。提交前请移除这些评论，并在当前差异中重新选行。"
+
+review.removeDraft:
+  en: "Remove"
+  zh-CN: "移除"
+
+review.closeWithComment:
+  en: "Close with comment"
+  zh-CN: "评论并关闭"
+
+review.reopenWithComment:
+  en: "Reopen with comment"
+  zh-CN: "评论并重新打开"
+
+review.submitReview:
+  en: "Submit review"
+  zh-CN: "提交审阅"
+
+review.fixThreadPrompt:
+  en: "Address this review thread at %{where}:\n\n%{text}"
+  zh-CN: "请处理位于 %{where} 的审阅讨论：\n\n%{text}"
+
+review.outdated:
+  en: "Outdated"
+  zh-CN: "已过时"
+
+review.resolved:
+  en: "Resolved"
+  zh-CN: "已解决"
+
+review.reply:
+  en: "Reply"
+  zh-CN: "回复"
+
+review.unresolve:
+  en: "Unresolve"
+  zh-CN: "重新标为未解决"
+
+review.resolve:
+  en: "Resolve"
+  zh-CN: "标为已解决"
+
+review.fixInThread:
+  en: "Fix in thread"
+  zh-CN: "在对话中修复"
+
+review.addToChat:
+  en: "Add to chat"
+  zh-CN: "添加到对话"
+
+review.pendingComment:
+  en: "Pending review comment"
+  zh-CN: "待提交的审阅评论"
+
+review.addToAgent:
+  en: "Add to agent"
+  zh-CN: "添加给 Agent"
+
+review.addToReview:
+  en: "Add to review"
+  zh-CN: "添加到审阅"
+
+review.commitScope:
+  en: "Commit scope"
+  zh-CN: "提交范围"
+
+review.allCommits:
+  en: "All commits"
+  zh-CN: "全部提交"
+
+review.hideTests:
+  en: "Hide tests"
+  zh-CN: "隐藏测试"
+
+review.fileChanged:
+  en: "Changed"
+  zh-CN: "已变化"
+
+review.viewed:
+  en: "Viewed"
+  zh-CN: "已查看"
+
+review.viewedCount:
+  en: "%{count} / %{total} viewed"
+  zh-CN: "已查看 %{count} / %{total}"
+
+review.linkManual:
+  en: "Linked by you"
+  zh-CN: "由你关联"
+
+review.linkCreated:
+  en: "Created from this thread"
+  zh-CN: "从此对话创建"
+
+review.linkAgent:
+  en: "Linked by the agent"
+  zh-CN: "由 Agent 关联"
+
+review.linkStack:
+  en: "Found in the stack"
+  zh-CN: "在栈中发现"
+
+review.dismissStack:
+  en: "Dismiss"
+  zh-CN: "隐藏"
+
+review.dismissedStack:
+  en: "Dismissed"
+  zh-CN: "已隐藏"
+
+review.linkToThread:
+  en: "Link to thread…"
+  zh-CN: "关联到对话…"
+
+review.authored:
+  en: "Authored"
+  zh-CN: "我发起的"
+
+review.toggleFile:
+  en: "Toggle %{path}"
+  zh-CN: "展开或折叠 %{path}"

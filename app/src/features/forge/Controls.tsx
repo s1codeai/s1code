@@ -1,15 +1,15 @@
 import { Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { loadIssueCandidates } from "../../store/forge";
 import type { ForgeListKind, ForgeListOptions, ForgeListSort, ForgeRepositoryView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Input } from "../../ui/Input";
 import { TextField } from "../../ui/TextField";
+import { ForgePopup } from "./ForgePopup";
+import { ReviewPicker, type Candidate } from "./ReviewFields";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
-import { Popover } from "../../ui/Popover";
-import { Sheet } from "../../ui/Sheet";
 import { Txt } from "../../ui/Txt";
-import type { IconName } from "../../ui/icons";
 import { isNarrow } from "../../ui/layout";
 import { boundFilterText, defaults, involvements, labelLimit, preferences, repositoryKey, repositoryLabel, sorts, states, viewKey, type SavedView } from "./preferences";
 
@@ -62,33 +62,6 @@ export function ForgeHost(props: { host?: string; hosts: string[]; onSelect: (ho
       </Each>
     </Menu>
   );
-}
-
-export function ForgePopup(props: {
-  label: string;
-  icon: IconName;
-  testID: string;
-  iconOnly?: boolean;
-  children: JSX.Element;
-  open: boolean;
-  selected?: boolean;
-  trailing?: JSX.Element;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const trigger = (press?: () => void) => <Button
-    label={props.iconOnly ? "" : props.label} accessibilityLabel={props.label}
-    icon={props.icon} trailing={props.trailing} variant={props.iconOnly ? "ghost" : "outline"}
-    selected={props.selected ?? props.open} testID={props.testID} onPress={press} />;
-  return <If when={isNarrow()} else={
-    <Popover open={props.open} trigger={trigger()} align="end" onOpenChange={props.onOpenChange}>
-      {props.children}
-    </Popover>
-  }>
-    {trigger(() => props.onOpenChange(true))}
-    <Sheet open={props.open} label={props.label} onOpenChange={props.onOpenChange}>
-      {props.children}
-    </Sheet>
-  </If>;
 }
 
 function FilterField(props: { label: string; alignEnd?: boolean; children: JSX.Element }) {
@@ -148,6 +121,22 @@ const checkLabels: Record<string, () => string> = {
   failure: () => t("pr.failing"),
 };
 
+async function issueFilterCandidates(
+  repositories: ForgeRepositoryView[], query: string, field: "people" | "labels",
+) {
+  const replies = await Promise.all(repositories.map((repo) => loadIssueCandidates({
+    envId: repo.envId, projectId: repo.projectId, host: repo.host, repository: repo.name, number: 1,
+  }, query)));
+  const values = new Map<string, Candidate>();
+  for (const reply of replies) {
+    const choices = field === "labels"
+      ? reply.value?.labels.map((label) => ({ value: label.name, detail: label.description ?? undefined }))
+      : reply.value?.people.map((person) => ({ value: person.login, detail: person.name ?? undefined }));
+    for (const choice of choices ?? []) values.set(choice.value.toLowerCase(), choice);
+  }
+  return { values: [...values.values()].sort((a, b) => a.value.localeCompare(b.value)), error: replies.find((reply) => reply.error)?.error };
+}
+
 export function ForgeFilters(props: {
   kind: ForgeListKind;
   options: ForgeListOptions;
@@ -165,6 +154,8 @@ export function ForgeFilters(props: {
     const repository = props.repositories.find((repo) => repositoryKey(repo) === key);
     return repository ? repositoryLabel(repository) : t("forge.allProjects");
   };
+  const issueRepositories = () => props.repositories.filter((repo) =>
+    !props.options.excludedProjects.includes(repositoryKey(repo)) && (!props.options.host || repo.host === props.options.host));
   const draftFilter = () => {
     if (props.options.draft === undefined || props.options.draft === null) return "";
     return props.options.draft ? "only" : "hide";
@@ -218,12 +209,21 @@ export function ForgeFilters(props: {
               <FilterInput label={t("forge.author")} value={props.options.author ?? ""} testID="forge-author"
                 onChange={(author) => props.onChange({ author: author || undefined })} />
             </If>
-            <If when={props.kind === "issues"}>
-              <FilterInput label={t("issue.assignees")} value={props.options.assignee ?? ""} testID="forge-assignee"
-                onChange={(assignee) => props.onChange({ assignee: assignee || undefined })} />
+            <If when={props.kind === "issues"} else={
+              <FilterInput label={t("issue.labels")} value={props.options.labels.join(",")} testID="forge-label"
+                onChange={(value) => props.onChange({ labels: value.split(",").slice(0, labelLimit).map(boundFilterText) })} />
+            }>
+              <FilterField label={t("issue.assignees")}>
+                <ReviewPicker label={t("issue.assignees")} values={props.options.assignee ? [props.options.assignee] : []}
+                  allowed testID="forge-assignee" filter single load={(query) => issueFilterCandidates(issueRepositories(), query, "people")}
+                  save={async ([assignee]) => { props.onChange({ assignee }); return true; }} />
+              </FilterField>
+              <FilterField label={t("issue.labels")}>
+                <ReviewPicker label={t("issue.labels")} values={props.options.labels} allowed testID="forge-label" filter limit={20}
+                  load={(query) => issueFilterCandidates(issueRepositories(), query, "labels")}
+                  save={async (labels) => { props.onChange({ labels }); return true; }} />
+              </FilterField>
             </If>
-            <FilterInput label={t("issue.labels")} value={props.options.labels.join(",")} testID="forge-label"
-              onChange={(value) => props.onChange({ labels: value.split(",").slice(0, labelLimit).map(boundFilterText) })} />
           </View>
         </View>
         <View class="flex-row justify-between gap-2">

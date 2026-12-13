@@ -17,6 +17,7 @@ import { leaveForgePage, openForgePage } from "../shell/navigation";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { ForgeDetail } from "./Details";
 import { ForgeListPage } from "./ForgeListPage";
+import { overlayRow } from "./listState";
 import { listTitle } from "./preferences";
 import { cancelReviewConfirmation } from "./confirmation";
 import { pullRequestFromUrl, pullRequestTarget, requestedPullRequest, reviewEntryKey, type ReviewEntry } from "./targets";
@@ -29,6 +30,7 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
   const collapsed = signal(false);
   const maximized = signal(false);
   const listRevision = signal(0);
+  const detailRevision = signal(0);
   const repositories = signal<ForgeRepositoryView[] | null>(null);
   const requestLink = signal<{ url: string; title?: string } | null>(null);
   const selected = computed(() => tabs().entries.find((entry) => reviewEntryKey(entry) === tabs().selected));
@@ -152,13 +154,17 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
             {(entry) => {
               const id = () => reviewEntryKey(entry());
               const index = () => tabs().entries.findIndex((item) => reviewEntryKey(item) === id());
-              const state = () => entry().row?.pullRequestState;
+              const row = () => {
+                const live = entry().row;
+                return live ? overlayRow(live, Date.now()) : live;
+              };
+              const state = () => row()?.pullRequestState;
               const isPR = () => entry().kind === "pullRequests";
               return (
                 <ContextMenu trigger={<PanelTab testID={`review-tab-${entry().kind}-${entry().target.number}`}
                   label={t("pr.number", { number: entry().target.number })}
                   icon={isPR() ? pullRequestIcon({ state: state() }) : "info"}
-                  iconTone={isPR() ? pullRequestTone({ state: state(), isDraft: entry().row?.draft ?? false }) : undefined}
+                  iconTone={isPR() ? pullRequestTone({ state: state(), isDraft: row()?.draft ?? false }) : undefined}
                   selected={id() === tabs().selected} closeLabel={t("common.close")} tooltip={entry().url}
                   onPress={() => pick(entry())} onClose={() => close(id(), "one")} />}>
                   <MenuItem label={t("workbench.close")} onSelect={() => close(id(), "one")} />
@@ -178,7 +184,7 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
         <IconButton icon="close" label={t("common.close")} testID="forge-detail-close" onPress={closeSelected} />
       </View>
       <Each of={visibleEntries()} key={reviewEntryKey}>
-        {(entry) => <ForgeDetail entry={entry()} onMaximize={() => maximized.set(true)} onPullRequestLink={follow} onChanged={() => listRevision.update((value) => value + 1)} />}
+        {(entry) => <ForgeDetail entry={entry()} revision={detailRevision()} onMaximize={() => maximized.set(true)} onPullRequestLink={follow} onChanged={() => listRevision.update((value) => value + 1)} />}
       </Each>
     </View>
   );
@@ -205,7 +211,7 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
         <View class="min-h-0 min-w-0 flex-1" classList={{ hidden: expanded() }}>
           <Each of={[props.kind]} key={(kind) => kind}>
             {(kind) => <ForgeListPage kind={kind()} selected={selected()} onSelect={pick} onPullRequestLink={follow}
-              revision={listRevision()} onRepositories={receiveRepositories} onRows={(rows) => updateRows(kind(), rows)} />}
+              revision={listRevision()} onSpeedAction={() => detailRevision.update((value) => value + 1)} onRepositories={receiveRepositories} onRows={(rows) => updateRows(kind(), rows)} />}
           </Each>
         </View>
         <If when={(isWide() || expanded()) && visible()} else={

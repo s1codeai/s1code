@@ -1,9 +1,9 @@
 import { type JSX } from "nsh";
-import { DiffView as BaseDiffView, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
+import { DiffView as BaseDiffView, type DiffAnnotation, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
 import type { DiffColorScheme } from "../store/types";
 import { textTone, type Tone } from "./styles";
 
-export type { DiffFile, DiffLineRange, DiffSeparator, DiffViewRef };
+export type { DiffAnnotation, DiffFile, DiffLineRange, DiffSeparator, DiffViewRef };
 
 type DiffColor = { tone: Tone; indicator: string; line: string; word: string };
 
@@ -28,6 +28,9 @@ export type PatchViewProps = {
   onSelectionChange?: (range: DiffLineRange | null) => void;
   viewRef?: (ref: DiffViewRef) => void;
   renderFileHeader?: (file: DiffFile) => JSX.Element;
+  annotations?: DiffAnnotation[];
+  renderAnnotation?: (annotation: DiffAnnotation) => JSX.Element;
+  renderAddAnnotation?: (range: DiffLineRange) => JSX.Element;
   renderSeparator?: (separator: DiffSeparator) => JSX.Element;
 };
 
@@ -47,6 +50,9 @@ export function PatchView(props: PatchViewProps) {
       fontSize={12}
       lineHeight={20}
       renderFileHeader={props.renderFileHeader}
+      annotations={props.annotations}
+      renderAnnotation={props.renderAnnotation}
+      renderAddAnnotation={props.renderAddAnnotation}
       renderSeparator={props.renderSeparator}
       class="min-h-0 flex-1"
       classes={{
