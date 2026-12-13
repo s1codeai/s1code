@@ -173,6 +173,15 @@ mirror!(
         ReviewRequired
     }
 );
+mirror!(
+    PullRequestLinkSource = pull_request::ThreadPullRequestLinkSource {
+        Manual,
+        Created,
+        Agent,
+        Stack,
+        StackDismissed
+    }
+);
 mirror!(PullRequestPanelStackKind = panel::PullRequestPanelStackKind { Native, Derived });
 mirror!(
     PullRequestFocus = pull_requests::PullRequestFocus {

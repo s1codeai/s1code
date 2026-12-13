@@ -48,6 +48,7 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   await app.waitFor("id:linked-items >> text:Reject empty keys");
   expect(app.layout("id:linked-items >> text:Reject empty keys")!.y).toBeLessThan(app.layout("id:linked-items >> text:Repair parser")!.y);
   await app.waitFor("text:2 open · 2 linked · synced just now");
+  expect(app.texts().some((text) => text.includes("Created from this thread"))).toBe(true);
   await app.press("id:linked-filter-pr");
   await app.waitFor("id:linked-items >> text:Reject empty keys", { state: "gone" });
   await app.press("id:linked-items >> text:Repair parser");

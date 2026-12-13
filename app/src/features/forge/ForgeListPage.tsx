@@ -1,7 +1,8 @@
-import { computed, resource, Scroll, signal, View } from "nsh";
+import { computed, keymap, resource, Scroll, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { browseForge } from "../../store/forge";
+import { browseForge, refreshForge } from "../../store/forge";
 import { latest, task, watch } from "../../lib/reactive";
+import { searchOpen } from "../../shared/dialogs";
 import { pending } from "../../lib/timers";
 import { environments, workspaces } from "../../store/session";
 import type { ForgeEntryView, ForgeListFailureReason, ForgeListKind, ForgeListOptions, ForgeListView, ForgeRepositoryView } from "../../store/types";
@@ -17,10 +18,14 @@ import { formatAge } from "../../i18n/format";
 import { openAddProject } from "../newthread/actions";
 import { openSourceControlSettings } from "../settings/SettingsView";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
+import { reviewDecisionLabels } from "../workbench/pullRequestStatus";
 import { issueStateName } from "../workbench/IssuePanel";
 import { ForgeFilters, ForgeHost, ForgeSort, ForgeViews } from "./Controls";
 import { ForgeChecks } from "./Details";
 import { pullRequestFromUrl, reviewEntryKey, type ReviewEntry } from "./targets";
+import { listGroups } from "./listGroups";
+import { useForgeLiveRefresh } from "./liveRefresh";
+import { PullRequestSpeedActions, usePullRequestSpeedActions } from "./PullRequestSpeedActions";
 import { boundFilterText, machineLabel, preferences, repositoryKey, viewKey } from "./preferences";
 
 const failedLabels: Record<ForgeListFailureReason, () => string> = {
@@ -124,18 +129,28 @@ function EmptyList(props: {
   );
 }
 
-function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolean; onSelect: () => void }) {
+function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolean; onSelect: () => void;
+  group: string; speed: ReturnType<typeof usePullRequestSpeedActions> }) {
   const glyphTone = () => {
     if (props.row.issueState) return props.row.issueState.category === "open" ? "success" : "3";
     const state = props.row.pullRequestState;
     return state ? pullRequestTone({ state, isDraft: props.row.draft }) : "3";
   };
+  const prMetadata = () => {
+    if (props.row.pullRequestState === "closed") return t("pr.closed");
+    if (props.row.pullRequestState === "merged") return t("pr.merged");
+    if (props.row.mergeability === "conflicting") return t("pr.conflicts");
+    if (props.row.draft) return t("pr.draft");
+    return props.row.headBranch ?? props.row.author;
+  };
   const metadata = () => [
-    `${props.row.target.repository} #${props.row.target.number}`,
+    props.row.target.repository,
     machineLabel(props.row.target.envId),
-    props.row.author,
+    prMetadata(),
     props.row.issueState ? issueStateName(props.row.issueState) : null,
-    props.row.labels.join(", "),
+    props.row.reviewDecision ? reviewDecisionLabels[props.row.reviewDecision]() : null,
+    props.row.labels.slice(0, 3).join(", "),
+    props.row.labels.length > 3 ? `+${props.row.labels.length - 3}` : null,
   ].filter(Boolean).join(" · ");
   const age = () => {
     const date = Date.parse(props.row.updatedAt ?? "");
@@ -143,12 +158,13 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
   };
   return (
     <View class="min-w-0 flex-row items-center border-b border-line-1 hover:bg-surface-1 active:bg-surface-2"
-      classList={{ "bg-surface-2": props.selected }} testID="forge-row">
+      classList={{ "bg-surface-2": props.selected }} testID="forge-row"
+      onMouseMove={(event) => props.speed.move(props.row, event)}>
       <Pressable shape="fill" selected={props.selected} label={props.row.title} testID="forge-open-row" onPress={props.onSelect}>
         <View class="min-w-0 flex-1 flex-row items-center gap-2.5 px-2.5 py-2">
           <Icon name={props.row.pullRequestState ? pullRequestIcon({ state: props.row.pullRequestState }) : rowGlyph(props.kind)} size={16} tone={glyphTone()} />
           <View class="min-w-0 flex-1 gap-0.5">
-            <Txt weight="medium" lines={1}>{props.row.title}</Txt>
+            <Txt weight="medium" lines={1}>{t("pr.number", { number: props.row.target.number })} {props.row.title}</Txt>
             <Txt tone="3" size="small" lines={1}>{metadata()}</Txt>
           </View>
           <If when={!isNarrow() && typeof props.row.additions === "number" && typeof props.row.deletions === "number"}>
@@ -157,6 +173,7 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
           <If when={!isNarrow()}><Txt size="small" tone="3" tabular>{age()}</Txt></If>
         </View>
       </Pressable>
+      <If when={props.kind === "pullRequests"}><PullRequestSpeedActions row={props.row} group={props.group} speed={props.speed} /></If>
       <If when={props.row.checks}>{(status) => <ForgeChecks row={props.row} status={status()} />}</If>
     </View>
   );
@@ -204,6 +221,7 @@ export function ForgeListPage(props: {
   revision: number;
   onRepositories: (repositories: ForgeRepositoryView[]) => void;
   onRows: (rows: ForgeEntryView[]) => void;
+  onSpeedAction: () => void;
   onPullRequestLink: (url: string) => boolean;
 }) {
   const options = () => preferences[props.kind].options();
@@ -218,11 +236,14 @@ export function ForgeListPage(props: {
   const request = computed(() => anyOnline() ? JSON.stringify([viewKey(settled()), onlineIds(),
     workspaces().map((project) => [project.envId, project.projectId, project.workspaceRoot, project.name])]) : null);
   const generation = latest();
+  let invalidating = false;
   const result = resource(request, async (key, info) => {
     generation();
     const options = settled();
     const pages = position(options).pages;
-    let page = await browseForge(options);
+    const manual = invalidating;
+    invalidating = false;
+    let page = await (manual ? refreshForge(options) : browseForge(options));
     if (info.refetching && !page.rows.length && failedPage(page)) throw new ListRefreshError(page);
     let continuationFailed = false;
     for (let index = 1; index < pages && page.hasMore && !info.signal.aborted; index++) {
@@ -244,8 +265,15 @@ export function ForgeListPage(props: {
     }
     return current.page;
   };
+  const groups = computed(() => listGroups(settled(), data()?.rows ?? [], data()?.repositories ?? []));
+  const speed = usePullRequestSpeedActions(groups, settled, () => {
+    props.onSpeedAction();
+    refresh();
+  });
+  const shown = computed(() => groups().map((group) => ({ ...group, rows: speed.visible(group.rows) })).filter((group) => group.rows.length));
   watch(data, (page) => {
     if (!page) return;
+    speed.reconcile(page.rows);
     props.onRepositories(page.repositories);
     props.onRows(page.rows);
   });
@@ -263,6 +291,15 @@ export function ForgeListPage(props: {
     result.mutate({ key, page, continuationFailed });
   });
   const refresh = () => result.refetch();
+  const live = useForgeLiveRefresh(props.kind, anyOnline, () => !result.loading() && !more.busy(), refresh);
+  const manualRefresh = () => {
+    if (!anyOnline() || result.loading() || more.busy()) return;
+    invalidating = true;
+    live.read();
+    refresh();
+  };
+  let search: ViewRef | undefined;
+  keymap.bind("mod+f", () => { if (!searchOpen()) search?.focus(); }, { when: "always", overFocused: true });
   const revision = props.revision;
   watch(() => props.revision, (value) => { if (value !== revision) refresh(); });
   const entry = (row: ForgeEntryView): ReviewEntry => ({ kind: props.kind, target: row.target, url: row.url, title: row.title, row });
@@ -293,11 +330,13 @@ export function ForgeListPage(props: {
       || filter.author || filter.assignee || filter.labels.some(Boolean)) return "filtered";
     return "empty";
   };
-  const showList = () => anyOnline() && Boolean(data()?.rows.length);
+  const showList = () => anyOnline() && Boolean(shown().length);
   const refreshControl = () => <IconButton icon="refresh" label={t("forge.refresh")} testID="forge-refresh" tip
-    disabled={!anyOnline() || result.loading()} onPress={refresh} />;
+    disabled={!anyOnline() || result.loading()} onPress={manualRefresh} />;
   return (
-    <View class="min-h-0 min-w-0 flex-1" testID={`forge-page-${props.kind}`}>
+    <View class="min-h-0 min-w-0 flex-1" testID={`forge-page-${props.kind}`}
+      onKeyDown={(event) => { live.interacted(); speed.onModifiers(event); }} onKeyUp={speed.onModifiers}
+      onTouchStart={live.interacted} onMouseMove={live.interacted} onWheel={live.interacted}>
       <View class="min-w-0 flex-row flex-wrap items-center gap-1.5 px-4 pb-2 pt-4"
         classList={{ "px-7": !isNarrow() }}>
         <View class="min-w-[176px] flex-1 flex-row items-center rounded-lg border border-line-2 bg-raised px-2 py-1 focus-within:border-focus"
@@ -305,7 +344,7 @@ export function ForgeListPage(props: {
           <Icon name="search" size={14} tone="3" />
           <Input value={options().query} onChange={(query) => update({ query: boundFilterText(query) })}
             placeholder={props.kind === "pullRequests" ? t("forge.searchPullRequests") : t("forge.searchIssues")}
-            testID="forge-search" autoFocus={props.kind === "pullRequests" && !isNarrow()} onSubmit={submit} />
+            testID="forge-search" inputRef={(view) => { search = view; }} autoFocus={props.kind === "pullRequests" && !isNarrow()} onSubmit={submit} />
           <If when={options().query}>
             <IconButton icon="close" label={t("forge.clearSearch")} onPress={() => update({ query: "" })} size={24} />
           </If>
@@ -320,8 +359,9 @@ export function ForgeListPage(props: {
       </View>
       <If when={pendingList()} else={
         <If when={showList()} else={<EmptyList kind={props.kind} state={state()} query={settled().query} failure={data()?.failures[0]?.reason}
-          refresh={refresh} clearSearch={() => update({ query: "" })} showProjects={() => update({ excludedProjects: [] })} />}>
+          refresh={manualRefresh} clearSearch={() => update({ query: "" })} showProjects={() => update({ excludedProjects: [] })} />}>
           <Scroll class="min-h-0 flex-1" contentClass="gap-0 px-4 pb-4" testID="forge-scroll"
+            onMouseUp={(event) => void speed.finish(event)} onMouseLeave={speed.leave}
             contentOffset={{ y: position(settled()).offset }}
             onScroll={(event) => { position(settled()).offset = Math.max(0, event.offset.y); }}>
             <If when={!retryMore() && (data()?.failures.length || data()?.error)}>
@@ -331,18 +371,27 @@ export function ForgeListPage(props: {
                   {(failure) => <Txt tone="3" size="small">{t("forge.repositoryFailure", { repository: failure().repository.name, reason: failedLabels[failure().reason]() })}</Txt>}
                 </Each>
                 <View class="flex-row gap-1">
-                  <Button label={t("forge.retry")} testID="forge-retry" onPress={refresh} />
+                  <Button label={t("forge.retry")} testID="forge-retry" onPress={manualRefresh} />
                   <If when={data()?.failures.some((failure) => needsSignIn(failure.reason))}>
                     <Button label={t("forge.signIn")} onPress={showSignIn} />
                   </If>
                 </View>
               </View>
             </If>
-            <If when={props.kind === "issues"}>
-              <View class="px-2.5 pb-1 pt-3"><Txt tone="3" weight="medium" size="small">{t("settings.sourceControl.github")}</Txt></View>
-            </If>
-            <Each of={data()?.rows ?? []} key={rowKey}>
-              {(row) => <Row row={row()} kind={props.kind} selected={selectedKey() === reviewEntryKey(entry(row()))} onSelect={() => props.onSelect(entry(row()))} />}
+            <Each of={shown()} key={(group) => group.key}>
+              {(group) => <View testID={`forge-group-${group().key}`}>
+                <If when={group().label}>
+                  <View class="flex-row items-center gap-2 px-2.5 pb-1 pt-3">
+                    <Txt tone="3" weight="medium" size="small">{group().label}</Txt>
+                    <If when={props.kind === "pullRequests"}><Txt tone="3" size="small" tabular>{group().rows.length}</Txt></If>
+                    <View class="h-px flex-1 bg-line-1" />
+                  </View>
+                </If>
+                <Each of={group().rows} key={rowKey}>
+                  {(row) => <Row row={row()} kind={props.kind} group={group().key} speed={speed}
+                    selected={selectedKey() === reviewEntryKey(entry(row()))} onSelect={() => props.onSelect(entry(row()))} />}
+                </Each>
+              </View>}
             </Each>
             <If when={data()?.hasMore}>
               <View class="items-center py-3">

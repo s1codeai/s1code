@@ -1,14 +1,10 @@
-import { openUrl, resource, Scroll, signal, View, type JSX } from "nsh";
+import { openUrl, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { settingsIn } from "../../store/session";
 import type { PullRequestCheckStatus, PullRequestPanelView } from "../../store/types";
-import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
 import { Swap } from "../../ui/motion";
-import { PatchView, type DiffViewRef } from "../../ui/PatchView";
-import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { openWebLink } from "../thread/open";
 
@@ -25,53 +21,7 @@ function PanelEmpty(props: { text: string }) {
   return <Txt tone="3" size="small">{props.text}</Txt>;
 }
 
-export function PullRequestCode(props: { patch: string; envId: string }) {
-  const split = signal(false);
-  const whitespace = signal(false);
-  const showFiles = signal(false);
-  const view = signal<DiffViewRef | null>(null);
-  const files = resource(() => {
-    const reader = view();
-    return showFiles() && reader ? { reader, patch: props.patch } : null;
-  }, ({ reader }) => reader.files());
-  return (
-    <If when={props.patch} else={<View class="px-4 py-3"><PanelEmpty text={t("pr.noChanges")} /></View>}>
-      <If when={props.patch.startsWith("diff --git ")} else={
-        <Scroll class="min-h-0 flex-1" contentClass="px-4 py-3">
-          <Txt size="code">{props.patch}</Txt>
-        </Scroll>
-      }>
-        <View class="min-h-0 min-w-0 flex-1">
-          <View class="shrink-0 flex-row flex-wrap items-center gap-1 border-b border-line-1 px-3 py-1">
-            <Button size="small" label={t("workbench.files")} icon="file-tree" selected={showFiles()}
-              testID="pr-code-files" onPress={() => showFiles.update((value) => !value)} />
-            <Button size="small" label={t("diff.split")} icon="diff-split" selected={split()}
-              onPress={() => split.update((value) => !value)} />
-            <Button size="small" label={t("diff.ignoreWhitespace")} selected={whitespace()}
-              onPress={() => whitespace.update((value) => !value)} />
-          </View>
-          <If when={showFiles()}>
-            <Scroll class="max-h-28 shrink-0 border-b border-line-1" contentClass="px-3 py-1">
-              <If when={files.error()}>
-                <View class="flex-row items-center gap-1">
-                  <Txt size="small" tone="3">{t("pr.loadFailed")}</Txt>
-                  <Button size="small" label={t("forge.retry")} onPress={() => files.refetch()} />
-                </View>
-              </If>
-              <Each of={files() ?? []} key={(file) => file.path}>
-                {(file) => <Pressable shape="row" label={file().path} onPress={() => view()?.scrollToFile(file().path)}>
-                  <View class="px-2 py-1"><Txt size="small" tone="2" lines={1}>{file().path}</Txt></View>
-                </Pressable>}
-              </Each>
-            </Scroll>
-          </If>
-          <PatchView patch={props.patch} layout={split() ? "split" : "unified"} colorScheme={settingsIn(props.envId).diff.colorScheme}
-            softWrap={false} ignoreWhitespace={whitespace()} viewRef={view.set} testID="pr-changes" />
-        </View>
-      </If>
-    </If>
-  );
-}
+export { PullRequestCode } from "./PullRequestCode";
 
 const checkLabel: Record<PullRequestCheckStatus, () => string> = {
   pending: () => t("pr.pending"),
@@ -154,6 +104,6 @@ const reviewLabels: Partial<Record<string, () => string>> = {
   COMMENTED: () => t("pr.commented"),
 };
 
-function reviewStatus(state: string) {
+export function reviewStatus(state: string) {
   return reviewLabels[state]?.() ?? state;
 }

@@ -91,6 +91,8 @@ test("Review switches lists and returns to the chat from either segment", async 
   await app.waitFor("id:thread-title", { timeout: 10000 });
   await app.press("id:nav-review");
   await app.waitFor("id:forge-page-pullRequests");
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:forge-search");
   await app.press("id:review-issues");
   await app.waitFor("id:forge-page-issues");
   await app.press("id:forge-back");

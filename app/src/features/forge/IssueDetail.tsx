@@ -1,9 +1,10 @@
 import { computed, openUrl, resource, Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
+import { issueSetState } from "../../store/forge";
 import { copyText } from "../../shared/feedback";
 import { isOnline } from "../../store/session";
-import type { IssueActionResult, IssueCommentsLoad, IssueDetailView, IssueFailure, IssueLoad,
+import type { ForgeTargetView, IssueEventKind, IssueCommentsLoad, IssueDetailView, IssueFailure, IssueLoad,
   IssuePullRequestView, IssueStateView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
@@ -14,10 +15,13 @@ import { Menu, MenuIconTrigger, MenuItem, MenuTrigger } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine } from "../../ui/Status";
-import { showToast } from "../../ui/Toast";
 import { issueError } from "../thread/Issues";
 import { openWebLink } from "../thread/open";
 import { ageOf } from "./PullRequestContent";
+import { IssueComposer, useIssueWrites, type IssueWrites } from "./IssueWrites";
+import { ReviewEdit, ReviewPicker, ReviewReactions } from "./ReviewFields";
+import { reviewWrite } from "./writes";
+import { reviewEntryKey } from "./targets";
 
 const stateLabels: Partial<Record<string, () => string>> = {
   Open: () => t("pr.open"),
@@ -35,10 +39,22 @@ function openWeb(url: string) {
 
 type CommentsLoader = (cursor: string) => Promise<IssueCommentsLoad>;
 
-function IssueBody(props: { detail: IssueDetailView; loadOlder: CommentsLoader; refreshing: boolean; onPullRequest: (pr: IssuePullRequestView) => void }) {
+const eventLabels: Record<IssueEventKind, () => string> = {
+  closed: () => t("review.eventClosed"), reopened: () => t("review.eventReopened"),
+  labeled: () => t("review.eventLabeled"), unlabeled: () => t("review.eventUnlabeled"),
+  assigned: () => t("review.eventAssigned"), unassigned: () => t("review.eventUnassigned"),
+  renamed: () => t("review.eventRenamed"), referenced: () => t("review.eventReferenced"),
+};
+
+function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOlder: CommentsLoader; refreshing: boolean; onPullRequest: (pr: IssuePullRequestView) => void }) {
   const older = signal<IssueCommentsLoad | null>(null);
   const error = signal<IssueFailure | null>(null);
   const comments = () => [...(older()?.comments ?? []), ...props.detail.comments];
+  const remote = () => props.writes.timeline()?.value;
+  const entries = computed(() => [
+    ...comments().map((comment) => ({ kind: "comment" as const, id: `comment-${comment.id}`, time: comment.createdAt, comment })),
+    ...(remote()?.events ?? []).map((event) => ({ kind: "event" as const, id: `event-${event.id}`, time: event.createdAt, event })),
+  ].sort((a, b) => Date.parse(a.time) - Date.parse(b.time)));
   const cursor = () => older() ? older()?.nextCursor : props.detail.commentsCursor;
   watch(() => props.detail, () => {
     older.set(null);
@@ -65,22 +81,25 @@ function IssueBody(props: { detail: IssueDetailView; loadOlder: CommentsLoader; 
   });
   return (
     <Scroll class="min-h-0 flex-1" contentClass="gap-4 px-4 py-3">
-      <If when={props.detail.body} else={<Txt size="small" tone="3">{t("pr.noDescription")}</Txt>}>
-        {(body) => <Markdown text={body()} onLinkPress={openWebLink} testID="issue-description" />}
+      <ReviewEdit label={t("pr.description")} value={props.detail.body} testID="issue-description-input" multiline
+        allowed={props.writes.allowed() && remote()?.canEdit === true} save={(body) => props.writes.update({ body })}>
+        <If when={props.detail.body} else={<Txt size="small" tone="3">{t("pr.noDescription")}</Txt>}>
+          {(body) => <Markdown text={body()} onLinkPress={openWebLink} testID="issue-description" />}
+        </If>
+      </ReviewEdit>
+      <If when={remote()}>
+        {(timeline) => <ReviewReactions values={timeline().reactions} allowed={props.writes.allowed() && timeline().canComment}
+          save={(content, reacted) => props.writes.react({ content, reacted })} />}
       </If>
-      <If when={props.detail.labels.length}>
-        <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
-          <Txt weight="medium" size="small">{t("issue.labels")}</Txt>
-          <Each of={props.detail.labels} key={(label) => label}>
-            {(label) => <View class="rounded-full bg-surface-2 px-2 py-0.5"><Txt tone="2" size="small">{label()}</Txt></View>}
-          </Each>
-        </View>
+      <If when={props.detail.labels.length || remote()?.canLabel}>
+        <ReviewPicker label={t("issue.labels")} values={props.detail.labels} testID="issue-labels"
+          allowed={props.writes.allowed() && remote()?.canLabel === true} load={props.writes.labels}
+          save={(labels) => props.writes.update({ labels })} />
       </If>
-      <If when={props.detail.assignees.length}>
-        <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
-          <Txt weight="medium" size="small">{t("issue.assignees")}</Txt>
-          <Txt tone="2" size="small" shrink>{props.detail.assignees.join(", ")}</Txt>
-        </View>
+      <If when={props.detail.assignees.length || remote()?.canAssign}>
+        <ReviewPicker label={t("issue.assignees")} values={props.detail.assignees} testID="issue-assignees"
+          allowed={props.writes.allowed() && remote()?.canAssign === true} load={props.writes.people}
+          save={(assignees) => props.writes.update({ assignees })} />
       </If>
       <If when={props.detail.linkedPullRequests.length}>
         <View class="gap-1 border-t border-line-1 pt-3">
@@ -100,7 +119,7 @@ function IssueBody(props: { detail: IssueDetailView; loadOlder: CommentsLoader; 
         </View>
       </If>
       <View class="gap-2 border-t border-line-1 pt-3">
-          <Txt weight="medium" size="small">{t("issue.activity")}</Txt>
+          <Txt weight="medium" size="small">{[t("issue.activity"), entries().length].join(" · ")}</Txt>
           <If when={cursor()}>
             <Button label={t("issue.loadOlder")} busy={load.busy()} disabled={props.refreshing || load.busy()}
               testID="issue-load-older" onPress={() => void load()} />
@@ -109,16 +128,29 @@ function IssueBody(props: { detail: IssueDetailView; loadOlder: CommentsLoader; 
           <If when={props.detail.commentsTruncated && !props.detail.commentsCursor}>
             <Txt tone="3" size="small">{t("issue.commentsTruncated")}</Txt>
           </If>
-          <If when={!comments().length && !props.detail.commentsTruncated}>
+          <If when={!entries().length && !props.detail.commentsTruncated}>
             <Txt size="small" tone="3">{t("issue.noActivity")}</Txt>
           </If>
-          <Each of={comments()} key={(comment) => comment.id}>
-            {(comment) => (
-              <View class="gap-1.5 border-b border-line-1 pb-2">
-                <Txt tone="2" size="small" weight="medium">{comment().author ?? t("pr.unknownAuthor")}</Txt>
-                <Markdown text={comment().body} size="small" onLinkPress={openWebLink} />
-              </View>
-            )}
+          <Each of={entries()} key={(entry) => entry.id}>
+            {(entry) => {
+              const comment = () => { const item = entry(); return item.kind === "comment" ? item.comment : null; };
+              const event = () => { const item = entry(); return item.kind === "event" ? item.event : null; };
+              return <If when={comment()} else={
+                <If when={event()}>{(value) => <View class="flex-row items-center gap-2">
+                  <Icon name="info" size={14} tone="3" />
+                  <Txt tone="3" size="small" shrink>{[value().actor, eventLabels[value().kind](), value().detail, ageOf(value().createdAt)].filter(Boolean).join(" · ")}</Txt>
+                  <If when={value().url}>{(url) => <IconButton icon="external" label={t("pr.openOnGitHub")}
+                    onPress={() => openWebLink(url())} />}</If>
+                </View>}</If>
+              }>
+                {(value) => <View class="gap-1.5 border-b border-line-1 pb-2">
+                  <Txt tone="2" size="small" weight="medium">{[value().author ?? t("pr.unknownAuthor"), ageOf(value().createdAt)].filter(Boolean).join(" · ")}</Txt>
+                  <Markdown text={value().body} size="small" onLinkPress={openWebLink} />
+                  <ReviewReactions values={value().reactions} allowed={props.writes.allowed() && remote()?.canComment === true}
+                    save={(content, reacted) => props.writes.react({ subjectId: value().id, content, reacted })} />
+                </View>}
+              </If>;
+            }}
           </Each>
       </View>
     </Scroll>
@@ -172,6 +204,7 @@ export type IssueDetailSlots = {
 
 export function IssueDetail(props: {
   envId: string;
+  target: ForgeTargetView;
   url: string;
   reference: string;
   title?: string;
@@ -180,7 +213,6 @@ export function IssueDetail(props: {
   read: () => Promise<IssueLoad>;
   loadOlder: CommentsLoader;
   writable?: boolean;
-  setState?: (state: string) => Promise<IssueActionResult>;
   onStateChanged?: () => void;
   onBack?: () => void;
   onCollapse?: () => void;
@@ -190,23 +222,21 @@ export function IssueDetail(props: {
   const online = () => isOnline(props.envId);
   const data = useIssueRead(computed(() => online() ? props.readKey() : null), props.read);
   const detail = data.detail;
-  const failed = (reason: IssueFailure) => showToast(() => issueError(reason), { tone: "error", key: "issue-state" });
+  const remoteRevision = signal(0);
+  const refresh = () => {
+    data.refetch();
+    remoteRevision.update((value) => value + 1);
+    props.onStateChanged?.();
+  };
+  const writes = useIssueWrites(() => props.target, computed(() => online() ? JSON.stringify([props.readKey(), remoteRevision()]) : null),
+    () => props.writable === true, refresh);
   const changeState = task(async (state: IssueStateView) => {
     if (!props.writable || !detail()?.canSetState || state.name === detail()?.state.name) return;
-    try {
-      const result = await props.setState?.(state.name);
-      if (result?.error) failed(result.error);
-      else if (result) props.onStateChanged?.();
-    } catch {
-      failed("failed");
-    } finally {
-      data.refetch();
-    }
+    if (await reviewWrite(() => issueSetState(props.target, { state: state.name }))) refresh();
   });
   const refreshing = () => data.loading() || changeState.busy();
   const otherStates = () => detail()?.states.filter((state) => state.name !== detail()?.state.name) ?? [];
-  const canSetState = () => props.setState && props.writable && detail()?.canSetState && !data.failure() && otherStates().length > 0;
-  const refresh = () => data.refetch();
+  const canSetState = () => props.writable && detail()?.canSetState && !data.failure() && otherStates().length > 0;
   const state = { detail, refreshing, refresh };
   const unavailable = () => {
     if (!online()) return t("issue.offline");
@@ -226,7 +256,10 @@ export function IssueDetail(props: {
             <IconButton icon="workbench" label={t("workbench.hide")} testID="issue-collapse" onPress={props.onCollapse} tip />
           </If>
         </View>
-        <Txt size="heading" weight="semibold" lines={3} testID="issue-title">{detail()?.title ?? props.title ?? props.reference}</Txt>
+        <ReviewEdit label={t("review.editTitle")} testID="issue-title-input" value={detail()?.title ?? ""}
+          allowed={writes.allowed() && writes.timeline()?.value?.canEdit === true} save={(title) => writes.update({ title: title.trim() })}>
+          <Txt size="heading" weight="semibold" lines={3} testID="issue-title">{detail()?.title ?? props.title ?? props.reference}</Txt>
+        </ReviewEdit>
         <If when={[detail()?.author, ageOf(props.updatedAt)].filter(Boolean).join(" · ")}>
           {(meta) => <Txt tone="3" size="small">{meta()}</Txt>}
         </If>
@@ -269,7 +302,10 @@ export function IssueDetail(props: {
           <If when={online() && !refreshing()}><Button label={t("forge.retry")} onPress={refresh} /></If>
         </View>
       }>
-        {(live) => <IssueBody detail={live()} refreshing={refreshing()} loadOlder={props.loadOlder} onPullRequest={props.onPullRequest} />}
+        {(live) => <IssueBody detail={live()} writes={writes} refreshing={refreshing()} loadOlder={props.loadOlder} onPullRequest={props.onPullRequest} />}
+      </If>
+      <If when={props.target && writes.allowed() && writes.timeline()?.value?.canComment ? props.target : undefined}>
+        {(target) => <IssueComposer scope={reviewEntryKey({ kind: "issues", target: target(), url: props.url })} writes={writes} />}
       </If>
       {props.slots?.composer?.(state)}
     </View>

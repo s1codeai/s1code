@@ -1,3 +1,5 @@
+import { keymap, signal, type ViewRef } from "nsh";
+import { watch } from "../lib/reactive";
 import { Input as BaseInput } from "nsh/base";
 import { composerTextMaxHeight } from "./layout";
 
@@ -7,13 +9,19 @@ export type InputProps = {
   accessibilityLabel?: string;
   disabled?: boolean;
   autoFocus?: boolean;
+  inputRef?: (view: ViewRef) => void;
   variant?: "pill" | "box";
   testID?: string;
   onChange: (value: string) => void;
   onSubmit?: () => void;
+  onShortcutSubmit?: () => void;
 };
 
 export function Input(props: InputProps) {
+  const focused = signal(false);
+  watch(() => focused() && props.onShortcutSubmit, (submit) => {
+    if (submit) return keymap.bind("mod+enter", submit, { when: "always", overFocused: true });
+  });
   return (
     <BaseInput
       testID={props.testID}
@@ -22,11 +30,14 @@ export function Input(props: InputProps) {
       accessibilityLabel={props.accessibilityLabel ?? props.placeholder}
       readonly={props.disabled}
       autoFocus={props.autoFocus}
+      ref={props.inputRef}
       multiline
       autoCorrect={false}
       submitBehavior={props.onSubmit ? "submit" : "newline"}
       onChange={({ value }) => props.onChange(value)}
       onSubmit={() => props.onSubmit?.()}
+      onFocus={() => focused.set(true)}
+      onBlur={() => focused.set(false)}
       class="text-[15px] leading-6 text-fg-1 placeholder:text-fg-3 caret-fg-1 selection:bg-focus/25 disabled:opacity-40"
       style={{ maxHeight: composerTextMaxHeight() }}
       classList={{

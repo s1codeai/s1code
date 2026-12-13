@@ -153,6 +153,7 @@ pub struct PullRequestView {
     pub synced_at: Option<String>,
     pub checks_state: Option<PullRequestChecksState>,
     pub review_decision: Option<PullRequestReviewDecision>,
+    pub source: Option<crate::codes::PullRequestLinkSource>,
     pub stack_kind: Option<PullRequestPanelStackKind>,
     pub stack_depth: Option<u32>,
 }
@@ -186,6 +187,7 @@ impl From<ThreadPullRequestLink> for PullRequestView {
                 .and_then(|s| s.review_decision)
                 .bridge(),
             title: link.snapshot.map(|snapshot| snapshot.title),
+            source: Some(link.source.into()),
             stack_kind: None,
             stack_depth: None,
         }
