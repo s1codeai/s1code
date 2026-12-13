@@ -6,7 +6,7 @@ parent = 13
 summary = "按主线截至 #113 的进展校准 v0.1 发布、S1 Connect 正式环境、重启续跑和 Windows 桌面。在 M7 的 GitHub 基础上新增 M18，同一会话可管理多个 PR 和 Issue，逐项监听、查看状态并在全局列表与详情之间往返。"
 window_start = "2026-12-01"
 window_weeks = 12
-next = ["M19.2", "M19.3", "M19.1", "M19.4", "M19.7", "M19.5", "M19.6", "M18.2", "M18.3", "M18.4", "M18.5", "M18.6", "M4b.3", "M4b.11", "M9.2", "M8.1", "M13.3", "M8.8", "M13.H1", "M13.4", "M10.1"]
+next = ["M19.2", "M19.3", "M19.1", "M19.4", "M19.7", "M19.5", "M19.6", "M19.8", "M18.2", "M18.3", "M18.4", "M18.5", "M18.6", "M4b.3", "M4b.11", "M9.2", "M8.1", "M13.3", "M8.8", "M13.H1", "M13.4", "M10.1"]
 
 [[changes]]
 kind = "rescoped"
@@ -114,6 +114,11 @@ target = "M4a.4"
 why = "中继代理签发绑定 `DPoP` 的会话，传输复用已有连接。"
 
 [[changes]]
+kind = "added"
+target = "M19.8"
+why = "开发者 2026-12-13 追加要求评审导览一起做"
+
+[[changes]]
 kind = "rescoped"
 target = "M7"
 why = "跨工作区的 PR 与 Issue 浏览已随 #76 交付，移出排除项，按 M18.1 记录。"
@@ -121,7 +126,7 @@ why = "跨工作区的 PR 与 Issue 浏览已随 #76 交付，移出排除项，
 [[changes]]
 kind = "added"
 target = "M19"
-why = "开发者 2026-12-13 要求 PR、Issue 面板与操作逻辑全部对齐 T3：左栏顶部加「审阅」入口（不放左下角），恢复被砍的审阅能力，不做 PR 与 Issue 合并收件箱。示意图见 `~/Documents/s1code-plans/review-surface/mockups.html`"
+why = "开发者 2026-12-13 要求 PR、Issue 面板与操作逻辑全部对齐 T3：左栏顶部加「审阅」入口（不放左下角），恢复被砍的审阅能力，不做 PR 与 Issue 合并收件箱。同日追加要求评审导览（T3 Guide）一起做。示意图见 `~/Documents/s1code-plans/review-surface/mockups.html`"
 
 [[changes]]
 kind = "added"
@@ -161,7 +166,7 @@ why = "T3 的列表快捷操作与会话关联项细节，以及截图时发现�
 [[changes]]
 kind = "rescoped"
 target = "M7"
-why = "砍掉清单移除行内评审撰写与自动合并，由 M19 按 T3 实现；评审导览（T3 Guide）仍不做"
+why = "砍掉清单移除行内评审撰写、评审导览与自动合并，由 M19 按 T3 实现"
 
 [[changes]]
 kind = "rescoped"
@@ -240,6 +245,13 @@ name = "审阅撰写与 Issue 写操作"
 goal = "在 B18 的契约和 B19 的详情组件上接入全部写操作：审阅撰写、行内评论、已查看、自动合并、编辑标题与描述、审阅人与标签，以及 Issue 的状态、编辑、评论。"
 items = ["M19.5", "M19.6"]
 after = ["M19.2", "M19.3", "M19.1", "M19.4"]
+
+[[blocks]]
+id = "B21"
+name = "评审导览"
+goal = "在统一详情与 Code 标签之上接入 T3 Guide：Daemon 用文本生成写导览，界面按站点浏览并跳到改动。"
+items = ["M19.8"]
+after = ["M19.3", "M19.4", "M19.5"]
 
 [[blocks]]
 id = "B0"
@@ -1071,7 +1083,7 @@ notes = """
 
 **与 M16 的分工（r9）。** `M7.1` 的 Forge 模块是 `M16.13` 发布仓库、`M16.14` 用 PR 开线程与 `M16.20` GitHub App 登录的前置；`M7.2` 补齐状态里的 `pr` 字段，是 `M16.14` 的前置；两者按 `next` 提前；`M7.3` 的 `create_pr` 与 `commit_push_pr` 建在 `M16.9` 组合动作与 `M16.8` 进度流之上。
 
-**砍掉。** GitHub 以外的所有平台、在设置里保存 token、Linear 与 Jira、评审导览。行内评审撰写与自动合并移入 M19。GitHub App 登录移入 `M16.20`，PR 栈纳入 `M7.7`。
+**砍掉。** GitHub 以外的所有平台、在设置里保存 token、Linear 与 Jira。行内评审撰写、评审导览与自动合并移入 M19。GitHub App 登录移入 `M16.20`，PR 栈纳入 `M7.7`。
 """
 
 [[milestones.items]]
@@ -1726,11 +1738,11 @@ depends = ["M7", "M12", "M18"]
 goal = "在一个页面里检查所有待处理的 PR 与 Issue，并在页面和会话里用同一套操作完成审阅、合并与 Issue 处理。"
 result = "左栏顶部的「审阅」打开 PR 与 Issue 两个列表。PR 按我发起的、请求我审阅的、其他分组。选中项在右侧用和会话工作台相同的详情组件打开，可以批准、请求修改、行内评论、合并和编辑。Issue 可以改状态、标题、描述、标签、指派人并评论。"
 notes = """
-**对照。** 以 T3 `512367af` 的 `PullRequestsPage.tsx`、`pullRequestList.logic.ts`、`PullRequestDetailPanel.tsx`、`PullRequestDetailActions.tsx`、`PullRequestActionsMenu.tsx`、`PullRequestCodeTab.tsx`、`PullRequestComposer.tsx`、`pullRequestReviewStore.ts`、`filesViewedStore.ts`、`ThreadPullRequestsPanel.tsx`、`IssuesPage.tsx`、`IssueDetailPanel.tsx`、`IssueCommentComposer.tsx` 与 `apps/server/src/pullRequest/PullRequestService.ts` 为准，沿用 M7 的 GitHub 限定。
+**对照。** 以 T3 `512367af` 的 `PullRequestsPage.tsx`、`pullRequestList.logic.ts`、`PullRequestDetailPanel.tsx`、`PullRequestDetailActions.tsx`、`PullRequestActionsMenu.tsx`、`PullRequestCodeTab.tsx`、`PullRequestComposer.tsx`、`pullRequestReviewStore.ts`、`filesViewedStore.ts`、`PullRequestGuideTab.tsx` 与 `guide/`、`PullRequestReviewGuideService.ts`、`ThreadPullRequestsPanel.tsx`、`IssuesPage.tsx`、`IssueDetailPanel.tsx`、`IssueCommentComposer.tsx` 与 `apps/server/src/pullRequest/PullRequestService.ts` 为准，沿用 M7 的 GitHub 限定。
 
-**与 T3 的差异。** 入口是左栏顶部一行「审阅」，页头切换 PR 与 Issue，T3 是左下角两个图标。`Esc` 在两页都返回，T3 只在 PR 页。T3 的评审导览（Guide）不做。
+**与 T3 的差异。** 入口是左栏顶部一行「审阅」，页头切换 PR 与 Issue，T3 是左下角两个图标。`Esc` 在两页都返回，T3 只在 PR 页。
 
-**验收。** 用假 GitHub 覆盖三组分组、跨仓库分页、Shift 快捷操作与批量关闭、主按钮优先级、两次点击确认、新提交提醒、审阅草稿提交、行内评论、已查看、Issue 状态与编辑。原生和 Web 都覆盖 `en` 与 `zh-CN`，每屏附改前改后截图。
+**验收。** 用假 GitHub 覆盖三组分组、跨仓库分页、Shift 快捷操作与批量关闭、主按钮优先级、两次点击确认、新提交提醒、审阅草稿提交、行内评论、已查看、评审导览生成与跳转、Issue 状态与编辑。原生和 Web 都覆盖 `en` 与 `zh-CN`，每屏附改前改后截图。
 
 **Agent 覆盖。** 所有 Agent 共用页面与工作台。MCP 的 PR 与 Issue 工具改为调用同一组 Daemon 函数，工具描述不变。
 """
@@ -1783,6 +1795,13 @@ title = "列表快捷操作与会话侧对齐"
 detail = "按住 Shift 出现关闭、合并、就绪、重开，按住关闭拖过多行批量关闭。会话关联项 Issue 在前，底部显示同步时间，监听移进行菜单。会话外点 PR 链接打开审阅页。修大 PR 改动页空白、详情标签栏截断、已合并状态重复显示"
 effort = "M"
 layers = ["C", "A"]
+
+[[milestones.items]]
+id = "M19.8"
+title = "评审导览"
+detail = "照 T3 Guide：用现有文本生成能力为 PR 写一份分站点的导览，站点引用改动片段并可跳到 Code 标签。打开 Guide 标签时面板最大化，可写、重写和重试，生成完成后通知并深链到该标签。设置里可关闭，关闭时不显示标签与菜单项"
+effort = "L"
+layers = ["P", "D", "C", "N", "A"]
 
 [[milestones]]
 id = "M8"
