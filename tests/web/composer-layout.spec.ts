@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { startScenario } from "./scenarios";
+import { archiveThread, startScenario } from "./scenarios";
 
 async function horizontalBounds(element: Locator) {
   const box = await element.boundingBox();
@@ -12,17 +12,21 @@ test("the reading inset and composer overhang stay aligned across the wide break
   await page.getByTestId("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
   const main = page.getByTestId("main");
   const composer = page.getByTestId("composer-bar");
-  const bubble = page.getByTestId("conversation").getByTestId(/^bubble-itm_/).first();
+  const conversation = page.getByTestId("conversation");
+  const bubble = conversation.getByTestId(/^bubble-itm_/).first();
   await expect(bubble).toBeVisible();
+  const insets: number[] = [];
   for (const width of [899, 900, 901]) {
     await page.setViewportSize({ width, height: 980 });
     const sidebarWidth = width < 900 ? 240 : 260;
     await expect(page.getByTestId("sidebar")).toHaveCSS("width", `${sidebarWidth}px`);
     await expect(main).toHaveCSS("width", `${width - sidebarWidth - 1}px`);
     const user = await horizontalBounds(bubble);
-    expect((await horizontalBounds(main)).right - user.right).toBe(32);
+    expect((await horizontalBounds(conversation)).right - user.right).toBe(32);
     expect((await horizontalBounds(composer)).right - user.right).toBe(13);
+    insets.push((await horizontalBounds(main)).right - user.right);
   }
+  expect(new Set(insets).size).toBe(1);
 });
 
 test("the usage card stays open in the hover gap and can be pinned", async ({ page }) => {
@@ -69,6 +73,8 @@ test("the navigation preview aligns with the hovered message tick", async ({ pag
   if (!box || !bar) throw new Error("Missing navigation preview bounds");
   const bottom = page.viewportSize()!.height - 8;
   expect(Math.round(box.y)).toBe(Math.round(Math.min(bottom - box.height, Math.max(8, bar.y))));
+  await page.mouse.move(4, 4);
+  await archiveThread(page, "Open a thread for message navigation");
 });
 
 for (const width of [1180, 420]) {

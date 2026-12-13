@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { call } from "./daemon";
-import { pickScenario } from "./scenarios";
+import { archiveThread, pickScenario } from "./scenarios";
 
 type Locale = "en" | "zh-CN";
 
@@ -50,13 +50,6 @@ async function start(page: Page, locale: Locale, scenario: string, task: string)
   return waitingMark(page, prompt);
 }
 
-async function archive(page: Page, prompt: string) {
-  const row = page.getByTestId("sidebar").getByRole("button", { name: prompt, exact: true });
-  await row.click({ button: "right" });
-  await page.getByTestId("thread-menu-archive").click();
-  await expect(row).toHaveCount(0);
-}
-
 for (const locale of ["en", "zh-CN"] as const) {
   const text = copy[locale];
 
@@ -82,7 +75,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId("background-work")).toHaveCount(0);
     await expect(waiting).toHaveCount(0);
-    await archive(page, `Watch CI and keep the dev server up (${locale})`);
+    await archiveThread(page, `Watch CI and keep the dev server up (${locale})`);
   });
 
   test(`lost CI work resumes once after the daemon restarts in ${locale}`, async ({ page, baseURL }) => {
@@ -93,7 +86,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(page.getByText(text.resumed, { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId("background-work")).toHaveCount(0);
     await expect(waiting).toHaveCount(0);
-    await archive(page, `Continue CI after a restart (${locale})`);
+    await archiveThread(page, `Continue CI after a restart (${locale})`);
   });
 
   test(`a dev server alone runs without holding the thread in ${locale}`, async ({ page }, testInfo) => {
@@ -107,7 +100,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await page.screenshot({ path: testInfo.outputPath("server.png") });
     await page.getByTestId("background-work-stop").click();
     await expect(page.getByTestId("background-work")).toHaveCount(0);
-    await archive(page, `Start the dev server (${locale})`);
+    await archiveThread(page, `Start the dev server (${locale})`);
   });
 
   test(`a background subagent shows its progress, opens and is cancelled by Stop in ${locale}`, async ({ page }, testInfo) => {
@@ -133,6 +126,6 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(page.getByTestId("background-work")).toHaveCount(0);
     await expect(waiting).toHaveCount(0);
     await expect(badge).toHaveCount(0);
-    await archive(page, `Review the parser in the background (${locale})`);
+    await archiveThread(page, `Review the parser in the background (${locale})`);
   });
 }
