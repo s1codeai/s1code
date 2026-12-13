@@ -151,8 +151,9 @@ note = "用量页、详情卡摘要与 ⌘K「打开用量」已在 PR 36 交付
 date = "2026-12-06"
 
 [items."M13.4"]
-status = "doing"
-note = "t3/provider-status-usage-ui"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/128"
+note = "已接入 `agy` 与 `OpenCode 2` 的套餐额度和预算。`pi`、`DeepSeek Harness` 及通用 `ACP` 暂不提供可核实的套餐额度。"
 date = "2026-12-13"
 
 [items."M13.5"]
