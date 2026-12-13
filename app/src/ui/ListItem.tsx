@@ -1,6 +1,7 @@
 import { signal, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
+import { IconGroup } from "./IconGroup";
 import { Chevron } from "./motion";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
@@ -10,6 +11,7 @@ import { focusRing } from "./styles";
 export type Disclosure = {
   open: boolean;
   label: string;
+  keepLeading?: boolean;
   testID?: string;
   onToggle: () => void;
 };
@@ -23,7 +25,9 @@ export type ListItemProps = {
   accessory?: JSX.Element;
   focusable?: boolean;
   trailing?: JSX.Element;
+  trailingLabel?: JSX.Element;
   actions?: JSX.Element;
+  actionsOverlay?: boolean;
   actionsPinned?: boolean;
   tooltip?: JSX.Element;
   tone?: "1" | "2" | "3";
@@ -65,9 +69,39 @@ export function ListItem(props: ListItemProps) {
   );
 }
 
+function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHovered: boolean }) {
+  const slotHovered = signal(false);
+  const chevron = () => {
+    const disclosure = props.disclosure;
+    if (!disclosure || isNarrow()) return undefined;
+    const shown = disclosure.keepLeading === true ? slotHovered() : props.rowHovered;
+    return shown ? disclosure : undefined;
+  };
+  return (
+    <If when={props.disclosure} else={props.leading}>
+      <View testID="row-leading" class="shrink-0" onMouseEnter={() => slotHovered.set(true)} onMouseLeave={() => slotHovered.set(false)}>
+        <If when={chevron()} else={props.leading}>
+          {(disclosure) => (
+            <BaseButton
+              testID={disclosure().testID}
+              accessibilityLabel={disclosure().label}
+              onPress={disclosure().onToggle}
+              class={`size-4 shrink-0 items-center justify-center rounded-[4px] ${focusRing}`}
+            >
+              <Chevron open={disclosure().open} tone="3" hoverTone="1" />
+            </BaseButton>
+          )}
+        </If>
+      </View>
+    </If>
+  );
+}
+
 function ListButton(props: ListItemProps) {
   const hovered = signal(false);
   const showActions = () => props.actions !== undefined && (hovered() || isNarrow() || props.actionsPinned === true);
+  const overlaid = () => props.actionsOverlay === true && !isNarrow();
+  const hasTrailing = () => props.trailing !== undefined || props.trailingLabel !== undefined;
   return (
     <BaseButton
       ref={props.buttonRef}
@@ -81,31 +115,18 @@ function ListButton(props: ListItemProps) {
       onPressDown={props.onPressDown}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      class={`group w-full flex-row items-center gap-2 rounded-(--radius-row) pl-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 ${focusRing} disabled:opacity-40`}
+      class={`group w-full flex-row items-center gap-2 rounded-(--radius-row) pl-2 pr-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 ${focusRing} disabled:opacity-40`}
       classList={{
         "h-7": !isNarrow() && !props.description,
         "h-11": isNarrow() && !props.description,
         "min-h-11 py-1.5": !!props.description,
         "pl-8": props.indent === true,
-        "pr-2": !showActions(),
-        "pr-1": showActions(),
       }}
     >
       <If when={props.icon}>
         {(name) => <Icon name={hovered() && props.hoverIcon ? props.hoverIcon : name()} tone="3" hoverTone="1" />}
       </If>
-      <If when={hovered() && !isNarrow() ? props.disclosure : undefined} else={props.leading}>
-        {(disclosure) => (
-          <BaseButton
-            testID={disclosure().testID}
-            accessibilityLabel={disclosure().label}
-            onPress={disclosure().onToggle}
-            class={`size-4 shrink-0 items-center justify-center rounded-[4px] ${focusRing}`}
-          >
-            <Chevron open={disclosure().open} tone="3" hoverTone="1" />
-          </BaseButton>
-        )}
-      </If>
+      <Leading leading={props.leading} disclosure={props.disclosure} rowHovered={hovered()} />
       <If when={props.description} else={
         <Txt grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
       }>
@@ -117,11 +138,19 @@ function ListButton(props: ListItemProps) {
         </View>
       </If>
       {props.accessory}
-      <If when={showActions()}>
-        <View class="shrink-0 flex-row items-center">{props.actions}</View>
+      <If when={showActions() && !overlaid()}>
+        <IconGroup>{props.actions}</IconGroup>
       </If>
-      <If when={props.trailing && !showActions()}>
-        <View class="shrink-0 flex-row items-center gap-2">{props.trailing}</View>
+      <If when={hasTrailing() && (!showActions() || overlaid())}>
+        <View class="shrink-0 flex-row items-center gap-1.5">
+          {props.trailing}
+          <If when={props.trailingLabel}>
+            <View testID="row-label" classList={{ "opacity-0": showActions() }}>{props.trailingLabel}</View>
+          </If>
+        </View>
+      </If>
+      <If when={showActions() && overlaid()}>
+        <IconGroup overlay>{props.actions}</IconGroup>
       </If>
       <If when={props.hint && hovered() && !isNarrow()}>
         <View class="shrink-0 flex-row items-center">{props.hint}</View>

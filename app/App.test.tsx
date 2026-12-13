@@ -95,8 +95,41 @@ test("hovering a row reveals its actions and a right click opens its menu", asyn
   await app.rightClick("id:sidebar >> text:fix parser");
   await app.waitFor("id:thread-menu-archive");
   expect(app.enabled("id:thread-menu-archive")).toBe(true);
+  expect(app.shows("id:thread-menu-pin")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitFor("id:thread-menu-archive", { state: "gone" });
+});
+
+const centre = (layout: { x: number; width: number } | null) => layout!.x + layout!.width / 2;
+
+test("hovering a chat overlays archive on its time and the sidebar icons share two columns", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  const row = "id:sidebar >> label:fix parser";
+  const title = app.layout(`${row} >> text:fix parser`)!;
+  const time = app.layout(`${row} >> id:row-label`)!;
+  await app.hover(`${row} >> text:fix parser`);
+  await app.waitFor(`${row} >> label:Archive`);
+  expect(app.shows(`${row} >> label:Pin`)).toBe(false);
+  expect(app.layout(`${row} >> text:fix parser`)!.width).toBe(title.width);
+  expect(app.layout(`${row} >> id:row-label`)!.x).toBe(time.x);
+  const archive = app.layout(`${row} >> label:Archive`)!;
+  expect(archive.x).toBeLessThanOrEqual(time.x);
+  expect(archive.x + archive.width).toBeGreaterThanOrEqual(time.x + time.width);
+  const outer = centre(app.layout("id:nav-add-project"));
+  const inner = centre(app.layout("id:sidebar-options"));
+  expect(centre(archive)).toBe(outer);
+  await app.hover("id:sidebar >> text:sandbox");
+  await app.waitFor("label:New chat in sandbox");
+  expect(centre(app.layout("label:New chat in sandbox"))).toBe(outer);
+  expect(centre(app.layout("id:sidebar >> label:sandbox >> label:More"))).toBe(inner);
+  await app.rightClick(`${row} >> text:fix parser`);
+  await app.press("id:thread-menu-pin");
+  await app.waitFor("id:pinned-toggle");
+  await app.hover(`${row} >> text:fix parser`);
+  await app.waitFor(`${row} >> label:Archive`);
+  await app.press(`${row} >> label:Unpin`);
+  await app.waitFor("id:pinned-toggle", { state: "gone" });
 });
 
 test("search opens from the sidebar and the shortcut, and jumps to a chat", async () => {
@@ -246,13 +279,20 @@ test("a parent folds its subagents from the leading chevron without opening and 
   await app.press("id:sidebar >> text:fix parser");
   await app.waitFor("id:thread-title >> text:fix parser");
   expect(app.shows("label:Collapse subagents")).toBe(false);
-  await app.hover("id:sidebar >> text:Delegate the review");
+  const parent = "id:sidebar >> label:Delegate the review";
+  await app.hover(`${parent} >> id:row-leading`);
   await app.press("label:Collapse subagents");
   await app.waitFor("id:sidebar >> text:Sandbox approvals", { state: "gone" });
   expect(app.shows("id:thread-title >> text:fix parser")).toBe(true);
   await app.waitUntil(() => JSON.parse(app.storage()["sidebar.folded"] ?? "[]").length === 1);
   await app.hover("id:sidebar >> text:fix parser");
-  await app.waitFor("id:sidebar >> label:Needs attention");
+  await app.waitFor(`${parent} >> label:Needs attention`);
+  await app.hover(`${parent} >> text:Delegate the review`);
+  await app.waitUntil(() => app.texts().some((line) => line.startsWith("2 subagents waiting for approval · ")));
+  expect(app.shows(`${parent} >> label:Needs attention`)).toBe(true);
+  expect(app.shows("label:Expand subagents")).toBe(false);
+  await app.hover(`${parent} >> id:row-leading`);
+  await app.waitFor("label:Expand subagents");
   await app.rightClick("id:sidebar >> text:Delegate the review");
   await app.press("id:thread-menu-fold");
   await app.waitFor("id:sidebar >> text:Sandbox approvals");

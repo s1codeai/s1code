@@ -140,6 +140,17 @@ test("the narrow drawer keeps every thread action on its row menu", async () => 
   }
 });
 
+test("adjacent narrow drawer icons leave a gap and keep the sidebar icon column", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 420, height: 820, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.press("id:open-drawer");
+  await app.waitFor("id:sidebar");
+  const more = app.layout("id:sidebar >> label:sandbox >> label:More")!;
+  const plus = app.layout("label:New chat in sandbox")!;
+  expect(plus.x - (more.x + more.width)).toBe(4);
+  expect(plus.x + plus.width / 2).toBe(app.layout("id:sidebar >> label:fix parser >> label:Chat actions")!.x + more.width / 2);
+});
+
 test("the title shows a static environment icon and the details card opens the environment menu", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { "details-card": "0" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });

@@ -3,7 +3,7 @@ import { joinParts, tn } from "../../i18n/format";
 import { shortPath } from "../../shared/names";
 import type { PullRequestView, ThreadView } from "../../store/types";
 import type { Tone } from "../../ui/styles";
-import { prState, type pullRequestIcon } from "../thread/PullRequests";
+import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 
 export type PullRequestMarkState = { icon: ReturnType<typeof pullRequestIcon>; tone: Tone; extra: number };
 
@@ -21,13 +21,17 @@ export function threadPullRequests(thread: ThreadView): PullRequestView[] {
   return onBranch?.state === "open" ? [onBranch] : [];
 }
 
+const markRank = (pr: PullRequestView): number => {
+  if (pr.state === "closed") return 0;
+  if (pr.state === "merged") return 1;
+  return pr.state === "open" && !pr.isDraft ? 3 : 2;
+};
+
 export function pullRequestMark(thread: ThreadView): PullRequestMarkState | null {
-  const shown = threadPullRequests(thread).filter((pr) => pr.state !== "closed");
-  if (shown.length === 0) return null;
-  const extra = shown.length - 1;
-  if (shown.every((pr) => pr.state === "merged")) return { icon: "merged", tone: "merged", extra };
-  const ready = shown.some((pr) => pr.state === "open" && !pr.isDraft);
-  return { icon: "pull-request", tone: ready ? "success" : "3", extra };
+  const linked = threadPullRequests(thread);
+  const dominant = linked.reduce<PullRequestView | undefined>((best, pr) => (best && markRank(best) >= markRank(pr) ? best : pr), undefined);
+  if (!dominant || dominant.state === "closed") return null;
+  return { icon: pullRequestIcon(dominant), tone: pullRequestTone(dominant), extra: linked.length - 1 };
 }
 
 const bucketLabels: Record<PullRequestBucket, (count: number) => string> = {

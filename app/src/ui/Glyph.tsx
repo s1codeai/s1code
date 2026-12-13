@@ -1,10 +1,10 @@
-import { View } from "nsh";
+import { reduceMotion, View } from "nsh";
 import { Spinner } from "./motion";
+import { breath } from "./Txt";
 
-export type GlyphKind = "idle" | "spin" | "plan" | "warning" | "ring" | "focus" | "destructive" | "success";
+export type GlyphKind = "idle" | "spin" | "warning" | "ring" | "focus" | "destructive" | "success";
 
 const dots: Record<Exclude<GlyphKind, "spin">, string> = {
-  plan: "size-2 rounded-sm bg-focus",
   idle: "size-1.5 rounded-full bg-dot",
   warning: "size-1.5 rounded-full bg-warning",
   ring: "size-1.5 rounded-full border border-fg-4",
@@ -13,12 +13,12 @@ const dots: Record<Exclude<GlyphKind, "spin">, string> = {
   success: "size-1.5 rounded-full bg-success",
 };
 
-export function Glyph(props: { kind: GlyphKind; label?: string; testID?: string }) {
+export function Glyph(props: { kind: GlyphKind; pulse?: boolean; label?: string; testID?: string }) {
   return (
     <If when={props.kind !== "spin" ? props.kind : undefined} else={<Spinner label={props.label} testID={props.testID} />}>
       {(kind) => (
         <View testID={props.testID} accessibilityLabel={props.label} class="size-3.5 shrink-0 items-center justify-center">
-          <View class={dots[kind()]} />
+          <View class={dots[kind()]} style={props.pulse === true && !reduceMotion() ? breath : undefined} />
         </View>
       )}
     </If>
