@@ -51,9 +51,10 @@ test("an open pull request outranks merged ones", () => {
   expect(pullRequestMark(thread({ pullRequests: pullRequests([merged, draft]) }))).toEqual({ icon: "pull-request", tone: "3", extra: 1 });
 });
 
-test("closed pull requests are neither shown nor counted", () => {
+test("closed pull requests never lead the mark but count beside it like the summary", () => {
   expect(pullRequestMark(thread({ pullRequests: pullRequests([closed]) }))).toBeNull();
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([closed, merged]) }))).toEqual({ icon: "merged", tone: "merged", extra: 0 });
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([closed, merged]) }))).toEqual({ icon: "merged", tone: "merged", extra: 1 });
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([closed, open, closed]) }))).toEqual({ icon: "pull-request", tone: "success", extra: 2 });
   expect(gitHintKind(thread({ pullRequests: pullRequests([closed]) }))).toBe("pr");
 });
 
