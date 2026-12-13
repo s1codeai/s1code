@@ -1,11 +1,17 @@
 import { Notifications } from "nsh";
 import { t } from "nsh/i18n";
 import { prefs } from "../settings/prefs";
-import { approvals, onApprovalsChanged, onThreadsChanged, threads } from "../../store/session";
+import { approvals, onApprovalsChanged, onThreadsChanged, settingsIn, threads } from "../../store/session";
 import { openThread } from "../../store/selection";
 import type { ApprovalView, ThreadStatus, ThreadView } from "../../store/types";
 import { approvalSubject } from "../composer/approvalText";
 import { agentName } from "../../shared/names";
+import { watchReviewGuides } from "../../store/reviewGuides";
+import { showToast } from "../../ui/Toast";
+import { guideKey, shownGuide } from "../forge/guide/writer";
+import { requestedPullRequest } from "../forge/targets";
+import { selectSection } from "../workbench/pullRequestStatus";
+import { openForgePage } from "./navigation";
 import { windowFocused } from "../../lib/windowFocus";
 
 const prefix = "approval:";
@@ -96,4 +102,41 @@ export function watchFinished(reveal: () => void) {
   } catch {
     return;
   }
+}
+
+export function watchGuideNotifications(reveal: () => void, desktop: boolean) {
+  const actions = new Map<string, () => void>();
+  watchReviewGuides((run) => {
+    const target = run.target;
+    const key = guideKey(target);
+    const enabled = () => settingsIn(target.envId).reviewGuidesEnabled;
+    if (!enabled() || (windowFocused() && shownGuide() === key)) return;
+    const success = run.status === "ready";
+    const title = () => success ? t("guide.ready") : t("guide.failed");
+    const body = () => t("forge.crumb", { repository: target.repository, key: t("pr.number", { number: target.number }) });
+    const id = `guide:${key}`;
+    const open = () => {
+      reveal();
+      if (enabled()) selectSection(key, "guide");
+      requestedPullRequest.set({ url: `https://${target.host}/${target.repository}/pull/${target.number}`, guideTarget: target });
+      openForgePage("pullRequests");
+    };
+    const toast = () => showToast(title, { key: id, tone: success ? "success" : "error", detail: body,
+      action: { label: () => t("guide.open"), onPress: open } });
+    if (!desktop || windowFocused() || !prefs().notifyDone) return toast();
+    void permitted().then(async (ok) => {
+      if (!ok) return toast();
+      actions.set(id, open);
+      try {
+        await Notifications.show({ id, title: title(), body: body() });
+      } catch {
+        actions.delete(id);
+        toast();
+      }
+    });
+  });
+  if (desktop) Notifications.on("press", ({ id }) => {
+    actions.get(id)?.();
+    actions.delete(id);
+  });
 }

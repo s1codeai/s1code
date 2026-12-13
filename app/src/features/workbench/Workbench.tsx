@@ -114,7 +114,7 @@ function ForgePanel(props: { thread: ThreadView; pane: ForgePane }) {
       return (
         <If when={pr()} else={
           <If when={issueTarget()} else={<Unlinked text={t("pr.noLink")} />}>
-            {(target) => <PullRequestDetail envId={target().envId} repository={target().repository} number={target().number}
+            {(target) => <PullRequestDetail target={target()} envId={target().envId} repository={target().repository} number={target().number}
               url={pane.url} scopeKey={reviewEntryKey({ kind: "pullRequests", target: target(), url: pane.url })}
               readKey={() => JSON.stringify(target())} read={(section, cursor) => loadForgePullRequest(target(), section, cursor)}
               onBack={() => openWorkbench("linked")} onCollapse={hideWorkbench} slots={{ closingMenu: () =>

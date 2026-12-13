@@ -10,6 +10,7 @@ import { Swap } from "../../ui/motion";
 import { PatchView, type DiffViewRef } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
+import { jumpToGuide, type GuideJump } from "./guide/position";
 import { openWebLink } from "../thread/open";
 
 export function ageOf(value?: string | null) {
@@ -25,11 +26,15 @@ function PanelEmpty(props: { text: string }) {
   return <Txt tone="3" size="small">{props.text}</Txt>;
 }
 
-export function PullRequestCode(props: { patch: string; envId: string }) {
+export function PullRequestCode(props: { patch: string; envId: string; jump?: GuideJump }) {
   const split = signal(false);
   const whitespace = signal(false);
   const showFiles = signal(false);
   const view = signal<DiffViewRef | null>(null);
+  const located = resource(() => {
+    const reader = view();
+    return reader && props.jump ? { reader, patch: props.patch, jump: props.jump } : null;
+  }, ({ reader, patch, jump }) => jumpToGuide(reader, patch, jump));
   const files = resource(() => {
     const reader = view();
     return showFiles() && reader ? { reader, patch: props.patch } : null;
@@ -50,6 +55,13 @@ export function PullRequestCode(props: { patch: string; envId: string }) {
             <Button size="small" label={t("diff.ignoreWhitespace")} selected={whitespace()}
               onPress={() => whitespace.update((value) => !value)} />
           </View>
+          <If when={props.jump && !located.loading() ? props.jump : undefined}>
+            {(jump) => <View class="shrink-0 px-4 py-1">
+              <Txt size="small" lines={1} tone={located() && !located.error() ? "2" : "warning"} testID="pr-guide-location">
+                {located() && !located.error() ? [jump().path, jump().range?.start].filter(Boolean).join(":") : t("guide.missing")}
+              </Txt>
+            </View>}
+          </If>
           <If when={showFiles()}>
             <Scroll class="max-h-28 shrink-0 border-b border-line-1" contentClass="px-3 py-1">
               <If when={files.error()}>
