@@ -10,7 +10,7 @@ import type { PullRequestView, ThreadIssueView, ThreadView } from "../../store/t
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
-import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
+import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import type { Tone } from "../../ui/styles";
 import { showToast } from "../../ui/Toast";
@@ -61,6 +61,7 @@ function LinkRow(props: { thread: ThreadView; link: Link; title: string; subtitl
       <Menu label={options()} align="end" trigger={<MenuIconTrigger icon="more" testID={`linked-options-${id()}`} />}>
         <MenuItem label={t("pr.openOnGitHub")} icon="external" onSelect={() => void openUrl(props.link.url)} />
         <MenuItem label={issue() ? t("issue.copyLink") : t("pr.copyLink")} icon="copy" onSelect={() => copyText(props.link.url)} />
+        <MenuSeparator />
         <MenuItem label={issue() ? t("issue.unlink") : t("pr.unlink")} testID="linked-unlink"
           disabled={!canManageLinks(props.thread) || unlink.busy()} onSelect={() => void unlink()} />
       </Menu>

@@ -4,6 +4,7 @@ import { Pop } from "../../ui/motion";
 import { EdgeFade } from "./EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
 import { columnWidth, isNarrow, readingGutter } from "../../ui/layout";
+import { menuSheetShown } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { watch } from "../../lib/reactive";
 import { isExpanded, lastToggled } from "./expanded";
@@ -172,6 +173,7 @@ export function Conversation() {
         }}
         each={rows()}
         keyExtractor={(row) => row.key}
+        scrollbar={!menuSheetShown()}
         maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: pinSlack } : undefined}
         estimatedItemSize={32}
         onLoadMoreAtStart={() => void scope.loadOlder()}
