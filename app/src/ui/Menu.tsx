@@ -265,7 +265,7 @@ export type MenuItemProps = {
 
 function Lead(props: MenuItemProps) {
   return (
-    <If when={props.leading === undefined} else={<View class="w-4 shrink-0 items-center justify-center pt-px">{props.leading}</View>}>
+    <If when={props.leading === undefined} else={<View class="h-[18px] min-w-4 shrink-0 items-center justify-center">{props.leading}</View>}>
       <If when={props.icon}>
         {(name) => (
           <View class="shrink-0 pt-px">
