@@ -1,6 +1,31 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { call } from "./daemon";
 
+test("narrow theme segments divide their hit areas at the gap midpoints", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.goto("/");
+  await page.getByTestId("open-drawer").click();
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-nav-general").click();
+  const control = page.getByTestId("setting-theme");
+  await expect(control.getByTestId("theme-dark")).toBeVisible();
+  const owners = await control.evaluate((element) => {
+    const segments = Array.from(element.querySelectorAll("[data-testid^='theme-']"));
+    const target = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("[data-testid]")?.getAttribute("data-testid");
+    return segments.slice(1).map((next, index) => {
+      const left = segments[index].getBoundingClientRect();
+      const right = next.getBoundingClientRect();
+      const midpoint = (left.right + right.left) / 2;
+      const y = left.y + left.height / 2;
+      return [target(left.right - 1, y), target(midpoint - 0.5, y), target(midpoint + 0.5, y)];
+    });
+  });
+  expect(owners).toEqual([
+    ["theme-system", "theme-system", "theme-light"],
+    ["theme-light", "theme-light", "theme-dark"],
+  ]);
+});
+
 test("Project sparse checkout settings persist and can be cleared", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");

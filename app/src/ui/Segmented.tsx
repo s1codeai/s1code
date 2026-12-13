@@ -2,6 +2,7 @@ import { signal, View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
+import { rowHitSlop } from "./hitSlop";
 import { isNarrow } from "./layout";
 import { layoutNext } from "./motion";
 import { Txt } from "./Txt";
@@ -22,11 +23,19 @@ export type SegmentedProps<V extends string = string> = {
 
 type Bounds = { x: number; width: number };
 
+const segmentGap = 2;
+
 export function Segmented<V extends string>(props: SegmentedProps<V>) {
   const bounds = signal<Record<string, Bounds>>({});
   const thumb = () => bounds()[props.value];
+  const hitSlop = (value: V) => isNarrow() ? rowHitSlop(
+    6,
+    value === props.options[0]?.value ? undefined : segmentGap,
+    value === props.options.at(-1)?.value ? undefined : segmentGap,
+  ) : 0;
   return (
-    <View testID={props.testID} accessibilityLabel={props.label} tooltip={props.tooltip} class="relative shrink-0 flex-row gap-0.5 rounded-lg bg-surface-2 p-0.5">
+    <View testID={props.testID} accessibilityLabel={props.label} tooltip={props.tooltip} class="relative shrink-0 flex-row rounded-lg bg-surface-2 p-0.5"
+      style={{ gap: segmentGap }}>
       <If when={thumb()}>
         {(place) => (
           <View
@@ -44,7 +53,7 @@ export function Segmented<V extends string>(props: SegmentedProps<V>) {
             selected={option().value === props.value}
             accessibilityLabel={option().label}
             tooltip={option().tooltip}
-            hitSlop={isNarrow() ? 6 : 0}
+            hitSlop={hitSlop(option().value)}
             onLayout={(event) => bounds.set({ ...bounds(), [option().value]: { x: event.bounds.origin.x, width: event.bounds.size.width } })}
             onPress={() => {
               if (option().value !== props.value) layoutNext("snap");
