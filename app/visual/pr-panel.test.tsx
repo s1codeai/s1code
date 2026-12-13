@@ -16,7 +16,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:pr-changes");
     await app.press("id:pr-tab-timeline");
     await app.waitFor("text:Update parser");
-    await app.waitFor("text:build");
+    await app.waitFor(locale === "en" ? "text:build passed" : "text:build 已通过");
     await app.screenshot(`app/shots/pr-panel-checks-${locale}.png`);
     await app.waitFor("text:The parser handles empty keys.");
   }, 40000);

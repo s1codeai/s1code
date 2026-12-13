@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type WebSocketRoute } from "@playwright/test";
 
 test("thread tools separate summaries and workbench navigation", async ({ page }) => {
   await page.goto("/");
@@ -105,4 +105,40 @@ test("a hidden rail stays hidden after temporary recall on a narrow screen", asy
   await expect(id("forge-page-issues")).toBeVisible();
   await id("forge-back").click();
   await expect(id("thread-title")).toBeVisible();
+});
+
+test("linked issues recover the source from the new snapshot even when the URL is unchanged", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN"));
+  let socket: WebSocketRoute | undefined;
+  let relinked = false;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    socket = route;
+    const server = route.connectToServer();
+    route.onMessage((message) => {
+      const request = JSON.parse(String(message));
+      if (request.op === "thread.issue.get") {
+        route.send(JSON.stringify({ id: request.id, ok: false, error: { code: "not_found" } }));
+      } else server.send(message);
+    });
+    server.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      const threads = frame.result?.threads ?? (frame.event?.type === "thread_upserted" ? [frame.event.thread] : []);
+      for (const thread of threads) {
+        thread.issues = [{
+          tracker: "github", host: "github.com", scope: "example/repo", key: "3", project_id: thread.project_id,
+          url: "https://github.com/example/repo/issues/3", display_key: "#3", title: "Parser regression",
+          linked_at: "2026-07-01T00:00:00Z", ...(relinked ? { source: "agent" } : {}),
+        }];
+      }
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await page.goto("/");
+  await page.getByTestId("thread-issue-chip").click();
+  const links = page.getByTestId("linked-items");
+  await expect(links).toContainText("由你关联");
+  relinked = true;
+  await socket?.close({ code: 1001 });
+  await expect(links).toContainText("由 Agent 关联", { timeout: 15000 });
+  await expect(links).not.toContainText("由你关联");
 });

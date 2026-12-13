@@ -301,6 +301,14 @@ async fn target_changes_are_reversible_and_commit_diffs_are_scoped() {
             .await
             .unwrap();
         assert_eq!(!activity["reactions"].as_array().unwrap().is_empty(), flag);
+        let requests = activity["review_requests"].as_array().unwrap();
+        for reviewer in ["other", "s1-test/team"] {
+            assert!(requests.iter().any(|event| event["actor"] == "s1-test"
+                && event["reviewer"] == reviewer
+                && event["requested"] == flag
+                && event["created_at"].is_string()));
+        }
+        assert!(requests.iter().any(|event| event["requested"] == true));
     }
     let files = fixture
         .call(
@@ -556,4 +564,53 @@ async fn review_guide_joins_a_running_head_and_keeps_old_guides_after_a_push() {
         "running"
     );
     assert_eq!(events.recv().await.unwrap().event["run"]["status"], "ready");
+}
+
+#[tokio::test]
+async fn activity_keeps_check_attempts_and_only_returns_history_on_the_first_page() {
+    let fixture = ReviewFixture::new().await;
+    let mut state: Value = serde_json::from_slice(&fs::read(&fixture.state).unwrap()).unwrap();
+    state["values"]["review_events"] = (0..101)
+        .map(|index| {
+            json!({
+                "id":format!("RR_{index}"),"__typename":"ReviewRequestedEvent",
+                "createdAt":"2026-12-07T01:00:00Z","actor":null,"requestedReviewer":null
+            })
+        })
+        .collect::<Vec<_>>()
+        .into();
+    state["values"]["check_runs"] = json!([
+        {"id":"a","name":"build","status":"COMPLETED","conclusion":"FAILURE",
+         "startedAt":"2026-12-07T01:00:00Z","completedAt":"2026-12-07T01:02:00Z"},
+        {"id":"b","name":"build","status":"COMPLETED","conclusion":"SUCCESS",
+         "startedAt":"2026-12-07T01:03:00Z","completedAt":"2026-12-07T01:04:00Z"},
+        {"id":"c","name":"tests","status":"IN_PROGRESS","startedAt":"2026-12-07T01:03:00Z"}
+    ]);
+    fs::write(&fixture.state, serde_json::to_vec(&state).unwrap()).unwrap();
+    let activity = fixture
+        .call("pullRequest.activity", json!({"target":fixture.target(1)}))
+        .await
+        .unwrap();
+    assert_eq!(activity["events_truncated"], true);
+    assert_eq!(activity["review_requests"][0]["id"], "RR_1");
+    assert_eq!(activity["review_requests"][99]["id"], "RR_100");
+    let runs = &activity["check_runs"];
+    assert_eq!(runs[0]["status"], "failure");
+    assert_eq!(runs[1]["status"], "success");
+    assert_eq!(runs[1]["suite_id"], "CS_1");
+    assert_eq!(runs[1]["completed_at"], "2026-12-07T01:04:00Z");
+    assert_eq!(runs[2]["status"], "pending");
+    assert_eq!(runs[2]["started_at"], "2026-12-07T01:03:00Z");
+    assert!(runs[2]["completed_at"].is_null());
+    let next = fixture
+        .call(
+            "pullRequest.activity",
+            json!({
+                "target":fixture.target(1),"cursor":r#"conversation:{"comments":"next"}"#
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(next.get("check_runs").is_none());
+    assert!(next.get("review_requests").is_none());
 }

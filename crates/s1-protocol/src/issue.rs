@@ -23,7 +23,9 @@ impl ThreadIssueKey {
 }
 
 crate::string_enum! {
+    #[derive(Default)]
     pub enum ThreadIssueLinkSource {
+        #[default]
         Manual => "manual",
         Agent => "agent",
     }
@@ -35,6 +37,7 @@ pub struct ThreadIssueLink {
     pub key: ThreadIssueKey,
     pub project_id: ProjectId,
     pub url: String,
+    #[serde(default)]
     pub source: ThreadIssueLinkSource,
     pub linked_at: String,
     pub display_key: String,

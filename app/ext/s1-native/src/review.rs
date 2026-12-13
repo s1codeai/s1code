@@ -1,12 +1,13 @@
-use crate::bridge::view_from;
+use crate::bridge::{Bridge, view_from};
 use crate::codes::{
-    FailureCode, FileViewedState, IssueEventKind, PullRequestMergeMethod, PullRequestReviewVerdict,
-    PullRequestUpdateState, ReactionContent, ReviewAction, ReviewCommentKind, ReviewLineSide,
-    ReviewSide,
+    FailureCode, FileViewedState, IssueEventKind, PullRequestCheckStatus, PullRequestMergeMethod,
+    PullRequestReviewVerdict, PullRequestUpdateState, ReactionContent, ReviewAction,
+    ReviewCommentKind, ReviewLineSide, ReviewSide,
 };
 use crate::forge_list::{ForgeTargetView, invalidate};
 use crate::rpc;
 use nsh_core::prelude::*;
+use s1_client_core::pull_requests::{CheckEvent, check_events};
 use s1_protocol::pull_request::tools::ReviewLineComment;
 use s1_protocol::{Op, ops, review as r};
 
@@ -104,15 +105,54 @@ pub struct ReviewCommitView {
 view_from!(r::ReviewCommit => ReviewCommitView { sha, title, author, committed_at });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ReviewCheckEventView {
+    pub id: String,
+    pub name: String,
+    pub status: PullRequestCheckStatus,
+    pub at: String,
+    pub url: Option<String>,
+    pub recovered: bool,
+}
+
+view_from!(CheckEvent => ReviewCheckEventView { id, name, status, at, url, recovered });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ReviewRequestEventView {
+    pub id: String,
+    pub actor: Option<String>,
+    pub reviewer: Option<String>,
+    pub requested: bool,
+    pub created_at: String,
+}
+
+view_from!(r::ReviewRequestEvent => ReviewRequestEventView { id, actor, reviewer, requested, created_at });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PullRequestActivityView {
     pub comments: Vec<ReviewCommentView>,
     pub threads: Vec<ReviewThreadView>,
     pub commits: Vec<ReviewCommitView>,
+    pub check_events: Vec<ReviewCheckEventView>,
+    pub review_requests: Vec<ReviewRequestEventView>,
+    pub events_truncated: bool,
     pub reactions: Vec<ForgeReactionView>,
     pub next_cursor: Option<String>,
 }
 
-view_from!(r::PullRequestActivity => PullRequestActivityView { comments, threads, commits, reactions, next_cursor });
+impl From<r::PullRequestActivity> for PullRequestActivityView {
+    fn from(activity: r::PullRequestActivity) -> Self {
+        Self {
+            comments: activity.comments.bridge(),
+            threads: activity.threads.bridge(),
+            commits: activity.commits.bridge(),
+            check_events: check_events(activity.check_runs).bridge(),
+            review_requests: activity.review_requests.bridge(),
+            events_truncated: activity.events_truncated,
+            reactions: activity.reactions.bridge(),
+            next_cursor: activity.next_cursor,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PullRequestFileView {

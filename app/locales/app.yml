@@ -9545,6 +9545,54 @@ review.fixThreadPrompt:
   en: "Address this review thread at %{where}:\n\n%{text}"
   zh-CN: "请处理位于 %{where} 的审阅讨论：\n\n%{text}"
 
+review.checkStarted:
+  en: "%{name} started"
+  zh-CN: "%{name} 已开始"
+
+review.checkPassed:
+  en: "%{name} passed"
+  zh-CN: "%{name} 已通过"
+
+review.checkFailed:
+  en: "%{name} failed"
+  zh-CN: "%{name} 未通过"
+
+review.checkRecovered:
+  en: "%{name} failed, then passed on rerun"
+  zh-CN: "%{name} 未通过，重新运行后通过"
+
+review.checkSkipped:
+  en: "%{name} was skipped"
+  zh-CN: "%{name} 已跳过"
+
+review.checkCancelled:
+  en: "%{name} was cancelled"
+  zh-CN: "%{name} 已取消"
+
+review.checkNeedsAction:
+  en: "%{name} requires action"
+  zh-CN: "%{name} 需要操作"
+
+review.checkNeutral:
+  en: "%{name} finished with a neutral result"
+  zh-CN: "%{name} 已完成，结果为中性"
+
+review.requestedFrom:
+  en: "%{actor} requested review from %{reviewer}"
+  zh-CN: "%{actor} 请求 %{reviewer} 审阅"
+
+review.requestRemoved:
+  en: "%{actor} removed the review request for %{reviewer}"
+  zh-CN: "%{actor} 撤销了向 %{reviewer} 发出的审阅请求"
+
+review.unknownReviewer:
+  en: "an unknown reviewer"
+  zh-CN: "未知审阅人"
+
+review.eventsTruncated:
+  en: "Some earlier checks or review requests are missing from this timeline."
+  zh-CN: "时间线未列出部分较早的检查或审阅请求。"
+
 review.outdated:
   en: "Outdated"
   zh-CN: "已过时"

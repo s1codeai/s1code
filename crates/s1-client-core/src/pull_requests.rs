@@ -1,3 +1,5 @@
+mod activity;
+pub use activity::{CheckEvent, check_events};
 mod policy;
 pub use policy::{PullRequestFocus, panel_reasons, snapshot_focus};
 

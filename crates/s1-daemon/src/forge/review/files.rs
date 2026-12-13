@@ -140,7 +140,7 @@ impl Forge {
                 return Err(Error::Invalid);
             }
             let prefix = prefix.to_ascii_lowercase();
-            let commits = self.review_commits(repo, number).await?;
+            let commits = self.review_commits(repo, number, None).await?;
             let mut matches = commits
                 .into_iter()
                 .filter(|c| c.sha.to_ascii_lowercase().starts_with(&prefix));

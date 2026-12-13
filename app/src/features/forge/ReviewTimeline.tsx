@@ -2,8 +2,9 @@ import { computed, View, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
 import { pullRequestReplyToThread, pullRequestSetThreadResolution } from "../../store/forge";
-import type { ReviewCommentView, ReviewThreadView } from "../../store/types";
+import type { PullRequestCheckStatus, ReviewCheckEventView, ReviewCommentView, ReviewRequestEventView, ReviewThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
 import { openWebLink } from "../thread/open";
@@ -66,15 +67,52 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
   </View>;
 }
 
+const checkLabels: Record<PullRequestCheckStatus, (name: string) => string> = {
+  pending: (name) => t("review.checkStarted", { name }),
+  success: (name) => t("review.checkPassed", { name }),
+  failure: (name) => t("review.checkFailed", { name }),
+  actionRequired: (name) => t("review.checkNeedsAction", { name }),
+  skipped: (name) => t("review.checkSkipped", { name }),
+  neutral: (name) => t("review.checkNeutral", { name }),
+  cancelled: (name) => t("review.checkCancelled", { name }),
+};
+
+function CheckEvent(props: { item: ReviewCheckEventView }) {
+  const label = () => props.item.recovered ? t("review.checkRecovered", { name: props.item.name })
+    : checkLabels[props.item.status](props.item.name);
+  return <View class="min-w-0 flex-row items-center gap-2">
+    <Txt size="small" grow shrink tone={props.item.status === "failure" ? "destructive" : "2"}>{label()}</Txt>
+    <Txt size="small" tone="3">{ageOf(props.item.at)}</Txt>
+    <If when={props.item.url}>
+      {(url) => <IconButton icon="external" label={t("pr.openOnGitHub")} onPress={() => openWebLink(url())} />}
+    </If>
+  </View>;
+}
+
+function RequestEvent(props: { item: ReviewRequestEventView }) {
+  const label = () => {
+    const actor = props.item.actor ?? t("pr.unknownAuthor");
+    const reviewer = props.item.reviewer ?? t("review.unknownReviewer");
+    return props.item.requested ? t("review.requestedFrom", { actor, reviewer }) : t("review.requestRemoved", { actor, reviewer });
+  };
+  return <View class="min-w-0 flex-row items-center gap-2">
+    <Txt size="small" grow shrink tone="2">{label()}</Txt>
+    <Txt size="small" tone="3">{ageOf(props.item.createdAt)}</Txt>
+  </View>;
+}
+
 export function ReviewTimeline(props: { review: PullRequestReview; canResolve?: boolean; summary?: boolean }) {
   const rows = computed(() => {
     const value = props.review.activityValue();
+    const timeline = props.summary ? undefined : value;
     return [
+      ...(timeline?.commits ?? []).map((item) => ({ kind: "commit" as const, time: item.committedAt, id: `s-${item.sha}`, item })),
       ...(value?.comments ?? []).map((item) => ({ kind: "comment" as const, time: item.createdAt, id: `c-${item.id}`, item })),
-      ...(props.summary ? [] : value?.commits ?? []).map((item) => ({ kind: "commit" as const, time: item.committedAt, id: `s-${item.sha}`, item })),
-      ...(props.summary ? [] : value?.threads ?? []).map((item) => ({ kind: "thread" as const, time: item.comments[0]?.createdAt ?? "",
+      ...(timeline?.threads ?? []).map((item) => ({ kind: "thread" as const, time: item.comments[0]?.createdAt ?? "",
         id: `t-${item.id}`, item })),
-    ].sort((a, b) => b.time.localeCompare(a.time));
+      ...(timeline?.reviewRequests ?? []).map((item) => ({ kind: "request" as const, time: item.createdAt, id: `r-${item.id}`, item })),
+      ...(timeline?.checkEvents ?? []).map((item) => ({ kind: "check" as const, time: item.at, id: `k-${item.id}-${item.status}`, item })),
+    ].sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
   });
   return <View class="gap-2" testID="pr-review-activity">
     <Txt size="small" weight="medium">{props.summary ? t("pr.reviews") : t("issue.activity")}</Txt>
@@ -85,6 +123,8 @@ export function ReviewTimeline(props: { review: PullRequestReview; canResolve?: 
     <Each of={rows()} key={(row) => row.id}>
       {(row) => {
         const content = {
+          check: () => { const value = row(); return value.kind === "check" ? <CheckEvent item={value.item} /> : <></>; },
+          request: () => { const value = row(); return value.kind === "request" ? <RequestEvent item={value.item} /> : <></>; },
           comment: () => { const value = row(); return value.kind === "comment" ? <ReviewComment item={value.item} review={props.review} /> : <></>; },
           thread: () => { const value = row(); return value.kind === "thread" ? <ReviewThread thread={value.item} review={props.review}
             canResolve={props.canResolve === true} /> : <></>; },
@@ -99,5 +139,8 @@ export function ReviewTimeline(props: { review: PullRequestReview; canResolve?: 
         return <View class="gap-1 border-b border-line-1 pb-2">{content[row().kind]()}</View>;
       }}
     </Each>
+    <If when={!props.summary && props.review.activityValue()?.eventsTruncated}>
+      <Txt tone="3" size="small">{t("review.eventsTruncated")}</Txt>
+    </If>
   </View>;
 }

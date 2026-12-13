@@ -24,8 +24,9 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   const panel = app.layout("id:pr-panel")!;
   expect(last.x + last.width).toBeLessThanOrEqual(panel.x + panel.width);
   await app.setViewport(wide.width, wide.height);
-  await app.press("id:pr-tab-timeline");
   await app.waitFor("id:pr-panel >> text:build");
+  await app.press("id:pr-tab-timeline");
+  await app.waitFor("id:pr-review-activity >> text:build passed");
   await app.press("id:toggle-details");
   await app.waitFor("id:details-links");
   await app.press("id:details-links");
@@ -40,7 +41,7 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   await app.press("id:dialog-close");
   await app.waitFor("id:thread-issue-dialog", { state: "gone" });
   await app.press("id:tab-pr");
-  await app.waitFor("id:pr-panel >> text:build");
+  await app.waitFor("id:pr-review-activity >> text:build passed");
   await app.press("id:toggle-details");
   await app.press("id:details-links");
   await app.waitFor("id:details-linked-summary");
@@ -49,10 +50,11 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   expect(app.layout("id:linked-items >> text:Reject empty keys")!.y).toBeLessThan(app.layout("id:linked-items >> text:Repair parser")!.y);
   await app.waitFor("text:2 open · 2 linked · synced just now");
   expect(app.texts().some((text) => text.includes("Created from this thread"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("#3") && text.includes("Linked by you"))).toBe(true);
   await app.press("id:linked-filter-pr");
   await app.waitFor("id:linked-items >> text:Reject empty keys", { state: "gone" });
   await app.press("id:linked-items >> text:Repair parser");
-  await app.waitFor("id:pr-panel >> text:build");
+  await app.waitFor("id:pr-review-activity >> text:build passed");
   expect(app.count("id:tab-pr")).toBe(1);
   await app.press("id:tab-linked");
   await app.waitFor("id:linked-items >> text:Repair parser");
@@ -126,6 +128,8 @@ test("a Chinese guide can be opened from the menu and disabled while selected", 
   await app.waitFor("id:thread-pr-chip");
   await app.press("id:thread-pr-chip");
   await app.waitFor("id:pr-tab-guide");
+  await app.press("id:pr-tab-timeline");
+  await app.waitFor("id:pr-review-activity >> text:build 已通过");
   await app.press("id:pr-panel-options");
   await app.waitUntil(() => app.enabled("id:pr-guide-menu"));
   await app.press("id:pr-guide-menu");

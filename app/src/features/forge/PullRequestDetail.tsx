@@ -85,13 +85,13 @@ const detailTab: Record<PullRequestPanelTab | "guide", PullRequestDetailTab> = {
   description: "summary",
   changes: "code",
   commits: "timeline",
-  checks: "timeline",
+  checks: "summary",
   reviews: "timeline",
 };
 const sections: Record<PullRequestDetailTab, PullRequestPanelTab | "guide"> = {
   guide: "guide",
   summary: "description",
-  timeline: "checks",
+  timeline: "commits",
   code: "changes",
 };
 
@@ -197,6 +197,7 @@ export function PullRequestDetail(props: DetailProps) {
   const panel = () => data()?.panel ?? undefined;
   const activityRevision = signal(0);
   const readKey = computed(() => key() ? JSON.stringify([key(), activityRevision(), panel()?.headSha]) : null);
+  const activityKey = computed(() => readKey() ? JSON.stringify([readKey(), panel()?.version]) : null);
   const writer = useGuideWriter(props, readKey, () => tab() === "guide");
   const pinned = signal<string | null>(null);
   const codeKey = computed(() => key() ? JSON.stringify([props.scopeKey, pinned()]) : null);
@@ -229,7 +230,7 @@ export function PullRequestDetail(props: DetailProps) {
   const review = usePullRequestReview({
     target: () => props.target, detail: detailState,
     scope: () => reviewEntryKey({ kind: "pullRequests", target: props.target, url: props.url }),
-    activityKey: readKey, url: () => props.url,
+    activityKey, url: () => props.url,
     allow: () => props.allowWrite, get handoff() { return props.handoff ?? actions?.handoff; },
     onChanged: () => props.onChanged?.(), useStackMerge: () => props.stackMerge === true,
   });
@@ -331,17 +332,9 @@ export function PullRequestDetail(props: DetailProps) {
       <If when={tab() === "code"} else={
         <If when={tab() !== "guide"}><Scroll class="min-h-0 flex-1" contentClass="gap-4 px-4 py-3">
           <If when={tab() === "summary"} else={
-            <>
-              <If when={review.activityValue()} else={<PullRequestActivity read={props.read} readKey={readKey()} section="commits" />}>
-                <ReviewTimeline review={review} canResolve={panel()?.permissions?.canResolve} />
-              </If>
-              <If when={panel()}>
-                {(value) => <View class="gap-1 border-t border-line-1 pt-3">
-                  <Txt size="small" weight="medium">{t("pr.checks")}</Txt>
-                  <PullRequestRows panel={value()} section="checks" />
-                </View>}
-              </If>
-            </>
+            <If when={review.activityValue()} else={<PullRequestActivity read={props.read} readKey={readKey()} section="commits" />}>
+              <ReviewTimeline review={review} canResolve={panel()?.permissions?.canResolve} />
+            </If>
           }>
             {review.metadata()}
             <If when={!modern() && props.labels?.length}>
@@ -360,6 +353,12 @@ export function PullRequestDetail(props: DetailProps) {
                   {(body) => <Markdown text={body()} onLinkPress={openWebLink} testID="pr-description" />}
                 </If>
               </ReviewEdit>}
+            </If>
+            <If when={panel()}>
+              {(value) => <View class="gap-1 border-t border-line-1 pt-3">
+                <Txt size="small" weight="medium">{t("pr.checks")}</Txt>
+                <PullRequestRows panel={value()} section="checks" />
+              </View>}
             </If>
           </If>
           <If when={review.activityValue()} else={<PullRequestActivity read={props.read} readKey={readKey()} section="reviews" />}>

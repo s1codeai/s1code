@@ -1,8 +1,8 @@
 use crate::forge_list::ForgeListTarget;
-use crate::pull_request::PullRequestMergeMethod;
 use crate::pull_request::tools::{
     PullRequestReviewVerdict, PullRequestUpdateState, ReviewLineComment,
 };
+use crate::pull_request::{PullRequestCheckStatus, PullRequestMergeMethod};
 use crate::{ProjectId, ThreadId};
 use serde::{Deserialize, Serialize};
 
@@ -210,10 +210,36 @@ pub struct ReviewCommit {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewCheckRun {
+    pub id: String,
+    pub suite_id: String,
+    pub name: String,
+    pub status: PullRequestCheckStatus,
+    pub started_at: Option<String>,
+    pub completed_at: Option<String>,
+    pub url: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewRequestEvent {
+    pub id: String,
+    pub actor: Option<String>,
+    pub reviewer: Option<String>,
+    pub requested: bool,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequestActivity {
     pub comments: Vec<ReviewComment>,
     pub threads: Vec<ReviewThread>,
     pub commits: Vec<ReviewCommit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub check_runs: Vec<ReviewCheckRun>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_requests: Vec<ReviewRequestEvent>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub events_truncated: bool,
     pub reactions: Vec<ForgeReaction>,
     pub next_cursor: Option<String>,
 }

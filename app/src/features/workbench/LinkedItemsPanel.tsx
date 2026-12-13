@@ -6,7 +6,7 @@ import { copyText, reportAsync } from "../../shared/feedback";
 import { openIssue, openPullRequest } from "../../shared/panes";
 import { canManageLinks, isOnline, threadKey } from "../../store/session";
 import { loadIssue, unlinkIssue, unlinkPullRequest } from "../../store/threads";
-import type { IssueLoad, PullRequestLinkSource, PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
+import type { IssueLoad, PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -25,7 +25,7 @@ import { issueStateName } from "./IssuePanel";
 
 type Link = ThreadIssueView | PullRequestView;
 
-const sources: Record<PullRequestLinkSource, () => string> = {
+const sources: Record<NonNullable<Link["source"]>, () => string> = {
   manual: () => t("review.linkManual"),
   created: () => t("review.linkCreated"),
   agent: () => t("review.linkAgent"),
@@ -52,6 +52,10 @@ function WatchingMark() {
 function LinkRow(props: { thread: ThreadView; link: Link; title: string; subtitle: string; status?: string; closed?: boolean; icon: IconName; tone: Tone }) {
   const issue = () => "key" in props.link;
   const pr = () => "number" in props.link ? props.link : null;
+  const subtitle = () => {
+    const source = props.link.source;
+    return source ? joinParts([props.subtitle, sources[source]()]) : props.subtitle;
+  };
   const options = () => issue() ? t("issue.options") : t("pr.options");
   const id = () => "key" in props.link
     ? `issue-${props.link.key.scope}-${props.link.key.key}`
@@ -90,11 +94,11 @@ function LinkRow(props: { thread: ThreadView; link: Link; title: string; subtitl
   );
   return (
     <View style={{ marginLeft: Math.min(pr()?.stackDepth ?? 0, 4) * 10 }} class="h-[70px] min-w-0 flex-row items-center gap-1 rounded-(--radius-row) pl-2 pr-1 hover:bg-surface-2">
-      <Pressable shape="fill" label={joinParts([props.title, props.subtitle])} onPress={open}>
+      <Pressable shape="fill" label={joinParts([props.title, subtitle()])} onPress={open}>
         <Icon name={props.icon} tone={props.tone} size={16} />
         <View class="min-w-0 flex-1 gap-0.5 pl-1">
           <Txt weight="medium" lines={1}>{props.title}</Txt>
-          <Txt tone="3" size="small" lines={1}>{props.subtitle}</Txt>
+          <Txt tone="3" size="small" lines={1}>{subtitle()}</Txt>
           <If when={props.status}>{(status) => <Txt tone="3" size="small" lines={1}>{status()}</Txt>}</If>
         </View>
       </Pressable>
@@ -135,15 +139,10 @@ function PullRow(props: { thread: ThreadView; pr: PullRequestView }) {
     const position = (props.pr.stackDepth ?? 0) + 1;
     return [kind === "native" ? t("pr.stackPosition", { position }) : t("pr.chainPosition", { position }), summary].join(" · ");
   }
-  const subtitle = () => {
-    const source = props.pr.source;
-    return joinParts([t("pr.reference", { repository: props.pr.repository, number: props.pr.number, state: prState(current()) }),
-      source ? sources[source]() : ""].filter(Boolean));
-  };
   return <LinkRow thread={props.thread} link={props.pr} icon={pullRequestIcon(current())} tone={pullRequestTone(current())}
     title={current().title ?? t("pr.number", { number: props.pr.number })} status={status()}
     closed={current().state === "closed" || current().state === "merged"}
-    subtitle={subtitle()} />;
+    subtitle={t("pr.reference", { repository: props.pr.repository, number: props.pr.number, state: prState(current()) })} />;
 }
 
 function LinkedItem(props: { thread: ThreadView; link: Link; issueData?: IssueLoad }) {
