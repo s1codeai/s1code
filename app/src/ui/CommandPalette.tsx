@@ -16,6 +16,7 @@ export type CommandPaletteProps = {
   testID?: string;
   listTestID?: string;
   filterable?: boolean;
+  separated?: boolean;
   loading?: boolean;
   anchored?: boolean;
   renderItem: (entry: CommandEntry) => JSX.Element;
@@ -33,7 +34,8 @@ export function CommandPalette(props: CommandPaletteProps) {
         filterable={props.filterable}
         loading={props.loading}
         autoFocus
-        separator={false}
+        separator={props.separated === true}
+        separatorClass="mx-2 my-[5px] h-px bg-line-1"
         placeholder={props.placeholder}
         accessibilityLabel={props.accessibilityLabel}
         searchBarClass="h-11 flex-row items-center gap-2 border-b border-line-1 px-3.5"

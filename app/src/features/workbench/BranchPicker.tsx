@@ -10,6 +10,7 @@ import { Button } from "../../ui/Button";
 import { Notice, NoticeSlot } from "../../ui/Notice";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
+import type { IconName } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { showToast } from "../../ui/Toast";
@@ -23,6 +24,7 @@ const createItem = "create";
 const moreItem = "more";
 const refreshItem = "refresh";
 const prItem = "pull-request";
+const branchRowFrame = "h-8 w-full min-w-0 flex-row items-center gap-2";
 const refId = (entry: BranchEntryView) => `ref:${entry.remote ? "remote:" : "local:"}${entry.name}`;
 
 const branchFailures: Record<BranchFailure, () => string> = {
@@ -69,7 +71,7 @@ function BranchRow(props: { entry: BranchEntryView }) {
   };
   return (
     <ContextMenu
-      trigger={<View testID={`branch-picker-ref-${props.entry.name}`} class="h-8 w-full min-w-0 flex-row items-center gap-2">
+      trigger={<View testID={`branch-picker-ref-${props.entry.name}`} class={branchRowFrame}>
         <Icon name="branch" size={16} tone="3" />
         <Txt grow lines={1} middle>{props.entry.name}</Txt>
         <If when={badge()}>
@@ -79,6 +81,15 @@ function BranchRow(props: { entry: BranchEntryView }) {
     >
       <MenuItem testID="branch-picker-copy" icon="copy" label={t("details.copyBranch")} onSelect={() => copyText(props.entry.name)} />
     </ContextMenu>
+  );
+}
+
+function ActionRow(props: { testID: string; icon?: IconName; label: string }) {
+  return (
+    <View class={branchRowFrame} testID={props.testID}>
+      <If when={props.icon} else={<View class="w-4 shrink-0" />}>{(name) => <Icon name={name()} size={16} tone="3" />}</If>
+      <Txt lines={1} shrink>{props.label}</Txt>
+    </View>
   );
 }
 
@@ -140,18 +151,10 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => v
     return refs()?.invalidQuery ? t("branchPicker.error.invalid") : t("branchPicker.empty");
   };
   const actionRow = (id: string) => {
-    if (id === prItem) return (
-      <View class="flex-row items-center gap-2" testID="branch-picker-pull-request">
-        <Icon name="pull-request" size={16} tone="3" />
-        <Txt lines={1}>{t("prThread.open")}</Txt>
-      </View>
-    );
-    if (id === createItem) return <Txt testID="branch-picker-create" lines={1}>{createLabel()}</Txt>;
-    if (id === moreItem) return <Txt testID="branch-picker-more" lines={1}>{t("branchPicker.more")}</Txt>;
-    return <View class="flex-row items-center gap-2" testID="branch-picker-refresh">
-      <Icon name="refresh" size={16} tone="3" />
-      <Txt lines={1}>{refreshLabel()}</Txt>
-    </View>;
+    if (id === prItem) return <ActionRow testID="branch-picker-pull-request" icon="pull-request" label={t("prThread.open")} />;
+    if (id === createItem) return <ActionRow testID="branch-picker-create" label={createLabel()} />;
+    if (id === moreItem) return <ActionRow testID="branch-picker-more" label={t("branchPicker.more")} />;
+    return <ActionRow testID="branch-picker-refresh" icon="refresh" label={refreshLabel()} />;
   };
   return (
     <CommandPalette
@@ -162,6 +165,7 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => v
       items={items()}
       query={query()}
       filterable={false}
+      separated
       loading={page.loading()}
       placeholder={t("branchPicker.search")}
       accessibilityLabel={t("branchPicker.switch")}
