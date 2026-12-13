@@ -357,9 +357,11 @@ test("the registry confirms installation and opens an installed ACP provider", a
   await app.waitFor("id:provider-row-acp_cline", { state: "gone" });
 });
 
-test("quota dials follow each snapshot when a plan changes", async () => {
-  const app = await open("./visual/UsageLimitsFixture.tsx", { width: 390, height: 460, reducedMotion: true, platform: "web" });
+test("summary and limits remove empty subscriptions and restore reported windows", async () => {
+  const app = await open("./visual/UsageLimitsFixture.tsx", { width: 390, height: 640, reducedMotion: true, platform: "web" });
+  await app.waitFor("id:usage-limits-sample");
   await app.waitFor("text:Fable");
+  expect(app.texts()).not.toContain("OpenCode");
   expect(app.texts()).toContain("98%");
   await app.press("id:change-allowance");
   await app.waitFor("text:5h");
@@ -373,9 +375,13 @@ test("quota dials follow each snapshot when a plan changes", async () => {
   await app.waitFor("text:—");
   expect(app.texts()).not.toContain("0%");
   await app.press("id:change-allowance");
-  await app.waitFor("text:No limits reported. Refresh or check the provider’s sign-in status.");
+  await app.waitFor("id:usage-limits-sample", { state: "gone" });
+  await app.waitFor("text:No active providers report plan limits.");
+  expect(app.shows("id:usage-summary-limits-sample")).toBe(false);
+  expect(app.texts()).not.toContain("Claude Code");
   expect(app.texts()).not.toContain("Weekly");
   await app.press("id:change-allowance");
+  await app.waitFor("id:usage-limits-sample");
   await app.waitFor("text:Fable");
   expect(missingKeys(app.texts())).toEqual([]);
 });

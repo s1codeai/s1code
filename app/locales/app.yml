@@ -9212,14 +9212,6 @@ usage.limits.empty:
   en: "No active providers report plan limits."
   zh-CN: "当前没有可显示套餐额度的提供方。"
 
-usage.limits.unsupported:
-  en: "This billing method has no subscription limits to display."
-  zh-CN: "此计费方式没有可显示的订阅额度。"
-
-usage.limits.unavailable:
-  en: "No limits reported. Refresh or check the provider’s sign-in status."
-  zh-CN: "未获取到限额。请刷新或检查提供方的登录状态。"
-
 usage.limits.cached:
   en: "Last known limits"
   zh-CN: "上次获取的额度"
@@ -9307,14 +9299,6 @@ usage.budget.mostUsed:
 usage.budget.all:
   en: "All spend"
   zh-CN: "全部支出"
-
-usage.limits.noBudget:
-  en: "This workspace has no Go allowance or Console spending limit."
-  zh-CN: "当前工作区没有 Go 额度，也未设置 Console 消费上限。"
-
-usage.limits.noWorkspace:
-  en: "Connect a Console workspace to see OpenCode limits."
-  zh-CN: "连接 Console 工作区后可查看 OpenCode 额度。"
 
 usage.openCode.go:
   en: "OpenCode Go"

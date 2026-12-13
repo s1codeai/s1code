@@ -76,20 +76,10 @@ function Cell(props: { width: keyof typeof cellWidths; children: JSX.Element }) 
   return <View class={cellWidths[props.width]}>{props.children}</View>;
 }
 
-export function LimitsCard(props: { compact?: boolean; agent: AgentView; machine?: EnvironmentView; now: number }) {
+function LimitsCard(props: { compact?: boolean; agent: AgentView; machine?: EnvironmentView; now: number }) {
   const plan = () => providerPlan(props.agent, props.compact);
   const updated = () => props.agent.limits?.updatedAt;
   const count = () => props.agent.limits?.windows.length ?? 0;
-  const status = () => {
-    const agent = props.agent;
-    if (agent.probePending) return t("usage.loading");
-    if (agent.health?.authStatus === "unauthenticated") return t("settings.provider.unauthenticated");
-    if (agent.kind === "opencode" && agent.limits) {
-      return agent.health?.authType === "opencodeConsole" ? t("usage.limits.noBudget") : t("usage.limits.noWorkspace");
-    }
-    if (["apiKey", "bedrock", "amazonBedrock", "gcp", "vertex", "foundry", "customEndpoint", "gemini-api-key", "agent-platform"].includes(agent.health?.authType ?? "")) return t("usage.limits.unsupported");
-    return t("usage.limits.unavailable");
-  };
   const id = () => props.machine ? `${props.machine.envId}-${props.agent.agentId}` : props.agent.agentId;
   const identity = () => (
     <View class="min-w-0 gap-0.5" classList={{ "items-center": props.compact }}>
@@ -110,12 +100,10 @@ export function LimitsCard(props: { compact?: boolean; agent: AgentView; machine
   );
   const body = () => (
     <View class="gap-1.5">
-      <If when={count() > 0} else={<Txt size="small" tone="3">{status()}</Txt>}>
-        <If when={(props.agent.checkedAt ?? 0) - (updated() ?? 0) > 30_000}>
-          <Txt size="small" tone="warning">{t("usage.limits.cached")}</Txt>
-        </If>
-        <LimitMeters compact={props.compact} agent={props.agent} now={props.now} testID={`usage-limit-${id()}`} />
+      <If when={(props.agent.checkedAt ?? 0) - (updated() ?? 0) > 30_000}>
+        <Txt size="small" tone="warning">{t("usage.limits.cached")}</Txt>
       </If>
+      <LimitMeters compact={props.compact} agent={props.agent} now={props.now} testID={`usage-limit-${id()}`} />
     </View>
   );
   return (
@@ -133,10 +121,50 @@ export function LimitsCard(props: { compact?: boolean; agent: AgentView; machine
       </SettingCard>
     }>
       <View testID={`usage-summary-limits-${id()}`} class="gap-3 border-l border-t border-line-1 px-2 py-3.5"
-        style={{ flexGrow: Math.max(1, count()), flexBasis: count() ? Math.max(142, Math.min(4, count()) * 60 + 18) : 232 }}>
+        style={{ flexGrow: count(), flexBasis: Math.max(142, Math.min(4, count()) * 60 + 18) }}>
         {identity()}
         {body()}
       </View>
+    </If>
+  );
+}
+
+export function UsageLimits(props: {
+  agents: { env: EnvironmentView; agent: AgentView }[];
+  machines: EnvironmentView[];
+  checking: boolean;
+  now: number;
+  compact?: boolean;
+}) {
+  const reported = computed(() => props.agents.filter(({ env, agent }) =>
+    env.connection === "online" && agent.enabled && agent.kind !== "fake" && agent.limits?.windows.length));
+  const offline = () => props.machines.filter((env) => env.connection !== "online");
+  const empty = () => {
+    if (!props.machines.length) return t("usage.machine.select");
+    return props.checking ? t("usage.loading") : t("usage.limits.empty");
+  };
+  const cards = () => (
+    <Each of={reported()} key={({ env, agent }) => JSON.stringify([env.envId, agent.agentId])}>
+      {(row) => <LimitsCard compact={props.compact} agent={row().agent} machine={props.machines.length > 1 ? row().env : undefined} now={props.now} />}
+    </Each>
+  );
+  return (
+    <If when={props.compact} else={
+      <>
+        <If when={offline().length || !reported().length}>
+          <SettingCard>
+            <Each of={offline()} key={(env) => env.envId}>
+              {(env) => <SettingRow dense title={environmentName(env())} description={usageStatusLabel.offline()} />}
+            </Each>
+            <If when={!offline().length}><SettingRow title={empty()} /></If>
+          </SettingCard>
+        </If>
+        {cards()}
+      </>
+    }>
+      <If when={reported().length} else={<SettingRow title={empty()} />}>
+        <View class="-ml-px flex-row flex-wrap">{cards()}</View>
+      </If>
     </If>
   );
 }
@@ -297,14 +325,6 @@ export function UsageDashboard(props: {
 }) {
   const agents = computed(() => props.machines.flatMap((env) => agentsIn(env.envId).map((agent) => ({ env, agent }))));
   const catalog = computed(() => agents().map((row) => row.agent));
-  const limited = () => agents().filter(({ env, agent }) => env.connection === "online" && agent.enabled && agent.kind !== "fake"
-    && (agent.limits?.windows.length || (props.tab === "limits" && agent.health?.installed
-      && ["claude", "codex", "agy", "opencode"].includes(agent.kind))));
-  const offline = () => props.machines.filter((env) => env.connection !== "online");
-  const limitsStatus = () => {
-    if (!props.machines.length) return t("usage.machine.select");
-    return props.checking ? t("usage.loading") : t("usage.limits.empty");
-  };
   const summary = () => props.shown?.summary;
   const retained = () => Boolean(props.shown) && !props.view?.summary;
   const pending = () => !props.failed && (!props.view || props.view.machines.some((row) => row.status === "loading"));
@@ -384,10 +404,8 @@ export function UsageDashboard(props: {
       </If>
     </>
   );
-  const limitRows = (compact: boolean) => (
-    <Each of={limited()} key={({ env, agent }) => JSON.stringify([env.envId, agent.agentId])}>
-      {(row) => <LimitsCard compact={compact} agent={row().agent} machine={props.machines.length > 1 ? row().env : undefined} now={props.now} />}
-    </Each>
+  const limits = (compact: boolean) => (
+    <UsageLimits compact={compact} agents={agents()} machines={props.machines} checking={props.checking} now={props.now} />
   );
   const overview = () => (
     <>
@@ -405,8 +423,7 @@ export function UsageDashboard(props: {
       <SettingGroup raised label={t("usage.summary.limits")} testID="usage-summary-limits"
         trailing={<Button size="small" label={t("usage.summary.allLimits")} trailing={<Icon name="chevron-right" size={12} tone="3" />}
           onPress={() => props.onTab("limits")} testID="usage-view-limits" />}>
-        <If when={!limited().length}><SettingRow title={limitsStatus()} /></If>
-        <View class="-ml-px flex-row flex-wrap">{limitRows(true)}</View>
+        {limits(true)}
       </SettingGroup>
     </>
   );
@@ -532,17 +549,7 @@ export function UsageDashboard(props: {
         }>
           <Target entry={usageGroups.limits}>
             <View testID="usage-limits" class="gap-3 pt-5" accessibilityLabel={t("usage.group.limits")}>
-              <If when={offline().length || !limited().length}>
-                <SettingCard>
-                  <Each of={offline()} key={(env) => env.envId}>
-                    {(env) => <SettingRow dense title={environmentName(env())} description={usageStatusLabel.offline()} />}
-                  </Each>
-                  <If when={!limited().length && !offline().length}>
-                    <SettingRow title={limitsStatus()} />
-                  </If>
-                </SettingCard>
-              </If>
-              {limitRows(false)}
+              {limits(false)}
             </View>
           </Target>
         </If>
