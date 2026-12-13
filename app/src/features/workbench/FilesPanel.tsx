@@ -1,4 +1,4 @@
-import { Scroll, View } from "nsh";
+import { Scroll, View, type InputRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Chevron, layoutNext } from "../../ui/motion";
 import { desktopText } from "../../i18n/locale";
@@ -16,7 +16,7 @@ import type { Tone } from "../../ui/styles";
 import { SearchField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { copyText } from "../../shared/feedback";
-import { fileTreeOpen, setFileTreeOpen } from "../../shared/layout";
+import { fileTreeOpen, setFileTreeOpen, workbenchMinWidth } from "../../shared/layout";
 import { canFileBack, canFileForward, fileGoBack, fileGoForward, openFileInWorkbench, recentFiles } from "../../shared/panes";
 import { baseName } from "../thread/paths";
 import { canOpenEditor, openInEditor, opensLocally } from "./editors";
@@ -177,11 +177,44 @@ function treeTitle(thread: ThreadView): string {
   return root.split("/").filter(Boolean).pop() ?? t("workbench.files");
 }
 
-function TreePane(props: { thread: ThreadView; active: string | null }) {
+const treeWidth = 232;
+
+function FileSearchField(props: {
+  thread: ThreadView;
+  search: Search;
+  home?: boolean;
+  autoFocus?: boolean;
+  inputRef?: (ref: InputRef) => void;
+}) {
+  const run = (value: string) => props.search.run(props.thread, value);
+  let input: InputRef | undefined;
   return (
-    <View testID="files-tree" class="h-full w-[232px] shrink-0 flex-col border-l border-line-1">
+    <SearchField
+      inputRef={(ref) => {
+        input = ref;
+        props.inputRef?.(ref);
+      }}
+      variant={props.home ? "box" : "plain"}
+      autoFocus={props.autoFocus}
+      value={props.search.query()}
+      placeholder={props.home ? t("files.searchHome") : t("files.search")}
+      testID={props.home ? "files-home-search" : "files-filter"}
+      onChange={run}
+      trailing={<If when={!!props.search.query()}>
+        <IconButton icon="close" size={24} iconSize={14} label={t("files.clearSearch")} testID="files-clear-search" onPress={() => {
+          run("");
+          input?.focus();
+        }} />
+      </If>}
+    />
+  );
+}
+
+function TreePane(props: { thread: ThreadView; active: string | null; inlineSearch: boolean }) {
+  return (
+    <View testID="files-tree" class="h-full shrink-0 flex-col border-l border-line-1" style={{ width: treeWidth }}>
       <If
-        when={treeSearchOpen()}
+        when={props.inlineSearch}
         else={
           <View class="h-8 shrink-0 flex-row items-center gap-0.5 pl-3 pr-1">
             <Txt size="small" tone="3" lines={1} grow>
@@ -209,18 +242,11 @@ function TreePane(props: { thread: ThreadView; active: string | null }) {
         }
       >
         <View class="shrink-0 px-2 pt-1.5">
-          <SearchField
-            variant="plain"
-            autoFocus
-            value={treeSearch.query()}
-            placeholder={t("files.search")}
-            testID="files-filter"
-            onChange={(value) => treeSearch.run(props.thread, value)}
-          />
+          <FileSearchField thread={props.thread} search={treeSearch} autoFocus />
         </View>
       </If>
       <Scroll class="min-h-0 flex-1" contentClass="px-1.5 pb-1.5">
-        <If when={treeSearchOpen() && treeSearch.query().trim()} else={<Tree thread={props.thread} active={props.active} />}>
+        <If when={props.inlineSearch && treeSearch.query().trim()} else={<Tree thread={props.thread} active={props.active} />}>
           <FileHits thread={props.thread} search={treeSearch} />
         </If>
       </Scroll>
@@ -228,19 +254,16 @@ function TreePane(props: { thread: ThreadView; active: string | null }) {
   );
 }
 
-function FilesHome(props: { thread: ThreadView }) {
+function FilesHome(props: { thread: ThreadView; inlineSearch: boolean }) {
   const recents = () => recentFiles();
   return (
     <Scroll testID="files-home" class="min-h-0 flex-1" contentClass="items-center px-6 pt-12 pb-6">
       <View class="w-full max-w-[420px] gap-4">
-        <SearchField
-          value={homeSearch.query()}
-          placeholder={t("files.searchHome")}
-          testID="files-home-search"
-          onChange={(value) => homeSearch.run(props.thread, value)}
-        />
+        <If when={props.inlineSearch}>
+          <FileSearchField thread={props.thread} search={homeSearch} home />
+        </If>
         <If
-          when={homeSearch.query().trim()}
+          when={props.inlineSearch && homeSearch.query().trim()}
           else={
             <View class="gap-0.5">
               <If when={!fileTreeOpen()}>
@@ -287,8 +310,13 @@ function FilesHome(props: { thread: ThreadView }) {
   );
 }
 
-export function FilesPanel(props: { path: string | null }) {
+export function FilesPanel(props: { path: string | null; width: number }) {
   const doc = loadFile(() => props.path);
+  const compact = () => props.width < treeWidth + workbenchMinWidth;
+  const fullSearch = () => fileTreeOpen() && compact() && (props.path === null || treeSearchOpen());
+  const search = () => treeSearchOpen() ? treeSearch : homeSearch;
+  const fullResults = () => fullSearch() && search().query().trim().length > 0;
+  let fullSearchInput: InputRef | undefined;
   watch(currentThread, (thread) => {
     if (thread) refreshFiles();
   });
@@ -299,6 +327,10 @@ export function FilesPanel(props: { path: string | null }) {
     if (thread && path) revealFile(thread, path);
   });
   const toggleSearch = () => {
+    if (fullSearch() && props.path === null) {
+      fullSearchInput?.focus();
+      return;
+    }
     const next = !treeSearchOpen();
     treeSearchOpen.set(next);
     if (next) setFileTreeOpen(true);
@@ -355,16 +387,26 @@ export function FilesPanel(props: { path: string | null }) {
               testID="files-tree-toggle"
             />
           </PanelBar>
-          <View class="min-h-0 flex-1 flex-row">
+          <If when={fullSearch()}>
+            <View class="shrink-0 px-3 pt-2 pb-1">
+              <FileSearchField thread={thread()} search={search()} home={search() === homeSearch} autoFocus={treeSearchOpen()} inputRef={(ref) => { fullSearchInput = ref; }} />
+            </View>
+          </If>
+          <View class="min-h-0 flex-1 flex-row" classList={{ hidden: fullResults() }}>
             <View class="min-w-0 flex-1 flex-col">
-              <If when={props.path} else={<FilesHome thread={thread()} />}>
+              <If when={props.path} else={<FilesHome thread={thread()} inlineSearch={!fullSearch()} />}>
                 {(path) => <FileBody path={path()} doc={doc} />}
               </If>
             </View>
             <If when={fileTreeOpen()}>
-              <TreePane thread={thread()} active={props.path} />
+              <TreePane thread={thread()} active={props.path} inlineSearch={!fullSearch() && treeSearchOpen()} />
             </If>
           </View>
+          <If when={fullResults()}>
+            <Scroll class="min-h-0 flex-1" contentClass="px-3 pb-2">
+              <FileHits thread={thread()} search={search()} />
+            </Scroll>
+          </If>
         </View>
       )}
     </If>

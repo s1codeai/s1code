@@ -4,6 +4,14 @@ import { popupMargin } from "./layout";
 import { floating } from "./styles";
 import { ease } from "./motion";
 
+const popoverGap = 8;
+
+export type PopoverAnchor = { view: ViewRef | null; top: number | null };
+
+export function popupHeightAbove(anchor: PopoverAnchor | undefined, margin: number): number | undefined {
+  return anchor?.top == null ? undefined : Math.max(0, anchor.top - margin - popoverGap - 2);
+}
+
 export type PopoverProps = {
   open: boolean;
   trigger?: JSX.Element;
@@ -23,7 +31,7 @@ export function Popover(props: PopoverProps) {
       onOpenChange={(event) => props.onOpenChange(event.open)}
       placement={props.placement ?? "bottom"}
       align={props.align ?? "start"}
-      offset={props.offset ?? 8}
+      offset={props.offset ?? popoverGap}
       margin={props.margin ?? popupMargin()}
       trigger={props.trigger}
       anchor={props.anchor}

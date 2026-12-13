@@ -35,6 +35,24 @@ test("the compact layout keeps a narrower sidebar and the workbench overlays", a
   await app.waitFor("id:workbench", { state: "gone" });
 });
 
+test("compact file search spans the panel and clearing results restores the tree", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 760, height: 800, storage: {} });
+  await app.waitFor("id:worked", { timeout: 10000 });
+  await app.keyboard.press("mod+shift+f");
+  await app.waitFor("id:file-dir-src");
+  await app.waitFor("id:files-home-search");
+  const panel = app.layout("id:files-panel")!;
+  const search = app.layout("id:files-home-search")!;
+  expect(search.width).toBeGreaterThan(panel.width / 2);
+  expect(search.y + search.height).toBeLessThanOrEqual(app.layout("id:files-tree")!.y);
+  await app.type("id:files-home-search", "parser");
+  await app.waitFor("id:file-hit-src/parser.rs");
+  await app.waitFor("id:files-tree", { state: "gone" });
+  await app.press("id:files-clear-search");
+  await app.waitFor("id:file-dir-src");
+  expect(app.value("id:files-home-search")).toBe("");
+});
+
 test("dragging the sidebar edge resizes it, keeps the width, and moves its window controls along", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
@@ -326,6 +344,10 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:context-ring", { timeout: 10000 });
     await app.press("id:context-ring");
     expect(app.shows("id:details-card")).toBe(false);
+    await app.waitFor("id:usage-card-context");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:usage-card-context", { state: "gone" });
+    await app.hover("id:composer-input");
     await app.hover("id:context-ring");
     await app.waitFor("id:usage-card-context");
     await app.hover("id:usage-card-context");

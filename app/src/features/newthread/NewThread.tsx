@@ -418,9 +418,10 @@ function Compose() {
         disabled={!ready()}
         onChange={(value) => { if (!pendingInitialMessage()) draft.set(value); }}
         onSend={() => void submit()}
-        picker={(panel) => (
+        picker={(panel, anchor) => (
           <ModelPicker
             panel={panel}
+            composerAnchor={anchor()}
             catalog={envAgents()}
             envId={chosenEnv()}
             testID="new-agent-menu"

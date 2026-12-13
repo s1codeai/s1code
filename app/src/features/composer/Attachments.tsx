@@ -89,16 +89,16 @@ export function MessageAttachments(props: { envId: string; threadId: string; att
   const files = () => props.attachments.filter((item) => item.kind !== "image");
   const single = () => images().length === 1;
   return (
-    <View class="max-w-full items-end gap-1.5" testID={props.testID}>
+    <View class="max-w-full items-end gap-1.5" classList={{ "w-[256px]": single() && files().length === 0 }} testID={props.testID}>
       <If when={images().length > 0}>
-        <View class="max-w-[320px] flex-row flex-wrap justify-end gap-1.5">
+        <View classList={{ "w-[256px] max-w-full": single(), "max-w-[320px] flex-row flex-wrap justify-end gap-1.5": !single() }}>
           <Each of={images()} key={(item) => item.id}>
             {(item) => (
               <PreviewableImage
                 envId={props.envId}
                 threadId={props.threadId}
                 attachment={item()}
-                class={single() ? "h-[192px] w-[256px] rounded-(--radius-box)" : "h-[90px] w-[120px] rounded-lg"}
+                class={single() ? "aspect-[4/3] w-full rounded-(--radius-box)" : "h-[90px] w-[120px] rounded-lg"}
                 fit={single() ? "contain" : "cover"}
                 testID={`${props.testID}-${item().id}`}
               />

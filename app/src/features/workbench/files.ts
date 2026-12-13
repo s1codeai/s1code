@@ -31,6 +31,7 @@ function createSearch(): Search {
   const run = (thread: ThreadView, text: string) => {
     query.set(text);
     debounce.cancel();
+    const fresh = request();
     const needle = text.trim();
     if (!needle) {
       hits.set(null);
@@ -39,7 +40,6 @@ function createSearch(): Search {
     }
     searching.set(true);
     debounce.after(120, () => {
-      const fresh = request();
       workspaceSearch(thread, needle, 200)
         .then((view) => {
           if (!fresh()) return;

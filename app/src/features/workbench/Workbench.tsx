@@ -332,7 +332,7 @@ export function Workbench() {
               <HistoryPanel active={pane().kind === "history"} />
             </If>
             <If when={pane().kind === "files" || pane().kind === "file"}>
-              <FilesPanel path={filePane(pane())?.path ?? null} />
+              <FilesPanel path={filePane(pane())?.path ?? null} width={width()} />
             </If>
             <If when={currentThread()}>
               {(thread) => (

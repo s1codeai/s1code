@@ -40,7 +40,11 @@ test("new chat keeps the picker open after a shortcut and accepts input after di
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
   await app.waitFor("id:agent-menu", { timeout: 10000 });
   await app.press("id:nav-new");
+  await app.type("id:new-input", "Keep the draft visible");
   await app.press("id:new-agent-menu");
+  await app.waitFor("id:picker-panel");
+  const panel = app.layout("id:picker-panel")!;
+  expect(app.layout("id:new-composer-bar")!.y - panel.y - panel.height).toBe(9);
   await app.press("id:new-agent-fake");
   await app.type("id:picker-search", "tools-rich");
   await app.waitFor("id:model-tools-rich");
@@ -49,8 +53,8 @@ test("new chat keeps the picker open after a shortcut and accepts input after di
   expect(app.shows("id:picker-search")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitFor("id:picker-search", { state: "gone" });
-  await app.type("id:new-input", "after picking");
-  expect(app.value("id:new-input")).toBe("after picking");
+  await app.type("id:new-input", " after picking");
+  expect(app.value("id:new-input")).toBe("Keep the draft visible after picking");
 });
 
 test("browsing another agent never retargets the active model's settings", async () => {
