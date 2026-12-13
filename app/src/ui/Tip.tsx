@@ -76,10 +76,11 @@ export type HoverCardProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppressed?: boolean }) {
+export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppressed?: boolean; testID?: string }) {
   const popup = () => props.compact ? "rounded-lg duration-75" : "rounded-(--radius-menu) duration-100";
   return (
     <BaseTooltip
+      testID={props.testID}
       open={props.open}
       onOpenChange={(event) => props.onOpenChange(event.open)}
       placement={props.placement ?? "right"}

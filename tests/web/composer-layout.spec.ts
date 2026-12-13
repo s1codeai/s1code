@@ -60,11 +60,11 @@ test("the navigation preview aligns with the hovered message tick", async ({ pag
   const prompt = "Check message navigation";
   await page.getByTestId("composer-input").locator("textarea").fill(prompt);
   await page.getByTestId("send").click();
+  await expect(page.getByTestId("conversation").getByTestId("worked")).toHaveCount(2);
   const tick = page.getByTestId("nav-rail").getByRole("button", { name: `Jump to “${prompt}”` });
   await tick.hover();
-  const hint = page.getByTestId("hint-text").filter({ hasText: prompt });
-  await expect(hint).toBeVisible();
-  const preview = hint.locator("..");
+  const preview = page.getByTestId("nav-preview").filter({ hasText: prompt });
+  await expect(preview).toBeVisible();
   const [box, bar] = await Promise.all([preview.boundingBox(), tick.boundingBox()]);
   if (!box || !bar) throw new Error("Missing navigation preview bounds");
   const bottom = page.viewportSize()!.height - 8;

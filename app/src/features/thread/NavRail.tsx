@@ -54,7 +54,7 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
       testID={`nav-mark-${props.anchor.itemId}`}
       label={t("thread.jumpTo", { text: plain(user(), 60) })}
       shape="mark"
-      tooltip={<HoverCardTip compact title={plain(user(), 120)} detail={reply()} open={open()} onOpenChange={(next) => open.set(next)} />}
+      tooltip={<HoverCardTip compact testID="nav-preview" title={plain(user(), 120)} detail={reply()} open={open()} onOpenChange={(next) => open.set(next)} />}
       onPress={() => {
         open.set(false);
         props.onJump(props.anchor);
