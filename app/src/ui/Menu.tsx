@@ -442,13 +442,23 @@ const popupRow: Record<"start" | "center", string> = {
 };
 const sheetRow = `min-h-11 items-center py-2 active:bg-surface-2 ${focusRing}`;
 
-function rowStates(sheet: () => boolean, hidden: () => boolean, align: "start" | "center") {
-  return { [popupRow[align]]: !sheet(), [sheetRow]: sheet(), hidden: hidden() };
+function rowStates(sheet: () => boolean, hidden: () => boolean, align: "start" | "center", compact?: "single" | "described") {
+  return {
+    [popupRow[align]]: !sheet() && !compact,
+    "min-h-7 items-center py-1 hover:bg-surface-2 focus:bg-surface-2 active:bg-surface-3": !sheet() && compact === "single",
+    "min-h-11 items-center py-[3px] hover:bg-surface-2 focus:bg-surface-2 active:bg-surface-3": !sheet() && compact === "described",
+    [sheetRow]: sheet(),
+    hidden: hidden(),
+  };
 }
 
 export function MenuItem(props: MenuItemProps) {
   const level = LevelContext();
   const hidden = covered(level);
+  const compact = () => {
+    if (!props.compact) return undefined;
+    return props.description ? "described" : "single";
+  };
   const role = () => {
     if (props.checkable === "multiple") return "menuitemcheckbox";
     return props.checkable ? "menuitemradio" : "menuitem";
@@ -468,9 +478,7 @@ export function MenuItem(props: MenuItemProps) {
       accessibilityDescription={props.description}
       indicatorClass="hidden"
       class={rowLook}
-      classList={{ ...rowStates(level.sheet, hidden, "start"),
-        "min-h-7 py-1": props.compact === true && !level.sheet(),
-        "min-h-11": props.description !== undefined }}
+      classList={rowStates(level.sheet, hidden, "start", compact())}
     >
       <Lead {...props} />
       <ItemBody {...props} />
@@ -515,6 +523,7 @@ export type SubMenuProps = {
   icon?: IconName;
   value?: string;
   width?: MenuWidth;
+  compact?: boolean;
   dot?: boolean;
   testID?: string;
   children: JSX.Element;
@@ -554,7 +563,9 @@ function SubTrigger(props: SubMenuProps) {
       testID={props.testID}
       class="group flex-row items-center gap-2 rounded-(--radius-row) px-[9px]"
       classList={{
-        "py-1.5 hover:bg-surface-2 focus:bg-surface-2 aria-expanded:bg-surface-2": !sheet(),
+        "hover:bg-surface-2 focus:bg-surface-2 aria-expanded:bg-surface-2": !sheet(),
+        "py-1.5": !sheet() && !props.compact,
+        "min-h-7 py-1": !sheet() && props.compact === true,
         "min-h-11 py-2 active:bg-surface-2": sheet(),
       }}
     >
@@ -609,7 +620,7 @@ function InPlaceSubMenu(props: SubMenuProps & { id: number }) {
         onSelect={() => level.inPlace.set(props.id)}
         indicatorClass="hidden"
         class={rowLook}
-        classList={rowStates(level.sheet, hidden, "center")}
+        classList={rowStates(level.sheet, hidden, "center", props.compact ? "single" : undefined)}
       >
         <SubRow {...props} />
       </BaseMenuItem>

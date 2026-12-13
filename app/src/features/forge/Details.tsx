@@ -71,8 +71,8 @@ export function ForgeDetail(props: {
     <If when={canOpenPullRequestThread(project())}>
       <Menu label={t("forge.checkout")} align="end" width="action"
         trigger={<MenuTrigger variant="control" icon="branch" label={t("forge.checkout")} testID="forge-start-thread" />}>
-        <MenuItem label={t("forge.checkoutWorktree")} description={t("forge.checkoutWorktreeDetail")} icon="branch" testID="forge-checkout-worktree" onSelect={() => openCheckout("worktree")} />
-        <MenuItem label={t("forge.checkoutLocal")} description={localCheckout()} icon="folder" testID="forge-checkout-local" onSelect={() => openCheckout("local")} />
+        <MenuItem compact label={t("forge.checkoutWorktree")} description={t("forge.checkoutWorktreeDetail")} icon="branch" testID="forge-checkout-worktree" onSelect={() => openCheckout("worktree")} />
+        <MenuItem compact label={t("forge.checkoutLocal")} description={localCheckout()} icon="folder" testID="forge-checkout-local" onSelect={() => openCheckout("local")} />
       </Menu>
     </If>
   );

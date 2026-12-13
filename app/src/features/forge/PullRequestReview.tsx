@@ -282,7 +282,7 @@ export function usePullRequestReview(options: {
       <If when={canChangeState() && panel()?.state === "open"}>{actionItem("close", true)}</If>
       <If when={canChangeState() && panel()?.state === "closed"}>{actionItem("reopen")}</If>
       <If when={permissions()?.canDeleteBranch}>
-        <MenuItem label={t("review.deleteBranch")} description={panel()?.headBranch} icon="trash" destructive disabled={!writable() || busy()} testID="pr-action-deleteBranch"
+        <MenuItem compact label={t("review.deleteBranch")} description={panel()?.headBranch} icon="trash" destructive disabled={!writable() || busy()} testID="pr-action-deleteBranch"
           onSelect={() => void deleteBranch()} />
       </If>
     </If>,
@@ -389,8 +389,8 @@ function ReviewComposer(props: {
 export function ReviewHandoff(props: { url: string; handoff?: Handoff; inThread?: boolean }) {
   return <>
     <MenuSeparator />
-    <MenuItem label={t("pr.askQuestion")} description={props.inThread ? t("forge.askInThread") : t("forge.askInNewThread")} icon="chat" testID="pr-add-to-chat" disabled={!props.handoff} onSelect={() => props.handoff?.(props.url)} />
-    <MenuItem label={t("pr.explain")} description={t("forge.explainInThread")} icon="chat" disabled={!props.handoff} onSelect={() => props.handoff?.(t("pr.explainPrompt", { url: props.url }))} />
-    <MenuItem label={t("pr.fixFindings")} description={t("forge.fixInThreadDetail")} icon="tool" testID="pr-fix-findings" disabled={!props.handoff} onSelect={() => props.handoff?.(t("pr.fixPrompt", { url: props.url }))} />
+    <MenuItem compact label={t("pr.askQuestion")} description={props.inThread ? t("forge.askInThread") : t("forge.askInNewThread")} icon="chat" testID="pr-add-to-chat" disabled={!props.handoff} onSelect={() => props.handoff?.(props.url)} />
+    <MenuItem compact label={t("pr.explain")} description={t("forge.explainInThread")} icon="chat" disabled={!props.handoff} onSelect={() => props.handoff?.(t("pr.explainPrompt", { url: props.url }))} />
+    <MenuItem compact label={t("pr.fixFindings")} description={t("forge.fixInThreadDetail")} icon="tool" testID="pr-fix-findings" disabled={!props.handoff} onSelect={() => props.handoff?.(t("pr.fixPrompt", { url: props.url }))} />
   </>;
 }
