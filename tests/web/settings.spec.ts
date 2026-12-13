@@ -1,6 +1,35 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { call } from "./daemon";
 
+test("narrow theme segments divide their hit areas at the gap midpoints", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.goto("/");
+  await page.getByTestId("open-drawer").click();
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-nav-general").click();
+  const control = page.getByTestId("setting-theme");
+  await expect(control.getByTestId("theme-dark")).toBeVisible();
+  const owners = await control.evaluate((element) => {
+    const segments = Array.from(element.querySelectorAll("[data-testid^='theme-']"));
+    const target = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("[data-testid]")?.getAttribute("data-testid");
+    return segments.slice(1).map((next, index) => {
+      const previous = segments[index];
+      const left = previous.getBoundingClientRect();
+      const right = next.getBoundingClientRect();
+      const midpoint = (left.right + right.left) / 2;
+      const y = left.y + left.height / 2;
+      const leftHitEnd = left.right - parseFloat(getComputedStyle(previous, "::before").right);
+      const rightHitStart = right.left + parseFloat(getComputedStyle(next, "::before").left);
+      return [target(left.right - 1, y), target(right.left + 1, y),
+        Math.abs(leftHitEnd - midpoint) < 0.1, Math.abs(rightHitStart - midpoint) < 0.1];
+    });
+  });
+  expect(owners).toEqual([
+    ["theme-system", "theme-light", true, true],
+    ["theme-light", "theme-dark", true, true],
+  ]);
+});
+
 test("Project sparse checkout settings persist and can be cleared", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");

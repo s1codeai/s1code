@@ -251,6 +251,7 @@ export type MenuTriggerProps = {
   detailTestID?: string;
   detailIcon?: IconName;
   testID?: string;
+  truncate?: boolean;
 };
 
 const triggerLooks: Record<MenuTriggerVariant, { frame: string; clipped: boolean; quiet: boolean }> = {
@@ -274,6 +275,7 @@ const triggerLooks: Record<MenuTriggerVariant, { frame: string; clipped: boolean
 
 export function MenuTrigger(props: MenuTriggerProps) {
   const look = () => triggerLooks[props.variant];
+  const clipped = () => look().clipped || props.truncate === true;
   const warning = () => props.detailTone === "warning";
   const picker = () => props.variant === "picker";
   return (
@@ -282,6 +284,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
       accessibilityLabel={picker() ? [props.label, props.detail].filter(Boolean).join(", ") : undefined}
       tooltip={props.tooltip}
       class={`group flex-row items-center ${look().frame}`}
+      classList={{ "min-w-0 max-w-full shrink": props.truncate === true }}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="3" hoverTone="1" />}</If>
       {props.leading}
@@ -290,8 +293,8 @@ export function MenuTrigger(props: MenuTriggerProps) {
           size={look().quiet ? "small" : "ui"}
           tone={look().quiet ? "3" : "2"}
           weight={picker() && props.detail ? "medium" : "normal"}
-          lines={look().clipped ? 1 : undefined}
-          shrink={look().clipped}
+          lines={clipped() ? 1 : undefined}
+          shrink={clipped()}
           hoverTone={look().clipped ? undefined : "1"}
         >
           {props.label}
@@ -395,7 +398,7 @@ function useIconSlot(marked: () => boolean): () => boolean {
 function Lead(props: MenuItemProps) {
   const reserved = useIconSlot(() => props.icon !== undefined || props.leading !== undefined);
   return (
-    <If when={props.leading === undefined} else={<View class="w-4 shrink-0 items-center justify-center pt-px">{props.leading}</View>}>
+    <If when={props.leading === undefined} else={<View class="h-[18px] min-w-4 shrink-0 items-center justify-center">{props.leading}</View>}>
       <If when={props.icon} else={<If when={reserved()}><View class="w-4 shrink-0" /></If>}>
         {(name) => (
           <View class="shrink-0 pt-px">

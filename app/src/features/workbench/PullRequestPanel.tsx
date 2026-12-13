@@ -201,7 +201,7 @@ function Changes(props: { patch: string; envId: string }) {
   );
 }
 
-export function PullRequestPanelContent(props: { panel: PullRequestPanelView; tab: PullRequestPanelTab; envId?: string }) {
+export function PullRequestPanelContent(props: { panel: PullRequestPanelView; tab: PullRequestPanelTab; envId?: string; fitContent?: boolean }) {
   const content: Record<PullRequestPanelTab, () => JSX.Element> = {
     description: () => <If when={props.panel.body} else={<PanelEmpty text={t("pr.noDescription")} />}>
       {(body) => <Markdown text={body()} onLinkPress={openWebLink} testID="pr-description" />}
@@ -254,7 +254,8 @@ export function PullRequestPanelContent(props: { panel: PullRequestPanelView; ta
   };
   return (
     <If when={props.tab === "changes" ? props.panel.patch : null} else={
-      <Scroll class="min-h-0 flex-1" contentClass="gap-2 px-4 py-3">{content[props.tab]()}</Scroll>
+      <Scroll class="min-h-0" classList={{ "flex-1": !props.fitContent, shrink: props.fitContent === true }}
+        contentClass="gap-2 px-4 py-3">{content[props.tab]()}</Scroll>
     }>
       {(patch) => <Changes patch={patch()} envId={props.envId ?? LOCAL} />}
     </If>

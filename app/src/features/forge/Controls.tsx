@@ -90,6 +90,17 @@ export function ForgePopup(props: {
   </If>;
 }
 
+function FilterField(props: { label: string; alignEnd?: boolean; children: JSX.Element }) {
+  return (
+    <>
+      <Txt size="small" tone="2">{props.label}</Txt>
+      <View class="min-w-0" classList={{ "items-end": props.alignEnd === true }}>
+        {props.children}
+      </View>
+    </>
+  );
+}
+
 function FilterSelect<T extends string>(props: {
   label: string;
   testID: string;
@@ -99,28 +110,26 @@ function FilterSelect<T extends string>(props: {
   onSelect: (value: T) => void;
 }) {
   return (
-    <View class="min-w-0 flex-row items-center justify-between gap-2">
-      <Txt size="small" tone="2">{props.label}</Txt>
+    <FilterField label={props.label} alignEnd>
       <Menu label={props.label} width="narrow" align="end"
-        trigger={<MenuTrigger variant="control" label={props.name(props.value)} testID={props.testID} />}>
+        trigger={<MenuTrigger variant="control" label={props.name(props.value)} testID={props.testID} truncate />}>
         <Each of={props.options} key={(option) => option}>
           {(option) => <MenuItem label={props.name(option())} checkable checked={props.value === option()}
             onSelect={() => props.onSelect(option())} />}
         </Each>
       </Menu>
-    </View>
+    </FilterField>
   );
 }
 
 function FilterInput(props: { label: string; value: string; testID: string; onChange: (value: string) => void }) {
   return (
-    <View class="min-w-0 flex-row items-center justify-between gap-2">
-      <Txt size="small" tone="2">{props.label}</Txt>
-      <View class="min-w-0 flex-1 rounded-md border border-line-1 py-0.5">
+    <FilterField label={props.label}>
+      <View class="min-w-0 rounded-md border border-line-1 py-0.5">
         <Input value={props.value} placeholder={t("forge.any")} accessibilityLabel={props.label}
           testID={props.testID} onChange={props.onChange} />
       </View>
-    </View>
+    </FilterField>
   );
 }
 
@@ -162,60 +171,63 @@ export function ForgeFilters(props: {
     <ForgePopup label={t("forge.filters")} icon="filter" testID="forge-filters"
       selected={active() || open()} open={open()} onOpenChange={open.set}>
       <Scroll class="max-h-[420px] min-h-0" contentClass="gap-2 p-3" style={{ width: isNarrow() ? undefined : 300 }}>
-        <FilterSelect label={t("forge.state")} testID="forge-state" value={props.options.state}
-          options={states[props.kind]} name={(value) => stateLabels[value]()} onSelect={(state) => props.onChange({ state })} />
-        <FilterSelect label={t("forge.involvement")} testID="forge-involvement" value={props.options.involvement}
-          options={involvements[props.kind]} name={(value) => involvementLabels[value]()}
-          onSelect={(involvement) => props.onChange({ involvement })} />
-        <If when={props.kind === "pullRequests"} else={
-          <View class="min-w-0 flex-row items-center justify-between gap-2">
-            <Txt size="small" tone="2">{t("forge.projects")}</Txt>
-            <Menu label={t("forge.projects")} width="narrow" align="end"
-              trigger={<MenuTrigger variant="control" label={t("forge.projects")} testID="forge-project" />}>
-              <MenuItem label={t("forge.allProjects")} onSelect={() => props.onChange({ excludedProjects: [] })} />
-              <Each of={props.repositories} key={repositoryKey}>
-                {(repo) => {
-                  const id = () => repositoryKey(repo());
-                  const included = () => !props.options.excludedProjects.includes(id());
-                  return <MenuItem label={repositoryLabel(repo())} checkable checked={included()}
-                    onSelect={() => props.onChange({ excludedProjects: included()
-                      ? [...props.options.excludedProjects, id()]
-                      : props.options.excludedProjects.filter((project) => project !== id()) })} />;
+        <View class="@container min-w-0">
+          <View class="grid grid-cols-1 items-center gap-2 @[250px]:grid-cols-[max-content_minmax(0,1fr)]">
+            <FilterSelect label={t("forge.state")} testID="forge-state" value={props.options.state}
+              options={states[props.kind]} name={(value) => stateLabels[value]()} onSelect={(state) => props.onChange({ state })} />
+            <FilterSelect label={t("forge.involvement")} testID="forge-involvement" value={props.options.involvement}
+              options={involvements[props.kind]} name={(value) => involvementLabels[value]()}
+              onSelect={(involvement) => props.onChange({ involvement })} />
+            <If when={props.kind === "pullRequests"} else={
+              <FilterField label={t("forge.projects")} alignEnd>
+                <Menu label={t("forge.projects")} width="narrow" align="end"
+                  trigger={<MenuTrigger variant="control" label={t("forge.projects")} testID="forge-project" truncate />}>
+                  <MenuItem label={t("forge.allProjects")} onSelect={() => props.onChange({ excludedProjects: [] })} />
+                  <Each of={props.repositories} key={repositoryKey}>
+                    {(repo) => {
+                      const id = () => repositoryKey(repo());
+                      const included = () => !props.options.excludedProjects.includes(id());
+                      return <MenuItem label={repositoryLabel(repo())} checkable checked={included()}
+                        onSelect={() => props.onChange({ excludedProjects: included()
+                          ? [...props.options.excludedProjects, id()]
+                          : props.options.excludedProjects.filter((project) => project !== id()) })} />;
+                    }}
+                  </Each>
+                </Menu>
+              </FilterField>
+            }>
+              <FilterSelect label={t("forge.projects")} testID="forge-project" value={props.options.projectId ?? ""}
+                options={["", ...props.repositories.map(repositoryKey)]} name={projectLabel}
+                onSelect={(projectId) => props.onChange({ projectId: projectId || undefined })} />
+              <FilterSelect label={t("forge.drafts")} testID="forge-draft"
+                value={draftFilter()}
+                options={["", "only", "hide"]} name={(value) => {
+                  if (value === "only") return t("forge.onlyDrafts");
+                  return value === "hide" ? t("forge.hideDrafts") : t("forge.any");
                 }}
-              </Each>
-            </Menu>
+                onSelect={(value) => props.onChange({ draft: value ? value === "only" : undefined })} />
+              <FilterSelect label={t("pr.reviews")} testID="forge-review" value={props.options.review ?? ""}
+                options={Object.keys(reviewLabels)} name={(value) => reviewLabels[value]?.() ?? t("forge.any")}
+                onSelect={(review) => props.onChange({ review: review || undefined })} />
+              <FilterSelect label={t("pr.checks")} testID="forge-checks" value={props.options.checks ?? ""}
+                options={Object.keys(checkLabels)} name={(value) => checkLabels[value]?.() ?? t("forge.any")}
+                onSelect={(checks) => props.onChange({ checks: checks || undefined })} />
+              <FilterInput label={t("forge.author")} value={props.options.author ?? ""} testID="forge-author"
+                onChange={(author) => props.onChange({ author: author || undefined })} />
+            </If>
+            <If when={props.kind === "issues"}>
+              <FilterInput label={t("issue.assignees")} value={props.options.assignee ?? ""} testID="forge-assignee"
+                onChange={(assignee) => props.onChange({ assignee: assignee || undefined })} />
+            </If>
+            <If when={props.kind === "issues"}>
+              <FilterSelect label={t("forge.host")} testID="forge-host" value={props.options.host ?? ""}
+              options={["", ...hosts()]} name={(value) => value || t("forge.all")}
+              onSelect={(host) => props.onChange({ host: host || undefined })} />
+            </If>
+            <FilterInput label={t("issue.labels")} value={props.options.labels.join(",")} testID="forge-label"
+              onChange={(value) => props.onChange({ labels: value.split(",").slice(0, 10) })} />
           </View>
-        }>
-          <FilterSelect label={t("forge.projects")} testID="forge-project" value={props.options.projectId ?? ""}
-            options={["", ...props.repositories.map(repositoryKey)]} name={projectLabel}
-            onSelect={(projectId) => props.onChange({ projectId: projectId || undefined })} />
-          <FilterSelect label={t("forge.drafts")} testID="forge-draft"
-            value={draftFilter()}
-            options={["", "only", "hide"]} name={(value) => {
-              if (value === "only") return t("forge.onlyDrafts");
-              return value === "hide" ? t("forge.hideDrafts") : t("forge.any");
-            }}
-            onSelect={(value) => props.onChange({ draft: value ? value === "only" : undefined })} />
-          <FilterSelect label={t("pr.reviews")} testID="forge-review" value={props.options.review ?? ""}
-            options={Object.keys(reviewLabels)} name={(value) => reviewLabels[value]?.() ?? t("forge.any")}
-            onSelect={(review) => props.onChange({ review: review || undefined })} />
-          <FilterSelect label={t("pr.checks")} testID="forge-checks" value={props.options.checks ?? ""}
-            options={Object.keys(checkLabels)} name={(value) => checkLabels[value]?.() ?? t("forge.any")}
-            onSelect={(checks) => props.onChange({ checks: checks || undefined })} />
-          <FilterInput label={t("forge.author")} value={props.options.author ?? ""} testID="forge-author"
-            onChange={(author) => props.onChange({ author: author || undefined })} />
-        </If>
-        <If when={props.kind === "issues"}>
-          <FilterInput label={t("issue.assignees")} value={props.options.assignee ?? ""} testID="forge-assignee"
-            onChange={(assignee) => props.onChange({ assignee: assignee || undefined })} />
-        </If>
-        <If when={props.kind === "issues"}>
-          <FilterSelect label={t("forge.host")} testID="forge-host" value={props.options.host ?? ""}
-          options={["", ...hosts()]} name={(value) => value || t("forge.all")}
-          onSelect={(host) => props.onChange({ host: host || undefined })} />
-        </If>
-        <FilterInput label={t("issue.labels")} value={props.options.labels.join(",")} testID="forge-label"
-          onChange={(value) => props.onChange({ labels: value.split(",").slice(0, 10) })} />
+        </View>
         <View class="flex-row justify-between gap-2">
           <Button label={t("forge.clearFilters")} onPress={() => {
             props.onChange({ ...defaults(props.kind), query: props.options.query, sort: props.options.sort,
