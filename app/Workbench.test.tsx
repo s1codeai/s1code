@@ -37,6 +37,33 @@ test("context bar fits many members and retains its final segment at full capaci
   expect(end.x + end.width).toBeCloseTo(200, 8);
 });
 
+for (const [kind, command, field] of [
+  ["issues", "Issues", "forge-assignee"],
+  ["pullRequests", "Pull requests", "forge-author"],
+] as const) {
+  test(`the ${kind} filters align their inputs and stack them in a narrow sheet`, async () => {
+    const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "web", storage: { locale: "en" } });
+    await app.waitFor("id:nav-search", { timeout: 10000 });
+    await app.press("id:nav-search");
+    await app.type("id:search-command", command);
+    const action = `id:search-dialog >> text:${command}`;
+    await app.waitFor(action);
+    await app.press(action);
+    await app.waitFor(`id:forge-page-${kind}`);
+    await app.press("id:forge-filters");
+    await app.waitFor(`id:${field}`);
+    expect(app.layout(`id:${field}`)?.x).toBe(app.layout("id:forge-label")?.x);
+    await app.keyboard.press("Escape");
+    await app.waitFor(`id:${field}`, { state: "gone" });
+    await app.setViewport(270, 820);
+    await app.press("id:forge-filters");
+    await app.waitFor("id:forge-state");
+    await app.scroll("id:forge-state", 350);
+    await app.waitFor(`id:${field}`);
+    expect(app.layout(`id:${field}`)!.y).toBeGreaterThan(app.layout(`text:${kind === "issues" ? "Assignees" : "Author"}`)!.y + 12);
+  });
+}
+
 test("the narrow layout moves the sidebar into a drawer", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 420, height: 820, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });

@@ -39,15 +39,15 @@ function Checks(props: { row: ForgeEntryView; status: PullRequestChecksState }) 
   const data = resource(() => online() ? props.row.target : null,
     (target) => loadForgePullRequest(target, "checks"));
   return (
-    <View class="h-[190px] min-h-0 min-w-[250px] flex-col py-2" testID="forge-checks-popover">
-      <View class="px-4 pt-1"><Txt weight="medium">{t("forge.checkSummary", { state: checksStateLabel[props.status]() })}</Txt></View>
+    <View class="max-h-[190px] min-h-0 min-w-[250px] flex-col py-2" testID="forge-checks-popover">
+      <View class="shrink-0 px-4 pt-1"><Txt weight="medium">{t("forge.checkSummary", { state: checksStateLabel[props.status]() })}</Txt></View>
       <If when={data()?.panel} else={
         <View class="min-h-0 items-start gap-2 px-4 py-3">
           <Txt tone="3" size="small">{pullReadMessage(props.row.target.envId, data.loading())}</Txt>
           <If when={!data.loading() && online()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
         </View>
       }>
-        {(panel) => <PullRequestPanelContent tab="checks" panel={panel()} />}
+        {(panel) => <PullRequestPanelContent tab="checks" panel={panel()} fitContent />}
       </If>
     </View>
   );
