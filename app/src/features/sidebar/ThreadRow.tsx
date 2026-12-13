@@ -2,7 +2,7 @@ import { cleanup, createMotion, signal, View } from "nsh";
 import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
 import { formatAge, tn } from "../../i18n/format";
-import { currentEnvId, currentThreadId } from "../../store/selection";
+import { currentEnvId, currentThreadId, forgePage } from "../../store/selection";
 import { environmentOf, isLive, isOnline, isScratchThread, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
@@ -160,6 +160,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
   const foldable = () => !child() && (props.subthreads?.length ?? 0) > 0;
   const folded = () => foldable() && isFolded(props.thread);
   const selected = () => {
+    if (forgePage()) return false;
     const { envId, threadId } = props.thread;
     const side = activeSideChat();
     return (currentThreadId() === threadId && currentEnvId() === envId) || (side?.threadId === threadId && side.envId === envId);

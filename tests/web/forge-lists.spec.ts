@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { call } from "./daemon";
 
-test("PR checks fit short lists and scroll longer lists at 190 pixels", async ({ page, baseURL }) => {
+test("Review shows checks, opens peer tabs, and renders a paged PR diff", async ({ page, baseURL }) => {
   const env = await call<{ projects: { project_id: string; name: string }[] }>(baseURL ?? "", "env.subscribe");
   const project = env.result?.projects.find(({ name }) => name === "repo");
   if (!project) throw new Error("missing workspace");
@@ -11,7 +11,28 @@ test("PR checks fit short lists and scroll longer lists at 190 pixels", async ({
     title, state: "open", is_draft: false, base_branch: "main", head_branch: "feature", updated_at: timestamp,
     synced_at: timestamp, checks_state: "passing",
   }));
+  const issueUrl = "https://github.com/example/repo/issues/3";
+  const issue = { display_key: "#3", title: "Review a linked pull request", state: { category: "open", name: "Open" },
+    author: "reporter", assignees: ["maintainer"], labels: ["bug"], updated_at: timestamp, comment_count: 1 };
+  const changes = [
+    "diff --git a/large.txt b/large.txt",
+    "new file mode 100644",
+    "index 0000000..1111111",
+    "--- /dev/null",
+    "+++ b/large.txt",
+    "@@ -0,0 +1,4308 @@",
+    ...Array.from({ length: 4308 }, (_, index) => `+large change ${index + 1}`),
+    "",
+  ].join("\n");
+  const pages = new Map(Array.from({ length: Math.ceil(changes.length / 32000) }, (_, index) => [
+    index === 0 ? undefined : `diff:${32000 * index}`,
+    { patch: changes.slice(index * 32000, (index + 1) * 32000), next_cursor: (index + 1) * 32000 < changes.length ? `diff:${(index + 1) * 32000}` : undefined },
+  ]));
+  const requestedCursors: (string | undefined)[] = [];
+  let connection: WebSocketRoute | undefined;
+  let afterReconnect = false;
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    connection = route;
     const server = route.connectToServer();
     route.onMessage((data) => {
       const { id, op, params } = JSON.parse(String(data));
@@ -23,10 +44,26 @@ test("PR checks fit short lists and scroll longer lists at 190 pixels", async ({
           },
         } }));
         route.send(JSON.stringify({ id, ok: true, result: { project_count: 1, repositories: [repository], entries, failures: [], next_cursors: {} } }));
+      } else if (op === "sourceControl.list" && params.filters.kind === "issues") {
+        const entries = [{ repository, item: { kind: "issue", value: {
+          number: 3, key: { tracker: "github", host: repository.host, scope: repository.name, key: "3" },
+          url: issueUrl, summary: issue, created_at: timestamp,
+        } } }];
+        const repositories = [repository, { ...repository, project_id: "other-host", host: "github.example.com" }];
+        route.send(JSON.stringify({ id, ok: true, result: { project_count: 2, repositories, entries, failures: [], next_cursors: {} } }));
+      } else if (op === "sourceControl.issue.get") {
+        const result = { ...issue, states: [], can_set_state: false, created_at: timestamp, body: "An issue to review.",
+          comments: [{ id: "comment-1", author: "reporter", body: "One observation", created_at: timestamp }], comments_truncated: false,
+          linked_pull_requests: [{ url: "https://github.com/example/repo/pull/1", title: "Short checks list", state: "open", closes_issue: true }] };
+        route.send(JSON.stringify({ id, ok: true, result }));
       } else if (op === "sourceControl.pullRequest.get") {
         const number = params.target.number;
         const checks = Array.from({ length: number === 1 ? 1 : 8 }, (_, index) => ({ name: `Check ${index + 1}`, status: "success" }));
-        const result = { snapshot: snapshots[number - 1], checks, merge_methods: [], can_mark_ready: false, commits: [], reviews: [] };
+        const patch = params.tab === "changes" ? pages.get(params.cursor ?? undefined) : undefined;
+        if (params.tab === "changes") requestedCursors.push(params.cursor ?? undefined);
+        const snapshot = afterReconnect ? { ...snapshots[number - 1], title: "Reloaded pull request" } : snapshots[number - 1];
+        const result = { snapshot, checks, merge_methods: [], can_mark_ready: false, commits: [], reviews: [],
+          head_sha: "a".repeat(40), body: "A related [pull request](https://github.com/example/repo/pull/2).", ...patch };
         route.send(JSON.stringify({ id, ok: true, result }));
       } else {
         server.send(data);
@@ -53,20 +90,59 @@ test("PR checks fit short lists and scroll longer lists at 190 pixels", async ({
   await expect(last).not.toBeInViewport();
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Short checks list", exact: true }).click();
+  const detail = page.getByTestId("forge-detail");
+  await detail.getByText("pull request", { exact: true }).click();
+  await expect(page.getByTestId("review-tab-pullRequests-1")).toBeVisible();
+  await expect(page.getByTestId("review-tab-pullRequests-2")).toBeVisible();
+  await expect(detail.getByTestId("pr-title")).toHaveText("Long checks list");
+  await detail.getByTestId("pr-tab-code").click();
+  await expect(detail.getByTestId("pr-changes")).toContainText("large change 1");
+  await detail.getByTestId("pr-code-files").click();
+  await expect(detail.getByRole("button", { name: "large.txt", exact: true })).toBeVisible();
+  expect(requestedCursors).toEqual([...pages.keys()]);
+
+  await page.getByTestId("review-tab-pullRequests-2").click({ button: "right" });
+  await page.getByText("Close others", { exact: true }).click();
+  await expect(page.getByTestId("review-tab-pullRequests-1")).toHaveCount(0);
+  await expect(detail.getByTestId("pr-tab-code")).toBeVisible();
+  await page.getByTestId("review-issues").click();
+  await expect(page.getByTestId("forge-page-issues").getByTestId("forge-host")).toBeVisible();
+  await page.getByRole("button", { name: issue.title, exact: true }).click();
+  await expect(detail.getByTestId("issue-description")).toHaveText("An issue to review.");
+  await expect(detail.getByText("One observation", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "Short checks list", exact: true }).click();
+  await expect(page.getByTestId("review-tab-issues-3")).toBeVisible();
+  await expect(page.getByTestId("review-tab-pullRequests-1")).toBeVisible();
+  await expect(detail.getByTestId("pr-title")).toHaveText("Short checks list");
+  afterReconnect = true;
+  await connection?.close({ code: 1001 });
+  await expect(detail.getByTestId("pr-title")).toHaveText("Reloaded pull request", { timeout: 15000 });
+  await expect(page.getByTestId("review-tab-issues-3")).toBeVisible();
 });
 
 test("GitHub pages read daemon workspaces in the browser", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("thread-title")).toBeVisible();
+  await page.getByTestId("nav-review").click();
+  await expect(page.getByTestId("forge-page-pullRequests")).toBeVisible();
+  await page.getByTestId("review-issues").click();
+  await expect(page.getByTestId("forge-empty-trackers")).toHaveText(/No trackers to read/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("thread-title")).toBeVisible();
+  await expect(page.getByTestId("review-page")).toHaveCount(0);
+
   await page.getByTestId("nav-search").click();
   const palette = page.getByTestId("search-dialog");
   await palette.getByPlaceholder("Search chats, workspaces and actions…").fill("Issues");
   await palette.getByText("Issues", { exact: true }).click();
   await expect(page.getByTestId("forge-page-issues")).toBeVisible();
-  await expect(page.getByTestId("forge-empty-trackers")).toHaveText(/No trackers to read/);
-  await page.getByTestId("forge-back").click();
+  await page.keyboard.press("ControlOrMeta+BracketLeft");
   await expect(page.getByTestId("thread-title")).toBeVisible();
-  await expect(page.getByTestId("forge-page-issues")).toHaveCount(0);
+  await expect(page.getByTestId("review-page")).toHaveCount(0);
 });
 
 test("linked items belong to the current chat and survive reload", async ({ page }) => {

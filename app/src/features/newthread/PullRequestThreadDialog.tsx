@@ -17,15 +17,15 @@ import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 
-type Intent = { project: ProjectView; reference: string };
+type Intent = { project: ProjectView; reference: string; mode?: PullRequestCheckoutMode };
 const target = signal<Intent | null>(null);
 
 export function canOpenPullRequestThread(project: ProjectView | undefined): project is ProjectView {
   return project !== undefined && isOnline(project.envId) && !isScratch(project);
 }
 
-export function openPullRequestThread(project: ProjectView, reference = "") {
-  if (canOpenPullRequestThread(project)) target.set({ project, reference });
+export function openPullRequestThread(project: ProjectView, reference = "", mode?: PullRequestCheckoutMode) {
+  if (canOpenPullRequestThread(project)) target.set({ project, reference, mode });
 }
 
 const errors: Record<PullRequestThreadFailure, () => string> = {
@@ -51,6 +51,7 @@ function CheckoutDialog(props: { intent: Intent }) {
     return debounce.cancel;
   });
   const project = () => props.intent.project;
+  const defaultMode = () => props.intent.mode ?? "worktree";
   const resolution = resource(() => isOnline(project().envId) ? settled() : null,
     (value) => resolvePullRequest(project(), value));
   const matches = () => parsed() !== null && parsed() === settled() && !resolution.loading();
@@ -89,16 +90,20 @@ function CheckoutDialog(props: { intent: Intent }) {
   return (
     <Dialog open title={t("prThread.title")} dismissLabel={t("common.cancel")} busy={choose.busy()} testID="pr-thread-dialog"
       onOpenChange={(open) => { if (!open) target.set(null); }}
-      onSubmit={() => void choose("worktree")} onAlternate={() => void choose("local")}
+      onSubmit={() => void choose(defaultMode())}
+      onAlternate={props.intent.mode ? undefined : () => void choose("local")}
       meta={
         <If when={parsed() && !matches()}><Txt size="small" tone="3" lines={1}>{t("prThread.resolving")}</Txt></If>
       }
       actions={
         <>
-          <Button variant="outline" label={t("prThread.local")} testID="pr-thread-local" keys="mod+shift+enter" disabled={!ready()}
-            busy={modeInProgress() === "local"} onPress={() => void choose("local")} />
-          <Button label={t("prThread.worktree")} variant="solid" testID="pr-thread-worktree" keys="enter" disabled={!ready()}
-            busy={modeInProgress() === "worktree"} onPress={() => void choose("worktree")} />
+          <If when={!props.intent.mode}>
+            <Button variant="outline" label={t("prThread.local")} testID="pr-thread-local" keys="mod+shift+enter" disabled={!ready()}
+              busy={modeInProgress() === "local"} onPress={() => void choose("local")} />
+          </If>
+          <Button label={defaultMode() === "local" ? t("prThread.local") : t("prThread.worktree")} variant="solid"
+            testID={`pr-thread-${defaultMode()}`} keys="enter" disabled={!ready()}
+            busy={modeInProgress() === defaultMode()} onPress={() => void choose(defaultMode())} />
         </>
       }>
       <View class="min-w-0 gap-1">
@@ -106,7 +111,7 @@ function CheckoutDialog(props: { intent: Intent }) {
           <TextField value={reference()} label={t("prThread.field")} width="full" autoFocus submitOnly
             onEdit={(value) => { reference.set(value); touched.set(false); error.set(null); }}
             placeholder={t("prThread.placeholder")} disabled={choose.busy()} testID="pr-thread-reference" onCommit={() => {
-              if (ready()) void choose("worktree");
+              if (ready()) void choose(defaultMode());
               else { debounce.cancel(); settled.set(parsed()); touched.set(true); }
             }} />
         </View>

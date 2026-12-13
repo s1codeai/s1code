@@ -86,6 +86,23 @@ test("the sidebar lists workspaces with their chats and folds them", async () =>
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
+test("Review switches lists and returns to the chat from either segment", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
+  await app.waitFor("id:thread-title", { timeout: 10000 });
+  await app.press("id:nav-review");
+  await app.waitFor("id:forge-page-pullRequests");
+  await app.press("id:review-issues");
+  await app.waitFor("id:forge-page-issues");
+  await app.press("id:forge-back");
+  await app.waitFor("id:thread-title");
+  await app.press("id:nav-settings");
+  await app.press("id:setting-navigation-entries");
+  await app.press("id:setting-navigation-review");
+  await app.press("id:settings-back");
+  await app.waitFor("id:thread-title");
+  expect(app.shows("id:nav-review")).toBe(false);
+});
+
 test("hovering a row reveals its actions and a right click opens its menu", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
@@ -138,7 +155,7 @@ test("search opens from the sidebar and the shortcut, and jumps to a chat", asyn
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-search");
   await app.waitFor("id:search-dialog");
-  for (const expected of ["Chats", "Workspaces", "Actions", "Add environment", "Open workspace"]) {
+  for (const expected of ["Actions", "Add environment", "Open workspace"]) {
     expect(app.texts()).toContain(expected);
   }
   await app.type("id:search-command", "sandbox");
@@ -277,7 +294,9 @@ test("a parent folds its subagents from the leading chevron without opening and 
   await app.press("id:new-send");
   await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
   await app.waitFor("id:sidebar >> label:Needs attention", { timeout: 15000 });
-  await app.press("id:sidebar >> text:fix parser");
+  await app.press("id:nav-search");
+  await app.type("id:search-command", "fix parser");
+  await app.press("id:search-dialog >> text:fix parser");
   await app.waitFor("id:thread-title >> text:fix parser");
   expect(app.shows("label:Collapse subagents")).toBe(false);
   const parent = "id:sidebar >> label:Delegate the review";

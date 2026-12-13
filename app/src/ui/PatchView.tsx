@@ -23,6 +23,7 @@ export type PatchViewProps = {
   layout: "split" | "unified";
   colorScheme: DiffColorScheme;
   softWrap: boolean;
+  ignoreWhitespace?: boolean;
   testID?: string;
   onSelectionChange?: (range: DiffLineRange | null) => void;
   viewRef?: (ref: DiffViewRef) => void;
@@ -40,6 +41,7 @@ export function PatchView(props: PatchViewProps) {
       onLineSelectionChange={({ range }) => props.onSelectionChange?.(range ?? null)}
       layout={props.layout}
       softWrap={props.softWrap}
+      ignoreWhitespace={props.ignoreWhitespace}
       indicators="bars"
       inline="word"
       fontSize={12}

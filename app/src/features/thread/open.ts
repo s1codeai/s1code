@@ -1,8 +1,10 @@
 import { openUrl } from "nsh";
-import { currentThread, openThread } from "../../store/selection";
+import { currentThread, forgePage, openThread } from "../../store/selection";
 import { LOCAL, rootOf, settingsIn } from "../../store/session";
 import { openFileInWorkbench, openPullRequest } from "../../shared/panes";
 import { fileTarget, threadTarget } from "./links";
+import { openForgePage } from "../shell/navigation";
+import { pullRequestFromUrl, pullRequestTarget, requestedPullRequest } from "../forge/targets";
 
 function workspaceRoot(): string | undefined {
   const thread = currentThread();
@@ -38,7 +40,13 @@ export function openLink(url: string) {
 export function openWebLink(href: string) {
   const external = externalWebLink(href);
   if (!external) return;
-  const thread = currentThread();
+  const thread = forgePage() ? undefined : currentThread();
+  const pr = pullRequestFromUrl(external);
+  if (!thread && pr && (pr.host.toLowerCase() === "github.com" || pullRequestTarget(external))) {
+    requestedPullRequest.set({ url: external });
+    openForgePage("pullRequests");
+    return;
+  }
   if (thread && settingsIn(thread.envId).diff.pullRequestLinksOpenInApp) {
     const target = new URL(external);
     const linked = thread.pullRequests.find((pr) => {

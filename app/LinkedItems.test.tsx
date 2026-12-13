@@ -9,7 +9,13 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   expect(app.shows("id:pr-merge")).toBe(false);
   await app.press("id:details-expand");
   await app.waitFor("id:pr-description");
-  await app.press("id:pr-tab-checks");
+  await app.setViewport(270, 820);
+  await app.waitFor("id:pr-tab-code");
+  const last = app.layout("id:pr-tab-code")!;
+  const panel = app.layout("id:pr-panel")!;
+  expect(last.x + last.width).toBeLessThanOrEqual(panel.x + panel.width);
+  await app.setViewport(wide.width, wide.height);
+  await app.press("id:pr-tab-timeline");
   await app.waitFor("id:pr-panel >> text:build");
   await app.press("id:toggle-details");
   await app.waitFor("id:details-links");
@@ -31,6 +37,8 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   await app.waitFor("id:details-linked-summary");
   await app.press("id:details-expand");
   await app.waitFor("id:linked-items >> text:Reject empty keys");
+  expect(app.layout("id:linked-items >> text:Reject empty keys")!.y).toBeLessThan(app.layout("id:linked-items >> text:Repair parser")!.y);
+  await app.waitFor("text:2 open · 2 linked · synced just now");
   await app.press("id:linked-filter-pr");
   await app.waitFor("id:linked-items >> text:Reject empty keys", { state: "gone" });
   await app.press("id:linked-items >> text:Repair parser");
