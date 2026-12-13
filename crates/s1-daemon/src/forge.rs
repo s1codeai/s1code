@@ -1,3 +1,22 @@
+macro_rules! reaction_document {
+    ($query:literal) => {
+        concat!(
+            $query,
+            "
+        fragment ReviewReactions on Reactable {
+            reactionGroups { content viewerHasReacted reactors(first:10) {
+                totalCount nodes {
+                    ... on User {login}
+                    ... on Bot {login}
+                    ... on Mannequin {login}
+                    ... on Organization {login}
+                }
+            } }
+        }"
+        )
+    };
+}
+
 mod app_access;
 mod app_sign_in;
 mod credentials;
@@ -7,6 +26,7 @@ mod limits;
 mod listing;
 pub(crate) mod pull_requests;
 mod repositories;
+pub(crate) mod review;
 #[cfg(all(test, unix))]
 mod tests;
 

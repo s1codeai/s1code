@@ -92,6 +92,15 @@ const HOMES: &[Home] = &[
         fix: "register reported effort levels with ModelInfo::add_effort",
     },
     Home {
+        name: "pull-request-write-reservation",
+        pattern: r#""pull_request/\{"#,
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/pull_requests.rs"],
+        fix: "serialize writes with Engine::reserve_pull_request",
+    },
+    Home {
         name: "pull-request-grouping",
         pattern: r"\bfn (?:pull_request_group|blocked_on_author)\b",
         scan: &["crates", "app/ext/s1-native/src"],

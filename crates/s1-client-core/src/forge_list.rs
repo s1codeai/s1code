@@ -377,6 +377,14 @@ pub fn linked_threads<'a>(
     target: ForgeListTarget,
     kind: ForgeListKind,
 ) -> Vec<(&'a ThreadSummary, String)> {
+    all_linked_threads(threads.filter(|thread| !thread.archived), target, kind)
+}
+
+pub fn all_linked_threads<'a>(
+    threads: impl Iterator<Item = &'a ThreadSummary>,
+    target: ForgeListTarget,
+    kind: ForgeListKind,
+) -> Vec<(&'a ThreadSummary, String)> {
     let pr = ThreadPullRequestKey {
         host: target.host.clone(),
         repository: target.repository.clone(),
@@ -389,7 +397,6 @@ pub fn linked_threads<'a>(
         key: target.number.to_string(),
     };
     let mut matches: Vec<_> = threads
-        .filter(|thread| !thread.archived)
         .filter_map(|thread| {
             let url = match kind {
                 ForgeListKind::PullRequests => {
@@ -529,6 +536,25 @@ mod tests {
         );
         let dropped = listings.begin(vec![("local".to_owned(), filters(""))], true);
         assert_eq!(dropped.len(), 1);
+    }
+
+    #[test]
+    fn manual_refresh_drops_cached_pages_even_if_a_previous_read_arrives_late() {
+        let mut lists = EnvironmentListings::default();
+        let start = |lists: &mut EnvironmentListings, more| {
+            let (_, step) = lists
+                .begin(vec![("env".into(), filters(""))], more)
+                .pop()
+                .unwrap();
+            let ForgeListStep::Read(read) = step else {
+                panic!("expected a fresh request")
+            };
+            *read
+        };
+        let old = start(&mut lists, false);
+        lists.invalidate();
+        lists.finish("env", old, page(vec![issue("here", 1, "now")], true));
+        assert!(start(&mut lists, true).input.cursors.is_none());
     }
 
     #[test]

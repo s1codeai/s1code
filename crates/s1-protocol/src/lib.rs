@@ -20,6 +20,7 @@ pub mod permission;
 pub mod project_clone;
 pub mod pull_request;
 pub mod remote;
+pub mod review;
 pub mod rpc;
 pub mod settings;
 pub mod shell;

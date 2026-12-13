@@ -23,7 +23,14 @@ use s1_protocol::ops::{
 };
 use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::ops::{
-    ForgeIssueGet, ForgeList, ForgePullRequestGet, IssueCommentsGet, ThreadWatchPullRequest,
+    ForgeIssueCandidates, ForgeIssueComment, ForgeIssueGet, ForgeIssueLinkedThreads,
+    ForgeIssueSetReaction, ForgeIssueSetState, ForgeIssueTimeline, ForgeIssueUpdate, ForgeList,
+    ForgePullRequestActivity, ForgePullRequestComment, ForgePullRequestDiff,
+    ForgePullRequestFilesViewed, ForgePullRequestGet, ForgePullRequestLabelCandidates,
+    ForgePullRequestLinkedThreads, ForgePullRequestReplyToThread, ForgePullRequestRequestReviewers,
+    ForgePullRequestReviewerCandidates, ForgePullRequestRunAction, ForgePullRequestSetFilesViewed,
+    ForgePullRequestSetLabels, ForgePullRequestSetReaction, ForgePullRequestSetThreadResolution,
+    ForgePullRequestSubmitReview, ForgePullRequestUpdate, IssueCommentsGet, ThreadWatchPullRequest,
 };
 use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestPanelAct, PullRequestPanelGet,
@@ -39,7 +46,9 @@ use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 
 use crate::engine::Engine;
+use crate::forge::review::{Candidates, IssueChange, PullChange};
 use crate::worktree::{MoveOrigin, SetupResume};
+use s1_protocol::forge_list::ForgeListKind;
 
 async fn run<'a, O, F, Fut>(
     engine: &'a Arc<Engine>,
@@ -209,6 +218,29 @@ routes! {
             e.forge().publish_preview(&p.repository).await.map_err(|error| error.rpc("source_control_repository"))
         },
         SourceControlPublishRepository => |e, p| e.publish_repository(p),
+        ForgePullRequestRunAction => |e,p| async move { done(e.write_pull(p, PullChange::RunAction).await) },
+        ForgePullRequestUpdate => |e,p| async move { done(e.write_pull(p, PullChange::Update).await) },
+        ForgePullRequestComment => |e,p| async move { done(e.write_pull(p, PullChange::Comment).await) },
+        ForgePullRequestSubmitReview => |e,p| async move { done(e.write_pull(p, PullChange::SubmitReview).await) },
+        ForgePullRequestReplyToThread => |e,p| async move { done(e.write_pull(p, PullChange::ReplyToThread).await) },
+        ForgePullRequestSetThreadResolution => |e,p| async move { done(e.write_pull(p, PullChange::SetThreadResolution).await) },
+        ForgePullRequestSetReaction => |e,p| async move { done(e.write_pull(p, PullChange::SetReaction).await) },
+        ForgePullRequestRequestReviewers => |e,p| async move { done(e.write_pull(p, PullChange::RequestReviewers).await) },
+        ForgePullRequestSetLabels => |e,p| async move { done(e.write_pull(p, PullChange::SetLabels).await) },
+        ForgePullRequestSetFilesViewed => |e,p| async move { done(e.write_pull(p, PullChange::SetFilesViewed).await) },
+        ForgeIssueComment => |e,p| async move { done(e.write_issue(p, IssueChange::Comment).await) },
+        ForgeIssueUpdate => |e,p| async move { done(e.write_issue(p, IssueChange::Update).await) },
+        ForgeIssueSetState => |e,p| async move { done(e.write_issue(p, IssueChange::SetState).await) },
+        ForgeIssueSetReaction => |e,p| async move { done(e.write_issue(p, IssueChange::SetReaction).await) },
+        ForgePullRequestReviewerCandidates => |e,p| e.review_candidates(p, Candidates::Reviewers),
+        ForgePullRequestLabelCandidates => |e,p| e.review_candidates(p, Candidates::Labels),
+        ForgePullRequestFilesViewed => |e,p| e.pull_request_files_viewed(p),
+        ForgePullRequestActivity => |e,p| e.pull_request_activity(p),
+        ForgePullRequestDiff => |e,p| e.pull_request_diff(p),
+        ForgePullRequestLinkedThreads => |e,p| e.review_threads(p, ForgeListKind::PullRequests),
+        ForgeIssueCandidates => |e,p| e.review_candidates(p, Candidates::Issue),
+        ForgeIssueLinkedThreads => |e,p| e.review_threads(p, ForgeListKind::Issues),
+        ForgeIssueTimeline => |e,p| e.issue_timeline(p),
         ForgeList => |e, p| e.forge_list(p),
         ForgePullRequestGet => |e, p| e.forge_pull_request(p),
         ForgeIssueGet => |e, p| e.forge_issue(p),

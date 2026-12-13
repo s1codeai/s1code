@@ -98,8 +98,9 @@ impl Forge {
         title: Option<&str>,
         body: Option<&str>,
         state: Option<PullRequestUpdateState>,
+        maintainer_can_modify: Option<bool>,
     ) -> Result<(), Error> {
-        let fields: serde_json::Map<String, Value> = [
+        let mut fields: serde_json::Map<String, Value> = [
             ("title", title),
             ("body", body),
             ("state", state.map(|state| state.as_str())),
@@ -107,6 +108,9 @@ impl Forge {
         .into_iter()
         .filter_map(|(key, value)| value.map(|value| (key.into(), json!(value))))
         .collect();
+        if let Some(value) = maintainer_can_modify {
+            fields.insert("maintainer_can_modify".into(), json!(value));
+        }
         self.rest(
             &repo.host,
             RestRequest {
@@ -187,6 +191,7 @@ impl Forge {
         repo: &Repository,
         number: NonZeroU32,
         reviewers: &[String],
+        requested: bool,
     ) -> Result<(), Error> {
         let mut users = Vec::new();
         let mut teams = Vec::new();
@@ -204,7 +209,11 @@ impl Forge {
         self.rest(
             &repo.host,
             RestRequest {
-                method: Method::POST,
+                method: if requested {
+                    Method::POST
+                } else {
+                    Method::DELETE
+                },
                 path: &[
                     "repos",
                     &repo.owner,

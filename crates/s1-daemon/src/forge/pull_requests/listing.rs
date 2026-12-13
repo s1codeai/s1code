@@ -1,9 +1,9 @@
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use s1_protocol::forge_list::*;
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::BTreeMap;
 
 use super::{
     Error, Forge, GraphQlRequest, Node, Priority, PullRequestChecksState, Repository, timestamp,
@@ -55,12 +55,18 @@ enum SearchNode {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SearchPull {
+    stack: Option<StackNumber>,
     #[serde(flatten)]
     node: Node,
     created_at: String,
     labels: Connection<Label>,
-    review_requests: Connection<ReviewRequest>,
+    review_requests: Connection<super::review::Requested>,
     list_commits: Connection<SearchCommit>,
+}
+
+#[derive(Deserialize)]
+struct StackNumber {
+    number: NonZeroU32,
 }
 
 #[derive(Deserialize)]
@@ -72,17 +78,6 @@ struct SearchRepository {
 #[derive(Deserialize)]
 struct Label {
     name: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ReviewRequest {
-    requested_reviewer: Option<RequestedReviewer>,
-}
-
-#[derive(Deserialize)]
-struct RequestedReviewer {
-    login: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -146,8 +141,7 @@ impl SearchPull {
                 && (reviewing
                     || self.review_requests.nodes().any(|review| {
                         review
-                            .requested_reviewer
-                            .and_then(|reviewer| reviewer.login)
+                            .login()
                             .is_some_and(|login| login.eq_ignore_ascii_case(&viewer.login))
                     }))
         });
@@ -155,6 +149,7 @@ impl SearchPull {
             identity,
             snapshot,
             head_sha,
+            stack_number: self.stack.map(|s| s.number),
             requested_viewer,
             created_at: self.created_at,
             labels: self.labels.nodes().map(|label| label.name).collect(),
@@ -167,12 +162,13 @@ impl Forge {
         &self,
         repo: &Repository,
         number: NonZeroU32,
-    ) -> Result<Option<ForgeListItem>, Error> {
+    ) -> Result<(Option<ForgeListItem>, Option<String>), Error> {
+        let stack = stack_fields(repo);
         let query = format!(
             "query PullRequestListNumber($owner: String!, $name: String!, $number: Int!) {{
               viewer {{ login }}
               repository(owner: $owner, name: $name) {{
-                pullRequest(number: $number) {{ {ROW_FIELDS} }}
+                pullRequest(number: $number) {{ {ROW_FIELDS} {stack} }}
               }}
             }}"
         );
@@ -187,7 +183,7 @@ impl Forge {
                 },
             )
             .await?;
-        Ok(answer
+        let item = answer
             .repository
             .and_then(|repository| repository.pull_request)
             .map(|row| {
@@ -197,7 +193,8 @@ impl Forge {
                     false,
                     timestamp(self.clock.now_ms()),
                 )
-            }))
+            });
+        Ok((item, answer.viewer.map(|viewer| viewer.login)))
     }
 
     pub(crate) async fn search_pulls(
@@ -223,7 +220,8 @@ impl Forge {
                 ]);
             }
             let mut items = BTreeMap::new();
-            for involvement in roles {
+            let mut roles = roles.into_iter();
+            while let Some(involvement) = roles.next() {
                 let key = format!("{host} {involvement}");
                 let cursor = cursors.and_then(|c| c.get(&key));
                 if cursors.is_some() && cursor.is_none() {
@@ -258,6 +256,12 @@ impl Forge {
                                 reason: error.reason(),
                             }
                         }));
+                        for role in roles {
+                            let pending = format!("{host} {role}");
+                            if let Some(cursor) = cursors.and_then(|c| c.get(&pending)) {
+                                page.next_cursors.insert(pending, cursor.clone());
+                            }
+                        }
                         break;
                     }
                 }
@@ -286,12 +290,13 @@ impl Forge {
         };
         let rows = (PULL_REQUEST_LIMIT - offset).min(99);
         let query = search_query(repos.values().map(|(_, repo)| repo), filters);
+        let stack = stack_fields(repo);
         let document = format!(
             "query PullRequestSearch($q: String!, $rows: Int!, $cursor: String) {{
               viewer {{ login }}
               search(type: ISSUE, query: $q, first: $rows, after: $cursor) {{
                 pageInfo {{ hasNextPage endCursor }}
-                nodes {{ __typename ... on PullRequest {{ repository {{ nameWithOwner }} {ROW_FIELDS} }} }}
+                nodes {{ __typename ... on PullRequest {{ repository {{ nameWithOwner }} {ROW_FIELDS} {stack} }} }}
               }}
             }}"
         );
@@ -334,3 +339,11 @@ impl Forge {
 }
 
 type Repositories = BTreeMap<String, (ForgeListRepository, Repository)>;
+
+fn stack_fields(repo: &Repository) -> &'static str {
+    if repo.host.cloud() {
+        "stack { number }"
+    } else {
+        ""
+    }
+}

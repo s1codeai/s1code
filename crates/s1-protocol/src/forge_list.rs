@@ -89,6 +89,8 @@ pub struct ListedPullRequest {
     pub snapshot: ThreadPullRequestSnapshot,
     #[serde(default)]
     pub head_sha: Option<String>,
+    #[serde(default)]
+    pub stack_number: Option<NonZeroU32>,
     pub requested_viewer: bool,
     pub created_at: String,
     pub labels: Vec<String>,

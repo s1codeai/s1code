@@ -77,7 +77,10 @@ impl Engine {
         while let Some(result) = reads.join_next().await {
             let (key, cursor, repository, result) = result.map_err(RpcError::internal)??;
             match result {
-                Ok((rows, next)) => {
+                Ok(((rows, next), viewer)) => {
+                    if let Some(viewer) = viewer {
+                        page.viewers.insert(repository.host.clone(), viewer);
+                    }
                     page.entries
                         .extend(rows.into_iter().map(|item| ForgeListEntry {
                             repository: repository.clone(),
@@ -211,7 +214,7 @@ impl Forge {
         repo: &Repository,
         filters: &ForgeListFilters,
         cursor: Option<&str>,
-    ) -> Result<ListRows, Error> {
+    ) -> Result<(ListRows, Option<String>), Error> {
         if let Some(number) = exact_number(filters) {
             let found = match filters.kind {
                 ForgeListKind::PullRequests => self.listed_pull_request(repo, number).await,
@@ -223,29 +226,34 @@ impl Forge {
                     self.issue_detail(&location).await.map(|(_, detail)| {
                         let key = location.key();
                         let url = format!("https://{}/{}/issues/{}", key.host, key.scope, number);
-                        Some(ForgeListItem::Issue(Box::new(ListedIssue {
-                            number,
-                            key,
-                            url,
-                            summary: detail.summary,
-                            created_at: detail.created_at,
-                        })))
+                        (
+                            Some(ForgeListItem::Issue(Box::new(ListedIssue {
+                                number,
+                                key,
+                                url,
+                                summary: detail.summary,
+                                created_at: detail.created_at,
+                            }))),
+                            None,
+                        )
                     })
                 }
             };
-            let rows = match found {
-                Ok(item) => item
-                    .into_iter()
-                    .filter(|item| matches_state(item, filters.state))
-                    .collect(),
-                Err(Error::NotFound) => Vec::new(),
+            let (item, viewer) = match found {
+                Ok(result) => result,
+                Err(Error::NotFound) => (None, None),
                 Err(error) => return Err(error),
             };
-            return Ok((rows, None));
+            let rows = item
+                .into_iter()
+                .filter(|item| matches_state(item, filters.state))
+                .collect();
+            return Ok(((rows, None), viewer));
         }
         let query = search_query(std::iter::once(repo), filters);
         self.list_issues(repo, &query, ISSUE_PAGE_SIZE, cursor)
             .await
+            .map(|page| (page, None))
     }
 }
 

@@ -23,7 +23,7 @@ const COMMITS: &str =
     pullRequest(number: $number) {
       commits(first: 50, after: $cursor) {
         pageInfo { endCursor hasNextPage }
-        nodes { commit { oid messageHeadline author { name user { login } } } }
+        nodes { commit { oid messageHeadline committedDate author { name user { login } } } }
       }
     }
   }
@@ -55,6 +55,7 @@ struct CommitNode {
 struct CommitDetail {
     oid: String,
     message_headline: String,
+    committed_date: String,
     author: Option<CommitAuthor>,
 }
 
@@ -113,6 +114,7 @@ impl Forge {
         ))
         .map_err(|_| Error::Invalid)?;
         Ok(PullRequestPanel {
+            permissions: Some(detail.permissions()?),
             snapshot,
             body: None,
             head_sha: head,
@@ -166,8 +168,16 @@ impl Forge {
                 panel.next_cursor = diff.next_cursor;
             }
             PullRequestPanelTab::Commits => {
-                (panel.commits, panel.next_cursor) =
-                    self.pull_request_commits(repo, number, cursor).await?;
+                let (commits, next) = self.pull_request_commits(repo, number, cursor).await?;
+                panel.commits = commits
+                    .into_iter()
+                    .map(|c| PullRequestPanelCommit {
+                        sha: c.sha,
+                        title: c.title,
+                        author: c.author,
+                    })
+                    .collect();
+                panel.next_cursor = next;
             }
             PullRequestPanelTab::Checks => {}
             PullRequestPanelTab::Reviews => {
@@ -221,12 +231,35 @@ impl Forge {
         Ok(panel)
     }
 
+    pub(in crate::forge) async fn review_commits(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+    ) -> Result<Vec<s1_protocol::review::ReviewCommit>, Error> {
+        let mut all = Vec::new();
+        let mut after = None;
+        for _ in 0..50 {
+            let (page, next) = self
+                .pull_request_commits(repo, number, after.as_deref())
+                .await?;
+            all.extend(page);
+            if next.is_none() {
+                return Ok(all);
+            }
+            if next == after {
+                return Err(Error::Invalid);
+            }
+            after = next;
+        }
+        Err(Error::Invalid)
+    }
+
     async fn pull_request_commits(
         &self,
         repo: &Repository,
         number: NonZeroU32,
         cursor: Option<&str>,
-    ) -> Result<(Vec<PullRequestPanelCommit>, Option<String>), Error> {
+    ) -> Result<(Vec<s1_protocol::review::ReviewCommit>, Option<String>), Error> {
         let answer: CommitsAnswer = self.graphql(&repo.host, Priority::Interactive, &GraphQlRequest {
             query: COMMITS, operation_name: "PullRequestCommits",
             variables: json!({"owner": repo.owner, "name": repo.name, "number": number, "cursor": cursor}),
@@ -240,7 +273,8 @@ impl Forge {
         let commits = commits
             .nodes
             .into_iter()
-            .map(|node| PullRequestPanelCommit {
+            .map(|node| s1_protocol::review::ReviewCommit {
+                committed_at: node.commit.committed_date,
                 sha: node.commit.oid,
                 title: node.commit.message_headline,
                 author: node
