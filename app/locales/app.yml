@@ -824,7 +824,7 @@ permission.auto:
 
 permission.autoHint:
   en: "The agent's automatic review approves routine actions and asks about risky ones"
-  zh-CN: "由 Agent 的自动审查放行常规操作，有风险的仍会问你"
+  zh-CN: "Agent 审查后放行常规操作，有风险先问你"
 
 permission.fullAccess:
   en: "Full access"
