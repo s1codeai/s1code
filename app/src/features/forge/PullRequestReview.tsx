@@ -11,6 +11,8 @@ import { Button } from "../../ui/Button";
 import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Popover } from "../../ui/Popover";
 import { Segmented } from "../../ui/Segmented";
+import { Sheet } from "../../ui/Sheet";
+import { isNarrow } from "../../ui/layout";
 import { Txt } from "../../ui/Txt";
 import { reviewConfirmation } from "./confirmation";
 import type { PullRequestDetailState } from "./PullRequestDetail";
@@ -338,45 +340,54 @@ function ReviewComposer(props: {
     : stale() || (props.verdict !== "comment" && !props.canReview)
       || (props.verdict !== "approve" && !draft().summary.trim() && !draft().lines.length));
   const submit = () => { if (!blocked()) props.submit(); };
-  return <View class="shrink-0 flex-row justify-end px-4 pb-3 pt-1">
-    <Popover open={props.open} onOpenChange={props.onOpen} placement="top" align="end" trigger={
-      <Button label={t("review.modeReview")} accessibilityLabel={t("review.button", { count: draft().lines.length })}
-        icon="chat" variant="solid" testID="pr-review-compose" trailing={
-          <View class="rounded-full border border-line-2 px-1.5"><Txt tabular size="small" tone="on-ink">{draft().lines.length}</Txt></View>
-        } />
-    }>
-      <If when={props.open}>
-        <View class="w-[290px] max-w-full gap-2 p-3" testID="pr-review-popover">
-          <Segmented<Mode> label={t("review.mode")} value={props.mode} onChange={props.onMode}
-            options={[{ value: "comment", label: t("review.comment") }, { value: "review", label: t("review.modeReview"), testID: "pr-review-mode" }]} />
-          <ReviewInput label={props.mode === "comment" ? t("review.leaveComment") : t("review.summary")}
-            value={props.mode === "comment" ? draft().comment : draft().summary} testID="pr-review-input"
-            disabled={props.busy} submit={submit} onEdit={(body) => {
-              updateReviewDraft(props.scope, (value) => props.mode === "comment" ? { ...value, comment: body } : { ...value, summary: body });
-            }} />
-          <If when={props.mode === "review"}>
-            <Segmented<Verdict> label={t("review.verdict")} value={props.verdict} onChange={props.onVerdict}
-              options={(props.canReview ? verdicts : ["comment"] as const).map((value) => ({ value, label: verdictLabels[value]() }))} />
-            <If when={stale()}><Txt tone="warning" size="small">{t("review.staleDraft")}</Txt></If>
-            <Each of={draft().lines} key={(line) => line.id}>
-              {(line) => <View class="flex-row items-center gap-2">
-                <Txt grow shrink size="small" lines={2}>{[line().path + ":" + line().line, line().body].join(" · ")}</Txt>
-                <Button label={t("review.removeDraft")} size="small" onPress={() => updateReviewDraft(props.scope,
-                  (value) => ({ ...value, lines: value.lines.filter(({ id }) => id !== line().id) }))} />
-              </View>}
-            </Each>
+  const trigger = (onPress?: () => void) =>
+    <Button label={t("review.modeReview")} accessibilityLabel={t("review.button", { count: draft().lines.length })}
+      icon="chat" variant="solid" testID="pr-review-compose" onPress={onPress} trailing={
+        <View class="rounded-full border border-line-2 px-1.5"><Txt tabular size="small" tone="on-ink">{draft().lines.length}</Txt></View>
+      } />;
+  const content = () =>
+    <If when={props.open}>
+      <View class="max-w-full gap-2 p-3" classList={{ "w-[290px]": !isNarrow() }} testID="pr-review-popover">
+        <Segmented<Mode> label={t("review.mode")} value={props.mode} onChange={props.onMode}
+          options={[{ value: "comment", label: t("review.comment") }, { value: "review", label: t("review.modeReview"), testID: "pr-review-mode" }]} />
+        <ReviewInput label={props.mode === "comment" ? t("review.leaveComment") : t("review.summary")}
+          value={props.mode === "comment" ? draft().comment : draft().summary} testID="pr-review-input"
+          disabled={props.busy} submit={submit} onEdit={(body) => {
+            updateReviewDraft(props.scope, (value) => props.mode === "comment" ? { ...value, comment: body } : { ...value, summary: body });
+          }} />
+        <If when={props.mode === "review"}>
+          <Segmented<Verdict> label={t("review.verdict")} value={props.verdict} onChange={props.onVerdict}
+            options={(props.canReview ? verdicts : ["comment"] as const).map((value) => ({ value, label: verdictLabels[value]() }))} />
+          <If when={stale()}><Txt tone="warning" size="small">{t("review.staleDraft")}</Txt></If>
+          <Each of={draft().lines} key={(line) => line.id}>
+            {(line) => <View class="flex-row items-center gap-2">
+              <Txt grow shrink size="small" lines={2}>{[line().path + ":" + line().line, line().body].join(" · ")}</Txt>
+              <Button label={t("review.removeDraft")} size="small" onPress={() => updateReviewDraft(props.scope,
+                (value) => ({ ...value, lines: value.lines.filter(({ id }) => id !== line().id) }))} />
+            </View>}
+          </Each>
+        </If>
+        <View class="flex-row flex-wrap justify-end gap-1">
+          <If when={props.mode === "comment" ? props.changeState : undefined}>
+            {(state) => <Button size="small" label={state() === "closed" ? t("review.closeWithComment") : t("review.reopenWithComment")}
+              disabled={blocked()} onPress={() => props.submitState(state())} />}
           </If>
-          <View class="flex-row flex-wrap justify-end gap-1">
-            <If when={props.mode === "comment" ? props.changeState : undefined}>
-              {(state) => <Button size="small" label={state() === "closed" ? t("review.closeWithComment") : t("review.reopenWithComment")}
-                disabled={blocked()} onPress={() => props.submitState(state())} />}
-            </If>
-            <Button size="small" variant="solid" label={props.mode === "comment" ? t("review.postComment") : t("review.submitReview")}
-              keys="mod+enter" testID="pr-review-submit" busy={props.busy} disabled={blocked()} onPress={submit} />
-          </View>
+          <Button size="small" variant="solid" label={props.mode === "comment" ? t("review.postComment") : t("review.submitReview")}
+            keys="mod+enter" testID="pr-review-submit" busy={props.busy} disabled={blocked()} onPress={submit} />
         </View>
-      </If>
-    </Popover>
+      </View>
+    </If>;
+  return <View class="shrink-0 flex-row justify-end px-4 pb-3 pt-1">
+    <If when={isNarrow()} else={
+      <Popover open={props.open} onOpenChange={props.onOpen} placement="top" align="end" trigger={trigger()}>
+        {content()}
+      </Popover>
+    }>
+      {trigger(() => props.onOpen(true))}
+      <Sheet open={props.open} label={t("review.modeReview")} onOpenChange={props.onOpen}>
+        {content()}
+      </Sheet>
+    </If>
   </View>;
 }
 

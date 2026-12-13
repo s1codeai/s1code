@@ -1,4 +1,5 @@
 import { t } from "nsh/i18n";
+import { tn } from "../../i18n/format";
 import type { ForgeEntryView, ForgeListOptions, ForgeRepositoryView } from "../../store/types";
 import { repositoryKey } from "./preferences";
 
@@ -27,6 +28,6 @@ export function listGroups(options: ForgeListOptions, rows: ForgeEntryView[], re
   return Array.from(groups, ([key, entries]) => {
     const host = entries[0]?.target.host ?? "";
     const count = repositories.filter((repo) => byTracker(repo) === key && !options.excludedProjects.includes(repositoryKey(repo))).length;
-    return { key, rows: entries, label: t("review.trackerGroup", { host, count }) };
+    return { key, rows: entries, label: tn("review.trackerGroup", count, { host }) };
   });
 }

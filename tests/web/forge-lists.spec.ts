@@ -249,7 +249,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await page.getByTestId("pr-action-deleteBranch").click();
   const confirmation = page.getByTestId("confirm-dialog");
   await expect(confirmation).toContainText("Delete this branch from example/repo?");
-  await confirmation.getByTestId("dialog-close").click();
+  await confirmation.getByTestId("confirm-cancel").click();
   await expect(confirmation).toHaveCount(0);
 });
 

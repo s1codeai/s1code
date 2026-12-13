@@ -87,7 +87,6 @@ export function PullRequestCode(props: CodeProps) {
   const whitespace = signal(false);
   const hideTests = signal(false);
   const showFiles = signal(false);
-  const narrow = signal(true);
   const scope = signal<string | null>(null);
   const commits = computed(() => (props.review.activityValue()?.commits ?? []).slice()
     .sort((a, b) => b.committedAt.localeCompare(a.committedAt)));
@@ -209,8 +208,7 @@ export function PullRequestCode(props: CodeProps) {
         testID="pr-file-viewed" onPress={() => toggleViewed(path)} />
     </View>
   </If>;
-  return <View class="min-h-0 min-w-0 flex-1" onKeyDown={modifiers} onKeyUp={modifiers}
-    onLayout={({ bounds }) => narrow.set(bounds.size.width < 480)}>
+  return <View class="@container min-h-0 min-w-0 flex-1" onKeyDown={modifiers} onKeyUp={modifiers}>
     <View class="shrink-0 flex-row flex-wrap items-center gap-1 border-b border-line-1 px-3 py-1">
       <If when={commits().length}>
         <Menu label={t("review.commitScope")} trigger={<MenuTrigger variant="control"
@@ -233,9 +231,9 @@ export function PullRequestCode(props: CodeProps) {
         })}</Txt>
       </If>
     </View>
-    <View class="min-h-0 min-w-0 flex-1" classList={{ "flex-row": !narrow() }}>
+    <View class="min-h-0 min-w-0 flex-1 @[480px]:flex-row">
       <If when={showFiles()}>
-        <DiffFileTree files={list()} leading narrow={narrow()} onPick={(path) => view()?.scrollToFile(path)}
+        <DiffFileTree files={list()} leading onPick={(path) => view()?.scrollToFile(path)}
           accessory={(file) => checkbox(file.path)} />
       </If>
       <If when={patch().startsWith("diff --git ")} else={

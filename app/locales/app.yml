@@ -9194,7 +9194,11 @@ review.others:
   en: "Others"
   zh-CN: "其他"
 
-review.trackerGroup:
+review.trackerGroup.one:
+  en: "GitHub · %{host} · %{count} project"
+  zh-CN: "GitHub · %{host} · %{count} 个项目"
+
+review.trackerGroup.other:
   en: "GitHub · %{host} · %{count} projects"
   zh-CN: "GitHub · %{host} · %{count} 个项目"
 
