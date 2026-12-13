@@ -12,6 +12,7 @@ import {
   untracked,
   View,
   type AnimatedValue,
+  type CanvasPaint,
   type JSX,
   type Motion,
   type MotionSpec,
@@ -145,7 +146,13 @@ export function Spinner(props: { tone?: Tone; size?: 14 | 16; label?: string; te
   );
 }
 
-export function ProgressRing(props: { percent?: number | null; testID?: string }) {
+export function ProgressRing(props: {
+  percent?: number | null;
+  testID?: string;
+  stroke?: CanvasPaint;
+  thickness?: number;
+  divisions?: number;
+}) {
   const top = -Math.PI / 2;
   const turn = Math.PI * 2;
   const waiting = () => props.percent == null;
@@ -163,16 +170,20 @@ export function ProgressRing(props: { percent?: number | null; testID?: string }
       draw={(cx, size) => {
         const x = size.width / 2;
         const y = size.height / 2;
-        const radius = Math.min(x, y) - 3;
+        const radius = Math.min(x, y) - (props.thickness ? props.thickness / 2 + 1 : 3);
         if (radius <= 0) return;
-        cx.lineWidth = 1.5;
+        cx.lineWidth = props.thickness ?? 1.5;
+        if (props.divisions) {
+          const step = turn * radius / props.divisions;
+          cx.setLineDash([step * 0.72, step * 0.28]);
+        }
         cx.strokeStyle = token("line-2");
         cx.beginPath();
-        cx.arc(x, y, radius, 0, turn);
+        cx.arc(x, y, radius, top, top + turn);
         cx.stroke();
         if (props.percent === 0) return;
-        cx.lineCap = "round";
-        cx.strokeStyle = token("focus");
+        if (!props.divisions) cx.lineCap = "round";
+        cx.strokeStyle = props.stroke ?? token("focus");
         cx.beginPath();
         if (waiting()) {
           cx.translate(x, y);

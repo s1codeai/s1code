@@ -8,6 +8,10 @@ export function providerChecking(agent: AgentView): boolean {
 export function providerPlan(agent: AgentView, compact = false): string {
   const health = agent.health;
   const type = health?.authType;
+  if (type === "opencodeGo" || type === "opencodeConsole") {
+    const product = type === "opencodeGo" ? t("usage.openCode.go") : t("usage.openCode.console");
+    return compact ? product : [product, health?.authLabel].filter(Boolean).join(" · ");
+  }
   if (type === "customEndpoint") return t("settings.provider.customEndpoint");
   if (type === "oauth-personal" && agent.kind === "agy") return t("settings.provider.googleAccount");
   if (type === "agent-platform") return t("settings.provider.googlePlatform");

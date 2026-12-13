@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { TurnView, UsageBucketView } from "../../store/types";
 import { selectedMachines, toggleUsageMachine } from "./machines";
-import { axisCost, cacheHitRate, chartSeries, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitRows, percent, periodTotal, resetsIn, shareOf, speedOf, summarize, totalTokens, trendStarts, trendTotals, usageRows } from "./usage";
+import { axisCost, cacheHitRate, chartSeries, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitGroups, limitRows, percent, periodTotal, resetsIn, shareOf, speedOf, summarize, totalTokens, trendStarts, trendTotals, usageRows, windowLabel } from "./usage";
 
 const turn = (outputTokens: number | null, streamMs: number | null): TurnView =>
   ({ turnId: "t", startedAt: 0, endedAt: 1, contextTokens: null, contextWindow: null, outputTokens, streamMs, checkpointFiles: null }) as TurnView;
@@ -49,6 +49,35 @@ test("each model group keeps its own session and weekly limits", () => {
   ] }, 10);
   expect(rows.map((row) => row.used)).toEqual([0, 20, 5, 30]);
   expect(resetsIn(27 * 3_600_000, 0)).toBe("Resets in 1d 3h");
+});
+
+test("quota labels use the reported durations and do not infer model entitlements", () => {
+  const groups = limitGroups({ updatedAt: 20, windows: [
+    { kind: "session", durationMinutes: 15, usedPercent: 10 },
+    { kind: "session", durationMinutes: 60, usedPercent: 15 },
+    { kind: "session", durationMinutes: 1440, usedPercent: 32 },
+    { kind: "session", usedPercent: 45 },
+    { kind: "monthly", usedPercent: 0 },
+    { kind: "monthly", scope: "credits", usedPercent: 80 },
+  ] }, 20);
+  expect(groups.map((group) => group.scope)).toEqual([null, "credits"]);
+  expect(groups.flatMap((group) => group.windows.map((row) => windowLabel(row))))
+    .toEqual(["15 min", "1h", "1d", "Session", "Monthly", "Monthly credits"]);
+  expect(limitGroups({ updatedAt: 20, plan: "plus", windows: [] }, 20)).toEqual([]);
+});
+
+test("Go windows and Console budgets keep their own scope and exhaustion state", () => {
+  const rows = limitRows({ updatedAt: 20, windows: [
+    { kind: "fiveHour", usedPercent: 15, scope: "Go" },
+    { kind: "weekly", usedPercent: 100, scope: "Go" },
+    { kind: "monthly", usedPercent: 12, scope: "Go" },
+    { kind: "budget", usedPercent: 100, budget: { id: "all", shared: true, mostUsed: false } },
+    { kind: "budget", scope: "Model A", usedPercent: 35, budget: { id: "a", shared: false, mostUsed: false } },
+  ] }, 20);
+  expect(rows.map((row) => windowLabel(row))).toEqual([
+    "Go · 5h", "Go · Weekly", "Go · Monthly", "Console budget · Shared · All spend", "Console budget · Personal · Model A",
+  ]);
+  expect(rows.map((row) => row.used)).toEqual([15, 100, 12, 100, 35]);
 });
 
 test("buckets sum per agent and per local day", () => {

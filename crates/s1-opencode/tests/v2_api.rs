@@ -10,7 +10,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use s1_opencode::http::Client;
-use s1_opencode::probe::fetch_models;
+use s1_opencode::probe::server_status;
 use s1_opencode::server::ManagedServer;
 use s1_opencode::{OpencodeProvider, session};
 use s1_protocol::event::{DeltaChannel, StopReason};
@@ -514,6 +514,21 @@ async fn probe_retries_activation_and_waits_for_two_equal_catalogs() {
         async move {
             let method = req.method().as_str().to_owned();
             let path = req.uri().path().to_owned();
+            if method == "GET" && path == "/api/experimental/usage/limits" {
+                return full_json(StatusCode::OK, json!({"location":{"directory":"/test"}, "data":{
+                    "workspace":{"id":"ws","name":"Test Workspace"},
+                    "go":{
+                        "rolling":{"percent":23,"limited":false,"resetsAt":1793491200000_i64},
+                        "weekly":{"percent":99,"limited":true,"resetsAt":1793491200000_i64},
+                        "monthly":{"percent":12,"limited":false,"resetsAt":1793491200000_i64}
+                    },
+                    "budgets":[
+                        {"id":"all","limit":20,"spent":15,"scope":"combined","per":"set","coverage":"all","models":[],"shared":true,"resetsAt":1793491200000_i64},
+                        {"id":"models","limit":10,"spent":12,"scope":"each","per":"model","coverage":"models","shared":false,"resetsAt":1793491200000_i64,
+                         "models":[{"providerID":"opencode","modelID":"a","name":"Model A","spent":12},{"providerID":"opencode","modelID":"b","name":"Model B","spent":2}]}
+                    ]
+                }}));
+            }
             if method == "GET" && path == "/api/model" {
                 let n = calls_c.fetch_add(1, Ordering::SeqCst);
                 if n == 0 {
@@ -545,8 +560,24 @@ async fn probe_retries_activation_and_waits_for_two_equal_catalogs() {
     .await;
 
     let client = Client::new(port, "Basic dGVzdA==".into());
-    let models = fetch_models(&client).await;
+    let server = ManagedServer::from_existing(client, "2.5.1".into());
+    let status = server_status(&server, &Env::new()).await;
+    server.shutdown().await;
     server_task.abort();
+    let models = status.models;
+    let limits = status
+        .limits
+        .expect("Go and Console report workspace limits");
+    assert_eq!(
+        limits
+            .windows
+            .iter()
+            .map(|w| w.used_percent)
+            .collect::<Vec<_>>(),
+        [23, 100, 12, 75, 100, 20]
+    );
+    assert_eq!(limits.windows[0].resets_at, Some(1793491200000));
+    assert_eq!(limits.windows[5].scope.as_deref(), Some("Model B"));
 
     assert_eq!(calls.load(Ordering::SeqCst), 4);
     assert_eq!(models.len(), 1);

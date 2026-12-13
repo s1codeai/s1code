@@ -1,12 +1,19 @@
 import { locale } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import type { AgentView, LimitWindowKind, LimitsView, TurnView, UsageBucketView, UsageDayView } from "../../store/types";
+import type { AgentView, LimitBudgetView, LimitWindowKind, LimitsView, TurnView, UsageBucketView, UsageDayView } from "../../store/types";
 import type { TrendSeries, UsageHue } from "../../ui/UsageCharts";
 
 export type Speed = { last: number; average: number; tokens: number; seconds: number };
 
-export type LimitRow = { kind: LimitWindowKind; scope: string | null; used: number | null; resetsAt: number | null };
+export type LimitRow = {
+  kind: LimitWindowKind;
+  durationMinutes?: number;
+  budget?: LimitBudgetView;
+  scope: string | null;
+  used: number | null;
+  resetsAt: number | null;
+};
 
 export type UsageTotals = {
   turns: number;
@@ -136,29 +143,60 @@ export function speedOf(turns: TurnView[]): Speed | null {
   return { last: (last.outputTokens ?? 0) / lastSeconds, average: tokens / seconds, tokens: last.outputTokens ?? 0, seconds: lastSeconds };
 }
 
-export function limitRows(limits: LimitsView | null | undefined, now: number): LimitRow[] {
-  const rows = (limits?.windows ?? []).map((window) => {
+export function limitGroups(limits: LimitsView | null | undefined, now: number) {
+  const rows: LimitRow[] = (limits?.windows ?? []).map((window) => {
     const expired = window.resetsAt != null && window.resetsAt <= now;
-    return { kind: window.kind, scope: window.scope ?? null, used: expired ? null : window.usedPercent, resetsAt: expired ? null : window.resetsAt ?? null };
+    return {
+      kind: window.kind,
+      ...(window.durationMinutes != null ? { durationMinutes: window.durationMinutes } : {}),
+      ...(window.budget ? { budget: window.budget } : {}),
+      scope: window.scope ?? null,
+      used: expired ? null : window.usedPercent,
+      resetsAt: expired ? null : window.resetsAt ?? null,
+    };
   });
-  return [...groupBy(rows, (row) => row.scope).values()].flat();
+  return [...groupBy(rows, (row) => row.scope)].map(([scope, windows]) => ({ scope, windows }));
 }
 
-const windowLabels: Record<LimitWindowKind, () => string> = {
-  fiveHour: () => t("usage.window.fiveHour"),
+export function limitRows(limits: LimitsView | null | undefined, now: number): LimitRow[] {
+  return limitGroups(limits, now).flatMap((group) => group.windows);
+}
+
+function sessionLabel(minutes?: number) {
+  if (!minutes) return t("usage.window.session");
+  if (minutes % 1440 === 0) return t("usage.window.days", { n: minutes / 1440 });
+  if (minutes % 60 === 0) return t("usage.window.hours", { n: minutes / 60 });
+  return t("usage.window.minutes", { n: minutes });
+}
+
+const windowLabels: Record<LimitWindowKind, (row: LimitRow, short: boolean) => string> = {
+  session: (row) => sessionLabel(row.durationMinutes),
+  fiveHour: (_, short) => short ? t("usage.window.shortFiveHour") : t("usage.window.fiveHour"),
   weekly: () => t("usage.window.week"),
-  monthly: () => t("usage.window.monthly"),
+  monthly: (row) => row.scope === "credits" ? t("usage.window.credit") : t("usage.window.monthly"),
+  budget: (row, short) => {
+    if (!row.budget) return t("usage.budget.title");
+    const kind = row.budget.shared ? t("usage.budget.shared") : t("usage.budget.individual");
+    if (short) return kind;
+    return [t("usage.budget.title"), kind, row.budget.mostUsed && t("usage.budget.mostUsed")].filter(Boolean).join(" · ");
+  },
 };
 
+export function windowScope(scope: string | null): string {
+  if (scope === "Gemini Models") return t("usage.scope.gemini");
+  if (scope === "Claude and GPT models") return t("usage.scope.claudeGpt");
+  return scope && scope !== "credits" ? scope : "";
+}
+
+export function windowPeriod(row: LimitRow, short: boolean): string {
+  return windowLabels[row.kind](row, short);
+}
+
 export function windowLabel(row: LimitRow, compact = false): string {
-  if (compact && row.kind === "fiveHour") return t("usage.window.shortFiveHour");
   if (compact && row.kind === "weekly") return t("usage.window.weekly");
-  if (row.kind === "monthly" && row.scope === "credits") return t("usage.window.credit");
-  const label = row.scope && row.kind === "fiveHour" ? t("usage.window.shortFiveHour") : windowLabels[row.kind]();
-  let scope = row.scope;
-  if (scope === "Gemini Models") scope = t("usage.scope.gemini");
-  if (scope === "Claude and GPT models") scope = t("usage.scope.claudeGpt");
-  return [scope, label].filter(Boolean).join(" · ");
+  const period = windowPeriod(row, compact || (row.kind === "fiveHour" && !!row.scope));
+  if (row.kind === "budget") return [period, row.scope ?? t("usage.budget.all")].join(" · ");
+  return [windowScope(row.scope), period].filter(Boolean).join(" · ");
 }
 
 export function resetsIn(at: number, now: number): string {

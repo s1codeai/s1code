@@ -736,14 +736,16 @@ mod tests {
         let calls = Calls::default();
         let launcher = Launcher::new(AgentRegistry::builtin(), env())
             .with_provider(AgentKind::Codex, status("1", true, &calls))
+            .with_provider(AgentKind::Opencode, status("2", true, &calls))
             .with_provider(AgentKind::Pi, status("1", true, &calls));
         let first = launcher.refresh_limits(false);
         launcher.refresh_limits(true).await;
         first.await;
         launcher.refresh_limits(false).await;
         launcher.refresh_limits(true).await;
-        let programs: Vec<_> = calls.locked().iter().map(|call| call.0.clone()).collect();
-        assert_eq!(programs, ["codex", "codex"]);
+        let mut programs: Vec<_> = calls.locked().iter().map(|call| call.0.clone()).collect();
+        programs.sort();
+        assert_eq!(programs, ["codex", "codex", "opencode", "opencode"]);
     }
 
     #[tokio::test]

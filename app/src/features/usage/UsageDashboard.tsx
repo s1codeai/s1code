@@ -76,38 +76,41 @@ function Cell(props: { width: keyof typeof cellWidths; children: JSX.Element }) 
   return <View class={cellWidths[props.width]}>{props.children}</View>;
 }
 
-function LimitsCard(props: { compact?: boolean; agent: AgentView; machine?: EnvironmentView; now: number }) {
-  const plan = () => providerPlan(props.agent, props.compact && isWide());
+export function LimitsCard(props: { compact?: boolean; agent: AgentView; machine?: EnvironmentView; now: number }) {
+  const plan = () => providerPlan(props.agent, props.compact);
   const updated = () => props.agent.limits?.updatedAt;
-  const available = () => Boolean(props.agent.limits?.windows.length);
+  const count = () => props.agent.limits?.windows.length ?? 0;
   const status = () => {
     const agent = props.agent;
     if (agent.probePending) return t("usage.loading");
     if (agent.health?.authStatus === "unauthenticated") return t("settings.provider.unauthenticated");
+    if (agent.kind === "opencode" && agent.limits) {
+      return agent.health?.authType === "opencodeConsole" ? t("usage.limits.noBudget") : t("usage.limits.noWorkspace");
+    }
     if (["apiKey", "bedrock", "amazonBedrock", "gcp", "vertex", "foundry", "customEndpoint", "gemini-api-key", "agent-platform"].includes(agent.health?.authType ?? "")) return t("usage.limits.unsupported");
     return t("usage.limits.unavailable");
   };
   const id = () => props.machine ? `${props.machine.envId}-${props.agent.agentId}` : props.agent.agentId;
   const identity = () => (
-    <View class="min-w-0 flex-row items-center gap-2.5" classList={{ "w-[146px]": !!props.compact && isWide() }}>
-      <AgentLogo kind={props.agent.kind} size={18} />
-      <View class="min-w-0 flex-1">
-        <View classList={{ "flex-row items-baseline gap-2.5": isWide() && !props.compact }}>
-          <Txt size="title" weight="semibold" shrink lines={1}>{props.agent.name}</Txt>
-          <If when={plan()}>{(name) => <Txt shrink size="small" tone="3" lines={props.compact ? 2 : 1}>{name()}</Txt>}</If>
-        </View>
-        <If when={props.machine}>
-          {(env) => <Txt size="small" tone="3" lines={1}>{environmentName(env())}</Txt>}
+    <View class="min-w-0 gap-0.5" classList={{ "items-center": props.compact }}>
+      <View class="flex-row items-center gap-2">
+        <AgentLogo kind={props.agent.kind} size={16} />
+        <Txt size="title" weight="semibold" shrink lines={1}>{props.agent.name}</Txt>
+        <If when={!props.compact && isWide() && plan()}>
+          {(name) => <Txt size="small" tone="3" shrink lines={1}>{name()}</Txt>}
         </If>
       </View>
-      <If when={updated() && (!props.compact || !isWide())}>
-        <Txt size="kbd" tone="3" tabular lines={1}>{checkedLabel(updated() ?? 0, props.now)}</Txt>
+      <If when={(props.compact || !isWide()) && plan()}>
+        {(name) => <Txt size="small" tone="3" lines={1}>{name()}</Txt>}
+      </If>
+      <If when={props.machine}>
+        {(env) => <Txt size="small" tone="3" lines={1}>{environmentName(env())}</Txt>}
       </If>
     </View>
   );
   const body = () => (
-    <View class="gap-1.5" classList={{ "min-w-0 flex-1": !!props.compact && isWide() }}>
-      <If when={available()} else={<Txt size="small" tone="3">{status()}</Txt>}>
+    <View class="gap-1.5">
+      <If when={count() > 0} else={<Txt size="small" tone="3">{status()}</Txt>}>
         <If when={(props.agent.checkedAt ?? 0) - (updated() ?? 0) > 30_000}>
           <Txt size="small" tone="warning">{t("usage.limits.cached")}</Txt>
         </If>
@@ -119,13 +122,21 @@ function LimitsCard(props: { compact?: boolean; agent: AgentView; machine?: Envi
     <If when={props.compact} else={
       <SettingCard raised testID={`usage-limits-${id()}`}>
         <SettingBlock>
-          <View class="gap-3 px-1 py-1">{identity()}{body()}</View>
+          <View class="gap-3 px-1 py-1">
+            <View class="flex-row items-center justify-between gap-2">
+              <View class="min-w-0 flex-1">{identity()}</View>
+              <If when={updated()}>{(at) => <Txt size="kbd" tone="3" tabular>{checkedLabel(at(), props.now)}</Txt>}</If>
+            </View>
+            {body()}
+          </View>
         </SettingBlock>
       </SettingCard>
     }>
-      <SettingBlock testID={`usage-summary-limits-${id()}`}>
-        <View class="gap-3 px-1 py-0.5" classList={{ "flex-row items-center": isWide() }}>{identity()}{body()}</View>
-      </SettingBlock>
+      <View testID={`usage-summary-limits-${id()}`} class="gap-3 border-l border-t border-line-1 px-2 py-3.5"
+        style={{ flexGrow: Math.max(1, count()), flexBasis: count() ? Math.max(142, Math.min(4, count()) * 60 + 18) : 232 }}>
+        {identity()}
+        {body()}
+      </View>
     </If>
   );
 }
@@ -287,7 +298,8 @@ export function UsageDashboard(props: {
   const agents = computed(() => props.machines.flatMap((env) => agentsIn(env.envId).map((agent) => ({ env, agent }))));
   const catalog = computed(() => agents().map((row) => row.agent));
   const limited = () => agents().filter(({ env, agent }) => env.connection === "online" && agent.enabled && agent.kind !== "fake"
-    && (agent.limits?.windows.length || (agent.health?.installed && ["claude", "codex", "agy"].includes(agent.kind))));
+    && (agent.limits?.windows.length || (props.tab === "limits" && agent.health?.installed
+      && ["claude", "codex", "agy", "opencode"].includes(agent.kind))));
   const offline = () => props.machines.filter((env) => env.connection !== "online");
   const limitsStatus = () => {
     if (!props.machines.length) return t("usage.machine.select");
@@ -394,7 +406,7 @@ export function UsageDashboard(props: {
         trailing={<Button size="small" label={t("usage.summary.allLimits")} trailing={<Icon name="chevron-right" size={12} tone="3" />}
           onPress={() => props.onTab("limits")} testID="usage-view-limits" />}>
         <If when={!limited().length}><SettingRow title={limitsStatus()} /></If>
-        {limitRows(true)}
+        <View class="-ml-px flex-row flex-wrap">{limitRows(true)}</View>
       </SettingGroup>
     </>
   );

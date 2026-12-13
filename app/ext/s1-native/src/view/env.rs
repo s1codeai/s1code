@@ -418,14 +418,25 @@ pub struct ProviderHealthView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LimitBudgetView {
+    pub id: String,
+    pub shared: bool,
+    pub most_used: bool,
+}
+
+view_from!(s1_protocol::model::LimitBudget => LimitBudgetView { id, shared, most_used });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct LimitWindowView {
     pub kind: LimitWindowKind,
+    pub duration_minutes: Option<u32>,
+    pub budget: Option<LimitBudgetView>,
     pub scope: Option<String>,
     pub used_percent: f64,
     pub resets_at: Option<f64>,
 }
 
-view_from!(LimitWindow => LimitWindowView { kind, scope, used_percent, resets_at });
+view_from!(LimitWindow => LimitWindowView { kind, duration_minutes, budget, scope, used_percent, resets_at });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct LimitsView {

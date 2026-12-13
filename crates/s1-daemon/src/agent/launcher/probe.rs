@@ -174,7 +174,7 @@ impl Launcher {
                 if let Some(fresh) = limits_only
                     && (!matches!(
                         spec.kind,
-                        AgentKind::Claude | AgentKind::Codex | AgentKind::Agy
+                        AgentKind::Claude | AgentKind::Codex | AgentKind::Agy | AgentKind::Opencode
                     ) || cache.pending.contains_key(&spec.id)
                         || (!fresh && previous.is_some_and(|p| now_ms() - p.checked_at < 60_000)))
                 {

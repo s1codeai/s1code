@@ -528,9 +528,11 @@ mirror!(
 
 mirror!(
     LimitWindowKind = model::LimitWindowKind {
+        Session,
         FiveHour,
         Weekly,
-        Monthly
+        Monthly,
+        Budget
     }
 );
 

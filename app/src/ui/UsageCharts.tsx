@@ -1,9 +1,9 @@
-import { computed, Scroll, signal, token, View, type ScrollRef } from "nsh";
+import { computed, reduceMotion, Scroll, signal, token, View, type ScrollRef } from "nsh";
 import { Bar, Cell, Grid, Plot, PlotAxis } from "nsh/base/plot";
 import { Txt } from "./Txt";
 import { hoverWidth, isWide } from "./layout";
 import { focusRing, hintSurface } from "./styles";
-import { glide } from "./motion";
+import { animatedValue, glide, ProgressRing } from "./motion";
 
 const agentColors = {
   claude: "usage-agent-claude",
@@ -33,6 +33,24 @@ function opacity(tint: number | undefined): number {
 
 export function UsageDot(props: UsagePaint) {
   return <View class="size-2 shrink-0 rounded-full" style={{ backgroundColor: token(agentColors[props.hue]), opacity: opacity(props.tint) }} />;
+}
+
+export function UsageDial(props: {
+  hue: UsageHue;
+  remaining: number | null;
+  text: string;
+  tone?: "warning" | "destructive";
+}) {
+  const hovered = signal(false);
+  const scale = animatedValue(() => hovered() && !reduceMotion() ? 1.08 : 1, undefined, "lively");
+  return (
+    <View class="relative size-[54px] shrink-0 items-center justify-center" style={{ scale }}
+      onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}>
+      <ProgressRing percent={props.remaining ?? 0} stroke={token(props.tone ?? agentColors[props.hue])}
+        thickness={5} divisions={32} />
+      <Txt size="small" weight="semibold" tone={props.tone ?? "1"} tabular>{props.text}</Txt>
+    </View>
+  );
 }
 
 const divisions = Array.from({ length: 19 }, (_, i) => (i + 1) * 5);

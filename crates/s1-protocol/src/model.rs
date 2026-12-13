@@ -576,15 +576,28 @@ pub struct AgentInfo {
 string_enum! {
     #[derive(PartialOrd, Ord)]
     pub enum LimitWindowKind {
+        Session => "session",
         FiveHour => "five_hour",
         Weekly => "weekly",
         Monthly => "monthly",
+        Budget => "budget",
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitBudget {
+    pub id: String,
+    pub shared: bool,
+    pub most_used: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LimitWindow {
     pub kind: LimitWindowKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<LimitBudget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
     pub used_percent: u8,
@@ -605,6 +618,8 @@ impl LimitWindow {
     pub fn new(kind: LimitWindowKind, used_percent: f64, reset_epoch: Option<i64>) -> Self {
         Self {
             kind,
+            duration_minutes: None,
+            budget: None,
             scope: None,
             used_percent: used_percent.round().clamp(0.0, 100.0) as u8,
             resets_at: reset_epoch
@@ -631,11 +646,12 @@ impl UsageLimits {
 
     pub fn merge(&mut self, incoming: UsageLimits) {
         for window in incoming.windows {
-            match self
-                .windows
-                .iter_mut()
-                .find(|w| w.kind == window.kind && w.scope == window.scope)
-            {
+            match self.windows.iter_mut().find(|w| {
+                w.kind == window.kind
+                    && w.scope == window.scope
+                    && w.duration_minutes == window.duration_minutes
+                    && w.budget.as_ref().map(|b| &b.id) == window.budget.as_ref().map(|b| &b.id)
+            }) {
                 Some(existing) => *existing = window,
                 None => self.windows.push(window),
             }
@@ -814,12 +830,16 @@ mod tests {
             windows: vec![
                 LimitWindow {
                     kind: LimitWindowKind::Weekly,
+                    duration_minutes: None,
+                    budget: None,
                     scope: None,
                     used_percent: 40,
                     resets_at: Some(9),
                 },
                 LimitWindow {
                     kind: LimitWindowKind::FiveHour,
+                    duration_minutes: None,
+                    budget: None,
                     scope: None,
                     used_percent: 10,
                     resets_at: None,
@@ -831,6 +851,8 @@ mod tests {
             plan: None,
             windows: vec![LimitWindow {
                 kind: LimitWindowKind::Weekly,
+                duration_minutes: None,
+                budget: None,
                 scope: None,
                 used_percent: 93,
                 resets_at: Some(10),

@@ -2388,6 +2388,22 @@ usage.tokensPerSecond:
   en: "%{rate} tok/s"
   zh-CN: "%{rate} tok/s"
 
+usage.window.session:
+  en: "Session"
+  zh-CN: "会话"
+
+usage.window.minutes:
+  en: "%{n} min"
+  zh-CN: "%{n} 分钟"
+
+usage.window.hours:
+  en: "%{n}h"
+  zh-CN: "%{n} 小时"
+
+usage.window.days:
+  en: "%{n}d"
+  zh-CN: "%{n} 天"
+
 usage.window.shortFiveHour:
   en: "5h"
   zh-CN: "5 小时"
@@ -9271,3 +9287,39 @@ usage.summary.calendar:
 usage.summary.history:
   en: "53 weeks · %{usage}"
   zh-CN: "53 周合计 · %{usage}"
+
+usage.budget.title:
+  en: "Console budget"
+  zh-CN: "Console 预算"
+
+usage.budget.shared:
+  en: "Shared"
+  zh-CN: "共享"
+
+usage.budget.individual:
+  en: "Personal"
+  zh-CN: "个人"
+
+usage.budget.mostUsed:
+  en: "Most used model"
+  zh-CN: "用量最高的模型"
+
+usage.budget.all:
+  en: "All spend"
+  zh-CN: "全部支出"
+
+usage.limits.noBudget:
+  en: "This workspace has no Go allowance or Console spending limit."
+  zh-CN: "当前工作区没有 Go 额度，也未设置 Console 消费上限。"
+
+usage.limits.noWorkspace:
+  en: "Connect a Console workspace to see OpenCode limits."
+  zh-CN: "连接 Console 工作区后可查看 OpenCode 额度。"
+
+usage.openCode.go:
+  en: "OpenCode Go"
+  zh-CN: "OpenCode Go"
+
+usage.openCode.console:
+  en: "OpenCode Console"
+  zh-CN: "OpenCode Console"

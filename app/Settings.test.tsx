@@ -356,3 +356,26 @@ test("the registry confirms installation and opens an installed ACP provider", a
   await app.press("id:confirm-accept");
   await app.waitFor("id:provider-row-acp_cline", { state: "gone" });
 });
+
+test("quota dials follow each snapshot when a plan changes", async () => {
+  const app = await open("./visual/UsageLimitsFixture.tsx", { width: 390, height: 460, reducedMotion: true, platform: "web" });
+  await app.waitFor("text:Fable");
+  expect(app.texts()).toContain("98%");
+  await app.press("id:change-allowance");
+  await app.waitFor("text:5h");
+  expect(app.texts()).toContain("0%");
+  expect(app.texts()).toContain("65%");
+  expect(app.texts()).not.toContain("Fable");
+  await app.press("id:change-allowance");
+  await app.waitFor("text:85%");
+  expect(app.texts()).not.toContain("5h");
+  await app.press("id:change-allowance");
+  await app.waitFor("text:—");
+  expect(app.texts()).not.toContain("0%");
+  await app.press("id:change-allowance");
+  await app.waitFor("text:No limits reported. Refresh or check the provider’s sign-in status.");
+  expect(app.texts()).not.toContain("Weekly");
+  await app.press("id:change-allowance");
+  await app.waitFor("text:Fable");
+  expect(missingKeys(app.texts())).toEqual([]);
+});

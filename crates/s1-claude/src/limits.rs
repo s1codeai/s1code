@@ -143,18 +143,24 @@ mod tests {
             vec![
                 LimitWindow {
                     kind: LimitWindowKind::FiveHour,
+                    duration_minutes: None,
+                    budget: None,
                     scope: None,
                     used_percent: 34,
                     resets_at: Some(1_796_400_000_000)
                 },
                 LimitWindow {
                     kind: LimitWindowKind::Weekly,
+                    duration_minutes: None,
+                    budget: None,
                     scope: None,
                     used_percent: 93,
                     resets_at: Some(1_796_490_000_000)
                 },
                 LimitWindow {
                     kind: LimitWindowKind::Weekly,
+                    duration_minutes: None,
+                    budget: None,
                     scope: Some("Opus".into()),
                     used_percent: 50,
                     resets_at: None
