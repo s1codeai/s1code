@@ -2,7 +2,7 @@ import { SidebarUpdate } from "../updates/SidebarUpdate";
 import { cleanup, effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, environmentOf, isOnline, LOCAL, source, threadKey } from "../../store/session";
-import { currentThread, currentThreadId } from "../../store/selection";
+import { currentThread, currentThreadId, forgePage } from "../../store/selection";
 import { storageSize } from "../../i18n/format";
 import { worktreeDiskPressures } from "../../store/worktrees";
 import { environmentName } from "../../shared/names";
@@ -12,12 +12,13 @@ import { ListItem } from "../../ui/ListItem";
 import { Tip } from "../../ui/Tip";
 import { openSearch } from "../search/SearchPalette";
 import { SidebarHeader } from "../shell/Chrome";
+import { openForgePage } from "../shell/navigation";
 import { openWorktreeSettings } from "../environments/target";
 import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { newChat } from "./actions";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
-import { markSeen, passesFilter } from "./view";
+import { hiddenNavigationEntries, markSeen, passesFilter } from "./view";
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
 import { glide, retain } from "../../ui/motion";
 import { ChatsSection, WorkspaceSection } from "./WorkspaceSection";
@@ -62,7 +63,7 @@ export function Sidebar() {
           testID="nav-new"
           icon="new-chat"
           label={t("nav.newChat")}
-          selected={currentThreadId() === null}
+          selected={!forgePage() && currentThreadId() === null}
           disabled={source() === "pending"}
           hint={<Kbd keys={shortcuts.newChat} />}
           onPress={() => newChat()}
@@ -77,6 +78,10 @@ export function Sidebar() {
             openSearch();
           }}
         />
+        <If when={!hiddenNavigationEntries().includes("review")}>
+          <ListItem testID="nav-review" icon="check-circle" label={t("nav.review")}
+            selected={forgePage() !== null} onPress={() => openForgePage(forgePage() ?? "pullRequests")} />
+        </If>
       </View>
       <Each of={worktreeDiskPressures().filter(({ envId }) => isOnline(envId))} key={({ envId }) => envId}>
         {(entry) => <ListItem testID={entry().envId === LOCAL ? "sidebar-low-disk" : `sidebar-low-disk-${entry().envId}`} icon="alert-circle"

@@ -21,6 +21,11 @@ export function current(history: History): Place | null {
 export function push(history: History, place: Place): History {
   const now = current(history);
   if (now && samePlace(now, place)) return history;
+  if (now?.kind === "forge" && place.kind === "forge") {
+    const entries = [...history.entries];
+    entries[history.index] = place;
+    return { ...history, entries };
+  }
   const entries = [...history.entries.slice(0, history.index + 1), place].slice(-limit);
   return { entries, index: entries.length - 1 };
 }

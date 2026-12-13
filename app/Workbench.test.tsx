@@ -62,11 +62,22 @@ for (const [kind, command, field] of [
     await app.setViewport(270, 820);
     await app.press("id:forge-filters");
     await app.waitFor("id:forge-state");
-    await app.scroll("id:forge-state", 350);
+    if (app.layout(`id:${field}`)?.clipped) await app.scroll("id:forge-state", 350);
     await app.waitFor(`id:${field}`);
     expect(app.layout(`id:${field}`)!.y).toBeGreaterThan(app.layout(`text:${kind === "issues" ? "Assignees" : "Author"}`)!.y + 12);
   });
 }
+
+test("the Review header fits both segments on a narrow screen", async () => {
+  const app = await open("./App.tsx", { ...wide, reducedMotion: true, platform: "web", storage: { locale: "en" } });
+  await app.waitFor("id:nav-review", { timeout: 10000 });
+  await app.press("id:nav-review");
+  await app.setViewport(270, 820);
+  await app.waitFor("id:review-issues");
+  expect(app.layout("id:review-issues")?.clipped).toBe(false);
+  await app.press("id:review-issues");
+  await app.waitFor("id:forge-page-issues");
+});
 
 test("the commit card grows downward and omits a subject-only message", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "web", storage: { locale: "en" } });

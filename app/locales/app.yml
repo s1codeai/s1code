@@ -7534,12 +7534,12 @@ settings.sourceControl.loginHint:
   zh-CN: "运行 gh auth login 登录 GitHub CLI"
 
 pr.watch:
-  en: "Watch checks and reviews"
-  zh-CN: "监听检查和评审"
+  en: "Watch for changes"
+  zh-CN: "监听变更"
 
 pr.stopWatch:
-  en: "Stop watching this PR"
-  zh-CN: "停止监听此拉取请求"
+  en: "Stop watching"
+  zh-CN: "停止监听"
 
 pr.checksIncomplete:
   en: "Some check results are missing"
@@ -7569,10 +7569,6 @@ pr.placeholderCheck:
   en: "Not reported yet"
   zh-CN: "尚未上报"
 
-pr.confirmReady:
-  en: "Confirm ready"
-  zh-CN: "确认就绪"
-
 pr.targetChanged:
   en: "PR changed. Review the latest details."
   zh-CN: "拉取请求已变化，请重新核对。"
@@ -7584,10 +7580,6 @@ pr.queued:
 pr.verifyOutcome:
   en: "Result unknown. Refresh to verify before retrying."
   zh-CN: "结果待核实，重试前请刷新。"
-
-pr.readOnly:
-  en: "Read-only access"
-  zh-CN: "只读"
 
 pr.confirmTarget:
   en: "%{method} · %{sha} into %{base}"
@@ -7680,10 +7672,6 @@ pr.description:
   en: "Description"
   zh-CN: "描述"
 
-pr.changes:
-  en: "Changes"
-  zh-CN: "改动"
-
 pr.commits:
   en: "Commits"
   zh-CN: "提交"
@@ -7695,10 +7683,6 @@ pr.checks:
 pr.reviews:
   en: "Reviews"
   zh-CN: "评审"
-
-pr.addToChat:
-  en: "Add to chat"
-  zh-CN: "加入对话"
 
 pr.copyLink:
   en: "Copy PR link"
@@ -7715,10 +7699,6 @@ pr.options:
 pr.branches:
   en: "%{head} into %{base}"
   zh-CN: "%{head} 合入 %{base}"
-
-pr.markReady:
-  en: "Mark ready"
-  zh-CN: "标记就绪"
 
 pr.merge:
   en: "Merge"
@@ -7803,10 +7783,6 @@ pr.resolveConflicts:
 pr.conflicts:
   en: "Merge conflicts"
   zh-CN: "存在合并冲突"
-
-pr.fixChecks:
-  en: "Fix checks"
-  zh-CN: "修复检查"
 
 pr.resolvePrompt:
   en: "Resolve the merge conflicts for %{url} in this checkout. Explain what changed and run the relevant tests."
@@ -8075,10 +8051,6 @@ issue.mentioned:
   en: "Mentions this issue"
   zh-CN: "提及此议题"
 
-issue.comments:
-  en: "Comments"
-  zh-CN: "评论"
-
 issue.commentsTruncated:
   en: "Open on GitHub to view the full conversation."
   zh-CN: "在 GitHub 上打开以查看完整讨论。"
@@ -8133,8 +8105,8 @@ forge.viewAllIssues:
   zh-CN: "查看全部议题"
 
 forge.searchPullRequests:
-  en: "Search pull requests, or label:bug"
-  zh-CN: "搜索拉取请求，或输入 label:bug"
+  en: "Search or paste a PR link"
+  zh-CN: "搜索或粘贴拉取请求链接"
 
 forge.searchIssues:
   en: "Search issues"
@@ -8402,10 +8374,6 @@ forge.emptyIssuesDetail:
 forge.checkSummary:
   en: "Checks · %{state}"
   zh-CN: "检查 · %{state}"
-
-forge.openThread:
-  en: "Open %{title}"
-  zh-CN: "打开 %{title}"
 
 forge.startThread:
   en: "Start thread"
@@ -9111,3 +9079,115 @@ failure.stopUnsupported:
 failure.unsupported:
   en: "Not available here"
   zh-CN: "当前不支持此操作"
+
+nav.review:
+  en: "Review"
+  zh-CN: "审阅"
+
+settings.navigationEntries:
+  en: "Navigation entries"
+  zh-CN: "导航入口"
+
+settings.navigationEntriesHint:
+  en: "Choose which optional links appear in the sidebar on this device."
+  zh-CN: "选择在此设备的侧栏中显示哪些可选入口。"
+
+settings.navigationEntriesCount:
+  en: "%{count} of 1 on"
+  zh-CN: "已开启 %{count} / 1"
+
+forge.checkout:
+  en: "Check out"
+  zh-CN: "检出"
+
+forge.linkedThreads:
+  en: "Linked chats · %{count}"
+  zh-CN: "关联对话 · %{count}"
+
+forge.linkToCurrentThread:
+  en: "Link to this chat"
+  zh-CN: "关联到当前对话"
+
+forge.moveTabLeft:
+  en: "Move tab left"
+  zh-CN: "向左移动标签"
+
+forge.moveTabRight:
+  en: "Move tab right"
+  zh-CN: "向右移动标签"
+
+pr.summary:
+  en: "Summary"
+  zh-CN: "摘要"
+
+pr.timeline:
+  en: "Timeline"
+  zh-CN: "时间线"
+
+pr.code:
+  en: "Code"
+  zh-CN: "代码"
+
+pr.readyForReview:
+  en: "Ready for review"
+  zh-CN: "准备好接受评审"
+
+pr.mergeNow:
+  en: "Merge now"
+  zh-CN: "立即合并"
+
+pr.askQuestion:
+  en: "Ask a question"
+  zh-CN: "提问"
+
+pr.explain:
+  en: "Explain this PR"
+  zh-CN: "讲解此拉取请求"
+
+pr.explainPrompt:
+  en: "Walk me through this pull request and highlight what I should review closely. %{url}"
+  zh-CN: "请讲解这个拉取请求，并指出需要仔细评审的部分。%{url}"
+
+pr.fixFindings:
+  en: "Fix findings"
+  zh-CN: "修复评审发现的问题"
+
+pr.newCommits:
+  en: "New commits were pushed. Your previous review target was %{sha}."
+  zh-CN: "有新提交。此前审阅的是 %{sha}。"
+
+pr.loadNewCommits:
+  en: "Load new commits"
+  zh-CN: "加载新提交"
+
+pr.watching:
+  en: "Watching"
+  zh-CN: "正在监听"
+
+pr.linkedToThread:
+  en: "Linked to this chat"
+  zh-CN: "已关联到此对话"
+
+pr.syncedAt:
+  en: "synced %{time} ago"
+  zh-CN: "%{time}前同步"
+
+pr.syncedJustNow:
+  en: "synced just now"
+  zh-CN: "刚刚同步"
+
+issue.activity:
+  en: "Activity"
+  zh-CN: "活动"
+
+issue.noActivity:
+  en: "No activity yet"
+  zh-CN: "暂无活动"
+
+forge.crumb:
+  en: "%{repository} / %{key}"
+  zh-CN: "%{repository} / %{key}"
+
+pr.branchComparison:
+  en: "%{base} ← %{head}"
+  zh-CN: "%{base} ← %{head}"

@@ -1,8 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
 const copy = {
-  en: { action: "Fix checks", status: "Checks · Failed", prompt: "Investigate and fix the failing checks" },
-  "zh-CN": { action: "修复检查", status: "检查 · 未通过", prompt: "排查并修复" },
+  en: { status: "Checks · Failed", prompt: "Investigate and fix the failing checks" },
+  "zh-CN": { status: "检查 · 未通过", prompt: "排查并修复" },
 };
 
 for (const locale of ["en", "zh-CN"] as const) {
@@ -26,9 +26,8 @@ for (const locale of ["en", "zh-CN"] as const) {
     await app.waitFor("id:pr-panel >> text:build");
     await app.waitFor("id:details-links", { state: "gone" });
     expect(app.shows("id:pr-merge")).toBe(false);
-    await app.waitFor(`id:pr-fix >> text:${copy[locale].action}`);
-    await app.waitUntil(() => app.enabled("id:pr-fix"));
-    await app.press("id:pr-fix");
+    await app.press("id:pr-panel-options");
+    await app.press("id:pr-fix-findings");
     await app.waitUntil(() => app.texts().some((line) => line.includes(copy[locale].prompt)));
     await app.press("id:close-workbench");
     await app.waitFor("id:details-links");

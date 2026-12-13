@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { clamp } from "../../lib/collections";
-import { flag, json, persisted, readStored, writeStored, type Codec } from "../../lib/persisted";
+import { flag, json, persisted, readStored, strings, writeStored, type Codec } from "../../lib/persisted";
 import { isCompact } from "../../ui/layout";
 import { approvalsFor, LOCAL, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
@@ -25,6 +25,7 @@ type SidebarView = {
 type Seen = { since: number; threads: Record<string, number> };
 
 const seenKey = "sidebar.seen";
+export const hiddenNavigationEntries = persisted("hidden-navigation-entries", [], strings);
 
 export const SIDEBAR_MIN_WIDTH = 240;
 export const SIDEBAR_MAX_WIDTH = 480;

@@ -9,7 +9,8 @@ import { columnWidth, composerGutter, isNarrow, isWide, readingPane } from "../.
 import { Sheet } from "../../ui/Sheet";
 import { LeadingSplit, Split } from "../../ui/Split";
 import { ToastHost } from "../../ui/Toast";
-import { ForgeListPage } from "../forge/ForgeListPage";
+import { dismissReviewConfirmationOnPointer } from "../forge/confirmation";
+import { ReviewPage } from "../forge/ReviewPage";
 import { Composer } from "../composer/Composer";
 import { createPickerPanel, MainPickerPanel } from "../composer/ModelPicker";
 import { NewThread } from "../newthread/NewThread";
@@ -235,6 +236,7 @@ function WorkspaceLayout() {
   const move = ({ pagePosition }: { pagePosition: Point }) => pointer?.()?.(pagePosition);
   return (
     <View testID="shell" class="flex-1 flex-row bg-background" {...ownInput}
+      onTouchStart={() => { ownInput.onTouchStart(); dismissReviewConfirmationOnPointer(); }}
       onMouseMove={pointer?.() ? move : undefined} onMouseLeave={pointer?.() ? move : undefined}>
       <If when={!isNarrow()} else={<WorkspaceContent />}>
         <LeadingSplit
@@ -264,7 +266,7 @@ function WorkspaceLayout() {
 
 function WorkspaceContent() {
   return <If when={forgePage()} else={<Content />}>
-    {(page) => <Each of={[page()]} key={(kind) => kind}>{(kind) => <ForgeListPage kind={kind()} />}</Each>}
+    {(page) => <ReviewPage kind={page()} />}
   </If>;
 }
 

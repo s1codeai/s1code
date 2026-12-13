@@ -52,7 +52,19 @@ function option<T extends string>(values: T[], value: unknown): T | undefined {
   return values.find((item) => item === value);
 }
 
-const text = (value: unknown) => typeof value === "string" ? value.slice(0, 200) : undefined;
+const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : undefined;
+export function boundFilterText(value: string): string {
+  if (value.length <= 200) return value;
+  let end = 0;
+  for (const segment of graphemes ? Array.from(graphemes.segment(value), ({ segment }) => segment) : value) {
+    if (end + segment.length > 200) break;
+    end += segment.length;
+  }
+  return value.slice(0, end);
+}
+
+const text = (value: unknown) => typeof value === "string" ? boundFilterText(value) : undefined;
+export const labelLimit = 10;
 const list = (value: unknown, limit: number): string[] =>
   Array.isArray(value) ? value.flatMap((item) => text(item) ?? []).slice(0, limit) : [];
 
@@ -64,13 +76,13 @@ function readOptions(kind: ForgeListKind, value: unknown): ForgeListOptions | un
   if (!state || !involvement || !sort || typeof value.query !== "string") return undefined;
   const project = text(value.projectId);
   return {
-    kind, state, involvement, sort, query: value.query.slice(0, 200),
+    kind, state, involvement, sort, query: boundFilterText(value.query),
     projectId: project === undefined ? undefined : projectKeyOf(project),
     excludedProjects: list(value.excludedProjects, 100).map(projectKeyOf),
     host: text(value.host), draft: typeof value.draft === "boolean" ? value.draft : undefined,
     review: option(["approved", "changes_requested", "required", "none"], value.review),
     checks: option(["success", "failure"], value.checks),
-    author: text(value.author), assignee: text(value.assignee), labels: list(value.labels, 10),
+    author: text(value.author), assignee: text(value.assignee), labels: list(value.labels, labelLimit),
   };
 }
 

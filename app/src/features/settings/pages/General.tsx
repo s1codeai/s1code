@@ -4,10 +4,12 @@ import { Row, SelectRow, settingText, SwitchRow, type SettingEntry } from "../ro
 import { chooseLocale, localeChoice } from "../../../i18n/locale";
 import { chooseTheme, themeChoice } from "../../../ui/appearance";
 import { Segmented } from "../../../ui/Segmented";
+import { Menu, MenuItem, MenuTrigger } from "../../../ui/Menu";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { formatClock } from "../../../i18n/format";
 import { persist } from "../../../shared/feedback";
 import { prefs, setPref, type Prefs } from "../prefs";
+import { hiddenNavigationEntries } from "../../sidebar/view";
 
 const sample = new Date(2026, 11, 1, 15, 8).getTime();
 
@@ -15,6 +17,7 @@ const rows = {
   language: settingText("settings.language"),
   theme: settingText("settings.theme"),
   timeFormat: settingText("settings.timeFormat"),
+  navigationEntries: settingText("settings.navigationEntries"),
   notifyApproval: settingText("settings.notifyApproval"),
   notifyDone: settingText("settings.notifyDone"),
   confirmArchive: settingText("settings.confirmArchive"),
@@ -79,6 +82,17 @@ export function GeneralPage() {
           ]}
           save={(value) => setPref("timeFormat", value)}
         />
+        <Row entry={rows.navigationEntries} description={t("settings.navigationEntriesHint")}>
+          <Menu label={t("settings.navigationEntries")} width="narrow" align="end"
+            trigger={<MenuTrigger label={t("settings.navigationEntriesCount", { count: hiddenNavigationEntries().includes("review") ? 0 : 1 })}
+              variant="control" testID="setting-navigation-entries" />}>
+            <MenuItem label={t("nav.review")} icon="check-circle" checkable checked={!hiddenNavigationEntries().includes("review")}
+              testID="setting-navigation-review" onSelect={() => {
+                if (hiddenNavigationEntries().includes("review")) hiddenNavigationEntries.reset();
+                else hiddenNavigationEntries.set(["review"]);
+              }} />
+          </Menu>
+        </Row>
       </SettingGroup>
       <SettingGroup label={t("settings.group.notifications")}>
         <PrefSwitch entry={rows.notifyApproval} hint={t("settings.notifyApprovalHint")} testID="setting-notify-approval" pref="notifyApproval" />

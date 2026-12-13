@@ -97,4 +97,12 @@ test("a hidden rail stays hidden after temporary recall on a narrow screen", asy
   await page.reload();
   await expect(id("thread-title")).toBeVisible();
   await expect(id("details-card")).toHaveCount(0);
+  await id("open-drawer").click();
+  await expect(id("nav-review")).toHaveText("审阅");
+  await id("nav-review").click();
+  await expect(id("forge-page-pullRequests")).toBeVisible();
+  await id("review-issues").click();
+  await expect(id("forge-page-issues")).toBeVisible();
+  await id("forge-back").click();
+  await expect(id("thread-title")).toBeVisible();
 });

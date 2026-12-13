@@ -11,7 +11,7 @@ import { Sheet } from "../../ui/Sheet";
 import { Txt } from "../../ui/Txt";
 import type { IconName } from "../../ui/icons";
 import { isNarrow } from "../../ui/layout";
-import { defaults, involvements, preferences, repositoryKey, repositoryLabel, sorts, states, viewKey, type SavedView } from "./preferences";
+import { boundFilterText, defaults, involvements, labelLimit, preferences, repositoryKey, repositoryLabel, sorts, states, viewKey, type SavedView } from "./preferences";
 
 const stateLabels: Record<ForgeListOptions["state"], () => string> = {
   all: () => t("forge.all"),
@@ -43,7 +43,7 @@ type Update = (changes: Partial<ForgeListOptions>) => void;
 export function ForgeSort(props: { kind: ForgeListKind; value: ForgeListSort; onSelect: (value: ForgeListSort) => void }) {
   return (
     <Menu label={t("forge.sort")} width="narrow"
-      trigger={<MenuTrigger variant="control" label={t("forge.sort")} icon="arrow-down" testID="forge-sort" />}>
+      trigger={<MenuTrigger variant="control" label={sortLabels[props.value]()} icon="arrow-down" testID="forge-sort" />}>
       <Each of={sorts[props.kind]} key={(value) => value}>
         {(value) => <MenuItem label={sortLabels[value()]()} checkable checked={props.value === value()}
           onSelect={() => props.onSelect(value())} />}
@@ -72,11 +72,12 @@ export function ForgePopup(props: {
   children: JSX.Element;
   open: boolean;
   selected?: boolean;
+  trailing?: JSX.Element;
   onOpenChange: (open: boolean) => void;
 }) {
   const trigger = (press?: () => void) => <Button
     label={props.iconOnly ? "" : props.label} accessibilityLabel={props.label}
-    icon={props.icon} variant={props.iconOnly ? "ghost" : "outline"}
+    icon={props.icon} trailing={props.trailing} variant={props.iconOnly ? "ghost" : "outline"}
     selected={props.selected ?? props.open} testID={props.testID} onPress={press} />;
   return <If when={isNarrow()} else={
     <Popover open={props.open} trigger={trigger()} align="end" onOpenChange={props.onOpenChange}>
@@ -127,7 +128,7 @@ function FilterInput(props: { label: string; value: string; testID: string; onCh
     <FilterField label={props.label}>
       <View class="min-w-0 rounded-md border border-line-1 py-0.5">
         <Input value={props.value} placeholder={t("forge.any")} accessibilityLabel={props.label}
-          testID={props.testID} onChange={props.onChange} />
+          testID={props.testID} onChange={(value) => props.onChange(boundFilterText(value))} />
       </View>
     </FilterField>
   );
@@ -154,22 +155,24 @@ export function ForgeFilters(props: {
   onChange: Update;
 }) {
   const open = signal(false);
-  const active = () => {
-    const initial = defaults(props.kind);
-    return viewKey({ ...props.options, query: "", sort: initial.sort }) !== viewKey(initial);
+  const count = () => {
+    const options = props.options;
+    return [options.state !== "open", options.involvement !== "all",
+      options.projectId || options.excludedProjects.length, options.draft != null,
+      options.review, options.checks, options.author, options.assignee, options.labels.some(Boolean)].filter(Boolean).length;
   };
   const projectLabel = (key: string) => {
     const repository = props.repositories.find((repo) => repositoryKey(repo) === key);
     return repository ? repositoryLabel(repository) : t("forge.allProjects");
   };
-  const hosts = () => [...new Set(props.repositories.map((repo) => repo.host))];
   const draftFilter = () => {
     if (props.options.draft === undefined || props.options.draft === null) return "";
     return props.options.draft ? "only" : "hide";
   };
   return (
     <ForgePopup label={t("forge.filters")} icon="filter" testID="forge-filters"
-      selected={active() || open()} open={open()} onOpenChange={open.set}>
+      selected={count() > 0 || open()} open={open()} onOpenChange={open.set}
+      trailing={<If when={count() > 0}><View class="rounded-full bg-surface-3 px-1.5"><Txt size="small" tabular>{count()}</Txt></View></If>}>
       <Scroll class="max-h-[420px] min-h-0" contentClass="gap-2 p-3" style={{ width: isNarrow() ? undefined : 300 }}>
         <View class="@container min-w-0">
           <View class="grid grid-cols-1 items-center gap-2 @[250px]:grid-cols-[max-content_minmax(0,1fr)]">
@@ -219,13 +222,8 @@ export function ForgeFilters(props: {
               <FilterInput label={t("issue.assignees")} value={props.options.assignee ?? ""} testID="forge-assignee"
                 onChange={(assignee) => props.onChange({ assignee: assignee || undefined })} />
             </If>
-            <If when={props.kind === "issues"}>
-              <FilterSelect label={t("forge.host")} testID="forge-host" value={props.options.host ?? ""}
-              options={["", ...hosts()]} name={(value) => value || t("forge.all")}
-              onSelect={(host) => props.onChange({ host: host || undefined })} />
-            </If>
             <FilterInput label={t("issue.labels")} value={props.options.labels.join(",")} testID="forge-label"
-              onChange={(value) => props.onChange({ labels: value.split(",").slice(0, 10) })} />
+              onChange={(value) => props.onChange({ labels: value.split(",").slice(0, labelLimit).map(boundFilterText) })} />
           </View>
         </View>
         <View class="flex-row justify-between gap-2">
