@@ -31,8 +31,9 @@ def actor(login=LOGIN):
     return {"login": login, "name": None, "avatarUrl": None}
 
 
-def connection(nodes=()):
-    return {"nodes": list(nodes), "totalCount": len(nodes), "pageInfo": PAGE}
+def connection(nodes=(), *, last=None):
+    page = PAGE if last is None else {"hasPreviousPage": len(nodes) > last}
+    return {"nodes": list(nodes if last is None else nodes[-last:]), "totalCount": len(nodes), "pageInfo": page}
 
 
 def pull_state(pull):
@@ -89,7 +90,8 @@ class Repository:
             raise FixtureError(422, "A pull request already exists for this fixture")
         at = now()
         sha = payload.get("head_sha", SHA)
-        self.values.update(conclusion=None, reviews=[], threads=[], comments=[], comment_counter=0, pull={
+        self.values.update(conclusion=None, reviews=[], threads=[], comments=[], comment_counter=0,
+                           requests=[], review_events=[], check_runs=[], pull={
             "id": 1, "node_id": "PR_1", "number": 1, "title": title,
             "body": payload.get("body", ""), "html_url": f"{WEB}/pull/1",
             "state": "open", "draft": payload.get("draft", False), "merged": False,
@@ -152,6 +154,12 @@ class Repository:
         pull = self.require_pull()
         self.values["conclusion"] = conclusion
         pull["updated_at"] = now()
+        runs = self.values.setdefault("check_runs", [])
+        if runs and runs[-1]["status"] == "IN_PROGRESS":
+            start = runs.pop()["startedAt"]
+        else:
+            start = pull["updated_at"] if runs else pull["created_at"]
+        runs.append(self.checks()["nodes"][0] | {"id": f"CR_{len(runs) + 1}", "startedAt": start})
 
     def checks(self):
         conclusion = self.conclusion
@@ -233,6 +241,13 @@ class Repository:
             access = {"headRepository": {"nameWithOwner": REPO, "viewerPermission": "WRITE"},
                       "maintainerCanModify": False}
             return {"repository": {"pullRequest": access if stacks else None}}
+        if operation == "PullRequestCommits" and pull:
+            if variables.get("withRequests"):
+                pull["timelineItems"] = connection(self.values.get("review_events", []), last=100)
+            if variables.get("withChecks"):
+                runs = self.values.get("check_runs") or [self.checks()["nodes"][0] | {"id": "CR_1"}]
+                commit = pull["commits"]["nodes"][0]["commit"]
+                commit["checkSuites"] = connection([{"id": "CS_1", "checkRuns": connection(runs, last=100)}], last=10)
         if operation in {"PullRequest", "PullRequestCore", "PullRequestByNumber", "PullRequestSummary",
                          "PullRequestPreview", "PullRequestCheckContexts", "PullRequestActivity",
                          "PullRequestWatchFingerprint", "PullRequestNodeId", "ReviewThreads", "PullRequestCommits"}:
@@ -593,6 +608,10 @@ class Repository:
         if path == f"{API}/pulls/1/requested_reviewers" and method in {"POST", "DELETE"}:
             users = [{"requestedReviewer": actor(login)} for login in body["reviewers"]]
             teams = [{"requestedReviewer": {"combinedSlug": f"s1-test/{slug}"}} for slug in body["team_reviewers"]]
+            events = self.values.setdefault("review_events", [])
+            kind = "ReviewRequestedEvent" if method == "POST" else "ReviewRequestRemovedEvent"
+            for request in users + teams:
+                events.append({"__typename": kind, "id": f"RR_{len(events)}", "actor": actor(), "createdAt": now(), **request})
             self.values["requests"] = users + teams if method == "POST" else []
             return 200, self.require_pull()
         if path == f"{API}/issues/1/labels" and method == "POST":

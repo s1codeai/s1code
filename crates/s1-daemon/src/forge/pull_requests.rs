@@ -409,20 +409,60 @@ struct Rollup {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum CheckState {
+    Success,
+    #[serde(
+        alias = "ERROR",
+        alias = "TIMED_OUT",
+        alias = "STARTUP_FAILURE",
+        alias = "STALE"
+    )]
+    Failure,
+    ActionRequired,
+    Skipped,
+    Neutral,
+    Cancelled,
+    Expected,
+    #[serde(
+        alias = "IN_PROGRESS",
+        alias = "QUEUED",
+        alias = "REQUESTED",
+        alias = "WAITING",
+        alias = "COMPLETED"
+    )]
+    Pending,
+}
+
+impl From<CheckState> for PullRequestCheckStatus {
+    fn from(state: CheckState) -> Self {
+        match state {
+            CheckState::Success => Self::Success,
+            CheckState::Failure => Self::Failure,
+            CheckState::ActionRequired => Self::ActionRequired,
+            CheckState::Skipped => Self::Skipped,
+            CheckState::Neutral => Self::Neutral,
+            CheckState::Cancelled => Self::Cancelled,
+            CheckState::Expected | CheckState::Pending => Self::Pending,
+        }
+    }
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "__typename", rename_all_fields = "camelCase")]
 enum Check {
     CheckRun {
         id: Option<String>,
         name: String,
-        status: String,
-        conclusion: Option<String>,
+        status: CheckState,
+        conclusion: Option<CheckState>,
         details_url: Option<String>,
         is_required: Option<bool>,
     },
     StatusContext {
         id: Option<String>,
         context: String,
-        state: String,
+        state: CheckState,
         target_url: Option<String>,
         description: Option<String>,
         is_required: Option<bool>,
@@ -456,21 +496,10 @@ impl From<Check> for PullRequestCheck {
                 is_required,
             } => (id, context, state, target_url, description, is_required),
         };
-        let placeholder = (status == "EXPECTED").then_some(true);
-        let status = match status.as_str() {
-            "SUCCESS" => PullRequestCheckStatus::Success,
-            "FAILURE" | "ERROR" | "TIMED_OUT" | "STARTUP_FAILURE" | "STALE" => {
-                PullRequestCheckStatus::Failure
-            }
-            "ACTION_REQUIRED" => PullRequestCheckStatus::ActionRequired,
-            "SKIPPED" => PullRequestCheckStatus::Skipped,
-            "NEUTRAL" => PullRequestCheckStatus::Neutral,
-            "CANCELLED" => PullRequestCheckStatus::Cancelled,
-            _ => PullRequestCheckStatus::Pending,
-        };
+        let placeholder = matches!(status, CheckState::Expected).then_some(true);
         Self {
             name,
-            status,
+            status: status.into(),
             url,
             description,
             required,

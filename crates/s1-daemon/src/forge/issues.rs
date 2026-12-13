@@ -142,6 +142,12 @@ impl<T> Connection<T> {
             .is_some_and(|p| p.has_next_page == Some(true))
     }
 
+    pub(super) fn has_previous(&self) -> bool {
+        self.page_info
+            .as_ref()
+            .is_some_and(|p| p.has_previous_page == Some(true))
+    }
+
     pub(super) fn nodes(self) -> impl Iterator<Item = T> {
         self.nodes.into_iter().flatten().flatten()
     }

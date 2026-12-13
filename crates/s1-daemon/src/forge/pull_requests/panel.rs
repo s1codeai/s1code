@@ -12,21 +12,46 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use super::activity::{Events, Request, Suite};
 use super::{
     ActivityCursor, Error, Forge, GraphQlRequest, Nodes, Priority, Repository, check_counts,
     conversation,
 };
+use crate::forge::issues::Connection;
 
 const COMMITS: &str =
-    "query PullRequestCommits($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+    "query PullRequestCommits($owner: String!, $name: String!, $number: Int!, $cursor: String,
+      $withChecks: Boolean!, $withRequests: Boolean!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
+      timelineItems(last: 100, itemTypes: [REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT]) @include(if: $withRequests) {
+        pageInfo { hasPreviousPage }
+        nodes { __typename
+          ... on ReviewRequestedEvent { id createdAt actor { login } requestedReviewer { ...Reviewer } }
+          ... on ReviewRequestRemovedEvent { id createdAt actor { login } requestedReviewer { ...Reviewer } }
+        }
+      }
       commits(first: 50, after: $cursor) {
         pageInfo { endCursor hasNextPage }
-        nodes { commit { oid messageHeadline committedDate author { name user { login } } } }
+        nodes { commit {
+          oid messageHeadline committedDate author { name user { login } }
+          checkSuites(last: 10) @include(if: $withChecks) {
+            pageInfo { hasPreviousPage }
+            nodes { id checkRuns(last: 100, filterBy: {checkType: ALL}) {
+              pageInfo { hasPreviousPage }
+              nodes { id name status conclusion startedAt completedAt detailsUrl }
+            } }
+          }
+        } }
       }
     }
   }
+}
+fragment Reviewer on RequestedReviewer {
+  ... on User { login }
+  ... on Bot { login }
+  ... on Team { combinedSlug }
+  ... on Mannequin { login }
 }";
 
 #[derive(Deserialize)]
@@ -42,6 +67,8 @@ struct CommitRepository {
 
 #[derive(Deserialize)]
 struct CommitList {
+    #[serde(rename = "timelineItems")]
+    requests: Option<Connection<Request>>,
     commits: Nodes<CommitNode>,
 }
 
@@ -57,6 +84,7 @@ struct CommitDetail {
     message_headline: String,
     committed_date: String,
     author: Option<CommitAuthor>,
+    check_suites: Option<Connection<Suite>>,
 }
 
 #[derive(Deserialize)]
@@ -168,7 +196,9 @@ impl Forge {
                 panel.next_cursor = diff.next_cursor;
             }
             PullRequestPanelTab::Commits => {
-                let (commits, next) = self.pull_request_commits(repo, number, cursor).await?;
+                let (commits, next) = self
+                    .pull_request_commits(repo, number, cursor, None)
+                    .await?;
                 panel.commits = commits
                     .into_iter()
                     .map(|c| PullRequestPanelCommit {
@@ -235,12 +265,13 @@ impl Forge {
         &self,
         repo: &Repository,
         number: NonZeroU32,
+        mut events: Option<&mut Events>,
     ) -> Result<Vec<s1_protocol::review::ReviewCommit>, Error> {
         let mut all = Vec::new();
         let mut after = None;
         for _ in 0..50 {
             let (page, next) = self
-                .pull_request_commits(repo, number, after.as_deref())
+                .pull_request_commits(repo, number, after.as_deref(), events.as_deref_mut())
                 .await?;
             all.extend(page);
             if next.is_none() {
@@ -259,16 +290,32 @@ impl Forge {
         repo: &Repository,
         number: NonZeroU32,
         cursor: Option<&str>,
+        events: Option<&mut Events>,
     ) -> Result<(Vec<s1_protocol::review::ReviewCommit>, Option<String>), Error> {
         let answer: CommitsAnswer = self.graphql(&repo.host, Priority::Interactive, &GraphQlRequest {
             query: COMMITS, operation_name: "PullRequestCommits",
-            variables: json!({"owner": repo.owner, "name": repo.name, "number": number, "cursor": cursor}),
+            variables: json!({"owner": repo.owner, "name": repo.name, "number": number, "cursor": cursor,
+                "withChecks":events.is_some(), "withRequests":events.is_some() && cursor.is_none()}),
         }).await?;
-        let commits = answer
+        let pull = answer
             .repository
             .and_then(|repository| repository.pull_request)
-            .ok_or(Error::NotFound)?
-            .commits;
+            .ok_or(Error::NotFound)?;
+        let mut commits = pull.commits;
+        if let Some(events) = events {
+            if cursor.is_none()
+                && let Some(requests) = pull.requests
+            {
+                events.requests(requests);
+            }
+            for suites in commits
+                .nodes
+                .iter_mut()
+                .filter_map(|n| n.commit.check_suites.take())
+            {
+                events.checks(suites);
+            }
+        }
         let next = commits.cursor();
         let commits = commits
             .nodes

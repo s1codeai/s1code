@@ -1,9 +1,89 @@
 use super::{ActivityCursor, Comment, Error, PullRequestReadSection, ReadPullRequestInput};
 use crate::engine::Engine;
+use crate::forge::issues::Connection;
 use s1_protocol::RpcError;
 use s1_protocol::review::{
     ActivityInput, PullRequestActivity, ReviewComment, ReviewCommentKind, ReviewSide, ReviewThread,
 };
+use s1_protocol::review::{ReviewCheckRun, ReviewRequestEvent};
+use serde::Deserialize;
+
+#[derive(Default)]
+pub(in crate::forge) struct Events {
+    checks: Vec<ReviewCheckRun>,
+    requests: Vec<ReviewRequestEvent>,
+    truncated: bool,
+}
+
+#[derive(Deserialize)]
+enum RequestKind {
+    ReviewRequestedEvent,
+    ReviewRequestRemovedEvent,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Request {
+    #[serde(rename = "__typename")]
+    kind: RequestKind,
+    id: String,
+    created_at: String,
+    actor: Option<super::Actor>,
+    #[serde(flatten)]
+    target: super::review::Requested,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Suite {
+    id: String,
+    check_runs: Option<Connection<Run>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Run {
+    id: String,
+    name: String,
+    status: super::CheckState,
+    conclusion: Option<super::CheckState>,
+    started_at: Option<String>,
+    completed_at: Option<String>,
+    details_url: Option<String>,
+}
+
+impl Events {
+    pub(super) fn requests(&mut self, events: Connection<Request>) {
+        self.truncated |= events.has_previous();
+        self.requests
+            .extend(events.nodes().map(|event| ReviewRequestEvent {
+                id: event.id,
+                actor: event.actor.map(|a| a.login),
+                reviewer: event.target.login().map(str::to_owned),
+                created_at: event.created_at,
+                requested: matches!(event.kind, RequestKind::ReviewRequestedEvent),
+            }));
+    }
+
+    pub(super) fn checks(&mut self, suites: Connection<Suite>) {
+        self.truncated |= suites.has_previous();
+        for suite in suites.nodes() {
+            let Some(runs) = suite.check_runs else {
+                continue;
+            };
+            self.truncated |= runs.has_previous();
+            self.checks.extend(runs.nodes().map(|run| ReviewCheckRun {
+                id: run.id,
+                suite_id: suite.id.clone(),
+                name: run.name,
+                status: run.conclusion.unwrap_or(run.status).into(),
+                started_at: run.started_at,
+                completed_at: run.completed_at,
+                url: run.details_url,
+            }));
+        }
+    }
+}
 
 impl Comment {
     fn activity(self, kind: ReviewCommentKind) -> ReviewComment {
@@ -75,9 +155,10 @@ impl Engine {
             .await
             .map_err(failure)?
             .node;
+        let mut events = Events::default();
         let commits = if first {
             self.forge()
-                .review_commits(&repo, number)
+                .review_commits(&repo, number, Some(&mut events))
                 .await
                 .map_err(failure)?
         } else {
@@ -123,6 +204,9 @@ impl Engine {
             comments,
             threads,
             commits,
+            check_runs: events.checks,
+            review_requests: events.requests,
+            events_truncated: events.truncated,
             reactions: node.reaction_groups,
             next_cursor: next.encode().map_err(failure)?,
         })
