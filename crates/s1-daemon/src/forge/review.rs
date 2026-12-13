@@ -16,6 +16,22 @@ pub(super) mod reactions;
 mod timeline;
 
 pub(crate) use candidates::Candidates;
+pub(super) use candidates::Label;
+
+pub(super) fn labels(
+    rows: impl Iterator<Item = Label>,
+) -> (Vec<String>, std::collections::BTreeMap<String, String>) {
+    let mut colors = std::collections::BTreeMap::new();
+    let names = rows
+        .map(|label| {
+            if let Some(color) = label.color {
+                colors.insert(label.name.clone(), color);
+            }
+            label.name
+        })
+        .collect();
+    (names, colors)
+}
 
 pub(crate) enum PullChange {
     RunAction(RunAction),

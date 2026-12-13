@@ -22,7 +22,7 @@ test("the PR primary control prioritizes closed state, conflicts, drafts, and au
   };
   const permissions: ReviewPermissionsView = {
     canEdit: true, canEditMaintainers: false, canRequestReviewers: false, canLabel: false, canResolve: false,
-    canApprove: false, canDeleteBranch: false, canEnableAutoMerge: true, autoMergeEnabled: false, labels: [], reviewers: [],
+    canApprove: false, canDeleteBranch: false, canEnableAutoMerge: true, autoMergeEnabled: false, labels: [], labelColors: [], reviewers: [],
   };
   expect(reviewPrimary({ ...base, state: "merged", isDraft: true }, true)).toBe("merged");
   expect(reviewPrimary({ ...base, mergeability: "conflicting", isDraft: true }, true)).toBe("resolve");

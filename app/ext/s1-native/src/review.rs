@@ -22,6 +22,20 @@ pub struct ForgePersonView {
 view_from!(r::ForgePerson => ForgePersonView { login, name, team, requested });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LabelColorView {
+    pub name: String,
+    pub color: String,
+}
+
+impl Bridge<Vec<LabelColorView>> for std::collections::BTreeMap<String, String> {
+    fn bridge(self) -> Vec<LabelColorView> {
+        self.into_iter()
+            .map(|(name, color)| LabelColorView { name, color })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ForgeLabelView {
     pub name: String,
     pub color: Option<String>,
@@ -235,10 +249,11 @@ pub struct ReviewPermissionsView {
     pub auto_merge_method: Option<PullRequestMergeMethod>,
     pub maintainer_can_modify: Option<bool>,
     pub labels: Vec<String>,
+    pub label_colors: Vec<LabelColorView>,
     pub reviewers: Vec<String>,
 }
 
-view_from!(r::ReviewPermissions => ReviewPermissionsView { viewer, can_edit, can_edit_maintainers, can_request_reviewers, can_label, can_resolve, can_approve, can_delete_branch, can_enable_auto_merge, auto_merge_enabled, auto_merge_method, maintainer_can_modify, labels, reviewers });
+view_from!(r::ReviewPermissions => ReviewPermissionsView { viewer, can_edit, can_edit_maintainers, can_request_reviewers, can_label, can_resolve, can_approve, can_delete_branch, can_enable_auto_merge, auto_merge_enabled, auto_merge_method, maintainer_can_modify, labels, label_colors, reviewers });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ReviewLineCommentView {

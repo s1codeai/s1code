@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::forge::issues::Connection;
 use crate::forge::pull_requests::review::Requested;
+use s1_protocol::forge_list::{ForgeFilterInput, ForgeFilterKind};
 use serde::Deserialize;
 
 pub(crate) enum Candidates {
@@ -30,6 +31,7 @@ struct Answer {
 #[serde(rename_all = "camelCase")]
 struct Catalog {
     labels: Option<Connection<Label>>,
+    #[serde(alias = "mentionableUsers")]
     assignable_users: Option<Connection<Person>>,
     pull_request: Option<Pull>,
 }
@@ -45,14 +47,51 @@ struct Person {
     login: String,
     name: Option<String>,
 }
-#[derive(Deserialize)]
-struct Label {
-    name: String,
+#[derive(Clone, Deserialize)]
+pub(in crate::forge) struct Label {
+    pub(super) name: String,
     description: Option<String>,
-    color: Option<String>,
+    pub(super) color: Option<String>,
 }
 
+const FILTER_QUERY: &str = "query ForgeFilterCandidates($owner:String!, $name:String!, $query:String,
+    $authors:Boolean!, $assignees:Boolean!, $labels:Boolean!) {
+  repository(owner:$owner, name:$name) {
+    labels(first:100, query:$query, orderBy:{field:NAME, direction:ASC}) @include(if:$labels) {
+      nodes {name color description} pageInfo {hasNextPage}
+    }
+    mentionableUsers(first:50, query:$query) @include(if:$authors) {nodes {login name} pageInfo {hasNextPage}}
+    assignableUsers(first:100, query:$query) @include(if:$assignees) {nodes {login name} pageInfo {hasNextPage}}
+  }
+}";
+
 impl Engine {
+    pub(crate) async fn filter_candidates(
+        &self,
+        input: ForgeFilterInput,
+    ) -> Result<ForgeCandidates, RpcError> {
+        let query = input.query.trim();
+        if query.chars().count() > 320 {
+            return Err(ErrorCode::InvalidParams.into());
+        }
+        let repo = self
+            .forge_repository(&input.project_id, &input.host, &input.repository)
+            .await?;
+        let (authors, labels, assignees) = match input.kind {
+            ForgeFilterKind::Authors => (true, false, false),
+            ForgeFilterKind::Labels => (false, true, false),
+            ForgeFilterKind::Assignees => (false, false, true),
+        };
+        let vars = json!({"owner":repo.owner,"name":repo.name,"query":(!query.is_empty()).then_some(query),
+            "authors":authors,"labels":labels,"assignees":assignees});
+        let answer: Answer = self
+            .forge()
+            .review_query(&repo, "ForgeFilterCandidates", FILTER_QUERY, vars)
+            .await
+            .map_err(failure)?;
+        Ok(answer.repository.ok_or(ErrorCode::NotFound)?.decode())
+    }
+
     pub(crate) async fn review_candidates(
         &self,
         input: CandidatesInput,

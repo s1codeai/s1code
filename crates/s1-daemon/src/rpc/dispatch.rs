@@ -23,15 +23,16 @@ use s1_protocol::ops::{
 };
 use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::ops::{
-    ForgeIssueCandidates, ForgeIssueComment, ForgeIssueGet, ForgeIssueLinkedThreads,
-    ForgeIssueSetReaction, ForgeIssueSetState, ForgeIssueTimeline, ForgeIssueUpdate, ForgeList,
-    ForgePullRequestActivity, ForgePullRequestCheckLogs, ForgePullRequestComment,
-    ForgePullRequestDiff, ForgePullRequestFilesViewed, ForgePullRequestGenerateReviewGuide,
-    ForgePullRequestGet, ForgePullRequestLabelCandidates, ForgePullRequestLinkedThreads,
-    ForgePullRequestReplyToThread, ForgePullRequestRequestReviewers, ForgePullRequestReviewGuide,
-    ForgePullRequestReviewerCandidates, ForgePullRequestRunAction, ForgePullRequestSetFilesViewed,
-    ForgePullRequestSetLabels, ForgePullRequestSetReaction, ForgePullRequestSetThreadResolution,
-    ForgePullRequestSubmitReview, ForgePullRequestUpdate, IssueCommentsGet, ThreadWatchPullRequest,
+    ForgeFilterCandidates, ForgeIssueCandidates, ForgeIssueComment, ForgeIssueGet,
+    ForgeIssueLinkedThreads, ForgeIssueSetReaction, ForgeIssueSetState, ForgeIssueTimeline,
+    ForgeIssueUpdate, ForgeList, ForgePullRequestActivity, ForgePullRequestCheckLogs,
+    ForgePullRequestComment, ForgePullRequestDiff, ForgePullRequestFilesViewed,
+    ForgePullRequestGenerateReviewGuide, ForgePullRequestGet, ForgePullRequestLabelCandidates,
+    ForgePullRequestLinkedThreads, ForgePullRequestReplyToThread, ForgePullRequestRequestReviewers,
+    ForgePullRequestReviewGuide, ForgePullRequestReviewerCandidates, ForgePullRequestRunAction,
+    ForgePullRequestSetFilesViewed, ForgePullRequestSetLabels, ForgePullRequestSetReaction,
+    ForgePullRequestSetThreadResolution, ForgePullRequestSubmitReview, ForgePullRequestUpdate,
+    IssueCommentsGet, ThreadWatchPullRequest,
 };
 use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestPanelAct, PullRequestPanelGet,
@@ -245,6 +246,7 @@ routes! {
         ForgeIssueCandidates => |e,p| e.review_candidates(p, Candidates::Issue),
         ForgeIssueLinkedThreads => |e,p| e.review_threads(p, ForgeListKind::Issues),
         ForgeIssueTimeline => |e,p| e.issue_timeline(p),
+        ForgeFilterCandidates => |e,p| e.filter_candidates(p),
         ForgeList => |e, p| e.forge_list(p),
         ForgePullRequestGet => |e, p| e.forge_pull_request(p),
         ForgeIssueGet => |e, p| e.forge_issue(p),

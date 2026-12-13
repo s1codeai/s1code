@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::pull_requests::Repository;
+use super::review::Label;
 use super::{Error, Forge, GraphQlError, GraphQlRequest, Priority, RestRequest, Url};
 
 #[derive(Clone)]
@@ -287,11 +288,6 @@ struct Actor {
 }
 
 #[derive(Deserialize)]
-struct Label {
-    name: String,
-}
-
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawComment {
     #[serde(default, deserialize_with = "super::review::reactions::decode")]
@@ -333,6 +329,8 @@ struct RawIssue {
 
 impl RawIssue {
     fn summary(self) -> IssueSummary {
+        let (labels, label_colors) =
+            super::review::labels(self.labels.into_iter().flat_map(Connection::nodes));
         IssueSummary {
             display_key: format!("#{}", self.meta.number),
             title: self.meta.title,
@@ -344,12 +342,8 @@ impl RawIssue {
                 .flat_map(Connection::nodes)
                 .map(|actor| actor.login)
                 .collect(),
-            labels: self
-                .labels
-                .into_iter()
-                .flat_map(Connection::nodes)
-                .map(|label| label.name)
-                .collect(),
+            labels,
+            label_colors,
             updated_at: self.updated_at,
             comment_count: self
                 .comments
@@ -430,7 +424,7 @@ const ISSUE_ROW: &str = "number title url state stateReason updatedAt author { l
 const STATUS_FIELDS: &str = "id name category { key state stateReason }";
 const DETAIL_FIELDS: &str = "body createdAt closedAt viewerCanClose viewerCanReopen
     assignees(first: 100) { nodes { login } pageInfo { hasNextPage endCursor } }
-    labels(first: 100) { nodes { name } pageInfo { hasNextPage endCursor } }
+    labels(first: 100) { nodes { name color } pageInfo { hasNextPage endCursor } }
     comments(last: 100) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt ...ReviewReactions } }
     closedByPullRequestsReferences(first: 20, includeClosedPrs: true) {
         pageInfo { hasNextPage endCursor } nodes { url title state }
@@ -444,7 +438,7 @@ const COLLECTIONS_QUERY: &str = "query IssueCollections(
 ) {
     repository(owner: $owner, name: $name) { issue(number: $number) {
         labels(first: 100, after: $labels) @include(if: $withLabels) {
-            nodes { name } pageInfo { hasNextPage endCursor }
+            nodes { name color } pageInfo { hasNextPage endCursor }
         }
         assignees(first: 100, after: $assignees) @include(if: $withAssignees) {
             nodes { login } pageInfo { hasNextPage endCursor }
@@ -752,7 +746,7 @@ impl Forge {
                 pageInfo {{ hasNextPage endCursor }}
                 nodes {{ __typename ... on Issue {{
                     {ISSUE_ROW} {status} listCreatedAt: createdAt
-                    labels(first: 20) {{ nodes {{ name }} }}
+                    labels(first: 20) {{ nodes {{ name color }} }}
                     assignees(first: 20) {{ nodes {{ login }} }}
                     comments {{ totalCount }}
                 }} }}

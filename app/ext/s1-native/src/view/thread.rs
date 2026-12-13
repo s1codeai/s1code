@@ -152,6 +152,8 @@ pub struct PullRequestView {
     pub watched_head_sha: Option<String>,
     pub focus: Option<crate::codes::PullRequestFocus>,
     pub synced_at: Option<String>,
+    pub updated_at: Option<String>,
+    pub comment_count: Option<u32>,
     pub checks_state: Option<PullRequestChecksState>,
     pub review_decision: Option<PullRequestReviewDecision>,
     pub source: Option<crate::codes::PullRequestLinkSource>,
@@ -182,6 +184,8 @@ impl From<ThreadPullRequestLink> for PullRequestView {
                 .as_ref()
                 .and_then(s1_client_core::pull_requests::snapshot_focus)
                 .bridge(),
+            updated_at: link.snapshot.as_ref().and_then(|s| s.updated_at.clone()),
+            comment_count: link.snapshot.as_ref().and_then(|s| s.comment_count),
             synced_at: link
                 .snapshot
                 .as_ref()

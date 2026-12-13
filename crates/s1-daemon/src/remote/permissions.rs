@@ -135,6 +135,7 @@ fn source_control_access(op: &str) -> Option<Access> {
         | ForgeIssueCandidates::NAME
         | ForgeIssueLinkedThreads::NAME
         | ForgeIssueTimeline::NAME
+        | ForgeFilterCandidates::NAME
         | ForgeList::NAME
         | ForgePullRequestGet::NAME
         | ForgeIssueGet::NAME

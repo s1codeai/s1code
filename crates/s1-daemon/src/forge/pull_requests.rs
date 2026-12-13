@@ -56,7 +56,7 @@ const CORE_QUERY: &str = reaction_document!("query PullRequestCore($owner: Strin
       viewerCanUpdate viewerDidAuthor maintainerCanModify
       headRepository { id viewerPermission defaultBranchRef { name } }
       headRef { target { oid } }
-      labels(first:100) { nodes {name} }
+      totalCommentsCount labels(first:100) { nodes {name color} }
       reviewRequests(first:100) {nodes {requestedReviewer {... on User {login} ... on Team {combinedSlug} ... on Bot {login}}}}
       ...ReviewReactions @include(if:$comments)
       isCrossRepository headRepositoryOwner { login }
@@ -238,7 +238,8 @@ struct Node {
     head_ref: Option<review::HeadRef>,
     maintainer_can_modify: Option<bool>,
     #[serde(rename = "labels")]
-    review_labels: Option<Nodes<review::Label>>,
+    review_labels: Option<Nodes<super::review::Label>>,
+    total_comments_count: Option<u32>,
     #[serde(rename = "reviewRequests")]
     requests: Option<Nodes<review::Requested>>,
     #[serde(default, deserialize_with = "super::review::reactions::decode")]
@@ -709,6 +710,7 @@ impl Node {
             additions: self.additions,
             deletions: self.deletions,
             changed_files: self.changed_files,
+            comment_count: self.total_comments_count,
             review_decision: match self.review_decision.as_deref() {
                 Some("APPROVED") => Some(PullRequestReviewDecision::Approved),
                 Some("CHANGES_REQUESTED") => Some(PullRequestReviewDecision::ChangesRequested),

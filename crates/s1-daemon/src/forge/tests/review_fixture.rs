@@ -362,6 +362,31 @@ async fn closing_with_a_comment_protects_the_source_branch() {
 }
 
 #[tokio::test]
+async fn filter_candidates_search_the_repository_without_a_pull_request() {
+    let fixture = ReviewFixture::new().await;
+    let input = |kind: &str, query: &str| {
+        json!({
+            "project_id":fixture.project_id, "host":"github.com", "repository":"s1-test/demo", "kind":kind, "query":query
+        })
+    };
+    let authors = fixture
+        .call("filterCandidates", input("authors", "guest"))
+        .await
+        .unwrap();
+    assert_eq!(authors["people"][0]["login"], "guest");
+    assert_eq!(authors["labels"], json!([]));
+    let labels = fixture
+        .call("filterCandidates", input("labels", "bug"))
+        .await
+        .unwrap();
+    assert_eq!(labels["labels"][0]["color"], "cc0000");
+    assert_eq!(labels["people"], json!([]));
+    let mut wrong = input("assignees", "");
+    wrong["repository"] = json!("s1-test/other");
+    assert!(fixture.call("filterCandidates", wrong).await.is_err());
+}
+
+#[tokio::test]
 async fn issue_edits_are_scoped_to_issues_and_timeline_reads_reflect_the_state() {
     let fixture = ReviewFixture::new().await;
     for op in [

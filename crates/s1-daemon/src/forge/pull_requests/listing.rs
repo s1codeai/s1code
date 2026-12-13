@@ -15,7 +15,7 @@ const ROW_FIELDS: &str = "
   number title url headRefOid state isDraft isCrossRepository baseRefName headRefName createdAt updatedAt closedAt mergedAt
   author { login }
   additions deletions mergeable reviewDecision
-  labels(first: 20) { nodes { name } }
+  totalCommentsCount labels(first: 20) { nodes { name color } }
   reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
   listCommits: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";
 
@@ -59,7 +59,7 @@ struct SearchPull {
     #[serde(flatten)]
     node: Node,
     created_at: String,
-    labels: Connection<Label>,
+    labels: Connection<crate::forge::review::Label>,
     review_requests: Connection<super::review::Requested>,
     list_commits: Connection<SearchCommit>,
 }
@@ -72,11 +72,6 @@ struct StackNumber {
 #[derive(Deserialize)]
 struct SearchRepository {
     #[serde(rename = "nameWithOwner")]
-    name: String,
-}
-
-#[derive(Deserialize)]
-struct Label {
     name: String,
 }
 
@@ -146,6 +141,7 @@ impl SearchPull {
                             .is_some_and(|login| login.eq_ignore_ascii_case(&viewer.login))
                     }))
         });
+        let (labels, label_colors) = crate::forge::review::labels(self.labels.nodes());
         ForgeListItem::PullRequest(Box::new(ListedPullRequest {
             identity,
             snapshot,
@@ -154,7 +150,8 @@ impl SearchPull {
             stack_number: self.stack.map(|s| s.number),
             requested_viewer,
             created_at: self.created_at,
-            labels: self.labels.nodes().map(|label| label.name).collect(),
+            labels,
+            label_colors,
         }))
     }
 }

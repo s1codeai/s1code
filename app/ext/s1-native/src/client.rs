@@ -34,14 +34,16 @@ use crate::actions::{self, thread_patch};
 use crate::attachments::{self, AttachOutcome, ImageInput};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
-use crate::codes::ForgeListKind;
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
+use crate::codes::{ForgeFilterKind, ForgeListKind};
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
 use crate::codes::{UpdateChannel, UpdateSelection};
-use crate::forge_list::{self, ForgeListOptions, ForgeListView, ForgeTargetView, ForgeThreadView};
+use crate::forge_list::{
+    self, ForgeListOptions, ForgeListView, ForgeRepositoryView, ForgeTargetView, ForgeThreadView,
+};
 use crate::git_history::{self, GitHistoryView, HistoryLanesView};
 use crate::issues::{self, IssueActionResult, IssueCommentsLoad, IssueKeyView, IssueLoad};
 use crate::live::browser_host::BrowserRequest;
@@ -1678,6 +1680,14 @@ impl Client {
 
     pub async fn forge_issue_timeline(target: ForgeTargetView) -> IssueTimelineLoad {
         review::read::<ops::ForgeIssueTimeline, _>(target, |target| target).await
+    }
+
+    pub async fn forge_filter_candidates(
+        repositories: Vec<ForgeRepositoryView>,
+        kind: ForgeFilterKind,
+        query: String,
+    ) -> ForgeCandidatesLoad {
+        forge_list::filter_candidates(repositories, kind, query).await
     }
 
     pub async fn forge_list(options: ForgeListOptions, more: bool) -> ForgeListView {

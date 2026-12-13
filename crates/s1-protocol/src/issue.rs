@@ -101,6 +101,8 @@ pub struct IssueSummary {
     pub state: IssueState,
     pub author: Option<String>,
     pub assignees: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub label_colors: std::collections::BTreeMap<String, String>,
     pub labels: Vec<String>,
     pub updated_at: String,
     pub comment_count: u32,

@@ -325,6 +325,8 @@ pub struct ReviewPermissions {
     pub auto_merge_enabled: bool,
     pub auto_merge_method: Option<PullRequestMergeMethod>,
     pub maintainer_can_modify: Option<bool>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub label_colors: std::collections::BTreeMap<String, String>,
     pub labels: Vec<String>,
     pub reviewers: Vec<String>,
 }

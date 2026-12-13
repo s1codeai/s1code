@@ -212,6 +212,8 @@ class Repository:
             "autoMergeRequest": self.values.get("auto"), "reviewRequests": connection(self.values.get("requests", [])),
             "labels": connection([{"name": label} for label in self.values.get("labels", [])]),
             "reactionGroups": self.values.get("reactions", {}).get("PR_1", []),
+            "totalCommentsCount": len(self.values.get("comments", [])) + sum(
+                len(thread["comments"]["nodes"]) for thread in self.values.get("threads", [])),
             "comments": connection(self.values.get("comments", [])), "reviews": connection(self.values["reviews"]),
             "reviewThreads": connection(self.values.get("threads", [])), "mergeQueueRemovals": {"filteredCount": 0},
             "commits": connection([{"commit": {
@@ -305,6 +307,13 @@ class Repository:
             self.move_issue(value, status["category"]["state"], status["category"].get("stateReason"))
             value["status"] = status
             return {"setIssueStatus": {"clientMutationId": None}}
+        if operation == "ForgeFilterCandidates":
+            field, rows = next((field, rows) for kind, field, rows in [
+                ("authors", "mentionableUsers", [actor("guest")]),
+                ("assignees", "assignableUsers", [actor("other")]),
+                ("labels", "labels", [{"name": "bug", "color": "cc0000"}]),
+            ] if variables[kind])
+            return {"repository": {field: connection(rows)}}
         if operation == "ForgeCandidates":
             return {"repository": {"pullRequest": pull if variables["pull"] else None,
                     "assignableUsers": connection([actor("other")]), "labels": connection([{"name": "bug"}])}}

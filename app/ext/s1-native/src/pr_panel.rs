@@ -84,6 +84,7 @@ pub struct PullRequestPanelView {
     pub additions: Option<u32>,
     pub deletions: Option<u32>,
     pub changed_files: Option<u32>,
+    pub comment_count: Option<u32>,
 
     pub title: String,
     pub body: Option<String>,
@@ -124,6 +125,7 @@ impl From<PullRequestPanel> for PullRequestPanelView {
             additions: panel.snapshot.additions,
             deletions: panel.snapshot.deletions,
             changed_files: panel.snapshot.changed_files,
+            comment_count: panel.snapshot.comment_count,
             title: panel.snapshot.title,
             body: panel.body,
             state: panel.snapshot.state.into(),

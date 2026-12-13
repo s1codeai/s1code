@@ -116,7 +116,8 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
         "__typename": "Issue", "number": 14, "title": "Document setup",
         "url": "https://github.com/s1-test/second/issues/14", "state": "OPEN",
         "listCreatedAt": "2026-11-07T00:00:00Z", "updatedAt": "2026-11-07T00:00:00Z",
-        "labels": {"nodes": [{"name": "documentation"}]}
+        "labels": {"nodes": [{"name": "documentation", "color": "0075ca"}]},
+        "assignees": {"nodes": [{"login": "maintainer"}]}, "comments": {"totalCount": 7}
     }]});
     stored["values"]["catalog_failures"] = json!({"s1-test/second": 401});
     fs::write(&state, serde_json::to_vec(&stored).unwrap()).unwrap();
@@ -147,6 +148,11 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
     .await;
     assert_eq!(match_label.entries.len(), 1);
     assert_eq!(match_label.entries[0].repository.project_id, second);
+    let item = serde_json::to_value(&match_label.entries[0].item).unwrap();
+    let summary = &item["value"]["summary"];
+    assert_eq!(summary["assignees"], json!(["maintainer"]));
+    assert_eq!(summary["comment_count"], 7);
+    assert_eq!(summary["label_colors"]["documentation"], "0075ca");
 
     let target = ForgeListTarget {
         project_id: demo,
@@ -180,7 +186,7 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
         "__typename":"PullRequest","number":n,"title":"Other","isDraft":true,"state":"OPEN",
         "url":format!("https://github.com/s1-test/second/pull/{n}"),"baseRefName":"main","headRefName":"feature",
         "createdAt":"2025-01-01","updatedAt":"2025-01-01","author":{"login":"other"},
-        "listCommits":{"nodes":[]},"labels":{"nodes":[]},"reviewRequests":{"nodes":[]},
+        "listCommits":{"nodes":[]},"totalCommentsCount":5,"labels":{"nodes":[{"name":"bug","color":"cc0000"}]},"reviewRequests":{"nodes":[]},
         "teamRequested":n==501
     })).collect();
     stored["values"]["catalog_rows"] = json!({"s1-test/second":rows});
@@ -214,6 +220,9 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
     )
     .await;
     assert_eq!(reviewing.entries.len(), 1);
+    let row = serde_json::to_value(&reviewing.entries[0].item).unwrap();
+    assert_eq!(row["value"]["label_colors"]["bug"], "cc0000");
+    assert_eq!(row["value"]["snapshot"]["comment_count"], 5);
     assert!(
         matches!(&reviewing.entries[0].item,ForgeListItem::PullRequest(pr) if pr.identity.key.number.get()==501)
     );

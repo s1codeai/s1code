@@ -31,6 +31,19 @@ crate::string_enum! {
     }
 }
 
+crate::string_enum! {
+    pub enum ForgeFilterKind { Authors => "authors", Labels => "labels", Assignees => "assignees" }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeFilterInput {
+    pub project_id: ProjectId,
+    pub host: String,
+    pub repository: String,
+    pub kind: ForgeFilterKind,
+    pub query: String,
+}
+
 pub const PULL_REQUEST_LIMIT: usize = 500;
 
 pub type ForgeListCursors = BTreeMap<String, String>;
@@ -97,6 +110,8 @@ pub struct ListedPullRequest {
     pub stack_number: Option<NonZeroU32>,
     pub requested_viewer: bool,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub label_colors: std::collections::BTreeMap<String, String>,
     pub labels: Vec<String>,
 }
 

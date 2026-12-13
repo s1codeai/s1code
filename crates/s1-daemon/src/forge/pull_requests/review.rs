@@ -27,10 +27,6 @@ pub(super) struct Oid {
     pub(super) oid: String,
 }
 #[derive(Deserialize)]
-pub(super) struct Label {
-    name: String,
-}
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::forge) struct Requested {
     requested_reviewer: Option<Reviewer>,
@@ -79,6 +75,11 @@ impl PullRequest {
             .filter_map(Requested::login)
             .map(str::to_owned)
             .collect();
+        let (labels, label_colors) = crate::forge::review::labels(
+            node.review_labels
+                .iter()
+                .flat_map(|c| c.nodes.iter().cloned()),
+        );
         Ok(ReviewPermissions {
             viewer: self.viewer.clone(),
             can_edit: node.viewer_can_update == Some(true),
@@ -99,12 +100,8 @@ impl PullRequest {
                 || node.is_in_merge_queue == Some(true),
             auto_merge_method,
             maintainer_can_modify: node.maintainer_can_modify,
-            labels: node
-                .review_labels
-                .iter()
-                .flat_map(|c| &c.nodes)
-                .map(|l| l.name.clone())
-                .collect(),
+            labels,
+            label_colors,
             reviewers,
         })
     }

@@ -12,6 +12,7 @@ use s1_protocol::pull_request::{
     PullRequestChecksState, PullRequestMergeability, PullRequestReviewDecision, PullRequestState,
     ThreadPullRequestKey, visible_pull_requests,
 };
+use s1_protocol::review::ForgeCandidates;
 use s1_protocol::source_control::SourceControlProviderKind;
 
 #[derive(Default)]
@@ -154,6 +155,30 @@ pub struct MergedForgeList {
     pub failures: Vec<(String, ForgeListFailure)>,
     pub has_more: bool,
     pub stack_members: HashSet<String>,
+}
+
+pub fn merge_filter_candidates(
+    pages: impl IntoIterator<Item = ForgeCandidates>,
+) -> ForgeCandidates {
+    let mut people = BTreeMap::new();
+    let mut labels = BTreeMap::new();
+    let mut truncated = false;
+    for page in pages {
+        truncated |= page.truncated;
+        for person in page.people {
+            people
+                .entry(person.login.to_ascii_lowercase())
+                .or_insert(person);
+        }
+        for label in page.labels {
+            labels.entry(label.name.to_lowercase()).or_insert(label);
+        }
+    }
+    ForgeCandidates {
+        people: people.into_values().collect(),
+        labels: labels.into_values().collect(),
+        truncated,
+    }
 }
 
 pub fn merge_environments(
@@ -528,6 +553,41 @@ pub fn all_linked_threads<'a>(
 mod tests {
     use super::*;
     use s1_protocol::forge_list::{ForgeListInvolvement, ForgeListState};
+
+    #[test]
+    fn filter_candidates_keep_hosted_matches_and_deduplicate_across_repositories() {
+        let page = |login: &str, label: &str, color: &str, truncated| {
+            serde_json::from_value(serde_json::json!({
+                "people":[{"login":login,"team":false,"requested":false}],
+                "labels":[{"name":label,"color":color,"applied":false}],
+                "truncated":truncated
+            }))
+            .unwrap()
+        };
+        let merged = merge_filter_candidates([
+            page("Pat", "bug", "cc0000", false),
+            page("pat", "docs", "ffffff", true),
+            page("Lee", "BUG", "000000", false),
+        ]);
+        assert_eq!(
+            merged
+                .people
+                .iter()
+                .map(|p| p.login.as_str())
+                .collect::<Vec<_>>(),
+            ["Lee", "Pat"]
+        );
+        assert_eq!(
+            merged
+                .labels
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
+            ["bug", "docs"]
+        );
+        assert_eq!(merged.labels[0].color.as_deref(), Some("cc0000"));
+        assert!(merged.truncated);
+    }
 
     #[test]
     fn checkout_reuse_requires_the_verified_head_path_and_project() {

@@ -143,6 +143,8 @@ pub struct ThreadPullRequestSnapshot {
     pub deletions: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changed_files: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment_count: Option<u32>,
     pub review_decision: Option<PullRequestReviewDecision>,
     pub checks_state: Option<PullRequestChecksState>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -244,6 +246,7 @@ impl GitStatusPullRequest {
                 additions: None,
                 deletions: None,
                 changed_files: None,
+                comment_count: None,
                 review_decision: None,
                 checks_state: None,
                 check_statuses: None,

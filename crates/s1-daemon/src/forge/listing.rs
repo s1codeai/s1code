@@ -160,17 +160,25 @@ impl Engine {
         &self,
         target: &ForgeListTarget,
     ) -> Result<Repository, RpcError> {
-        let project = self.store().project(&target.project_id)?;
+        self.forge_repository(&target.project_id, &target.host, &target.repository)
+            .await
+    }
+
+    pub(super) async fn forge_repository(
+        &self,
+        project_id: &s1_protocol::ProjectId,
+        host: &str,
+        repository: &str,
+    ) -> Result<Repository, RpcError> {
+        let project = self.store().project(project_id)?;
         let repo = self
             .git_at(Path::new(&project.workspace_root))
             .github_repository()
             .await;
         repo.filter(|repo| {
             !project.is_scratch()
-                && repo.host.as_str().eq_ignore_ascii_case(&target.host)
-                && repo
-                    .name_with_owner()
-                    .eq_ignore_ascii_case(&target.repository)
+                && repo.host.as_str().eq_ignore_ascii_case(host)
+                && repo.name_with_owner().eq_ignore_ascii_case(repository)
         })
         .ok_or_else(|| RpcError::new(ErrorCode::NotFound))
     }

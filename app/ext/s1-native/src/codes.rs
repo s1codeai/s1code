@@ -59,6 +59,13 @@ mirror!(
 );
 
 mirror!(
+    ForgeFilterKind = forge_list::ForgeFilterKind {
+        Authors,
+        Labels,
+        Assignees
+    }
+);
+mirror!(
     ForgeListKind = forge_list::ForgeListKind {
         PullRequests,
         Issues
