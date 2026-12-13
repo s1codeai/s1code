@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { startScenario } from "./scenarios";
+import { archiveThread, startScenario } from "./scenarios";
 
 test("a draft replaces Stop, survives queueing and can steer past the queue", async ({ page }) => {
-  await startScenario(page, "steer", "Wait here");
+  const prompt = "Wait here";
+  await startScenario(page, "steer", prompt);
   const stop = page.getByTestId("stop");
   const send = page.getByTestId("send");
   const draft = page.locator("textarea");
@@ -33,13 +34,15 @@ test("a draft replaces Stop, survives queueing and can steer past the queue", as
   await stop.click();
   await expect(stop).toBeHidden();
   await expect(send).toHaveAccessibleName("Send");
+  await archiveThread(page, prompt);
 });
 
 test("steering by default still allows individual queued messages with a modified send key", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("nsh:dev.s1code.app:prefs", JSON.stringify({ sendKey: "mod-enter" }));
   });
-  await startScenario(page, "steer", "Wait for the updated plan");
+  const prompt = "Wait for the updated plan";
+  await startScenario(page, "steer", prompt);
   const id = (name: string) => page.getByTestId(name);
   const draft = page.locator("textarea");
   const send = id("send");
@@ -76,6 +79,7 @@ test("steering by default still allows individual queued messages with a modifie
   await expect(queue).toBeHidden();
   await id("stop").click();
   await expect(id("stop")).toBeHidden();
+  await archiveThread(page, prompt);
   await id("nav-settings").click();
   await id("settings-nav-chat").click();
   await row.click();
