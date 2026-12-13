@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use s1_protocol::model::ProjectSummary;
 use s1_protocol::ops::WorkspaceStrategy;
+use s1_protocol::platform::canonicalize;
 use s1_protocol::pull_request::{
     GitPreparePullRequestThreadInput, GitPreparePullRequestThreadMode,
     GitPreparePullRequestThreadResult, GitPullRequestLocation, GitPullRequestRefInput,
@@ -56,7 +57,7 @@ impl Engine {
             .ok()?
             .into_iter()
             .find(|entry| !entry.prunable && entry.branch.as_deref() == Some(&reference))?;
-        let path = std::fs::canonicalize(tree.path).ok()?;
+        let path = s1_provider::canonicalize_async(tree.path).await.ok()?;
         let _checkout = self.checkout_lock(&path).lock_owned().await;
         if repo::current_branch(&path).await.as_deref() != Some(&branch) {
             return None;
@@ -103,7 +104,7 @@ impl Engine {
     }
 
     async fn pull_request_target(&self, input: GitPullRequestRefInput) -> Result<Target, RpcError> {
-        let root = std::fs::canonicalize(&input.cwd).map_err(|_| ErrorCode::NotARepository)?;
+        let root = canonicalize(&input.cwd).map_err(|_| ErrorCode::NotARepository)?;
         let project = self
             .store()
             .projects()?
@@ -203,8 +204,7 @@ impl Engine {
                 .ref_worktree_root()
                 .await?
                 .ok_or(ErrorCode::NotARepository)?;
-            let path =
-                std::fs::canonicalize(existing.path).map_err(|_| invalid("branch_in_use"))?;
+            let path = canonicalize(existing.path).map_err(|_| invalid("branch_in_use"))?;
             if path == local {
                 return Err(invalid("branch_in_use"));
             }

@@ -77,6 +77,15 @@ impl TryFrom<WorkspaceRequest> for WorkspaceStrategy {
 }
 
 #[derive(Debug, Clone, JsObject)]
+pub struct MessageOptions {
+    pub fresh_context: bool,
+    pub draft_context: Option<String>,
+    pub with_attachments: bool,
+    pub title_seed: Option<String>,
+    pub follow_up: Option<crate::codes::FollowUp>,
+}
+
+#[derive(Debug, Clone, JsObject)]
 pub struct ThreadOptions {
     pub initial_message: Option<String>,
     pub workspace: Option<WorkspaceRequest>,

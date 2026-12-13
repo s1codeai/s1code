@@ -1,7 +1,7 @@
 import { t } from "nsh/i18n";
 import { Menu, MenuHeader, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { stateLabel } from "./StatusGlyph";
-import { filtersActive, markAllRead, resetFilters, rowStates, setSidebarView, sidebarView, toggleHidden, type Grouping, type Ordering, type ShowCount } from "./view";
+import { filtersActive, markAllRead, resetFilters, rowStates, setSidebarView, sidebarView, toggleHidden, type Grouping, type Ordering } from "./view";
 
 const groupings: Record<Grouping, { label: () => string; testID: string }> = {
   workspace: { label: () => t("sidebar.grouping.workspace"), testID: "sidebar-grouping-workspace" },
@@ -13,15 +13,8 @@ const orderings: Record<Ordering, () => string> = {
   created: () => t("sidebar.ordering.created"),
 };
 
-const showCounts: Record<ShowCount, () => string> = {
-  five: () => t("sidebar.show.five"),
-  ten: () => t("sidebar.show.ten"),
-  all: () => t("sidebar.show.all"),
-};
-
 const groupingOrder: Grouping[] = ["workspace", "none"];
 const orderingOrder: Ordering[] = ["updated", "created"];
-const showOrder: ShowCount[] = ["five", "ten", "all"];
 
 export function OptionsMenu() {
   return (
@@ -51,11 +44,6 @@ export function OptionsMenu() {
           {(ordering) => (
             <MenuItem checkable checked={sidebarView().ordering === ordering()} label={orderings[ordering()]()} onSelect={() => setSidebarView({ ordering: ordering() })} />
           )}
-        </Each>
-      </SubMenu>
-      <SubMenu label={t("sidebar.show")} value={showCounts[sidebarView().show]()} testID="sidebar-show">
-        <Each of={showOrder}>
-          {(show) => <MenuItem checkable checked={sidebarView().show === show()} label={showCounts[show()]()} onSelect={() => setSidebarView({ show: show() })} />}
         </Each>
       </SubMenu>
       <MenuSeparator />

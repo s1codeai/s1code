@@ -6,7 +6,9 @@ use s1_protocol::event::EnvEvent;
 use s1_protocol::model::{
     AgentInfo, AgentKind, AgentStatus, WorkspaceCatalog, WorkspaceCatalogParams, now_ms,
 };
-use s1_protocol::ops::{Empty, ProviderRefreshParams, UsageSummary, UsageSummaryParams};
+use s1_protocol::ops::{
+    AgentRefreshParams, Empty, ProviderRefreshParams, UsageSummary, UsageSummaryParams,
+};
 use s1_protocol::settings::{ProviderInstanceMutation, Settings, SettingsUpdateParams};
 use s1_protocol::terminal::{ProviderLoginParams, TerminalSummary};
 use s1_protocol::{ErrorCode, RpcError};
@@ -115,10 +117,20 @@ impl Engine {
         self.shared.launcher.spec(agent_id).is_some()
     }
 
-    pub(crate) async fn refresh_all_agents(&self) -> Result<Vec<AgentInfo>, RpcError> {
-        self.launcher().maintenance.reset_checks();
-        self.launcher().forget_catalogs();
-        self.refresh_agents().await;
+    pub(crate) async fn refresh_all_agents(
+        &self,
+        params: AgentRefreshParams,
+    ) -> Result<Vec<AgentInfo>, RpcError> {
+        if params.limits_only {
+            let checks = self.launcher().refresh_limits(params.fresh);
+            self.publish_agents();
+            checks.await;
+            self.publish_agents();
+        } else {
+            self.launcher().maintenance.reset_checks();
+            self.launcher().forget_catalogs();
+            self.refresh_agents().await;
+        }
         Ok(self.agents())
     }
 
@@ -282,11 +294,7 @@ impl Engine {
         params: ProviderLoginParams,
     ) -> Result<TerminalSummary, RpcError> {
         let command = self.launcher().login(&params.instance_id)?;
-        let cwd = self
-            .launcher()
-            .env()
-            .get("HOME")
-            .or_else(|| self.launcher().env().get("USERPROFILE"))
+        let cwd = s1_provider::shell_env::home_from_env(self.launcher().env())
             .map(PathBuf::from)
             .filter(|path| path.is_dir())
             .unwrap_or_else(|| self.home());

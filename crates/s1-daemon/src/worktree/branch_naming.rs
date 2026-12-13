@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::model::ThreadSummary;
+use s1_protocol::platform::canonicalize;
 use s1_protocol::settings::BranchNamingMode;
 use s1_provider::SavedAttachment;
 
@@ -179,9 +180,9 @@ impl SuggestedBranch {
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    std::fs::canonicalize(a)
+    canonicalize(a)
         .ok()
-        .zip(std::fs::canonicalize(b).ok())
+        .zip(canonicalize(b).ok())
         .is_some_and(|(a, b)| a == b)
 }
 

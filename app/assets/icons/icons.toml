@@ -103,6 +103,16 @@ meaning = "发送"
 family = "navigation"
 
 [[icon]]
+name = "queue"
+meaning = "排队发送"
+family = "action"
+
+[[icon]]
+name = "steer"
+meaning = "插话"
+family = "action"
+
+[[icon]]
 name = "arrow-down"
 meaning = "滚动到底部"
 family = "navigation"

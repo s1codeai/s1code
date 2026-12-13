@@ -306,7 +306,7 @@ mod tests {
             .create_thread(crate::store::fixtures::new_thread(project.project_id), 1)
             .unwrap()
             .thread_id;
-        let Enqueued::New(entry) = store
+        let Enqueued::New(entry, _) = store
             .enqueue_message(&thread, &s1_protocol::ids::ClientMsgId::new(), prompt, 2)
             .unwrap()
         else {

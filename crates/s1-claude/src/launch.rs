@@ -33,7 +33,9 @@ pub fn auto_mode_disabled(env: &Env, cwd: &Path) -> bool {
         .get("CLAUDE_CONFIG_DIR")
         .filter(|dir| !dir.is_empty())
         .map(|dir| PathBuf::from(expand_home(dir, env)))
-        .or_else(|| env.get("HOME").map(|home| Path::new(home).join(".claude")));
+        .or_else(|| {
+            s1_provider::shell_env::home_from_env(env).map(|home| Path::new(home).join(".claude"))
+        });
     let mut sources = vec![PathBuf::from(MANAGED_SETTINGS)];
     if let Some(dir) = config_dir {
         sources.push(dir.join("settings.json"));

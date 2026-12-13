@@ -1,4 +1,4 @@
-import { keymap } from "nsh";
+import { context, keymap, signal, type Modifiers, type Signal } from "nsh";
 
 type Modifier = "mod" | "ctrl" | "alt" | "shift";
 
@@ -23,6 +23,13 @@ function isApple(): boolean {
     }
   }
   return apple;
+}
+
+export const ShortcutModifier = context(signal(false));
+
+export function trackShortcutModifier(held: Signal<boolean>, event: { modifiers?: Modifiers }) {
+  const keys = event.modifiers;
+  if (keys) held.set(isApple() ? keys.platform : keys.control && !keys.altGraph);
 }
 
 function keyName(key: string): string {

@@ -13,7 +13,7 @@ use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{ActionCode, CommandOutput, ContextResetReason, ItemBody, ItemStatus};
 use s1_protocol::model::AgentKind;
 use s1_protocol::ops::{
-    Empty, EnvSubscribe, MessageSend, MessageSendParams, PermissionResolve,
+    Empty, EnvSubscribe, MessageAccepted, MessageSend, MessageSendParams, PermissionResolve,
     PermissionResolveParams, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams,
     ThreadSubscribe, ThreadSubscribeParams, ThreadUpdate, ThreadUpdateParams,
 };
@@ -285,13 +285,14 @@ async fn harness() -> Harness {
 }
 
 impl Harness {
-    async fn send(&self, text: &str) {
-        self.send_with(text, false).await;
+    async fn send(&self, text: &str) -> MessageAccepted {
+        self.send_with(text, false).await
     }
 
-    async fn send_with(&self, text: &str, fresh_context: bool) {
+    async fn send_with(&self, text: &str, fresh_context: bool) -> MessageAccepted {
         self.client
             .request::<MessageSend>(&MessageSendParams {
+                follow_up: None,
                 title_seed: None,
                 thread_id: self.thread.clone(),
                 client_msg_id: ClientMsgId::new(),
@@ -301,7 +302,7 @@ impl Harness {
                 attachments: Vec::new(),
             })
             .await
-            .unwrap();
+            .unwrap()
     }
 
     async fn turn(&mut self, decision: Option<Decision>) -> (Vec<ThreadEvent>, usize) {
@@ -349,6 +350,38 @@ impl Harness {
     }
 }
 
+fn assert_context_boundary(events: &[ThreadEvent], sent: &MessageAccepted) {
+    let mut boundary = events.iter().filter(|event| {
+        matches!(
+            event,
+            ThreadEvent::ContextReset { .. } | ThreadEvent::UserMsg { .. }
+        )
+    });
+    if sent.queued {
+        assert!(matches!(
+            boundary.next(),
+            Some(ThreadEvent::UserMsg { item })
+                if item.item_id == sent.item_id && item.status == ItemStatus::Pending
+        ));
+    }
+    let Some(ThreadEvent::ContextReset { item: reset }) = boundary.next() else {
+        panic!("expected a context reset before delivery");
+    };
+    assert!(matches!(
+        reset.body,
+        ItemBody::ContextReset {
+            reason: ContextResetReason::UserRequested
+        }
+    ));
+    let Some(ThreadEvent::UserMsg { item }) = boundary.next() else {
+        panic!("expected the message in the new context");
+    };
+    assert_eq!(item.item_id, sent.item_id);
+    assert_eq!(item.status, ItemStatus::Completed);
+    assert_eq!(item.turn_id, reset.turn_id);
+    assert!(boundary.next().is_none());
+}
+
 #[tokio::test]
 async fn changing_agents_opens_one_new_context_on_the_next_message() {
     let mut h = harness().await;
@@ -393,21 +426,9 @@ async fn changing_agents_opens_one_new_context_on_the_next_message() {
     h.client.request::<ThreadUpdate>(&alternate).await.unwrap();
     assert_eq!(h.store.timeline(&h.thread).unwrap(), before);
     assert!(h.store.agent_session(&h.thread).unwrap().is_none());
-    h.send("new context").await;
+    let sent = h.send("new context").await;
     let (events, _) = h.turn(Some(Decision::AllowOnce)).await;
-    let resets: Vec<_> = events
-        .iter()
-        .enumerate()
-        .filter(|(_, event)| matches!(event, ThreadEvent::ContextReset { .. }))
-        .collect();
-    assert_eq!(resets.len(), 1);
-    assert!(
-        resets[0].0
-            < events
-                .iter()
-                .position(|event| matches!(event, ThreadEvent::UserMsg { .. }))
-                .unwrap()
-    );
+    assert_context_boundary(&events, &sent);
     assert!(h.configs.lock().unwrap().last().unwrap().resume.is_none());
 }
 
@@ -423,25 +444,9 @@ async fn a_fresh_message_starts_a_new_session_and_marks_the_boundary() {
         h.store.agent_session(&h.thread).unwrap().as_deref(),
         Some("native-session-1")
     );
-    h.send_with("fresh start", true).await;
+    let sent = h.send_with("fresh start", true).await;
     let (events, _) = h.turn(Some(Decision::AllowOnce)).await;
-    let reset = events
-        .iter()
-        .position(|event| {
-            matches!(
-                event,
-                ThreadEvent::ContextReset { item } if matches!(
-                    item.body,
-                    ItemBody::ContextReset { reason: ContextResetReason::UserRequested }
-                )
-            )
-        })
-        .expect("a user requested context reset");
-    let message = events
-        .iter()
-        .position(|event| matches!(event, ThreadEvent::UserMsg { .. }))
-        .unwrap();
-    assert!(reset < message);
+    assert_context_boundary(&events, &sent);
     let configs = h.configs.lock().unwrap();
     assert_eq!(configs.len(), 2);
     assert!(configs.last().unwrap().resume.is_none());

@@ -1,3 +1,5 @@
+use s1_protocol::platform::canonicalize;
+
 use std::collections::HashSet;
 use std::io;
 use std::time::Duration;
@@ -34,7 +36,7 @@ pub(crate) fn session_server(hello: &Value, server: &McpServerConfig) -> io::Res
         ));
     }
     if !v2 || mcp["stdio"].is_object() {
-        let command = std::env::current_exe()?.canonicalize()?;
+        let command = canonicalize(std::env::current_exe()?)?;
         let mut stdio = json!({
             "name": server.name,
             "command": command,

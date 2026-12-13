@@ -1,3 +1,5 @@
+use s1_protocol::platform::canonicalize;
+
 use super::*;
 use s1_provider::testing::install_script;
 
@@ -17,7 +19,7 @@ fn setup(script: &str) -> (tempfile::TempDir, Service) {
         .prefix("s1u")
         .tempdir_in("/tmp")
         .unwrap();
-    let home = temp.path().canonicalize().unwrap();
+    let home = canonicalize(temp.path()).unwrap();
     let root = home.join("runtime");
     let backups = root.join("database-backups");
     let target = versions(&root).join(TARGET);

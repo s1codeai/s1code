@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+use s1_protocol::platform::canonicalize;
+
 use std::fs;
 use std::path::Path;
 use std::process::Stdio;
@@ -175,7 +177,7 @@ async fn service_update_commits_then_reports_the_launcher_outcome_after_reconnec
         .prefix("s1u")
         .tempdir_in("/tmp")
         .unwrap();
-    let home = temp.path().canonicalize().unwrap();
+    let home = canonicalize(temp.path()).unwrap();
     let socket = home.join("daemon.sock");
     let runtime = home.join("runtime");
     let initial = "0.0.0";
@@ -273,7 +275,7 @@ async fn service_update_prunes_the_original_runtime_after_two_commits() {
         .prefix("s1u")
         .tempdir_in("/tmp")
         .unwrap();
-    let home = temp.path().canonicalize().unwrap();
+    let home = canonicalize(temp.path()).unwrap();
     let socket = home.join("daemon.sock");
     let runtime = home.join("runtime");
     let initial = "0.0.0";
@@ -366,7 +368,7 @@ async fn service_update_launcher_restarts_and_restores_an_interrupted_trial() {
         .prefix("s1u")
         .tempdir_in("/tmp")
         .unwrap();
-    let home = temp.path().canonicalize().unwrap();
+    let home = canonicalize(temp.path()).unwrap();
     let socket = home.join("daemon.sock");
     let runtime = home.join("runtime");
     let binary = stage_binary(&runtime, VERSION).join("s1-daemon");

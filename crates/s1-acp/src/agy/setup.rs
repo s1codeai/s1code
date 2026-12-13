@@ -11,6 +11,23 @@ pub const INSTALL: &str = "curl -fsSL https://antigravity.google/cli/install.sh 
 pub const INSTALL: &str = "irm https://antigravity.google/cli/install.ps1 | iex";
 pub const METHODS: &[&str] = &["oauth-personal"];
 
+pub(crate) fn cli_release(version: &str) -> Option<semver::Version> {
+    semver::Version::parse(version.trim_start_matches('v')).ok()
+}
+
+pub(crate) const LOGIN_VERSION: semver::Version = semver::Version::new(1, 5, 28);
+
+pub fn login_args(version: Option<&str>) -> &'static [&'static str] {
+    if version
+        .and_then(cli_release)
+        .is_some_and(|v| v < LOGIN_VERSION)
+    {
+        &["acp", "--login"]
+    } else {
+        &["login"]
+    }
+}
+
 fn valid_link(value: &str) -> bool {
     let Ok(url) = Url::parse(value) else {
         return false;

@@ -649,6 +649,10 @@ for (const locale of ["en", "zh-CN"]) {
     await app.hover("id:usage-card-limits");
     await app.press("id:usage-card-limits");
     await app.waitFor("id:usage-page");
+    await app.waitFor("id:usage-limits");
+    expect(app.shows("id:usage-limits-fake")).toBe(false);
+    expect(app.shows("id:usage-period")).toBe(false);
+    await app.press("id:usage-tab-cost");
     await app.waitFor("id:usage-total-cost", { timeout: 10000 });
     expect(app.shows("id:usage-agent-fake")).toBe(false);
     expect(app.shows("id:usage-limits")).toBe(false);

@@ -39,7 +39,7 @@ import { SettingDisclosure } from "../SettingDisclosure";
 import { configHomes, driverName, runtimeEntries, RuntimeFields, type RuntimeEntries } from "../providers/runtime";
 import { addProvider, forProvider, providerPage, selectProvider, showProviders, type ProviderAction } from "../providers/selection";
 import { ProviderStatus } from "../providers/ProviderStatus";
-import { providerChecking, providerVersion } from "../providers/status";
+import { checkedLabel, providerChecking, providerVersion } from "../providers/status";
 import { ProviderDefaults, ProviderModelList, providerModelListRows, providerModelRows } from "../providers/Models";
 
 
@@ -306,8 +306,7 @@ function Overview() {
   const checkLabel = () => {
     const checked = Math.max(0, ...agentsIn(env()).map((agent) => agent.checkedAt ?? 0));
     if (!checked) return t("settings.agent.checkNow");
-    const minutes = Math.floor((now() - checked) / 60_000);
-    return minutes < 1 ? t("settings.provider.checkedNow") : t("settings.provider.checkedMinutes", { n: minutes });
+    return checkedLabel(checked, now());
   };
   const checkAll = () => {
     checking.set(true);

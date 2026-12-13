@@ -18,6 +18,7 @@ use s1_protocol::ops::{
     ThreadRef, ThreadSelectBranch, ThreadSubscribe, ThreadSubscribeParams, ThreadUnsubscribe,
     VcsCreateRef, VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
+use s1_protocol::platform::canonicalize;
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::settings::{GitFetchInterval, ProjectAutoPullUpdate, SettingsUpdateParams};
 use s1_protocol::workbench::{
@@ -285,8 +286,8 @@ async fn vcs_ref_pages_search_filter_refresh_and_describe_worktrees() {
         first.refs[0]
             .worktree_path
             .as_deref()
-            .map(|p| std::fs::canonicalize(p).unwrap()),
-        Some(root.canonicalize().unwrap())
+            .map(std::ffi::OsStr::new),
+        Some(canonicalize(root).unwrap().as_os_str())
     );
     let second = h
         .list_refs(|params| {
@@ -309,8 +310,8 @@ async fn vcs_ref_pages_search_filter_refresh_and_describe_worktrees() {
         search.refs[0]
             .worktree_path
             .as_deref()
-            .map(|p| std::fs::canonicalize(p).unwrap()),
-        Some(linked.canonicalize().unwrap())
+            .map(std::ffi::OsStr::new),
+        Some(canonicalize(linked).unwrap().as_os_str())
     );
     assert!(!search.refs[0].current);
 
@@ -570,6 +571,7 @@ async fn a_running_thread_blocks_ref_changes_on_its_checkout_but_not_commits() {
     h.subscribe().await;
     h.client
         .request::<MessageSend>(&MessageSendParams {
+            follow_up: None,
             title_seed: None,
             thread_id: h.thread.clone(),
             client_msg_id: s1_protocol::ClientMsgId::new(),
@@ -696,11 +698,8 @@ async fn picker_reuses_a_verified_worktree_and_remembers_intentional_local_branc
         .unwrap();
     let selected = h.branch_update(Some("topic")).await;
     assert_eq!(
-        selected
-            .worktree_path
-            .as_deref()
-            .map(|p| std::fs::canonicalize(p).unwrap()),
-        Some(linked.canonicalize().unwrap())
+        selected.worktree_path.as_deref().map(std::ffi::OsStr::new),
+        Some(canonicalize(linked).unwrap().as_os_str())
     );
     h.client.request::<ThreadSelectBranch>(&main).await.unwrap();
     let selected = h.branch_update(Some("main")).await;
@@ -1397,8 +1396,8 @@ async fn the_workspace_catalog_lists_agent_commands_and_skills_for_a_project_or_
     assert_eq!(project.agent_id, "fake");
     assert!(!project.can_delegate);
     assert_eq!(
-        Path::new(&project.cwd).canonicalize().unwrap(),
-        h.dir.path().canonicalize().unwrap()
+        std::ffi::OsStr::new(&project.cwd),
+        canonicalize(h.dir.path()).unwrap().as_os_str()
     );
     assert_eq!(project.catalog.slash_commands[0].name, "compact");
     assert_eq!(project.catalog.skills[0].invoke, "/review");

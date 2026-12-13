@@ -25,3 +25,4 @@ export const shortcuts = {
 } as const;
 
 export const sendShortcuts = { enter: "enter", "mod-enter": "mod+enter" } as const;
+export const alternateSendShortcuts = { enter: "mod+enter", "mod-enter": "mod+shift+enter" } as const;

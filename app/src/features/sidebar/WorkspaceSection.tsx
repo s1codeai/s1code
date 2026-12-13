@@ -29,6 +29,7 @@ import { currentThread, preferredGroupProject } from "../../store/selection";
 import { saveProjectAutoPull } from "../../store/settings";
 import { setProjectAgent } from "../../store/threads";
 import type { ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
+import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
@@ -45,7 +46,7 @@ import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
 import { OptionsMenu } from "./OptionsMenu";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
-import { childrenOf, listed, sidebarView, sortThreads, visibleLimit, withChildren } from "./view";
+import { childrenOf, listed, previewThreads, sidebarView, sortThreads, withChildren } from "./view";
 import { rowsMayMove } from "./shiftGuard";
 import { shortcuts } from "../../shared/shortcuts";
 
@@ -138,16 +139,12 @@ function EmptyRow(props: { label: string; indent?: boolean }) {
 
 function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; showMachine?: boolean }) {
   const roots = () => sortThreads(props.all.filter((thread) => !thread.parentThreadId));
-  const shownRoots = () => {
-    if (expanded().has(props.id)) return roots();
-    const limit = visibleLimit();
+  const isCurrent = (thread: ThreadView) => {
     const current = currentThread();
-    return roots().filter((thread, index) => index < limit || (
-      thread.envId === current?.envId && thread.threadId === (current.parentThreadId ?? current.threadId)
-    ));
+    return thread.envId === current?.envId && thread.threadId === (current.parentThreadId ?? current.threadId);
   };
-  const overflow = () => roots().length > visibleLimit();
-  const kept = retain(() => withChildren(shownRoots(), props.all), threadKey);
+  const preview = () => previewThreads(roots(), expanded().has(props.id), isCurrent);
+  const kept = retain(() => withChildren(preview().shown, props.all), threadKey);
   const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
   return (
     <If when={kept().length > 0} else={<EmptyRow label={t("sidebar.noChats")} indent={props.indent} />}>
@@ -165,12 +162,12 @@ function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; showM
           )}
         </Each>
       </View>
-      <If when={overflow()}>
+      <If when={preview().hidden > 0 || preview().canShowLess}>
         <ListItem
           testID={`workspace-more-${props.id}`}
-          label={expanded().has(props.id) ? t("sidebar.less") : t("sidebar.more")}
+          label={preview().hidden > 0 ? t("sidebar.showMore", { count: preview().hidden }) : t("sidebar.less")}
+          leading={<View classList={{ "rotate-180": preview().hidden === 0 }}><Icon name="chevron-down" tone="3" /></View>}
           tone="3"
-          indent={props.indent}
           onPress={() => expanded.update((current) => toggled(current, props.id))}
         />
       </If>

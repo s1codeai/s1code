@@ -17,6 +17,7 @@ use s1_protocol::ops::{
     ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::platform::canonicalize;
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::settings::{AgentSettings, ChatDefaults, FollowUp, SettingsUpdateParams};
 use s1_protocol::{ErrorCode, ProjectSummary, ThreadSummary};
@@ -562,7 +563,10 @@ async fn off_suspends_periodic_health_checks_until_reenabled() {
     assert_eq!(settings.maintenance.health_check_minutes(), 0);
     assert_eq!(h.engine.hub().env_seq(), seq);
 
-    h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
+    h.client
+        .request::<AgentRefresh>(&Default::default())
+        .await
+        .unwrap();
     env_event(&mut h.events, agents_changed).await;
 
     update(&h, interval(1)).await;
@@ -628,7 +632,10 @@ async fn provider_model_tiers_and_health_survive_resubscribe() {
     use s1_protocol::settings::{AgentModelPatch, ModelTier};
 
     let h = harness(Duration::ZERO).await;
-    h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
+    h.client
+        .request::<AgentRefresh>(&Default::default())
+        .await
+        .unwrap();
     for (model, tier) in [("older", ModelTier::More), ("hidden", ModelTier::Off)] {
         update(
             &h,
@@ -694,7 +701,11 @@ async fn disabled_agent_is_reported_and_refused() {
         },
     )
     .await;
-    let agents = h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
+    let agents = h
+        .client
+        .request::<AgentRefresh>(&Default::default())
+        .await
+        .unwrap();
     assert_eq!(agents[0].status, AgentStatus::Disabled);
     assert!(!agents[0].enabled);
     let refused = h
@@ -799,6 +810,7 @@ async fn send_and_read_system_code(h: &mut Harness, thread_id: s1_protocol::Thre
         .unwrap();
     h.client
         .request::<MessageSend>(&MessageSendParams {
+            follow_up: None,
             title_seed: None,
             thread_id: thread_id.clone(),
             client_msg_id: ClientMsgId::new(),
@@ -949,6 +961,7 @@ async fn daemon_stop_cancels_a_running_turn_before_exit() {
     h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
     h.client
         .request::<MessageSend>(&MessageSendParams {
+            follow_up: None,
             title_seed: None,
             thread_id: thread.thread_id.clone(),
             client_msg_id: ClientMsgId::new(),
@@ -1020,6 +1033,7 @@ async fn second_message_turn(follow_up: FollowUp, project: Option<FollowUp>) -> 
         .await
         .unwrap();
     let send = |text: &str| MessageSendParams {
+        follow_up: None,
         title_seed: None,
         thread_id: t.thread_id.clone(),
         client_msg_id: ClientMsgId::new(),
@@ -1045,7 +1059,7 @@ async fn second_message_turn(follow_up: FollowUp, project: Option<FollowUp>) -> 
         .await
         .unwrap();
     let ThreadEvent::UserMsg { item } = thread_event(&mut h.events, |e| {
-        matches!(e, ThreadEvent::UserMsg { item } if matches!(&item.body, ItemBody::UserMsg { text, .. } if text == "second"))
+        matches!(e, ThreadEvent::UserMsg { item } if item.status == s1_protocol::item::ItemStatus::Completed && matches!(&item.body, ItemBody::UserMsg { text, .. } if text == "second"))
     })
     .await
     else {
@@ -1122,7 +1136,6 @@ async fn thread_create_prepares_and_registers_a_worktree() {
     assert_eq!(h.store.thread(&thread.thread_id).unwrap(), thread);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
     let h = harness(Duration::ZERO).await;
@@ -1130,8 +1143,14 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
     let locations = tempfile::tempdir().unwrap();
     let a = locations.path().join("a").display().to_string();
     let b = locations.path().join("b").display().to_string();
-    let alias = locations.path().join("root-link");
-    std::os::unix::fs::symlink("/", &alias).unwrap();
+    let native = canonicalize(locations.path()).unwrap();
+    let root = native.ancestors().last().unwrap();
+    #[cfg(unix)]
+    let alias = {
+        let alias = locations.path().join("root-link");
+        std::os::unix::fs::symlink(root, &alias).unwrap();
+        alias
+    };
     let set = |directory: &str| {
         let params = serde_json::from_value(serde_json::json!({
             "worktrees_directory": directory,
@@ -1165,10 +1184,11 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
                 .await
                 .unwrap();
             let path = std::path::PathBuf::from(thread.worktree_path.unwrap());
-            assert!(
-                std::fs::canonicalize(&path)
-                    .unwrap()
-                    .starts_with(std::fs::canonicalize(value).unwrap())
+            let parent = canonicalize(value).unwrap();
+            let relative = path.strip_prefix(&parent).unwrap();
+            assert_eq!(
+                path.as_os_str(),
+                canonicalize(parent.join(relative)).unwrap().as_os_str()
             );
             created.push(path);
         }
@@ -1181,11 +1201,8 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
         .request::<s1_protocol::ops::WorktreeList>(&Empty {})
         .await
         .unwrap();
-    assert!(
-        list.worktrees
-            .iter()
-            .any(|worktree| worktree.orphan && worktree.path.ends_with("/unowned/orphan"))
-    );
+    assert!(list.worktrees.iter().any(|worktree| worktree.orphan
+        && std::path::Path::new(&worktree.path).ends_with("unowned/orphan")));
     for path in &created {
         assert!(
             list.worktrees
@@ -1195,7 +1212,8 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
     }
     for (value, reason) in [
         ("relative", "not_absolute"),
-        ("/", "filesystem_root"),
+        (root.to_str().unwrap(), "filesystem_root"),
+        #[cfg(unix)]
         (alias.to_str().unwrap(), "filesystem_root"),
     ] {
         let error = set(value).await.unwrap_err();

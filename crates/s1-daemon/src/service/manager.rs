@@ -1,3 +1,5 @@
+use s1_protocol::platform::canonicalize;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -221,9 +223,8 @@ impl Controller {
         if let Some(source) = &state.source {
             ensure!(
                 source == &self.path
-                    || source
-                        .canonicalize()
-                        .is_ok_and(|p| self.path.canonicalize().as_ref().ok() == Some(&p)),
+                    || canonicalize(source)
+                        .is_ok_and(|p| canonicalize(&self.path).as_ref().ok() == Some(&p)),
                 "service manager uses another definition at {}",
                 source.display()
             );

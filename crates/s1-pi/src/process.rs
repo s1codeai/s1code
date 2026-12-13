@@ -1,3 +1,5 @@
+use s1_protocol::platform::canonicalize;
+
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
@@ -33,7 +35,7 @@ fn matches_cwd(path: &Path, cwd: &Path) -> bool {
         return true;
     };
     let session_cwd = Path::new(session_cwd);
-    session_cwd == cwd || cwd.canonicalize().is_ok_and(|real| real == session_cwd)
+    session_cwd == cwd || canonicalize(cwd).is_ok_and(|real| real == session_cwd)
 }
 
 pub(crate) async fn open(
@@ -101,10 +103,7 @@ async fn resume_session(
 }
 
 fn opened(cwd: &Path, requested: &Path, id: &str) -> bool {
-    cwd.join(id) == requested
-        || requested
-            .canonicalize()
-            .is_ok_and(|real| real == Path::new(id))
+    cwd.join(id) == requested || canonicalize(requested).is_ok_and(|real| real == Path::new(id))
 }
 
 async fn fork_into_cwd(config: &SessionConfig, source: &Path) -> Option<PathBuf> {
@@ -195,7 +194,7 @@ mod tests {
         let project = tempfile::tempdir().unwrap();
         let other_project = tempfile::tempdir().unwrap();
         let session = project.path().join("session.jsonl");
-        let cwd = project.path().canonicalize().unwrap();
+        let cwd = canonicalize(project.path()).unwrap();
         let header = json!({"type": "session", "cwd": cwd});
         std::fs::write(&session, format!("{header}\n")).unwrap();
         assert!(matches_cwd(&session, project.path()));

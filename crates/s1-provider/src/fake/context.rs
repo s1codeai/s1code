@@ -93,11 +93,17 @@ pub(super) fn fake_limits(five_hour: u8, weekly: u8) -> UsageLimits {
         windows: vec![
             LimitWindow {
                 kind: LimitWindowKind::FiveHour,
+                duration_minutes: None,
+                budget: None,
+                scope: None,
                 used_percent: five_hour,
                 resets_at: Some(now + 2 * 3_600_000 + 10 * 60_000),
             },
             LimitWindow {
                 kind: LimitWindowKind::Weekly,
+                duration_minutes: None,
+                budget: None,
+                scope: None,
                 used_percent: weekly,
                 resets_at: Some(now + 4 * 86_400_000),
             },

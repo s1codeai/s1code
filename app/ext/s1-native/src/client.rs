@@ -13,9 +13,9 @@ use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
-    AgentRefresh, Empty, PermissionResolve, PermissionResolveParams, ProjectCloneCancel,
-    ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
-    ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams, QuestionAnswer,
+    AgentRefresh, AgentRefreshParams, Empty, PermissionResolve, PermissionResolveParams,
+    ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove,
+    ProjectUpdate, ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams, QuestionAnswer,
     QuestionAnswerParams, RunCancel, SettingsUpdate, ThreadLinkPullRequest, ThreadMoveToWorktree,
     ThreadUnlinkPullRequest, ThreadUpdate, ThreadUpdateParams, WorktreeRestore,
     WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
@@ -65,7 +65,7 @@ use crate::view::env::{
     SettingsView,
 };
 use crate::view::item::{AnswerView, AttachmentView, ItemUpdate, ItemView};
-use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
+use crate::view::thread::{ApprovalView, MessageOptions, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
     GitAutoPullView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView,
@@ -846,7 +846,18 @@ impl Client {
     }
 
     pub async fn refresh_agents(env_id: String) -> ActionResult {
-        actions::perform::<AgentRefresh>(&env_id, &Empty {}).await
+        actions::perform::<AgentRefresh>(&env_id, &AgentRefreshParams::default()).await
+    }
+
+    pub async fn refresh_usage_limits(env_id: String, fresh: bool) -> ActionResult {
+        actions::perform::<AgentRefresh>(
+            &env_id,
+            &AgentRefreshParams {
+                limits_only: true,
+                fresh,
+            },
+        )
+        .await
     }
 
     pub async fn refresh_provider(env_id: String, instance_id: String) -> ActionResult {
@@ -920,6 +931,18 @@ impl Client {
         #[args(update)] listener: Callback<ItemUpdate>,
     ) -> Stop {
         topics::listen(|s| &mut s.item, (env_id, item_id), listener)
+    }
+
+    pub fn queued_messages(env_id: String, thread_id: String) -> Vec<ItemView> {
+        topics::queued_messages(&env_id, &thread_id)
+    }
+
+    pub fn on_queued_messages(
+        env_id: String,
+        thread_id: String,
+        #[args(messages)] listener: Callback<Vec<ItemView>>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.queued, (env_id, thread_id), listener)
     }
 
     pub fn turns(env_id: String, thread_id: String) -> Vec<TurnView> {
@@ -1132,21 +1155,9 @@ impl Client {
         env_id: String,
         thread_id: String,
         text: String,
-        fresh_context: bool,
-        draft_context: Option<String>,
-        with_attachments: Option<bool>,
-        title_seed: Option<String>,
+        options: MessageOptions,
     ) -> ActionResult {
-        let sent = actions::send_message(
-            &env_id,
-            thread_id,
-            text,
-            fresh_context,
-            draft_context,
-            with_attachments == Some(true),
-            title_seed,
-        )
-        .await;
+        let sent = actions::send_message(&env_id, thread_id, text, options).await;
         actions::created(sent)
     }
 
@@ -2291,10 +2302,13 @@ mod tests {
                 env.into(),
                 id(),
                 text.into(),
-                false,
-                context,
-                None,
-                None,
+                MessageOptions {
+                    fresh_context: false,
+                    draft_context: context,
+                    with_attachments: false,
+                    title_seed: None,
+                    follow_up: None,
+                },
             ))
             .code
         };

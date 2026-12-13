@@ -142,6 +142,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         fresh_context: args.fresh_context,
         output_schema,
         own_turn: matches!(dispatch, Dispatch::Queue | Dispatch::Restart),
+        show_pending: false,
         attachments: Vec::new(),
         context: None,
         placement: if matches!(dispatch, Dispatch::Restart) {
@@ -269,7 +270,7 @@ fn deliver(
     match dispatch {
         Dispatch::Steer(run) => {
             if let Some(queued) = &queued_run {
-                cx.engine.steer_queued(&target.thread_id, queued);
+                cx.engine.steer_queued(&target.thread_id, queued, run);
             }
             (run.clone(), Status::Running, Delivery::Steered)
         }

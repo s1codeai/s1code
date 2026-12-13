@@ -5,15 +5,33 @@ export function providerChecking(agent: AgentView): boolean {
   return agent.enabled && (agent.status === "checking" || agent.probePending);
 }
 
-export function providerPlan(agent: AgentView): string {
+export function providerPlan(agent: AgentView, compact = false): string {
   const health = agent.health;
-  if (health?.authType === "customEndpoint") return t("settings.provider.customEndpoint");
-  if (health?.authType === "oauth-personal" && agent.kind === "agy") return t("settings.provider.googleAccount");
-  return health?.authLabel || agent.limits?.plan || health?.authType || "";
+  const type = health?.authType;
+  if (type === "opencodeGo" || type === "opencodeConsole") {
+    const product = type === "opencodeGo" ? t("usage.openCode.go") : t("usage.openCode.console");
+    return compact ? product : [product, health?.authLabel].filter(Boolean).join(" · ");
+  }
+  if (type === "customEndpoint") return t("settings.provider.customEndpoint");
+  if (type === "oauth-personal" && agent.kind === "agy") return t("settings.provider.googleAccount");
+  if (type === "agent-platform") return t("settings.provider.googlePlatform");
+  if (type === "gemini-api-key") return t("settings.provider.apiBilling", { provider: "Gemini" });
+  if (type === "apiKey") return t("settings.provider.apiBilling", { provider: agent.kind === "codex" ? "OpenAI" : "Anthropic" });
+  if (type === "claudeAi") return t("settings.provider.claudeAccount");
+  const label = health?.authLabel;
+  const suffix = " Subscription";
+  if (label?.endsWith(suffix)) {
+    const plan = label.slice(0, -suffix.length);
+    return compact ? plan : t("settings.provider.subscription", { plan });
+  }
+  if (label) return label;
+  if (agent.limits?.plan && agent.kind !== "fake") return t("usage.planName", { plan: agent.limits.plan });
+  if (health?.authStatus === "authenticated" && agent.kind !== "fake") return t("settings.provider.unreported");
+  return "";
 }
 
 export function accountIdentity(agent: AgentView): string {
-  return [agent.health?.email, providerPlan(agent)].filter(Boolean).join(" · ");
+  return [providerPlan(agent), agent.health?.email].filter(Boolean).join(" · ");
 }
 
 export function providerSummary(agent: AgentView, detail: boolean): string {
@@ -28,15 +46,25 @@ export function providerSummary(agent: AgentView, detail: boolean): string {
   if (health.authStatus === "unauthenticated") {
     return label ? t("settings.provider.unauthenticatedWith", { label }) : t("settings.provider.unauthenticated");
   }
-  if (health.message === "signInUnchecked") return detail ? t("settings.provider.signInUnchecked") : label || t("settings.provider.signInUnchecked");
+  if (health.message === "signInUnchecked") return t("settings.provider.signInUnchecked");
   if (health.state === "warning") return t("settings.provider.warning");
   if (health.state === "error") return t("settings.provider.unavailable");
   if (health.authStatus === "authenticated") {
+    if (["pi", "opencode"].includes(agent.kind) && !health.authLabel) {
+      return t("settings.provider.statusWithLabel", { account: t("settings.provider.available"), label });
+    }
     if (!detail && accountIdentity(agent)) return accountIdentity(agent);
+    if (["apiKey", "gemini-api-key", "customEndpoint"].includes(health.authType)) return label;
     const account = detail && health.email ? t("settings.provider.authenticatedAs", { email: health.email }) : t("settings.provider.authenticated");
     return label ? t("settings.provider.statusWithLabel", { account, label }) : account;
   }
+  if (health.authType === "customEndpoint") return label;
   return t("settings.provider.available");
+}
+
+export function checkedLabel(checked: number, now: number): string {
+  const minutes = Math.floor((now - checked) / 60_000);
+  return minutes < 1 ? t("settings.provider.checkedNow") : t("settings.provider.checkedMinutes", { n: minutes });
 }
 
 export function providerVersion(version: string): string {

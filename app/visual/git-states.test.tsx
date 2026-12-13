@@ -66,7 +66,7 @@ const reasons: Record<string, string> = {
 
 async function openStates(locale: string) {
   const app = await open("../App.tsx", { width: 1280, height: 2600, platform: "macos", reducedMotion: true,
-    storage: { locale, "details-card": "1", "sidebar.view": JSON.stringify({ show: "all" }) } });
+    storage: { locale, "details-card": "1" } });
   await app.setViewport(1280, 2600);
   await app.waitFor("id:sidebar >> text:State plain", { timeout: 20000 });
   return app;

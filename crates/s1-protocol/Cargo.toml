@@ -5,6 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+dunce = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
 url = "2"
 time.workspace = true

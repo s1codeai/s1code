@@ -2,6 +2,7 @@ import { View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { isNarrow } from "./layout";
 import { StatusLine, type Status } from "./Status";
+import { panel } from "./styles";
 import { Txt } from "./Txt";
 
 export function TitleSeparator() {
@@ -11,7 +12,7 @@ export function TitleSeparator() {
 export function SettingsHeader(props: { title?: string; description?: string; titleTrailing?: JSX.Element; trailing?: JSX.Element }) {
   return (
     <View class="flex-row flex-wrap items-start gap-x-3 gap-y-2">
-      <View class="min-w-[180px] flex-1">
+      <View class="flex-1" classList={{ "min-w-[180px]": !!(props.title || props.titleTrailing || props.description) }}>
         <If when={props.title || props.titleTrailing}>
           <View class="h-7 min-w-0 flex-row items-center gap-2">
             <If when={props.title}>
@@ -29,26 +30,27 @@ export function SettingsHeader(props: { title?: string; description?: string; ti
   );
 }
 
-export function SettingGroup(props: { label?: string; trailing?: JSX.Element; testID?: string; children: JSX.Element }) {
+export function SettingGroup(props: { raised?: boolean; label?: string; trailing?: JSX.Element; testID?: string; children: JSX.Element }) {
   return (
     <View testID={props.testID} class="w-full">
       <If when={props.label || props.trailing} else={<View class="h-5" />}>
-        <View class="min-h-7 flex-row items-end gap-2 pt-6 pb-2">
-          <Txt size="small" tone="3" grow lines={1}>{props.label ?? ""}</Txt>
+        <View class="min-h-7 flex-row items-end gap-2" classList={{ "pt-6 pb-2": !props.raised, "pt-5 pb-2.5": props.raised }}>
+          <Txt size={props.raised ? "ui" : "small"} tone={props.raised ? "1" : "3"} weight={props.raised ? "medium" : "normal"} grow lines={1}>{props.label ?? ""}</Txt>
           <If when={props.trailing}>
             <View class="-my-1 shrink-0 flex-row items-center gap-1.5">{props.trailing}</View>
           </If>
         </View>
       </If>
-      <SettingCard>{props.children}</SettingCard>
+      <SettingCard raised={props.raised}>{props.children}</SettingCard>
     </View>
   );
 }
 
-export function SettingCard(props: { children: JSX.Element; testID?: string }) {
+export function SettingCard(props: { raised?: boolean; children: JSX.Element; testID?: string }) {
+  const rows = () => <View class="-mt-px">{props.children}</View>;
   return (
-    <View testID={props.testID} class="w-full overflow-hidden rounded-(--radius-card) bg-surface-1">
-      <View class="-mt-px">{props.children}</View>
+    <View testID={props.testID} class={`w-full overflow-hidden ${props.raised ? panel : "rounded-(--radius-card) bg-surface-1"}`}>
+      <If when={props.raised} else={rows()}><View class="overflow-hidden">{rows()}</View></If>
     </View>
   );
 }

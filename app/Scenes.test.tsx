@@ -99,3 +99,41 @@ for (const locale of ["en", "zh-CN"]) {
     }
   });
 }
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`a running composer queues a draft and can steer with the alternate shortcut in ${locale}`, async () => {
+    const zh = locale === "zh-CN";
+    const app = await open("./App.tsx", {
+      reducedMotion: true, platform: "macos", width: 1200, height: 800,
+      storage: { locale, prefs: JSON.stringify({ sendKey: zh ? "mod-enter" : "enter" }) },
+    });
+    await app.waitFor("id:agent-menu");
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.waitFor("id:picker-search");
+    await app.type("id:picker-search", "steer");
+    await app.waitFor("id:model-steer");
+    await app.press("id:model-steer");
+    await closePicker(app);
+    await app.type("id:new-input", "Check the composer");
+    await app.press("id:new-send");
+    await app.waitFor("text:Send a follow-up prompt to steer this turn.", { timeout: 10000 });
+    await app.waitFor("id:stop");
+    if (zh) await app.paste("id:composer-input", { files: ["app/fixtures/shot.png"] });
+    else await app.type("id:composer-input", "Review later");
+    await app.waitFor(zh ? "role:button[排队发送]" : "role:button[Queue message]");
+    expect(app.shows("id:stop")).toBe(false);
+    await app.press("id:send");
+    await app.waitFor(zh ? "id:queued-messages >> text:shot.png" : "id:queued-messages >> text:Review later");
+    await app.waitFor(zh ? "text:已排队 1 条" : "text:1 queued");
+    await app.waitFor("id:stop");
+    await app.type("id:composer-input", "Do this first");
+    await app.waitFor("id:send");
+    await app.keyboard.press(zh ? "mod+shift+enter" : "mod+enter");
+    await app.waitFor("text:Following the updated request: Do this first", { timeout: 10000 });
+    await app.waitFor("id:queued-messages", { state: "gone" });
+    await app.waitFor("id:stop");
+    await app.press("id:stop");
+    await app.waitFor("id:stop", { state: "gone" });
+  });
+}

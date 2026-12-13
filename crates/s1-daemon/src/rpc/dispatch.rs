@@ -260,7 +260,7 @@ routes! {
         SourceControlAppAccessGet => |e, p| async move { Ok(e.forge().check_app_access(p).await) },
         AcpRegistryList => |e, _| e.acp_registry_list(),
         AcpRegistryPrepare => |e, p| e.acp_registry_prepare(p),
-        AgentRefresh => |e, _| e.refresh_all_agents(),
+        AgentRefresh => |e, p| e.refresh_all_agents(p),
         ProviderRefresh => |e, p| e.refresh_provider(p),
         ProviderLogin => |e, p| e.provider_login(p),
         ThreadCreate => |e, p| e.create_thread(p),

@@ -1,12 +1,13 @@
-import { View, type ViewRef } from "nsh";
+import { computed, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import type { AgentView, LimitsView } from "../../store/types";
-import { LevelBar } from "../../ui/ContextBar";
+import type { AgentView } from "../../store/types";
+import { UsageDial, UsageShare } from "../../ui/UsageCharts";
 import { Icon } from "../../ui/Icon";
-import { hoverWidth } from "../../ui/layout";
+import { hoverWidth, isWide } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { compactNumber, formatSpeed, limitRows, resetsIn, windowLabel, type Speed } from "./usage";
+import { compactNumber, formatSpeed, limitGroups, limitRows, resetsIn, usageHue, windowLabel, windowPeriod, windowScope, type LimitRow, type Speed } from "./usage";
 
 function limitTone(used: number): "warning" | "destructive" | undefined {
   if (used > 90) return "destructive";
@@ -14,24 +15,79 @@ function limitTone(used: number): "warning" | "destructive" | undefined {
   return undefined;
 }
 
-export function LimitMeters(props: { limits: LimitsView | null | undefined; now: number; testID?: string }) {
+function limitKey(row: LimitRow) {
+  return [row.kind, row.durationMinutes, row.scope, row.budget?.id].filter(Boolean).join("-");
+}
+
+type MeterProps = { compact?: boolean; agent: AgentView; now: number; testID: string };
+
+function LimitReading(props: MeterProps & { row: LimitRow }) {
+  const remaining = () => props.row.used === null ? null : 100 - (props.row.used ?? 0);
+  const spend = () => props.row.kind === "monthly" && props.agent.kind === "claude";
+  const label = () => spend() ? t("usage.window.spend") : windowLabel(props.row);
+  const period = () => spend() ? label() : windowPeriod(props.row, true);
+  const reset = () => props.row.resetsAt === null ? undefined : resetsIn(props.row.resetsAt ?? 0, props.now);
+  const status = () => remaining() === null ? t("usage.limits.expired") : t("usage.remaining", { value: remaining() ?? 0 });
+  const title = () => [label(), status()].join(" · ");
+  const hue = () => usageHue(props.agent.agentId, props.agent.kind);
+  const bar = () => <UsageShare hue={hue()} share={(remaining() ?? 0) / 100} limit />;
   return (
-    <Each of={limitRows(props.limits, props.now)} key={(row) => row.kind}>
-      {(row) => (
-        <View class="w-full gap-1" testID={props.testID ? `${props.testID}-${row().kind}` : undefined}>
-          <View class="flex-row items-baseline gap-2">
-            <Txt size="small" tone="2" grow>{windowLabel(row().kind)}</Txt>
-            <Txt size="small" tone={limitTone(row().used) ?? "1"} tabular>
-              {t("usage.percentUsed", { used: row().used })}
-            </Txt>
+    <View testID={`${props.testID}-${limitKey(props.row)}`} accessibilityLabel={[title(), reset()].filter(Boolean).join(" · ")}
+      tooltip={props.compact ? <Tip label={title()} detail={reset()} placement="top" /> : undefined}
+      classList={{ "min-w-[58px] flex-1 items-center gap-1": props.compact, "gap-1.5": !props.compact }}>
+      <If when={props.compact} else={
+        <>
+          <View class="min-h-9 flex-row items-center gap-3">
+            <View classList={{ "w-[212px] shrink-0": isWide(), "min-w-0 flex-1": !isWide() }}>
+              <Txt weight="medium">{label()}</Txt>
+              <If when={reset()}>{(text) => <Txt size="small" tone="3" tabular>{text()}</Txt>}</If>
+            </View>
+            <If when={isWide()}><View class="min-w-0 flex-1"><If when={remaining() !== null}>{bar()}</If></View></If>
+            <View class="min-w-[88px] items-end">
+              <Txt size={remaining() === null ? "small" : "heading"} weight="semibold" tabular
+                tone={remaining() === null ? "warning" : limitTone(props.row.used ?? 0) ?? "1"}>{status()}</Txt>
+            </View>
           </View>
-          <LevelBar status share={row().used / 100} />
-          <If when={row().resetsAt !== null}>
-            <Txt size="small" tone="3" tabular>{resetsIn(row().resetsAt ?? 0, props.now)}</Txt>
-          </If>
-        </View>
-      )}
+          <If when={!isWide() && remaining() !== null}>{bar()}</If>
+        </>
+      }>
+        <UsageDial hue={hue()} remaining={remaining()} tone={limitTone(props.row.used ?? 0)}
+          text={remaining() === null ? "—" : t("usage.summary.percent", { value: remaining() ?? 0 })} />
+        <Txt size="small" tone="2" weight="medium">{period()}</Txt>
+      </If>
+    </View>
+  );
+}
+
+export function LimitMeters(props: MeterProps) {
+  const groups = computed(() => limitGroups(props.agent.limits, props.now));
+  const groupLabel = (scope: string | null) => {
+    if (scope === null && props.agent.kind === "opencode") return t("usage.budget.all");
+    if (scope === null && props.agent.kind === "claude" && groups().some((group) => group.scope)) return t("usage.allModels");
+    return windowScope(scope);
+  };
+  const meters = (rows: () => LimitRow[]) => (
+    <Each of={rows()} key={limitKey}>
+      {(row) => <LimitReading row={row()} agent={props.agent} now={props.now} testID={props.testID} compact={props.compact} />}
     </Each>
+  );
+  return (
+    <If when={props.compact} else={
+      <View class="gap-3">{meters(() => groups().flatMap((group) => group.windows))}</View>
+    }>
+      <View class="flex-row flex-wrap items-start gap-y-3">
+        <Each of={groups()} key={(group) => group.scope ?? ""}>
+          {(group) => (
+            <View class="items-center gap-1" style={{ flexGrow: group().windows.length, flexBasis: 58 * Math.min(2, group().windows.length) }}>
+              <View class="w-full flex-row flex-wrap gap-y-2">{meters(() => group().windows)}</View>
+              <If when={groupLabel(group().scope)}>
+                {(scope) => <Txt size="kbd" tone="3" lines={2}>{scope()}</Txt>}
+              </If>
+            </View>
+          )}
+        </Each>
+      </View>
+    </If>
   );
 }
 
@@ -53,6 +109,7 @@ export function UsageCard(props: {
   };
   const tokens = () => t("context.ofTokens", { used: compactNumber(props.used), max: compactNumber(props.max ?? 0) });
   const limits = () => limitRows(props.agent?.limits, props.now);
+  const compact = () => limits().filter((row) => !row.scope && row.used !== null).slice(0, 2);
   return (
     <View class="p-1" style={{ width: hoverWidth(limits().length || props.speed ? 312 : 220) }} testID="usage-card">
       <View class="flex-row items-center gap-1">
@@ -84,14 +141,21 @@ export function UsageCard(props: {
       <If when={limits().length > 0}>
         <Pressable shape="row" label={t("usage.group.limits")} testID="usage-card-limits" onPress={props.onLimits}>
           <View class="flex-row items-center gap-2 px-1.5 py-1">
-            <Each of={limits()} key={(row) => row.kind}>
+            <Each of={compact()} key={limitKey}>
               {(row) => (
-                <View class="min-w-0 shrink flex-row items-center gap-1" testID={`usage-card-limit-${row().kind}`}>
-                  <Txt size="small" tone="3" lines={1} shrink>{row().kind === "fiveHour" ? t("usage.window.shortFiveHour") : windowLabel(row().kind)}</Txt>
-                  <Txt size="small" tone={limitTone(row().used) ?? "2"} lines={1} tabular>{t("usage.percentUsed", { used: row().used })}</Txt>
+                <View class="min-w-0 shrink flex-row items-center gap-1" testID={`usage-card-limit-${limitKey(row())}`}>
+                  <Txt size="small" tone="3" lines={1} shrink>{windowLabel(row(), true)}</Txt>
+                  <Txt size="small" tone={limitTone(row().used ?? 0) ?? "2"} lines={1} tabular>{t("usage.percentUsed", { used: row().used ?? 0 })}</Txt>
                 </View>
               )}
             </Each>
+            <If when={!compact().length} else={
+              <If when={limits().length > compact().length}>
+                <Txt size="small" tone="3" lines={1}>{t("usage.limits.more", { count: limits().length - compact().length })}</Txt>
+              </If>
+            }>
+              <Txt size="small" tone="2" lines={1}>{t("usage.group.limits")}</Txt>
+            </If>
             <View class="flex-1" />
             <Icon name="chevron-right" size={12} tone="4" />
           </View>

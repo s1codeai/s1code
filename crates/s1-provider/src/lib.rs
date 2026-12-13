@@ -34,3 +34,10 @@ pub use shell_env::{Env, expand_home, expand_home_in};
 pub use stdio::{ChildLines, JsonLines, spawn_piped, start_error};
 pub use text::{TextError, TextRequest};
 pub use version::cli_version;
+
+pub async fn canonicalize_async(
+    path: impl AsRef<std::path::Path>,
+) -> std::io::Result<std::path::PathBuf> {
+    let path = path.as_ref().to_owned();
+    tokio::task::spawn_blocking(move || s1_protocol::platform::canonicalize(path)).await?
+}

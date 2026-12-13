@@ -149,23 +149,52 @@ impl TurnUsage {
 
 fn limit_window(window: &Value, fallback: LimitWindowKind) -> Option<LimitWindow> {
     let used = window.get("usedPercent")?.as_f64()?;
-    let kind = match window.get("windowDurationMins").and_then(Value::as_u64) {
-        Some(minutes) if minutes <= 24 * 60 => LimitWindowKind::FiveHour,
-        Some(_) => LimitWindowKind::Weekly,
+    let minutes = match window.get("windowDurationMins") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(u32::try_from(value.as_u64()?).ok()?).filter(|v| *v > 0),
+    };
+    let kind = match minutes {
+        Some(300) => LimitWindowKind::FiveHour,
+        Some(10080) => LimitWindowKind::Weekly,
+        Some(43200) => LimitWindowKind::Monthly,
+        Some(_) => LimitWindowKind::Session,
         None => fallback,
     };
     let reset = window.get("resetsAt").and_then(Value::as_i64);
-    Some(LimitWindow::new(kind, used, reset))
+    let mut window = LimitWindow::new(kind, used, reset);
+    if kind == LimitWindowKind::Session {
+        window.duration_minutes = minutes;
+    }
+    Some(window)
 }
 
 pub fn usage_limits(snapshot: &Value, now: Timestamp) -> Option<UsageLimits> {
-    let windows: Vec<LimitWindow> = [
-        ("primary", LimitWindowKind::FiveHour),
-        ("secondary", LimitWindowKind::Weekly),
-    ]
-    .into_iter()
-    .filter_map(|(field, fallback)| limit_window(snapshot.get(field)?, fallback))
-    .collect();
+    if snapshot["limitId"]
+        .as_str()
+        .is_some_and(|id| !id.is_empty() && id != "codex")
+    {
+        return None;
+    }
+    let primary = if matches!(snapshot["planType"].as_str(), Some("free" | "go")) {
+        LimitWindowKind::Monthly
+    } else {
+        LimitWindowKind::Session
+    };
+    let mut windows: Vec<LimitWindow> =
+        [("primary", primary), ("secondary", LimitWindowKind::Weekly)]
+            .into_iter()
+            .filter_map(|(field, fallback)| limit_window(snapshot.get(field)?, fallback))
+            .collect();
+    let individual = &snapshot["individualLimit"];
+    if let Some(remaining) = individual["remainingPercent"].as_f64() {
+        let mut credit = LimitWindow::new(
+            LimitWindowKind::Monthly,
+            100.0 - remaining,
+            individual["resetsAt"].as_i64(),
+        );
+        credit.scope = Some("credits".into());
+        windows.push(credit);
+    }
     let plan = snapshot
         .get("planType")
         .and_then(Value::as_str)
@@ -180,6 +209,16 @@ pub fn usage_limits(snapshot: &Value, now: Timestamp) -> Option<UsageLimits> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn provider_account_ignores_model_ticks_and_keeps_the_monthly_allowance() {
+        let mut snapshot =
+            json!({"limitId":"codex_other","planType":"free","primary":{"usedPercent":22}});
+        assert!(usage_limits(&snapshot, 10).is_none());
+        snapshot["limitId"] = json!("codex");
+        let limits = usage_limits(&snapshot, 10).unwrap();
+        assert_eq!(limits.windows[0].kind.as_str(), "monthly");
+    }
 
     #[test]
     fn context_report_uses_the_last_request_and_the_window() {
@@ -257,6 +296,73 @@ mod tests {
     }
 
     #[test]
+    fn rate_limit_snapshot_keeps_independent_short_windows() {
+        let limits = usage_limits(
+            &json!({
+                "planType": "plus",
+                "primary": {"usedPercent": 21, "windowDurationMins": 15},
+                "secondary": {"usedPercent": 88, "windowDurationMins": 60}
+            }),
+            1,
+        )
+        .unwrap();
+        assert_eq!(
+            limits
+                .windows
+                .iter()
+                .map(|w| w.used_percent)
+                .collect::<Vec<_>>(),
+            [21, 88]
+        );
+        assert!(
+            limits
+                .windows
+                .iter()
+                .all(|w| w.kind == LimitWindowKind::Session)
+        );
+        assert_eq!(
+            limits
+                .windows
+                .iter()
+                .map(|w| w.duration_minutes)
+                .collect::<Vec<_>>(),
+            [Some(15), Some(60)]
+        );
+    }
+
+    #[test]
+    fn rate_limit_snapshot_uses_only_the_windows_present_on_the_account() {
+        let mut snapshot = json!({"planType":"pro", "primary":{"usedPercent": 14, "windowDurationMins": 10080}, "secondary":null});
+        let windows = |s: &Value| {
+            usage_limits(s, 1)
+                .unwrap()
+                .windows
+                .into_iter()
+                .map(|w| w.kind)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(windows(&snapshot), [LimitWindowKind::Weekly]);
+        snapshot["planType"] = json!("plus");
+        snapshot["secondary"] = snapshot["primary"].take();
+        snapshot["primary"] = json!({"usedPercent":10, "windowDurationMins":300});
+        assert_eq!(
+            windows(&snapshot),
+            [LimitWindowKind::FiveHour, LimitWindowKind::Weekly]
+        );
+        snapshot["primary"] = Value::Null;
+        assert_eq!(windows(&snapshot), [LimitWindowKind::Weekly]);
+        snapshot["secondary"] = Value::Null;
+        assert!(windows(&snapshot).is_empty());
+        snapshot["primary"] = json!({"usedPercent": 20});
+        assert_eq!(windows(&snapshot), [LimitWindowKind::Session]);
+        snapshot["primary"] = json!({"usedPercent": 0, "windowDurationMins": 43200});
+        snapshot["individualLimit"] = json!({"remainingPercent": 90});
+        let limits = usage_limits(&snapshot, 3).unwrap();
+        assert_eq!(limits.windows[0].kind, LimitWindowKind::Monthly);
+        assert_eq!(limits.windows[1].scope.as_deref(), Some("credits"));
+    }
+
+    #[test]
     fn rate_limit_snapshot_maps_windows_by_duration() {
         let snapshot = json!({
             "limitId": "codex", "planType": "plus",
@@ -272,11 +378,17 @@ mod tests {
             vec![
                 LimitWindow {
                     kind: LimitWindowKind::FiveHour,
+                    duration_minutes: None,
+                    budget: None,
+                    scope: None,
                     used_percent: 12,
                     resets_at: Some(1_796_490_000_000)
                 },
                 LimitWindow {
                     kind: LimitWindowKind::Weekly,
+                    duration_minutes: None,
+                    budget: None,
+                    scope: None,
                     used_percent: 41,
                     resets_at: None
                 },

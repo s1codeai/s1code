@@ -15,7 +15,7 @@ use crate::codes::FailureCode;
 use crate::live;
 use crate::rpc::{self, Failure, thread_ref};
 use crate::view::env::{self, DaemonInfoView};
-use crate::view::thread::ThreadOptions;
+use crate::view::thread::{MessageOptions, ThreadOptions};
 
 pub fn failed(failure: Failure) -> ActionResult {
     let mut result = ActionResult::failed(failure.code);
@@ -185,11 +185,15 @@ pub async fn send_message(
     env_id: &str,
     thread_id: String,
     text: String,
-    fresh_context: bool,
-    draft_context: Option<String>,
-    with_attachments: bool,
-    title_seed: Option<String>,
+    options: MessageOptions,
 ) -> Result<String, Failure> {
+    let MessageOptions {
+        fresh_context,
+        draft_context,
+        with_attachments,
+        title_seed,
+        follow_up,
+    } = options;
     let key = crate::drafts::key(env_id, &thread_id);
     let attachments = if with_attachments {
         crate::drafts::attachments(&key)
@@ -206,6 +210,7 @@ pub async fn send_message(
         .map_err(|_| FailureCode::InvalidParams)?;
     let session = rpc::session(env_id)?;
     let params = MessageSendParams {
+        follow_up: follow_up.map(Into::into),
         title_seed,
         thread_id: ThreadId::from_raw(thread_id),
         client_msg_id: live::client_msg_id(&session),
@@ -233,6 +238,7 @@ pub async fn send_initial_message(
     }
     let thread_id = ThreadId::from_raw(thread_id);
     let params = MessageSendParams {
+        follow_up: None,
         title_seed: Some(title_seed),
         client_msg_id: ClientMsgId::initial(&thread_id),
         thread_id,

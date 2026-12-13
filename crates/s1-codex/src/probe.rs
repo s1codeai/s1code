@@ -39,13 +39,16 @@ pub fn probe_env(env: &Env) -> Env {
     env
 }
 
-fn account_metadata(account: &Value) -> ProviderAccount {
+fn account_metadata(account: &Value, usage_plan: Option<&str>) -> ProviderAccount {
     let kind = account.get("type").and_then(Value::as_str);
     let label = match kind {
         Some("apiKey") => Some("OpenAI API Key"),
         Some("amazonBedrock") => Some("Amazon Bedrock"),
         Some("gcp") => Some("Google Cloud Vertex AI"),
-        Some("chatgpt") => match account.get("planType").and_then(Value::as_str) {
+        Some("chatgpt") => match usage_plan
+            .filter(|plan| !plan.is_empty() && *plan != "unknown")
+            .or_else(|| account.get("planType").and_then(Value::as_str))
+        {
             Some("free") => Some("ChatGPT Free Subscription"),
             Some("go") => Some("ChatGPT Go Subscription"),
             Some("plus") => Some("ChatGPT Plus Subscription"),
@@ -60,8 +63,7 @@ fn account_metadata(account: &Value) -> ProviderAccount {
                 "ent26" | "enterprise_cbp_automation" | "enterprise_cbp_usage_based" | "enterprise",
             ) => Some("ChatGPT Enterprise Subscription"),
             Some("edu" | "edu_plus" | "edu_pro") => Some("ChatGPT Edu Subscription"),
-            Some("unknown") => Some("ChatGPT Subscription"),
-            _ => None,
+            _ => Some("ChatGPT"),
         },
         _ => None,
     };
@@ -88,7 +90,7 @@ pub fn status_from_account(version: Option<String>, account: &Value) -> Provider
     };
     ProviderStatus {
         version_unsupported: false,
-        account: account_metadata(&account["account"]),
+        account: account_metadata(&account["account"], None),
         installed: true,
         version,
         authenticated,
@@ -126,6 +128,83 @@ pub async fn workspace_catalog(command: &LaunchCommand, cwd: &Path) -> Option<Pr
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Native,
+    Custom,
+    Unknown,
+}
+
+fn route(config: &Value) -> Route {
+    if !config.is_object() {
+        return Route::Unknown;
+    }
+    let provider = config["model_provider"].as_str().unwrap_or("openai");
+    let url = if provider == "openai" {
+        let Some(base) = config["openai_base_url"]
+            .as_str()
+            .filter(|url| !url.is_empty())
+        else {
+            return Route::Native;
+        };
+        base
+    } else if let Some(base) = config["model_providers"][provider]["base_url"].as_str() {
+        base
+    } else {
+        return Route::Unknown;
+    };
+    let Ok(url) = url::Url::parse(url) else {
+        return Route::Unknown;
+    };
+    match (url.scheme(), url.host_str()) {
+        ("https", Some("api.openai.com" | "chatgpt.com")) => Route::Native,
+        ("http" | "https", Some(_)) => Route::Custom,
+        _ => Route::Unknown,
+    }
+}
+
+async fn probe_billing(server: &AppServer, account: &Value, status: &mut ProviderStatus) {
+    let routing = tokio::time::timeout(
+        Duration::from_secs(3),
+        server.request("config/read", json!({"includeLayers":false})),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .map_or(Route::Unknown, |read| route(&read["config"]));
+    if routing == Route::Custom {
+        status.account = ProviderAccount {
+            kind: Some("customEndpoint".into()),
+            ..ProviderAccount::default()
+        };
+        return;
+    }
+    if routing != Route::Native
+        || account["requiresOpenaiAuth"] != true
+        || account["account"]["type"] != "chatgpt"
+    {
+        return;
+    }
+    let now = s1_protocol::model::now_ms();
+    let Ok(Ok(read)) = tokio::time::timeout(
+        PROBE_TIMEOUT,
+        server.request("account/rateLimits/read", wire::rate_limits_read_params()),
+    )
+    .await
+    else {
+        return;
+    };
+    let snapshot = read["rateLimitsByLimitId"]
+        .get("codex")
+        .filter(|s| s.is_object())
+        .unwrap_or(&read["rateLimits"]);
+    status.limits = usage::usage_limits(snapshot, now);
+    status.account = account_metadata(
+        &account["account"],
+        status.limits.as_ref().and_then(|s| s.plan.as_deref()),
+    );
+}
+
 pub async fn probe(command: &LaunchCommand) -> ProviderStatus {
     let env = probe_env(&command.env);
     let program = command.program.as_str();
@@ -140,32 +219,6 @@ pub async fn probe(command: &LaunchCommand) -> ProviderStatus {
         }
     };
     let outcome = tokio::time::timeout(PROBE_TIMEOUT, handshake(&server)).await;
-    let signed_in = matches!(&outcome, Ok(Ok((_, account))) if status_from_account(None, account).authenticated != Some(false));
-    let models = if signed_in {
-        server
-            .list_models()
-            .await
-            .map(|list| catalog::model_infos(&list))
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    let limits = if signed_in {
-        tokio::time::timeout(
-            PROBE_TIMEOUT,
-            server.request("account/rateLimits/read", wire::rate_limits_read_params()),
-        )
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .and_then(|read| {
-            read.get("rateLimits")
-                .and_then(|snapshot| usage::usage_limits(snapshot, s1_protocol::model::now_ms()))
-        })
-    } else {
-        None
-    };
-    tokio::spawn(stop_after_startup_work(server));
     let status = match outcome {
         Err(_) => ProviderStatus {
             account: Default::default(),
@@ -178,13 +231,22 @@ pub async fn probe(command: &LaunchCommand) -> ProviderStatus {
             version: cli_version(&env, program).await,
             ..ProviderStatus::default()
         },
-        Ok(Ok((version, account))) => status_from_account(version, &account),
+        Ok(Ok((version, account))) => {
+            let mut status = status_from_account(version, &account);
+            if status.authenticated != Some(false) {
+                let (models, ()) = tokio::join!(
+                    server.list_models(),
+                    probe_billing(&server, &account, &mut status)
+                );
+                status.models = models
+                    .map(|list| catalog::model_infos(&list))
+                    .unwrap_or_default();
+            }
+            status
+        }
     };
-    ProviderStatus {
-        models,
-        limits,
-        ..status
-    }
+    tokio::spawn(stop_after_startup_work(server));
+    status
 }
 
 async fn cli_version(env: &Env, program: &str) -> Option<String> {
@@ -265,6 +327,11 @@ mod tests {
                 limits: None,
             }
         );
+        let api = status_from_account(None, &json!({"account": {"type":"apiKey"}}));
+        assert_eq!(api.account.label.as_deref(), Some("OpenAI API Key"));
+        assert_eq!(api.authenticated, Some(true));
+        let no_plan = status_from_account(None, &json!({"account": {"type":"chatgpt"}}));
+        assert_eq!(no_plan.account.label.as_deref(), Some("ChatGPT"));
         let missing = status_from_account(
             None,
             &json!({ "account": null, "requiresOpenaiAuth": true }),

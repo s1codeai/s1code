@@ -1,11 +1,11 @@
-import { computed, effect, resource, signal, View, windowSize, type Bounds, type JSX, type ViewRef } from "nsh";
+import { computed, effect, resource, signal, View, windowSize, type Bounds, type JSX, type Modifiers, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Swap } from "../../ui/motion";
 import { latest, watch } from "../../lib/reactive";
 import { nextFrame, wait } from "../../lib/timers";
 import { agentsIn, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { composerDrafts } from "../../store/threads";
-import type { AttachOutcome, ImageInput, ProjectView } from "../../store/types";
+import type { AttachOutcome, FollowUp, ImageInput, ProjectView } from "../../store/types";
 import { composerSearch, workspaceCatalog } from "../../store/workbench";
 import { Chip } from "../../ui/Chip";
 import { Frame } from "./Frame";
@@ -19,7 +19,8 @@ import { modelName } from "../../store/models";
 import { prefs } from "../settings/prefs";
 import { attachToDraft, draftAttachments, draftFocusRequested, draftReferenceOffsets, takeDraftFocus } from "../../shared/drafts";
 import { openSettings } from "../../shared/dialogs";
-import { sendShortcuts } from "../../shared/shortcuts";
+import { keyParts, ShortcutModifier, trackShortcutModifier } from "../../ui/keys";
+import { alternateSendShortcuts, sendShortcuts } from "../../shared/shortcuts";
 import { DraftAttachments } from "./Attachments";
 import { createComposerEditor } from "./editor";
 import { MentionList } from "./MentionPanel";
@@ -63,27 +64,51 @@ function PlusButton(props: { testID: string; onReference: () => void; onPickImag
   );
 }
 
-function SendButton(props: { busy: boolean; disabled: boolean; testID: string; stopTestID?: string; identity?: unknown; onSend: () => void; onStop?: () => void }) {
+type FollowUpAction = { mode: FollowUp; canSteer: boolean };
+
+const alternateMode: Record<FollowUp, FollowUp> = { queue: "steer", steer: "queue" };
+const sendLabels: Record<FollowUp | "send", () => string> = {
+  send: () => t("composer.send"),
+  queue: () => t("composer.queueMessage"),
+  steer: () => t("composer.steerMessage"),
+};
+
+function SendButton(props: {
+  stop: boolean;
+  mode?: FollowUp;
+  alternate: boolean;
+  canSteer: boolean;
+  disabled: boolean;
+  testID: string;
+  stopTestID?: string;
+  identity?: unknown;
+  onSend: () => void;
+  onStop?: () => void;
+}) {
+  const label = () => sendLabels[props.mode ?? "send"]();
+  const shortcut = () => (props.alternate ? alternateSendShortcuts : sendShortcuts)[prefs().sendKey];
+  const detail = () => {
+    if (!props.canSteer || props.alternate) return undefined;
+    const key = keyParts("mod").join("");
+    return props.mode === "queue" ? t("composer.alternateSteer", { key }) : t("composer.alternateQueue", { key });
+  };
   return (
-    <Swap value={props.busy} identity={props.identity}>
-    <If
-      when={props.busy}
-      else={
+    <Swap value={props.stop} identity={props.identity}>
+      <If when={props.stop} else={
         <IconButton
-          icon="arrow-up"
+          icon={props.mode ?? "arrow-up"}
           variant="solid"
           size={24}
           iconSize={14}
-          label={t("composer.send")}
-          tooltip={<Tip label={t("composer.send")} shortcut={sendShortcuts[prefs().sendKey]} placement="top" />}
+          label={label()}
+          tooltip={<Tip label={label()} detail={detail()} shortcut={shortcut()} placement="top" />}
           disabled={props.disabled}
           onPress={props.onSend}
           testID={props.testID}
         />
-      }
-    >
-      <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} tip={{ placement: "top" }} onPress={() => props.onStop?.()} testID={props.stopTestID ?? "stop"} />
-    </If>
+      }>
+        <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} tip={{ placement: "top" }} onPress={() => props.onStop?.()} testID={props.stopTestID ?? "stop"} />
+      </If>
     </Swap>
   );
 }
@@ -110,7 +135,8 @@ export function ComposerBar(props: {
   attachKey?: string | null;
   draft: string;
   placeholder: string;
-  busy?: boolean;
+  followUp?: FollowUpAction;
+  showStop?: boolean;
   disabled: boolean;
   autoFocus?: boolean;
   accessory?: (lift: () => number) => JSX.Element;
@@ -120,7 +146,7 @@ export function ComposerBar(props: {
   roomy?: boolean;
   insertion?: { id: number; text: string };
   onChange: (text: string) => void;
-  onSend: (text: string) => void;
+  onSend: (text: string, followUp?: FollowUp) => void;
   onStop?: () => void;
   picker: (panel: PickerPanel, anchor: () => PopoverAnchor) => JSX.Element;
 }) {
@@ -143,6 +169,14 @@ export function ComposerBar(props: {
   });
   const attachKey = () => (props.attachments ? props.attachKey ?? null : null);
   const hasAttachments = () => draftAttachments(props.attachKey).length > 0;
+  const modifier = ShortcutModifier();
+  const trackModifier = (event: { modifiers: Modifiers }) => trackShortcutModifier(modifier, event);
+  const canSteer = () => props.followUp?.canSteer === true;
+  const alternate = () => modifier() && canSteer();
+  const mode = (swap: boolean) => {
+    const action = props.followUp;
+    return action && swap && action.canSteer ? alternateMode[action.mode] : action?.mode;
+  };
   const dragging = signal(false);
   const tall = () => props.roomy === true || stacked() || hasAttachments();
   const intake = (attach: (envId: string, key: string) => Promise<AttachOutcome>) => {
@@ -172,7 +206,7 @@ export function ComposerBar(props: {
       props.onChange(text);
       highlighted.set(0);
     },
-    onSend: () => submit(),
+    onSend: (swap) => submit(swap),
   });
   let wrappedAt: number | undefined;
   effect(() => {
@@ -184,7 +218,7 @@ export function ComposerBar(props: {
       stacked.set(false);
     }
   });
-  effect(() => editor.setSendKey(prefs().sendKey));
+  effect(() => editor.setSendKey(prefs().sendKey, canSteer()));
   effect(() => {
     const target = draftTarget();
     if (!target || !draftFocusRequested(target)) return;
@@ -290,11 +324,11 @@ export function ComposerBar(props: {
     if (entry.kind === "command") entry.run?.();
   };
   const listOpen = () => suggestions().length > 0;
-  const submit = () => {
+  const submit = (swap = false) => {
     if (editor.session.composing) return;
     const entry = suggestions()[highlighted()];
     if (entry) choose(entry);
-    else if (!props.disabled) props.onSend(editor.text());
+    else if (!props.disabled) props.onSend(editor.text(), mode(swap));
   };
   watch(searchedPaths, (found) => {
     if (found && !suggestions().length) editor.closeList();
@@ -323,6 +357,9 @@ export function ComposerBar(props: {
       class="relative w-full rounded-[21px]"
       classList={{ "ring-2 ring-focus/50": dragging() && attachKey() !== null }}
       onLayout={({ bounds }) => barBounds.set(bounds)}
+      onKeyDown={trackModifier}
+      onKeyUp={trackModifier}
+      onTouchStart={trackModifier}
       onFileDragEnter={() => dragging.set(attachKey() !== null)}
       onFileDragLeave={() => dragging.set(false)}
       onFileDrop={dropFiles}
@@ -397,11 +434,14 @@ export function ComposerBar(props: {
           </If>
           <SendButton
             identity={props.threadId}
-            busy={props.busy === true}
+            stop={props.showStop === true}
+            mode={mode(alternate())}
+            canSteer={canSteer()}
+            alternate={alternate()}
             disabled={props.disabled}
             testID={props.sendID}
             stopTestID={props.stopID}
-            onSend={submit}
+            onSend={() => submit(alternate())}
             onStop={props.onStop}
           />
         </View>

@@ -12,7 +12,7 @@ mod workbench;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use s1_protocol::ids::{RequestId, ThreadId};
+use s1_protocol::ids::{RequestId, ThreadId, TurnId};
 use s1_protocol::model::{Timestamp, now_ms};
 use s1_protocol::ops::{DaemonInfo, EnvSnapshot, HelloParams, HelloResult};
 use s1_protocol::rpc::Request;
@@ -338,8 +338,11 @@ impl Engine {
         self.runtime(thread).send(Command::Reload);
     }
 
-    pub fn steer_queued(&self, thread: &ThreadId, queued: &s1_protocol::ids::TurnId) {
-        self.runtime(thread).send(Command::Steer(queued.clone()));
+    pub fn steer_queued(&self, thread: &ThreadId, queued: &TurnId, target: &TurnId) {
+        self.runtime(thread).send(Command::Steer {
+            queued: queued.clone(),
+            target: target.clone(),
+        });
     }
 
     pub fn store(&self) -> &Arc<Store> {

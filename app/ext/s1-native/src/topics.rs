@@ -88,6 +88,7 @@ pub struct Subscribers {
     pub approvals: Keyed<(), Vec<ApprovalView>>,
     pub items: Keyed<ThreadKey, Vec<String>>,
     pub turns: Keyed<ThreadKey, Vec<TurnView>>,
+    pub queued: Keyed<ThreadKey, Vec<ItemView>>,
     pub git_progress: Keyed<ThreadKey, Vec<GitActionProgressView>>,
     pub git_auto_pull: Keyed<String, GitAutoPullView>,
     pub item: Keyed<ThreadKey, ItemUpdate>,
@@ -313,6 +314,15 @@ pub fn item_ids(env_id: &str, thread_id: &str) -> Vec<String> {
     .unwrap_or_default()
 }
 
+pub fn queued_messages(env_id: &str, thread_id: &str) -> Vec<ItemView> {
+    with_store(env_id, |s| {
+        s.thread(&ThreadId::from_raw(thread_id))
+            .map(|t| t.queued_messages().iter().map(item::item).collect())
+            .unwrap_or_default()
+    })
+    .unwrap_or_default()
+}
+
 pub fn turn_list(env_id: &str, thread_id: &str) -> Vec<TurnView> {
     with_store(env_id, |s| {
         s.thread(&ThreadId::from_raw(thread_id))
@@ -364,6 +374,11 @@ fn post_thread(env_id: &str, thread_id: &ThreadId, ids: Vec<String>, turns: Vec<
     let key = (env_id.to_owned(), thread_id.to_string());
     post(|s| &s.items, &key, &ids);
     post(|s| &s.turns, &key, &turns);
+    post(
+        |s| &s.queued,
+        &key,
+        &queued_messages(env_id, thread_id.as_str()),
+    );
     post(
         |s| &s.git_progress,
         &key,
@@ -429,6 +444,13 @@ fn publish_items(env_id: &str, change: &FrameChange) {
         let key = (env_id.to_owned(), thread_id.to_string());
         if thread_change.list_changed {
             post(|s| &s.items, &key, &item_ids(env_id, thread_id.as_str()));
+        }
+        if thread_change.queue_changed {
+            post(
+                |s| &s.queued,
+                &key,
+                &queued_messages(env_id, thread_id.as_str()),
+            );
         }
         if thread_change.turns_changed {
             post(|s| &s.turns, &key, &turn_list(env_id, thread_id.as_str()));

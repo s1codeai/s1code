@@ -1,12 +1,19 @@
 import { locale } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import type { AgentView, LimitWindowKind, LimitsView, TurnView, UsageBucketView, UsageDayView } from "../../store/types";
+import type { AgentView, LimitBudgetView, LimitWindowKind, LimitsView, TurnView, UsageBucketView, UsageDayView } from "../../store/types";
 import type { TrendSeries, UsageHue } from "../../ui/UsageCharts";
 
 export type Speed = { last: number; average: number; tokens: number; seconds: number };
 
-export type LimitRow = { kind: LimitWindowKind; used: number; resetsAt: number | null };
+export type LimitRow = {
+  kind: LimitWindowKind;
+  durationMinutes?: number;
+  budget?: LimitBudgetView;
+  scope: string | null;
+  used: number | null;
+  resetsAt: number | null;
+};
 
 export type UsageTotals = {
   turns: number;
@@ -25,7 +32,9 @@ export type UsageTotals = {
 export type AgentTotals = UsageTotals & { agentId: string; models: (UsageTotals & { modelId: string | null })[] };
 
 export type DayTotal = { day: number; tokens: number; cost: number | null; partial: boolean };
-export type HeatDay = DayTotal & { week: number; weekday: number };
+export type PeriodTotal = { tokens: number; requests: number; cost: number | null; partial: boolean };
+export type HeatDay = DayTotal & { week: number; weekday: number; requests: number };
+export type HeatMetric = UsageMetric | "requests";
 export type UsageMetric = "tokens" | "cost";
 
 const MIN_STREAM_MS = 1000;
@@ -90,6 +99,10 @@ export function wholeNumber(value: number, tag?: string): string {
   return new Intl.NumberFormat(resolved, { maximumFractionDigits: 0 }).format(value);
 }
 
+export function requestCount(count: number): string {
+  return count === 1 ? t("usage.summary.single") : t("usage.summary.count", { n: wholeNumber(count) });
+}
+
 export function formatCost(cost: number | null, partial: boolean, tag?: string): string {
   if (cost === null) return "—";
   const resolved = typeof tag === "string" ? tag : locale();
@@ -130,15 +143,60 @@ export function speedOf(turns: TurnView[]): Speed | null {
   return { last: (last.outputTokens ?? 0) / lastSeconds, average: tokens / seconds, tokens: last.outputTokens ?? 0, seconds: lastSeconds };
 }
 
-export function limitRows(limits: LimitsView | null | undefined, now: number): LimitRow[] {
-  return (limits?.windows ?? []).map((window) => {
+export function limitGroups(limits: LimitsView | null | undefined, now: number) {
+  const rows: LimitRow[] = (limits?.windows ?? []).map((window) => {
     const expired = window.resetsAt != null && window.resetsAt <= now;
-    return { kind: window.kind, used: expired ? 0 : window.usedPercent, resetsAt: expired ? null : window.resetsAt ?? null };
+    return {
+      kind: window.kind,
+      ...(window.durationMinutes != null ? { durationMinutes: window.durationMinutes } : {}),
+      ...(window.budget ? { budget: window.budget } : {}),
+      scope: window.scope ?? null,
+      used: expired ? null : window.usedPercent,
+      resetsAt: expired ? null : window.resetsAt ?? null,
+    };
   });
+  return [...groupBy(rows, (row) => row.scope)].map(([scope, windows]) => ({ scope, windows }));
 }
 
-export function windowLabel(kind: LimitWindowKind): string {
-  return kind === "fiveHour" ? t("usage.window.fiveHour") : t("usage.window.weekly");
+export function limitRows(limits: LimitsView | null | undefined, now: number): LimitRow[] {
+  return limitGroups(limits, now).flatMap((group) => group.windows);
+}
+
+function sessionLabel(minutes?: number) {
+  if (!minutes) return t("usage.window.session");
+  if (minutes % 1440 === 0) return t("usage.window.days", { n: minutes / 1440 });
+  if (minutes % 60 === 0) return t("usage.window.hours", { n: minutes / 60 });
+  return t("usage.window.minutes", { n: minutes });
+}
+
+const windowLabels: Record<LimitWindowKind, (row: LimitRow, short: boolean) => string> = {
+  session: (row) => sessionLabel(row.durationMinutes),
+  fiveHour: (_, short) => short ? t("usage.window.shortFiveHour") : t("usage.window.fiveHour"),
+  weekly: () => t("usage.window.week"),
+  monthly: (row) => row.scope === "credits" ? t("usage.window.credit") : t("usage.window.monthly"),
+  budget: (row, short) => {
+    if (!row.budget) return t("usage.budget.title");
+    const kind = row.budget.shared ? t("usage.budget.shared") : t("usage.budget.individual");
+    if (short) return kind;
+    return [t("usage.budget.title"), kind, row.budget.mostUsed && t("usage.budget.mostUsed")].filter(Boolean).join(" · ");
+  },
+};
+
+export function windowScope(scope: string | null): string {
+  if (scope === "Gemini Models") return t("usage.scope.gemini");
+  if (scope === "Claude and GPT models") return t("usage.scope.claudeGpt");
+  return scope && scope !== "credits" ? scope : "";
+}
+
+export function windowPeriod(row: LimitRow, short: boolean): string {
+  return windowLabels[row.kind](row, short);
+}
+
+export function windowLabel(row: LimitRow, compact = false): string {
+  if (compact && row.kind === "weekly") return t("usage.window.weekly");
+  const period = windowPeriod(row, compact || (row.kind === "fiveHour" && !!row.scope));
+  if (row.kind === "budget") return [period, row.scope ?? t("usage.budget.all")].join(" · ");
+  return [windowScope(row.scope), period].filter(Boolean).join(" · ");
 }
 
 export function resetsIn(at: number, now: number): string {
@@ -149,7 +207,8 @@ export function resetsIn(at: number, now: number): string {
     const rest = minutes % 60;
     return rest === 0 ? t("usage.resetsHoursOnly", { h: hours }) : t("usage.resetsHours", { h: hours, m: rest });
   }
-  return tn("usage.resetsDays", Math.round(hours / 24));
+  const days = Math.floor(hours / 24);
+  return hours % 24 === 0 ? tn("usage.resetsDays", days) : t("usage.resetsDaysHours", { d: days, h: hours % 24 });
 }
 
 function totalsOf(buckets: UsageBucketView[]): UsageTotals {
@@ -182,8 +241,8 @@ function totalsOf(buckets: UsageBucketView[]): UsageTotals {
   return { turns, input, output, cacheRead, cacheWrite, savings, unratedCacheReads, timedTurns, cost: pricedTurns > 0 ? cost : null, pricedTurns, speed: ms >= MIN_STREAM_MS && streamed > 0 ? streamed / (ms / 1000) : null };
 }
 
-function groupBy<K>(buckets: UsageBucketView[], key: (bucket: UsageBucketView) => K): Map<K, UsageBucketView[]> {
-  const groups = new Map<K, UsageBucketView[]>();
+function groupBy<T, K>(buckets: T[], key: (bucket: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
   for (const bucket of buckets) {
     const id = key(bucket);
     const rows = groups.get(id);
@@ -306,10 +365,25 @@ export function historyDays(history: UsageDayView[], now: number): HeatDay[] {
       week: Math.floor(index / 7),
       weekday: index % 7,
       tokens: row?.tokens ?? 0,
+      requests: row?.turns ?? 0,
       cost: row?.costUsd ?? null,
       partial: row != null && row.pricedTurns < row.turns,
     };
   });
+}
+
+export function periodTotal(days: HeatDay[], count: number): PeriodTotal {
+  let tokens = 0;
+  let requests = 0;
+  let cost: number | null = null;
+  let partial = false;
+  for (const day of days.slice(-count)) {
+    tokens += day.tokens;
+    requests += day.requests;
+    if (day.cost !== null) cost = (cost ?? 0) + day.cost;
+    partial ||= day.partial;
+  }
+  return { tokens, requests, cost: partial ? cost : cost ?? 0, partial };
 }
 
 export function heatQuartiles(values: number[]): number[] {
@@ -325,40 +399,33 @@ export type UsageSeries = TrendSeries & { buckets: UsageBucketView[] };
 export type UsageBreakdown = "agent" | "model";
 export type UsageRow = { usage: AgentTotals; info: AgentView | undefined; hue: UsageHue; share: number };
 
-function usageHue(id: string, kind?: string): UsageHue {
+export function usageHue(id: string, kind?: string): UsageHue {
   const key = kind ?? id;
   return key === "claude" || key === "codex" || key === "agy" ? key : "other";
 }
 
-export function usageRows(totals: { total: UsageTotals; agents: AgentTotals[] }, catalog: AgentView[]): UsageRow[] {
-  return totals.agents.filter((row) => row.turns > 0).map((usage) => {
-    const info = catalog.find((agent) => agent.agentId === usage.agentId);
-    return { usage, info, hue: usageHue(usage.agentId, info?.kind), share: shareOf(totalTokens(usage), totalTokens(totals.total)) };
+export function usageRows(totals: { total: UsageTotals; agents: AgentTotals[] }, catalog: AgentView[], amount: (usage: UsageTotals) => number): UsageRow[] {
+  const rank = (left: UsageTotals, right: UsageTotals) => amount(right) - amount(left);
+  return totals.agents.filter((row) => row.turns > 0).sort(rank).map((agent) => {
+    const info = catalog.find((entry) => entry.agentId === agent.agentId);
+    const usage = { ...agent, models: agent.models.filter((model) => model.turns > 0).sort(rank) };
+    return { usage, info, hue: usageHue(agent.agentId, info?.kind), share: shareOf(amount(agent), amount(totals.total)) };
   });
 }
 
 export function chartSeries(buckets: UsageBucketView[], rows: UsageRow[], breakdown: UsageBreakdown, agentName: (id: string) => string): UsageSeries[] {
-  const groups = new Map<string, UsageSeries>();
-  for (const bucket of buckets) {
-    const row = rows.find(({ usage }) => usage.agentId === bucket.agentId);
-    if (!row) continue;
-    const models = row.usage.models.filter((model) => model.turns > 0);
-    const modelId = bucket.modelId ?? null;
-    const modelIndex = models.findIndex((model) => model.modelId === modelId);
-    if (breakdown === "model" && modelIndex < 0) continue;
-    const id = breakdown === "agent" ? bucket.agentId : JSON.stringify([bucket.agentId, modelId]);
-    const group = groups.get(id);
-    if (group) {
-      group.buckets.push(bucket);
-    } else {
-      groups.set(id, {
-        id,
-        label: breakdown === "agent" ? agentName(bucket.agentId) : modelId ?? t("usage.unknownModel"),
-        hue: usageHue(bucket.agentId, row.info?.kind),
-        tint: breakdown === "model" ? modelIndex : undefined,
-        buckets: [bucket],
-      });
-    }
-  }
-  return [...groups.values()];
+  const byAgent = groupBy(buckets, (bucket) => bucket.agentId);
+  return rows.flatMap<UsageSeries>(({ usage, hue }) => {
+    const agent = usage.agentId;
+    const records = byAgent.get(agent) ?? [];
+    if (breakdown === "agent") return [{ id: agent, label: agentName(agent), hue, buckets: records }];
+    const byModel = groupBy(records, (bucket) => bucket.modelId ?? null);
+    return usage.models.map(({ modelId }, tint) => ({
+      id: JSON.stringify([agent, modelId]),
+      label: modelId ?? t("usage.unknownModel"),
+      hue,
+      tint,
+      buckets: byModel.get(modelId) ?? [],
+    }));
+  });
 }
