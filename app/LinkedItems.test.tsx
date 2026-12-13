@@ -95,6 +95,11 @@ test("a thread guide is opt-in, opens code at the cited range and supports rewri
   await app.waitFor("id:pr-changes");
   await app.waitFor("text:src/parser.rs:1");
   await app.press("id:pr-panel-options");
+  await app.waitFor("id:pr-fix-findings");
+  expect(app.count("id:pr-fix-findings")).toBe(1);
+  await app.press("id:pr-fix-findings");
+  await app.waitUntil(() => (app.storage()["composer-drafts"] ?? "").includes("Investigate and fix the failing checks"));
+  await app.press("id:pr-panel-options");
   await app.waitFor("id:pr-guide-menu >> text:Rewrite guide");
   await app.press("id:pr-guide-menu");
   await app.waitFor("id:toast >> text:Review guide ready");

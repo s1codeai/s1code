@@ -129,8 +129,7 @@ export function ForgeDetail(props: {
     }
   };
   const pullRequest = (target?: ReturnType<typeof editablePR>) => (
-    <PullRequestDetail onMaximize={props.onMaximize} envId={props.entry.target.envId} repository={props.entry.target.repository} number={props.entry.target.number}
-      target={props.entry.target} handoff={handoff} onChanged={props.onChanged}
+    <PullRequestDetail target={props.entry.target} onMaximize={props.onMaximize} allowWrite handoff={handoff} onChanged={props.onChanged}
       stackMerge={Boolean(target?.pr.stackKind || props.entry.row?.stackNumber)}
       url={props.entry.url} title={props.entry.title} author={props.entry.row?.author ?? undefined}
       updatedAt={props.entry.row?.updatedAt ?? undefined} additions={props.entry.row?.additions ?? undefined}

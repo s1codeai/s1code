@@ -21,8 +21,6 @@ function PanelEmpty(props: { text: string }) {
   return <Txt tone="3" size="small">{props.text}</Txt>;
 }
 
-export { PullRequestCode } from "./PullRequestCode";
-
 const checkLabel: Record<PullRequestCheckStatus, () => string> = {
   pending: () => t("pr.pending"),
   actionRequired: () => t("pr.actionRequired"),

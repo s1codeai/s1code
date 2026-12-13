@@ -54,7 +54,7 @@ export function reviewPrimary(panel: PullRequestPanelView, canMerge: boolean) {
 }
 
 export function usePullRequestReview(options: {
-  target: () => ForgeTargetView | undefined; detail: PullRequestDetailState; scope: () => string;
+  target: () => ForgeTargetView; detail: PullRequestDetailState; scope: () => string;
   activityKey: () => string | null; url: () => string; allow: () => boolean;
   handoff?: Handoff; onChanged?: () => void; useStackMerge?: () => boolean;
 }) {
@@ -62,20 +62,14 @@ export function usePullRequestReview(options: {
   const panel = detail.panel;
   const permissions = () => panel()?.permissions;
   const draft = () => reviewDraft(options.scope());
-  const activity = resource(options.activityKey, () => {
-    const target = options.target();
-    return target ? loadPullRequestActivity(target) : Promise.resolve(undefined);
-  });
+  const activity = resource(options.activityKey, () => loadPullRequestActivity(options.target()));
   const activityValue = () => options.activityKey() ? activity()?.value : undefined;
-  const permission = () => {
-    const target = options.target();
-    return Boolean(target && permissions() && forgeWritable(target.envId) && options.allow());
-  };
+  const permission = () => Boolean(permissions() && forgeWritable(options.target().envId) && options.allow());
   const writable = () => permission() && !detail.refreshing() && !detail.headChanged() && Boolean(detail.expectedHeadSha());
   const write = async (run: (target: ForgeTargetView, head: string) => Promise<ReviewWriteResult>, refresh = true) => {
     const target = options.target();
     const head = detail.expectedHeadSha();
-    if (!target || !head || !writable()) return false;
+    if (!head || !writable()) return false;
     const ok = await reviewWrite(() => run(target, head), detail.rejectHead);
     if (ok && refresh) {
       detail.refresh();
@@ -84,14 +78,10 @@ export function usePullRequestReview(options: {
     return ok;
   };
   const methods = () => panel()?.mergeMethods ?? [];
-  const method = () => {
-    const target = options.target();
-    return target ? reviewMergeMethod(target, methods()) : null;
-  };
+  const method = () => reviewMergeMethod(options.target(), methods());
   const menuMethods = () => <Each of={methods()} key={(value) => value}>
     {(value) => <MenuItem label={mergeLabel[value()]()} checked={method() === value()} checkable onSelect={() => {
-      const target = options.target();
-      if (target) chooseReviewMergeMethod(target, value());
+      chooseReviewMergeMethod(options.target(), value());
     }} />}
   </Each>;
   const mutate = task(async (action: Action, mergeMethod?: PullRequestMergeMethod) => {
@@ -108,7 +98,7 @@ export function usePullRequestReview(options: {
     const branch = panel()?.headBranch;
     const head = detail.expectedHeadSha();
     const scope = options.scope();
-    if (!target || !branch || !head || !writable() || !permissions()?.canDeleteBranch) return;
+    if (!branch || !head || !writable() || !permissions()?.canDeleteBranch) return;
     const accepted = await askConfirm({
       title: t("review.deleteBranch"),
       target: { icon: "branch", name: branch },
@@ -300,17 +290,13 @@ export function usePullRequestReview(options: {
       {(value) => <>
         <ReviewPicker label={t("review.reviewers")} values={value().reviewers} testID="pr-reviewers"
           allowed={writable() && value().canRequestReviewers} load={async (query) => {
-            const target = options.target();
-            if (!target) return { values: [] };
-            const reply = await loadPullRequestReviewerCandidates(target, query);
+            const reply = await loadPullRequestReviewerCandidates(options.target(), query);
             return { error: reply.error, values: reply.value?.people.map((person) => ({ value: person.login })) ?? [] };
           }} save={(values, before) => changes(values, before, (target, head, reviewers, requested) =>
             pullRequestRequestReviewers(target, head, { reviewers, requested }))} />
         <ReviewPicker label={t("issue.labels")} values={value().labels} testID="pr-labels"
           allowed={writable() && value().canLabel} load={async (query) => {
-            const target = options.target();
-            if (!target) return { values: [] };
-            const reply = await loadPullRequestLabelCandidates(target, query);
+            const reply = await loadPullRequestLabelCandidates(options.target(), query);
             return { error: reply.error, values: reply.value?.labels.map((label) => ({ value: label.name })) ?? [] };
           }} save={(values, before) => changes(values, before, (target, head, labels, applied) =>
             pullRequestSetLabels(target, head, { labels, applied }))} />
@@ -392,10 +378,10 @@ function ReviewComposer(props: {
 }
 
 export function ReviewHandoff(props: { url: string; handoff?: Handoff }) {
-  return <If when={props.handoff}>
+  return <>
     <MenuSeparator />
-    <MenuItem label={t("pr.askQuestion")} icon="chat" testID="pr-add-to-chat" onSelect={() => props.handoff?.(props.url)} />
-    <MenuItem label={t("pr.explain")} icon="chat" onSelect={() => props.handoff?.(t("pr.explainPrompt", { url: props.url }))} />
-    <MenuItem label={t("pr.fixFindings")} icon="alert-circle" testID="pr-fix-findings" onSelect={() => props.handoff?.(t("pr.fixPrompt", { url: props.url }))} />
-  </If>;
+    <MenuItem label={t("pr.askQuestion")} icon="chat" testID="pr-add-to-chat" disabled={!props.handoff} onSelect={() => props.handoff?.(props.url)} />
+    <MenuItem label={t("pr.explain")} icon="chat" disabled={!props.handoff} onSelect={() => props.handoff?.(t("pr.explainPrompt", { url: props.url }))} />
+    <MenuItem label={t("pr.fixFindings")} icon="alert-circle" testID="pr-fix-findings" disabled={!props.handoff} onSelect={() => props.handoff?.(t("pr.fixPrompt", { url: props.url }))} />
+  </>;
 }

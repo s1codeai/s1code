@@ -17,7 +17,8 @@ import { pullRequestStatus, sectionOf, selectSection } from "../workbench/pullRe
 import { GuideMenuItem, GuideTab } from "./guide/Guide";
 import { useGuideWriter } from "./guide/writer";
 import type { GuideJump } from "./guide/position";
-import { ageOf, PullRequestCode, PullRequestRows } from "./PullRequestContent";
+import { PullRequestCode } from "./PullRequestCode";
+import { ageOf, PullRequestRows } from "./PullRequestContent";
 import { ReviewEdit } from "./ReviewFields";
 import { ReviewHandoff, usePullRequestReview, type PullRequestReview } from "./PullRequestReview";
 import { ReviewTimeline } from "./ReviewTimeline";
@@ -40,22 +41,17 @@ export type PullRequestDetailSlots = {
   afterPrimary?: (state: PullRequestDetailState) => JSX.Element;
   actions?: (state: PullRequestDetailState) => JSX.Element;
   linkMenu?: (state: PullRequestDetailState) => JSX.Element;
-  handoffMenu?: (state: PullRequestDetailState) => JSX.Element;
   writeMenu?: (state: PullRequestDetailState) => JSX.Element;
   closingMenu?: (state: PullRequestDetailState) => JSX.Element;
   refresh?: () => void;
-  askGuide?: (message: string) => void;
+  handoff?: (message: string) => void;
   onMenuClose?: () => void;
   stack?: (state: PullRequestDetailState) => JSX.Element;
-  composer?: (state: PullRequestDetailState) => JSX.Element;
 };
 
 type DetailProps = {
   target: ForgeTargetView;
   onMaximize?: () => void;
-  envId: string;
-  repository: string;
-  number: number;
   url: string;
   title?: string;
   author?: string;
@@ -68,7 +64,7 @@ type DetailProps = {
   read: PullRequestReader;
   slots: PullRequestDetailSlots;
   useActions?: (state: PullRequestDetailState) => PullRequestDetailSlots;
-  allowWrite?: boolean;
+  allowWrite: boolean;
   handoff?: ((message: string) => void) | undefined;
   onChanged?: () => void;
   stackMerge?: boolean;
@@ -185,7 +181,7 @@ function PullRequestPatch(props: {
 }
 
 export function PullRequestDetail(props: DetailProps) {
-  const guides = () => settingsIn(props.envId).reviewGuidesEnabled;
+  const guides = () => settingsIn(props.target.envId).reviewGuidesEnabled;
   const tabs = computed(() => detailTabs.filter((choice) => choice !== "guide" || guides()));
   const tab = computed(() => {
     const requested = detailTab[sectionOf(props.scopeKey)];
@@ -196,7 +192,7 @@ export function PullRequestDetail(props: DetailProps) {
     jump.set(location);
     selectSection(props.scopeKey, "changes");
   };
-  const key = computed(() => isOnline(props.envId) ? props.readKey() : null);
+  const key = computed(() => isOnline(props.target.envId) ? props.readKey() : null);
   const data = usePullRequestRead(key, () => props.read("description"));
   const panel = () => data()?.panel ?? undefined;
   const activityRevision = signal(0);
@@ -229,17 +225,17 @@ export function PullRequestDetail(props: DetailProps) {
   });
   const detailState = { panel, refreshing: data.loading, headChanged, expectedHeadSha: pinned, refresh,
     rejectHead: () => { rejected.set(true); refresh(); } };
+  const actions = props.useActions?.(detailState);
   const review = usePullRequestReview({
-    target: () => props.target, detail: detailState, scope: () => props.target
-      ? reviewEntryKey({ kind: "pullRequests", target: props.target, url: props.url }) : props.scopeKey,
-    activityKey: computed(() => props.target && readKey() ? readKey() : null), url: () => props.url,
-    allow: () => props.allowWrite !== false, get handoff() { return props.handoff; },
+    target: () => props.target, detail: detailState,
+    scope: () => reviewEntryKey({ kind: "pullRequests", target: props.target, url: props.url }),
+    activityKey: readKey, url: () => props.url,
+    allow: () => props.allowWrite, get handoff() { return props.handoff ?? actions?.handoff; },
     onChanged: () => props.onChanged?.(), useStackMerge: () => props.stackMerge === true,
   });
-  const modern = () => Boolean(props.target && panel()?.permissions);
+  const modern = review.hasReviewData;
   const oldPrimary = () => Boolean(actions && (!modern() || (props.stackMerge && panel()?.focus === "ready")));
   const unavailable = () => readMessage(Boolean(key()), data.loading());
-  const actions = props.useActions?.(detailState);
   keymap.bind("mod+shift+c", () => copyText(props.url));
   return (
     <View class="min-h-0 min-w-0 flex-1" testID="pr-panel">
@@ -248,7 +244,7 @@ export function PullRequestDetail(props: DetailProps) {
           <If when={props.onBack}>
             <Button icon="arrow-left" label={t("workbench.linked")} size="small" testID="pr-back-linked" onPress={props.onBack} />
           </If>
-          <Txt size="small" tone="3" grow shrink lines={1}>{t("forge.crumb", { repository: props.repository, key: t("pr.number", { number: props.number }) })}</Txt>
+          <Txt size="small" tone="3" grow shrink lines={1}>{t("forge.crumb", { repository: props.target.repository, key: t("pr.number", { number: props.target.number }) })}</Txt>
           <IconButton icon="external" label={t("pr.openOnGitHub")} testID="pr-open-web" tip onPress={() => void openUrl(props.url)} />
           <If when={props.onCollapse}>
             <IconButton icon="workbench" label={t("workbench.hide")} testID="pr-collapse" tip onPress={props.onCollapse} />
@@ -256,7 +252,7 @@ export function PullRequestDetail(props: DetailProps) {
         </View>
         <ReviewEdit label={t("review.editTitle")} value={panel()?.title ?? ""} testID="pr-title-input"
           allowed={review.writable() && panel()?.permissions?.canEdit === true} save={(title) => review.update({ title: title.trim() })}>
-          <Txt size="heading" weight="semibold" lines={3} testID="pr-title">{panel()?.title ?? props.title ?? props.repository}</Txt>
+          <Txt size="heading" weight="semibold" lines={3} testID="pr-title">{panel()?.title ?? props.title ?? props.target.repository}</Txt>
         </ReviewEdit>
         <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
           <If when={[panel()?.author ?? props.author, ageOf(panel()?.updatedAt ?? props.updatedAt)].filter(Boolean).join(" · ")}>
@@ -304,10 +300,7 @@ export function PullRequestDetail(props: DetailProps) {
             {actions?.linkMenu?.(detailState)}
             <MenuItem label={t("pr.refresh")} icon="refresh" testID="pr-refresh"
               disabled={!key() || data.loading()} onSelect={actions?.refresh ?? refresh} />
-            {props.slots.handoffMenu?.(detailState)}
-            <If when={props.handoff} else={actions?.handoffMenu?.(detailState)}>
-              <ReviewHandoff url={props.url} handoff={props.handoff} />
-            </If>
+            <ReviewHandoff url={props.url} handoff={review.handoff} />
             <GuideMenuItem writer={writer} />
             {props.slots.writeMenu?.(detailState)}
             <If when={modern()} else={actions?.writeMenu?.(detailState)}>{review.writeMenu()}</If>
@@ -333,7 +326,7 @@ export function PullRequestDetail(props: DetailProps) {
       {props.slots.stack?.(detailState)}
       {actions?.stack?.(detailState)}
       <If when={tab() === "guide"}>
-        <GuideTab writer={writer} url={props.url} target={props.target} onOpen={openCode} onAsk={actions?.askGuide} />
+        <GuideTab writer={writer} url={props.url} target={props.target} onOpen={openCode} onAsk={actions?.handoff ?? props.handoff} />
       </If>
       <If when={tab() === "code"} else={
         <If when={tab() !== "guide"}><Scroll class="min-h-0 flex-1" contentClass="gap-4 px-4 py-3">
@@ -374,10 +367,9 @@ export function PullRequestDetail(props: DetailProps) {
           </If>
         </Scroll></If>
       }>
-        <PullRequestPatch jump={jump()} envId={props.envId} read={props.read} readKey={codeKey()} head={pinned() ?? undefined} review={review} canResolve={panel()?.permissions?.canResolve} />
+        <PullRequestPatch jump={jump()} envId={props.target.envId} read={props.read} readKey={codeKey()} head={pinned() ?? undefined} review={review} canResolve={panel()?.permissions?.canResolve} />
       </If>
       {review.composer()}
-      {props.slots.composer?.(detailState)}
     </View>
   );
 }

@@ -219,7 +219,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
   return {
     refresh,
     onMenuClose: () => { if (armed("menu")) confirm.clear(); },
-    askGuide: props.thread.archived ? undefined : useThread,
+    get handoff() { return props.thread.archived ? undefined : useThread; },
     primary: () => (
       <>
         <If when={panel()?.state === "merged" || panel()?.state === "closed"} else={
@@ -273,16 +273,6 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
         <MenuItem label={t("pr.unlink")} icon="close" disabled={!canManageLinks(props.thread) || unlink.busy()}
           onSelect={() => void unlink()} />
       </If>
-    ),
-    handoffMenu: () => (
-      <>
-        <MenuItem label={t("pr.askQuestion")} icon="chat" testID="pr-add-to-chat" disabled={props.thread.archived}
-          onSelect={() => useThread(props.pr.url)} />
-        <MenuItem label={t("pr.explain")} icon="chat" disabled={props.thread.archived}
-          onSelect={() => useThread(t("pr.explainPrompt", { url: props.pr.url }))} />
-        <MenuItem label={t("pr.fixFindings")} testID="pr-fix-findings" icon="alert-circle" disabled={props.thread.archived}
-          onSelect={() => useThread(t("pr.fixPrompt", { url: props.pr.url }))} />
-      </>
     ),
     writeMenu: () => (
       <>
