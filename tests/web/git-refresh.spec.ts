@@ -185,13 +185,12 @@ test("Restoring local branch drift and switching intentionally through the picke
 
   await trigger.click();
   const picker = page.getByTestId("branch-picker-popover");
-  await expect(picker).toBeVisible();
   const composer = page.getByTestId("composer-bar");
-  await expect.poll(async () => {
-    const [box, bar] = await Promise.all([picker.boundingBox(), composer.boundingBox()]);
-    return Math.round(bar!.y - box!.y - box!.height);
-  }).toBeGreaterThanOrEqual(8);
-  await page.getByTestId("branch-picker-ref-web-picker-branch").click();
+  const branch = page.getByTestId("branch-picker-ref-web-picker-branch");
+  await expect(branch).toBeVisible();
+  const [box, bar] = await Promise.all([picker.boundingBox(), composer.boundingBox()]);
+  expect(Math.round(bar!.y - box!.y - box!.height)).toBeGreaterThanOrEqual(8);
+  await branch.click();
   await expect(trigger).toContainText("web-picker-branch");
   await expect(page.getByTestId("branch-drift")).toHaveCount(0);
   await trigger.click();

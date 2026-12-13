@@ -80,6 +80,7 @@ export function ContextRing(props: { lift: () => number }) {
   return (
     <If when={usage() !== null}>
       <InteractiveHoverCard
+        hoverCorridor
         label={label()}
         testID={scopedTestId(scope, "context-ring")}
         cardID={scopedTestId(scope, "usage-tip")}

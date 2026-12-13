@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { item } from "../../store/selection";
 import { plainContextText } from "../../store/threads";
 import { readingRail } from "../../ui/layout";
-import { HoverCard } from "../../ui/Tip";
+import { HoverCardTip } from "../../ui/Tip";
 import { NavTick } from "./NavTick";
 import { Pressable } from "../../ui/Pressable";
 import { plainMarkdown } from "./preview";
@@ -50,26 +50,18 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
   const user = () => plainContextText(item(props.anchor.itemId)?.text ?? "");
   const reply = () => props.anchor.replyId ? plain(item(props.anchor.replyId)?.text ?? "", 120) : "";
   return (
-    <HoverCard
-      compact
-      title={plain(user(), 120)}
-      detail={reply()}
-      open={open()}
-      onOpenChange={(next) => open.set(next)}
-      trigger={
-        <Pressable
-          testID={`nav-mark-${props.anchor.itemId}`}
-          label={t("thread.jumpTo", { text: plain(user(), 60) })}
-          shape="mark"
-          onPress={() => {
-            open.set(false);
-            props.onJump(props.anchor);
-          }}
-        >
-          <NavTick active={props.active} near={props.distance === 1} />
-        </Pressable>
-      }
-    />
+    <Pressable
+      testID={`nav-mark-${props.anchor.itemId}`}
+      label={t("thread.jumpTo", { text: plain(user(), 60) })}
+      shape="mark"
+      tooltip={<HoverCardTip compact title={plain(user(), 120)} detail={reply()} open={open()} onOpenChange={(next) => open.set(next)} />}
+      onPress={() => {
+        open.set(false);
+        props.onJump(props.anchor);
+      }}
+    >
+      <NavTick active={props.active} near={props.distance === 1} />
+    </Pressable>
   );
 }
 

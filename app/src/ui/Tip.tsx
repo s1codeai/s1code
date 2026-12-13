@@ -76,31 +76,33 @@ export type HoverCardProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-export function HoverCard(props: HoverCardProps) {
-  const nested = signal<TipProps | null>(null);
+export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppressed?: boolean }) {
   const popup = () => props.compact ? "rounded-lg duration-75" : "rounded-(--radius-menu) duration-100";
   return (
+    <BaseTooltip
+      open={props.open}
+      onOpenChange={(event) => props.onOpenChange(event.open)}
+      placement={props.placement ?? "right"}
+      align="start"
+      offset={props.compact ? 6 : 10}
+      margin={props.compact ? 8 : hoverMargin()}
+      delay={props.compact ? 0 : 550}
+      class={`${hintSurface} ${popup()} px-2.5 py-1.5 transition-opacity`}
+      classList={{ hidden: props.suppressed === true }}
+      style={{ maxWidth: hoverWidth() }}
+      startingClass="opacity-0"
+      endingClass="opacity-0"
+    >
+      <HintText label={props.title} detail={props.detail} detailTone={props.detailTone} small={props.compact} />
+    </BaseTooltip>
+  );
+}
+
+export function HoverCard(props: HoverCardProps) {
+  const nested = signal<TipProps | null>(null);
+  return (
     <NestedTip.Provider value={nested}>
-      <View
-        tooltip={
-          <BaseTooltip
-            open={props.open}
-            onOpenChange={(event) => props.onOpenChange(event.open)}
-            placement={props.placement ?? "right"}
-            align={props.compact ? "center" : "start"}
-            offset={props.compact ? 6 : 10}
-            margin={hoverMargin()}
-            delay={props.compact ? 0 : 550}
-            class={`${hintSurface} ${popup()} px-2.5 py-1.5 transition-opacity`}
-            classList={{ hidden: nested() !== null }}
-            style={{ maxWidth: hoverWidth() }}
-            startingClass="opacity-0"
-            endingClass="opacity-0"
-          >
-            <HintText label={props.title} detail={props.detail} detailTone={props.detailTone} small={props.compact} />
-          </BaseTooltip>
-        }
-      >
+      <View tooltip={<HoverCardTip {...props} suppressed={nested() !== null} />}>
         {props.trigger}
       </View>
     </NestedTip.Provider>

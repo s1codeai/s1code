@@ -344,6 +344,10 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:context-ring", { timeout: 10000 });
     await app.press("id:context-ring");
     expect(app.shows("id:details-card")).toBe(false);
+    await app.waitFor("id:usage-card-context");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:usage-card-context", { state: "gone" });
+    await app.hover("id:composer-input");
     await app.hover("id:context-ring");
     await app.waitFor("id:usage-card-context");
     await app.hover("id:usage-card-context");

@@ -17,8 +17,8 @@ export const composerInset = 8 + 1;
 export const composerOverhang = 13;
 
 export const readingPane = "@container";
-export const readingGutter = "px-[21px] @[360px]:px-[25px] @[640px]:px-8";
-export const composerGutter = "px-2 @[360px]:px-3 @[640px]:px-[19px]";
+export const readingGutter = "px-[21px] @[359px]:px-[25px] @[639px]:px-8";
+export const composerGutter = "px-2 @[359px]:px-3 @[639px]:px-[19px]";
 export const readingRail = "hidden @[360px]:flex";
 
 export function composerTextMaxHeight(): number {
