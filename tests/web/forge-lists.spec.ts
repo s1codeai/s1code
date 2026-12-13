@@ -117,7 +117,18 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
           comments: [{ id: `comment-${line}`, kind: "review-comment", author: "reviewer", created_at: timestamp,
             body: `Check the boundary at ${line}.`, reactions: [] }],
         })) : [];
-        route.send(JSON.stringify({ id, ok: true, result: { comments: [], threads, commits: [], reactions: [] } }));
+        const history = params.target.number === 2 ? {
+          commits: [{ sha: reviewHead, title: "Update boundary test", committed_at: "2026-07-01T00:03:00Z" }],
+          check_runs: [
+            { id: "retry", suite_id: "suite", name: "CI", status: "success", started_at: "2026-07-01T00:04:00Z", completed_at: "2026-07-01T00:05:00Z" },
+            { id: "failed", suite_id: "suite", name: "CI", status: "failure", completed_at: "2026-07-01T00:02:00Z" },
+          ],
+          review_requests: [
+            { id: "ask", actor: "viewer", reviewer: "org/team", requested: true, created_at: "2026-07-01T00:01:00Z" },
+            { id: "remove", actor: "viewer", reviewer: "org/team", requested: false, created_at: "2026-07-01T00:06:00Z" },
+          ],
+        } : { commits: [] };
+        route.send(JSON.stringify({ id, ok: true, result: { comments: [], threads, reactions: [], ...history } }));
       } else if (op === "sourceControl.pullRequest.filesViewed") {
         const send = () => route.send(JSON.stringify({ id, ok: true, result: {
           files: [{ path: "first.txt", state: params.number === 1 ? "viewed" : "unviewed" },
@@ -197,6 +208,12 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await expect(page.getByTestId("review-tab-pullRequests-1")).toBeVisible();
   await expect(page.getByTestId("review-tab-pullRequests-2")).toBeVisible();
   await expect(detail.getByTestId("pr-title")).toHaveText("Long checks list");
+  await expect(detail.getByText("Check 1", { exact: true })).toBeVisible();
+  await detail.getByTestId("pr-tab-timeline").click();
+  await expect(detail.getByTestId("pr-review-activity")).toContainText(
+    /viewer removed the review request for org\/team.*CI failed, then passed on rerun.*CI started.*Update boundary test.*CI failed.*viewer requested review from org\/team/s,
+  );
+  await expect(detail.getByText("Check 1", { exact: true })).toHaveCount(0);
   await detail.getByTestId("pr-tab-code").click();
   await expect(detail.getByTestId("pr-changes")).toContainText("large change 1");
   await detail.getByTestId("pr-code-files").click();
